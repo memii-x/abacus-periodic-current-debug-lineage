@@ -340,7 +340,7 @@ void RI_2D_Comm::add_Hexx_td(
                 const TA& iat1 = Hs_tmpB.first.first;
                 const TC& cell1 = Hs_tmpB.first.second;
                 const ModuleBase::Vector3<int> r_index = RI_Util::array3_to_Vector3(cell1);
-                const ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat0, iat1, r_index);
+                const ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat1, r_index);
                 const double arg_td = At * dtau * ucell.lat0;
 
                 const std::complex<double> frac

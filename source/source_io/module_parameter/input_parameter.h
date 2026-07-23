@@ -349,6 +349,16 @@ struct Input_para
     std::string td_heavi_t0 = "100.0";
     std::string td_heavi_amp = "1.0"; // V/A
 
+    // Logistic
+    std::string td_logis_k = "0.5";
+    std::string td_logis_t0 = "500.0"; 
+    std::string td_logis_amp = "0.5"; // V/A
+
+    // Error
+    std::string td_error_k = "0.3";
+    std::string td_error_t0 = "500.0"; 
+    std::string td_error_amp = "0.5"; // V/A    
+
     bool ocp = false;
     // std::string ocp_set = "";
     std::vector<double> ocp_kb = {}; ///< OCP kb values

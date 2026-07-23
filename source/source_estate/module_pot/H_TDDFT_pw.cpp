@@ -78,6 +78,18 @@ int H_TDDFT_pw::heavi_count;
 std::vector<double> H_TDDFT_pw::heavi_t0;
 std::vector<double> H_TDDFT_pw::heavi_amp; // Ry/bohr
 
+// Logistic
+int H_TDDFT_pw::logis_count;
+std::vector<double> H_TDDFT_pw::logis_k; // time(a.u.)^-1
+std::vector<double> H_TDDFT_pw::logis_t0;
+std::vector<double> H_TDDFT_pw::logis_amp;
+
+// Error
+int H_TDDFT_pw::error_count;
+std::vector<double> H_TDDFT_pw::error_k; // time(fs)^-1
+std::vector<double> H_TDDFT_pw::error_t0;
+std::vector<double> H_TDDFT_pw::error_amp;
+
 void H_TDDFT_pw::current_step_info(const std::string& file_dir, int& istep)
 {
     std::stringstream ssc;
@@ -123,6 +135,8 @@ void H_TDDFT_pw::cal_fixed_v(double* vl_pseudo)
     trape_count = 0;
     trigo_count = 0;
     heavi_count = 0;
+    logis_count = 0;
+    error_count = 0;
 
     global_vext_time = {0.0, 0.0, 0.0};
 
@@ -257,6 +271,14 @@ int H_TDDFT_pw::check_ncut(int t_type)
         ncut = 2;
         break;
 
+    case 4:
+        ncut = 2;
+        break;
+
+    case 5:
+        ncut = 2;
+        break;
+
     default:
         std::cout << "time_domain_type of electric field is wrong" << std::endl;
         break;
@@ -286,6 +308,8 @@ void H_TDDFT_pw::update_At()
     trape_count = 0;
     trigo_count = 0;
     heavi_count = 0;
+    logis_count = 0;
+    error_count = 0;
     // parameters for integral
     int ncut = 1;
     bool last = false;
@@ -368,6 +392,14 @@ double H_TDDFT_pw::cal_v_time(int t_type, const bool last)
 
     case 3:
         vext_time = cal_v_time_heaviside(last);
+        break;
+
+    case 4:
+        vext_time = cal_v_time_logistic(last);
+        break;
+
+    case 5:
+        vext_time = cal_v_time_error(last);
         break;
 
     default:
@@ -470,6 +502,44 @@ double H_TDDFT_pw::cal_v_time_heaviside(const bool last)
 
     return vext_time;
 }
+
+double H_TDDFT_pw::cal_v_time_logistic(const bool last)
+{
+    double vext_time = 0.0;
+    double k = *(logis_k.begin() + logis_count);
+    double t0 = *(logis_t0.begin() + logis_count);
+    double amp = *(logis_amp.begin() + logis_count);
+    double ncut = stype==0? 1:2;
+    double logis_time = (istep_int - t0 * ncut) * dt_int;
+    vext_time = amp / (1 + exp(-k * logis_time) ) - amp/(1 + exp(k * t0 * ncut *dt_int));
+    if (last)
+    {
+        logis_count++;
+    }
+
+    return vext_time;
+
+}
+
+double H_TDDFT_pw::cal_v_time_error(const bool last)
+{
+    double vext_time = 0.0;
+    double k = *(error_k.begin() + error_count);
+    double t0 = *(error_t0.begin() + error_count);
+    double amp = *(error_amp.begin() + error_count);
+    double ncut = (stype==0)? 1:2;
+    double error_time = (istep_int - t0 * ncut) * dt_int;
+    double t0_scaled = t0 * ncut * dt_int;
+    vext_time = amp * (std::erf(k * error_time) - std::erf(-k * t0_scaled)) / 2;
+    if (last)
+    {
+        error_count++;
+    }
+
+    return vext_time;
+
+}
+
 
 void H_TDDFT_pw::compute_force(const UnitCell& cell, ModuleBase::matrix& fe)
 {

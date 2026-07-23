@@ -263,7 +263,7 @@ void DensityMatrix_Tools::cal_DMR_td(
                 #endif
                 target_DMR_mat_vec[iR] = target_mat->get_pointer();
                 //cal tddft phase for hybrid gauge
-                const ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat2, R_index);
+                const ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat1, R_index);
                 const double arg_td = At * dtau * ucell.lat0;
                 for(int ik = 0; ik < dm._nk; ++ik)
                 {

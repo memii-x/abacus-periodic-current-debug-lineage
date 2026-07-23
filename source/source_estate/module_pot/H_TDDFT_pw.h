@@ -114,6 +114,18 @@ class H_TDDFT_pw : public PotBase
     static std::vector<double> heavi_t0;
     static std::vector<double> heavi_amp; // Ry/bohr
 
+    //  Logistic
+    static int logis_count;
+    static std::vector<double> logis_k;
+    static std::vector<double> logis_t0;
+    static std::vector<double> logis_amp; // Ry/bohr
+
+    //  Error
+    static int error_count;
+    static std::vector<double> error_k;
+    static std::vector<double> error_t0;
+    static std::vector<double> error_amp; // Ry/bohr
+
     // update At for velocity gauge by intergral of E(t)dt
     static void update_At();
 
@@ -140,6 +152,8 @@ class H_TDDFT_pw : public PotBase
     static double cal_v_time_trapezoid(const bool last);
     static double cal_v_time_trigonometric(const bool last);
     static double cal_v_time_heaviside(const bool last);
+    static double cal_v_time_logistic(const bool last);
+    static double cal_v_time_error(const bool last);
 
     // Get ncut number for At integral
     static int check_ncut(int t_type);

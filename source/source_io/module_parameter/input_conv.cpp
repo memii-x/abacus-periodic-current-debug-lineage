@@ -159,6 +159,20 @@ void Input_Conv::read_td_efield()
     elecstate::H_TDDFT_pw::heavi_amp = convert_units(PARAM.inp.td_heavi_amp,
                                                      ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV); // Ry/bohr
 
+    // Logistic
+    elecstate::H_TDDFT_pw::logis_t0 = convert_units(PARAM.inp.td_logis_t0, 1.0);
+    elecstate::H_TDDFT_pw::logis_amp = convert_units(PARAM.inp.td_logis_amp, 
+                                                     ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV); // Ry/bohr
+    elecstate::H_TDDFT_pw::logis_k = convert_units(PARAM.inp.td_logis_k,
+                                                     ModuleBase::AU_to_FS);
+    
+    // Error
+    elecstate::H_TDDFT_pw::error_t0 = convert_units(PARAM.inp.td_error_t0, 1.0);
+    elecstate::H_TDDFT_pw::error_amp = convert_units(PARAM.inp.td_error_amp, 
+                                                     ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV); // Ry/bohr
+    elecstate::H_TDDFT_pw::error_k = convert_units(PARAM.inp.td_error_k,
+                                                     ModuleBase::AU_to_FS);
+
     return;
 }
 #endif
@@ -357,11 +371,35 @@ void Input_Conv::Convert()
             erfc_alpha[i] = std::stod(PARAM.inp.exx_erfc_alpha[i]);
             GlobalC::exx_info.info_global.hybrid_alpha = std::max(std::abs(erfc_alpha[i]), GlobalC::exx_info.info_global.hybrid_alpha);
         }
-        assert(GlobalC::exx_info.info_global.hybrid_alpha>0);
-        for(std::size_t i=0; i<fock_alpha.size(); ++i)
-            { fock_alpha[i] /= GlobalC::exx_info.info_global.hybrid_alpha; }
-        for(std::size_t i=0; i<erfc_alpha.size(); ++i)
-            { erfc_alpha[i] /= GlobalC::exx_info.info_global.hybrid_alpha; }
+        // assert(GlobalC::exx_info.info_global.hybrid_alpha>0);
+        // for(std::size_t i=0; i<fock_alpha.size(); ++i)
+        //     { fock_alpha[i] /= GlobalC::exx_info.info_global.hybrid_alpha; }
+        // for(std::size_t i=0; i<erfc_alpha.size(); ++i)
+        //     { erfc_alpha[i] /= GlobalC::exx_info.info_global.hybrid_alpha; }
+        if (GlobalC::exx_info.info_global.hybrid_alpha > 0.0)
+        {
+            for(std::size_t i=0; i<fock_alpha.size(); ++i)
+            {
+                fock_alpha[i] /= GlobalC::exx_info.info_global.hybrid_alpha;
+            }
+
+            for(std::size_t i=0; i<erfc_alpha.size(); ++i)
+            {
+                erfc_alpha[i] /= GlobalC::exx_info.info_global.hybrid_alpha;
+            }
+        }
+        else
+        {
+            for(std::size_t i=0; i<fock_alpha.size(); ++i)
+            {
+                fock_alpha[i] = 0.0;
+            }
+
+            for(std::size_t i=0; i<erfc_alpha.size(); ++i)
+            {
+                erfc_alpha[i] = 0.0;
+            }
+        }        
 
         if(!fock_alpha.empty())
         {

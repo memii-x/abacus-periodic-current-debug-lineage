@@ -24,7 +24,7 @@ void folding_HR_td(const UnitCell& ucell,
             //cal tddft phase for hybrid gauge
             const int iat1 = tmp.get_atom_i();
             const int iat2 = tmp.get_atom_j();
-            ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat2, r_index);
+            ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat1, r_index);
             const double arg_td = cart_At * dtau * ucell.lat0;
             //new
 
@@ -97,7 +97,7 @@ void folding_partial_HR_td(const UnitCell& ucell,
             //cal tddft phase for mixing gague
             const int iat1 = tmp.get_atom_i();
             const int iat2 = tmp.get_atom_j();
-            ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat2, r_index);
+            ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat1, r_index);
             const double arg_td = cart_At * dtau * ucell.lat0;
 
             //new

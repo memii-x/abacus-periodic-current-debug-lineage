@@ -531,16 +531,17 @@ void berryphase::Macroscopic_polarization(const UnitCell& ucell,
     // test by jingan
 
     // berry phase calculate begin
-    switch (GDIR)
+    const ModuleBase::Vector3<double>* lattice_vecs[3] = {&ucell.a1, &ucell.a2, &ucell.a3};
+    
+    for (int i = 0; i < 3; ++i)
     {
-    case 1: {
-        direction = 1;
+        direction = i + 1;
         set_kpoints(kv, direction);
         double pdl_elec_tot = 0.0;
         int mod_elec_tot = 0;
-        Berry_Phase(ucell,occ_nbands, pdl_elec_tot, mod_elec_tot, npwx, psi_in, rhopw, wfcpw, kv);
+        Berry_Phase(ucell, occ_nbands, pdl_elec_tot, mod_elec_tot, npwx, psi_in, rhopw, wfcpw, kv);
 
-        const double rmod = ucell.a1.norm() * ucell.lat0;
+        const double rmod = lattice_vecs[i]->norm() * ucell.lat0;
         const double unit1 = rmod;
         const double unit2 = rmod / ucell.omega;
         const double unit3 = (rmod / ucell.omega) * (1.60097e-19 / pow(5.29177e-11, 2));
@@ -548,130 +549,33 @@ void berryphase::Macroscopic_polarization(const UnitCell& ucell,
         GlobalV::ofs_running << " VALUES OF POLARIZATION" << std::endl;
         GlobalV::ofs_running << std::endl;
         GlobalV::ofs_running << "  The Ionic Phase: " << std::setw(10) << std::fixed << std::setprecision(5)
-                             << polarization_ion[0] << std::endl;
+                            << polarization_ion[i] << std::endl;
         GlobalV::ofs_running << " Electronic Phase: " << std::setw(10) << std::fixed << std::setprecision(5)
-                             << pdl_elec_tot << std::endl;
-        // GlobalV::ofs_running << " the electronic part polarization is P(ele) = " << rmod * pdl_elec_tot << "
-        // (e/Omega).bohr   in R1 direction" << std::endl;
+                            << pdl_elec_tot << std::endl;
 
-        // calculate total polarization,add electron part and ions part
-        double total_polarization = pdl_elec_tot + polarization_ion[0];
+        double total_polarization = pdl_elec_tot + polarization_ion[i];
 
-        ModuleBase::Vector3<double> polarization_xyz = ucell.a1;
+        ModuleBase::Vector3<double> polarization_xyz = *lattice_vecs[i];
         polarization_xyz.normalize();
         polarization_xyz = total_polarization * polarization_xyz;
 
         GlobalV::ofs_running << "\n"
-                             << "The calculated polarization direction is in R1 direction" << std::endl;
+                            << "The calculated polarization direction is in R" << direction << " direction" << std::endl;
         GlobalV::ofs_running << "\n"
-                             << " P = "
-                             << outFormat(unit1 * total_polarization, unit1 * modulus, unit1 * polarization_xyz)
-                             << "(e/Omega).bohr" << std::endl;
+                            << " P = "
+                            << outFormat(unit1 * total_polarization, unit1 * modulus, unit1 * polarization_xyz)
+                            << "(e/Omega).bohr" << std::endl;
         GlobalV::ofs_running << "\n"
-                             << " P = "
-                             << outFormat(unit2 * total_polarization, unit2 * modulus, unit2 * polarization_xyz)
-                             << "e/bohr^2" << std::endl;
+                            << " P = "
+                            << outFormat(unit2 * total_polarization, unit2 * modulus, unit2 * polarization_xyz)
+                            << "e/bohr^2" << std::endl;
         GlobalV::ofs_running << "\n"
-                             << " P = "
-                             << outFormat(unit3 * total_polarization, unit3 * modulus, unit3 * polarization_xyz)
-                             << "C/m^2" << std::endl;
+                            << " P = "
+                            << outFormat(unit3 * total_polarization, unit3 * modulus, unit3 * polarization_xyz)
+                            << "C/m^2" << std::endl;
         GlobalV::ofs_running << std::endl;
-
-        break;
     }
-    case 2: {
-        direction = 2;
-        set_kpoints(kv, direction);
-        double pdl_elec_tot = 0.0;
-        int mod_elec_tot = 0;
-        Berry_Phase(ucell,occ_nbands, pdl_elec_tot, mod_elec_tot, npwx, psi_in, rhopw, wfcpw, kv);
 
-        const double rmod = ucell.a2.norm() * ucell.lat0;
-        const double unit1 = rmod;
-        const double unit2 = rmod / ucell.omega;
-        const double unit3 = (rmod / ucell.omega) * (1.60097e-19 / pow(5.29177e-11, 2));
-
-        GlobalV::ofs_running << " VALUES OF POLARIZATION" << std::endl;
-        GlobalV::ofs_running << std::endl;
-        GlobalV::ofs_running << "  The Ionic Phase: " << std::setw(10) << std::fixed << std::setprecision(5)
-                             << polarization_ion[1] << std::endl;
-        GlobalV::ofs_running << " Electronic Phase: " << std::setw(10) << std::fixed << std::setprecision(5)
-                             << pdl_elec_tot << std::endl;
-        // GlobalV::ofs_running << " the electronic part polarization is P(ele) = " << rmod * pdl_elec_tot << "
-        // (e/Omega).bohr   in R2 direction" << std::endl;
-
-        // calculate total polarization,add electron part and ions part
-        double total_polarization = pdl_elec_tot + polarization_ion[1];
-
-        ModuleBase::Vector3<double> polarization_xyz = ucell.a2;
-        polarization_xyz.normalize();
-        polarization_xyz = total_polarization * polarization_xyz;
-
-        GlobalV::ofs_running << "\n"
-                             << "The calculated polarization direction is in R2 direction" << std::endl;
-        GlobalV::ofs_running << "\n"
-                             << " P = "
-                             << outFormat(unit1 * total_polarization, unit1 * modulus, unit1 * polarization_xyz)
-                             << "(e/Omega).bohr" << std::endl;
-        GlobalV::ofs_running << "\n"
-                             << " P = "
-                             << outFormat(unit2 * total_polarization, unit2 * modulus, unit2 * polarization_xyz)
-                             << "e/bohr^2" << std::endl;
-        GlobalV::ofs_running << "\n"
-                             << " P = "
-                             << outFormat(unit3 * total_polarization, unit3 * modulus, unit3 * polarization_xyz)
-                             << "C/m^2" << std::endl;
-        GlobalV::ofs_running << std::endl;
-
-        break;
-    }
-    case 3: {
-        direction = 3;
-        set_kpoints(kv, direction);
-        double pdl_elec_tot = 0.0;
-        int mod_elec_tot = 0;
-        Berry_Phase(ucell,occ_nbands, pdl_elec_tot, mod_elec_tot, npwx, psi_in, rhopw, wfcpw, kv);
-
-        const double rmod = ucell.a3.norm() * ucell.lat0;
-        const double unit1 = rmod;
-        const double unit2 = rmod / ucell.omega;
-        const double unit3 = (rmod / ucell.omega) * (1.60097e-19 / pow(5.29177e-11, 2));
-
-        GlobalV::ofs_running << " VALUES OF POLARIZATION" << std::endl;
-        GlobalV::ofs_running << std::endl;
-        GlobalV::ofs_running << "  The Ionic Phase: " << std::setw(10) << std::fixed << std::setprecision(5)
-                             << polarization_ion[2] << std::endl;
-        GlobalV::ofs_running << " Electronic Phase: " << std::setw(10) << std::fixed << std::setprecision(5)
-                             << pdl_elec_tot << std::endl;
-        // GlobalV::ofs_running << " the electronic part polarization is P(ele) = " << rmod * pdl_elec_tot << "
-        // (e/Omega).bohr   in R3 direction" << std::endl;
-
-        // calculate total polarization,add electron part and ions part
-        double total_polarization = pdl_elec_tot + polarization_ion[2];
-
-        ModuleBase::Vector3<double> polarization_xyz = ucell.a3;
-        polarization_xyz.normalize();
-        polarization_xyz = total_polarization * polarization_xyz;
-
-        GlobalV::ofs_running << "\n"
-                             << "The calculated polarization direction is in R3 direction" << std::endl;
-        GlobalV::ofs_running << "\n"
-                             << " P = "
-                             << outFormat(unit1 * total_polarization, unit1 * modulus, unit1 * polarization_xyz)
-                             << "(e/Omega).bohr" << std::endl;
-        GlobalV::ofs_running << "\n"
-                             << " P = "
-                             << outFormat(unit2 * total_polarization, unit2 * modulus, unit2 * polarization_xyz)
-                             << "e/bohr^2" << std::endl;
-        GlobalV::ofs_running << "\n"
-                             << " P = "
-                             << outFormat(unit3 * total_polarization, unit3 * modulus, unit3 * polarization_xyz)
-                             << "C/m^2" << std::endl;
-        GlobalV::ofs_running << std::endl;
-
-        break;
-    }
-    }
 
     return;
 }

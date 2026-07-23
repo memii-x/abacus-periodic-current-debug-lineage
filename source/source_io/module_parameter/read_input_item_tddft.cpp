@@ -485,6 +485,96 @@ void ReadInput::item_rt_tddft()
         this->add_item(item);
     }
     {
+        Input_Item item("td_logis_k");
+        item.annotation = "k of Logistic type electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "K of Logistic type electric field.";
+        item.default_value = "1.0";
+        item.unit = "1/fs";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.td_logis_k = longstring(item.str_values);
+        };
+        sync_string(input.td_logis_k);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_logis_t0");
+        item.annotation = "t0 of Logistic type electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "t0 of Logistic type electric field.";
+        item.default_value = "1.0";
+        item.unit = "";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+        para.input.td_logis_t0 = longstring(item.str_values);
+        };
+        sync_string(input.td_logis_t0);
+        this->add_item(item);    
+    }
+    {
+        Input_Item item("td_logis_amp");
+        item.annotation = "amplitude of Logistic type electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "amplitude of Logistic type electric field";
+        item.default_value = "1.0";
+        item.unit = "V/Angstrom";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+        para.input.td_logis_amp = longstring(item.str_values);
+        };
+        sync_string(input.td_logis_amp);
+        this->add_item(item);    
+    }
+    {
+        Input_Item item("td_error_k");
+        item.annotation = "k of Error type electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "k of Error type electric field.";
+        item.default_value = "1.0";
+        item.unit = "1/fs";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.td_error_k = longstring(item.str_values);
+        };
+        sync_string(input.td_error_k);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_error_t0");
+        item.annotation = "t0 of Error type electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "t0 of Error type electric field";
+        item.default_value = "1.0";
+        item.unit = "";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+        para.input.td_error_t0 = longstring(item.str_values);
+        };
+        sync_string(input.td_error_t0);
+        this->add_item(item);    
+    }
+    {
+        Input_Item item("td_error_amp");
+        item.annotation = "amplitude of Error type electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "amplitude of Error type electric field";
+        item.default_value = "1.0";
+        item.unit = "V/Angstrom";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+        para.input.td_error_amp = longstring(item.str_values);
+        };
+        sync_string(input.td_error_amp);
+        this->add_item(item);    
+    }
+    {
         Input_Item item("init_vecpot_file");
         item.annotation = "init vector potential through file or not";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";

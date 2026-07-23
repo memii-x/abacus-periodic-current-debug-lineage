@@ -254,7 +254,7 @@ void ModuleIO::cal_tmp_DM_k(const UnitCell& ucell,
                     //cal tddft phase for hybrid gauge
                     const int iat1 = tmp_ap_real.get_atom_i();
                     const int iat2 = tmp_ap_real.get_atom_j();
-                    ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat2, r_index);
+                    ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat1, r_index);
                     double& tmp_lat0 = ucell.lat0;
                     arg_td = TD_info::cart_At * dtau * tmp_lat0;
                 }
@@ -324,7 +324,7 @@ void ModuleIO::cal_tmp_DM_k(const UnitCell& ucell,
                         //cal tddft phase for mixing gauge
                         const int iat1 = tmp_ap_real.get_atom_i();
                         const int iat2 = tmp_ap_real.get_atom_j();
-                        ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat2, r_index);
+                        ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat1, r_index);
                         double& tmp_lat0 = ucell.lat0;
                         arg_td = TD_info::cart_At * dtau * tmp_lat0;
                     }
