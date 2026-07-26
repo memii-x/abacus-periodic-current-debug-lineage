@@ -4,12 +4,14 @@
 #include "source_base/module_container/ATen/kernels/blas.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 
 #ifdef __CUBLASMP
 #include "kernels/cuda/norm_psi_kernel.cuh"
 #endif
 
+#include <algorithm>
 #include <cassert>
 #include <complex>
 #include <iostream>
@@ -24,6 +26,106 @@ inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
     iblock = localindex / nblk;
     gIndex = (iblock * nprocs + myproc) * nblk + localindex % nblk;
     return gIndex;
+}
+
+PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
+                             const int nband,
+                             const int nlocal,
+                             const std::complex<double>* overlap,
+                             const std::complex<double>* psi_k)
+{
+    assert(pv->nloc_wfc > 0 && pv->nloc > 0);
+
+    std::complex<double>* overlap_psi = new std::complex<double>[pv->nloc_wfc];
+    ModuleBase::GlobalFunc::ZEROS(overlap_psi, pv->nloc_wfc);
+
+    // Use pv->nloc, as norm_psi does, so the allocation is always at least as
+    // large as the local desc_Eij block when nlocal >= nband.
+    std::complex<double>* metric = new std::complex<double>[pv->nloc];
+    ModuleBase::GlobalFunc::ZEROS(metric, pv->nloc);
+
+    ScalapackConnector::gemm('N',
+                             'N',
+                             nlocal,
+                             nband,
+                             nlocal,
+                             1.0,
+                             overlap,
+                             1,
+                             1,
+                             pv->desc,
+                             psi_k,
+                             1,
+                             1,
+                             pv->desc_wfc,
+                             0.0,
+                             overlap_psi,
+                             1,
+                             1,
+                             pv->desc_wfc);
+
+    ScalapackConnector::gemm('C',
+                             'N',
+                             nband,
+                             nband,
+                             nlocal,
+                             1.0,
+                             psi_k,
+                             1,
+                             1,
+                             pv->desc_wfc,
+                             overlap_psi,
+                             1,
+                             1,
+                             pv->desc_wfc,
+                             0.0,
+                             metric,
+                             1,
+                             1,
+                             pv->desc_Eij);
+
+    PsiMetric result;
+    double trace_real = 0.0;
+    double trace_imag = 0.0;
+    for (int j = 0; j < pv->ncol; ++j)
+    {
+        const int global_col = globalIndex(j, pv->nb, pv->dim1, pv->coord[1]);
+        if (global_col >= nband)
+        {
+            continue;
+        }
+        for (int i = 0; i < pv->nrow; ++i)
+        {
+            const int global_row = globalIndex(i, pv->nb, pv->dim0, pv->coord[0]);
+            if (global_row >= nband)
+            {
+                continue;
+            }
+            const std::complex<double> value = metric[j * pv->nrow + i];
+            if (global_row == global_col)
+            {
+                result.max_diag_deviation
+                    = std::max(result.max_diag_deviation, std::abs(value - std::complex<double>(1.0, 0.0)));
+                trace_real += value.real();
+                trace_imag += value.imag();
+            }
+            else
+            {
+                result.max_offdiag = std::max(result.max_offdiag, std::abs(value));
+            }
+        }
+    }
+
+    Parallel_Reduce::reduce_max(result.max_diag_deviation);
+    Parallel_Reduce::reduce_max(result.max_offdiag);
+    Parallel_Reduce::reduce_all(trace_real);
+    Parallel_Reduce::reduce_all(trace_imag);
+    result.trace_real_deviation = trace_real - nband;
+    result.trace_imag = trace_imag;
+
+    delete[] overlap_psi;
+    delete[] metric;
+    return result;
 }
 
 void norm_psi(const Parallel_Orbitals* pv,

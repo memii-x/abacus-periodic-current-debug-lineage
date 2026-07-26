@@ -15,6 +15,25 @@
 namespace module_rt
 {
 #ifdef __MPI
+struct PsiMetric
+{
+    double max_diag_deviation = 0.0;
+    double max_offdiag = 0.0;
+    double trace_real_deviation = 0.0;
+    double trace_imag = 0.0;
+};
+
+/**
+ * @brief Measure C^\dagger S C without modifying the wave function.
+ *
+ * The returned values are reduced over all MPI ranks for one k point.
+ */
+PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
+                             const int nband,
+                             const int nlocal,
+                             const std::complex<double>* overlap,
+                             const std::complex<double>* psi_k);
+
 /**
  *  @brief normalize the wave function
  *
