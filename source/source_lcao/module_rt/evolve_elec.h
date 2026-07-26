@@ -11,6 +11,7 @@
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/module_rt/gather_mat.h" // MPI gathering and distributing functions
 #include "source_lcao/module_rt/kernels/cublasmp_context.h"
+#include "source_lcao/module_rt/norm_psi.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_psi/psi.h"
 
@@ -143,25 +144,25 @@ class Evolve_elec
     ~Evolve_elec();
 
   private:
-    static void solve_psi(const int& istep,
-                          const int nband,
-                          const int nlocal,
-                          const int& nks,
-                          hamilt::Hamilt<std::complex<double>>* phm,
-                          Parallel_Orbitals& para_orb,
-                          psi::Psi<std::complex<double>>* psi,
-                          psi::Psi<std::complex<double>>* psi_laststep,
-                          ct::Tensor& Hk_laststep,
-                          ct::Tensor& Sk_laststep,
-                          ModuleBase::matrix& ekb,
-                          std::ofstream& ofs_running,
-                          const int propagator,
-                          const bool use_tensor,
-                          const bool use_lapack,
-                          module_rt::TD_MovingGauge* td_mg,
-                          const UnitCell* ucell,
-                          const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                          const bool use_td_moving_gauge);
+    static LowdinStats solve_psi(const int& istep,
+                                 const int nband,
+                                 const int nlocal,
+                                 const int& nks,
+                                 hamilt::Hamilt<std::complex<double>>* phm,
+                                 Parallel_Orbitals& para_orb,
+                                 psi::Psi<std::complex<double>>* psi,
+                                 psi::Psi<std::complex<double>>* psi_laststep,
+                                 ct::Tensor& Hk_laststep,
+                                 ct::Tensor& Sk_laststep,
+                                 ModuleBase::matrix& ekb,
+                                 std::ofstream& ofs_running,
+                                 const int propagator,
+                                 const bool use_tensor,
+                                 const bool use_lapack,
+                                 module_rt::TD_MovingGauge* td_mg,
+                                 const UnitCell* ucell,
+                                 const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                                 const bool use_td_moving_gauge);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     static ct::DeviceType ct_device_type;

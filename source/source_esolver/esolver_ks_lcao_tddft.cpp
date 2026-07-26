@@ -277,6 +277,36 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                                           const int iter,
                                                           const double ethr)
 {
+    module_rt::LowdinStats lowdin_stats;
+
+    const auto merge_lowdin_stats = [](module_rt::LowdinStats& aggregate,
+                                       const module_rt::LowdinStats& current,
+                                       const int ik) {
+        if (!current.valid)
+        {
+            return;
+        }
+        if (!aggregate.valid || current.pre_max_offdiag > aggregate.pre_max_offdiag)
+        {
+            aggregate.worst_k = ik;
+        }
+        aggregate.valid = true;
+        aggregate.pre_max_diag_deviation
+            = std::max(aggregate.pre_max_diag_deviation, current.pre_max_diag_deviation);
+        aggregate.pre_max_offdiag
+            = std::max(aggregate.pre_max_offdiag, current.pre_max_offdiag);
+        aggregate.post_max_diag_deviation
+            = std::max(aggregate.post_max_diag_deviation, current.post_max_diag_deviation);
+        aggregate.post_max_offdiag
+            = std::max(aggregate.post_max_offdiag, current.post_max_offdiag);
+        aggregate.lambda_min = std::min(aggregate.lambda_min, current.lambda_min);
+        aggregate.lambda_max = std::max(aggregate.lambda_max, current.lambda_max);
+        aggregate.max_transform_deviation
+            = std::max(aggregate.max_transform_deviation,
+                       current.max_transform_deviation);
+        aggregate.elapsed_seconds += current.elapsed_seconds;
+    };
+
     // Update the moving spatial gauge
     if (use_td_moving_gauge)
     {
@@ -289,7 +319,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
     {
         if (istep >= TD_info::estep_shift + 1)
         {
-            module_rt::Evolve_elec<Device>::solve_psi(
+            lowdin_stats = module_rt::Evolve_elec<Device>::solve_psi(
                 istep,
                 PARAM.inp.nbands,
                 PARAM.globalv.nlocal,
@@ -314,25 +344,26 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
     }
     else if (istep >= 1)
     {
-        module_rt::Evolve_elec<Device>::solve_psi(istep,
-                                                  PARAM.inp.nbands,
-                                                  PARAM.globalv.nlocal,
-                                                  this->kv.get_nks(),
-                                                  static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt),
-                                                  this->pv,
-                                                  this->psi,
-                                                  this->psi_laststep,
-                                                  this->Hk_laststep,
-                                                  this->Sk_laststep,
-                                                  this->pelec->ekb,
-                                                  GlobalV::ofs_running,
-                                                  PARAM.inp.propagator,
-                                                  use_tensor,
-                                                  use_lapack,
-                                                  this->td_mg_,
-                                                  &ucell,
-                                                  this->kv.kvec_d,
-                                                  use_td_moving_gauge);
+        lowdin_stats = module_rt::Evolve_elec<Device>::solve_psi(
+            istep,
+            PARAM.inp.nbands,
+            PARAM.globalv.nlocal,
+            this->kv.get_nks(),
+            static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt),
+            this->pv,
+            this->psi,
+            this->psi_laststep,
+            this->Hk_laststep,
+            this->Sk_laststep,
+            this->pelec->ekb,
+            GlobalV::ofs_running,
+            PARAM.inp.propagator,
+            use_tensor,
+            use_lapack,
+            this->td_mg_,
+            &ucell,
+            this->kv.kvec_d,
+            use_td_moving_gauge);
         this->weight_dm_rho(ucell);
     }
     else
@@ -351,7 +382,70 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                    this->chr,
                                    PARAM.inp.nspin,
                                    skip_charge);
+
+            // The ground-state eigensolver should already produce an
+            // S-orthonormal subspace. Apply the same full-band projector here
+            // nevertheless, so every density build (including the first SCF
+            // cycle) obeys exactly the same M=I invariant as RT propagation.
+            if (!use_tensor)
+            {
+#ifdef __MPI
+                for (int ik = 0; ik < this->kv.get_nks(); ++ik)
+                {
+                    this->psi->fix_k(ik);
+                    this->p_hamilt->updateHk(ik);
+                    hamilt::MatrixBlock<std::complex<double>> h_mat;
+                    hamilt::MatrixBlock<std::complex<double>> s_mat;
+                    static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt)
+                        ->matrix(h_mat, s_mat);
+                    const module_rt::LowdinStats k_stats
+                        = module_rt::norm_psi(&this->pv,
+                                              PARAM.inp.nbands,
+                                              PARAM.globalv.nlocal,
+                                              s_mat.p,
+                                              this->psi->get_pointer(),
+                                              GlobalV::ofs_running,
+                                              0);
+                    merge_lowdin_stats(lowdin_stats, k_stats, ik);
+                }
+                this->weight_dm_rho(ucell);
+#endif
+            }
         }
+    }
+
+    if (lowdin_stats.valid && GlobalV::MY_RANK == 0)
+    {
+        const std::string filename
+            = PARAM.globalv.global_out_dir + "lowdin_orthonormalization.txt";
+        std::ofstream fout(filename, std::ios::app);
+        if (!fout)
+        {
+            ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::hamilt2rho_single",
+                                     "cannot open lowdin_orthonormalization.txt");
+        }
+        fout << std::setprecision(16) << std::scientific;
+        if (fout.tellp() == std::streampos(0))
+        {
+            fout << "# step scf_iter worst_pre_offdiag_k"
+                 << " pre_max_diag_deviation pre_max_offdiag"
+                 << " post_max_diag_deviation post_max_offdiag"
+                 << " lambda_min lambda_max max_transform_deviation"
+                 << " elapsed_seconds"
+                 << std::endl;
+        }
+        fout << istep + 1
+             << " " << iter
+             << " " << lowdin_stats.worst_k
+             << " " << lowdin_stats.pre_max_diag_deviation
+             << " " << lowdin_stats.pre_max_offdiag
+             << " " << lowdin_stats.post_max_diag_deviation
+             << " " << lowdin_stats.post_max_offdiag
+             << " " << lowdin_stats.lambda_min
+             << " " << lowdin_stats.lambda_max
+             << " " << lowdin_stats.max_transform_deviation
+             << " " << lowdin_stats.elapsed_seconds
+             << std::endl;
     }
 
     // Symmetrize the charge density only for ground state
