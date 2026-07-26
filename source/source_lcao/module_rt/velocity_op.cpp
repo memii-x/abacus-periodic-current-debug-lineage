@@ -19,6 +19,7 @@ Velocity_op<TR>::Velocity_op(const UnitCell* ucell_in,
                       const TwoCenterIntegrator* intor)
     : ucell(ucell_in), paraV(paraV) , orb_(orb), intor_(intor)
 {   
+    this->output_components = PARAM.inp.out_current_components;
     // for length gauge, the A(t) = 0 for all the time.
     this->cart_At = ModuleBase::Vector3<double>(0,0,0);
     this->initialize_grad_term(GridD_in, paraV);
@@ -30,6 +31,10 @@ Velocity_op<TR>::~Velocity_op()
     for (int dir=0;dir<3;dir++)
     {
         delete this->current_term[dir];
+        for (auto& component : this->current_component_term)
+        {
+            delete component[dir];
+        }
     }
 }
 //allocate space for current_term
@@ -48,6 +53,15 @@ void Velocity_op<TR>::initialize_vcomm_r(const Grid_Driver* GridD, const Paralle
     {
         if (this->current_term[dir] == nullptr)
         this->current_term[dir] = new hamilt::HContainer<std::complex<double>>(paraV);
+        if (this->output_components)
+        {
+            auto& component
+                = this->current_component_term[static_cast<int>(CurrentOperatorComponent::NonlocalCommutator)][dir];
+            if (component == nullptr)
+            {
+                component = new hamilt::HContainer<std::complex<double>>(paraV);
+            }
+        }
     }
     this->adjs_vcommr.clear();
     this->adjs_vcommr.reserve(this->ucell->nat);
@@ -103,6 +117,12 @@ void Velocity_op<TR>::initialize_vcomm_r(const Grid_Driver* GridD, const Paralle
                 for (int dir=0;dir<3;dir++)
                 {
                     this->current_term[dir]->insert_pair(tmp);
+                    if (this->output_components)
+                    {
+                        this->current_component_term
+                            [static_cast<int>(CurrentOperatorComponent::NonlocalCommutator)][dir]
+                                ->insert_pair(tmp);
+                    }
                 }
             }
         }
@@ -111,6 +131,11 @@ void Velocity_op<TR>::initialize_vcomm_r(const Grid_Driver* GridD, const Paralle
     for (int dir=0;dir<3;dir++)
     {
         this->current_term[dir]->allocate(nullptr, true);
+        if (this->output_components)
+        {
+            this->current_component_term[static_cast<int>(CurrentOperatorComponent::NonlocalCommutator)][dir]
+                ->allocate(nullptr, true);
+        }
     }
     ModuleBase::timer::end("Velocity_op", "initialize_vcomm_r");
 }
@@ -123,6 +148,15 @@ void Velocity_op<TR>::initialize_grad_term(const Grid_Driver* GridD, const Paral
     {
         if (this->current_term[dir] == nullptr)
         this->current_term[dir] = new hamilt::HContainer<std::complex<double>>(paraV);
+        if (this->output_components)
+        {
+            auto& component
+                = this->current_component_term[static_cast<int>(CurrentOperatorComponent::Gradient)][dir];
+            if (component == nullptr)
+            {
+                component = new hamilt::HContainer<std::complex<double>>(paraV);
+            }
+        }
     }
     this->adjs_grad.clear();
     this->adjs_grad.reserve(this->ucell->nat);
@@ -166,6 +200,11 @@ void Velocity_op<TR>::initialize_grad_term(const Grid_Driver* GridD, const Paral
             for (int dir=0;dir<3;dir++)
             {
                 this->current_term[dir]->insert_pair(tmp);
+                if (this->output_components)
+                {
+                    this->current_component_term[static_cast<int>(CurrentOperatorComponent::Gradient)][dir]
+                        ->insert_pair(tmp);
+                }
             }
         }
     }
@@ -173,6 +212,11 @@ void Velocity_op<TR>::initialize_grad_term(const Grid_Driver* GridD, const Paral
     for (int dir=0;dir<3;dir++)
     {
         this->current_term[dir]->allocate(nullptr, true);
+        if (this->output_components)
+        {
+            this->current_component_term[static_cast<int>(CurrentOperatorComponent::Gradient)][dir]
+                ->allocate(nullptr, true);
+        }
     }
 
     ModuleBase::timer::end("Velocity_op", "initialize_grad_term");
@@ -293,12 +337,24 @@ void Velocity_op<TR>::calculate_vcomm_r()
                                                     R_index2[1] - R_index1[1],
                                                     R_index2[2] - R_index1[2]);
                     std::complex<double>* tmp_c[3] = {nullptr, nullptr, nullptr};
+                    std::complex<double>* tmp_component[3] = {nullptr, nullptr, nullptr};
                     for (int i = 0; i < 3; i++)
                     {
                         hamilt::BaseMatrix<std::complex<double>>* matrix_ptr = this->current_term[i]->find_matrix(iat1, iat2, R_vector[0], R_vector[1], R_vector[2]);
                         if (matrix_ptr != nullptr)
                         {
                             tmp_c[i] = matrix_ptr->get_pointer();
+                        }
+                        if (this->output_components)
+                        {
+                            hamilt::BaseMatrix<std::complex<double>>* component_ptr
+                                = this->current_component_term
+                                      [static_cast<int>(CurrentOperatorComponent::NonlocalCommutator)][i]
+                                          ->find_matrix(iat1, iat2, R_vector[0], R_vector[1], R_vector[2]);
+                            if (component_ptr != nullptr)
+                            {
+                                tmp_component[i] = component_ptr->get_pointer();
+                            }
                         }
                     }
                     // if not found , skip this pair of atoms
@@ -310,7 +366,8 @@ void Velocity_op<TR>::calculate_vcomm_r()
                                             paraV,
                                             nlm_tot[ad1],
                                             nlm_tot[ad2],
-                                            tmp_c);
+                                            tmp_c,
+                                            this->output_components ? tmp_component : nullptr);
                     }
                 }
             }
@@ -328,7 +385,8 @@ void Velocity_op<TR>::cal_vcomm_r_IJR(
     const Parallel_Orbitals* paraV,
     const std::vector<std::unordered_map<int, std::vector<double>>>& nlm1_all,
     const std::vector<std::unordered_map<int, std::vector<double>>>& nlm2_all,
-    std::complex<double>** current_mat_p)
+    std::complex<double>** current_mat_p,
+    std::complex<double>** component_mat_p)
 {
     // npol is the number of polarizations,
     // 1 for non-magnetic (one Hamiltonian matrix only has spin-up or spin-down),
@@ -391,17 +449,30 @@ void Velocity_op<TR>::cal_vcomm_r_IJR(
                         nlm_r_tmp += tmp;
                     }
                     // -i[r,Vnl], 2.0 due to the unit transformation
-                    current_mat_p[dir][step_trace[is]] -= imag_unit * nlm_r_tmp / 2.0;
+                    const std::complex<double> increment = -imag_unit * nlm_r_tmp / 2.0;
+                    current_mat_p[dir][step_trace[is]] += increment;
+                    if (component_mat_p != nullptr)
+                    {
+                        component_mat_p[dir][step_trace[is]] += increment;
+                    }
                 }
             }
             for (int dir = 0; dir < 3; dir++)
             {
                 current_mat_p[dir] += npol;
+                if (component_mat_p != nullptr)
+                {
+                    component_mat_p[dir] += npol;
+                }
             }
         }
         for (int dir = 0; dir < 3; dir++)
         {
             current_mat_p[dir] += (npol - 1) * col_indexes.size();
+            if (component_mat_p != nullptr)
+            {
+                component_mat_p[dir] += (npol - 1) * col_indexes.size();
+            }
         }
     }
 }
@@ -434,6 +505,7 @@ void Velocity_op<TR>::calculate_grad_term()
             ModuleBase::Vector3<double> dtau = this->ucell->cal_dtau(iat1, iat2, R_index2);
 
             std::complex<double>* tmp_c[3] = {nullptr, nullptr, nullptr};
+            std::complex<double>* tmp_component[3] = {nullptr, nullptr, nullptr};
             for (int i = 0; i < 3; i++)
             {
                 hamilt::BaseMatrix<std::complex<double>>* matrix_ptr = this->current_term[i]->find_matrix(iat1, iat2, R_index2);
@@ -441,10 +513,25 @@ void Velocity_op<TR>::calculate_grad_term()
                 {
                     tmp_c[i] = matrix_ptr->get_pointer();
                 }
+                if (this->output_components)
+                {
+                    hamilt::BaseMatrix<std::complex<double>>* component_ptr
+                        = this->current_component_term[static_cast<int>(CurrentOperatorComponent::Gradient)][i]
+                              ->find_matrix(iat1, iat2, R_index2);
+                    if (component_ptr != nullptr)
+                    {
+                        tmp_component[i] = component_ptr->get_pointer();
+                    }
+                }
             }
             if (tmp_c[0] != nullptr)
             {
-                this->cal_grad_IJR(iat1, iat2, paraV, dtau, tmp_c);
+                this->cal_grad_IJR(iat1,
+                                   iat2,
+                                   paraV,
+                                   dtau,
+                                   tmp_c,
+                                   this->output_components ? tmp_component : nullptr);
             }
             else
             {
@@ -459,7 +546,8 @@ void Velocity_op<TR>::cal_grad_IJR(const int& iat1,
                               const int& iat2,
                               const Parallel_Orbitals* paraV,
                               const ModuleBase::Vector3<double>& dtau,
-                              std::complex<double>** current_mat_p)
+                              std::complex<double>** current_mat_p,
+                              std::complex<double>** component_mat_p)
 {
     // ---------------------------------------------
     // get info of orbitals of atom1 and atom2 from ucell
@@ -524,14 +612,27 @@ void Velocity_op<TR>::cal_grad_IJR(const int& iat1,
                 {
                     // part of Momentum operator, -i∇r,used to calculate the current
                     // here is actually i∇R
-                    current_mat_p[dir][ipol * step_trace] += std::complex<double>(0, grad_overlap[dir]);
+                    const std::complex<double> increment(0, grad_overlap[dir]);
+                    current_mat_p[dir][ipol * step_trace] += increment;
+                    if (component_mat_p != nullptr)
+                    {
+                        component_mat_p[dir][ipol * step_trace] += increment;
+                    }
                 }
                 current_mat_p[dir] += npol;
+                if (component_mat_p != nullptr)
+                {
+                    component_mat_p[dir] += npol;
+                }
             }
         }
         for (int dir = 0; dir < 3; dir++)
         {
             current_mat_p[dir] += (npol - 1) * col_indexes.size();
+            if (component_mat_p != nullptr)
+            {
+                component_mat_p[dir] += (npol - 1) * col_indexes.size();
+            }
         }   
     }
 }

@@ -3485,6 +3485,17 @@ parameters:
     default_value: "False"
     unit: ""
     availability: ""
+  - name: out_current_components
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: Boolean
+    description: |
+      Write the physical-operator ledger for total current1 to current_tot_components.txt.
+      The first version separates the gradient and nonlocal-pseudopotential commutator terms,
+      with R=0 and R!=0 buckets, and reports the reconstructed-current residual.
+      It requires out_current=1, out_current_k=False, nspin=1, and a non-VG TD gauge.
+    default_value: "False"
+    unit: ""
+    availability: ""
   - name: out_efield
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: Boolean

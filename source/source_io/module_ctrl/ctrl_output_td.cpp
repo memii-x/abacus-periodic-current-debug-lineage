@@ -46,7 +46,18 @@ void ctrl_output_td(const UnitCell& ucell,
         }
         else
         {
-            ModuleIO::write_current<TR>(ucell, istep, psi, pelec, kv, intor, pv, orb, velocity_mat, td_p, RA);
+            ModuleIO::write_current<TR>(ucell,
+                                        istep,
+                                        psi,
+                                        pelec,
+                                        kv,
+                                        intor,
+                                        pv,
+                                        orb,
+                                        velocity_mat,
+                                        td_p,
+                                        RA,
+                                        PARAM.inp.out_current_components);
         }
     }
     else if(TD_info::out_current==2)

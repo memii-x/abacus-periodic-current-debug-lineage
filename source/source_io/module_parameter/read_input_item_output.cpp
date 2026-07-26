@@ -1507,6 +1507,41 @@ In molecular dynamics calculations, the output frequency is controlled by out_fr
         this->add_item(item);
     }
     {
+        Input_Item item("out_current_components");
+        item.annotation = "output total-current components for diagnostics";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Boolean";
+        item.description = R"(* True: For total current output (out_current=1 and out_current_k=False), write R=0 and R!=0 current components, their reconstructed total, and its residual from current_tot.txt to current_tot_components.txt.
+* False: Do not write the current-component ledger.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.availability = "";
+        read_sync_bool(input.out_current_components);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_current_components && para.input.out_current != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_current_components currently requires out_current = 1");
+            }
+            if (para.input.out_current_components && para.input.out_current_k)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_current_components currently requires out_current_k = false");
+            }
+            if (para.input.out_current_components && para.input.nspin != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_current_components currently supports only nspin = 1");
+            }
+            if (para.input.out_current_components && para.input.td_stype == 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_current_components is not implemented for velocity gauge");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("out_efield");
         item.annotation = "output dipole or not";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";

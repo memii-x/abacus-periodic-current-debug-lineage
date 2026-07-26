@@ -1,4 +1,10 @@
 #include "td_current_io.h"
+#include "current_component_ledger.h"
+
+#include <array>
+#include <fstream>
+#include <iomanip>
+#include <string>
 
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
@@ -13,6 +19,71 @@
 #include "source_io/module_parameter/parameter.h"
 
 #ifdef __LCAO
+namespace ModuleIO
+{
+namespace
+{
+void write_current1_operator_ledger(const std::string& filename,
+                                    const int istep,
+                                    const CurrentComponentLedger::CurrentVector& grad_r0,
+                                    const CurrentComponentLedger::CurrentVector& grad_rnonzero,
+                                    const CurrentComponentLedger::CurrentVector& vnl_r0,
+                                    const CurrentComponentLedger::CurrentVector& vnl_rnonzero,
+                                    const CurrentComponentLedger::CurrentVector& total,
+                                    const double omega)
+{
+    const CurrentComponentLedger::CurrentVector grad_total
+        = CurrentComponentLedger::sum({grad_r0, grad_rnonzero});
+    const CurrentComponentLedger::CurrentVector vnl_total
+        = CurrentComponentLedger::sum({vnl_r0, vnl_rnonzero});
+    const CurrentComponentLedger::CurrentVector reconstructed
+        = CurrentComponentLedger::sum({grad_total, vnl_total});
+    const CurrentComponentLedger::CurrentVector residual
+        = CurrentComponentLedger::difference(reconstructed, total);
+
+    std::ofstream fout(filename, std::ios::app);
+    if (!fout)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::write_current1_operator_ledger",
+                                 "cannot open current_tot_components.txt");
+    }
+    fout << std::setprecision(16) << std::scientific;
+    if (fout.tellp() == std::streampos(0))
+    {
+        fout << "# step"
+             << " grad_R0_x grad_R0_y grad_R0_z"
+             << " grad_Rnonzero_x grad_Rnonzero_y grad_Rnonzero_z"
+             << " vnl_comm_R0_x vnl_comm_R0_y vnl_comm_R0_z"
+             << " vnl_comm_Rnonzero_x vnl_comm_Rnonzero_y vnl_comm_Rnonzero_z"
+             << " grad_total_x grad_total_y grad_total_z"
+             << " vnl_comm_total_x vnl_comm_total_y vnl_comm_total_z"
+             << " reconstructed_x reconstructed_y reconstructed_z"
+             << " total_x total_y total_z residual_x residual_y residual_z"
+             << std::endl;
+    }
+    fout << istep;
+    const std::vector<CurrentComponentLedger::CurrentVector> output_vectors
+        = {grad_r0,
+           grad_rnonzero,
+           vnl_r0,
+           vnl_rnonzero,
+           grad_total,
+           vnl_total,
+           reconstructed,
+           total,
+           residual};
+    for (const CurrentComponentLedger::CurrentVector& component : output_vectors)
+    {
+        for (int direction = 0; direction < 3; ++direction)
+        {
+            fout << " " << component[direction] / omega;
+        }
+    }
+    fout << std::endl;
+}
+} // namespace
+} // namespace ModuleIO
+
 template <typename TR>
 void ModuleIO::write_current(const UnitCell& ucell,
                              const int istep,
@@ -24,7 +95,8 @@ void ModuleIO::write_current(const UnitCell& ucell,
                              const LCAO_Orbitals& orb,
                              const Velocity_op<TR>* cal_current,
                              TD_info* td_p,
-                             Record_adj& ra)
+                             Record_adj& ra,
+                             const bool output_components)
 {
 
     ModuleBase::TITLE("ModuleIO", "write_current");
@@ -48,7 +120,35 @@ void ModuleIO::write_current(const UnitCell& ucell,
             current_term[dir] = TD_info::td_vel_op->get_current_term_pointer(dir);
         }
     }
-    double omega=ucell.omega;
+    std::array<std::array<hamilt::HContainer<std::complex<double>>*, 3>, 2>
+        current_component_term = {};
+    if (output_components)
+    {
+        if (cal_current == nullptr || !cal_current->has_current_components())
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::write_current",
+                                     "current1 operator components were not initialized");
+        }
+        using OperatorComponent = typename Velocity_op<TR>::CurrentOperatorComponent;
+        for (int direction = 0; direction < 3; ++direction)
+        {
+            current_component_term[0][direction]
+                = cal_current->get_current_component_pointer(OperatorComponent::Gradient,
+                                                             direction);
+            current_component_term[1][direction]
+                = cal_current->get_current_component_pointer(
+                    OperatorComponent::NonlocalCommutator,
+                    direction);
+            if (current_component_term[0][direction] == nullptr
+                || current_component_term[1][direction] == nullptr)
+            {
+                ModuleBase::WARNING_QUIT("ModuleIO::write_current",
+                                         "current1 operator component container is null");
+            }
+        }
+    }
+    const double omega = ucell.omega;
+    const std::string& output_dir = PARAM.globalv.global_out_dir;
     // construct a DensityMatrix object
     // Since the function cal_dm_psi do not suport DMR in complex type, I replace it with two DMR in double type. Should
     // be refactored in the future.
@@ -73,13 +173,17 @@ void ModuleIO::write_current(const UnitCell& ucell,
     //DM_imag.sum_DMR_spin();
 
     double current_total[3] = {0.0, 0.0, 0.0};
+    std::array<CurrentComponentLedger::CurrentVector, 4> current_components = {};
 #ifdef _OPENMP
 #pragma omp parallel
     {
         double local_current[3] = {0.0, 0.0, 0.0};
+        std::array<CurrentComponentLedger::CurrentVector, 4> local_components = {};
 #else
         // ModuleBase::matrix& local_soverlap = soverlap;
         double* local_current = current_total;
+        std::array<CurrentComponentLedger::CurrentVector, 4>& local_components
+            = current_components;
 #endif
         ModuleBase::Vector3<double> tau1, dtau, tau2;
 
@@ -119,6 +223,20 @@ void ModuleIO::write_current(const UnitCell& ucell,
                     = current_term[1]->find_matrix(iat1, iat2, Rx, Ry, Rz);
                 hamilt::BaseMatrix<std::complex<double>>* tmp_m_rvz
                     = current_term[2]->find_matrix(iat1, iat2, Rx, Ry, Rz);
+                std::array<std::array<hamilt::BaseMatrix<std::complex<double>>*, 3>, 2>
+                    component_matrices = {};
+                if (output_components)
+                {
+                    for (int component = 0; component < 2; ++component)
+                    {
+                        for (int direction = 0; direction < 3; ++direction)
+                        {
+                            component_matrices[component][direction]
+                                = current_component_term[component][direction]
+                                      ->find_matrix(iat1, iat2, Rx, Ry, Rz);
+                        }
+                    }
+                }
                 if (tmp_matrix == nullptr)
                 {
                     continue;
@@ -145,9 +263,42 @@ void ModuleIO::write_current(const UnitCell& ucell,
                         //std::cout<<"mu: "<< mu <<" nu: "<< nu << std::endl;
                         // std::cout<<"dm2d1_real: "<< dm2d1_real << " dm2d1_imag: "<< dm2d1_imag << std::endl;
                         //std::cout<<"rvz: "<< rvz.real() << " " << rvz.imag() << std::endl;
-                        local_current[0] -= dm2d1.real() * rvx.real() - dm2d1.imag() * rvx.imag();    
-                        local_current[1] -= dm2d1.real() * rvy.real() - dm2d1.imag() * rvy.imag();
-                        local_current[2] -= dm2d1.real() * rvz.real() - dm2d1.imag() * rvz.imag();
+                        const double current_x
+                            = dm2d1.real() * rvx.real() - dm2d1.imag() * rvx.imag();
+                        const double current_y
+                            = dm2d1.real() * rvy.real() - dm2d1.imag() * rvy.imag();
+                        const double current_z
+                            = dm2d1.real() * rvz.real() - dm2d1.imag() * rvz.imag();
+                        local_current[0] -= current_x;
+                        local_current[1] -= current_y;
+                        local_current[2] -= current_z;
+                        if (output_components)
+                        {
+                            const int cell_bucket
+                                = CurrentComponentLedger::is_origin_cell(Rx, Ry, Rz) ? 0 : 1;
+                            for (int component = 0; component < 2; ++component)
+                            {
+                                CurrentComponentLedger::CurrentVector& component_bucket
+                                    = local_components[component * 2 + cell_bucket];
+                                for (int direction = 0; direction < 3; ++direction)
+                                {
+                                    const hamilt::BaseMatrix<std::complex<double>>*
+                                        component_matrix
+                                        = component_matrices[component][direction];
+                                    if (component_matrix != nullptr)
+                                    {
+                                        const std::complex<double> matrix_value
+                                            = component_matrix->get_value(mu, nu);
+                                        const double component_current
+                                            = dm2d1.real() * matrix_value.real()
+                                              - dm2d1.imag() * matrix_value.imag();
+                                        CurrentComponentLedger::add(component_bucket,
+                                                                    direction,
+                                                                    -component_current);
+                                    }
+                                }
+                            }
+                        }
                     } // end kk
                 } // end jj
             } // end cb
@@ -159,14 +310,33 @@ void ModuleIO::write_current(const UnitCell& ucell,
             {
                 current_total[i] += local_current[i];
             }
+            if (output_components)
+            {
+                for (int component_bucket = 0; component_bucket < 4;
+                     ++component_bucket)
+                {
+                    for (int direction = 0; direction < 3; ++direction)
+                    {
+                        current_components[component_bucket][direction]
+                            += local_components[component_bucket][direction];
+                    }
+                }
+            }
         }
     }
 #endif
     Parallel_Reduce::reduce_all(current_total, 3);
+    if (output_components)
+    {
+        for (CurrentComponentLedger::CurrentVector& component_bucket : current_components)
+        {
+            Parallel_Reduce::reduce_all(component_bucket.data(), 3);
+        }
+    }
     // write end
     if (GlobalV::MY_RANK == 0)
     {
-        std::string filename = PARAM.globalv.global_out_dir + "current_tot.txt";
+        std::string filename = output_dir + "current_tot.txt";
         std::ofstream fout;
         fout.open(filename, std::ios::app);
         fout << std::setprecision(16);
@@ -175,6 +345,19 @@ void ModuleIO::write_current(const UnitCell& ucell,
              << " " << current_total[1]/omega 
              << " " << current_total[2]/omega << std::endl;
         fout.close();
+        if (output_components)
+        {
+            const CurrentComponentLedger::CurrentVector total
+                = {{current_total[0], current_total[1], current_total[2]}};
+            write_current1_operator_ledger(output_dir + "current_tot_components.txt",
+                                           istep + 1,
+                                           current_components[0],
+                                           current_components[1],
+                                           current_components[2],
+                                           current_components[3],
+                                           total,
+                                           omega);
+        }
     }
 
     ModuleBase::timer::end("ModuleIO", "write_current");
@@ -414,7 +597,8 @@ void ModuleIO::write_current<double>(const UnitCell& ucell,
                 const LCAO_Orbitals& orb,
                 const Velocity_op<double>* cal_current,
                 TD_info* td_p,
-                Record_adj& ra);
+                Record_adj& ra,
+                const bool output_components);
 template 
 void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucell,
                 const int istep,
@@ -426,6 +610,6 @@ void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucell,
                 const LCAO_Orbitals& orb,
                 const Velocity_op<std::complex<double>>* cal_current,
                 TD_info* td_p,
-                Record_adj& ra);
+                Record_adj& ra,
+                const bool output_components);
 #endif //__LCAO
-
