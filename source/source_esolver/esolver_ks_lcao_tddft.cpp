@@ -16,6 +16,7 @@
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/norm_psi.h"
 #include "source_lcao/rho_tau_lcao.h"
+#include "source_base/constants.h"
 #ifdef __EXX
 #include "source_lcao/module_ri/Exx_LRI_interface.h"
 #endif
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <vector>
 
 namespace ModuleESolver
 {
@@ -569,6 +571,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 #ifdef __MPI
         int worst_diag_k = -1;
         int worst_offdiag_k = -1;
+        int worst_initial_occ_oo_k = -1;
+        int worst_initial_occ_ou_k = -1;
+        int worst_zero_weight_uu_k = -1;
         int worst_trace_real_k = -1;
         int worst_trace_imag_k = -1;
         module_rt::PsiMetric endpoint_metric;
@@ -581,12 +586,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
             hamilt::MatrixBlock<std::complex<double>> s_mat;
             static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt)->matrix(h_mat, s_mat);
 
+            // RT-TDDFT retains the initial orbital occupation weights. Physical
+            // excitation is carried by the evolved orbitals, not by reassigned
+            // wg values, so this mask labels the fixed initial-occupation
+            // sectors throughout the trajectory.
+            std::vector<bool> initial_occupied(PARAM.inp.nbands, false);
+            for (int ib = 0; ib < PARAM.inp.nbands; ++ib)
+            {
+                initial_occupied[ib] = this->pelec->wg(ik, ib) > ModuleBase::threshold_wg;
+            }
+
             const module_rt::PsiMetric k_metric
                 = module_rt::measure_psi_metric(&this->pv,
                                                 PARAM.inp.nbands,
                                                 PARAM.globalv.nlocal,
                                                 s_mat.p,
-                                                this->psi->get_pointer());
+                                                this->psi->get_pointer(),
+                                                initial_occupied);
             if (k_metric.max_diag_deviation > endpoint_metric.max_diag_deviation)
             {
                 endpoint_metric.max_diag_deviation = k_metric.max_diag_deviation;
@@ -596,6 +612,27 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
             {
                 endpoint_metric.max_offdiag = k_metric.max_offdiag;
                 worst_offdiag_k = ik;
+            }
+            if (k_metric.max_offdiag_initial_occ_oo
+                > endpoint_metric.max_offdiag_initial_occ_oo)
+            {
+                endpoint_metric.max_offdiag_initial_occ_oo
+                    = k_metric.max_offdiag_initial_occ_oo;
+                worst_initial_occ_oo_k = ik;
+            }
+            if (k_metric.max_offdiag_initial_occ_ou
+                > endpoint_metric.max_offdiag_initial_occ_ou)
+            {
+                endpoint_metric.max_offdiag_initial_occ_ou
+                    = k_metric.max_offdiag_initial_occ_ou;
+                worst_initial_occ_ou_k = ik;
+            }
+            if (k_metric.max_offdiag_zero_weight_uu
+                > endpoint_metric.max_offdiag_zero_weight_uu)
+            {
+                endpoint_metric.max_offdiag_zero_weight_uu
+                    = k_metric.max_offdiag_zero_weight_uu;
+                worst_zero_weight_uu_k = ik;
             }
             if (std::abs(k_metric.trace_real_deviation)
                 > std::abs(endpoint_metric.trace_real_deviation))
@@ -626,13 +663,24 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                      << " worst_diag_k max_diag_deviation"
                      << " worst_offdiag_k max_offdiag"
                      << " worst_trace_real_k trace_real_deviation"
-                     << " worst_trace_imag_k trace_imag" << std::endl;
+                     << " worst_trace_imag_k trace_imag"
+                     << " worst_initial_occ_oo_k max_offdiag_initial_occ_oo"
+                     << " worst_initial_occ_ou_k max_offdiag_initial_occ_ou"
+                     << " worst_zero_weight_uu_k max_offdiag_zero_weight_uu"
+                     << std::endl;
             }
             fout << istep + 1
                  << " " << worst_diag_k << " " << endpoint_metric.max_diag_deviation
                  << " " << worst_offdiag_k << " " << endpoint_metric.max_offdiag
                  << " " << worst_trace_real_k << " " << endpoint_metric.trace_real_deviation
-                 << " " << worst_trace_imag_k << " " << endpoint_metric.trace_imag << std::endl;
+                 << " " << worst_trace_imag_k << " " << endpoint_metric.trace_imag
+                 << " " << worst_initial_occ_oo_k
+                 << " " << endpoint_metric.max_offdiag_initial_occ_oo
+                 << " " << worst_initial_occ_ou_k
+                 << " " << endpoint_metric.max_offdiag_initial_occ_ou
+                 << " " << worst_zero_weight_uu_k
+                 << " " << endpoint_metric.max_offdiag_zero_weight_uu
+                 << std::endl;
         }
 #endif
     }

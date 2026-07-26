@@ -32,9 +32,11 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
                              const int nband,
                              const int nlocal,
                              const std::complex<double>* overlap,
-                             const std::complex<double>* psi_k)
+                             const std::complex<double>* psi_k,
+                             const std::vector<bool>& initial_occupied)
 {
     assert(pv->nloc_wfc > 0 && pv->nloc > 0);
+    assert(initial_occupied.size() >= static_cast<std::size_t>(nband));
 
     std::complex<double>* overlap_psi = new std::complex<double>[pv->nloc_wfc];
     ModuleBase::GlobalFunc::ZEROS(overlap_psi, pv->nloc_wfc);
@@ -112,12 +114,32 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
             else
             {
                 result.max_offdiag = std::max(result.max_offdiag, std::abs(value));
+                const bool row_occupied = initial_occupied[global_row];
+                const bool col_occupied = initial_occupied[global_col];
+                if (row_occupied && col_occupied)
+                {
+                    result.max_offdiag_initial_occ_oo
+                        = std::max(result.max_offdiag_initial_occ_oo, std::abs(value));
+                }
+                else if (row_occupied || col_occupied)
+                {
+                    result.max_offdiag_initial_occ_ou
+                        = std::max(result.max_offdiag_initial_occ_ou, std::abs(value));
+                }
+                else
+                {
+                    result.max_offdiag_zero_weight_uu
+                        = std::max(result.max_offdiag_zero_weight_uu, std::abs(value));
+                }
             }
         }
     }
 
     Parallel_Reduce::reduce_max(result.max_diag_deviation);
     Parallel_Reduce::reduce_max(result.max_offdiag);
+    Parallel_Reduce::reduce_max(result.max_offdiag_initial_occ_oo);
+    Parallel_Reduce::reduce_max(result.max_offdiag_initial_occ_ou);
+    Parallel_Reduce::reduce_max(result.max_offdiag_zero_weight_uu);
     Parallel_Reduce::reduce_all(trace_real);
     Parallel_Reduce::reduce_all(trace_imag);
     result.trace_real_deviation = trace_real - nband;
