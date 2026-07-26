@@ -90,9 +90,17 @@ TEST(NormPsiTest, testNormPsi)
     psi_k[11] = 1.0;
 
     // Call the function
+    const module_rt::PsiMetric metric_before
+        = module_rt::measure_psi_metric(pv, nband, nlocal, Stmp, psi_k);
     module_rt::norm_psi(pv, nband, nlocal, Stmp, psi_k, GlobalV::ofs_running, print_matrix);
+    const module_rt::PsiMetric metric_after
+        = module_rt::measure_psi_metric(pv, nband, nlocal, Stmp, psi_k);
 
     // Check the results
+    EXPECT_GT(metric_before.max_diag_deviation, 1.0);
+    EXPECT_NEAR(metric_after.max_diag_deviation, 0.0, doublethreshold);
+    EXPECT_NEAR(metric_after.trace_real_deviation, 0.0, doublethreshold);
+    EXPECT_NEAR(metric_after.trace_imag, 0.0, doublethreshold);
     EXPECT_NEAR(psi_k[0].real(), 0.577350269189626, doublethreshold);
     EXPECT_NEAR(psi_k[0].imag(), 0.0, doublethreshold);
     EXPECT_NEAR(psi_k[1].real(), 0.577350269189626, doublethreshold);

@@ -14,10 +14,15 @@
 #include "source_estate/module_pot/H_TDDFT_pw.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
+#include "source_lcao/module_rt/norm_psi.h"
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
 #include "source_lcao/module_ri/Exx_LRI_interface.h"
 #endif
+
+#include <cmath>
+#include <fstream>
+#include <iomanip>
 
 namespace ModuleESolver
 {
@@ -555,6 +560,82 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 
     // Output energy for sub-loop (electronic step)
     std::cout << " Potential (Ry): " << std::setprecision(15) << this->pelec->f_en.etot << std::endl;
+
+    // Diagnose the propagated coefficients with the actual endpoint overlap.
+    // This is intentionally outside evolve_psi: it runs once per electronic
+    // step and does not modify either the coefficients or the Hamiltonian.
+    if (PARAM.inp.out_current_components && !use_tensor)
+    {
+#ifdef __MPI
+        int worst_diag_k = -1;
+        int worst_offdiag_k = -1;
+        int worst_trace_real_k = -1;
+        int worst_trace_imag_k = -1;
+        module_rt::PsiMetric endpoint_metric;
+
+        for (int ik = 0; ik < this->kv.get_nks(); ++ik)
+        {
+            this->psi->fix_k(ik);
+            this->p_hamilt->updateHk(ik);
+            hamilt::MatrixBlock<std::complex<double>> h_mat;
+            hamilt::MatrixBlock<std::complex<double>> s_mat;
+            static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt)->matrix(h_mat, s_mat);
+
+            const module_rt::PsiMetric k_metric
+                = module_rt::measure_psi_metric(&this->pv,
+                                                PARAM.inp.nbands,
+                                                PARAM.globalv.nlocal,
+                                                s_mat.p,
+                                                this->psi->get_pointer());
+            if (k_metric.max_diag_deviation > endpoint_metric.max_diag_deviation)
+            {
+                endpoint_metric.max_diag_deviation = k_metric.max_diag_deviation;
+                worst_diag_k = ik;
+            }
+            if (k_metric.max_offdiag > endpoint_metric.max_offdiag)
+            {
+                endpoint_metric.max_offdiag = k_metric.max_offdiag;
+                worst_offdiag_k = ik;
+            }
+            if (std::abs(k_metric.trace_real_deviation)
+                > std::abs(endpoint_metric.trace_real_deviation))
+            {
+                endpoint_metric.trace_real_deviation = k_metric.trace_real_deviation;
+                worst_trace_real_k = ik;
+            }
+            if (std::abs(k_metric.trace_imag) > std::abs(endpoint_metric.trace_imag))
+            {
+                endpoint_metric.trace_imag = k_metric.trace_imag;
+                worst_trace_imag_k = ik;
+            }
+        }
+
+        if (GlobalV::MY_RANK == 0)
+        {
+            const std::string filename = PARAM.globalv.global_out_dir + "overlap_metric_endpoint.txt";
+            std::ofstream fout(filename, std::ios::app);
+            if (!fout)
+            {
+                ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::after_scf",
+                                         "cannot open overlap_metric_endpoint.txt");
+            }
+            fout << std::setprecision(16) << std::scientific;
+            if (fout.tellp() == std::streampos(0))
+            {
+                fout << "# step"
+                     << " worst_diag_k max_diag_deviation"
+                     << " worst_offdiag_k max_offdiag"
+                     << " worst_trace_real_k trace_real_deviation"
+                     << " worst_trace_imag_k trace_imag" << std::endl;
+            }
+            fout << istep + 1
+                 << " " << worst_diag_k << " " << endpoint_metric.max_diag_deviation
+                 << " " << worst_offdiag_k << " " << endpoint_metric.max_offdiag
+                 << " " << worst_trace_real_k << " " << endpoint_metric.trace_real_deviation
+                 << " " << worst_trace_imag_k << " " << endpoint_metric.trace_imag << std::endl;
+        }
+#endif
+    }
 
     // Output dipole, current, etc.
     auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
