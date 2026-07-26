@@ -11,6 +11,7 @@
 #include "source_lcao/module_rt/kernels/cublasmp_context.h"
 
 #include <complex>
+#include <limits>
 #include <vector>
 
 namespace module_rt
@@ -26,6 +27,32 @@ struct PsiMetric
     double trace_real_deviation = 0.0;
     double trace_imag = 0.0;
 };
+
+struct LowdinStats
+{
+    bool valid = false;
+    double pre_max_diag_deviation = 0.0;
+    double pre_max_offdiag = 0.0;
+    double post_max_diag_deviation = 0.0;
+    double post_max_offdiag = 0.0;
+    double lambda_min = std::numeric_limits<double>::max();
+    double lambda_max = 0.0;
+    double max_transform_deviation = 0.0;
+    double elapsed_seconds = 0.0;
+    int worst_k = -1;
+};
+
+/**
+ * @brief Build the symmetric Loewdin transform M^{-1/2}.
+ *
+ * @param[in,out] metric Column-major Hermitian metric on input; the
+ * symmetric inverse square root on output.
+ * @throws std::runtime_error if the eigensolve fails or M is not positive
+ * definite above eigenvalue_floor.
+ */
+LowdinStats build_lowdin_transform(std::vector<std::complex<double>>& metric,
+                                   const int nband,
+                                   const double eigenvalue_floor = 1.0e-12);
 
 /**
  * @brief Measure C^\dagger S C without modifying the wave function.
@@ -50,13 +77,13 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
  * @param[in] print_matirx print internal matrix or not
  * @param[out] psi_k psi of this step after normalization
  */
-void norm_psi(const Parallel_Orbitals* pv,
-              const int nband,
-              const int nlocal,
-              const std::complex<double>* Stmp,
-              std::complex<double>* psi_k,
-              std::ofstream& ofs_running,
-              const int print_matrix);
+LowdinStats norm_psi(const Parallel_Orbitals* pv,
+                     const int nband,
+                     const int nlocal,
+                     const std::complex<double>* Stmp,
+                     std::complex<double>* psi_k,
+                     std::ofstream& ofs_running,
+                     const int print_matrix);
 
 void norm_psi_tensor(const Parallel_Orbitals* pv,
                      const int nband,

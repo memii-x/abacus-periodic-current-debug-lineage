@@ -3,6 +3,7 @@
 #include "source_base/global_function.h" // ModuleBase::GlobalFunc::ZEROS
 #include "source_base/module_container/ATen/kernels/blas.h"
 #include "source_base/module_external/blas_connector.h"
+#include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -13,8 +14,11 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
+#include <cmath>
 #include <complex>
 #include <iostream>
+#include <stdexcept>
 
 namespace module_rt
 {
@@ -26,6 +30,106 @@ inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
     iblock = localindex / nblk;
     gIndex = (iblock * nprocs + myproc) * nblk + localindex % nblk;
     return gIndex;
+}
+
+LowdinStats build_lowdin_transform(std::vector<std::complex<double>>& metric,
+                                   const int nband,
+                                   const double eigenvalue_floor)
+{
+    if (nband <= 0 || metric.size() != static_cast<std::size_t>(nband * nband))
+    {
+        throw std::runtime_error("invalid Loewdin metric dimensions");
+    }
+
+    LowdinStats stats;
+    stats.valid = true;
+
+    // Explicitly Hermitize M before diagonalization. The anti-Hermitian part
+    // is roundoff from the distributed GEMMs, not part of the metric.
+    for (int j = 0; j < nband; ++j)
+    {
+        for (int i = 0; i <= j; ++i)
+        {
+            const std::complex<double> value
+                = 0.5 * (metric[j * nband + i] + std::conj(metric[i * nband + j]));
+            metric[j * nband + i] = value;
+            metric[i * nband + j] = std::conj(value);
+        }
+    }
+
+    for (int j = 0; j < nband; ++j)
+    {
+        for (int i = 0; i < nband; ++i)
+        {
+            const std::complex<double> value = metric[j * nband + i];
+            if (!std::isfinite(value.real()) || !std::isfinite(value.imag()))
+            {
+                throw std::runtime_error("non-finite element in Loewdin metric");
+            }
+            if (i == j)
+            {
+                stats.pre_max_diag_deviation
+                    = std::max(stats.pre_max_diag_deviation,
+                               std::abs(value - std::complex<double>(1.0, 0.0)));
+            }
+            else
+            {
+                stats.pre_max_offdiag = std::max(stats.pre_max_offdiag, std::abs(value));
+            }
+        }
+    }
+
+    std::vector<double> eigenvalues(nband);
+    const int lwork = std::max(1, 2 * nband - 1);
+    std::vector<std::complex<double>> work(lwork);
+    std::vector<double> rwork(std::max(1, 3 * nband - 2));
+    int info = 0;
+    const char jobz = 'V';
+    const char uplo = 'U';
+    zheev_(&jobz,
+           &uplo,
+           &nband,
+           metric.data(),
+           &nband,
+           eigenvalues.data(),
+           work.data(),
+           &lwork,
+           rwork.data(),
+           &info);
+    if (info != 0)
+    {
+        throw std::runtime_error("zheev failed while building Loewdin transform");
+    }
+
+    stats.lambda_min = eigenvalues.front();
+    stats.lambda_max = eigenvalues.back();
+    if (!std::isfinite(stats.lambda_min) || !std::isfinite(stats.lambda_max)
+        || stats.lambda_min <= eigenvalue_floor)
+    {
+        throw std::runtime_error("Loewdin metric is not positive definite above the safety floor");
+    }
+
+    // zheev stores eigenvectors as columns of metric. Construct
+    // X = U diag(lambda^-1/2) U^dagger in column-major storage.
+    std::vector<std::complex<double>> transform(nband * nband, {0.0, 0.0});
+    for (int j = 0; j < nband; ++j)
+    {
+        for (int i = 0; i < nband; ++i)
+        {
+            std::complex<double> value = 0.0;
+            for (int k = 0; k < nband; ++k)
+            {
+                value += metric[k * nband + i] * (1.0 / std::sqrt(eigenvalues[k]))
+                         * std::conj(metric[k * nband + j]);
+            }
+            transform[j * nband + i] = value;
+            const std::complex<double> identity = (i == j) ? 1.0 : 0.0;
+            stats.max_transform_deviation
+                = std::max(stats.max_transform_deviation, std::abs(value - identity));
+        }
+    }
+    metric.swap(transform);
+    return stats;
 }
 
 PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
@@ -150,14 +254,15 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
     return result;
 }
 
-void norm_psi(const Parallel_Orbitals* pv,
-              const int nband,
-              const int nlocal,
-              const std::complex<double>* Stmp,
-              std::complex<double>* psi_k,
-              std::ofstream& ofs_running,
-              const int print_matrix)
+LowdinStats norm_psi(const Parallel_Orbitals* pv,
+                     const int nband,
+                     const int nlocal,
+                     const std::complex<double>* Stmp,
+                     std::complex<double>* psi_k,
+                     std::ofstream& ofs_running,
+                     const int print_matrix)
 {
+    const auto time_start = std::chrono::steady_clock::now();
     assert(pv->nloc_wfc > 0 && pv->nloc > 0);
 
     std::complex<double>* tmp1 = new std::complex<double>[pv->nloc_wfc];
@@ -231,43 +336,70 @@ void norm_psi(const Parallel_Orbitals* pv,
         ofs_running << std::endl;
     }
 
-    int naroc[2] = {0, 0}; // maximum number of row or column
+    // Gather the small nband x nband metric to the BLACS (0,0) process,
+    // build the full symmetric inverse square root there, and redistribute it.
+    int mpi_rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+    std::vector<std::complex<double>> metric_global(nband * nband, {0.0, 0.0});
+    int desc_global[9]
+        = {1, pv->desc_Eij[1], nband, nband, nband, nband, 0, 0, std::max(1, nband)};
+    Cpxgemr2d(nband,
+              nband,
+              Cij,
+              1,
+              1,
+              const_cast<int*>(pv->desc_Eij),
+              metric_global.data(),
+              1,
+              1,
+              desc_global,
+              pv->desc_Eij[1]);
 
-    for (int iprow = 0; iprow < pv->dim0; ++iprow)
+    LowdinStats stats;
+    int lowdin_failed = 0;
+    if (mpi_rank == 0)
     {
-        for (int ipcol = 0; ipcol < pv->dim1; ++ipcol)
+        try
         {
-            if (pv->blacs_in_this_processor(iprow, ipcol))
-            {
-                naroc[0] = pv->nrow;
-                naroc[1] = pv->ncol;
-                for (int j = 0; j < naroc[1]; ++j)
-                {
-                    int igcol = globalIndex(j, pv->nb, pv->dim1, ipcol);
-                    if (igcol >= nband)
-                    {
-                        continue;
-                    }
-                    for (int i = 0; i < naroc[0]; ++i)
-                    {
-                        int igrow = globalIndex(i, pv->nb, pv->dim0, iprow);
-                        if (igrow >= nband)
-                        {
-                            continue;
-                        }
-                        if (igcol == igrow)
-                        {
-                            Cij[j * naroc[0] + i] = {1.0 / sqrt(Cij[j * naroc[0] + i].real()), 0.0};
-                        }
-                        else
-                        {
-                            Cij[j * naroc[0] + i] = {0.0, 0.0};
-                        }
-                    }
-                }
-            }
-        } // loop ipcol
-    } // loop iprow
+            stats = build_lowdin_transform(metric_global, nband);
+        }
+        catch (const std::exception& error)
+        {
+            lowdin_failed = 1;
+            ofs_running << "Loewdin orthonormalization failed: " << error.what() << std::endl;
+        }
+    }
+    MPI_Bcast(&lowdin_failed, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    if (lowdin_failed != 0)
+    {
+        ModuleBase::WARNING_QUIT("module_rt::norm_psi",
+                                 "full-band Loewdin orthonormalization failed");
+    }
+
+    double scalar_stats[5] = {stats.pre_max_diag_deviation,
+                              stats.pre_max_offdiag,
+                              stats.lambda_min,
+                              stats.lambda_max,
+                              stats.max_transform_deviation};
+    MPI_Bcast(scalar_stats, 5, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    stats.valid = true;
+    stats.pre_max_diag_deviation = scalar_stats[0];
+    stats.pre_max_offdiag = scalar_stats[1];
+    stats.lambda_min = scalar_stats[2];
+    stats.lambda_max = scalar_stats[3];
+    stats.max_transform_deviation = scalar_stats[4];
+
+    Cpxgemr2d(nband,
+              nband,
+              metric_global.data(),
+              1,
+              1,
+              desc_global,
+              Cij,
+              1,
+              1,
+              const_cast<int*>(pv->desc_Eij),
+              pv->desc_Eij[1]);
 
     BlasConnector::copy(pv->nloc_wfc, psi_k, 1, tmp1, 1);
 
@@ -290,6 +422,17 @@ void norm_psi(const Parallel_Orbitals* pv,
                              1,
                              1,
                              pv->desc_wfc);
+
+    const std::vector<bool> all_bands(nband, true);
+    const PsiMetric post_metric
+        = measure_psi_metric(pv, nband, nlocal, Stmp, psi_k, all_bands);
+    stats.post_max_diag_deviation = post_metric.max_diag_deviation;
+    stats.post_max_offdiag = post_metric.max_offdiag;
+    if (stats.post_max_diag_deviation > 1.0e-10 || stats.post_max_offdiag > 1.0e-10)
+    {
+        ModuleBase::WARNING_QUIT("module_rt::norm_psi",
+                                 "post-Loewdin metric verification exceeded 1e-10");
+    }
 
     if (print_matrix)
     {
@@ -352,6 +495,9 @@ void norm_psi(const Parallel_Orbitals* pv,
 
     delete[] tmp1;
     delete[] Cij;
+    stats.elapsed_seconds
+        = std::chrono::duration<double>(std::chrono::steady_clock::now() - time_start).count();
+    return stats;
 }
 
 void norm_psi_tensor(const Parallel_Orbitals* pv,

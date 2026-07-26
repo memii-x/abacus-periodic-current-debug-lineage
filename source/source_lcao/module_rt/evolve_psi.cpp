@@ -19,24 +19,25 @@
 
 namespace module_rt
 {
-void evolve_psi(const int nband,
-                const int nlocal,
-                const Parallel_Orbitals* pv,
-                hamilt::Hamilt<std::complex<double>>* p_hamilt,
-                std::complex<double>* psi_k,
-                std::complex<double>* psi_k_laststep,
-                std::complex<double>* H_laststep,
-                std::complex<double>* S_laststep,
-                std::complex<double>* P_k,
-                const bool use_td_moving_gauge,
-                double* ekb,
-                int propagator,
-                std::ofstream& ofs_running,
-                const int print_matrix)
+LowdinStats evolve_psi(const int nband,
+                       const int nlocal,
+                       const Parallel_Orbitals* pv,
+                       hamilt::Hamilt<std::complex<double>>* p_hamilt,
+                       std::complex<double>* psi_k,
+                       std::complex<double>* psi_k_laststep,
+                       std::complex<double>* H_laststep,
+                       std::complex<double>* S_laststep,
+                       std::complex<double>* P_k,
+                       const bool use_td_moving_gauge,
+                       double* ekb,
+                       int propagator,
+                       std::ofstream& ofs_running,
+                       const int print_matrix)
 {
     ModuleBase::TITLE("module_rt", "evolve_psi");
     time_t time_start = time(nullptr);
 
+    LowdinStats lowdin_stats;
 #ifdef __MPI
 
     hamilt::MatrixBlock<std::complex<double>> h_mat;
@@ -106,7 +107,7 @@ void evolve_psi(const int nband,
     /// @brief normalize psi_k with the endpoint overlap matrix
     /// @input s_mat, psi_not_norm, psi_k, print_matrix
     /// @output psi_k
-    norm_psi(pv, nband, nlocal, s_mat.p, psi_k, ofs_running, print_matrix);
+    lowdin_stats = norm_psi(pv, nband, nlocal, s_mat.p, psi_k, ofs_running, print_matrix);
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
@@ -125,7 +126,7 @@ void evolve_psi(const int nband,
     time_t time_end = time(nullptr);
     ModuleBase::GlobalFunc::OUT_TIME("evolve_psi", time_start, time_end);
 
-    return;
+    return lowdin_stats;
 }
 
 template <typename Device>

@@ -62,8 +62,8 @@ TEST(NormPsiTest, testNormPsi)
     descinit_(pv->desc_Eij, &nband, &nband, &mb, &nb, &irsrc, &icsrc, &ictxt, &lld, &info);
 
     // Initialize data
-    Stmp = new std::complex<double>[nlocal * nlocal];
-    psi_k = new std::complex<double>[nlocal * nband];
+    Stmp = new std::complex<double>[nlocal * nlocal]();
+    psi_k = new std::complex<double>[nlocal * nband]();
 
     for (int i = 0; i < nlocal; ++i)
     {
@@ -95,42 +95,76 @@ TEST(NormPsiTest, testNormPsi)
     const std::vector<bool> initial_occupied = {true, true, false};
     const module_rt::PsiMetric metric_before
         = module_rt::measure_psi_metric(pv, nband, nlocal, Stmp, psi_k, initial_occupied);
-    module_rt::norm_psi(pv, nband, nlocal, Stmp, psi_k, GlobalV::ofs_running, print_matrix);
+    const module_rt::LowdinStats lowdin_stats
+        = module_rt::norm_psi(pv,
+                              nband,
+                              nlocal,
+                              Stmp,
+                              psi_k,
+                              GlobalV::ofs_running,
+                              print_matrix);
     const module_rt::PsiMetric metric_after
         = module_rt::measure_psi_metric(pv, nband, nlocal, Stmp, psi_k, initial_occupied);
 
     // Check the results
     EXPECT_GT(metric_before.max_diag_deviation, 1.0);
+    EXPECT_GT(metric_before.max_offdiag, 1.0);
+    EXPECT_TRUE(lowdin_stats.valid);
     EXPECT_NEAR(metric_after.max_diag_deviation, 0.0, doublethreshold);
+    EXPECT_NEAR(metric_after.max_offdiag, 0.0, doublethreshold);
     EXPECT_NEAR(metric_after.trace_real_deviation, 0.0, doublethreshold);
     EXPECT_NEAR(metric_after.trace_imag, 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[0].real(), 0.577350269189626, doublethreshold);
-    EXPECT_NEAR(psi_k[0].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[1].real(), 0.577350269189626, doublethreshold);
-    EXPECT_NEAR(psi_k[1].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[2].real(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[2].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[3].real(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[3].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[4].real(), 0.707106781186547, doublethreshold);
-    EXPECT_NEAR(psi_k[4].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[5].real(), 0.353553390593274, doublethreshold);
-    EXPECT_NEAR(psi_k[5].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[6].real(), 0.353553390593274, doublethreshold);
-    EXPECT_NEAR(psi_k[6].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[7].real(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[7].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[8].real(), 0.948683298050514, doublethreshold);
-    EXPECT_NEAR(psi_k[8].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[9].real(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[9].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[10].real(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[10].imag(), 0.0, doublethreshold);
-    EXPECT_NEAR(psi_k[11].real(), 0.316227766016838, doublethreshold);
-    EXPECT_NEAR(psi_k[11].imag(), 0.0, doublethreshold);
+    EXPECT_GT(lowdin_stats.max_transform_deviation, 0.0);
+    EXPECT_GT(lowdin_stats.lambda_min, 0.0);
 
     delete[] psi_k;
     delete[] Stmp;
+}
+
+TEST(NormPsiTest, LowdinIdentity)
+{
+    std::vector<std::complex<double>> metric(9, {0.0, 0.0});
+    metric[0] = metric[4] = metric[8] = 1.0;
+    const module_rt::LowdinStats stats
+        = module_rt::build_lowdin_transform(metric, 3);
+
+    EXPECT_TRUE(stats.valid);
+    EXPECT_NEAR(stats.lambda_min, 1.0, doublethreshold);
+    EXPECT_NEAR(stats.lambda_max, 1.0, doublethreshold);
+    EXPECT_NEAR(stats.max_transform_deviation, 0.0, doublethreshold);
+    for (int j = 0; j < 3; ++j)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            EXPECT_NEAR(std::abs(metric[j * 3 + i] - (i == j ? 1.0 : 0.0)),
+                        0.0,
+                        doublethreshold);
+        }
+    }
+}
+
+TEST(NormPsiTest, LowdinDiagonal)
+{
+    std::vector<std::complex<double>> metric(4, {0.0, 0.0});
+    metric[0] = 4.0;
+    metric[3] = 9.0;
+    const module_rt::LowdinStats stats
+        = module_rt::build_lowdin_transform(metric, 2);
+
+    EXPECT_NEAR(stats.lambda_min, 4.0, doublethreshold);
+    EXPECT_NEAR(stats.lambda_max, 9.0, doublethreshold);
+    EXPECT_NEAR(metric[0].real(), 0.5, doublethreshold);
+    EXPECT_NEAR(metric[3].real(), 1.0 / 3.0, doublethreshold);
+    EXPECT_NEAR(std::abs(metric[1]), 0.0, doublethreshold);
+    EXPECT_NEAR(std::abs(metric[2]), 0.0, doublethreshold);
+}
+
+TEST(NormPsiTest, LowdinRejectsNonPositiveMetric)
+{
+    std::vector<std::complex<double>> metric(4, {0.0, 0.0});
+    metric[0] = 1.0;
+    metric[3] = -1.0;
+    EXPECT_THROW(module_rt::build_lowdin_transform(metric, 2), std::runtime_error);
 }
 
 TEST(NormPsiTest, testOccupationBlockMetric)
