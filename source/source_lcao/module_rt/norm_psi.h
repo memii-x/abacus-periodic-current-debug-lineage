@@ -11,6 +11,7 @@
 #include "source_lcao/module_rt/kernels/cublasmp_context.h"
 
 #include <complex>
+#include <vector>
 
 namespace module_rt
 {
@@ -19,6 +20,9 @@ struct PsiMetric
 {
     double max_diag_deviation = 0.0;
     double max_offdiag = 0.0;
+    double max_offdiag_initial_occ_oo = 0.0;
+    double max_offdiag_initial_occ_ou = 0.0;
+    double max_offdiag_zero_weight_uu = 0.0;
     double trace_real_deviation = 0.0;
     double trace_imag = 0.0;
 };
@@ -32,7 +36,8 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
                              const int nband,
                              const int nlocal,
                              const std::complex<double>* overlap,
-                             const std::complex<double>* psi_k);
+                             const std::complex<double>* psi_k,
+                             const std::vector<bool>& initial_occupied);
 
 /**
  *  @brief normalize the wave function

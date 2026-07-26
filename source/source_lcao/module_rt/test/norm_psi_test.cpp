@@ -8,6 +8,8 @@
 #include <source_base/module_external/scalapack_connector.h>
 #include <mpi.h>
 
+#include <algorithm>
+
 /************************************************
  *  unit test of functions in norm_psi.h
  ***********************************************/
@@ -90,11 +92,12 @@ TEST(NormPsiTest, testNormPsi)
     psi_k[11] = 1.0;
 
     // Call the function
+    const std::vector<bool> initial_occupied = {true, true, false};
     const module_rt::PsiMetric metric_before
-        = module_rt::measure_psi_metric(pv, nband, nlocal, Stmp, psi_k);
+        = module_rt::measure_psi_metric(pv, nband, nlocal, Stmp, psi_k, initial_occupied);
     module_rt::norm_psi(pv, nband, nlocal, Stmp, psi_k, GlobalV::ofs_running, print_matrix);
     const module_rt::PsiMetric metric_after
-        = module_rt::measure_psi_metric(pv, nband, nlocal, Stmp, psi_k);
+        = module_rt::measure_psi_metric(pv, nband, nlocal, Stmp, psi_k, initial_occupied);
 
     // Check the results
     EXPECT_GT(metric_before.max_diag_deviation, 1.0);
@@ -128,4 +131,71 @@ TEST(NormPsiTest, testNormPsi)
 
     delete[] psi_k;
     delete[] Stmp;
+}
+
+TEST(NormPsiTest, testOccupationBlockMetric)
+{
+    const int nband = 4;
+    const int nlocal = 4;
+    Parallel_Orbitals* pv = new Parallel_Orbitals();
+    pv->nloc = nlocal * nlocal;
+    pv->nloc_wfc = nlocal * nband;
+    pv->ncol = nband;
+    pv->nrow = nband;
+    pv->ncol_bands = nband;
+    pv->dim0 = 1;
+    pv->dim1 = 1;
+    pv->nb = 1;
+    pv->blacs_ctxt = 0;
+    pv->coord[0] = pv->coord[1] = 0;
+
+    int info;
+    int mb = 1;
+    int nb = 1;
+    int irsrc = 0;
+    int icsrc = 0;
+    int lld = numroc_(&nlocal, &mb, &myprow, &irsrc, &nprow);
+    descinit_(pv->desc, &nlocal, &nlocal, &mb, &nb, &irsrc, &icsrc, &ictxt, &lld, &info);
+    descinit_(pv->desc_wfc, &nlocal, &nband, &mb, &nb, &irsrc, &icsrc, &ictxt, &lld, &info);
+    descinit_(pv->desc_Eij, &nband, &nband, &mb, &nb, &irsrc, &icsrc, &ictxt, &lld, &info);
+
+    std::complex<double> overlap[nlocal * nlocal] = {};
+    for (int i = 0; i < nlocal; ++i)
+    {
+        overlap[i * nlocal + i] = 1.0;
+    }
+
+    // Column-major bands:
+    // c0=e0, c1=0.2e0+e1, c2=0.3e0+e2, c3=0.4e2+e3.
+    // With bands 0/1 initially occupied, the block maxima are
+    // OO=0.2, OU=0.3, and UU=0.4.
+    std::complex<double> psi_k[nlocal * nband] = {};
+    psi_k[0] = 1.0;
+    psi_k[4] = 0.2;
+    psi_k[5] = 1.0;
+    psi_k[8] = 0.3;
+    psi_k[10] = 1.0;
+    psi_k[14] = 0.4;
+    psi_k[15] = 1.0;
+
+    const std::vector<bool> initial_occupied = {true, true, false, false};
+    const module_rt::PsiMetric metric
+        = module_rt::measure_psi_metric(pv,
+                                       nband,
+                                       nlocal,
+                                       overlap,
+                                       psi_k,
+                                       initial_occupied);
+
+    EXPECT_NEAR(metric.max_offdiag_initial_occ_oo, 0.2, doublethreshold);
+    EXPECT_NEAR(metric.max_offdiag_initial_occ_ou, 0.3, doublethreshold);
+    EXPECT_NEAR(metric.max_offdiag_zero_weight_uu, 0.4, doublethreshold);
+    EXPECT_NEAR(metric.max_offdiag, 0.4, doublethreshold);
+    EXPECT_NEAR(metric.max_offdiag,
+                std::max({metric.max_offdiag_initial_occ_oo,
+                          metric.max_offdiag_initial_occ_ou,
+                          metric.max_offdiag_zero_weight_uu}),
+                doublethreshold);
+
+    delete pv;
 }
