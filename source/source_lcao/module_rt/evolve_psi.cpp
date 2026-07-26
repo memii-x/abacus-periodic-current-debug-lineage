@@ -103,10 +103,10 @@ void evolve_psi(const int nband,
 
     // (4)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
-    /// @brief normalize psi_k
-    /// @input Stmp, psi_not_norm, psi_k, print_matrix
+    /// @brief normalize psi_k with the endpoint overlap matrix
+    /// @input s_mat, psi_not_norm, psi_k, print_matrix
     /// @output psi_k
-    norm_psi(pv, nband, nlocal, Stmp, psi_k, ofs_running, print_matrix);
+    norm_psi(pv, nband, nlocal, s_mat.p, psi_k, ofs_running, print_matrix);
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
@@ -206,6 +206,7 @@ void evolve_psi_tensor(const int nband,
     const int len_HS = use_lapack ? nlocal * nlocal : pv->nloc;
 
     ct::Tensor Stmp(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({len_HS}));
+    ct::Tensor Send(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({len_HS}));
 
     if (s_src != nullptr)
     {
@@ -213,6 +214,7 @@ void evolve_psi_tensor(const int nband,
         {
             ModuleBase::timer::start("TD_Efficiency", "host_device_comm");
             syncmem_complex_h2d_op()(Stmp.data<std::complex<double>>(), s_src, len_HS);
+            syncmem_complex_h2d_op()(Send.data<std::complex<double>>(), s_src, len_HS);
             ModuleBase::timer::end("TD_Efficiency", "host_device_comm");
         }
     }
@@ -284,14 +286,15 @@ void evolve_psi_tensor(const int nband,
         upsi_tensor_lapack<Device>(pv, nband, nlocal, U_operator, psi_k_laststep, psi_k, ofs_running, print_matrix);
     }
 
-    // (4) Normalize psi_k
+    // (4) Normalize psi_k with the endpoint overlap matrix. Stmp may contain
+    // the midpoint overlap used by the propagator; Send remains unchanged.
     if (!use_lapack)
     {
-        norm_psi_tensor(pv, nband, nlocal, Stmp, psi_k, ofs_running, print_matrix, cublas_res);
+        norm_psi_tensor(pv, nband, nlocal, Send, psi_k, ofs_running, print_matrix, cublas_res);
     }
     else if (myid == root_proc)
     {
-        norm_psi_tensor_lapack<Device>(pv, nband, nlocal, Stmp, psi_k, ofs_running, print_matrix);
+        norm_psi_tensor_lapack<Device>(pv, nband, nlocal, Send, psi_k, ofs_running, print_matrix);
     }
 
     // (5) Compute ekb
