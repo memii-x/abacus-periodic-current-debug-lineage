@@ -289,3 +289,8 @@ AddTest(
   TARGET MODULE_IO_write_elf_logic_test
   SOURCES write_elf_logic_test.cpp
 )
+
+AddTest(
+  TARGET MODULE_IO_current_component_ledger_test
+  SOURCES current_component_ledger_test.cpp
+)
