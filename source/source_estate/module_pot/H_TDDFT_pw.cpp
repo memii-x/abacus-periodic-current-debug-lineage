@@ -1,4 +1,5 @@
 #include "H_TDDFT_pw.h"
+#include "vector_potential_time_layer.h"
 
 #include "source_base/constants.h"
 #include "source_base/math_integral.h"
@@ -104,7 +105,6 @@ void H_TDDFT_pw::current_step_info(const std::string& file_dir, int& istep)
     file >> istep;
     file >> At[0] >> At[1] >> At[2];
     file >> At_laststep[0] >> At_laststep[1] >> At_laststep[2];
-    At_laststep = -At_laststep;
     file.close();
 }
 
@@ -290,9 +290,9 @@ void H_TDDFT_pw::update_At()
 {
     // time evolve
     H_TDDFT_pw::istep++;
-    // midpoint rule should be used both in Hamiltonian and here.
-    At = At + At_laststep / 2.0;
-    At_laststep.set(0.0, 0.0, 0.0);
+    // At is the endpoint value A(n). The propagator constructs H(n-1/2)
+    // by averaging the stored endpoint Hamiltonians H(n-1) and H(n).
+    advance_vector_potential_endpoint(At, At_laststep);
     Et.set(0.0, 0.0, 0.0);
 
     // judgement to skip vext
@@ -366,8 +366,6 @@ void H_TDDFT_pw::update_At()
         // total count++
         count++;
     }
-    At = At + At_laststep / 2.0;
-
     ModuleBase::timer::end("H_TDDFT_pw", "update_At");
     return;
 }
