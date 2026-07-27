@@ -29,7 +29,7 @@ class H_TDDFT_pw : public PotBase
 
             if (restart_istep >= 0)
             {
-                H_TDDFT_pw::istep = restart_istep - 1; // Update istep
+                H_TDDFT_pw::istep = restart_istep; // Continue from the saved endpoint
             }
 
             is_initialized = true; // Mark as initialized, so that istep will not be initialized again

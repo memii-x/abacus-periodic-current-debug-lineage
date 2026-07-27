@@ -12,6 +12,12 @@ if (ENABLE_MPI)
 install(DIRECTORY support DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
 AddTest(
+  TARGET MODULE_ESTATE_vector_potential_time_layer
+  LIBS ${math_libs} base device MPI::MPI_CXX
+  SOURCES vector_potential_time_layer_test.cpp
+)
+
+AddTest(
   TARGET MODULE_ESTATE_Elecstate_Op_UTs
   LIBS parameter  ${math_libs} psi base device
   SOURCES ../kernels/test/elecstate_op_test.cpp
