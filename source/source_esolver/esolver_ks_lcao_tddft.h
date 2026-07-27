@@ -9,6 +9,8 @@
 #include "source_lcao/module_rt/velocity_op.h"
 #include "source_io/module_unk/berryphase.h"
 
+#include <memory>
+
 namespace ModuleESolver
 {
 
@@ -42,6 +44,13 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     //! Wave function for all k-points of last time step
     psi::Psi<std::complex<double>>* psi_laststep = nullptr;
+
+    //! Preserved converged endpoint for the observable-only coherent midpoint current.
+    std::unique_ptr<psi::Psi<std::complex<double>>> psi_previous_for_current;
+
+    //! Cartesian vector potential associated with psi_previous_for_current.
+    ModuleBase::Vector3<double> previous_cart_at_for_current;
+    bool has_previous_cart_at_for_current = false;
 
     //! Hamiltonian for all k-points of last time step
     ct::Tensor Hk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);

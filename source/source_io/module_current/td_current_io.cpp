@@ -1,5 +1,6 @@
 #include "td_current_io.h"
 #include "current_component_ledger.h"
+#include "current_coherent_midpoint.h"
 
 #include <fstream>
 #include <iomanip>
@@ -71,13 +72,122 @@ void write_current1_operator_ledger(const std::string& filename,
     }
     fout << std::endl;
 }
+
+CurrentComponentLedger::CurrentVector contract_current1_total(
+    const UnitCell& ucell,
+    elecstate::DensityMatrix<std::complex<double>, double>& dm_real,
+    elecstate::DensityMatrix<std::complex<double>, double>& dm_imag,
+    const Parallel_Orbitals* pv,
+    const std::vector<hamilt::HContainer<std::complex<double>>*>& current_term,
+    Record_adj& ra)
+{
+    CurrentComponentLedger::CurrentVector total = {};
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+    {
+        CurrentComponentLedger::CurrentVector local_total = {};
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic)
+#endif
+        for (int iat = 0; iat < ucell.nat; ++iat)
+        {
+            const int type1 = ucell.iat2it[iat];
+            const int atom1 = ucell.iat2ia[iat];
+            const int iat1 = ucell.itia2iat(type1, atom1);
+            for (int cb = 0; cb < ra.na_each[iat]; ++cb)
+            {
+                const int type2 = ra.info[iat][cb][3];
+                const int atom2 = ra.info[iat][cb][4];
+                const int iat2 = ucell.itia2iat(type2, atom2);
+                const double rx = ra.info[iat][cb][0];
+                const double ry = ra.info[iat][cb][1];
+                const double rz = ra.info[iat][cb][2];
+
+                hamilt::BaseMatrix<double>* matrix_real
+                    = dm_real.get_DMR_pointer(1)->find_matrix(iat1, iat2, rx, ry, rz);
+                hamilt::BaseMatrix<double>* matrix_imag
+                    = dm_imag.get_DMR_pointer(1)->find_matrix(iat1, iat2, rx, ry, rz);
+                if (matrix_real == nullptr || matrix_imag == nullptr)
+                {
+                    continue;
+                }
+
+                std::array<hamilt::BaseMatrix<std::complex<double>>*, 3> velocity = {
+                    current_term[0]->find_matrix(iat1, iat2, rx, ry, rz),
+                    current_term[1]->find_matrix(iat1, iat2, rx, ry, rz),
+                    current_term[2]->find_matrix(iat1, iat2, rx, ry, rz)};
+                if (velocity[0] == nullptr || velocity[1] == nullptr || velocity[2] == nullptr)
+                {
+                    continue;
+                }
+
+                for (int mu = 0; mu < pv->get_row_size(iat1); ++mu)
+                {
+                    for (int nu = 0; nu < pv->get_col_size(iat2); ++nu)
+                    {
+                        const double density_real = matrix_real->get_value(mu, nu);
+                        const double density_imag = matrix_imag->get_value(mu, nu);
+                        for (int direction = 0; direction < 3; ++direction)
+                        {
+                            const std::complex<double> velocity_value
+                                = velocity[direction]->get_value(mu, nu);
+                            local_total[direction] -= density_real * velocity_value.real()
+                                                      - density_imag * velocity_value.imag();
+                        }
+                    }
+                }
+            }
+        }
+#ifdef _OPENMP
+#pragma omp critical(coherent_midpoint_current_reduce)
+#endif
+        {
+            for (int direction = 0; direction < 3; ++direction)
+            {
+                total[direction] += local_total[direction];
+            }
+        }
+    }
+
+    Parallel_Reduce::reduce_all(total.data(), 3);
+    return total;
+}
+
+void write_coherent_midpoint_current(const std::string& filename,
+                                     const int istep,
+                                     const CurrentComponentLedger::CurrentVector& total,
+                                     const double omega)
+{
+    std::ofstream fout(filename, std::ios::app);
+    if (!fout)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::write_coherent_midpoint_current",
+                                 "cannot open current_coherent_midpoint.txt");
+    }
+    fout << std::setprecision(16) << std::scientific;
+    if (fout.tellp() == std::streampos(0))
+    {
+        fout << "# half_step Jx Jy Jz"
+             << "  (coherent average of consecutive full-band-Loewdin endpoints;"
+             << " no cross-time metric/gauge alignment; observable-only)"
+             << std::endl;
+    }
+    fout << static_cast<double>(istep) + 0.5;
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        fout << " " << total[direction] / omega;
+    }
+    fout << std::endl;
+}
 } // namespace
 } // namespace ModuleIO
 
 void ModuleIO::cal_tmp_DM(const UnitCell& ucell,
                         elecstate::DensityMatrix<std::complex<double>, double>& DM_real,
                         elecstate::DensityMatrix<std::complex<double>, double>& DM_imag,
-                        int nspin_dm)
+                        int nspin_dm,
+                        const ModuleBase::Vector3<double>* phase_cart_at)
 {
     ModuleBase::TITLE("ModuleIO", "cal_tmp_DM");
     ModuleBase::timer::start("ModuleIO", "cal_tmp_DM");
@@ -85,7 +195,7 @@ void ModuleIO::cal_tmp_DM(const UnitCell& ucell,
     {
         for (int ik = 0; ik < DM_real.get_DMK_nks() / nspin_dm; ++ik)
         {
-            cal_tmp_DM_k(ucell, DM_real, DM_imag, ik, nspin_dm, is, false);
+            cal_tmp_DM_k(ucell, DM_real, DM_imag, ik, nspin_dm, is, false, phase_cart_at);
         }
     }
     ModuleBase::timer::end("ModuleIO", "cal_tmp_DM");
@@ -94,6 +204,8 @@ template <typename TR>
 void ModuleIO::write_current(const UnitCell& ucell,
                              const int istep,
                              const psi::Psi<std::complex<double>>* psi,
+                             const psi::Psi<std::complex<double>>* psi_previous,
+                             const ModuleBase::Vector3<double>* previous_cart_at,
                              const elecstate::ElecState* pelec,
                              const K_Vectors& kv,
                              const TwoCenterIntegrator* intor,
@@ -350,6 +462,79 @@ void ModuleIO::write_current(const UnitCell& ucell,
         }
     }
 
+    const bool coherent_midpoint_enabled
+        = CurrentCoherentMidpoint::is_enabled(TD_info::out_current,
+                                              TD_info::out_current_k,
+                                              PARAM.inp.td_stype,
+                                              output_components);
+    if (coherent_midpoint_enabled && psi_previous == nullptr && previous_cart_at != nullptr)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::write_current",
+                                 "coherent midpoint phase is present without a previous endpoint wavefunction");
+    }
+    if (coherent_midpoint_enabled && psi_previous != nullptr && previous_cart_at == nullptr)
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::write_current",
+                                 "coherent midpoint previous endpoint is present without its vector potential");
+    }
+    if (coherent_midpoint_enabled && psi_previous != nullptr)
+    {
+        if (psi[0].get_nk() != psi_previous[0].get_nk()
+            || psi[0].get_nbands() != psi_previous[0].get_nbands()
+            || psi[0].get_nbasis() != psi_previous[0].get_nbasis())
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::write_current",
+                                     "previous and endpoint wavefunctions have different shapes");
+        }
+
+        psi::Psi<std::complex<double>> psi_midpoint(psi[0]);
+        const int coefficients_per_k = psi_midpoint.get_nbands() * psi_midpoint.get_nbasis();
+        for (int ik = 0; ik < psi_midpoint.get_nk(); ++ik)
+        {
+            psi_midpoint.fix_k(ik);
+            psi[0].fix_k(ik);
+            psi_previous[0].fix_k(ik);
+            for (int index = 0; index < coefficients_per_k; ++index)
+            {
+                psi_midpoint.get_pointer()[index]
+                    = CurrentCoherentMidpoint::coefficient(psi_previous[0].get_pointer()[index],
+                                                            psi[0].get_pointer()[index]);
+            }
+        }
+
+        elecstate::DensityMatrix<std::complex<double>, double> dm_mid_real(
+            pv,
+            nspin_dm,
+            kv.kvec_d,
+            kv.get_nks() / nspin_dm);
+        elecstate::DensityMatrix<std::complex<double>, double> dm_mid_imag(
+            pv,
+            nspin_dm,
+            kv.kvec_d,
+            kv.get_nks() / nspin_dm);
+        elecstate::cal_dm_psi(dm_mid_real.get_paraV_pointer(), pelec->wg, psi_midpoint, dm_mid_real);
+        dm_mid_real.init_DMR(ra, &ucell);
+        dm_mid_imag.init_DMR(ra, &ucell);
+
+        const ModuleBase::Vector3<double> midpoint_cart_at
+            = CurrentCoherentMidpoint::cartesian_vector_potential(*previous_cart_at, TD_info::cart_At);
+        cal_tmp_DM(ucell, dm_mid_real, dm_mid_imag, nspin_dm, &midpoint_cart_at);
+        const CurrentComponentLedger::CurrentVector midpoint_total
+            = contract_current1_total(ucell,
+                                      dm_mid_real,
+                                      dm_mid_imag,
+                                      pv,
+                                      current_term,
+                                      ra);
+        if (GlobalV::MY_RANK == 0)
+        {
+            write_coherent_midpoint_current(output_dir + "current_coherent_midpoint.txt",
+                                            istep,
+                                            midpoint_total,
+                                            omega);
+        }
+    }
+
     ModuleBase::timer::end("ModuleIO", "write_current");
     return;
 }
@@ -359,7 +544,8 @@ void ModuleIO::cal_tmp_DM_k(const UnitCell& ucell,
                           const int ik,
                           const int nspin,
                           const int is,
-                          const bool reset)
+                          const bool reset,
+                          const ModuleBase::Vector3<double>* phase_cart_at)
 {
     ModuleBase::TITLE("ModuleIO", "cal_tmp_DM_k");
     ModuleBase::timer::start("ModuleIO", "cal_tmp_DM_k");
@@ -416,7 +602,9 @@ void ModuleIO::cal_tmp_DM_k(const UnitCell& ucell,
                     const int iat2 = tmp_ap_real.get_atom_j();
                     ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat1, r_index);
                     double& tmp_lat0 = ucell.lat0;
-                    arg_td = TD_info::cart_At * dtau * tmp_lat0;
+                    const ModuleBase::Vector3<double>& cart_at
+                        = phase_cart_at == nullptr ? TD_info::cart_At : *phase_cart_at;
+                    arg_td = cart_at * dtau * tmp_lat0;
                 }
                 // cal k_phase
                 // if TK==std::complex<double>, kphase is e^{ikR}
@@ -486,7 +674,9 @@ void ModuleIO::cal_tmp_DM_k(const UnitCell& ucell,
                         const int iat2 = tmp_ap_real.get_atom_j();
                         ModuleBase::Vector3<double> dtau = ucell.cal_dtau(iat1, iat1, r_index);
                         double& tmp_lat0 = ucell.lat0;
-                        arg_td = TD_info::cart_At * dtau * tmp_lat0;
+                        const ModuleBase::Vector3<double>& cart_at
+                            = phase_cart_at == nullptr ? TD_info::cart_At : *phase_cart_at;
+                        arg_td = cart_at * dtau * tmp_lat0;
                     }
                     const double arg = (DM_real.get_kvec_d()[ik] * dR) * ModuleBase::TWO_PI + arg_td;
                     double sinp, cosp;
@@ -777,6 +967,8 @@ template
 void ModuleIO::write_current<double>(const UnitCell& ucell,
                 const int istep,
                 const psi::Psi<std::complex<double>>* psi,
+                const psi::Psi<std::complex<double>>* psi_previous,
+                const ModuleBase::Vector3<double>* previous_cart_at,
                 const elecstate::ElecState* pelec,
                 const K_Vectors& kv,
                 const TwoCenterIntegrator* intor,
@@ -789,6 +981,8 @@ template
 void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucell,
                 const int istep,
                 const psi::Psi<std::complex<double>>* psi,
+                const psi::Psi<std::complex<double>>* psi_previous,
+                const ModuleBase::Vector3<double>* previous_cart_at,
                 const elecstate::ElecState* pelec,
                 const K_Vectors& kv,
                 const TwoCenterIntegrator* intor,

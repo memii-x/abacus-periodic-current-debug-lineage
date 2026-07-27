@@ -294,3 +294,8 @@ AddTest(
   TARGET MODULE_IO_current_component_ledger_test
   SOURCES current_component_ledger_test.cpp
 )
+
+AddTest(
+  TARGET MODULE_IO_current_coherent_midpoint_test
+  SOURCES current_coherent_midpoint_test.cpp
+)

@@ -4,6 +4,7 @@
 //----------------IO-----------------
 #include "source_io/module_ctrl/ctrl_output_td.h"
 #include "source_io/module_current/td_current_io.h"
+#include "source_io/module_current/current_coherent_midpoint.h"
 #include "source_io/module_dipole/dipole_io.h"
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_wf/read_wfc_nao.h"
@@ -175,6 +176,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
         // calculate total time step
         this->totstep++;
         this->print_step();
+
+        // Save the phase belonging to the currently stored endpoint before
+        // update_At advances TD_info::cart_At for the next electronic step.
+        // The paired wavefunction itself is preserved in store_h_s_psi before
+        // psi_laststep is overwritten below.
+        this->previous_cart_at_for_current = TD_info::cart_At;
+        this->has_previous_cart_at_for_current = this->psi_laststep != nullptr;
+
         // update At
         if (PARAM.inp.td_stype > 0)
         {
@@ -531,6 +540,28 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(UnitCell& ucell,
     // Store wave function, Hamiltonian and Overlap matrix
     if (conv_esolver)
     {
+        const bool coherent_midpoint_enabled
+            = ModuleIO::CurrentCoherentMidpoint::is_enabled(TD_info::out_current,
+                                                             TD_info::out_current_k,
+                                                             PARAM.inp.td_stype,
+                                                             PARAM.inp.out_current_components)
+              && !use_tensor;
+
+        // Preserve C_(n-1) before psi_laststep is overwritten by C_n. Both
+        // endpoints have already passed the full-band Löwdin correction.
+        if (coherent_midpoint_enabled && this->psi_laststep != nullptr)
+        {
+            if (this->psi_previous_for_current == nullptr)
+            {
+                this->psi_previous_for_current.reset(
+                    new psi::Psi<std::complex<double>>(*this->psi_laststep));
+            }
+            else
+            {
+                *this->psi_previous_for_current = *this->psi_laststep;
+            }
+        }
+
         if (this->psi_laststep == nullptr)
         {
             this->psi_laststep = new psi::Psi<std::complex<double>>(this->kv.get_nks(),
@@ -793,6 +824,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                                  this->chr.rhopw,
                                  istep,
                                  this->psi,
+                                 this->psi_previous_for_current.get(),
+                                 this->has_previous_cart_at_for_current
+                                     ? &this->previous_cart_at_for_current
+                                     : nullptr,
                                  this->pelec,
                                  this->kv,
                                  this->two_center_bundle_.overlap_orb.get(),
