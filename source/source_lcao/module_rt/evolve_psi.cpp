@@ -29,7 +29,8 @@ LowdinStats evolve_psi(const int nband,
                        double* ekb,
                        int propagator,
                        std::ofstream& ofs_running,
-                       const int print_matrix)
+                       const int print_matrix,
+                       const bool verify_full_post)
 {
     ModuleBase::TITLE("module_rt", "evolve_psi");
     time_t time_start = time(nullptr);
@@ -104,7 +105,8 @@ LowdinStats evolve_psi(const int nband,
     /// @brief normalize psi_k with the endpoint overlap matrix
     /// @input s_mat, psi_not_norm, psi_k, print_matrix
     /// @output psi_k
-    lowdin_stats = norm_psi(pv, nband, nlocal, s_mat.p, psi_k, ofs_running, print_matrix);
+    lowdin_stats
+        = norm_psi(pv, nband, nlocal, s_mat.p, psi_k, ofs_running, print_matrix, verify_full_post);
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 

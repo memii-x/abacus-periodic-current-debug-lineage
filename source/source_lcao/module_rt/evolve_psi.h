@@ -28,7 +28,8 @@ LowdinStats evolve_psi(const int nband,
                        double* ekb,
                        int propagator,
                        std::ofstream& ofs_running,
-                       const int print_matrix);
+                       const int print_matrix,
+                       const bool verify_full_post);
 
 template <typename Device>
 void evolve_psi_tensor(const int nband,
