@@ -279,26 +279,47 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
         {
             return;
         }
-        if (!aggregate.valid || current.pre_max_offdiag > aggregate.pre_max_offdiag)
+        const bool aggregate_was_valid = aggregate.valid;
+        if (!aggregate_was_valid || current.pre_max_offdiag > aggregate.pre_max_offdiag)
         {
             aggregate.worst_k = ik;
         }
-        aggregate.valid = true;
         aggregate.pre_max_diag_deviation
             = std::max(aggregate.pre_max_diag_deviation, current.pre_max_diag_deviation);
         aggregate.pre_max_offdiag
             = std::max(aggregate.pre_max_offdiag, current.pre_max_offdiag);
-        aggregate.post_max_diag_deviation
-            = std::max(aggregate.post_max_diag_deviation, current.post_max_diag_deviation);
-        aggregate.post_max_offdiag
-            = std::max(aggregate.post_max_offdiag, current.post_max_offdiag);
+        if (!aggregate_was_valid)
+        {
+            aggregate.full_post_verified = current.full_post_verified;
+            if (current.full_post_verified)
+            {
+                aggregate.post_max_diag_deviation = current.post_max_diag_deviation;
+                aggregate.post_max_offdiag = current.post_max_offdiag;
+            }
+        }
+        else if (aggregate.full_post_verified != current.full_post_verified)
+        {
+            ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::hamilt2rho_single",
+                                     "inconsistent post-Lowdin verification state across k points");
+        }
+        else if (current.full_post_verified)
+        {
+            aggregate.post_max_diag_deviation
+                = std::max(aggregate.post_max_diag_deviation, current.post_max_diag_deviation);
+            aggregate.post_max_offdiag
+                = std::max(aggregate.post_max_offdiag, current.post_max_offdiag);
+        }
         aggregate.lambda_min = std::min(aggregate.lambda_min, current.lambda_min);
         aggregate.lambda_max = std::max(aggregate.lambda_max, current.lambda_max);
         aggregate.max_transform_deviation
             = std::max(aggregate.max_transform_deviation,
                        current.max_transform_deviation);
         aggregate.elapsed_seconds += current.elapsed_seconds;
+        aggregate.valid = true;
     };
+
+    const bool verify_full_post
+        = module_rt::should_verify_lowdin_post(istep, PARAM.inp.td_lowdin_verify_freq);
 
     // Update the moving spatial gauge
     if (use_td_moving_gauge)
@@ -331,7 +352,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                 this->td_mg_,
                 &ucell,
                 this->kv.kvec_d,
-                use_td_moving_gauge);
+                use_td_moving_gauge,
+                verify_full_post);
         }
         this->weight_dm_rho(ucell);
     }
@@ -356,7 +378,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
             this->td_mg_,
             &ucell,
             this->kv.kvec_d,
-            use_td_moving_gauge);
+            use_td_moving_gauge,
+            verify_full_post);
         this->weight_dm_rho(ucell);
     }
     else
@@ -398,7 +421,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                               s_mat.p,
                                               this->psi->get_pointer(),
                                               GlobalV::ofs_running,
-                                              0);
+                                              0,
+                                              true);
                     merge_lowdin_stats(lowdin_stats, k_stats, ik);
                 }
                 this->weight_dm_rho(ucell);
@@ -423,6 +447,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
             fout << "# step scf_iter worst_pre_offdiag_k"
                  << " pre_max_diag_deviation pre_max_offdiag"
                  << " post_max_diag_deviation post_max_offdiag"
+                 << " full_post_verified"
                  << " lambda_min lambda_max max_transform_deviation"
                  << " elapsed_seconds"
                  << std::endl;
@@ -434,6 +459,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
              << " " << lowdin_stats.pre_max_offdiag
              << " " << lowdin_stats.post_max_diag_deviation
              << " " << lowdin_stats.post_max_offdiag
+             << " " << static_cast<int>(lowdin_stats.full_post_verified)
              << " " << lowdin_stats.lambda_min
              << " " << lowdin_stats.lambda_max
              << " " << lowdin_stats.max_transform_deviation

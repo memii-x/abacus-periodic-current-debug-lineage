@@ -34,7 +34,8 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                                            module_rt::TD_MovingGauge* td_mg,
                                            const UnitCell* ucell,
                                            const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                           const bool use_td_moving_gauge)
+                                           const bool use_td_moving_gauge,
+                                           const bool verify_full_post)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
@@ -81,25 +82,43 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                              &(ekb(ik, 0)),
                              propagator,
                              ofs_running,
-                             print_matrix);
+                             print_matrix,
+                             verify_full_post);
             if (k_stats.valid)
             {
-                if (!aggregate_stats.valid
+                const bool aggregate_was_valid = aggregate_stats.valid;
+                if (!aggregate_was_valid
                     || k_stats.pre_max_offdiag > aggregate_stats.pre_max_offdiag)
                 {
                     aggregate_stats.worst_k = ik;
                 }
-                aggregate_stats.valid = true;
                 aggregate_stats.pre_max_diag_deviation
                     = std::max(aggregate_stats.pre_max_diag_deviation,
                                k_stats.pre_max_diag_deviation);
                 aggregate_stats.pre_max_offdiag
                     = std::max(aggregate_stats.pre_max_offdiag, k_stats.pre_max_offdiag);
-                aggregate_stats.post_max_diag_deviation
-                    = std::max(aggregate_stats.post_max_diag_deviation,
-                               k_stats.post_max_diag_deviation);
-                aggregate_stats.post_max_offdiag
-                    = std::max(aggregate_stats.post_max_offdiag, k_stats.post_max_offdiag);
+                if (!aggregate_was_valid)
+                {
+                    aggregate_stats.full_post_verified = k_stats.full_post_verified;
+                    if (k_stats.full_post_verified)
+                    {
+                        aggregate_stats.post_max_diag_deviation = k_stats.post_max_diag_deviation;
+                        aggregate_stats.post_max_offdiag = k_stats.post_max_offdiag;
+                    }
+                }
+                else if (aggregate_stats.full_post_verified != k_stats.full_post_verified)
+                {
+                    ModuleBase::WARNING_QUIT("Evolve_elec::solve_psi",
+                                             "inconsistent post-Lowdin verification state across k points");
+                }
+                else if (k_stats.full_post_verified)
+                {
+                    aggregate_stats.post_max_diag_deviation
+                        = std::max(aggregate_stats.post_max_diag_deviation,
+                                   k_stats.post_max_diag_deviation);
+                    aggregate_stats.post_max_offdiag
+                        = std::max(aggregate_stats.post_max_offdiag, k_stats.post_max_offdiag);
+                }
                 aggregate_stats.lambda_min
                     = std::min(aggregate_stats.lambda_min, k_stats.lambda_min);
                 aggregate_stats.lambda_max
@@ -108,6 +127,7 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                     = std::max(aggregate_stats.max_transform_deviation,
                                k_stats.max_transform_deviation);
                 aggregate_stats.elapsed_seconds += k_stats.elapsed_seconds;
+                aggregate_stats.valid = true;
             }
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
