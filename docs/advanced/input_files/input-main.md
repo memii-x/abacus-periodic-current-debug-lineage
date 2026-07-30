@@ -468,6 +468,12 @@
     - [td\_trape\_t2](#td_trape_t2)
     - [td\_trape\_t3](#td_trape_t3)
     - [td\_trape\_amp](#td_trape_amp)
+    - [td\_logis\_k](#td_logis_k)
+    - [td\_logis\_t0](#td_logis_t0)
+    - [td\_logis\_amp](#td_logis_amp)
+    - [td\_error\_k](#td_error_k)
+    - [td\_error\_t0](#td_error_t0)
+    - [td\_error\_amp](#td_error_amp)
     - [td\_trigo\_freq1](#td_trigo_freq1)
     - [td\_trigo\_freq2](#td_trigo_freq2)
     - [td\_trigo\_phase1](#td_trigo_phase1)
@@ -4196,6 +4202,8 @@
   - 1: Trapezoid type function.
   - 2: Trigonometric type function.
   - 3: Heaviside type function.
+  - 4: Logistic ramp.
+  - 5: Error-function ramp.
 - **Default**: 0
 
 ### td_tstart
@@ -4291,6 +4299,48 @@
 - **Type**: String
 - **Description**: Amplitude of the trapezoid type electric field.
 - **Default**: 2.74
+- **Unit**: V/Angstrom
+
+### td_logis_k
+
+- **Type**: String
+- **Description**: Steepness parameter of the logistic electric-field ramp.
+- **Default**: 0.5
+- **Unit**: 1/fs
+
+### td_logis_t0
+
+- **Type**: String
+- **Description**: Electronic-step index at the center of the logistic electric-field ramp.
+- **Default**: 500.0
+- **Unit**: electronic step
+
+### td_logis_amp
+
+- **Type**: String
+- **Description**: Amplitude of the logistic electric field.
+- **Default**: 0.5
+- **Unit**: V/Angstrom
+
+### td_error_k
+
+- **Type**: String
+- **Description**: Steepness parameter of the error-function electric-field ramp.
+- **Default**: 0.3
+- **Unit**: 1/fs
+
+### td_error_t0
+
+- **Type**: String
+- **Description**: Electronic-step index at the center of the error-function electric-field ramp.
+- **Default**: 500.0
+- **Unit**: electronic step
+
+### td_error_amp
+
+- **Type**: String
+- **Description**: Amplitude of the error-function electric field.
+- **Default**: 0.5
 - **Unit**: V/Angstrom
 
 ### td_trigo_freq1

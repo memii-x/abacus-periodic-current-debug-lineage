@@ -2503,6 +2503,8 @@ parameters:
       * 1: Trapezoid type function.
       * 2: Trigonometric type function.
       * 3: Heaviside type function.
+      * 4: Logistic ramp.
+      * 5: Error-function ramp.
     default_value: "0"
     unit: ""
     availability: ""
@@ -2624,6 +2626,54 @@ parameters:
     description: |
       Amplitude of the trapezoid type electric field.
     default_value: "2.74"
+    unit: V/Angstrom
+    availability: ""
+  - name: td_logis_k
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: String
+    description: |
+      Steepness parameter of the logistic electric-field ramp.
+    default_value: "0.5"
+    unit: 1/fs
+    availability: ""
+  - name: td_logis_t0
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: String
+    description: |
+      Electronic-step index at the center of the logistic electric-field ramp.
+    default_value: "500.0"
+    unit: electronic step
+    availability: ""
+  - name: td_logis_amp
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: String
+    description: |
+      Amplitude of the logistic electric field.
+    default_value: "0.5"
+    unit: V/Angstrom
+    availability: ""
+  - name: td_error_k
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: String
+    description: |
+      Steepness parameter of the error-function electric-field ramp.
+    default_value: "0.3"
+    unit: 1/fs
+    availability: ""
+  - name: td_error_t0
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: String
+    description: |
+      Electronic-step index at the center of the error-function electric-field ramp.
+    default_value: "500.0"
+    unit: electronic step
+    availability: ""
+  - name: td_error_amp
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: String
+    description: |
+      Amplitude of the error-function electric field.
+    default_value: "0.5"
     unit: V/Angstrom
     availability: ""
   - name: td_trigo_freq1

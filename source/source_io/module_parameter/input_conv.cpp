@@ -157,6 +157,20 @@ void Input_Conv::read_td_efield()
     elecstate::H_TDDFT_pw::heavi_amp = convert_units(PARAM.inp.td_heavi_amp,
                                                      ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV); // Ry/bohr
 
+    // Logistic
+    elecstate::H_TDDFT_pw::logis_t0 = convert_units(PARAM.inp.td_logis_t0, 1.0);
+    elecstate::H_TDDFT_pw::logis_amp = convert_units(PARAM.inp.td_logis_amp,
+                                                     ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV); // Ry/bohr
+    elecstate::H_TDDFT_pw::logis_k = convert_units(PARAM.inp.td_logis_k,
+                                                     ModuleBase::AU_to_FS);
+
+    // Error
+    elecstate::H_TDDFT_pw::error_t0 = convert_units(PARAM.inp.td_error_t0, 1.0);
+    elecstate::H_TDDFT_pw::error_amp = convert_units(PARAM.inp.td_error_amp,
+                                                     ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV); // Ry/bohr
+    elecstate::H_TDDFT_pw::error_k = convert_units(PARAM.inp.td_error_k,
+                                                     ModuleBase::AU_to_FS);
+
     return;
 }
 #endif

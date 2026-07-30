@@ -507,6 +507,96 @@ Full-band Lowdin orthonormalization and its eigensolver safety checks are still 
         this->add_item(item);
     }
     {
+        Input_Item item("td_logis_k");
+        item.annotation = "steepness of the logistic electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "Steepness parameter of the logistic electric-field ramp.";
+        item.default_value = "0.5";
+        item.unit = "1/fs";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.td_logis_k = longstring(item.str_values);
+        };
+        sync_string(input.td_logis_k);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_logis_t0");
+        item.annotation = "center step of the logistic electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "Electronic-step index at the center of the logistic electric-field ramp.";
+        item.default_value = "500.0";
+        item.unit = "electronic step";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+        para.input.td_logis_t0 = longstring(item.str_values);
+        };
+        sync_string(input.td_logis_t0);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_logis_amp");
+        item.annotation = "amplitude of Logistic type electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "Amplitude of the logistic electric field.";
+        item.default_value = "0.5";
+        item.unit = "V/Angstrom";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+        para.input.td_logis_amp = longstring(item.str_values);
+        };
+        sync_string(input.td_logis_amp);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_error_k");
+        item.annotation = "steepness of the error-function electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "Steepness parameter of the error-function electric-field ramp.";
+        item.default_value = "0.3";
+        item.unit = "1/fs";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.td_error_k = longstring(item.str_values);
+        };
+        sync_string(input.td_error_k);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_error_t0");
+        item.annotation = "center step of the error-function electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "Electronic-step index at the center of the error-function electric-field ramp.";
+        item.default_value = "500.0";
+        item.unit = "electronic step";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+        para.input.td_error_t0 = longstring(item.str_values);
+        };
+        sync_string(input.td_error_t0);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_error_amp");
+        item.annotation = "amplitude of the error-function electric field";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "String";
+        item.description = "Amplitude of the error-function electric field.";
+        item.default_value = "0.5";
+        item.unit = "V/Angstrom";
+        item.availability = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+        para.input.td_error_amp = longstring(item.str_values);
+        };
+        sync_string(input.td_error_amp);
+        this->add_item(item);
+    }
+    {
         Input_Item item("init_vecpot_file");
         item.annotation = "init vector potential through file or not";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";

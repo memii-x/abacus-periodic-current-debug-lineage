@@ -329,6 +329,12 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.td_trape_t1, "1875");
     EXPECT_EQ(param.inp.td_trape_t2, "5625");
     EXPECT_EQ(param.inp.td_trape_t3, "7500");
+    EXPECT_EQ(param.inp.td_logis_k, "0.42");
+    EXPECT_EQ(param.inp.td_logis_t0, "480.0");
+    EXPECT_EQ(param.inp.td_logis_amp, "0.06");
+    EXPECT_EQ(param.inp.td_error_k, "0.31");
+    EXPECT_EQ(param.inp.td_error_t0, "520.0");
+    EXPECT_EQ(param.inp.td_error_amp, "0.07");
     EXPECT_EQ(param.inp.td_trigo_freq1, "1.164656");
     EXPECT_EQ(param.inp.td_trigo_freq2, "0.029116");
     EXPECT_EQ(param.inp.td_trigo_phase1, "0.0");
