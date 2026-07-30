@@ -195,6 +195,108 @@ TEST(NormPsiTest, LowdinRejectsNonPositiveMetric)
     EXPECT_THROW(module_rt::build_lowdin_transform(metric, 2), std::runtime_error);
 }
 
+TEST(NormPsiTest, DistributedLowdinMatchesSerial)
+{
+    const int nband = 3;
+    Parallel_Orbitals pv;
+    pv.dim0 = 1;
+    pv.dim1 = 1;
+    pv.coord[0] = 0;
+    pv.coord[1] = 0;
+    pv.nb = 1;
+    pv.blacs_ctxt = ictxt;
+
+    int info = 0;
+    const int block_size = 1;
+    const int source = 0;
+    const int leading_dimension = nband;
+    descinit_(pv.desc_Eij,
+              &nband,
+              &nband,
+              &block_size,
+              &block_size,
+              &source,
+              &source,
+              &ictxt,
+              &leading_dimension,
+              &info);
+    ASSERT_EQ(info, 0);
+
+    std::vector<std::complex<double>> serial_metric(9, {0.0, 0.0});
+    serial_metric[0] = 2.0;
+    serial_metric[4] = 3.0;
+    serial_metric[8] = 4.0;
+    serial_metric[3] = std::complex<double>(0.2, 0.1);
+    serial_metric[1] = std::conj(serial_metric[3]);
+    serial_metric[7] = std::complex<double>(0.3, -0.2);
+    serial_metric[5] = std::conj(serial_metric[7]);
+
+    std::vector<std::complex<double>> distributed_metric(serial_metric);
+    const module_rt::LowdinStats serial_stats
+        = module_rt::build_lowdin_transform(serial_metric, nband);
+    const module_rt::LowdinStats distributed_stats
+        = module_rt::build_distributed_lowdin_transform(&pv,
+                                                        distributed_metric,
+                                                        nband,
+                                                        1.0e-12);
+
+    EXPECT_NEAR(distributed_stats.lambda_min, serial_stats.lambda_min, 1.0e-10);
+    EXPECT_NEAR(distributed_stats.lambda_max, serial_stats.lambda_max, 1.0e-10);
+    for (std::size_t index = 0; index < serial_metric.size(); ++index)
+    {
+        EXPECT_NEAR(std::abs(distributed_metric[index] - serial_metric[index]),
+                    0.0,
+                    1.0e-10);
+    }
+}
+
+TEST(NormPsiTest, DistributedLowdinRepeatedCalls)
+{
+    const int nband = 3;
+    Parallel_Orbitals pv;
+    pv.dim0 = 1;
+    pv.dim1 = 1;
+    pv.coord[0] = 0;
+    pv.coord[1] = 0;
+    pv.nb = 1;
+    pv.blacs_ctxt = ictxt;
+
+    int info = 0;
+    const int block_size = 1;
+    const int source = 0;
+    const int leading_dimension = nband;
+    descinit_(pv.desc_Eij,
+              &nband,
+              &nband,
+              &block_size,
+              &block_size,
+              &source,
+              &source,
+              &ictxt,
+              &leading_dimension,
+              &info);
+    ASSERT_EQ(info, 0);
+
+    for (int iteration = 0; iteration < 256; ++iteration)
+    {
+        std::vector<std::complex<double>> metric(9, {0.0, 0.0});
+        metric[0] = 2.0;
+        metric[4] = 3.0;
+        metric[8] = 4.0;
+        metric[3] = std::complex<double>(0.2, 0.1);
+        metric[1] = std::conj(metric[3]);
+        metric[7] = std::complex<double>(0.3, -0.2);
+        metric[5] = std::conj(metric[7]);
+        const module_rt::LowdinStats stats
+            = module_rt::build_distributed_lowdin_transform(&pv,
+                                                            metric,
+                                                            nband,
+                                                            1.0e-12);
+        ASSERT_TRUE(stats.valid);
+        ASSERT_GT(stats.lambda_min, 0.0);
+    }
+}
+
 TEST(NormPsiTest, testOccupationBlockMetric)
 {
     const int nband = 4;

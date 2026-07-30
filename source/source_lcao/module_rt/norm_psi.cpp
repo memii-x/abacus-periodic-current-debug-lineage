@@ -5,7 +5,6 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
-#include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 
 #ifdef __CUBLASMP
@@ -36,6 +35,56 @@ inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
     gIndex = (iblock * nprocs + myproc) * nblk + localindex % nblk;
     return gIndex;
 }
+
+namespace
+{
+int local_matrix_rows(const Parallel_Orbitals* pv, const int nband)
+{
+    const int row_source = pv->desc_Eij[6];
+    return numroc_(&nband,
+                   &pv->desc_Eij[4],
+                   &pv->coord[0],
+                   &row_source,
+                   &pv->dim0);
+}
+
+int local_matrix_cols(const Parallel_Orbitals* pv, const int nband)
+{
+    const int col_source = pv->desc_Eij[7];
+    return numroc_(&nband,
+                   &pv->desc_Eij[5],
+                   &pv->coord[1],
+                   &col_source,
+                   &pv->dim1);
+}
+
+std::size_t local_matrix_size(const Parallel_Orbitals* pv, const int nband)
+{
+    return static_cast<std::size_t>(std::max(1, pv->desc_Eij[8]))
+           * static_cast<std::size_t>(std::max(1, local_matrix_cols(pv, nband)));
+}
+
+double communicator_max(const double local_value, const MPI_Comm communicator)
+{
+    double global_value = 0.0;
+    MPI_Allreduce(&local_value, &global_value, 1, MPI_DOUBLE, MPI_MAX, communicator);
+    return global_value;
+}
+
+double communicator_min(const double local_value, const MPI_Comm communicator)
+{
+    double global_value = 0.0;
+    MPI_Allreduce(&local_value, &global_value, 1, MPI_DOUBLE, MPI_MIN, communicator);
+    return global_value;
+}
+
+int communicator_max(const int local_value, const MPI_Comm communicator)
+{
+    int global_value = 0;
+    MPI_Allreduce(&local_value, &global_value, 1, MPI_INT, MPI_MAX, communicator);
+    return global_value;
+}
+} // namespace
 
 LowdinStats build_lowdin_transform(std::vector<std::complex<double>>& metric,
                                    const int nband,
@@ -137,6 +186,278 @@ LowdinStats build_lowdin_transform(std::vector<std::complex<double>>& metric,
     return stats;
 }
 
+LowdinStats build_distributed_lowdin_transform(
+    const Parallel_Orbitals* pv,
+    std::vector<std::complex<double>>& metric,
+    const int nband,
+    const double eigenvalue_floor)
+{
+    if (pv == nullptr)
+    {
+        throw std::runtime_error("invalid distributed Loewdin metric dimensions");
+    }
+
+    const MPI_Comm communicator = pv->comm();
+    const int local_invalid_dimensions
+        = nband <= 0 || metric.size() < local_matrix_size(pv, nband);
+    if (communicator_max(local_invalid_dimensions, communicator) != 0)
+    {
+        throw std::runtime_error("invalid distributed Loewdin metric dimensions");
+    }
+    const int local_rows = local_matrix_rows(pv, nband);
+    const int local_cols = local_matrix_cols(pv, nband);
+    const int leading_dimension = pv->desc_Eij[8];
+    const std::size_t storage_size = local_matrix_size(pv, nband);
+    const std::complex<double> zero(0.0, 0.0);
+    const std::complex<double> one(1.0, 0.0);
+    const std::complex<double> half(0.5, 0.0);
+
+    // Remove the roundoff-level anti-Hermitian part without redistributing M.
+    std::vector<std::complex<double>> hermitian_adjoint(storage_size, zero);
+    ScalapackConnector::tranc(nband,
+                              nband,
+                              one,
+                              metric.data(),
+                              1,
+                              1,
+                              pv->desc_Eij,
+                              zero,
+                              hermitian_adjoint.data(),
+                              1,
+                              1,
+                              pv->desc_Eij);
+    ScalapackConnector::geadd('N',
+                              nband,
+                              nband,
+                              half,
+                              metric.data(),
+                              1,
+                              1,
+                              pv->desc_Eij,
+                              half,
+                              hermitian_adjoint.data(),
+                              1,
+                              1,
+                              pv->desc_Eij);
+    metric.swap(hermitian_adjoint);
+
+    LowdinStats stats;
+    stats.valid = true;
+    double local_diag_deviation = 0.0;
+    double local_offdiag = 0.0;
+    int local_non_finite = 0;
+    for (int local_col = 0; local_col < local_cols; ++local_col)
+    {
+        const int global_col = globalIndex(local_col,
+                                           pv->desc_Eij[5],
+                                           pv->dim1,
+                                           pv->coord[1]);
+        if (global_col >= nband)
+        {
+            continue;
+        }
+        for (int local_row = 0; local_row < local_rows; ++local_row)
+        {
+            const int global_row = globalIndex(local_row,
+                                               pv->desc_Eij[4],
+                                               pv->dim0,
+                                               pv->coord[0]);
+            if (global_row >= nband)
+            {
+                continue;
+            }
+            const std::complex<double> value
+                = metric[local_col * leading_dimension + local_row];
+            if (!std::isfinite(value.real()) || !std::isfinite(value.imag()))
+            {
+                local_non_finite = 1;
+                continue;
+            }
+            if (global_row == global_col)
+            {
+                local_diag_deviation
+                    = std::max(local_diag_deviation, std::abs(value - one));
+            }
+            else
+            {
+                local_offdiag = std::max(local_offdiag, std::abs(value));
+            }
+        }
+    }
+    if (communicator_max(local_non_finite, communicator) != 0)
+    {
+        throw std::runtime_error("non-finite element in distributed Loewdin metric");
+    }
+    stats.pre_max_diag_deviation = communicator_max(local_diag_deviation, communicator);
+    stats.pre_max_offdiag = communicator_max(local_offdiag, communicator);
+
+    std::vector<double> eigenvalues(nband, 0.0);
+    std::vector<std::complex<double>> eigenvectors(storage_size, zero);
+    std::complex<double> work_query(0.0, 0.0);
+    double rwork_query = 0.0;
+    int iwork_query = 0;
+    int lwork = -1;
+    int lrwork = -1;
+    int liwork = -1;
+    int info = 0;
+    ScalapackConnector::heevd('V',
+                              'U',
+                              nband,
+                              metric.data(),
+                              1,
+                              1,
+                              pv->desc_Eij,
+                              eigenvalues.data(),
+                              eigenvectors.data(),
+                              1,
+                              1,
+                              pv->desc_Eij,
+                              &work_query,
+                              lwork,
+                              &rwork_query,
+                              lrwork,
+                              &iwork_query,
+                              liwork,
+                              &info);
+
+    int local_query_failed = info != 0 || !std::isfinite(work_query.real())
+                             || !std::isfinite(rwork_query) || work_query.real() < 1.0
+                             || rwork_query < 1.0 || iwork_query < 1;
+    if (communicator_max(local_query_failed, communicator) != 0)
+    {
+        throw std::runtime_error("PZHEEVD workspace query failed");
+    }
+
+    lwork = std::max(1, static_cast<int>(std::ceil(work_query.real())));
+    lrwork = std::max(1, static_cast<int>(std::ceil(rwork_query)));
+    liwork = std::max(1, iwork_query);
+    std::vector<std::complex<double>> work(lwork, zero);
+    std::vector<double> rwork(lrwork, 0.0);
+    std::vector<int> iwork(liwork, 0);
+    ScalapackConnector::heevd('V',
+                              'U',
+                              nband,
+                              metric.data(),
+                              1,
+                              1,
+                              pv->desc_Eij,
+                              eigenvalues.data(),
+                              eigenvectors.data(),
+                              1,
+                              1,
+                              pv->desc_Eij,
+                              work.data(),
+                              lwork,
+                              rwork.data(),
+                              lrwork,
+                              iwork.data(),
+                              liwork,
+                              &info);
+    if (communicator_max(info != 0, communicator) != 0)
+    {
+        throw std::runtime_error("PZHEEVD failed while building distributed Loewdin transform");
+    }
+
+    int local_bad_eigenvalue = 0;
+    for (int iband = 0; iband < nband; ++iband)
+    {
+        if (!std::isfinite(eigenvalues[iband]) || eigenvalues[iband] <= eigenvalue_floor)
+        {
+            local_bad_eigenvalue = 1;
+        }
+    }
+    if (communicator_max(local_bad_eigenvalue, communicator) != 0)
+    {
+        throw std::runtime_error("distributed Loewdin metric is not positive definite above the safety floor");
+    }
+    stats.lambda_min = communicator_min(eigenvalues.front(), communicator);
+    stats.lambda_max = communicator_max(eigenvalues.back(), communicator);
+
+    // X = (U Lambda^{-1/2}) U^dagger. Each process scales only the
+    // eigenvector columns it owns in the existing block-cyclic layout.
+    std::vector<std::complex<double>> scaled_eigenvectors(eigenvectors);
+    for (int local_col = 0; local_col < local_cols; ++local_col)
+    {
+        const int global_col = globalIndex(local_col,
+                                           pv->desc_Eij[5],
+                                           pv->dim1,
+                                           pv->coord[1]);
+        if (global_col >= nband)
+        {
+            continue;
+        }
+        const double scale = 1.0 / std::sqrt(eigenvalues[global_col]);
+        for (int local_row = 0; local_row < local_rows; ++local_row)
+        {
+            scaled_eigenvectors[local_col * leading_dimension + local_row] *= scale;
+        }
+    }
+
+    std::fill(metric.begin(), metric.end(), zero);
+    ScalapackConnector::gemm('N',
+                             'C',
+                             nband,
+                             nband,
+                             nband,
+                             one,
+                             scaled_eigenvectors.data(),
+                             1,
+                             1,
+                             pv->desc_Eij,
+                             eigenvectors.data(),
+                             1,
+                             1,
+                             pv->desc_Eij,
+                             zero,
+                             metric.data(),
+                             1,
+                             1,
+                             pv->desc_Eij);
+
+    double local_transform_deviation = 0.0;
+    int local_non_finite_transform = 0;
+    for (int local_col = 0; local_col < local_cols; ++local_col)
+    {
+        const int global_col = globalIndex(local_col,
+                                           pv->desc_Eij[5],
+                                           pv->dim1,
+                                           pv->coord[1]);
+        if (global_col >= nband)
+        {
+            continue;
+        }
+        for (int local_row = 0; local_row < local_rows; ++local_row)
+        {
+            const int global_row = globalIndex(local_row,
+                                               pv->desc_Eij[4],
+                                               pv->dim0,
+                                               pv->coord[0]);
+            if (global_row >= nband)
+            {
+                continue;
+            }
+            const std::complex<double> value
+                = metric[local_col * leading_dimension + local_row];
+            if (!std::isfinite(value.real()) || !std::isfinite(value.imag()))
+            {
+                local_non_finite_transform = 1;
+                continue;
+            }
+            const std::complex<double> identity
+                = global_row == global_col ? one : zero;
+            local_transform_deviation
+                = std::max(local_transform_deviation, std::abs(value - identity));
+        }
+    }
+    if (communicator_max(local_non_finite_transform, communicator) != 0)
+    {
+        throw std::runtime_error("non-finite distributed Loewdin transform");
+    }
+    stats.max_transform_deviation
+        = communicator_max(local_transform_deviation, communicator);
+    return stats;
+}
+
 PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
                              const int nband,
                              const int nlocal,
@@ -150,10 +471,11 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
     std::complex<double>* overlap_psi = new std::complex<double>[pv->nloc_wfc];
     ModuleBase::GlobalFunc::ZEROS(overlap_psi, pv->nloc_wfc);
 
-    // Use pv->nloc, as norm_psi does, so the allocation is always at least as
-    // large as the local desc_Eij block when nlocal >= nband.
-    std::complex<double>* metric = new std::complex<double>[pv->nloc];
-    ModuleBase::GlobalFunc::ZEROS(metric, pv->nloc);
+    const int metric_local_rows = local_matrix_rows(pv, nband);
+    const int metric_local_cols = local_matrix_cols(pv, nband);
+    const int metric_leading_dimension = pv->desc_Eij[8];
+    std::vector<std::complex<double>> metric(local_matrix_size(pv, nband),
+                                             std::complex<double>(0.0, 0.0));
 
     ScalapackConnector::gemm('N',
                              'N',
@@ -190,7 +512,7 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
                              1,
                              pv->desc_wfc,
                              0.0,
-                             metric,
+                             metric.data(),
                              1,
                              1,
                              pv->desc_Eij);
@@ -198,21 +520,30 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
     PsiMetric result;
     double trace_real = 0.0;
     double trace_imag = 0.0;
-    for (int j = 0; j < pv->ncol; ++j)
+    int local_non_finite = 0;
+    for (int j = 0; j < metric_local_cols; ++j)
     {
-        const int global_col = globalIndex(j, pv->nb, pv->dim1, pv->coord[1]);
+        const int global_col
+            = globalIndex(j, pv->desc_Eij[5], pv->dim1, pv->coord[1]);
         if (global_col >= nband)
         {
             continue;
         }
-        for (int i = 0; i < pv->nrow; ++i)
+        for (int i = 0; i < metric_local_rows; ++i)
         {
-            const int global_row = globalIndex(i, pv->nb, pv->dim0, pv->coord[0]);
+            const int global_row
+                = globalIndex(i, pv->desc_Eij[4], pv->dim0, pv->coord[0]);
             if (global_row >= nband)
             {
                 continue;
             }
-            const std::complex<double> value = metric[j * pv->nrow + i];
+            const std::complex<double> value
+                = metric[j * metric_leading_dimension + i];
+            if (!std::isfinite(value.real()) || !std::isfinite(value.imag()))
+            {
+                local_non_finite = 1;
+                continue;
+            }
             if (global_row == global_col)
             {
                 result.max_diag_deviation
@@ -244,18 +575,33 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
         }
     }
 
-    Parallel_Reduce::reduce_max(result.max_diag_deviation);
-    Parallel_Reduce::reduce_max(result.max_offdiag);
-    Parallel_Reduce::reduce_max(result.max_offdiag_initial_occ_oo);
-    Parallel_Reduce::reduce_max(result.max_offdiag_initial_occ_ou);
-    Parallel_Reduce::reduce_max(result.max_offdiag_zero_weight_uu);
-    Parallel_Reduce::reduce_all(trace_real);
-    Parallel_Reduce::reduce_all(trace_imag);
-    result.trace_real_deviation = trace_real - nband;
-    result.trace_imag = trace_imag;
+    result.max_diag_deviation
+        = communicator_max(result.max_diag_deviation, pv->comm());
+    result.max_offdiag = communicator_max(result.max_offdiag, pv->comm());
+    result.max_offdiag_initial_occ_oo
+        = communicator_max(result.max_offdiag_initial_occ_oo, pv->comm());
+    result.max_offdiag_initial_occ_ou
+        = communicator_max(result.max_offdiag_initial_occ_ou, pv->comm());
+    result.max_offdiag_zero_weight_uu
+        = communicator_max(result.max_offdiag_zero_weight_uu, pv->comm());
+    double trace_values[2] = {trace_real, trace_imag};
+    double trace_sums[2] = {0.0, 0.0};
+    MPI_Allreduce(trace_values, trace_sums, 2, MPI_DOUBLE, MPI_SUM, pv->comm());
+    result.trace_real_deviation = trace_sums[0] - nband;
+    result.trace_imag = trace_sums[1];
+    if (communicator_max(local_non_finite, pv->comm()) != 0)
+    {
+        const double infinity = std::numeric_limits<double>::infinity();
+        result.max_diag_deviation = infinity;
+        result.max_offdiag = infinity;
+        result.max_offdiag_initial_occ_oo = infinity;
+        result.max_offdiag_initial_occ_ou = infinity;
+        result.max_offdiag_zero_weight_uu = infinity;
+        result.trace_real_deviation = infinity;
+        result.trace_imag = infinity;
+    }
 
     delete[] overlap_psi;
-    delete[] metric;
     return result;
 }
 
@@ -274,8 +620,11 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
     std::complex<double>* tmp1 = new std::complex<double>[pv->nloc_wfc];
     ModuleBase::GlobalFunc::ZEROS(tmp1, pv->nloc_wfc);
 
-    std::complex<double>* Cij = new std::complex<double>[pv->nloc];
-    ModuleBase::GlobalFunc::ZEROS(Cij, pv->nloc);
+    const int metric_local_rows = local_matrix_rows(pv, nband);
+    const int metric_local_cols = local_matrix_cols(pv, nband);
+    const int metric_leading_dimension = pv->desc_Eij[8];
+    std::vector<std::complex<double>> Cij(local_matrix_size(pv, nband),
+                                          std::complex<double>(0.0, 0.0));
 
     ScalapackConnector::gemm('N',
                              'N',
@@ -312,7 +661,7 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                              1,
                              pv->desc_wfc,
                              0.0,
-                             Cij,
+                             Cij.data(),
                              1,
                              1,
                              pv->desc_Eij);
@@ -320,10 +669,10 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
     if (print_matrix)
     {
         ofs_running << "original Cij :" << std::endl;
-        for (int i = 0; i < pv->ncol; i++)
+        for (int i = 0; i < metric_local_cols; i++)
         {
-            const int in = i * pv->ncol;
-            for (int j = 0; j < pv->nrow; j++)
+            const int in = i * metric_leading_dimension;
+            for (int j = 0; j < metric_local_rows; j++)
             {
                 double aa = Cij[in + j].real();
                 double bb = Cij[in + j].imag();
@@ -342,70 +691,23 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
         ofs_running << std::endl;
     }
 
-    // Gather the small nband x nband metric to the BLACS (0,0) process,
-    // build the full symmetric inverse square root there, and redistribute it.
-    int mpi_rank = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-    std::vector<std::complex<double>> metric_global(nband * nband, {0.0, 0.0});
-    int desc_global[9]
-        = {1, pv->desc_Eij[1], nband, nband, nband, nband, 0, 0, std::max(1, nband)};
-    Cpxgemr2d(nband,
-              nband,
-              Cij,
-              1,
-              1,
-              const_cast<int*>(pv->desc_Eij),
-              metric_global.data(),
-              1,
-              1,
-              desc_global,
-              pv->desc_Eij[1]);
-
     LowdinStats stats;
-    int lowdin_failed = 0;
-    if (mpi_rank == 0)
+    try
     {
-        try
-        {
-            stats = build_lowdin_transform(metric_global, nband);
-        }
-        catch (const std::exception& error)
-        {
-            lowdin_failed = 1;
-            ofs_running << "Loewdin orthonormalization failed: " << error.what() << std::endl;
-        }
+        stats = build_distributed_lowdin_transform(pv, Cij, nband, 1.0e-12);
     }
-    MPI_Bcast(&lowdin_failed, 1, MPI_INT, 0, MPI_COMM_WORLD);
-    if (lowdin_failed != 0)
+    catch (const std::exception& error)
     {
+        int communicator_rank = 0;
+        MPI_Comm_rank(pv->comm(), &communicator_rank);
+        if (communicator_rank == 0)
+        {
+            ofs_running << "Loewdin orthonormalization failed: " << error.what()
+                        << std::endl;
+        }
         ModuleBase::WARNING_QUIT("module_rt::norm_psi",
                                  "full-band Loewdin orthonormalization failed");
     }
-
-    double scalar_stats[5] = {stats.pre_max_diag_deviation,
-                              stats.pre_max_offdiag,
-                              stats.lambda_min,
-                              stats.lambda_max,
-                              stats.max_transform_deviation};
-    MPI_Bcast(scalar_stats, 5, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-    stats.valid = true;
-    stats.pre_max_diag_deviation = scalar_stats[0];
-    stats.pre_max_offdiag = scalar_stats[1];
-    stats.lambda_min = scalar_stats[2];
-    stats.lambda_max = scalar_stats[3];
-    stats.max_transform_deviation = scalar_stats[4];
-
-    Cpxgemr2d(nband,
-              nband,
-              metric_global.data(),
-              1,
-              1,
-              desc_global,
-              Cij,
-              1,
-              1,
-              const_cast<int*>(pv->desc_Eij),
-              pv->desc_Eij[1]);
 
     BlasConnector::copy(pv->nloc_wfc, psi_k, 1, tmp1, 1);
 
@@ -419,7 +721,7 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                              1,
                              1,
                              pv->desc_wfc,
-                             Cij,
+                             Cij.data(),
                              1,
                              1,
                              pv->desc_Eij,
@@ -428,6 +730,21 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                              1,
                              1,
                              pv->desc_wfc);
+
+    int local_non_finite_psi = 0;
+    for (long index = 0; index < pv->nloc_wfc; ++index)
+    {
+        if (!std::isfinite(psi_k[index].real()) || !std::isfinite(psi_k[index].imag()))
+        {
+            local_non_finite_psi = 1;
+            break;
+        }
+    }
+    if (communicator_max(local_non_finite_psi, pv->comm()) != 0)
+    {
+        ModuleBase::WARNING_QUIT("module_rt::norm_psi",
+                                 "non-finite wave function after Loewdin transform");
+    }
 
     stats.full_post_verified = verify_full_post;
     if (verify_full_post)
@@ -447,10 +764,10 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
     if (print_matrix)
     {
         ofs_running << " Cij:" << std::endl;
-        for (int i = 0; i < pv->ncol; i++)
+        for (int i = 0; i < metric_local_cols; i++)
         {
-            const int in = i * pv->ncol;
-            for (int j = 0; j < pv->nrow; j++)
+            const int in = i * metric_leading_dimension;
+            for (int j = 0; j < metric_local_rows; j++)
             {
                 ofs_running << Cij[in + j].real() << "+" << Cij[in + j].imag() << "i ";
             }
@@ -504,7 +821,6 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
     }
 
     delete[] tmp1;
-    delete[] Cij;
     stats.elapsed_seconds
         = std::chrono::duration<double>(std::chrono::steady_clock::now() - time_start).count();
     return stats;
