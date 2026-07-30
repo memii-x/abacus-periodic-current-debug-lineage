@@ -11,7 +11,8 @@
    二维块循环分布计算。
 2. 保留原生/legacy 时间层 + endpoint-S 逐带归一化对照版，用于公平比较
    “逐带归一化”和“全带正交化”；两者采用相同的原生/legacy 时间层。
-3. 从官方 `v3.11.0-beta7` 建立新版本，保持 beta7 原生传播时间层，移植
+3. 从官方 `v3.11.0-beta7` 建立新版本，保持 beta7 原生传播时间层和
+   原生 sHG 架构，移植 erf/logistic 实时电场、实时 Berry 三方向极化、
    current1 分项输出、全分布式 full-band Löwdin 和已验证的 HSE/sHG
    Fock 输入密度矩阵相位修复。
 
@@ -75,12 +76,15 @@ v3.11.0-beta7
 
 该分支移植：
 
+- f086 的 erf 平滑场（`td_error_*`）和 logistic 场（`td_logis_*`）；
+- f086 的 RT Berry 三方向实时极化输出；
 - current1 物理算符分项开关及输出；
 - full-band Löwdin 及 `td_lowdin_verify_freq`；
 - 本设计的全分布式 \(M\rightarrow X\)；
 - HSE/sHG Fock 输入密度矩阵相位修复。
 
-该分支明确保持 beta7 原生传播时间层。Endpoint-A 是否适用于近基态或激发态，
+该分支明确保持 beta7 原生传播时间层及 beta7 已有的 sHG 实现，
+不用 f086 旧 sHG 文件覆盖上游重构。Endpoint-A 是否适用于近基态或激发态，
 留给后续独立 A/B，不在本轮预判。
 
 所有新分支均使用独立 Git worktree。正式编译前必须提交并推送私有仓库，核对
@@ -181,10 +185,37 @@ rank 独自退出而使其他 rank 卡在集体通信中：
 `out_current_components` 仍为可选能力；关闭时不创建分项账本，开启时继续要求
 `out_current=1`、`out_current_k=0`、`nspin=1` 且非 velocity gauge。
 
-## 6. beta7 HSE/sHG 相位移植
+## 6. beta7 兼容性移植
 
 beta7 已原生具备 `td_stype=2`、`TD_info::cart_At` 和 sHG 实空间相位基础接口，
-不需要移植 f086 母版的 16 个定制文件。
+因此不整包移植 f086 母版的 16 个定制文件，而是按功能边界适配
+beta7 当前接口。
+
+### 6.1 erf/logistic 实时电场
+
+移植 f086 的输入项、单位换算及势场波形计算：
+
+- `td_error_k` / `td_error_t0` / `td_error_amp`；
+- `td_logis_k` / `td_logis_t0` / `td_logis_amp`；
+- `cal_v_time_error` 和 `cal_v_time_logistic`。
+
+`td_error_*` 即现有科学算例使用的 erf 平滑 ramp；不另造一组
+`ramp` 输入关键字。实现应适配 beta7 的输入注册和势场类，不覆盖
+beta7 其他实时场更新。
+
+### 6.2 实时 Berry 三方向极化
+
+恢复 f086 中用于 RT-TDDFT 电流核验的 Berry 极化输出：
+
+- 允许 Berry phase 在 RT-TDDFT 路径启用；
+- 在 `ESolver_KS_LCAO_TDDFT` 中按电子步调用；
+- 输出 x/y/z 三个方向，不只是静态 `gdir` 的单方向路径；
+- 保留 sHG 下 `TD_info::cart_At` 对相邻 k 点波函数交叠的相位修正。
+
+该输出用于后续 \(J\) 与 \(dP/dt\) 的自洽性检验，是 beta7 综合版的
+正式功能，不是临时调试日志。
+
+### 6.3 HSE/sHG Fock 输入密度相位
 
 只移植两个生产文件的功能：
 
@@ -201,6 +232,13 @@ beta7 已原生具备 `td_stype=2`、`TD_info::cart_At` 和 sHG 实空间相位�
 不移植旧 `exx_hybrid_input_phase_test.cpp` 及其 CMake 注册。此选择不改变相位
 公式；它仅避免把覆盖范围有限的旧单测机械复制到 beta7。源码评审必须核对两个
 调用点、负号和 beta7 `cart_At` 语义。
+
+### 6.4 明确排除的历史调试改动
+
+f086 将杂化泛函中原有的 `assert(hybrid_alpha > 0)` 改成了零值容错：
+当所有 Fock/erfc 交换系数都为零时，将归一化系数静默设为零。该修改是
+历史调试遗留，与 erf、sHG 及 HSE 密度相位都无关。beta7 不移植该防护，
+保留上游对“选择杂化泛函但精确交换系数全为零”输入的拒绝语义。
 
 ## 7. 验证矩阵
 
@@ -233,9 +271,15 @@ beta7 已原生具备 `td_stype=2`、`TD_info::cart_At` 和 sHG 实空间相位�
 ### 7.4 beta7 综合版
 
 - 完整编译并运行与改动相关的已有测试；
+- 对 erf/logistic 输入做解析与单位换算检查，并在相同物理时刻将场值与
+  f086 参考实现比较；
 - 用 PBE/sHG 短算例验证 full-band Löwdin 与 current1 分项开关；
+- 验证 RT Berry 按每个电子步输出三方向极化，时间点数与传播步一致，
+  并在短算例上检查 \(J\) 与缩放后 \(dP/dt\) 的相位和趋势；
 - 至少用一个 HSE/sHG 短算例确认两个 Fock 输入密度调用路径可运行，且不会产生
   NaN/Inf 或相位相关异常；
+- 加入一个反向输入检查：杂化泛函的所有精确交换系数为零时，beta7 仍按
+  上游语义拒绝，防止历史 `hybrid_alpha == 0` 容错被误带入；
 - beta7 与 f086 结果只用于趋势和功能交叉核对，不把跨版本差异解释为单一算法
   效应。
 
@@ -262,3 +306,4 @@ beta7 已原生具备 `td_stype=2`、`TD_info::cart_At` 和 sHG 实空间相位�
 - ELPA 依赖；
 - HSE/sHG 相位理论的重新推导；
 - 旧相位单测文件的机械移植。
+- f086 `hybrid_alpha == 0` 静默容错。
