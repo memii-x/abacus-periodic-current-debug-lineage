@@ -11,6 +11,8 @@
 #include "source_io/module_restart/restart.h"
 #include "source_lcao/module_operator_lcao/op_exx_lcao.h"
 #include "source_lcao/module_ri/exx_abfs-jle.h"
+#include "source_lcao/module_ri/hybrid_gauge_phase.h"
+#include "source_lcao/module_rt/td_info.h"
 
 #include <stdexcept>
 #include <string>
@@ -198,7 +200,7 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                     { this->mix_DMk_2D.mix(symrot_.restore_dm(kv, dm_in.get_DMK_vector(), *dm_in.get_paraV_pointer()), flag_restart); }
                 else
                     { this->mix_DMk_2D.mix(dm_in.get_DMK_vector(), flag_restart); }
-                const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
+                std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
                     RI_2D_Comm::split_m2D_ktoR<Tdata>(
                         ucell,
                         *this->exx_ptr->p_kv,
@@ -206,6 +208,10 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                         *dm_in.get_paraV_pointer(),
                         PARAM.inp.nspin,
                         this->exx_spacegroup_symmetry);
+                if (PARAM.inp.esolver_type == "tddft" && PARAM.inp.td_stype == 2)
+                {
+                    RI_2D_Comm::apply_hybrid_input_phase(ucell, TD_info::cart_At, Ds);
+                }
                 if(this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
                     { this->cal_exx_elec(Ds, ucell,*dm_in.get_paraV_pointer(), &this->symrot_); }
                 else
@@ -394,7 +400,7 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
                 { this->mix_DMk_2D.mix(symrot_.restore_dm(kv, dm.get_DMK_vector(), *dm.get_paraV_pointer()), flag_restart); }
             else
                 { this->mix_DMk_2D.mix(dm.get_DMK_vector(), flag_restart); }
-            const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
+            std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
                 RI_2D_Comm::split_m2D_ktoR<Tdata>(
                     ucell,
                     *this->exx_ptr->p_kv,
@@ -402,6 +408,10 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
                     *dm.get_paraV_pointer(),
                     nspin,
                     this->exx_spacegroup_symmetry);
+            if (PARAM.inp.esolver_type == "tddft" && PARAM.inp.td_stype == 2)
+            {
+                RI_2D_Comm::apply_hybrid_input_phase(ucell, TD_info::cart_At, Ds);
+            }
             if(this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
                 { this->cal_exx_elec(Ds, ucell, *dm.get_paraV_pointer(), &this->symrot_); }
             else
