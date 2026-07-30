@@ -136,6 +136,7 @@ TEST(NormPsiTest, testNormPsi)
 
     delete[] psi_k;
     delete[] Stmp;
+    delete pv;
 }
 
 TEST(NormPsiTest, LowdinVerificationFrequency)
