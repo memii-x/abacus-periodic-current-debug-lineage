@@ -101,6 +101,26 @@ extern "C"
 		const double* abstol, int* m, int* nz, double* w, const double*orfac, std::complex<double>* Z, const int* iz, const int* jz, const int*descz,
 		std::complex<double>* work, int* lwork, double* rwork, int* lrwork, int*iwork, int*liwork, int* ifail, int*iclustr, double*gap, int* info);
 
+    void pzheevd_(const char* jobz,
+                  const char* uplo,
+                  const int* n,
+                  std::complex<double>* a,
+                  const int* ia,
+                  const int* ja,
+                  const int* desca,
+                  double* w,
+                  std::complex<double>* z,
+                  const int* iz,
+                  const int* jz,
+                  const int* descz,
+                  std::complex<double>* work,
+                  const int* lwork,
+                  double* rwork,
+                  const int* lrwork,
+                  int* iwork,
+                  const int* liwork,
+                  int* info);
+
 	void pssygvx_(const int* itype, const char* jobz, const char* range, const char* uplo,
 		const int* n, float* A, const int* ia, const int* ja, const int*desca, float* B, const int* ib, const int* jb, const int*descb,
 		const float* vl, const float* vu, const int* il, const int* iu,
@@ -119,13 +139,13 @@ extern "C"
 		const std::complex<double> *A, const int *ia, const int *ja, const int *desca,
 		int *ipiv, const std::complex<double> *work, const int *lwork, const int *iwork, const int *liwork, const int *info);
 
-    void pzgeadd_(
+	void pzgeadd_(
 		const char *transa,
 		const int *m, const int *n,
 		const std::complex<double> *alpha,
 		const std::complex<double> *a, const int *ia, const int *ja, const int *desca,
                 		const std::complex<double> *beta,
-		const std::complex<double> *c, const int *ic, const int *jc, const int *descc);
+		std::complex<double> *c, const int *ic, const int *jc, const int *descc);
 
     void pztranc_(
 		const int *M, const int *N,
@@ -203,10 +223,67 @@ public:
 		const std::complex<double> alpha,
 		const std::complex<double> *a, const int ia, const int ja, const int *desca,
 		const std::complex<double> beta,
-		const std::complex<double> *c, const int ic, const int jc, const int *descc)
+		std::complex<double> *c, const int ic, const int jc, const int *descc)
 	{
 		pzgeadd_(&transa, &m, &n, &alpha, a, &ia, &ja, desca, &beta, c, &ic, &jc, descc);
 	}
+
+    static inline void heevd(const char jobz,
+                             const char uplo,
+                             const int n,
+                             std::complex<double>* a,
+                             const int ia,
+                             const int ja,
+                             const int* desca,
+                             double* w,
+                             std::complex<double>* z,
+                             const int iz,
+                             const int jz,
+                             const int* descz,
+                             std::complex<double>* work,
+                             const int lwork,
+                             double* rwork,
+                             const int lrwork,
+                             int* iwork,
+                             const int liwork,
+                             int* info)
+    {
+        pzheevd_(&jobz,
+                  &uplo,
+                  &n,
+                  a,
+                  &ia,
+                  &ja,
+                  desca,
+                  w,
+                  z,
+                  &iz,
+                  &jz,
+                  descz,
+                  work,
+                  &lwork,
+                  rwork,
+                  &lrwork,
+                  iwork,
+                  &liwork,
+                  info);
+    }
+
+    static inline void tranc(const int m,
+                             const int n,
+                             const std::complex<double> alpha,
+                             const std::complex<double>* a,
+                             const int ia,
+                             const int ja,
+                             const int* desca,
+                             const std::complex<double> beta,
+                             std::complex<double>* c,
+                             const int ic,
+                             const int jc,
+                             const int* descc)
+    {
+        pztranc_(&m, &n, &alpha, a, &ia, &ja, desca, &beta, c, &ic, &jc, descc);
+    }
 
 	static inline
 	void dot(int n,

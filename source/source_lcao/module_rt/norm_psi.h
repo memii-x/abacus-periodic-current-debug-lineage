@@ -58,6 +58,18 @@ LowdinStats build_lowdin_transform(std::vector<std::complex<double>>& metric,
                                    const double eigenvalue_floor = 1.0e-12);
 
 /**
+ * @brief Build M^{-1/2} without gathering the band-space matrix.
+ *
+ * The input metric and output transform use pv->desc_Eij. This routine is
+ * collective over pv->comm().
+ */
+LowdinStats build_distributed_lowdin_transform(
+    const Parallel_Orbitals* pv,
+    std::vector<std::complex<double>>& metric,
+    const int nband,
+    const double eigenvalue_floor);
+
+/**
  * @brief Measure C^\dagger S C without modifying the wave function.
  *
  * The returned values are reduced over all MPI ranks for one k point.
