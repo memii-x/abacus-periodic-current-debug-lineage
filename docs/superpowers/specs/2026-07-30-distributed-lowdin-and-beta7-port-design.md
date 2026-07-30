@@ -6,32 +6,32 @@
 
 本轮建立三条相互独立、可追溯的科学版本线：
 
-1. 在现有 Endpoint-A + full-band Löwdin 版本上，将
+1. 在现有原生/legacy 时间层 + full-band Löwdin 版本上，将
    \(M=C^\dagger SC\) 到 \(X=M^{-1/2}\) 的全过程改为 ScaLAPACK
    二维块循环分布计算。
-2. 建立 Endpoint-A + endpoint-S 逐带归一化对照版，用于公平比较
-   “逐带归一化”和“全带正交化”；两者采用相同的 Endpoint-A 时间层。
+2. 保留原生/legacy 时间层 + endpoint-S 逐带归一化对照版，用于公平比较
+   “逐带归一化”和“全带正交化”；两者采用相同的原生/legacy 时间层。
 3. 从官方 `v3.11.0-beta7` 建立新版本，保持 beta7 原生传播时间层，移植
    current1 分项输出、全分布式 full-band Löwdin 和已验证的 HSE/sHG
    Fock 输入密度矩阵相位修复。
 
-本轮不实现新的 k 点并行，不改变电流 observable 的时间层，也不把
-Endpoint-A 传播修改移入 beta7 分支。
+本轮不实现新的 k 点并行，不改变电流 observable 的时间层，也不实现或移植
+任何 Endpoint-A 传播修改。
 
 ## 2. 版本与分支边界
 
-### 2.1 Endpoint-A + 全分布式 Löwdin
+### 2.1 原生/legacy 时间层 + 全分布式 Löwdin
 
 基线为已推送的：
 
 ```text
-codex/current1-lowdin-verify-frequency-f086-20260728
-28d013be6c9fc552b48fce0a91e6e32e92300403
+codex/current1-legacy-lowdin-verify-frequency-f086-20260728
+7b99985c083f657d0b98d881084504bb9d59599a
 ```
 
 新分支从该提交派生，保留：
 
-- Endpoint-A 传播时间层；
+- f086 原生/legacy 传播时间层；
 - full-band Löwdin 的每次 SCF 迭代调用位置；
 - `td_lowdin_verify_freq` 及其抽样完整 post-Löwdin 检查；
 - `out_current_components` 开关和 `current_tot_components.txt`；
@@ -39,7 +39,7 @@ codex/current1-lowdin-verify-frequency-f086-20260728
 
 只替换 full-band Löwdin 内部的 \(M\rightarrow X\) 数据流和相关统计归并。
 
-### 2.2 Endpoint-A + 逐带归一化对照版
+### 2.2 原生/legacy 时间层 + 逐带归一化对照版
 
 基线为：
 
@@ -47,14 +47,14 @@ codex/current1-lowdin-verify-frequency-f086-20260728
 43da3627e  endpoint-S per-band normalization
 ```
 
-从 `7b6a281c6` 只移植纯 Endpoint-A 时间层修改。对照版保留 current1
-分项开关，但不包含：
+该提交本身已经包含 current1 分项开关和 endpoint-S 逐带归一化，并保持
+f086 原生/legacy 时间层。本轮不再向该分支移植传播层修改。对照版不包含：
 
 - full-band Löwdin；
 - full-band/占据分块诊断；
 - `td_lowdin_verify_freq`；
 - 相干中点 observable；
-- legacy 矢势时间层。
+- Endpoint-A 矢势时间层。
 
 因此它与 2.1 的核心差异为：
 
@@ -80,8 +80,8 @@ v3.11.0-beta7
 - 本设计的全分布式 \(M\rightarrow X\)；
 - HSE/sHG Fock 输入密度矩阵相位修复。
 
-该分支明确保持 beta7 原生传播时间层。Endpoint-A 是否适用于激发态，留给后续
-独立 A/B，不在本轮预判。
+该分支明确保持 beta7 原生传播时间层。Endpoint-A 是否适用于近基态或激发态，
+留给后续独立 A/B，不在本轮预判。
 
 所有新分支均使用独立 Git worktree。正式编译前必须提交并推送私有仓库，核对
 远端完整 SHA，且工作树必须 clean。
@@ -212,9 +212,9 @@ beta7 已原生具备 `td_stype=2`、`TD_info::cart_At` 和 sHG 实空间相位�
 - 覆盖带数不能整除块大小、部分 rank 无有效带列的布局；
 - 注入非正定矩阵与非有限值，验证所有 rank 一致失败而非挂起。
 
-### 7.2 现有 Endpoint-A 科学线
+### 7.2 现有 f086 原生/legacy 科学线
 
-- 编译并运行已有 `norm_psi`、输入读取、current1 账本和 Endpoint-A 单测；
+- 编译并运行已有 `norm_psi`、输入读取和 current1 账本单测；
 - 用短 MoS₂ 算例比较 root-LAPACK 与分布式 Löwdin：post 指标均低于
   `1e-10`，电流和极化在数值容差内重合；
 - 在 `out_current_components` 开/关各运行一次，核对输出行为不变；
@@ -225,7 +225,7 @@ beta7 已原生具备 `td_stype=2`、`TD_info::cart_At` 和 sHG 实空间相位�
 
 ### 7.3 归一化公平对照
 
-- 确认 Endpoint-A 时间层单测通过；
+- 确认两个 A/B 版本均保持 f086 原生/legacy 时间层；
 - 确认源码中不存在 full-band Löwdin 调用；
 - 用同一 MoS₂ INPUT、结构、KPT、赝势、轨道和并行布局，与全分布式 Löwdin
   版本比较电流、极化及平台 shift。
@@ -256,7 +256,7 @@ beta7 已原生具备 `td_stype=2`、`TD_info::cart_At` 和 sHG 实空间相位�
 ## 9. 明确不在本轮范围内
 
 - RT 传播的 k 点池并行；
-- beta7 Endpoint-A 或中点传播时间层；
+- 任何基线上的 Endpoint-A 或中点传播时间层；
 - 相干中点电流 observable；
 - GPU/CUBLASMP full-band Löwdin 重写；
 - ELPA 依赖；
