@@ -201,8 +201,7 @@ TEST(NormPsiTest, DistributedLowdinMatchesSerial)
     Parallel_Orbitals pv;
     pv.dim0 = 1;
     pv.dim1 = 1;
-    pv.coord[0] = 0;
-    pv.coord[1] = 0;
+    pv.set_coord(0, 0);
     pv.nb = 1;
     pv.blacs_ctxt = ictxt;
 
@@ -256,8 +255,7 @@ TEST(NormPsiTest, DistributedLowdinRepeatedCalls)
     Parallel_Orbitals pv;
     pv.dim0 = 1;
     pv.dim1 = 1;
-    pv.coord[0] = 0;
-    pv.coord[1] = 0;
+    pv.set_coord(0, 0);
     pv.nb = 1;
     pv.blacs_ctxt = ictxt;
 
@@ -311,7 +309,7 @@ TEST(NormPsiTest, testOccupationBlockMetric)
     pv->dim1 = 1;
     pv->nb = 1;
     pv->blacs_ctxt = 0;
-    pv->coord[0] = pv->coord[1] = 0;
+    pv->set_coord(0, 0);
 
     int info;
     int mb = 1;

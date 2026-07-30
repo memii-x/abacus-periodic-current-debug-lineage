@@ -41,9 +41,10 @@ namespace
 int local_matrix_rows(const Parallel_Orbitals* pv, const int nband)
 {
     const int row_source = pv->desc_Eij[6];
+    const int process_row = pv->get_coord_row();
     return numroc_(&nband,
                    &pv->desc_Eij[4],
-                   &pv->coord[0],
+                   &process_row,
                    &row_source,
                    &pv->dim0);
 }
@@ -51,9 +52,10 @@ int local_matrix_rows(const Parallel_Orbitals* pv, const int nband)
 int local_matrix_cols(const Parallel_Orbitals* pv, const int nband)
 {
     const int col_source = pv->desc_Eij[7];
+    const int process_col = pv->get_coord_col();
     return numroc_(&nband,
                    &pv->desc_Eij[5],
-                   &pv->coord[1],
+                   &process_col,
                    &col_source,
                    &pv->dim1);
 }
@@ -251,7 +253,7 @@ LowdinStats build_distributed_lowdin_transform(
         const int global_col = globalIndex(local_col,
                                            pv->desc_Eij[5],
                                            pv->dim1,
-                                           pv->coord[1]);
+                                           pv->get_coord_col());
         if (global_col >= nband)
         {
             continue;
@@ -261,7 +263,7 @@ LowdinStats build_distributed_lowdin_transform(
             const int global_row = globalIndex(local_row,
                                                pv->desc_Eij[4],
                                                pv->dim0,
-                                               pv->coord[0]);
+                                               pv->get_coord_row());
             if (global_row >= nband)
             {
                 continue;
@@ -381,7 +383,7 @@ LowdinStats build_distributed_lowdin_transform(
         const int global_col = globalIndex(local_col,
                                            pv->desc_Eij[5],
                                            pv->dim1,
-                                           pv->coord[1]);
+                                           pv->get_coord_col());
         if (global_col >= nband)
         {
             continue;
@@ -421,7 +423,7 @@ LowdinStats build_distributed_lowdin_transform(
         const int global_col = globalIndex(local_col,
                                            pv->desc_Eij[5],
                                            pv->dim1,
-                                           pv->coord[1]);
+                                           pv->get_coord_col());
         if (global_col >= nband)
         {
             continue;
@@ -431,7 +433,7 @@ LowdinStats build_distributed_lowdin_transform(
             const int global_row = globalIndex(local_row,
                                                pv->desc_Eij[4],
                                                pv->dim0,
-                                               pv->coord[0]);
+                                               pv->get_coord_row());
             if (global_row >= nband)
             {
                 continue;
@@ -524,7 +526,7 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
     for (int j = 0; j < metric_local_cols; ++j)
     {
         const int global_col
-            = globalIndex(j, pv->desc_Eij[5], pv->dim1, pv->coord[1]);
+            = globalIndex(j, pv->desc_Eij[5], pv->dim1, pv->get_coord_col());
         if (global_col >= nband)
         {
             continue;
@@ -532,7 +534,7 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
         for (int i = 0; i < metric_local_rows; ++i)
         {
             const int global_row
-                = globalIndex(i, pv->desc_Eij[4], pv->dim0, pv->coord[0]);
+                = globalIndex(i, pv->desc_Eij[4], pv->dim0, pv->get_coord_row());
             if (global_row >= nband)
             {
                 continue;
