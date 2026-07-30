@@ -7,6 +7,9 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_lcao/module_rt/velocity_op.h"
+#include "source_io/module_unk/berryphase.h"
+
+#include <memory>
 
 namespace ModuleESolver
 {
@@ -74,6 +77,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
   private:
     void weight_dm_rho(const UnitCell& ucell);
+    std::unique_ptr<berryphase> bp;
 };
 
 } // namespace ModuleESolver

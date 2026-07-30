@@ -304,9 +304,9 @@ void ReadInput::item_postprocess()
                                              "calculate berry phase, please "
                                              "set basis_type = pw or lcao");
                 }
-                if (para.input.calculation != "nscf")
+                if (para.input.calculation != "nscf" && para.input.calculation != "md")
                 {
-                    ModuleBase::WARNING_QUIT("ReadInput", "calculate berry phase, please set calculation = nscf");
+                    ModuleBase::WARNING_QUIT("ReadInput", "calculate berry phase, please set calculation = nscf or md");
                 }
                 if (!(para.input.gdir == 1 || para.input.gdir == 2 || para.input.gdir == 3))
                 {

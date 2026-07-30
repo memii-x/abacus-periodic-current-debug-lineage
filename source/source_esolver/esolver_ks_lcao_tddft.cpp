@@ -98,6 +98,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(UnitCell& ucell, cons
             ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Read electronic wavefunction from file failed!");
         }
     }
+
+    if (berryphase::berry_phase_flag)
+    {
+        bp.reset(new berryphase(&(this->pv)));
+    }
 }
 
 template <typename TR, typename Device>
@@ -130,6 +135,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
         this->dmat.dm->cal_DMR();
     }
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "INIT SCF");
+
+    if (bp && totstep == TD_info::estep_shift - 1)
+    {
+        bp->lcao_init(ucell, this->gd, this->kv, this->orb_);
+    }
 
     // Initialize velocity operator for current calculation
     if (PARAM.inp.td_stype != 1 && TD_info::out_current == 1)
@@ -823,6 +833,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                                  this->RA,
                                  this->td_p,
                                  this->exx_nao);
+
+    if (bp)
+    {
+        //std::cout << FmtCore::format("\n * * * * * *\n << Start %s.\n", "Berry phase calculation");
+        // additional step before calling macroscopic_polarization
+        bp->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max, this->psi, this->pw_rho, this->pw_wfc, this->kv);
+        //std::cout << FmtCore::format(" >> Finish %s.\n * * * * * *\n", "Berry phase calculation");
+    }
 
     ModuleBase::timer::end(this->classname, "after_scf");
 }

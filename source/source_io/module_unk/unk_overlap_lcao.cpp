@@ -4,6 +4,7 @@
 #include "ctime"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
+#include "source_lcao/module_rt/td_info.h"
 
 unkOverlap_lcao::unkOverlap_lcao()
 {
@@ -525,7 +526,8 @@ void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
                 ModuleBase::Vector3<double> tau1 = ucell.atoms[iw2it(ucell,iw_row)].tau[iw2ia(ucell,iw_row)];
                 for (int iR = 0; iR < orb1_orb2_R[iw_row][iw_col].size(); iR++)
                 {
-                    double kRn = (kv.kvec_c[ik_R] * orb1_orb2_R[iw_row][iw_col][iR] - dk * tau1) * ModuleBase::TWO_PI;
+                    const double arg_td = TD_info::cart_At * orb1_orb2_R[iw_row][iw_col][iR] * ucell.lat0;
+                    double kRn = (kv.kvec_c[ik_R] * orb1_orb2_R[iw_row][iw_col][iR] - dk * tau1) * ModuleBase::TWO_PI + arg_td;
                     std::complex<double> kRn_phase(cos(kRn), sin(kRn));
                     std::complex<double> orb_overlap(psi_psi[iw_row][iw_col][iR],
                                                      (-dk * ucell.tpiba * psi_r_psi[iw_row][iw_col][iR]));
