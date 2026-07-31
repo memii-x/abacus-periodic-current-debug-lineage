@@ -46,10 +46,10 @@ Endpoint-A 方案把当前传播区间
 
 预期只允许以下 Endpoint-A 相关文件发生代码变化：
 
-- `source/module_hamilt_pw/hamilt_pwdft/H_TDDFT_pw.cpp`
-- `source/module_hamilt_pw/hamilt_pwdft/H_TDDFT_pw.h`
+- `source/source_estate/module_pot/H_TDDFT_pw.cpp`
+- `source/source_estate/module_pot/H_TDDFT_pw.h`
 - 新增 Endpoint-A 时间层辅助头文件；
-- 对应单元测试源文件及测试构建接线。
+- `source/source_estate/test/` 下的对应单元测试及构建接线。
 
 实现以 `git show 7b6a281c6` 的提交差异为准，并逐文件移植到 f086
 母版。若实际文件名或上下文因母版差异而需要调整，调整只能服务于同一
