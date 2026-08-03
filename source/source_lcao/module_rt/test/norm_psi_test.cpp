@@ -150,6 +150,245 @@ TEST(NormPsiTest, LowdinVerificationFrequency)
     EXPECT_FALSE(module_rt::should_verify_lowdin_post(2501, 100));
 }
 
+TEST(NormPsiTest, ActiveBandCountUsesHighestNonzeroOccupation)
+{
+    ModuleBase::matrix occupations(2, 5);
+    occupations(0, 0) = 2.0;
+    occupations(0, 1) = 2.0;
+    occupations(1, 0) = 1.0;
+    occupations(1, 2) = 0.25;
+
+    EXPECT_EQ(module_rt::active_band_count(occupations, 0, 5), 2);
+    // The zero-weight hole at band 1 is retained because band 2 is occupied.
+    EXPECT_EQ(module_rt::active_band_count(occupations, 1, 5), 3);
+    EXPECT_EQ(module_rt::active_band_count(occupations, 1, 5, 0.5), 1);
+}
+
+TEST(NormPsiTest, ActiveSubspaceLeavesEmptyColumnUnchanged)
+{
+    const int total_bands = 3;
+    const int active_bands = 2;
+    const int nlocal = 4;
+    Parallel_Orbitals pv;
+    pv.nloc = nlocal * nlocal;
+    pv.nloc_wfc = nlocal * total_bands;
+    pv.ncol = nlocal;
+    pv.nrow = nlocal;
+    pv.ncol_bands = total_bands;
+    pv.dim0 = 1;
+    pv.dim1 = 1;
+    pv.nb = 1;
+    pv.blacs_ctxt = 0;
+    pv.set_coord(0, 0);
+
+    int info = 0;
+    const int block_size = 1;
+    const int source = 0;
+    const int lld = nlocal;
+    descinit_(pv.desc,
+              &nlocal,
+              &nlocal,
+              &block_size,
+              &block_size,
+              &source,
+              &source,
+              &ictxt,
+              &lld,
+              &info);
+    descinit_(pv.desc_wfc,
+              &nlocal,
+              &total_bands,
+              &block_size,
+              &block_size,
+              &source,
+              &source,
+              &ictxt,
+              &lld,
+              &info);
+    descinit_(pv.desc_Eij,
+              &total_bands,
+              &total_bands,
+              &block_size,
+              &block_size,
+              &source,
+              &source,
+              &ictxt,
+              &lld,
+              &info);
+
+    std::vector<std::complex<double>> overlap(nlocal * nlocal, {0.0, 0.0});
+    for (int i = 0; i < nlocal; ++i)
+    {
+        overlap[i * nlocal + i] = 1.0;
+    }
+    overlap[1] = 0.2;
+    overlap[4] = 0.2;
+
+    std::vector<std::complex<double>> psi(nlocal * total_bands, {0.0, 0.0});
+    psi[0] = 1.0;
+    psi[1] = 0.5;
+    psi[4] = 0.4;
+    psi[5] = 1.0;
+    psi[8] = {0.3, 0.1};
+    psi[9] = {-0.2, 0.4};
+    psi[10] = {0.8, -0.3};
+    psi[11] = {0.1, 0.7};
+    const std::vector<std::complex<double>> empty_before(psi.begin() + 8,
+                                                         psi.begin() + 12);
+
+    const module_rt::LowdinStats stats
+        = module_rt::norm_psi(&pv,
+                              active_bands,
+                              nlocal,
+                              overlap.data(),
+                              psi.data(),
+                              GlobalV::ofs_running,
+                              false,
+                              true);
+    const std::vector<bool> active_mask(active_bands, true);
+    const module_rt::PsiMetric active_metric
+        = module_rt::measure_psi_metric(&pv,
+                                        active_bands,
+                                        nlocal,
+                                        overlap.data(),
+                                        psi.data(),
+                                        active_mask);
+
+    EXPECT_TRUE(stats.valid);
+    EXPECT_LT(active_metric.max_diag_deviation, doublethreshold);
+    EXPECT_LT(active_metric.max_offdiag, doublethreshold);
+    for (int i = 0; i < nlocal; ++i)
+    {
+        EXPECT_EQ(psi[8 + i], empty_before[i]);
+    }
+}
+
+TEST(NormPsiTest, DistributedActiveSubspaceUsesWorldGrid)
+{
+    const int total_bands = 4;
+    const int active_bands = 2;
+    const int nlocal = 5;
+    Parallel_Orbitals pv;
+    ASSERT_EQ(pv.set(nlocal, nlocal, 1, ictxt), 0);
+    const int source = 0;
+    const int process_col = pv.get_coord_col();
+    pv.ncol_bands = numroc_(&total_bands,
+                            &pv.nb,
+                            &process_col,
+                            &source,
+                            &pv.dim1);
+    pv.nloc_wfc = pv.nrow * pv.ncol_bands;
+    const int leading_dimension = std::max(1, pv.nrow);
+    int info = 0;
+    descinit_(pv.desc_wfc,
+              &nlocal,
+              &total_bands,
+              &pv.nb,
+              &pv.nb,
+              &source,
+              &source,
+              &ictxt,
+              &leading_dimension,
+              &info);
+    ASSERT_EQ(info, 0);
+    descinit_(pv.desc_Eij,
+              &total_bands,
+              &total_bands,
+              &pv.nb,
+              &pv.nb,
+              &source,
+              &source,
+              &ictxt,
+              &leading_dimension,
+              &info);
+    ASSERT_EQ(info, 0);
+
+    std::vector<std::complex<double>> overlap(pv.nloc, {0.0, 0.0});
+    for (int local_col = 0; local_col < pv.ncol; ++local_col)
+    {
+        const int global_col = pv.local2global_col(local_col);
+        for (int local_row = 0; local_row < pv.nrow; ++local_row)
+        {
+            const int global_row = pv.local2global_row(local_row);
+            std::complex<double> value = global_row == global_col ? 1.0 : 0.0;
+            if ((global_row == 0 && global_col == 1)
+                || (global_row == 1 && global_col == 0))
+            {
+                value = 0.1;
+            }
+            overlap[local_col * pv.nrow + local_row] = value;
+        }
+    }
+
+    std::vector<std::complex<double>> psi(pv.nloc_wfc, {0.0, 0.0});
+    std::vector<std::pair<int, std::complex<double>>> inactive_before;
+    for (int local_col = 0; local_col < pv.ncol_bands; ++local_col)
+    {
+        const int global_band
+            = (local_col / pv.nb * pv.dim1 + pv.get_coord_col()) * pv.nb
+              + local_col % pv.nb;
+        if (global_band >= total_bands)
+        {
+            continue;
+        }
+        for (int local_row = 0; local_row < pv.nrow; ++local_row)
+        {
+            const int global_row = pv.local2global_row(local_row);
+            std::complex<double> value(0.0, 0.0);
+            if (global_band == 0)
+            {
+                value = global_row == 0 ? 1.0
+                        : global_row == 1 ? 0.3
+                                          : 0.0;
+            }
+            else if (global_band == 1)
+            {
+                value = global_row == 0 ? 0.2
+                        : global_row == 1 ? 1.0
+                        : global_row == 2 ? 0.1
+                                          : 0.0;
+            }
+            else
+            {
+                value = {0.1 * (global_row + 1),
+                         -0.05 * (global_band + 1)};
+            }
+            const int local_index = local_col * pv.nrow + local_row;
+            psi[local_index] = value;
+            if (global_band >= active_bands)
+            {
+                inactive_before.emplace_back(local_index, value);
+            }
+        }
+    }
+
+    const module_rt::LowdinStats stats
+        = module_rt::norm_psi(&pv,
+                              active_bands,
+                              nlocal,
+                              overlap.data(),
+                              psi.data(),
+                              GlobalV::ofs_running,
+                              false,
+                              true);
+    const std::vector<bool> active_mask(active_bands, true);
+    const module_rt::PsiMetric active_metric
+        = module_rt::measure_psi_metric(&pv,
+                                        active_bands,
+                                        nlocal,
+                                        overlap.data(),
+                                        psi.data(),
+                                        active_mask);
+
+    EXPECT_TRUE(stats.valid);
+    EXPECT_LT(active_metric.max_diag_deviation, 1.0e-10);
+    EXPECT_LT(active_metric.max_offdiag, 1.0e-10);
+    for (const auto& item : inactive_before)
+    {
+        EXPECT_EQ(psi[item.first], item.second);
+    }
+}
+
 TEST(NormPsiTest, LowdinIdentity)
 {
     std::vector<std::complex<double>> metric(9, {0.0, 0.0});

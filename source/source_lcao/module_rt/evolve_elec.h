@@ -161,6 +161,7 @@ class Evolve_elec
                                  ct::Tensor& Hk_laststep,
                                  ct::Tensor& Sk_laststep,
                                  ModuleBase::matrix& ekb,
+                                 const ModuleBase::matrix& occupations,
                                  std::ofstream& ofs_running,
                                  const int propagator,
                                  const bool use_tensor,

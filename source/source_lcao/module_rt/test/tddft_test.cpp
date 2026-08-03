@@ -1,5 +1,7 @@
 #include "tddft_test.h"
 
+#include <cstdlib>
+
 #include <gtest/gtest.h>
 #include <mpi.h>
 
@@ -25,7 +27,7 @@ void MPIInit()
     // Set up BLACS context and grid
     int nprocs;
     nprow = 1;
-    npcol = 1;
+    npcol = std::getenv("ABACUS_TEST_USE_WORLD_GRID") == nullptr ? 1 : mysize;
     Cblacs_pinfo(&myrank, &mysize);
     Cblacs_get(-1, 0, &ictxt);
     char order[] = "Row";

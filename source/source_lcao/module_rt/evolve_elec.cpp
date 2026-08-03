@@ -27,6 +27,7 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                                            ct::Tensor& Hk_laststep,
                                            ct::Tensor& Sk_laststep,
                                            ModuleBase::matrix& ekb,
+                                           const ModuleBase::matrix& occupations,
                                            std::ofstream& ofs_running,
                                            const int propagator,
                                            const bool use_tensor,
@@ -52,6 +53,12 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
     LowdinStats aggregate_stats;
     for (int ik = 0; ik < nks; ik++)
     {
+        const int active_bands = active_band_count(occupations, ik, nband);
+        if (active_bands <= 0)
+        {
+            ModuleBase::WARNING_QUIT("Evolve_elec::solve_psi",
+                                     "no occupied band is available for RT propagation");
+        }
         phm->updateHk(ik);
 
         ModuleBase::timer::start("TD_Efficiency", "evolve_k");
@@ -68,8 +75,8 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : para_orb.nloc;
-            const LowdinStats k_stats
-                = evolve_psi(nband,
+            LowdinStats k_stats
+                = evolve_psi(active_bands,
                              nlocal,
                              &(para_orb),
                              phm,
@@ -82,8 +89,11 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                              &(ekb(ik, 0)),
                              propagator,
                              ofs_running,
-                             print_matrix,
-                             verify_full_post);
+                              print_matrix,
+                              verify_full_post);
+            k_stats.active_bands_min = active_bands;
+            k_stats.active_bands_max = active_bands;
+            k_stats.total_bands = nband;
             if (k_stats.valid)
             {
                 const bool aggregate_was_valid = aggregate_stats.valid;
@@ -126,6 +136,13 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                 aggregate_stats.max_transform_deviation
                     = std::max(aggregate_stats.max_transform_deviation,
                                k_stats.max_transform_deviation);
+                aggregate_stats.active_bands_min
+                    = std::min(aggregate_stats.active_bands_min,
+                               k_stats.active_bands_min);
+                aggregate_stats.active_bands_max
+                    = std::max(aggregate_stats.active_bands_max,
+                               k_stats.active_bands_max);
+                aggregate_stats.total_bands = nband;
                 aggregate_stats.elapsed_seconds += k_stats.elapsed_seconds;
                 aggregate_stats.valid = true;
             }
@@ -224,7 +241,7 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
 
             ModuleBase::timer::end("TD_Efficiency", "host_device_comm");
 
-            evolve_psi_tensor<Device>(nband,
+            evolve_psi_tensor<Device>(active_bands,
                                       nlocal,
                                       &(para_orb),
                                       phm,
