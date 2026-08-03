@@ -352,7 +352,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
         const int nrow = pv->get_row_size();
         if (elecstate::H_TDDFT_pw::stype == 2)
         {
-            module_rt::folding_HR_td(hR, hk, kv.kvec_d[ik], TD_info::cart_At, td_p->get_phase_hybrid(), nrow, 1);
+            module_rt::folding_HR_td(hR, hk, kv.kvec_d[ik], TD_info::cart_At_end, td_p->get_phase_hybrid_end(), nrow, 1);
         }
         else
         {
@@ -362,7 +362,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
         ModuleBase::GlobalFunc::ZEROS(sk, pv->nloc);
         if (elecstate::H_TDDFT_pw::stype == 2)
         {
-            module_rt::folding_HR_td(sR, sk, kv.kvec_d[ik], TD_info::cart_At, td_p->get_phase_hybrid(), nrow, 1);
+            module_rt::folding_HR_td(sR, sk, kv.kvec_d[ik], TD_info::cart_At_end, td_p->get_phase_hybrid_end(), nrow, 1);
         }
         else
         {
@@ -408,8 +408,8 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                                                  hR,
                                                  partial_hk,
                                                  kv.kvec_d[ik],
-                                                 TD_info::cart_At,
-                                                 td_p->get_phase_hybrid(),
+                                                 TD_info::cart_At_end,
+                                                 td_p->get_phase_hybrid_end(),
                                                  i_alpha,
                                                  nrow,
                                                  1);
@@ -426,8 +426,8 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
                                                  sR,
                                                  partial_sk,
                                                  kv.kvec_d[ik],
-                                                 TD_info::cart_At,
-                                                 td_p->get_phase_hybrid(),
+                                                 TD_info::cart_At_end,
+                                                 td_p->get_phase_hybrid_end(),
                                                  i_alpha,
                                                  nrow,
                                                  1);
@@ -441,7 +441,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell,
             // folding_rR(rR[i_alpha], partial_sk, rk, pv, kv.kvec_d[ik], nrow, 1);
             if (elecstate::H_TDDFT_pw::stype == 2)
             {
-                module_rt::folding_HR_td(*rR[i_alpha], rk, kv.kvec_d[ik], TD_info::cart_At, td_p->get_phase_hybrid(), nrow, 1);
+                module_rt::folding_HR_td(*rR[i_alpha], rk, kv.kvec_d[ik], TD_info::cart_At_end, td_p->get_phase_hybrid_end(), nrow, 1);
             }
             else
             {

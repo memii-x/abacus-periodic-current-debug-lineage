@@ -1,5 +1,6 @@
 #include "esolver_ks_lcao_tddft.h"
 #include "source_lcao/module_rt/boundary_fix.h"
+#include "source_lcao/module_rt/td_folding.h"
 
 //----------------IO-----------------
 #include "source_base/global_variable.h"
@@ -115,7 +116,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
     // 1) before_scf (electronic iteration loops)
     //----------------------------------------------------------------
     this->before_scf(ucell, istep); // From ESolver_KS_LCAO
-    td_p->initialize_phase_hybrid(ucell, dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt)->getHR());
+    auto* hamilt_lcao
+        = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+    td_p->initialize_phase_hybrid(ucell, hamilt_lcao->getHR());
     td_p->calculate_grad_overlap(this->pv, ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
     // Initialize the moving spatial gauge
     if (use_td_moving_gauge && this->td_mg_ == nullptr)
@@ -128,7 +131,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
 
     if (PARAM.inp.td_stype == 2)
     {
-        this->dmat.dm->cal_DMR_td(td_p->get_phase_hybrid(),TD_info::cart_At);
+        this->dmat.dm->cal_DMR_td(td_p->get_phase_hybrid_end(),
+                                  TD_info::cart_At_end);
     }
     else
     {
@@ -186,6 +190,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
             ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Ay(t)", TD_info::cart_At[1]);
             ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Az(t)", TD_info::cart_At[2]);
         }
+
+        this->prepare_previous_endpoint_at_midpoint(hamilt_lcao);
 
         if (estep != 0)
         {
@@ -357,8 +363,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                 this->pv,
                 this->psi,
                 this->psi_laststep,
-                this->Hk_laststep,
-                this->Sk_laststep,
+                (this->previous_midphase_ready ? this->hk_previous_midphase
+                                               : this->Hk_laststep),
+                (this->previous_midphase_ready ? this->sk_previous_midphase
+                                               : this->Sk_laststep),
                 this->pelec->ekb,
                 this->pelec->wg,
                 GlobalV::ofs_running,
@@ -384,8 +392,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
             this->pv,
             this->psi,
             this->psi_laststep,
-            this->Hk_laststep,
-            this->Sk_laststep,
+            (this->previous_midphase_ready ? this->hk_previous_midphase
+                                           : this->Hk_laststep),
+            (this->previous_midphase_ready ? this->sk_previous_midphase
+                                           : this->Sk_laststep),
             this->pelec->ekb,
             this->pelec->wg,
             GlobalV::ofs_running,
@@ -584,6 +594,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(UnitCell& ucell,
     // Store wave function, Hamiltonian and Overlap matrix
     if (conv_esolver)
     {
+        if (PARAM.inp.td_stype == 2)
+        {
+            auto* hamilt_lcao
+                = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(
+                    this->p_hamilt);
+            this->cache_bare_endpoint_matrices(hamilt_lcao);
+        }
+
         if (this->psi_laststep == nullptr)
         {
             this->psi_laststep = new psi::Psi<std::complex<double>>(this->kv.get_nks(),
@@ -704,6 +722,245 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(UnitCell& ucell,
             } // end use_tensor
         } // end ik
     } // conv_esolver
+}
+
+template <typename TR, typename Device>
+bool ESolver_KS_LCAO_TDDFT<TR, Device>::same_hcontainer_structure(
+    const hamilt::HContainer<TR>* lhs,
+    const hamilt::HContainer<TR>* rhs) const
+{
+    if (lhs == nullptr || rhs == nullptr
+        || lhs->size_atom_pairs() != rhs->size_atom_pairs())
+    {
+        return false;
+    }
+
+    for (std::size_t iap = 0; iap < lhs->size_atom_pairs(); ++iap)
+    {
+        const hamilt::AtomPair<TR>& lhs_pair = lhs->get_atom_pair(iap);
+        const hamilt::AtomPair<TR>& rhs_pair = rhs->get_atom_pair(iap);
+        if (lhs_pair.get_atom_i() != rhs_pair.get_atom_i()
+            || lhs_pair.get_atom_j() != rhs_pair.get_atom_j()
+            || lhs_pair.get_R_size() != rhs_pair.get_R_size()
+            || lhs_pair.get_size() != rhs_pair.get_size())
+        {
+            return false;
+        }
+        for (std::size_t ir = 0; ir < lhs_pair.get_R_size(); ++ir)
+        {
+            const ModuleBase::Vector3<int> lhs_r = lhs_pair.get_R_index(ir);
+            const ModuleBase::Vector3<int> rhs_r = rhs_pair.get_R_index(ir);
+            if (lhs_r.x != rhs_r.x || lhs_r.y != rhs_r.y
+                || lhs_r.z != rhs_r.z)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::cache_bare_endpoint_matrices(
+    hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao)
+{
+    if (hamilt_lcao == nullptr)
+    {
+        return;
+    }
+
+    hamilt::HContainer<TR>* current_hr = hamilt_lcao->getHR();
+    const hamilt::HContainer<TR>* current_sr = hamilt_lcao->getSR();
+    if (current_hr == nullptr || current_sr == nullptr)
+    {
+        return;
+    }
+
+    const bool reuse = this->same_hcontainer_structure(this->hr_previous.get(),
+                                                       current_hr)
+                       && this->same_hcontainer_structure(
+                           this->sr_previous.get(),
+                           current_sr);
+    if (!reuse)
+    {
+        this->hr_previous
+            = std::make_unique<hamilt::HContainer<TR>>(*current_hr);
+        this->sr_previous
+            = std::make_unique<hamilt::HContainer<TR>>(*current_sr);
+    }
+
+    // HContainer's copy operation is used only to reproduce its distributed
+    // structure. Clearing before add() makes the value-copy semantics
+    // irrelevant and lets the same allocation be reused on every later step.
+    this->hr_previous->set_zero();
+    this->sr_previous->set_zero();
+    this->hr_previous->add(*current_hr);
+    this->sr_previous->add(*current_sr);
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_previous_endpoint_at_midpoint(
+    hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao)
+{
+    this->previous_midphase_ready = false;
+    if (PARAM.inp.td_stype != 2 || hamilt_lcao == nullptr
+        || this->hr_previous == nullptr || this->sr_previous == nullptr)
+    {
+        return;
+    }
+
+    const int nks = this->kv.get_nks();
+    const int nlocal = PARAM.globalv.nlocal;
+    const int local_matrix_size = this->pv.nloc;
+    const int stored_matrix_size
+        = use_tensor && use_lapack ? nlocal * nlocal : local_matrix_size;
+    const int stored_total_size = nks * stored_matrix_size;
+
+    if (this->hk_previous_midphase.NumElements() != stored_total_size)
+    {
+        this->hk_previous_midphase
+            = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE,
+                         ct_device_type_hs,
+                         ct::TensorShape({nks, stored_matrix_size}));
+        this->hk_previous_midphase.zero();
+    }
+    if (this->sk_previous_midphase.NumElements() != stored_total_size)
+    {
+        this->sk_previous_midphase
+            = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE,
+                         ct_device_type_hs,
+                         ct::TensorShape({nks, stored_matrix_size}));
+        this->sk_previous_midphase.zero();
+    }
+
+    const bool column_major
+        = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver);
+    const int local_leading_dimension
+        = column_major ? this->pv.get_row_size() : this->pv.get_col_size();
+    const int matrix_layout = column_major ? 1 : 0;
+    const auto& midpoint_phase = this->td_p->get_phase_hybrid();
+    std::vector<std::complex<double>> local_h(local_matrix_size,
+                                               {0.0, 0.0});
+    std::vector<std::complex<double>> local_s(local_matrix_size,
+                                               {0.0, 0.0});
+
+#ifdef __MPI
+    std::vector<std::complex<double>> global_h;
+    std::vector<std::complex<double>> global_s;
+    int global_descriptor[9] = {};
+    int rank = 0;
+    if (use_tensor && use_lapack)
+    {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        global_h.resize(stored_matrix_size);
+        global_s.resize(stored_matrix_size);
+        global_descriptor[0] = 1;
+        global_descriptor[1] = this->pv.desc[1];
+        global_descriptor[2] = nlocal;
+        global_descriptor[3] = nlocal;
+        global_descriptor[4] = nlocal;
+        global_descriptor[5] = nlocal;
+        global_descriptor[6] = 0;
+        global_descriptor[7] = 0;
+        global_descriptor[8] = nlocal;
+    }
+#endif
+
+    for (int ik = 0; ik < nks; ++ik)
+    {
+        std::fill(local_h.begin(), local_h.end(),
+                  std::complex<double>(0.0, 0.0));
+        std::fill(local_s.begin(), local_s.end(),
+                  std::complex<double>(0.0, 0.0));
+        module_rt::folding_HR_td(*this->hr_previous,
+                                 local_h.data(),
+                                 this->kv.kvec_d[ik],
+                                 TD_info::cart_At,
+                                 midpoint_phase,
+                                 local_leading_dimension,
+                                 matrix_layout);
+        module_rt::folding_HR_td(*this->sr_previous,
+                                 local_s.data(),
+                                 this->kv.kvec_d[ik],
+                                 TD_info::cart_At,
+                                 midpoint_phase,
+                                 local_leading_dimension,
+                                 matrix_layout);
+
+        std::complex<double>* stored_h
+            = this->hk_previous_midphase.template data<std::complex<double>>()
+              + ik * stored_matrix_size;
+        std::complex<double>* stored_s
+            = this->sk_previous_midphase.template data<std::complex<double>>()
+              + ik * stored_matrix_size;
+
+        if (use_tensor && use_lapack)
+        {
+#ifdef __MPI
+            Cpxgemr2d(nlocal,
+                      nlocal,
+                      local_h.data(),
+                      1,
+                      1,
+                      this->pv.desc,
+                      global_h.data(),
+                      1,
+                      1,
+                      global_descriptor,
+                      this->pv.desc[1]);
+            Cpxgemr2d(nlocal,
+                      nlocal,
+                      local_s.data(),
+                      1,
+                      1,
+                      this->pv.desc,
+                      global_s.data(),
+                      1,
+                      1,
+                      global_descriptor,
+                      this->pv.desc[1]);
+            if (rank == 0)
+            {
+                BlasConnector::copy(stored_matrix_size,
+                                    global_h.data(),
+                                    1,
+                                    stored_h,
+                                    1);
+                BlasConnector::copy(stored_matrix_size,
+                                    global_s.data(),
+                                    1,
+                                    stored_s,
+                                    1);
+            }
+#else
+            BlasConnector::copy(stored_matrix_size,
+                                local_h.data(),
+                                1,
+                                stored_h,
+                                1);
+            BlasConnector::copy(stored_matrix_size,
+                                local_s.data(),
+                                1,
+                                stored_s,
+                                1);
+#endif
+        }
+        else
+        {
+            BlasConnector::copy(stored_matrix_size,
+                                local_h.data(),
+                                1,
+                                stored_h,
+                                1);
+            BlasConnector::copy(stored_matrix_size,
+                                local_s.data(),
+                                1,
+                                stored_s,
+                                1);
+        }
+    }
+
+    this->previous_midphase_ready = true;
 }
 
 template <typename TR, typename Device>
@@ -888,7 +1145,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell)
     elecstate::cal_dm_psi(this->dmat.dm->get_paraV_pointer(), this->pelec->wg, this->psi[0], *this->dmat.dm);
     if (PARAM.inp.td_stype == 2)
     {
-        this->dmat.dm->cal_DMR_td(td_p->get_phase_hybrid(), TD_info::cart_At);
+        this->dmat.dm->cal_DMR_td(td_p->get_phase_hybrid_end(),
+                                  TD_info::cart_At_end);
     }
     else
     {

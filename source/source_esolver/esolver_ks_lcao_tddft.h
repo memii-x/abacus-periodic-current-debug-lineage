@@ -7,6 +7,7 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_lcao/module_rt/velocity_op.h"
+#include "source_lcao/hamilt_lcao.h"
 #include "source_io/module_unk/berryphase.h"
 
 #include <memory>
@@ -77,6 +78,24 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
   private:
     void weight_dm_rho(const UnitCell& ucell);
+
+    bool same_hcontainer_structure(const hamilt::HContainer<TR>* lhs,
+                                   const hamilt::HContainer<TR>* rhs) const;
+
+    void cache_bare_endpoint_matrices(
+        hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao);
+
+    void prepare_previous_endpoint_at_midpoint(
+        hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao);
+
+    std::unique_ptr<hamilt::HContainer<TR>> hr_previous;
+    std::unique_ptr<hamilt::HContainer<TR>> sr_previous;
+    ct::Tensor hk_previous_midphase
+        = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+    ct::Tensor sk_previous_midphase
+        = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+    bool previous_midphase_ready = false;
+
     std::unique_ptr<berryphase> bp;
 };
 

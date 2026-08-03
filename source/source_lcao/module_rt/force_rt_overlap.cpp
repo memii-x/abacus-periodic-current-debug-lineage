@@ -5,6 +5,7 @@
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_estate/module_pot/H_TDDFT_pw.h"
 #include "source_base/parallel_reduce.h"
+#include "source_lcao/hamilt_lcao.h"
 template <>
 void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                      const LCAO_domain::Setup_DM<std::complex<double>>& dmat,
@@ -37,9 +38,12 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
         tmp_out[dir] = new std::complex<double>[nloc];
         ModuleBase::GlobalFunc::ZEROS(tmp_out[dir], nloc);
     }
+    auto* hamilt_lcao
+        = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, double>*>(p_hamilt);
+    const bool use_endpoint_phase
+        = elecstate::H_TDDFT_pw::stype == 2 && hamilt_lcao != nullptr;
     for (int ik = 0; ik < kv.get_nks(); ++ik)
     {
-        p_hamilt->updateHk(ik);
         // get dmk
         std::complex<double>* tmp_dmk = dmat.dm->get_DMK_pointer(ik);
 
@@ -49,14 +53,33 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
         ModuleBase::GlobalFunc::ZEROS(tmp2, nloc);
         ModuleBase::GlobalFunc::ZEROS(Hybridtmp, nloc);
         
-        const int inc = 1;
-
-        hamilt::MatrixBlock<std::complex<double>> h_mat;
-        hamilt::MatrixBlock<std::complex<double>> s_mat;
-        //get Hk Sk
-        p_hamilt->matrix(h_mat, s_mat);
-        BlasConnector::copy(nloc, h_mat.p, inc, Htmp, inc);
-        BlasConnector::copy(nloc, s_mat.p, inc, Sinv, inc);
+        if (use_endpoint_phase)
+        {
+            module_rt::folding_HR_td(*hamilt_lcao->getHR(),
+                                     Htmp,
+                                     kv.kvec_d[ik],
+                                     TD_info::cart_At_end,
+                                     TD_info::td_vel_op->get_phase_hybrid_end(),
+                                     nrow,
+                                     1);
+            module_rt::folding_HR_td(*hamilt_lcao->getSR(),
+                                     Sinv,
+                                     kv.kvec_d[ik],
+                                     TD_info::cart_At_end,
+                                     TD_info::td_vel_op->get_phase_hybrid_end(),
+                                     nrow,
+                                     1);
+        }
+        else
+        {
+            p_hamilt->updateHk(ik);
+            const int inc = 1;
+            hamilt::MatrixBlock<std::complex<double>> h_mat;
+            hamilt::MatrixBlock<std::complex<double>> s_mat;
+            p_hamilt->matrix(h_mat, s_mat);
+            BlasConnector::copy(nloc, h_mat.p, inc, Htmp, inc);
+            BlasConnector::copy(nloc, s_mat.p, inc, Sinv, inc);
+        }
 
         vector<int> ipiv(nloc, 0);
         int info = 0;
@@ -155,8 +178,22 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
             ModuleBase::GlobalFunc::ZEROS(dsxk, nloc);
             ModuleBase::GlobalFunc::ZEROS(pdsxk, nloc);
             ModuleBase::GlobalFunc::ZEROS(tmp3, nloc);
-            module_rt::folding_HR_td(*dsxr[dir], dsxk, kv.kvec_d[ik], TD_info::cart_At, TD_info::td_vel_op->get_phase_hybrid(), nrow, 1);
-            module_rt::folding_partial_dot(*dsxr[dir], pdsxk, kv.kvec_d[ik], nrow, 1, &ucell, TD_info::td_vel_op->get_phase_hybrid(), TD_info::cart_At, elecstate::H_TDDFT_pw::Et);
+            module_rt::folding_HR_td(*dsxr[dir],
+                                     dsxk,
+                                     kv.kvec_d[ik],
+                                     TD_info::cart_At_end,
+                                     TD_info::td_vel_op->get_phase_hybrid_end(),
+                                     nrow,
+                                     1);
+            module_rt::folding_partial_dot(*dsxr[dir],
+                                           pdsxk,
+                                           kv.kvec_d[ik],
+                                           nrow,
+                                           1,
+                                           &ucell,
+                                           TD_info::td_vel_op->get_phase_hybrid_end(),
+                                           TD_info::cart_At_end,
+                                           elecstate::H_TDDFT_pw::Et);
             ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,
@@ -217,6 +254,8 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
     delete[] tmp1;
     delete[] tmp2;
     delete[] dsxk;
+    delete[] pdsxk;
+    delete[] tmp3;
     delete[] Hybridtmp;
     // std::string filename = "process_debug_" + std::to_string(GlobalV::MY_RANK) + ".txt";
     // std::ofstream debug_file(filename);
