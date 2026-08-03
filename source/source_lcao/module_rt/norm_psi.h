@@ -7,6 +7,7 @@
 #define NORM_PSI_H
 
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
+#include "source_base/matrix.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_lcao/module_rt/kernels/cublasmp_context.h"
 
@@ -16,6 +17,18 @@
 
 namespace module_rt
 {
+/**
+ * @brief Return the leading band count that contains every nonzero occupation.
+ *
+ * Fractional occupations are active. A non-contiguous occupation pattern is
+ * represented by the prefix ending at the highest occupied band, so the
+ * distributed wave-function columns do not need to be reordered.
+ */
+int active_band_count(const ModuleBase::matrix& occupations,
+                      const int ik,
+                      const int total_bands,
+                      const double zero_tolerance = 1.0e-14);
+
 #ifdef __MPI
 struct PsiMetric
 {
@@ -41,6 +54,9 @@ struct LowdinStats
     double max_transform_deviation = 0.0;
     double elapsed_seconds = 0.0;
     int worst_k = -1;
+    int active_bands_min = std::numeric_limits<int>::max();
+    int active_bands_max = 0;
+    int total_bands = 0;
 };
 
 bool should_verify_lowdin_post(const int istep, const int frequency);
@@ -58,16 +74,17 @@ LowdinStats build_lowdin_transform(std::vector<std::complex<double>>& metric,
                                    const double eigenvalue_floor = 1.0e-12);
 
 /**
- * @brief Build M^{-1/2} without gathering the band-space matrix.
+ * @brief Build M^{-1/2} without gathering the active band-space matrix.
  *
- * The input metric and output transform use pv->desc_Eij. This routine is
- * collective over pv->comm().
+ * The input metric and output transform use metric_descriptor when supplied,
+ * otherwise pv->desc_Eij. This routine is collective over pv->comm().
  */
 LowdinStats build_distributed_lowdin_transform(
     const Parallel_Orbitals* pv,
     std::vector<std::complex<double>>& metric,
     const int nband,
-    const double eigenvalue_floor);
+    const double eigenvalue_floor,
+    const int* metric_descriptor = nullptr);
 
 /**
  * @brief Measure C^\dagger S C without modifying the wave function.
@@ -85,7 +102,7 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
  *  @brief normalize the wave function
  *
  * @param[in] pv information of parallel
- * @param[in] nband number of bands
+ * @param[in] nband number of active leading bands
  * @param[in] nlocal number of orbitals
  * @param[in] Stmp overlap matrix
  * @param[in] psi_k psi of this step

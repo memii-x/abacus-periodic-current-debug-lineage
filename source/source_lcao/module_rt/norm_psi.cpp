@@ -12,6 +12,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -26,6 +27,28 @@ bool should_verify_lowdin_post(const int istep, const int frequency)
     return frequency > 0 && istep > 0 && istep % frequency == 0;
 }
 
+int active_band_count(const ModuleBase::matrix& occupations,
+                      const int ik,
+                      const int total_bands,
+                      const double zero_tolerance)
+{
+    if (ik < 0 || ik >= occupations.nr || total_bands <= 0
+        || total_bands > occupations.nc || zero_tolerance < 0.0)
+    {
+        throw std::invalid_argument("invalid occupation matrix dimensions");
+    }
+
+    int active_bands = 0;
+    for (int iband = 0; iband < total_bands; ++iband)
+    {
+        if (std::abs(occupations(ik, iband)) > zero_tolerance)
+        {
+            active_bands = iband + 1;
+        }
+    }
+    return active_bands;
+}
+
 #ifdef __MPI
 
 inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
@@ -38,32 +61,74 @@ inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
 
 namespace
 {
-int local_matrix_rows(const Parallel_Orbitals* pv, const int nband)
+int local_matrix_rows(const Parallel_Orbitals* pv,
+                      const int nband,
+                      const int* descriptor)
 {
-    const int row_source = pv->desc_Eij[6];
+    const int row_source = descriptor[6];
     const int process_row = pv->get_coord_row();
     return numroc_(&nband,
-                   &pv->desc_Eij[4],
+                   &descriptor[4],
                    &process_row,
                    &row_source,
                    &pv->dim0);
 }
 
-int local_matrix_cols(const Parallel_Orbitals* pv, const int nband)
+int local_matrix_cols(const Parallel_Orbitals* pv,
+                      const int nband,
+                      const int* descriptor)
 {
-    const int col_source = pv->desc_Eij[7];
+    const int col_source = descriptor[7];
     const int process_col = pv->get_coord_col();
     return numroc_(&nband,
-                   &pv->desc_Eij[5],
+                   &descriptor[5],
                    &process_col,
                    &col_source,
                    &pv->dim1);
 }
 
-std::size_t local_matrix_size(const Parallel_Orbitals* pv, const int nband)
+std::size_t local_matrix_size(const Parallel_Orbitals* pv,
+                              const int nband,
+                              const int* descriptor)
 {
-    return static_cast<std::size_t>(std::max(1, pv->desc_Eij[8]))
-           * static_cast<std::size_t>(std::max(1, local_matrix_cols(pv, nband)));
+    return static_cast<std::size_t>(std::max(1, descriptor[8]))
+           * static_cast<std::size_t>(std::max(1,
+                                               local_matrix_cols(pv,
+                                                                 nband,
+                                                                 descriptor)));
+}
+
+std::array<int, 9> make_metric_descriptor(const Parallel_Orbitals* pv,
+                                          const int nband)
+{
+    std::array<int, 9> descriptor{};
+    int rows = nband;
+    int cols = nband;
+    int row_block = pv->desc_Eij[4];
+    int col_block = pv->desc_Eij[5];
+    int row_source = pv->desc_Eij[6];
+    int col_source = pv->desc_Eij[7];
+    int context = pv->desc_Eij[1];
+    int leading_dimension = std::max(1,
+                                     local_matrix_rows(pv,
+                                                       nband,
+                                                       pv->desc_Eij));
+    int info = 0;
+    descinit_(descriptor.data(),
+              &rows,
+              &cols,
+              &row_block,
+              &col_block,
+              &row_source,
+              &col_source,
+              &context,
+              &leading_dimension,
+              &info);
+    if (info != 0)
+    {
+        throw std::runtime_error("failed to initialize active Loewdin descriptor");
+    }
+    return descriptor;
 }
 
 double communicator_max(const double local_value, const MPI_Comm communicator)
@@ -99,6 +164,9 @@ LowdinStats build_lowdin_transform(std::vector<std::complex<double>>& metric,
 
     LowdinStats stats;
     stats.valid = true;
+    stats.active_bands_min = nband;
+    stats.active_bands_max = nband;
+    stats.total_bands = nband;
 
     // Explicitly Hermitize M before diagonalization. The anti-Hermitian part
     // is roundoff from the distributed GEMMs, not part of the metric.
@@ -192,7 +260,8 @@ LowdinStats build_distributed_lowdin_transform(
     const Parallel_Orbitals* pv,
     std::vector<std::complex<double>>& metric,
     const int nband,
-    const double eigenvalue_floor)
+    const double eigenvalue_floor,
+    const int* metric_descriptor)
 {
     if (pv == nullptr)
     {
@@ -200,16 +269,19 @@ LowdinStats build_distributed_lowdin_transform(
     }
 
     const MPI_Comm communicator = pv->comm();
+    const int* descriptor
+        = metric_descriptor == nullptr ? pv->desc_Eij : metric_descriptor;
     const int local_invalid_dimensions
-        = nband <= 0 || metric.size() < local_matrix_size(pv, nband);
+        = nband <= 0
+          || metric.size() < local_matrix_size(pv, nband, descriptor);
     if (communicator_max(local_invalid_dimensions, communicator) != 0)
     {
         throw std::runtime_error("invalid distributed Loewdin metric dimensions");
     }
-    const int local_rows = local_matrix_rows(pv, nband);
-    const int local_cols = local_matrix_cols(pv, nband);
-    const int leading_dimension = pv->desc_Eij[8];
-    const std::size_t storage_size = local_matrix_size(pv, nband);
+    const int local_rows = local_matrix_rows(pv, nband, descriptor);
+    const int local_cols = local_matrix_cols(pv, nband, descriptor);
+    const int leading_dimension = descriptor[8];
+    const std::size_t storage_size = local_matrix_size(pv, nband, descriptor);
     const std::complex<double> zero(0.0, 0.0);
     const std::complex<double> one(1.0, 0.0);
     const std::complex<double> half(0.5, 0.0);
@@ -222,12 +294,12 @@ LowdinStats build_distributed_lowdin_transform(
                               metric.data(),
                               1,
                               1,
-                              pv->desc_Eij,
+                              descriptor,
                               zero,
                               hermitian_adjoint.data(),
                               1,
                               1,
-                              pv->desc_Eij);
+                              descriptor);
     ScalapackConnector::geadd('N',
                               nband,
                               nband,
@@ -235,23 +307,26 @@ LowdinStats build_distributed_lowdin_transform(
                               metric.data(),
                               1,
                               1,
-                              pv->desc_Eij,
+                              descriptor,
                               half,
                               hermitian_adjoint.data(),
                               1,
                               1,
-                              pv->desc_Eij);
+                              descriptor);
     metric.swap(hermitian_adjoint);
 
     LowdinStats stats;
     stats.valid = true;
+    stats.active_bands_min = nband;
+    stats.active_bands_max = nband;
+    stats.total_bands = nband;
     double local_diag_deviation = 0.0;
     double local_offdiag = 0.0;
     int local_non_finite = 0;
     for (int local_col = 0; local_col < local_cols; ++local_col)
     {
         const int global_col = globalIndex(local_col,
-                                           pv->desc_Eij[5],
+                                           descriptor[5],
                                            pv->dim1,
                                            pv->get_coord_col());
         if (global_col >= nband)
@@ -261,7 +336,7 @@ LowdinStats build_distributed_lowdin_transform(
         for (int local_row = 0; local_row < local_rows; ++local_row)
         {
             const int global_row = globalIndex(local_row,
-                                               pv->desc_Eij[4],
+                                               descriptor[4],
                                                pv->dim0,
                                                pv->get_coord_row());
             if (global_row >= nband)
@@ -308,12 +383,12 @@ LowdinStats build_distributed_lowdin_transform(
                               metric.data(),
                               1,
                               1,
-                              pv->desc_Eij,
+                              descriptor,
                               eigenvalues.data(),
                               eigenvectors.data(),
                               1,
                               1,
-                              pv->desc_Eij,
+                              descriptor,
                               &work_query,
                               lwork,
                               &rwork_query,
@@ -342,12 +417,12 @@ LowdinStats build_distributed_lowdin_transform(
                               metric.data(),
                               1,
                               1,
-                              pv->desc_Eij,
+                              descriptor,
                               eigenvalues.data(),
                               eigenvectors.data(),
                               1,
                               1,
-                              pv->desc_Eij,
+                              descriptor,
                               work.data(),
                               lwork,
                               rwork.data(),
@@ -381,7 +456,7 @@ LowdinStats build_distributed_lowdin_transform(
     for (int local_col = 0; local_col < local_cols; ++local_col)
     {
         const int global_col = globalIndex(local_col,
-                                           pv->desc_Eij[5],
+                                           descriptor[5],
                                            pv->dim1,
                                            pv->get_coord_col());
         if (global_col >= nband)
@@ -405,23 +480,23 @@ LowdinStats build_distributed_lowdin_transform(
                              scaled_eigenvectors.data(),
                              1,
                              1,
-                             pv->desc_Eij,
+                             descriptor,
                              eigenvectors.data(),
                              1,
                              1,
-                             pv->desc_Eij,
+                             descriptor,
                              zero,
                              metric.data(),
                              1,
                              1,
-                             pv->desc_Eij);
+                             descriptor);
 
     double local_transform_deviation = 0.0;
     int local_non_finite_transform = 0;
     for (int local_col = 0; local_col < local_cols; ++local_col)
     {
         const int global_col = globalIndex(local_col,
-                                           pv->desc_Eij[5],
+                                           descriptor[5],
                                            pv->dim1,
                                            pv->get_coord_col());
         if (global_col >= nband)
@@ -431,7 +506,7 @@ LowdinStats build_distributed_lowdin_transform(
         for (int local_row = 0; local_row < local_rows; ++local_row)
         {
             const int global_row = globalIndex(local_row,
-                                               pv->desc_Eij[4],
+                                               descriptor[4],
                                                pv->dim0,
                                                pv->get_coord_row());
             if (global_row >= nband)
@@ -473,10 +548,12 @@ PsiMetric measure_psi_metric(const Parallel_Orbitals* pv,
     std::complex<double>* overlap_psi = new std::complex<double>[pv->nloc_wfc];
     ModuleBase::GlobalFunc::ZEROS(overlap_psi, pv->nloc_wfc);
 
-    const int metric_local_rows = local_matrix_rows(pv, nband);
-    const int metric_local_cols = local_matrix_cols(pv, nband);
+    const int metric_local_rows = local_matrix_rows(pv, nband, pv->desc_Eij);
+    const int metric_local_cols = local_matrix_cols(pv, nband, pv->desc_Eij);
     const int metric_leading_dimension = pv->desc_Eij[8];
-    std::vector<std::complex<double>> metric(local_matrix_size(pv, nband),
+    std::vector<std::complex<double>> metric(local_matrix_size(pv,
+                                                               nband,
+                                                               pv->desc_Eij),
                                              std::complex<double>(0.0, 0.0));
 
     ScalapackConnector::gemm('N',
@@ -622,10 +699,16 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
     std::complex<double>* tmp1 = new std::complex<double>[pv->nloc_wfc];
     ModuleBase::GlobalFunc::ZEROS(tmp1, pv->nloc_wfc);
 
-    const int metric_local_rows = local_matrix_rows(pv, nband);
-    const int metric_local_cols = local_matrix_cols(pv, nband);
-    const int metric_leading_dimension = pv->desc_Eij[8];
-    std::vector<std::complex<double>> Cij(local_matrix_size(pv, nband),
+    const std::array<int, 9> metric_descriptor
+        = make_metric_descriptor(pv, nband);
+    const int metric_local_rows
+        = local_matrix_rows(pv, nband, metric_descriptor.data());
+    const int metric_local_cols
+        = local_matrix_cols(pv, nband, metric_descriptor.data());
+    const int metric_leading_dimension = metric_descriptor[8];
+    std::vector<std::complex<double>> Cij(local_matrix_size(pv,
+                                                            nband,
+                                                            metric_descriptor.data()),
                                           std::complex<double>(0.0, 0.0));
 
     ScalapackConnector::gemm('N',
@@ -666,7 +749,7 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                              Cij.data(),
                              1,
                              1,
-                             pv->desc_Eij);
+                             metric_descriptor.data());
 
     if (print_matrix)
     {
@@ -696,7 +779,11 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
     LowdinStats stats;
     try
     {
-        stats = build_distributed_lowdin_transform(pv, Cij, nband, 1.0e-12);
+        stats = build_distributed_lowdin_transform(pv,
+                                                   Cij,
+                                                   nband,
+                                                   1.0e-12,
+                                                   metric_descriptor.data());
     }
     catch (const std::exception& error)
     {
@@ -708,7 +795,7 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                         << std::endl;
         }
         ModuleBase::WARNING_QUIT("module_rt::norm_psi",
-                                 "full-band Loewdin orthonormalization failed");
+                                 "active-subspace Loewdin orthonormalization failed");
     }
 
     BlasConnector::copy(pv->nloc_wfc, psi_k, 1, tmp1, 1);
@@ -726,7 +813,7 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                              Cij.data(),
                              1,
                              1,
-                             pv->desc_Eij,
+                             metric_descriptor.data(),
                              0.0,
                              psi_k,
                              1,
@@ -759,7 +846,7 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
         if (stats.post_max_diag_deviation > 1.0e-10 || stats.post_max_offdiag > 1.0e-10)
         {
             ModuleBase::WARNING_QUIT("module_rt::norm_psi",
-                                     "post-Loewdin metric verification exceeded 1e-10");
+                                     "post-Loewdin active metric verification exceeded 1e-10");
         }
     }
 

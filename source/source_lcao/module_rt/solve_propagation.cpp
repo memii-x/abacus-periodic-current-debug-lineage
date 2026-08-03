@@ -68,8 +68,23 @@ void solve_propagation(const Parallel_Orbitals* pv,
     // (4) solve Ac=b
     ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, pv->desc, ipiv, tmp_b, 1, 1, pv->desc_wfc, &info);
 
-    // copy solution to psi_k
-    BlasConnector::copy(pv->nloc_wfc, tmp_b, 1, psi_k, 1);
+    // Copy only the active leading band columns. The wave-function storage and
+    // descriptor still contain the initial empty columns, which must remain
+    // untouched during RT propagation.
+    const std::complex<double> zero = {0.0, 0.0};
+    ScalapackConnector::geadd('N',
+                              nlocal,
+                              nband,
+                              alpha,
+                              tmp_b,
+                              1,
+                              1,
+                              pv->desc_wfc,
+                              zero,
+                              psi_k,
+                              1,
+                              1,
+                              pv->desc_wfc);
 
     delete[] tmp_b;
     delete[] ipiv;
@@ -143,8 +158,21 @@ void solve_propagation(const Parallel_Orbitals* pv,
     // (4) solve Ac=b
     ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, pv->desc, ipiv, tmp_b, 1, 1, pv->desc_wfc, &info);
 
-    //copy solution to psi_k
-    BlasConnector::copy(pv->nloc_wfc, tmp_b, 1, psi_k, 1);
+    // Copy only the active leading band columns; preserve frozen empty bands.
+    const std::complex<double> zero = {0.0, 0.0};
+    ScalapackConnector::geadd('N',
+                              nlocal,
+                              nband,
+                              alpha,
+                              tmp_b,
+                              1,
+                              1,
+                              pv->desc_wfc,
+                              zero,
+                              psi_k,
+                              1,
+                              1,
+                              pv->desc_wfc);
 
     delete []tmp_b;
     delete []ipiv;

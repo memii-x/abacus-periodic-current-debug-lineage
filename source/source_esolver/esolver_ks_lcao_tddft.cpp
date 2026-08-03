@@ -324,6 +324,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
         aggregate.max_transform_deviation
             = std::max(aggregate.max_transform_deviation,
                        current.max_transform_deviation);
+        aggregate.active_bands_min
+            = std::min(aggregate.active_bands_min, current.active_bands_min);
+        aggregate.active_bands_max
+            = std::max(aggregate.active_bands_max, current.active_bands_max);
+        aggregate.total_bands = std::max(aggregate.total_bands, current.total_bands);
         aggregate.elapsed_seconds += current.elapsed_seconds;
         aggregate.valid = true;
     };
@@ -355,6 +360,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                 this->Hk_laststep,
                 this->Sk_laststep,
                 this->pelec->ekb,
+                this->pelec->wg,
                 GlobalV::ofs_running,
                 PARAM.inp.propagator,
                 use_tensor,
@@ -381,6 +387,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
             this->Hk_laststep,
             this->Sk_laststep,
             this->pelec->ekb,
+            this->pelec->wg,
             GlobalV::ofs_running,
             PARAM.inp.propagator,
             use_tensor,
@@ -410,9 +417,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                    skip_charge);
 
             // The ground-state eigensolver should already produce an
-            // S-orthonormal subspace. Apply the same full-band projector here
-            // nevertheless, so every density build (including the first SCF
-            // cycle) obeys exactly the same M=I invariant as RT propagation.
+            // S-orthonormal subspace. Apply the same occupied-subspace
+            // projector here so the initial density and RT propagation obey
+            // the same active-space M=I invariant. Empty columns remain as
+            // initialized by the eigensolver and are not evolved later.
             if (!use_tensor)
             {
 #ifdef __MPI
@@ -424,15 +432,27 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                     hamilt::MatrixBlock<std::complex<double>> s_mat;
                     static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt)
                         ->matrix(h_mat, s_mat);
-                    const module_rt::LowdinStats k_stats
+                    const int active_bands
+                        = module_rt::active_band_count(this->pelec->wg,
+                                                       ik,
+                                                       PARAM.inp.nbands);
+                    if (active_bands <= 0)
+                    {
+                        ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::hamilt2rho_single",
+                                                 "no occupied band is available after initial SCF");
+                    }
+                    module_rt::LowdinStats k_stats
                         = module_rt::norm_psi(&this->pv,
-                                              PARAM.inp.nbands,
+                                              active_bands,
                                               PARAM.globalv.nlocal,
                                               s_mat.p,
                                               this->psi->get_pointer(),
                                               GlobalV::ofs_running,
                                               0,
                                               true);
+                    k_stats.active_bands_min = active_bands;
+                    k_stats.active_bands_max = active_bands;
+                    k_stats.total_bands = PARAM.inp.nbands;
                     merge_lowdin_stats(lowdin_stats, k_stats, ik);
                 }
                 this->weight_dm_rho(ucell);
@@ -455,6 +475,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
         if (fout.tellp() == std::streampos(0))
         {
             fout << "# step scf_iter worst_pre_offdiag_k"
+                 << " active_bands_min active_bands_max total_bands"
                  << " pre_max_diag_deviation pre_max_offdiag"
                  << " post_max_diag_deviation post_max_offdiag"
                  << " full_post_verified"
@@ -465,6 +486,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
         fout << istep + 1
              << " " << iter
              << " " << lowdin_stats.worst_k
+             << " " << lowdin_stats.active_bands_min
+             << " " << lowdin_stats.active_bands_max
+             << " " << lowdin_stats.total_bands
              << " " << lowdin_stats.pre_max_diag_deviation
              << " " << lowdin_stats.pre_max_offdiag
              << " " << lowdin_stats.post_max_diag_deviation
