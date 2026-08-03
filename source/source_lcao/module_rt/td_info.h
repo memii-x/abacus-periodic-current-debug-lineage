@@ -41,6 +41,9 @@ class TD_info
     /// @brief Store the vector potential for tddft calculation
     static ModuleBase::Vector3<double> cart_At;
 
+    /// @brief Store the endpoint vector potential A(t+dt) in atomic units
+    static ModuleBase::Vector3<double> cart_At_end;
+
     /// @brief calculate the At in cartesian coordinate
     void cal_cart_At(const ModuleBase::Vector3<double>& At);
 
@@ -63,6 +66,11 @@ class TD_info
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& get_phase_hybrid() const
     {
         return this->phase_hybrid;
+    }
+
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& get_phase_hybrid_end() const
+    {
+        return this->phase_hybrid_end;
     }
 
     void calculate_grad_overlap(const Parallel_Orbitals& paraV,
@@ -101,6 +109,9 @@ class TD_info
 
     /// @brief store time-dependent phase for hybrid gauge
     std::map<ModuleBase::Vector3<int>, std::complex<double>> phase_hybrid;
+
+    /// @brief endpoint phase table for physical observables
+    std::map<ModuleBase::Vector3<int>, std::complex<double>> phase_hybrid_end;
 
     /// @brief read At from output file
     void read_cart_At();

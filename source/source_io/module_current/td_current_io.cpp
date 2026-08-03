@@ -167,7 +167,7 @@ void ModuleIO::write_current(const UnitCell& ucell,
     }
     else
     {
-        tmp_dm.cal_DMR_td(td_p->get_phase_hybrid(),TD_info::cart_At);
+        tmp_dm.cal_DMR_td(td_p->get_phase_hybrid_end(), TD_info::cart_At_end);
     }
     //DM_real.sum_DMR_spin();
     //DM_imag.sum_DMR_spin();
@@ -427,7 +427,9 @@ void ModuleIO::write_current_eachk(const UnitCell& ucell,
             }
             else
             {
-                tmp_dm.cal_DMR_td(td_p->get_phase_hybrid(),TD_info::cart_At,ik);
+                tmp_dm.cal_DMR_td(td_p->get_phase_hybrid_end(),
+                                  TD_info::cart_At_end,
+                                  ik);
             }
             
             // check later

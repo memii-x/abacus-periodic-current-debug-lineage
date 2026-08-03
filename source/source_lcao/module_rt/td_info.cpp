@@ -17,6 +17,7 @@ int TD_info::estep_shift = 0;
 int TD_info::istep = -1;
 int TD_info::max_istep = -1;
 ModuleBase::Vector3<double> TD_info::cart_At;
+ModuleBase::Vector3<double> TD_info::cart_At_end;
 std::vector<ModuleBase::Vector3<double>> TD_info::At_from_file;
 
 TD_info::TD_info(const UnitCell* ucell_in,const Parallel_Orbitals& pv, const LCAO_Orbitals& orb)
@@ -105,11 +106,17 @@ void TD_info::cal_cart_At(const ModuleBase::Vector3<double>& At)
     if (init_vecpot_file)
     {
         cart_At = At_from_file[istep > max_istep ? max_istep : istep];
+        // A file-driven sequence does not provide the within-step increment
+        // needed to reconstruct a separate endpoint. Preserve its historical
+        // interpretation by using the supplied value for both layers.
+        cart_At_end = cart_At;
     }
     else
     {
-        // transfrom into atomic unit
+        // update_At leaves At at A_{n+1/2} and At_laststep at
+        // Delta A_n = A_{n+1} - A_n. Convert from Ry convention to a.u.
         cart_At = At / 2.0;
+        cart_At_end = (At + elecstate::H_TDDFT_pw::At_laststep / 2.0) / 2.0;
     }
     // output the vector potential if needed
     if (out_vecpot == true)
@@ -127,6 +134,18 @@ void TD_info::cal_cart_At(const ModuleBase::Vector3<double>& At)
             double sinp, cosp;
             ModuleBase::libm::sincos(arg_td, &sinp, &cosp);
             phase_hybrid[r_index] = std::complex<double>(cosp, sinp);
+        }
+        for (const auto& phase_pair : phase_hybrid_end)
+        {
+            const ModuleBase::Vector3<int>& r_index = phase_pair.first;
+            const ModuleBase::Vector3<double> dR = double(r_index.x) * a1
+                                                   + double(r_index.y) * a2
+                                                   + double(r_index.z) * a3;
+            const double arg_td = cart_At_end * dR * lat0;
+            double sinp = 0.0;
+            double cosp = 0.0;
+            ModuleBase::libm::sincos(arg_td, &sinp, &cosp);
+            phase_hybrid_end[r_index] = std::complex<double>(cosp, sinp);
         }
     }
 }
@@ -217,7 +236,11 @@ void TD_info::initialize_phase_hybrid(const UnitCell& ucell, const hamilt::HCont
         for(int ir = 0;ir < tmp.get_R_size(); ++ir )
         {
             const ModuleBase::Vector3<int> r_index = tmp.get_R_index(ir);
-            if(phase_hybrid.count(r_index))continue;
+            if (phase_hybrid.count(r_index)
+                && phase_hybrid_end.count(r_index))
+            {
+                continue;
+            }
 
 
             ModuleBase::Vector3<double> dR = double(r_index.x) * a1 + double(r_index.y) * a2 + double(r_index.z) * a3;
@@ -225,6 +248,10 @@ void TD_info::initialize_phase_hybrid(const UnitCell& ucell, const hamilt::HCont
             double sinp, cosp;
             ModuleBase::libm::sincos(arg_td, &sinp, &cosp);
             phase_hybrid[r_index] = std::complex<double>(cosp, sinp);
+
+            const double arg_td_end = cart_At_end * dR * lat0;
+            ModuleBase::libm::sincos(arg_td_end, &sinp, &cosp);
+            phase_hybrid_end[r_index] = std::complex<double>(cosp, sinp);
         }
     }
 }
