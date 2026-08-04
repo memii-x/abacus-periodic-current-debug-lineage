@@ -13,9 +13,11 @@
 #include "source_base/tool_title.h"
 #include "source_io/module_parameter/parameter.h"
 #include "gather_mat.h"
+#include "td_folding.h"
 #include "upsi.h"
 
 #include <complex>
+#include <vector>
 
 namespace module_rt
 {
@@ -33,7 +35,8 @@ LowdinStats evolve_psi(const int nband,
                        int propagator,
                        std::ofstream& ofs_running,
                        const int print_matrix,
-                       const bool verify_full_post)
+                       const bool verify_full_post,
+                       const EndFoldArgs* end_fold)
 {
     ModuleBase::TITLE("module_rt", "evolve_psi");
     time_t time_start = time(nullptr);
@@ -106,17 +109,54 @@ LowdinStats evolve_psi(const int nband,
     // (4)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
     /// @brief normalize psi_k with the endpoint overlap matrix
-    /// @input s_mat, psi_not_norm, psi_k, print_matrix
+    /// @input S(A(t+dt)), psi_not_norm, psi_k, print_matrix
     /// @output psi_k
+    std::vector<std::complex<double>> Send;
+    std::vector<std::complex<double>> Hend;
+    const std::complex<double>* endpoint_s = s_mat.p;
+    const std::complex<double>* endpoint_h = Hold;
+    if (end_fold != nullptr && end_fold->is_valid())
+    {
+        Send.assign(pv->nloc, std::complex<double>(0.0, 0.0));
+        Hend.assign(pv->nloc, std::complex<double>(0.0, 0.0));
+        const bool column_major
+            = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(
+                PARAM.inp.ks_solver);
+        const int nfold
+            = column_major ? pv->get_row_size() : pv->get_col_size();
+        folding_HR_td(*(end_fold->sR),
+                      Send.data(),
+                      end_fold->kvec_d,
+                      end_fold->cart_At_end,
+                      *(end_fold->phase_end),
+                      nfold,
+                      column_major ? 1 : 0);
+        folding_HR_td(*(end_fold->hR),
+                      Hend.data(),
+                      end_fold->kvec_d,
+                      end_fold->cart_At_end,
+                      *(end_fold->phase_end),
+                      nfold,
+                      column_major ? 1 : 0);
+        endpoint_s = Send.data();
+        endpoint_h = Hend.data();
+    }
     lowdin_stats
-        = norm_psi(pv, nband, nlocal, s_mat.p, psi_k, ofs_running, print_matrix, verify_full_post);
+        = norm_psi(pv,
+                   nband,
+                   nlocal,
+                   endpoint_s,
+                   psi_k,
+                   ofs_running,
+                   print_matrix,
+                   verify_full_post);
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
     /// @brief compute ekb
-    /// @input Htmp, psi_k
+    /// @input H(A(t+dt)), psi_k
     /// @output ekb
-    compute_ekb(pv, nband, nlocal, Hold, psi_k, ekb, ofs_running);
+    compute_ekb(pv, nband, nlocal, endpoint_h, psi_k, ekb, ofs_running);
 
     delete[] Stmp;
     delete[] Htmp;

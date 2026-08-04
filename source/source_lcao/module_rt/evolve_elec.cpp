@@ -1,8 +1,12 @@
 #include "evolve_elec.h"
 
 #include "evolve_psi.h"
+#include "source_base/global_variable.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
+#include "source_io/module_parameter/parameter.h"
+#include "source_lcao/hamilt_lcao.h"
+#include "source_lcao/module_rt/td_info.h"
 
 namespace module_rt
 {
@@ -44,6 +48,13 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
     // Control the print of matrix to running_md.log
     const int print_matrix = 0;
 
+    if (PARAM.inp.td_stype == 2 && use_tensor)
+    {
+        ModuleBase::WARNING_QUIT(
+            "Evolve_elec::solve_psi",
+            "sHG endpoint H/S folding is not implemented for the tensor propagation path");
+    }
+
     // Multi-GPU support
     CublasMpResources cublas_res;
 #ifdef __CUBLASMP
@@ -75,6 +86,37 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : para_orb.nloc;
+            EndFoldArgs end_fold_args;
+            if (PARAM.inp.td_stype == 2)
+            {
+                auto* hamilt_lcao
+                    = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>,
+                                                       double>*>(phm);
+                if (hamilt_lcao != nullptr)
+                {
+                    end_fold_args.hR = hamilt_lcao->getHR();
+                    end_fold_args.sR = hamilt_lcao->getSR();
+                    end_fold_args.kvec_d = kvec_d[ik];
+                    end_fold_args.phase_end
+                        = &(TD_info::td_vel_op->get_phase_hybrid_end());
+                    end_fold_args.cart_At_end = TD_info::cart_At_end;
+                }
+                if (!end_fold_args.is_valid())
+                {
+                    ModuleBase::WARNING_QUIT(
+                        "Evolve_elec::solve_psi",
+                        "sHG endpoint H/S folding is unavailable for post-propagation quantities");
+                }
+                static bool endpoint_fold_logged = false;
+                if (!endpoint_fold_logged && GlobalV::MY_RANK == 0)
+                {
+                    ofs_running
+                        << "sHG post-propagation endpoint H/S folding enabled"
+                        << " (A_end=" << end_fold_args.cart_At_end << ")"
+                        << std::endl;
+                    endpoint_fold_logged = true;
+                }
+            }
             LowdinStats k_stats
                 = evolve_psi(active_bands,
                              nlocal,
@@ -89,8 +131,10 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                              &(ekb(ik, 0)),
                              propagator,
                              ofs_running,
-                              print_matrix,
-                              verify_full_post);
+                             print_matrix,
+                             verify_full_post,
+                             (PARAM.inp.td_stype == 2 ? &end_fold_args
+                                                     : nullptr));
             k_stats.active_bands_min = active_bands;
             k_stats.active_bands_max = active_bands;
             k_stats.total_bands = nband;
