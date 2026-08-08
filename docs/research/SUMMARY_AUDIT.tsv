@@ -1,0 +1,12 @@
+thread_id	audit_result	baseline_delta	evidence_identity	run_lifecycle	deduplication	corrections_or_gaps
+019f9973-6c7b-70e3-bba0-bafc2ba97b40	PASS_WITH_GAPS	pass	pass	pass	pass	47955/47995/48050完成但科学指标未分析
+019fac00-86d0-76d3-a6d7-f6bcac28ac19	PASS_WITH_GAPS	pass	pass	pass	pass	部分binary SHA及远端结果当前未复核
+019fb7ec-c7d9-78e1-9db3-171b4222d046	PASS_WITH_GAPS	pass	pass	pass	pass	beta7完成态不等于物理优劣
+019fb638-4107-77c3-b7d5-f837ee0fff25	CORRECTED	pass	fail	partial	pass	所谓Lowdin吸收谱组实际为native runtime
+019fadc9-d69a-7731-ad23-f3e356d4691a	PASS_WITH_GAPS	pass	pass	na	pass	性能排序依赖特定体系；非新科学复现
+019f9401-b853-73d3-b6fa-d7411055d9e1	PASS_WITH_GAPS	pass	pass	pass	pass	107部分binary/INPUT SHA仍缺
+019fb336-4e89-7662-b57f-7886439246ed	PASS_WITH_GAPS	pass	pass	pass	pass	current2晶胞映射仍是假说
+019fc15c-b7fa-79f0-b4dc-23fc98140058	PASS_WITH_GAPS	pass	secondary	na	pass	PPT只作叙事索引，不作一级证据
+019fc845-f3b9-7a60-82fa-ddbbe6a7a14f	PASS_WITH_GAPS	pass	pass	pass	pass	正确发现并隔离吸收谱错误标签
+019fb11a-527a-79d0-afa4-51be941e0f72	PASS_WITH_GAPS	pass	pass	pass	pass	长时任务混合完成/失败/取消已拆分
+019f7b55-c74a-74d3-87c9-20c2b4466077	PASS_WITH_GAPS	pass	pass	pass	pass	无新独立运行；current2 A/B未做

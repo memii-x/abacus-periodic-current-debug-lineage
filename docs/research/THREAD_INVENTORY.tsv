@@ -1,0 +1,12 @@
+thread_id	title	role	baseline	parent_or_branch_relation	digest_file	extraction_status
+019f9973-6c7b-70e3-bba0-bafc2ba97b40	电流调试	主科学增量	B-20260727	f086/full-band-Lowdin后续	thread-digests/019f9973-current-debug.md	completed
+019fac00-86d0-76d3-a6d7-f6bcac28ac19	电流调试 (2)	交叉科学增量	B-20260727	主电流调试的后期分叉	thread-digests/019fac00-current-debug-2.md	completed
+019fb7ec-c7d9-78e1-9db3-171b4222d046	hhg, single-step of alp, occ-lowdin	HHG/AlP/occupied路线	B-20260727	7b99985c及270d5fb9后分叉	thread-digests/019fb7ec-hhg-alp-occ-lowdin.md	completed
+019fb638-4107-77c3-b7d5-f837ee0fff25	激发态绘图	吸收谱早期分析	B-20260727	激发态后处理分叉	thread-digests/019fb638-excited-state-plotting.md	completed
+019fadc9-d69a-7731-ad23-f3e356d4691a	mpi,openmp答疑分支	性能/活动空间	B-20260727	主电流调试性能分叉（inferred）	thread-digests/019fadc9-mpi-openmp.md	completed
+019f9401-b853-73d3-b6fa-d7411055d9e1	107平台免密登录	107迁移/运行身份	B-20260727	平台迁移支线	thread-digests/019f9401-server107-passwordless.md	completed
+019fb336-4e89-7662-b57f-7886439246ed	检查 ABACUS 大 A 演化异常 (2)	HFX/current2后续	B-20260727	大A异常调查分叉	thread-digests/019fb336-large-a-evolution-2.md	completed
+019fc15c-b7fa-79f0-b4dc-23fc98140058	阶段总结/PPT任务	叙事索引/复核	B-20260727	多线汇总	thread-digests/019fc15c-stage-summary-ppt.md	completed
+019fc845-f3b9-7a60-82fa-ddbbe6a7a14f	激发态绘图 (2)	全量增量/纠错	B-20260727	激发态分析后续	thread-digests/019fc845-excited-state-plotting-2.md	completed
+019fb11a-527a-79d0-afa4-51be941e0f72	提及至107	107/125正式任务	B-20260727	平台迁移与长时任务分叉	thread-digests/019fb11a-mentioned-to-107.md	completed
+019f7b55-c74a-74d3-87c9-20c2b4466077	检查 ABACUS 大 A 演化异常	HFX/current2原始线	B-20260727	早期大A根因调查	thread-digests/019f7b55-large-a-evolution.md	completed

@@ -1,0 +1,20 @@
+# 科学源码谱系
+
+本表的“远端”在 2026-08-08 通过 `git ls-remote --heads origin` 实时核对。未列出的短 SHA 不应据此推断为正式版本。
+
+| 版本 | 父线/用途 | 完整 commit | GitHub 分支 | 正式使用边界 |
+|---|---|---|---|---|
+| current1 operator ledger | current1 分项诊断 | `69251a36be34de0674046bc5047a46d7b3eb345d` | `codex/current1-operator-ledger-f086-20260726` | WSL 大步长母版 |
+| baseline full-band Löwdin | f086 基线 | `2cab0f7cff3ea80300a9e5629fde7407318bfc83` | 被后续 verify-frequency 分支包含 | B-20260727 正式结果 |
+| legacy Löwdin verify100 | 基线后性能改造 | `7b99985c083f657d0b98d881084504bb9d59599a` | `codex/current1-legacy-lowdin-verify-frequency-f086-20260728` | WSL 大步长；125 r5 后取消 |
+| Endpoint-A Löwdin verify100 | Endpoint-A + Löwdin | `28d013be6c9fc552b48fce0a91e6e32e92300403` | `codex/current1-lowdin-verify-frequency-f086-20260728` | WSL 大步长 |
+| distributed full-band Löwdin | f086 分布式带矩阵 | `1fa1a703439bec7d8dfc6a9a36fdc594abcf6717` | `codex/current1-legacy-distributed-lowdin-f086-20260730` | HHG、AlP dt/nbands 正式 Runs |
+| beta7 integrated | beta7 + current1/Löwdin/HFX | `270d5fb9425c78d3e6f477c2f6041f9cf557ceec` | `codex/beta7-current1-distributed-lowdin-hfx-20260730` | smoke；不产生新 HSE 科学结论 |
+| Endpoint-A-only | 单变量传播时间层控制 | `4c8143f02a2789c93223e6516b3ad8e3ca8a4fb0` | `codex/current1-endpoint-a-only-f086-20260731` | Runs 47736/47737 |
+| occupied propagation | 只传播活动占据列 | `5a96e82ee1505832898576d1ff0b873c9f4c37be` | `codex/beta7-occupied-propagation-20260804` | 代码/测试资产 |
+| exact sHG midpoint phase | bare HR/SR + midpoint A | `b925a3b369359a8388b2f09a0a621b9e48b817cd` | `codex/beta7-shg-midpoint-phase-20260804` | 集成前组件 |
+| occupied-midphase integration | occupied + exact midpoint | `655a76487921ba76e13d5070f651abf352a92dab` | `codex/beta7-occupied-propagation-midphase-20260804` | Run 47955 使用其早期科学 commit `d10ab1b708e649858fde2a345eccbee63783e025` |
+| endpoint-H/S | 端点物理量时间层修复 | `da4918481ee7ad1589ebe644eae74318974eff5c` | `codex/beta7-occupied-midphase-endpoint-hs-20260804` | Runs 47995/48050 |
+| midpoint observable control | current1 DMR 中点相位 | `71b6606ab466c5ddf7f5c20badca85321d6f6fd9` | `codex/beta7-current1-midpoint-observable-ab-20260804` | 独立对照，未并入 endpoint-H/S |
+
+正式科学版本仍须同时记录二进制 SHA-256、编译环境和 INPUT SHA-256；Git commit 单独不足以定义一个 Run。

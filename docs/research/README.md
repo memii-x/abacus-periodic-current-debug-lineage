@@ -1,0 +1,13 @@
+# ABACUS 周期体系电流研究总账
+
+本目录是跨 Codex 任务共享的研究状态，不是对话摘要堆积。新任务先读 [CURRENT.md](CURRENT.md)、[CLAIMS.md](CLAIMS.md) 和 [AUDIT_GAPS.md](AUDIT_GAPS.md)，再按需进入测试、版本或知识文件。
+
+## 证据等级
+
+- `verified`：已由 Git、原始指标文件、provenance 或 RT Studio Run registry 直接核对。
+- `supported`：有一组或多组已核验数据支持，但仍受适用范围限制。
+- `provisional`：有迹象或运行已完成，尚缺完整定量分析或独立重复。
+- `excluded`：已有证据排除，或证据身份错误，不能继续用于原结论。
+- `hypothesis`：合理但尚未执行决定性测试。
+
+历史任务给出的摘要保存在 `thread-digests/`，统一审计结果在 [SUMMARY_AUDIT.tsv](SUMMARY_AUDIT.tsv)。摘要本身不是一级证据。
