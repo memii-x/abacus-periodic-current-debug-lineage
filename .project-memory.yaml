@@ -1,0 +1,34 @@
+version: 1
+enabled: true
+project_id: abacus-periodic-current-debug
+
+ledger_repo: .
+current: docs/research/CURRENT.md
+delta_dir: docs/research/inbox
+
+canonical:
+  runs: docs/research/RUNS.tsv
+  claims: docs/research/CLAIMS.md
+  ideas: docs/research/IDEAS.md
+  audit_gaps: docs/research/AUDIT_GAPS.md
+  knowledge: docs/research/KNOWLEDGE.md
+  versions: docs/research/VERSION_LINEAGE.md
+  learning: docs/learning
+
+hooks:
+  remind_every_user_turns: 4
+  remind_after_compaction: true
+  register_session_end_for_audit: true
+
+project_high_impact:
+  - formal_source_version_or_commit
+  - binary_or_input_identity
+  - scientific_run_submission_or_result
+  - claim_status_change_or_contradiction
+  - reusable_analysis_or_run_procedure
+
+project_ignore:
+  - presentation_only_change
+  - unchanged_queue_poll
+  - repeated_explanation
+  - disposable_intermediate_reasoning
