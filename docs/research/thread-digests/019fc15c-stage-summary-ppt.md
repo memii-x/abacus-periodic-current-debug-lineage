@@ -16,7 +16,7 @@ baseline: B-20260727
 - 审计方式：只读检查完整对话、已有分析文件、运行记录与最终 PPT；本轮未修改文件、Git、服务器任务或外部状态。
 - 历史基线：B-20260727，对应项目根目录的阶段总结、交接文档及 HFX 根因报告，**verified**。
 - 可能父任务/分叉点：本任务以 B-20260727 为科学内容底稿，随后吸收 7 月 28 日以后的大步长、多台阶、吸收谱、HHG、AlP 与 32-band proxy 结果，并将其组织成 PPT，**inferred from 文件时间线与内容引用**。
-- 最终展示文件：[ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx](E:\agent projects\codex\abacus代码检查\ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx)，21 页，SHA-256：
+- 最终展示文件：[ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx](E:\agent projects\codex\abacus代码检查\artifacts\presentations\stage-summary-202608\ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx)，21 页，SHA-256：
   `9D73A148CF150FEBA17EAC3C62378D95322FA8196A499238CFEF47C093B8C0DA`。
 - 本任务主要是历史证据整合，但确实包含 B-20260727 之后的新运行结果和后处理结果，不只是展示层修改。
 
@@ -256,7 +256,7 @@ C^\dagger SC
 
 ## 12. 可复用资产
 
-- 最终 PPT：[ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx](E:\agent projects\codex\abacus代码检查\ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx)
+- 最终 PPT：[ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx](E:\agent projects\codex\abacus代码检查\artifacts\presentations\stage-summary-202608\ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx)
 - PPT 生成脚本：[build_v4.mjs](E:\agent projects\codex\abacus代码检查\tmp\stage-summary-ppt-20260802-revision3\build_v4.mjs)
 - 大步长定量结果：[metrics.json](E:\agent projects\codex\abacus代码检查\analysis\mos2_bigdt_25fs_20260728\metrics.json)
 - 正式提交前 review packet：[125_submission_packet_review_20260729.md](E:\agent projects\codex\abacus代码检查\analysis\rt_longtime_review_sources\125_submission_packet_review_20260729.md)
@@ -274,7 +274,7 @@ C^\dagger SC
 
 | 证据 | 路径或标识 | SHA / Job |
 |---|---|---|
-| 最终 PPT | `E:\agent projects\codex\abacus代码检查\ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx` | `9D73A148CF150FEBA17EAC3C62378D95322FA8196A499238CFEF47C093B8C0DA` |
+| 最终 PPT | `E:\agent projects\codex\abacus代码检查\artifacts\presentations\stage-summary-202608\ABACUS_RT-TDDFT_调试阶段总结_20260803_v7.pptx` | `9D73A148CF150FEBA17EAC3C62378D95322FA8196A499238CFEF47C093B8C0DA` |
 | PPT 生成脚本 | `tmp\stage-summary-ppt-20260802-revision3\build_v4.mjs` | `8155153AD435A00FAB832C0CAEA21C3F660D0209283164C8718E17DBE16465CC` |
 | 大步长指标 | `analysis\mos2_bigdt_25fs_20260728\metrics.json` | `FE824547ED7B8618E064E92DA5501DA18B0C6ADE289BE6E8D31E818B0EFB49D2` |
 | r4 review packet | `analysis\rt_longtime_review_sources\125_submission_packet_review_20260729.md` | `F4542AD35A5AC8146759F5927DA2F7727BC7E95745E06AE930F166BE8C5B9F32` |
