@@ -6,7 +6,7 @@
 ## 三层状态
 
 1. `CURRENT.md` 是新任务的最小入口，只保存当前成立的结论、紧邻下一步和导航。
-2. `inbox/*.md` 是单个任务拥有的稀疏增量；多个任务可以并行写不同文件。
+2. `.project-memory.yaml` 指向的 E 盘外部 `pending/*.md` 是单个任务拥有的稀疏增量；多个任务可以并行写不同文件且不污染 Git 工作树。
 3. `RUNS.tsv`、`CLAIMS.md`、`VERSION_LINEAGE.md` 等是中央账本，只由统一同步任务串行修改。
 
 历史 thread digest 和面向用户的学习文档不属于默认启动上下文，需要时再检索。
@@ -56,9 +56,10 @@
 5. 稳定的解释性知识进入 `docs/learning/`，但不进入默认启动上下文；
 6. 刷新精简的 `CURRENT.md`；
 7. 全部条目得到处理后才把 delta 标为 `merged`，无法采纳时标 `rejected` 并写原因。
+8. 已处理的 delta 可归档到 `docs/research/inbox/`，并与正式账本变更一起提交；未处理的 pending 不单独提交或推送。
 
 科学身份无法核实、结论证据等级需要提升或记录之间存在语义冲突时，停止猜测并进入人工审计。
 
 ## Hook 边界
 
-Hook 只计数、提醒和登记会话结束状态，不解析 transcript 生成科学结论，也不自动修改中央账本。运行状态保存在用户 Codex 状态目录，不进入源码仓库。
+Hook 只计数、提醒和登记会话结束状态，不解析 transcript 生成科学结论，也不自动修改中央账本。运行状态和未审计 delta 保存在 `.project-memory.yaml` 配置的 `E:/CodexData/project-memory-state/`，不进入源码仓库。

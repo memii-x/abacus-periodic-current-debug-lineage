@@ -4,7 +4,8 @@ project_id: abacus-periodic-current-debug
 
 ledger_repo: .
 current: docs/research/CURRENT.md
-delta_dir: docs/research/inbox
+state_root: E:/CodexData/project-memory-state
+delta_dir: E:/CodexData/project-memory-state/pending/abacus-periodic-current-debug
 
 canonical:
   runs: docs/research/RUNS.tsv

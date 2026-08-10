@@ -14,9 +14,11 @@
 
 ## 跨任务增量
 
-单个任务只把尚未合并的持久变化写入 [inbox/](inbox/)。写入与统一合并规则见
-[PROJECT_MEMORY_PROTOCOL.md](PROJECT_MEMORY_PROTOCOL.md)。`inbox/` 不是新的中央
-账本；只有明确的统一同步或审计任务可以把其中内容合并到本目录的正式文件。
+单个任务只把尚未合并的持久变化写入 `.project-memory.yaml` 配置的 E 盘外部
+pending 队列。写入与统一合并规则见
+[PROJECT_MEMORY_PROTOCOL.md](PROJECT_MEMORY_PROTOCOL.md)。[inbox/](inbox/) 只归档
+已经审计处理的 delta；只有明确的统一同步或审计任务可以把外部 pending 内容
+合并到本目录的正式文件。
 
 面向用户复习的稳定知识放在 [../learning/](../learning/)，默认不作为新任务的
 启动上下文。
