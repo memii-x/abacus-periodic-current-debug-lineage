@@ -15,10 +15,15 @@
 #include <array>
 #include <cassert>
 #include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include <cmath>
 #include <complex>
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 namespace module_rt
 {
@@ -150,6 +155,102 @@ int communicator_max(const int local_value, const MPI_Comm communicator)
     int global_value = 0;
     MPI_Allreduce(&local_value, &global_value, 1, MPI_INT, MPI_MAX, communicator);
     return global_value;
+}
+
+struct LowdinCaptureHeader
+{
+    char magic[8];
+    std::int32_t version;
+    std::int64_t call_index;
+    std::int32_t nband;
+    std::int32_t nprow;
+    std::int32_t npcol;
+    std::int32_t myrow;
+    std::int32_t mycol;
+    std::int32_t local_rows;
+    std::int32_t local_cols;
+    std::int32_t leading_dimension;
+    std::int32_t descriptor[9];
+    std::uint64_t storage_size;
+};
+
+void capture_distributed_lowdin_metric(
+    const Parallel_Orbitals* pv,
+    const std::vector<std::complex<double>>& metric,
+    const int nband,
+    const int local_rows,
+    const int local_cols,
+    const int leading_dimension,
+    const int* descriptor,
+    const MPI_Comm communicator)
+{
+    static std::int64_t call_index = 0;
+    static bool initialized = false;
+    static std::int64_t capture_count = 0;
+    static std::ofstream stream;
+
+    if (!initialized)
+    {
+        initialized = true;
+        const char* directory = std::getenv("ABACUS_LOWDIN_CAPTURE_DIR");
+        const char* count_text = std::getenv("ABACUS_LOWDIN_CAPTURE_COUNT");
+        capture_count = count_text == nullptr ? 0 : std::atoll(count_text);
+
+        int rank = 0;
+        MPI_Comm_rank(communicator, &rank);
+        int local_open_failed = 0;
+        if (capture_count > 0 && directory != nullptr && directory[0] != '\0')
+        {
+            char path[1024];
+            std::snprintf(path,
+                          sizeof(path),
+                          "%s/metric_rank%05d.bin",
+                          directory,
+                          rank);
+            stream.open(path, std::ios::binary | std::ios::out | std::ios::trunc);
+            local_open_failed = stream ? 0 : 1;
+        }
+        else if (capture_count > 0)
+        {
+            local_open_failed = 1;
+        }
+        if (communicator_max(local_open_failed, communicator) != 0)
+        {
+            throw std::runtime_error("failed to open distributed Lowdin capture file");
+        }
+    }
+
+    if (call_index < capture_count)
+    {
+        LowdinCaptureHeader header{};
+        const char magic[8] = {'A', 'B', 'L', 'M', 'E', 'T', '1', '\0'};
+        std::copy(magic, magic + 8, header.magic);
+        header.version = 1;
+        header.call_index = call_index;
+        header.nband = nband;
+        header.nprow = pv->dim0;
+        header.npcol = pv->dim1;
+        header.myrow = pv->get_coord_row();
+        header.mycol = pv->get_coord_col();
+        header.local_rows = local_rows;
+        header.local_cols = local_cols;
+        header.leading_dimension = leading_dimension;
+        std::copy(descriptor, descriptor + 9, header.descriptor);
+        header.storage_size = static_cast<std::uint64_t>(metric.size());
+        stream.write(reinterpret_cast<const char*>(&header), sizeof(header));
+        stream.write(reinterpret_cast<const char*>(metric.data()),
+                     static_cast<std::streamsize>(metric.size()
+                                                  * sizeof(std::complex<double>)));
+        if ((call_index + 1) % 32 == 0 || call_index + 1 == capture_count)
+        {
+            stream.flush();
+        }
+        if (!stream)
+        {
+            throw std::runtime_error("failed to write distributed Lowdin capture file");
+        }
+    }
+    ++call_index;
 }
 } // namespace
 
@@ -314,6 +415,15 @@ LowdinStats build_distributed_lowdin_transform(
                               1,
                               descriptor);
     metric.swap(hermitian_adjoint);
+
+    capture_distributed_lowdin_metric(pv,
+                                      metric,
+                                      nband,
+                                      local_rows,
+                                      local_cols,
+                                      leading_dimension,
+                                      descriptor,
+                                      communicator);
 
     LowdinStats stats;
     stats.valid = true;
