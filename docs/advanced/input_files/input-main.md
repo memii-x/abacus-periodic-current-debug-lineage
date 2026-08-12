@@ -155,6 +155,8 @@
   - [Output information](#output-information)
     - [out\_freq\_ion](#out_freq_ion)
     - [out\_freq\_td](#out_freq_td)
+    - [td\_restart\_high\_precision](#td_restart_high_precision)
+    - [td\_restart\_read\_high\_precision](#td_restart_read_high_precision)
     - [out\_freq\_elec](#out_freq_elec)
     - [out\_chg](#out_chg)
     - [out\_pot](#out_pot)
@@ -1825,6 +1827,24 @@
 
   > Note: This parameter is only active in RT-TDDFT mode (esolver_type = tddft). It has no effect in ground-state calculations.
 - **Default**: 0
+
+### td_restart_high_precision
+
+- **Type**: Boolean
+- **Availability**: *RT-TDDFT with numerical atomic orbitals*
+- **Description**: When enabled, each RT-TDDFT checkpoint writes a second restart branch under OUT.${suffix}/restart_high_precision/. Its LCAO wavefunction text and Restart_td.txt floating-point values use enough significant digits to round-trip a double. The ordinary OUT.${suffix}/WFC and Restart_td.txt remain unchanged and form the legacy-precision branch. Both branches are generated from the same in-memory state.
+
+  > Note: This option requires esolver_type=tddft, out_wfc_lcao=1, out_app_flag=0, and out_freq_td&gt;0.
+- **Default**: False
+
+### td_restart_read_high_precision
+
+- **Type**: Boolean
+- **Availability**: *RT-TDDFT restart with numerical atomic orbitals*
+- **Description**: When enabled for an RT-TDDFT restart, read Restart_td.txt and the LCAO wavefunction from read_file_dir/restart_high_precision/. The ordinary MD restart metadata and structure continue to be read from read_file_dir, so legacy and high-precision electronic branches can share the same ionic checkpoint.
+
+  > Note: The selected read_file_dir must have been produced with td_restart_high_precision enabled.
+- **Default**: False
 
 ### out_freq_elec
 
