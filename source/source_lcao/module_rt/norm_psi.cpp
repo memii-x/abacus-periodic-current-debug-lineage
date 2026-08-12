@@ -174,6 +174,107 @@ struct LowdinCaptureHeader
     std::uint64_t storage_size;
 };
 
+struct FullNormCaptureHeader
+{
+    char magic[8];
+    std::int32_t version;
+    std::int64_t call_index;
+    std::int32_t nband;
+    std::int32_t nlocal;
+    std::int32_t nprow;
+    std::int32_t npcol;
+    std::int32_t myrow;
+    std::int32_t mycol;
+    std::int32_t descriptor[9];
+    std::int32_t wfc_descriptor[9];
+    std::int32_t metric_descriptor[9];
+    std::uint64_t overlap_size;
+    std::uint64_t psi_size;
+};
+
+void capture_full_norm_input(const Parallel_Orbitals* pv,
+                             const std::complex<double>* overlap,
+                             const std::complex<double>* psi,
+                             const int nband,
+                             const int nlocal,
+                             const int* metric_descriptor,
+                             const MPI_Comm communicator)
+{
+    static std::int64_t call_index = 0;
+    static bool initialized = false;
+    static std::int64_t capture_count = 0;
+    static std::ofstream stream;
+
+    if (!initialized)
+    {
+        initialized = true;
+        const char* directory = std::getenv("ABACUS_FULL_NORM_CAPTURE_DIR");
+        const char* count_text = std::getenv("ABACUS_FULL_NORM_CAPTURE_COUNT");
+        capture_count = count_text == nullptr ? 0 : std::atoll(count_text);
+
+        int rank = 0;
+        MPI_Comm_rank(communicator, &rank);
+        int local_open_failed = 0;
+        if (capture_count > 0 && directory != nullptr && directory[0] != '\0')
+        {
+            char path[1024];
+            std::snprintf(path,
+                          sizeof(path),
+                          "%s/full_norm_rank%05d.bin",
+                          directory,
+                          rank);
+            stream.open(path, std::ios::binary | std::ios::out | std::ios::trunc);
+            local_open_failed = stream ? 0 : 1;
+        }
+        else if (capture_count > 0)
+        {
+            local_open_failed = 1;
+        }
+        if (communicator_max(local_open_failed, communicator) != 0)
+        {
+            throw std::runtime_error("failed to open full norm_psi capture file");
+        }
+    }
+
+    if (call_index < capture_count)
+    {
+        FullNormCaptureHeader header{};
+        const char magic[8] = {'A', 'B', 'L', 'N', 'R', 'M', '1', '\0'};
+        std::copy(magic, magic + 8, header.magic);
+        header.version = 1;
+        header.call_index = call_index;
+        header.nband = nband;
+        header.nlocal = nlocal;
+        header.nprow = pv->dim0;
+        header.npcol = pv->dim1;
+        header.myrow = pv->get_coord_row();
+        header.mycol = pv->get_coord_col();
+        std::copy(pv->desc, pv->desc + 9, header.descriptor);
+        std::copy(pv->desc_wfc, pv->desc_wfc + 9, header.wfc_descriptor);
+        std::copy(metric_descriptor,
+                  metric_descriptor + 9,
+                  header.metric_descriptor);
+        header.overlap_size = static_cast<std::uint64_t>(pv->nloc);
+        header.psi_size = static_cast<std::uint64_t>(pv->nloc_wfc);
+        stream.write(reinterpret_cast<const char*>(&header), sizeof(header));
+        stream.write(reinterpret_cast<const char*>(overlap),
+                     static_cast<std::streamsize>(pv->nloc
+                                                  * sizeof(std::complex<double>)));
+        stream.write(reinterpret_cast<const char*>(psi),
+                     static_cast<std::streamsize>(pv->nloc_wfc
+                                                  * sizeof(std::complex<double>)));
+        if ((call_index + 1) % 16 == 0 || call_index + 1 == capture_count)
+        {
+            stream.flush();
+        }
+        if (!stream)
+        {
+            throw std::runtime_error("failed to write full norm_psi capture file");
+        }
+    }
+    ++call_index;
+}
+
 void capture_distributed_lowdin_metric(
     const Parallel_Orbitals* pv,
     const std::vector<std::complex<double>>& metric,
@@ -816,6 +917,13 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
     const int metric_local_cols
         = local_matrix_cols(pv, nband, metric_descriptor.data());
     const int metric_leading_dimension = metric_descriptor[8];
+    capture_full_norm_input(pv,
+                            Stmp,
+                            psi_k,
+                            nband,
+                            nlocal,
+                            metric_descriptor.data(),
+                            pv->comm());
     std::vector<std::complex<double>> Cij(local_matrix_size(pv,
                                                             nband,
                                                             metric_descriptor.data()),
