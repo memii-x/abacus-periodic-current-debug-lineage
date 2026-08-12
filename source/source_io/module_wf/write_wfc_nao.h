@@ -43,7 +43,8 @@ void wfc_nao_write2file(const std::string& name,
                         const ModuleBase::matrix& ekb,
                         const ModuleBase::matrix& wg,
                         const bool& writeBinary,
-                        const bool& append_flag = false);
+                        const bool& append_flag = false,
+                        const int text_precision = 8);
 
 void wfc_nao_write2file_complex(const std::string& name,
                                 const std::complex<double>* ctot,
@@ -53,6 +54,7 @@ void wfc_nao_write2file_complex(const std::string& name,
                                 const ModuleBase::matrix& ekb,
                                 const ModuleBase::matrix& wg,
                                 const bool& writeBinary = false,
-                                const bool& append_flag = false);
+                                const bool& append_flag = false,
+                                const int text_precision = 8);
 }// namespace ModuleIO
 #endif

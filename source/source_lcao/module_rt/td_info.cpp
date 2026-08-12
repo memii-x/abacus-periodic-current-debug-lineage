@@ -3,6 +3,9 @@
 #include "source_base/libm/libm.h"
 #include "source_estate/module_pot/H_TDDFT_pw.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_base/fs_compat.h"
+
+#include <limits>
 
 bool TD_info::out_mat_R = false;
 bool TD_info::out_vecpot = false;
@@ -218,6 +221,26 @@ void TD_info::out_restart_info(const int nstep,
         outFile << At_current[0] << " " << At_current[1] << " " << At_current[2] << std::endl;
         outFile << At_laststep[0] << " " << At_laststep[1] << " " << At_laststep[2] << std::endl;
         outFile.close();
+
+        if (PARAM.inp.td_restart_high_precision)
+        {
+            const std::string high_precision_dir
+                = PARAM.globalv.global_out_dir + "restart_high_precision/";
+            ModuleBase::make_directory(high_precision_dir);
+            std::ofstream high_precision_file(high_precision_dir + "Restart_td.txt");
+            if (!high_precision_file)
+            {
+                ModuleBase::WARNING_QUIT("out_restart_info",
+                                         "cannot write high-precision Restart_td.txt");
+            }
+            high_precision_file << nstep << std::endl;
+            high_precision_file << std::scientific
+                                << std::setprecision(std::numeric_limits<double>::max_digits10);
+            high_precision_file << At_current[0] << " " << At_current[1] << " " << At_current[2]
+                                << std::endl;
+            high_precision_file << At_laststep[0] << " " << At_laststep[1] << " "
+                                << At_laststep[2] << std::endl;
+        }
     }
     
 

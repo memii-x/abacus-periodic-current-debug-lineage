@@ -389,6 +389,7 @@ struct Input_para
     int out_freq_ion = 0;                 ///< the frequency ( >= 0 ) of ionic step to output charge density;
                                           ///< 0: output only when ion steps are finished
     int out_freq_td = 0;                  ///< output interval in RT-TDDFT
+    bool td_restart_high_precision = false; ///< also write a lossless-text RT-TDDFT restart branch
     std::vector<int> out_chg = {0, 3};    ///< output charge density. 0: no; 1: yes
     std::vector<int> out_xc_r = {-1, 3};  ///< output xc(r). -1: no; >=0: output the order of xc(r)
     std::vector<int> out_pot = {0, 8};    ///< output potential

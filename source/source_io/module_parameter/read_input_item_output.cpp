@@ -48,6 +48,32 @@ void ReadInput::item_output()
         this->add_item(item);
     }
     {
+        Input_Item item("td_restart_high_precision");
+        item.annotation = "also write a high-precision RT-TDDFT restart branch";
+        item.category = "Output information";
+        item.type = "Boolean";
+        item.description = R"(When enabled, each RT-TDDFT checkpoint writes a second restart branch under OUT.${suffix}/restart_high_precision/. Its LCAO wavefunction text and Restart_td.txt floating-point values use enough significant digits to round-trip a double. The ordinary OUT.${suffix}/WFC and Restart_td.txt remain unchanged and form the legacy-precision branch. Both branches are generated from the same in-memory state.
+
+[NOTE] This option requires esolver_type=tddft, out_wfc_lcao=1, out_app_flag=0, and out_freq_td>0.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.availability = "RT-TDDFT with numerical atomic orbitals";
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.td_restart_high_precision
+                && (para.input.esolver_type != "tddft"
+                    || para.input.out_wfc_lcao != 1
+                    || para.input.out_app_flag
+                    || para.input.out_freq_td <= 0))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput",
+                    "td_restart_high_precision requires esolver_type=tddft, out_wfc_lcao=1, out_app_flag=0, and out_freq_td>0");
+            }
+        };
+        read_sync_bool(input.td_restart_high_precision);
+        this->add_item(item);
+    }
+    {
         Input_Item item("out_freq_elec");
         item.annotation = "print information every few electronic steps";
         item.category = "Output information";

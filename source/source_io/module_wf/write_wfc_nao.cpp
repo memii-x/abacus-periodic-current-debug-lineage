@@ -8,8 +8,11 @@
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/global_variable.h"
 #include "source_base/global_function.h"
+#include "source_base/fs_compat.h"
 #include "source_io/module_output/binstream.h"
 #include "source_io/module_output/filename.h"
+
+#include <limits>
 
 namespace ModuleIO
 {
@@ -21,7 +24,8 @@ void wfc_nao_write2file(const std::string& name,
                         const ModuleBase::matrix& ekb,
                         const ModuleBase::matrix& wg,
                         const bool& writeBinary,
-                        const bool& append_flag)
+                        const bool& append_flag,
+                        const int text_precision)
 {
     ModuleBase::TITLE("ModuleIO", "wfc_nao_write2file");
     ModuleBase::timer::start("ModuleIO", "wfc_nao_write2file");
@@ -77,7 +81,7 @@ void wfc_nao_write2file(const std::string& name,
         }
         ofs << nbands << " (number of bands)" << std::endl;
         ofs << nlocal << " (number of orbitals)";
-        ofs << std::setprecision(8);
+        ofs << std::setprecision(text_precision);
         ofs << std::scientific;
 
         for (int i = 0; i < nbands; i++)
@@ -112,7 +116,8 @@ void wfc_nao_write2file_complex(const std::string& name,
                                 const ModuleBase::matrix& ekb,
                                 const ModuleBase::matrix& wg,
                                 const bool& writeBinary,
-                                const bool& append_flag)
+                                const bool& append_flag,
+                                const int text_precision)
 {
     ModuleBase::TITLE("ModuleIO","wfc_nao_write2file_complex");
     ModuleBase::timer::start("ModuleIO","wfc_nao_write2file_complex");
@@ -169,7 +174,7 @@ void wfc_nao_write2file_complex(const std::string& name,
         {
             ModuleBase::WARNING("ModuleIO::wfc_nao_write2file_complex", "Can't write local orbital wave functions.");
         }
-        ofs << std::setprecision(8);
+        ofs << std::setprecision(text_precision);
         ofs << ik + 1 << " (index of k points)" << std::endl;
         ofs << kvec_c.x << " " << kvec_c.y << " " << kvec_c.z << std::endl;
         ofs << nbands << " (number of bands)" << std::endl;
@@ -282,6 +287,18 @@ void write_wfc_nao(const int out_type,
               out_type,out_app_flag,gamma_only,istep);
 
             bool append_flag = (istep > 0 && out_app_flag);
+            const bool write_high_precision_restart
+                = PARAM.inp.td_restart_high_precision && out_type == 1
+                  && !out_app_flag && istep >= 0;
+            std::string high_precision_wfc_dir;
+            if (write_high_precision_restart)
+            {
+                const std::string high_precision_dir
+                    = PARAM.globalv.global_out_dir + "restart_high_precision/";
+                high_precision_wfc_dir = high_precision_dir + "WFC/";
+                ModuleBase::make_directory(high_precision_dir);
+                ModuleBase::make_directory(high_precision_wfc_dir);
+            }
             if (std::is_same<double, T>::value)
             {
                 wfc_nao_write2file(fn,
@@ -292,6 +309,30 @@ void write_wfc_nao(const int out_type,
                                    wg,
                                    writeBinary,
                                    append_flag);
+                if (write_high_precision_restart)
+                {
+                    const std::string high_precision_fn
+                        = filename_output(high_precision_wfc_dir,
+                                          "wf",
+                                          "nao",
+                                          ik,
+                                          ik2iktot,
+                                          nspin,
+                                          nkstot,
+                                          1,
+                                          false,
+                                          gamma_only,
+                                          istep);
+                    wfc_nao_write2file(high_precision_fn,
+                                       reinterpret_cast<double*>(ctot.data()),
+                                       nlocal,
+                                       ik,
+                                       ekb,
+                                       wg,
+                                       false,
+                                       false,
+                                       std::numeric_limits<double>::max_digits10);
+                }
             }
             else
             {
@@ -304,6 +345,32 @@ void write_wfc_nao(const int out_type,
                                            wg,
                                            writeBinary,
                                            append_flag);
+                if (write_high_precision_restart)
+                {
+                    const std::string high_precision_fn
+                        = filename_output(high_precision_wfc_dir,
+                                          "wf",
+                                          "nao",
+                                          ik,
+                                          ik2iktot,
+                                          nspin,
+                                          nkstot,
+                                          1,
+                                          false,
+                                          gamma_only,
+                                          istep);
+                    wfc_nao_write2file_complex(
+                        high_precision_fn,
+                        reinterpret_cast<std::complex<double>*>(ctot.data()),
+                        nlocal,
+                        ik,
+                        kvec_c[ik],
+                        ekb,
+                        wg,
+                        false,
+                        false,
+                        std::numeric_limits<double>::max_digits10);
+                }
             }
         }
     }

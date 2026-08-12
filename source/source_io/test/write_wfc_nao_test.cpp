@@ -11,6 +11,8 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include <limits>
+
 #ifdef __MPI
 #include "mpi.h"
 #endif
@@ -332,6 +334,42 @@ TEST(ModuleIOTest, WriteWfcNao)
 
         // clean up
         std::remove(filename.c_str()); // remove the test file
+    }
+}
+
+TEST(ModuleIOTest, WriteWfcNaoHighPrecisionText)
+{
+    if (GlobalV::MY_RANK == 0)
+    {
+        GlobalV::DRANK = 0;
+        PARAM.input.nbands = 1;
+        PARAM.sys.nlocal = 1;
+
+        const std::string filename = "test_wfc_nao_high_precision.txt";
+        const double coefficient = 0.12345678901234567;
+        ModuleBase::matrix ekb(1, 1);
+        ModuleBase::matrix wg(1, 1);
+        ekb(0, 0) = -0.98765432109876543;
+        wg(0, 0) = 0.33333333333333331;
+
+        ModuleIO::wfc_nao_write2file(filename,
+                                     &coefficient,
+                                     PARAM.sys.nlocal,
+                                     0,
+                                     ekb,
+                                     wg,
+                                     false,
+                                     false,
+                                     std::numeric_limits<double>::max_digits10);
+
+        std::ifstream ifs(filename);
+        const std::string contents((std::istreambuf_iterator<char>(ifs)),
+                                   std::istreambuf_iterator<char>());
+        EXPECT_THAT(contents, testing::HasSubstr("-9.87654321098765435e-01 (Ry)"));
+        EXPECT_THAT(contents, testing::HasSubstr("3.33333333333333315e-01 (Occupations)"));
+        EXPECT_THAT(contents, testing::HasSubstr("1.23456789012345663e-01"));
+        ifs.close();
+        std::remove(filename.c_str());
     }
 }
 
