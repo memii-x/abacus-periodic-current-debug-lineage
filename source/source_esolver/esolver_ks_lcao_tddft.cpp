@@ -85,7 +85,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(UnitCell& ucell, cons
 
     if (PARAM.inp.init_wfc == "file")
     {
-        if (!ModuleIO::read_wfc_nao(PARAM.globalv.global_readin_dir,
+        std::string electronic_restart_dir = PARAM.globalv.global_readin_dir;
+        if (PARAM.inp.td_restart_read_high_precision)
+        {
+            electronic_restart_dir += "restart_high_precision/";
+        }
+        if (!ModuleIO::read_wfc_nao(electronic_restart_dir,
                                     this->pv,
                                     *(this->psi),
                                     this->pelec->ekb,

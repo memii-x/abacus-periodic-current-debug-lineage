@@ -26,8 +26,13 @@ The high-precision branch uses `std::numeric_limits<double>::max_digits10`
 for all LCAO coefficients, band energies, occupations, k coordinates, and
 restart vector-potential values.  Both branches are emitted from the same
 gathered in-memory wavefunction buffer and the same vector-potential objects.
-The existing text reader can therefore restart either branch by changing only
-`read_file_dir`.
+
+For continuation, `read_file_dir` remains pointed at the common output
+directory.  The default reads the legacy electronic checkpoint.  Setting
+`td_restart_read_high_precision 1` redirects only `Restart_td.txt` and `WFC/`
+to the high-precision subdirectory; `Restart_md.txt` and the ionic structure
+remain shared.  The two continuations therefore differ only in electronic
+serialization precision.
 
 ## Validation intent
 

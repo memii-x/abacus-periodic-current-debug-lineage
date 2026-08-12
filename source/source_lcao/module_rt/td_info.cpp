@@ -33,7 +33,12 @@ TD_info::TD_info(const UnitCell* ucell_in,const Parallel_Orbitals& pv, const LCA
     if(PARAM.inp.mdp.md_restart)
     {
         std::stringstream ssc;
-        ssc << PARAM.globalv.global_readin_dir << "Restart_td.txt";
+        ssc << PARAM.globalv.global_readin_dir;
+        if (PARAM.inp.td_restart_read_high_precision)
+        {
+            ssc << "restart_high_precision/";
+        }
+        ssc << "Restart_td.txt";
         std::ifstream file(ssc.str().c_str());
         if (!file)
         {

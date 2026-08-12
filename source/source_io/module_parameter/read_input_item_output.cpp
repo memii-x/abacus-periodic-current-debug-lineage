@@ -74,6 +74,30 @@ void ReadInput::item_output()
         this->add_item(item);
     }
     {
+        Input_Item item("td_restart_read_high_precision");
+        item.annotation = "read the high-precision RT-TDDFT restart branch";
+        item.category = "Output information";
+        item.type = "Boolean";
+        item.description = R"(When enabled for an RT-TDDFT restart, read Restart_td.txt and the LCAO wavefunction from read_file_dir/restart_high_precision/. The ordinary MD restart metadata and structure continue to be read from read_file_dir, so legacy and high-precision electronic branches can share the same ionic checkpoint.
+
+[NOTE] The selected read_file_dir must have been produced with td_restart_high_precision enabled.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.availability = "RT-TDDFT restart with numerical atomic orbitals";
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.td_restart_read_high_precision
+                && (para.input.esolver_type != "tddft" || !para.input.mdp.md_restart
+                    || para.input.init_wfc != "file"))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput",
+                    "td_restart_read_high_precision requires esolver_type=tddft, md_restart=1, and init_wfc=file");
+            }
+        };
+        read_sync_bool(input.td_restart_read_high_precision);
+        this->add_item(item);
+    }
+    {
         Input_Item item("out_freq_elec");
         item.annotation = "print information every few electronic steps";
         item.category = "Output information";
