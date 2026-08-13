@@ -32,6 +32,12 @@
 
 两条 marker 在本次提交后可从外部 audit queue 清除。
 
+## 后续自动审计
+
+- 已创建 Codex automation `abacus`（“ABACUS 项目记忆统一审计”），每周一、周四 03:30 在项目本地环境运行。
+- 空队列不产生文档和通知；只有失败、证据冲突或需要人工科学判断时才通知用户。
+- 自动审计无权提交、重提或重跑科学作业，只能读取 scheduler 事实并维护研究账本。
+
 ## 人工关注点
 
 本轮没有把以下内容提升为 confirmed scientific conclusion：WS₂运行中快照、k20/k24未分析结果、dual-restart长时收益、AlP OOM唯一根因、通用 `J/dPdt` 修正因子。它们均保留在 `AUDIT_GAPS.md`。
