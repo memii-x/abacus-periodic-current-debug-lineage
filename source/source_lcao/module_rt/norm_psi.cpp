@@ -405,9 +405,16 @@ LowdinStats build_distributed_lowdin_transform(
         throw std::runtime_error("PZHEEVD workspace query failed");
     }
 
-    lwork = std::max(1, static_cast<int>(std::ceil(work_query.real())));
-    lrwork = std::max(1, static_cast<int>(std::ceil(rwork_query)));
-    liwork = std::max(1, iwork_query);
+    // PZHEEVD can report rank-dependent workspace sizes for imbalanced
+    // block-cyclic layouts.  The routine is collective, so every rank must
+    // allocate at least the largest size requested within this BLACS grid.
+    lwork = communicator_max(
+        std::max(1, static_cast<int>(std::ceil(work_query.real()))),
+        communicator);
+    lrwork = communicator_max(
+        std::max(1, static_cast<int>(std::ceil(rwork_query))),
+        communicator);
+    liwork = communicator_max(std::max(1, iwork_query), communicator);
     std::vector<std::complex<double>> work(lwork, zero);
     std::vector<double> rwork(lrwork, 0.0);
     std::vector<int> iwork(liwork, 0);
