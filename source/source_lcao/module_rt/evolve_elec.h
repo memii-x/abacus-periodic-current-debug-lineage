@@ -150,7 +150,7 @@ class Evolve_elec
     ~Evolve_elec();
 
   private:
-    static LowdinStats solve_psi(const int& istep,
+    static void solve_psi(const int& istep,
                                  const int nband,
                                  const int nlocal,
                                  const int& nks,
@@ -169,8 +169,7 @@ class Evolve_elec
                                  module_rt::TD_MovingGauge* td_mg,
                                  const UnitCell* ucell,
                                  const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                 const bool use_td_moving_gauge,
-                                 const bool verify_full_post);
+                                 const bool use_td_moving_gauge);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     static ct::DeviceType ct_device_type;

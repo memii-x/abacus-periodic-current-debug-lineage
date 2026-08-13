@@ -22,11 +22,6 @@
 
 namespace module_rt
 {
-bool should_verify_lowdin_post(const int istep, const int frequency)
-{
-    return frequency > 0 && istep > 0 && istep % frequency == 0;
-}
-
 int active_band_count(const ModuleBase::matrix& occupations,
                       const int ik,
                       const int total_bands,
@@ -690,8 +685,7 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                      const std::complex<double>* Stmp,
                      std::complex<double>* psi_k,
                      std::ofstream& ofs_running,
-                     const int print_matrix,
-                     const bool verify_full_post)
+                     const int print_matrix)
 {
     const auto time_start = std::chrono::steady_clock::now();
     assert(pv->nloc_wfc > 0 && pv->nloc > 0);
@@ -833,21 +827,6 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
     {
         ModuleBase::WARNING_QUIT("module_rt::norm_psi",
                                  "non-finite wave function after Loewdin transform");
-    }
-
-    stats.full_post_verified = verify_full_post;
-    if (verify_full_post)
-    {
-        const std::vector<bool> all_bands(nband, true);
-        const PsiMetric post_metric
-            = measure_psi_metric(pv, nband, nlocal, Stmp, psi_k, all_bands);
-        stats.post_max_diag_deviation = post_metric.max_diag_deviation;
-        stats.post_max_offdiag = post_metric.max_offdiag;
-        if (stats.post_max_diag_deviation > 1.0e-10 || stats.post_max_offdiag > 1.0e-10)
-        {
-            ModuleBase::WARNING_QUIT("module_rt::norm_psi",
-                                     "post-Loewdin active metric verification exceeded 1e-10");
-        }
     }
 
     if (print_matrix)

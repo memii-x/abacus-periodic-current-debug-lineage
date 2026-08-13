@@ -1,6 +1,5 @@
 #ifndef TD_VELOCITY_OP_H
 #define TD_VELOCITY_OP_H
-#include <array>
 #include <unordered_map>
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
@@ -15,12 +14,6 @@ template <typename TR>
 class Velocity_op
 {
   public:
-    enum class CurrentOperatorComponent
-    {
-        Gradient = 0,
-        NonlocalCommutator = 1
-    };
-
     Velocity_op(const UnitCell* ucell_in,
                const Grid_Driver* GridD_in,
                const Parallel_Orbitals* paraV,
@@ -31,15 +24,6 @@ class Velocity_op
     hamilt::HContainer<std::complex<double>>* get_current_term_pointer(const int& i)const 
     {
         return this->current_term[i];
-    }
-    hamilt::HContainer<std::complex<double>>*
-    get_current_component_pointer(const CurrentOperatorComponent component, const int& direction) const
-    {
-        return this->current_component_term[static_cast<int>(component)][direction];
-    }
-    bool has_current_components() const
-    {
-        return this->output_components;
     }
     void calculate_vcomm_r();
     void calculate_grad_term();
@@ -53,12 +37,6 @@ class Velocity_op
 
     /// @brief Store real space hamiltonian. TD term should include imaginary part, thus it has to be complex type. Only shared between TD operators.
     std::vector<hamilt::HContainer<std::complex<double>>*> current_term = {nullptr, nullptr, nullptr};
-
-    /// @brief Diagnostic mirrors of the physical operators accumulated in current_term.
-    std::array<std::array<hamilt::HContainer<std::complex<double>>*, 3>, 2> current_component_term = {};
-
-    /// @brief Allocate and fill component mirrors only when explicitly requested.
-    bool output_components = false;
     
     const TwoCenterIntegrator* intor_ = nullptr;
     const TwoCenterIntegrator* intorbeta_ = nullptr;
@@ -80,14 +58,12 @@ class Velocity_op
                          const Parallel_Orbitals* paraV,
                          const std::vector<std::unordered_map<int, std::vector<double>>>& nlm1_all,
                          const std::vector<std::unordered_map<int, std::vector<double>>>& nlm2_all,
-                         std::complex<double>** current_mat_p,
-                         std::complex<double>** component_mat_p);
+                         std::complex<double>** current_mat_p);
     void cal_grad_IJR(const int& iat1,
                       const int& iat2,
                       const Parallel_Orbitals* paraV,
                       const ModuleBase::Vector3<double>& dtau,
-                      std::complex<double>** current_mat_p,
-                      std::complex<double>** component_mat_p);
+                      std::complex<double>** current_mat_p);
 
     /// @brief exact the nearest neighbor atoms from all adjacent atoms
     std::vector<AdjacentAtomInfo> adjs_vcommr;

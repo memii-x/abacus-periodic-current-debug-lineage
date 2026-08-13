@@ -103,30 +103,14 @@ TEST(NormPsiTest, testNormPsi)
                               Stmp,
                               psi_k,
                               GlobalV::ofs_running,
-                              print_matrix,
-                              false);
+                              print_matrix);
     const module_rt::PsiMetric metric_after
         = module_rt::measure_psi_metric(pv, nband, nlocal, Stmp, psi_k, initial_occupied);
-    const module_rt::LowdinStats verified_stats
-        = module_rt::norm_psi(pv,
-                              nband,
-                              nlocal,
-                              Stmp,
-                              psi_k,
-                              GlobalV::ofs_running,
-                              print_matrix,
-                              true);
 
     // Check the results
     EXPECT_GT(metric_before.max_diag_deviation, 1.0);
     EXPECT_GT(metric_before.max_offdiag, 1.0);
     EXPECT_TRUE(lowdin_stats.valid);
-    EXPECT_FALSE(lowdin_stats.full_post_verified);
-    EXPECT_TRUE(std::isnan(lowdin_stats.post_max_diag_deviation));
-    EXPECT_TRUE(std::isnan(lowdin_stats.post_max_offdiag));
-    EXPECT_TRUE(verified_stats.full_post_verified);
-    EXPECT_LT(verified_stats.post_max_diag_deviation, doublethreshold);
-    EXPECT_LT(verified_stats.post_max_offdiag, doublethreshold);
     EXPECT_NEAR(metric_after.max_diag_deviation, 0.0, doublethreshold);
     EXPECT_NEAR(metric_after.max_offdiag, 0.0, doublethreshold);
     EXPECT_NEAR(metric_after.trace_real_deviation, 0.0, doublethreshold);
@@ -137,17 +121,6 @@ TEST(NormPsiTest, testNormPsi)
     delete[] psi_k;
     delete[] Stmp;
     delete pv;
-}
-
-TEST(NormPsiTest, LowdinVerificationFrequency)
-{
-    EXPECT_FALSE(module_rt::should_verify_lowdin_post(0, 100));
-    EXPECT_FALSE(module_rt::should_verify_lowdin_post(1, 0));
-    EXPECT_FALSE(module_rt::should_verify_lowdin_post(1, 100));
-    EXPECT_TRUE(module_rt::should_verify_lowdin_post(1, 1));
-    EXPECT_TRUE(module_rt::should_verify_lowdin_post(100, 100));
-    EXPECT_TRUE(module_rt::should_verify_lowdin_post(2500, 100));
-    EXPECT_FALSE(module_rt::should_verify_lowdin_post(2501, 100));
 }
 
 TEST(NormPsiTest, ActiveBandCountUsesHighestNonzeroOccupation)
@@ -243,8 +216,7 @@ TEST(NormPsiTest, ActiveSubspaceLeavesEmptyColumnUnchanged)
                               overlap.data(),
                               psi.data(),
                               GlobalV::ofs_running,
-                              false,
-                              true);
+                              false);
     const std::vector<bool> active_mask(active_bands, true);
     const module_rt::PsiMetric active_metric
         = module_rt::measure_psi_metric(&pv,
@@ -369,8 +341,7 @@ TEST(NormPsiTest, DistributedActiveSubspaceUsesWorldGrid)
                               overlap.data(),
                               psi.data(),
                               GlobalV::ofs_running,
-                              false,
-                              true);
+                              false);
     const std::vector<bool> active_mask(active_bands, true);
     const module_rt::PsiMetric active_metric
         = module_rt::measure_psi_metric(&pv,

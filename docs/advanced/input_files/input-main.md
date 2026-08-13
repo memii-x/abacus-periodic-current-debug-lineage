@@ -487,7 +487,6 @@
     - [out\_dipole](#out_dipole)
     - [out\_current](#out_current)
     - [out\_current\_k](#out_current_k)
-    - [out\_current\_components](#out_current_components)
     - [out\_efield](#out_efield)
     - [out\_vecpot](#out_vecpot)
   - [Variables useful for debugging](#variables-useful-for-debugging)
@@ -4435,12 +4434,6 @@
 - **Type**: Boolean
 - **Description**: - True: Output current for each k-points separately.
   - False: Output current in total.
-- **Default**: False
-
-### out_current_components
-
-- **Type**: Boolean
-- **Description**: Write the physical-operator ledger for total current1 to `current_tot_components.txt`. The first version separates the gradient and nonlocal-pseudopotential commutator terms, with \(R=0\) and \(R\ne0\) buckets, and reports the reconstructed-current residual. It requires `out_current=1`, `out_current_k=False`, `nspin=1`, and a non-VG TD gauge.
 - **Default**: False
 
 ### out_efield

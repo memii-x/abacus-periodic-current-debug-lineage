@@ -307,7 +307,6 @@ struct Input_para
     double td_print_eij = -1.0;    ///< threshold to output Eij elements
     int td_edm = 0;                ///< 0: new edm method   1: old edm method
     int propagator = 0;            ///< method of propagator
-    int td_lowdin_verify_freq = 100; ///< full post-Lowdin verification frequency
     int td_stype = 0;              ///< type of space domain  0 : length gauge  1: velocity gauge
     std::string td_ttype = "0";    ///< type of time domain
     ///<  0  Gauss type function.
@@ -439,7 +438,6 @@ struct Input_para
     bool out_efield = false;              ///< output the efield or not
     int out_current = 0;                  ///< output the current or not
     bool out_current_k = false;           ///< output tddft current for all k points
-    bool out_current_components = false;  ///< output total-current component ledger
     bool out_vecpot = false;              ///< output the vector potential or not
     std::vector<int> cal_symm_repr = {0, 3}; ///< output the symmetry representation matrix
     bool restart_save = false;            ///< restart //Peize Lin add 2020-04-04

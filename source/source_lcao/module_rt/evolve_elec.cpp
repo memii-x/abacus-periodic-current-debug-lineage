@@ -20,7 +20,7 @@ ct::DeviceType Evolve_elec<Device>::ct_device_type = ct::DeviceTypeToEnum<Device
 
 // this routine only serves for TDDFT using LCAO basis set
 template <typename Device>
-LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
+void Evolve_elec<Device>::solve_psi(const int& istep,
                                            const int nband,
                                            const int nlocal,
                                            const int& nks,
@@ -39,8 +39,7 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                                            module_rt::TD_MovingGauge* td_mg,
                                            const UnitCell* ucell,
                                            const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                           const bool use_td_moving_gauge,
-                                           const bool verify_full_post)
+                                           const bool use_td_moving_gauge)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
@@ -61,7 +60,6 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
     init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, para_orb.desc);
 #endif
 
-    LowdinStats aggregate_stats;
     for (int ik = 0; ik < nks; ik++)
     {
         const int active_bands = active_band_count(occupations, ik, nband);
@@ -117,79 +115,21 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                     endpoint_fold_logged = true;
                 }
             }
-            LowdinStats k_stats
-                = evolve_psi(active_bands,
-                             nlocal,
-                             &(para_orb),
-                             phm,
-                             psi[0].get_pointer(),
-                             psi_laststep[0].get_pointer(),
-                             Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                             Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                             P_k_local.data(),
-                             use_td_moving_gauge,
-                             &(ekb(ik, 0)),
-                             propagator,
-                             ofs_running,
-                             print_matrix,
-                             verify_full_post,
-                             (PARAM.inp.td_stype == 2 ? &end_fold_args
-                                                     : nullptr));
-            k_stats.active_bands_min = active_bands;
-            k_stats.active_bands_max = active_bands;
-            k_stats.total_bands = nband;
-            if (k_stats.valid)
-            {
-                const bool aggregate_was_valid = aggregate_stats.valid;
-                if (!aggregate_was_valid
-                    || k_stats.pre_max_offdiag > aggregate_stats.pre_max_offdiag)
-                {
-                    aggregate_stats.worst_k = ik;
-                }
-                aggregate_stats.pre_max_diag_deviation
-                    = std::max(aggregate_stats.pre_max_diag_deviation,
-                               k_stats.pre_max_diag_deviation);
-                aggregate_stats.pre_max_offdiag
-                    = std::max(aggregate_stats.pre_max_offdiag, k_stats.pre_max_offdiag);
-                if (!aggregate_was_valid)
-                {
-                    aggregate_stats.full_post_verified = k_stats.full_post_verified;
-                    if (k_stats.full_post_verified)
-                    {
-                        aggregate_stats.post_max_diag_deviation = k_stats.post_max_diag_deviation;
-                        aggregate_stats.post_max_offdiag = k_stats.post_max_offdiag;
-                    }
-                }
-                else if (aggregate_stats.full_post_verified != k_stats.full_post_verified)
-                {
-                    ModuleBase::WARNING_QUIT("Evolve_elec::solve_psi",
-                                             "inconsistent post-Lowdin verification state across k points");
-                }
-                else if (k_stats.full_post_verified)
-                {
-                    aggregate_stats.post_max_diag_deviation
-                        = std::max(aggregate_stats.post_max_diag_deviation,
-                                   k_stats.post_max_diag_deviation);
-                    aggregate_stats.post_max_offdiag
-                        = std::max(aggregate_stats.post_max_offdiag, k_stats.post_max_offdiag);
-                }
-                aggregate_stats.lambda_min
-                    = std::min(aggregate_stats.lambda_min, k_stats.lambda_min);
-                aggregate_stats.lambda_max
-                    = std::max(aggregate_stats.lambda_max, k_stats.lambda_max);
-                aggregate_stats.max_transform_deviation
-                    = std::max(aggregate_stats.max_transform_deviation,
-                               k_stats.max_transform_deviation);
-                aggregate_stats.active_bands_min
-                    = std::min(aggregate_stats.active_bands_min,
-                               k_stats.active_bands_min);
-                aggregate_stats.active_bands_max
-                    = std::max(aggregate_stats.active_bands_max,
-                               k_stats.active_bands_max);
-                aggregate_stats.total_bands = nband;
-                aggregate_stats.elapsed_seconds += k_stats.elapsed_seconds;
-                aggregate_stats.valid = true;
-            }
+            evolve_psi(active_bands,
+                       nlocal,
+                       &(para_orb),
+                       phm,
+                       psi[0].get_pointer(),
+                       psi_laststep[0].get_pointer(),
+                       Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                       Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                       P_k_local.data(),
+                       use_td_moving_gauge,
+                       &(ekb(ik, 0)),
+                       propagator,
+                       ofs_running,
+                       print_matrix,
+                       (PARAM.inp.td_stype == 2 ? &end_fold_args : nullptr));
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }
@@ -369,7 +309,6 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
 #endif
 
     ModuleBase::timer::end("Evolve_elec", "solve_psi");
-    return aggregate_stats;
 }
 
 template class Evolve_elec<base_device::DEVICE_CPU>;

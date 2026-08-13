@@ -38,8 +38,7 @@ void write_current(const UnitCell& ucell,
                 const LCAO_Orbitals& orb,
                 const Velocity_op<TR>* cal_current,
                 TD_info* td_p,
-                Record_adj& ra,
-                const bool output_components);
+                Record_adj& ra);
 /// @brief func to output current calculated using i[r,H] directly
 template <typename TR>
 void write_current(
