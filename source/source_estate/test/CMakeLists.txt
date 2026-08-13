@@ -77,6 +77,11 @@ AddTest(
 )
 
 AddTest(
+  TARGET MODULE_ESTATE_td_field_time
+  SOURCES td_field_time_test.cpp ../module_pot/td_field_time.cpp
+)
+
+AddTest(
   TARGET MODULE_ESTATE_charge_test
   LIBS parameter  planewave_serial base device cell_info
   SOURCES charge_test.cpp ../module_charge/charge.cpp
