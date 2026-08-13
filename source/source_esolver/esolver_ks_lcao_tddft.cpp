@@ -681,10 +681,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cache_bare_endpoint_matrices(
                            current_sr);
     if (!reuse)
     {
-        this->hr_previous
-            = std::make_unique<hamilt::HContainer<TR>>(*current_hr);
-        this->sr_previous
-            = std::make_unique<hamilt::HContainer<TR>>(*current_sr);
+        this->hr_previous.reset(new hamilt::HContainer<TR>(*current_hr));
+        this->sr_previous.reset(new hamilt::HContainer<TR>(*current_sr));
     }
 
     // HContainer's copy operation is used only to reproduce its distributed
