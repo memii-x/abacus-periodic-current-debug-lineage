@@ -162,6 +162,7 @@ class Evolve_elec
                                  ct::Tensor& Sk_laststep,
                                  ModuleBase::matrix& ekb,
                                  const ModuleBase::matrix& occupations,
+                                 const double occupation_threshold,
                                  std::ofstream& ofs_running,
                                  const int propagator,
                                  const bool use_tensor,

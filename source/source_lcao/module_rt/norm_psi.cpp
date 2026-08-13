@@ -30,10 +30,10 @@ bool should_verify_lowdin_post(const int istep, const int frequency)
 int active_band_count(const ModuleBase::matrix& occupations,
                       const int ik,
                       const int total_bands,
-                      const double zero_tolerance)
+                      const double occupation_threshold)
 {
     if (ik < 0 || ik >= occupations.nr || total_bands <= 0
-        || total_bands > occupations.nc || zero_tolerance < 0.0)
+        || total_bands > occupations.nc || occupation_threshold < 0.0)
     {
         throw std::invalid_argument("invalid occupation matrix dimensions");
     }
@@ -41,7 +41,7 @@ int active_band_count(const ModuleBase::matrix& occupations,
     int active_bands = 0;
     for (int iband = 0; iband < total_bands; ++iband)
     {
-        if (std::abs(occupations(ik, iband)) > zero_tolerance)
+        if (std::abs(occupations(ik, iband)) > occupation_threshold)
         {
             active_bands = iband + 1;
         }

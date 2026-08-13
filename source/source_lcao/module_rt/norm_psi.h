@@ -18,16 +18,17 @@
 namespace module_rt
 {
 /**
- * @brief Return the leading band count that contains every nonzero occupation.
+ * @brief Return the leading band count that contains every active occupation.
  *
- * Fractional occupations are active. A non-contiguous occupation pattern is
- * represented by the prefix ending at the highest occupied band, so the
- * distributed wave-function columns do not need to be reordered.
+ * An occupation is active only when its absolute value is strictly greater
+ * than occupation_threshold. A non-contiguous active pattern is represented
+ * by the prefix ending at the highest active band, so the distributed
+ * wave-function columns do not need to be reordered.
  */
 int active_band_count(const ModuleBase::matrix& occupations,
                       const int ik,
                       const int total_bands,
-                      const double zero_tolerance = 1.0e-14);
+                      const double occupation_threshold);
 
 #ifdef __MPI
 struct PsiMetric

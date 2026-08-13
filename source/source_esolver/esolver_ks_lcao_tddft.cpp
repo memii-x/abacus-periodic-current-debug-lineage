@@ -339,8 +339,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
         aggregate.valid = true;
     };
 
+    const auto& input = PARAM.inp;
     const bool verify_full_post
-        = module_rt::should_verify_lowdin_post(istep, PARAM.inp.td_lowdin_verify_freq);
+        = module_rt::should_verify_lowdin_post(istep, input.td_lowdin_verify_freq);
 
     // Update the moving spatial gauge
     if (use_td_moving_gauge)
@@ -369,6 +370,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                                : this->Sk_laststep),
                 this->pelec->ekb,
                 this->pelec->wg,
+                input.td_occupation_threshold,
                 GlobalV::ofs_running,
                 PARAM.inp.propagator,
                 use_tensor,
@@ -398,6 +400,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                            : this->Sk_laststep),
             this->pelec->ekb,
             this->pelec->wg,
+            input.td_occupation_threshold,
             GlobalV::ofs_running,
             PARAM.inp.propagator,
             use_tensor,
@@ -445,7 +448,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                     const int active_bands
                         = module_rt::active_band_count(this->pelec->wg,
                                                        ik,
-                                                       PARAM.inp.nbands);
+                                                       PARAM.inp.nbands,
+                                                       input.td_occupation_threshold);
                     if (active_bands <= 0)
                     {
                         ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::hamilt2rho_single",

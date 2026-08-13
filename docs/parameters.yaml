@@ -2463,6 +2463,16 @@ parameters:
     default_value: "0"
     unit: ""
     availability: ""
+  - name: td_occupation_threshold
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: Real
+    description: |
+      Sets the occupation threshold used to select the active leading band subspace for occupied-only RT-TDDFT propagation and Lowdin orthonormalization.
+      A band is active only when the absolute value of its occupation is strictly greater than td_occupation_threshold.
+      The active subspace remains the prefix ending at the highest active band.
+    default_value: "0.001"
+    unit: ""
+    availability: LCAO RT-TDDFT with occupied-only propagation
   - name: td_vext
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: Boolean

@@ -95,6 +95,15 @@ TEST_F(InputTest, Item_test)
         output = testing::internal::GetCapturedStdout();
         EXPECT_THAT(output, testing::HasSubstr("td_lowdin_verify_freq"));
     }
+    { // td_occupation_threshold
+        auto it = find_label("td_occupation_threshold", readinput.input_lists);
+        ASSERT_NE(it, readinput.input_lists.end());
+        param.input.td_occupation_threshold = -1.0;
+        testing::internal::CaptureStdout();
+        EXPECT_EXIT(it->second.check_value(it->second, param), ::testing::ExitedWithCode(1), "");
+        output = testing::internal::GetCapturedStdout();
+        EXPECT_THAT(output, testing::HasSubstr("td_occupation_threshold"));
+    }
     { // nspin
         auto it = find_label("nspin", readinput.input_lists);
         param.input.nspin = 0;

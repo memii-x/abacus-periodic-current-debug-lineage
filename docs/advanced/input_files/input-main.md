@@ -449,6 +449,7 @@
     - [td\_edm](#td_edm)
     - [td\_print\_eij](#td_print_eij)
     - [td\_propagator](#td_propagator)
+    - [td\_occupation\_threshold](#td_occupation_threshold)
     - [td\_vext](#td_vext)
     - [td\_vext\_dire](#td_vext_dire)
     - [td\_stype](#td_stype)
@@ -4168,6 +4169,13 @@
   - 2: Enforced time-reversal symmetry (ETRS).
   - 3: Crank-Nicolson, based on solving linear equation.
 - **Default**: 0
+
+### td_occupation_threshold
+
+- **Type**: Real
+- **Availability**: *LCAO RT-TDDFT with occupied-only propagation*
+- **Description**: Sets the occupation threshold used to select the active leading band subspace for occupied-only RT-TDDFT propagation and Lowdin orthonormalization. A band is active only when the absolute value of its occupation is strictly greater than td_occupation_threshold. The active subspace remains the prefix ending at the highest active band.
+- **Default**: 0.001
 
 ### td_vext
 

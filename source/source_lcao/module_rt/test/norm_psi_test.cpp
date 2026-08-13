@@ -150,18 +150,22 @@ TEST(NormPsiTest, LowdinVerificationFrequency)
     EXPECT_FALSE(module_rt::should_verify_lowdin_post(2501, 100));
 }
 
-TEST(NormPsiTest, ActiveBandCountUsesHighestNonzeroOccupation)
+TEST(NormPsiTest, ActiveBandCountUsesStrictThresholdAndHighestActivePrefix)
 {
-    ModuleBase::matrix occupations(2, 5);
-    occupations(0, 0) = 2.0;
-    occupations(0, 1) = 2.0;
-    occupations(1, 0) = 1.0;
-    occupations(1, 2) = 0.25;
+    const double threshold = 1.0e-3;
+    ModuleBase::matrix occupations(4, 5);
+    occupations(0, 0) = threshold * 0.5;
+    occupations(1, 0) = threshold;
+    occupations(2, 0) = threshold * 1.5;
+    occupations(3, 0) = 1.0;
+    occupations(3, 2) = -threshold * 1.5;
 
-    EXPECT_EQ(module_rt::active_band_count(occupations, 0, 5), 2);
-    // The zero-weight hole at band 1 is retained because band 2 is occupied.
-    EXPECT_EQ(module_rt::active_band_count(occupations, 1, 5), 3);
-    EXPECT_EQ(module_rt::active_band_count(occupations, 1, 5, 0.5), 1);
+    EXPECT_EQ(module_rt::active_band_count(occupations, 0, 5, threshold), 0);
+    // Equality is inactive because selection uses abs(occupation) > threshold.
+    EXPECT_EQ(module_rt::active_band_count(occupations, 1, 5, threshold), 0);
+    EXPECT_EQ(module_rt::active_band_count(occupations, 2, 5, threshold), 1);
+    // The inactive hole at band 1 is retained because band 2 is active.
+    EXPECT_EQ(module_rt::active_band_count(occupations, 3, 5, threshold), 3);
 }
 
 TEST(NormPsiTest, ActiveSubspaceLeavesEmptyColumnUnchanged)

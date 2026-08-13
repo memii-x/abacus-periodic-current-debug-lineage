@@ -87,6 +87,26 @@ void ReadInput::item_rt_tddft()
         this->add_item(item);
     }
     {
+        Input_Item item("td_occupation_threshold");
+        item.annotation = "occupation threshold for active RT bands";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Real";
+        item.description = R"(Sets the occupation threshold used to select the active leading band subspace for occupied-only RT-TDDFT propagation and Lowdin orthonormalization.
+A band is active only when the absolute value of its occupation is strictly greater than td_occupation_threshold.
+The active subspace remains the prefix ending at the highest active band.)";
+        item.default_value = "0.001";
+        item.unit = "";
+        item.availability = "LCAO RT-TDDFT with occupied-only propagation";
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.input.td_occupation_threshold < 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_occupation_threshold must be non-negative");
+            }
+        };
+        read_sync_double(input.td_occupation_threshold);
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_lowdin_verify_freq");
         item.annotation = "full post-Lowdin verification frequency";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
