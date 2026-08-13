@@ -1,5 +1,4 @@
 #include "H_TDDFT_pw.h"
-#include "td_field_time.h"
 
 #include "source_base/constants.h"
 #include "source_base/math_integral.h"
@@ -39,8 +38,6 @@ double H_TDDFT_pw::lcut2;
 
 // velocity gauge
 ModuleBase::Vector3<double> H_TDDFT_pw::At;
-ModuleBase::Vector3<double> H_TDDFT_pw::At_left;
-ModuleBase::Vector3<double> H_TDDFT_pw::At_end;
 ModuleBase::Vector3<double> H_TDDFT_pw::At_laststep;
 // hybrid gauge
 ModuleBase::Vector3<double> H_TDDFT_pw::Et;
@@ -145,7 +142,7 @@ void H_TDDFT_pw::cal_fixed_v(double* vl_pseudo)
     for (auto direc: PARAM.inp.td_vext_dire)
     {
         std::vector<double> vext_space(this->rho_basis_->nrxx, 0.0);
-        double vext_time = cal_v_time(ttype[count], true, td_field_time::SampleSide::Public);
+        double vext_time = cal_v_time(ttype[count], true);
 
         global_vext_time[direc - 1] += vext_time;
 
@@ -288,23 +285,18 @@ int H_TDDFT_pw::check_ncut(int t_type)
     return ncut;
 }
 
-void H_TDDFT_pw::update_At(const int endpoint_step)
+void H_TDDFT_pw::update_At()
 {
-    H_TDDFT_pw::istep = endpoint_step;
-
-    // The previous call leaves At at the propagation midpoint. Advance to the
-    // previous endpoint before preparing the interval that arrives at q.
-    At_left = At + At_laststep / 2.0;
-    At = At_left;
-    At_end = At_left;
+    // time evolve
+    H_TDDFT_pw::istep++;
+    // midpoint rule should be used both in Hamiltonian and here.
+    At = At + At_laststep / 2.0;
     At_laststep.set(0.0, 0.0, 0.0);
     Et.set(0.0, 0.0, 0.0);
     global_vext_time = { 0.0, 0.0, 0.0 };
 
     // judgement to skip vext
-    const td_field_time::PropagationInterval base_interval
-        = td_field_time::make_interval(istep, tstart, tend, 1);
-    if (!PARAM.inp.td_vext || !base_interval.active)
+    if (!PARAM.inp.td_vext || istep > tend || istep < tstart)
     {
         return;
     }
@@ -320,35 +312,27 @@ void H_TDDFT_pw::update_At(const int endpoint_step)
     error_count = 0;
     // parameters for integral
     int ncut = 1;
+    bool last = false;
     double out = 0.0;
 
     for (auto direc: PARAM.inp.td_vext_dire)
     {
+        last = false;
         // cut the integral space and initialize relevant parameters
         ncut = check_ncut(ttype[count]);
-        const td_field_time::PropagationInterval interval
-            = td_field_time::make_interval(istep, tstart, tend, ncut);
-        istep_int = interval.first_sample;
+        istep_int = istep * ncut;
         dt_int = dt / double(ncut);
 
         // store vext_time for each time point, include the first and last point
         std::vector<double> vext_time(ncut + 1, 0.0); // Use std::vector to manage memory
-        double endpoint_vext_time = 0.0;
         for (int i = 0; i <= ncut; i++)
         {
+            // if this is the last point, type_count++
             if (i == ncut)
             {
-                // The arrival interval uses the left limit at a hard event,
-                // while Et and efield output retain the public endpoint value.
-                vext_time[i] = cal_v_time(ttype[count], false, td_field_time::SampleSide::Minus);
-                endpoint_vext_time = cal_v_time(ttype[count], true, td_field_time::SampleSide::Public);
+                last = true;
             }
-            else
-            {
-                const td_field_time::SampleSide side = i == 0 ? td_field_time::SampleSide::Plus
-                                                              : td_field_time::SampleSide::Interior;
-                vext_time[i] = cal_v_time(ttype[count], false, side);
-            }
+            vext_time[i] = cal_v_time(ttype[count], last);
             istep_int++;
         }
         // Call the Simpson's rule integration using std::vector data
@@ -362,7 +346,7 @@ void H_TDDFT_pw::update_At(const int endpoint_step)
             break;
         case 2:
             At_laststep[direc - 1] -= out;
-            Et[direc - 1] += endpoint_vext_time;
+            Et[direc - 1] += vext_time[0];
             break;
         default:
             std::cout << "space_domain_type of electric field is wrong" << std::endl;
@@ -376,21 +360,20 @@ void H_TDDFT_pw::update_At(const int endpoint_step)
             as << PARAM.globalv.global_out_dir << "efield_" << count << ".txt";
             std::ofstream ofs(as.str().c_str(), std::ofstream::app);
             ofs << H_TDDFT_pw::istep * dt * ModuleBase::AU_to_FS << "\t"
-                << endpoint_vext_time * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A << std::endl;
+                << vext_time[0] * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A << std::endl;
             ofs.close();
         }
         // total count++
         count++;
     }
-    At = At_left + At_laststep / 2.0;
-    At_end = At_left + At_laststep;
+    At = At + At_laststep / 2.0;
     if(stype==2)global_vext_time = { Et[0],Et[1],Et[2] };
 
     ModuleBase::timer::end("H_TDDFT_pw", "update_At");
     return;
 }
 
-double H_TDDFT_pw::cal_v_time(const int t_type, const bool last, const td_field_time::SampleSide side)
+double H_TDDFT_pw::cal_v_time(int t_type, const bool last)
 {
     double vext_time = 0.0;
 
@@ -409,7 +392,7 @@ double H_TDDFT_pw::cal_v_time(const int t_type, const bool last, const td_field_
         break;
 
     case 3:
-        vext_time = cal_v_time_heaviside(last, side);
+        vext_time = cal_v_time_heaviside(last);
         break;
 
     case 4:
@@ -458,9 +441,18 @@ double H_TDDFT_pw::cal_v_time_trapezoid(const bool last)
     double amp = *(trape_amp.begin() + trape_count);
     double ncut = *(trape_ncut.begin() + trape_count);
 
-    const double position = stype == 0 ? static_cast<double>(istep)
-                                      : td_field_time::sample_position(istep_int, static_cast<int>(ncut));
-    vext_time = td_field_time::trapezoid_envelope(position, t1, t2, t3);
+    if (istep < t1)
+    {
+        vext_time = istep_int / ncut / t1;
+    }
+    else if (istep < t2)
+    {
+        vext_time = 1.0;
+    }
+    else if (istep < t3)
+    {
+        vext_time = (t3 - istep_int / ncut) / (t3 - t2);
+    }
 
     vext_time = vext_time * amp * cos(omega * istep_int * dt_int + phase);
     if (last)
@@ -491,14 +483,19 @@ double H_TDDFT_pw::cal_v_time_trigonometric(const bool last)
     return vext_time;
 }
 
-double H_TDDFT_pw::cal_v_time_heaviside(const bool last, const td_field_time::SampleSide side)
+double H_TDDFT_pw::cal_v_time_heaviside(const bool last)
 {
     double t0 = *(heavi_t0.begin() + heavi_count);
     double amp = *(heavi_amp.begin() + heavi_count);
     double vext_time = 0.0;
-    const double position = stype == 0 ? static_cast<double>(istep)
-                                      : td_field_time::sample_position(istep_int, 2);
-    vext_time = amp * td_field_time::heaviside_envelope(position, t0, side);
+    if (istep < t0)
+    {
+        vext_time = amp;
+    }
+    else if (istep >= t0)
+    {
+        vext_time = 0.0;
+    }
     if (last)
     {
         heavi_count++;

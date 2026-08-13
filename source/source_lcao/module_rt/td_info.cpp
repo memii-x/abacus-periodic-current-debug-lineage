@@ -100,8 +100,7 @@ void TD_info::output_cart_At(const std::string& out_dir)
     return;
 }
 
-void TD_info::cal_cart_At(const ModuleBase::Vector3<double>& At_mid,
-                          const ModuleBase::Vector3<double>& At_endpoint)
+void TD_info::cal_cart_At(const ModuleBase::Vector3<double>& At)
 {
     istep++;
     if (init_vecpot_file)
@@ -114,10 +113,10 @@ void TD_info::cal_cart_At(const ModuleBase::Vector3<double>& At_mid,
     }
     else
     {
-        // update_At prepares the interval arriving at endpoint q and exposes
-        // both its midpoint and endpoint values. Convert from Ry to a.u.
-        cart_At = At_mid / 2.0;
-        cart_At_end = At_endpoint / 2.0;
+        // update_At leaves At at A_{n+1/2} and At_laststep at
+        // Delta A_n = A_{n+1} - A_n. Convert from Ry convention to a.u.
+        cart_At = At / 2.0;
+        cart_At_end = (At + elecstate::H_TDDFT_pw::At_laststep / 2.0) / 2.0;
     }
     // output the vector potential if needed
     if (out_vecpot == true)

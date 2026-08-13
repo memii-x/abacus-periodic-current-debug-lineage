@@ -182,8 +182,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
         // update At
         if (PARAM.inp.td_stype > 0)
         {
-            elecstate::H_TDDFT_pw::update_At(this->totstep);
-            td_p->cal_cart_At(elecstate::H_TDDFT_pw::At, elecstate::H_TDDFT_pw::At_end);
+            elecstate::H_TDDFT_pw::update_At();
+            td_p->cal_cart_At(elecstate::H_TDDFT_pw::At);
             ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Ax(t)", TD_info::cart_At[0]);
             ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Ay(t)", TD_info::cart_At[1]);
             ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Az(t)", TD_info::cart_At[2]);

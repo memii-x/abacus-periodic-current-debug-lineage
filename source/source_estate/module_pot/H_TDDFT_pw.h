@@ -9,11 +9,6 @@
 namespace elecstate
 {
 
-namespace td_field_time
-{
-enum class SampleSide;
-}
-
 class H_TDDFT_pw : public PotBase
 {
   public:
@@ -77,8 +72,6 @@ class H_TDDFT_pw : public PotBase
 
     // velocity gauge, vector potential
     static ModuleBase::Vector3<double> At;
-    static ModuleBase::Vector3<double> At_left;
-    static ModuleBase::Vector3<double> At_end;
     static ModuleBase::Vector3<double> At_laststep;
     static ModuleBase::Vector3<double> Et;
 
@@ -134,7 +127,7 @@ class H_TDDFT_pw : public PotBase
     static std::vector<double> error_amp; // Ry/bohr
 
     // update At for velocity gauge by intergral of E(t)dt
-    static void update_At(int endpoint_step);
+    static void update_At();
 
   private:
     static int istep;
@@ -154,11 +147,11 @@ class H_TDDFT_pw : public PotBase
     double cal_v_space_length_potential(double i);
 
     // Potential of electric field in time domain: Gaussian, trapezoid, trigonometric, Heaviside
-    static double cal_v_time(int t_type, const bool last, td_field_time::SampleSide side);
+    static double cal_v_time(int t_type, const bool last);
     static double cal_v_time_Gauss(const bool last);
     static double cal_v_time_trapezoid(const bool last);
     static double cal_v_time_trigonometric(const bool last);
-    static double cal_v_time_heaviside(const bool last, td_field_time::SampleSide side);
+    static double cal_v_time_heaviside(const bool last);
     static double cal_v_time_logistic(const bool last);
     static double cal_v_time_error(const bool last);
 
