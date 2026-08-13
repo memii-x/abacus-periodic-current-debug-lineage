@@ -32,6 +32,7 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
                                            ct::Tensor& Sk_laststep,
                                            ModuleBase::matrix& ekb,
                                            const ModuleBase::matrix& occupations,
+                                           const double occupation_threshold,
                                            std::ofstream& ofs_running,
                                            const int propagator,
                                            const bool use_tensor,
@@ -64,7 +65,8 @@ LowdinStats Evolve_elec<Device>::solve_psi(const int& istep,
     LowdinStats aggregate_stats;
     for (int ik = 0; ik < nks; ik++)
     {
-        const int active_bands = active_band_count(occupations, ik, nband);
+        const int active_bands
+            = active_band_count(occupations, ik, nband, occupation_threshold);
         if (active_bands <= 0)
         {
             ModuleBase::WARNING_QUIT("Evolve_elec::solve_psi",

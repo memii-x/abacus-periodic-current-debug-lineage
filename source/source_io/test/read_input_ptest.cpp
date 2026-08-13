@@ -347,6 +347,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.out_efield, 0);
     EXPECT_EQ(param.inp.td_print_eij, -1.0);
     EXPECT_EQ(param.inp.td_edm, 0);
+    EXPECT_DOUBLE_EQ(param.inp.td_occupation_threshold, 1.0e-3);
     EXPECT_EQ(param.inp.td_lowdin_verify_freq, 100);
     EXPECT_DOUBLE_EQ(param.inp.cell_factor, 1.2);
     EXPECT_EQ(param.inp.out_mul, 0);
