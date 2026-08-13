@@ -36,7 +36,7 @@ struct EndFoldArgs
     }
 };
 
-LowdinStats evolve_psi(const int nband,
+void evolve_psi(const int nband,
                        const int nlocal,
                        const Parallel_Orbitals* pv,
                        hamilt::Hamilt<std::complex<double>>* p_hamilt,
@@ -50,7 +50,6 @@ LowdinStats evolve_psi(const int nband,
                        int propagator,
                        std::ofstream& ofs_running,
                        const int print_matrix,
-                       const bool verify_full_post,
                        const EndFoldArgs* end_fold = nullptr);
 
 template <typename Device>

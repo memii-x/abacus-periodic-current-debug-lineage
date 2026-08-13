@@ -21,7 +21,7 @@
 
 namespace module_rt
 {
-LowdinStats evolve_psi(const int nband,
+void evolve_psi(const int nband,
                        const int nlocal,
                        const Parallel_Orbitals* pv,
                        hamilt::Hamilt<std::complex<double>>* p_hamilt,
@@ -35,13 +35,11 @@ LowdinStats evolve_psi(const int nband,
                        int propagator,
                        std::ofstream& ofs_running,
                        const int print_matrix,
-                       const bool verify_full_post,
                        const EndFoldArgs* end_fold)
 {
     ModuleBase::TITLE("module_rt", "evolve_psi");
     time_t time_start = time(nullptr);
 
-    LowdinStats lowdin_stats;
 #ifdef __MPI
 
     hamilt::MatrixBlock<std::complex<double>> h_mat;
@@ -141,15 +139,13 @@ LowdinStats evolve_psi(const int nband,
         endpoint_s = Send.data();
         endpoint_h = Hend.data();
     }
-    lowdin_stats
-        = norm_psi(pv,
-                   nband,
-                   nlocal,
-                   endpoint_s,
-                   psi_k,
-                   ofs_running,
-                   print_matrix,
-                   verify_full_post);
+    norm_psi(pv,
+             nband,
+             nlocal,
+             endpoint_s,
+             psi_k,
+             ofs_running,
+             print_matrix);
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
@@ -168,7 +164,6 @@ LowdinStats evolve_psi(const int nband,
     time_t time_end = time(nullptr);
     ModuleBase::GlobalFunc::OUT_TIME("evolve_psi", time_start, time_end);
 
-    return lowdin_stats;
 }
 
 template <typename Device>

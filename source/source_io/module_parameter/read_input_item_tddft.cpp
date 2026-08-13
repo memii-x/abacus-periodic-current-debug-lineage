@@ -107,28 +107,6 @@ The active subspace remains the prefix ending at the highest active band.)";
         this->add_item(item);
     }
     {
-        Input_Item item("td_lowdin_verify_freq");
-        item.annotation = "full post-Lowdin verification frequency";
-        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
-        item.type = "Integer";
-        item.description = R"(Controls how often RT-TDDFT recomputes the full post-Lowdin metric C'^dagger S C'.
-* 0: Verify the fresh-start initial SCF only.
-* 1: Verify the fresh-start initial SCF and every propagated electronic step.
-* N > 1: Verify the fresh-start initial SCF and propagated absolute electronic steps N, 2N, 3N, and so on.
-Full-band Lowdin orthonormalization and its eigensolver safety checks are still performed at every propagated SCF iteration.)";
-        item.default_value = "100";
-        item.unit = "";
-        item.availability = "LCAO RT-TDDFT with full-band Lowdin orthonormalization";
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.td_lowdin_verify_freq < 0)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "td_lowdin_verify_freq must be non-negative");
-            }
-        };
-        read_sync_int(input.td_lowdin_verify_freq);
-        this->add_item(item);
-    }
-    {
         Input_Item item("td_vext");
         item.annotation = "add extern potential or not";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";

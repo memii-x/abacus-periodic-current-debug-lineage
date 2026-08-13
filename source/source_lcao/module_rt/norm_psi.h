@@ -45,11 +45,8 @@ struct PsiMetric
 struct LowdinStats
 {
     bool valid = false;
-    bool full_post_verified = false;
     double pre_max_diag_deviation = 0.0;
     double pre_max_offdiag = 0.0;
-    double post_max_diag_deviation = std::numeric_limits<double>::quiet_NaN();
-    double post_max_offdiag = std::numeric_limits<double>::quiet_NaN();
     double lambda_min = std::numeric_limits<double>::max();
     double lambda_max = 0.0;
     double max_transform_deviation = 0.0;
@@ -59,8 +56,6 @@ struct LowdinStats
     int active_bands_max = 0;
     int total_bands = 0;
 };
-
-bool should_verify_lowdin_post(const int istep, const int frequency);
 
 /**
  * @brief Build the symmetric Loewdin transform M^{-1/2}.
@@ -116,8 +111,7 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                      const std::complex<double>* Stmp,
                      std::complex<double>* psi_k,
                      std::ofstream& ofs_running,
-                     const int print_matrix,
-                     const bool verify_full_post = true);
+                     const int print_matrix);
 
 void norm_psi_tensor(const Parallel_Orbitals* pv,
                      const int nband,

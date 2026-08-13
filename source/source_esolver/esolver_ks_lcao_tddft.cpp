@@ -22,8 +22,6 @@
 #include "source_lcao/module_ri/Exx_LRI_interface.h"
 #endif
 
-#include <cmath>
-#include <fstream>
 #include <iomanip>
 #include <vector>
 
@@ -286,63 +284,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                                           const int iter,
                                                           const double ethr)
 {
-    module_rt::LowdinStats lowdin_stats;
-
-    const auto merge_lowdin_stats = [](module_rt::LowdinStats& aggregate,
-                                       const module_rt::LowdinStats& current,
-                                       const int ik) {
-        if (!current.valid)
-        {
-            return;
-        }
-        const bool aggregate_was_valid = aggregate.valid;
-        if (!aggregate_was_valid || current.pre_max_offdiag > aggregate.pre_max_offdiag)
-        {
-            aggregate.worst_k = ik;
-        }
-        aggregate.pre_max_diag_deviation
-            = std::max(aggregate.pre_max_diag_deviation, current.pre_max_diag_deviation);
-        aggregate.pre_max_offdiag
-            = std::max(aggregate.pre_max_offdiag, current.pre_max_offdiag);
-        if (!aggregate_was_valid)
-        {
-            aggregate.full_post_verified = current.full_post_verified;
-            if (current.full_post_verified)
-            {
-                aggregate.post_max_diag_deviation = current.post_max_diag_deviation;
-                aggregate.post_max_offdiag = current.post_max_offdiag;
-            }
-        }
-        else if (aggregate.full_post_verified != current.full_post_verified)
-        {
-            ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::hamilt2rho_single",
-                                     "inconsistent post-Lowdin verification state across k points");
-        }
-        else if (current.full_post_verified)
-        {
-            aggregate.post_max_diag_deviation
-                = std::max(aggregate.post_max_diag_deviation, current.post_max_diag_deviation);
-            aggregate.post_max_offdiag
-                = std::max(aggregate.post_max_offdiag, current.post_max_offdiag);
-        }
-        aggregate.lambda_min = std::min(aggregate.lambda_min, current.lambda_min);
-        aggregate.lambda_max = std::max(aggregate.lambda_max, current.lambda_max);
-        aggregate.max_transform_deviation
-            = std::max(aggregate.max_transform_deviation,
-                       current.max_transform_deviation);
-        aggregate.active_bands_min
-            = std::min(aggregate.active_bands_min, current.active_bands_min);
-        aggregate.active_bands_max
-            = std::max(aggregate.active_bands_max, current.active_bands_max);
-        aggregate.total_bands = std::max(aggregate.total_bands, current.total_bands);
-        aggregate.elapsed_seconds += current.elapsed_seconds;
-        aggregate.valid = true;
-    };
-
     const auto& input = PARAM.inp;
-    const bool verify_full_post
-        = module_rt::should_verify_lowdin_post(istep, input.td_lowdin_verify_freq);
-
     // Update the moving spatial gauge
     if (use_td_moving_gauge)
     {
@@ -355,7 +297,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
     {
         if (istep >= TD_info::estep_shift + 1)
         {
-            lowdin_stats = module_rt::Evolve_elec<Device>::solve_psi(
+            module_rt::Evolve_elec<Device>::solve_psi(
                 istep,
                 PARAM.inp.nbands,
                 PARAM.globalv.nlocal,
@@ -378,14 +320,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                 this->td_mg_,
                 &ucell,
                 this->kv.kvec_d,
-                use_td_moving_gauge,
-                verify_full_post);
+                use_td_moving_gauge);
         }
         this->weight_dm_rho(ucell);
     }
     else if (istep >= 1)
     {
-        lowdin_stats = module_rt::Evolve_elec<Device>::solve_psi(
+        module_rt::Evolve_elec<Device>::solve_psi(
             istep,
             PARAM.inp.nbands,
             PARAM.globalv.nlocal,
@@ -408,8 +349,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
             this->td_mg_,
             &ucell,
             this->kv.kvec_d,
-            use_td_moving_gauge,
-            verify_full_post);
+            use_td_moving_gauge);
         this->weight_dm_rho(ucell);
     }
     else
@@ -455,64 +395,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                         ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::hamilt2rho_single",
                                                  "no occupied band is available after initial SCF");
                     }
-                    module_rt::LowdinStats k_stats
-                        = module_rt::norm_psi(&this->pv,
-                                              active_bands,
-                                              PARAM.globalv.nlocal,
-                                              s_mat.p,
-                                              this->psi->get_pointer(),
-                                              GlobalV::ofs_running,
-                                              0,
-                                              true);
-                    k_stats.active_bands_min = active_bands;
-                    k_stats.active_bands_max = active_bands;
-                    k_stats.total_bands = PARAM.inp.nbands;
-                    merge_lowdin_stats(lowdin_stats, k_stats, ik);
+                    module_rt::norm_psi(&this->pv,
+                                        active_bands,
+                                        PARAM.globalv.nlocal,
+                                        s_mat.p,
+                                        this->psi->get_pointer(),
+                                        GlobalV::ofs_running,
+                                        0);
                 }
                 this->weight_dm_rho(ucell);
 #endif
             }
         }
-    }
-
-    if (lowdin_stats.valid && GlobalV::MY_RANK == 0)
-    {
-        const std::string filename
-            = PARAM.globalv.global_out_dir + "lowdin_orthonormalization.txt";
-        std::ofstream fout(filename, std::ios::app);
-        if (!fout)
-        {
-            ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::hamilt2rho_single",
-                                     "cannot open lowdin_orthonormalization.txt");
-        }
-        fout << std::setprecision(16) << std::scientific;
-        if (fout.tellp() == std::streampos(0))
-        {
-            fout << "# step scf_iter worst_pre_offdiag_k"
-                 << " active_bands_min active_bands_max total_bands"
-                 << " pre_max_diag_deviation pre_max_offdiag"
-                 << " post_max_diag_deviation post_max_offdiag"
-                 << " full_post_verified"
-                 << " lambda_min lambda_max max_transform_deviation"
-                 << " elapsed_seconds"
-                 << std::endl;
-        }
-        fout << istep + 1
-             << " " << iter
-             << " " << lowdin_stats.worst_k
-             << " " << lowdin_stats.active_bands_min
-             << " " << lowdin_stats.active_bands_max
-             << " " << lowdin_stats.total_bands
-             << " " << lowdin_stats.pre_max_diag_deviation
-             << " " << lowdin_stats.pre_max_offdiag
-             << " " << lowdin_stats.post_max_diag_deviation
-             << " " << lowdin_stats.post_max_offdiag
-             << " " << static_cast<int>(lowdin_stats.full_post_verified)
-             << " " << lowdin_stats.lambda_min
-             << " " << lowdin_stats.lambda_max
-             << " " << lowdin_stats.max_transform_deviation
-             << " " << lowdin_stats.elapsed_seconds
-             << std::endl;
     }
 
     // Symmetrize the charge density only for ground state
@@ -977,128 +871,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 
     // Output energy for sub-loop (electronic step)
     std::cout << " Potential (Ry): " << std::setprecision(15) << this->pelec->f_en.etot << std::endl;
-
-    // Diagnose the propagated coefficients with the actual endpoint overlap.
-    // This is intentionally outside evolve_psi: it runs once per electronic
-    // step and does not modify either the coefficients or the Hamiltonian.
-    if (PARAM.inp.out_current_components && !use_tensor)
-    {
-#ifdef __MPI
-        int worst_diag_k = -1;
-        int worst_offdiag_k = -1;
-        int worst_initial_occ_oo_k = -1;
-        int worst_initial_occ_ou_k = -1;
-        int worst_zero_weight_uu_k = -1;
-        int worst_trace_real_k = -1;
-        int worst_trace_imag_k = -1;
-        module_rt::PsiMetric endpoint_metric;
-
-        for (int ik = 0; ik < this->kv.get_nks(); ++ik)
-        {
-            this->psi->fix_k(ik);
-            this->p_hamilt->updateHk(ik);
-            hamilt::MatrixBlock<std::complex<double>> h_mat;
-            hamilt::MatrixBlock<std::complex<double>> s_mat;
-            static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt)->matrix(h_mat, s_mat);
-
-            // RT-TDDFT retains the initial orbital occupation weights. Physical
-            // excitation is carried by the evolved orbitals, not by reassigned
-            // wg values, so this mask labels the fixed initial-occupation
-            // sectors throughout the trajectory.
-            std::vector<bool> initial_occupied(PARAM.inp.nbands, false);
-            for (int ib = 0; ib < PARAM.inp.nbands; ++ib)
-            {
-                initial_occupied[ib] = this->pelec->wg(ik, ib) > ModuleBase::threshold_wg;
-            }
-
-            const module_rt::PsiMetric k_metric
-                = module_rt::measure_psi_metric(&this->pv,
-                                                PARAM.inp.nbands,
-                                                PARAM.globalv.nlocal,
-                                                s_mat.p,
-                                                this->psi->get_pointer(),
-                                                initial_occupied);
-            if (k_metric.max_diag_deviation > endpoint_metric.max_diag_deviation)
-            {
-                endpoint_metric.max_diag_deviation = k_metric.max_diag_deviation;
-                worst_diag_k = ik;
-            }
-            if (k_metric.max_offdiag > endpoint_metric.max_offdiag)
-            {
-                endpoint_metric.max_offdiag = k_metric.max_offdiag;
-                worst_offdiag_k = ik;
-            }
-            if (k_metric.max_offdiag_initial_occ_oo
-                > endpoint_metric.max_offdiag_initial_occ_oo)
-            {
-                endpoint_metric.max_offdiag_initial_occ_oo
-                    = k_metric.max_offdiag_initial_occ_oo;
-                worst_initial_occ_oo_k = ik;
-            }
-            if (k_metric.max_offdiag_initial_occ_ou
-                > endpoint_metric.max_offdiag_initial_occ_ou)
-            {
-                endpoint_metric.max_offdiag_initial_occ_ou
-                    = k_metric.max_offdiag_initial_occ_ou;
-                worst_initial_occ_ou_k = ik;
-            }
-            if (k_metric.max_offdiag_zero_weight_uu
-                > endpoint_metric.max_offdiag_zero_weight_uu)
-            {
-                endpoint_metric.max_offdiag_zero_weight_uu
-                    = k_metric.max_offdiag_zero_weight_uu;
-                worst_zero_weight_uu_k = ik;
-            }
-            if (std::abs(k_metric.trace_real_deviation)
-                > std::abs(endpoint_metric.trace_real_deviation))
-            {
-                endpoint_metric.trace_real_deviation = k_metric.trace_real_deviation;
-                worst_trace_real_k = ik;
-            }
-            if (std::abs(k_metric.trace_imag) > std::abs(endpoint_metric.trace_imag))
-            {
-                endpoint_metric.trace_imag = k_metric.trace_imag;
-                worst_trace_imag_k = ik;
-            }
-        }
-
-        if (GlobalV::MY_RANK == 0)
-        {
-            const std::string filename = PARAM.globalv.global_out_dir + "overlap_metric_endpoint.txt";
-            std::ofstream fout(filename, std::ios::app);
-            if (!fout)
-            {
-                ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::after_scf",
-                                         "cannot open overlap_metric_endpoint.txt");
-            }
-            fout << std::setprecision(16) << std::scientific;
-            if (fout.tellp() == std::streampos(0))
-            {
-                fout << "# step"
-                     << " worst_diag_k max_diag_deviation"
-                     << " worst_offdiag_k max_offdiag"
-                     << " worst_trace_real_k trace_real_deviation"
-                     << " worst_trace_imag_k trace_imag"
-                     << " worst_initial_occ_oo_k max_offdiag_initial_occ_oo"
-                     << " worst_initial_occ_ou_k max_offdiag_initial_occ_ou"
-                     << " worst_zero_weight_uu_k max_offdiag_zero_weight_uu"
-                     << std::endl;
-            }
-            fout << istep + 1
-                 << " " << worst_diag_k << " " << endpoint_metric.max_diag_deviation
-                 << " " << worst_offdiag_k << " " << endpoint_metric.max_offdiag
-                 << " " << worst_trace_real_k << " " << endpoint_metric.trace_real_deviation
-                 << " " << worst_trace_imag_k << " " << endpoint_metric.trace_imag
-                 << " " << worst_initial_occ_oo_k
-                 << " " << endpoint_metric.max_offdiag_initial_occ_oo
-                 << " " << worst_initial_occ_ou_k
-                 << " " << endpoint_metric.max_offdiag_initial_occ_ou
-                 << " " << worst_zero_weight_uu_k
-                 << " " << endpoint_metric.max_offdiag_zero_weight_uu
-                 << std::endl;
-        }
-#endif
-    }
 
     // Output dipole, current, etc.
     auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);

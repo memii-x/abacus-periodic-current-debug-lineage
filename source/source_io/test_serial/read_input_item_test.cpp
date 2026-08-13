@@ -86,15 +86,6 @@ TEST_F(InputTest, Item_test)
         it->second.reset_value(it->second, param);
         EXPECT_EQ(param.input.calculation, "nscf");
     }
-    { // td_lowdin_verify_freq
-        auto it = find_label("td_lowdin_verify_freq", readinput.input_lists);
-        ASSERT_NE(it, readinput.input_lists.end());
-        param.input.td_lowdin_verify_freq = -1;
-        testing::internal::CaptureStdout();
-        EXPECT_EXIT(it->second.check_value(it->second, param), ::testing::ExitedWithCode(1), "");
-        output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("td_lowdin_verify_freq"));
-    }
     { // td_occupation_threshold
         auto it = find_label("td_occupation_threshold", readinput.input_lists);
         ASSERT_NE(it, readinput.input_lists.end());
