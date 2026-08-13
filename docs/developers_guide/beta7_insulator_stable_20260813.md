@@ -13,12 +13,16 @@ exact sHG midpoint-phase implementation.
 - Distributed PZHEEVD workspace sizes are maximized across the active MPI
   communicator before allocation, avoiding rank-local workspace-size
   mismatches in imbalanced block-cyclic layouts.
-- Generated vector potentials are advanced on the arriving endpoint interval:
-  endpoint zero performs no integration, and endpoint `q >= 1` integrates
-  `[(q-1) dt, q dt]`.  The public electric field is the arriving endpoint
-  value `E_q`.
 - Runtime current and orthogonalization diagnostic instrumentation added after
   the legacy baseline has been removed.
+
+## Experimental control identity
+
+This branch intentionally reverts the generated-vector-potential time-layer
+fix.  It retains the legacy convention that advances the generated A interval
+one endpoint ahead.  It exists only as the `dt=0.1 fs` control requested to
+isolate the effect of that fix; it is not the delivery variant for downstream
+insulator applications.
 
 ## Intended scope and known limits
 
@@ -28,9 +32,7 @@ exact sHG midpoint-phase implementation.
 - No HSE/hybrid-functional density-matrix frame repair is included.  This
   variant must not be presented as resolving hybrid-functional sHG phase-frame
   consistency.
-- The generated-field fix corrects the vector-potential interval and endpoint
-  contract.  It does not yet implement separate left/right Hamiltonian caches
-  for a discontinuous Heaviside field or a forced hard switch-off event.
+- The generated A time layer is intentionally legacy/wrong in this control.
 - Legacy checkpoints produced with the old generated-field time-layer
   convention are not a scientific restart reference for this variant.  Fresh
   initial-state calculations should be used for comparisons.
