@@ -1,6 +1,7 @@
 #include "source_lcao/module_rt/norm_psi.h"
 
 #include "source_base/global_variable.h" // GlobalV::ofs_running
+#include "source_base/module_external/blacs_connector.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "tddft_test.h"
 
@@ -533,6 +534,70 @@ TEST(NormPsiTest, DistributedLowdinRepeatedCalls)
         ASSERT_TRUE(stats.valid);
         ASSERT_GT(stats.lambda_min, 0.0);
     }
+}
+
+TEST(NormPsiTest, DistributedLowdinHandlesImbalancedWorkspaceLayout)
+{
+    // N=35 and NB=32 reproduce the highly imbalanced active-band layout in
+    // which some process rows/columns own only a tail block or no matrix data.
+    const int nband = 35;
+    const int block_size = 32;
+    Parallel_Orbitals pv;
+    pv.init(nband, nband, block_size, MPI_COMM_WORLD);
+
+    int communicator_size = 0;
+    MPI_Comm_size(MPI_COMM_WORLD, &communicator_size);
+    EXPECT_EQ(pv.dim0 * pv.dim1, communicator_size);
+    if (communicator_size == 32)
+    {
+        EXPECT_EQ(pv.dim0, 4);
+        EXPECT_EQ(pv.dim1, 8);
+    }
+
+    const int leading_dimension = std::max(1, pv.nrow);
+    const std::size_t storage_size
+        = static_cast<std::size_t>(leading_dimension)
+          * static_cast<std::size_t>(std::max(1, pv.ncol));
+    std::vector<std::complex<double>> metric(storage_size, {0.0, 0.0});
+    for (int local_col = 0; local_col < pv.ncol; ++local_col)
+    {
+        const int global_col = pv.local2global_col(local_col);
+        for (int local_row = 0; local_row < pv.nrow; ++local_row)
+        {
+            const int global_row = pv.local2global_row(local_row);
+            std::complex<double> value(0.0, 0.0);
+            if (global_row == global_col)
+            {
+                value = {2.0 + 0.01 * global_row, 0.0};
+            }
+            else if (global_row + 1 == global_col)
+            {
+                value = {0.02, 0.01};
+            }
+            else if (global_col + 1 == global_row)
+            {
+                value = {0.02, -0.01};
+            }
+            metric[local_col * leading_dimension + local_row] = value;
+        }
+    }
+
+    const module_rt::LowdinStats stats
+        = module_rt::build_distributed_lowdin_transform(&pv,
+                                                        metric,
+                                                        nband,
+                                                        1.0e-12,
+                                                        pv.desc);
+    EXPECT_TRUE(stats.valid);
+    EXPECT_GT(stats.lambda_min, 1.0);
+    EXPECT_LT(stats.lambda_max, 3.0);
+    for (const std::complex<double>& value : metric)
+    {
+        EXPECT_TRUE(std::isfinite(value.real()));
+        EXPECT_TRUE(std::isfinite(value.imag()));
+    }
+
+    Cblacs_gridexit(pv.blacs_ctxt);
 }
 
 TEST(NormPsiTest, testOccupationBlockMetric)
