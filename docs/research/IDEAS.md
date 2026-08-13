@@ -14,3 +14,11 @@
 | I-010 | hypothesis | HFX current2 cell mapping A/B | 需构造仅改变映射/相位次序的最小受控测试。 |
 | I-011 | deferred | beta7 移植 Endpoint-A | 先由 Endpoint-A-only 控制和 endpoint-H/S 结果判断价值。 |
 | I-012 | completed-run | Endpoint-A-only 吸收谱控制 | Runs 47736/47737 完成，尚未定量后处理。 |
+| I-013 | completed-code | 双精度并行 TD restart checkpoint/read | final commit `439aaccc...`；短 smoke 通过，长时 A/B 48368/48370-72 进行中。 |
+| I-014 | active | full `norm_psi/evolve_psi` 分配归因 | isolated PZHEEVD 11M稳定；100k full-norm replay稳定，下一步做成本受控长 replay/阶段 RSS。 |
+| I-015 | active | WS₂ 分阶段频率扫描：先 `+E` 定峰，再在峰及肩点补 `-E` | 避免为每个频点成倍提交；最终电导率仍必须用 phase-balanced `±E`。 |
+| I-016 | planned | fresh same-version `.05/.025/.0125 fs` 平滑窗口时间阶验证 | 旧 dt 家族有 metric 时间层缺陷，不作为正式二阶验收；`.10 fs` 仅在门槛通过后短筛选。 |
+| I-017 | candidate | 等占据块的 occupation-aware Cholesky-QR2 | 等占据时与 symmetric Löwdin 密度等价；分数占据必须分块或保持 occupation-aware。 |
+| I-018 | candidate | 一步 predictor + residual gate 减少每步 SCF 修正 | AlP 基线已约2次迭代/步；需报告一步接受率及 J/P 误差，不能只放宽阈值。 |
+| I-019 | retracted | 5.2M isolated PZHEEVD replay 已超过 AlP 失败阈值并排除 eigensolver | 调用数曾少算 SCF迭代×k点；11M corrected test 才真正跨过约10M阈值并稳定。 |
+| I-020 | completed-diagnostic | PZHEEVD workspace 长度取 communicator-wide maxima | synthetic non-diagonal 4×8 A/B 消除 PDLASRT错误/挂起；是通用正确性修复，但未证明是 AlP OOM 唯一原因。 |

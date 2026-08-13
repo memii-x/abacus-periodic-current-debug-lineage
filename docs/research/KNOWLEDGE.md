@@ -9,6 +9,13 @@
 - k 点并行与每个 k 点内部带矩阵并行是两层结构；分布式 Löwdin优化后者，不取消 k-pool。
 - `nbands=32` 是减少求解带数的代理，不等价于“完整表示、只传播占据活动列”。
 - 运行名、分析脚本标签和真实 executable/runtime 可能不一致；科学结论必须核对 Run registry 或 provenance。
+- `SessionEnd` 只登记待审计会话，不自动合并科学账本；项目配置必须指向固定研究账本 worktree，不能依赖会被切换科学分支的共享源码目录。
+- 延迟 OOM 要区分“节点最终 MaxRSS”与“全程慢泄漏”。本次 AlP 是约29小时后少数 BLACS ranks 的匿名堆突增；短时稳定和最终节点级 MaxRSS 可以同时成立。
+- isolated eigensolver replay 只能排除它实际覆盖的矩阵序列、调用数和外层状态。调用计数必须包含每电子步的 SCF/传播迭代数与 k 点数。
+- 检查 `J=dP/dt` 时必须使用固定物理单位换算；least-squares scale 只能比较波形，不能冒充绝对单位验证。
+- restart 精度误差与关场事件是不同问题：即时小 jump 优先查序列化，随后强高频优先查 finite-field hard switch，必须用 same-field 与 hard/smooth switch 分离。
+- symmetric Löwdin 与 Cholesky repair 在等占据子空间只差右酉规范；不等占据时直接替换会改变密度，必须 occupation-aware 分块。
+- TDDFT INPUT preflight 必须显式核对物理场时长与 `td_tend*td_dt`；分析突然关场的数据时，平滑时间阶窗口必须严格停在 event 之前。
 
 ## 可复用资产
 
@@ -18,3 +25,8 @@
 - `results/hhg_alp_20260801/`
 - `results/alp_single_n32_fixedocc_analysis_20260802/`
 - `worktrees/beta7-current1-distributed-lowdin-hfx-20260730/docs/provenance/`
+- `analysis/mos2_occ_only_absorption_20260811/`
+- `analysis/alp_k101010_current_polarization_20260812/`
+- `analysis/rt_tddft_error_research_20260813/`
+- `analysis/rt_tddft_time_discretization_20260813/`
+- `analysis/alp_full_norm_replay_20260812/`

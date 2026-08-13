@@ -11,3 +11,8 @@
 | TF-LOWDIN-MPI | 验证分布式 Löwdin 等价与性能 | 相同 INPUT/源码意图 | rank-0/distributed、MPI×OMP | RMS、峰值比、耗时 | Run registry、并行汇报材料 |
 | TF-OCC-MID | 验证 occupied-only 与时间层一致性 | AlP、dt=.02 fs | midphase、endpoint-H/S、k=8³/10³ | 正交、J/P/能量定量 A/B | beta7 provenance、Runs 47955/47995/48050 |
 | TF-HFX-CURRENT2 | 定位 HSE current2 偏置 | 同一 HSE A/B 输出 | observable/晶胞映射 | Jx–dPx/dt、cell mapping | HFX 源码审计与 full-run 输出 |
+| TF-ALP-OOM | 定位 AlP 长时节点内存耗尽 | da491、4×8 BLACS、restart附近输入 | isolated PZHEEVD/full norm/full ABACUS、workspace | per-rank RSS/heap、调用阈值、PDLASRT、J稳定性 | 48234/35/74 forensic、48337、48375/76 |
+| TF-WS2-SHIFT | 提取 WS₂ shift current 并审计频率/场强 | y偏振、24×24×1、正式da491 runtime | 频率、`±E`、零场、基组 | cycle mean、even component、`E²`、PyATB | 48249-51、48283-88、48330-34 |
+| TF-MOS2-K | 检查正交主线 `J`–`dP/dt` 的k收敛 | dt=.05 fs、同场/结构/runtime | k=12/16/20/24 | strict derivative/integral ratio、peak、waveform | 48338-48341、统一分析脚本 |
+| TF-RESTART-PRECISION | 分离restart序列化精度和状态重构误差 | 共同checkpoint和后续INPUT | legacy 8位/max_digits10/uninterrupted | first-step jump、J/P/metric、频谱 | 48360/66/67 smoke、48368/70-72 long A/B |
+| TF-RT-TIME | 验证时间层契约和大时间步可用性 | fresh SCF、同版本、平滑5–20 fs窗口 | dt=.0125/.025/.05，门后筛选.10 | Richardson阶、difference cosine、shape residual、成本 | `analysis/rt_tddft_time_discretization_20260813` |

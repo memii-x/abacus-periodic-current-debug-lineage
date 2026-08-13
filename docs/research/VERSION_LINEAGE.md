@@ -16,5 +16,10 @@
 | occupied-midphase integration | occupied + exact midpoint | `655a76487921ba76e13d5070f651abf352a92dab` | `codex/beta7-occupied-propagation-midphase-20260804` | Run 47955 使用其早期科学 commit `d10ab1b708e649858fde2a345eccbee63783e025` |
 | endpoint-H/S | 端点物理量时间层修复 | `da4918481ee7ad1589ebe644eae74318974eff5c` | `codex/beta7-occupied-midphase-endpoint-hs-20260804` | Runs 47995/48050 |
 | midpoint observable control | current1 DMR 中点相位 | `71b6606ab466c5ddf7f5c20badca85321d6f6fd9` | `codex/beta7-current1-midpoint-observable-ab-20260804` | 独立对照，未并入 endpoint-H/S |
+| distributed Lowdin metric capture | PZHEEVD前真实metric诊断 | `41d110bfe4e430e7e8c87df514cd71b2bf584a8d` | `diagnostic/lowdin-metric-capture-20260811` | 探索性 capture/replay；不直接产生科学结论 |
+| full norm input capture | `norm_psi`完整输入与descriptor诊断 | `cd658254007dd9277d01b1b5d021ec190cdf6451` | `diagnostic/full-norm-input-capture-20260812` | 探索性；binary `bb3783...350601` |
+| dual-precision restart | 同一内存态输出8位与max_digits10两分支 | `439aaccc15e996841a8a93c661ff5c80fc3823e9` | `feature/tddft-dual-precision-restart` | smoke正式完成；长时A/B进行中；binary `4ce004...9715a` |
+
+2026-08-13 审计时 GitHub 标准 SSH 22 端口在 VPN fake-IP `198.18.0.12` 的 banner 阶段超时；改用官方 SSH 443 端口后认证成功，并重新 `ls-remote` 核对账本远端基线。该结果只证明 443 通道可用，不改变表内各科学版本原有的核验日期和边界。
 
 正式科学版本仍须同时记录二进制 SHA-256、编译环境和 INPUT SHA-256；Git commit 单独不足以定义一个 Run。

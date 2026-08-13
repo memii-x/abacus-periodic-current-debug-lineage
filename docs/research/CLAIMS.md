@@ -17,3 +17,11 @@
 | C-013 | hypothesis | HSE current2 的 cell_nearest 重映射后再乘 A 相位可能破坏规范一致性。 | 源码路径差异；patched full-run Jx–dPx/dt corr约.835、NRMSE约.506 | 尚无决定性源码 A/B；不可写成根因。 |
 | C-014 | excluded | “初始零占据带必须作为独立轨道传播才能表示激发”。 | 固定占据封闭体系中激发表现在占据 TD 轨道的 Hilbert/AO 演化 | 金属/分数占据需活动空间阈值与缓冲带设计。 |
 | C-015 | supported | `full_post_verified=0` 且 post 指标为 `nan` 表示该步未做完整复核，不表示发散。 | `td_lowdin_verify_freq` 实现及输出语义 | 仍须检查实际执行的 Löwdin与有限性保护。 |
+| C-016 | supported | 在已测 MoS₂ 25 fs、四个 dt 输入下，occupied-only beta7 与 legacy/native 的电流和吸收谱在约 `1e-10` 相对量级内重合。 | Jobs 48278-48281 对 47722-47725；`legacy_vs_occ_only_metrics.tsv` | 只排除“occupied-only 单独改变该线性吸收谱”；不外推至强场或长时。 |
+| C-017 | supported | WS₂ `1.00–1.50 V/Å` 三个正场轨迹不是可靠的微扰 shift-current 电导率基准。 | Jobs 48249-48251；自由截距与过原点拟合相差约70%，且截距显著 | 仅作强场诊断；最终值需低场 `±E`、零场和频率扫描。 |
+| C-018 | supported | AlP 长时失败的直接机制是约30小时后、4×8 BLACS 最后一列 ranks 的匿名堆内存快速增长并耗尽节点；失败前 J 保持有界。 | Jobs 48234/48235/48274；cgroup、`/proc` 快照和长时电流 | 触发分配点仍未定位，不能直接归咎于某一算法调用。 |
+| C-019 | supported | 简单“孤立 PZHEEVD 在约一千万次调用时泄漏”不是 AlP OOM 的充分解释。 | 真实演化 Lowdin metric、4×8、N=32/35 的 11M-call Job 48337 稳定 | rank-local workspace 仍是独立正确性缺陷；继续查 full `norm_psi/evolve_psi` 外层。 |
+| C-020 | provisional | full-band/occupied-subspace 正交后，`J` 与 `dP/dt` 波形高度一致，但严格单位下仍有约5–7%幅值差，不能用统一拟合常数修正。 | AlP strict ratio `0.93269`；MoS₂ dt=.05/.08 约 `0.95`；corr≈.9999 | 需联合 k、dt、微分/积分和输出规范收敛，当前不改 current 单位。 |
+| C-021 | provisional | 旧 MoS₂ native 四步长轨迹不处于可直接按名义二阶 Richardson 外推的清晰渐近区。 | 最细三点经验阶约1.14–1.19，粗三点非单调 | 旧族含 metric 时间层问题，只作负控；正式时间阶需 fresh same-version 平滑窗口。 |
+| C-022 | supported-code | legacy LCAO restart 的8位文本 WFC/默认精度 TD metadata 与完整传播状态并不轨迹等价；双精度并行 checkpoint/read 路径已实现并通过短 smoke。 | branch `feature/tddft-dual-precision-restart`；Jobs 48360/48366/48367 | 长时 legacy/high-precision A/B 正在运行，尚不能宣称科学收益。 |
+| C-023 | provisional | WS₂ 2.80 eV 低场快照与 PyATB 仍有显著幅值差，零场背景不足以解释；频率、基组和完整时长仍未闭合。 | Jobs 48283-48288；快照约108 vs PyATB约499 `µA·Å/V²` | 48284-48288虽已完成，需终态统一后处理；不得用运行中快照作最终值。 |
