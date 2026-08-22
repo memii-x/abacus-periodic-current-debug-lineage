@@ -25,9 +25,13 @@ exact sHG midpoint-phase implementation.
 - The intended initial scope is insulating systems.  The default occupation
   threshold is not a validated metallic or finite-temperature prescription;
   such calculations must set and validate the threshold explicitly.
-- No HSE/hybrid-functional density-matrix frame repair is included.  This
-  variant must not be presented as resolving hybrid-functional sHG phase-frame
-  consistency.
+- The HSE/hybrid-functional sHG input-density frame repair from commit
+  `a6f77e4` is included. It applies the required input phase
+  `exp(-i A.Delta)` before the LibRI Fock build, consistently with the
+  existing output phase `exp(+i A.R)`.
+- This inclusion does not by itself validate every hybrid-functional
+  real-time observable. HSE current-operator consistency and frozen-vector-
+  potential ground-subspace projection remain separate verification items.
 - The generated-field fix corrects the vector-potential interval and endpoint
   contract.  It does not yet implement separate left/right Hamiltonian caches
   for a discontinuous Heaviside field or a forced hard switch-off event.
