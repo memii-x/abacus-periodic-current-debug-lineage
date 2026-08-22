@@ -14,6 +14,7 @@
 #include "source_lcao/module_rt/norm_psi.h"
 
 #include <map>
+#include <vector>
 
 namespace module_rt
 {
@@ -50,7 +51,8 @@ void evolve_psi(const int nband,
                        int propagator,
                        std::ofstream& ofs_running,
                        const int print_matrix,
-                       const EndFoldArgs* end_fold = nullptr);
+                       const EndFoldArgs* end_fold = nullptr,
+                       const std::vector<bool>* active_mask = nullptr);
 
 template <typename Device>
 void evolve_psi_tensor(const int nband,

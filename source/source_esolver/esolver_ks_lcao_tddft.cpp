@@ -5,8 +5,11 @@
 //----------------IO-----------------
 #include "source_base/global_variable.h"
 #include "source_io/module_ctrl/ctrl_output_td.h"
+#include "source_io/module_current/td_current_io.h"
+#include "source_io/module_hs/write_HS_R.h"
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_wf/read_wfc_nao.h"
+#include "source_io/module_wf/write_wfc_nao.h"
 //------LCAO HSolver ElecState-------
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/module_charge/symmetry_rho.h"
@@ -23,6 +26,7 @@
 #endif
 
 #include <iomanip>
+#include <fstream>
 #include <vector>
 
 namespace ModuleESolver
@@ -390,6 +394,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                                        ik,
                                                        PARAM.inp.nbands,
                                                        input.td_occupation_threshold);
+                    const std::vector<bool> active_mask
+                        = module_rt::active_band_mask(this->pelec->wg,
+                                                      ik,
+                                                      PARAM.inp.nbands,
+                                                      input.td_occupation_threshold);
                     if (active_bands <= 0)
                     {
                         ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::hamilt2rho_single",
@@ -401,7 +410,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                         s_mat.p,
                                         this->psi->get_pointer(),
                                         GlobalV::ofs_running,
-                                        0);
+                                        0,
+                                        &active_mask);
                 }
                 this->weight_dm_rho(ucell);
 #endif
@@ -872,6 +882,110 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 
     // Output dipole, current, etc.
     auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+
+    if (PARAM.inp.out_td_projection_data)
+    {
+        if (PARAM.inp.nspin != 1)
+        {
+            ModuleBase::WARNING_QUIT("ESolver_LCAO_TDDFT::after_scf",
+                                     "out_td_projection_data currently supports nspin=1 only");
+        }
+
+        if (istep == 0)
+        {
+            const double reference_tolerance = 1.0e-12;
+            if (TD_info::cart_At_end.norm() > reference_tolerance
+                || elecstate::H_TDDFT_pw::Et.norm() > reference_tolerance)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ESolver_LCAO_TDDFT::after_scf",
+                    "TD projection reference at electronic step 0 is not a zero-A, zero-E ground state");
+            }
+
+            hamilt::HContainer<std::complex<double>> full_hR(&this->pv);
+            ModuleIO::sum_HR(ucell,
+                             this->pv,
+                             this->kv,
+                             hamilt_lcao->getHR(),
+                             &full_hR,
+                             this->exx_nao);
+            std::vector<hamilt::HContainer<std::complex<double>>*> full_hR_vec
+                = {&full_hR};
+            ModuleIO::write_matrix_r("td_projection_ref_h",
+                                     "Complete zero-field reference H(R)",
+                                     full_hR_vec,
+                                     &ucell,
+                                     17,
+                                     this->pv,
+                                     false,
+                                     ucell.get_iat2iwt(),
+                                     ucell.nat,
+                                     0);
+
+            std::vector<hamilt::HContainer<TR>*> sR_vec
+                = {const_cast<hamilt::HContainer<TR>*>(hamilt_lcao->getSR())};
+            ModuleIO::write_matrix_r("td_projection_ref_s",
+                                     "Zero-field reference S(R)",
+                                     sR_vec,
+                                     &ucell,
+                                     17,
+                                     this->pv,
+                                     false,
+                                     ucell.get_iat2iwt(),
+                                     ucell.nat,
+                                     0);
+        }
+
+        const bool in_snapshot_window
+            = istep >= PARAM.inp.out_td_projection_start
+              && (PARAM.inp.out_td_projection_end < 0
+                  || istep <= PARAM.inp.out_td_projection_end);
+        const bool at_snapshot_frequency
+            = (istep - PARAM.inp.out_td_projection_start)
+                  % PARAM.inp.out_td_projection_freq
+              == 0;
+        if (in_snapshot_window && at_snapshot_frequency)
+        {
+            ModuleIO::write_wfc_nao(2,
+                                    false,
+                                    this->psi[0],
+                                    this->pelec->ekb,
+                                    this->pelec->wg,
+                                    this->kv.kvec_c,
+                                    this->kv.ik2iktot,
+                                    this->kv.get_nkstot(),
+                                    this->pv,
+                                    PARAM.inp.nspin,
+                                    istep);
+
+            if (GlobalV::MY_RANK == 0)
+            {
+                const std::string metadata_file
+                    = PARAM.globalv.global_out_dir + "td_projection_snapshots.dat";
+                std::ofstream metadata;
+                metadata.open(metadata_file,
+                              istep == PARAM.inp.out_td_projection_start
+                                  ? std::ios::out
+                                  : std::ios::app);
+                if (istep == PARAM.inp.out_td_projection_start)
+                {
+                    metadata << "# step time_fs Aend_x_au Aend_y_au Aend_z_au "
+                                "Eend_x_Ry_per_bohr Eend_y_Ry_per_bohr Eend_z_Ry_per_bohr "
+                                "occupation_threshold\n";
+                }
+                metadata << std::scientific << std::setprecision(17)
+                         << istep << " " << istep * PARAM.inp.td_dt << " "
+                         << TD_info::cart_At_end[0] << " "
+                         << TD_info::cart_At_end[1] << " "
+                         << TD_info::cart_At_end[2] << " "
+                         << elecstate::H_TDDFT_pw::Et[0] << " "
+                         << elecstate::H_TDDFT_pw::Et[1] << " "
+                         << elecstate::H_TDDFT_pw::Et[2] << " "
+                         << PARAM.inp.td_occupation_threshold << "\n";
+            }
+        }
+    }
+
     ModuleIO::ctrl_output_td<TR>(ucell,
                                  this->chr.rho_save,
                                  this->chr.rhopw,

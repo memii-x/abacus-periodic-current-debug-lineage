@@ -7,6 +7,7 @@
 #include <cassert>
 #include <complex>
 #include <iostream>
+#include <vector>
 
 namespace module_rt
 {
@@ -18,27 +19,72 @@ void upsi(const Parallel_Orbitals* pv,
           const std::complex<double>* psi_k_laststep,
           std::complex<double>* psi_k,
           std::ofstream& ofs_running,
-          const int print_matrix)
+          const int print_matrix,
+          const std::vector<bool>* active_mask)
 {
-    ScalapackConnector::gemm('N',
-                             'N',
-                             nlocal,
-                             nband,
-                             nlocal,
-                             1.0,
-                             U_operator,
-                             1,
-                             1,
-                             pv->desc,
-                             psi_k_laststep,
-                             1,
-                             1,
-                             pv->desc_wfc,
-                             0.0,
-                             psi_k,
-                             1,
-                             1,
-                             pv->desc_wfc);
+    if (active_mask == nullptr)
+    {
+        ScalapackConnector::gemm('N',
+                                 'N',
+                                 nlocal,
+                                 nband,
+                                 nlocal,
+                                 1.0,
+                                 U_operator,
+                                 1,
+                                 1,
+                                 pv->desc,
+                                 psi_k_laststep,
+                                 1,
+                                 1,
+                                 pv->desc_wfc,
+                                 0.0,
+                                 psi_k,
+                                 1,
+                                 1,
+                                 pv->desc_wfc);
+    }
+    else
+    {
+        // Apply U only to contiguous runs of active global band columns.
+        // Inactive holes never enter the distributed GEMM and remain untouched.
+        int begin = 0;
+        while (begin < nband)
+        {
+            while (begin < nband && !(*active_mask)[begin])
+            {
+                ++begin;
+            }
+            int end = begin;
+            while (end < nband && (*active_mask)[end])
+            {
+                ++end;
+            }
+            if (begin < end)
+            {
+                ScalapackConnector::gemm('N',
+                                         'N',
+                                         nlocal,
+                                         end - begin,
+                                         nlocal,
+                                         1.0,
+                                         U_operator,
+                                         1,
+                                         1,
+                                         pv->desc,
+                                         psi_k_laststep,
+                                         1,
+                                         begin + 1,
+                                         pv->desc_wfc,
+                                         0.0,
+                                         psi_k,
+                                         1,
+                                         begin + 1,
+                                         pv->desc_wfc);
+            }
+            begin = end;
+        }
+    }
 
     if (print_matrix)
     {

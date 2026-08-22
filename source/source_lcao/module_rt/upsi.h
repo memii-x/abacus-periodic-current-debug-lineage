@@ -12,6 +12,7 @@
 #include "source_lcao/module_rt/kernels/cublasmp_context.h"
 
 #include <complex>
+#include <vector>
 
 namespace module_rt
 {
@@ -34,7 +35,8 @@ void upsi(const Parallel_Orbitals* pv,
           const std::complex<double>* psi_k_laststep,
           std::complex<double>* psi_k,
           std::ofstream& ofs_running,
-          const int print_matrix);
+          const int print_matrix,
+          const std::vector<bool>* active_mask = nullptr);
 
 void upsi_tensor(const Parallel_Orbitals* pv,
                  const int nband,

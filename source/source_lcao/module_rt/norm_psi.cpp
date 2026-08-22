@@ -44,6 +44,26 @@ int active_band_count(const ModuleBase::matrix& occupations,
     return active_bands;
 }
 
+std::vector<bool> active_band_mask(const ModuleBase::matrix& occupations,
+                                   const int ik,
+                                   const int total_bands,
+                                   const double occupation_threshold)
+{
+    if (ik < 0 || ik >= occupations.nr || total_bands <= 0
+        || total_bands > occupations.nc || occupation_threshold < 0.0)
+    {
+        throw std::invalid_argument("invalid occupation matrix dimensions");
+    }
+
+    std::vector<bool> mask(total_bands, false);
+    for (int iband = 0; iband < total_bands; ++iband)
+    {
+        mask[iband]
+            = std::abs(occupations(ik, iband)) > occupation_threshold;
+    }
+    return mask;
+}
+
 #ifdef __MPI
 
 inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
@@ -692,7 +712,8 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                      const std::complex<double>* Stmp,
                      std::complex<double>* psi_k,
                      std::ofstream& ofs_running,
-                     const int print_matrix)
+                     const int print_matrix,
+                     const std::vector<bool>* active_mask)
 {
     const auto time_start = std::chrono::steady_clock::now();
     assert(pv->nloc_wfc > 0 && pv->nloc > 0);
@@ -751,6 +772,49 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                              1,
                              1,
                              metric_descriptor.data());
+
+    // A non-contiguous occupation layout must not let a frozen, zero-weight
+    // column enter the occupied Loewdin transform. Embed the exact active
+    // metric in a block-diagonal matrix with an identity block on inactive
+    // columns. The resulting transform changes active columns only and leaves
+    // every inactive hole bit-for-bit untouched after it is applied.
+    if (active_mask != nullptr)
+    {
+        if (active_mask->size() < static_cast<std::size_t>(nband))
+        {
+            ModuleBase::WARNING_QUIT("module_rt::norm_psi",
+                                     "active-band mask is smaller than the propagated band span");
+        }
+        for (int local_col = 0; local_col < metric_local_cols; ++local_col)
+        {
+            const int global_col = globalIndex(local_col,
+                                               metric_descriptor[5],
+                                               pv->dim1,
+                                               pv->get_coord_col());
+            if (global_col >= nband)
+            {
+                continue;
+            }
+            for (int local_row = 0; local_row < metric_local_rows; ++local_row)
+            {
+                const int global_row = globalIndex(local_row,
+                                                   metric_descriptor[4],
+                                                   pv->dim0,
+                                                   pv->get_coord_row());
+                if (global_row >= nband)
+                {
+                    continue;
+                }
+                if (!(*active_mask)[global_row] || !(*active_mask)[global_col])
+                {
+                    Cij[local_col * metric_leading_dimension + local_row]
+                        = (global_row == global_col)
+                              ? std::complex<double>(1.0, 0.0)
+                              : std::complex<double>(0.0, 0.0);
+                }
+            }
+        }
+    }
 
     if (print_matrix)
     {

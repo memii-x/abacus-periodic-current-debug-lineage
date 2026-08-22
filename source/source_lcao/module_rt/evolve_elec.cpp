@@ -8,6 +8,8 @@
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/module_rt/td_info.h"
 
+#include <algorithm>
+
 namespace module_rt
 {
 template <typename Device>
@@ -63,12 +65,25 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 
     for (int ik = 0; ik < nks; ik++)
     {
+        const std::vector<bool> active_mask
+            = active_band_mask(occupations, ik, nband, occupation_threshold);
         const int active_bands
             = active_band_count(occupations, ik, nband, occupation_threshold);
         if (active_bands <= 0)
         {
             ModuleBase::WARNING_QUIT("Evolve_elec::solve_psi",
                                      "no occupied band is available for RT propagation");
+        }
+        const int active_count
+            = static_cast<int>(std::count(active_mask.begin(),
+                                          active_mask.end(),
+                                          true));
+        const bool noncontiguous_active_layout = active_count != active_bands;
+        if (use_tensor && noncontiguous_active_layout)
+        {
+            ModuleBase::WARNING_QUIT(
+                "Evolve_elec::solve_psi",
+                "non-contiguous active-band masks are not implemented for tensor propagation");
         }
         phm->updateHk(ik);
 
@@ -131,7 +146,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                        propagator,
                        ofs_running,
                        print_matrix,
-                       (PARAM.inp.td_stype == 2 ? &end_fold_args : nullptr));
+                       (PARAM.inp.td_stype == 2 ? &end_fold_args : nullptr),
+                       &active_mask);
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }

@@ -99,6 +99,11 @@ extern "C"
 		const int *M, const int *N, 
 		std::complex<double> *A, const int *IA, const int *JA, const int *DESCA,
 		int *ipiv,  int *info);
+	void pzgetrs_(
+		const char* trans, const int* n, const int* nrhs,
+		const std::complex<double>* A, const int* ia, const int* ja, const int* desca,
+		const int* ipiv, std::complex<double>* B, const int* ib, const int* jb,
+		const int* descb, int* info);
 	
 	void pzgesv_(
 			const int *n, const int *nrhs,
@@ -441,13 +446,23 @@ public:
 		pdsymm_(&side, &uplo, &m, &n, &alpha, a, &isrc, &isrc, desc, b, &isrc, &isrc, desc, &beta, c, &isrc, &isrc, desc);
 	}
 
-    static inline
+	static inline
 	void getrf(
 		const int M, const int N, 
 		std::complex<double> *A, const int IA, const int JA, const int *DESCA,
 		int *ipiv,  int *info) //fix a bug: info is output and we must use int*
 	{
 		pzgetrf_(&M, &N, A, &IA, &JA, DESCA, ipiv, info);
+	}
+
+	static inline
+	void getrs(
+		const char trans, const int n, const int nrhs,
+		const std::complex<double>* A, const int ia, const int ja, const int* desca,
+		const int* ipiv, std::complex<double>* B, const int ib, const int jb,
+		const int* descb, int* info)
+	{
+		pzgetrs_(&trans, &n, &nrhs, A, &ia, &ja, desca, ipiv, B, &ib, &jb, descb, info);
 	}
 
 	static inline

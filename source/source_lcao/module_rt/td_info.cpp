@@ -80,8 +80,8 @@ void TD_info::output_cart_At(const std::string& out_dir)
         if (istep == estep_shift)
         {
             ofs.open(out_file.c_str(), std::ofstream::out);
-            ofs << std::left << std::setw(8) << "#istep" << std::setw(15) << "A_x" << std::setw(15) << "A_y"
-                << std::setw(15) << "A_z" << std::endl;
+            ofs << std::left << std::setw(8) << "#istep" << std::setw(25) << "A_mid_x" << std::setw(25) << "A_mid_y"
+                << std::setw(25) << "A_mid_z" << std::endl;
         }
         else
         {
@@ -89,10 +89,35 @@ void TD_info::output_cart_At(const std::string& out_dir)
         }
         // output the vector potential
         ofs << std::left << std::setw(8) << istep;
-        // divide by 2.0 to get the atomic unit
+        // cart_At is the propagation midpoint vector potential in atomic units.
         for (int i = 0; i < 3; i++)
         {
-            ofs << std::scientific << std::setprecision(4) << std::setw(15) << cart_At[i];
+            ofs << std::scientific << std::setprecision(16) << std::setw(25) << cart_At[i];
+        }
+        ofs << std::endl;
+        ofs.close();
+
+        // Keep At.dat backward compatible as the midpoint record and provide
+        // an explicit, full-precision endpoint record for post-propagation
+        // observables and same-frame projections.
+        out_file = out_dir + "At_endpoint.dat";
+        if (istep == estep_shift)
+        {
+            ofs.open(out_file.c_str(), std::ofstream::out);
+            ofs << std::left << std::setw(8) << "#istep"
+                << std::setw(25) << "A_end_x"
+                << std::setw(25) << "A_end_y"
+                << std::setw(25) << "A_end_z" << std::endl;
+        }
+        else
+        {
+            ofs.open(out_file.c_str(), std::ofstream::app);
+        }
+        ofs << std::left << std::setw(8) << istep;
+        for (int i = 0; i < 3; ++i)
+        {
+            ofs << std::scientific << std::setprecision(16)
+                << std::setw(25) << cart_At_end[i];
         }
         ofs << std::endl;
         ofs.close();

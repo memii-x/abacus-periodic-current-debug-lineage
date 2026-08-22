@@ -68,3 +68,55 @@ TEST(UpsiTest, testUpsi2)
     delete[] psi_k;
     delete[] psi_k_laststep;
 }
+
+TEST(UpsiTest, NonContiguousMaskSkipsInteriorEmptyBand)
+{
+    const int nband = 3;
+    const int nlocal = 4;
+    const bool print_matrix = false;
+    Parallel_Orbitals* pv = new Parallel_Orbitals();
+    pv->nloc = nlocal * nlocal;
+    pv->ncol = nlocal;
+    pv->ncol_bands = nband;
+
+    int info;
+    int mb = 1;
+    int nb = 1;
+    int irsrc = 0;
+    int icsrc = 0;
+    int lld = numroc_(&nlocal, &mb, &myprow, &irsrc, &nprow);
+    descinit_(pv->desc, &nlocal, &nlocal, &mb, &nb, &irsrc, &icsrc, &ictxt, &lld, &info);
+    descinit_(pv->desc_wfc, &nlocal, &nband, &mb, &nb, &irsrc, &icsrc, &ictxt, &lld, &info);
+
+    std::vector<std::complex<double>> propagator(nlocal * nlocal, {1.0, 0.0});
+    std::vector<std::complex<double>> previous(nlocal * nband);
+    std::vector<std::complex<double>> current(nlocal * nband, {99.0, -7.0});
+    for (int iband = 0; iband < nband; ++iband)
+    {
+        for (int i = 0; i < nlocal; ++i)
+        {
+            previous[iband * nlocal + i]
+                = std::complex<double>(iband + 1.0, 0.0);
+        }
+    }
+    const std::vector<bool> active_mask = {true, false, true};
+
+    module_rt::upsi(pv,
+                    nband,
+                    nlocal,
+                    propagator.data(),
+                    previous.data(),
+                    current.data(),
+                    GlobalV::ofs_running,
+                    print_matrix,
+                    &active_mask);
+
+    for (int i = 0; i < nlocal; ++i)
+    {
+        EXPECT_EQ(current[nlocal + i], std::complex<double>(99.0, -7.0));
+        EXPECT_NEAR(current[i].real(), 4.0, doublethreshold);
+        EXPECT_NEAR(current[2 * nlocal + i].real(), 12.0, doublethreshold);
+    }
+
+    delete pv;
+}

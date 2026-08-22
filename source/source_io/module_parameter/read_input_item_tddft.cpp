@@ -91,9 +91,9 @@ void ReadInput::item_rt_tddft()
         item.annotation = "occupation threshold for active RT bands";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
         item.type = "Real";
-        item.description = R"(Sets the occupation threshold used to select the active leading band subspace for occupied-only RT-TDDFT propagation and Lowdin orthonormalization.
+        item.description = R"(Sets the occupation threshold used to select the exact per-band active mask for occupied-only RT-TDDFT propagation and Lowdin orthonormalization.
 A band is active only when the absolute value of its occupation is strictly greater than td_occupation_threshold.
-The active subspace remains the prefix ending at the highest active band.)";
+Inactive holes inside the occupied-band range remain frozen and are excluded from the Lowdin metric.)";
         item.default_value = "0.001";
         item.unit = "";
         item.availability = "LCAO RT-TDDFT with occupied-only propagation";
@@ -104,6 +104,73 @@ The active subspace remains the prefix ending at the highest active band.)";
             }
         };
         read_sync_double(input.td_occupation_threshold);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_td_projection_data");
+        item.annotation = "output data for same-A occupied-subspace projection";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Boolean";
+        item.description = R"(Outputs one complete zero-field H(R)/S(R) reference at electronic step 0 and binary TD endpoint wave-function snapshots selected by out_td_projection_start, out_td_projection_end, and out_td_projection_freq. The snapshot metadata contain the full-precision endpoint vector potential.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.availability = "LCAO RT-TDDFT";
+        read_sync_bool(input.out_td_projection_data);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_td_projection_freq");
+        item.annotation = "electronic-step interval for TD projection snapshots";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Integer";
+        item.description = "Writes a TD projection snapshot every this many electronic steps inside the selected window.";
+        item.default_value = "1";
+        item.unit = "";
+        item.availability = "LCAO RT-TDDFT";
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.input.out_td_projection_freq <= 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_td_projection_freq must be positive");
+            }
+        };
+        read_sync_int(input.out_td_projection_freq);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_td_projection_start");
+        item.annotation = "first electronic step for TD projection snapshots";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Integer";
+        item.description = "First electronic step included in TD projection snapshot output.";
+        item.default_value = "0";
+        item.unit = "";
+        item.availability = "LCAO RT-TDDFT";
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.input.out_td_projection_start < 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_td_projection_start must be non-negative");
+            }
+        };
+        read_sync_int(input.out_td_projection_start);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_td_projection_end");
+        item.annotation = "last electronic step for TD projection snapshots";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Integer";
+        item.description = "Last electronic step included in TD projection snapshot output; a negative value means no upper bound.";
+        item.default_value = "-1";
+        item.unit = "";
+        item.availability = "LCAO RT-TDDFT";
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.input.out_td_projection_end >= 0
+                && para.input.out_td_projection_end < para.input.out_td_projection_start)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_td_projection_end precedes out_td_projection_start");
+            }
+        };
+        read_sync_int(input.out_td_projection_end);
         this->add_item(item);
     }
     {

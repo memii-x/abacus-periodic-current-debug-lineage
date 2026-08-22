@@ -3,6 +3,7 @@
 
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include <complex>
+#include <vector>
 
 namespace module_rt
 {
@@ -26,7 +27,8 @@ void solve_propagation(const Parallel_Orbitals* pv,
                         const std::complex<double>* Stmp,
                         const std::complex<double>* Htmp,
                         const std::complex<double>* psi_k_laststep,
-                        std::complex<double>* psi_k);
+                        std::complex<double>* psi_k,
+                        const std::vector<bool>* active_mask = nullptr);
 
 /**
  * @brief solve propagation equation A@c(t+dt) = B@c(t) with moving spatial gauge P_k
@@ -41,7 +43,8 @@ void solve_propagation(const Parallel_Orbitals* pv,
                        const std::complex<double>* Htmp,
                        const std::complex<double>* P_k,
                        const std::complex<double>* psi_k_laststep,
-                       std::complex<double>* psi_k);
+                       std::complex<double>* psi_k,
+                       const std::vector<bool>* active_mask = nullptr);
 #endif
 } // namespace module_rt
 

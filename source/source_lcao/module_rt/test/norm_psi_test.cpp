@@ -139,6 +139,15 @@ TEST(NormPsiTest, ActiveBandCountUsesStrictThresholdAndHighestActivePrefix)
     EXPECT_EQ(module_rt::active_band_count(occupations, 2, 5, threshold), 1);
     // The inactive hole at band 1 is retained because band 2 is active.
     EXPECT_EQ(module_rt::active_band_count(occupations, 3, 5, threshold), 3);
+
+    const std::vector<bool> mask
+        = module_rt::active_band_mask(occupations, 3, 5, threshold);
+    ASSERT_EQ(mask.size(), 5);
+    EXPECT_TRUE(mask[0]);
+    EXPECT_FALSE(mask[1]);
+    EXPECT_TRUE(mask[2]);
+    EXPECT_FALSE(mask[3]);
+    EXPECT_FALSE(mask[4]);
 }
 
 TEST(NormPsiTest, ActiveSubspaceLeavesEmptyColumnUnchanged)
@@ -237,6 +246,69 @@ TEST(NormPsiTest, ActiveSubspaceLeavesEmptyColumnUnchanged)
     {
         EXPECT_EQ(psi[8 + i], empty_before[i]);
     }
+}
+
+TEST(NormPsiTest, NonContiguousMaskLeavesInteriorHoleUnchanged)
+{
+    const int bands = 3;
+    const int nlocal = 3;
+    Parallel_Orbitals pv;
+    pv.nloc = nlocal * nlocal;
+    pv.nloc_wfc = nlocal * bands;
+    pv.ncol = nlocal;
+    pv.nrow = nlocal;
+    pv.ncol_bands = bands;
+    pv.dim0 = 1;
+    pv.dim1 = 1;
+    pv.nb = 1;
+    pv.blacs_ctxt = 0;
+    pv.set_coord(0, 0);
+
+    int info = 0;
+    const int block_size = 1;
+    const int source = 0;
+    const int lld = nlocal;
+    descinit_(pv.desc, &nlocal, &nlocal, &block_size, &block_size,
+              &source, &source, &ictxt, &lld, &info);
+    descinit_(pv.desc_wfc, &nlocal, &bands, &block_size, &block_size,
+              &source, &source, &ictxt, &lld, &info);
+    descinit_(pv.desc_Eij, &bands, &bands, &block_size, &block_size,
+              &source, &source, &ictxt, &lld, &info);
+
+    std::vector<std::complex<double>> overlap(nlocal * nlocal, {0.0, 0.0});
+    for (int i = 0; i < nlocal; ++i)
+    {
+        overlap[i * nlocal + i] = 1.0;
+    }
+    std::vector<std::complex<double>> psi = {
+        1.0, 0.2, 0.0,
+        {0.4, 0.1}, {-0.2, 0.3}, {0.7, -0.1},
+        0.3, 0.0, 1.0};
+    const std::vector<std::complex<double>> hole_before(psi.begin() + 3,
+                                                        psi.begin() + 6);
+    const std::vector<bool> mask = {true, false, true};
+
+    const module_rt::LowdinStats stats
+        = module_rt::norm_psi(&pv, bands, nlocal, overlap.data(), psi.data(),
+                              GlobalV::ofs_running, false, &mask);
+
+    EXPECT_TRUE(stats.valid);
+    for (int i = 0; i < nlocal; ++i)
+    {
+        EXPECT_EQ(psi[3 + i], hole_before[i]);
+    }
+    std::complex<double> norm0 = 0.0;
+    std::complex<double> norm2 = 0.0;
+    std::complex<double> overlap02 = 0.0;
+    for (int i = 0; i < nlocal; ++i)
+    {
+        norm0 += std::conj(psi[i]) * psi[i];
+        norm2 += std::conj(psi[6 + i]) * psi[6 + i];
+        overlap02 += std::conj(psi[i]) * psi[6 + i];
+    }
+    EXPECT_NEAR(norm0.real(), 1.0, doublethreshold);
+    EXPECT_NEAR(norm2.real(), 1.0, doublethreshold);
+    EXPECT_NEAR(std::abs(overlap02), 0.0, doublethreshold);
 }
 
 TEST(NormPsiTest, DistributedActiveSubspaceUsesWorldGrid)

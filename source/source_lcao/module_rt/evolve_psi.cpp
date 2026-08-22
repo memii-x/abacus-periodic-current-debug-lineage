@@ -21,6 +21,21 @@
 
 namespace module_rt
 {
+#ifdef __MPI
+namespace
+{
+int global_band_index(const int local_index,
+                      const int block_size,
+                      const int process_count,
+                      const int process_index)
+{
+    const int block = local_index / block_size;
+    return (block * process_count + process_index) * block_size
+           + local_index % block_size;
+}
+} // namespace
+#endif
+
 void evolve_psi(const int nband,
                 const int nlocal,
                 const Parallel_Orbitals* pv,
@@ -35,7 +50,8 @@ void evolve_psi(const int nband,
                 int propagator,
                 std::ofstream& ofs_running,
                 const int print_matrix,
-                const EndFoldArgs* end_fold)
+                const EndFoldArgs* end_fold,
+                const std::vector<bool>* active_mask)
 {
     ModuleBase::TITLE("module_rt", "evolve_psi");
     time_t time_start = time(nullptr);
@@ -87,7 +103,15 @@ void evolve_psi(const int nband,
         /// @brief apply U_operator to the wave function of the previous step for new wave function
         /// @input U_operator, psi_k_laststep, print_matrix
         /// @output psi_k
-        upsi(pv, nband, nlocal, U_operator, psi_k_laststep, psi_k, ofs_running, print_matrix);
+        upsi(pv,
+             nband,
+             nlocal,
+             U_operator,
+             psi_k_laststep,
+             psi_k,
+             ofs_running,
+             print_matrix,
+             active_mask);
     }
     else
     {
@@ -96,11 +120,53 @@ void evolve_psi(const int nband,
         /// @output psi_k
         if (use_td_moving_gauge)
         {
-            solve_propagation(pv, nband, nlocal, PARAM.inp.td_dt, Stmp, Htmp, P_k, psi_k_laststep, psi_k);
+            solve_propagation(
+                pv, nband, nlocal, PARAM.inp.td_dt, Stmp, Htmp, P_k, psi_k_laststep, psi_k, active_mask);
         }
         else
         {
-        solve_propagation(pv, nband, nlocal, PARAM.inp.td_dt, Stmp, Htmp, psi_k_laststep, psi_k);
+            solve_propagation(
+                pv, nband, nlocal, PARAM.inp.td_dt, Stmp, Htmp, psi_k_laststep, psi_k, active_mask);
+        }
+    }
+
+    // The propagation kernels operated only on active column ranges. Copy
+    // inactive holes from the preceding step to make their frozen state
+    // explicit, then exclude them from the Loewdin metric below.
+    std::vector<double> inactive_energies;
+    if (active_mask != nullptr)
+    {
+        if (active_mask->size() < static_cast<std::size_t>(nband))
+        {
+            ModuleBase::WARNING_QUIT("module_rt::evolve_psi",
+                                     "active-band mask is smaller than the propagated band span");
+        }
+        inactive_energies.assign(nband, 0.0);
+        for (int iband = 0; iband < nband; ++iband)
+        {
+            if (!(*active_mask)[iband])
+            {
+                inactive_energies[iband] = ekb[iband];
+            }
+        }
+        const int local_band_columns = pv->ncol_bands;
+        const int local_basis_rows = pv->desc_wfc[8];
+        for (int local_col = 0; local_col < local_band_columns; ++local_col)
+        {
+            const int global_band
+                = global_band_index(local_col,
+                                    pv->desc_wfc[5],
+                                    pv->dim1,
+                                    pv->get_coord_col());
+            if (global_band >= nband || (*active_mask)[global_band])
+            {
+                continue;
+            }
+            BlasConnector::copy(local_basis_rows,
+                                psi_k_laststep + local_col * local_basis_rows,
+                                1,
+                                psi_k + local_col * local_basis_rows,
+                                1);
         }
     }
 
@@ -145,7 +211,8 @@ void evolve_psi(const int nband,
              endpoint_s,
              psi_k,
              ofs_running,
-             print_matrix);
+             print_matrix,
+             active_mask);
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
@@ -153,6 +220,16 @@ void evolve_psi(const int nband,
     /// @input H(A(t+dt)), psi_k
     /// @output ekb
     compute_ekb(pv, nband, nlocal, endpoint_h, psi_k, ekb, ofs_running);
+    if (active_mask != nullptr)
+    {
+        for (int iband = 0; iband < nband; ++iband)
+        {
+            if (!(*active_mask)[iband])
+            {
+                ekb[iband] = inactive_energies[iband];
+            }
+        }
+    }
 
     delete[] Stmp;
     delete[] Htmp;

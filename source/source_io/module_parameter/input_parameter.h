@@ -308,6 +308,10 @@ struct Input_para
     int td_edm = 0;                ///< 0: new edm method   1: old edm method
     int propagator = 0;            ///< method of propagator
     double td_occupation_threshold = 1.0e-3; ///< minimum active RT occupation
+    bool out_td_projection_data = false; ///< output ground reference and TD endpoint snapshots
+    int out_td_projection_freq = 1; ///< electronic-step interval for projection snapshots
+    int out_td_projection_start = 0; ///< first electronic step for projection snapshots
+    int out_td_projection_end = -1; ///< last electronic step; negative means no upper bound
     int td_stype = 0;              ///< type of space domain  0 : length gauge  1: velocity gauge
     std::string td_ttype = "0";    ///< type of time domain
     ///<  0  Gauss type function.

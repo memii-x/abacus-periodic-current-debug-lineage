@@ -30,6 +30,18 @@ int active_band_count(const ModuleBase::matrix& occupations,
                       const int total_bands,
                       const double occupation_threshold);
 
+/**
+ * @brief Return the exact per-band active mask used by RT propagation.
+ *
+ * Unlike active_band_count(), this preserves non-contiguous occupation
+ * layouts. A band is active iff abs(occupation) is strictly greater than the
+ * threshold.
+ */
+std::vector<bool> active_band_mask(const ModuleBase::matrix& occupations,
+                                   const int ik,
+                                   const int total_bands,
+                                   const double occupation_threshold);
+
 #ifdef __MPI
 struct PsiMetric
 {
@@ -111,7 +123,8 @@ LowdinStats norm_psi(const Parallel_Orbitals* pv,
                      const std::complex<double>* Stmp,
                      std::complex<double>* psi_k,
                      std::ofstream& ofs_running,
-                     const int print_matrix);
+                     const int print_matrix,
+                     const std::vector<bool>* active_mask = nullptr);
 
 void norm_psi_tensor(const Parallel_Orbitals* pv,
                      const int nband,
