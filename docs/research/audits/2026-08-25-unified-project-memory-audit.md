@@ -133,4 +133,4 @@
 - `RUNS.tsv` 全部为 14 字段，run key 无重复；claim、idea、test-family 与归档 delta ID 无重复。
 - canonical Markdown 表列数一致；本轮新增/修改文档的相对链接均存在。
 - learning 公式通过 `$`/`\(`/`\)` delimiter 平衡检查，并经 Pandoc 实际渲染为 inline math（4/3/9 个公式）。
-- `git diff --check` 通过；最终 commit/push/SHA 核对结果在提交后补入本节。
+- `git diff --check` 通过；最终 commit/push/SHA 核对结果由本次任务交付报告给出。
