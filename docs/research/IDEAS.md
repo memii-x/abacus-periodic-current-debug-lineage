@@ -14,11 +14,15 @@
 | I-010 | hypothesis | HFX current2 cell mapping A/B | 需构造仅改变映射/相位次序的最小受控测试。 |
 | I-011 | deferred | beta7 移植 Endpoint-A | 先由 Endpoint-A-only 控制和 endpoint-H/S 结果判断价值。 |
 | I-012 | completed-run | Endpoint-A-only 吸收谱控制 | Runs 47736/47737 完成，尚未定量后处理。 |
-| I-013 | completed-code | 双精度并行 TD restart checkpoint/read | final commit `439aaccc...`；短 smoke 通过，长时 A/B 48368/48370-72 进行中。 |
+| I-013 | completed-diagnostic | 双精度并行 TD restart checkpoint/read | final commit `439aaccc...`；短 smoke 和长时 A/B 48368/48371-72 已完成；仅改善极小横向噪声，未消除主接缝。 |
 | I-014 | active | full `norm_psi/evolve_psi` 分配归因 | isolated PZHEEVD 11M稳定；100k full-norm replay稳定，下一步做成本受控长 replay/阶段 RSS。 |
-| I-015 | active | WS₂ 分阶段频率扫描：先 `+E` 定峰，再在峰及肩点补 `-E` | 避免为每个频点成倍提交；最终电导率仍必须用 phase-balanced `±E`。 |
+| I-015 | active | WS₂ 分阶段频率扫描：先 `+E` 定峰，再在峰及肩点补 `-E` | 正场 48330–34 已定位 2.80–2.84 eV；2.80 eV 负场 48422 与 `.01 fs` 正场 48423 已完成，待统一后处理。 |
 | I-016 | planned | fresh same-version `.05/.025/.0125 fs` 平滑窗口时间阶验证 | 旧 dt 家族有 metric 时间层缺陷，不作为正式二阶验收；`.10 fs` 仅在门槛通过后短筛选。 |
 | I-017 | candidate | 等占据块的 occupation-aware Cholesky-QR2 | 等占据时与 symmetric Löwdin 密度等价；分数占据必须分块或保持 occupation-aware。 |
 | I-018 | candidate | 一步 predictor + residual gate 减少每步 SCF 修正 | AlP 基线已约2次迭代/步；需报告一步接受率及 J/P 误差，不能只放宽阈值。 |
 | I-019 | retracted | 5.2M isolated PZHEEVD replay 已超过 AlP 失败阈值并排除 eigensolver | 调用数曾少算 SCF迭代×k点；11M corrected test 才真正跨过约10M阈值并稳定。 |
 | I-020 | completed-diagnostic | PZHEEVD workspace 长度取 communicator-wide maxima | synthetic non-diagonal 4×8 A/B 消除 PDLASRT错误/挂起；是通用正确性修复，但未证明是 AlP OOM 唯一原因。 |
+| I-021 | active | HSE predictor history 先按各自 `A_source` 去相位到 ordinary `P0`，再在共同 frame 混合并以 `A_mid` 折叠 Fock | endpoint-only partial patch 显示一阶缺陷；简单 reset mixer 导致 SCF 失稳，必须保留并运输 predictor。 |
+| I-022 | planned | corrected-A 谱系保存/恢复完整传播状态 | 从 fresh 初态运行，并在 checkpoint 后保留短 uninterrupted overlap；只增加文本小数位已无高诊断价值。 |
+| I-023 | planned | HfO₂ Born 电荷低幅 `±E` 中心差分 | 现有 erf 全程割线稳定但极端尾部不可分辨；以零场漂移、偶残差和跨幅一致性确定噪声下限。 |
+| I-024 | active | hard-event Hamiltonian 双侧 `H_q^- / H_q^+` cache 与 restart side 语义 | 单 cache 会把有限跳变涂抹成一个 `dt` 的过渡；平滑窗口严格用 `t<t_cut`，事件本身尚未放行。 |

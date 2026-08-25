@@ -16,6 +16,13 @@
 - restart 精度误差与关场事件是不同问题：即时小 jump 优先查序列化，随后强高频优先查 finite-field hard switch，必须用 same-field 与 hard/smooth switch 分离。
 - symmetric Löwdin 与 Cholesky repair 在等占据子空间只差右酉规范；不等占据时直接替换会改变密度，必须 occupation-aware 分块。
 - TDDFT INPUT preflight 必须显式核对物理场时长与 `td_tend*td_dt`；分析突然关场的数据时，平滑时间阶窗口必须严格停在 event 之前。
+- sHG/HSE 的输入 density frame 与输出 operator frame 是两次不同变换：每份左/右端点密度必须先按自己的 `A_left/A_end` 回到 ordinary `P0`，mixer history 也只能在共同 frame 中保留；用于中点传播的 Fock 再按 `A_mid` 折叠。
+- hard event 需要区分同一事件点的左右极限。单一 `H_q` cache 会把有限跳变等效涂抹成宽度一个 `dt` 的线性过渡，并引入约 `DeltaE*dt/2` 的一次性面积误差；事件前分析必须严格用 `t<t_cut`。
+- 从 `ΔF/ΔE` 提取 Born 电荷时，极端近零场和平台区都会因 `ΔE` 过小而放大力噪声；高 `R²` 不能弥补不可分辨的信号，优先用可分辨 `±E` 中心差分和零点到平台割线交叉核对。
+- beta7 `td_ttype=3` Heaviside 在 `q<t0` 为 amp、到 `t0` 关断；短 DC 标定若要运行窗内保持恒场，关断点必须放到窗外，且硬启动后的首点不宜直接进入平台导数估计。
+- RT Studio 的 `anchor_time_fs` 是自动场排程约束：它与 `first_alpha_low` 一起反解首个 `td_error_t0`，自身不写入 ABACUS INPUT，也不改变 `k` 决定的上升宽度。
+- corrected-erf 的理想全线 `|FT(dE/dt)|/amp` 为 Gaussian；有限因果窗在高能端可出现由起点非零导数造成的谱底，不能把该 floor 解释为材料带宽。
+- 远端分支 tip 可以继续前进；正式运行身份必须锁定完整 commit。2026-08-25 核验时 `integration/beta7-insulator-stable-20260813` 已从运行基线 `d862dd866...` 前进到其直接子提交 `8c887b6f6...`。
 
 ## 可复用资产
 
@@ -30,3 +37,8 @@
 - `analysis/rt_tddft_error_research_20260813/`
 - `analysis/rt_tddft_time_discretization_20260813/`
 - `analysis/alp_full_norm_replay_20260812/`
+- `analysis/rt_tddft_time_discretization_20260813/shg_same_time_frame_audit.md`
+- `analysis/mos2_beta7_dt010_dt020_25fs_20260813/`
+- `analysis/force_born_20260815/live/`
+- `analysis/alp_dual_restart_precision_20260815/`
+- `results/ws2_frequency_scan_r2_20260815/`

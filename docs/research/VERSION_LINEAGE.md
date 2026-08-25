@@ -1,6 +1,6 @@
 # 科学源码谱系
 
-本表的“远端”在 2026-08-08 通过 `git ls-remote --heads origin` 实时核对。未列出的短 SHA 不应据此推断为正式版本。
+本表的新增 beta7 stable 相关“远端”在 2026-08-25 通过 GitHub SSH 443 `git ls-remote` 实时核对；旧条目保留其原核验边界。未列出的短 SHA 不应据此推断为正式版本。
 
 | 版本 | 父线/用途 | 完整 commit | GitHub 分支 | 正式使用边界 |
 |---|---|---|---|---|
@@ -18,8 +18,14 @@
 | midpoint observable control | current1 DMR 中点相位 | `71b6606ab466c5ddf7f5c20badca85321d6f6fd9` | `codex/beta7-current1-midpoint-observable-ab-20260804` | 独立对照，未并入 endpoint-H/S |
 | distributed Lowdin metric capture | PZHEEVD前真实metric诊断 | `41d110bfe4e430e7e8c87df514cd71b2bf584a8d` | `diagnostic/lowdin-metric-capture-20260811` | 探索性 capture/replay；不直接产生科学结论 |
 | full norm input capture | `norm_psi`完整输入与descriptor诊断 | `cd658254007dd9277d01b1b5d021ec190cdf6451` | `diagnostic/full-norm-input-capture-20260812` | 探索性；binary `bb3783...350601` |
-| dual-precision restart | 同一内存态输出8位与max_digits10两分支 | `439aaccc15e996841a8a93c661ff5c80fc3823e9` | `feature/tddft-dual-precision-restart` | smoke正式完成；长时A/B进行中；binary `4ce004...9715a` |
+| dual-precision restart | 同一内存态输出8位与max_digits10两分支 | `439aaccc15e996841a8a93c661ff5c80fc3823e9` | `feature/tddft-dual-precision-restart` | smoke与48368/48371/48372长时A/B完成；只改善横向噪声；binary `4ce004...9715a` |
+| beta7 occupation threshold | 绝缘体 active-band 单一阈值，默认 `1e-3` | `f48b69bc8f25457a08cb8a39a6709dcf4eee5700` | `feature/beta7-occupation-threshold-20260813` | 组件分支；2026-08-25远端SHA已核对 |
+| beta7 Lowdin global workspace | 三个 PZHEEVD workspace communicator max | `1d8c765fb70643e54075593e0bd76caac83da529` | `fix/beta7-lowdin-global-workspace-20260813` | 组件分支；4×8/N=35回归通过；不单独解释OOM |
+| beta7 generated-A arrival layer | 生成场积分到达区间与 endpoint A | `3c458d7bfb29c0c3d68753c7b407a3a5749cad5d` | `fix/beta7-field-time-layer-20260813` | 组件分支；未实现 hard-event 双侧 H cache |
+| beta7 diagnostics cleanup | 删除实验 current/metric/Lowdin 额外输出 | `f1f899e60cbb5bc1a9527d6dc562494a80171108` | `cleanup/beta7-remove-extra-diagnostics-20260813` | 组件分支；2026-08-25远端SHA已核对 |
+| beta7 insulator stable run baseline | occupied-only + exact midpoint sHG + endpoint H/S + threshold/workspace/A layer/cleanup | `d862dd86693234f7e3bbf51e2961cbaa44702fb3` | `integration/beta7-insulator-stable-20260813` | 125 Job 48419及力审计基线；binary `96373b...22f9e`；远端分支现已前进到直接子提交 `8c887b6f...` |
+| beta7 no-A-time-layer control | 只回退 generated-A endpoint 改动 | `5c90d5047f0409447c09382cc6dafb2a75f675e5` | `experiment/beta7-insulator-no-a-time-layer-20260813` | 本地同场 A/B 控制；binary `3d5bba...f4362` |
 
-2026-08-13 审计时 GitHub 标准 SSH 22 端口在 VPN fake-IP `198.18.0.12` 的 banner 阶段超时；改用官方 SSH 443 端口后认证成功，并重新 `ls-remote` 核对账本远端基线。该结果只证明 443 通道可用，不改变表内各科学版本原有的核验日期和边界。
+2026-08-25 审计时 GitHub 标准 SSH 22 端口仍在 VPN fake-IP banner 阶段超时；显式使用项目 GitHub identity 的官方 SSH 443 端口后认证成功。该结果只证明 443 通道可用，不改变表内各科学版本原有的核验日期和边界。
 
 正式科学版本仍须同时记录二进制 SHA-256、编译环境和 INPUT SHA-256；Git commit 单独不足以定义一个 Run。

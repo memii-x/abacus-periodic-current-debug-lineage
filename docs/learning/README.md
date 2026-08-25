@@ -9,7 +9,7 @@
 2. [时间离散、传播子与离散误差](02-time-discretization.md)；
 3. [占据子空间、正交化与规范自由度](03-occupied-subspace.md)；
 4. [电流、极化、吸收谱与 shift current](04-observables.md)；
-5. HFX、规范相位与周期体系（待稳定材料）；
+5. [HFX、规范相位与周期体系](05-hfx-gauge-frames.md)；
 6. [MPI、分布式线性代数与延迟 OOM](06-mpi-and-oom.md)；
 7. [科学测试、对照实验与证据等级](07-scientific-evidence.md)；
 8. [HPC 运行、版本身份与可复现性](08-reproducibility.md)。
