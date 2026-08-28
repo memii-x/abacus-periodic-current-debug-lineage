@@ -15,5 +15,7 @@
 11. **修复 HSE/LibRI density 与 HFX history frame。** 已确认 direct input phase 和 mixer history 两层缺陷；正式补丁须在 ordinary `P0` frame 保留 predictor，并通过 constant-A、线性 ramp、短频点和长窗 density/HFX observables。
 12. **闭合 HfO₂ 严格零场 Born 电荷。** 48419 只支持全程近线性与稳定平台割线；极端小场局部斜率不可分辨。需同一初态的可分辨 `±E` 中心差分、零场漂移和偶残差。
 13. **实现 hard-event 双侧 Hamiltonian cache。** 现有单 `H_q` cache 不能同时表示到达区间的 `H_q^-` 与离开区间的 `H_q^+`；修复前硬切换端点及 restart side 保持 open。
+14. **闭合 MoS₂ excitation projection。** Jobs 48784–48790 的电流、Berry 极化和力已线性，但 `1e3 V/m` 投影 excess 低于零场 leakage；48790 又因 `c=1e-3` 不是历史 conservative-cutoff slow reference。需按 I-025 补一个可分辨受控族。
+15. **约束迁移 `abacus zstar` 资产身份。** 根目录导入快照无顶层 `.git`，只完成路径/大小迁移核验；其中源码、输入或结果若要进入正式结论，必须单独恢复 Git、哈希和运行 provenance。
 
 任何新结论若命中上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`。

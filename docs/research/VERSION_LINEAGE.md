@@ -1,6 +1,6 @@
 # 科学源码谱系
 
-本表的新增 beta7 stable 相关“远端”在 2026-08-25 通过 GitHub SSH 443 `git ls-remote` 实时核对；旧条目保留其原核验边界。未列出的短 SHA 不应据此推断为正式版本。
+本表的新增 beta7 stable 相关“远端”在 2026-08-25 通过 GitHub SSH 443 `git ls-remote` 实时核对；TD projection run commit 在 2026-08-28 通过 GitHub SSH 443 fetch/ancestry 实时核对。旧条目保留其原核验边界。未列出的短 SHA 不应据此推断为正式版本。
 
 | 版本 | 父线/用途 | 完整 commit | GitHub 分支 | 正式使用边界 |
 |---|---|---|---|---|
@@ -25,6 +25,7 @@
 | beta7 diagnostics cleanup | 删除实验 current/metric/Lowdin 额外输出 | `f1f899e60cbb5bc1a9527d6dc562494a80171108` | `cleanup/beta7-remove-extra-diagnostics-20260813` | 组件分支；2026-08-25远端SHA已核对 |
 | beta7 insulator stable run baseline | occupied-only + exact midpoint sHG + endpoint H/S + threshold/workspace/A layer/cleanup | `d862dd86693234f7e3bbf51e2961cbaa44702fb3` | `integration/beta7-insulator-stable-20260813` | 125 Job 48419及力审计基线；binary `96373b...22f9e`；远端分支现已前进到直接子提交 `8c887b6f...` |
 | beta7 no-A-time-layer control | 只回退 generated-A endpoint 改动 | `5c90d5047f0409447c09382cc6dafb2a75f675e5` | `experiment/beta7-insulator-no-a-time-layer-20260813` | 本地同场 A/B 控制；binary `3d5bba...f4362` |
+| TD projection active-mask run commit | Berry高精度父提交后增加投影输出与inactive-band mask | `de6c49fe1fde02409c638f8415f19f41120f4a7f` | `feature/td-projection-active-mask-20260822` | Jobs 48784–48790；binary `4d8f58...166bd9f`；2026-08-28核对该commit是远端tip `cadbc5ca2ced7f9f67c15aee62de24c2837dd0b4`的祖先，服务器源码HEAD一致且clean |
 
 2026-08-25 审计时 GitHub 标准 SSH 22 端口仍在 VPN fake-IP banner 阶段超时；显式使用项目 GitHub identity 的官方 SSH 443 端口后认证成功。该结果只证明 443 通道可用，不改变表内各科学版本原有的核验日期和边界。
 

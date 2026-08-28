@@ -23,6 +23,9 @@
 - RT Studio 的 `anchor_time_fs` 是自动场排程约束：它与 `first_alpha_low` 一起反解首个 `td_error_t0`，自身不写入 ABACUS INPUT，也不改变 `k` 决定的上升宽度。
 - corrected-erf 的理想全线 `|FT(dE/dt)|/amp` 为 Gaussian；有限因果窗在高能端可出现由起点非零导数造成的谱底，不能把该 floor 解释为材料带宽。
 - 远端分支 tip 可以继续前进；正式运行身份必须锁定完整 commit。2026-08-25 核验时 `integration/beta7-insulator-stable-20260813` 已从运行基线 `d862dd866...` 前进到其直接子提交 `8c887b6f6...`。
+- shifted-erf 的有限因果窗由左截断 `c`（等价地由物理 `t0`）共同定义；只匹配平台幅值和 `k` 仍可能产生完全不同的 `dE/dt` 高频泄漏。吸收/激发权重对照必须同时匹配幅值、`k`、`t0/c`、采样步长和时间窗。
+- 小场电流、Berry 极化与力呈线性，不等价于离线 excitation projection 已达到可分辨信噪比；必须把场致 excess 与 duration-matched 零场 leakage 比较。
+- 文件迁移的逐路径/大小一致只能证明复制完整，不能生成 Git 身份。无顶层 `.git` 的快照必须作为 working artifacts，不能由目录名或内部短 SHA 推断正式源码谱系。
 
 ## 可复用资产
 
@@ -42,3 +45,5 @@
 - `analysis/force_born_20260815/live/`
 - `analysis/alp_dual_restart_precision_20260815/`
 - `results/ws2_frequency_scan_r2_20260815/`
+- `analysis/mos2-projection-validation-20260824/`
+- `submissions/mos2_projection_validation_20260824/`

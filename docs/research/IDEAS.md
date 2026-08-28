@@ -26,3 +26,4 @@
 | I-022 | planned | corrected-A 谱系保存/恢复完整传播状态 | 从 fresh 初态运行，并在 checkpoint 后保留短 uninterrupted overlap；只增加文本小数位已无高诊断价值。 |
 | I-023 | planned | HfO₂ Born 电荷低幅 `±E` 中心差分 | 现有 erf 全程割线稳定但极端尾部不可分辨；以零场漂移、偶残差和跨幅一致性确定噪声下限。 |
 | I-024 | active | hard-event Hamiltonian 双侧 `H_q^- / H_q^+` cache 与 restart side 语义 | 单 cache 会把有限跳变涂抹成一个 `dt` 的过渡；平滑窗口严格用 `t<t_cut`，事件本身尚未放行。 |
+| I-025 | planned | MoS₂ excitation projection 可分辨性验证 | 二选一：重跑原始 `t0=7.5236 fs`、`k=.4575 fs^-1` conservative-cutoff slow reference 并输出投影，或先做固定 `k=1.64637176 fs^-1` 的可分辨幅值梯级；两路都保留 duration-matched 零场作 leakage subtraction。 |

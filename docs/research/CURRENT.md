@@ -1,6 +1,6 @@
 # 当前研究状态
 
-更新时间：2026-08-25（统一审计）
+更新时间：2026-08-28（统一审计）
 
 ## 已确定
 
@@ -18,6 +18,9 @@
 - AlP dual-restart 长时 A/B 已完成：提高 checkpoint 文本精度没有消除主方向接缝或后期 Jx 毛刺，但把 Jy/Jz 对称性噪声压低约 2000 倍。该结论只适用于旧生成场 A 时间层版本；下一步需在 corrected-A 谱系上从初态保存/恢复完整传播状态。
 - WS₂ 48330–48334 正场频率扫描均完成，支持 2.80–2.84 eV 宽峰区；2.80 eV 的 205.64 `µA·Å/V²` 仍只是正场 locator。匹配负场 48422 与正场 `dt=.01 fs` 48423 也已完成，但尚未统一后处理。
 - HfO₂ erf 力轨迹 48419 已完成。正确端点为 `q=2*MDSTEP`；全程原点约束拟合与零点到最后5步割线仅差约 0.1–0.2%，不支持 Born 电荷在该轨迹中大幅变化。近零场或平台上的局部 `ΔF/ΔE` 因分母过小而不适合作为严格零场值。
+- MoS₂ 投影验证 Jobs 48784–48790 均已完成。固定 `k=1.64637176 fs^-1`、`dt=.01 fs` 的 `1e3/2e3/4e3 V/m` 电流、Berry 极化和平台力呈干净线性，Born 力约为 `Z*_yy(Mo,S,S)=(-0.84689,0.42345,0.42344)`；但 `1e3 V/m` 的投影激发数低于零场数值泄漏，尚不可分辨。
+- Job 48790 不能作为历史 absorption-equivalent slow reference：本批 fast/slow 均使用 `c=1e-3`，有限左截断造成高频泄漏；恢复历史 `t0=7.5236 fs`、`k=.4575 fs^-1`、`c=5.64267e-7` 后，权重比才回到原推导附近。
+- 从 `F:\Codex-transfer\abacus-zstar-project` 导入的 681 个文件已逐路径/大小核对；它们是无顶层 `.git` 的迁移工作资产，不是正式源码版本或 Git 谱系。根 `AGENTS.md` 的唯一同名冲突未被覆盖。
 
 ## 当前最重要的下一步
 
@@ -27,6 +30,7 @@
 4. corrected-A 谱系从 fresh 初态保存/恢复完整传播状态，并保留短 uninterrupted overlap；不再重复只增加 checkpoint 小数位的长跑。
 5. 对 HfO₂ 做可分辨的低幅 `±E` 中心差分以获得严格零场 Born 电荷；现有单条 erf 极端尾部只用于方法与时间层诊断。
 6. 对 AlP OOM 做成本受控的 full-`norm_psi/evolve_psi` 长 replay或阶段分配归因；不再重复 eigensolver-only replay。
+7. 闭合 MoS₂ excitation projection：优先用原始 conservative-cutoff slow reference 输出投影，或先做可分辨的固定 `k` 幅值梯级；保留零场作数值泄漏扣除。
 
 ## 新任务最小上下文
 
@@ -37,3 +41,4 @@
 5. 未核实的信息写“未核实”，不要补猜。
 6. 单个任务的新持久变化先写 `.project-memory.yaml` 配置的 E 盘外部 pending 队列；只有统一同步任务更新主总账，已处理 delta 才可归档进仓库。
 7. 稳定账本位于 `work/research-ledger/`；不要从当前源码 checkout 的分支猜测账本是否存在。
+8. 根目录迁移的 `abacus zstar` 资产没有顶层 Git 身份；复用其中源码、INPUT 或结果前必须重新核对 provenance，不能据目录名推断正式版本。

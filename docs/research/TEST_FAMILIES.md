@@ -18,3 +18,4 @@
 | TF-RT-TIME | 验证时间层契约和大时间步可用性 | fresh SCF、同版本、平滑5–20 fs窗口 | dt=.0125/.025/.05，门后筛选.10/.20 | Richardson阶、difference cosine、shape residual、成本 | `analysis/rt_tddft_time_discretization_20260813`、`analysis/mos2_beta7_dt010_dt020_25fs_20260813` |
 | TF-HFX-FRAME | 验证 HSE density/HFX predictor 的同 frame 契约 | fresh HSE、相同场史、LibRI、同物理窗口 | midpoint输入/endpoint-owned输入/common-P0 mixer | Fock block、density/projector、HFX energy、J阶数、SCF稳定性 | `analysis/rt_tddft_time_discretization_20260813/shg_same_time_frame_audit.md` |
 | TF-RT-BORN | 标定 RT 力的 Born 有效电荷与噪声下限 | 同一GS、固定离子、同一数值参数 | erf轨迹、可分辨`±E`、场方向、MPI×OMP | 中心差分、零场漂移、偶残差、跨场一致性、acoustic sum | 48419-21、`analysis/force_born_20260815/live` |
+| TF-MOS2-PROJECTION | 验证 MoS₂ 小场响应与 excitation projection 可分辨性 | PBE、12×12×1、固定离子、projection commit `de6c49f...` | 场强、dt、`k`、`t0/c`、零场 | `Jy/ΔPy/F`线性、`N_exc-N_exc(0)`、离散`dE/dt`谱权重 | 48784–48790、`analysis/mos2-projection-validation-20260824` |
