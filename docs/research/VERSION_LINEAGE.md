@@ -36,3 +36,12 @@
 - WS₂ 49028沿用da491 endpoint-H/S executable，实测SHA-256 `1a982cb2e1f98555cf7ea4bdc8aa22f28d934c12035261094cdac2e8d068f745`；脚本加载 `abacus/3.9.0`、64 MPI × 1 OpenMP。仅INPUT传播步数变化，不是新源码版本。
 - MoS₂ 49118–49120沿用de6c49f executable，实测SHA-256 `4d8f58dee54bf3f137a8e25818657b3776c362dbfffc4ec043d0bdfb3166bd9f`；脚本加载 `abacus/3.9.0`、8 MPI × 8 OpenMP。本轮记录INPUT与状态，不作科学结果提升；编译环境沿用既有provenance。
 - `.cache-f086-*` 的 `b7ddf1a1ad8fa55570458cafd4f394817fe2a92e` 仅作为待保护历史对象记录，未核实GitHub正式ref覆盖，不能升级为正式科学版本。
+
+
+## 历史补审的目录/二进制分离
+
+2026-08-31：GitHub stable tip仍为完整SHA `8c887b6f6e1185201b7d5c0e4eaab66683a6910b`，确认包含运行基线 `d862dd86693234f7e3bbf51e2961cbaa44702fb3`。stable executable SHA-256仍为 `96373b8455ac0e0855219b5d53c862f40ccb697103d3fe4e288a55b209e22f9e`。
+
+但125的旧stable目录source已是clean `c94d250cc3a18754a6a60bbfcc5003b09a8f25f3`，父提交为探索性Berry精度 `971b1eb85010d9693516d693cba5d00b16bd3767`。本轮不证明c94的GitHub覆盖，也不把它作为旧stable binary的源码身份。971b verify binary SHA-256为 `7768c5673aa9ff7792b84ab9d5961a58a992c873939a4374f6eb96f64ed9451a`，仅48699烟雾完成。
+
+HfO₂ 48743–46用独立de6正式binary，并非旧目录c94 exploratory产物；cadbc后处理文件与本地副本仅换行不同。具体路径和逐INPUT SHA见 [补审](audits/2026-08-31-history-followup-audit.md) 与manifest。

@@ -1,0 +1,353 @@
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E003
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E003
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e5Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e5Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0200
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0100
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0050
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0025
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0300_firstorder
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0400_firstorder
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0500_firstorder
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0600_firstorder
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0700_firstorder
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0800_firstorder
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0125_firstorder_tendfix
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0150_firstorder_tendfix
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0175_firstorder_tendfix
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0225_firstorder_tendfix
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0250_firstorder_tendfix
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0275_firstorder_tendfix
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+test -x "$ABACUS_WORK" || exit 127
+echo "ABACUS_RUN_BEGIN job_id=${SLURM_JOB_ID} host=$(hostname) time=$(date -Iseconds)"
+sha256sum INPUT STRU KPT "$ABACUS_WORK"
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E003
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt0125_E003
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E003
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E003
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt025_E003
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E003_firstorder
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt0125_E1e7Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e7Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e3Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e3Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e3Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e3Vm
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_cbase_allobs
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_cbase_allobs
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e6
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e6
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e5
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e5
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e4
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e4
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e7Vm_c1e4_allobs
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e3
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e3
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-d862dd866-20260815/bin/abacus_beta7_insulator_stable_d862dd866_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k1p8_proj
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/td-projection-active-mask-de6c49f-20260823/bin/abacus_td_projection_de6c49f_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k1p8_proj
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/td-projection-active-mask-de6c49f-20260823/bin/abacus_td_projection_de6c49f_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k2p0_proj
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/td-projection-active-mask-de6c49f-20260823/bin/abacus_td_projection_de6c49f_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"
+
+SCRIPT /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k2p0_proj
+module add abacus/3.9.0
+ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/td-projection-active-mask-de6c49f-20260823/bin/abacus_td_projection_de6c49f_125
+mpirun -np "$SLURM_NTASKS" -env I_MPI_PIN_DOMAIN omp "$ABACUS_WORK"
+echo "ABACUS_RUN_EXIT job_id=${SLURM_JOB_ID} code=${rc}"

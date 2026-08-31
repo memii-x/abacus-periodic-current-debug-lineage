@@ -1,0 +1,308 @@
+2026-08-31T12:06:47+0800
+
+JOB 48338|COMPLETED|0:0|/public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k12121_r1
+/public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k12121_r1/omp_sub.sh:ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-occupied-midphase-endpoint-hs-da4918481-20260804/bin/abacus_beta7_occMid_endpointHS_da4918481_125
+7b7d33dc9f539e19865607a38be5d0200b6abf965620502a975487fffd4372c4  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k12121_r1/INPUT
+2f499e545ec1c27a986d9d46edc2e62c97f7fc5763985286b6ec800f15140e2c  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k12121_r1/OUT.ABACUS/current_tot.txt
+96dd160dc2ba3067ddb0eb4e512254bf98d0e2ae2183be6c270f5e3e2b0f6af2  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k12121_r1/OUT.ABACUS/running_md.log
+
+JOB 48339|COMPLETED|0:0|/public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k16161_r1
+/public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k16161_r1/omp_sub.sh:ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-occupied-midphase-endpoint-hs-da4918481-20260804/bin/abacus_beta7_occMid_endpointHS_da4918481_125
+7b7d33dc9f539e19865607a38be5d0200b6abf965620502a975487fffd4372c4  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k16161_r1/INPUT
+80337e63daea027f9754def26c1db46aacef0a6324e62c0f48d53664376be6d8  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k16161_r1/OUT.ABACUS/current_tot.txt
+77a1a537a1ecb68b537d9301d3c8ee6b93adb4256e6ae9dd5587173fe7bbadbd  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k16161_r1/OUT.ABACUS/running_md.log
+
+JOB 48340|COMPLETED|0:0|/public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k20201_r1
+/public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k20201_r1/omp_sub.sh:ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-occupied-midphase-endpoint-hs-da4918481-20260804/bin/abacus_beta7_occMid_endpointHS_da4918481_125
+7b7d33dc9f539e19865607a38be5d0200b6abf965620502a975487fffd4372c4  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k20201_r1/INPUT
+3c24d2dbf9c7877be1b7c39957a0fbc692f700e9318e04d9e711031388416a73  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k20201_r1/OUT.ABACUS/current_tot.txt
+b2097d5859b6846bd67b90938e07aa09c4198272574dadb1ccc5cb4d4c8754bb  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k20201_r1/OUT.ABACUS/running_md.log
+
+JOB 48341|COMPLETED|0:0|/public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k24241_r1
+/public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k24241_r1/omp_sub.sh:ABACUS_WORK=/public/home/hlx/zya/opt/abacus-patched/beta7-occupied-midphase-endpoint-hs-da4918481-20260804/bin/abacus_beta7_occMid_endpointHS_da4918481_125
+7b7d33dc9f539e19865607a38be5d0200b6abf965620502a975487fffd4372c4  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k24241_r1/INPUT
+6d4f89415298ab5602f8267329157a0d136214ad93b183459c0455893b195eab  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k24241_r1/OUT.ABACUS/current_tot.txt
+692ef0835a731d1db36479ed000eb77c0b8faea1df68b4533c84842c2f24538a  /public/home/hlx/zya/work/MoS2_occMid_phase_ramp_k_convergence/mos2_occMid_endHS_ramp_dt0050_k24241_r1/OUT.ABACUS/running_md.log
+
+JOB 48440|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E003
+7589d8ee92f43a3422377e22f10328de525c7242e2fc6a442b1400f484b1fc83  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E003/INPUT
+0ff43a2c0d0b01d4ceac480d6c1bbed54eb0b7774c2e4f7cef15e88f45d0d348  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E003/OUT.ABACUS/running_md.log
+
+JOB 48441|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E003
+38100837260679f5f5e9d9ebdfae2d19eae42090088f8f1b3e3ad4bdc3e1d021  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E003/INPUT
+a9c1ca81148bf0911a6560fd36d6e97650b3844841ee35119eef5d1825d4fe5e  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E003/OUT.ABACUS/running_md.log
+
+JOB 48442|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e5Vm
+3c349c38f1a8b3328c63aca84c3a1252da1d9068fe0ee94a2cef127d8ed816a1  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e5Vm/INPUT
+c33ad60bf7434a765dbac4099b3d2cc73d6daac121fdd0cd42ac545432642571  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e5Vm/OUT.ABACUS/running_md.log
+
+JOB 48443|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e5Vm
+83940d2564d5454e9f53555f488900f387c81add0649c82853602ae3b19be1c6  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e5Vm/INPUT
+5eaa2e45a923c14fdb20106b4cc3a4cfe3662f430165eb2c78c48b3d29276c95  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e5Vm/OUT.ABACUS/running_md.log
+
+JOB 48479|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0200
+3a36e1f9ff515b012e49722395849c23579c212ea076ab1a5b968eca5f54d439  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0200/INPUT
+535ffbd4444e4a6911da8fe8e0d6c318dc0890c65015f2be63aab3fc74ca2fa7  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0200/OUT.ABACUS/current_tot.txt
+26cfe39f1512ccfae7b4f4d8e3e0be390495f29e15e87f7c01a3211c14b8c1b8  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0200/OUT.ABACUS/running_md.log
+
+JOB 48480|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0100
+b2c93242b92a48f5287d1798808b9cedf45068823f5f0846dfb27045c1b7b5b8  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0100/INPUT
+4d50432605f75107ca2edf8000f5db82f1d5c34ba2a35f23e38fe3de9ddc50d3  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0100/OUT.ABACUS/current_tot.txt
+faab1fe154ae2b525af53eb2d8f20cdace1d3da438ead254f635909e853cde45  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0100/OUT.ABACUS/running_md.log
+
+JOB 48481|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0050
+19b12c32e7f3c3257d295f0ab755130fba807e756753d0f05d5337b7a184b1c1  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0050/INPUT
+42316515aaee31de6b9fe0f8514f48bf6bc48c75d67e563b18295a2716713740  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0050/OUT.ABACUS/current_tot.txt
+7475a6b2c1fd412ce1666fabf9083da26bd7752db39ae756edcfdc415572014e  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0050/OUT.ABACUS/running_md.log
+
+JOB 48482|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0025
+bb0f2a725cec867054e8fb7eb985f6349eea30df768a7283a129b68400f91425  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0025/INPUT
+7852ce17e40093f34c1cf8ad89568354d1d899c5bad72cb0954dca7cd36d5bc9  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0025/OUT.ABACUS/current_tot.txt
+05d776df75d979af405d5abb6fe65a263563f1e2f5c7425b451a4f9b6f9ea8bc  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0025/OUT.ABACUS/running_md.log
+
+JOB 48538|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0300_firstorder
+a5eb904b264351a9d6f4812a8d2128e889b30f6d6a054a2d10f375a8f60625d4  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0300_firstorder/INPUT
+1636b29c4336a370f9c5b70065b2e4b0a8ae0ea8f0367bc79cf0bdc924aacd7d  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0300_firstorder/OUT.ABACUS/current_tot.txt
+b719264462e0cabeaeb36fa1a1c83da5dce81ed4d36c764fa15e005b654cfa58  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0300_firstorder/OUT.ABACUS/running_md.log
+
+JOB 48539|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0400_firstorder
+7dd45bc9a426e8a88da4b680197d7eadc9a7d2fdf60a322002a07d9d401861fd  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0400_firstorder/INPUT
+f26f74715f10d064f7b8c73219b452d1818309a7250c3441188936af4e74685b  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0400_firstorder/OUT.ABACUS/current_tot.txt
+cc54da6c2908f8f2476ee8d97ba6a938202d0581fb74185502f4cf469e89fc9c  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0400_firstorder/OUT.ABACUS/running_md.log
+
+JOB 48540|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0500_firstorder
+2c4cb39f4d8a088cd95aec11560d54166d4b83f1e6ae1e73bb6da64ecc75ee10  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0500_firstorder/INPUT
+5b57c319be6732f7eca61d384aca55dd97abf2c3924881c94af7105b0dd0c29e  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0500_firstorder/OUT.ABACUS/current_tot.txt
+01c2100ff65ca8ef097e7d4c6e3bb7b0587c971eadc8f77a7cc89305a993e25d  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0500_firstorder/OUT.ABACUS/running_md.log
+
+JOB 48541|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0600_firstorder
+94ae6e935586cc5108c6bfd2c30b9df9efeb6a541b65c2200a9ce68872f1da1c  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0600_firstorder/INPUT
+f4faf83cab94992b7d945390356fa8e45894af59d9031d50ee21b71b490b4513  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0600_firstorder/OUT.ABACUS/current_tot.txt
+2790663ba3e6ca41671dd0698496ca1153908e673398e1e2f2d2ea3f8b698820  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0600_firstorder/OUT.ABACUS/running_md.log
+
+JOB 48542|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0700_firstorder
+82e5497b8fa8049a44b3a9f5d330d6d044b0cb146a0e8dc8410bd9d092399577  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0700_firstorder/INPUT
+ef7d4eb759b162b417b85ecc5c102ef2b0358d0575480de35e5267b16d1ad680  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0700_firstorder/OUT.ABACUS/current_tot.txt
+160459074fab2053bd2db3f09f8d58762ff8a75aea2caac7555be584efe7e391  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0700_firstorder/OUT.ABACUS/running_md.log
+
+JOB 48543|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0800_firstorder
+0c7d7847800f529b64893d49e8862c2ec6aabb9ca32b3b31acc380e564286056  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0800_firstorder/INPUT
+133e872f3d2b348673d890dc2c88abf321c117f818c7f1c71c2f78e72e2b0bd9  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0800_firstorder/OUT.ABACUS/current_tot.txt
+a6451d73cd21d0312a0133859bf69428a890ccad2af6430397d5b304179b8c45  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0800_firstorder/OUT.ABACUS/running_md.log
+
+JOB 48544|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0125_firstorder
+
+JOB 48545|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0150_firstorder
+
+JOB 48546|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0175_firstorder
+
+JOB 48547|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0225_firstorder
+
+JOB 48548|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0250_firstorder
+
+JOB 48549|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0275_firstorder
+
+JOB 48550|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0125_firstorder_tendfix
+7778bf6e20769174afe6a9e24d8f1d86c4118858d0b98b52e918df9410dc756a  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0125_firstorder_tendfix/INPUT
+32eaa9c602b812b5ba8ea02ece68e3a0370e5ab23d1e85fbcd3783396fd71e7a  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0125_firstorder_tendfix/OUT.ABACUS/current_tot.txt
+23bd1897d38d6b54138b3ba1822911e70df72f41afc4f628efc3a84227072b4a  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0125_firstorder_tendfix/OUT.ABACUS/running_md.log
+
+JOB 48551|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0150_firstorder_tendfix
+eee890958127389c6a5225c9146354f81e819a6f5812cff25f5d80635d24450f  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0150_firstorder_tendfix/INPUT
+9c5d6ca9fb709458fd72b71bb91205d2b8df4917ac33f863a46511fb339008e1  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0150_firstorder_tendfix/OUT.ABACUS/current_tot.txt
+a09d57a7a46a6d485e4d6ba3aad9c95b28b8e5fa6907f6648208467f85b53ff7  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0150_firstorder_tendfix/OUT.ABACUS/running_md.log
+
+JOB 48552|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0175_firstorder_tendfix
+6de98e6ffc33606711dcd871b98fdaad4a3de3f3205ad4ceb1c951d5b26f1715  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0175_firstorder_tendfix/INPUT
+697eb8a5fe9576c75ca26474ec164d236d741417121eb84bf0718aa81e0c9042  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0175_firstorder_tendfix/OUT.ABACUS/current_tot.txt
+6c0a525c15921ac772713e175f9ad13006f426746ddcb69fbab4eaff1bc8be84  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0175_firstorder_tendfix/OUT.ABACUS/running_md.log
+
+JOB 48553|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0225_firstorder_tendfix
+e5317e9c507a3a737a30a56412be2c842ce6f66203ea7c6e2569806b8d5e33c4  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0225_firstorder_tendfix/INPUT
+7761a8add141fa89b5f37a081adcd331786e4a71b5b0aea640ac2c6a003598fe  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0225_firstorder_tendfix/OUT.ABACUS/current_tot.txt
+afbdeab9c1026150e93f18bf610c917f0ffaed8707a42ab1f5a29fd130d33bd0  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0225_firstorder_tendfix/OUT.ABACUS/running_md.log
+
+JOB 48554|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0250_firstorder_tendfix
+db279f19af4a13236c2af1051618da9cb044f8e470b4f3e93dafc91fa706b90b  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0250_firstorder_tendfix/INPUT
+4504a6319bbb6e899dc79c38ad333673501eec22dd7217f60e93a238b136b40f  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0250_firstorder_tendfix/OUT.ABACUS/current_tot.txt
+cf0b424b60fcb3e271d82039d5e5844d0fb899a416aecdf4f58785a1eab0acc7  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0250_firstorder_tendfix/OUT.ABACUS/running_md.log
+
+JOB 48555|COMPLETED|0:0|/public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0275_firstorder_tendfix
+23ebb2c900017da578283faf018399dd0b29fdda4d47b1bf1b4e2d5be118ec01  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0275_firstorder_tendfix/INPUT
+35de9edd737757ce48b510d9c195e44bfed8d1ebdbb757e3cc3f5fce52e3a087  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0275_firstorder_tendfix/OUT.ABACUS/current_tot.txt
+21f2a968f869814297802adf9db948d27dc57e6d03e6b9fdc2fffacfd6bf1430  /public/home/hlx/zya/work/mos2_stable_dt_extrapolation_inputs/dt0275_firstorder_tendfix/OUT.ABACUS/running_md.log
+
+JOB 48556|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E003
+c6a43da624ac9ead913a90eafb087672d79050f830f9f0bba782789a6e5f1f4d  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E003/INPUT
+f694f657a839db2a739c4a4490bd63f6c720e9102d5042dd11d3826c906b2261  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E003/OUT.ABACUS/running_md.log
+
+JOB 48557|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt0125_E003
+509d3adc0085c334210fbf9c01c438c655740a54ff88e6ded811987daab800be  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt0125_E003/INPUT
+cc5b215afc9febd656cc67ad7077b6f5376c9cd509bcdd48aeba134265f70258  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt0125_E003/OUT.ABACUS/running_md.log
+
+JOB 48558|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E003
+8f816337e64bf4bb5659f6b5853add9e92f7db6f63f1c838fefdd262f0ddf1aa  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E003/INPUT
+8975d896965b188f3ca9980bd2c9bbbf34f5f57a26bce79c13c27efbadbbff7d  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E003/OUT.ABACUS/running_md.log
+
+JOB 48559|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E003
+493c964721b0651f5afff911748e8f3edd943c919881710a87fd88f81a2b9b6d  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E003/INPUT
+5fbadac8bc2c53d3867279540d99c65db33c34cf438a1f3693a375d0aaed3338  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E003/OUT.ABACUS/running_md.log
+
+JOB 48560|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt025_E003
+5712a5876042b33942e892f15544d0d964b1e67d2ae3b1a7440ee9c861ba35ac  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt025_E003/INPUT
+4039bc98d05c6b263e5ba45a0b4f7899379ca375756b876f79407d03f185c982  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt025_E003/OUT.ABACUS/running_md.log
+
+JOB 48561|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E003_firstorder
+2e5f2d6950f57de204bd843be37b4334fa50e3892edb62c331ab101473cfb7d3  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E003_firstorder/INPUT
+7777791c827fc761f909e0b6750b13c8d668aa561573fda82add329d321ef19e  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E003_firstorder/OUT.ABACUS/running_md.log
+
+JOB 48590|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm
+a86722a1a46f6723e3358bafe0d069dba6f87e7c377e355ef2510848ce67c0b5  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm/INPUT
+a665ac2be1e5c8fac4843f90ca08b5d8ae09824288f56d90d27b334e1c1db690  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm/OUT.ABACUS/running_md.log
+
+JOB 48591|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt0125_E1e7Vm
+9677f7b84df3e319ec31e4eb6ee20d9c1086788ba999612fa91ca197d9dc3e75  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt0125_E1e7Vm/INPUT
+35cafb339dddc6e21f42126c7818e537d5c14009fad91b6574671735227316b8  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt0125_E1e7Vm/OUT.ABACUS/running_md.log
+
+JOB 48592|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm
+8e053f3a87f3988613ed6a5024fff49f5db0c0343ae5b2912b861f7be87bdd7e  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm/INPUT
+3ccc368b34292dbca92bd3f758c595fc2f565f4370cac61e2aefbcdfb7919e79  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm/OUT.ABACUS/running_md.log
+
+JOB 48593|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e7Vm
+254f0d52f152ff5022237f31b049652c31b8fdd0c9d1635bddaf002ca059d6b1  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e7Vm/INPUT
+2536b56ab1393acc270c530fde954485112bd081007a89ac737097475f2e5aa6  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e7Vm/OUT.ABACUS/running_md.log
+
+JOB 48671|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm
+f9717e70f871c173dd59bc86b14601dd0352bf7a2280bc01a05e0221bf6a7130  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm/INPUT
+440893356b88b917cf721ecdc155e1b6105082673f7e866c98423703ea75e36e  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm/OUT.ABACUS/current_tot.txt
+35677d3e2aad8bd17be1b76b64fb7dd262cf4037de7b112e334353e7b8e98080  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48672|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm
+0be79cff60ff79d0e922166fc8376405272cdfb5b8eba2bcec273611d6d95c48  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm/INPUT
+df748100f11389b218e2e3249e13bf05dc0f8f2a40c92c3e6a4e0de0bddc0723  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm/OUT.ABACUS/current_tot.txt
+755099013119dbcb2853b990f45d3e3c26d070b63b49f72dad4140295e9db219  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48673|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e3Vm
+4715308b1fe5ed84d6c691d3361dc3b943042831bff73b8c63065f5401ed5ed9  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e3Vm/INPUT
+0a2414edc057b6163f50b1aba4800173d981594bd6664c1bd525abb56d00e3e2  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e3Vm/OUT.ABACUS/current_tot.txt
+b59bf3e70e0963b8ec00c31eb2dd3e497dc480288ffbe6d98566aadba0fd89d2  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48674|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e3Vm
+5475b74845a23d9af361cf4448af2be12ed023d5f8d14dc731e824853dede6e3  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e3Vm/INPUT
+5f805fe72570ac84ee4eaf823a83ac0e7ee17bd0f06cf1f37caae809f506ccd9  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e3Vm/OUT.ABACUS/current_tot.txt
+d54c19569285e7f0632a37c8d958451d934f9a4b3788b94a7d60189fff9867a4  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48675|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e3Vm
+db82e2bc77106a437bd1e705bed3acd0cacfc5489cdeb9ca7efebe1325f674f9  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e3Vm/INPUT
+644c465f400beba31b4bb6502f6d1144ced2961aca061f1a1090783a2043c3b8  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e3Vm/OUT.ABACUS/current_tot.txt
+537b9b2b295d6bfcf1f349d1643dcce2743e9d8eda367ccf5df8fdd14ce90e45  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48676|CANCELLED by 32029|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e3Vm
+5ab72b011f483f7c75c70deba9599e59192c75dbc43a4f4ff7a2af4e67927ca5  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e3Vm/INPUT
+f78580859faf7406785db7d9e6475cad9d111703af3cc51918777fd50897980e  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e3Vm/OUT.ABACUS/current_tot.txt
+f9bf71d9b040d714b0ac654aed7942bed0818805da6c2b038f0cac6960f16239  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48678|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm
+f9717e70f871c173dd59bc86b14601dd0352bf7a2280bc01a05e0221bf6a7130  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm/INPUT
+440893356b88b917cf721ecdc155e1b6105082673f7e866c98423703ea75e36e  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm/OUT.ABACUS/current_tot.txt
+35677d3e2aad8bd17be1b76b64fb7dd262cf4037de7b112e334353e7b8e98080  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48679|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm
+0be79cff60ff79d0e922166fc8376405272cdfb5b8eba2bcec273611d6d95c48  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm/INPUT
+df748100f11389b218e2e3249e13bf05dc0f8f2a40c92c3e6a4e0de0bddc0723  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm/OUT.ABACUS/current_tot.txt
+755099013119dbcb2853b990f45d3e3c26d070b63b49f72dad4140295e9db219  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48680|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e3Vm
+4715308b1fe5ed84d6c691d3361dc3b943042831bff73b8c63065f5401ed5ed9  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e3Vm/INPUT
+0a2414edc057b6163f50b1aba4800173d981594bd6664c1bd525abb56d00e3e2  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e3Vm/OUT.ABACUS/current_tot.txt
+b59bf3e70e0963b8ec00c31eb2dd3e497dc480288ffbe6d98566aadba0fd89d2  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48681|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e3Vm
+5475b74845a23d9af361cf4448af2be12ed023d5f8d14dc731e824853dede6e3  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e3Vm/INPUT
+5f805fe72570ac84ee4eaf823a83ac0e7ee17bd0f06cf1f37caae809f506ccd9  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e3Vm/OUT.ABACUS/current_tot.txt
+d54c19569285e7f0632a37c8d958451d934f9a4b3788b94a7d60189fff9867a4  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48682|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e3Vm
+db82e2bc77106a437bd1e705bed3acd0cacfc5489cdeb9ca7efebe1325f674f9  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e3Vm/INPUT
+644c465f400beba31b4bb6502f6d1144ced2961aca061f1a1090783a2043c3b8  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e3Vm/OUT.ABACUS/current_tot.txt
+537b9b2b295d6bfcf1f349d1643dcce2743e9d8eda367ccf5df8fdd14ce90e45  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48683|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e3Vm
+5ab72b011f483f7c75c70deba9599e59192c75dbc43a4f4ff7a2af4e67927ca5  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e3Vm/INPUT
+f78580859faf7406785db7d9e6475cad9d111703af3cc51918777fd50897980e  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e3Vm/OUT.ABACUS/current_tot.txt
+f9bf71d9b040d714b0ac654aed7942bed0818805da6c2b038f0cac6960f16239  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt020_E1e3Vm/OUT.ABACUS/running_md.log
+
+JOB 48684|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_cbase_allobs
+964b3fa0197804865a808ce51c2061af9d16ff6a37411ddc651169915bf4a26e  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_cbase_allobs/INPUT
+c644658f8b28014e75820ecbb85e81366c12253a9a50c14e966cfccacd764b9a  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_cbase_allobs/OUT.ABACUS/current_tot.txt
+fbd8eb272092f431f632d1ee05970aa47314b361981d054cdc37233fd9a53e16  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_cbase_allobs/OUT.ABACUS/running_md.log
+
+JOB 48685|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_cbase_allobs
+e5896566e441bbd27362a36688d27993a164c87fef884fa88d7b04d135ef8636  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_cbase_allobs/INPUT
+eb548b6ac5f8bb264838acf84b6b3309d6b0d53a9e3bf9d302bb4d2bf72f488b  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_cbase_allobs/OUT.ABACUS/current_tot.txt
+658e6750fac2b8c1e699e8ed3b5f77be494a867250b7b6647d19e7b71d2c19b3  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_cbase_allobs/OUT.ABACUS/running_md.log
+
+JOB 48686|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e6
+a3849003a637fe2012c521a817c632e4bf590df17a3243e9798b350703cb4ff0  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e6/INPUT
+cf2c4a1f1912681f1fdb87c410bf3053650c286d69ce7f4bc06f32299e17659b  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e6/OUT.ABACUS/current_tot.txt
+79210ed472a5aad42462bb7a318a8df9354fa4d1f53b97e3b6fafd829d621b76  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e6/OUT.ABACUS/running_md.log
+
+JOB 48687|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e6
+1406f92491e3f0f1094587f215ed720e959a1bd9ed047638601a102152a133f7  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e6/INPUT
+dcfbf2730a949ce29c4ec6815b5c4269f2713a95c3c1c0ec9fdd3245c3f62c80  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e6/OUT.ABACUS/current_tot.txt
+5deac0b37ae2d269898612b94e4cb8286683a41769aced76306cec3cd4eacbee  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e6/OUT.ABACUS/running_md.log
+
+JOB 48688|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e5
+78acca3bdbc2434beb8b7ca51feb4c96f51cdfb25805d27b2fb70b2b02ebe454  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e5/INPUT
+936af5c442fd305d031ee18f769e3f7a0fa09763e8210de15e30be38b8d7a60a  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e5/OUT.ABACUS/current_tot.txt
+a2f48794a05c74ecf5c0c85a8c96d8772f05069ef6d1d74164c2b90f1b21c0a3  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e5/OUT.ABACUS/running_md.log
+
+JOB 48689|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e5
+90e731febfb00d6edc367b521258d51ef6f6a7abdc9c423e4ccdb5474d2470c4  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e5/INPUT
+12671997d57994d0aca86989aada431dac4e0310eda0cf8677f6ec1d701f44ce  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e5/OUT.ABACUS/current_tot.txt
+5a81c0d197756bac292df76a81b47549c5b220be2d5746a1750179e6d301e31a  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e5/OUT.ABACUS/running_md.log
+
+JOB 48690|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e4
+3fa2bdc20c800d068d2db4cb9a6b91ef63fefbe1a232ff76115b92ac6c79b4f7  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e4/INPUT
+afd4a3e5eda190dc39e193b4c87901a0eff536887bec52cbd2dc95d9b4b3066b  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e4/OUT.ABACUS/current_tot.txt
+60fd421c1ac85413d684935834dbe97ae73bc0370e16dee6bb24bc29ede1756f  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e4/OUT.ABACUS/running_md.log
+
+JOB 48691|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e4
+8fd24dba65e0ac4d016d1a06b5ba111456067f6edb5d350e049c69f72a5af14c  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e4/INPUT
+9fcf74ff1e24725f9d986b54cdd2fea192e4edad3d6ae9a4e53b77041dcec332  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e4/OUT.ABACUS/current_tot.txt
+2fb28bce3565b1f2b03577b49150250d3a71f5dc1d3f32dcf9d984051e454f99  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e4/OUT.ABACUS/running_md.log
+
+JOB 48692|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e7Vm_c1e4_allobs
+81b2a990029da9ddb7016eef47959251bb4acdd70e374d6b82b27acd676b0256  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e7Vm_c1e4_allobs/INPUT
+49ab6d2e8694ac07215715e1033ff8c29f1163ee5aa7c07356950eabee51c646  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e7Vm_c1e4_allobs/OUT.ABACUS/current_tot.txt
+714419a6cb637ac35864216cff9ffd06ae572c6b1b8a361b05dedcd8cfab3b57  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt005_E1e7Vm_c1e4_allobs/OUT.ABACUS/running_md.log
+
+JOB 48697|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e3
+8cf076d35a74c26dcba4b514241de25267d496e8c125e442c1afe6e0f26b5162  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e3/INPUT
+00e2506f4b3785cfcf5eb954eb36439913286e3dcb20bd98de5f29a0714bd6dc  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e3/OUT.ABACUS/current_tot.txt
+88203ccf8a778877a229e9d1c5b6a7a15e796f4b69847c0ce14d2805dd4c13a1  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt010_E1e7Vm_c1e3/OUT.ABACUS/running_md.log
+
+JOB 48698|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e3
+b194e568863023c61669556b20cb4a9f6cb12ffef542fa630e6e900911f82ae1  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e3/INPUT
+7e8022bdb33db8ed8484ce1006b22ff45fd40a5f8a513d5468b6ab721e188ab8  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e3/OUT.ABACUS/current_tot.txt
+e0ebfc7007f403d19a093d7555ed8ad2eff201dd65f6d96c7cb37c35f2004319  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt015_E1e7Vm_c1e3/OUT.ABACUS/running_md.log
+
+JOB 48743|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k1p8_proj
+adb2f8edce6b996f6f2e69ac470f47ba55b4ecc2cd5653178c0a3e39cccc338e  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k1p8_proj/INPUT
+cedc77ec8075b393b5b96ed89d23a21ceca41a05587382b38a51bcf654818947  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k1p8_proj/OUT.ABACUS/current_tot.txt
+12d04580a144b73ed425a08c2764d976402879032424b4d35f854aedf51b4b93  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k1p8_proj/OUT.ABACUS/running_md.log
+
+JOB 48744|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k1p8_proj
+80353996b4798aac861ebd9b8205c12fcd25d4c1e05870f63916ef750670301f  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k1p8_proj/INPUT
+87030fd1625a46c874d10640932a6170ea7622cbea48a5a2334b6e4dff9eb79c  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k1p8_proj/OUT.ABACUS/current_tot.txt
+f302bdbe24dfd414e5ddcf02b852d1445a01393acb69f53be3496319a9e9f588  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k1p8_proj/OUT.ABACUS/running_md.log
+
+JOB 48745|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k2p0_proj
+716fc654e18c6f86e17c25fb6b74f8dba9f3287a99dc5eff6376140714199df7  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k2p0_proj/INPUT
+e3eb53500d488b69ad92ec5763f125b90427ac3bd775e1ed3d8d5e8fb5b06ed4  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k2p0_proj/OUT.ABACUS/current_tot.txt
+eab8b0c40b28a58c1b06cabb12cf4e1edbb2d3c4f321ae7de30fb236c2cafd5b  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt001_E1e3Vm_c1e3_k2p0_proj/OUT.ABACUS/running_md.log
+
+JOB 48746|COMPLETED|0:0|/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k2p0_proj
+5f6b3c913522a815e4f4fc9632788bdc0992a458fc2f57ea2e5e3f2722e534c5  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k2p0_proj/INPUT
+39b28337a8cae8ab128402e1341c6092bd1c9759202b2bf874ba0d2fbac2001d  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k2p0_proj/OUT.ABACUS/current_tot.txt
+ff6024f0f84a6c2dbe03f9b554bd6e09b864caa341f7b6c15464d79c1b9dcbbd  /public/home/hlx/zya/work/force_test/layout_benchmark_20260815/dt002_E1e3Vm_c1e3_k2p0_proj/OUT.ABACUS/running_md.log

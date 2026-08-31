@@ -35,7 +35,14 @@
 - `I2`是谱平方积分，取平方根才是L2范数；`W2/W3`已包含实际场幅平方。参考子空间投影泄漏不自动等于不可逆激发；两步长不能自证Richardson阶数。
 - `td_tend` 的场时序与实际传播总步数必须分别验证；da491的 `md_nstep=1,estep_per_md=500` 有500电子步，不服从未经版本限定的 `estep_per_md*(md_nstep-1)` 公式。
 - 文件规则以当前根AGENTS为准：新Markdown优先美元分隔符，不强制改写历史公式；当前主题留studies，历史说明留archive/docs，计算资产保留内部相对结构。阅读器/全局文件关联配置不是科学provenance。
-- 本轮不把“修改session cwd/索引”认定为重启后的最终UI项目归属；缺最终验证时保留pending，不修改正在运行的应用状态。
+- 2026-08-31用户确认导入任务归属已修复，对应delta以user-confirmed关闭；本轮未独立验证UI。三个无transcript marker按用户明确要求放弃，不能写成已找回或审计通过。
+
+## 2026-08-31 历史补审入口
+
+- `audits/2026-08-31-history-followup-audit.md`及其manifest覆盖三个导入任务136条去重final；保持已分类会话与开放科学缺口分离。
+- MoS₂ k20/k24已有分析，不能再次当“尚未下载”。预测器后期`all_dt_scalar_metrics.csv`采用`(step-1)*dt`，不混用早期积分口径。
+- HfO₂历史c1e-4截断独立性不代表J/P时间步收敛；曲线先外推后取比，不能以标量比值的好拟合替代。
+- 125旧stable目录的source当前是探索性c94d250...，保留的stable binary仍为96373b...；读取目录名或当前HEAD不能重建旧作业编译身份。
 - 目录清理前保护未核实远端覆盖的Git对象、bundle、原始输出和活动路径依赖；目录名称带tmp/cache不构成删除依据。MoS₂ k20/k24原始数据现位于 `results/mos2_k_convergence/k20201` 和 `k24241`。
 
 - `analysis/analyze_mos2_bigdt_25fs_sixway.py`

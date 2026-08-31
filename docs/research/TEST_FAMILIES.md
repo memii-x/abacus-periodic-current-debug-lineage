@@ -21,3 +21,6 @@
 | TF-MOS2-PROJECTION | 验证 MoS₂ 小场响应与 excitation projection 可分辨性 | PBE、12×12×1、固定离子、projection commit `de6c49f...` | 场强、dt、`k`、`t0/c`、零场 | `Jy/ΔPy/F`线性、`N_exc-N_exc(0)`、离散`dE/dt`谱权重 | 48784–48790、`analysis/mos2-projection-validation-20260824` |
 | TF-MOS2-K-RAMP | 分离面内采样与ramp截断的响应影响 | PBE、100 Ry、固定离子、de6c49f、MPI/OMP 8/8 | 12/24面内KPT、`.01/.02 fs`、历史慢场c | 场归一F/J/P、平台振荡；投影仅诊断，不预设二阶或激发可分辨 | 49118–49120；`submissions/mos2_kpoint_ramp_validation_20260831`；基线48786/48789/48790 |
 | TF-FIELD-METRICS | 统一场重构和谱指标定义 | 同一连续场、物理窗、单位及参考谱 | c、kh、积分细化、FFT相位 | 二次函数MSE、erf驻点/曲率界、DC总阶跃、复谱一致 | `analysis/field-metrics-audit-20260830/check_interval_metrics.py`；本轮6类检查通过；非ABACUS作业 |
+| TF-MOS2-STABLE-DT | stable场下区分dt误差与density predictor影响 | d862、相同场/结构；保持物理时间轴一致 | .025–.8 fs；first/second-order；tendfix .125–.275 | J/P/力、积分比及完整曲线误差，经验阶数而非两点自证 | 48479–82、48538–55；history manifest；16标量行+6差异行复现 |
+| TF-HFO2-DT-CUTOFF | 区分场幅/左截断与传播步长误差 | d862、同一结构和场中心坐标u | 强/弱场、.01–.25 fs、base及c1e-6至1e-3 | Born平台、J/P完整曲线及独立dt阶数；不靠声学求和判单原子精度 | 48440–43、48556–61、48590–93、48678–92、48697/98；C-034 |
+| TF-HFO2-PROJECTION | 同frame occupied-subspace残差诊断 | de6、E=1e3 V/m、c1e-3、3.52 fs | k=1.8/2.0 fs^-1、dt=.01/.02；3快照 | 原始metric误差、残差、匹配零场/E²；后二项仍缺 | 48743–46及离线48778数组；C-035 |
