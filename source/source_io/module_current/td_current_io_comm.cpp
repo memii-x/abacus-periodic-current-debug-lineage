@@ -839,20 +839,4 @@ template void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucel
                                                             const hamilt::HContainer<std::complex<double>>* sR,
                                                             const hamilt::HContainer<std::complex<double>>* hR,
                                                             const Exx_NAO<std::complex<double>>& exx_nao);
-
-template void ModuleIO::sum_HR<double>(
-    const UnitCell& ucell,
-    const Parallel_Orbitals& pv,
-    const K_Vectors& kv,
-    const hamilt::HContainer<double>* hR,
-    hamilt::HContainer<std::complex<double>>* full_hR,
-    const Exx_NAO<std::complex<double>>& exx_nao);
-
-template void ModuleIO::sum_HR<std::complex<double>>(
-    const UnitCell& ucell,
-    const Parallel_Orbitals& pv,
-    const K_Vectors& kv,
-    const hamilt::HContainer<std::complex<double>>* hR,
-    hamilt::HContainer<std::complex<double>>* full_hR,
-    const Exx_NAO<std::complex<double>>& exx_nao);
 #endif //__LCAO
