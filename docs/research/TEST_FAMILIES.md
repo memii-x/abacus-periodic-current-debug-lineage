@@ -12,10 +12,12 @@
 | TF-OCC-MID | 验证 occupied-only 与时间层一致性 | AlP、dt=.02 fs | midphase、endpoint-H/S、k=8³/10³ | 正交、J/P/能量定量 A/B | beta7 provenance、Runs 47955/47995/48050 |
 | TF-HFX-CURRENT2 | 定位 HSE current2 偏置 | 同一 HSE A/B 输出 | observable/晶胞映射 | Jx–dPx/dt、cell mapping | HFX 源码审计与 full-run 输出 |
 | TF-ALP-OOM | 定位 AlP 长时节点内存耗尽 | da491、4×8 BLACS、restart附近输入 | isolated PZHEEVD/full norm/full ABACUS、workspace | per-rank RSS/heap、调用阈值、PDLASRT、J稳定性 | 48234/35/74 forensic、48337、48375/76 |
-| TF-WS2-SHIFT | 提取 WS₂ shift current 并审计频率/场强 | y偏振、24×24×1、正式da491 runtime | 频率、`±E`、零场、基组、dt | cycle mean、even component、`E²`、PyATB | 48249-51、48283-88、48330-34、48422-23 |
+| TF-WS2-SHIFT | 提取 WS₂ shift current 并审计频率/场强 | y偏振、24×24×1、正式da491 runtime | 频率、`±E`、零场、基组、dt | cycle mean、even component、`E²`、PyATB；先核对真实时长 | 48332/48422偶分量；48423仅5 fs；49028补25 fs；`results/ws2_2p80_dt_and_pm_20260828` |
 | TF-MOS2-K | 检查正交主线 `J`–`dP/dt` 的k收敛 | dt=.05 fs、同场/结构/runtime | k=12/16/20/24 | strict derivative/integral ratio、peak、waveform | 48338-48341、统一分析脚本 |
 | TF-RESTART-PRECISION | 分离restart序列化精度和状态重构误差 | 共同checkpoint和后续INPUT | legacy 8位/max_digits10/uninterrupted/full-state | first-step jump、J/P/metric、频谱 | 48360/66/67 smoke、48368/71-72 long A/B |
 | TF-RT-TIME | 验证时间层契约和大时间步可用性 | fresh SCF、同版本、平滑5–20 fs窗口 | dt=.0125/.025/.05，门后筛选.10/.20 | Richardson阶、difference cosine、shape residual、成本 | `analysis/rt_tddft_time_discretization_20260813`、`analysis/mos2_beta7_dt010_dt020_25fs_20260813` |
 | TF-HFX-FRAME | 验证 HSE density/HFX predictor 的同 frame 契约 | fresh HSE、相同场史、LibRI、同物理窗口 | midpoint输入/endpoint-owned输入/common-P0 mixer | Fock block、density/projector、HFX energy、J阶数、SCF稳定性 | `analysis/rt_tddft_time_discretization_20260813/shg_same_time_frame_audit.md` |
 | TF-RT-BORN | 标定 RT 力的 Born 有效电荷与噪声下限 | 同一GS、固定离子、同一数值参数 | erf轨迹、可分辨`±E`、场方向、MPI×OMP | 中心差分、零场漂移、偶残差、跨场一致性、acoustic sum | 48419-21、`analysis/force_born_20260815/live` |
 | TF-MOS2-PROJECTION | 验证 MoS₂ 小场响应与 excitation projection 可分辨性 | PBE、12×12×1、固定离子、projection commit `de6c49f...` | 场强、dt、`k`、`t0/c`、零场 | `Jy/ΔPy/F`线性、`N_exc-N_exc(0)`、离散`dE/dt`谱权重 | 48784–48790、`analysis/mos2-projection-validation-20260824` |
+| TF-MOS2-K-RAMP | 分离面内采样与ramp截断的响应影响 | PBE、100 Ry、固定离子、de6c49f、MPI/OMP 8/8 | 12/24面内KPT、`.01/.02 fs`、历史慢场c | 场归一F/J/P、平台振荡；投影仅诊断，不预设二阶或激发可分辨 | 49118–49120；`submissions/mos2_kpoint_ramp_validation_20260831`；基线48786/48789/48790 |
+| TF-FIELD-METRICS | 统一场重构和谱指标定义 | 同一连续场、物理窗、单位及参考谱 | c、kh、积分细化、FFT相位 | 二次函数MSE、erf驻点/曲率界、DC总阶跃、复谱一致 | `analysis/field-metrics-audit-20260830/check_interval_metrics.py`；本轮6类检查通过；非ABACUS作业 |

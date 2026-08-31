@@ -16,7 +16,7 @@
 | I-012 | completed-run | Endpoint-A-only 吸收谱控制 | Runs 47736/47737 完成，尚未定量后处理。 |
 | I-013 | completed-diagnostic | 双精度并行 TD restart checkpoint/read | final commit `439aaccc...`；短 smoke 和长时 A/B 48368/48371-72 已完成；仅改善极小横向噪声，未消除主接缝。 |
 | I-014 | active | full `norm_psi/evolve_psi` 分配归因 | isolated PZHEEVD 11M稳定；100k full-norm replay稳定，下一步做成本受控长 replay/阶段 RSS。 |
-| I-015 | active | WS₂ 分阶段频率扫描：先 `+E` 定峰，再在峰及肩点补 `-E` | 正场 48330–34 已定位 2.80–2.84 eV；2.80 eV 负场 48422 与 `.01 fs` 正场 48423 已完成，待统一后处理。 |
+| I-015 | active | WS₂ 分阶段频率扫描：先 `+E` 定峰，再在峰及肩点补 `-E` | 48332/48422偶分量已复现；48423仅5 fs。49028正在补25 fs正场控制，后续仍需匹配负场/零场与幅值边界。 |
 | I-016 | planned | fresh same-version `.05/.025/.0125 fs` 平滑窗口时间阶验证 | 旧 dt 家族有 metric 时间层缺陷，不作为正式二阶验收；`.10 fs` 仅在门槛通过后短筛选。 |
 | I-017 | candidate | 等占据块的 occupation-aware Cholesky-QR2 | 等占据时与 symmetric Löwdin 密度等价；分数占据必须分块或保持 occupation-aware。 |
 | I-018 | candidate | 一步 predictor + residual gate 减少每步 SCF 修正 | AlP 基线已约2次迭代/步；需报告一步接受率及 J/P 误差，不能只放宽阈值。 |
@@ -26,4 +26,4 @@
 | I-022 | planned | corrected-A 谱系保存/恢复完整传播状态 | 从 fresh 初态运行，并在 checkpoint 后保留短 uninterrupted overlap；只增加文本小数位已无高诊断价值。 |
 | I-023 | planned | HfO₂ Born 电荷低幅 `±E` 中心差分 | 现有 erf 全程割线稳定但极端尾部不可分辨；以零场漂移、偶残差和跨幅一致性确定噪声下限。 |
 | I-024 | active | hard-event Hamiltonian 双侧 `H_q^- / H_q^+` cache 与 restart side 语义 | 单 cache 会把有限跳变涂抹成一个 `dt` 的过渡；平滑窗口严格用 `t<t_cut`，事件本身尚未放行。 |
-| I-025 | planned | MoS₂ excitation projection 可分辨性验证 | 二选一：重跑原始 `t0=7.5236 fs`、`k=.4575 fs^-1` conservative-cutoff slow reference 并输出投影，或先做固定 `k=1.64637176 fs^-1` 的可分辨幅值梯级；两路都保留 duration-matched 零场作 leakage subtraction。 |
+| I-025 | submitted-diagnostic | MoS₂ k采样/ramp验证附带投影输出 | 49118/49119加密到24×24×1，49120恢复历史慢场，2026-08-31均PENDING。没有同k同窗零场时只作投影诊断；暂未提交12×12×2；二阶外推仍须独立阶数证据。 |

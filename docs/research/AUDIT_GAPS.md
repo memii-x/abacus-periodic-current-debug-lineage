@@ -4,7 +4,7 @@
 
 1. **闭合 occupied-midphase / endpoint-H/S 主线。** Runs 47955、47995、48050 仍缺同一脚本的 J、P、能量和正交指标 A/B；长时 48234/48235/48273/48274 提供了新证据，但不能替代这三个同条件控制。
 2. **完成 MoS₂ k 收敛。** Jobs 48338–48341 均已 `COMPLETED 0:0`；现有报告只覆盖 k12/k16，必须下载并用同脚本处理 k20/k24 后再判断约5% `J`–`dP/dt` 幅值差是否随 k 收敛。
-3. **闭合 WS₂ 低场/频率扫描。** 48330–48334 已全部完成并定位 2.80–2.84 eV 宽峰；匹配 2.80 eV 负场 48422 与 `.01 fs` 正场 48423 也已完成。待统一做 phase-balanced `±E`、零场处理与 `.05/.01 fs` 时间步比较，再决定负场肩点。
+3. **闭合 WS₂ 低场/频率扫描。** C-031已有匹配正负场晚期估计209.41；48423被排除为25 fs控制（仅5 fs）。49028当前RUNNING；待完整输出后比较正场步长，偶响应仍需负场、匹配零场和幅值控制。
 4. **定位 AlP OOM 的 full-path 分配点。** eigensolver-only 11M 负控已排除简单 call-count 泄漏；48375/48376 只证明100k full-`norm_psi` replay稳定。下一步需按投影成本做带2 GiB/rank stop的长 replay或阶段分配归因。
 5. **恢复完整 TD 传播状态。** dual-precision 48368/48371/48372 已完成并排除“仅提高文本精度即可消除主接缝”。下一步须在 corrected-A 谱系 fresh 起算，保存前一层波函数、H/S、时间层与场相位等完整状态，并保留短 uninterrupted overlap。
 6. **严格解释 `J`–`dP/dt` 幅值差。** 当前 AlP约0.933、MoS₂约0.95，不是统一常数。需联合 k、dt、积分/差分和 current/Berry convention 收敛，禁止提前改单位或应用拟合修正。
@@ -15,7 +15,10 @@
 11. **修复 HSE/LibRI density 与 HFX history frame。** 已确认 direct input phase 和 mixer history 两层缺陷；正式补丁须在 ordinary `P0` frame 保留 predictor，并通过 constant-A、线性 ramp、短频点和长窗 density/HFX observables。
 12. **闭合 HfO₂ 严格零场 Born 电荷。** 48419 只支持全程近线性与稳定平台割线；极端小场局部斜率不可分辨。需同一初态的可分辨 `±E` 中心差分、零场漂移和偶残差。
 13. **实现 hard-event 双侧 Hamiltonian cache。** 现有单 `H_q` cache 不能同时表示到达区间的 `H_q^-` 与离开区间的 `H_q^+`；修复前硬切换端点及 restart side 保持 open。
-14. **闭合 MoS₂ excitation projection。** Jobs 48784–48790 的电流、Berry 极化和力已线性，但 `1e3 V/m` 投影 excess 低于零场 leakage；48790 又因 `c=1e-3` 不是历史 conservative-cutoff slow reference。需按 I-025 补一个可分辨受控族。
+14. **闭合 MoS₂ excitation projection。** 原小场excess低于零场leakage。49118–49120已提交但仍排队；新k网格及15.04 fs慢场均缺匹配零场，不能把原零场直接借用后声称严格激发数。当前优先诊断k采样/ramp，不新增本轮作业。
 15. **约束迁移 `abacus zstar` 资产身份。** 根目录导入快照无顶层 `.git`，只完成路径/大小迁移核验；其中源码、输入或结果若要进入正式结论，必须单独恢复 Git、哈希和运行 provenance。
+16. **限定草案传播时长公式。** `studies/field-design/README.md` §1 的 `estep_per_md*(md_nstep-1)` 及“md_nstep=1只得初态”未限定版本，与da491谱系WS₂ 48422/48423的实际输出不符。只采纳本轮核验的场指标定义，不把该时长公式推广；逐版本以INPUT、源码循环和输出端点闭合。
+17. **未闭合会话覆盖。** 三个无transcript marker（`01a00404...`、`01a00414...`、`01a04df2...`）保留。`01a004fc...`、`01a00afd...`、`01a01f8d...` 的新增目录/指标/提交内容已有覆盖，但早期导入的HfO₂/预测器/投影历史尚缺逐项科学provenance核对；其marker也保留，不以当前delta代表全部历史。任务归属修复delta缺双索引及重启后最终归属证据，仍pending。
+18. **保留待整理历史资产。** 两个f086缓存含 `b7ddf1a1ad8fa55570458cafd4f394817fe2a92e`；`.tmp/lowdin-metric-capture-20260811/metric-capture.incremental.bundle` 实测SHA-256为 `8bce41c37a1bcb12a53123817a1962b774b185866a48e8ea4f5de7b0047e8e1b`。本轮未证明远端覆盖，不能整目录删除。迁移到 `submissions/hfo2_e003_dt_sweep_20260817/legacy_staging/INPUT_dt015` 的输入现为first-order，不得冒充原始基准dt015。
 
 任何新结论若命中上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`。

@@ -29,6 +29,15 @@
 
 ## 可复用资产
 
+- 统一电场定义与适用边界：[学习笔记](../learning/field-metrics-and-run-horizon.md)；草案当前位置为项目根下 `studies/field-design/README.md`，旧根文件名已失效。
+- `c` 是未截断sigmoid左尾；`q1=E(h)/F` 是首步增量比；`F*q1/h` 是首区间平均绝对斜率，不是瞬时初始导数。区间误差需独立报告max/MSE/RMS。
+- FOH导数谱的增量求和已经完成区间积分；不能再乘h。区分理想全线、实际有限因果窗、FOH和打印舍入，也区分复谱差与幅值差。
+- `I2`是谱平方积分，取平方根才是L2范数；`W2/W3`已包含实际场幅平方。参考子空间投影泄漏不自动等于不可逆激发；两步长不能自证Richardson阶数。
+- `td_tend` 的场时序与实际传播总步数必须分别验证；da491的 `md_nstep=1,estep_per_md=500` 有500电子步，不服从未经版本限定的 `estep_per_md*(md_nstep-1)` 公式。
+- 文件规则以当前根AGENTS为准：新Markdown优先美元分隔符，不强制改写历史公式；当前主题留studies，历史说明留archive/docs，计算资产保留内部相对结构。阅读器/全局文件关联配置不是科学provenance。
+- 本轮不把“修改session cwd/索引”认定为重启后的最终UI项目归属；缺最终验证时保留pending，不修改正在运行的应用状态。
+- 目录清理前保护未核实远端覆盖的Git对象、bundle、原始输出和活动路径依赖；目录名称带tmp/cache不构成删除依据。MoS₂ k20/k24原始数据现位于 `results/mos2_k_convergence/k20201` 和 `k24241`。
+
 - `analysis/analyze_mos2_bigdt_25fs_sixway.py`
 - `analysis/fit_mos2_plateau_dielectric_sixway.py`
 - `analysis/mos2_excitation_absorption_20260731/analyze_completed_excitation.py`

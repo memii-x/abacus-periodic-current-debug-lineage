@@ -30,3 +30,9 @@
 2026-08-25 审计时 GitHub 标准 SSH 22 端口仍在 VPN fake-IP banner 阶段超时；显式使用项目 GitHub identity 的官方 SSH 443 端口后认证成功。该结果只证明 443 通道可用，不改变表内各科学版本原有的核验日期和边界。
 
 正式科学版本仍须同时记录二进制 SHA-256、编译环境和 INPUT SHA-256；Git commit 单独不足以定义一个 Run。
+
+2026-08-31 只读复核：GitHub标准SSH22可用；endpoint-H/S分支完整tip仍为 `da4918481ee7ad1589ebe644eae74318974eff5c`，projection分支tip仍为 `cadbc5ca2ced7f9f67c15aee62de24c2837dd0b4`，本地ancestry再次确认包含 `de6c49fe1fde02409c638f8415f19f41120f4a7f`。125的projection source HEAD为de6c49f且clean。未重新编译。
+
+- WS₂ 49028沿用da491 endpoint-H/S executable，实测SHA-256 `1a982cb2e1f98555cf7ea4bdc8aa22f28d934c12035261094cdac2e8d068f745`；脚本加载 `abacus/3.9.0`、64 MPI × 1 OpenMP。仅INPUT传播步数变化，不是新源码版本。
+- MoS₂ 49118–49120沿用de6c49f executable，实测SHA-256 `4d8f58dee54bf3f137a8e25818657b3776c362dbfffc4ec043d0bdfb3166bd9f`；脚本加载 `abacus/3.9.0`、8 MPI × 8 OpenMP。本轮记录INPUT与状态，不作科学结果提升；编译环境沿用既有provenance。
+- `.cache-f086-*` 的 `b7ddf1a1ad8fa55570458cafd4f394817fe2a92e` 仅作为待保护历史对象记录，未核实GitHub正式ref覆盖，不能升级为正式科学版本。

@@ -1,0 +1,233 @@
+{
+  "snapshot_time": "2026-08-31T11:36:28.7551876+08:00",
+  "deltas": [
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260828-214546-repair-imported-codex-task-assignments.md",
+      "name": "20260828-214546-repair-imported-codex-task-assignments.md",
+      "sha256": "5f9649eb5177351a447297ed952fdcda72156a256b04cdb5305849fce36b52db"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260828-222055-ws2-2-80ev-dt-and-matched-field-results.md",
+      "name": "20260828-222055-ws2-2-80ev-dt-and-matched-field-results.md",
+      "sha256": "6df051a58f60bd9fe964306d2b9882090d5ad4fedf9db3f7f345554919b918d6"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260830-164314-unified-electric-field-metrics-knowledge-base.md",
+      "name": "20260830-164314-unified-electric-field-metrics-knowledge-base.md",
+      "sha256": "90721d048eb8a665640d58eea212a233277fbea15593b4dded7c6425f83b30d6"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260830-165435-checkpoint.md",
+      "name": "20260830-165435-checkpoint.md",
+      "sha256": "4e35bb8cc5697c996b153ce7d7bf08b0ce15fa073eee66fee61e27696f464384"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260830-174705-markdown-math-compatibility-policy.md",
+      "name": "20260830-174705-markdown-math-compatibility-policy.md",
+      "sha256": "6c00925b2d89ddbea9d9d3631f8b333c4c04a23b54bb0b7e34094b57f01a4336"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260831-010431-mos2-kpoint-ramp-validation-submission-20260831.md",
+      "name": "20260831-010431-mos2-kpoint-ramp-validation-submission-20260831.md",
+      "sha256": "04364c69d2c74c5b335ac0dbc35235a36a5a514e20e4943e2cd32a12a8dfb6d9"
+    }
+  ],
+  "markers": [
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fe233-ef48-7112-8825-a31527d5ce8f.json",
+      "name": "abacus-periodic-current-debug--019fe233-ef48-7112-8825-a31527d5ce8f.json",
+      "sha256": "8f4a8cbb4d7a4fcedee4f1db561948961f6d70fe9ecb4a13877fb1ef8edb7c1c",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "019fe233-ef48-7112-8825-a31527d5ce8f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\09\\rollout-2026-08-09T00-28-02-019fe233-ef48-7112-8825-a31527d5ce8f.jsonl",
+        "ended_at": "2026-08-30T21:15:53+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019ff511-371e-70f2-ad60-16132d6d96b2.json",
+      "name": "abacus-periodic-current-debug--019ff511-371e-70f2-ad60-16132d6d96b2.json",
+      "sha256": "5432048c33f1e13bb7ae3871e1fdc7239d0f9bf3d445af27b4f9dbb2c3967e1a",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "019ff511-371e-70f2-ad60-16132d6d96b2",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\12\\rollout-2026-08-12T16-22-53-019ff511-371e-70f2-ad60-16132d6d96b2.jsonl",
+        "ended_at": "2026-08-30T21:20:09+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019ffa67-5285-7502-afdb-d6f707d8b833.json",
+      "name": "abacus-periodic-current-debug--019ffa67-5285-7502-afdb-d6f707d8b833.json",
+      "sha256": "c749f391807d8e51fc35cc842e093e543d3528f0fb95cb3f67f1b2cba0590ea6",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "019ffa67-5285-7502-afdb-d6f707d8b833",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\13\\rollout-2026-08-13T17-15-03-019ffa67-5285-7502-afdb-d6f707d8b833.jsonl",
+        "ended_at": "2026-08-30T21:15:42+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a00404-38ae-7533-bfb1-32e9ff233009.json",
+      "name": "abacus-periodic-current-debug--01a00404-38ae-7533-bfb1-32e9ff233009.json",
+      "sha256": "c8e21fcb1e476c99d8be920926def18e59877c3108dedc744b4792c8bac4b70e",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a00404-38ae-7533-bfb1-32e9ff233009",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-08-15T14:35:14+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a00414-9929-7df1-a13b-9a830a79ec1d.json",
+      "name": "abacus-periodic-current-debug--01a00414-9929-7df1-a13b-9a830a79ec1d.json",
+      "sha256": "8d4ca6218b3158b112cd36665d7605d0d8f47df44d1ffc830f1f28edfe028c24",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a00414-9929-7df1-a13b-9a830a79ec1d",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-08-15T14:57:29+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a004fc-81fc-7e43-83e5-e6e208d0326c.json",
+      "name": "abacus-periodic-current-debug--01a004fc-81fc-7e43-83e5-e6e208d0326c.json",
+      "sha256": "a43a9ea3be92b65c31b72b5c31bd4b6c0efe349fdb0e18dfe53108c7a45da28b",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a004fc-81fc-7e43-83e5-e6e208d0326c",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\15\\rollout-2026-08-15T18-34-12-01a004fc-81fc-7e43-83e5-e6e208d0326c.jsonl",
+        "ended_at": "2026-08-30T21:10:49+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a00afd-22b5-70c0-99f6-174950ea3086.json",
+      "name": "abacus-periodic-current-debug--01a00afd-22b5-70c0-99f6-174950ea3086.json",
+      "sha256": "20ff361f8e69cbf47aa71f0be292ee0f98c7a7314e9469e3675f0d398578e22f",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a00afd-22b5-70c0-99f6-174950ea3086",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\16\\rollout-2026-08-16T22-32-36-01a00afd-22b5-70c0-99f6-174950ea3086.jsonl",
+        "ended_at": "2026-08-30T21:11:37+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a00c0f-8859-7691-94d4-f376548ce624.json",
+      "name": "abacus-periodic-current-debug--01a00c0f-8859-7691-94d4-f376548ce624.json",
+      "sha256": "f122329e4144713c9006254dead3bd270d89182502280cd330adf5a6087971d5",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a00c0f-8859-7691-94d4-f376548ce624",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\17\\rollout-2026-08-17T03-32-19-01a00c0f-8859-7691-94d4-f376548ce624.jsonl",
+        "ended_at": "2026-08-30T21:07:52+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a01f8d-c5c0-7891-bcd3-6e9bf2487c68.json",
+      "name": "abacus-periodic-current-debug--01a01f8d-c5c0-7891-bcd3-6e9bf2487c68.json",
+      "sha256": "4e39aec26f9e21d7ca942a4482454eb500b14509936b8128d980b1f0788d9984",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a01f8d-c5c0-7891-bcd3-6e9bf2487c68",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\20\\rollout-2026-08-20T22-23-00-01a01f8d-c5c0-7891-bcd3-6e9bf2487c68.jsonl",
+        "ended_at": "2026-08-30T21:15:12+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a04816-a786-77a0-b389-ee13fc2327df.json",
+      "name": "abacus-periodic-current-debug--01a04816-a786-77a0-b389-ee13fc2327df.json",
+      "sha256": "be0ec22749927c5ed6ff0acf0940f134f3815e0ba7f37ccfe82e62543a099591",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a04816-a786-77a0-b389-ee13fc2327df",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\28\\rollout-2026-08-28T19-17-19-01a04816-a786-77a0-b389-ee13fc2327df.jsonl",
+        "ended_at": "2026-08-31T01:01:43+08:00",
+        "status": "pending-review"
+      }
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a04df2-e181-7e11-9b14-0e3cac7be98d.json",
+      "name": "abacus-periodic-current-debug--01a04df2-e181-7e11-9b14-0e3cac7be98d.json",
+      "sha256": "65e98b805548c1ae50253d69ff7bfa47e259c8e385658b91e663c7cc1b751870",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a04df2-e181-7e11-9b14-0e3cac7be98d",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-08-29T23:07:30+08:00",
+        "status": "pending-review"
+      }
+    }
+  ],
+  "assets": [
+    {
+      "path": "AGENTS.md",
+      "sha256": "be2314905ef0f50714a4a0b1aae24597a7a16c7eefcfdfd422b754034a543b27"
+    },
+    {
+      "path": "PROJECT_MAP.md",
+      "sha256": "51063122f5810cbca2555bc01fefc2dccd3fe7b14100e6f76c73b0d55fa2b33b"
+    },
+    {
+      "path": "studies/field-design/README.md",
+      "sha256": "b6d976c3e1cb2ba78bf973e5c77ce3d47c95c8424f7a088ee5796ed195135a4e"
+    },
+    {
+      "path": "analysis/field-metrics-audit-20260830/AUDIT.md",
+      "sha256": "5e3f04ed5e770e0ecb46bfcb6c4bdba8c1e6ee9e0ff90394102744cac6e50d11"
+    },
+    {
+      "path": "analysis/field-metrics-audit-20260830/check_interval_metrics.py",
+      "sha256": "277f5d033d1dbd0455706e92641bc87caab76bd6dd8c2301e729a9d1bc169c01"
+    },
+    {
+      "path": "results/ws2_2p80_dt_and_pm_20260828/analyze_ws2_2p80.py",
+      "sha256": "1c3a003feb3eb30b2990f03c707fc6aa78f03e105b5d7128f4b5b31ec5b95cb0"
+    },
+    {
+      "path": "results/ws2_2p80_dt_and_pm_20260828/tables/summary.json",
+      "sha256": "59928257ec8e91eece4dfb5973465a88dc00b05071eed52f88be5e15c13da42d"
+    },
+    {
+      "path": "submissions/mos2_kpoint_ramp_validation_20260831/REVIEW_PACKET.md",
+      "sha256": "1403f7785834a18b06c2a528b6aa9e309d984a32fc69d87ff2fbc25196470296"
+    },
+    {
+      "path": "submissions/mos2_kpoint_ramp_validation_20260831/SUBMISSION_MANIFEST.md",
+      "sha256": "a7a34b2bcebe7344fbe0e2249efff9a86c83a8e770ddd29ed59fff5a46ba6fbd"
+    },
+    {
+      "path": "submissions/hfo2_e003_dt_sweep_20260817/legacy_staging/INPUT_dt015",
+      "sha256": "2e5f2d6950f57de204bd843be37b4334fa50e3892edb62c331ab101473cfb7d3"
+    }
+  ]
+}
