@@ -86,6 +86,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
         hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao);
 
     void prepare_previous_endpoint_at_midpoint(
+        const UnitCell& ucell,
         hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao);
 
     std::unique_ptr<hamilt::HContainer<TR>> hr_previous;

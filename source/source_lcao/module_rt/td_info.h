@@ -41,11 +41,15 @@ class TD_info
     /// @brief Store the vector potential for tddft calculation
     static ModuleBase::Vector3<double> cart_At;
 
+    /// @brief Store the departing endpoint vector potential A_{q-1} in atomic units
+    static ModuleBase::Vector3<double> cart_At_left;
+
     /// @brief Store the arriving endpoint vector potential A_q in atomic units
     static ModuleBase::Vector3<double> cart_At_end;
 
-    /// @brief Convert the generated midpoint and endpoint vector potentials to Cartesian atomic units
-    void cal_cart_At(const ModuleBase::Vector3<double>& At_mid,
+    /// @brief Convert the departing, midpoint, and arriving vector potentials to Cartesian atomic units
+    void cal_cart_At(const ModuleBase::Vector3<double>& At_left,
+                     const ModuleBase::Vector3<double>& At_mid,
                      const ModuleBase::Vector3<double>& At_endpoint);
 
     /// @brief output RT-TDDFT info for restart

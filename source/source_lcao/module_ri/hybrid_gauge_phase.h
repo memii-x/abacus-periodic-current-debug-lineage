@@ -6,9 +6,13 @@
 
 #include <RI/global/Tensor.h>
 
+#include <algorithm>
 #include <array>
 #include <complex>
+#include <functional>
 #include <map>
+#include <numeric>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -24,6 +28,65 @@ inline std::complex<double> hybrid_input_phase(const ModuleBase::Vector3<double>
 template <typename Tdata>
 using HybridGaugeDensity
     = std::vector<std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>>>;
+
+template <typename Tdata>
+inline std::vector<std::vector<Tdata>> flatten_hybrid_density(const HybridGaugeDensity<Tdata>& density)
+{
+    std::vector<std::vector<Tdata>> flat_density(density.size());
+    for (std::size_t is = 0; is < density.size(); ++is)
+    {
+        for (const auto& row_atom : density[is])
+        {
+            for (const auto& block : row_atom.second)
+            {
+                const RI::Tensor<Tdata>& tensor = block.second;
+                const std::size_t block_size = std::accumulate(tensor.shape.begin(),
+                                                               tensor.shape.end(),
+                                                               std::size_t(1),
+                                                               std::multiplies<std::size_t>());
+                flat_density[is].insert(flat_density[is].end(), tensor.ptr(), tensor.ptr() + block_size);
+            }
+        }
+    }
+    return flat_density;
+}
+
+template <typename Tdata>
+inline void assign_flat_hybrid_density(const std::vector<const std::vector<Tdata>*>& flat_density,
+                                       HybridGaugeDensity<Tdata>& density)
+{
+    if (flat_density.size() != density.size())
+    {
+        throw std::invalid_argument("Hybrid-gauge density spin topology changed during mixing");
+    }
+    for (std::size_t is = 0; is < density.size(); ++is)
+    {
+        std::size_t offset = 0;
+        for (auto& row_atom : density[is])
+        {
+            for (auto& block : row_atom.second)
+            {
+                RI::Tensor<Tdata>& tensor = block.second;
+                const std::size_t block_size = std::accumulate(tensor.shape.begin(),
+                                                               tensor.shape.end(),
+                                                               std::size_t(1),
+                                                               std::multiplies<std::size_t>());
+                if (offset + block_size > flat_density[is]->size())
+                {
+                    throw std::invalid_argument("Hybrid-gauge density block topology changed during mixing");
+                }
+                std::copy(flat_density[is]->begin() + offset,
+                          flat_density[is]->begin() + offset + block_size,
+                          tensor.ptr());
+                offset += block_size;
+            }
+        }
+        if (offset != flat_density[is]->size())
+        {
+            throw std::invalid_argument("Hybrid-gauge density size changed during mixing");
+        }
+    }
+}
 
 template <typename Tdata>
 inline void apply_hybrid_input_phase_impl(const UnitCell&,

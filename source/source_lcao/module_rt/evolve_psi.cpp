@@ -202,6 +202,10 @@ void evolve_psi(const int nband,
                       *(end_fold->phase_end),
                       nfold,
                       column_major ? 1 : 0);
+        if (end_fold->augment_endpoint_h)
+        {
+            end_fold->augment_endpoint_h(Hend.data());
+        }
         endpoint_s = Send.data();
         endpoint_h = Hend.data();
     }

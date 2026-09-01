@@ -2,6 +2,7 @@
 #include "gtest/gtest.h"
 #include "source_base/module_mixing/broyden_mixing.h"
 #include "source_lcao/module_ri/Mix_DMk_2D.h"
+#include "source_lcao/module_ri/hybrid_gauge_phase.h"
 
 /************************************************
  *  unit test of charge_mixing.cpp & Mix_DMk_2D.cpp
@@ -134,4 +135,57 @@ TEST_F(DM_Mixing_Test, Mix_DMk_2D)
             EXPECT_DOUBLE_EQ(dm_broyden_out[0][0][i * nc + j].imag(), ref.imag());
         }
     }
+}
+
+TEST(HybridGaugeDensity, FlattenAssignRoundTrip)
+{
+    using Complex = std::complex<double>;
+    RI_2D_Comm::HybridGaugeDensity<Complex> density(2);
+    RI::Tensor<Complex> block_a({2, 2});
+    RI::Tensor<Complex> block_b({1, 2});
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        block_a.ptr()[i] = Complex(static_cast<double>(i + 1), -static_cast<double>(i));
+    }
+    block_b.ptr()[0] = Complex(5.0, 0.5);
+    block_b.ptr()[1] = Complex(6.0, 0.6);
+    const std::pair<int, std::array<int, 3>> key_a(1, {{0, 0, 0}});
+    const std::pair<int, std::array<int, 3>> key_b(0, {{1, 0, 0}});
+    density[0][0][key_a] = block_a;
+    density[1][1][key_b] = block_b;
+
+    std::vector<std::vector<Complex>> flat = RI_2D_Comm::flatten_hybrid_density(density);
+    ASSERT_EQ(flat.size(), 2);
+    ASSERT_EQ(flat[0].size(), 4);
+    ASSERT_EQ(flat[1].size(), 2);
+    flat[0][2] = Complex(9.0, -3.0);
+    flat[1][0] = Complex(8.0, 4.0);
+    std::vector<const std::vector<Complex>*> flat_ptrs = {&flat[0], &flat[1]};
+    RI_2D_Comm::assign_flat_hybrid_density(flat_ptrs, density);
+
+    EXPECT_EQ(density[0][0][key_a].ptr()[2], Complex(9.0, -3.0));
+    EXPECT_EQ(density[1][1][key_b].ptr()[0], Complex(8.0, 4.0));
+}
+
+TEST(HybridGaugeDensity, EndpointDensitiesMustBeDephasedBeforeMixing)
+{
+    using Complex = std::complex<double>;
+    const ModuleBase::Vector3<double> translation(2.0, 0.0, 0.0);
+    const ModuleBase::Vector3<double> left_a(0.1, 0.0, 0.0);
+    const ModuleBase::Vector3<double> right_a(0.3, 0.0, 0.0);
+    const Complex left_p0(1.0, 0.2);
+    const Complex right_p0(3.0, -0.4);
+    const Complex left_phase = RI_2D_Comm::hybrid_input_phase(left_a, translation);
+    const Complex right_phase = RI_2D_Comm::hybrid_input_phase(right_a, translation);
+    const Complex left_shg = left_p0 / left_phase;
+    const Complex right_shg = right_p0 / right_phase;
+
+    const Complex mixed_p0 = 0.5 * (left_shg * left_phase + right_shg * right_phase);
+    EXPECT_NEAR(mixed_p0.real(), 2.0, 1.0e-14);
+    EXPECT_NEAR(mixed_p0.imag(), -0.1, 1.0e-14);
+
+    const ModuleBase::Vector3<double> midpoint_a = 0.5 * (left_a + right_a);
+    const Complex wrong_mixed
+        = 0.5 * (left_shg + right_shg) * RI_2D_Comm::hybrid_input_phase(midpoint_a, translation);
+    EXPECT_GT(std::abs(wrong_mixed - mixed_p0), 1.0e-3);
 }

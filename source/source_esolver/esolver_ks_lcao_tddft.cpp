@@ -23,10 +23,12 @@
 #include "source_base/constants.h"
 #ifdef __EXX
 #include "source_lcao/module_ri/Exx_LRI_interface.h"
+#include "source_lcao/module_ri/RI_2D_Comm.h"
 #endif
 
 #include <iomanip>
 #include <fstream>
+#include <functional>
 #include <vector>
 
 namespace ModuleESolver
@@ -187,13 +189,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
         if (PARAM.inp.td_stype > 0)
         {
             elecstate::H_TDDFT_pw::update_At(this->totstep);
-            td_p->cal_cart_At(elecstate::H_TDDFT_pw::At, elecstate::H_TDDFT_pw::At_end);
+            td_p->cal_cart_At(elecstate::H_TDDFT_pw::At_left,
+                              elecstate::H_TDDFT_pw::At,
+                              elecstate::H_TDDFT_pw::At_end);
             ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Ax(t)", TD_info::cart_At[0]);
             ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Ay(t)", TD_info::cart_At[1]);
             ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Az(t)", TD_info::cart_At[2]);
         }
 
-        this->prepare_previous_endpoint_at_midpoint(hamilt_lcao);
+        this->prepare_previous_endpoint_at_midpoint(ucell, hamilt_lcao);
 
         if (estep != 0)
         {
@@ -289,6 +293,28 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                                                           const double ethr)
 {
     const auto& input = PARAM.inp;
+    std::function<void(int, std::complex<double>*)> endpoint_h_augmenter;
+#ifdef __EXX
+    if (PARAM.inp.td_stype == 2
+        && this->exx_nao.exc != nullptr && this->exx_nao.exc->is_exx_enabled()
+        && !this->exx_nao.exc->get_Hexxs().empty())
+    {
+        endpoint_h_augmenter = [this, &ucell](const int ik, std::complex<double>* hk)
+        {
+            RI_2D_Comm::add_Hexx_td(ucell,
+                                    this->kv,
+                                    ik,
+                                    this->exx_nao.exc->get_hybrid_alpha(),
+                                    this->exx_nao.exc->get_Hexxs(),
+                                    this->pv,
+                                    TD_info::cart_At_end,
+                                    TD_info::td_vel_op->get_phase_hybrid_end(),
+                                    hk);
+        };
+    }
+#endif
+    const std::function<void(int, std::complex<double>*)>* endpoint_h_augmenter_ptr
+        = endpoint_h_augmenter ? &endpoint_h_augmenter : nullptr;
     // Update the moving spatial gauge
     if (use_td_moving_gauge)
     {
@@ -324,7 +350,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
                 this->td_mg_,
                 &ucell,
                 this->kv.kvec_d,
-                use_td_moving_gauge);
+                use_td_moving_gauge,
+                endpoint_h_augmenter_ptr);
         }
         this->weight_dm_rho(ucell);
     }
@@ -353,7 +380,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell,
             this->td_mg_,
             &ucell,
             this->kv.kvec_d,
-            use_td_moving_gauge);
+            use_td_moving_gauge,
+            endpoint_h_augmenter_ptr);
         this->weight_dm_rho(ucell);
     }
     else
@@ -706,6 +734,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cache_bare_endpoint_matrices(
 
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_previous_endpoint_at_midpoint(
+    const UnitCell& ucell,
     hamilt::HamiltLCAO<std::complex<double>, TR>* hamilt_lcao)
 {
     this->previous_midphase_ready = false;
@@ -792,6 +821,26 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_previous_endpoint_at_midpoint(
                                  midpoint_phase,
                                  local_leading_dimension,
                                  matrix_layout);
+
+#ifdef __EXX
+        // hr_previous stores the local/semi-local real-space Hamiltonian.
+        // TD EXX is normally attached later at H(k), so add the accepted
+        // left-endpoint EXX here before this cached endpoint enters the
+        // midpoint average.
+        if (this->exx_nao.exc != nullptr && this->exx_nao.exc->is_exx_enabled()
+            && !this->exx_nao.exc->get_Hexxs().empty())
+        {
+            RI_2D_Comm::add_Hexx_td(ucell,
+                                    this->kv,
+                                    ik,
+                                    this->exx_nao.exc->get_hybrid_alpha(),
+                                    this->exx_nao.exc->get_Hexxs(),
+                                    this->pv,
+                                    TD_info::cart_At,
+                                    midpoint_phase,
+                                    local_h.data());
+        }
+#endif
 
         std::complex<double>* stored_h
             = this->hk_previous_midphase.template data<std::complex<double>>()

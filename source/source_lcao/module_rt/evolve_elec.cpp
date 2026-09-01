@@ -42,7 +42,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                           module_rt::TD_MovingGauge* td_mg,
                                           const UnitCell* ucell,
                                           const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                          const bool use_td_moving_gauge)
+                                          const bool use_td_moving_gauge,
+                                          const std::function<void(int, std::complex<double>*)>* endpoint_h_augmenter)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
@@ -115,6 +116,14 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                     end_fold_args.phase_end
                         = &(TD_info::td_vel_op->get_phase_hybrid_end());
                     end_fold_args.cart_At_end = TD_info::cart_At_end;
+                    if (endpoint_h_augmenter != nullptr)
+                    {
+                        end_fold_args.augment_endpoint_h
+                            = [endpoint_h_augmenter, ik](std::complex<double>* hk)
+                        {
+                            (*endpoint_h_augmenter)(ik, hk);
+                        };
+                    }
                 }
                 if (!end_fold_args.is_valid())
                 {

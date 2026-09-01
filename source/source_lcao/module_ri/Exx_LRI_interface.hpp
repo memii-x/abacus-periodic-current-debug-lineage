@@ -156,20 +156,102 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(const int istep,
     // set initial parameter for mix_DMk_2D
     if(this->info_global.cal_exx)
     {
-        if (this->exx_spacegroup_symmetry)
-            { this->mix_DMk_2D.set_nks(kv.get_nkstot_full() * (PARAM.inp.nspin == 2 ? 2 : 1)); }
-        else
-            { this->mix_DMk_2D.set_nks(kv.get_nks()); }
+        const bool mix_common_frame_density
+            = PARAM.inp.esolver_type == "tddft" && PARAM.inp.td_stype == 2;
+        if (!mix_common_frame_density)
+        {
+            if (this->exx_spacegroup_symmetry)
+                { this->mix_DMk_2D.set_nks(kv.get_nkstot_full() * (PARAM.inp.nspin == 2 ? 2 : 1)); }
+            else
+                { this->mix_DMk_2D.set_nks(kv.get_nks()); }
+        }
 
         if (this->info_global.separate_loop)
-            { this->mix_DMk_2D.set_mixing_plain(this->info_global.mixing_beta_for_loop1); }
+        {
+            if (mix_common_frame_density)
+                { this->mix_DMR_common_frame.set_mixing_plain(this->info_global.mixing_beta_for_loop1); }
+            else
+                { this->mix_DMk_2D.set_mixing_plain(this->info_global.mixing_beta_for_loop1); }
+        }
         else
-            { this->mix_DMk_2D.set_mixing(chgmix.get_mixing()); }
+        {
+            if (mix_common_frame_density)
+                { this->mix_DMR_common_frame.set_mixing(chgmix.get_mixing()); }
+            else
+                { this->mix_DMk_2D.set_mixing(chgmix.get_mixing()); }
+        }
 
         // for exx two_level scf
         this->two_level_step = 0;
     }
 #endif // __MPI
+}
+
+template<typename T, typename Tdata>
+std::vector<std::map<typename Exx_LRI_Interface<T, Tdata>::TA,
+                     std::map<typename Exx_LRI_Interface<T, Tdata>::TAC, RI::Tensor<Tdata>>>>
+Exx_LRI_Interface<T, Tdata>::prepare_mixed_density(
+    const UnitCell& ucell,
+    const elecstate::DensityMatrix<T, double>& dm,
+    const K_Vectors& kv,
+    const int nspin,
+    const bool flag_restart,
+    const ModuleBase::Vector3<double>& source_At)
+{
+    const bool mix_common_frame_density
+        = PARAM.inp.esolver_type == "tddft" && PARAM.inp.td_stype == 2;
+    if (!mix_common_frame_density)
+    {
+        if (this->exx_spacegroup_symmetry)
+        {
+            this->mix_DMk_2D.mix(
+                symrot_.restore_dm(kv, dm.get_DMK_vector(), *dm.get_paraV_pointer()),
+                flag_restart);
+        }
+        else
+        {
+            this->mix_DMk_2D.mix(dm.get_DMK_vector(), flag_restart);
+        }
+        return RI_2D_Comm::split_m2D_ktoR<Tdata>(ucell,
+                                                  *this->exx_ptr->p_kv,
+                                                  this->mix_DMk_2D.get_DMk_out(),
+                                                  *dm.get_paraV_pointer(),
+                                                  nspin,
+                                                  this->exx_spacegroup_symmetry);
+    }
+
+    // Each sHG DM(k) carries the vector-potential phase of its own time
+    // layer. Convert it to ordinary-frame DM(R) before any history mixing,
+    // so all mixer inputs share one NAO frame.
+    std::vector<std::vector<T>> restored_dm;
+    const std::vector<std::vector<T>>* dm_k = &dm.get_DMK_vector();
+    if (this->exx_spacegroup_symmetry)
+    {
+        restored_dm = symrot_.restore_dm(kv, dm.get_DMK_vector(), *dm.get_paraV_pointer());
+        dm_k = &restored_dm;
+    }
+    std::vector<const std::vector<T>*> dm_k_ptrs(dm_k->size());
+    for (std::size_t ik = 0; ik < dm_k->size(); ++ik)
+    {
+        dm_k_ptrs[ik] = &(*dm_k)[ik];
+    }
+    std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> density
+        = RI_2D_Comm::split_m2D_ktoR<Tdata>(ucell,
+                                            *this->exx_ptr->p_kv,
+                                            dm_k_ptrs,
+                                            *dm.get_paraV_pointer(),
+                                            nspin,
+                                            this->exx_spacegroup_symmetry);
+    RI_2D_Comm::apply_hybrid_input_phase(ucell, source_At, density);
+    const std::vector<std::vector<Tdata>> flat_density
+        = RI_2D_Comm::flatten_hybrid_density(density);
+    if (flag_restart)
+    {
+        this->mix_DMR_common_frame.set_nks(flat_density.size());
+    }
+    this->mix_DMR_common_frame.mix(flat_density, flag_restart);
+    RI_2D_Comm::assign_flat_hybrid_density(this->mix_DMR_common_frame.get_DMk_out(), density);
+    return density;
 }
 
 template<typename T, typename Tdata>
@@ -194,24 +276,15 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
         {
             const bool flag_restart = (iter == 1) ? true : false;
 
-            auto cal = [this, &ucell,&kv, &flag_restart](const elecstate::DensityMatrix<T, double>& dm_in)
+            auto cal = [this, &ucell, &kv, &flag_restart](const elecstate::DensityMatrix<T, double>& dm_in,
+                                                         const ModuleBase::Vector3<double>& source_At)
             {
-                if (this->exx_spacegroup_symmetry)
-                    { this->mix_DMk_2D.mix(symrot_.restore_dm(kv, dm_in.get_DMK_vector(), *dm_in.get_paraV_pointer()), flag_restart); }
-                else
-                    { this->mix_DMk_2D.mix(dm_in.get_DMK_vector(), flag_restart); }
-                std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
-                    RI_2D_Comm::split_m2D_ktoR<Tdata>(
-                        ucell,
-                        *this->exx_ptr->p_kv,
-                        this->mix_DMk_2D.get_DMk_out(),
-                        *dm_in.get_paraV_pointer(),
-                        PARAM.inp.nspin,
-                        this->exx_spacegroup_symmetry);
-                if (PARAM.inp.esolver_type == "tddft" && PARAM.inp.td_stype == 2)
-                {
-                    RI_2D_Comm::apply_hybrid_input_phase(ucell, TD_info::cart_At, Ds);
-                }
+                auto Ds = this->prepare_mixed_density(ucell,
+                                                       dm_in,
+                                                       kv,
+                                                       PARAM.inp.nspin,
+                                                       flag_restart,
+                                                       source_At);
                 if(this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
                     { this->cal_exx_elec(Ds, ucell,*dm_in.get_paraV_pointer(), &this->symrot_); }
                 else
@@ -219,9 +292,9 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
             };
 
             if(istep > 0 && flag_restart)
-                { cal(*this->dm_last_step); }
+                { cal(*this->dm_last_step, TD_info::cart_At_left); }
             else
-                { cal(dm); }
+                { cal(dm, flag_restart ? TD_info::cart_At_left : TD_info::cart_At_end); }
         }
     }
 }
@@ -396,22 +469,12 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
             // if init_wfc == "file", DM is calculated in the 1st iter of the 1st two-level step, so we mix it here
             const bool flag_restart = (this->two_level_step == 0 && PARAM.inp.init_wfc != "file") ? true : false;
 
-            if(this->exx_spacegroup_symmetry)
-                { this->mix_DMk_2D.mix(symrot_.restore_dm(kv, dm.get_DMK_vector(), *dm.get_paraV_pointer()), flag_restart); }
-            else
-                { this->mix_DMk_2D.mix(dm.get_DMK_vector(), flag_restart); }
-            std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
-                RI_2D_Comm::split_m2D_ktoR<Tdata>(
-                    ucell,
-                    *this->exx_ptr->p_kv,
-                    this->mix_DMk_2D.get_DMk_out(),
-                    *dm.get_paraV_pointer(),
-                    nspin,
-                    this->exx_spacegroup_symmetry);
-            if (PARAM.inp.esolver_type == "tddft" && PARAM.inp.td_stype == 2)
-            {
-                RI_2D_Comm::apply_hybrid_input_phase(ucell, TD_info::cart_At, Ds);
-            }
+            auto Ds = this->prepare_mixed_density(ucell,
+                                                   dm,
+                                                   kv,
+                                                   nspin,
+                                                   flag_restart,
+                                                   TD_info::cart_At_end);
             if(this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
                 { this->cal_exx_elec(Ds, ucell, *dm.get_paraV_pointer(), &this->symrot_); }
             else

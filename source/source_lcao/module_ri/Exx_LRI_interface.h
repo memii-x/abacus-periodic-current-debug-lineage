@@ -53,6 +53,8 @@ public:
     //void read_Hexxs_cereal(const std::string& file_name);
 
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>>& get_Hexxs() const { return this->exx_ptr->Hexxs; }
+    bool is_exx_enabled() const { return this->info_global.cal_exx; }
+    double get_hybrid_alpha() const { return this->info_global.hybrid_alpha; }
     double &get_Eexx() const { return this->exx_ptr->Eexx; }
     ModuleBase::matrix &get_force() const { return this->exx_ptr->force_exx; }
     ModuleBase::matrix &get_stress() const { return this->exx_ptr->stress_exx; }
@@ -148,7 +150,16 @@ public:
 
 private:
 
+    std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> prepare_mixed_density(
+        const UnitCell& ucell,
+        const elecstate::DensityMatrix<T, double>& dm,
+        const K_Vectors& kv,
+        const int nspin,
+        const bool flag_restart,
+        const ModuleBase::Vector3<double>& source_At);
+
     Mix_DMk_2D<T> mix_DMk_2D;
+    Mix_DMk_2D<Tdata> mix_DMR_common_frame;
 
     Exx_Info_Global info_global;
     size_t hybrid_step_ = 1;

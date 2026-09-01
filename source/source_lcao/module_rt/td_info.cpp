@@ -4,6 +4,8 @@
 #include "source_estate/module_pot/H_TDDFT_pw.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <algorithm>
+
 bool TD_info::out_mat_R = false;
 bool TD_info::out_vecpot = false;
 int TD_info::out_current = 0;
@@ -17,6 +19,7 @@ int TD_info::estep_shift = 0;
 int TD_info::istep = -1;
 int TD_info::max_istep = -1;
 ModuleBase::Vector3<double> TD_info::cart_At;
+ModuleBase::Vector3<double> TD_info::cart_At_left;
 ModuleBase::Vector3<double> TD_info::cart_At_end;
 std::vector<ModuleBase::Vector3<double>> TD_info::At_from_file;
 
@@ -125,12 +128,14 @@ void TD_info::output_cart_At(const std::string& out_dir)
     return;
 }
 
-void TD_info::cal_cart_At(const ModuleBase::Vector3<double>& At_mid,
+void TD_info::cal_cart_At(const ModuleBase::Vector3<double>& At_left,
+                          const ModuleBase::Vector3<double>& At_mid,
                           const ModuleBase::Vector3<double>& At_endpoint)
 {
     istep++;
     if (init_vecpot_file)
     {
+        cart_At_left = At_from_file[istep > 0 ? std::min(istep - 1, max_istep) : 0];
         cart_At = At_from_file[istep > max_istep ? max_istep : istep];
         // A file-driven sequence does not provide the within-step increment
         // needed to reconstruct a separate endpoint. Preserve its historical
@@ -140,7 +145,9 @@ void TD_info::cal_cart_At(const ModuleBase::Vector3<double>& At_mid,
     else
     {
         // update_At prepares the interval arriving at endpoint q and exposes
-        // both its midpoint and endpoint values. Convert from Ry to a.u.
+        // its departing endpoint, midpoint, and arriving endpoint values.
+        // Convert from Ry to a.u.
+        cart_At_left = At_left / 2.0;
         cart_At = At_mid / 2.0;
         cart_At_end = At_endpoint / 2.0;
     }

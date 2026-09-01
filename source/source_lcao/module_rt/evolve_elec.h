@@ -13,6 +13,8 @@
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_psi/psi.h"
 
+#include <functional>
+
 namespace ModuleESolver
 {
 template <typename TK, typename TR>
@@ -170,7 +172,8 @@ class Evolve_elec
                           module_rt::TD_MovingGauge* td_mg,
                           const UnitCell* ucell,
                           const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                          const bool use_td_moving_gauge);
+                          const bool use_td_moving_gauge,
+                          const std::function<void(int, std::complex<double>*)>* endpoint_h_augmenter = nullptr);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     static ct::DeviceType ct_device_type;

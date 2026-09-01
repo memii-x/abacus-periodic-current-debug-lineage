@@ -13,6 +13,7 @@
 #include "source_lcao/module_rt/kernels/cublasmp_context.h"
 #include "source_lcao/module_rt/norm_psi.h"
 
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -29,6 +30,7 @@ struct EndFoldArgs
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>*
         phase_end = nullptr;
     ModuleBase::Vector3<double> cart_At_end;
+    std::function<void(std::complex<double>*)> augment_endpoint_h;
 
     bool is_valid() const
     {
