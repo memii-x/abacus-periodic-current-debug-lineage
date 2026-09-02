@@ -183,6 +183,25 @@ void TD_info::cal_cart_At(const ModuleBase::Vector3<double>& At_left,
     }
 }
 
+std::complex<double> TD_info::phase_hybrid_at(const ModuleBase::Vector3<int>& r_index,
+                                              const ModuleBase::Vector3<double>& At) const
+{
+    const auto phase_it = phase_hybrid.find(r_index);
+    if (phase_it != phase_hybrid.end())
+    {
+        return phase_it->second;
+    }
+
+    const ModuleBase::Vector3<double> dR = double(r_index.x) * a1
+                                           + double(r_index.y) * a2
+                                           + double(r_index.z) * a3;
+    const double arg_td = At * dR * lat0;
+    double sinp = 0.0;
+    double cosp = 0.0;
+    ModuleBase::libm::sincos(arg_td, &sinp, &cosp);
+    return std::complex<double>(cosp, sinp);
+}
+
 void TD_info::read_cart_At(void)
 {
     std::string in_file;

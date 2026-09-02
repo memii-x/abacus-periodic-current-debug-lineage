@@ -78,6 +78,15 @@ class TD_info
         return this->phase_hybrid_end;
     }
 
+    /// @brief Return the hybrid-gauge phase for a real-space translation.
+    ///
+    /// The phase tables are initialized from the ordinary HR topology.  Some
+    /// auxiliary H(R) containers can contain additional translations, so a
+    /// caller must be able to evaluate a missing table entry from the lattice
+    /// vectors instead of treating the table as an exhaustive key set.
+    std::complex<double> phase_hybrid_at(const ModuleBase::Vector3<int>& r_index,
+                                         const ModuleBase::Vector3<double>& At) const;
+
     void calculate_grad_overlap(const Parallel_Orbitals& paraV,
                                 const UnitCell& ucell,
                                 const Grid_Driver& GridD,
