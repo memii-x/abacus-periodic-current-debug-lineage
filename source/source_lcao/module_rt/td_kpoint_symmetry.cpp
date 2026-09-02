@@ -158,7 +158,7 @@ void TD_KPointSymmetry::initialize(const UnitCell& ucell, K_Vectors& kv, const P
     symrot_.find_irreducible_sector(ucell.symm,
                                     ucell.atoms,
                                     ucell.st,
-                                    RI_Util::get_Born_von_Karman_cells(period),
+                                    RI_Util::get_Born_von_Karmen_cells(period),
                                     period,
                                     ucell.lat);
     // The field restoration acts on ordinary AO matrices; no RI auxiliary
