@@ -342,10 +342,21 @@ void RI_2D_Comm::add_Hexx_td(
                 const TA& iat1 = Hs_tmpB.first.first;
                 const TC& cell1 = Hs_tmpB.first.second;
                 const ModuleBase::Vector3<int> r_index = RI_Util::array3_to_Vector3(cell1);
+                // The phase table is initialized from the local/semi-local HR
+                // topology.  EXX can have a larger real-space support, so its
+                // R key is not guaranteed to be present in that table.  Use
+                // the mathematically equivalent translational phase on a
+                // missing key instead of throwing from map::at().
+                const auto phase_it = phase_hybrid.find(r_index);
+                const std::complex<double> phase
+                    = phase_it != phase_hybrid.end()
+                          ? phase_it->second
+                          : std::exp(ModuleBase::IMAG_UNIT
+                                     * (At * ucell.cal_dtau(iat1, iat1, r_index) * ucell.lat0));
                 const std::complex<double> frac
                     = alpha
                       * std::exp(ModuleBase::IMAG_UNIT
-                                 * (ModuleBase::TWO_PI * kv.kvec_c[ik] * (r_index * ucell.latvec))) * phase_hybrid.at(r_index);
+                                 * (ModuleBase::TWO_PI * kv.kvec_c[ik] * (r_index * ucell.latvec))) * phase;
 
                 const RI::Tensor<Tdata>& H = Hs_tmpB.second;
                 for (size_t iw0_b = 0; iw0_b < H.shape[0]; ++iw0_b)
