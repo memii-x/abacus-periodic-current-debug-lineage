@@ -35,7 +35,7 @@ class TD_KPointSymmetry
     TD_KPointSymmetry() = default;
     ~TD_KPointSymmetry() = default;
 
-    void initialize(const UnitCell& ucell, const K_Vectors& kv, const Parallel_2D& pv);
+    void initialize(const UnitCell& ucell, K_Vectors& kv, const Parallel_2D& pv);
 
     bool enabled() const { return enabled_; }
 
