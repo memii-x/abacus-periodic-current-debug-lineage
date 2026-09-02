@@ -89,6 +89,7 @@ std::vector<double> H_TDDFT_pw::logis_amp;
 int H_TDDFT_pw::error_count;
 std::vector<double> H_TDDFT_pw::error_k; // time(fs)^-1
 std::vector<double> H_TDDFT_pw::error_t0;
+std::vector<double> H_TDDFT_pw::error_c;
 std::vector<double> H_TDDFT_pw::error_amp;
 
 void H_TDDFT_pw::current_step_info(const std::string& file_dir, int& istep)
@@ -527,14 +528,13 @@ double H_TDDFT_pw::cal_v_time_logistic(const bool last)
 
 double H_TDDFT_pw::cal_v_time_error(const bool last)
 {
-    double vext_time = 0.0;
-    double k = *(error_k.begin() + error_count);
-    double t0 = *(error_t0.begin() + error_count);
-    double amp = *(error_amp.begin() + error_count);
-    double ncut = (stype==0)? 1:2;
-    double error_time = (istep_int - t0 * ncut) * dt_int;
-    double t0_scaled = t0 * ncut * dt_int;
-    vext_time = amp * (std::erf(k * error_time) - std::erf(-k * t0_scaled)) / 2;
+    const double k = *(error_k.begin() + error_count);
+    const double t0 = *(error_t0.begin() + error_count);
+    const double c = *(error_c.begin() + error_count);
+    const double amp = *(error_amp.begin() + error_count);
+    const double time = istep_int * dt_int;
+    const double raw = 0.5 * std::erfc(k * (t0 - time));
+    const double vext_time = amp * (raw - c) / (1.0 - c);
     if (last)
     {
         error_count++;

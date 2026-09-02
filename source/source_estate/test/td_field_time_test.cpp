@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 namespace
 {
 
@@ -66,6 +68,29 @@ TEST(TDFieldTimeTest, HeavisideSeparatesArrivalAndPublicValues)
     EXPECT_DOUBLE_EQ(elecstate::td_field_time::heaviside_envelope(3.0, 3.0, SampleSide::Plus), 0.0);
     EXPECT_DOUBLE_EQ(elecstate::td_field_time::heaviside_envelope(3.0, 3.0, SampleSide::Public), 0.0);
     EXPECT_DOUBLE_EQ(elecstate::td_field_time::heaviside_envelope(3.5, 3.0, SampleSide::Interior), 0.0);
+}
+
+TEST(TDFieldTimeTest, InverseErfcRoundTrips)
+{
+    const double values[] = {2.0e-8, 2.0e-4, 0.2, 1.0, 1.8};
+    for (const double value : values)
+    {
+        EXPECT_NEAR(std::erfc(elecstate::td_field_time::inverse_erfc(value)), value, 1.0e-14);
+    }
+    const double small_value = 1.0e-100;
+    EXPECT_NEAR(std::erfc(elecstate::td_field_time::inverse_erfc(small_value)) / small_value, 1.0, 1.0e-12);
+}
+
+TEST(TDFieldTimeTest, ShiftedErfStartsAtZeroAndApproachesPlateau)
+{
+    const double k = 0.7;
+    const double c = 1.0e-4;
+    const double center = elecstate::td_field_time::shifted_erf_center(k, c);
+    EXPECT_NEAR(elecstate::td_field_time::shifted_erf_envelope(0.0, k, c), 0.0, 1.0e-15);
+    EXPECT_NEAR(elecstate::td_field_time::shifted_erf_envelope(center, k, c),
+                (0.5 - c) / (1.0 - c),
+                1.0e-14);
+    EXPECT_NEAR(elecstate::td_field_time::shifted_erf_envelope(center + 12.0 / k, k, c), 1.0, 1.0e-14);
 }
 
 } // namespace

@@ -186,6 +186,79 @@ Inactive holes inside the occupied-band range remain frozen and are excluded fro
         read_sync_bool(input.td_vext);
         this->add_item(item);
     }
+    {
+        Input_Item item("td_field_symmetry");
+        item.annotation = "field-preserving spatial symmetry reduction";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Boolean";
+        item.description = R"(Enables the experimental field-preserving spatial-subgroup k-point reduction.
+The LCAO RT-TDDFT propagator evolves one representative k point per subgroup star,
+then restores the complete DMK/EDMK star before constructing DMR, forces, and current.
+The first implementation assumes calculation = md with fixed ions (md_nstep = 1),
+one Cartesian field direction, kpar = 1, the new energy-density-matrix path
+(td_edm = 0), and does not support Berry phase, hybrid gauge, or the
+commutator-current path (out_current = 2).)";
+        item.default_value = "False";
+        item.unit = "";
+        item.availability = "LCAO RT-TDDFT with LibRI";
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (!para.input.td_field_symmetry)
+            {
+                return;
+            }
+#ifndef __EXX
+            ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry requires a build with LibRI enabled");
+#endif
+            if (para.input.esolver_type != "tddft" || para.input.basis_type != "lcao")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry requires esolver_type=tddft and basis_type=lcao");
+            }
+            if (para.input.calculation != "md")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry requires calculation=md so the RT propagation runner is executed");
+            }
+            if (!para.input.td_vext)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry requires td_vext=true");
+            }
+            if (para.input.td_vext_dire.size() != 1
+                || para.input.td_vext_dire.front() < 1
+                || para.input.td_vext_dire.front() > 3)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry requires exactly one field direction (1, 2, or 3)");
+            }
+            if (para.input.berry_phase || para.input.lspinorb)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry does not support Berry phase or spin-orbit coupling");
+            }
+            if (para.input.nspin != 1 && para.input.nspin != 2)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry supports nspin=1 or nspin=2 only");
+            }
+            if (para.input.td_edm != 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry requires td_edm=0");
+            }
+            if (para.input.td_stype == 2)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry does not support the hybrid gauge yet");
+            }
+            if (para.input.out_current == 2)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry does not support out_current=2");
+            }
+            if (para.input.kpar != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry currently requires kpar=1");
+            }
+            if (para.input.mdp.md_nstep != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry currently requires md_nstep=1 so ions remain fixed");
+            }
+        };
+        read_sync_bool(input.td_field_symmetry);
+        this->add_item(item);
+    }
     // {
     //     Input_Item item("td_vext_dire");
     //     item.annotation = "extern potential direction";
@@ -632,18 +705,18 @@ Inactive holes inside the occupied-band range remain frozen and are excluded fro
         this->add_item(item);
     }
     {
-        Input_Item item("td_error_t0");
-        item.annotation = "center step of the error-function electric field";
+        Input_Item item("td_error_c");
+        item.annotation = "left-tail fraction of the shifted error-function electric field";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
         item.type = "String";
-        item.description = "Electronic-step index at the center of the error-function electric-field ramp.";
-        item.default_value = "500.0";
-        item.unit = "electronic step";
+        item.description = "Dimensionless left-tail fraction c. The physical center is derived as erfc^{-1}(2c)/k.";
+        item.default_value = "1.0e-4";
+        item.unit = "";
         item.availability = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
-        para.input.td_error_t0 = longstring(item.str_values);
+            para.input.td_error_c = longstring(item.str_values);
         };
-        sync_string(input.td_error_t0);
+        sync_string(input.td_error_c);
         this->add_item(item);
     }
     {
@@ -651,7 +724,7 @@ Inactive holes inside the occupied-band range remain frozen and are excluded fro
         item.annotation = "amplitude of the error-function electric field";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
         item.type = "String";
-        item.description = "Amplitude of the error-function electric field.";
+        item.description = "Asymptotic plateau amplitude of the normalized shifted error-function electric field.";
         item.default_value = "0.5";
         item.unit = "V/Angstrom";
         item.availability = "";

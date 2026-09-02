@@ -61,30 +61,58 @@ elecstate::DensityMatrix<std::complex<double>, double> Force_LCAO<std::complex<d
     Record_adj& ra) const
 {
 
-    // construct a DensityMatrix object
+    // Construct the EDM on the same k-point layout as the density matrix.
+    // A field-preserving run propagates only representatives, but the
+    // symmetry service has already restored dm.EDMK_full in original full-BZ
+    // order for force/stress consumers.
     const int nspin_dm = nspin == 2 ? 2 : 1;
-    elecstate::DensityMatrix<std::complex<double>, double> edm(&pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
+    if (kv.field_symmetry_active && dm.EDMK_full.empty())
+    {
+        ModuleBase::WARNING_QUIT("Force_LCAO::cal_edm",
+                                 "Field-symmetry force evaluation requires a restored full EDMK");
+    }
+    const bool use_full_edmk = !dm.EDMK_full.empty();
+    const auto& edm_kvec = use_full_edmk ? kv.kvec_d_full : kv.kvec_d;
+    const int edm_nk = use_full_edmk ? kv.get_nkstot_full() : kv.get_nks() / nspin_dm;
+    elecstate::DensityMatrix<std::complex<double>, double> edm(&pv, nspin_dm, edm_kvec, edm_nk);
 
     //--------------------------------------------
     // calculate the energy density matrix here.
     //--------------------------------------------
 
     ModuleBase::matrix wg_ekb;
-    wg_ekb.create(kv.get_nks(), nbands);
-    ModuleBase::Memory::record("Force::wg_ekb", sizeof(double) * kv.get_nks() * nbands);
+    if (!use_full_edmk)
+    {
+        wg_ekb.create(kv.get_nks(), nbands);
+        ModuleBase::Memory::record("Force::wg_ekb", sizeof(double) * kv.get_nks() * nbands);
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) schedule(static, 1024)
 #endif
-    for (int ik = 0; ik < kv.get_nks(); ik++)
-    {
-        for (int ib = 0; ib < nbands; ib++)
+        for (int ik = 0; ik < kv.get_nks(); ik++)
         {
-            wg_ekb(ik, ib) = pelec->wg(ik, ib) * pelec->ekb(ik, ib);
+            for (int ib = 0; ib < nbands; ib++)
+            {
+                wg_ekb(ik, ib) = pelec->wg(ik, ib) * pelec->ekb(ik, ib);
+            }
         }
     }
 
     // use the original formula (Hamiltonian matrix) to calculate energy density matrix
-    if (dm.EDMK.size())
+    if (use_full_edmk)
+    {
+        if (dm.EDMK_full.size() != static_cast<std::size_t>(edm.get_DMK_nks()))
+        {
+            ModuleBase::WARNING_QUIT("Force_LCAO::cal_edm", "Full EDMK layout does not match the full k-point mesh");
+        }
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (int ik = 0; ik < edm.get_DMK_nks(); ++ik)
+        {
+            edm.set_DMK_pointer(ik, dm.EDMK_full[ik].c);
+        }
+    }
+    else if (dm.EDMK.size())
     {
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)

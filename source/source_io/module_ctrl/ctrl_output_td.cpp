@@ -23,7 +23,8 @@ void ctrl_output_td(const UnitCell& ucell,
                     hamilt::HamiltLCAO<std::complex<double>, TR>* p_hamilt,
                     Record_adj& RA,
                     TD_info* td_p,
-                    const Exx_NAO<std::complex<double>>& exx_nao
+                    const Exx_NAO<std::complex<double>>& exx_nao,
+                    const elecstate::DensityMatrix<std::complex<double>, double>* td_dm
                     )
 {
     ModuleBase::TITLE("ModuleIO", "ctrl_output_td");
@@ -42,11 +43,11 @@ void ctrl_output_td(const UnitCell& ucell,
     {
         if (TD_info::out_current_k)
         {
-            ModuleIO::write_current_eachk<TR>(ucell, istep, psi, pelec, kv, intor, pv, orb, velocity_mat, td_p, RA);
+            ModuleIO::write_current_eachk<TR>(ucell, istep, psi, pelec, kv, intor, pv, orb, velocity_mat, td_p, RA, td_dm);
         }
         else
         {
-            ModuleIO::write_current<TR>(ucell, istep, psi, pelec, kv, intor, pv, orb, velocity_mat, td_p, RA);
+            ModuleIO::write_current<TR>(ucell, istep, psi, pelec, kv, intor, pv, orb, velocity_mat, td_p, RA, td_dm);
         }
     }
     else if(TD_info::out_current==2)
@@ -87,7 +88,8 @@ template void ctrl_output_td<double>(const UnitCell&,
                                      hamilt::HamiltLCAO<std::complex<double>, double>*,
                                      Record_adj&,
                                      TD_info*,
-                                     const Exx_NAO<std::complex<double>>&
+                                     const Exx_NAO<std::complex<double>>&,
+                                     const elecstate::DensityMatrix<std::complex<double>, double>*
                                      );
 
 template void ctrl_output_td<std::complex<double>>(const UnitCell&,
@@ -105,7 +107,8 @@ template void ctrl_output_td<std::complex<double>>(const UnitCell&,
                                                    hamilt::HamiltLCAO<std::complex<double>, std::complex<double>>*,
                                                    Record_adj&,
                                                    TD_info*,
-                                                   const Exx_NAO<std::complex<double>>&
+                                                   const Exx_NAO<std::complex<double>>&,
+                                                   const elecstate::DensityMatrix<std::complex<double>, double>*
                                                    );
 
 } // namespace ModuleIO

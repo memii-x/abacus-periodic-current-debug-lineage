@@ -231,6 +231,15 @@ void kvec_mpi_k(K_Vectors& kv)
 
     Parallel_Common::bcast_int(kv.nkstot_full);
 
+    Parallel_Common::bcast_bool(kv.field_symmetry_active);
+    int field_operation_count = static_cast<int>(kv.field_symmetry_operations.size());
+    Parallel_Common::bcast_int(field_operation_count);
+    kv.field_symmetry_operations.resize(field_operation_count);
+    if (field_operation_count > 0)
+    {
+        Parallel_Common::bcast_int(kv.field_symmetry_operations.data(), field_operation_count);
+    }
+
     Parallel_Common::bcast_int(kv.nmp, 3);
 
     kv.kl_segids.resize(kv.nkstot);
@@ -274,6 +283,9 @@ void kvec_mpi_k(K_Vectors& kv)
             kvec_d_aux[3 * ik] = kv.kvec_d[ik].x;
             kvec_d_aux[3 * ik + 1] = kv.kvec_d[ik].y;
             kvec_d_aux[3 * ik + 2] = kv.kvec_d[ik].z;
+        }
+        for (int ik = 0; ik < kv.nkstot_full; ik++)
+        {
             kvec_c_full_aux[3 * ik] = kv.kvec_c_full[ik].x;
             kvec_c_full_aux[3 * ik + 1] = kv.kvec_c_full[ik].y;
             kvec_c_full_aux[3 * ik + 2] = kv.kvec_c_full[ik].z;
@@ -287,6 +299,32 @@ void kvec_mpi_k(K_Vectors& kv)
     Parallel_Common::bcast_double(kvec_c_aux.data(), kv.nkstot * 3);
     Parallel_Common::bcast_double(kvec_d_aux.data(), kv.nkstot * 3);
     Parallel_Common::bcast_double(kvec_c_full_aux.data(), kv.nkstot_full * 3);
+
+    std::vector<double> kvec_d_full_aux(kv.nkstot_full * 3, 0.0);
+    std::vector<int> ibz_index_aux(kv.nkstot_full, -1);
+    std::vector<int> kstar_operation_aux(kv.nkstot_full, -1);
+    if (GlobalV::MY_RANK == 0)
+    {
+        for (int ik = 0; ik < kv.nkstot_full; ++ik)
+        {
+            kvec_d_full_aux[3 * ik] = kv.kvec_d_full[ik].x;
+            kvec_d_full_aux[3 * ik + 1] = kv.kvec_d_full[ik].y;
+            kvec_d_full_aux[3 * ik + 2] = kv.kvec_d_full[ik].z;
+            ibz_index_aux[ik] = kv.ibz_index.size() == static_cast<std::size_t>(kv.nkstot_full)
+                                    ? kv.ibz_index[ik]
+                                    : ik;
+            if (kv.field_symmetry_active)
+            {
+                kstar_operation_aux[ik] = kv.kstar_operation[ik];
+            }
+        }
+    }
+    Parallel_Common::bcast_double(kvec_d_full_aux.data(), kv.nkstot_full * 3);
+    Parallel_Common::bcast_int(ibz_index_aux.data(), kv.nkstot_full);
+    if (kv.field_symmetry_active)
+    {
+        Parallel_Common::bcast_int(kstar_operation_aux.data(), kv.nkstot_full);
+    }
 
     // process k point data in each processor
     kv.renew(kv.nks * kv.nspin);
@@ -304,15 +342,29 @@ void kvec_mpi_k(K_Vectors& kv)
         kv.kvec_d[i].x = kvec_d_aux[k_index * 3];
         kv.kvec_d[i].y = kvec_d_aux[k_index * 3 + 1];
         kv.kvec_d[i].z = kvec_d_aux[k_index * 3 + 2];
-        kv.kvec_c_full[i].x = kvec_c_full_aux[k_index * 3];
-        kv.kvec_c_full[i].y = kvec_c_full_aux[k_index * 3 + 1];
-        kv.kvec_c_full[i].z = kvec_c_full_aux[k_index * 3 + 2];
         kv.wk[i] = wk_aux[k_index];
         kv.isk[i] = isk_aux[k_index];
     }
 
+    kv.kvec_c_full.resize(kv.nkstot_full);
+    kv.kvec_d_full.resize(kv.nkstot_full);
+    kv.ibz_index = ibz_index_aux;
+    if (kv.field_symmetry_active)
+    {
+        kv.kstar_operation = kstar_operation_aux;
+    }
+    for (int ik = 0; ik < kv.nkstot_full; ++ik)
+    {
+        kv.kvec_c_full[ik].x = kvec_c_full_aux[3 * ik];
+        kv.kvec_c_full[ik].y = kvec_c_full_aux[3 * ik + 1];
+        kv.kvec_c_full[ik].z = kvec_c_full_aux[3 * ik + 2];
+        kv.kvec_d_full[ik].x = kvec_d_full_aux[3 * ik];
+        kv.kvec_d_full[ik].y = kvec_d_full_aux[3 * ik + 1];
+        kv.kvec_d_full[ik].z = kvec_d_full_aux[3 * ik + 2];
+    }
+
 #ifdef __EXX
-    if (ModuleSymmetry::Symmetry::symm_flag == 1)
+    if (kv.field_symmetry_active || ModuleSymmetry::Symmetry::symm_flag == 1)
     { // bcast kstars
         kv.kstars.resize(kv.nkstot);
         for (int ikibz = 0; ikibz < kv.nkstot; ++ikibz)
@@ -354,7 +406,8 @@ void kvec_ibz_kpoint(K_Vectors& kv,
                      bool use_symm,
                      std::string& skpt,
                      const UnitCell& ucell,
-                     bool& match)
+                     bool& match,
+                     const std::vector<int>* operation_indices)
 {
     if (GlobalV::MY_RANK != 0)
     {
@@ -393,11 +446,31 @@ void kvec_ibz_kpoint(K_Vectors& kv,
     //===============================================
     bool include_inv = false;
     std::vector<ModuleBase::Matrix3> kgmatrix(48 * 2);
+    std::vector<int> operation_ids(48 * 2, -1);
     ModuleBase::Matrix3 inv(-1, 0, 0, 0, -1, 0, 0, 0, -1);
     ModuleBase::Matrix3 ind(1, 0, 0, 0, 1, 0, 0, 0, 1);
 
     int nrotkm = 0;
-    if (use_symm)
+    const bool restricted_subgroup = operation_indices != nullptr && !operation_indices->empty();
+    if (restricted_subgroup)
+    {
+        if (operation_indices->size() > kgmatrix.size())
+        {
+            ModuleBase::WARNING_QUIT("K_Vectors::ibz_kpoint", "Too many field-preserving symmetry operations");
+        }
+        for (std::size_t i = 0; i < operation_indices->size(); ++i)
+        {
+            const int operation = (*operation_indices)[i];
+            if (operation < 0 || operation >= symm.nrotk)
+            {
+                ModuleBase::WARNING_QUIT("K_Vectors::ibz_kpoint", "Invalid field-preserving symmetry operation");
+            }
+            kgmatrix[i] = symm.kgmatrix[operation];
+            operation_ids[i] = operation;
+        }
+        nrotkm = static_cast<int>(operation_indices->size());
+    }
+    else if (use_symm)
     {
         // bravais type of reciprocal lattice and k-lattice
 
@@ -535,6 +608,7 @@ void kvec_ibz_kpoint(K_Vectors& kv,
                 include_inv = true;
             }
             kgmatrix[i] = symm.kgmatrix[i];
+            operation_ids[i] = i;
         }
 
         if (!include_inv)
@@ -542,6 +616,7 @@ void kvec_ibz_kpoint(K_Vectors& kv,
             for (int i = 0; i < symm.nrotk; ++i)
             {
                 kgmatrix[i + symm.nrotk] = inv * symm.kgmatrix[i];
+                operation_ids[i + symm.nrotk] = i + symm.nrotk;
             }
             nrotkm = 2 * symm.nrotk;
         }
@@ -551,6 +626,8 @@ void kvec_ibz_kpoint(K_Vectors& kv,
         nrotkm = 2;
         kgmatrix[0] = ind;
         kgmatrix[1] = inv;
+        operation_ids[0] = 0;
+        operation_ids[1] = 1;
     }
     else
     {
@@ -616,7 +693,11 @@ void kvec_ibz_kpoint(K_Vectors& kv,
         return;
     };
     // update map k -> irreducible k
-    kv.ibz_index.assign( kv.get_nkstot_full(), -1); // -1 means not in ibz_kpoint list
+    kv.ibz_index.assign(kv.get_nkstot_full(), -1); // -1 means not in ibz_kpoint list
+    if (restricted_subgroup)
+    {
+        kv.kstar_operation.assign(kv.get_nkstot_full(), -1);
+    }
     // search in all k-poins.
     for (int i = 0; i < kv.get_nkstot(); ++i)
     {
@@ -629,6 +710,7 @@ void kvec_ibz_kpoint(K_Vectors& kv,
         // std::cout << "\n kvec_d = " << kvec_d[i].x << " " << kvec_d[i].y << " " << kvec_d[i].z;
         bool already_exist = false;
         int exist_number = -1;
+        int matched_operation = -1;
         // search over all symmetry operations
         for (int j = 0; j < nrotkm; ++j)
         {
@@ -663,6 +745,7 @@ void kvec_ibz_kpoint(K_Vectors& kv,
                         && symm.equal(kvec_rot.z, kvec_d_ibz[k].z))
                     {
                         already_exist = true;
+                        matched_operation = j;
                         // find another ibz k point,
                         // but is already in the ibz_kpoint list.
                         // so the weight need to +1;
@@ -676,6 +759,46 @@ void kvec_ibz_kpoint(K_Vectors& kv,
         // if really there is no equivalent k point in the list, then add it.
         if (!already_exist)
         {
+            if (restricted_subgroup)
+            {
+                // The newly selected representative is itself a member of
+                // the star.  Prefer the identity operation explicitly: a
+                // non-trivial little-group operation may also leave the point
+                // invariant, but it must not be used as the restoration anchor.
+                for (int j = 0; j < nrotkm; ++j)
+                {
+                    if (operation_ids[j] != 0)
+                    {
+                        continue;
+                    }
+                    ModuleBase::Vector3<double> self_rot = kv.kvec_d[i] * kgmatrix[j];
+                    restrict_kpt(self_rot);
+                    ModuleBase::Vector3<double> self_kpt = kv.kvec_d[i];
+                    restrict_kpt(self_kpt);
+                    if (symm.equal(self_rot.x, self_kpt.x) && symm.equal(self_rot.y, self_kpt.y)
+                        && symm.equal(self_rot.z, self_kpt.z))
+                    {
+                        matched_operation = j;
+                        break;
+                    }
+                }
+                if (matched_operation < 0)
+                {
+                    for (int j = 0; j < nrotkm; ++j)
+                    {
+                        ModuleBase::Vector3<double> self_rot = kv.kvec_d[i] * kgmatrix[j];
+                        restrict_kpt(self_rot);
+                        ModuleBase::Vector3<double> self_kpt = kv.kvec_d[i];
+                        restrict_kpt(self_kpt);
+                        if (symm.equal(self_rot.x, self_kpt.x) && symm.equal(self_rot.y, self_kpt.y)
+                            && symm.equal(self_rot.z, self_kpt.z))
+                        {
+                            matched_operation = j;
+                            break;
+                        }
+                    }
+                }
+            }
             // if it's a new ibz kpoint.
             // nkstot_ibz indicate the index of ibz kpoint.
             kvec_d_ibz[nkstot_ibz] = kv.kvec_d[i];
@@ -718,15 +841,32 @@ void kvec_ibz_kpoint(K_Vectors& kv,
                 kvec_d_ibz[exist_number] = kv.kvec_d[i];
             }
         }
+        if (restricted_subgroup)
+        {
+            if (matched_operation < 0)
+            {
+                // The identity operation must be present in a valid subgroup;
+                // retain a sentinel rather than silently inventing a map if a
+                // malformed operation list reaches this routine.
+                kv.kstar_operation[i] = -1;
+            }
+            else
+            {
+                kv.kstar_operation[i] = operation_ids[matched_operation];
+            }
+        }
         //        BLOCK_HERE("check k point");
     }
 
     delete[] kkmatrix;
 
-#ifdef __EXX
     // setup kstars according to the final (max-norm) kvec_d_ibz
     kv.kstars.resize(nkstot_ibz);
-    if (ModuleSymmetry::Symmetry::symm_flag == 1)
+    bool need_kstars = restricted_subgroup;
+#ifdef __EXX
+    need_kstars = need_kstars || ModuleSymmetry::Symmetry::symm_flag == 1;
+#endif
+    if (need_kstars)
     {
         for (int i = 0; i < kv.get_nkstot(); ++i)
         {
@@ -741,7 +881,7 @@ void kvec_ibz_kpoint(K_Vectors& kv,
                     if (symm.equal(kvec_rot.x, kvec_d_ibz[k].x) && symm.equal(kvec_rot.y, kvec_d_ibz[k].y)
                         && symm.equal(kvec_rot.z, kvec_d_ibz[k].z))
                     {
-                        isym = j;
+                        isym = operation_ids[j];
                         exist_number = k;
                         break;
                     }
@@ -751,10 +891,14 @@ void kvec_ibz_kpoint(K_Vectors& kv,
                     break;
                 }
             }
+            if (exist_number < 0)
+            {
+                ModuleBase::WARNING_QUIT("K_Vectors::ibz_kpoint",
+                                         "The selected field-preserving subgroup does not close the supplied k-point mesh");
+            }
             kv.kstars[exist_number].insert(std::make_pair(isym, kv.kvec_d[i]));
         }
     }
-#endif
 
     // output in kpoints file
     std::stringstream ss;

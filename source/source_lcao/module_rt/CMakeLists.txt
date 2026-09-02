@@ -19,6 +19,7 @@ if(ENABLE_LCAO)
         boundary_fix.cpp
         td_moving_gauge.cpp
         force_rt_overlap.cpp
+        td_kpoint_symmetry.cpp
     )
 
     if(USE_CUDA)

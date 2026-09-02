@@ -7,6 +7,7 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_lcao/module_rt/velocity_op.h"
+#include "source_lcao/module_rt/td_kpoint_symmetry.h"
 #include "source_lcao/hamilt_lcao.h"
 #include "source_io/module_unk/berryphase.h"
 
@@ -97,6 +98,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     bool previous_midphase_ready = false;
 
     std::unique_ptr<berryphase> bp;
+
+    std::unique_ptr<module_rt::TD_KPointSymmetry> td_kpoint_symmetry_;
 };
 
 } // namespace ModuleESolver

@@ -12,3 +12,8 @@ AddTest(
   LIBS base device symmetry
   SOURCES symmetry_test.cpp symmetry_test_symtrz.cpp
 )
+AddTest(
+  TARGET MODULE_CELL_SYMMETRY_field
+  LIBS base device symmetry
+  SOURCES field_symmetry_test.cpp
+)

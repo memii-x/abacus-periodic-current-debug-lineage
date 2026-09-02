@@ -300,6 +300,7 @@ struct Input_para
     int estep_per_md = 1;        ///< number of electronic steps per MD step
     double td_force_dt = 0.02; ///<"fs"
     bool td_vext = false;      ///< add extern potential or not
+    bool td_field_symmetry = false; ///< experimental field-preserving k-point reduction
     // std::string td_vext_dire = "1";   ///< vext direction
     std::vector<int> td_vext_dire = {1}; ///< vector of vext direction
 
@@ -362,7 +363,7 @@ struct Input_para
 
     // Error
     std::string td_error_k = "0.3";
-    std::string td_error_t0 = "500.0";
+    std::string td_error_c = "1.0e-4";
     std::string td_error_amp = "0.5"; // V/A
 
     bool ocp = false;

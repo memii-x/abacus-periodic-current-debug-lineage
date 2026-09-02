@@ -14,6 +14,10 @@ public:
     std::vector<ModuleBase::Vector3<double>> kvec_c; /// Cartesian coordinates of k points
     std::vector<ModuleBase::Vector3<double>> kvec_d; /// Direct coordinates of k points
     std::vector<ModuleBase::Vector3<double>> kvec_c_full; // Cartesian coordinates of full k mesh match with nkstot_full
+    /// Direct coordinates of the scalar (spin-independent) full k mesh.
+    /// Unlike kvec_d, this vector is retained after an IBZ reduction so that
+    /// post-processing can reconstruct the original BZ ordering.
+    std::vector<ModuleBase::Vector3<double>> kvec_d_full;
 
     std::vector<double> wk; /// wk, weight of k points
 
@@ -26,6 +30,14 @@ public:
     /// @brief equal k points to each ibz-kpont, corresponding to a certain symmetry operations. 
     /// dim: [iks_ibz][(isym, kvec_d)]
     std::vector<std::map<int, ModuleBase::Vector3<double>>> kstars;
+
+    /// Metadata for the field-preserving subgroup reduction.  The entries in
+    /// kstar_operation are indexed by the original scalar full-BZ mesh and
+    /// contain the original UnitCell symmetry-operation index used to map that
+    /// point to ibz_index[ik].
+    bool field_symmetry_active = false;
+    std::vector<int> field_symmetry_operations;
+    std::vector<int> kstar_operation;
 
     bool kc_done = false;
     bool kd_done = false;
@@ -70,7 +82,8 @@ public:
         const bool gamma_only_local,
         const double kspacing[3],
         const std::string& kmesh_type,
-        const double koffset[3]);
+        const double koffset[3],
+        const std::vector<int>& field_symmetry_operations = {});
 
     int get_nks() const
     {

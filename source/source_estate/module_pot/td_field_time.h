@@ -31,6 +31,12 @@ double trapezoid_envelope(double position, double t1, double t2, double t3);
 
 double heaviside_envelope(double position, double switch_position, SampleSide side);
 
+double inverse_erfc(double value);
+
+double shifted_erf_center(double steepness, double left_tail);
+
+double shifted_erf_envelope(double time, double steepness, double left_tail);
+
 } // namespace td_field_time
 } // namespace elecstate
 

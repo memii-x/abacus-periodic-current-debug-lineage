@@ -1,6 +1,7 @@
 #include "td_field_time.h"
 
 #include <cassert>
+#include <cmath>
 
 namespace elecstate
 {
@@ -54,6 +55,48 @@ double heaviside_envelope(const double position, const double switch_position, c
         return 0.0;
     }
     return side == SampleSide::Minus ? 1.0 : 0.0;
+}
+
+double inverse_erfc(const double value)
+{
+    assert(value > 0.0 && value < 2.0);
+    double lower = -1.0;
+    double upper = 1.0;
+    while (std::erfc(lower) < value)
+    {
+        lower *= 2.0;
+    }
+    while (std::erfc(upper) > value)
+    {
+        upper *= 2.0;
+    }
+    for (int iteration = 0; iteration < 100; ++iteration)
+    {
+        const double middle = 0.5 * (lower + upper);
+        if (std::erfc(middle) > value)
+        {
+            lower = middle;
+        }
+        else
+        {
+            upper = middle;
+        }
+    }
+    return 0.5 * (lower + upper);
+}
+
+double shifted_erf_center(const double steepness, const double left_tail)
+{
+    assert(steepness > 0.0);
+    assert(left_tail > 0.0 && left_tail < 0.5);
+    return inverse_erfc(2.0 * left_tail) / steepness;
+}
+
+double shifted_erf_envelope(const double time, const double steepness, const double left_tail)
+{
+    const double center = shifted_erf_center(steepness, left_tail);
+    const double raw = 0.5 * std::erfc(steepness * (center - time));
+    return (raw - left_tail) / (1.0 - left_tail);
 }
 
 } // namespace td_field_time

@@ -24,7 +24,8 @@ void ModuleIO::write_current(const UnitCell& ucell,
                              const LCAO_Orbitals& orb,
                              const Velocity_op<TR>* cal_current,
                              TD_info* td_p,
-                             Record_adj& ra)
+                             Record_adj& ra,
+                             const elecstate::DensityMatrix<std::complex<double>, double>* td_dm)
 {
 
     ModuleBase::TITLE("ModuleIO", "write_current");
@@ -54,9 +55,29 @@ void ModuleIO::write_current(const UnitCell& ucell,
     // be refactored in the future.
     const int nspin0 = PARAM.inp.nspin;
     const int nspin_dm = std::map<int, int>({ {1,1},{2,2},{4,1} })[nspin0];
-    elecstate::DensityMatrix<std::complex<double>, std::complex<double>> tmp_dm(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
-    // calculate DMK
-    elecstate::cal_dm_psi(pv, pelec->wg, psi[0], tmp_dm);
+    if (kv.field_symmetry_active && (td_dm == nullptr || td_dm->DMK_full.empty()))
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::write_current",
+                                 "Field-symmetry current evaluation requires a restored full DMK");
+    }
+    const bool use_full_dmk = td_dm != nullptr && !td_dm->DMK_full.empty();
+    const auto& current_kvec = use_full_dmk ? kv.kvec_d_full : kv.kvec_d;
+    const int current_nk = use_full_dmk ? kv.get_nkstot_full() : kv.get_nks() / nspin_dm;
+    if (use_full_dmk && td_dm->DMK_full.size() != static_cast<std::size_t>(nspin_dm * current_nk))
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::write_current", "Full DMK layout does not match the full k-point mesh");
+    }
+    elecstate::DensityMatrix<std::complex<double>, std::complex<double>> tmp_dm(pv, nspin_dm, current_kvec, current_nk);
+    // The field-symmetry path has already restored the full-BZ DMK.  Keep the
+    // legacy wavefunction reconstruction for all ordinary runs.
+    if (use_full_dmk)
+    {
+        tmp_dm.get_DMK_vector() = td_dm->DMK_full;
+    }
+    else
+    {
+        elecstate::cal_dm_psi(pv, pelec->wg, psi[0], tmp_dm);
+    }
 
     // init DMR
     tmp_dm.init_DMR(ra, &ucell);
@@ -191,7 +212,8 @@ void ModuleIO::write_current_eachk(const UnitCell& ucell,
                              const LCAO_Orbitals& orb,
                              const Velocity_op<TR>* cal_current,
                              TD_info* td_p,
-                             Record_adj& ra)
+                             Record_adj& ra,
+                             const elecstate::DensityMatrix<std::complex<double>, double>* td_dm)
 {
 
     ModuleBase::TITLE("ModuleIO", "write_current");
@@ -223,11 +245,30 @@ void ModuleIO::write_current_eachk(const UnitCell& ucell,
 
     const int nspin0 = PARAM.inp.nspin;
     const int nspin_dm = std::map<int, int>({ {1,1},{2,2},{4,1} })[nspin0];
-    elecstate::DensityMatrix<std::complex<double>, std::complex<double>> tmp_dm(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
+    if (kv.field_symmetry_active && (td_dm == nullptr || td_dm->DMK_full.empty()))
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::write_current_eachk",
+                                 "Field-symmetry current evaluation requires a restored full DMK");
+    }
+    const bool use_full_dmk = td_dm != nullptr && !td_dm->DMK_full.empty();
+    const auto& current_kvec = use_full_dmk ? kv.kvec_d_full : kv.kvec_d;
+    const int current_nk = use_full_dmk ? kv.get_nkstot_full() : kv.get_nks() / nspin_dm;
+    if (use_full_dmk && td_dm->DMK_full.size() != static_cast<std::size_t>(nspin_dm * current_nk))
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::write_current_eachk", "Full DMK layout does not match the full k-point mesh");
+    }
+    elecstate::DensityMatrix<std::complex<double>, std::complex<double>> tmp_dm(pv, nspin_dm, current_kvec, current_nk);
     //elecstate::DensityMatrix<std::complex<double>, double> DM_real(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
     //elecstate::DensityMatrix<std::complex<double>, double> DM_imag(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
-    // calculate DMK
-    elecstate::cal_dm_psi(pv, pelec->wg, psi[0], tmp_dm);
+    // calculate DMK, unless the field-symmetry service already restored it.
+    if (use_full_dmk)
+    {
+        tmp_dm.get_DMK_vector() = td_dm->DMK_full;
+    }
+    else
+    {
+        elecstate::cal_dm_psi(pv, pelec->wg, psi[0], tmp_dm);
+    }
 
     // init DMR
     tmp_dm.init_DMR(ra, &ucell);
@@ -392,7 +433,8 @@ void ModuleIO::write_current_eachk<double>(
                         const LCAO_Orbitals& orb,
                         const Velocity_op<double>* cal_current,
                         TD_info* td_p,
-                        Record_adj& ra);
+                        Record_adj& ra,
+                        const elecstate::DensityMatrix<std::complex<double>, double>* td_dm);
 template 
 void ModuleIO::write_current_eachk<std::complex<double>>(const UnitCell& ucell,
                         const int istep,
@@ -404,7 +446,8 @@ void ModuleIO::write_current_eachk<std::complex<double>>(const UnitCell& ucell,
                         const LCAO_Orbitals& orb,
                         const Velocity_op<std::complex<double>>* cal_current,
                         TD_info* td_p,
-                        Record_adj& ra);
+                        Record_adj& ra,
+                        const elecstate::DensityMatrix<std::complex<double>, double>* td_dm);
 template 
 void ModuleIO::write_current<double>(const UnitCell& ucell,
                 const int istep,
@@ -416,7 +459,8 @@ void ModuleIO::write_current<double>(const UnitCell& ucell,
                 const LCAO_Orbitals& orb,
                 const Velocity_op<double>* cal_current,
                 TD_info* td_p,
-                Record_adj& ra);
+                Record_adj& ra,
+                const elecstate::DensityMatrix<std::complex<double>, double>* td_dm);
 template 
 void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucell,
                 const int istep,
@@ -428,5 +472,6 @@ void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucell,
                 const LCAO_Orbitals& orb,
                 const Velocity_op<std::complex<double>>* cal_current,
                 TD_info* td_p,
-                Record_adj& ra);
+                Record_adj& ra,
+                const elecstate::DensityMatrix<std::complex<double>, double>* td_dm);
 #endif //__LCAO

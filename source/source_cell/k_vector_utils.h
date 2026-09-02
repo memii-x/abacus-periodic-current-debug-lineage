@@ -121,7 +121,8 @@ void kvec_ibz_kpoint(K_Vectors& kv,
                      bool use_symm,
                      std::string& skpt,
                      const UnitCell& ucell,
-                     bool& match);
+                     bool& match,
+                     const std::vector<int>* operation_indices = nullptr);
 } // namespace KVectorUtils
 
 #endif // K_VECTOR_UTILS_H

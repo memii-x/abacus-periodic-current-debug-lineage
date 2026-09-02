@@ -142,6 +142,85 @@ namespace ModuleSymmetry
         ModuleBase::timer::end("Symmetry_rotation", "restore_dm");
         return dm_k_full;
     }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation::restore_dm_ordered(
+        const K_Vectors& kv,
+        const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
+        const Parallel_2D& pv) const
+    {
+        ModuleBase::TITLE("Symmetry_rotation", "restore_dm_ordered");
+        ModuleBase::timer::start("Symmetry_rotation", "restore_dm_ordered");
+
+        const int nspin0 = PARAM.inp.nspin == 2 ? 2 : 1;
+        const int nk_ibz = kv.get_nkstot() / nspin0;
+        const int nk_full = kv.get_nkstot_full();
+        if (kv.ibz_index.size() != static_cast<std::size_t>(nk_full)
+            || kv.kstar_operation.size() != static_cast<std::size_t>(nk_full))
+        {
+            ModuleBase::WARNING_QUIT("Symmetry_rotation::restore_dm_ordered",
+                                     "The full-BZ symmetry map is missing or has an inconsistent size");
+        }
+        if (dm_k_ibz.size() != static_cast<std::size_t>(nk_ibz * nspin0))
+        {
+            ModuleBase::WARNING_QUIT("Symmetry_rotation::restore_dm_ordered",
+                                     "The representative DMK vector has an inconsistent size");
+        }
+        for (const auto& dm_rep : dm_k_ibz)
+        {
+            if (dm_rep.size() != static_cast<std::size_t>(pv.get_local_size()))
+            {
+                ModuleBase::WARNING_QUIT("Symmetry_rotation::restore_dm_ordered",
+                                         "The representative DMK matrix has an inconsistent local size");
+            }
+        }
+
+        std::vector<int> star_size(nk_ibz, 0);
+        for (int ik = 0; ik < nk_full; ++ik)
+        {
+            const int rep = kv.ibz_index[ik];
+            if (rep < 0 || rep >= nk_ibz)
+            {
+                ModuleBase::WARNING_QUIT("Symmetry_rotation::restore_dm_ordered",
+                                         "The full-BZ symmetry map contains an invalid representative index");
+            }
+            ++star_size[rep];
+        }
+
+        std::vector<std::vector<std::complex<double>>> dm_k_full;
+        dm_k_full.reserve(static_cast<std::size_t>(nk_full * nspin0));
+        for (int is = 0; is < nspin0; ++is)
+        {
+            for (int ik = 0; ik < nk_full; ++ik)
+            {
+                const int rep = kv.ibz_index[ik];
+                const int isym = kv.kstar_operation[ik];
+                const auto& dm_rep = dm_k_ibz[rep + is * nk_ibz];
+                if (isym < 0 || star_size[rep] <= 0)
+                {
+                    ModuleBase::WARNING_QUIT("Symmetry_rotation::restore_dm_ordered",
+                                             "The full-BZ symmetry map contains an invalid operation index");
+                }
+                if (isym == 0)
+                {
+                    const double factor = 1.0 / static_cast<double>(star_size[rep]);
+                    std::vector<std::complex<double>> scaled(dm_rep.size());
+                    for (std::size_t i = 0; i < dm_rep.size(); ++i)
+                    {
+                        scaled[i] = factor * dm_rep[i];
+                    }
+                    dm_k_full.emplace_back(std::move(scaled));
+                }
+                else
+                {
+                    dm_k_full.emplace_back(rot_matrix_ao(dm_rep, rep, star_size[rep], isym, pv));
+                }
+            }
+        }
+
+        ModuleBase::timer::end("Symmetry_rotation", "restore_dm_ordered");
+        return dm_k_full;
+    }
+
     std::vector<std::vector<double>> Symmetry_rotation::restore_dm(const K_Vectors& kv,
         const std::vector<std::vector<double>>& dm_k_ibz, const Parallel_2D& pv)const
     {

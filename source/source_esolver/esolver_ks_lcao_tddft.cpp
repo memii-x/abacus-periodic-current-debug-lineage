@@ -85,6 +85,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(UnitCell& ucell, cons
     TD_info::td_vel_op = td_p;
     totstep += TD_info::estep_shift;
 
+    if (PARAM.inp.td_field_symmetry)
+    {
+        td_kpoint_symmetry_.reset(new module_rt::TD_KPointSymmetry());
+        td_kpoint_symmetry_->initialize(ucell, this->kv, this->pv);
+        GlobalV::ofs_running << "Field-preserving k-point restoration is enabled for DMK/EDMK, DMR, force, and current"
+                             << std::endl;
+    }
+
     if (PARAM.inp.init_wfc == "file")
     {
         if (!ModuleIO::read_wfc_nao(PARAM.globalv.global_readin_dir,
@@ -131,7 +139,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
         this->td_mg_->init_DR(sR_template, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get());
     }
 
-    if (PARAM.inp.td_stype == 2)
+    if (td_kpoint_symmetry_ && td_kpoint_symmetry_->enabled())
+    {
+        td_kpoint_symmetry_->restore_dmr(*this->dmat.dm, ucell, this->kv);
+    }
+    else if (PARAM.inp.td_stype == 2)
     {
         this->dmat.dm->cal_DMR_td(td_p->get_phase_hybrid_end(),
                                   TD_info::cart_At_end);
@@ -469,7 +481,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     this->store_h_s_psi(ucell, istep, iter, force_save);
 
     // Calculate energy-density matrix for RT-TDDFT
-    if (conv_esolver && estep == estep_max - 1 && istep >= (PARAM.inp.init_wfc == "file" ? 0 : 1)
+    // The ordinary RT path historically skipped EDM construction at the
+    // initial ground-state step.  A field-symmetry run may request force or
+    // current at that step, so construct the representative EDMK there too;
+    // it will be restored to the full star before those consumers run.
+    const int edm_start_step = (PARAM.inp.init_wfc == "file" || PARAM.inp.td_field_symmetry) ? 0 : 1;
+    if (conv_esolver && estep == estep_max - 1 && istep >= edm_start_step
         && PARAM.inp.td_edm == 0 && PARAM.inp.td_stype != 2)
     {
         if (use_tensor && use_lapack)
@@ -486,6 +503,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                                      this->dmat,
                                      this->kv,
                                      static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt));
+        }
+        if (td_kpoint_symmetry_ && td_kpoint_symmetry_->enabled())
+        {
+            td_kpoint_symmetry_->restore_edmk(*this->dmat.dm, this->kv);
         }
     }
 }
@@ -986,6 +1007,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
         }
     }
 
+    // SCF mixing can update the active representative DMR after
+    // weight_dm_rho() has run.  Refresh the full-BZ view immediately before
+    // current output so it never consumes a stale restored snapshot.
+    if (td_kpoint_symmetry_ && td_kpoint_symmetry_->enabled())
+    {
+        td_kpoint_symmetry_->restore_dmr(*this->dmat.dm, ucell, this->kv);
+    }
+
     ModuleIO::ctrl_output_td<TR>(ucell,
                                  this->chr.rho_save,
                                  this->chr.rhopw,
@@ -1000,8 +1029,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                                  this->gd,
                                  hamilt_lcao,
                                  this->RA,
-                                 this->td_p,
-                                 this->exx_nao);
+                                  this->td_p,
+                                  this->exx_nao,
+                                  this->dmat.dm);
 
     if (bp)
     {
@@ -1031,7 +1061,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell)
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
     elecstate::cal_dm_psi(this->dmat.dm->get_paraV_pointer(), this->pelec->wg, this->psi[0], *this->dmat.dm);
-    if (PARAM.inp.td_stype == 2)
+    if (td_kpoint_symmetry_ && td_kpoint_symmetry_->enabled())
+    {
+        td_kpoint_symmetry_->restore_dmr(*this->dmat.dm, ucell, this->kv);
+    }
+    else if (PARAM.inp.td_stype == 2)
     {
         this->dmat.dm->cal_DMR_td(td_p->get_phase_hybrid_end(),
                                   TD_info::cart_At_end);

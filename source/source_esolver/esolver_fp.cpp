@@ -16,6 +16,7 @@
 #include "source_hamilt/module_xc/xc_functional.h" // mohan 20251005
 #include "source_io/module_ctrl/ctrl_output_fp.h"
 #include "source_io/module_chgpot/write_init.h" // write_chg_init, write_pot_init
+#include "source_cell/module_symmetry/field_symmetry.h"
 
 namespace ModuleESolver
 {
@@ -77,24 +78,75 @@ void ESolver_FP::before_all_runners(UnitCell& ucell, const Input_para& inp)
     //! 5) init charge extrapolation
     this->CE.Init_CE(inp.nspin, ucell.nat, this->pw_rhod->nrxx, inp.chg_extrap);
 
-    //! 6) symmetry analysis should be performed every time the cell is changed
-    if (ModuleSymmetry::Symmetry::symm_flag == 1)
+    //! 6) symmetry analysis should be performed every time the cell is changed.
+    // The field-preserving RT path deliberately keeps the global symmetry
+    // flag disabled (so charge/force symmetrization is not applied), but it
+    // still needs the internally detected space group to build its subgroup.
+    std::vector<int> field_symmetry_operations;
+    const bool use_field_symmetry = PARAM.inp.td_field_symmetry;
+    if (use_field_symmetry || ModuleSymmetry::Symmetry::symm_flag == 1)
     {
         const int cal_symm_repr[2] = {PARAM.inp.cal_symm_repr[0], PARAM.inp.cal_symm_repr[1]};
         ucell.symm.analy_sys(ucell.lat, ucell.st, ucell.atoms, GlobalV::ofs_running,
                              PARAM.inp.symmetry_prec, inp.nspin, PARAM.inp.calculation, cal_symm_repr);
+        if (use_field_symmetry)
+        {
+            ModuleBase::Vector3<double> field_direction(0.0, 0.0, 0.0);
+            if (PARAM.inp.td_vext_dire.size() == 1)
+            {
+                field_direction[PARAM.inp.td_vext_dire[0] - 1] = 1.0;
+            }
+            field_symmetry_operations = ModuleSymmetry::FieldSymmetry::preserving_operation_indices(
+                ucell.symm.gmatrix,
+                ucell.symm.nrotk,
+                ucell.latvec,
+                field_direction,
+                ucell.symm.epsilon);
+            if (field_symmetry_operations.empty())
+            {
+                ModuleBase::WARNING_QUIT("ESolver_FP::before_all_runners",
+                                         "No space-group operation preserves the requested electric-field direction");
+            }
+            GlobalV::ofs_running << "Field-preserving spatial subgroup: "
+                                 << field_symmetry_operations.size() << " / " << ucell.symm.nrotk
+                                 << " operations" << std::endl;
+            // The external field breaks every operation outside this
+            // subgroup.  Keep the detected space group for k-point planning,
+            // but disable the legacy full-point-group averaging used by
+            // charge, force, and stress consumers.
+            if (ModuleSymmetry::Symmetry::symm_flag == 1)
+            {
+                ModuleSymmetry::Symmetry::symm_flag = 0;
+                GlobalV::ofs_running << "Field-preserving RT path: disabled global point-group averaging"
+                                     << std::endl;
+            }
+        }
         ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SYMMETRY");
     }
 
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SETUP UNITCELL");
 
     //! 7) setup k points in the Brillouin zone according to symmetry.
-    const bool use_ibz = !inp.berry_phase && ModuleSymmetry::Symmetry::symm_flag != -1;
+    const bool use_ibz = !inp.berry_phase
+                         && (use_field_symmetry || ModuleSymmetry::Symmetry::symm_flag != -1);
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     const double kspacing[3] = {PARAM.inp.kspacing[0], PARAM.inp.kspacing[1], PARAM.inp.kspacing[2]};
     const std::string kmesh_type = PARAM.inp.kmesh_type;
     const double koffset[3] = {PARAM.inp.koffset[0], PARAM.inp.koffset[1], PARAM.inp.koffset[2]};
-    this->kv.set(ucell, ucell.symm, inp.kpoint_file, inp.nspin, ucell.G, ucell.latvec, GlobalV::ofs_running, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset);
+    this->kv.set(ucell,
+                 ucell.symm,
+                 inp.kpoint_file,
+                 inp.nspin,
+                 ucell.G,
+                 ucell.latvec,
+                 GlobalV::ofs_running,
+                 use_ibz,
+                 global_out_dir,
+                 gamma_only_local,
+                 kspacing,
+                 kmesh_type,
+                 koffset,
+                 field_symmetry_operations);
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "INIT K-POINTS");
 
     //! 8) print information

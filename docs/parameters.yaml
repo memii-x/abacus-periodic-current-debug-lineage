@@ -2482,6 +2482,14 @@ parameters:
     default_value: "False"
     unit: ""
     availability: ""
+  - name: td_field_symmetry
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: Boolean
+    description: |
+      Enables the experimental unitary spatial-subgroup k-point reduction for LCAO RT-TDDFT. The propagator evolves one representative k point per field-preserving star, then restores the complete DMK/EDMK star in the original full-BZ order before constructing DMR, forces, and current. The first implementation requires calculation = md and is for a fixed-ion trajectory (md_nstep = 1) with one Cartesian field direction, kpar = 1, td_edm = 0, and no Berry phase, spin-orbit coupling, hybrid gauge, or out_current = 2. It requires a regular Monkhorst-Pack k-point mesh, a LibRI-enabled build, and currently validates a single MPI process at runtime; explicit KPT lists with custom weights are rejected.
+    default_value: "False"
+    unit: ""
+    availability: LCAO RT-TDDFT with LibRI
   - name: td_vext_dire
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: String
@@ -2670,19 +2678,19 @@ parameters:
     default_value: "0.3"
     unit: 1/fs
     availability: ""
-  - name: td_error_t0
+  - name: td_error_c
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: String
     description: |
-      Electronic-step index at the center of the error-function electric-field ramp.
-    default_value: "500.0"
-    unit: electronic step
+      Dimensionless left-tail fraction c of the normalized shifted-erf ramp. The physical center is derived as erfc^{-1}(2c)/k and is independent of td_dt.
+    default_value: "1.0e-4"
+    unit: ""
     availability: ""
   - name: td_error_amp
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: String
     description: |
-      Amplitude of the error-function electric field.
+      Asymptotic plateau amplitude of the normalized shifted-erf electric field.
     default_value: "0.5"
     unit: V/Angstrom
     availability: ""

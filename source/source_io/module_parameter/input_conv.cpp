@@ -1,4 +1,5 @@
 #include "input_conv.h"
+#include "source_estate/module_pot/td_field_time.h"
 
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
@@ -165,11 +166,52 @@ void Input_Conv::read_td_efield()
                                                      ModuleBase::AU_to_FS);
 
     // Error
-    elecstate::H_TDDFT_pw::error_t0 = convert_units(PARAM.inp.td_error_t0, 1.0);
     elecstate::H_TDDFT_pw::error_amp = convert_units(PARAM.inp.td_error_amp,
-                                                     ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV); // Ry/bohr
+                                                      ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV); // Ry/bohr
     elecstate::H_TDDFT_pw::error_k = convert_units(PARAM.inp.td_error_k,
-                                                     ModuleBase::AU_to_FS);
+                                                      ModuleBase::AU_to_FS);
+    elecstate::H_TDDFT_pw::error_c = convert_units(PARAM.inp.td_error_c, 1.0);
+    const std::size_t error_field_count = static_cast<std::size_t>(
+        std::count(elecstate::H_TDDFT_pw::ttype.begin(), elecstate::H_TDDFT_pw::ttype.end(), 5));
+    if (elecstate::H_TDDFT_pw::error_k.size() != elecstate::H_TDDFT_pw::error_c.size())
+    {
+        ModuleBase::WARNING_QUIT("Input_Conv::read_td_efield",
+                                 "td_error_k and td_error_c must provide the same number of values");
+    }
+    if (error_field_count > 0
+        && (elecstate::H_TDDFT_pw::error_k.size() != error_field_count
+            || elecstate::H_TDDFT_pw::error_c.size() != error_field_count
+            || elecstate::H_TDDFT_pw::error_amp.size() != error_field_count))
+    {
+        ModuleBase::WARNING_QUIT("Input_Conv::read_td_efield",
+                                 "td_error_k, td_error_c, and td_error_amp must each provide one value per error-function field");
+    }
+    elecstate::H_TDDFT_pw::error_t0.clear();
+    for (std::size_t index = 0; index < elecstate::H_TDDFT_pw::error_k.size(); ++index)
+    {
+        if (elecstate::H_TDDFT_pw::error_k[index] <= 0.0
+            || elecstate::H_TDDFT_pw::error_c[index] <= 0.0
+            || elecstate::H_TDDFT_pw::error_c[index] >= 0.5)
+        {
+            ModuleBase::WARNING_QUIT("Input_Conv::read_td_efield", "td_error_k must be positive and td_error_c must be in (0, 0.5)");
+        }
+        elecstate::H_TDDFT_pw::error_t0.push_back(
+            elecstate::td_field_time::shifted_erf_center(elecstate::H_TDDFT_pw::error_k[index],
+                                                         elecstate::H_TDDFT_pw::error_c[index]));
+        if (index < error_field_count && GlobalV::MY_RANK == 0)
+        {
+            GlobalV::ofs_running << " shifted-erf field " << index + 1
+                                 << ": F="
+                                 << elecstate::H_TDDFT_pw::error_amp[index] * ModuleBase::Ry_to_eV
+                                        / ModuleBase::BOHR_TO_A
+                                 << " V/Angstrom, k="
+                                 << elecstate::H_TDDFT_pw::error_k[index] / ModuleBase::AU_to_FS
+                                 << " fs^-1, c=" << elecstate::H_TDDFT_pw::error_c[index]
+                                 << ", t0="
+                                 << elecstate::H_TDDFT_pw::error_t0[index] * ModuleBase::AU_to_FS << " fs"
+                                 << std::endl;
+        }
+    }
 
     return;
 }

@@ -266,6 +266,12 @@ class DensityMatrix
     
     std::vector<ModuleBase::ComplexMatrix> EDMK; // for TD-DFT
 
+    /// Optional full-BZ fields reconstructed from a field-preserving
+    /// representative-k propagation.  The active DMK/EDMK vectors above are
+    /// intentionally left in the reduced layout used by the propagator.
+    std::vector<std::vector<TK>> DMK_full;
+    std::vector<ModuleBase::ComplexMatrix> EDMK_full;
+
 #ifdef __PEXSI
     /**
      * @brief EDM storage for PEXSI

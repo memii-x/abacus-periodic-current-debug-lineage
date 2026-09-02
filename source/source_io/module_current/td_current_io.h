@@ -26,7 +26,8 @@ void write_current_eachk(const UnitCell& ucell,
                         const LCAO_Orbitals& orb,
                         const Velocity_op<TR>* cal_current,
                         TD_info* td_p,
-                        Record_adj& ra);
+                        Record_adj& ra,
+                        const elecstate::DensityMatrix<std::complex<double>, double>* td_dm = nullptr);
 template <typename TR>
 void write_current(const UnitCell& ucell,
                 const int istep,
@@ -38,7 +39,8 @@ void write_current(const UnitCell& ucell,
                 const LCAO_Orbitals& orb,
                 const Velocity_op<TR>* cal_current,
                 TD_info* td_p,
-                Record_adj& ra);
+                Record_adj& ra,
+                const elecstate::DensityMatrix<std::complex<double>, double>* td_dm = nullptr);
 /// @brief func to output current calculated using i[r,H] directly
 template <typename TR>
 void write_current(

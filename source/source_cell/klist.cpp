@@ -48,7 +48,8 @@ void K_Vectors::set(const UnitCell& ucell,
                     const bool gamma_only_local,
                     const double kspacing[3],
                     const std::string& kmesh_type,
-                    const double koffset[3])
+                    const double koffset[3],
+                    const std::vector<int>& field_symmetry_operations_in)
 {
     ModuleBase::TITLE("K_Vectors", "set");
 
@@ -68,6 +69,8 @@ void K_Vectors::set(const UnitCell& ucell,
     const std::string global_out_dir_ = global_out_dir;
     const bool gamma_only_local_ = gamma_only_local;
     const std::string kmesh_type_ = kmesh_type;
+    this->field_symmetry_operations = field_symmetry_operations_in;
+    this->field_symmetry_active = !this->field_symmetry_operations.empty();
 
     // (1) set nspin, read kpoints.
     this->nspin = nspin_in;
@@ -93,15 +96,39 @@ void K_Vectors::set(const UnitCell& ucell,
     std::string skpt1;
     std::string skpt2;
 
-    if (!this->kc_done && this->kd_done)
+    // Keep a scalar full-BZ copy before any symmetry reduction or spin
+    // duplication.  The reduced k vectors are the only ones used by the
+    // propagator; post-processing uses this copy to restore the original
+    // ordering.
+    const bool direct_k_input = !this->kc_done && this->kd_done;
+    const bool cartesian_k_input = this->kc_done && !this->kd_done;
+    if (direct_k_input)
     {
-        for (size_t ik = 0; ik != this->nkstot_full; ++ik)
-            this->kvec_c_full[ik] = this->kvec_d[ik] * reciprocal_vec;
+        this->kvec_d.resize(this->nkstot_full);
+        this->kvec_c.resize(this->nkstot_full);
+        KVectorUtils::kvec_d2c(*this, reciprocal_vec);
     }
-    else if (this->kc_done && !this->kd_done)
+    else if (cartesian_k_input)
     {
-        for (size_t ik = 0; ik != this->nkstot_full; ++ik)
-            this->kvec_c_full[ik] = this->kvec_c[ik];
+        this->kvec_c.resize(this->nkstot_full);
+        this->kvec_d.resize(this->nkstot_full);
+        KVectorUtils::kvec_c2d(*this, latvec);
+    }
+
+    this->kvec_d_full.assign(this->kvec_d.begin(), this->kvec_d.begin() + this->nkstot_full);
+    if (direct_k_input)
+    {
+        this->kvec_c_full.resize(this->nkstot_full);
+        for (int ik = 0; ik < this->nkstot_full; ++ik)
+        {
+            this->kvec_c_full[ik] = this->kvec_d_full[ik] * reciprocal_vec;
+        }
+    }
+    else if (cartesian_k_input)
+    {
+        // Preserve the user's Cartesian coordinates verbatim for ordinary
+        // runs; only the derived direct copy is needed by restoration.
+        this->kvec_c_full.assign(this->kvec_c.begin(), this->kvec_c.begin() + this->nkstot_full);
     }
 
 
@@ -111,7 +138,14 @@ void K_Vectors::set(const UnitCell& ucell,
     {
         bool match = true;
         // calculate kpoints in IBZ and reduce kpoints according to symmetry
-        KVectorUtils::kvec_ibz_kpoint(*this, symm, ModuleSymmetry::Symmetry::symm_flag, skpt1, ucell, match);
+        const bool use_field_subgroup = this->field_symmetry_active;
+        KVectorUtils::kvec_ibz_kpoint(*this,
+                                      symm,
+                                      use_field_subgroup ? true : ModuleSymmetry::Symmetry::symm_flag,
+                                      skpt1,
+                                      ucell,
+                                      match,
+                                      use_field_subgroup ? &this->field_symmetry_operations : nullptr);
 #ifdef __MPI
         Parallel_Common::bcast_bool(match);
 #endif
@@ -126,7 +160,12 @@ void K_Vectors::set(const UnitCell& ucell,
                 std::cout << "Automatically set symmetry to 0 and continue ..." << std::endl;
                 ModuleSymmetry::Symmetry::symm_flag = 0;
                 match = true;
-                KVectorUtils::kvec_ibz_kpoint(*this, symm, ModuleSymmetry::Symmetry::symm_flag, skpt1, ucell, match);
+                KVectorUtils::kvec_ibz_kpoint(*this,
+                                              symm,
+                                              ModuleSymmetry::Symmetry::symm_flag,
+                                              skpt1,
+                                              ucell,
+                                              match);
             } else {
                 ModuleBase::WARNING_QUIT("K_Vectors::ibz_kpoint",
                                          "Possible solutions: \n \
@@ -176,11 +215,15 @@ void K_Vectors::set(const UnitCell& ucell,
     // set the k vectors for the up and down spin
     this->set_kup_and_kdw();
 
-    // initialize ibz_index
-    this->ibz_index.resize(this->nkstot_full);
-    for (int ik = 0; ik < this->nkstot_full; ik++)
+    // Keep the reduction map for field-symmetry post-processing.  Legacy
+    // callers historically receive an identity map after this stage.
+    if (!this->field_symmetry_active)
     {
-        this->ibz_index[ik] = ik;
+        this->ibz_index.resize(this->nkstot_full);
+        for (int ik = 0; ik < this->nkstot_full; ik++)
+        {
+            this->ibz_index[ik] = ik;
+        }
     }
     
     // get ik2iktot

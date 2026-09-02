@@ -451,6 +451,7 @@
     - [td\_propagator](#td_propagator)
     - [td\_occupation\_threshold](#td_occupation_threshold)
     - [td\_vext](#td_vext)
+    - [td\_field\_symmetry](#td_field_symmetry)
     - [td\_vext\_dire](#td_vext_dire)
     - [td\_stype](#td_stype)
     - [td\_ttype](#td_ttype)
@@ -473,7 +474,7 @@
     - [td\_logis\_t0](#td_logis_t0)
     - [td\_logis\_amp](#td_logis_amp)
     - [td\_error\_k](#td_error_k)
-    - [td\_error\_t0](#td_error_t0)
+    - [td\_error\_c](#td_error_c)
     - [td\_error\_amp](#td_error_amp)
     - [td\_trigo\_freq1](#td_trigo_freq1)
     - [td\_trigo\_freq2](#td_trigo_freq2)
@@ -4183,6 +4184,13 @@
   - False: No external electric field.
 - **Default**: False
 
+### td_field_symmetry
+
+- **Type**: Boolean
+- **Description**: Enables the experimental unitary spatial-subgroup k-point reduction for LCAO RT-TDDFT. The propagator evolves one representative k point per field-preserving star, then restores the complete DMK/EDMK star in the original full-BZ order before constructing DMR, forces, and current. The first implementation requires `calculation = md` and is for a fixed-ion trajectory (`md_nstep = 1`) with one Cartesian field direction, `kpar = 1`, `td_edm = 0`, and no Berry phase, spin-orbit coupling, hybrid gauge, or `out_current = 2`. It requires a regular Monkhorst-Pack k-point mesh, a LibRI-enabled build, and currently validates a single MPI process at runtime; explicit KPT lists with custom weights are rejected.
+- **Default**: False
+- **Availability**: LCAO RT-TDDFT with LibRI
+
 ### td_vext_dire
 
 - **Type**: String
@@ -4336,17 +4344,17 @@
 - **Default**: 0.3
 - **Unit**: 1/fs
 
-### td_error_t0
+### td_error_c
 
 - **Type**: String
-- **Description**: Electronic-step index at the center of the error-function electric-field ramp.
-- **Default**: 500.0
-- **Unit**: electronic step
+- **Description**: Dimensionless left-tail fraction $c$ of the normalized shifted-erf ramp. The physical center is derived as $t_0=\operatorname{erfc}^{-1}(2c)/k$ and is independent of `td_dt`.
+- **Default**: 1.0e-4
+- **Unit**: Dimensionless
 
 ### td_error_amp
 
 - **Type**: String
-- **Description**: Amplitude of the error-function electric field.
+- **Description**: Asymptotic plateau amplitude of the normalized shifted-erf electric field. The field starts at zero and approaches this value.
 - **Default**: 0.5
 - **Unit**: V/Angstrom
 

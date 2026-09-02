@@ -131,7 +131,8 @@ class H_TDDFT_pw : public PotBase
     static int error_count;
     static std::vector<double> error_k;
     static std::vector<double> error_t0;
-    static std::vector<double> error_amp; // Ry/bohr
+    static std::vector<double> error_c;
+    static std::vector<double> error_amp; // asymptotic plateau, Ry/bohr
 
     // update At for velocity gauge by intergral of E(t)dt
     static void update_At(int endpoint_step);

@@ -58,6 +58,13 @@ namespace ModuleSymmetry
         std::vector<std::vector<std::complex<double>>>restore_dm(const K_Vectors& kv,
             const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
             const Parallel_2D& pv)const;
+        /// Restore a field-preserving star in the original full-BZ k-point
+        /// order.  Unlike restore_dm(), this path does not include
+        /// time-reversal operations and uses K_Vectors::ibz_index together
+        /// with K_Vectors::kstar_operation rather than map iteration order.
+        std::vector<std::vector<std::complex<double>>> restore_dm_ordered(const K_Vectors& kv,
+            const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
+            const Parallel_2D& pv) const;
         std::vector<std::vector<double>>restore_dm(const K_Vectors& kv,
             const std::vector<std::vector<double>>& dm_k_ibz,
             const Parallel_2D& pv)const;
@@ -192,4 +199,4 @@ namespace ModuleSymmetry
 }
 
 #include "symmetry_rotation_R.hpp"
-#include "symmetry_rotation_R_hcontainer.hpp"      
+#include "symmetry_rotation_R_hcontainer.hpp"
