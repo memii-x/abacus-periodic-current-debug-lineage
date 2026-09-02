@@ -6,6 +6,7 @@
 #include "source_cell/unitcell.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_lcao/module_rt/td_info.h"
 
 #include <algorithm>
 #include <complex>
@@ -20,14 +21,14 @@ namespace module_rt
 {
 
 /**
- * @brief Restore full-BZ density data after a field-preserving k-point run.
+ * @brief Restore full-BZ density data for the field-preserving sHG k-point path.
  *
- * The propagator continues to use the ordinary reduced K_Vectors and
- * DensityMatrix storage.  This service keeps the reduced data untouched,
- * reconstructs each star in the original full-BZ order, and makes the full
- * DMR/EDMK available to the existing charge, force, and current consumers.
- * The first implementation is intentionally guarded by the LibRI build and
- * the single-process validation in the input layer.
+ * Only representative k points are propagated.  For sHG the spatial sewing
+ * matrix is the ordinary AO sewing matrix evaluated at q = k + A(t); the
+ * overall translation phase of the sHG basis cancels in DMK/EDMK similarity
+ * transformations.  The restored full-BZ DMK is then sent through the existing
+ * cal_DMR_td() path so the real-space exp(i A.R) phase remains owned by the
+ * established sHG DMR implementation.
  */
 class TD_KPointSymmetry
 {
@@ -49,7 +50,17 @@ class TD_KPointSymmetry
         {
             return;
         }
-        const auto restored = symrot_.restore_dm_ordered(kv, dm.get_DMK_vector(), *dm.get_paraV_pointer());
+        if (TD_info::td_vel_op == nullptr)
+        {
+            ModuleBase::WARNING_QUIT("TD_KPointSymmetry::restore_dmr",
+                                     "TD_info is unavailable for sHG restoration");
+        }
+
+        const auto restored = restore_sgh_ordered(kv,
+                                                   dm.get_DMK_vector(),
+                                                   *dm.get_paraV_pointer(),
+                                                   ucell,
+                                                   TD_info::cart_At_end);
         dm.DMK_full = restored;
         if (dm.get_DMR_vector().empty() || dm.get_DMR_pointer(1) == nullptr)
         {
@@ -63,7 +74,8 @@ class TD_KPointSymmetry
                                                                     kv.get_nkstot_full());
         full_dm.get_DMK_vector() = restored;
         full_dm.init_DMR(*dm.get_DMR_pointer(1));
-        full_dm.cal_DMR();
+        full_dm.cal_DMR_td(TD_info::td_vel_op->get_phase_hybrid_end(),
+                           TD_info::cart_At_end);
 
         auto& target_dmr = dm.get_DMR_vector();
         const auto& source_dmr = full_dm.get_DMR_vector();
@@ -98,13 +110,17 @@ class TD_KPointSymmetry
         {
             return;
         }
-        // Never let an EDMK from a previous converged step leak into force
-        // evaluation when the current step did not produce an EDMK yet.
         dm.EDMK_full.clear();
         if (dm.EDMK.empty())
         {
             return;
         }
+        if (ucell_ == nullptr || pv_ == nullptr)
+        {
+            ModuleBase::WARNING_QUIT("TD_KPointSymmetry::restore_edmk",
+                                     "sHG symmetry service is not initialized");
+        }
+
         const int nspin_dm = PARAM.inp.nspin == 2 ? 2 : 1;
         const int nk_ibz = kv.get_nkstot() / nspin_dm;
         if (dm.EDMK.size() != static_cast<std::size_t>(nk_ibz * nspin_dm))
@@ -116,8 +132,11 @@ class TD_KPointSymmetry
         {
             active[ik].assign(dm.EDMK[ik].c, dm.EDMK[ik].c + dm.EDMK[ik].size);
         }
-        const auto restored = symrot_.restore_dm_ordered(kv, active, *dm.get_paraV_pointer());
-        dm.EDMK_full.clear();
+        const auto restored = restore_sgh_ordered(kv,
+                                                   active,
+                                                   *pv_,
+                                                   *ucell_,
+                                                   TD_info::cart_At_end);
         dm.EDMK_full.resize(restored.size());
         for (std::size_t ik = 0; ik < restored.size(); ++ik)
         {
@@ -140,7 +159,16 @@ class TD_KPointSymmetry
   private:
     bool enabled_ = false;
 #ifdef __EXX
+    std::vector<std::vector<std::complex<double>>> restore_sgh_ordered(
+        const K_Vectors& kv,
+        const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
+        const Parallel_2D& pv,
+        const UnitCell& ucell,
+        const ModuleBase::Vector3<double>& A_cart) const;
+
     ModuleSymmetry::Symmetry_rotation symrot_;
+    const UnitCell* ucell_ = nullptr;
+    const Parallel_2D* pv_ = nullptr;
 #endif
 };
 
