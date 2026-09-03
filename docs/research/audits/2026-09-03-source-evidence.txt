@@ -1,0 +1,430 @@
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:129:    if (use_td_moving_gauge && this->td_mg_ == nullptr)
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:199:        this->prepare_previous_endpoint_at_midpoint(hamilt_lcao);
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:351:    if (use_td_moving_gauge)
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:371:                (this->previous_midphase_ready ? this->hk_previous_midphase
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:384:                use_td_moving_gauge,
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:400:            (this->previous_midphase_ready ? this->hk_previous_midphase
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:413:            use_td_moving_gauge,
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:807:void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_previous_endpoint_at_midpoint(
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:824:    if (this->hk_previous_midphase.NumElements() != stored_total_size)
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:826:        this->hk_previous_midphase
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:830:        this->hk_previous_midphase.zero();
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.cpp:896:            = this->hk_previous_midphase.template data<std::complex<double>>()
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.h:73:    bool use_td_moving_gauge = false;
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.h:88:    void prepare_previous_endpoint_at_midpoint(
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_esolver/esolver_ks_lcao_tddft.h:93:    ct::Tensor hk_previous_midphase
+439aaccc15e996841a8a93c661ff5c80fc3823e9:source/source_lcao/hamilt_lcao.cpp:433:                                                        Add_Hexx_Type::k,
+commit b925a3b369359a8388b2f09a0a621b9e48b817cd
+Author: Codex <codex@local>
+Date:   Tue Aug 4 01:15:17 2026 +0800
+
+    tddft: restore exact sHG midpoint phase
+
+ ...2026-08-04-shg-midpoint-phase-implementation.md |  40 +++
+ source/source_esolver/esolver_ks_lcao_tddft.cpp    | 272 ++++++++++++++++++++-
+ source/source_esolver/esolver_ks_lcao_tddft.h      |  19 ++
+ source/source_estate/module_dm/init_dm.cpp         |   3 +-
+ source/source_io/module_current/td_current_io.cpp  |   6 +-
+ .../module_current/td_current_io_comm.cpp          |  14 +-
+ source/source_io/module_unk/unk_overlap_lcao.cpp   |   4 +-
+ source/source_lcao/module_rt/force_rt_overlap.cpp  |  63 ++++-
+ source/source_lcao/module_rt/td_info.cpp           |  33 ++-
+ source/source_lcao/module_rt/td_info.h             |  11 +
+ 10 files changed, 431 insertions(+), 34 deletions(-)
+commit d742e1ca8a96c79951a69d8af4ede1631d2b250e
+Author: Codex <codex@local>
+Date:   Tue Sep 1 15:11:08 2026 +0800
+
+    fix(tddft): mix HSE density in a common frame
+
+ source/source_esolver/esolver_ks_lcao_tddft.cpp    |  57 +++++++-
+ source/source_esolver/esolver_ks_lcao_tddft.h      |   1 +
+ source/source_lcao/module_ri/Exx_LRI_interface.h   |  11 ++
+ source/source_lcao/module_ri/Exx_LRI_interface.hpp | 145 +++++++++++++++------
+ source/source_lcao/module_ri/hybrid_gauge_phase.h  |  63 +++++++++
+ .../source_lcao/module_ri/test/dm_mixing_test.cpp  |  54 ++++++++
+ source/source_lcao/module_rt/evolve_elec.cpp       |  11 +-
+ source/source_lcao/module_rt/evolve_elec.h         |   5 +-
+ source/source_lcao/module_rt/evolve_psi.cpp        |   4 +
+ source/source_lcao/module_rt/evolve_psi.h          |   2 +
+ source/source_lcao/module_rt/td_info.cpp           |  11 +-
+ source/source_lcao/module_rt/td_info.h             |   8 +-
+ 12 files changed, 321 insertions(+), 51 deletions(-)
+commit db1e8ef4d6b8fb63d6d472676e0a58dcdf066063
+Author: Codex <codex@local>
+Date:   Wed Sep 2 20:18:06 2026 +0800
+
+    fix(tddft): handle missing hybrid phase keys during folding
+
+ source/source_lcao/module_rt/td_folding.cpp | 49 ++++++++++++++++++++++++++---
+ source/source_lcao/module_rt/td_info.cpp    | 19 +++++++++++
+ source/source_lcao/module_rt/td_info.h      |  9 ++++++
+ 3 files changed, 73 insertions(+), 4 deletions(-)
+# PBE+sHG field-symmetry current smoke test
+
+Date: 2026-09-02
+
+## Initial verdict
+
+The nontrivial full-BZ versus field-IBZ current comparison does **not** pass.
+The zero-field first point agrees at the numerical-noise scale, but the first
+nonzero field response already differs systematically in the longitudinal
+current.
+
+## Tested source and build
+
+- Branch: `feature/rt-field-symmetry-response-pbe`
+- Source commit: `c7606336cbac84f9ab50c2f25efea797dfa4a2dd`
+- Test-only working-tree edit: change the stale input guard from rejecting
+  `td_stype == 2` to rejecting `td_stype != 2`, and update the parameter text.
+  This edit is not committed or pushed.
+- Build command: `cmake --build build-hse-fix --target abacus_std_para --parallel 14`
+- Build result: success (Debug, GNU 11.4.0, OpenMPI, LCAO, LibRI 2.1.1).
+- Binary SHA-256:
+  `8575b919a62927abd57dc215cd093d7801929be20178d110f2b045c7cc5f509a`
+
+## A/B case
+
+The case is derived from `tests/05_rtTDDFT/18_NO_hyb_TDDFT`: PBE, sHG
+(`td_stype=2`), fixed ions, default `nspin=1`, SOC off, z-directed Heaviside
+field, `td_dt=0.005`, and 11 current output points. Both runs used one MPI
+process and one OpenMP thread. The only path switch was
+`td_field_symmetry=0/1`.
+
+- Full mesh: `2 2 2`, eight full-BZ k points.
+- Field subgroup: 8 of 48 space-group operations retained.
+- Representatives: four.
+- Star sizes inferred from normalized representative weights: `1, 4, 1, 2`;
+  the sum is eight and the weights sum to one.
+- The final k-star runtime invariant completed without aborting.
+- The exact retained operation IDs and standalone DMK/DMR norms were not
+  printed by this build.
+
+Input hashes:
+
+- Full-BZ INPUT:
+  `f6024715404db1e5dfd591b20a3c1cb86b3600e5ca7729f1f8c1af60f87788f1`
+- Symmetry INPUT:
+  `76cad8bf3c5c04d17986bb22de03521d84d8c8b2c28c7fd37cdbcba601975027`
+- Shared KPT:
+  `604881133dffa74d9f57a079d35e887287b3a0175b7161b6178073c1fa13fc3d`
+- Shared STRU:
+  `d2b19a548f502e87ba312f2f27c38810df6add67f9b42e3c31293c6bf0123c36`
+
+## Current result
+
+- Maximum absolute longitudinal difference:
+  `max |delta Jz| = 8.0722165347389986e-08`.
+- Relative to the peak full-BZ longitudinal current:
+  `max |delta Jz| / max |Jz_full| = 6.6798757811574704e-03`.
+- Maximum transverse absolute differences:
+  `max |delta Jx| = 5.1047570843401171e-18` and
+  `max |delta Jy| = 4.5630144405297263e-18`.
+- First systematic mismatch: output step 2, the first nonzero current point,
+  where `delta Jz = -2.6880921232846650e-08`.
+- The initial total energy and zero-field output point agree, while finite-A
+  energies and current start to separate at the next point.
+
+The full per-step data are in `current_difference_k222.tsv`.
+
+## Diagnosis and boundary
+
+The current path consumes the restored `DMK_full` and reconstructs its DMR with
+`cal_DMR_td(phase_hybrid_end, cart_At_end)`; it is not falling back to the
+representative wavefunctions. Therefore the present evidence places the first
+suspect upstream of the final current contraction: finite-A sewing/restored
+DMK, the chosen A time layer, or the subsequent DMR transform. Because this run
+did not export full-BZ DMK and DMR snapshots, it does not distinguish those
+three possibilities.
+
+The symmetry run writes all 11 current points, then exits at the existing force
+guard: `Field-symmetry force evaluation requires a restored full EDMK`. No
+EDMK/force logic was changed, in accordance with the task boundary. The full-BZ
+run exits normally.
+
+Per the staged validation rule, no longer trajectory was run after the first
+finite-field mismatch was established.
+
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\INPUT
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\KPT
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\STRU
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\current_tot.txt
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\eig_occ.txt
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\final14_static_reduced-CHARGE-DENSITY.restart
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\INPUT.info
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\irreducible_sector.txt
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\KPT.info
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\running_md.log
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\STRU.cif
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\symrot_k.txt
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\symrot_R.txt
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\td_symmetry_forensic_dmk_step2.dat
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\td_symmetry_forensic_invariants.dat
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\OUT.final14_static_reduced\warning.log
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\PP_ORB\Si_gga_6au_100Ry_2s2p1d.orb
+E:\agent projects\codex\abacus代码检查\.scratch\shg-symmetry-current-c760633-20260903\final14_static_reduced\PP_ORB\Si_ONCV_PBE-1.0.upf
+import importlib.util
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+
+SCRIPT = Path(__file__).with_name("td_projection_excitation.py")
+SPEC = importlib.util.spec_from_file_location("td_projection_excitation", SCRIPT)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader is not None
+sys.modules[SPEC.name] = MODULE
+SPEC.loader.exec_module(MODULE)
+
+
+class ProjectionPostprocessorTests(unittest.TestCase):
+    def test_binary_complex_wfc_reader(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wfk2g5_nao.dat"
+            nbands, nbasis = 2, 3
+            with path.open("wb") as handle:
+                handle.write(struct.pack("<i3d2i", 2, 0.1, 0.2, 0.3, nbands, nbasis))
+                for band in range(nbands):
+                    handle.write(struct.pack("<i2d", band + 1, band + 0.5, 0.25))
+                    for orbital in range(nbasis):
+                        handle.write(struct.pack("<2d", band + orbital, band - orbital))
+            wfc = MODULE.read_binary_complex_wfc(path)
+
+
+        // Check if a high-quality initial guess is missing (neither reading wavefunctions from a file nor restarting)
+        bool lacks_good_guess = (PARAM.inp.init_wfc != "file" && !this->restart);
+
+        // If in the pre-convergence loop and lacking a good initial guess, skip adding the EXX contribution
+        if (in_gga_pre_loop && lacks_good_guess)
+        {
+            return; // In the non-EXX loop, skip adding EXX contribution
+        }
+    }
+    // 3. For subsequent ionic steps (istep > 0), add EXX normally
+
+    if (this->add_hexx_type == Add_Hexx_Type::k)
+    {
+        return;
+    }
+
+    if (XC_Functional::get_func_type() == 4 || XC_Functional::get_func_type() == 5)
+    {
+        // add H(R) normally
+        if (GlobalC::exx_info.info_ri.real_number)
+        {
+            RI_2D_Comm::add_HexxR(this->current_spin,
+                                  GlobalC::exx_info.info_global.hybrid_alpha,
+                                  *this->Hexxd,
+                                  *this->hR->get_paraV(),
+                                  PARAM.globalv.npol,
+                                  *this->hR,
+                                  this->use_cell_nearest ? &this->cell_nearest : nullptr);
+        }
+        else
+        {
+            RI_2D_Comm::add_HexxR(this->current_spin,
+                                  GlobalC::exx_info.info_global.hybrid_alpha,
+                                  *this->Hexxc,
+                                  *this->hR->get_paraV(),
+                                  PARAM.globalv.npol,
+                                  *this->hR,
+                                  this->use_cell_nearest ? &this->cell_nearest : nullptr);
+        }
+    }
+    if (PARAM.inp.nspin == 2)
+    {
+        this->current_spin = 1 - this->current_spin;
+    }
+}
+
+template <typename TK, typename TR>
+void OperatorEXX<OperatorLCAO<TK, TR>>::contributeHk(int ik)
+{
+    ModuleBase::TITLE("OperatorEXX", "constributeHk");
+    const bool has_workflow = GlobalC::exx_info.info_ri.real_number ? (this->exd != nullptr) : (this->exc != nullptr);
+    int two_level_step = 0;
+    if (has_workflow)
+    {
+        two_level_step
+            = GlobalC::exx_info.info_ri.real_number ? this->exd->get_two_level_step() : this->exc->get_two_level_step();
+    }
+
+    // Peize Lin add 2016-12-03
+
+    // Taoni Bao add 2026-05-15
+    // In RT-TDDFT, contributeHk is used, but two_level_step is reset to 0 at each ionic step.
+    // In order to add EXX correctly in for istep > 0, this->istep == 0 is needed to avoid skipping EXX calculation.
+    // 1. For NSCF
+    if (PARAM.inp.calculation == "nscf" || !has_workflow)
+    {
+        // Do nothing here, allow the code to proceed and calculate EXX.
+    }
+    // 2. For the first ionic step:
+    else if (this->istep == 0)
+    {
+        // If EXX is once turned on (two_level_step > 0), let OperatorEXX remember this
+        if (two_level_step > 0)
+        {
+            this->initial_gga_done = true;
+        }
+
+        // Check if we are in the pre-convergence stage of the two-level SCF (i.e., the pure GGA loop)
+        bool in_gga_pre_loop = (two_level_step == 0);
+
+        // Check if a high-quality initial guess is missing
+        bool lacks_good_guess = (!this->restart);
+
+        // If in the pre-convergence loop and lacking a good initial guess, skip adding the EXX contribution
+        // Taoni Bao add 2026-05-18, only skip EXX if initial GGA loop is not done
+        // Fix RT-TDDFT EXX missing problem in the evolution
+        if (in_gga_pre_loop && lacks_good_guess && !this->initial_gga_done)
+        {
+            return; // In the non-EXX loop, skip adding EXX contribution
+        }
+    }
+    // 3. For subsequent ionic steps (istep > 0), add EXX normally
+
+    if (this->add_hexx_type == Add_Hexx_Type::R)
+    {
+        OperatorLCAO<TK, TR>::contributeHk(ik);
+    }
+
+    if (XC_Functional::get_func_type() == 4 || XC_Functional::get_func_type() == 5)
+    {
+        if (this->restart)
+        {
+            if (two_level_step == 0)
+            {
+                this->add_loaded_Hexx(ik);
+                return;
+            }
+            else // clear loaded Hexx and release memory
+            {
+                if (this->Hexxd_k_load.size() > 0)
+                {
+                    this->Hexxd_k_load.clear();
+                    this->Hexxd_k_load.shrink_to_fit();
+                }
+                else if (this->Hexxc_k_load.size() > 0)
+                {
+                    this->Hexxc_k_load.clear();
+                    this->Hexxc_k_load.shrink_to_fit();
+                }
+            }
+        }
+        // cal H(k) from H(R) normally
+        if (PARAM.inp.esolver_type == "tddft" && PARAM.inp.td_stype == 2)
+        {
+            RI_2D_Comm::add_Hexx_td(ucell,
+                                    this->kv,
+                                    ik,
+                                    GlobalC::exx_info.info_global.hybrid_alpha,
+                                    *this->Hexxc,
+                                    *this->hR->get_paraV(),
+                                    TD_info::td_vel_op->cart_At,
+                                    TD_info::td_vel_op->get_phase_hybrid(),
+                                    this->hsk->get_hk());
+        }
+        else
+        {
+            if (GlobalC::exx_info.info_ri.real_number)
+            {
+                RI_2D_Comm::add_Hexx(ucell,
+#include "boundary_fix.h"
+#include "source_base/libm/libm.h"
+#include "source_base/constants.h"
+#include "source_base/vector3.h"
+
+namespace module_rt{
+
+void reset_matrix_boundary(const UnitCell& ucell,
+                           const K_Vectors& kv,
+                           const Parallel_Orbitals* pv,
+                           ct::Tensor& hk_last,
+                           ct::Tensor& sk_last,
+                           psi::Psi<std::complex<double>>* psi_last,
+                           const size_t len_hs)
+{
+    ModuleBase::TITLE("module_rt", "reset_matrix_boundary");
+    ModuleBase::timer::start("module_rt", "reset_matrix_boundary");
+    const ModuleBase::Vector3<int> zero = {0, 0, 0};
+    for(size_t iat = 0; iat < ucell.nat; iat++)
+    {
+        const size_t it = ucell.iat2it[iat];
+        const size_t ia = ucell.iat2ia[iat];
+        if(ucell.atoms[it].boundary_shift[ia]!=zero)
+        {
+            const auto& rshift = ucell.atoms[it].boundary_shift[ia];
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+            for(int ik = 0; ik < kv.get_nks(); ik++)
+            {
+                const ModuleBase::Vector3<double> tmp_rshift(rshift.x, rshift.y, rshift.z);
+                const double arg = -kv.kvec_d[ik] * tmp_rshift * ModuleBase::TWO_PI;
+                //skip unrelevent ik
+                if(arg==0)continue;
+                //calculate correction phase
+                double sinp = 0.0, cosp = 0.0;
+                ModuleBase::libm::sincos(arg, &sinp, &cosp);
+                const std::complex<double> phase = std::complex<double>(cosp, sinp);
+                //phase correction for Hamiltionian, overlap matrix and c vec.
+                module_rt::boundary_shift_mat(phase, hk_last.template data<std::complex<double>>() + ik * len_hs, pv, iat);
+                module_rt::boundary_shift_mat(phase, sk_last.template data<std::complex<double>>() + ik * len_hs, pv, iat);
+                psi_last->fix_k(ik);
+                module_rt::boundary_shift_c(phase, psi_last[0].get_pointer(), pv, iat);
+            }
+        }
+    }
+    ModuleBase::timer::end("module_rt", "reset_matrix_boundary");
+    return;
+}
+
+void boundary_shift_mat(const std::complex<double>& phase,
+                        std::complex<double>* matk,
+                        const Parallel_Orbitals* pv,
+                        const size_t iat)
+{
+midpoint_to_stable_ancestor=0
+repair_to_fallback_ancestor=0
+commit 5e619d3a76041ad3fd6bcfc5b32150ca41f07843
+Author:     Codex <codex@local>
+AuthorDate: Mon Aug 31 15:05:26 2026 +0800
+Commit:     Codex <codex@local>
+CommitDate: Mon Aug 31 15:05:26 2026 +0800
+
+    refactor(tddft): retain active-band mask without projection hooks
+
+B-HFX-8x8-OLD	TF-HFX-PHASE	MoS2-HSE	old	0.04	f09748a486600aebb6d9bc26cfe78412a9de46a2	5e1a991564afac936594039ba512bc846
+22b60e25ea564f1fd0cf3308436345b	91d3bd29d5978d19914cb91aa7e62f1206990f30f1524e19e9822826966a9f53	125	47394	completed	ve
+rified	results/hse_k0808_full	旧 dirty 母版
+B-HFX-8x8-PATCH	TF-HFX-PHASE	MoS2-HSE	patched	0.04	f09748a486600aebb6d9bc26cfe78412a9de46a2+patch	a627f7e48abb887ac073d
+051b49273895143008c21ca7461749fbf96895fe592	91d3bd29d5978d19914cb91aa7e62f1206990f30f1524e19e9822826966a9f53	125	47393
+completed	verified	results/hse_k0808_full	相位修复
+WS2-2P80-POS-DT001-25FS	TF-WS2-SHIFT	WS2	positive-field-25fs-control	0.01	da4918481ee7ad1589ebe644eae74318974eff5c	1a98
+2cb2e1f98555cf7ea4bdc8aa22f28d934c12035261094cdac2e8d068f745	538cf8df94b13de08b75f83be64e5fde7b9e649a6a5014f2af0df80e28
+806d36	125	49028	running	verified-identity	/public/home/hlx/zya/work/WS2/w2p80_E0p027449_pos_dt001_25fs_r1	2026-08-31T1
+1:16+08 sacct/squeue RUNNING；相对48423仅estep_per_md 500->2500；尚无完整结果
+MOS2-K24-DT001-PROJ	TF-MOS2-K-RAMP	MoS2	E1e3-c1e-3-k24	0.01	de6c49fe1fde02409c638f8415f19f41120f4a7f	4d8f58dee54bf3f137
+a8e25818657b3776c362dbfffc4ec043d0bdfb3166bd9f	a618ed28447f85497f7e7f8b634521fb405a4cfc0817f2ab126c0220ce53cfc5	125	491
+18	pending	verified-identity	/public/home/hlx/zya/work/mos2_kpoint_ramp_validation_20260831/E1e3_dt001_k24_proj	2026-08
+-31T11:16+08 PENDING Priority；3.52 fs计划窗；无新k网格零场，投影仅诊断
+MOS2-K24-DT002-PROJ	TF-MOS2-K-RAMP	MoS2	E1e3-c1e-3-k24	0.02	de6c49fe1fde02409c638f8415f19f41120f4a7f	4d8f58dee54bf3f137
+a8e25818657b3776c362dbfffc4ec043d0bdfb3166bd9f	5d1e959b0703855a24270025aeadbd73527eebd7c928d3c50e3d480f0a1fe243	125	491
+19	pending	verified-identity	/public/home/hlx/zya/work/mos2_kpoint_ramp_validation_20260831/E1e3_dt002_k24_proj	2026-08
+-31T11:16+08 PENDING Priority；3.52 fs计划窗；两步长不能自证二阶
+MOS2-HIST-SLOW-PROJ	TF-MOS2-K-RAMP	MoS2	E1e7-historical-cutoff-k12	0.01	de6c49fe1fde02409c638f8415f19f41120f4a7f	4d8f58
+dee54bf3f137a8e25818657b3776c362dbfffc4ec043d0bdfb3166bd9f	64d3c8cccc1b319a18db4a32290050caf2dc985101a5bd80c9561e7b2d5e
+987b	125	49120	pending	verified-identity	/public/home/hlx/zya/work/mos2_kpoint_ramp_validation_20260831/E1e7_dt001_chis
+t_proj	2026-08-31T11:16+08 PENDING Priority；c=5.642670667754165e-7，t0=7.5236 fs，计划15.04 fs；无同长度零场
+case,step,time_fs,n_exc,coherence_norm,coherence_squared_over_n_exc,conduction_capture_fraction
+E1e3 dt=.01 k12,272,2.72,3.530610692536428e-11,5.94189422030398e-06,0.999999999997665,1.0000000000022877
+E1e3 dt=.01 k12,312,3.12,5.5772316542253595e-11,7.468086538188761e-06,0.9999999999932332,0.9999999999984335
+E1e3 dt=.01 k12,352,3.52,7.749172762332498e-11,8.802938578852286e-06,0.9999999999963985,1.0000000000035605
+E1e3 dt=.02 k12,136,2.72,5.6192376259452234e-11,7.4961574329060755e-06,0.9999999999904039,0.9999999999974657
+E1e3 dt=.02 k12,156,3.12,6.726735336502543e-11,8.201667718501611e-06,0.9999999999953317,1.000000000005117
+E1e3 dt=.02 k12,176,3.52,7.8378292169652e-11,8.853151538756075e-06,0.9999999999812074,0.9999999999947838

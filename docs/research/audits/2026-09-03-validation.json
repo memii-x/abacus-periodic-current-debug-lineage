@@ -1,0 +1,32 @@
+{
+  "runs": 121,
+  "run_fields": 14,
+  "inbox_ids": 32,
+  "delta_items": {
+    "refinement": 85,
+    "new": 49,
+    "duplicate": 1,
+    "supersession": 44,
+    "conflict": 6
+  },
+  "input_hashes_checked": 25,
+  "artifacts_checked": 252,
+  "markdown_links": 17,
+  "markdown_tables": 20,
+  "retained_input_drift": [
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260902-193933-field-symmetry-review-baseline.md",
+      "snapshot_sha256": "1881c373124e562e3947c86a4eb44f56b2c3fa5ba6e1ad883fe70effb02e5b2c",
+      "current_sha256": "2cccbaa32365d2640c94a1567869690dea71a0c84637985d14e782c036be16ae",
+      "disposition": "Keep external file; new content outside frozen audit"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a05dd1-bb50-7840-884d-79c8bf737f88.json",
+      "snapshot_sha256": "26bfb9bd896774f589feb8549f2d40d5952a79a6f5bea5f0910e808c7c6eb6d4",
+      "current_sha256": "4547820571f4d29acc57e2a2966bd0b488071ffed763ed2117c1b18043e46702",
+      "disposition": "Keep marker; updated by concurrent task"
+    }
+  ],
+  "status": "PASS_WITH_RETAINED_DRIFT",
+  "scope": "Pre-cleanup; no writes, no scientific runs; drift allowed only for retained inputs"
+}

@@ -1,0 +1,6 @@
+12ce3571c7e69c764e619f621ea846d09b4d56bf	refs/heads/docs/research-dialogue-ledger-20260805
+c7606336cbac84f9ab50c2f25efea797dfa4a2dd	refs/heads/feature/rt-field-symmetry-response-pbe
+cadbc5ca2ced7f9f67c15aee62de24c2837dd0b4	refs/heads/feature/td-projection-active-mask-20260822
+d742e1ca8a96c79951a69d8af4ede1631d2b250e	refs/heads/fix/td-hse-common-density-frame-projection-20260901
+db1e8ef4d6b8fb63d6d472676e0a58dcdf066063	refs/heads/fix/td-hse-phase-map-fallback-20260902
+5e619d3a76041ad3fd6bcfc5b32150ca41f07843	refs/heads/review/td-active-mask-no-projection-20260831

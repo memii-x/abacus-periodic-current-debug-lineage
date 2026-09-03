@@ -1,0 +1,60 @@
+2026-09-03T11:28:58+0800
+47393|CANCELLED by 32029|0:0|15:06:14|2026-07-20T10:01:52|2026-07-21T01:08:06|/public/home/hlx/zya/work/mos2_hse_amp0008_k020_dt0010
+47394|CANCELLED by 32029|0:0|15:04:02|2026-07-20T10:04:04|2026-07-21T01:08:06|/public/home/hlx/zya/work/mos2_hse_amp0016_k050_dt0010
+49028|CANCELLED by 32029|0:0|2-21:00:28|2026-08-30T01:46:31|2026-09-01T22:46:59|/public/home/hlx/zya/work/WS2/w2p80_E0p027449_pos_dt001_25fs_r1
+49118|COMPLETED|0:0|00:25:50|2026-08-31T22:50:20|2026-08-31T23:16:10|/public/home/hlx/zya/work/mos2_kpoint_ramp_validation_20260831/E1e3_dt001_k24_proj
+49119|COMPLETED|0:0|00:17:24|2026-08-31T22:51:18|2026-08-31T23:08:42|/public/home/hlx/zya/work/mos2_kpoint_ramp_validation_20260831/E1e3_dt002_k24_proj
+49120|COMPLETED|0:0|00:50:51|2026-08-31T22:55:45|2026-08-31T23:46:36|/public/home/hlx/zya/work/mos2_kpoint_ramp_validation_20260831/E1e7_dt001_chist_proj
+49170|CANCELLED by 32029|0:0|00:00:00|2026-09-01T17:01:51|2026-09-01T17:01:51|/public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_001
+49171|COMPLETED|0:0|00:00:02|2026-09-01T22:47:08|2026-09-01T22:47:10|/public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_002
+49172|COMPLETED|0:0|00:35:30|2026-09-01T22:47:10|2026-09-01T23:22:40|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/E1e7_k0p4575_noexport
+49173|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:48:20|2026-09-01T18:48:20|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/E1e7_k0p30_proj
+49174|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:48:20|2026-09-01T18:48:20|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/E1e6_k0p30_proj
+49175|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:42:16|2026-09-01T18:42:16|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/E1e7_k0p20_proj
+49176|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:42:16|2026-09-01T18:42:16|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/E1e6_k0p20_proj
+49177|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:42:16|2026-09-01T18:42:16|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/zero_long_proj
+49178|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:48:20|2026-09-01T18:48:20|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/E1e7_k0p40_proj
+49179|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:48:20|2026-09-01T18:48:20|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/E1e6_k0p40_proj
+49180|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:48:20|2026-09-01T18:48:20|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/E1e3_k0p40_proj
+49181|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:48:20|2026-09-01T18:48:20|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/E1e3_k0p30_proj
+49182|CANCELLED by 32029|0:0|00:00:00|2026-09-01T18:48:20|2026-09-01T18:48:20|/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901/zero_k0p30_proj
+49188|COMPLETED|0:0|00:09:38|2026-09-01T23:40:16|2026-09-01T23:49:54|/public/home/hlx/zya/work/mos2_active_mask_projection_triangle_20260901/active_de6_projection_off
+49189|CANCELLED by 32029|0:0|00:00:00|2026-09-01T20:15:31|2026-09-01T20:15:31|/public/home/hlx/zya/work/mos2_active_mask_projection_triangle_20260901/stable_d862_minimal
+49190|CANCELLED by 32029|0:0|00:00:00|2026-09-01T20:44:56|2026-09-01T20:44:56|/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-berry15-971b1eb-20260901
+49191|COMPLETED|0:0|00:08:26|2026-09-01T23:49:54|2026-09-01T23:58:20|/public/home/hlx/zya/work/mos2_active_mask_projection_triangle_20260901/stable_berry15_minimal
+49263|CANCELLED by 32029|0:0|00:00:00|2026-09-02T20:28:08|2026-09-02T20:28:08|/public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_003
+49281|COMPLETED|0:0|00:05:28|2026-09-02T20:18:28|2026-09-02T20:23:56|/public/home/hlx/zya
+49282|CANCELLED by 32029|0:0|00:00:00|2026-09-02T20:34:17|2026-09-02T20:34:17|/public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8
+49283|RUNNING|0:0|00:54:50|2026-09-03T10:34:08|Unknown|/public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_005
+a618ed28447f85497f7e7f8b634521fb405a4cfc0817f2ab126c0220ce53cfc5  /public/home/hlx/zya/work/mos2_kpoint_ramp_validation_20260831/E1e3_dt001_k24_proj/INPUT
+5d1e959b0703855a24270025aeadbd73527eebd7c928d3c50e3d480f0a1fe243  /public/home/hlx/zya/work/mos2_kpoint_ramp_validation_20260831/E1e3_dt002_k24_proj/INPUT
+64d3c8cccc1b319a18db4a32290050caf2dc985101a5bd80c9561e7b2d5e987b  /public/home/hlx/zya/work/mos2_kpoint_ramp_validation_20260831/E1e7_dt001_chist_proj/INPUT
+363e44c72f43902e514c02b4f2a3cb3ce2c50d29aaa4b9389e7aed6ba4c8e546  /public/home/hlx/zya/work/mos2_active_mask_projection_triangle_20260901/active_de6_projection_off/INPUT
+60591dbd6d43c38e22f4c4f0992fba8ce967511e1ce6239f073a67f5ae14a4ad  /public/home/hlx/zya/work/mos2_active_mask_projection_triangle_20260901/stable_berry15_minimal/INPUT
+b73e743f0422fe52a7af5382ea27ba98c30bbb11e0d38c4c14d9f169bef7946e  /public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_001/INPUT
+b73e743f0422fe52a7af5382ea27ba98c30bbb11e0d38c4c14d9f169bef7946e  /public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_002/INPUT
+b73e743f0422fe52a7af5382ea27ba98c30bbb11e0d38c4c14d9f169bef7946e  /public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_003/INPUT
+b73e743f0422fe52a7af5382ea27ba98c30bbb11e0d38c4c14d9f169bef7946e  /public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_005/INPUT
+7eb01d06fd222a3d939888a4d048c0c1c5bdc9287077f33fec90bc3b7fcea57a  /public/home/hlx/zya/opt/abacus-patched/td-hse-phase-map-fallback-81dd5f37bf-20260902/bin/abacus_td_hse_phase_map_fallback_81dd5f37bf_libxc_125
+fff5b5ace3853375f9e853592a4533277cc3922c867d8f9db787bf39d5918653  /public/home/hlx/zya/opt/abacus-patched/td-hse-common-frame-d742e1ca8-20260901/bin/abacus_td_hse_common_frame_d742e1ca8_125
+89b56b375580c69e25408abf082bb4c8843908958d2afaa8980f75e7d5a95ab1  /public/home/hlx/zya/opt/abacus-patched/td-hse-common-frame-d742e1ca8-20260901/bin/abacus_td_hse_common_frame_d742e1ca8_libxc_125
+
+ ---------------------------------------------------------
+                         !NOTICE!
+ ---------------------------------------------------------
+
+ Unrecognized exchange-correlation functional 'HSE'.
+ Possible source: Pseudopotential file or dft_functional parameter.
+ Please explicitly set dft_functional in INPUT,
+ or verify the functional name is supported.
+2302 /public/home/hlx/zya/work/WS2/w2p80_E0p027449_pos_dt001_25fs_r1/OUT.ABACUS/current_tot.txt
+538cf8df94b13de08b75f83be64e5fde7b9e649a6a5014f2af0df80e28806d36  /public/home/hlx/zya/work/WS2/w2p80_E0p027449_pos_dt001_25fs_r1/INPUT
+3ae148c64753e02657c5ad3236052b7dc67b50b4d9640122925155b5770a11f5  /public/home/hlx/zya/work/WS2/w2p80_E0p027449_pos_dt001_25fs_r1/OUT.ABACUS/current_tot.txt
+d318294c8692b2b06864c0c22793f5e4220ab65ca3366f6ca9dbd651abde1582  /public/home/hlx/zya/work/WS2/w2p80_E0p027449_pos_dt001_25fs_r1/OUT.ABACUS/running_md.log
+2302 3.2992440960751039e-12 -3.8912605080600143e-05 4.4751624945433572e-14
+6
+grep: /public/home/hlx/zya/work/WS2/w2p80_E0p027449_pos_dt001_25fs_r1/OUT.ABACUS/warning.log: No such file or directory
+
+Targeted warning retry (success):
+ Warning: negative or imaginary starting charge :  neg = -0.000187687 ima = 3.26423e-09 SPIN = 0
+ Warning: negative or imaginary starting charge :  neg = -0.000187687493691845 ima = 3.26422658938766e-09 SPIN = 0

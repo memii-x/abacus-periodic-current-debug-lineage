@@ -1,5 +1,19 @@
 # 可复用知识
 
+## 2026-09-03增量入口
+
+- [统一审计](audits/2026-09-03-unified-project-memory-audit.md)逐条分类185个delta条目；不重复8月31日已处理历史。缺transcript或未验证的测试树继续保留队列。
+- [场、frame与验收学习笔记](../learning/rt-field-frame-and-validation-boundaries.md)覆盖动态Berry、stage谱、条件Richardson、HSE三对象和静态sewing边界；非启动必读全文。
+- 共享四对话入口在项目根`studies/rt-tddft-dialogue-knowledge/README.md`；48轮、41主题和10个来源哈希检查通过。D19相对百分比推得的阶数与另报数字不同，保持AUDIT_GAPS-22开放。
+- HSE `47393/47394`是容纳手工8×8案例的allocation ID，不是冻结8×8案例独立Job身份；其正式Job后来取消。取模板应使用`results/hse_k0808_full/patched`的冻结INPUT/STRU/KPT。
+- 49171的`sacct COMPLETED 0:0`只表示包装脚本结束；程序报不识别HSE。加载libxc模块不等于编译打开USE_LIBXC。49283的runtime文件名仍含旧短SHA，源码身份以注册db1及binary哈希为准。
+- 49028取消前2299行快照与最终2302行文件不同；二者都不满25 fs，不得对外宣称完整步长验收。
+- 对称性源码工作树有用户未提交改动；缩群14线程数据通过不表示远端c760本身通过，也不表示完整保场群/力/Berry通过。
+- 小场WSL扫k曾误绘z分量，必须使用y分量更正；历史dt=.01点使用de6、其余stable链且force cadence不同，不能合并成严格同源Richardson组。
+- 旧场amp换算与新开发分支amp=平台F分开；优化只用G_h^S、FOH仅诊断；冻结场追加步长只做advisory谱核查。
+
+## 基础操作知识
+
 - Review packet 只表示拟议配置；只有获得真实 scheduler Job ID 才创建 Run；最终完成状态以 Run registry 中 scheduler history 为准。
 - `nan` 必须结合语义字段解释。对抽样 Löwdin 验证，`full_post_verified=0` 时 `nan` 是“未计算”。
 - 近基态 ramp、线性吸收谱和强场 HHG 对传播缺陷的敏感性不同，不能跨 observable 直接外推。

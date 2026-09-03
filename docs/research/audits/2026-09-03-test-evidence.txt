@@ -1,0 +1,376 @@
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260831-134245-quasistatic-dc-excitation-acceptance.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260831-144857-pull-active-mask-pre-excitation-version.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260831-150954-erf.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260831-210817-hse-common-frame-density-and-missing-left-exx-au.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260831-234201-rt-tddft-four-dialogue-knowledge.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260901-132025-td-hse-moving-ion-frame-audit.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260901-142738-mos2-kpoint-ramp-result-checkpoint.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260901-180951-mos2-projection-coherence-diagnostic.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260901-224851-ws2-49028-partial-run-cancellation.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260902-003659-rt-k-point-field-symmetry-development-ownership.md
+OK: E:\CodexData\project-memory-state\pending\abacus-periodic-current-debug\20260902-193933-field-symmetry-review-baseline.md
+.........
+----------------------------------------------------------------------
+Ran 9 tests in 0.102s
+
+OK
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.484s
+
+OK
+
+Existing WSL active-mask test binaries rerun: NormPsiTest 11/11; UpsiTest 4/4. No build or ABACUS scientific execution.
+{
+  "scope": "arithmetic, ideal finite-group enumeration, archive coverage and local link checks only",
+  "predictor_moments": "PASS",
+  "symmetry": [
+    {
+      "group": "Oh",
+      "grid": 4,
+      "counts": [
+        {
+          "group_order": 48,
+          "orbits": 10
+        },
+        {
+          "group_order": 8,
+          "orbits": 24
+        },
+        {
+          "group_order": 16,
+          "orbits": 18
+        }
+      ]
+    },
+    {
+      "group": "Oh",
+      "grid": 8,
+      "counts": [
+        {
+          "group_order": 48,
+          "orbits": 35
+        },
+        {
+          "group_order": 8,
+          "orbits": 120
+        },
+        {
+          "group_order": 16,
+          "orbits": 75
+        }
+      ]
+    },
+    {
+      "group": "D4h",
+      "grid": 4,
+      "counts": [
+        {
+          "group_order": 16,
+          "orbits": 18
+        },
+        {
+          "group_order": 4,
+          "orbits": 36
+        },
+        {
+          "group_order": 8,
+          "orbits": 27
+        }
+      ]
+    },
+    {
+      "group": "D4h",
+      "grid": 8,
+      "counts": [
+        {
+          "group_order": 16,
+          "orbits": 75
+        },
+        {
+          "group_order": 4,
+          "orbits": 200
+        },
+        {
+          "group_order": 8,
+          "orbits": 125
+        }
+      ]
+    }
+  ],
+  "hfo2_two_step_extrapolation": [
+    5.396750333333333,
+    -2.116233,
+    -3.2805173333333335
+  ],
+  "hfo2_four_point_h2_intercepts": [
+    5.39670472004745,
+    -2.1162036245551605,
+    -3.2805010954922893
+  ],
+  "hse_orders_from_listed_relative_percentages_not_original_order_metric": [
+    1.022304110450179,
+    0.9946862001035321
+  ],
+  "archive_turn_counts": {
+    "A": 14,
+    "B": 4,
+    "C": 6,
+    "D": 24
+  },
+  "additional_share_turn_counts": {
+    "A": 14,
+    "B": 4,
+    "C": 6
+  },
+  "archive_hashes": [
+    {
+      "path": "sources/A.json",
+      "bytes": 152513,
+      "sha256": "5e9367835be4b80392c7ead050f7503aed095995a6df98719b299f191e4ab02b"
+    },
+    {
+      "path": "sources/A.md",
+      "bytes": 103158,
+      "sha256": "b993140d87d32aedb4f26e2098d4c690d406677163e89f9e105a08c4e5120a62"
+    },
+    {
+      "path": "sources/B.json",
+      "bytes": 46127,
+      "sha256": "2ddaa8095077572ac124df5f962e23935718916d692757c1f9dbdb6b453e880b"
+    },
+    {
+      "path": "sources/B.md",
+      "bytes": 26610,
+      "sha256": "56a308e3b5720b8b1cba524e100fc796450a4675cd79590dee58a3444ce954b3"
+    },
+    {
+      "path": "sources/C.json",
+      "bytes": 106212,
+      "sha256": "715c657082f3d223d84ad04a094995c3f27d988cddd9876f9740bbbae03520f3"
+    },
+    {
+      "path": "sources/C.md",
+      "bytes": 66714,
+      "sha256": "606cbeae29468a6785ef618a95f57230db9907c4a3aa7473dd8182de0f4d25ac"
+    },
+    {
+      "path": "sources/D-share/rt-tddft-l-wdin-6a959f92/rt-tddft-l-wdin-6a959f92.md",
+      "bytes": 299212,
+      "sha256": "277c8096371e82ebc8dadd718cfa186e58a6b9b7dab4028ab05048fc31bc2a33"
+    },
+    {
+      "path": "sources/ABC-share/dfpt-6a959b92/dfpt-6a959b92.md",
+      "bytes": 115936,
+      "sha256": "044d8fd128d50793b0e8a2c0db07e93f6c278067662a7dae3c1b2c14461cd4b4"
+    },
+    {
+      "path": "sources/ABC-share/shg-6a95a6ac.md",
+      "bytes": 28222,
+      "sha256": "ea265290ca8d2e6208ec12dd40cd03252122996e37ff38f6c2581db7fcebc4cb"
+    },
+    {
+      "path": "sources/ABC-share/k-6a95a69e/k-6a95a69e.md",
+      "bytes": 81951,
+      "sha256": "8c69572c7847972e79a5216ee96790fbe4fdd03aab1e924896576cec701d1e63"
+    }
+  ],
+  "local_links": "PASS",
+  "display_math_pairs_and_heading_spacing": "PASS"
+}
+
+Algorithm       Hash                                                                   Path
+---------       ----                                                                   ----
+SHA256          AA8E27E5A1554172BABEDFFD83010FCB240A038006D4BA42409E0D7B3090EF84       E:\agent projects\codex\abacus…
+SHA256          768D04FFC7598635AB4E1461F7A8FDE58EDE7C0CE8BF5C5DC955A0EFB34F0BFA       E:\agent projects\codex\abacus…
+SHA256          9AC93453C7381594DD8EA2D431C5005E8228643045C5851AE1C31E09AE0C89DE       E:\agent projects\codex\abacus…
+ .../module_external/scalapack_connector.h          |  17 +-
+ source/source_esolver/esolver_ks_lcao_tddft.cpp    |   8 +-
+ .../module_parameter/read_input_item_tddft.cpp     |   4 +-
+ source/source_lcao/module_rt/evolve_elec.cpp       |  18 +-
+ source/source_lcao/module_rt/evolve_psi.cpp        |  87 ++++++-
+ source/source_lcao/module_rt/evolve_psi.h          |   4 +-
+ source/source_lcao/module_rt/norm_psi.cpp          |  66 +++++-
+ source/source_lcao/module_rt/norm_psi.h            |  15 +-
+ source/source_lcao/module_rt/solve_propagation.cpp | 255 +++++++++++++--------
+ source/source_lcao/module_rt/solve_propagation.h   |   9 +-
+ .../source_lcao/module_rt/test/norm_psi_test.cpp   |  72 ++++++
+ source/source_lcao/module_rt/test/upsi_test2.cpp   |  52 +++++
+ source/source_lcao/module_rt/upsi.cpp              |  86 +++++--
+ source/source_lcao/module_rt/upsi.h                |   4 +-
+ 14 files changed, 563 insertions(+), 134 deletions(-)
+# shifted-erf 场的多步长联合 $k,c$ 工程选参
+
+**状态：** engineering draft v0.2（2026-09-02）
+**适用范围：** 已知保守带隙下界，使用一个或多个既定电子时间步，并希望在统一离散谱约束下缩短达到准静态平台的总计算量。
+**来源：** [ChatGPT 分享对话归档及来源记录](../../packages/field-design/chatgpt-share-exports/ramp-6a96fdde/README.md)
+
+## 1. 这套方案解决什么问题
+
+简单规则
+
+$$
+k\simeq0.250303E_g,\qquad c\simeq10^{-4}
+$$
+
+适合快速生成首轮输入，但没有显式包含时间步 $h$。当最终结果需要比较或外推多个
+时间步时，必须让所有计算传播同一个连续电场，同时又要保证这组连续场在每个 $h$
+下的离散驱动都通过验收。
+
+因此工程问题定义为：
+
+> 对给定 $E_g$、步长集合 $\mathcal H$、相对谱阈值 $\eta$、平台容差
+> $\delta$ 和平台采样窗 $T_{\rm sample}$，寻找所有步长共用的同一组 $k,c$，
+> 使离散谱同时合格，并使总传播步数最小。
+
+这不是把各步长分别得到的最优 $k,c$ 做平均。分别改变 $k,c$ 会改变连续物理场，
+使时间步外推混入场型变化。
+
+## 2. 连续场固定
+
+令
+
+$$
+a(c)=\operatorname{erfc}^{-1}(2c),\qquad
+t_0=\frac{a(c)}{k},
+$$
+
+归一化 shifted-erf 场为
+
+$$
+\frac{E(t)}F
+=
+\frac{\frac12\operatorname{erfc}[a(c)-kt]-c}{1-c},
+\qquad t\ge0.
+$$
+
+同一收敛或外推组中必须固定
+
+$$
+F,\quad k,\quad c,\quad t_0,\quad T_{\rm end},
+$$
+
+只改变 $h$。派生量 $q_1=E(h)/F$ 和第一段割线斜率 $Fq_1/h$ 随 $h$ 改变是
+正常离散效应，不能通过重新移动 $t_0$ 将它们强制设成相同。
+
+## 3. 使用与传播器一致的离散谱
+
+本方案采用共享 README 第 4 节的统一口径，针对当前程序的
+endpoint-average midpoint stage：
+
+$$
+E_n=E(nh),\qquad
+M_n=\frac{E_n+E_{n+1}}2.
+$$
+
+把传播器每一步使用的 stage 场表示成区间上的分段常值场。其跳变量为
+
+$$
+J_0=M_0,
+$$
+
+$$
+J_n=M_n-M_{n-1},\qquad 1\le n<N,
+$$
+
+$$
+J_N=F-M_{N-1}.
+$$
+
+最后一项把有限计算窗末端补到精确平台 $F$。离散 switching spectrum 定义为
+
+$$
+G_h^S(\omega)
+=
+\sum_{n=0}^{N}J_ne^{-i\omega t_n}.
+$$
+
+必须满足 sanity check
+
+$$
+G_h^S(0)=\sum_nJ_n=F.
+$$
+
+这套 stage 谱与知识库中的端点 FOH 谱不是同一个对象：
+
+| 对象 | 用途 | 是否进入当前优化约束 |
+|---|---|---|
+| $G_{[0,T]}$ | 有限因果连续基准 | 否，作为连续参照 |
+| $G_h^{\rm FOH}$ | 端点节点的分段线性重构诊断 | 否 |
+| $G_h^S$ | 传播器实际使用的中点 stage 驱动 | **是** |
+
+因此本文后续所有 $\Lambda_h$、$\Lambda_{\mathcal H}$ 和优化表均只使用
+$G_h^S$。FOH 结果可以并列输出，但不能代替 $G_h^S$ 进入可行域，也不能把两者
+都简写成未标注定义的 $G_h$。
+
+如果某个源码版本使用严格解析中点、不同的 endpoint average，或不同的场时间层，
+必须先替换这里的 $M_n$ 定义，不能直接复用结果表。
+
+## 4. 稳健的带隙以上指标
+
+对一个步长 $h$，第一 Nyquist 能量为
+# erf 台阶场极简换算：给 Agent 的成功操作说明
+
+**用途：** 只知道带隙时，快速生成一组可测试的 erf 单台阶场参数。
+**默认范围：** 左尾取 $c=10^{-5}$ 至 $10^{-4}$。普通绝缘体默认 $10^{-4}$；体系不熟悉或希望更保守时取 $10^{-5}$。
+
+## 1. Agent 必须获得的输入
+
+- 带隙 $E_g$，单位 eV；
+- 目标平台场 $F$；
+- 电子时间步 $h=\texttt{td\_dt}$，单位 fs；
+- 平台后还要保留多久，记为 $T_{\rm hold}$。
+
+若没有给出带隙，不要猜，先向用户确认。若有限直流场会明显减小带隙，应使用开场过程中可能出现的最小带隙，而不是零场带隙。
+
+场强换算：
+
+$$
+1\ \mathrm{V/\AA}=10^{10}\ \mathrm{V/m}.
+$$
+
+## 2. 只按带隙计算 $k$
+
+默认允许带隙处的相对频谱尾为 $10^{-4}$：
+
+$$
+k=0.250303\,E_g\qquad(\mathrm{fs}^{-1}).
+$$
+
+如果体系不熟悉、带隙较小，或希望先建立保守参考，改用相对频谱尾 $10^{-6}$：
+
+$$
+k=0.204372\,E_g\qquad(\mathrm{fs}^{-1}).
+$$
+
+Agent 的默认选择规则：
+
+| 情况 | $k$ |
+|---|---:|
+| 普通首轮测试（默认） | $0.250303E_g$ |
+| 不熟悉的体系或保守参考 | $0.204372E_g$ |
+
+这里 $E_g$ 必须以 eV 输入，结果自动是 fs$^{-1}$。
+
+这两个公式是单步长首轮输入和多步长优化的 warm start，不是最终最优值。若已确定
+两个或更多生产步长，应使用
+[多步长联合 $k,c$ 工程选参](../engineering-kc-optimization.md)，让所有步长共用同一
+连续场并同时通过离散谱约束。
+
+## 3. 选择 $c$ 并计算 $t_0$
+
+普通绝缘体默认：
+
+$$
+c=10^{-4},\qquad t_0=\frac{2.629742}{k}\ \mathrm{fs}.
+$$
+
+更保守时：
+
+$$
+c=10^{-5},\qquad t_0=\frac{3.015733}{k}\ \mathrm{fs}.
+$$
+
+不要独立猜 $t_0$，也不要为了改变时间步而重新调整 $t_0$。同一组收敛测试必须保持相同的连续场 $F,k,c,t_0$。
+
+## 4. 写成 ABACUS 输入

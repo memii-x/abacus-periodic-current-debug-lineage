@@ -1,5 +1,23 @@
 # 科学源码谱系
 
+## 2026-09-03核对增量
+
+GitHub SSH22 banner超时后，443核验以下完整refs；并未修改远端源码分支。本轮中央账本与源码共享Git对象库，但只提交账本分支。
+
+| 版本 | 完整commit | 远端分支 | 本轮边界 |
+|---|---|---|---|
+| active-mask无projection | `5e619d3a76041ad3fd6bcfc5b32150ca41f07843` | `review/td-active-mask-no-projection-20260831` | SHA匹配，独立worktree clean，ZIP SHA AA8E27E5A1554172BABEDFFD83010FCB240A038006D4BA42409E0D7B3090EF84；现存norm/upsi 11+4通过；治理警告保留 |
+| HSE common-P0与left EXX | `d742e1ca8a96c79951a69d8af4ede1631d2b250e` | `fix/td-hse-common-density-frame-projection-20260901` | SHA匹配，源码可查；固定离子科学验收open |
+| HSE phase-map fallback | `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` | `fix/td-hse-phase-map-fallback-20260902` | SHA匹配、包含d742；49283 runtime binary实测7eb01d06fd222a3d939888a4d048c0c1c5bdc9287077f33fec90bc3b7fcea57a |
+| field-symmetry审查 | `c7606336cbac84f9ab50c2f25efea797dfa4a2dd` | `feature/rt-field-symmetry-response-pbe` | SHA匹配；当前测试还含未提交改动，不能按此SHA单独复原final14 binary；保持探索性 |
+| projection/postprocessor | `cadbc5ca2ced7f9f67c15aee62de24c2837dd0b4` | `feature/td-projection-active-mask-20260822` | SHA匹配；不是新增科学运行版本 |
+
+HSE d742的两个已存binary本轮分别实测：无LibXC的`fff5b5ace3853375f9e853592a4533277cc3922c867d8f9db787bf39d5918653`（49171初始化失败）；LibXC重建`89b56b375580c69e25408abf082bb4c8843908958d2afaa8980f75e7d5a95ab1`（49263后取消）。不得只凭commit和模块环境认为二者等价。构建环境报告仍按各任务provenance，不在本轮重建。
+
+Berry15 `971b1eb85010d9693516d693cba5d00b16bd3767`/binary `7ae2d436c0017652c8e364257212520188286f67cf5a5129fab1164df150ae8e`用于49191，来自提交记录；本轮尚未闭合其当前GitHub可达ref及全部独立构建链，保留对应delta。四对话知识库和field文档是工作区研究资产，不冒充随上述源码提交的设计文档。
+
+## 既有版本记录
+
 本表的新增 beta7 stable 相关“远端”在 2026-08-25 通过 GitHub SSH 443 `git ls-remote` 实时核对；TD projection run commit 在 2026-08-28 通过 GitHub SSH 443 fetch/ancestry 实时核对。旧条目保留其原核验边界。未列出的短 SHA 不应据此推断为正式版本。
 
 | 版本 | 父线/用途 | 完整 commit | GitHub 分支 | 正式使用边界 |

@@ -37,3 +37,7 @@
 | C-033 | supported | MoS₂ k12→k24加密没有消除J与dP/dt幅值差。 | 48338–48341原始J/log远端哈希匹配；4比例、12收敛项函数级复现；alpha=0.952638/0.948480/0.945407/0.943884 | 旧脚本500样本标签0.05–25 fs；统一物理初态时间轴及严格积分仍open，不据此断言k完全收敛或更改单位。 |
 | C-034 | supported | HfO₂ c1e-4的截断稳定性不能认证J/P时间步收敛；.05/.10 fs曲线外推仍明显不一致。 | 48690/48691/48692；复现曲线外推alpha=0.79391276、积分比0.81033720、峰值归一残差RMS=11.4233% | 比值型标量外推不能替代曲线外推；历史c1e-4默认只限该扫描，不是全材料最优。 |
 | C-035 | provisional | HfO₂ 48743–48746的同frame投影汇总仅支持未校准的小残差诊断，尚不支持真实激发数或严格上界。 | de6源码/binary/INPUT及原始J/P/力身份记录；汇总.01 fs约3.70–3.73e-12、.02 fs约1.03–1.22e-11；后处理5项合成测试通过 | 本轮未重算1521-k投影；仍缺匹配零场与E²缩放，不能用小残差或原始正交误差直接推出物理精度。 |
+| C-036 | supported-source-only | 439aaccc的sHG cached-left路径只重折HR/SR，遗漏另在k层加入的TD EXX。 | 不可变源码cache/prepare/OperatorEXX调用链；b925a3b引入cache且为d862祖先 | 不说明旧科学结果误差量级；d742修复与db1 fallback需要独立科学验收。 |
+| C-037 | supported | WS₂ 49028已取消，不是完整25 fs控制；49171调度COMPLETED但HSE初始化失败。 | 2026-09-03 11:28 sacct；49028电流2302行；49171 stdout明确Unrecognized exchange-correlation functional HSE | 49028的2299行是取消前快照，不是最终文件；警告不自动解释性能；scheduler退出0不代表科学有效。 |
+| C-038 | provisional-exploratory | Si保守静态-sewing子群的8→5 k点现存14线程A/B，DMK与电流差在舍入量级。 | 本轮原始数组复算：DMK相对2.84848e-14；三分量最大差6.45567e-18/3.69679e-18/1.60208e-17；审计资产manifest | 测试树未提交；不是完整保场群，EDMK/力/Berry/HSE/MPI未验收。早期8→4群的失败仍有效，不能被后来的缩群结果抹除。 |
+| C-039 | provisional | MoS₂现存coherence汇总中小场excess非单调且低于约7.7e-11零场基线，不能据此解释平台振荡。 | 现存coherence_summary/energy_ranges及三角门控汇总已哈希；9项后处理单元测试通过 | 本轮未从全部WFC重算；标量范数不提供独立相位证据；J分解需相同算符、frame和时间层的闭合。 |

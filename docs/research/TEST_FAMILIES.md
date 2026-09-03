@@ -24,3 +24,8 @@
 | TF-MOS2-STABLE-DT | stable场下区分dt误差与density predictor影响 | d862、相同场/结构；保持物理时间轴一致 | .025–.8 fs；first/second-order；tendfix .125–.275 | J/P/力、积分比及完整曲线误差，经验阶数而非两点自证 | 48479–82、48538–55；history manifest；16标量行+6差异行复现 |
 | TF-HFO2-DT-CUTOFF | 区分场幅/左截断与传播步长误差 | d862、同一结构和场中心坐标u | 强/弱场、.01–.25 fs、base及c1e-6至1e-3 | Born平台、J/P完整曲线及独立dt阶数；不靠声学求和判单原子精度 | 48440–43、48556–61、48590–93、48678–92、48697/98；C-034 |
 | TF-HFO2-PROJECTION | 同frame occupied-subspace残差诊断 | de6、E=1e3 V/m、c1e-3、3.52 fs | k=1.8/2.0 fs^-1、dt=.01/.02；3快照 | 原始metric误差、残差、匹配零场/E²；后二项仍缺 | 48743–46及离线48778数组；C-035 |
+| TF-HSE-REPAIR-202609 | common-P0/history与左EXX修复验证 | 冻结patched 8×8输入、.04 fs、64CPU、稀疏projection | d742无LibXC/有LibXC、db1 fallback | 必须真实SCF/TD完成；矩阵及Nexc验收，不以sacct代替 | 49170/49171/49263/49282/49283；RT Studio不可变Run快照 |
+| TF-MOS2-EXPORT-GATE | 排除export与active-mask实现对同输入响应的影响 | 3.52 fs、1e3 V/m、k=1.64637176、c1e-3、.01 fs | 48786 on/49188 off/49191 stable Berry15 | 原始F/J/P差；不同版本科学推广另验 | submissions/mos2_td_export_ab_gate_20260901；取消49189不得作结果 |
+| TF-MOS2-COHERENCE | 校准投影及observable分解 | 同参考子空间、同frame/time/velocity | 零场、E²、全40空带、instantaneous/ground基 | excess信噪、Jdiag+Jcoh闭合；范数不是相位 | coherence_c40；9项后处理单元测试；新导出未正式运行 |
+| TF-RT-FIELD-SYMMETRY | 逐层闭合场保群及AO星恢复 | PBE+sHG固定离子、Si 2³、单MPI、.005 fs | 完整8操作/静态4操作，full/reduced | 先operator/DMK，再DMR/current，最后EDMK/force/Berry | .scratch/shg-symmetry-current-c760633-20260903；当前只小子群探索性通过 |
+| TF-MOS2-S-ANTI | 分离S反对称力的场史与离散误差 | y场、固定离子、分别锁定source/c/物理窗 | k=.4575–.8及历史dt；不得混成同源阶数 | S-pair平均/反对称/总力、零场、同源dt | WSL五k资产；20文件输入+MD_dump包；原z图排除 |

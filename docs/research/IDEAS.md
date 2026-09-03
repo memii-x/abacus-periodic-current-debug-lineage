@@ -16,14 +16,19 @@
 | I-012 | completed-run | Endpoint-A-only 吸收谱控制 | Runs 47736/47737 完成，尚未定量后处理。 |
 | I-013 | completed-diagnostic | 双精度并行 TD restart checkpoint/read | final commit `439aaccc...`；短 smoke 和长时 A/B 48368/48371-72 已完成；仅改善极小横向噪声，未消除主接缝。 |
 | I-014 | active | full `norm_psi/evolve_psi` 分配归因 | isolated PZHEEVD 11M稳定；100k full-norm replay稳定，下一步做成本受控长 replay/阶段 RSS。 |
-| I-015 | active | WS₂ 分阶段频率扫描：先 `+E` 定峰，再在峰及肩点补 `-E` | 48332/48422偶分量已复现；48423仅5 fs。49028正在补25 fs正场控制，后续仍需匹配负场/零场与幅值边界。 |
+| I-015 | needs-decision | WS₂分阶段频率/赝势基组验证 | 49028已取消且不满25 fs；SG15/论文NAO单频交叉验证是新候选，需先核原文与资源身份，不自动提交。 |
 | I-016 | planned | fresh same-version `.05/.025/.0125 fs` 平滑窗口时间阶验证 | 旧 dt 家族有 metric 时间层缺陷，不作为正式二阶验收；`.10 fs` 仅在门槛通过后短筛选。 |
 | I-017 | candidate | 等占据块的 occupation-aware Cholesky-QR2 | 等占据时与 symmetric Löwdin 密度等价；分数占据必须分块或保持 occupation-aware。 |
 | I-018 | candidate | 一步 predictor + residual gate 减少每步 SCF 修正 | AlP 基线已约2次迭代/步；需报告一步接受率及 J/P 误差，不能只放宽阈值。 |
 | I-019 | retracted | 5.2M isolated PZHEEVD replay 已超过 AlP 失败阈值并排除 eigensolver | 调用数曾少算 SCF迭代×k点；11M corrected test 才真正跨过约10M阈值并稳定。 |
 | I-020 | completed-diagnostic | PZHEEVD workspace 长度取 communicator-wide maxima | synthetic non-diagonal 4×8 A/B 消除 PDLASRT错误/挂起；是通用正确性修复，但未证明是 AlP OOM 唯一原因。 |
-| I-021 | active | HSE predictor history 先按各自 `A_source` 去相位到 ordinary `P0`，再在共同 frame 混合并以 `A_mid` 折叠 Fock | endpoint-only partial patch 显示一阶缺陷；简单 reset mixer 导致 SCF 失稳，必须保留并运输 predictor。 |
+| I-021 | implemented-validation-open | HSE各源密度先回ordinary P0，再混合history；补齐cached-left EXX | d742及db1已核对远端；49283运行中。限制固定离子；不能把简单reset mixer或纯构建通过作为验证。 |
 | I-022 | planned | corrected-A 谱系保存/恢复完整传播状态 | 从 fresh 初态运行，并在 checkpoint 后保留短 uninterrupted overlap；只增加文本小数位已无高诊断价值。 |
 | I-023 | planned | HfO₂ Born 电荷低幅 `±E` 中心差分 | 现有 erf 全程割线稳定但极端尾部不可分辨；以零场漂移、偶残差和跨幅一致性确定噪声下限。 |
 | I-024 | active | hard-event Hamiltonian 双侧 `H_q^- / H_q^+` cache 与 restart side 语义 | 单 cache 会把有限跳变涂抹成一个 `dt` 的过渡；平滑窗口严格用 `t<t_cut`，事件本身尚未放行。 |
-| I-025 | submitted-diagnostic | MoS₂ k采样/ramp验证附带投影输出 | 49118/49119加密到24×24×1，49120恢复历史慢场，2026-08-31均PENDING。没有同k同窗零场时只作投影诊断；暂未提交12×12×2；二阶外推仍须独立阶数证据。 |
+| I-025 | completed-run-audit-open | MoS₂ k采样/ramp验证附带投影输出 | 49118–49120已完成；输出及汇总存在。严格激发仍缺同k同窗零场/E²校准，不再等待调度完成。 |
+| I-026 | planned-review-first | 多台阶J/P→多材料弱场Z/chi→代表材料高阶响应 | 老师审阅完整材料/场/步长/控制/验收计划后再测试；代表台阶多步长校准保留独立验证窗，不采用统一5%修正。 |
+| I-027 | candidate | 固定离子ordinary P0端点平均密度，复用线性Hartree/EXX，单独构造半局域XC和连接 | 不能再把midpoint EXX减半；endpoint接受态和传播stage分开；需call counters与筛选阈值/残差对照，不承诺2倍收益。 |
+| I-028 | exploratory | plateau-normalized F,k,c与共同场自动选择；内部.01 fs anchor、候选h1/h2 | 新增步长只诊断冻结场，不自动重优化；新分支amp语义与旧教程不同。选择谱为G_h^S，eta不是物理安全证明。 |
+| I-029 | exploratory-audit-open | PBE固定离子空间幺正保场k-star恢复 | 本轮复算仅旧14线程static-sewing子群；完整群及EDMK/力未闭合。11:48发现原任务恢复并追加新修正/测试，留在pending，不纳入冻结快照的通过声明。 |
+| I-030 | candidate | 完整密度矩阵和同frame速度算符下闭合Jdiag+Jcoh | 旧投影导出不含完整速度算符；population和coherence范数不足以认定振荡成因。新导出分支未正式验收。 |

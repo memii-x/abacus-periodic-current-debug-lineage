@@ -1,0 +1,1967 @@
+{
+  "collected_at": "2026-09-03T11:25:27.587098+08:00",
+  "base_ledger_commit": "12ce3571c7e69c764e619f621ea846d09b4d56bf",
+  "deltas": [
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260831-134245-quasistatic-dc-excitation-acceptance.md",
+      "sha256": "95c2bf53b3ec12cc95a5ba9c3ba87203a78ee2cc7e1bb447dbc6b0e38907ca20",
+      "original": "---\nid: 20260831-134245-quasistatic-dc-excitation-acceptance\nproject: abacus-periodic-current-debug\ncreated_at: '2026-08-31T13:42:45+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: 01a055cd-8725-7593-abbe-0a58a19d5790\ntitle: quasistatic-dc-excitation-acceptance\n---\n\n- [decision] 稳态DC研究目标定义为尽可能接近给定DC场下的准静态绝缘响应，要求可分辨的激发投影尽量小；`J=dP/dt`是动态极化/电流内部一致性检查，不作为少量激发的直接探测器。\n- [learning] 自由载流子存在时，正确连续展开的动态极化变化仍可满足`J=dP/dt`；但wrapped Berry phase会跨极化量子，金属/分数占据/混合稳态的静态体极化不自动具有良定义。需区分固定秩纯态传播与导电稳态。\n- [handoff] 后续准静态DC验收同时检查同长度零场、场幅标度、关场残余投影/能量吸收、平台传导电流与Berry分支连续性；不能由J/P吻合推出无激发。\n- [decision] 用户确认研究范围是无耗散封闭体系：从绝缘基态出发，以固定占据轨道数作幺正实时演化。即使相对瞬时绝热能带出现自由载流子，只要TD占据子空间在k空间保持连续、相邻重叠/Wilson-loop行列式非奇异并连续展开极化分支，动态Berry极化仍成立且理论连续极限满足`J=dP_unwrapped/dt`。自由载流子使展开极化可持续漂移、wrapped极化跨量子跳变，不赋予其导电稳态静态材料极化的含义。\n- [decision] `J=dP/dt`只作运动学/实现一致性验收；少量激发或自由载流子可在二者完全吻合时存在。准静态DC另外要求最小可分辨`N_exc`、平台低传导电流/低吸收及稳定有限时间窗。\n- [decision] 老师期望后续测试分三层推进：缓变电场和多个台阶下验证`J=dP/dt`；用较弱静电场在一组材料上计算`Z=dF/dE`与`chi=dP/dE`；再对选定材料扫描场强，观察`Z`和`chi`偏离线性的高阶效应。\n- [handoff] 在提交或运行上述测试前，先形成供老师审阅的完整方案，明确材料选择、电场形式和强度、时间步与时长、零场/正负场对照、收敛检查、数据处理和验收标准；老师确认后再分阶段测试。\n- [decision] 用户提出以少量代表性台阶的多步长校准，减少整组台阶的精细步长重复计算；将其纳入未来方案作为待验证的时间离散误差外推/校正策略，不视为已成立的统一乘法修正因子，也不据此修正当前约5%的J/P差异。\n- [handoff] 校准阶段固定连续物理场、初态和物理时间窗，先以至少三个步长检验观测量的实际收敛阶，再检查校正随场强、台阶位置及历史的变化；独立保留未参与拟合的台阶验证。平台Z/chi与完整J/P曲线分别验收，后期短窗须控制初态累计误差，不能仅切小步长即视为全程精细参考。当前仅记录方案，不提交测试。\n",
+      "disposition": "merged-after-push-verification"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260831-144857-pull-active-mask-pre-excitation-version.md",
+      "sha256": "78313b700f08ffa62fd1517f762be65211ce9f19ca5957fb6c196b4b5b043d11",
+      "original": "---\nid: 20260831-144857-pull-active-mask-pre-excitation-version\nproject: abacus-periodic-current-debug\ncreated_at: '2026-08-31T14:48:57+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: 01a055cd-8725-7593-abbe-0a58a19d5790\ntitle: pull-active-mask-pre-excitation-version\n---\n\n- [repro] 远端历史没有“精确active mask但完全不含投影”的现成提交；从`de6c49fe1fde02409c638f8415f19f41120f4a7f`移除全部projection INPUT、H/S/WFC及snapshot导出钩子，形成提交`5e619d3a76041ad3fd6bcfc5b32150ca41f07843`。独立工作树为`worktrees/td-active-mask-no-projection`，分支`review/td-active-mask-no-projection-20260831`，工作树clean。该分支已推送到`git@github.com:memii-x/abacus-periodic-current-debug-lineage.git`，`git ls-remote`核对远端完整SHA与本地一致。谱系仍包含stable `d862dd86693234f7e3bbf51e2961cbaa44702fb3`和Berry输出精度`b1d30274342b788d7483f58a3689db5e9980951c`。\n- [evidence] 最终版本保留按每条带occupation threshold构造的精确active mask；inactive holes不传播且不进入Löwdin metric。相对`b1d3027...`的差异仅涉及active-mask实现及专项测试；对`source`和`tools`检索未发现`out_td_projection`、`td_projection`、激发后处理或same-frame projection钩子。\n- [evidence] WSL Debug配置下成功编译`MODULE_LCAO_tddft_norm_psi_test`和`MODULE_LCAO_tddft_upsi_test`，对应CTest 2/2通过；`git diff/show --check`通过。治理检查未通过：相对`b1d3027...`，该active-mask改动被报告新增6处、删除3处GlobalV/GlobalC/PARAM引用，净增3个全局依赖，另有header依赖和文档同步警告。\n- [evidence] 由提交`5e619d3...`通过`git archive`生成源码包`packages/td-active-mask-no-projection/abacus-td-active-mask-no-projection-5e619d3a76.zip`，共7492个归档条目；SHA-256为`AA8E27E5A1554172BABEDFFD83010FCB240A038006D4BA42409E0D7B3090EF84`，同目录保存`.zip.sha256`校验文件。\n- [handoff] 本轮没有创建PR，也未编译二进制或提交、运行任何科学作业。源码提交已满足commit、push和远端SHA核对，但治理检查的全局依赖净增及文档警告仍须处理或明确记录例外；用于正式科学计算前仍需记录构建环境、binary SHA-256和INPUT SHA-256。\n",
+      "disposition": "merged-after-push-verification"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260831-150954-erf.md",
+      "sha256": "0c028358a93e8da6f9ab34058b79db8764c0d821147f8bef93b7a72bd2660f3a",
+      "original": "---\nid: 20260831-150954-erf\nproject: abacus-periodic-current-debug\ncreated_at: '2026-08-31T15:09:54+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: 01a00afd-22b5-70c0-99f6-174950ea3086\ntitle: erf 场新手使用教程\n---\n\n- [repro] 新增独立的 erf 场新手教程，统一说明 $F,k,t_0,c,h,q_1$、ABACUS 输入换算、从带隙粗筛到有限因果谱、$W_2/W_3$ 和实际传播验收的四级选 $k$ 方法，以及左尾、平台时间和时间步选择。Evidence: `studies/field-design/guides/erf-field-beginner-guide.md`.\n- [decision] 教程将 HfO2 的 `c=1e-4` 仅标为已测条件下的全观测量候选，将 `c=1e-3` 限于平台标量加速候选；MoS2 `k=.4575` 保留为历史 PyATB 加权结果，`k=1.64637176` 保留为尚未完成投影激发验收的小场快速候选。Basis: C-029、C-034 和 field-design 证据路径。\n- [repro] 主题主 README 保持统一知识库，不嵌入教程正文，仅在证据入口链接独立指南。Evidence: `studies/field-design/README.md`.\n- [decision] 教程用途不再限于弱场线性响应；新增有限直流偏置准静态背景后叠加光场的流程，并要求使用开场路径的保守 $E_{g,\\min}(F)$、慢开场参考和只有直流场的背景控制。Evidence: studies/field-design/guides/erf-field-beginner-guide.md.\n- [learning] HfO2 的 $k=1\\ \\mathrm{fs}^{-1}$ 是依据 $E_g=4.7$ eV 频谱粗筛选取的保守经验值，不是预设阈值的精确等号解；其实际带隙点相对谱尾为 $2.91136\\times10^{-6}$，绝对谱幅标尺为 $29.1136$ V/m。教程据此区分相对谱尾、绝对谱幅和带隙以上 $I_2$ 三种换算。Evidence: results/erf_cutoff_scan_results/ERF_CUTOFF_SCAN_RESULT.md.\n- [repro] 教程补入 MoS2 PyATB $yy$ 向吸收谱换算标准：从 $F=.016$ V/Angstrom、$k=.4$ fs^-1 匹配到 $F=.001$ V/Angstrom，得到 $k_{W2}=.4574791331$、$k_{W3}=.4575569658$ fs^-1，并给出历史 $c=5.64267e-7,t_0=7.5236$ fs 及其他左尾的 $t_0$ 换算。Evidence: results/mos2_pyatb_absorption/compute_weighted_k.py, results/mos2_pyatb_absorption/weighted_k_results.csv.\n- [repro] 新增给 Agent 的极简 erf 换算说明，只依赖带隙：普通默认 $k=0.250303E_g$，不熟悉体系或保守参考取 $0.204372E_g$；左尾默认 $c=1e-4$、更保守取 $1e-5$，并给出 $t_0$、平台归一化、传播时长和完整 INPUT 示例。Evidence: studies/field-design/guides/erf-field-agent-quickstart.md.\n- [evidence] 用户提供的 ChatGPT ramp 讨论已用 ChatPeek 完整归档，未下载附件；原始 Markdown SHA-256 为 768D04FFC7598635AB4E1461F7A8FDE58EDE7C0CE8BF5C5DC955A0EFB34F0BFA。对话最后一版 $h=.10/.15$ fs 联合优化代码已在本机重放，输出表逐项复现。Evidence: packages/field-design/chatgpt-share-exports/ramp-6a96fdde/.\n- [decision] 多步长工程选参采用同一连续 $F,k,c,t_0$，分别计算传播器 midpoint-stage 离散谱，要求所有步长的 $\\Lambda_h=\\max_{E_g\\le\\varepsilon\\le E_{\\rm cut}}|G_h|/F$ 同时低于 $\\eta$，再在可行域交集中最小化达到 $1-\\delta$ 平台并保留采样窗后的总传播步数；不分别优化后平均 $k,c$。Evidence: studies/field-design/engineering-kc-optimization.md.\n- [handoff] $\\eta=1e-4$、$\\delta=1e-3$ 和 $k\\simeq.25E_g,c\\simeq1e-4$ 目前只是工程起点；需用平台残余振荡比例 $R_O=A_{\\rm osc}/|\\Delta O_{\\rm qs}|$ 标定场强指数 $\\gamma$，并用至少三个步长或既有渐近证据验证传播器收敛。特别不能把场谱优化表解释为 HfO2 0.10/0.15 fs 实时电流已收敛。Evidence: studies/field-design/engineering-kc-optimization.md; C-034.\n- [decision] README 与联合 $k,c$ 工程选参文档统一采用四谱分工：$G_{\\rm full}$ 作解析粗筛，$G_{[0,T]}$ 作有限因果连续基准，$G_h^{\\rm FOH}$ 只作端点线性重构诊断，当前优化约束只使用端点平均 stage $M_n=(E_n+E_{n+1})/2$ 对应的 $G_h^S$；field card 必须记录 `stage_definition`、`optimization_spectrum`、`diagnostic_spectra` 和 `spectrum_reference`。Evidence: studies/field-design/README.md; studies/field-design/engineering-kc-optimization.md.\n",
+      "disposition": "merged-after-push-verification"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260831-210817-hse-common-frame-density-and-missing-left-exx-au.md",
+      "sha256": "4a4a0bf979f4ebf830728aa733dd9613379f0e6eab225baa46f30f6466af8bc2",
+      "original": "---\nid: 20260831-210817-hse-common-frame-density-and-missing-left-exx-au\nproject: abacus-periodic-current-debug\ncreated_at: '2026-08-31T21:08:17+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: 01a057c8-c22c-7e50-8ab0-7cd7e11799a9\ntitle: HSE common-frame density and missing left EXX audit\n---\n\n- [evidence] Static audit at clean source `439aaccc15e996841a8a93c661ff5c80fc3823e9` found an additional HSE midpoint-cache omission: TD selects `Add_Hexx_Type::k` (`source/source_lcao/hamilt_lcao.cpp:425-436`); `OperatorEXX::contributeHR` returns for that type (`op_exx_lcao.hpp:438-440`), while `contributeHk` adds EXX separately (`:549-559`). `cache_bare_endpoint_matrices` copies only HR/SR (`esolver_ks_lcao_tddft.cpp:769-803`); `prepare_previous_endpoint_at_midpoint` folds only those blocks (`:880-893`) and its result replaces full `Hk_laststep` (`:400-403`). Thus the active cached-left midpoint path lacks left-endpoint EXX before endpoint averaging. No runtime magnitude or scientific-result attribution established. The operator files are unchanged through remote stable tip `8c887b6f6e1185201b7d5c0e4eaab66683a6910b`; relevant solver diff only changes cache allocation syntax, not this ownership path.\n- [learning] Do not describe the present implementation as two correctly constructed endpoint Focks averaged each iteration. For historical `exx_separate_loop=0`, `exx_eachiterinit` invokes one electronic EXX build per active iteration; `half_Hmatrix` only performs matrix arithmetic, and `exx_after_converge` returns without another build for propagated steps. Iteration 1 does rebuild from the left-density predictor. Actual savings from midpoint-density construction need call counters and cache validity; no factor-of-two claim is justified.\n- [decision] User proposed exploiting exchange linearity to average endpoint density before the expensive build. For fixed ions/basis/screened kernel and common ordinary P0 frame, `K[(P0_left+P0_right)/2]=(K[P0_left]+K[P0_right])/2`. This is a candidate design, not an approved implementation. SCF history mixing is distinct from endpoint arithmetic averaging. HSE semilocal XC, EXX energy/force state, endpoint cache and density-dependent RI screening require separate handling. Midpoint K must not be halved again by the existing whole-H averaging.\n- [handoff] Correct the earlier diagram's assumption that the cached left Hamiltonian includes EXX. Repair plan must cover three issues: source-A dephasing, cross-frame mixing history, and missing cached-left EXX. Establish a constant-A/frozen-density matrix-level regression before scientific runs; compare cached-endpoint K versus common-P0 midpoint K with matched residuals and screening. No source modification, compilation, or scientific job was performed in this task.\n- [decision] User supplied the intended earlier GPT proposal: form ordinary-frame endpoint-average density, reuse averaged endpoint Hartree and EXX blocks, rebuild only semilocal XC at the averaged real-space density, and construct the field/connection contribution at the midpoint separately. This identifies the requested density-update optimization more precisely than the previously located charge-predictor memo. Preserve as a candidate design; no code implementation or scientific submission authorized by merely supplying the discussion.\n- [learning] For a smooth density-only functional in a fixed representation, endpoint-H average differs from H at endpoint-average P by `dt^2/8 H''[Pdot,Pdot] + O(dt^4)`. Removing that contribution does not guarantee a smaller total error coefficient, because leading error terms can cancel. Hartree/EXX are linear for a fixed kernel; full second-order trajectory accuracy also requires consistent field, overlap/connection and converged endpoint fixed points. Reusing endpoint K requires it to correspond to the same endpoint density (not an unconverged/mismatched SCF history), and RI density screening limits numerical exactness.\n- [handoff] The proposed cheap midpoint builder should preserve separate accepted-endpoint and propagation-stage objects, include left EXX explicitly, avoid averaging midpoint EXX a second time, and avoid duplicating existing E/connection terms. Current `H_TDDFT_pw.cpp:293,369` advances half of a full-interval A increment; an exponential evaluated exactly at that stored value is not proof of analytic `A(t_mid)` for a varying field. File-driven A currently aliases midpoint/end (`td_info.cpp:116-120`). Explicit midpoint A/E sampling remains a separately testable change; first close the three correctness defects, then compare stage-construction variants with call counts and physical errors.\n- [evidence] Git introduction audit pins missing-left-EXX regression to `b925a3b369359a8388b2f09a0a621b9e48b817cd` (`tddft: restore exact sHG midpoint phase`; author/committer timestamp 2026-08-04 01:15:17 +08:00), parent `e9dae3da809fe627b8061da381867b4943905501`. `git log --all -S prepare_previous_endpoint_at_midpoint -- source/source_esolver/esolver_ks_lcao_tddft.cpp` yields this introduction. Its diff adds bare HR/SR caching and replaces full `Hk_laststep` with `hk_previous_midphase`; it does not change the EXX interface/operator/constructor files. Parent already added TD EXX at k level and saved/reused full Hk, so this specific omission was absent there. Merged into occupied-midphase at `8da2fb09aa28cb4795ccab84f5a712bed2d8668c` (2026-08-04 01:16:15 +08:00); ancestry verified to current `439aaccc...` and stable run baseline `d862dd86...`. Evidence: local Git parent/commit diff and `docs/provenance/2026-08-04-shg-midpoint-phase-implementation.md`, `2026-08-04-occupied-midphase-integration-verification.md`. Source causality matches user's observation that HSE was normal before midpoint changes; no historical run-level attribution or runtime regression test yet. Listed historical tests do not demonstrate EXX completeness through the new cache.\n- [evidence] Projection-export distinction checked in source: generic TD `out_mat_hs2` reads `getHR_vector()` (`ctrl_scf_lcao.cpp:266-273`), whereas locally stored projection ref `cadbc5ca2ced7f9f67c15aee62de24c2837dd0b4` explicitly checks step-0 A/E zero, calls `ModuleIO::sum_HR`, and exports `td_projection_ref_h/s` (`esolver_ks_lcao_tddft.cpp:886-936` at that ref). `sum_HR` adds separately held EXX with `hybrid_alpha` and BvK structure (`td_current_io_comm.cpp:188-272`). Do not conflate generic HR dump with complete projection reference, or infer that existing dedicated projection export omitted EXX. This was local Git verification, not a new remote-tip check or HSE runtime validation.\n- [decision] User asks to separate HR/Hk concepts more clearly at code level and understand independent connection assembly. Proposed scope is explicit ordinary-frame physical R components (complete including EXX), folded physical k matrices with A ownership, basis-connection contribution, propagation generator, and immutable initial ground-reference H/S. R versus k alone does not specify completeness, phase frame, physical versus generator semantics, or time. Recommend a shared LCAO assembly interface for propagation caches, observables and export, rather than keeping complete-H assembly only in IO; no source refactor implemented. Storage may keep sparse components separate without repeatedly materializing a full duplicate matrix.\n- [learning] Clarify three distinct field quantities for interval h: endpoint average `(A_n+A_next)/2 = A_mid + h^2 A''_mid/8 + O(h^4)`; midpoint point value `A_mid=A_n-integral(t_n,t_mid,E dt)`; time average `integral(t_n,t_next,A dt)/h = A_mid+h^2 A''_mid/24+O(h^4)`. Integrating E to the midpoint computes the second quantity, not the third. For a proposed single midpoint stage, pointwise A_mid/E_mid is the natural candidate; retain the current endpoint-average baseline for correctness isolation. Averaging A alone does not average the full generator (nonlinear phase, density, changing overlap and time ordering); no universal trajectory-error ranking established. Existing `analysis/rt_tddft_time_discretization_20260813/midpoint_a_error.md` already treats endpoint-average A error as a small ordinary second-order term, separate from the historical full-interval indexing error.\n- [learning] Under the project VG-to-sHG convention, stripping the lattice phase from the propagation matrix leaves `H0_R[P0] + E dot D_R`, not just the physical internal H0_R. Ordinary-frame dephasing and removing the basis connection are different operations. Superscript 0 here means ordinary representation, not ground-state density. At fixed-ion zero-A/zero-E initial SCF, Xi=0 and the complete generator equals the complete physical Hamiltonian numerically; exporting that initial reference is valid. Later projection keeps the initial self-consistent operator frozen, folds to the current A_p representation, and sets reference E=0/Xi=0 even if the actual TD trajectory has E_p nonzero. Do not substitute the instantaneous TD generator or its current density into this ground-reference definition.\n- [evidence] TD hybrid-gauge call-chain audit at clean source `439aaccc15e996841a8a93c661ff5c80fc3823e9`: `runner` updates `At/Et` (`esolver_ks_lcao_tddft.cpp:189-199`), `TD_info::cal_cart_At` refreshes midpoint `cart_At/phase_hybrid` and endpoint `cart_At_end/phase_hybrid_end` (`td_info.cpp:111-158`), then `updateHk` dispatches `OperatorLCAO::init` (`hamilt_lcao.cpp:496-519`). For `td_stype=2`, `TD_pot_hybrid::contributeHR` runs `update_td -> calculate_HR -> cal_HR_IJR` and writes `E dot <r> - (E dot R)S` into the shared `hR` (`td_pot_hybrid.cpp:237-284`); its `contributeHk` is empty. The final base `OperatorLCAO::contributeHk` folds the accumulated `hR` with `e^{ikR} phase_hybrid` (`operator_lcao.cpp:228-229,257-284`; `td_folding.cpp:5-34`). Therefore current assembled `Hk` contains the sHG connection-associated E term because it entered during HR assembly, while `td_folding` supplies only lattice/A phase. TD HSE EXX is separate: `Add_Hexx_Type::k` makes `OperatorEXX::contributeHR` return (`op_exx_lcao.hpp:438-440`), then `contributeHk -> RI_2D_Comm::add_Hexx_td` adds phase-folded EXX (`:520-559`, `RI_2D_Comm.hpp:317-376`).\n- [learning] Chronology: hybrid-gauge connection machinery was introduced with `8e8c30fb431e46b75a8ccd47a3dd0f57301a21f6` (2025-07-10); HSE/RT EXX k-space addition was introduced with `b16fcff99760d12e0693d5d9d84f81b38f37752c` (2026-01-25); the current sHG phase-map and lattice-`dR` correction arrived in `260a8113645631305baaab33644eea6c4632c507` (2026-06-08). The exact midpoint cache commit `b925a3b369359a8388b2f09a0a621b9e48b817cd` (2026-08-04) did not create the connection; it replaced the old full-Hk left cache with HR/SR re-folding, so cached-left TD HSE loses EXX while its copied `hR` can still carry the TD connection term. `hR` is thus phase-free but not a complete TD-HSE physical HR; `hsk->hk` after the operator chain is the stage/generator matrix.\n",
+      "disposition": "merged-after-push-verification"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260831-234201-rt-tddft-four-dialogue-knowledge.md",
+      "sha256": "9196f31536f82ff7294cdff1c771f3af86c238f23e2affe4734c1eacddd49689",
+      "original": "---\nid: 20260831-234201-rt-tddft-four-dialogue-knowledge\nproject: abacus-periodic-current-debug\ncreated_at: '2026-08-31T23:42:01+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: unrecorded\ntitle: rt-tddft-four-dialogue-knowledge\n---\n\n- [evidence] 已归档用户指定前三个 ChatGPT 对话的完整分页读取结果；第四个对话使用用户提供的 share 链接经 ChatPeek 导出（跳过附件）。来源目录：studies/rt-tddft-dialogue-knowledge/sources/；A/B/C.json 保留会话 ID 和读取覆盖元数据，D-share/ 保留原始导出。\n- [evidence] 2026-09-01 完成 studies/rt-tddft-dialogue-knowledge/README.md 及四专题，覆盖 48 轮、41 个编号主题；SOURCES.md 逐轮映射，03-error-analysis.md 重点覆盖 D13–D24。已在 PROJECT_MAP.md 加共享入口。理论、历史报告、项目状态、待验证与本次算术复核分开，不升级探索性结论。未修改中央账本或正式源码，未提交科学作业。\n- [repro] 用户切换账号后提供其余三 share 链接，均已用 ChatPeek 归档至 sources/ABC-share/；标题/问题顺序/轮数对应旧存档 A=14、B=4、C=6。SHARE_LINKS.md 记录映射；VALIDATION.json 保存十个来源文件哈希。verify_knowledge.py 检查预测公式矩条件、理想群计数、外推算术、轮数及本地链接，全部通过。只作纯算术验证，不是科学收敛或渲染验证。\n- [learning] 共享笔记保留关键防误用边界：Löwdin 非幺正且等权时也会改变 raw 密度；fixed-occupation 共传播不等于瞬时带 population 固定；strict-midpoint A 消除 stage 二阶项但不使 CN 四阶；真实 midpoint A 不能沿用 A_left=2A_mid-A_end；平台二阶不等于整曲线统一因子可迁移；标量能隙估计不充分确定多态 Cayley 步长。见 G07/G11、E05/E08/E09/E12。\n- [conflict] D19 所列 HSE A/B 相对百分比直接 log2 比为约 1.022/0.995，与其另报 0.967/1.003 不完全一致；可能不同归一化/绝对差指标。E10 保留原值及边界，未据此否定 CURRENT 的一阶缺陷判断，精确指标需原审计数据。历史 source.zip、D 附件/隐藏输出未复现；C 的大 Markdown 附件未全文核读。参见 SOURCES.md。\n",
+      "disposition": "retain-pending"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260901-132025-td-hse-moving-ion-frame-audit.md",
+      "sha256": "92416295668ddc04db4a393560a1272d935e7ebea9d8ccaedf38f01639eec2d3",
+      "original": "---\nid: 20260901-132025-td-hse-moving-ion-frame-audit\nproject: abacus-periodic-current-debug\ncreated_at: '2026-09-01T13:20:25+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: 01a057c8-c22c-7e50-8ab0-7cd7e11799a9\ntitle: TD HSE moving-ion frame audit\n---\n- [evidence] At current formal-source checkout `439aaccc15e996841a8a93c661ff5c80fc3823e9`, `use_td_moving_gauge` is initialized to `false` and has no assignment or INPUT binding; therefore the implemented `TD_MovingGauge` / `P_k=-i v_K D_K` path is unreachable in normal TD+MD execution. This was already true in its introduction commit `a8413b3159022030c161313b4f71596a4100872d`. Evidence: `source/source_esolver/esolver_ks_lcao_tddft.h:73`, repository-wide symbol search, and `git show a8413b3159`.\n- [evidence] The exact-midpoint cache boundary correction is incomplete for ion cell crossings: `reset_matrix_boundary` transforms only `Hk_laststep`, `Sk_laststep`, and `psi_laststep`, while `prepare_previous_endpoint_at_midpoint` later reuses `hr_previous` and `sr_previous`, which are not transformed or invalidated. Evidence: `source/source_lcao/module_rt/boundary_fix.cpp:8-47`; `source/source_esolver/esolver_ks_lcao_tddft.cpp:173-199,733-900`.\n- [decision] Scope the first HSE same-frame bug fix to fixed-ion electronic propagation while preserving explicit geometry/time metadata. Do not directly average ordinary-frame endpoint densities for moving ions: after removing the electromagnetic sHG phase, the two density matrices still belong to NAO bases at different ionic geometries and require an explicit cross-basis transport or a separately validated moving-basis discretization.\n- [handoff] Before claiming TD+MD/HSE support for the refactor, audit and enable the moving-basis correction intentionally, define old/new/mid geometry ownership for H, S, EXX density, and connection, repair boundary-crossing cache handling, and validate pre-projection discrete metric compatibility. No scientific job was submitted or run in this audit.\n- [repro] On the user-selected projection-preserving Nexc baseline `de6c49fe1fde02409c638f8415f19f41120f4a7f`, exploratory branch `fix/td-hse-common-density-frame-projection-20260901` now converts each sHG EXX input DM(k) to DM(R), removes its own explicit endpoint phase (`cart_At_left` or `cart_At_end`), and only then applies EXX density mixing. The ordinary-frame mixer replaces the allocated sHG/k-space history for td_stype=2; the legacy mixer remains unchanged for other modes.\n- [repro] The midpoint cache now adds the accepted left-endpoint TD EXX to the folded `hr_previous` H(k) before endpoint averaging. Post-propagation endpoint H(k), used for band energies, receives the current endpoint EXX through a generic local augmentation callback; the propagation module remains independent of LibRI types. Existing A/E sampling and connection assembly were not changed.\n- [evidence] WSL Debug build with MPI, LibRI, LibXC, LCAO and `-D__EXX` linked `abacus_std_para` successfully on the projection-preserving baseline. Focused `MODULE_RI_dm_mixing_test` passed, including ordinary-density flatten/assign round trip and a regression showing endpoint sHG densities must be dephased separately before mixing. `git diff --check` passed. No scientific calculation was submitted or run; changes remain uncommitted and unpushed.\n\n- [evidence] RT Studio and the fixed research ledger identify scheduler Job `47393` / local Job `mos2_hse_amp0008_k020_dt0010` as the completed verified 12x12x1 MoS2-HSE input-phase-patched template; Job `47394` is the old dirty template and is excluded. Evidence: `work/research-ledger/docs/research/RUNS.tsv` and `E:/cc projects/abacus-preprocess-project/projects/_state.json`.\n- [decision] The repair-validation variant preserves Job 47393 physical inputs and existing E/A/current2/Berry outputs, and adds `out_td_projection_data=1`, projection window 0-8000, and frequency 10 (0.1 fs) for post-hoc N_exc while bounding snapshot I/O.\n- [handoff] RT Studio preview correctly blocked because Job 47393 has no explicit Runtime identity. Formal submission requires the uncommitted HSE repair to be committed, pushed, built on profile 125, registered with exact source commit and binary SHA-256, then selected in a new independent Job; no Job or Run was created and no scheduler submission occurred.\n\n- [conflict] Corrected template provenance: the screenshot/report HSE 8x8x1, dt=0.04 fs, 614-step sHG A/B case was not a standalone RT Studio Job. Its patched and old runs were manually launched with `srun` in separate `/codex_abacus_hfx_debug_20260720/cases/` directories inside scheduler allocations 47393 and 47394 respectively, while the original production processes were SIGSTOP-paused. The exact frozen INPUT hash is `91d3bd29d5978d19914cb91aa7e62f1206990f30f1524e19e9822826966a9f53`; RT Studio Jobs 47393/47394 have different formal inputs and were later cancelled.\n- [evidence] RT Studio Job 47408 is a separate unarchived 8x8x1, dt=0.04 fs Job using the patched binary, but its frozen INPUT hash is `6674f481440b8ef2129b81e0abb94eb7d653cd44bb9f36e6bfcc9da7bb780a20` and `td_stype=1`; it is not the screenshot sHG (`td_stype=2`) case. Evidence: RT Studio Run snapshot, operation ledger, and `results/hse_k0808_full/REPORT.md`/frozen inputs.\n- [decision] Supersede the earlier plan to use Job 47393 as the scientific template. The correct new repair validation should derive from the frozen patched `results/hse_k0808_full/patched/{INPUT,STRU,KPT}` evidence and then enter RT Studio as a new independent Job with an explicit formal Runtime.\n- [evidence] Formal repair branch `fix/td-hse-common-density-frame-projection-20260901` was committed as `d742e1ca8a96c79951a69d8af4ede1631d2b250e`, pushed to origin, and the remote branch SHA matched exactly; local source worktree is clean.\n- [evidence] Host 125 built `abacus_std_para` with IntelLLVM 2022.1.0, Intel MPI, MKL, ELPA, LCAO, LibRI and `__EXX` from commit `d742e1ca8a96c79951a69d8af4ede1631d2b250e`. Registered binary candidate SHA256 is `fff5b5ace3853375f9e853592a4533277cc3922c867d8f9db787bf39d5918653`; module `abacus/3.9.0` makes its runtime libraries available. No RT Studio Job or Run has yet been created from this runtime.\n- [evidence] RT Studio registered runtime `slurm_125_abacus_td_hse_common_frame_d742e1ca8_20260901` points to `/public/home/hlx/zya/opt/abacus-patched/td-hse-common-frame-d742e1ca8-20260901/bin/abacus_td_hse_common_frame_d742e1ca8_125`; exact binary SHA-256 is `fff5b5ace3853375f9e853592a4533277cc3922c867d8f9db787bf39d5918653`. The independent Job `mos2_hse_common_frame_nexc_d742e1ca8` uses the frozen patched 8x8 MoS2 HSE input plus sparse projection output (`out_td_projection_data=1`, start 0, end 614, frequency 10; approximately 0.4 fs cadence over 24.56 fs). Input snapshot SHA-256 is `b73e743f0422fe52a7af5382ea27ba98c30bbb11e0d38c4c14d9f169bef7946e`; STRU `6ae494a365c8aa283be07fc6a110e66a816049cf702688df471b063f95b057cc`; KPT `82811c399f1f50931bd4122662df9d0760e738a853c62e3d480a56de7a5ec78c`; script `d4dc39b37112606245e9f84d039af70af7f967682f745dacd1d6db3d6be70a26`.\n- [evidence] The first formal repair-validation Run was submitted through RT Studio after explicit runtime/resource provenance validation: Run ID `mos2_hse_common_frame_nexc_d742e1ca8-49170-2026-09-01T085635Z`, scheduler Job `49170`, remote directory `/public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_001`, local immutable snapshot `E:/cc projects/abacus-preprocess-project/.abacus-workbench/run-inputs/mos2_hse_common_frame_nexc_d742e1ca8/run_001`; submission receipt reports `real_remote_effects=true`. At 2026-09-01 16:56 China time, Slurm state is `PENDING (Resources)` with projected start `2026-09-05T16:37:43`; no scientific output or Nexc value is available yet.\n- [evidence] The initially submitted 64-core Run `49170` was cancelled before dispatch at the user's later direction to keep the original configuration; its Run snapshot remains append-only with state `cancelled`, remote `run_001` was not deleted, and the cancellation was recorded by RT Studio (`plan_c5847d4e0c3f172a`). The active review packet proposing 30 cores was discarded without writing formal files.\n- [evidence] The original 64-core script and sparse Nexc input were restored unchanged and resubmitted as Run `mos2_hse_common_frame_nexc_d742e1ca8-49171-2026-09-01T090414Z`, scheduler Job `49171`, remote `/public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_002`; input/script snapshot hashes remain INPUT `b73e743f0422fe52a7af5382ea27ba98c30bbb11e0d38c4c14d9f169bef7946e`, script `d4dc39b37112606245e9f84d039af70af7f967682f745dacd1d6db3d6be70a26`. At resubmission, Slurm reported `PENDING (Resources)` with 64 CPUs; no Nexc output is available yet.\n- [evidence] Scheduler Job `49171` later reached `COMPLETED` with exit `0:0`, but the ABACUS process terminated during initialization before SCF/TD propagation: stdout contains `Unrecognized exchange-correlation functional 'HSE'` and no projection or Nexc output. RT Studio records the run as `failed` with diagnosis event `run-event-dfec0e8505dc17f35c7031cef70cb4907bf7ca48c5bc3f9cb7a99f451706d797`. Evidence: remote `run_002/job.49171.out` and `job.49171.err`, scheduler `sacct`, and Job run record.\n- [evidence] Root cause was the remote build cache having `ENABLE_LIBXC:BOOL=OFF` even though the runtime module loaded `libxc/6.2.2`; `xc_functional.cpp` recognizes HSE only under `USE_LIBXC`. A fresh host-125 build directory configured with `-DENABLE_LIBXC=ON` and LibXC 6.2.2 built successfully from commit `d742e1ca8a96c79951a69d8af4ede1631d2b250e`. The replacement binary is `/public/home/hlx/zya/opt/abacus-patched/td-hse-common-frame-d742e1ca8-20260901/bin/abacus_td_hse_common_frame_d742e1ca8_libxc_125`, SHA-256 `89b56b375580c69e25408abf082bb4c8843908958d2afaa8980f75e7d5a95ab1`; generated flags contain `-DUSE_LIBXC` and `-DUSING_Libxc`.\n- [repro] RT Studio registered runtime `slurm_125_abacus_td_hse_common_frame_d742e1ca8_libxc_20260902` for that binary and revised Job `mos2_hse_common_frame_nexc_d742e1ca8` to use it; the rendered script hash is `bebdd6b4fc48571319e6c9f5aff1b5fd7c3dabea6bdc92ef73504978bb3e5b7f`. Historical runs remain tied to their original runtime.\n- [handoff] The corrected validation rerun is Run `mos2_hse_common_frame_nexc_d742e1ca8-49263-2026-09-02T110614Z` (scheduler Job `49263`, remote `.../run_003`) with the same frozen physical inputs and sparse projection/Nexc cadence. At 2026-09-02 19:13 CST it is `PENDING` for `Reason=Priority`, 64 CPUs, projected start `2026-09-05 16:35:30 CST`; no scientific conclusion is available until it runs and its logs show SCF/TD completion and Nexc data.\n- [evidence] Phase-map fallback commit `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` was pushed and remote SHA matched; host-125 LibXC binary `/public/home/hlx/zya/opt/abacus-patched/td-hse-phase-map-fallback-81dd5f37bf-20260902/bin/abacus_td_hse_phase_map_fallback_81dd5f37bf_libxc_125` has SHA-256 `7eb01d06fd222a3d939888a4d048c0c1c5bdc9287077f33fec90bc3b7fcea57a`.\n- [evidence] Main-node smoke scheduler Job `49281` completed through second EXX SCF and endpoint force processing without `map::at` or fatal stderr; this is startup/integration evidence only, not a 24.56 fs scientific result.\n- [decision] Formal Run `49263` was cancelled after runtime repair because its LibXC binary still lacked the phase-map fallback; remote historical output was not deleted.\n- [evidence] A first replacement submission `49282` was cancelled before dispatch after read-only file audit found the root `start_new_run` upload omitted staged resources and changed INPUT hash to `499681...`; it is not a scientific result.\n- [repro] Correct isolated Run `mos2_hse_common_frame_nexc_d742e1ca8-49283-2026-09-02T123638Z` (run_005, scheduler `49283`) was submitted with runtime `slurm_125_abacus_td_hse_phase_map_fallback_db1e8ef4d6_20260902`, binary SHA-256 `7eb01d06fd222a3d939888a4d048c0c1c5bdc9287077f33fec90bc3b7fcea57a`, INPUT `b73e743f0422fe52a7af5382ea27ba98c30bbb11e0d38c4c14d9f169bef7946e`, STRU `6ae494a365c8aa283be07fc6a110e66a816049cf702688df471b063f95b057cc`, KPT `82811c399f1f50931bd4122662df9d0760e738a853c62e3d480a56de7a5ec78c`, and script `4fa219a3e56797511b617e4e22e7609c4a4c9d966e6d9decb4d6e042c6365ea3`. Remote directory is `/public/home/hlx/zya/work/MoS2_HSE_frame_repair_validation/mos2_hse_common_frame_nexc_d742e1ca8/run_005`; sparse Nexc snapshots remain every 10 steps.\n- [handoff] Run `49283` is currently `PENDING (Priority)`; wait for scheduler start/completion, then inspect HSE/EXX logs and Nexc snapshots before any scientific claim.\n",
+      "disposition": "retain-pending"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260901-142738-mos2-kpoint-ramp-result-checkpoint.md",
+      "sha256": "3d93cab60eafb61f6f01270a828d79b8fc9332451a52ad2dc445ab6c7f647efa",
+      "original": "---\nid: 20260901-142738-mos2-kpoint-ramp-result-checkpoint\nproject: abacus-periodic-current-debug\ncreated_at: '2026-09-01T14:27:38+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: 01a01f8d-c5c0-7891-bcd3-6e9bf2487c68\ntitle: MoS2 kpoint ramp result checkpoint\n---\n\n- [evidence] Jobs 49118/49119/49120 completed with exit 0:0 on host 125; elapsed 00:25:50, 00:17:24, and 00:50:51. Evidence: `sacct` snapshot and `results/mos2_kpoint_ramp_validation_20260831`.\n- [evidence] New 24x24x1 small-field runs and 12x12x1 baselines were analyzed with the bundled current/Berry loaders and project MD force parser. Plateau force response is approximately `(-0.8460, +0.4230, +0.4230)` eV/A per (V/A) for 24x24x1; k-mesh change is about 0.1%, while dt=0.02 increases force oscillation amplitude but leaves the plateau mean nearly unchanged.\n- [evidence] Same-frame projection postprocessing completed for all six cases. Small-field `N_exc` is about `7.75e-11` (12x12x1) and `8.01e-11` (24x24x1) at 3.52 fs; max TD orthogonality error is `3.47e-6`. Historical slow-ramp `N_exc` is about `5.45e-7` at 15.04 fs. Evidence: remote `td_projection_analysis/td_excitation_total.csv` and local copies.\n- [decision] The 24x24x1 mesh changes force/current little (current full-curve RMS difference below 0.1% of the reference peak; force plateau difference about 0.1%), so the dominant visible small-field late-time noise is not explained by in-plane k sampling alone. Berry pointwise/final values remain more noise-sensitive than platform averages.\n- [decision] The historical slow ramp and the `c=1e-3` ramp reach 99% field at about 11.12 fs and 8.37 fs respectively. After aligning at the 99% point, normalized current and polarization agree to about `1.3e-2` and `1.3e-4` RMS relative to the reference peak; the unaligned pulse difference is primarily the intended time shift.\n- [handoff] Projection values are leakage diagnostics only: this batch has no same-length zero-field control on each mesh, so it cannot establish an absolute excitation signal. Next useful control is a matched zero-field run or an E^2 scaling series before interpreting the 1e-11 small-field values.\n- [repro] Reproducible analysis script and figures: `results/mos2_kpoint_ramp_validation_20260831/analyze_results.py`, `analysis/metrics.json`, `analysis/README.md`; generated with `E:\\Program\\anaconda3\\python.exe` and bundled `tddft-polarization` plotter functions.\n- [evidence] Existing 12x12x1 amplitude/zero controls were reanalyzed without new runs. Across `1e3/2e3/4e3 V/m`, platform force peak-to-peak scales as `E^1.0025`, current peak-to-peak as `E^1.0000005`, and Berry-polarization peak-to-peak as `E^0.944`. The zero-field/E=1e3 peak-to-peak ratios are about `1.64e-3` for force, `4.58e-5` for current, and `0.192` for Berry polarization. Evidence: `results/mos2_kpoint_ramp_validation_20260831/raw_controls`.\n- [decision] The force/current platform oscillations are not consistent with an absolute numerical floor: they are coherent and essentially linear in field while the zero-field signal is tiny. Berry polarization is much closer to its numerical/printing floor and needs a stronger diagnostic field or broad averaging.\n- [learning] A preliminary tail spectrum places the shared fast-field F/J/P feature near a 1.2 fs period, but the fast run has only 1.20 fs after E reaches 99%, so that frequency is window-limited and not yet a measurement. The historical slow run has about 3.93 fs of plateau and shows roughly 2 fs content in J/P/Mo force and 1 fs content in S force, compatible with electronic interband timescales but not sufficient to prove a physical origin.\n- [handoff] Recommended staged diagnosis: first run identical short inputs on `b1d3027`, `5e619d3`, and existing `de6c49f` to isolate active-mask/projection-version effects; then extend the plateau to at least 8 fs after E99 and compare fixed-field fast/slow k plus zero and +/-E controls; add `dt=.005/.01/.02` only if version and field-shape tests remain ambiguous.\n",
+      "disposition": "retain-pending"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260901-180951-mos2-projection-coherence-diagnostic.md",
+      "sha256": "c16b935efb792d50db4fba9fd0b5a1656bc679c16dbdddda8e560d43231bfb4b",
+      "original": "---\nid: 20260901-180951-mos2-projection-coherence-diagnostic\nproject: abacus-periodic-current-debug\ncreated_at: '2026-09-01T18:09:51+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: 01a01f8d-c5c0-7891-bcd3-6e9bf2487c68\ntitle: MoS2 projection coherence diagnostic\n---\n\n- [repro] Extended `analysis/field-response-utils/td_projection_excitation.py` with optional explicit unoccupied-band density blocks, `Tr(rho_cc)`, `Tr(rho_vc rho_cv)`, band-pair CSV, independent output directories, tests and documentation. Local/125 deployed SHA-256: `ec9a604d62d7fc047cc9087628fa042c7a5771e4d6b112b0f646ec2fcbc23922`; 7 unit tests pass. Remote deployment: `/public/home/hlx/zya/work/force_test/layout_benchmark_20260815/post_utils/td_projection_excitation_coherence.py`.\n- [evidence] Full 53-NAO reference space (13 occupied + all 40 unoccupied bands) captures the old complement loss with fraction 1 to numerical precision; disabling the new feature reproduces the three established `E1e3_dt001_k1p646_proj` `N_exc` totals with exact zero difference. Evidence: `results/mos2_kpoint_ramp_validation_20260831/coherence_c40/README.md` and `coherence_c40/analysis/coherence_summary.csv`.\n- [decision] `1e3`-`4e3 V/m` projection excitation/coherence is unresolved: matched zero-field `N_exc(3.52 fs)=7.73271e-11`, while zero-subtracted values are only `1.65e-13`, `2.00e-13`, `1.02e-13` and are non-monotonic rather than E-squared. Their energy distributions are nearly identical to zero field and about 77.3-77.6% lies above 10 eV, dominated by 57-60 eV pairs. Do not interpret small-field k/dt differences in this metric as physical excitation.\n- [evidence] Both `1e7 V/m`, `k=.4575 fs^-1` ramps give resolved `N_exc about 5.44e-7`, `||rho_vc|| about 7.38e-4`; about 93.6% of coherence-norm squared lies in 1.5-6 eV and about 2.2% above 10 eV. Historical and `c=1e-3` distributions nearly coincide. Evidence: `results/mos2_kpoint_ramp_validation_20260831/coherence_c40/analysis/coherence_energy_ranges.csv`.\n- [learning] For this unitary integer-occupation KS propagation, the scalar ratio `Tr(rho_vc rho_cv)/N_exc` is approximately one, so `||rho_vc||` is almost `sqrt(N_exc)` and carries no independent phase evidence. To attribute observed current/force oscillations to coherence, the next method must compute denser snapshots and the gauge-invariant observable contribution `2 Re Tr(rho_vc O_cv)`, especially `J_coh`.\n- [evidence] Projection-export-off A/B Job 49172 was submitted on 125 and remained pending at the checkpoint. Superseded k=.2/.3/.4 scan Jobs 49173-49182 except 49172 were cancelled while pending with zero elapsed time after the user corrected the scan design; do not treat them as scientific runs. Remote staging root: `/public/home/hlx/zya/work/mos2_ramp_k_code_projection_validation_20260901`.\n- [repro] Corrected review-only `E=1e3 V/m` scan is locally prepared at `submissions/mos2_e1e3_k_nearfast_review_20260901/REVIEW_PACKET.md`: new k=1.50, 1.40 and .4575 cases plus one 9.92 fs zero control, each with about 1.4-1.6 fs beyond E99 and 0.08 fs projection cadence. It has not been uploaded or submitted.\n- [learning] The aggressive k=1.64637176 candidate matches ideal full-line Gaussian W2 between the old `0.016 V/Angstrom, k=.4` field and `1e3 V/m`, using PyATB sigma_yy from the minimum direct gap 1.75710377 to 6 eV. It is cutoff-sensitive: W2 k becomes 1.40352241 at 1.8 eV and .85450958 at 2.0 eV; therefore k=1.50/1.40 are the first local downward bracket, while .4575 is a separate slow-shape amplitude control.\n- [learning] `current_tot.txt` (`out_current=1`) contracts the TD density with the real-space `Velocity_op` gradient plus nonlocal-commutator matrices. Existing projection export saves reference H(R)/S(R), endpoint occupied WFC and A/E metadata, but not these velocity matrices; exact offline `J_diag+J_coh` closure for existing data therefore needs a minimal velocity-operator export or an independently equivalent operator reconstruction.\n- [decision] The small-field C-control scan must keep the calibrated value exactly fixed at `k=1.64637176 fs^-1` and vary only `c=1e-3,1e-4,1e-5`; the earlier rounded `k=1.6` proposal is superseded. At `dt=.01 fs`, the corresponding `t0` values are `1.327236212514362`, `1.5972952404202274`, and `1.8317449768470933 fs`. No science jobs for this corrected scan have been submitted.\n- [decision] If measured output size remains modest, instantaneous self-consistent H(R)/S(R) snapshots will use the same `0.08 fs` cadence as endpoint WFC snapshots. Implementation is being developed on local exploratory branch `feature/td-projection-observable-export-20260901` from `de6c49fe1fde02409c638f8415f19f41120f4a7f`; no commit, push, build, or formal run is yet claimed.\n- [repro] Local exploratory worktree `worktrees/td-projection-observable-export-20260901` now adds default-off INPUT switches `out_td_projection_velocity` and `out_td_projection_instant_hs`, same-snapshot H(R)/S(R) export, one-time current1 velocity export, INPUT documentation, and parser coverage. `git diff --check` and YAML parsing pass. The staged governance checker has no blocking finding; it reports one migration-neutral warning because added PARAM references=1, removed=12, net=-11. C++ build/runtime verification remains pending and no commit/push is claimed.\n- [repro] `analysis/field-response-utils/td_projection_excitation.py` now supports `--basis instantaneous --decompose-current`, complete instantaneous-basis observable splitting, provenance, and exact `Jtotal=Jdiag+Jcoh` unit coverage. Nine Python unit tests pass. The reconstructed total must close against same-step `current_tot.txt` before the basis-dependent split is interpreted physically.\n- [decision] The planned `10^7 V/m` branch remains part of the matrix and precedes the small-field scans. First use `c=1e-3`, `k=.4575 fs^-1`, `dt=.01 fs` as the new-binary export-off/export-on A/B gate; if force/current/Berry agree and reconstructed current closes, reuse the export-on run as the strong-field `k=.4575` point and add `k=.4` and `.3`. With about 1.6-2.0 fs above E99, proposed horizons are 10.40, 11.52, and 14.40 fs respectively. These jobs are review-only and not submitted.\n- [decision] The long-field/new-export A/B gate above is superseded by a cheaper triangular benchmark matched exactly to completed small-field Job 48786: existing `de6c49f` projection-on vs new `de6c49f` projection-off vs stable `d862dd8` with no projection implementation. This isolates export effects first, then the active-mask/source difference with export absent in both new runs.\n- [evidence] Jobs 49188 (`active_de6_projection_off`) and 49189 (`stable_d862_minimal`) were submitted on host 125 and initially verified PENDING (Priority). Both copy Job 48786's 3.52 fs MoS2 scientific input; 49188 changes only `out_td_projection_data 1->0`, while 49189 removes the four unsupported projection lines. STRU/KPT hashes are identical. Evidence: `submissions/mos2_td_export_ab_gate_20260901/SUBMISSION_MANIFEST.md` and remote root `/public/home/hlx/zya/work/mos2_active_mask_projection_triangle_20260901`.\n- [handoff] Local stable-export commit `5dca680da7171b5003b5ce3247228b18ca8635a4` and the earlier de6-based `4df249e...` are not used by Jobs 49188/49189. No build job was submitted for either; do not attribute the triangular-gate results to these exploratory commits.\n- [decision] With user confirmation, the queued pure-stable Job 49189 was cancelled before start and replaced by `stable_berry15_minimal` Job 49191. The replacement uses precision-only commit `971b1eb85010d9693516d693cba5d00b16bd3767` (parent `d862dd86693234f7e3bbf51e2961cbaa44702fb3`, tree `65d985d10f01edb82670614c77e5f3bf40fb3113`); only `berryphase.cpp` output formatting changes from 7-digit fixed to 15-digit scientific notation. Evidence: remote `/public/home/hlx/zya/opt/abacus-patched/beta7-insulator-stable-berry15-971b1eb-20260901/source-build` and binary SHA-256 `7ae2d436c0017652c8e364257212520188286f67cf5a5129fab1164df150ae8e`.\n- [evidence] Replacement Job 49191 is submitted on host 125 and initially PENDING (Priority). Its `INPUT`, `KPT`, and `STRU` hashes are respectively `60591dbd6d43c38e22f4c4f0992fba8ce967511e1ce6239f073a67f5ae14a4ad`, `05a733a9c1d13b4fe7c347c8db5c6d5b72ed5dbf37a24302e53d451562c01c1b`, and `da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0`; they match the cancelled 49189 case exactly. 49188 remains pending as the de6 projection-off control.\n- [handoff] Build Slurm Job 49190 was cancelled while pending because its estimated start was 2026-09-05; the same precision-only source was compiled on host 125 main node, with build warnings but successful `ABACUS version v3.11.0-beta7` and recorded binary hash. The formal propagation remains a Slurm job; compare Berry numerically only after 49191 completes.\n- [evidence] Jobs 49188 and 49191 completed with exit `0:0` (wall times `00:09:38` and `00:08:26`). Their identical `dt=.01 fs`, `E=1e3 V/m`, `c=1e-3`, `k=1.64637176 fs^-1`, `T=3.52 fs`, `12x12x1`, fixed-ion inputs produce identical SCF profiles: 23 ionic moves, first move 19 electronic iterations, then final move counts 1–3 (495 electronic-iteration records, mean 1.6586). Evidence: `submissions/mos2_td_export_ab_gate_20260901/SUBMISSION_MANIFEST.md`, remote root `/public/home/hlx/zya/work/mos2_active_mask_projection_triangle_20260901`.\n- [evidence] Three-way read-only comparison (completed 48786 projection-on, 49188 de6 projection-off, 49191 stable Berry-precision-only) shows current and Berry curves visually overlap. Projection-on minus projection-off has max `|ΔJy|=6.05e-17 a.u.`, max `|ΔPy|=1.17e-14 C/m^2`; stable minus projection-off has `6.54e-17 a.u.` and `1.15e-14 C/m^2`, against signal scales `|Jy|max=8.87e-12 a.u.` and `|Py|max=2.02e-8 C/m^2`. The generated figures and exact metrics are in `results/mos2_td_export_ab_gate_20260901/gate_summary.json` and the adjacent `*_threeway.png`/`*_diff*.png` files.\n- [evidence] Forces are reproducible at the macroscopic scale but more sensitive to run/source path: stable minus de6 projection-off has max component difference `7.01e-7 eV/A` (Mo atom, z component), while the largest z force is `1.54e-3 eV/A`; x/y differences stay `<=1.3e-11 eV/A`. Projection-on minus projection-off reaches `2.24e-6 eV/A`. This is a sub-0.15% relative force-scale difference, not a propagation failure, but it warrants treating force-level equality more strictly than current/P equality.\n- [decision] The common oscillatory structure in `J_y(t)` and `P_y(t)` is not caused by projection export, Active Mask gating, or Berry print precision: it survives all three propagation paths while A/B differences remain orders of magnitude smaller than the waveform. The present gate does not vary `k`, so it cannot establish that `k=1.646` is the cause. A lower-`k` scan at fixed continuous field (`k=1.50`, `1.40`, plus the calibrated `1.646`) remains the direct test; interpret small-field `N_exc` cautiously because prior matched zero-field values are at the same `~7.7e-11` floor.\n- [learning] In the `E=1e3 V/m` run the Berry curve contains visible sub-fs jagged structure even after 15-digit output, but the three-way differences are only `~1e-14 C/m^2`; therefore this visible structure is a common propagated response/noise component, not decimal truncation from the old stable formatter. The linear-response interpretation `rho_vc=O(E)` and observable coherence contribution `δO_coh=O(E)` remains plausible, whereas population-like projection leakage is `O(E^2)` and unresolved here; this data alone cannot separate coherent physical response from time-discretization/roundoff without the planned lower-`k`, zero-field and denser same-frame diagnostics.\n- [evidence] Reanalysis shows the earlier raw late-window `J_y`--`dP_y/dt` correlation `≈0.217` was dominated by differentiation of pointwise Berry noise. With a controlled Savitzky--Golay scan, `0.30--0.40 fs` windows give full-trajectory correlations `0.99881--0.99928` and late-platform correlations `0.98097--0.99036`. The stronger trapezoidal integral check gives fitted `P_y` versus `integral J_y dt` correlation `0.999951` and centered relative RMS residual `0.00987`; no time lag is selected. The principal shapes therefore close well. Evidence: `results/mos2_td_export_ab_gate_20260901/current_p_closure_summary.json` and adjacent filtered/integrated plots.\n- [learning] Absolute normalization is not yet closed: the fitted integral scale is `2481.515 C/m^2` per `(a.u. fs)`, whereas the naive standard atomic-unit current-density conversion is `2365.337`, so the fitted scale is `1.04912` times larger. With the nominal conversion, final `P_y` is `1.91049e-8` versus `1.81987e-8 C/m^2` from integrated current. Trace the exact `current_tot.txt` convention, Berry nonorthogonal-direction reconstruction, and time-layer/discretization before claiming exact `J=dP/dt` magnitude equality.\n- [evidence] Source and cross-run audit rules out a simple universal unit or time-layer explanation for the MoS2 approximately 5% `J`--Berry amplitude mismatch: current1 writes the Hartree-a.u. gradient plus `/2` Ry-converted nonlocal commutator divided by volume; Berry uses the same endpoint `psi` and `(|a_i|/Omega)e/a0^2`. Its legacy charge constant contributes only `-0.0753%`. Evidence: `analysis/mos2_current_berry_unit_audit_20260902/README.md`.\n- [decision] The mismatch does not vanish as `dt^2 -> 0`: the prior fixed-field MoS2 series extrapolates to `J/(dP/dt)=0.95114661` and `integral J dt/Delta P=0.94126938`, while cubic AlP gives a different approximately `0.933` ratio. Treat it as an unresolved, system-dependent finite-basis/current-operator versus Berry consistency issue, not as one exact unit factor or ordinary second-order temporal error. The first discriminating run is a short identical-input current1/current2 comparison; no run is submitted by this audit.\n- [repro] The exact projection/Active-Mask source `de6c49fe1fde02409c638f8415f19f41120f4a7f` was refreshed from GitHub through the authenticated Windows formal repository, cloned into WSL at `/home/zya/src/abacus-periodic-current-debug-lineage`, and built at `/home/zya/builds/abacus-td-projection-de6c49f/abacus_std_para`; binary SHA-256 is `31a6d842110da013198e5c863b87686bb6591c382f8eba199c049a6138c76595`. The parent and tree verify as `b1d30274342b788d7483f58a3689db5e9980951c` and `3e47a6d1366010bfc1930399dcb9b2cdbf6f2a01`; focused norm/upsi tests and full case `--check-input` passed.\n- [evidence] A local WSL sequential MoS2 `E=1e3 V/m`, `c=1e-3`, `dt=.01 fs`, `12x12x1`, fixed-ion k sweep over `.4575,.5,.6,.7,.8 fs^-1` was submitted using `2 MPI x 6 OMP` and a common `9.92 fs` horizon. Queue PID `79` was verified alive with `.4575` in electronic propagation at the checkpoint. Force/current/Berry and projection frames `752:8:992` are enabled. Evidence: `submissions/mos2_e1e3_k_sweep_wsl_20260902/README.md`; WSL root `/home/zya/abacus-runs/mos2-e1e3-k-sweep-wsl-20260902`.\n- [learning] The superseded local binary labeled `c5201cb...` is an earlier occupied-only/exact-midpoint/endpoint-HS/current1-midpoint experimental chain and predates the later `td_occupation_threshold` Active Mask plus projection-export INPUT. Its five attempted cases failed at INPUT parsing before propagation; logs are preserved under the WSL run root `attempt_old_binary_c5201cb/` and are not scientific runs.\n- [evidence] Four of five local WSL small-field sweep cases (`k=.4575,.5,.6,.7 fs^-1`) completed with exit 0; `.8` was still running. Over the common nominal platform window `t>=7.92 fs`, `J_z` peak-to-peak stayed `2.90-2.94e-8`, Mo `F_z` peak-to-peak stayed `5.00-5.20e-3 eV/Angstrom`, and each S stayed `2.50-2.60e-3 eV/Angstrom`; thus the large force/current oscillation is nearly insensitive to this k interval and is not removed by lowering k from `.7` to `.4575`. The applied field files reach the intended `~1e-7 V/Angstrom`. Berry `P_z` is exactly constant at printed precision in these out-of-plane slab runs, so it supplies no resolved response signal. Repro script: `results/mos2_e1e3_k_sweep_wsl_20260902/analyze_partial.py`; raw run root: `/home/zya/abacus-runs/mos2-e1e3-k-sweep-wsl-20260902`.\n- [conflict] Retracted the preceding physical interpretation: ABACUS `td_vext_dire` is 1-based, so value `2` is the intended Cartesian y field, and `gdir 2` is the second lattice-vector Berry direction. The apparent large oscillation came from mistakenly plotting array component 2 (`z`), not from a bad INPUT. Correct `F_y/J_y/P_y` plots are smooth: force approaches the same platform, current forms one ramp-response pulse and decays, and Berry polarization approaches the same plateau with small print-level ripple. Corrected artifacts: `results/mos2_e1e3_k_sweep_wsl_20260902/realtime_force_y.png`, `realtime_current_y.png`, and `realtime_berry_py.png`; the old `_z` figures must not be used to assess this y-field sweep.\n- [evidence] The remaining platform ripple in individual S-atom `F_y` is almost purely antisymmetric between the two mirror-related S atoms. After fitting/removing the residual field dependence over `t>=7.5 fs`, individual-S residual peak-to-peak grows from `2.12e-9 eV/Angstrom` at `k=.4575` to `3.41e-9` at `.7`, while the S-pair mean residual is only `3.5-9.2e-11` and total-force residual remains `1.7-2.2e-12`. A downloaded zero-field `.01 fs` control has S-antisymmetric peak-to-peak only `1e-12`, so the finite-field antisymmetric channel is not mere force-printing floor. Current sweep inputs use construction `c=1e-3`; this differs from the historical conservative `.4575 fs^-1` slow-ramp field with `c~5.64267e-7`. Evidence script: `results/mos2_e1e3_k_sweep_wsl_20260902/analyze_force_floor.py`.\n- [evidence] Direct line-shape comparison between current `E=1e3 V/m,k=.4575,c=1e-3` and historical strict `E=1e7 V/m,k=.4575,c=5.64267e-7` after scaling historical `Delta F_y` by `1e-4` and aligning `t-t0` shows essentially exact linear response for Mo and the S-pair mean: correlation `0.99999980`, RMS mismatch only `8.27e-4` of the force excursion. The S-antisymmetric channel also tracks with correlation `0.96076` over the common window but has a larger `4.14%` normalized RMS mismatch and diverges in the later historical-only tail. Thus the individual-S ripple is field-proportional/systematic rather than a fixed numerical floor, while its detailed late-time phase/amplitude is more sensitive to left truncation/history. Evidence: `results/mos2_e1e3_k_sweep_wsl_20260902/historical_vs_current_scaled_force_y.png` and `compare_historical_slow_force.py`.\n- [evidence] The fifth local WSL case `k=.8 fs^-1` completed with exit 0, closing the five-case `.4575,.5,.6,.7,.8` sweep. Its `t>=7.5 fs` S-antisymmetric residual peak-to-peak is `3.737e-9 eV/Angstrom`, S-pair mean residual `1.92e-10`, and total-force residual `2e-12`, continuing the same field-driven antisymmetric trend. Every sweep case and the historical strict slow comparison use `td_dt=.01 fs` and force cadence `16*.01=.16 fs`; therefore this dataset alone cannot distinguish a physical coherent eigenmode from a common timestep/sampling parasitic mode.\n- [evidence] Reanalysis of the historical stable-chain MoS2 field (`Emax=.001 V/Angstrom`, `k=.4575 fs^-1`, `t0=7.5236 fs`, force cadence `.2 fs`) isolates `F_anti=[Fy(S_top)-Fy(S_bottom)]/2`. Over 10-15 fs its peak-to-peak is `2.9911e-5`, `2.3586e-5`, `4.3104e-6`, and `6.213e-9 eV/Angstrom` for `dt=.025,.05,.10,.20 fs`; the antisymmetric oscillation is strongly non-monotonic and is nearly suppressed at the coarsest step even though its symmetric platform response is inaccurate. Evidence: `results/mos2_stable_dt_results/s_antisymmetric_force_dt_comparison.png`, `s_antisymmetric_force_metrics.csv`, and `plot_s_antisymmetric_force.py`.\n- [evidence] Added the completed historical-slow `dt=.01 fs` `E1e7_dt001_chist_proj` force-only record to the antisymmetric comparison. Its 10-15 fs `F_anti` peak-to-peak is `3.5532e-5 eV/Angstrom` and RMS about the window mean is `8.1421e-6`, larger than the stable d862 `.025 fs` point; it uses a `.16 fs` force cadence and de6 projection-enabled source, so it is a visual/context point rather than a strict same-source Richardson datum. Updated artifacts: `results/mos2_stable_dt_results/s_antisymmetric_force_dt_comparison.png`, `s_antisymmetric_force_metrics.csv`, `plot_s_antisymmetric_force.py`.\n- [repro] Prepared a shareable input-only package for the five antisymmetric-force cases at `submissions/mos2_s_antisymmetric_dt_inputs_20260902/` and `.zip` (SHA-256 `E77A1EF019278F198D1CC8470B26FD226644F83F6EE758CB21E22B45CF05D4FC`). Each case contains only `INPUT`, `KPT`, and `STRU`; `dt=.01 fs` is labeled `dt0010_historical_slow` and retains its exact completed historical-slow input, while `.025/.05/.10/.20 fs` are the stable-chain inputs. No source, binary, run script, or output was included.\n- [repro] Updated the shareable package to include the corresponding `MD_dump` in each of the five case directories. It now contains exactly 20 files (`INPUT`, `KPT`, `STRU`, `MD_dump` per case); refreshed ZIP SHA-256 is `9AC93453C7381594DD8EA2D431C5005E8228643045C5851AE1C31E09AE0C89DE`.\n",
+      "disposition": "retain-pending"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260901-224851-ws2-49028-partial-run-cancellation.md",
+      "sha256": "1132838e094daba037e50da9c580cc2ae9564314dad602ae0e758fc17688a916",
+      "original": "---\nid: 20260901-224851-ws2-49028-partial-run-cancellation\nproject: abacus-periodic-current-debug\ncreated_at: '2026-09-01T22:48:51+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: 019fe233-ef48-7112-8825-a31527d5ce8f\ntitle: WS2 49028 partial run cancellation\n---\n\n- [evidence] WS2 2.80 eV positive-field `dt=0.01 fs`, 25 fs Run Job 49028 was explicitly cancelled on host 125 after reaching 2299/2500 output rows (22.99 fs); `sacct -X` reports `CANCELLED by 32029`, exit `0:0`, workdir `/public/home/hlx/zya/work/WS2/w2p80_E0p027449_pos_dt001_25fs_r1`. The partial `current_tot.txt` and `efield_0.txt` were preserved.\n- [evidence] At cancellation, `running_md.log` had no `fatal`, `abort`, `out of memory`, `segmentation`, or `NaN` matches. It contained six `Memory Allocation Warning` messages, including a largest reported `ORB::Jl(x)` allocation of about 829.7 MB; `warning.log` repeatedly reported a tiny negative/imaginary starting charge (`neg=-1.8769e-4`, `ima=3.2642e-9`) followed by charge normalization.\n- [decision] The two warning families are treated as nonfatal diagnostics, not as a proven cause of the slow run or a scientific failure. The partial positive-field cycle average is not a final shift-current conductivity because the 0.01 fs negative-field partner is absent.\n- [handoff] If a final 25 fs `dt=0.01 fs` comparison is still needed, submit a separately reviewed replacement/continuation after deciding whether to address the allocation warnings; do not infer a complete trajectory from Job 49028.\n",
+      "disposition": "merged-after-push-verification"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260902-003659-rt-k-point-field-symmetry-development-ownership.md",
+      "sha256": "d3aad8c62318301800684d9977624bde19b7702a282e5a98ed384c22f9d50a6e",
+      "original": "---\nid: 20260902-003659-rt-k-point-field-symmetry-development-ownership\nproject: abacus-periodic-current-debug\ncreated_at: '2026-09-02T00:36:59+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: unrecorded\ntitle: RT k-point field-symmetry development ownership\n---\n\n- [decision] This task/window owns the RT-TDDFT k-point field-symmetry reduction development direction. Scope starts from a conservative first version: fixed ions, nonmagnetic, no SOC, one fixed field direction, unitary spatial field little group only, PBE before HSE; do not use time-reversal reduction. Basis: `studies/rt-tddft-dialogue-knowledge/04-symmetry-and-acceleration.md` K01-K07 and explicit user assignment on 2026-09-02.\n- [learning] Current formal source disables all k-point reduction for `esolver_type == \"tddft\"` by forcing `symmetry = \"-1\"`; the generic `kvec_ibz_kpoint` path also injects inversion/time-reversal pairing and therefore cannot be enabled unchanged for finite-field RT. Evidence: `work/abacus-periodic-current-debug-lineage/source/source_io/module_parameter/read_input_item_system.cpp`, `source/source_cell/k_vector_utils.cpp`, source HEAD `d742e1ca8a96c79951a69d8af4ede1631d2b250e`.\n- [learning] Reusable implementation assets already exist in `K_Vectors::kstars`/`ibz_index` and LCAO LibRI `source/source_lcao/module_ri/module_exx_symmetry/symmetry_rotation.cpp`; the RT ordinary-frame aggregation seam is `DensityMatrix_Tools::cal_DMR_td`. The first vertical slice should construct a filtered field little group and close representative-DMK to star reconstruction to DMR against a full-BZ PBE reference before changing HSE or observables.\n- [handoff] Next action for this window is a read-only source contract audit and minimal design for field-operation filtering, full k-star metadata, AO atom/orbital/cell/Bloch mapping, and a full-BZ versus reduced zero-field/weak-field/short-RT acceptance test. Do not create a formal branch commit, push, compile, submit, or run scientific jobs without the corresponding project approvals.\n- [decision] Scope narrowed on 2026-09-02: the product is a project-exclusive, opt-in linear-response workflow/module, currently promising only Born effective-charge and electronic polarizability/susceptibility outputs. It reuses the existing RT propagation, force, Berry-polarization/current, and the project field-construction workflow; k-point field symmetry is an internal optimization of this module, not a behavior change to generic ABACUS RT-TDDFT.\n- [decision] When the module is disabled, existing ABACUS input semantics and generic TDDFT behavior must remain unchanged. A time-dependent envelope with fixed field direction may reuse the spatial subgroup that preserves the entire field history; direction-changing or multi-axis fields use the intersection over the full history and may receive no symmetry speedup without becoming unsupported.\n- [handoff] Packaging architecture remains to be approved. Recommended direction is an external/project workflow facade plus minimal in-core opt-in hooks for field-k-star planning and density/observable reconstruction, rather than a duplicated TDDFT solver or an immediate new general-purpose ABACUS calculation mode. Treat antiunitary/time-reversal reduction as a later, separately proved response-level optimization, potentially using paired-field relations, not as the first same-trajectory reduction mechanism.\n- [decision] User approved the phase-1 symmetry boundary: reduce k points only with the unitary spatial subgroup that maps the structure, initial state, and the complete electric-field trajectory to themselves. Time reversal and operations relating distinct `+E/-E` trajectories are excluded from phase 1. Packaging remains explicitly undecided.\n- [learning] Current RT-TDDFT uses `esolver_type=tddft` but enters time propagation through the outer `calculation=md` driver and `md_nstep/estep_per_md`, even for fixed ions. A dedicated response workflow can reuse `ESolver_KS_LCAO_TDDFT` while removing MD semantics from the user-facing task contract. Evidence: `source/source_main/driver_run.cpp`, `source/source_md/run_md.cpp`, and `source/source_esolver/esolver_ks_lcao_tddft.cpp` at source HEAD `d742e1ca8a96c79951a69d8af4ede1631d2b250e`.\n- [decision] Initial production matrix is three Cartesian field directions times two time steps, six primary fixed-ion RT trajectories. Both time steps must sample the same continuous physical field and physical time window; the paired steps are for time-discretization convergence, while each direction supplies one full tensor column for both Born charges and electronic polarizability/susceptibility.\n- [decision] The six trajectories should share one immutable converged ground-state artifact rather than repeat six ground-state SCFs. Preferred execution topology under discussion is one ground-state stage followed by six parallel child trajectories and one aggregation stage, not six from-scratch jobs or six stateful trajectories serialized in one process. Future moving-ion support is allowed but out of phase-1 scope.\n- [learning] Existing `init_wfc=file` reads NAO coefficients, eigenvalues, and occupations and bypasses the normal initial eigensolve branch; `init_chg=file` can read charge density. This is a useful base but is not yet a validated complete common-initial-state contract, especially for HSE/EXX state. Evidence: `source/source_esolver/esolver_ks_lcao_tddft.cpp`, `source/source_io/module_wf/read_wfc_nao.cpp`, and `source/source_estate/module_charge/charge_init.cpp` at source HEAD `d742e1ca8a96c79951a69d8af4ede1631d2b250e`.\n- [decision] The shared-SCF/six-trajectory/tensor-service workflow is deferred to a future plan. Current implementation scope is only two opt-in additions to the existing TD path: (1) unitary field-preserving spatial k-point reduction controlled by its own switch, and (2) shifted-erf field normalization plus parameter selection. Do not introduce a new response solver or workflow in this phase.\n- [decision] The shifted-erf field will retain a direct-parameter entry and add an automatic entry based on band gap and spectral tolerance `eta` that derives common `k,c` and then `t0`. Existing direct input compatibility must be explicit; avoid silently reinterpreting historical `td_error_amp` values.\n- [learning] Current code uses `E_old(t)=amp*[erf(k(t-t0))+erf(k t0)]/2`, so its asymptotic plateau is `amp*(1-c)` with `c=erfc(k t0)/2`. A plateau-normalized form is `E(t)=F*[erf(k(t-t0))+erf(k t0)]/[1+erf(k t0)]`, making the amplitude input equal to `F`. Evidence: `source/source_estate/module_pot/H_TDDFT_pw.cpp::cal_v_time_error` and `studies/field-design/engineering-kc-optimization.md`.\n- [handoff] Automatic `Eg,eta -> k,c` must receive the full time-step set used for convergence, or an identical precomputed field card, so paired runs do not optimize different continuous fields. Remaining design choice: exact compatibility control/name for legacy versus plateau amplitude semantics and the automatic-entry input contract (`h_list`, with defaults for `delta` and platform sample time).\n- [decision] Legacy shifted-erf amplitude compatibility is no longer required for this testing-stage development. Update the field definition directly so `td_error_amp` always means the true asymptotic plateau field; no legacy amplitude mode is needed.\n- [decision] Do not encode a fixed two-step convergence set into the runtime field interface. The continuous direct specification should be time-step independent, preferably `(F,k,c)`, with physical `t0=erfc_inv(2c)/k` derived once and each run sampling that same field at its own `td_dt`. This allows later addition of smaller-step/Richardson checks without changing the field.\n- [handoff] Recommended convenience split: an external/project field-card selector takes `Eg,eta` plus the candidate time-step set and produces a frozen, hashed resolved field card `(F,k,c,t0_fs,selection diagnostics)`; ABACUS consumes only the resolved physical field. When adding another step, first validate the frozen field against the new step. If it passes, reuse it; if reoptimization changes `k,c`, rerun the whole convergence family because the physical field changed. Current source has no reusable `erfc^{-1}` implementation, so a small tested resolver is required if `c` becomes a native input.\n- [decision] Revised spectral policy: adding a later time step triggers advisory recomputation/reporting of its discrete spectrum, not a hard `eta` gate and not automatic reoptimization. The run may proceed with the frozen physical field even if the new-step diagnostic exceeds `eta`; `eta` is an engineering selection target, not a runtime safety proof.\n- [decision] Initial joint field optimization should include one fine anchor step of about `0.01 fs` plus the two larger candidate production/extrapolation steps. The fine step protects selection from relying only on coarse endpoint-average stage attenuation and also supplies a small-step reference for testing whether two larger steps are in a convergence regime.\n- [learning] For the endpoint-average stage, coarse sampling commonly adds sinc-like attenuation within the first Nyquist band, so its above-gap discrete spectrum can look smaller than a fine-step/continuous reference. This is a useful rationale for the `0.01 fs` anchor but not a theorem of monotonic decay under finite-window truncation and aliasing.\n- [decision] Keep the `0.01 fs` anchor internal for now; do not expose separate anchor/production/selection step parameters. Automatic selection accepts only the two user-facing candidate steps `h1,h2` and internally evaluates `{0.01,h1,h2}`.\n- [decision] Independent RT inputs need no result dependency between them. Each automatic-mode INPUT repeats the same selection tuple `(Eg,eta,h1,h2,F)` and deterministically resolves the same frozen `(k,c)`; only its runtime `td_dt` differs. A later third task keeps the original selection tuple and resolved field, changes only runtime `td_dt`, and receives an advisory diagnostic if that step was outside the original selection set.\n- [handoff] To make repeated automatic resolution auditable without a workflow, print the resolved `F,k,c,t0_fs`, selection tuple, and a deterministic field fingerprint in every run. Direct `(F,k,c)` input remains available when an agent prefers to resolve once and copy the field explicitly.\n- [decision] Development baseline selected on 2026-09-02: `cadbc5ca2ced7f9f67c15aee62de24c2837dd0b4`, the current remote tip of `origin/feature/td-projection-active-mask-20260822`. It contains the `de6c49f...` projection-data/active-mask implementation plus the same-frame `N_exc` postprocessor and its five Python unit tests; an isolated run from that commit tree passed 5/5. Phase 1 is PBE-only and does not merge or test the sibling HSE common-density-frame commit `d742e1ca8a96c79951a69d8af4ede1631d2b250e`.\n- [learning] An exploratory implementation branch `feature/rt-field-symmetry-response-pbe` was created directly from `cadbc5ca2ced7f9f67c15aee62de24c2837dd0b4`. Uncommitted changes now implement plateau-normalized shifted-erf input `(td_error_amp,td_error_k,td_error_c)` with derived `t0`, a deterministic external `Eg,eta,h1,h2 -> k,c` field-card selector using an internal `0.01 fs` anchor, and a unitary field-preserving symmetry-operation planner plus documentation and focused tests. No commit, push, package, binary release, or scientific job has been made.\n- [learning] The first symmetry slice deliberately stops at operation filtering: deleting RT k points is not yet scientifically closed because density, force/current, and Berry-polarization paths require consistent star reconstruction or full-string wavefunctions. Therefore no production INPUT switch or reduced-k execution path is exposed by this exploratory branch yet.\n- [learning] Focused exploratory checks on 2026-09-02 passed: shifted-erf C++ unit tests 7/7, field-symmetry C++ unit tests 3/3, field-selector Python tests 3/3, existing N_exc Python tests 5/5, GNU C++ syntax/object compilation for `H_TDDFT_pw.cpp` and `input_conv.cpp`, and `git diff --check`. A two-core CMake target build was attempted twice in the existing WSL mounted-drive build tree but stalled during CMake regeneration before compilation and was interrupted; all subsequent builds are capped at two cores because the other 12 cores are reserved for unrelated tests.\n- [decision] Phase-1 Route A vertical slice is now connected on the exploratory branch: `td_field_symmetry` is opt-in; representative-k propagation is followed by ordered full-BZ DMK/EDMK star restoration, DMR rebuild, and existing force/current consumption. The restoration uses unitary AO covariance and does not reconstruct full wavefunctions.\n- [decision] The connected path is fail-closed and deliberately narrow: LibRI-enabled/PBE build, `calculation = md`, fixed-ion `md_nstep = 1`, regular Monkhorst-Pack mesh, one MPI process, one Cartesian field direction, `kpar = 1`, `td_edm = 0`, and no Berry phase, SOC, hybrid gauge, or `out_current = 2`. Explicit KPT custom weights and malformed full-DMK/EDMK layouts are rejected.\n- [learning] After adding the `calculation = md` guard and full-DMK/EDMK layout checks, focused GNU C++ syntax checks for `read_input_item_tddft.cpp`, `klist.cpp`, `edm.cpp`, and `td_current_io.cpp` passed; the existing 7/7, 3/3, and 4/4 field tests still pass. Full CMake regeneration remains stalled; no commit, push, executable validation, or scientific job has been made.\n- [decision] Field-symmetry mode now disables legacy full-point-group charge/force/stress averaging when `symmetry=1`; the detected full space group is retained only to construct the field-preserving subgroup. Basis: `source/source_esolver/esolver_fp.cpp` and the finite-field symmetry boundary.\n- [learning] Current output refreshes the ordered full-BZ DMR immediately before consuming DMK-derived current, so optional SCF DMR mixing cannot leave `DMK_full` stale. Evidence: `source/source_esolver/esolver_ks_lcao_tddft.cpp` and `source/source_io/module_current/td_current_io.cpp`.\n",
+      "disposition": "retain-pending"
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260902-193933-field-symmetry-review-baseline.md",
+      "sha256": "1881c373124e562e3947c86a4eb44f56b2c3fa5ba6e1ad883fe70effb02e5b2c",
+      "original": "---\nid: 20260902-193933-field-symmetry-review-baseline\nproject: abacus-periodic-current-debug\ncreated_at: '2026-09-02T19:39:33+08:00'\nbase_ledger_commit: 12ce3571c7e69c764e619f621ea846d09b4d56bf\nstatus: pending\nsource_session: unrecorded\ntitle: field symmetry review baseline\n---\n\n- [repro] Review baseline pushed as branch `feature/rt-field-symmetry-response-pbe` at commit `1fc4eb8da545eca0cbd0f2193bb3c14422b4548a`; remote `origin` resolves to the same full SHA. Scope: field-preserving k-point symmetry, DMK/EDMK restoration scaffolding, endpoint field handling, and erf-field selector.\n- [evidence] `tools/02_postprocessing/rt-tddft-tools/test_td_erf_field_selector.py` passed 4 tests. `git diff --check` passed before commit; no full rebuild or RT scientific run was performed for this review push.\n- [handoff] The branch remains exploratory and requires review before hybrid-gauge enablement; current code still has known endpoint EDM/DMR and distributed-MPI limitations documented in the task discussion.\n- [repro] The remote branch advanced to `c7606336cbac84f9ab50c2f25efea797dfa4a2dd`; a Debug LCAO+LibRI binary built successfully with `cmake --build build-hse-fix --target abacus_std_para --parallel 14`, SHA-256 `8575b919a62927abd57dc215cd093d7801929be20178d110f2b045c7cc5f509a`. The tested tree also contains an uncommitted minimal input-guard edit changing `td_stype == 2` rejection to `td_stype != 2` rejection.\n- [evidence] A one-process PBE+sHG Si `2x2x2` current A/B smoke test reduced 8 full-BZ k points to 4 representatives with star sizes `1,4,1,2` and 8/48 retained space-group operations. The final k-star invariant did not abort, but the first nonzero current point already had `delta Jz=-2.6880921232846650e-08`; `max |delta Jz|=8.0722165347389986e-08`, or `6.6798757811574704e-03` relative to peak full-BZ `Jz`. Evidence: `results/shg_symmetry_current_validation_20260902/README.md` and `current_difference_k222.tsv`.\n- [handoff] Current equivalence is not closed. The initial energy and zero-field current agree, while finite-A energy/current diverge from output step 2; since current consumes restored `DMK_full` via `cal_DMR_td(phase_hybrid_end, cart_At_end)`, the next test must export and compare full-BZ DMK then DMR at steps 0-2 before modifying the current contraction. The symmetry trajectory writes all 11 current points but exits at the existing full-EDMK force guard; EDMK/force physics was not changed.\n- [evidence] First-nonzero-field matrix forensics at output step 2 verified the endpoint phase contract to `4.33680868994201774e-19` and `R(k+A)=Rk+A` to `2.11525895502192025e-15`, but finite-A overlap sewing failed at operations 33 and 27 with max element error `9.14933184355166485e-4` and relative Frobenius `1.11462864281074527e-3`; operations 0, 6, and 16 were at about `1e-15`. Evidence: `results/shg_symmetry_current_validation_20260902/finite_a_matrix_forensic.md`.\n- [evidence] Direct full-BZ versus restored full-BZ DMK at the same point failed with max element error `2.87643809364087778e-5` and global relative Frobenius `1.65218847394525090e-4`; k indices 1 and 2, corresponding to operations 33 and 27, each had relative Frobenius `3.34225333424e-4`. DMR comparison was intentionally not performed because the DMK gate failed.\n- [handoff] Diagnose operation-dependent AO sewing for symmetry operations 27 and 33, including fractional translation/return-lattice phase and operation orientation at `k+A`; do not modify `cal_DMR_td` or current contraction until restored DMK passes. The forensic instrumentation and sHG input guard remain uncommitted in the source worktree.\n- [evidence] Follow-up forensic output identifies operations 27 and 33 as nonsymmorphic atom swaps with return lattice `(1/4,1/4,-3/4)`. Endpoint overlap sewing with the current convention is roundoff only for `M(k_rep-A_end)` (`7.18819686796468059e-15` relative), while `M(k_rep+A_end)` is `1.11462864281074527e-3`; this is a metric-frame clue, not a state-frame fix. Evidence: `results/shg_symmetry_current_validation_20260902/finite_a_matrix_forensic.md`, `symrot_R.txt`, `symrot_k.txt`.\n- [evidence] Sweeping the actual DMK restoration argument `k_rep + lambda A_end` gives the best tested candidate at `lambda=+0.5` (midpoint), but same-binary DMK still fails with max element error `2.65961027090533264e-6` and relative Frobenius `2.85044172140653725e-5`; binary SHA-256 `F2704538BD0942EB5369929DC43839EDE15F7131DE9E33B6E045AD024509EF63`. No DMR or second long current run was performed.\n- [handoff] The DMK gate remains closed. Next diagnosis must resolve the midpoint/endpoint state-frame transform for nonsymmorphic operations 27/33; keep source default at `q=k_rep+A_end` and do not change `cal_DMR_td` or current contraction based on the sweep.\n- [conflict] The earlier interpretation of the `M(k_rep-A_end)` overlap pass as a metric-frame or missing-fractional-phase clue is superseded. `contruct_2d_rot_mat_ao` returns the code matrix `M` used by the established convention `D(k_full)=M^T D(k_rep) M^*` (or `D^T=M^dagger D^T M`), while the forensic overlap gate tested the density-transpose congruence `M^dagger S M` on the physical overlap operator. At the half-grid representative, `k_rep-A_end = -(k_rep+A_end) mod G`, so real-orbital `M(k_rep-A_end)=M(k_rep+A_end)^*`; the apparent minus-A pass is therefore algebraically the correct operator congruence `M(k_rep+A_end)^T S_rep M(k_rep+A_end)^*`, not evidence for changing the production q sign.\n- [evidence] The nonsymmorphic fractional translation is already present in the atom-dependent integer return lattice `L=R tau+t_g-tau_rot` and hence in `M(k_rep+A_end)`. The extra sHG scalar phase `exp(+-i A.t_g)` needed to identify the raw basis-action/restoration matrix cancels from both overlap-operator and DMK two-sided transformations, so its omission cannot explain the observed DMK mismatch. The next gates are: corrected overlap sewing orientation, then full-BZ-run DMK self-sewing with `M^dagger D^T_rep M`, before comparing the independent reduced trajectory.\n- [evidence] The corrected finite-field operator gate now passes: using the physical-operator congruence `M(k_rep+A_end)^T S_rep M(k_rep+A_end)^*` gives max absolute error `5.17966745883224888e-15` and max relative Frobenius error `3.79191773169558779e-15`. The independent code-space dual identity `exp(-i A_end.t_g) M(k_rep+A_end)=D_A^dagger M(k_rep)D_A` also passes with max absolute error `2.73757076694036264e-16` and max relative error `1.93575485328158821e-16`. Evidence: `.scratch/shg-symmetry-current-c760633-20260903/forensic_explicit/OUT.forensic_operator/td_symmetry_forensic_invariants.dat`.\n- [evidence] An environment-gated independent full-BZ trajectory self-test reproduces the DMK failure without invoking reduced-k restoration: k-map closure is `2.30755522366027678e-15`, symmorphic operations pass at roundoff, while nonsymmorphic operations 33 and 27 each fail with max element error `2.87540627974587879e-5` and relative Frobenius error `3.34004959967758492e-4`. Evidence: `.scratch/shg-symmetry-current-c760633-20260903/forensic_full_self2/OUT.forensic_full/td_symmetry_forensic_dmk_self.dat`.\n- [decision] The finite-A failure is no longer attributed to a missing fractional-translation scalar or to the reduced-to-full restoration alone. Because the same operation-specific mismatch exists between independently propagated full-BZ k points, the next discriminating test is matrix-level DMK sewing at the actual left-end, midpoint, and endpoint gauge frames, followed by Hamiltonian sewing if no frame closes the gate.\n- [evidence] Left/mid/end full-BZ self-sewing at the first finite-field point shows midpoint DMK sewing is best but not exact: relative errors are `3.39333952896e-4` (left/zero), `2.85163616730e-5` (mid), and `3.34004959967e-4` (end). Halving `td_dt` from `0.005` to `0.0025` and `0.00125` reduces the midpoint residual to `1.00789444054e-5` and `4.36395471855e-6`. At zero field DMK/H/S all close at roundoff; at finite field S still closes while ordinary H sewing fails only for operations 27/33 at relative error `4.44934894e-3`. Evidence: `.scratch/shg-symmetry-current-c760633-20260903/forensic_full_zero_finite_hs/`, `forensic_dt0025/`, and `forensic_dt00125/`.\n- [decision] The reliable first-stage boundary is the subgroup whose hybrid-gauge AO-center sewing is time independent for the selected field direction: require `R E=E` and every mapped atom to retain its Cartesian coordinate along E. This excludes operations requiring an explicit cross-time sewing/connection in the current finite-step propagator. In the Si test it retains 4 of 8 rotation-preserving operations and reduces 8 k points to 5 representatives.\n- [evidence] The production static-sewing subgroup closes the PBE+sHG fixed-ion DMK-to-DMR-to-current gate. A final compliant rerun used one MPI process and `OMP_NUM_THREADS=14`; first-finite-field restored/full DMK has max element error `7.24040205573698728e-15` and global relative Frobenius error `2.84848174476951671e-14`. Across 11 points, max absolute `(Jx,Jy,Jz)` differences are `(6.45567094054783430e-18,3.69678815021432497e-18,1.60207811643678366e-17)`. Binary SHA-256: `B36399FBE405487EA782E7A1ABB9609DCC74ACD55C8D66B6EBFEA82820037EE4`. Evidence: `.scratch/shg-symmetry-current-c760633-20260903/final14_full/` and `final14_static_reduced/`.\n- [repro] Focused unit test `ctest -R '^MODULE_CELL_SYMMETRY_field$' --output-on-failure` passed 1/1 after adding the AO-center trajectory-compatibility filter and two unit cases. The source worktree remains exploratory and uncommitted/unpushed; EDMK/force remains explicitly blocked, and HSE/multiple-MPI/moving-ion cases remain unvalidated.\n- [handoff] Work paused at user request. Tomorrow: refresh result-document numbers to the final 14-thread rerun, inspect the uncommitted diff and reduce/organize forensic instrumentation if desired, then run final `diff --check` and focused tests. Do not commit or push without a new explicit request.\n",
+      "disposition": "retain-pending"
+    }
+  ],
+  "markers": [
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fe233-ef48-7112-8825-a31527d5ce8f.json",
+      "sha256": "08c12edb07ddc0a83d69fd2587fc26f9654092b0a1afbc0f3888e70bee0a11b9",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "019fe233-ef48-7112-8825-a31527d5ce8f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\09\\rollout-2026-08-09T00-28-02-019fe233-ef48-7112-8825-a31527d5ce8f.jsonl",
+        "ended_at": "2026-09-02T13:33:31+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": [
+        {
+          "line": 6144,
+          "time": "2026-09-01T14:30:06.898Z",
+          "role": "user",
+          "topic_prefix": "任务虽然还没有跑完，但先看看结果\n"
+        },
+        {
+          "line": 6491,
+          "time": "2026-09-01T14:45:54.130Z",
+          "role": "assistant",
+          "topic_prefix": "我按当前上下文检查的是 **WS₂、2.80 eV、正场、`dt=0.01 fs` 的 25 fs 作业 Job 49028**。\n\n- 状态仍为 `RUNNING`，节点 `cu05`。\n- 已输出 **2299/2500 步，即 22.99/25 fs**，还剩约 201 步"
+        },
+        {
+          "line": 6497,
+          "time": "2026-09-01T14:47:31.392Z",
+          "role": "user",
+          "topic_prefix": "停了吧，已经看出问题了。有少量内存分配警告和重复的起始电荷归一化警告  这是什么\n"
+        },
+        {
+          "line": 6620,
+          "time": "2026-09-01T14:53:49.244Z",
+          "role": "assistant",
+          "topic_prefix": "已经停了：Job `49028` 已从队列退出，状态为 `CANCELLED by 32029`。远端中间结果已保留到约 `22.99 fs`。\n\n这两类警告含义不同：\n\n| 日志 | 含义 | 判断 |\n|---|---|---|\n| `Memory Allocation Wa"
+        },
+        {
+          "line": 6626,
+          "time": "2026-09-01T14:56:36.255Z",
+          "role": "user",
+          "topic_prefix": "呃，我觉得现在这种情况有可能是，就是我不是说这个内存分配问题，我是说我们这个 shift current 的问题。呃，我们用的是刀具院士，目的是为了更快吧，这么说。然后我们现在我们能确定，在0.05飞秒和0.01飞秒的结果比较接近，那我们其实就可以把验证换成 SG15的验证了。嗯"
+        },
+        {
+          "line": 6679,
+          "time": "2026-09-01T14:58:03.058Z",
+          "role": "assistant",
+          "topic_prefix": "对，当前真正需要验证的是“赝势/轨道基组效应”，不是内存警告。\n\n`0.05 fs` 和 `0.01 fs` 结果接近，只能说明在当前 Dojo 设置下时间步误差已经较小；不能说明 Dojo 与 SG15、或当前轨道库与论文轨道库等价。因此切换到 SG15 做交叉验证是合理的。\n"
+        },
+        {
+          "line": 6685,
+          "time": "2026-09-01T14:59:12.480Z",
+          "role": "user",
+          "topic_prefix": "论文里的用的验失是什么？验失轨道是什么？我让我师兄帮我生成一下吧。\n"
+        },
+        {
+          "line": 6771,
+          "time": "2026-09-01T15:03:21.408Z",
+          "role": "assistant",
+          "topic_prefix": "可以。先把两个概念分开：\n\n- **赝势**：论文用的是 **PBE + SG15 optimized norm-conserving Vanderbilt（ONCV）赝势**。\n- **赝势轨道/数值原子轨道**：论文用的是 ABACUS 的 NAO 基组，不是赝势本身。\n\n论"
+        }
+      ]
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019ff511-371e-70f2-ad60-16132d6d96b2.json",
+      "sha256": "c68529fc77d21d16695d36d53a56c2031c2560304d452bb39f5ee7ec630178a4",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "019ff511-371e-70f2-ad60-16132d6d96b2",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\12\\rollout-2026-08-12T16-22-53-019ff511-371e-70f2-ad60-16132d6d96b2.jsonl",
+        "ended_at": "2026-09-01T23:46:39+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": []
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a004fc-81fc-7e43-83e5-e6e208d0326c.json",
+      "sha256": "2c63e42de37e5c5bea09656f3dc5abcdbac0866f1229c7bee5e31501ee4fff8c",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a004fc-81fc-7e43-83e5-e6e208d0326c",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\15\\rollout-2026-08-15T18-34-12-01a004fc-81fc-7e43-83e5-e6e208d0326c.jsonl",
+        "ended_at": "2026-09-01T22:35:09+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "disposition": "covered-clear-after-push-verification",
+      "incremental_message_index": [
+        {
+          "line": 1415,
+          "time": "2026-09-01T10:02:31.800Z",
+          "role": "user",
+          "topic_prefix": "对于同一体系，同一个k时，会因为平台期的延长而出现极化/力的明显改变吗，这里我是在问时间离散误差。然后就是不同k，相同步长（在合理范围内），会出现极化/力的不一致吗。\n"
+        },
+        {
+          "line": 1470,
+          "time": "2026-09-01T10:05:35.747Z",
+          "role": "assistant",
+          "topic_prefix": "结论先说：\n\n- 同一个 \\(k\\)：单纯延长平台期，不应改变重叠时间段内的极化和力；但在更晚的平台时刻，时间离散误差可能变大或改变相位。\n- 不同 \\(k\\)、相同 \\(dt\\)：完全可能得到不一致的极化和力。相同 \\(dt\\) 不代表相同精度，因为 \\(k\\) 改变了场变化的"
+        },
+        {
+          "line": 1476,
+          "time": "2026-09-01T10:12:05.009Z",
+          "role": "user",
+          "topic_prefix": "这个能证明吗，就跟之前证明两步外推那样\n"
+        },
+        {
+          "line": 1506,
+          "time": "2026-09-01T10:14:27.424Z",
+          "role": "assistant",
+          "topic_prefix": "可以。在你给定的假设下，可以得到一个条件性定理。不过能证明的是：\n\n1. 延长 `td_tend` 不会反向改变重叠时间段；\n2. 晚时刻的 \\(dt^2\\) 误差系数可以不同；\n3. 不同 \\(k\\) 的 \\(dt^2\\) 系数一般不同；\n4. 不能证明“差异一定明显”，因为可"
+        }
+      ]
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a00afd-22b5-70c0-99f6-174950ea3086.json",
+      "sha256": "d8c83f00f1e8a97146e3968f6733820144f3a7031a644ab5f5f89ccc85c30334",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a00afd-22b5-70c0-99f6-174950ea3086",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\16\\rollout-2026-08-16T22-32-36-01a00afd-22b5-70c0-99f6-174950ea3086.jsonl",
+        "ended_at": "2026-09-02T14:45:25+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "disposition": "covered-clear-after-push-verification",
+      "incremental_message_index": [
+        {
+          "line": 7744,
+          "time": "2026-08-31T07:00:04.103Z",
+          "role": "user",
+          "topic_prefix": "我需要你写一份erf场的新手使用教程，讲一下参数含义，针对不同体系，有粗略到较为严格选取k的方法，左尾如何选择，根据当前已经有的测试结果，如何选取兼具效率、精度的t0、k\n"
+        },
+        {
+          "line": 7776,
+          "time": "2026-08-31T07:06:04.395Z",
+          "role": "user",
+          "topic_prefix": "你不用和readme写到一起\n"
+        },
+        {
+          "line": 7778,
+          "time": "2026-08-31T07:06:04.616Z",
+          "role": "user",
+          "topic_prefix": "我意思是不用写到readme  里\n"
+        },
+        {
+          "line": 7780,
+          "time": "2026-08-31T07:06:04.850Z",
+          "role": "user",
+          "topic_prefix": "单独写到一个文件里，但存放位置要规范\n"
+        },
+        {
+          "line": 7841,
+          "time": "2026-08-31T07:10:57.986Z",
+          "role": "assistant",
+          "topic_prefix": "教程已独立完成并放到规范位置：\n\n[erf 场新手使用教程](<E:/agent projects/codex/abacus代码检查/studies/field-design/guides/erf-field-beginner-guide.md>)\n\n内容包括：\n\n- \\(F,k"
+        },
+        {
+          "line": 7847,
+          "time": "2026-08-31T07:17:51.251Z",
+          "role": "user",
+          "topic_prefix": "首先，用途不一定是弱场，我们有时候只是需要制备一个有限电场的准静态，然后再加入其他光场研究动力学性质。其次，我需要你给出一个根据现有完备测试过的例子，换算用多少k和t0计算方法\n"
+        },
+        {
+          "line": 7913,
+          "time": "2026-08-31T07:24:20.231Z",
+          "role": "user",
+          "topic_prefix": "你把MoS2的换算标准也加上\n"
+        },
+        {
+          "line": 7936,
+          "time": "2026-08-31T07:26:40.637Z",
+          "role": "user",
+          "topic_prefix": "最基础的还是搞好按照带隙比较频谱的简单计算\n"
+        },
+        {
+          "line": 7949,
+          "time": "2026-08-31T07:27:33.051Z",
+          "role": "user",
+          "topic_prefix": "1fs^-1还不是按照带隙比较的结果，它是按照带隙比较的结果下的保守值\n"
+        },
+        {
+          "line": 8049,
+          "time": "2026-08-31T07:35:09.095Z",
+          "role": "assistant",
+          "topic_prefix": "已更新独立教程：[erf-field-beginner-guide.md](E:/agent%20projects/codex/abacus代码检查/studies/field-design/guides/erf-field-beginner-guide.md:145)。\n\n主要"
+        },
+        {
+          "line": 8055,
+          "time": "2026-08-31T07:40:21.037Z",
+          "role": "user",
+          "topic_prefix": "做一个更入门的版本，只用带隙的标准，然后c=10^4-10^5设成默认推荐，不需要透露过多的技术细节，只保证给agent看能换成成功\n"
+        },
+        {
+          "line": 8126,
+          "time": "2026-08-31T07:46:44.873Z",
+          "role": "assistant",
+          "topic_prefix": "已单独创建极简版：[erf-field-agent-quickstart.md](E:/agent%20projects/codex/abacus代码检查/studies/field-design/guides/erf-field-agent-quickstart.md)。\n\n内"
+        },
+        {
+          "line": 8132,
+          "time": "2026-08-31T07:48:38.529Z",
+          "role": "user",
+          "topic_prefix": "默认使用\\\\(k=0.250303E\\_g\\\\)\n这条吧，保守再\\\\(k=0.204372E\\_g\\\\)\n"
+        },
+        {
+          "line": 8156,
+          "time": "2026-08-31T07:50:37.259Z",
+          "role": "assistant",
+          "topic_prefix": "已调整：[erf-field-agent-quickstart.md](E:/agent%20projects/codex/abacus代码检查/studies/field-design/guides/erf-field-agent-quickstart.md)。\n\n现在规则为："
+        },
+        {
+          "line": 8168,
+          "time": "2026-09-01T06:57:25.910Z",
+          "role": "user",
+          "topic_prefix": "呃，我一直想说的一个点是，呃，即便我们的物理场，连续场是固定的，当我们用不同的波长去离散它的时候，呃，我们得到的Q1是会改变的。然后我们第一步的离散的斜率也是会改变的。呃，也就是说我们的离散频谱是可以修改的。然后我就在想，如果我们很在意左尾的缩减，我觉得当前的只比较C，可能还不太"
+        },
+        {
+          "line": 8203,
+          "time": "2026-09-01T06:59:30.492Z",
+          "role": "assistant",
+          "topic_prefix": "对，你这个判断是对的，而且要把两件事分开：\n\n\\[\nc\\quad\\text{控制连续场的左截断，}\n\\]\n\n而\n\n\\[\nh\\quad\\text{决定程序实际看到的离散场。}\n\\]\n\n固定连续场 \\(F,k,c,t_0\\) 后，改变时间步 \\(h\\)，有\n\n\\[\nq_1(h)=\\f"
+        },
+        {
+          "line": 8213,
+          "time": "2026-09-01T16:33:35.137Z",
+          "role": "user",
+          "topic_prefix": "阅读这份gpt链接[https://chatgpt.com/share/6a96fdde-1bf8-83e9-b204-f052d647d1d1](https://chatgpt.com/share/6a96fdde-1bf8-83e9-b204-f052d647d1d1)\n我在"
+        },
+        {
+          "line": 8368,
+          "time": "2026-09-01T16:41:59.381Z",
+          "role": "assistant",
+          "topic_prefix": "已完成沉淀，并对分享对话最后一版算法做了本地重放验证。\n\n主要产物：\n\n- [多步长联合 \\(k,c\\) 工程选参规范](<E:/agent projects/codex/abacus代码检查/studies/field-design/engineering-kc-optimiz"
+        },
+        {
+          "line": 8378,
+          "time": "2026-09-02T04:06:01.550Z",
+          "role": "user",
+          "topic_prefix": "这里我注意到一个细节，程序采用的是端点平均的传播方式，而文档里有两套，一套是端点离散谱，一套是平均端点后的中点离散谱，优化时具体用的是哪套\n"
+        },
+        {
+          "line": 8382,
+          "time": "2026-09-02T04:06:21.864Z",
+          "role": "assistant",
+          "topic_prefix": "优化时用的是第二套：**端点平均后得到的中点 stage 离散谱**，不是端点 FOH 离散谱。\n\n具体过程是，先在端点计算连续场：\n\n\\[\nE_n=E(nh),\n\\]\n\n然后按照程序的传播方式构造每一步使用的场：\n\n\\[\nM_n=\\frac{E_n+E_{n+1}}{2}.\n\\"
+        },
+        {
+          "line": 8388,
+          "time": "2026-09-02T04:08:15.682Z",
+          "role": "user",
+          "topic_prefix": "请统一readme.md和kc优化文档的口径\n"
+        },
+        {
+          "line": 8495,
+          "time": "2026-09-02T04:15:14.754Z",
+          "role": "assistant",
+          "topic_prefix": "已统一两份文档的口径：\n\n- 当前 \\(k,c\\) 优化只使用端点平均后的 midpoint-stage 谱 \\(G_h^S\\)。\n- FOH 谱 \\(G_h^{\\rm FOH}\\) 仅用于端点线性重构诊断，不进入优化约束。\n- 明确区分 \\(G_{\\rm full}\\)、\\(G"
+        }
+      ]
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a01f8d-c5c0-7891-bcd3-6e9bf2487c68.json",
+      "sha256": "44650ce6a96db9e26ac8324f08cc46a2ed1335d36364f4404a034b77cb54fd0c",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a01f8d-c5c0-7891-bcd3-6e9bf2487c68",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\20\\rollout-2026-08-20T22-23-00-01a01f8d-c5c0-7891-bcd3-6e9bf2487c68.jsonl",
+        "ended_at": "2026-09-01T23:53:07+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": [
+        {
+          "line": 6801,
+          "time": "2026-09-01T06:03:32.239Z",
+          "role": "user",
+          "topic_prefix": "跑完了，看看结果"
+        },
+        {
+          "line": 7088,
+          "time": "2026-09-01T06:19:03.202Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 7328,
+          "time": "2026-09-01T06:31:18.449Z",
+          "role": "assistant",
+          "topic_prefix": "三组新任务均已完成，状态正常：\n\n| Job | 任务 | 用时 |\n|---|---|---:|\n| 49118 | \\(24\\times24\\times1,\\ dt=0.01\\) fs | 25:50 |\n| 49119 | \\(24\\times24\\times1,\\ dt="
+        },
+        {
+          "line": 7339,
+          "time": "2026-09-01T06:35:25.574Z",
+          "role": "user",
+          "topic_prefix": "现在这种情况，排除了空间离开材料的问题，但是现在这个曲线看上去似乎不太正常吧。就是可以看到，不光是电流，包括实时受力啊，电极化，都在平台期出现了这种不稳定的情况，就有不管是，就是这种震荡。当前没办法判断是采用的版本出现了某些 bug，还是说已经到了数值极限了。就是到了受到数值的底"
+        },
+        {
+          "line": 7553,
+          "time": "2026-09-01T06:44:54.019Z",
+          "role": "assistant",
+          "topic_prefix": "我现在的判断更明确了：这不像三个量同时撞到随机数值底，更像“有限 ramp 激发出的相干电子振荡”，Berry 极化上再叠加了一部分输出/数值噪声。版本问题仍需 A/B 排除，但优先级已经低于场的带宽 \\(k\\)。\n\n现有控制给了很强的证据：\n\n- \\(10^3、2\\times1"
+        },
+        {
+          "line": 7565,
+          "time": "2026-09-01T09:28:47.075Z",
+          "role": "user",
+          "topic_prefix": "投影导出怎么会影响传播呢，不过确实需要排除一下代码问题，不过这两个例子测出的Nexc不是很小嘛，我也很奇怪，既然没用激发，怎么还有震荡\n"
+        },
+        {
+          "line": 7663,
+          "time": "2026-09-01T09:33:00.495Z",
+          "role": "assistant",
+          "topic_prefix": "你这个质疑是对的：投影后处理本身不可能影响传播。\n\n这里要区分两层：\n\n- `td_projection_excitation.py` 是作业结束后的离线脚本，只读取已保存的 WFC、\\(H/S/A\\)，不会修改传播。\n- 运行时的 `out_td_projection_data"
+        },
+        {
+          "line": 7674,
+          "time": "2026-09-01T09:36:54.730Z",
+          "role": "user",
+          "topic_prefix": "如果我把相对零场基态的投影换成实时本征态的投影，能不能看出相干响应\n"
+        },
+        {
+          "line": 7794,
+          "time": "2026-09-01T09:42:32.221Z",
+          "role": "assistant",
+          "topic_prefix": "能，但关键不只是“把零场参考换成实时本征态”，而是必须保留投影密度矩阵的非对角元。若最后仍然只输出一个 \\(N_\\mathrm{exc}\\)，看到的仍然主要是布居，不是相干。\n\n在每个 \\(k,t\\) 上求实时广义本征问题：\n\n\\[\nH_{\\rm TD}(t)\\Phi(t)=S("
+        },
+        {
+          "line": 7800,
+          "time": "2026-09-01T09:46:29.581Z",
+          "role": "user",
+          "topic_prefix": "非对角元为什么是价带—导带相干 ，等一下，我们做基态投影的时，是不是额外接出了一些导带，我们传播是只传播了占据带的\n"
+        },
+        {
+          "line": 7835,
+          "time": "2026-09-01T09:48:04.503Z",
+          "role": "assistant",
+          "topic_prefix": "对，你抓住了关键点。刚才我把“非对角元”简写成“价带—导带相干”不够严谨：\n\n- \\(\\rho_{vv'}\\)：价带内部；\n- \\(\\rho_{cc'}\\)：导带内部；\n- 只有 \\(\\rho_{vc}\\) 和 \\(\\rho_{cv}\\) 才是价带—导带相干。\n\n例如单个传播占据"
+        },
+        {
+          "line": 7842,
+          "time": "2026-09-01T09:51:02.716Z",
+          "role": "user",
+          "topic_prefix": "那你拓展一下现有离线脚本  看看结果吧\n"
+        },
+        {
+          "line": 8215,
+          "time": "2026-09-01T10:11:17.266Z",
+          "role": "assistant",
+          "topic_prefix": "已经扩展并跑完了。最重要的结果是：小场下的投影“相干”仍处在零场底噪，暂时不能用来解释实时电流/力振荡；\\(10^7\\) V/m 下则能解析出物理合理的低能带间相干。\n\n具体结果：\n\n- 额外求全体 40 条空带后，显式导带人口对原 \\(N_\\mathrm{exc}\\) 的捕获率"
+        },
+        {
+          "line": 8221,
+          "time": "2026-09-01T10:14:10.567Z",
+          "role": "user",
+          "topic_prefix": "下一步可以做哪些验证了\n"
+        },
+        {
+          "line": 8238,
+          "time": "2026-09-01T10:16:28.449Z",
+          "role": "assistant",
+          "topic_prefix": "下一步最有价值的验证，不是继续盲扫步长，而是先证明“投影相干”确实能解释可观测的电流振荡。建议按下面顺序推进。\n\n### 1. 先用现有数据做电流分解闭合验证\n\n在同一参考基底下计算\n\n\\[\nJ(t)=J_{\\mathrm{diag}}(t)+J_{\\mathrm{coh}}(t"
+        },
+        {
+          "line": 8244,
+          "time": "2026-09-01T10:24:42.104Z",
+          "role": "user",
+          "topic_prefix": "主要是十个七次方伏每米的那个那个结果，它确实有激发，但是呢，但是我们好像看不出来。那么有一种可能性就是，它激发的那个量导致的振荡，很小，然后在图像里面反映不出来。你觉得呢？或者说我们把十个七次方伏每米的那些后处理图像我们拉出来再重新瞧一眼。\n"
+        },
+        {
+          "line": 8312,
+          "time": "2026-09-01T10:27:21.817Z",
+          "role": "assistant",
+          "topic_prefix": "你这个判断基本成立。重新看 \\(10^7\\ \\mathrm{V/m}\\) 结果后，结论是：激发在投影中很明确，但它在宏观电流和 Berry 极化中的振荡确实很小，主要可见信号出现在原子分辨受力上。\n\n电流图：\n\n![MoS2 1e7 V/m 电流](E:/agent%20proj"
+        },
+        {
+          "line": 8320,
+          "time": "2026-09-01T10:35:17.433Z",
+          "role": "user",
+          "topic_prefix": "做吧，然后除此之外，并行提交任务来排除代码问题，或者直接合并为一个任务，我看这个结果感觉可能是k选太大了。也可以并行几个减小k的强、弱场的任务，但同时监测Nexc，然后我在想要不要把实时本征态投影也做了，来看看两种方案差异大不大。\n"
+        },
+        {
+          "line": 8437,
+          "time": "2026-09-01T10:42:38.583Z",
+          "role": "user",
+          "topic_prefix": "不。你的弱场必须还是10的3次方负分米。你可以做10的6次方负分米的组合，但是额外的测试。因为我主要想看一下降低K对于这种10的3次方负分米的结果会不会更好。然后就是对于强场来说，这个10的7次方的话，它原先不是0.45左右的吗，它的K。然后现在你可以降到0.4、0.3进行测试。"
+        },
+        {
+          "line": 8511,
+          "time": "2026-09-01T10:48:45.019Z",
+          "role": "user",
+          "topic_prefix": "你十的三次方，浮米米，你再加两组吧，算其实挺快的。然后就是你把这个任务做完之后，你把参数先给我再提交好吧。我不知道你要算多久，就是这个一个台阶，它的时长是不一样的，你知道吗？大概只需要保留一分秒左右或两分秒左右的平台机窗口就行了。然后十的三次方浮米米换算出来的那个1.6，你帮我查"
+        },
+        {
+          "line": 8612,
+          "time": "2026-09-01T10:56:11.277Z",
+          "role": "assistant",
+          "topic_prefix": "已经按你的修正停止了错误扫描：\n\n- 49173–49174、49178–49182：均在 `PENDING`、运行时间为 0 时取消。\n- 仅保留 49172：\\(10^7\\ \\mathrm{V/m},k=0.4575\\) 的 projection-export 关闭 A/B，"
+        },
+        {
+          "line": 8618,
+          "time": "2026-09-01T11:04:41.347Z",
+          "role": "user",
+          "topic_prefix": "对于小场的情况，我们再额外扫一下 C 吧，就是固定 K 等于 1.6，不变。然后扫一下 C 等于10的负四次方和 C 等于10的负五次方的结果。然后就是，你先把那个排除代码的，用于排除代码的错误的例子放到前面提交，就是先看看这个代码，先看看这两个例子先跑出来之后，看看结果。如果结"
+        },
+        {
+          "line": 8680,
+          "time": "2026-09-01T11:07:39.532Z",
+          "role": "assistant",
+          "topic_prefix": "我建议采用“新代码 A/B 门控 → 再提交科学扫描”的方案。当前除旧版导出关闭任务 49172 外，没有继续提交其他任务。\n\n### 一、新导出功能怎么设计\n\n建议新增两个独立开关，都默认关闭：\n\n```text\nout_td_projection_velocity     0"
+        },
+        {
+          "line": 8686,
+          "time": "2026-09-01T11:11:25.715Z",
+          "role": "user",
+          "topic_prefix": "那如果实时导出的H2和S2文件比较小的话，那输出的话也无所谓，那就0.08分秒输出一次了。然后就是，我让你扫描C的时候是控制变量嘛，你怎么给我弄了一个K等于1.6。我是想让你用K等于1.64，637，就是说和之前那个值保持一致，来排除C的那个问题的。你懂吗。\n"
+        },
+        {
+          "line": 9005,
+          "time": "2026-09-01T11:31:11.961Z",
+          "role": "assistant",
+          "topic_prefix": "懂，你说得对。C 扫描必须是严格控制变量：\n\n- 固定 `td_error_k = 1.64637176 fs⁻¹`\n- 仅改变 `C = 10⁻³、10⁻⁴、10⁻⁵`\n- 不能把 `k` 近似成 `1.6`\n\n拟采用的共同参数：\n\n```text\ntd_dt         "
+        },
+        {
+          "line": 9015,
+          "time": "2026-09-01T11:33:16.066Z",
+          "role": "user",
+          "topic_prefix": "我们不是还准备跑10^7V/m的例子吗\n"
+        },
+        {
+          "line": 9058,
+          "time": "2026-09-01T11:40:33.830Z",
+          "role": "assistant",
+          "topic_prefix": "对，`10^7 V/m` 强场组没有取消，是我上一条只列了 C 扫描，漏写了。\n\n正确顺序是：\n\n1. 先用 `10^7 V/m、k=0.4575、c=10⁻³、dt=0.01 fs` 做新代码 export-off/on A/B 门控。\n2. 如果力、电流、Berry 极化一致"
+        },
+        {
+          "line": 9068,
+          "time": "2026-09-01T11:49:03.756Z",
+          "role": "user",
+          "topic_prefix": "你做开关不是为了验证跑的结果对不对吗？那你就用哪个例子短，你用哪个例子跑呗，对不对？十的三次方，胡枚你的那个组只需要几分秒，你用那个组跑，那几组跑，或者找一组来跑，只需要验证同一组的结果是否相同不就OK了。或者说你直接拿一个稍微早一点的版本，就是没有做这些投影啊啥的这些版本，但是"
+        },
+        {
+          "line": 9139,
+          "time": "2026-09-01T11:53:22.093Z",
+          "role": "user",
+          "topic_prefix": "但你能确定active mask的修改正确吗，所以你还是回到stable版本吧，混不混入Berry 输出精度都行\n"
+        },
+        {
+          "line": 9181,
+          "time": "2026-09-01T11:56:05.280Z",
+          "role": "user",
+          "topic_prefix": "我的意思是，你做一个benchmark，不包含当前担忧的改动，然后再跑门控，这样更好排除吧\n"
+        },
+        {
+          "line": 9262,
+          "time": "2026-09-01T12:00:24.287Z",
+          "role": "user",
+          "topic_prefix": "我的意思是稍微更简单一点，就是你直接跑那个，把导出关闭，跑一个例子。然后就是把 Active Mask 给去掉，然后把导出来去掉的那个啥都没有的极简版本，也然后跑一个任务。然后，然后你如果，当然如果什么都没有问题的话，那么这两个任务是一致的。如果是投影有问题，那么它和已经跑完的那"
+        },
+        {
+          "line": 9353,
+          "time": "2026-09-01T12:04:58.732Z",
+          "role": "assistant",
+          "topic_prefix": "已经按你说的极简三角对照提交：\n\n- Job `48786`：已完成，`de6c49f`，Active Mask + 投影导出开启。\n- Job `49188`：新提交，同一个 `de6c49f` 二进制，Active Mask 保留、投影导出关闭。\n- Job `49189`："
+        },
+        {
+          "line": 9364,
+          "time": "2026-09-01T12:08:20.625Z",
+          "role": "user",
+          "topic_prefix": "stable的berry极化打印精度不够，不能拿来比较berry极化，你觉得有必要在stable上额外修改berry极化打印精度来替代当前的stable版本的任务吗"
+        },
+        {
+          "line": 9449,
+          "time": "2026-09-01T12:12:13.398Z",
+          "role": "assistant",
+          "topic_prefix": "有必要，前提是这轮要比较 Berry 极化。当前 stable 的 `d862dd8` 在 [berryphase.cpp](<E:\\agent projects\\codex\\abacus代码检查\\worktrees\\beta7-insulator-integration\\sou"
+        },
+        {
+          "line": 9455,
+          "time": "2026-09-01T12:14:12.515Z",
+          "role": "user",
+          "topic_prefix": "确认"
+        },
+        {
+          "line": 9712,
+          "time": "2026-09-01T12:42:38.701Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 9746,
+          "time": "2026-09-01T12:44:44.165Z",
+          "role": "user",
+          "topic_prefix": "构建任务是编译任务吗\n"
+        },
+        {
+          "line": 9924,
+          "time": "2026-09-01T12:54:38.780Z",
+          "role": "assistant",
+          "topic_prefix": "已继续完成：\n\n- 取消原 stable 任务 49189（尚未启动，无计算消耗）。\n- 基于 `d862dd8 + 971b1eb` 编译 Berry 高精度版本；仅修改 Berry 输出格式，二进制 SHA-256：  \n  `7ae2d436c0017652c8e36425"
+        },
+        {
+          "line": 9933,
+          "time": "2026-09-02T06:15:07.609Z",
+          "role": "user",
+          "topic_prefix": "跑完了，看看结果吧。我估计代码应该没有问题，应该还是那个K设得太大。经过研究吧，反正现在知识库里面也有对电场构造的一些说法。然后我们发现，就是这些物理量的振荡可能跟物理量的这些由相干，由夹带导带相干引起的振荡，可能是电场的一阶响应嘛。不是一阶响应，跟电场的一次密乘正比于电场的一次"
+        },
+        {
+          "line": 9952,
+          "time": "2026-09-02T06:15:58.637Z",
+          "role": "user",
+          "topic_prefix": "跑完了，看看结果吧。我估计代码应该没有问题，应该还是那个K设得太大。经过研究吧，反正现在知识库里面也有对电场构造的一些说法。然后我们发现，就是这些物理量的振荡可能跟物理量的这些由相干，由夹带导带相干引起的振荡，可能是电场的一阶响应嘛。不是一阶响应，跟电场的一次密乘正比于电场的一次"
+        },
+        {
+          "line": 10433,
+          "time": "2026-09-02T06:40:29.172Z",
+          "role": "assistant",
+          "topic_prefix": "刚完成的两组门控任务均正常结束：\n\n| 任务 | 设置 | 用时 |\n|---|---|---:|\n| 49188 | de6 Active Mask，关闭投影导出 | 9分38秒 |\n| 49191 | stable，仅提高 Berry 输出精度 | 8分26秒 |\n| 487"
+        },
+        {
+          "line": 10444,
+          "time": "2026-09-02T06:44:02.038Z",
+          "role": "user",
+          "topic_prefix": "哦，原来还没有提交不同K的任务呀。其实有一个小问题就是，你说电流与有限差分的DP除DT的B和诊断不理想。那你有没有对DP先做一次滤波再去做有限差分呢？因为现在的DP看上去它的曲线比较陡，所以你做这种曲线的话可能看不太出来，或者说你对电流积分了，看看电流的积分结果与P是否一致。我不"
+        },
+        {
+          "line": 10670,
+          "time": "2026-09-02T06:53:50.795Z",
+          "role": "assistant",
+          "topic_prefix": "对，不同 \\(k\\) 的任务还没有提交。先把这个问题重新检查是对的——原先的 \\(0.217\\) 相关系数确实具有误导性。\n\n相关系数衡量的是曲线形状是否同步，线性尺度和常数偏置并不影响它。因此之前的 \\(0.217\\) 表示：在最后约 \\(0.8\\) fs 的平台窗口内，未经滤"
+        },
+        {
+          "line": 10676,
+          "time": "2026-09-02T06:55:36.997Z",
+          "role": "user",
+          "topic_prefix": "呃，这百分之五的浮值差异，我也觉得应该是精确单位的约定。呃，你可以帮我检查一下代码吗？\n"
+        },
+        {
+          "line": 10765,
+          "time": "2026-09-02T07:01:15.351Z",
+          "role": "user",
+          "topic_prefix": "这个差异好像不随\\\\(dt^2\\\\) 收敛  \n"
+        },
+        {
+          "line": 10808,
+          "time": "2026-09-02T07:04:27.177Z",
+          "role": "assistant",
+          "topic_prefix": "检查结果：这约 5% 的差异基本不能解释为“精确单位约定”，而且你说得对——它不随 \\(dt^2\\) 收敛到零。\n\n- MoS₂ 的 \\(dt^2\\) 外推结果：\n  - \\(J/(dP/dt)\\to 0.95115\\)\n  - \\(\\int Jdt/\\Delta P\\to 0."
+        },
+        {
+          "line": 10825,
+          "time": "2026-09-02T07:07:44.816Z",
+          "role": "user",
+          "topic_prefix": "你下一步先提交小场扫k的任务吧，来看看我的判断和推导是不是正确的，扫k=0.4575  0.5 0.6 0.7 0.8等，用本机的wsl跑。\n"
+        },
+        {
+          "line": 11146,
+          "time": "2026-09-02T07:19:57.795Z",
+          "role": "user",
+          "topic_prefix": "你本机WSL用的abacus是什么版本  \n"
+        },
+        {
+          "line": 11152,
+          "time": "2026-09-02T07:20:22.674Z",
+          "role": "assistant",
+          "topic_prefix": "本机 WSL 用的是：\n\n- ABACUS：`v3.11.0-beta7`\n- 可执行文件：`/home/zya/opt/abacus-patched/beta7-current1-midpoint-observable-71b6606-20260804/bin/abacus_b"
+        },
+        {
+          "line": 11163,
+          "time": "2026-09-02T07:25:14.722Z",
+          "role": "user",
+          "topic_prefix": "这个版本修了啥，你重新拉取新版本到wsl里得了\n"
+        },
+        {
+          "line": 11268,
+          "time": "2026-09-02T07:34:35.306Z",
+          "role": "user",
+          "topic_prefix": "给你12核的使用权\n"
+        },
+        {
+          "line": 11342,
+          "time": "2026-09-02T07:41:32.639Z",
+          "role": "assistant",
+          "topic_prefix": "已经重新拉取、编译并切换到新版本：\n\n- 源码 commit：`de6c49fe1fde02409c638f8415f19f41120f4a7f`\n- WSL 源码：`/home/zya/src/abacus-periodic-current-debug-lineage`\n- 新"
+        },
+        {
+          "line": 11348,
+          "time": "2026-09-02T07:56:02.582Z",
+          "role": "user",
+          "topic_prefix": "跑几个任务了\n"
+        },
+        {
+          "line": 11413,
+          "time": "2026-09-02T08:00:37.183Z",
+          "role": "assistant",
+          "topic_prefix": "共 5 个任务。目前：\n\n- 已完成：0 个\n- 正在运行：`k=0.4575`，已到约第 `968/992` 个电子步，接近完成\n- 排队等待：`k=0.5、0.6、0.7、0.8`，共 4 个\n\n队列和 ABACUS 进程都正常，没有发现失败。"
+        },
+        {
+          "line": 11419,
+          "time": "2026-09-02T09:00:45.659Z",
+          "role": "user",
+          "topic_prefix": "跑了几个了，看看结果怕\n"
+        },
+        {
+          "line": 11545,
+          "time": "2026-09-02T09:06:40.468Z",
+          "role": "assistant",
+          "topic_prefix": "目前 5 组里已有 4 组成功完成：\n\n- `k=0.4575、0.5、0.6、0.7`：均 `exit=0`\n- `k=0.8`：正在运行，刚开始不久\n\n前四组在后段 `t≥7.92 fs` 的统计如下：\n\n| k (fs⁻¹) | \\(J_z\\) 峰峰值 | Mo 的 \\(F"
+        },
+        {
+          "line": 11551,
+          "time": "2026-09-02T09:07:21.906Z",
+          "role": "user",
+          "topic_prefix": "给我看看实时曲线图\n"
+        },
+        {
+          "line": 11630,
+          "time": "2026-09-02T09:10:55.049Z",
+          "role": "assistant",
+          "topic_prefix": "目前图中包含已完成的 `k=0.4575、0.5、0.6、0.7 fs⁻¹` 四组；`k=0.8` 尚在运行。\n\n实时力：\n\n![实时力](E:/agent%20projects/codex/abacus代码检查/results/mos2_e1e3_k_sweep_wsl_202"
+        },
+        {
+          "line": 11637,
+          "time": "2026-09-02T09:11:10.607Z",
+          "role": "user",
+          "topic_prefix": "这不对吧，你是不是输入错了\n"
+        },
+        {
+          "line": 11706,
+          "time": "2026-09-02T09:14:53.840Z",
+          "role": "assistant",
+          "topic_prefix": "你判断得对，刚才的图确实不对，但**不是 INPUT 错了，是我画错了分量**。\n\nABACUS 的方向编号是 1-based：\n\n- `td_vext_dire 2`：\\(y\\) 方向电场\n- `gdir 2`：第二晶格矢方向\n- 我刚才误按 0-based 读取了第 3 列，"
+        },
+        {
+          "line": 11712,
+          "time": "2026-09-02T09:20:26.315Z",
+          "role": "user",
+          "topic_prefix": "但我看S的F\\_y是有震荡的，而且不同k的震荡在平台期还有重合的趋势，反而Mo还算平滑，是接触到了数值底噪了还是什么原因，而且原先的这组`k=0.4575`  看起来算比较保守了，这组采用的c是多少\n"
+        },
+        {
+          "line": 11789,
+          "time": "2026-09-02T09:24:25.928Z",
+          "role": "assistant",
+          "topic_prefix": "你观察得对。S 的振荡存在，但它不是普通的“整体数值底噪”。\n\n两颗 S 的振荡几乎严格反相：\n\n\\[\nF_{S,\\mathrm{mean}}=\\frac{F_{S1}+F_{S2}}2\n\\]\n\n取平均后，振荡从单原子的 \\(2.1\\sim3.4\\times10^{-9}\\ \\m"
+        },
+        {
+          "line": 11795,
+          "time": "2026-09-02T09:26:27.075Z",
+          "role": "user",
+          "topic_prefix": "历史严格慢场的结果拉出来看看\n"
+        },
+        {
+          "line": 11841,
+          "time": "2026-09-02T09:28:56.817Z",
+          "role": "assistant",
+          "topic_prefix": "历史严格慢场参数为：\n\n\\[\nE=10^7\\ \\mathrm{V/m},\\quad k=0.4575\\ \\mathrm{fs}^{-1},\\quad\nc=5.64267\\times10^{-7},\\quad t_0=7.5236\\ \\mathrm{fs}.\n\\]\n\n实时力，下面一"
+        },
+        {
+          "line": 11847,
+          "time": "2026-09-02T09:32:21.963Z",
+          "role": "user",
+          "topic_prefix": "你缩放了吗，跟现在的小场比实时力线形\n"
+        },
+        {
+          "line": 11884,
+          "time": "2026-09-02T09:34:41.399Z",
+          "role": "assistant",
+          "topic_prefix": "上一张历史实时力是原始值，没有缩放。这张比较图中我做了两步：\n\n1. 将历史 \\(10^7\\ \\mathrm{V/m}\\) 的 \\(\\Delta F_y\\) 乘 \\(10^{-4}\\)，换算到当前 \\(10^3\\ \\mathrm{V/m}\\)。\n2. 使用各自的 \\(t_0\\) "
+        },
+        {
+          "line": 11890,
+          "time": "2026-09-02T09:37:18.855Z",
+          "role": "user",
+          "topic_prefix": "这几组例子的步长都是0.01fs吗，现在看起来，一部分证据指向这是物理的，一部分指向这是非物理的，因为不同的k都有这个震荡，且振幅相位还几乎一致\n"
+        },
+        {
+          "line": 11930,
+          "time": "2026-09-02T09:39:39.531Z",
+          "role": "assistant",
+          "topic_prefix": "是的，刚核对过：\n\n- 当前 \\(k=0.4575,0.5,0.6,0.7,0.8\\) 五组：全部 `td_dt=0.01 fs`\n- 历史严格慢场：也是 `td_dt=0.01 fs`\n- 全部 `estep_per_md=16`，所以力实际每 \\(0.16\\) fs 记录一次"
+        },
+        {
+          "line": 11936,
+          "time": "2026-09-02T09:41:18.944Z",
+          "role": "user",
+          "topic_prefix": "我们需要benchmark，我们有没有可靠的极化率和born有效电荷的外推结果\n"
+        },
+        {
+          "line": 12051,
+          "time": "2026-09-02T09:47:19.162Z",
+          "role": "user",
+          "topic_prefix": "没用dfpt的结果\n"
+        },
+        {
+          "line": 12056,
+          "time": "2026-09-02T09:47:55.405Z",
+          "role": "assistant",
+          "topic_prefix": "明白，不把 DFPT 当参照。我们有一套可用的“RT-TDDFT 内部数值 benchmark”，来自 MoS₂ stable-chain 的固定连续电场、四步长结果：\n\n- \\(dt=0.20,0.10,0.05,0.025\\ \\mathrm{fs}\\)\n- 所有标量都表现出非"
+        },
+        {
+          "line": 12062,
+          "time": "2026-09-02T09:50:06.381Z",
+          "role": "user",
+          "topic_prefix": "不是不使用dfpt,是我们压根没这个的结果，然后就是不同步长的结果S的实时力有震荡吗\n"
+        },
+        {
+          "line": 12083,
+          "time": "2026-09-02T09:51:34.317Z",
+          "role": "assistant",
+          "topic_prefix": "对，当前没有 DFPT 结果可用作独立参照；只有 RT-TDDFT 内部的步长外推结果。\n\n而且检查原始轨迹后确认：不同步长下，S 的实时力确实有震荡，尤其是 \\(dt=0.025\\) 和 \\(0.05\\ \\mathrm{fs}\\)。\n\n在平台末段 \\(14\\!-\\!15\\ \\m"
+        },
+        {
+          "line": 12089,
+          "time": "2026-09-02T09:53:40.867Z",
+          "role": "user",
+          "topic_prefix": "这个电场和k用的多少，\n"
+        },
+        {
+          "line": 12106,
+          "time": "2026-09-02T09:54:28.875Z",
+          "role": "assistant",
+          "topic_prefix": "这组出现 S 实时力震荡、并用于步长外推的 MoS₂ 算例采用：\n\n\\[\nE_{\\max}=0.001\\ \\mathrm{V/\\AA}=10^7\\ \\mathrm{V/m},\n\\]\n\n\\[\nk=0.4575\\ \\mathrm{fs^{-1}},\\qquad t_0=7.5236\\"
+        },
+        {
+          "line": 12114,
+          "time": "2026-09-02T09:56:55.909Z",
+          "role": "user",
+          "topic_prefix": "如何看待这种，步长变大后，震荡反而可能没那么明显的现象\n"
+        },
+        {
+          "line": 12120,
+          "time": "2026-09-02T09:57:37.639Z",
+          "role": "assistant",
+          "topic_prefix": "这种现象并不反常，但绝不能解释成“大步长更准确”。更准确的理解是：\n\n> 步长变大后，某个振荡通道可能被离散传播抑制、移相或抵消了，同时静态响应却产生了更大的系统误差。\n\n在这组 MoS₂ 数据里，这一点非常典型。\n\n### 1. 平滑程度和准确度不是同一件事\n\n平台 Born "
+        },
+        {
+          "line": 12126,
+          "time": "2026-09-02T10:00:02.330Z",
+          "role": "user",
+          "topic_prefix": "那给这几组做一下反对称，看看不同步长的震荡\n"
+        },
+        {
+          "line": 12174,
+          "time": "2026-09-02T10:02:59.791Z",
+          "role": "assistant",
+          "topic_prefix": "反对称力已经画出来：\n\n![MoS2 不同步长下的 S 反对称力](E:/agent%20projects/codex/abacus代码检查/results/mos2_stable_dt_results/s_antisymmetric_force_dt_comparison.pn"
+        },
+        {
+          "line": 12185,
+          "time": "2026-09-02T10:07:36.491Z",
+          "role": "user",
+          "topic_prefix": "你把0.01gfs的结果也放进去一块分析\n"
+        },
+        {
+          "line": 12266,
+          "time": "2026-09-02T10:10:55.481Z",
+          "role": "assistant",
+          "topic_prefix": "已把 \\(dt=0.01\\ \\mathrm{fs}\\) 加入同一张反对称力图：\n\n![S 原子反对称实时力](<E:/agent projects/codex/abacus代码检查/results/mos2_stable_dt_results/s_antisymmetric_fo"
+        },
+        {
+          "line": 12272,
+          "time": "2026-09-02T10:30:36.360Z",
+          "role": "user",
+          "topic_prefix": "你把输入文件整理一份，我准备发给师兄让他研究一下了，不用发版本，发输入文件就行\n"
+        },
+        {
+          "line": 12327,
+          "time": "2026-09-02T10:32:51.147Z",
+          "role": "assistant",
+          "topic_prefix": "已整理好，只包含输入文件，不含源码、版本、二进制、提交脚本和计算输出。\n\n压缩包：\n\n[mos2_s_antisymmetric_dt_inputs_20260902.zip](<E:/agent projects/codex/abacus代码检查/submissions/mos"
+        },
+        {
+          "line": 12333,
+          "time": "2026-09-02T10:35:47.788Z",
+          "role": "user",
+          "topic_prefix": "把md\\_dump也打包进去\n"
+        },
+        {
+          "line": 12352,
+          "time": "2026-09-02T10:36:21.400Z",
+          "role": "assistant",
+          "topic_prefix": "已重新打包，每个步长目录现在都包含：\n\n- `INPUT`\n- `KPT`\n- `STRU`\n- `MD_dump`\n\n压缩包已更新：\n\n[mos2_s_antisymmetric_dt_inputs_20260902.zip](<E:/agent projects/codex/"
+        }
+      ]
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a04816-a786-77a0-b389-ee13fc2327df.json",
+      "sha256": "bfe4cd081de803b7a1a42c1d4553eaf50e9eff65ddd03bbfd3c7ae5feaecd2a9",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a04816-a786-77a0-b389-ee13fc2327df",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\28\\rollout-2026-08-28T19-17-19-01a04816-a786-77a0-b389-ee13fc2327df.jsonl",
+        "ended_at": "2026-08-31T15:24:30+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "disposition": "covered-clear-after-push-verification",
+      "incremental_message_index": []
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a055cd-8725-7593-abbe-0a58a19d5790.json",
+      "sha256": "afe04046cbe66311a917af17b7ddf7ec3907bd4208b2be6cafae8fab157403c7",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a055cd-8725-7593-abbe-0a58a19d5790",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T14-26-23-01a055cd-8725-7593-abbe-0a58a19d5790_01a0567f-613c-7053-8169-474fd3ae5911.jsonl",
+        "ended_at": "2026-08-31T21:45:43+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": [
+        {
+          "line": 5,
+          "time": "2026-08-31T06:26:54.007Z",
+          "role": "user",
+          "topic_prefix": "berry phase的计算是监测某一个方向，然后在与这个方向垂直方向上再同时选好几条的那个k链，然后再平均。这种做法是不是？怎么说，这种做法就是它在稳定性上肯定跟电流要好一点，对吧。"
+        },
+        {
+          "line": 10,
+          "time": "2026-08-31T06:29:06.358Z",
+          "role": "assistant",
+          "topic_prefix": "是的，计算某一方向的Berry极化时：\n\n1. 沿对应倒格矢方向构造闭合k链；\n2. 在垂直方向选择多个横向k点；\n3. 每个横向k点对应一条平行k链；\n4. 分别计算每条链的Berry phase；\n5. 按k点权重平均，得到该方向的宏观极化。\n\n但“Berry极化肯定比电流稳"
+        },
+        {
+          "line": 16,
+          "time": "2026-08-31T06:40:44.798Z",
+          "role": "user",
+          "topic_prefix": "帮我从个人仓库拉取一个比较新的版本，这个版本，是继stable版本之后，但修了如何选取占据轨道逻辑的版本，不包含电子激发计算的版本\n"
+        },
+        {
+          "line": 96,
+          "time": "2026-08-31T06:50:41.741Z",
+          "role": "user",
+          "topic_prefix": "这个版本不需要投影\n"
+        },
+        {
+          "line": 341,
+          "time": "2026-08-31T07:10:15.888Z",
+          "role": "assistant",
+          "topic_prefix": "::inbox-item{title=\"无投影 active-mask 版本已就绪\" summary=\"本地提交 5e619d3a76041ad3fd6bcfc5b32150ca41f07843 专项测试 2/2 通过且工作树干净；未推送；治理检查仍有全局依赖净增 3 项\"}"
+        },
+        {
+          "line": 347,
+          "time": "2026-08-31T07:14:01.059Z",
+          "role": "user",
+          "topic_prefix": "怎么停下了\n"
+        },
+        {
+          "line": 352,
+          "time": "2026-08-31T07:14:18.772Z",
+          "role": "assistant",
+          "topic_prefix": "不是阻塞，是我误把“本地版本准备完成”当成了终点，交代得太简略了。\n\n当前状态：\n\n- 已得到你要的版本：保留占据轨道 exact active-mask 修复，完全移除投影和电子激发计算。\n- 工作树：`E:\\agent projects\\codex\\abacus代码检查\\wo"
+        },
+        {
+          "line": 358,
+          "time": "2026-08-31T07:18:56.888Z",
+          "role": "user",
+          "topic_prefix": "本地的帮我打包，然后也推送\n"
+        },
+        {
+          "line": 421,
+          "time": "2026-08-31T07:23:15.331Z",
+          "role": "assistant",
+          "topic_prefix": "已完成打包和推送。\n\n- 分支：[review/td-active-mask-no-projection-20260831](https://github.com/memii-x/abacus-periodic-current-debug-lineage/tree/review/"
+        },
+        {
+          "line": 427,
+          "time": "2026-08-31T08:14:03.215Z",
+          "role": "user",
+          "topic_prefix": "帮我根据最近的审计和pending delta 写一份近10天的进展，用于写一个简短的周报汇报\n"
+        },
+        {
+          "line": 488,
+          "time": "2026-08-31T08:18:46.490Z",
+          "role": "assistant",
+          "topic_prefix": "下面这版适合直接放进简短周报。三份尚未合并的 pending delta，我都按“新增进展/待闭合”表述，没有写成中央账本的既定结论。\n\n:::writing{variant=\"document\" id=\"48317\"}\n近10天工作进展（8月22日—8月31日）\n\n本阶段主要围"
+        },
+        {
+          "line": 494,
+          "time": "2026-08-31T08:26:03.704Z",
+          "role": "user",
+          "topic_prefix": "<external_codex_apps_writing_block_edits>The user manually edited these writing blocks. Treat the following snapshots as the current version"
+        },
+        {
+          "line": 495,
+          "time": "2026-08-31T08:26:03.980Z",
+          "role": "user",
+          "topic_prefix": "下面是老师期望做的测试，不过在测试前要先写个完整的计划给老师看再测试：“\n\n1. 给定一个系统，做缓慢变化电场的演化，计算P(t)和J(t), 验证 J=dP/dt。可以做几个台阶；2. 通过静电场计算Born effective charge Z= dF/dE 和 \\chi=d"
+        },
+        {
+          "line": 515,
+          "time": "2026-08-31T08:27:58.828Z",
+          "role": "assistant",
+          "topic_prefix": "是的，给老师汇报时不需要展开版本、哈希和具体作业编号。重点应放在：研究问题是什么、目前看到了什么、下一步准备怎么做。下面这版更适合作为简短周报。\n\n:::writing{variant=\"document\" id=\"62104\"}\n近十天工作进展及下一步计划\n\n近十天主要进行了实"
+        },
+        {
+          "line": 521,
+          "time": "2026-08-31T09:27:37.687Z",
+          "role": "user",
+          "topic_prefix": "<external_codex_apps_writing_block_edits_part_1_of_3>User-edited writing block snapshots [codex_apps_writing_block_edits] part 1 of 3:\nThe u"
+        },
+        {
+          "line": 522,
+          "time": "2026-08-31T09:27:37.693Z",
+          "role": "user",
+          "topic_prefix": "<external_codex_apps_writing_block_edits_part_2_of_3>User-edited writing block snapshots [codex_apps_writing_block_edits] part 2 of 3:\n极化也有一"
+        },
+        {
+          "line": 523,
+          "time": "2026-08-31T09:27:37.698Z",
+          "role": "user",
+          "topic_prefix": "<external_codex_apps_writing_block_edits_part_3_of_3>User-edited writing block snapshots [codex_apps_writing_block_edits] part 3 of 3:\n加较弱的静"
+        },
+        {
+          "line": 524,
+          "time": "2026-08-31T09:27:37.943Z",
+          "role": "user",
+          "topic_prefix": "我修改了一部分“近十天工作进展及下一步计划\n\n近十天主要进行了实时电场计算的前期验证和测试方案准备。\n\n当前，电流和极化随时间的变化，两者的整体变化趋势基本一致，但目前定量上仍有约 5% 的差异，这个差异不随减小时间步长或加密k点而改善，需要进一步检查。\n\n测试了材料在较弱电场下"
+        },
+        {
+          "line": 561,
+          "time": "2026-08-31T09:31:12.219Z",
+          "role": "assistant",
+          "topic_prefix": "你提出的方向可以纳入计划：**用少量有代表性的精细计算校准误差，减少整组重复计算。**但需要先验证“误差规律能否复用”，不能直接假设所有结果都能乘同一个因子。\n\n### 1. 括号里那句话具体来自哪里？\n\n来自 **HfO₂ 的电场起始尾部截断测试**，我之前写成“电场变化已经足"
+        },
+        {
+          "line": 567,
+          "time": "2026-08-31T09:34:24.702Z",
+          "role": "user",
+          "topic_prefix": "<external_codex_apps_writing_block_edits>The user manually edited these writing blocks. Treat the following snapshots as the current version"
+        },
+        {
+          "line": 568,
+          "time": "2026-08-31T09:34:24.936Z",
+          "role": "user",
+          "topic_prefix": "目前基本上认为，在某一个，在小于某个步长的区间内，这些步长的结果是满足这些二阶外推的。所以你说的同一批计算改变时间步后结果仍明显变化，这是正常的。就是说明是时间步误差的影响。然后如果我们只做这些玻零和定和计算和几哈利计算，我们是需要来做两种步长的结果来外推，来消除这种系统性的误差"
+        },
+        {
+          "line": 573,
+          "time": "2026-08-31T09:34:59.134Z",
+          "role": "assistant",
+          "topic_prefix": "明白：在已确认适用的小步长范围内，步长差异属于预期的系统误差，Born 有效电荷和极化率采用两步长外推处理；周报不再把这一点作为新问题或新方法强调。\n\n:::writing{variant=\"document\" id=\"62104\"}\n近十天工作进展及下一步计划\n\n近十天主要继续"
+        },
+        {
+          "line": 579,
+          "time": "2026-08-31T09:37:44.575Z",
+          "role": "user",
+          "topic_prefix": "然后，然后我们多写一点吧。就比如说，正在尝试建立较为可靠的电场参数K的选择的选择的可靠准则吧，或者标准。然后就是实现了电子激发数投影的代码，但是正在验证这个电子激发是否，电子数激发是否正确吧。然后说在极弱电场下，在极弱电场下，这些电子激发难以区分。然后在大电场下的激发也很小，但不"
+        },
+        {
+          "line": 582,
+          "time": "2026-08-31T09:38:10.310Z",
+          "role": "assistant",
+          "topic_prefix": ":::writing{variant=\"document\" id=\"62104\"}\n近十天工作进展及下一步计划\n\n近十天主要围绕电场参数选择和计算结果的可靠性开展测试，希望在控制电子激发的同时，用更短的物理演化时间计算 Born 有效电荷和极化率。\n\n目前正在尝试建立较可靠的电场"
+        },
+        {
+          "line": 590,
+          "time": "2026-08-31T15:26:02.800Z",
+          "role": "user",
+          "topic_prefix": "<external_codex_apps_writing_block_edits>The user manually edited these writing blocks. Treat the following snapshots as the current version"
+        },
+        {
+          "line": 591,
+          "time": "2026-08-31T15:26:03.037Z",
+          "role": "user",
+          "topic_prefix": "你能看到gpt账号下的rt-tddft项目吗\n"
+        },
+        {
+          "line": 602,
+          "time": "2026-08-31T15:26:17.454Z",
+          "role": "assistant",
+          "topic_prefix": "能看到。当前账号的 ChatGPT 项目列表中确实有 **「rt-tddft」**。\n\n目前我只核对了项目列表，还没有读取其中的对话或文件。"
+        },
+        {
+          "line": 610,
+          "time": "2026-08-31T15:27:17.096Z",
+          "role": "user",
+          "topic_prefix": "你能直接读取对话内容吗\n"
+        },
+        {
+          "line": 629,
+          "time": "2026-08-31T15:27:42.993Z",
+          "role": "assistant",
+          "topic_prefix": "可以，刚刚已成功读取「rt-tddft」项目中 **《DFPT与有效电荷计算》** 的对话正文，包括你的提问和 GPT 的回答，不只是标题。\n\n例如读到了你关于“预测器除了减少 SCF，能否减小大步长时间离散误差”的讨论。\n\n长对话可以分页继续读取；但正文可读不代表其中引用的附件"
+        },
+        {
+          "line": 635,
+          "time": "2026-08-31T15:35:20.336Z",
+          "role": "user",
+          "topic_prefix": "\n# Files mentioned by the user:\n\n## codex-clipboard-f9986377-2cc1-4f8b-8093-108878d742df.png: C:/Users/15425/AppData/Local/Temp/codex-clipbo"
+        },
+        {
+          "line": 692,
+          "time": "2026-08-31T15:37:35.206Z",
+          "role": "user",
+          "topic_prefix": "[https://chatgpt.com/share/6a959f92-2430-83ea-8987-ba5dbcc74f44](https://chatgpt.com/share/6a959f92-2430-83ea-8987-ba5dbcc74f44)，rt-TDDFT Lö"
+        },
+        {
+          "line": 889,
+          "time": "2026-08-31T16:08:17.925Z",
+          "role": "user",
+          "topic_prefix": "<external_codex_apps_writing_block_edits>The user manually edited these writing blocks. Treat the following snapshots as the current version"
+        },
+        {
+          "line": 890,
+          "time": "2026-08-31T16:08:18.156Z",
+          "role": "user",
+          "topic_prefix": "[https://chatgpt.com/share/6a95a69e-f9d0-83ea-aff8-d59179b79d4b](https://chatgpt.com/share/6a95a69e-f9d0-83ea-aff8-d59179b79d4b)\n[https://ch"
+        },
+        {
+          "line": 955,
+          "time": "2026-08-31T16:13:32.478Z",
+          "role": "assistant",
+          "topic_prefix": "已完成，四个分享对话都已本地归档，切换账号不影响后续使用。\n\n整理成了 [项目共享知识库](<E:/agent projects/codex/abacus代码检查/studies/rt-tddft-dialogue-knowledge/README.md>)，覆盖研究问题、解答、"
+        },
+        {
+          "line": 961,
+          "time": "2026-08-31T16:16:33.167Z",
+          "role": "user",
+          "topic_prefix": "ChatGPT 云端项目文件区  是什么\n"
+        },
+        {
+          "line": 985,
+          "time": "2026-08-31T16:17:24.212Z",
+          "role": "assistant",
+          "topic_prefix": "我指的是：**你在 ChatGPT 的 `rt-tddft` 项目里上传、作为项目参考资料的文件**。“云端项目文件区”只是我刚才的描述，不是一个专门的功能名称。\n\n它和现在整理的位置不同：\n\n- **这次保存的位置**：你电脑上的 ABACUS 项目目录，供这个本地项目的后续任"
+        },
+        {
+          "line": 991,
+          "time": "2026-08-31T16:19:33.450Z",
+          "role": "user",
+          "topic_prefix": "知识库位置在哪，我来添加\n"
+        },
+        {
+          "line": 994,
+          "time": "2026-08-31T16:19:41.444Z",
+          "role": "assistant",
+          "topic_prefix": "知识库目录：\n\n```text\nE:\\agent projects\\codex\\abacus代码检查\\studies\\rt-tddft-dialogue-knowledge\n```\n\n建议添加以下文件到 ChatGPT 项目：\n\n- `README.md`：总览和阅读入口\n- `"
+        }
+      ]
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a057c0-814b-7131-850c-89db98603ad5.json",
+      "sha256": "07e10250a57499e4d9e083a0c3c92902b83d5f4becb8460befbd5308fbdc308b",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a057c0-814b-7131-850c-89db98603ad5",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T20-17-08-01a057c0-814b-7131-850c-89db98603ad5.jsonl",
+        "ended_at": "2026-08-31T20:17:16+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": []
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a057c6-b197-7db3-822d-1ccef5dab545.json",
+      "sha256": "72ed766304ffa0d9c9814972a3e8f03ec5158c9367a6e1de20a4cab32baa6b96",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a057c6-b197-7db3-822d-1ccef5dab545",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T20-23-54-01a057c6-b197-7db3-822d-1ccef5dab545.jsonl",
+        "ended_at": "2026-08-31T20:25:57+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": []
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a057c8-c22c-7e50-8ab0-7cd7e11799a9.json",
+      "sha256": "0bcaf72b2d32b8294ff37c2ad467f9706c3f832689f6aa5c62f6e70ac721342f",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a057c8-c22c-7e50-8ab0-7cd7e11799a9",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T23-46-35-01a057c8-c22c-7e50-8ab0-7cd7e11799a9_01a05880-4063-7092-a0fc-89fa065a10e1.jsonl",
+        "ended_at": "2026-09-02T23:07:19+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": [
+        {
+          "line": 7,
+          "time": "2026-08-31T15:46:48.654Z",
+          "role": "user",
+          "topic_prefix": "这里确实需要一个需要讨论一个问题啊，就是我们中点的 A，是选择直接用端点平均的好，还是选择用中点时刻的 A 好，还是说用你说的这种积分的方式找到这个区间的 A 的平均值好。然后就是这个 connection 项。你说的单独装配的一个是传播生成矩阵，但基态投影等不能直接拿生成矩阵当"
+        },
+        {
+          "line": 30,
+          "time": "2026-08-31T15:49:23.423Z",
+          "role": "assistant",
+          "topic_prefix": "这里要把两个问题拆开。**第一，三种 A 都有明确含义，不能只凭“哪个更精确”决定传播方案；第二，初始零场基态的生成矩阵与物理 Hamiltonian 确实相同，所以用它做基态参考没有矛盾。**我之前没有把这个特殊情况说清楚。\n\n**先区分三种 A。**\n\n令 $h=t_{n+1"
+        },
+        {
+          "line": 43,
+          "time": "2026-08-31T15:56:20.733Z",
+          "role": "user",
+          "topic_prefix": "当前代码的Hk是包含connection的吧，它是从什么时候包含的，从构建HR的时候还是后来加进去的，我想看到td的hybird gauge 的调用链\n"
+        },
+        {
+          "line": 84,
+          "time": "2026-08-31T16:02:03.578Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 383,
+          "time": "2026-08-31T16:15:05.685Z",
+          "role": "assistant",
+          "topic_prefix": "继续审计后的结论是：\n\n**在 `td_stype = 2` 的当前路径中，最终的 `hsk->hk` 确实包含 connection 关联项。**  \n但它的语义不是纯物理 Hamiltonian，而是 sHG 的传播生成矩阵：\n\n\\[\n\\mathcal H_R\n=\nH_R^{"
+        },
+        {
+          "line": 396,
+          "time": "2026-08-31T16:38:57.788Z",
+          "role": "user",
+          "topic_prefix": "也就是说在构建HR阶段，就已经加入了connection / \\\\(E\\\\) 项。但还是回到单独装配 connection，有什么实际好处 ，其他物理量的计算有直接的公式推导，不直接需要H,然后就是你说的，不同部分采用合适的时间近似 ，“外场驱动的 connection 则直接使"
+        },
+        {
+          "line": 407,
+          "time": "2026-08-31T16:39:39.680Z",
+          "role": "user",
+          "topic_prefix": "然后就是你在讲调用链的时候，请把函数作用和变量含义给讲清楚\n"
+        },
+        {
+          "line": 421,
+          "time": "2026-08-31T16:41:52.800Z",
+          "role": "assistant",
+          "topic_prefix": "明白，后面我会把**函数作用、变量含义、时间层**一起说明，而不是只列函数名。\n\n先修正我前面的建议：**单独装配 connection 是代码组织方式；用严格中点还是端点平均，是时间离散方案。两者可以独立选择。**目前没有证据支持为了拆分 connection，就同时改用严格中"
+        },
+        {
+          "line": 431,
+          "time": "2026-09-01T03:47:34.326Z",
+          "role": "user",
+          "topic_prefix": "如果单纯地只看某一项的终点平均方法，那么选择终点量去平均的话，而不是选择端点平均，那是不是直接用终点量的方式的误差会更小一点呢？但是因为哈密顿量不能找到一个精确的终点量，所以如果要是全部所有量全匹配的话，端点平均是最好做的。但是端点平均的那个哈密顿量终点也是有误差的，反正就是感觉"
+        },
+        {
+          "line": 446,
+          "time": "2026-09-01T03:49:45.505Z",
+          "role": "assistant",
+          "topic_prefix": "我先把术语固定下来：下面把“直接取中点量”记为 \\(X(t_m)\\)，把“端点平均”记为\n\n\\[\n\\bar X=\\frac{X(t_n)+X(t_{n+1})}{2},\n\\]\n\n把只使用右端点 \\(X(t_{n+1})\\) 称为“右端点法”。如果你刚才说的“终点量”其实指中点量，"
+        },
+        {
+          "line": 452,
+          "time": "2026-09-01T04:01:08.672Z",
+          "role": "user",
+          "topic_prefix": "Löwdin 修正  是在自洽迭代中加入的，我在想，我们用的是同一个传播器迭代，理论上，如果密度完全收敛，其他条件相同，加入Löwdin 修正与否得到的波函数结果是不是应该一样呢\n"
+        },
+        {
+          "line": 479,
+          "time": "2026-09-01T04:03:08.212Z",
+          "role": "assistant",
+          "topic_prefix": "不一定。**只有当离散传播器已经严格保持终点的 \\(S\\)-正交关系时，加入与不加入 Löwdin 才应得到相同结果。密度自洽完全收敛，本身不能保证这一点。**\n\n设一次传播得到未经修正的波函数\n\n\\[\nC_{\\rm raw}=U[\\rho]C_n,\n\\]\n\n终点交叠矩阵为 \\("
+        },
+        {
+          "line": 485,
+          "time": "2026-09-01T04:09:49.382Z",
+          "role": "user",
+          "topic_prefix": "你说的关于 Grime矩阵的矩阵原的误差变化，之前的某一个版本，就是我个人的 GitHub 仓库里面，之前某一个版本是有，之前的某些版本是有这些测试的。所以如果之后想测也可以直接复用吧。然后我就是想问，对于我们当前这种决元体来说，我们现在的路径修正，就正交化修正，从物理量的结果来"
+        },
+        {
+          "line": 493,
+          "time": "2026-09-01T04:10:30.709Z",
+          "role": "assistant",
+          "topic_prefix": "你的理解基本正确。你说的应当是 **Gram 矩阵**\n\n\\[\nM=C^\\dagger SC.\n\\]\n\n旧版本里已有这些诊断的话，之后完全可以复用。最好复用“计算和输出 Gram 误差”的部分，再针对当前代码调整终点 \\(S\\)、sHG 相位和 MPI 数据分布；旧版本的判定阈值"
+        },
+        {
+          "line": 499,
+          "time": "2026-09-01T04:18:22.994Z",
+          "role": "user",
+          "topic_prefix": "其实我觉得有一个更好的，不是更好了吧，就是关于这个地方的思考已经比较更比较完善。我觉得在如果正式写论文的话，我觉得可以从 CN传波器对于 moving gauge，对于移动机组，不是严格的，不是正交的这一点触发，然后来引出正交化的必要性。还有一个就是我觉得你说的比较极端，就是正交"
+        },
+        {
+          "line": 504,
+          "time": "2026-09-01T04:19:01.149Z",
+          "role": "assistant",
+          "topic_prefix": "对，这个表述比“正交不等于动力学正确”更适合论文，也更符合数值方法的实际情况。之前那句话是为了划清逻辑边界，但确实显得过于绝对。这里更准确的说法是：\n\n> 正交化修正不能消除全部时间离散误差，但在传播误差足够小的范围内，它把数值波函数恢复到物理允许的约束流形上，通常不会破坏传播器"
+        },
+        {
+          "line": 510,
+          "time": "2026-09-01T04:23:59.274Z",
+          "role": "user",
+          "topic_prefix": "正交化的测试我们之前已经做了很多了，可以暂时先不同步做这个东西。然后就是你说的那个进一步满足 U\\_n 加 S\\_n 加1，U\\_n 等于 S\\_n 这个条件。这个是不是，这个可以作为一下验证吗？我觉得。就是看看正交，加了正交化的约束之后，这个条件是不是能满足。但是呢，这个 U\\"
+        },
+        {
+          "line": 614,
+          "time": "2026-09-01T04:28:56.109Z",
+          "role": "assistant",
+          "topic_prefix": "可以，\\(U_n^\\dagger S_{n+1}U_n=S_n\\) 很适合作为传播器验证，但要在 **Löwdin 之前** 检查。\n\n当前普通 CN 路径里确实有现成的 `U_operator`：[propagator_cn2.cpp](<E:/agent projects/c"
+        },
+        {
+          "line": 622,
+          "time": "2026-09-01T05:18:09.887Z",
+          "role": "user",
+          "topic_prefix": "哦对，你还提到了固定离子，当前td开md,离子移动有什么问题吗，我们需要对齐离子移动的情况\n"
+        },
+        {
+          "line": 724,
+          "time": "2026-09-01T05:21:40.346Z",
+          "role": "assistant",
+          "topic_prefix": "是的，**离子移动必须纳入最终设计，但不建议把它和第一轮 HSE bug 修复同时完成**。固定离子与移动离子的 frame 问题不是同一层问题。\n\n固定离子时，去掉 sHG 电磁相位以后：\n\n\\[\nP_n^{\\rm sHG}[A_n]\\rightarrow P_n^0,\n\\qq"
+        },
+        {
+          "line": 730,
+          "time": "2026-09-01T05:27:16.147Z",
+          "role": "user",
+          "topic_prefix": "基组运输怎么做呢，现在的算法是，第n步电子演化完成→求力→然后离子运动，然后更新离子位置，再更新电子密度，然后再第n+1步的求解？\n"
+        },
+        {
+          "line": 742,
+          "time": "2026-09-01T05:28:38.256Z",
+          "role": "assistant",
+          "topic_prefix": "大体是这样，但当前代码的准确顺序是 **velocity-Verlet 外层离子步 + 每个离子构型上的若干电子步**：\n\n```mermaid\nflowchart LR\n    A[\"离子位置 Rₙ<br/>电子状态 Cₙ\"] --> B[\"TDDFT runner<br/>在"
+        },
+        {
+          "line": 748,
+          "time": "2026-09-01T05:39:59.900Z",
+          "role": "user",
+          "topic_prefix": "moving-basis connection   应该比显示运输便宜吧，我不知道为什么`use_td_moving_gauge` 始终为 `false`  ，这块我看你需要跟实现它的师兄讨论一下。我们先忽略这个问题，先实施hse修复吧\n"
+        },
+        {
+          "line": 828,
+          "time": "2026-09-01T05:43:28.080Z",
+          "role": "user",
+          "topic_prefix": "那你选择的版本基线是？\n"
+        },
+        {
+          "line": 860,
+          "time": "2026-09-01T05:45:25.307Z",
+          "role": "user",
+          "topic_prefix": "为啥不切到上游最新 ABACUS ，用比较新的最新Nexc的吧，\n"
+        },
+        {
+          "line": 1409,
+          "time": "2026-09-01T06:05:49.196Z",
+          "role": "user",
+          "topic_prefix": "我的意思`5e619d3a76041ad3fd6bcfc5b32150ca41f07843`（2026-08-31）  前一个版本，没用移除投影的\n"
+        },
+        {
+          "line": 1734,
+          "time": "2026-09-01T06:18:58.093Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 1831,
+          "time": "2026-09-01T06:24:02.120Z",
+          "role": "assistant",
+          "topic_prefix": "已完成固定离子范围内的 HSE 修复，基线按你的要求改为：\n\n- HEAD：`de6c49fe1fde02409c638f8415f19f41120f4a7f`\n- 分支：`fix/td-hse-common-density-frame-projection-20260901`\n"
+        },
+        {
+          "line": 1837,
+          "time": "2026-09-01T06:51:38.673Z",
+          "role": "user",
+          "topic_prefix": "你从rt studio里拉取曾经测试过的单层MoS2的hse任务，然后版本切成这个， 这个曾经的单层二流哈姆的 HSE任务是指的是那个就是已经修复过那个输入相位的版本，就是已经是正常的，就是跑出来结果是正常的，不是更早期的跑出来结果不正常的任务。然后你以这个任务为模板，然后把版本"
+        },
+        {
+          "line": 2027,
+          "time": "2026-09-01T06:58:00.108Z",
+          "role": "assistant",
+          "topic_prefix": "已定位正确模板：RT Studio Job `47393`，即相位修复后结果正常的 12×12×1 单层 MoS₂ HSE 任务。Job `47394` 是旧异常母版，已排除。\n\n新任务方案已经确定：\n\n- 完整继承 `47393` 的物理参数和 \\(E/A\\)、current2"
+        },
+        {
+          "line": 2033,
+          "time": "2026-09-01T06:58:26.198Z",
+          "role": "user",
+          "topic_prefix": "8000步是跑了多少fs，我们不需要跑那么久\n"
+        },
+        {
+          "line": 2038,
+          "time": "2026-09-01T06:58:47.073Z",
+          "role": "assistant",
+          "topic_prefix": "8000 步 × `0.01 fs` = **80 fs**。\n\n而且原模板的 `td_error_t0 = 1756.484 a.u.`，对应场中心约 **42.49 fs**，所以不能只减少步数而保留 `t0`，否则短计算结束时外场还没真正进入。\n\n建议改成一个 **10 f"
+        },
+        {
+          "line": 2045,
+          "time": "2026-09-01T07:06:41.431Z",
+          "role": "user",
+          "topic_prefix": "\n# Files mentioned by the user:\n\n## codex-clipboard-5a5f8414-32b2-4794-aaee-a88d47586b37.png: C:/Users/15425/AppData/Local/Temp/codex-clipbo"
+        },
+        {
+          "line": 2100,
+          "time": "2026-09-01T07:09:43.195Z",
+          "role": "assistant",
+          "topic_prefix": "这个截图对应的例子**没有作为独立 Job 完整经过 RT Studio**，所以你在 Studio 任务列表里找不到它；也不是被误归档。\n\n实际情况是：\n\n- patched 计算借用了 RT Studio 提交的 Slurm allocation `47393`，但在另一个目"
+        },
+        {
+          "line": 2106,
+          "time": "2026-09-01T07:10:37.175Z",
+          "role": "user",
+          "topic_prefix": "那开整吧\n"
+        },
+        {
+          "line": 2186,
+          "time": "2026-09-01T07:13:54.229Z",
+          "role": "user",
+          "topic_prefix": "还有输出Nexc，不用太密集\n"
+        },
+        {
+          "line": 2296,
+          "time": "2026-09-01T08:42:59.692Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 3040,
+          "time": "2026-09-01T09:03:16.200Z",
+          "role": "user",
+          "topic_prefix": "不必取消\n"
+        },
+        {
+          "line": 3052,
+          "time": "2026-09-01T09:03:28.142Z",
+          "role": "user",
+          "topic_prefix": "就等呗\n"
+        },
+        {
+          "line": 3091,
+          "time": "2026-09-01T09:05:00.037Z",
+          "role": "assistant",
+          "topic_prefix": "已恢复原始 64 核配置并重新提交：\n\n- 修复版本：`d742e1ca8a96c79951a69d8af4ede1631d2b250e`\n- 二进制 SHA-256：`fff5b5ace3853375f9e853592a4533277cc3922c867d8f9db787bf3"
+        },
+        {
+          "line": 3097,
+          "time": "2026-09-01T09:06:15.580Z",
+          "role": "user",
+          "topic_prefix": "下一阶段是？\n"
+        },
+        {
+          "line": 3110,
+          "time": "2026-09-01T09:06:48.010Z",
+          "role": "assistant",
+          "topic_prefix": "当前下一阶段是**运行态验证**，暂不再改代码。`49171` 目前仍为 `PENDING (Resources)`，预计 9 月 5 日启动。\n\n启动后按此顺序：\n\n1. 检查首段日志，确认二进制、输入哈希、HSE/LibRI 初始化正常。\n2. 观察前几十步，确认没有密度矩阵"
+        },
+        {
+          "line": 3116,
+          "time": "2026-09-01T09:07:56.271Z",
+          "role": "user",
+          "topic_prefix": "假设这个验收成功，下一阶段是什么\n"
+        },
+        {
+          "line": 3125,
+          "time": "2026-09-01T09:08:33.144Z",
+          "role": "assistant",
+          "topic_prefix": "假设 `49171` 的极化、Nexc 和日志检查都通过，下一阶段应从“修复验证”转入“保持结果不变的重构与优化”。\n\n1. **冻结当前修复**\n\n   固化 `d742e1ca8` 的运行证据、输入哈希、二进制哈希和 Nexc 结果。这个提交不再继续改动，后续工作从新分支开始"
+        },
+        {
+          "line": 3131,
+          "time": "2026-09-01T09:12:18.835Z",
+          "role": "user",
+          "topic_prefix": "既然exx是走另一条路单独加到Hk的，那exx好拆成实空间量吗\n"
+        },
+        {
+          "line": 3184,
+          "time": "2026-09-01T09:14:08.303Z",
+          "role": "assistant",
+          "topic_prefix": "可以，而且从当前数据结构看，**EXX 很适合拆成实空间矩阵块**。现在的 EXX 并不是天然只能存在于 \\(k\\) 空间，而是 LibRI 先生成了按\n\n\\[\n(iat_0,\\; iat_1,\\; R)\n\\]\n\n索引的轨道块 `Hexxc/Hexxd`，当前 TD 路径只是直接"
+        },
+        {
+          "line": 3192,
+          "time": "2026-09-02T10:52:50.805Z",
+          "role": "user",
+          "topic_prefix": "`49171`  应该跑完了\n"
+        },
+        {
+          "line": 3696,
+          "time": "2026-09-02T11:12:49.714Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 3826,
+          "time": "2026-09-02T11:16:31.268Z",
+          "role": "assistant",
+          "topic_prefix": "继续状态：\n\n- `49171` 已结束，但属于初始化失败：`ENABLE_LIBXC=OFF`，HSE 未被识别，没有 SCF/TD/Nexc 数据。\n- 已用 `d742e1ca8` 重新开启 LibXC 构建，二进制 SHA-256：`89b56b...5a95ab1`。\n"
+        },
+        {
+          "line": 3833,
+          "time": "2026-09-02T11:17:55.557Z",
+          "role": "user",
+          "topic_prefix": "所以现在是等任务完成是吧，你先用主节点看看任务能不能跑起来，否则跑不起来，这次还是白等\n"
+        },
+        {
+          "line": 5568,
+          "time": "2026-09-02T12:28:32.749Z",
+          "role": "assistant",
+          "topic_prefix": "主节点短测已通过，确认新二进制可运行。正式任务 49263 仍未取消，因它绑定旧二进制，继续等待会在启动后失败。\n\n是否执行取消 49263，并用新 Runtime 重开正式任务？\n\n<oai-mem-citation>\n<citation_entries>\nMEMORY.md:"
+        },
+        {
+          "line": 5574,
+          "time": "2026-09-02T12:28:50.391Z",
+          "role": "user",
+          "topic_prefix": "确认\n"
+        },
+        {
+          "line": 5898,
+          "time": "2026-09-02T12:38:30.741Z",
+          "role": "assistant",
+          "topic_prefix": "已完成修正并重新提交：\n\n- 错误的 49282 已在启动前取消，原因是根目录上传遗漏资源文件。\n- 正式隔离 Run：`49283`，远端目录 `run_005`，当前 `PENDING (Priority)`。\n- Runtime：`slurm_125_abacus_td_h"
+        }
+      ]
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a05855-bea9-71a0-b70e-09f6585b74fe.json",
+      "sha256": "0fac701ba6fa335ac6b93a59a78d3ef257ff723d0c5d39368e0c8634e3f2db67",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a05855-bea9-71a0-b70e-09f6585b74fe",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-08-31T23:30:59+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": []
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a05d80-957b-7040-a782-64f5202e01d0.json",
+      "sha256": "ba3ab9326694a032033d9b65485c36eb86e10bd370c0dc3ef4e5c1e136740ab8",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a05d80-957b-7040-a782-64f5202e01d0",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-01T23:35:52+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": []
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a05dd1-bb50-7840-884d-79c8bf737f88.json",
+      "sha256": "26bfb9bd896774f589feb8549f2d40d5952a79a6f5bea5f0910e808c7c6eb6d4",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a05dd1-bb50-7840-884d-79c8bf737f88",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\02\\rollout-2026-09-02T00-33-41-01a05dd1-bb50-7840-884d-79c8bf737f88.jsonl",
+        "ended_at": "2026-09-02T21:22:41+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": [
+        {
+          "line": 6,
+          "time": "2026-09-01T16:34:39.721Z",
+          "role": "user",
+          "topic_prefix": "<recommended_plugins>\nHere is a list of plugins that are available but not installed.\n\n- Airtable (airtable@openai-curated-remote)\n- Alpaca "
+        },
+        {
+          "line": 9,
+          "time": "2026-09-01T16:34:39.994Z",
+          "role": "user",
+          "topic_prefix": "请找到项目里关于k点对称性简化的这个发展方向，该窗口将负责这一部分的开发\n"
+        },
+        {
+          "line": 136,
+          "time": "2026-09-01T16:38:12.886Z",
+          "role": "assistant",
+          "topic_prefix": "已找到并接管该方向。\n\n核心入口是 [04-symmetry-and-acceleration.md](</E:/agent projects/codex/abacus代码检查/studies/rt-tddft-dialogue-knowledge/04-symmetry-and"
+        },
+        {
+          "line": 142,
+          "time": "2026-09-01T16:47:52.390Z",
+          "role": "user",
+          "topic_prefix": "我们再把这个边界缩小一点。我们是要做一个，我们最终的目标是做一个功能开发，做一个就是能够计算有效不安有效电荷、起划率等一些可以通过一些线性量吧。目前现在可能只支持不安有效电荷和这个起划率两个量。然后呢，关于电场的构建，构建方法也已经有了一个工程性的方案，也是最近刚刚加进到项目的知"
+        },
+        {
+          "line": 177,
+          "time": "2026-09-01T16:50:05.026Z",
+          "role": "assistant",
+          "topic_prefix": "你的收缩方向是合理的：我们不开发“通用 RT-TDDFT symmetry”，而是开发一个项目独占、显式启用的线性响应模块。\n\n我建议先把目标定义为：\n\n$$\nZ^*_{I,\\alpha\\beta}\n=\n\\frac{1}{e}\n\\frac{\\partial F_{I\\beta}}"
+        },
+        {
+          "line": 186,
+          "time": "2026-09-02T03:57:17.569Z",
+          "role": "user",
+          "topic_prefix": "D是什么含义\n"
+        },
+        {
+          "line": 191,
+          "time": "2026-09-02T03:57:28.126Z",
+          "role": "assistant",
+          "topic_prefix": "我上一条公式中的\n\n$$\nD_{\\mathbf k}(t)\n$$\n\n表示时刻 $t$、k 点 $\\mathbf k$ 上的电子密度矩阵（在 ABACUS LCAO 代码里通常对应 `DMK`），不是电位移矢量 $\\mathbf D$。\n\n例如：\n\n$$\nD_{\\mathbf k}"
+        },
+        {
+          "line": 200,
+          "time": "2026-09-02T05:16:59.641Z",
+          "role": "user",
+          "topic_prefix": "那我们就按第一阶段只用保持同一场轨迹的空间幺正子群  的目标来设计，不过包装方式还是得商量一下，我想的还是模块化，它是td，但不是常规td的感觉\n"
+        },
+        {
+          "line": 252,
+          "time": "2026-09-02T05:19:48.134Z",
+          "role": "assistant",
+          "topic_prefix": "对，“它是 TD，但不是常规 TD”最好落实成一个明确的软件边界，而不只是 `tddft` 下面多几个参数。\n\n第一阶段的对称性边界已经确定并记入 pending delta：\n\n$$\nG_{\\mathrm{traj}}\n=\n\\left\\{\ng\\in G\\mid\ng\\text{ "
+        },
+        {
+          "line": 258,
+          "time": "2026-09-02T05:33:19.726Z",
+          "role": "user",
+          "topic_prefix": "是这样的，暂且的话是固定离子不动，然后来做这件事情。但是不排除以后还可能会算一些离子会动的情况。然后就是，我们可能需要同时来计算六个任务吧。因为我们要算一整完整的线性晶体张量和波恩-约荷电荷张量，所以可能需要三个方向，每个方向两个步长，总共六个任务去跑。然后这六个任务的话可以节省"
+        },
+        {
+          "line": 291,
+          "time": "2026-09-02T05:35:33.462Z",
+          "role": "assistant",
+          "topic_prefix": "这个思路可以收敛成一条更稳妥的模块化路线：暂时不新增求解器，也不复制 TD 代码；围绕已有 `tddft` 增加几个彼此独立的服务模块，再由一个项目专用工作流把它们串起来。\n\n## 首版计算拓扑\n\n六条主轨迹是：\n\n| 场方向 | 细步长 | 粗步长 |\n|---|---:|--"
+        },
+        {
+          "line": 297,
+          "time": "2026-09-02T05:40:45.759Z",
+          "role": "user",
+          "topic_prefix": "算了，这个先写在未来的计划当中，当前现在就把当前就只做这个对称性的简化和电场的那个参数自动确认的那个两个小模块吧。然后暂且就是一个开关来控制是否使用对称性简化。然后电场的话，因为现在的程序电场它是没有做归一化的，就是那个 TD下划线 Error下划线 AMP，那个参数是不完全是平"
+        },
+        {
+          "line": 345,
+          "time": "2026-09-02T05:44:20.078Z",
+          "role": "assistant",
+          "topic_prefix": "好，当前范围正式缩成两个独立的小模块，完整响应工作流、公共 SCF 和六轨迹调度全部放到未来计划。\n\n## 模块一：空间对称性约化\n\n建议新增独立开关，概念上类似：\n\n```text\ntd_field_symmetry  0\n```\n\n- `0`：完全保持现有 TD 行为；\n- "
+        },
+        {
+          "line": 351,
+          "time": "2026-09-02T05:50:22.778Z",
+          "role": "user",
+          "topic_prefix": "哦，对，你提醒我了。呃，我们当前是在测试阶段，还没有完全地进入工程落地，就是因为我们还不太确定，嗯，采用两个步长是否就可以收敛？因为我们可能还需要RIS测试一组小步长的结果。然后这个时候就要求三组的，就是这几组步长都采用同一个物理场。如果现在就已经设定成这种 TD error、D"
+        },
+        {
+          "line": 378,
+          "time": "2026-09-02T05:52:19.405Z",
+          "role": "assistant",
+          "topic_prefix": "对。按当前接口，只要物理上的 `amp、k、t0_fs` 相同，连续场就相同；但现在 `td_error_t0` 用“电子步数”表示，因此不同步长下必须手动换算：\n\n$$\n\\texttt{td\\_error\\_t0}=\\frac{t_0^{\\rm fs}}{\\texttt{td\\"
+        },
+        {
+          "line": 384,
+          "time": "2026-09-02T05:58:29.074Z",
+          "role": "user",
+          "topic_prefix": "后来增加小步长，然后发现不满足ETA，这个说实话有一点点严格了。单纯地减少步长，通过绘图的话，就是它对这个结果步长的影响是比较小的，就是对频谱的影响比较小。可能大步长的话，它的频谱衰减稍微快了一点，但也不至于不满足，所以这个地方先不要设防，知道吧，可以警告，但也不要设防，知道吧。"
+        },
+        {
+          "line": 408,
+          "time": "2026-09-02T06:00:07.261Z",
+          "role": "assistant",
+          "topic_prefix": "对，你记得的方向基本正确。\n\n对于当前 endpoint-average midpoint stage，\n\n$$\nM_n=\\frac{E_n+E_{n+1}}2,\n$$\n\n内部跳变量近似为：\n\n$$\nJ_n=M_n-M_{n-1}\n=\\frac{E_{n+1}-E_{n-1}}2"
+        },
+        {
+          "line": 414,
+          "time": "2026-09-02T06:07:46.376Z",
+          "role": "user",
+          "topic_prefix": "anchor\\_dt\\_fs       0.01\r\nproduction\\_dt\\_fs   h1 h2\r\nselection\\_dt\\_fs    0.01 h1 h2\n这三个参数是不是多了，直接内置anchor dt，暂不开放接口，然后只需要填写h1 h2。 但是我现在对我"
+        },
+        {
+          "line": 448,
+          "time": "2026-09-02T06:09:41.700Z",
+          "role": "assistant",
+          "topic_prefix": "对，三个参数多了。首版直接把 `anchor_dt=0.01 fs` 内置，不开放接口。用户只输入 `h1 h2` 即可。\n\n最简单的理解是把参数分成两组：\n\n- 选场参数：决定唯一的 $k,c$；\n- 运行步长：决定当前任务怎样离散这个场。\n\n例如两个任务都写完全相同的选场部分"
+        },
+        {
+          "line": 454,
+          "time": "2026-09-02T06:13:11.150Z",
+          "role": "user",
+          "topic_prefix": "等一下，你的直接入口是直接输出输入K和C是吗？呃，我们是总共有三套入口，还是说有两套入口？就是那个直接输入T0和T0的那套入口是被废了，是吧？呃，也行吧，也行吧，没有啥问题。呃，那么先就开始实施吧，先找到一个可靠的基线吧。呃，等一下，你先别实施。\n"
+        },
+        {
+          "line": 459,
+          "time": "2026-09-02T06:13:29.031Z",
+          "role": "assistant",
+          "topic_prefix": "对，目前设计是两套入口，不是三套：\n\n1. 直接入口：输入真实平台场 $F$、$k$、$c$\n\n```text\ntd_error_mode direct\ntd_error_amp F\ntd_error_k   k\ntd_error_c   c\n```\n\n2. 自动入口：输入 $F"
+        },
+        {
+          "line": 465,
+          "time": "2026-09-02T06:16:56.455Z",
+          "role": "user",
+          "topic_prefix": "下面考虑版本基线，选择带Nexc测试的版本，\n"
+        },
+        {
+          "line": 536,
+          "time": "2026-09-02T06:21:46.965Z",
+          "role": "user",
+          "topic_prefix": "就cadbc5c这个吧，我们暂时不测试hse\n"
+        },
+        {
+          "line": 567,
+          "time": "2026-09-02T06:23:10.082Z",
+          "role": "assistant",
+          "topic_prefix": "版本基线确定为：\n\n- 提交：`cadbc5ca2ced7f9f67c15aee62de24c2837dd0b4`\n- 远端分支：`origin/feature/td-projection-active-mask-20260822`\n- 包含：投影数据输出、active-band"
+        },
+        {
+          "line": 573,
+          "time": "2026-09-02T07:15:04.964Z",
+          "role": "user",
+          "topic_prefix": "开始实施吧\n"
+        },
+        {
+          "line": 746,
+          "time": "2026-09-02T07:25:42.393Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 1006,
+          "time": "2026-09-02T07:52:40.548Z",
+          "role": "user",
+          "topic_prefix": "当前12核用来跑其他测试任务了，\n"
+        },
+        {
+          "line": 1008,
+          "time": "2026-09-02T07:52:40.883Z",
+          "role": "user",
+          "topic_prefix": "你编译用2核就行了\n"
+        },
+        {
+          "line": 1299,
+          "time": "2026-09-02T08:13:41.237Z",
+          "role": "assistant",
+          "topic_prefix": "已按“最多 2 核”执行，没有占用正在跑测试的 12 核，也没有提交任何科学计算。\n\n当前实施状态：\n\n- 分支：`feature/rt-field-symmetry-response-pbe`\n- 基线：`cadbc5ca2ced7f9f67c15aee62de24c2837d"
+        },
+        {
+          "line": 1305,
+          "time": "2026-09-02T08:15:16.150Z",
+          "role": "user",
+          "topic_prefix": "这个空间幺正子群规划器你做得可靠吗？它的原理是什么。\n"
+        },
+        {
+          "line": 1310,
+          "time": "2026-09-02T08:16:14.323Z",
+          "role": "assistant",
+          "topic_prefix": "结论先说：这个规划器作为“筛选哪些空间操作保持电场不变”的数学组件是可靠的；但它还不是一个已经验证可靠的 k 点加速模块。后者还缺少实际接入、波函数/密度重构和 full-BZ 对照。\n\n它做的是求电场的小群。设无外场晶体的空间群操作为\n\n\\[\ng=(R|\\tau),\n\\]\n\n其"
+        },
+        {
+          "line": 1312,
+          "time": "2026-09-02T08:16:14.858Z",
+          "role": "user",
+          "topic_prefix": "它的结构是什么\n"
+        },
+        {
+          "line": 1317,
+          "time": "2026-09-02T08:16:50.568Z",
+          "role": "assistant",
+          "topic_prefix": "它目前是一个很小的、无状态的底层数学模块，结构如下：\n\n```text\nfield_symmetry\n├── 坐标转换\n│   └── 分数坐标旋转矩阵 → 笛卡尔旋转矩阵\n├── 单个操作判定\n│   └── 检查 R·E 是否等于 E\n└── 操作集合筛选\n    └── 从"
+        },
+        {
+          "line": 1323,
+          "time": "2026-09-02T08:18:22.962Z",
+          "role": "user",
+          "topic_prefix": "还有一个就是，这个空间点，就是晶体空间群你是从哪里获取的？因为输入结构的时候应该没有带空间点群的筛选吧。那你是重新写了一个这种筛选器啊，还是复用了某个 frameworks里面的筛选器。然后就是下一步是要接通这个，就是全部的流程的。\n"
+        },
+        {
+          "line": 1402,
+          "time": "2026-09-02T08:23:01.442Z",
+          "role": "assistant",
+          "topic_prefix": "你判断得对：当前 TDDFT 输入并不携带空间群，而且现有 TDDFT 还会强制设置 `symmetry=-1`。因此现在这个规划器在真实 TD 运行中尚未拿到空间群；单元测试里使用的是人工构造的旋转矩阵。\n\n晶体空间群将复用 ABACUS 自己的实现，不依赖 spglib 或其"
+        },
+        {
+          "line": 1409,
+          "time": "2026-09-02T08:25:45.600Z",
+          "role": "user",
+          "topic_prefix": "力和电流就不需要重构完整的波函数了吗\n"
+        },
+        {
+          "line": 1415,
+          "time": "2026-09-02T08:26:22.270Z",
+          "role": "assistant",
+          "topic_prefix": "对，力和总电流通常不需要重构完整的 full-BZ 波函数，但需要重构完整 k-star 对观测量的贡献。两者不是一回事。\n\n对于任意单粒子线性观测量，\n\n\\[\n\\langle O\\rangle\n=\n\\sum_{\\mathbf k}\nw_{\\mathbf k}\\,\n\\operat"
+        },
+        {
+          "line": 1426,
+          "time": "2026-09-02T08:28:08.576Z",
+          "role": "user",
+          "topic_prefix": "那先做代表波函数 → 完整 DMK/EDMK 星恢复 → DMR → 力和电流  \n"
+        },
+        {
+          "line": 5259,
+          "time": "2026-09-02T10:25:56.531Z",
+          "role": "assistant",
+          "topic_prefix": "已按 Route A 接通探索性纵向闭环：\n\n`代表 k 点传播 → 完整 DMK/EDMK 星恢复 → DMR 重建 → 现有力/电流路径`\n\n核心结构：\n\n- 新增 [`TD_KPointSymmetry`](<E:/agent projects/codex/abacus代码"
+        },
+        {
+          "line": 5265,
+          "time": "2026-09-02T10:58:04.135Z",
+          "role": "user",
+          "topic_prefix": "多了哪些开光，怎么用的\n"
+        },
+        {
+          "line": 5328,
+          "time": "2026-09-02T11:00:46.781Z",
+          "role": "assistant",
+          "topic_prefix": "如果你说的是“开关”，当前真正新增的 INPUT 开关只有一个：\n\n| 参数 | 类型/默认值 | 作用 |\n|---|---|---|\n| `td_field_symmetry` | Boolean，默认 `false` | 是否启用保持电场轨迹不变的空间幺正子群简化 |\n\n开"
+        },
+        {
+          "line": 5334,
+          "time": "2026-09-02T11:05:10.854Z",
+          "role": "user",
+          "topic_prefix": "你这个实现有点问题，首先，我们围绕混合规范来做，你结果不支持混合规范，其次td的默认nspin是多少来着。然后为什么是单mpi进程，然后kpar              1和td\\_edm            0是什么参数。你实现混合规范是需要先推导公式吗还是咋的\n"
+        },
+        {
+          "line": 5527,
+          "time": "2026-09-02T11:13:57.976Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 5825,
+          "time": "2026-09-02T11:25:06.945Z",
+          "role": "assistant",
+          "topic_prefix": "继续核对后的结论是：当前实现只对长度规范的探索性路径基本成立，不能仅删除一条输入校验就打开混合规范。混合规范必须先做实现级的协变性推导和矩阵回归测试。\n\n几个参数的真实含义如下。\n\n- `nspin` 是全局电子结构参数，默认值为 `1`；`2` 表示共线自旋，`4` 表示非共线"
+        },
+        {
+          "line": 5831,
+          "time": "2026-09-02T11:37:05.104Z",
+          "role": "user",
+          "topic_prefix": "你先暂时推送一下刚才的代码，我来审查一下\n"
+        },
+        {
+          "line": 5932,
+          "time": "2026-09-02T11:40:09.402Z",
+          "role": "assistant",
+          "topic_prefix": "已暂时推送，供你审查：\n\n- 分支：`feature/rt-field-symmetry-response-pbe`\n- 提交：`1fc4eb8da545eca0cbd0f2193bb3c14422b4548a`\n- 远端 SHA 已核对一致\n- 工作树干净\n- 电场选择器测试："
+        },
+        {
+          "line": 5943,
+          "time": "2026-09-02T13:26:07.656Z",
+          "role": "user",
+          "topic_prefix": "\n# Files mentioned by the user:\n\n## sHG_symmetry_current_test_handoff.md: D:/microsoft/sHG_symmetry_current_test_handoff.md\n\n## rt_field_sym"
+        },
+        {
+          "line": 6130,
+          "time": "2026-09-02T13:37:25.737Z",
+          "role": "user",
+          "topic_prefix": "不用2核了，现在可以用最多14核\n"
+        },
+        {
+          "line": 6392,
+          "time": "2026-09-02T13:53:09.521Z",
+          "role": "assistant",
+          "topic_prefix": "电流测试未通过，已在出现首个有限场偏差后停止，没有继续跑长轨迹。\n\n- 测试版本：`c7606336cbac84f9ab50c2f25efea797dfa4a2dd`\n- 配置：PBE+sHG、`td_stype=2`、`nspin=1`、固定离子、单 MPI/单线程、z 方向场"
+        },
+        {
+          "line": 6398,
+          "time": "2026-09-02T14:16:21.928Z",
+          "role": "user",
+          "topic_prefix": "\n# Files mentioned by the user:\n\n## codex-clipboard-16d84554-e2e7-4bd6-8d6e-ed23cf713a30.png: C:/Users/15425/AppData/Local/Temp/codex-clipbo"
+        },
+        {
+          "line": 6617,
+          "time": "2026-09-02T14:31:34.947Z",
+          "role": "assistant",
+          "topic_prefix": "矩阵级取证完成，分支已经明确：问题出在 finite-\\(A\\) sewing / symmetry frame，尚未进入 DMR。\n\n1. Endpoint 相位通过：\n\n\\[\n\\max_R\\left|e^{i2\\pi A_dR}-phase_{\\mathrm{hybrid,e"
+        },
+        {
+          "line": 6628,
+          "time": "2026-09-02T14:33:31.721Z",
+          "role": "user",
+          "topic_prefix": "检查吧\n"
+        },
+        {
+          "line": 7771,
+          "time": "2026-09-02T15:17:25.363Z",
+          "role": "assistant",
+          "topic_prefix": "检查完成。按图中的门控顺序，结论是：DMK 尚未通过，因此没有进入 DMR 或第二轮长电流测试。\n\n- 端点相位验证通过：最大误差 `4.34e-19`。\n- \\(R(k+A)=Rk+A\\) 通过：残差 `2.12e-15`。\n- 有限-\\(A\\) overlap sewing "
+        },
+        {
+          "line": 7777,
+          "time": "2026-09-02T15:22:13.352Z",
+          "role": "user",
+          "topic_prefix": "所以是，把非对称操作当成了对称操作吗\n"
+        },
+        {
+          "line": 7798,
+          "time": "2026-09-02T15:23:03.983Z",
+          "role": "assistant",
+          "topic_prefix": "更准确地说：空间群识别层没有把它们当成普通点群操作；但在有限-\\(A\\) 的 AO sewing 实现里，确实近似按“普通旋转操作”处理了。\n\n具体是：\n\n- 操作 `27/33` 被正确保留为空间群操作，且检测到了  \n  `gtrans = (1/4, 1/4, -3/4)`"
+        },
+        {
+          "line": 7810,
+          "time": "2026-09-02T15:26:46.368Z",
+          "role": "user",
+          "topic_prefix": "推导吧\n"
+        },
+        {
+          "line": 7980,
+          "time": "2026-09-02T15:35:55.519Z",
+          "role": "user",
+          "topic_prefix": "本项目里有详细的推导吧\n"
+        },
+        {
+          "line": 8006,
+          "time": "2026-09-02T15:40:10.621Z",
+          "role": "user",
+          "topic_prefix": "\n# Files mentioned by the user:\n\n## codex_handoff_fractional_translation_sewing.md: D:/microsoft/codex_handoff_fractional_translation_sewing"
+        },
+        {
+          "line": 8137,
+          "time": "2026-09-02T15:47:51.023Z",
+          "role": "assistant",
+          "topic_prefix": "看完了。这份交接可以作为后续推导框架，但开头“问题已定位为缺失 fractional-translation gauge phase”说得过早。源码证据表明，当前 DMK 失败不能归因于这个全局相位。\n\n关键核对结果如下。\n\n1. 当前操作方向已确认\n\n`kstar_operat"
+        },
+        {
+          "line": 8148,
+          "time": "2026-09-02T15:49:51.070Z",
+          "role": "user",
+          "topic_prefix": "既然已经找到问题了，那开干吧\n"
+        },
+        {
+          "line": 8547,
+          "time": "2026-09-02T16:05:37.096Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 9060,
+          "time": "2026-09-02T16:30:25.221Z",
+          "role": "user",
+          "topic_prefix": "继续\n"
+        },
+        {
+          "line": 9562,
+          "time": "2026-09-02T17:03:57.448Z",
+          "role": "user",
+          "topic_prefix": "当前排除了公式问题和公式实现的代码问题了吗\n"
+        },
+        {
+          "line": 9830,
+          "time": "2026-09-02T17:15:36.557Z",
+          "role": "user",
+          "topic_prefix": "暂时别弄了，明天再弄\n"
+        },
+        {
+          "line": 9847,
+          "time": "2026-09-02T17:16:17.219Z",
+          "role": "assistant",
+          "topic_prefix": "已暂停，不再继续修改或测试。\n\n当前状态：\n\n- 静态-sewing 保守子群方案已实现，Si 测试由 8 个 k 点降到 5 个代表点。\n- 14 线程合规 A/B：\n  - DMK 相对误差：`2.85e-14`\n  - 电流三分量最大绝对差：`6.46e-18 / 3.70"
+        },
+        {
+          "line": 9855,
+          "time": "2026-09-03T03:19:02.442Z",
+          "role": "user",
+          "topic_prefix": "为什么是保守子群\n"
+        },
+        {
+          "line": 9858,
+          "time": "2026-09-03T03:19:21.795Z",
+          "role": "assistant",
+          "topic_prefix": "因为它比物理上“保持同一电场”的对称群更小，是为了适配当前传播器而加的限制。\n\n原来的条件只有：\n\n$$\nR_g\\mathbf E(t)=\\mathbf E(t).\n$$\n\n这些操作都保持电场方向，但在 sHG 中，其波函数表示可能随时间变化：\n\n$$\nM_g(A)=D_A^\\d"
+        }
+      ]
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a062ab-e485-7f41-a014-9811f1ce6a6f.json",
+      "sha256": "3c3324fdf9577ba6b6e9277ab3b3110e8192f88a52c979e030d99cdd511a5721",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a062ab-e485-7f41-a014-9811f1ce6a6f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-02T23:41:19+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "disposition": "retain-pending-review",
+      "incremental_message_index": []
+    }
+  ]
+}
