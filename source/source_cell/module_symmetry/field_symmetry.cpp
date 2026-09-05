@@ -59,5 +59,39 @@ std::vector<int> preserving_operation_indices(const ModuleBase::Matrix3* direct_
     return selected;
 }
 
+bool has_time_independent_center_sewing(
+    const std::vector<ModuleBase::Vector3<double>>& atom_positions_direct,
+    const std::vector<int>& rotated_atom_indices,
+    const ModuleBase::Matrix3& lattice_vectors,
+    const ModuleBase::Vector3<double>& field_direction,
+    const double tolerance)
+{
+    assert(tolerance >= 0.0);
+    assert(atom_positions_direct.size() == rotated_atom_indices.size());
+    const double field_norm = field_direction.norm();
+    if (field_norm == 0.0)
+    {
+        return true;
+    }
+    for (std::size_t iat = 0; iat < atom_positions_direct.size(); ++iat)
+    {
+        const int rotated_iat = rotated_atom_indices[iat];
+        if (rotated_iat < 0
+            || rotated_iat >= static_cast<int>(atom_positions_direct.size()))
+        {
+            return false;
+        }
+        const ModuleBase::Vector3<double> center_shift_cart
+            = (atom_positions_direct[static_cast<std::size_t>(rotated_iat)]
+               - atom_positions_direct[iat])
+              * lattice_vectors;
+        if (std::abs(center_shift_cart * field_direction) > tolerance * field_norm)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace FieldSymmetry
 } // namespace ModuleSymmetry

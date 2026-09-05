@@ -29,3 +29,11 @@ toolchain/abacus_env.sh
 .trae
 .codex
 compile_commands.json
+
+# Local worktrees, scratch data, and calculation outputs
+worktrees/
+.worktrees/
+scratch/
+results/
+OUT/
+output/

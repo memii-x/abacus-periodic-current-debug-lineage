@@ -49,6 +49,8 @@ TEST_F(IstateInfoTest, OutIstateInfoS1)
     PARAM.sys.nbands_l = 4;
     PARAM.input.nspin = 1;
     PARAM.sys.global_out_dir = "./";
+    PARAM.input.out_app_flag = false;
+    remove("eig_occ.txt");
 
     // MPI setting
     Parallel_Global::init_pools(GlobalV::NPROC,
@@ -101,14 +103,84 @@ TEST_F(IstateInfoTest, OutIstateInfoS1)
     const int istep_in = -1;
     ModuleIO::write_eig_file(ekb, wg, *kv, istep_in);
 
-    // check the output files
-    std::ifstream ifs;
-    ifs.open("eig_occ.txt");
-    std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    EXPECT_THAT(str, testing::HasSubstr("Electronic state energy (eV) and occupations"));
-    EXPECT_THAT(str, testing::HasSubstr("spin=1 k-point=1/10 Cartesian=0.0000000 0.0000000 0.0000000 (299 plane wave)"));
-    EXPECT_THAT(str, testing::HasSubstr("1 2.040854700000000 0.000000000000000"));
-    ifs.close();
+    // Compare complete bytes, not only selected lines.  A second truncate
+    // write must reproduce the first output exactly, while append must add one
+    // exact copy after it.
+    const auto read_eig = []() {
+        std::ifstream ifs("eig_occ.txt", std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    };
+    const std::string first = read_eig();
+    EXPECT_THAT(first, testing::HasSubstr("Electronic state energy (eV) and occupations"));
+    EXPECT_THAT(first, testing::HasSubstr("spin=1 k-point=1/10 Cartesian=0.0000000 0.0000000 0.0000000 (299 plane wave)"));
+    EXPECT_THAT(first, testing::HasSubstr("1 2.040854700000000 0.000000000000000"));
+    ASSERT_FALSE(first.empty());
+
+    ModuleIO::write_eig_file(ekb, wg, *kv, istep_in);
+    EXPECT_EQ(read_eig(), first);
+
+    PARAM.input.out_app_flag = true;
+    ModuleIO::write_eig_file(ekb, wg, *kv, istep_in);
+    EXPECT_EQ(read_eig(), first + first);
+
+    remove("eig_occ.txt");
+}
+
+TEST_F(IstateInfoTest, WriteEigFileMatchesCompleteGoldenBytes)
+{
+    GlobalV::KPAR = 1;
+    PARAM.input.nbands = 2;
+    PARAM.sys.nbands_l = 2;
+    PARAM.input.nspin = 1;
+    PARAM.sys.global_out_dir = "./";
+    PARAM.input.out_app_flag = false;
+    remove("eig_occ.txt");
+
+    Parallel_Global::init_pools(GlobalV::NPROC,
+                                GlobalV::MY_RANK,
+                                PARAM.input.bndpar,
+                                GlobalV::KPAR,
+                                GlobalV::NPROC_IN_BNDGROUP,
+                                GlobalV::RANK_IN_BPGROUP,
+                                GlobalV::MY_BNDGROUP,
+                                GlobalV::NPROC_IN_POOL,
+                                GlobalV::RANK_IN_POOL,
+                                GlobalV::MY_POOL);
+
+    kv->set_nkstot(1);
+    int nkstot = kv->get_nkstot();
+    kv->para_k.kinfo(nkstot,
+                     GlobalV::KPAR,
+                     GlobalV::MY_POOL,
+                     GlobalV::RANK_IN_POOL,
+                     GlobalV::NPROC_IN_POOL,
+                     PARAM.input.nspin);
+    kv->set_nks(kv->para_k.nks_pool[GlobalV::MY_POOL]);
+    kv->ngk = {7};
+    kv->ik2iktot = {0};
+    kv->kvec_c.resize(1);
+    kv->kvec_c[0].set(0.0, 0.0, 0.0);
+
+    ekb.create(kv->get_nks(), PARAM.input.nbands);
+    wg.create(kv->get_nks(), PARAM.input.nbands);
+    ekb.fill_out(0.0);
+    wg.fill_out(0.0);
+    wg(0, 1) = 0.5;
+
+    ModuleIO::write_eig_file(ekb, wg, *kv, 0);
+
+    std::ifstream ifs("eig_occ.txt", std::ios::binary);
+    const std::string actual((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    const std::string expected =
+        "1     # ionic step\n"
+        " Electronic state energy (eV) and occupations\n"
+        " Spin number 1\n"
+        " spin=1 k-point=1/1 Cartesian=0.0000000 0.0000000 0.0000000 (7 plane wave)\n"
+        " 1 0.000000000000000 0.000000000000000\n"
+        " 2 0.000000000000000 0.5000000000000000\n"
+        "\n";
+    EXPECT_EQ(actual, expected);
+
     remove("eig_occ.txt");
 }
 

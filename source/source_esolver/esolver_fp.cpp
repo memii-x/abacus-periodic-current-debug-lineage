@@ -12,6 +12,10 @@
 #include "source_io/module_chgpot/rhog_io.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+
 #include "source_pw/module_pwdft/setup_pwrho.h" // mohan 20251005
 #include "source_hamilt/module_xc/xc_functional.h" // mohan 20251005
 #include "source_io/module_ctrl/ctrl_output_fp.h"
@@ -84,7 +88,10 @@ void ESolver_FP::before_all_runners(UnitCell& ucell, const Input_para& inp)
     // still needs the internally detected space group to build its subgroup.
     std::vector<int> field_symmetry_operations;
     const bool use_field_symmetry = PARAM.inp.td_field_symmetry;
-    if (use_field_symmetry || ModuleSymmetry::Symmetry::symm_flag == 1)
+    const char* forensic_full_env = std::getenv("ABACUS_TD_SYMMETRY_FORENSIC_FULL");
+    const bool forensic_full = forensic_full_env != nullptr
+                                && std::string(forensic_full_env) == "1";
+    if (forensic_full || use_field_symmetry || ModuleSymmetry::Symmetry::symm_flag == 1)
     {
         const int cal_symm_repr[2] = {PARAM.inp.cal_symm_repr[0], PARAM.inp.cal_symm_repr[1]};
         ucell.symm.analy_sys(ucell.lat, ucell.st, ucell.atoms, GlobalV::ofs_running,
@@ -102,14 +109,43 @@ void ESolver_FP::before_all_runners(UnitCell& ucell, const Input_para& inp)
                 ucell.latvec,
                 field_direction,
                 ucell.symm.epsilon);
+            const std::size_t rotation_only_count = field_symmetry_operations.size();
+            std::vector<ModuleBase::Vector3<double>> atom_positions_direct(
+                static_cast<std::size_t>(ucell.nat));
+            for (int iat = 0; iat < ucell.nat; ++iat)
+            {
+                atom_positions_direct[static_cast<std::size_t>(iat)]
+                    = ucell.atoms[ucell.st.iat2it[iat]].taud[ucell.st.iat2ia[iat]];
+            }
+            field_symmetry_operations.erase(
+                std::remove_if(field_symmetry_operations.begin(),
+                               field_symmetry_operations.end(),
+                               [&](const int isym)
+                               {
+                                   std::vector<int> rotated_atom_indices(
+                                       static_cast<std::size_t>(ucell.nat), -1);
+                                   for (int iat = 0; iat < ucell.nat; ++iat)
+                                   {
+                                       rotated_atom_indices[static_cast<std::size_t>(iat)]
+                                           = ucell.symm.get_rotated_atom(isym, iat);
+                                   }
+                                   return !ModuleSymmetry::FieldSymmetry::has_time_independent_center_sewing(
+                                       atom_positions_direct,
+                                       rotated_atom_indices,
+                                       ucell.latvec,
+                                       field_direction,
+                                       ucell.symm.epsilon);
+                               }),
+                field_symmetry_operations.end());
             if (field_symmetry_operations.empty())
             {
                 ModuleBase::WARNING_QUIT("ESolver_FP::before_all_runners",
                                          "No space-group operation preserves the requested electric-field direction");
             }
             GlobalV::ofs_running << "Field-preserving spatial subgroup: "
-                                 << field_symmetry_operations.size() << " / " << ucell.symm.nrotk
-                                 << " operations" << std::endl;
+                                 << rotation_only_count << " / " << ucell.symm.nrotk
+                                 << " operations; trajectory-compatible static-sewing subgroup: "
+                                 << field_symmetry_operations.size() << " operations" << std::endl;
             // The external field breaks every operation outside this
             // subgroup.  Keep the detected space group for k-point planning,
             // but disable the legacy full-point-group averaging used by
@@ -121,13 +157,18 @@ void ESolver_FP::before_all_runners(UnitCell& ucell, const Input_para& inp)
                                      << std::endl;
             }
         }
+        if (forensic_full)
+        {
+            GlobalV::ofs_running << "Field-symmetry forensic mode: retaining the full-BZ k mesh"
+                                 << std::endl;
+        }
         ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SYMMETRY");
     }
 
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SETUP UNITCELL");
 
     //! 7) setup k points in the Brillouin zone according to symmetry.
-    const bool use_ibz = !inp.berry_phase
+    const bool use_ibz = !inp.berry_phase && !forensic_full
                          && (use_field_symmetry || ModuleSymmetry::Symmetry::symm_flag != -1);
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     const double kspacing[3] = {PARAM.inp.kspacing[0], PARAM.inp.kspacing[1], PARAM.inp.kspacing[2]};

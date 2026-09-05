@@ -12,6 +12,11 @@
 #include "source_lcao/LCAO_domain.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <string>
+
 #ifdef __LCAO
 template <typename TR>
 void ModuleIO::write_current(const UnitCell& ucell,
@@ -79,6 +84,37 @@ void ModuleIO::write_current(const UnitCell& ucell,
         elecstate::cal_dm_psi(pv, pelec->wg, psi[0], tmp_dm);
     }
 
+    static bool forensic_dmk_written = false;
+    const char* forensic_mode = std::getenv("ABACUS_TD_SYMMETRY_FORENSIC");
+    if (!forensic_dmk_written && forensic_mode != nullptr
+        && std::string(forensic_mode) == "DMK"
+        && TD_info::cart_At_end.norm() > 1.0e-14)
+    {
+        if (GlobalV::NPROC != 1)
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::write_current",
+                                     "DMK forensic output currently requires one MPI process");
+        }
+        const auto& forensic_dmk = tmp_dm.get_DMK_vector();
+        std::ofstream forensic(PARAM.globalv.global_out_dir
+                               + "td_symmetry_forensic_dmk_step"
+                               + std::to_string(istep + 1) + ".dat");
+        forensic << std::scientific << std::setprecision(17);
+        forensic << "# output_step " << istep + 1 << " nk "
+                 << forensic_dmk.size() << " nloc " << pv->get_local_size() << "\n";
+        forensic << "# A_cart_end " << TD_info::cart_At_end.x << " "
+                 << TD_info::cart_At_end.y << " " << TD_info::cart_At_end.z << "\n";
+        for (std::size_t ik = 0; ik < forensic_dmk.size(); ++ik)
+        {
+            forensic << "k " << ik << "\n";
+            for (const auto& value : forensic_dmk[ik])
+            {
+                forensic << value.real() << " " << value.imag() << "\n";
+            }
+        }
+        forensic_dmk_written = true;
+    }
+
     // init DMR
     tmp_dm.init_DMR(ra, &ucell);
 
@@ -89,6 +125,61 @@ void ModuleIO::write_current(const UnitCell& ucell,
     else
     {
         tmp_dm.cal_DMR_td(td_p->get_phase_hybrid_end(), TD_info::cart_At_end);
+    }
+
+    // Optional one-shot DMR dump for the static-sewing validation.  This is
+    // deliberately after the production Fourier folding and before the
+    // current contraction, so the full and reduced runs expose the exact
+    // DMR object consumed by this routine.  It is disabled unless the caller
+    // explicitly selects the diagnostic mode and is never part of a normal
+    // timing run.
+    static bool forensic_dmr_written = false;
+    if (!forensic_dmr_written && forensic_mode != nullptr
+        && std::string(forensic_mode) == "DMR"
+        && TD_info::cart_At_end.norm() > 1.0e-14)
+    {
+        if (GlobalV::NPROC != 1)
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::write_current",
+                                     "DMR forensic output currently requires one MPI process");
+        }
+        const auto* forensic_dmr = tmp_dm.get_DMR_pointer(1);
+        if (forensic_dmr == nullptr)
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::write_current",
+                                     "DMR forensic output found a null DMR pointer");
+        }
+        std::ofstream forensic(PARAM.globalv.global_out_dir
+                               + "td_symmetry_forensic_dmr_step"
+                               + std::to_string(istep + 1) + ".dat");
+        forensic << std::scientific << std::setprecision(17);
+        forensic << "# output_step " << istep + 1 << " atom_pairs "
+                 << forensic_dmr->size_atom_pairs() << "\n";
+        forensic << "# A_cart_end " << TD_info::cart_At_end.x << " "
+                 << TD_info::cart_At_end.y << " " << TD_info::cart_At_end.z << "\n";
+        for (std::size_t iap = 0; iap < forensic_dmr->size_atom_pairs(); ++iap)
+        {
+            const auto& atom_pair = forensic_dmr->get_atom_pair(iap);
+            forensic << "pair " << iap << " " << atom_pair.get_atom_i() << " "
+                     << atom_pair.get_atom_j() << " " << atom_pair.get_R_size() << "\n";
+            for (int ir = 0; ir < atom_pair.get_R_size(); ++ir)
+            {
+                const ModuleBase::Vector3<int> R = atom_pair.get_R_index(ir);
+                const auto& matrix = atom_pair.get_HR_values(ir);
+                forensic << "R " << ir << " " << R.x << " " << R.y << " " << R.z << " "
+                         << matrix.get_row_size() << " " << matrix.get_col_size() << "\n";
+                for (int mu = 0; mu < matrix.get_row_size(); ++mu)
+                {
+                    for (int nu = 0; nu < matrix.get_col_size(); ++nu)
+                    {
+                        const std::complex<double> value = matrix.get_value(mu, nu);
+                        forensic << "v " << mu << " " << nu << " " << value.real() << " "
+                                 << value.imag() << "\n";
+                    }
+                }
+            }
+        }
+        forensic_dmr_written = true;
     }
     //DM_real.sum_DMR_spin();
     //DM_imag.sum_DMR_spin();

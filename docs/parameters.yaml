@@ -2486,7 +2486,7 @@ parameters:
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: Boolean
     description: |
-      Enables the experimental unitary spatial-subgroup k-point reduction for LCAO RT-TDDFT. The propagator evolves one representative k point per field-preserving star, then restores the complete DMK/EDMK star in the original full-BZ order before constructing DMR, forces, and current. The first implementation requires calculation = md and is for a fixed-ion trajectory (md_nstep = 1) with one Cartesian field direction, kpar = 1, td_edm = 0, and no Berry phase, spin-orbit coupling, hybrid gauge, or out_current = 2. It requires a regular Monkhorst-Pack k-point mesh, a LibRI-enabled build, and currently validates a single MPI process at runtime; explicit KPT lists with custom weights are rejected.
+      Enables the experimental unitary spatial-subgroup k-point reduction for LCAO RT-TDDFT. The first-stage planner retains operations that preserve the field vector and have time-independent hybrid-gauge AO-center sewing. The propagator evolves one representative k point per retained star, restores the complete DMK star in original full-BZ order, and rebuilds DMR for the existing current path. EDMK/force and HSE are not yet validated. The first implementation requires calculation = md, fixed ions (md_nstep = 1), one Cartesian field direction, td_stype = 2, kpar = 1, td_edm = 0, nspin = 1 or 2, and no Berry phase, spin-orbit coupling, or out_current = 2. It requires a regular Monkhorst-Pack k-point mesh, a LibRI-enabled build, and one MPI process; explicit KPT lists with custom weights are rejected.
     default_value: "False"
     unit: ""
     availability: LCAO RT-TDDFT with LibRI

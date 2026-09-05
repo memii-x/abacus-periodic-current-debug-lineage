@@ -160,6 +160,18 @@ TEST_F(SymmetryRotationTest, SetBlockToMat2d)
         }
 }
 
+TEST_F(SymmetryRotationTest, ResetStaticCacheClearsRotationState)
+{
+    symrot.cal_rotmat_Slm(&C41, 1);
+    ASSERT_FALSE(symrot.get_rotmat_Slm().empty());
+    EXPECT_TRUE(symrot.get_Ms().empty());
+
+    symrot.reset_static_data();
+
+    EXPECT_TRUE(symrot.get_Ms().empty());
+    EXPECT_TRUE(symrot.get_rotmat_Slm().empty());
+}
+
 int main(int argc, char** argv)
 {
     MPI_Init(&argc, &argv);

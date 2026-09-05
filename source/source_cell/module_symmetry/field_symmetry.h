@@ -24,6 +24,13 @@ std::vector<int> preserving_operation_indices(const ModuleBase::Matrix3* direct_
                                               const ModuleBase::Vector3<double>& field_direction,
                                               double tolerance);
 
+bool has_time_independent_center_sewing(
+    const std::vector<ModuleBase::Vector3<double>>& atom_positions_direct,
+    const std::vector<int>& rotated_atom_indices,
+    const ModuleBase::Matrix3& lattice_vectors,
+    const ModuleBase::Vector3<double>& field_direction,
+    double tolerance);
+
 } // namespace FieldSymmetry
 } // namespace ModuleSymmetry
 

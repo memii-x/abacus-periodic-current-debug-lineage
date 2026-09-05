@@ -10,6 +10,18 @@
 
 namespace ModuleSymmetry
 {
+    void Symmetry_rotation::reset_static_data()
+    {
+        this->Ms_.clear();
+        this->rotmat_Slm_.clear();
+        this->irs_.clear();
+        this->nsym_ = 1;
+        this->eps_ = 1e-6;
+        this->reduce_Cs_ = false;
+        this->abfs_l_nchi_.clear();
+        this->abfs_Lmax_ = 0;
+    }
+
     void Symmetry_rotation::set_Cs_rotation(const std::vector<std::vector<int>>& abfs_l_nchi)
     {
         this->reduce_Cs_ = true;
@@ -48,7 +60,11 @@ namespace ModuleSymmetry
                 return kvec_res;
             };
         int nks_ibz = kv.kstars.size(); // kv.nks = 2 * kv.nks_ibz when nspin=2
-        this->Ms_.resize(nks_ibz);
+        // cal_Ms() may be called repeatedly by a long-lived symmetry service.
+        // Rebuild the cache from the final k-star map instead of retaining
+        // matrices for a previous initialization.
+        this->Ms_.assign(static_cast<std::size_t>(nks_ibz),
+                         std::map<int, std::vector<std::complex<double>>>());
         for (int ik_ibz = 0;ik_ibz < nks_ibz;++ik_ibz)
         {
             // const TCdouble& kvec_d_ibz = restrict_kpt((*kstars[ik_ibz].begin()).second * ucell.symm.kgmatrix[(*kstars[ik_ibz].begin()).first], ucell.symm.epsilon);

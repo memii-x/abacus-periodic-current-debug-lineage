@@ -98,6 +98,18 @@ namespace ModuleSymmetry
 
         std::vector<std::vector<RI::Tensor<std::complex<double>>>>& get_rotmat_Slm() { return this->rotmat_Slm_; }
 
+        /// Return the ordinary (A=0) AO sewing matrices built by cal_Ms().
+        /// The matrices are immutable between calls to cal_Ms() and are shared
+        /// by consumers that need repeated time-dependent restoration.
+        const std::vector<std::map<int, std::vector<std::complex<double>>>>& get_Ms() const
+        {
+            return this->Ms_;
+        }
+
+        /// Clear all ordinary AO sewing and structure-dependent caches before
+        /// reinitialization or when the owning symmetry service is disabled.
+        void reset_static_data();
+
         //--------------------------------------------------------------------------------
         /// The main functions to rotate matrices
         /// Given H(R) in the irreduceble sector, calculate H(R) for all the atompairs and cells.

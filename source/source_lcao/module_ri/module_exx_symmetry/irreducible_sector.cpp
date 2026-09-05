@@ -2,6 +2,17 @@
 #include "source_io/module_parameter/parameter.h"
 namespace ModuleSymmetry
 {
+    void Irreducible_Sector::clear()
+    {
+        this->irreducible_sector_.clear();
+        this->full_map_to_irreducible_sector_.clear();
+        this->sector_stars_.clear();
+        this->return_lattice_.clear();
+        this->invmap_.clear();
+        this->isymbvk_to_isym_.clear();
+        this->bvk_nsym_ = 0;
+    }
+
     TC Irreducible_Sector::rotate_R(const Symmetry& symm,
         const int isym, const int iat1, const int iat2, const TC& R, const char gauge) const
     {

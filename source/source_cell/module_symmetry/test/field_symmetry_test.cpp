@@ -52,4 +52,53 @@ TEST(FieldSymmetryTest, ZeroFieldKeepsWholeSpatialGroup)
     EXPECT_EQ(selected.size(), 2U);
 }
 
+TEST(FieldSymmetryTest, RejectsAtomPermutationAlongFieldDirection)
+{
+    const std::vector<ModuleBase::Vector3<double>> positions = {
+        ModuleBase::Vector3<double>(0.0, 0.0, 0.0),
+        ModuleBase::Vector3<double>(0.0, 0.0, 0.25)};
+    const std::vector<int> swap = {1, 0};
+    const ModuleBase::Matrix3 lattice;
+
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::has_time_independent_center_sewing(
+        positions, swap, lattice, ModuleBase::Vector3<double>(0.0, 0.0, 1.0), 1.0e-12));
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::has_time_independent_center_sewing(
+        positions, swap, lattice, ModuleBase::Vector3<double>(1.0, 0.0, 0.0), 1.0e-12));
+}
+
+TEST(FieldSymmetryTest, AcceptsPermutationWithinEqualFieldCoordinatePlane)
+{
+    const std::vector<ModuleBase::Vector3<double>> positions = {
+        ModuleBase::Vector3<double>(0.0, 0.0, 0.25),
+        ModuleBase::Vector3<double>(0.5, 0.5, 0.25)};
+    const std::vector<int> swap = {1, 0};
+
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::has_time_independent_center_sewing(
+        positions,
+        swap,
+        ModuleBase::Matrix3(),
+        ModuleBase::Vector3<double>(0.0, 0.0, 1.0),
+        1.0e-12));
+}
+
+TEST(FieldSymmetryTest, CenterSewingUsesCartesianProjectionInSkewCell)
+{
+    const ModuleBase::Matrix3 lattice(1.0, 0.0, 0.5,
+                                      0.0, 1.0, 0.0,
+                                      0.0, 0.0, 1.0);
+    const std::vector<int> swap = {1, 0};
+    const std::vector<ModuleBase::Vector3<double>> equal_direct_z = {
+        ModuleBase::Vector3<double>(0.0, 0.0, 0.25),
+        ModuleBase::Vector3<double>(0.5, 0.0, 0.25)};
+    const std::vector<ModuleBase::Vector3<double>> equal_cartesian_z = {
+        ModuleBase::Vector3<double>(0.0, 0.0, 0.25),
+        ModuleBase::Vector3<double>(0.5, 0.0, 0.0)};
+    const ModuleBase::Vector3<double> field(0.0, 0.0, 1.0);
+
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::has_time_independent_center_sewing(
+        equal_direct_z, swap, lattice, field, 1.0e-12));
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::has_time_independent_center_sewing(
+        equal_cartesian_z, swap, lattice, field, 1.0e-12));
+}
+
 } // namespace

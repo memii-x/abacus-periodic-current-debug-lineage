@@ -9,6 +9,7 @@
 #include "source_lcao/module_rt/td_info.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <complex>
 #include <map>
 #include <vector>
@@ -20,15 +21,40 @@
 namespace module_rt
 {
 
+#ifdef __EXX
+namespace detail
+{
+
+// A serial sewing matrix is stored by local column.  Keeping the offsets
+// beside the entries lets the similarity transform stream each column of M
+// instead of revisiting the whole entry list for every density-matrix row.
+struct SparseSewingEntry
+{
+    int row = -1;
+    int col = -1;
+    std::complex<double> value = std::complex<double>(0.0, 0.0);
+};
+
+struct SparseSewingMatrix
+{
+    std::vector<SparseSewingEntry> entries;
+    std::vector<std::size_t> column_offsets;
+};
+
+} // namespace detail
+#endif
+
 /**
  * @brief Restore full-BZ density data for the field-preserving sHG k-point path.
  *
- * Only representative k points are propagated.  For sHG the spatial sewing
- * matrix is the ordinary AO sewing matrix evaluated at q = k + A(t); the
- * overall translation phase of the sHG basis cancels in DMK/EDMK similarity
- * transformations.  The restored full-BZ DMK is then sent through the existing
- * cal_DMR_td() path so the real-space exp(i A.R) phase remains owned by the
- * established sHG DMR implementation.
+ * Only representative k points are propagated.  For sHG the ordinary AO
+ * sewing matrix M0 is cached after initialization and the time-dependent
+ * matrix is formed as D_A^dagger M0 D_A, which is equivalent to evaluating the
+ * ordinary matrix at q = k + A(t) up to the cancelling global translation
+ * phase.  The non-default shifted-k construction remains available only for
+ * forensic reproduction.  The restored full-BZ DMK is then sent through the
+ * existing cal_DMR_td() path so the real-space exp(i A.R) phase remains owned
+ * by the established sHG DMR implementation.
  */
 class TD_KPointSymmetry
 {
@@ -39,6 +65,37 @@ class TD_KPointSymmetry
     void initialize(const UnitCell& ucell, K_Vectors& kv, const Parallel_2D& pv);
 
     bool enabled() const { return enabled_; }
+
+    /**
+     * @brief Refresh only the full-BZ DMK view from representative matrices.
+     *
+     * Output consumers such as the current path rebuild their own complex DMR
+     * from DMK_full.  Keeping this operation separate avoids an otherwise
+     * redundant real-space DMR fold immediately before those consumers.
+     */
+    template <typename TR>
+    void restore_dmk(elecstate::DensityMatrix<std::complex<double>, TR>& dm,
+                     const UnitCell& ucell,
+                     const K_Vectors& kv,
+                     const ModuleBase::Vector3<double>& A_cart) const
+    {
+#ifdef __EXX
+        if (!enabled_)
+        {
+            return;
+        }
+        dm.DMK_full = restore_sgh_ordered(kv,
+                                          dm.get_DMK_vector(),
+                                          *dm.get_paraV_pointer(),
+                                          ucell,
+                                          A_cart);
+#else
+        (void)dm;
+        (void)ucell;
+        (void)kv;
+        (void)A_cart;
+#endif
+    }
 
     template <typename TR>
     void restore_dmr(elecstate::DensityMatrix<std::complex<double>, TR>& dm,
@@ -56,12 +113,7 @@ class TD_KPointSymmetry
                                      "TD_info is unavailable for sHG restoration");
         }
 
-        const auto restored = restore_sgh_ordered(kv,
-                                                   dm.get_DMK_vector(),
-                                                   *dm.get_paraV_pointer(),
-                                                   ucell,
-                                                   TD_info::cart_At_end);
-        dm.DMK_full = restored;
+        restore_dmk(dm, ucell, kv, TD_info::cart_At_end);
         if (dm.get_DMR_vector().empty() || dm.get_DMR_pointer(1) == nullptr)
         {
             ModuleBase::WARNING_QUIT("TD_KPointSymmetry::restore_dmr", "DMR must be initialized before restoration");
@@ -72,7 +124,7 @@ class TD_KPointSymmetry
                                                                     nspin_dm,
                                                                     kv.kvec_d_full,
                                                                     kv.get_nkstot_full());
-        full_dm.get_DMK_vector() = restored;
+        full_dm.get_DMK_vector() = dm.DMK_full;
         full_dm.init_DMR(*dm.get_DMR_pointer(1));
         full_dm.cal_DMR_td(TD_info::td_vel_op->get_phase_hybrid_end(),
                            TD_info::cart_At_end);
@@ -165,6 +217,21 @@ class TD_KPointSymmetry
         const Parallel_2D& pv,
         const UnitCell& ucell,
         const ModuleBase::Vector3<double>& A_cart) const;
+
+    // These arrays are rebuilt together with the ordinary sewing matrices in
+    // initialize().  Keeping the finalized map here makes repeated endpoint
+    // restoration independent of transient k-star map construction and lets
+    // restore_sgh_ordered reject a stale K_Vectors object explicitly.
+    std::vector<int> static_ibz_index_;
+    std::vector<int> static_kstar_operation_;
+    std::vector<int> static_star_size_;
+
+    // Ordinary M0 is retained by Symmetry_rotation for the distributed and
+    // forensic fallbacks.  This additional serial cache contains only the
+    // exact nonzero entries grouped by local column, so each time-dependent
+    // restore applies the AO phase without rescanning an N^2 dense matrix.
+    std::vector<std::map<int, detail::SparseSewingMatrix>> static_sparse_sewing_;
+    bool static_sparse_sewing_valid_ = false;
 
     ModuleSymmetry::Symmetry_rotation symrot_;
     const UnitCell* ucell_ = nullptr;

@@ -222,9 +222,9 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
 			ofs_eig0.open(filename.c_str());
 		}
        
-        ofs_eig0 << istep+1 << "     # ionic step" << std::endl;
-        ofs_eig0 << " Electronic state energy (eV) and occupations" << std::endl;
-        ofs_eig0 << " Spin number " << nspin << std::endl;
+        ofs_eig0 << istep+1 << "     # ionic step\n";
+        ofs_eig0 << " Electronic state energy (eV) and occupations\n";
+        ofs_eig0 << " Spin number " << nspin << '\n';
         ofs_eig0.close();
     }
 
@@ -256,7 +256,7 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
                     ofs_eig << " spin=" << is+1 << " k-point="
                             << kv.ik2iktot[ik] + 1 - is * nkstot_np << "/" << nkstot_np
                             << " Cartesian=" << kv.kvec_c[ik].x << " " << kv.kvec_c[ik].y
-                            << " " << kv.kvec_c[ik].z << " (" << ngk_tot[ik] << " plane wave)" << std::endl;
+                            << " " << kv.kvec_c[ik].z << " (" << ngk_tot[ik] << " plane wave)\n";
 
                     ofs_eig << std::setprecision(16);
                     ofs_eig << std::setiosflags(std::ios::showpoint);
@@ -268,9 +268,9 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
                             occupation = 0.0;
                         }
                         ofs_eig << " " << ib + 1 << " " << ekb(ik, ib) * ModuleBase::Ry_to_eV
-                                << " " << occupation << std::endl;
+                                << " " << occupation << '\n';
                     }
-                    ofs_eig << std::endl;
+                    ofs_eig << '\n';
                 }
 
                 ofs_eig.close();

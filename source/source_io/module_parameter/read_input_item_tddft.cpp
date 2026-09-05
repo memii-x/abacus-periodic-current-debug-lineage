@@ -192,12 +192,14 @@ Inactive holes inside the occupied-band range remain frozen and are excluded fro
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
         item.type = "Boolean";
         item.description = R"(Enables the experimental field-preserving spatial-subgroup k-point reduction.
-The LCAO RT-TDDFT propagator evolves one representative k point per subgroup star,
-then restores the complete DMK/EDMK star before constructing DMR, forces, and current.
-The first implementation assumes calculation = md with fixed ions (md_nstep = 1),
-one Cartesian field direction, kpar = 1, the new energy-density-matrix path
-(td_edm = 0), and does not support Berry phase, hybrid gauge, or the
-commutator-current path (out_current = 2).)";
+        The first-stage planner also excludes operations whose hybrid-gauge AO-center
+        sewing changes with A(t). The LCAO RT-TDDFT propagator evolves one representative
+        k point per retained star, then restores the complete DMK star before constructing
+        DMR and current. EDMK/force is not yet part of the validated path.
+        The first implementation assumes calculation = md with fixed ions (md_nstep = 1),
+        one Cartesian field direction, kpar = 1, the new energy-density-matrix path
+        (td_edm = 0), the sHG path (td_stype = 2), and does not support Berry phase
+        or the commutator-current path (out_current = 2).)";
         item.default_value = "False";
         item.unit = "";
         item.availability = "LCAO RT-TDDFT with LibRI";
@@ -239,9 +241,9 @@ commutator-current path (out_current = 2).)";
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry requires td_edm=0");
             }
-            if (para.input.td_stype == 2)
+            if (para.input.td_stype != 2)
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry does not support the hybrid gauge yet");
+                ModuleBase::WARNING_QUIT("ReadInput", "td_field_symmetry currently supports td_stype=2 only");
             }
             if (para.input.out_current == 2)
             {

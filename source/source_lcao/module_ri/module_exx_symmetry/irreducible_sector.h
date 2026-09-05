@@ -53,6 +53,10 @@ namespace ModuleSymmetry
         };
 
         //--------------------------------------------------------------------------------
+        /// Clear all structure-dependent maps and cached symmetry metadata.
+        /// A subsequent find_irreducible_sector() must rebuild them.
+        void clear();
+
         /// The main function to find irreducible sector: {abR}
         void find_irreducible_sector(const Symmetry& symm, const Atom* atoms, const Statistics& st,
             const std::vector<TC>& Rs, const TC& period, const Lattice& lat);
@@ -137,7 +141,7 @@ namespace ModuleSymmetry
 
         /// symmetry info for BvK supercell
         std::vector<int> isymbvk_to_isym_;
-        int bvk_nsym_;
+        int bvk_nsym_ = 0;
 
         friend class Symmetry_rotation;
     };
