@@ -27,5 +27,9 @@
 21. **对称性测试树和结论范围。** 早期错误的overlap congruence/minus-A解释已撤回；正确operator sewing通过，但full-BZ自身DMK仍在27/33失配。缩小static-sewing群后通过的数据本轮复算，仍只是未提交树的探索性证据。原结果README未更新最终14线程值，EDMK/力被阻断；不可把缩群当完整目标实现或自动改源码。
 22. **共享对话误差数字冲突。** D19的百分比0.9908/0.4878/0.2448直接log2为1.022304/0.994686，不等于另报0.967/1.003。本轮复算支持算术差异，尚缺原指标定义，保留open而非推测归一化；不撤销C-024的一阶缺陷趋势，也不引用对话附件作为已核原始证据。
 23. **场教程与新接口的版本边界。** 旧amp*(1-c)与新平台归一化amp=F不可混用；已冻结场追加步长只做advisory谱诊断。eta/c/k建议不保证无激发或传播收敛；G_h^S是场代理，不是整个非线性Hamiltonian的精确谱。
+24. **MoS₂场尾逐观测量阈值。** `c=.001/.01`同k对照只支持两点插值/外推。DeltaPy/Mo力约把千分之一放在`c~1e-3`，但S力和Jy外推到`1e-4`量级；下一步必须直接测`c=1e-4`，不把区间当成收敛证书。
+25. **对称性候选源与发行边界。** 当前`747e9d26...`上有7个用户未提交文件；HfO₂力与canonical性能是指定binary的探索证据，不是该commit的可复现发行验收。完整保场群、EDMK/HSE/Berry/多MPI/移动离子仍open。
+26. **WS₂ SG15 TD终态。** Job49451为直接SLURM提交，非RT Studio Run receipt。本轮对125的只读SSH在12s后超时，不用旧PENDING快照推测当前状态，不宣称TD产物完整或科学成功。
+27. **TZDP外部数据身份。** 用户报告24x24x1可消除12x12x1平台offset，但项目内尚无INPUT/KPT/J/P/E原始文件及哈希；归因k空间离散保持user-confirmed/local-unaudited。
 
 任何新科学结论若命中仍开放的上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`；源码缺项和调度事实可以明确限定为source-only或operational证据。

@@ -1,5 +1,13 @@
 # 可复用知识
 
+## 2026-09-07审计增量
+
+- 场尾参数不得只用极化标定：DeltaP、Mo/S力与电流必须分别归一。平台均值近零的Jy用“平台peak-to-peak/全窗max|J|”，不除以平台均值。
+- `1e-4 <= c <= 1e-3`是MoS₂当前支持的工程工作区间，不是收敛证书；S力/J的`c~1e-4`只是低于已测点的外推。
+- 保守static-sewing子群的力兼容路径是代表DMK -> 恢复/按star权重分裂的full-BZ DMK -> 既有`cal_foverlap_rt`；不为sHG另造EDMK/EDMR，也不用完整晶体群`forceSymmetry`投影有限场力。
+- 对称性性能数字必须绑定binary与具体短程A/B；dirty源树上的Debug一次时序不升级为发行或通用speedup。
+- 系统响应矩阵把场扫作为多平台单任务；只有固定连续场/初态/窗口的`h,h/2,h/4`闭合支持二阶外推，否则报不可识别或上界。
+
 ## 2026-09-03增量入口
 
 - [统一审计](audits/2026-09-03-unified-project-memory-audit.md)逐条分类185个delta条目；不重复8月31日已处理历史。缺transcript或未验证的测试树继续保留队列。

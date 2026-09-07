@@ -1,5 +1,15 @@
 # 科学源码谱系
 
+## 2026-09-07核对增量
+
+| 版本/产物 | 完整commit | 身份 | 本轮边界 |
+|---|---|---|---|
+| field-symmetry后续基座 | `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e` | local branch `feature/rt-field-symmetry-response-pbe` | 本地HEAD；当前7个用户未提交文件，不能用commit单独复现候选binary |
+| MoS₂ field-tail binary | `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e` | SHA-256 `e47f5b69c2a43d62525f8347aa48f6fafdb7f46ded69cca3802df75a2a53d689` | receipts记录运行时source clean并核对远程SHA；本轮未重编译 |
+| HfO₂ force A/B candidate | `747e9d26...+dirty` | SHA-256 `5f472ead8d0f4373698bf9234d59a0784f962c6c60f8e73aa361d8c21f4f7501` | 指定短跑产物；后续guard binary不得替代该运行身份 |
+| canonical monomial candidate | `747e9d26...+dirty` | SHA-256 `5365108e2915b567576bff15c6ebe65dc551a3c11e2dcb2208d46285e47f1f7c` | 已冻结并用于full/reduced HfO₂短A/B；不是正式源码版本 |
+| WS₂ local relax/SCF binary | `de6c49fe1fde02409c638f8415f19f41120f4a7f` | SHA-256 `31a6d842110da013198e5c863b87686bb6591c382f8eba199c049a6138c76595` | 用于本地relax和primitive SCF；后续49451改用da491 runtime |
+
 ## 2026-09-03核对增量
 
 GitHub SSH22 banner超时后，443核验以下完整refs；并未修改远端源码分支。本轮中央账本与源码共享Git对象库，但只提交账本分支。

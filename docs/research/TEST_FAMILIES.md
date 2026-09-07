@@ -29,3 +29,5 @@
 | TF-MOS2-COHERENCE | 校准投影及observable分解 | 同参考子空间、同frame/time/velocity | 零场、E²、全40空带、instantaneous/ground基 | excess信噪、Jdiag+Jcoh闭合；范数不是相位 | coherence_c40；9项后处理单元测试；新导出未正式运行 |
 | TF-RT-FIELD-SYMMETRY | 逐层闭合场保群及AO星恢复 | PBE+sHG固定离子、Si 2³、单MPI、.005 fs | 完整8操作/静态4操作，full/reduced | 先operator/DMK，再DMR/current，最后EDMK/force/Berry | .scratch/shg-symmetry-current-c760633-20260903；当前只小子群探索性通过 |
 | TF-MOS2-S-ANTI | 分离S反对称力的场史与离散误差 | y场、固定离子、分别锁定source/c/物理窗 | k=.4575–.8及历史dt；不得混成同源阶数 | S-pair平均/反对称/总力、零场、同源dt | WSL五k资产；20文件输入+MD_dump包；原z图排除 |
+| TF-MOS2-FIELD-TAIL | 分离shifted-erf左尾`c`与速率`k`对响应/平台振荡的影响 | PBE、full-k 12x12x1、F=1e7 V/m、dt=.1 fs、固定离子 | k=.4575/.55，c=.01/.001；下一步c=1e-4 | 分别检查DeltaPy、Mo/S Fy、Jy；保持`G_h^S`与实际响应边界 | `results/mos2_t1_t2_local_20260905`；C-040/C-041 |
+| TF-WS2-SG15 | 闭合SG15/user-W-2f基组下的结构、PyATB locator与TD响应 | 同一relaxed primitive、W/S SG15 PBE-1.0、同轨道 | primitive/4x4，2.75/2.76/2.80 eV，后续±E/零场/dt | relax阈值、资源哈希、PyATB频率定位、TD偶响应与E²/dt | `results/ws2_sg15_orbital_rerun_20260905`；`results/ws2_sg15_primitive_pyatb_20260905`；49451终态open |

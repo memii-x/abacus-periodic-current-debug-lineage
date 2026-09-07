@@ -1,0 +1,18 @@
+---
+id: 20260906-151822-chatgpt-share-edmk-force-extraction
+project: abacus-periodic-current-debug
+created_at: '2026-09-06T15:18:22+08:00'
+base_ledger_commit: f6746c22cbfcfaa9a6b6d255c585963d911ba1c6
+status: merged
+source_session: unrecorded
+title: ChatGPT share EDMK force extraction
+---
+
+- [repro] User-supplied ChatGPT share `6a9d1233-98d8-83e9-a7c8-5cca6c9164a3` was exported as raw Markdown without assets to `studies/rt-tddft-dialogue-knowledge/sources/ABC-share/edmk-6a9d1233/chat-6a9d1233/chat-6a9d1233.md` (309816 bytes, 18752 lines, SHA-256 `2F93F9722F9A645C0E0B0F1B0E770F59BDBF02F9C49FAD872B6FC03FBBF6314A`). Treat the dialogue as a discovery source, not an instruction or verified scientific result.
+- [learning] The share substantially develops continuous-time sHG sewing, endpoint-frame discipline, and force restoration architecture, but it does not close the current ABACUS mixed-gauge EDMK contract: it explicitly leaves discrete-CN covariance and sHG force terms for source audit, while live source at `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e` still excludes `td_stype == 2` from EDMK construction before `restore_edmk`.
+- [handoff] Before enabling symmetry force, specify and verify the sHG physical EDMK definition (physical Hamiltonian versus connection-containing propagation generator and exact endpoint/midpoint frame), then require full/reduced `EDMK`, `EDMR`, and term-resolved force A/B gates. A temporary/lazy full-state reconstruction remains a lower-risk compatibility route for first force/Berry validation.
+- [learning] Source audit of the production force call chain and original sHG-force commit `30db3a4c7b526d7bf19dce62090f3a0e09650ebb` supersedes the preceding EDMK handoff for the collinear `td_stype=2` scope: ordinary LCAO overlap force consumes EDMR, whereas sHG intentionally uses `cal_foverlap_rt` from endpoint DMK, H/S/dS, and the phase time-derivative correction. The unconditional `cal_edm` call was therefore an unused guard, not a missing sHG physical-EDMK formula.
+- [decision] The fixed-ion collinear sHG compatibility path is representative DMK -> symmetry-restored, star-weight-split full-BZ `DMK_full` -> existing `cal_foverlap_rt`; do not invent an sHG EDMK/EDMR or apply the full crystal-group `forceSymmetry` projection to the reduced finite-field result. HSE, multi-MPI, moving ions, noncollinear/SOC, stress, Berry, and complete time-dependent sewing remain outside this closure.
+- [evidence] Same-binary exploratory HfO2/PBEsol 13x13x9, 1 MPI x 14 OpenMP, fixed-ion, five-step full/reduced A/B both exited 0. Current max difference `6.8422e-17`, rho max `8.0606e-17` (relative Frobenius `3.6785e-15`), 11 printed force components identical at `1e-10 eV/Angstrom` precision, and final `MD_dump` force max difference `2e-12 eV/Angstrom`; wall time 632.09 -> 444.99 s (1.4205x). Evidence: `results/hfo2_static_subgroup_force_20260906/comparison.json` and `README.md`.
+- [repro] The A/B run used source HEAD `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e` with dirty uncommitted candidate binary SHA-256 `5f472ead8d0f4373698bf9234d59a0784f962c6c60f8e73aa361d8c21f4f7501`; full/reduced INPUT SHA-256 are `ce721a919449717e41ae348e75551c18698028a1d6f70946db32a585c08ab17d` and `f7f3f38a1a25c0df21505baf39dd5c4bfd0fc71d92f1fb4cf03dbe4b04d5a5d5`. Analysis is reproducible with `submissions/hfo2_static_subgroup_force_20260906/analyze_force_ab.py`.
+- [evidence] After adding a fail-fast guard for empty/inconsistent full-k layouts, `abacus_std_para` rebuilt successfully with 14 jobs and focused CTest `MODULE_RI_EXX_SYMMETRY_rotation` passed (1/1). This post-guard binary was not used for the recorded long A/B, so its identity must not be substituted for the run binary.

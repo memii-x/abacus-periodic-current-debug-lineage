@@ -30,5 +30,8 @@
 | I-026 | planned-review-first | 多台阶J/P→多材料弱场Z/chi→代表材料高阶响应 | 老师审阅完整材料/场/步长/控制/验收计划后再测试；代表台阶多步长校准保留独立验证窗，不采用统一5%修正。 |
 | I-027 | candidate | 固定离子ordinary P0端点平均密度，复用线性Hartree/EXX，单独构造半局域XC和连接 | 不能再把midpoint EXX减半；endpoint接受态和传播stage分开；需call counters与筛选阈值/残差对照，不承诺2倍收益。 |
 | I-028 | exploratory | plateau-normalized F,k,c与共同场自动选择；内部.01 fs anchor、候选h1/h2 | 新增步长只诊断冻结场，不自动重优化；新分支amp语义与旧教程不同。选择谱为G_h^S，eta不是物理安全证明。 |
-| I-029 | exploratory-audit-open | PBE固定离子空间幺正保场k-star恢复 | 本轮复算仅旧14线程static-sewing子群；完整群及EDMK/力未闭合。11:48发现原任务恢复并追加新修正/测试，留在pending，不纳入冻结快照的通过声明。 |
+| I-029 | exploratory-implemented-validation-open | PBE固定离子空间幺正保场k-star恢复 | Si与HfO₂已在保守static-sewing子群闭合DMK/DMR/rho/current，HfO₂力在同binary短A/B闭合；源树仍dirty，HSE/多MPI/移动离子/Berry/完整时变sewing未验收。 |
 | I-030 | candidate | 完整密度矩阵和同frame速度算符下闭合Jdiag+Jcoh | 旧投影导出不含完整速度算符；population和coherence范数不足以认定振荡成因。新导出分支未正式验收。 |
+| I-031 | next-discriminating-test | MoS₂同k=.55、dt=.1 fs直接`c=1e-4`短平台验证 | 优先检查S1/S2 Fy与Jy；当前`1e-4–1e-3`只是工程工作区间，未授权新计算。 |
+| I-032 | active-terminal-open | WS₂ SG15/user-W-2f 4x4 TD线 | 本地relax和primitive PyATB locator已闭合；49451上次见PENDING，本轮SSH超时，终态与科学产物保持open。 |
+| I-033 | blocked-on-artifacts | 外部TZDP 12x12x1与24x24x1 k收敛复核 | 需导入/链接精确INPUT、KPT、current、polarization、field及哈希；在此前只保留用户报告，不升级本地可审计结论。 |

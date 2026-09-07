@@ -1,0 +1,22 @@
+{
+  "status": "PASS",
+  "runs": 130,
+  "run_fields": 14,
+  "inbox_ids": 43,
+  "delta_items": {
+    "new": 77,
+    "refinement": 60,
+    "duplicate": 123,
+    "conflict": 6,
+    "supersession": 27
+  },
+  "deltas_merged": 11,
+  "deltas_retained": 3,
+  "markers_clearable": 2,
+  "markers_retained": 14,
+  "artifacts_checked": 10,
+  "markdown_links": 8,
+  "markdown_tables": 6,
+  "retained_input_drift": [],
+  "scope": "Pre-cleanup, read-only validation; no scientific jobs or source edits."
+}
