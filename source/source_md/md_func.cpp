@@ -329,8 +329,10 @@ void dump_info(const int& step,
                const ModuleBase::Vector3<double>* force,
                const ModuleBase::Vector3<double>* vel)
 {
+    ModuleBase::timer::start("MD_func", "dump_info");
     if (param_in.globalv.myrank)
     {
+        ModuleBase::timer::end("MD_func", "dump_info");
         return;
     }
 
@@ -409,6 +411,8 @@ void dump_info(const int& step,
     ofs << std::endl;
     ofs << std::endl;
     ofs.close();
+
+    ModuleBase::timer::end("MD_func", "dump_info");
 
     return;
 }

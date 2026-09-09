@@ -182,6 +182,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
 
     for (int estep = 0; estep < estep_max; estep++)
     {
+        // This excludes output-only work in after_scf, so the timer table can
+        // distinguish electronic propagation/SCF cost from observables.
+        ModuleBase::timer::start(this->classname, "td_propagation");
         // calculate total time step
         this->totstep++;
         this->print_step();
@@ -247,6 +250,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
                 break;
             }
         } // end SCF iterations
+
+        ModuleBase::timer::end(this->classname, "td_propagation");
 
         //----------------------------------------------------------------
         // 7) after_scf
@@ -934,6 +939,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 
     if (PARAM.inp.out_td_projection_data)
     {
+        ModuleBase::timer::start(this->classname, "td_projection_output");
         if (PARAM.inp.nspin != 1)
         {
             ModuleBase::WARNING_QUIT("ESolver_LCAO_TDDFT::after_scf",
@@ -1033,8 +1039,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                          << PARAM.inp.td_occupation_threshold << "\n";
             }
         }
+        ModuleBase::timer::end(this->classname, "td_projection_output");
     }
 
+    ModuleBase::timer::start(this->classname, "td_observable_output");
     ModuleIO::ctrl_output_td<TR>(ucell,
                                  this->chr.rho_save,
                                  this->chr.rhopw,
@@ -1051,13 +1059,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                                  this->RA,
                                  this->td_p,
                                  this->exx_nao);
+    ModuleBase::timer::end(this->classname, "td_observable_output");
 
     if (bp)
     {
+        ModuleBase::timer::start(this->classname, "td_berry_phase_output");
         //std::cout << FmtCore::format("\n * * * * * *\n << Start %s.\n", "Berry phase calculation");
         // additional step before calling macroscopic_polarization
         bp->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max, this->psi, this->pw_rho, this->pw_wfc, this->kv);
         //std::cout << FmtCore::format(" >> Finish %s.\n * * * * * *\n", "Berry phase calculation");
+        ModuleBase::timer::end(this->classname, "td_berry_phase_output");
     }
 
     ModuleBase::timer::end(this->classname, "after_scf");
