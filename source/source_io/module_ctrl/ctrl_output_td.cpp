@@ -23,35 +23,50 @@ void ctrl_output_td(const UnitCell& ucell,
                     hamilt::HamiltLCAO<std::complex<double>, TR>* p_hamilt,
                     Record_adj& RA,
                     TD_info* td_p,
-                    const Exx_NAO<std::complex<double>>& exx_nao
+                    const Exx_NAO<std::complex<double>>& exx_nao,
+                    const bool output_observables
                     )
 {
     ModuleBase::TITLE("ModuleIO", "ctrl_output_td");
 
 #ifdef __LCAO
     // (1) Write current information
-    const elecstate::ElecStateLCAO<std::complex<double>>* pelec_lcao
-        = dynamic_cast<const elecstate::ElecStateLCAO<std::complex<double>>*>(pelec);
+    if (output_observables && TD_info::out_current != 0)
+    {
+        const elecstate::ElecStateLCAO<std::complex<double>>* pelec_lcao
+            = dynamic_cast<const elecstate::ElecStateLCAO<std::complex<double>>*>(pelec);
 
-    if (!pelec_lcao)
-    {
-        ModuleBase::WARNING_QUIT("ModuleIO::ctrl_output_td", "Failed to cast ElecState to ElecStateLCAO");
-    }
+        if (!pelec_lcao)
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::ctrl_output_td", "Failed to cast ElecState to ElecStateLCAO");
+        }
 
-    if (TD_info::out_current == 1)
-    {
-        if (TD_info::out_current_k)
+        if (TD_info::out_current == 1)
         {
-            ModuleIO::write_current_eachk<TR>(ucell, istep, psi, pelec, kv, intor, pv, orb, velocity_mat, td_p, RA);
+            if (TD_info::out_current_k)
+            {
+                ModuleIO::write_current_eachk<TR>(ucell, istep, psi, pelec, kv, intor, pv, orb, velocity_mat, td_p, RA);
+            }
+            else
+            {
+                ModuleIO::write_current<TR>(ucell, istep, psi, pelec, kv, intor, pv, orb, velocity_mat, td_p, RA);
+            }
         }
-        else
+        else if (TD_info::out_current == 2)
         {
-            ModuleIO::write_current<TR>(ucell, istep, psi, pelec, kv, intor, pv, orb, velocity_mat, td_p, RA);
+            ModuleIO::write_current(ucell,
+                                    grid,
+                                    istep,
+                                    psi,
+                                    pelec,
+                                    kv,
+                                    pv,
+                                    orb,
+                                    td_p,
+                                    p_hamilt->getSR(),
+                                    p_hamilt->getHR(),
+                                    exx_nao);
         }
-    }
-    else if(TD_info::out_current==2)
-    {
-        ModuleIO::write_current(ucell, grid, istep, psi, pelec, kv, pv, orb, td_p, p_hamilt->getSR(), p_hamilt->getHR(), exx_nao);
     }
     // (3) Output file for restart
     if (PARAM.inp.out_freq_td > 0) // default value of out_freq_td is 0
@@ -87,7 +102,8 @@ template void ctrl_output_td<double>(const UnitCell&,
                                      hamilt::HamiltLCAO<std::complex<double>, double>*,
                                      Record_adj&,
                                      TD_info*,
-                                     const Exx_NAO<std::complex<double>>&
+                                     const Exx_NAO<std::complex<double>>&,
+                                     const bool
                                      );
 
 template void ctrl_output_td<std::complex<double>>(const UnitCell&,
@@ -105,7 +121,8 @@ template void ctrl_output_td<std::complex<double>>(const UnitCell&,
                                                    hamilt::HamiltLCAO<std::complex<double>, std::complex<double>>*,
                                                    Record_adj&,
                                                    TD_info*,
-                                                   const Exx_NAO<std::complex<double>>&
+                                                   const Exx_NAO<std::complex<double>>&,
+                                                   const bool
                                                    );
 
 } // namespace ModuleIO

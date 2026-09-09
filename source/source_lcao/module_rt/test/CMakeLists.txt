@@ -9,6 +9,12 @@ AddTest(
 )
 
 AddTest(
+  TARGET MODULE_LCAO_tddft_observable_sampling_test
+  LIBS base device tddft_test_lib
+  SOURCES observable_sampling_test.cpp ../td_observable_sampling.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_tddft_band_energy_test
   LIBS parameter base device tddft_test_lib
   SOURCES band_energy_test.cpp ../band_energy.cpp ../../../source_basis/module_ao/parallel_orbitals.cpp

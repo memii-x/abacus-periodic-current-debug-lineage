@@ -11,6 +11,7 @@ if(ENABLE_LCAO)
         propagator_etrs.cpp
         upsi.cpp
         td_info.cpp
+        td_observable_sampling.cpp
         velocity_op.cpp
         snap_projector_half_tddft.cpp
         snap_psibeta_half_tddft.cpp

@@ -316,6 +316,10 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.td_ttype, "0");
     EXPECT_EQ(param.inp.td_tstart, 1);
     EXPECT_EQ(param.inp.td_tend, 1000);
+    EXPECT_DOUBLE_EQ(param.inp.td_observable_interval, 0.0);
+    EXPECT_DOUBLE_EQ(param.inp.td_observable_dense_interval, 0.0);
+    EXPECT_DOUBLE_EQ(param.inp.td_observable_dense_start, -1.0);
+    EXPECT_DOUBLE_EQ(param.inp.td_observable_dense_end, -1.0);
     EXPECT_EQ(param.inp.td_lcut1, 0.05);
     EXPECT_EQ(param.inp.td_lcut2, 0.95);
     EXPECT_EQ(param.inp.td_gauss_amp, "0.25");

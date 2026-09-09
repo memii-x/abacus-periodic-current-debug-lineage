@@ -3,6 +3,8 @@
 #include "read_input.h"
 #include "read_input_tool.h"
 
+#include <cmath>
+
 namespace ModuleIO
 {
 void ReadInput::item_rt_tddft()
@@ -171,6 +173,96 @@ Inactive holes inside the occupied-band range remain frozen and are excluded fro
             }
         };
         read_sync_int(input.out_td_projection_end);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_observable_interval");
+        item.annotation = "regular current and Berry-polarization sampling interval";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Real";
+        item.description = "Regular physical-time interval in fs for calculating RT current and Berry-phase polarization. A value of 0 calculates both observables after every electronic propagation step. Positive intervals are mapped to the nearest positive number of electronic steps. A dense window, when configured, overrides this interval inside the window. Sampled steps are marked with TD_OBSERVABLE_SAMPLE in the runtime log.";
+        item.default_value = "0";
+        item.unit = "fs";
+        item.availability = "LCAO RT-TDDFT";
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (!std::isfinite(para.input.td_observable_interval)
+                || para.input.td_observable_interval < 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_observable_interval must be non-negative");
+            }
+        };
+        read_sync_double(input.td_observable_interval);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_observable_dense_interval");
+        item.annotation = "dense current and Berry-polarization sampling interval";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Real";
+        item.description = "Physical-time interval in fs for calculating RT current and Berry-phase polarization inside the dense sampling window. Positive intervals are mapped to the nearest positive number of electronic steps. Set to 0 to disable the dense-window override.";
+        item.default_value = "0";
+        item.unit = "fs";
+        item.availability = "LCAO RT-TDDFT";
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (!std::isfinite(para.input.td_observable_dense_interval)
+                || para.input.td_observable_dense_interval < 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_observable_dense_interval must be non-negative");
+            }
+        };
+        read_sync_double(input.td_observable_dense_interval);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_observable_dense_start");
+        item.annotation = "dense current and Berry-polarization sampling window start";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Real";
+        item.description = "Start time in fs of the dense current and Berry-phase polarization sampling window. Set both dense_start and dense_end to non-negative values, together with a positive dense_interval, to enable the window.";
+        item.default_value = "-1";
+        item.unit = "fs";
+        item.availability = "LCAO RT-TDDFT";
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (!std::isfinite(para.input.td_observable_dense_start)
+                || para.input.td_observable_dense_start < -1.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_observable_dense_start must be -1 or non-negative");
+            }
+        };
+        read_sync_double(input.td_observable_dense_start);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_observable_dense_end");
+        item.annotation = "dense current and Berry-polarization sampling window end";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Real";
+        item.description = "End time in fs of the dense current and Berry-phase polarization sampling window. Set to -1 together with dense_start to disable the window; otherwise dense_end must be no earlier than dense_start and dense_interval must be positive.";
+        item.default_value = "-1";
+        item.unit = "fs";
+        item.availability = "LCAO RT-TDDFT";
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const bool has_start = para.input.td_observable_dense_start >= 0.0;
+            const bool has_end = para.input.td_observable_dense_end >= 0.0;
+            if (!std::isfinite(para.input.td_observable_dense_end)
+                || para.input.td_observable_dense_end < -1.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_observable_dense_end must be -1 or non-negative");
+            }
+            if (has_start != has_end)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_observable_dense_start and td_observable_dense_end must be set together");
+            }
+            if (has_start && para.input.td_observable_dense_interval <= 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_observable_dense_interval must be positive when a dense window is enabled");
+            }
+            if (has_start && para.input.td_observable_dense_end < para.input.td_observable_dense_start)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_observable_dense_end must not precede td_observable_dense_start");
+            }
+        };
+        read_sync_double(input.td_observable_dense_end);
         this->add_item(item);
     }
     {

@@ -312,6 +312,10 @@ struct Input_para
     int out_td_projection_freq = 1; ///< electronic-step interval for projection snapshots
     int out_td_projection_start = 0; ///< first electronic step for projection snapshots
     int out_td_projection_end = -1; ///< last electronic step; negative means no upper bound
+    double td_observable_interval = 0.0; ///< regular current/Berry sampling interval in fs; 0 means every electronic step
+    double td_observable_dense_interval = 0.0; ///< dense current/Berry sampling interval in fs; 0 disables the dense window
+    double td_observable_dense_start = -1.0; ///< dense current/Berry sampling window start in fs
+    double td_observable_dense_end = -1.0; ///< dense current/Berry sampling window end in fs
     int td_stype = 0;              ///< type of space domain  0 : length gauge  1: velocity gauge
     std::string td_ttype = "0";    ///< type of time domain
     ///<  0  Gauss type function.

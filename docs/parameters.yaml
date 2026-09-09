@@ -2534,6 +2534,38 @@ parameters:
     default_value: "1000"
     unit: ""
     availability: ""
+  - name: td_observable_interval
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: Real
+    description: |
+      Regular physical-time interval in fs for calculating RT current and Berry-phase polarization. A value of 0 calculates both observables after every electronic propagation step. Positive intervals are mapped to the nearest positive number of electronic steps. A dense window, when configured, overrides this interval inside the window. Sampled steps are marked with TD_OBSERVABLE_SAMPLE in the runtime log.
+    default_value: "0"
+    unit: fs
+    availability: "LCAO RT-TDDFT"
+  - name: td_observable_dense_interval
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: Real
+    description: |
+      Physical-time interval in fs for calculating RT current and Berry-phase polarization inside the dense sampling window. Positive intervals are mapped to the nearest positive number of electronic steps. Set to 0 to disable the dense-window override.
+    default_value: "0"
+    unit: fs
+    availability: "LCAO RT-TDDFT"
+  - name: td_observable_dense_start
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: Real
+    description: |
+      Start time in fs of the dense current and Berry-phase polarization sampling window. Set both dense_start and dense_end to non-negative values, together with a positive dense_interval, to enable the window.
+    default_value: "-1"
+    unit: fs
+    availability: "LCAO RT-TDDFT"
+  - name: td_observable_dense_end
+    category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
+    type: Real
+    description: |
+      End time in fs of the dense current and Berry-phase polarization sampling window. Set to -1 together with dense_start to disable the window; otherwise dense_end must be no earlier than dense_start and dense_interval must be positive.
+    default_value: "-1"
+    unit: fs
+    availability: "LCAO RT-TDDFT"
   - name: td_lcut1
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: Real

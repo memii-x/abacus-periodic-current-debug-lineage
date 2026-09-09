@@ -19,6 +19,7 @@
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/norm_psi.h"
+#include "source_lcao/module_rt/td_observable_sampling.h"
 #include "source_lcao/rho_tau_lcao.h"
 #include "source_base/constants.h"
 #ifdef __EXX
@@ -29,6 +30,7 @@
 #include <iomanip>
 #include <fstream>
 #include <functional>
+#include <sstream>
 #include <vector>
 
 namespace ModuleESolver
@@ -1064,7 +1066,27 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
         ModuleBase::timer::end(this->classname, "td_projection_output");
     }
 
-    ModuleBase::timer::start(this->classname, "td_observable_output");
+    const bool sample_td_observables
+        = module_rt::should_sample_td_observable(istep,
+                                                 PARAM.inp.td_dt,
+                                                 PARAM.inp.td_observable_interval,
+                                                 PARAM.inp.td_observable_dense_interval,
+                                                 PARAM.inp.td_observable_dense_start,
+                                                 PARAM.inp.td_observable_dense_end);
+
+    if (sample_td_observables)
+    {
+        if (GlobalV::MY_RANK == 0)
+        {
+            std::ostringstream sample_marker;
+            sample_marker << std::scientific << std::setprecision(17)
+                          << "TD_OBSERVABLE_SAMPLE step " << istep
+                          << " time_fs " << static_cast<double>(istep) * PARAM.inp.td_dt
+                          << '\n';
+            GlobalV::ofs_running << sample_marker.str();
+        }
+        ModuleBase::timer::start(this->classname, "td_observable_output");
+    }
     ModuleIO::ctrl_output_td<TR>(ucell,
                                  this->chr.rho_save,
                                  this->chr.rhopw,
@@ -1080,10 +1102,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                                  hamilt_lcao,
                                  this->RA,
                                  this->td_p,
-                                 this->exx_nao);
-    ModuleBase::timer::end(this->classname, "td_observable_output");
+                                 this->exx_nao,
+                                 sample_td_observables);
+    if (sample_td_observables)
+    {
+        ModuleBase::timer::end(this->classname, "td_observable_output");
+    }
 
-    if (bp)
+    if (bp && sample_td_observables)
     {
         ModuleBase::timer::start(this->classname, "td_berry_phase_output");
         //std::cout << FmtCore::format("\n * * * * * *\n << Start %s.\n", "Berry phase calculation");

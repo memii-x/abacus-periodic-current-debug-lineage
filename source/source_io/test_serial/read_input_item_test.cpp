@@ -95,6 +95,36 @@ TEST_F(InputTest, Item_test)
         output = testing::internal::GetCapturedStdout();
         EXPECT_THAT(output, testing::HasSubstr("td_occupation_threshold"));
     }
+    { // td observable sampling
+        auto interval = find_label("td_observable_interval", readinput.input_lists);
+        auto dense_interval = find_label("td_observable_dense_interval", readinput.input_lists);
+        auto dense_start = find_label("td_observable_dense_start", readinput.input_lists);
+        auto dense_end = find_label("td_observable_dense_end", readinput.input_lists);
+        ASSERT_NE(interval, readinput.input_lists.end());
+        ASSERT_NE(dense_interval, readinput.input_lists.end());
+        ASSERT_NE(dense_start, readinput.input_lists.end());
+        ASSERT_NE(dense_end, readinput.input_lists.end());
+
+        interval->second.str_values = {"0.2"};
+        interval->second.read_value(interval->second, param);
+        dense_interval->second.str_values = {"0.1"};
+        dense_interval->second.read_value(dense_interval->second, param);
+        dense_start->second.str_values = {"10.0"};
+        dense_start->second.read_value(dense_start->second, param);
+        dense_end->second.str_values = {"11.0"};
+        dense_end->second.read_value(dense_end->second, param);
+
+        EXPECT_DOUBLE_EQ(param.input.td_observable_interval, 0.2);
+        EXPECT_DOUBLE_EQ(param.input.td_observable_dense_interval, 0.1);
+        EXPECT_DOUBLE_EQ(param.input.td_observable_dense_start, 10.0);
+        EXPECT_DOUBLE_EQ(param.input.td_observable_dense_end, 11.0);
+        dense_end->second.check_value(dense_end->second, param);
+
+        param.input.td_observable_interval = 0.0;
+        param.input.td_observable_dense_interval = 0.0;
+        param.input.td_observable_dense_start = -1.0;
+        param.input.td_observable_dense_end = -1.0;
+    }
     { // nspin
         auto it = find_label("nspin", readinput.input_lists);
         param.input.nspin = 0;

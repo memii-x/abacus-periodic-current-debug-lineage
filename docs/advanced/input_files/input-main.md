@@ -456,6 +456,10 @@
     - [td\_ttype](#td_ttype)
     - [td\_tstart](#td_tstart)
     - [td\_tend](#td_tend)
+    - [td\_observable\_interval](#td_observable_interval)
+    - [td\_observable\_dense\_interval](#td_observable_dense_interval)
+    - [td\_observable\_dense\_start](#td_observable_dense_start)
+    - [td\_observable\_dense\_end](#td_observable_dense_end)
     - [td\_lcut1](#td_lcut1)
     - [td\_lcut2](#td_lcut2)
     - [td\_gauss\_freq](#td_gauss_freq)
@@ -4224,6 +4228,38 @@
 - **Type**: Integer
 - **Description**: The final time step when the time-dependent electric field is deactivated. The field remains active between td_tstart and td_tend.
 - **Default**: 1000
+
+### td_observable_interval
+
+- **Type**: Real
+- **Description**: Regular physical-time interval in fs for calculating RT current and Berry-phase polarization. A value of 0 calculates both observables after every electronic propagation step. Positive intervals are mapped to the nearest positive number of electronic steps. A dense window, when configured, overrides this interval inside the window. Sampled steps are marked with TD_OBSERVABLE_SAMPLE in the runtime log.
+- **Unit**: fs
+- **Availability**: LCAO RT-TDDFT
+- **Default**: 0
+
+### td_observable_dense_interval
+
+- **Type**: Real
+- **Description**: Physical-time interval in fs for calculating RT current and Berry-phase polarization inside the dense sampling window. Positive intervals are mapped to the nearest positive number of electronic steps. Set to 0 to disable the dense-window override.
+- **Unit**: fs
+- **Availability**: LCAO RT-TDDFT
+- **Default**: 0
+
+### td_observable_dense_start
+
+- **Type**: Real
+- **Description**: Start time in fs of the dense current and Berry-phase polarization sampling window. Set both dense_start and dense_end to non-negative values, together with a positive dense_interval, to enable the window.
+- **Unit**: fs
+- **Availability**: LCAO RT-TDDFT
+- **Default**: -1
+
+### td_observable_dense_end
+
+- **Type**: Real
+- **Description**: End time in fs of the dense current and Berry-phase polarization sampling window. Set to -1 together with dense_start to disable the window; otherwise dense_end must be no earlier than dense_start and dense_interval must be positive.
+- **Unit**: fs
+- **Availability**: LCAO RT-TDDFT
+- **Default**: -1
 
 ### td_lcut1
 

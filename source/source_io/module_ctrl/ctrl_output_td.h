@@ -35,7 +35,10 @@ void ctrl_output_td(const UnitCell& ucell,
                     hamilt::HamiltLCAO<std::complex<double>, TR>* p_hamilt,
                     Record_adj& RA,
                     TD_info* td_p,
-                    const Exx_NAO<std::complex<double>>& exx_nao
+                    // Expensive current/Berry observables are sampled separately;
+                    // restart output remains controlled by out_freq_td.
+                    const Exx_NAO<std::complex<double>>& exx_nao,
+                    const bool output_observables
                     );
 
 } // namespace ModuleIO
