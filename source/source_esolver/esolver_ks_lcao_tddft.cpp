@@ -191,6 +191,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
 
     for (int estep = 0; estep < estep_max; estep++)
     {
+        const bool is_first_electronic_step = is_step0 && (estep == 0);
+        if (is_first_electronic_step)
+        {
+            ModuleBase::timer::start(this->classname, "td_step0_propagation");
+        }
         // This excludes output-only work in after_scf, so the timer table can
         // distinguish electronic propagation/SCF cost from observables.
         ModuleBase::timer::start(this->classname, "td_propagation");
@@ -261,6 +266,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
         } // end SCF iterations
 
         ModuleBase::timer::end(this->classname, "td_propagation");
+        if (is_first_electronic_step)
+        {
+            ModuleBase::timer::end(this->classname, "td_step0_propagation");
+        }
 
         //----------------------------------------------------------------
         // 7) after_scf
