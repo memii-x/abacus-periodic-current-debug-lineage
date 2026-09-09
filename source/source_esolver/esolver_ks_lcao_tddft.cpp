@@ -116,6 +116,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
     ModuleBase::TITLE("ESolver_KS_LCAO_TDDFT", "runner");
     ModuleBase::timer::start(this->classname, "runner");
 
+    // The initial MD call contains the common zero-field setup and its first
+    // self-consistent solve. Keep that one-off cost visible for restart/reuse
+    // studies, separately from the aggregate propagation timer.
+    const bool is_step0 = (istep == 0);
+    if (is_step0)
+    {
+        ModuleBase::timer::start(this->classname, "td_step0_total");
+    }
+
     //----------------------------------------------------------------
     // 1) before_scf (electronic iteration loops)
     //----------------------------------------------------------------
@@ -278,6 +287,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
         delete velocity_mat;
     }
 
+    if (is_step0)
+    {
+        ModuleBase::timer::end(this->classname, "td_step0_total");
+    }
     ModuleBase::timer::end(this->classname, "runner");
     return;
 }
