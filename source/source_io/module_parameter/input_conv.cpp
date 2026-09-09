@@ -66,6 +66,11 @@ void Input_Conv::read_td_efield()
         TD_info::out_mat_R = false;
     }
     parse_expression(PARAM.inp.td_ttype, elecstate::H_TDDFT_pw::ttype);
+    if (elecstate::H_TDDFT_pw::ttype.size() != PARAM.inp.td_vext_dire.size())
+    {
+        ModuleBase::WARNING_QUIT("Input_Conv::read_td_efield",
+                                 "td_ttype and td_vext_dire must provide the same number of fields");
+    }
 
     elecstate::H_TDDFT_pw::tstart = PARAM.inp.td_tstart;
     elecstate::H_TDDFT_pw::tend = PARAM.inp.td_tend;
@@ -164,12 +169,33 @@ void Input_Conv::read_td_efield()
     elecstate::H_TDDFT_pw::logis_k = convert_units(PARAM.inp.td_logis_k,
                                                      ModuleBase::AU_to_FS);
 
-    // Error
-    elecstate::H_TDDFT_pw::error_t0 = convert_units(PARAM.inp.td_error_t0, 1.0);
+    // Normalized shifted error function. t0 is a physical time in fs, so the
+    // resulting electric field is independent of td_dt apart from sampling.
+    elecstate::H_TDDFT_pw::error_t0 = convert_units(PARAM.inp.td_error_t0,
+                                                     1.0 / ModuleBase::AU_to_FS);
     elecstate::H_TDDFT_pw::error_amp = convert_units(PARAM.inp.td_error_amp,
                                                      ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV); // Ry/bohr
     elecstate::H_TDDFT_pw::error_k = convert_units(PARAM.inp.td_error_k,
                                                      ModuleBase::AU_to_FS);
+    const int error_field_count = static_cast<int>(std::count(elecstate::H_TDDFT_pw::ttype.begin(),
+                                                               elecstate::H_TDDFT_pw::ttype.end(),
+                                                               5));
+    if (error_field_count > 0
+        && (static_cast<int>(elecstate::H_TDDFT_pw::error_k.size()) != error_field_count
+            || static_cast<int>(elecstate::H_TDDFT_pw::error_t0.size()) != error_field_count
+            || static_cast<int>(elecstate::H_TDDFT_pw::error_amp.size()) != error_field_count))
+    {
+        ModuleBase::WARNING_QUIT("Input_Conv::read_td_efield",
+                                 "td_error_k, td_error_t0, and td_error_amp must each provide one value per td_ttype=5 field");
+    }
+    for (int i = 0; i < error_field_count; ++i)
+    {
+        if (elecstate::H_TDDFT_pw::error_k[i] <= 0.0 || elecstate::H_TDDFT_pw::error_t0[i] < 0.0)
+        {
+            ModuleBase::WARNING_QUIT("Input_Conv::read_td_efield",
+                                     "td_error_k must be positive and td_error_t0 must be non-negative");
+        }
+    }
 
     return;
 }

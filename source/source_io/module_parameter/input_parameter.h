@@ -362,7 +362,7 @@ struct Input_para
 
     // Error
     std::string td_error_k = "0.3";
-    std::string td_error_t0 = "500.0";
+    std::string td_error_t0 = "5.0"; // physical time, fs
     std::string td_error_amp = "0.5"; // V/A
 
     bool ocp = false;

@@ -4332,21 +4332,23 @@
 ### td_error_k
 
 - **Type**: String
-- **Description**: Steepness parameter of the error-function electric-field ramp.
+- **Description**: Steepness parameter $k_i$ of each normalized shifted error-function electric-field ramp. For `td_ttype = 5`, provide one value per error-function field in `td_ttype`/`td_vext_dire` order.
 - **Default**: 0.3
 - **Unit**: 1/fs
 
 ### td_error_t0
 
 - **Type**: String
-- **Description**: Electronic-step index at the center of the error-function electric-field ramp.
-- **Default**: 500.0
-- **Unit**: electronic step
+- **Description**: Physical center time $t_{0,i}$ of each normalized shifted error-function ramp. Its unit is fs and it is independent of `td_dt`; changing `td_dt` only changes the discrete sampling of the same physical field. For `td_ttype = 5`, provide one value per error-function field in `td_ttype`/`td_vext_dire` order. The normalized envelope is $[\operatorname{erfc}(k_i(t_{0,i}-t))/2-c_i]/(1-c_i)$, where $c_i=\operatorname{erfc}(k_i t_{0,i})/2$ is derived internally.
+- **Default**: 5.0
+- **Unit**: fs
+
+> **Migration note**: Older inputs interpreted `td_error_t0` as an electronic-step index. Convert an old value $N$ to $N\,\mathtt{td\_dt}$ fs before using it with this interface.
 
 ### td_error_amp
 
 - **Type**: String
-- **Description**: Amplitude of the error-function electric field.
+- **Description**: Asymptotic plateau amplitude $F_i$ of each normalized shifted error-function electric field. For same-direction multi-step fields, specify the plateau increments $F_i$, rather than cumulative plateau values; the total field is their sum.
 - **Default**: 0.5
 - **Unit**: V/Angstrom
 

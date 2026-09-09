@@ -87,7 +87,7 @@ std::vector<double> H_TDDFT_pw::logis_amp;
 
 // Error
 int H_TDDFT_pw::error_count;
-std::vector<double> H_TDDFT_pw::error_k; // time(fs)^-1
+std::vector<double> H_TDDFT_pw::error_k; // time(a.u.)^-1
 std::vector<double> H_TDDFT_pw::error_t0;
 std::vector<double> H_TDDFT_pw::error_amp;
 
@@ -531,10 +531,8 @@ double H_TDDFT_pw::cal_v_time_error(const bool last)
     double k = *(error_k.begin() + error_count);
     double t0 = *(error_t0.begin() + error_count);
     double amp = *(error_amp.begin() + error_count);
-    double ncut = (stype==0)? 1:2;
-    double error_time = (istep_int - t0 * ncut) * dt_int;
-    double t0_scaled = t0 * ncut * dt_int;
-    vext_time = amp * (std::erf(k * error_time) - std::erf(-k * t0_scaled)) / 2;
+    const double time = static_cast<double>(istep_int) * dt_int;
+    vext_time = amp * td_field_time::shifted_erf_envelope(time, k, t0);
     if (last)
     {
         error_count++;

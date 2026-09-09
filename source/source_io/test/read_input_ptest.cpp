@@ -333,7 +333,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.td_logis_t0, "480.0");
     EXPECT_EQ(param.inp.td_logis_amp, "0.06");
     EXPECT_EQ(param.inp.td_error_k, "0.31");
-    EXPECT_EQ(param.inp.td_error_t0, "520.0");
+    EXPECT_EQ(param.inp.td_error_t0, "5.2");
     EXPECT_EQ(param.inp.td_error_amp, "0.07");
     EXPECT_EQ(param.inp.td_trigo_freq1, "1.164656");
     EXPECT_EQ(param.inp.td_trigo_freq2, "0.029116");

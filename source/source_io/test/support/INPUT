@@ -327,7 +327,7 @@ td_logis_k                     0.42 # fs^-1
 td_logis_t0                    480.0
 td_logis_amp                   0.06 # V/A
 td_error_k                     0.31 # fs^-1
-td_error_t0                    520.0
+td_error_t0                    5.2 # fs
 td_error_amp                   0.07 # V/A
 #parameters of Trigonometric electric field
 td_trigo_freq1                 1.164656 # fs^-1

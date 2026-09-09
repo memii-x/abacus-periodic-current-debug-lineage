@@ -243,7 +243,9 @@ Inactive holes inside the occupied-band range remain frozen and are excluded fro
 * 0: Gaussian type function.
 * 1: Trapezoid type function.
 * 2: Trigonometric type function.
-* 3: Heaviside type function.)";
+* 3: Heaviside type function.
+* 4: Logistic ramp.
+* 5: Normalized shifted error-function ramp.)";
         item.default_value = "0";
         item.unit = "";
         item.availability = "";
@@ -633,12 +635,12 @@ Inactive holes inside the occupied-band range remain frozen and are excluded fro
     }
     {
         Input_Item item("td_error_t0");
-        item.annotation = "center step of the error-function electric field";
+        item.annotation = "physical center time of the error-function electric field";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
         item.type = "String";
-        item.description = "Electronic-step index at the center of the error-function electric-field ramp.";
-        item.default_value = "500.0";
-        item.unit = "electronic step";
+        item.description = "Physical center time in fs of each normalized shifted error-function electric-field ramp. For td_ttype=5, provide one value per error-function field in td_ttype/td_vext_dire order. This input is independent of td_dt.";
+        item.default_value = "5.0";
+        item.unit = "fs";
         item.availability = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
         para.input.td_error_t0 = longstring(item.str_values);
@@ -651,7 +653,7 @@ Inactive holes inside the occupied-band range remain frozen and are excluded fro
         item.annotation = "amplitude of the error-function electric field";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
         item.type = "String";
-        item.description = "Amplitude of the error-function electric field.";
+        item.description = "Asymptotic plateau amplitude of each normalized shifted error-function electric field. For same-direction multi-step fields, provide the per-step plateau increments F_i, not cumulative plateaus.";
         item.default_value = "0.5";
         item.unit = "V/Angstrom";
         item.availability = "";

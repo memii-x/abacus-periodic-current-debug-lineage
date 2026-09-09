@@ -2666,7 +2666,8 @@ parameters:
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: String
     description: |
-      Steepness parameter of the error-function electric-field ramp.
+      Steepness parameter k_i of each normalized shifted error-function electric-field ramp.
+      For td_ttype = 5, provide one value per error-function field in td_ttype/td_vext_dire order.
     default_value: "0.3"
     unit: 1/fs
     availability: ""
@@ -2674,15 +2675,20 @@ parameters:
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: String
     description: |
-      Electronic-step index at the center of the error-function electric-field ramp.
-    default_value: "500.0"
-    unit: electronic step
+      Physical center time t0_i of each normalized shifted error-function ramp.
+      Its unit is fs and it is independent of td_dt; changing td_dt only changes the discrete sampling of the same physical field.
+      For td_ttype = 5, provide one value per error-function field in td_ttype/td_vext_dire order.
+      The normalized envelope is [erfc(k_i(t0_i-t))/2-c_i]/(1-c_i), where c_i=erfc(k_i*t0_i)/2 is derived internally.
+      Migration note: older inputs used an electronic-step index N; convert it to N*td_dt fs for this interface.
+    default_value: "5.0"
+    unit: fs
     availability: ""
   - name: td_error_amp
     category: "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory"
     type: String
     description: |
-      Amplitude of the error-function electric field.
+      Asymptotic plateau amplitude F_i of each normalized shifted error-function electric field.
+      For same-direction multi-step fields, specify the plateau increments F_i, rather than cumulative plateau values; the total field is their sum.
     default_value: "0.5"
     unit: V/Angstrom
     availability: ""
