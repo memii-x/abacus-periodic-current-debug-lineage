@@ -1,6 +1,6 @@
 # 当前研究状态
 
-更新时间：2026-09-07（统一审计；125只读SSH超时，未刷新调度终态）
+更新时间：2026-09-10（统一审计；125只读SSH 22再次超时）
 
 ## 已确定
 
@@ -14,7 +14,7 @@
 - WS₂ 1.00–1.50 V/Å 正场结果只作强场诊断，不能作为微扰电导率；低场 `±E`、零场与频率扫描尚在闭合。
 - 项目记忆入口已固定为 `work/research-ledger/`，不再随正式源码工作树切换分支而失效。
 - beta7 绝缘体稳定版的正式运行基线为 `d862dd86693234f7e3bbf51e2961cbaa44702fb3`；125 二进制与原 INPUT 哈希已登记。远端集成分支后来推进到其直接子提交 `8c887b6f6e1185201b7d5c0e4eaab66683a6910b`，不得把可变分支 tip 与已运行 commit 混写。
-- beta7 HSE/LibRI 有两层 density/history frame 缺陷，另有 cached-left EXX 缺项（C-036）。固定离子修复 `d742e1ca8a96c79951a69d8af4ede1631d2b250e` 和 phase-map fallback `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` 已核对GitHub；这不代表科学验证完成。49171初始化报不识别HSE，49263/49282已取消；当前49283运行中，尚无完整科学结果。
+- beta7 HSE/LibRI 有两层 density/history frame 缺陷，另有 cached-left EXX 缺项（C-036）。固定离子修复 `d742e1ca8a96c79951a69d8af4ede1631d2b250e` 和 phase-map fallback `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` 已核对GitHub；49497/49498的db1长轨迹产物可用，但k12/k16对J/P/Nexc仍未过逐观测量`1e-3`。49283原8×8验证终态本轮因SSH超时仍open，固定离子结果不认证TD+MD。
 - AlP dual-restart 长时 A/B 已完成：提高 checkpoint 文本精度没有消除主方向接缝或后期 Jx 毛刺，但把 Jy/Jz 对称性噪声压低约 2000 倍。该结论只适用于旧生成场 A 时间层版本；下一步需在 corrected-A 谱系上从初态保存/恢复完整传播状态。
 - WS₂ 48330–48334支持2.80–2.84 eV宽峰区；48332/48422的`.05 fs`偶响应为`209.41 µA·Å/V²`，零场/幅值/步长仍未闭合。48423只有5 fs；49028已取消，最终电流文件2302行，不是25 fs完整控制。内存分配/起始电荷警告不等于OOM或科学失败（C-037）。
 - HfO₂ erf 力轨迹 48419 已完成。正确端点为 `q=2*MDSTEP`；全程原点约束拟合与零点到最后5步割线仅差约 0.1–0.2%，不支持 Born 电荷在该轨迹中大幅变化。近零场或平台上的局部 `ΔF/ΔE` 因分母过小而不适合作为严格零场值。
@@ -25,23 +25,25 @@
 - 电场定义入口为 `studies/field-design/README.md`；优化只用端点平均stage谱 $G_h^S$，FOH仅诊断。`k≈.250303E_g,c≈1e-4`只是工程起点。新开发分支将amp解释为真实平台，旧输入换算不得跨版本套用。
 - 无投影active-mask提交 `5e619d3a76041ad3fd6bcfc5b32150ca41f07843` 已推送核对、ZIP核验且现存专项测试11+4通过；治理全局依赖/文档警告仍保留，不是科学运行放行。
 - 对称性分支远端为 `c7606336cbac84f9ab50c2f25efea797dfa4a2dd`；当前工作树有用户未提交改动。Si静态-sewing子群8→5 k点的现存14线程数据复算DMK/电流到舍入误差（C-038），但完整保场群、EDMK/力、Berry、HSE、多MPI和移动离子均未闭合，不作为正式科学版本。
-- 对称性开发已到本地`747e9d26...`上的dirty候选树：HfO₂ PBEsol同binary五步full/reduced已将电流、rho和分项/总力闭合到舍入量级（C-042），canonical恢复短A/B也显示明显时间收益（C-043）。两者均只是固定离子、单MPI、Debug探索证据，不升级为发行或通用speedup。
+- 对称性开发已到本地`747e9d26...`上的dirty候选树：HfO₂固定离子单MPI电流/rho/力短A/B仍成立；新增Route-A只在显式门控、KPAR=1、2/4 MPI参考路径通过多步current/layers相对门（C-050）。DMR max-abs门、Route B、EDMK/力、Berry、HSE、移动离子和正式版本仍open。
 - MoS₂本地匹配场尾测试支持：同`k=.4575`时`c=.01`相对`.001`显著放大平台振荡，但平台均值只变约0.005–0.014%。按DeltaPy、Mo/S Fy、Jy分别估计，当前工作区间为`1e-4 <= c <= 1e-3`；S力/J将下一个直接检验推向`c=1e-4`，现在不是收敛证书（C-040/C-041）。
-- WS₂ SG15/user-W-2f本地cell-relax明确收敛，primitive PyATB精扫在2.76 eV给出25.73164 uA/V²（C-044）。直接SLURM Job49451上次见PENDING；本轮SSH超时，不猜终态，不宣称TD科学结果。
+- WS₂ SG15/user-W-2f本地cell-relax明确收敛，primitive PyATB精扫在2.76 eV给出25.73164 uA/V²（C-044）。Job49451本地产物已闭合500点/25 fs，正场phase-balanced估计174.35 uA Angstrom/V²（C-047）；仍缺匹配负场、零场、幅值和dt，不能称最终shift conductivity。
+- physical-time shifted-erf与observable cadence已随`e7deb90d789d58c72a920ff0628deba1e56be7b0`推送核对，125 binary为`2355e96c...86aee`（C-052）。HfAlO 49721-49726与MoS₂ 49730-49734已提交并锁定身份；本轮SSH超时，不猜终态或科学结果。
+- DMR workspace同binary HfO₂短A/B只证明workspace/restore局部降本，总墙时差仅0.0038%（C-051）；普通full-BZ/HSE不走该symmetry cache，不能宣传通用speedup。
 - 系统测试矩阵现将一个场扫组织为多平台单任务；只有固定物理的`h,h/2,h/4`且`R->4`才给二阶外推。这是方案与验收规则，不授权新计算（C-045）。
 
 ## 当前最重要的下一步
 
 1. 用同一脚本闭合47955/47995/48050。MoS₂ k12–k24已有分析且本轮复现：斜率0.95264→0.94388，幅值差未消失；下一步是物理时间轴、积分/微分与dt联合验收，不重复“下载k20/k24”。
-2. WS₂下一步需决定是否做SG15/基组单频交叉验证，以及是否补完整25 fs与匹配负场；未授权新计算。论文轨道参数线索尚需原文核验，不能自动替换资源。
-3. 等49283终态后检查真实SCF/TD和Nexc输出；同时闭合constant-A/矩阵回归及构建身份。模板取冻结8×8 patched输入，不能把47393正式Job输入当成截图的sHG案例。
+2. WS₂ 49451完整正场已到位；下一步若获授权是匹配负场（再加零场/幅值/dt），用`[J(+E)+J(-E)]/2`闭合，而不是继续从单正场174.35推最终值。
+3. 恢复125连接后核49283真实终态；同时闭合constant-A/矩阵回归。49497/49498可用于k敏感性，但不能替代冻结8×8原验证身份。
 4. corrected-A 谱系从 fresh 初态保存/恢复完整传播状态，并保留短 uninterrupted overlap；不再重复只增加 checkpoint 小数位的长跑。
 5. 对 HfO₂ 做可分辨的低幅 `±E` 中心差分以获得严格零场 Born 电荷；现有单条 erf 极端尾部只用于方法与时间层诊断。
 6. 对 AlP OOM 做成本受控的 full-`norm_psi/evolve_psi` 长 replay或阶段分配归因；不再重复 eigensolver-only replay。
 7. MoS₂不再等待49118–49120；coherence范数已确认近似与`N_exc`重复，下一步是同frame速度算符的`Jdiag+Jcoh`闭合，不再只增加一个标量范数。
 8. 先写多台阶J/P、多材料弱场Z/chi及高阶响应的完整方案供老师审阅，再分阶段测试；少量台阶的误差校准只是待验证方案，不是统一乘法修正。
-9. 若要继续场尾标定，用同k=.55、dt=.1 fs直接测`c=1e-4`，逐项看S1/S2 Fy与Jy；本审计未授权运行。
-10. 恢复125连接后先只读核对49451终态和产物完整性；外部TZDP结果需先导入INPUT/KPT/J/P/E与哈希，再判定k收敛归因。
+9. 恢复125连接后只读核49721-49726与49730-49734终态、sample marker、输出完整和输入哈希；本审计不重提、不补跑。
+10. 外部TZDP结果仍需先导入INPUT/KPT/J/P/E与哈希；HSE k点若继续，24×24只是下一采样点，横向物理归因仍要`±E`/零场。
 
 ## 新任务最小上下文
 

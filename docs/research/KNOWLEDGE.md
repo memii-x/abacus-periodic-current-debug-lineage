@@ -7,6 +7,10 @@
 - 保守static-sewing子群的力兼容路径是代表DMK -> 恢复/按star权重分裂的full-BZ DMK -> 既有`cal_foverlap_rt`；不为sHG另造EDMK/EDMR，也不用完整晶体群`forceSymmetry`投影有限场力。
 - 对称性性能数字必须绑定binary与具体短程A/B；dirty源树上的Debug一次时序不升级为发行或通用speedup。
 - 系统响应矩阵把场扫作为多平台单任务；只有固定连续场/初态/窗口的`h,h/2,h/4`闭合支持二阶外推，否则报不可识别或上界。
+- `td_field_symmetry`的`DMK_full`/DMR workspace优化只作用于从代表k恢复full-BZ的opt-in路径；普通`td_field_symmetry=false`全BZ传播不走该缓存，不能用此优化解释通用HSE耗时。
+- `out_current=2`选择Hamiltonian/commutator current路径，并不等于使用HSE泛函；PBE/PBEsol也会支付其full-HR/rR/velocity构建成本。`out_current=1`是另一种velocity-operator路径。
+- physical-time observable sampler把正间隔按最近正电子步stride取整，dense window覆盖regular stride；restart cadence仍由`out_freq_td`管理。非有限输入必须拒绝。
+- 对很小或严格为零的横向分量，逐观测量相对误差必须配合绝对差与非零scale；不能用`Jx=0`的相对指标制造通过或失败。
 
 ## 2026-09-03增量入口
 

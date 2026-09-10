@@ -35,3 +35,7 @@
 | I-031 | next-discriminating-test | MoS₂同k=.55、dt=.1 fs直接`c=1e-4`短平台验证 | 优先检查S1/S2 Fy与Jy；当前`1e-4–1e-3`只是工程工作区间，未授权新计算。 |
 | I-032 | active-terminal-open | WS₂ SG15/user-W-2f 4x4 TD线 | 本地relax和primitive PyATB locator已闭合；49451上次见PENDING，本轮SSH超时，终态与科学产物保持open。 |
 | I-033 | blocked-on-artifacts | 外部TZDP 12x12x1与24x24x1 k收敛复核 | 需导入/链接精确INPUT、KPT、current、polarization、field及哈希；在此前只保留用户报告，不升级本地可审计结论。 |
+| I-034 | reference-only | field-symmetry多MPI Route-A复制full-k参考路径 | KPAR=1、2/4 rank多步current与离线layers通过相对门；默认仍fail-closed，DMR max-abs及EDMK/力/Berry/HSE未闭合。 |
+| I-035 | frozen-exploratory | full-DMR可复用workspace与in-place DMK refresh | HfO₂同binary生命周期A/B只证明restore局部降本，总墙时无材料收益；在DMR严格门闭合前不推进Route B。 |
+| I-036 | submitted-terminal-open | MoS₂ 20×20多台阶`chi_yxx`五例矩阵 | 49730-49734身份已记录；本轮125只读SSH超时，先核终态/采样marker/完整产物，不自动补负场或新dt。 |
+| I-037 | submitted-terminal-open | HfAlO三方向`.10/.05 fs`六例Born响应矩阵 | 单次短基准选择32×2；49721-49726终态未刷新，完成态也须逐项检查force/current/Berry与INPUT身份。 |

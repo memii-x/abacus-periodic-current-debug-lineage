@@ -1,5 +1,14 @@
 # 科学源码谱系
 
+## 2026-09-10核对增量
+
+| 版本/产物 | 完整commit | 身份 | 本轮边界 |
+|---|---|---|---|
+| physical-time shifted-erf | `6459467a0b16566c67eaabd1e1a1a611f9bea214` | `codex/td-shifted-erf-physical-time`历史提交 | `td_error_t0`改为物理fs、amp为真实平台；旧c/step-t0卡不可直接复用 |
+| observable-sampling正式提交 | `e7deb90d789d58c72a920ff0628deba1e56be7b0` | 本轮`git ls-remote`与origin完整SHA一致 | 125 binary SHA-256 `2355e96c449a62bc85f1e2a7d4eb4d3860da00c7f486cf4d4232de9529c86aee`；49721-26/49730-34终态open |
+| field-symmetry探索候选 | `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e+dirty` | 远端branch仍在`747e9d26...`；本地11 modified+1 untracked | WFC/MPI/DMR-workspace binaries都绑定各自SHA；不得冒充`747e9d26`可复现发行版本 |
+| DMR-workspace final candidate | `747e9d26...+dirty` | binary SHA-256 `192605e7ed1cad16b81d9e585134b1f6cecc6c0bb6709eb9f000c3df6be1c739` | 单MPI探索；局部restore归因通过，MoS₂ DMR严格门与多物理量范围仍open |
+
 ## 2026-09-07核对增量
 
 | 版本/产物 | 完整commit | 身份 | 本轮边界 |

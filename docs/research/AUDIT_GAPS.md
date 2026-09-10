@@ -12,7 +12,7 @@
 8. **后处理 Endpoint-A-only 47736/47737。** 运行完成，尚缺与 native 同 dt 的 Jz 和 Im epsilon 差异统计。
 9. **设计 HFX current2 最小 A/B。** 仅改变 `cell_nearest` 映射与 A 相位次序，验证 C-013；完成前保持 hypothesis。
 10. **修复 RT Studio 资源与生命周期边界。** 首批 48316–48320 因轨道路径渲染失败；derived-r2 可工作，但 clean-rerun 仍受 legacy `job_id` 阻塞，提交成功后 Run snapshot 必须原子持久化。
-11. **闭合 HSE/LibRI三项修复。** density/history frame加cached-left EXX缺项；d742/db1已推送核对但49283还在运行。49171为应用初始化失败，不是有效TD结果。移动基未启用、跨胞HR/SR cache未同步是独立问题，固定离子补丁不认证TD+MD。需constant-A/矩阵回归、完整SCF/TD和Nexc数据及源码随版本设计说明。
+11. **闭合 HSE/LibRI三项修复。** density/history frame加cached-left EXX缺项；d742/db1已推送核对，但49283终态在本轮125 SSH超时后仍不能刷新。49497/49498已提供db1固定离子24.56 fs输出并支持k敏感性结论，不替代49283原8×8验证身份，也不认证TD+MD。移动基未启用、跨胞HR/SR cache未同步是独立问题；仍需constant-A/矩阵回归及源码随版本设计说明。
 12. **闭合 HfO₂ 严格零场 Born 电荷。** 48419 只支持全程近线性与稳定平台割线；极端小场局部斜率不可分辨。需同一初态的可分辨 `±E` 中心差分、零场漂移和偶残差。
 13. **实现 hard-event 双侧 Hamiltonian cache。** 现有单 `H_q` cache 不能同时表示到达区间的 `H_q^-` 与离开区间的 `H_q^+`；修复前硬切换端点及 restart side 保持 open。
 14. **闭合 MoS₂ excitation projection。** 49118–49120及49188/49191已完成，但新网格/长窗校准仍缺。现有coherence范数与sqrt(Nexc)近同义，需Jdiag+Jcoh重构闭合而非多报一个范数；三角门控汇总和WSL五k扫描尚待全原始provenance闭合。不得把y场的z图当y响应，也不能用混源码/混采样的反对称力dt点证明Richardson阶数。
@@ -29,7 +29,10 @@
 23. **场教程与新接口的版本边界。** 旧amp*(1-c)与新平台归一化amp=F不可混用；已冻结场追加步长只做advisory谱诊断。eta/c/k建议不保证无激发或传播收敛；G_h^S是场代理，不是整个非线性Hamiltonian的精确谱。
 24. **MoS₂场尾逐观测量阈值。** `c=.001/.01`同k对照只支持两点插值/外推。DeltaPy/Mo力约把千分之一放在`c~1e-3`，但S力和Jy外推到`1e-4`量级；下一步必须直接测`c=1e-4`，不把区间当成收敛证书。
 25. **对称性候选源与发行边界。** 当前`747e9d26...`上有7个用户未提交文件；HfO₂力与canonical性能是指定binary的探索证据，不是该commit的可复现发行验收。完整保场群、EDMK/HSE/Berry/多MPI/移动离子仍open。
-26. **WS₂ SG15 TD终态。** Job49451为直接SLURM提交，非RT Studio Run receipt。本轮对125的只读SSH在12s后超时，不用旧PENDING快照推测当前状态，不宣称TD产物完整或科学成功。
+26. **WS₂ SG15 TD物理闭合。** Job49451本地产物已核为500样本/25 fs与`COMPLETED 0:0`记录，正场phase-balanced估计为174.35；但它是直接SLURM提交且只有`+E`，缺匹配`-E`、零场、幅值和dt闭合，不能升级为最终shift conductivity。
 27. **TZDP外部数据身份。** 用户报告24x24x1可消除12x12x1平台offset，但项目内尚无INPUT/KPT/J/P/E原始文件及哈希；归因k空间离散保持user-confirmed/local-unaudited。
+28. **HSE k点与横向响应。** 49497/49498的Jx、DeltaPx和Nexc峰值差仍在`1.1e-3–4.7e-3`；下一点若获授权应为匹配24×24，但横向Jy物理归因还必须用`±E`/零场分离允许的偶响应与数值背景。
+29. **field-symmetry MPI/DMR边界。** Route-A只在显式环境门、KPAR=1与短程2/4 rank reference中通过；DMR相对门通过但max-abs在full/full rank噪声同量级，阈值尚未正式重定义。源树仍dirty，Route B、EDMK/力、Berry、HSE与移动离子保持关闭。
+30. **新提交矩阵终态。** 49721-49726与49730-49734已绑定`e7deb90d`/binary/input族，但本轮125 SSH 22超时，不能由旧RUNNING/PENDING快照猜终态。先核scheduler、sample marker、输出完整和哈希，再做科学判定；不自动重提或补作业。
 
 任何新科学结论若命中仍开放的上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`；源码缺项和调度事实可以明确限定为source-only或operational证据。
