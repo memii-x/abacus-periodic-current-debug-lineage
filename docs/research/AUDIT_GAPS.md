@@ -30,9 +30,14 @@
 24. **MoS₂场尾逐观测量阈值。** `c=.001/.01`同k对照只支持两点插值/外推。DeltaPy/Mo力约把千分之一放在`c~1e-3`，但S力和Jy外推到`1e-4`量级；下一步必须直接测`c=1e-4`，不把区间当成收敛证书。
 25. **对称性候选源与发行边界。** 当前`747e9d26...`上有7个用户未提交文件；HfO₂力与canonical性能是指定binary的探索证据，不是该commit的可复现发行验收。完整保场群、EDMK/HSE/Berry/多MPI/移动离子仍open。
 26. **WS₂ SG15 TD物理闭合。** Job49451本地产物已核为500样本/25 fs与`COMPLETED 0:0`记录，正场phase-balanced估计为174.35；但它是直接SLURM提交且只有`+E`，缺匹配`-E`、零场、幅值和dt闭合，不能升级为最终shift conductivity。
-27. **TZDP外部数据身份。** 用户报告24x24x1可消除12x12x1平台offset，但项目内尚无INPUT/KPT/J/P/E原始文件及哈希；归因k空间离散保持user-confirmed/local-unaudited。
+27. **TZDP外部数据身份。** 三例数据包已导入并核验INPUT、raw current/field/log、分析与包SHA；k24确实降低残差和积分差，但全曲线幅值比仍为1.007773。包内缺独立KPT文件、binary SHA和完整资源bundle，故只升级为本地可审计的scoped结论，不认证完整Run identity。
 28. **HSE k点与横向响应。** 49497/49498的Jx、DeltaPx和Nexc峰值差仍在`1.1e-3–4.7e-3`；下一点若获授权应为匹配24×24，但横向Jy物理归因还必须用`±E`/零场分离允许的偶响应与数值背景。
 29. **field-symmetry MPI/DMR边界。** Route-A只在显式环境门、KPAR=1与短程2/4 rank reference中通过；DMR相对门通过但max-abs在full/full rank噪声同量级，阈值尚未正式重定义。源树仍dirty，Route B、EDMK/力、Berry、HSE与移动离子保持关闭。
-30. **新提交矩阵终态。** 49721-49726与49730-49734已绑定`e7deb90d`/binary/input族，但本轮125 SSH 22超时，不能由旧RUNNING/PENDING快照猜终态。先核scheduler、sample marker、输出完整和哈希，再做科学判定；不自动重提或补作业。
+30. **新提交矩阵状态更正。** 49721/49722已有完整本地产物且未过dt门；49723完成、49724卡死后取消、49725/26取消。49730-49734为轨道路径启动失败，49899-49903是修正路径后的新身份。当前125 SSH超时，不能把9月10/11快照当今天终态；先核新作业sample marker、输出完整和哈希，不自动重提或补作业。
+31. **Berry Phase 2A重复性与正式身份。** default-off诊断树仍未提交/推送，49724.143只给一条32x2探索样本；严格比较在约`1e-13`极化和`4.5e-18`电流差处失败。需同环境baseline-baseline和diagnostic-diagnostic重复性、构建身份及64x1/16x4完整矩阵，不能把分项timer直接升级为优化结论。
+32. **HfAlO控制链。** 49721/49722正场对明确未过dt门；49741/49743零场相减虽显著改善信号归因，平台仍有残差。49742只读记录为完成但当前无法刷新；49919及其余方向/步长当前终态也因125超时保持open。严格BEC仍缺`+/-E`与三步长。
+33. **MoS2 20x20重试终态。** 49730--49734已确认为轨道相对路径导致的初始化失败，49899--49903使用修正路径重试；本轮125连接失败，不能把9月10日PENDING快照升级为当前状态或科学结果。
+34. **TZDP身份剩余边界。** 数据包已补足三条INPUT、raw current/field/log、分析脚本和指标并核SHA，旧“完全无本地产物”阻塞解除；但包内没有独立KPT文件，运行binary SHA与完整资源bundle仍未登记，源码commit来自当前dirty开发谱系，故只支持scoped J--dP/dt/k比较。
+35. **短窗预测器边界。** 最初1 fs严格回测失败；6--8 fs附近局部拟合成功是后验、状态依赖证据。若继续，必须使用midpoint-stage特征、因果累积/history和未见窗口评分，并先确认输出精度足以辨识目标误差。
 
 任何新科学结论若命中仍开放的上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`；源码缺项和调度事实可以明确限定为source-only或operational证据。

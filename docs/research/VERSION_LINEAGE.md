@@ -1,5 +1,14 @@
 # 科学源码谱系
 
+## 2026-09-14核对增量
+
+| 版本/产物 | 完整commit | 身份 | 本轮边界 |
+|---|---|---|---|
+| physical-time/observable基线 | `e7deb90d789d58c72a920ff0628deba1e56be7b0` | 2026-09-14经GitHub SSH443核对远端ref一致 | HfAlO正式binary仍为`2355e96c...86aee`；本轮未重编译，125 SSH22超时 |
+| HSE phase-map fallback | `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` | 2026-09-14经GitHub SSH443核对远端ref一致 | 49283终态/HSE验收仍因125不可达而open |
+| field-symmetry/TZDP源码点 | `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e` | 2026-09-14远端ref一致；本地正式源码树仍dirty | TZDP包声明使用此commit，但缺运行binary SHA；不能把dirty当前树当运行源码快照 |
+| Berry Phase 2A exploratory binary | `e7deb90d...+uncommitted diagnostics` | binary SHA-256 `9d0cc3db27e0de8f0ec50498b2d8ed28de79ede99b07ce37f282eafac4356683` | 独立dirty worktree；只用于49724.143探索诊断，不是正式源码版本 |
+
 ## 2026-09-10核对增量
 
 | 版本/产物 | 完整commit | 身份 | 本轮边界 |

@@ -1,5 +1,13 @@
 # 可复用知识
 
+## 2026-09-14审计增量
+
+- `J=dP/dt`必须同时看波形相关、最小二乘幅值、最大残差/峰值和积分闭合；TZDP在k12修正了旧基组约5%的幅值问题，但k24仍保留约0.78%的全曲线幅值差，不能只凭一项指标宣称精确一致。
+- Berry性能归因要把overlap/prepare、两次GEMM、LU、det/pivot和Allreduce分开；当前样本中prepare占主导，外层k-string并行仍受共享BLACS/communicator和数值reduction顺序约束。
+- 诊断代码“差异很小”不等于无扰动；先测baseline-baseline和diagnostic-diagnostic的运行重复性，再定义跨binary门槛。
+- HfAlO弱场正场轨迹的大振荡主要包含共享零场背景；零场相减是必要控制，但平台残差、`+/-E`和三步长仍决定能否提取BEC。
+- 用后续平台数据选出的1 fs局部窗不能倒推“最初1 fs即可预测”；严格冻结前缀、未见窗评分和输出分辨率是短窗校准的最小验收。
+
 ## 2026-09-07审计增量
 
 - 场尾参数不得只用极化标定：DeltaP、Mo/S力与电流必须分别归一。平台均值近零的Jy用“平台peak-to-peak/全窗max|J|”，不除以平台均值。

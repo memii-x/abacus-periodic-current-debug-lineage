@@ -34,8 +34,11 @@
 | I-030 | candidate | 完整密度矩阵和同frame速度算符下闭合Jdiag+Jcoh | 旧投影导出不含完整速度算符；population和coherence范数不足以认定振荡成因。新导出分支未正式验收。 |
 | I-031 | next-discriminating-test | MoS₂同k=.55、dt=.1 fs直接`c=1e-4`短平台验证 | 优先检查S1/S2 Fy与Jy；当前`1e-4–1e-3`只是工程工作区间，未授权新计算。 |
 | I-032 | active-terminal-open | WS₂ SG15/user-W-2f 4x4 TD线 | 本地relax和primitive PyATB locator已闭合；49451上次见PENDING，本轮SSH超时，终态与科学产物保持open。 |
-| I-033 | blocked-on-artifacts | 外部TZDP 12x12x1与24x24x1 k收敛复核 | 需导入/链接精确INPUT、KPT、current、polarization、field及哈希；在此前只保留用户报告，不升级本地可审计结论。 |
+| I-033 | completed-scoped | 外部TZDP 12x12x1与24x24x1 k收敛复核 | 已导入带SHA的三例包并核current/field/log/分析；完整运行身份仍缺独立KPT、binary SHA和资源bundle，结论范围见C-054。 |
 | I-034 | reference-only | field-symmetry多MPI Route-A复制full-k参考路径 | KPAR=1、2/4 rank多步current与离线layers通过相对门；默认仍fail-closed，DMR max-abs及EDMK/力/Berry/HSE未闭合。 |
 | I-035 | frozen-exploratory | full-DMR可复用workspace与in-place DMK refresh | HfO₂同binary生命周期A/B只证明restore局部降本，总墙时无材料收益；在DMR严格门闭合前不推进Route B。 |
-| I-036 | submitted-terminal-open | MoS₂ 20×20多台阶`chi_yxx`五例矩阵 | 49730-49734身份已记录；本轮125只读SSH超时，先核终态/采样marker/完整产物，不自动补负场或新dt。 |
-| I-037 | submitted-terminal-open | HfAlO三方向`.10/.05 fs`六例Born响应矩阵 | 单次短基准选择32×2；49721-49726终态未刷新，完成态也须逐项检查force/current/Berry与INPUT身份。 |
+| I-036 | retry-terminal-open | MoS₂ 20×20多台阶`chi_yxx`五例矩阵 | 49730-49734因轨道路径启动失败；49899-49903只修路径后重试，当前125不可达，不猜终态或自动补作业。 |
+| I-037 | partial-controls-open | HfAlO三方向`.10/.05 fs`六例Born响应矩阵 | 49721/22未过dt门，49724取消并由49919替代；49741/43零场相减可用但仍缺`+/-E`和三步长。 |
+| I-038 | exploratory-validation-open | Berry原路径分项诊断与固定64核布局A/B | Phase 2A已加入default-off诊断并得到一条32×2分项样本；先闭合同binary重复性、baseline-baseline和diagnostic-diagnostic，再谈数值无扰动或优化。 |
+| I-039 | rejected-current-model | 用最初1 fs的endpoint $E,\dot E$系数预测完整平台误差 | 严格冻结前缀回测失败；后续如继续须改用midpoint stage、因果history与更高精度输出，并对未见窗口评分。 |
+| I-040 | active-controls | HfAlO零场相减与固定物理三步长/中心差分 | 49741/49743已把共享零场背景分离出来，但平台仍不稳；需要同幅`+/-E`及`h,h/2,h/4`，不从`.05/.10`两点提取BEC。 |
