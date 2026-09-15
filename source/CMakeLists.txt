@@ -32,6 +32,10 @@ target_include_directories(abacus_compile_requirements INTERFACE
   ${ABACUS_SOURCE_DIR}
   ${ABACUS_SOURCE_DIR}/source_base/module_container)
 
+if(ENABLE_BERRY_DIAGNOSTICS)
+  target_compile_definitions(abacus_compile_requirements INTERFACE ABACUS_BERRY_DIAGNOSTICS)
+endif()
+
 if(ABACUS_COMMIT_INFO_INCLUDE_DIR)
   target_include_directories(abacus_compile_requirements INTERFACE
     ${ABACUS_COMMIT_INFO_INCLUDE_DIR})

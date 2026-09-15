@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+"""Small local tests for the Berry diagnostic evidence and comparison tools."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+TOOLS = Path(__file__).resolve().parent
+SOURCE_ROOT = TOOLS.parents[1]
+
+
+def run_tool(name: str, *arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-X", "utf8", str(TOOLS / name), *arguments],
+        text=True,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+
+class BerryDiagnosticToolsTest(unittest.TestCase):
+    def test_independent_link_taylor_reference_orders_and_origin_shift(self) -> None:
+        for q in ("0.1,0.0,0.0", "0.07,-0.05,0.03"):
+            command = run_tool("link_taylor_reference.py", "--q", q, "--json")
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            payload = json.loads(command.stdout)
+            self.assertGreater(payload["record"]["order1_abs_error"], 0.0)
+            self.assertGreater(payload["record"]["order2_abs_error"], 0.0)
+            self.assertGreater(payload["order1_halving_ratio"], 3.0)
+            self.assertLess(payload["order1_halving_ratio"], 5.0)
+            self.assertGreater(payload["order2_halving_ratio"], 6.0)
+            self.assertLess(payload["order2_halving_ratio"], 10.0)
+            self.assertLess(payload["origin_shift_abs_error"], 1.0e-14)
+
+    def test_copied_runner_uses_external_absolute_tool_dir(self) -> None:
+        wsl_executable = shutil.which("wsl.exe") or "wsl.exe"
+
+        def wsl_path(path: Path) -> str:
+            windows_path = str(path).replace("\\", "/")
+            drive, remainder = windows_path[0].lower(), windows_path[2:]
+            return f"/mnt/{drive}{remainder}"
+
+        with tempfile.TemporaryDirectory() as temporary:
+            copied = Path(temporary) / "copied-runner.sbatch"
+            shutil.copy2(TOOLS / "run_64core_dt0100_pair.sbatch", copied)
+            try:
+                command = subprocess.run(
+                    [
+                        wsl_executable,
+                        "--",
+                        "env",
+                        f"BERRY_TOOL_DIR={wsl_path(TOOLS)}",
+                        "BERRY_PREFLIGHT_ONLY=1",
+                        "bash",
+                        wsl_path(copied),
+                    ],
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    capture_output=True,
+                    check=False,
+                )
+            except FileNotFoundError:
+                self.skipTest("wsl.exe is unavailable")
+            if command.returncode != 0 and "distribution" in (command.stdout + command.stderr).lower():
+                self.skipTest("WSL distribution is unavailable")
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            self.assertIn("RUNNER_PREFLIGHT_PASS", command.stdout)
+            self.assertNotIn("No such file or directory", command.stdout + command.stderr)
+
+    def test_observable_gate_separates_text_from_numeric_and_provenance(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            baseline = root / "baseline.log"
+            instrumented = root / "instrumented.log"
+            baseline.write_text(
+                "\n".join(
+                    [
+                        "TD_OBSERVABLE_SAMPLE step 1 time_fs 0.100000",
+                        "P = 1.000000000000000 2.000000000000000",
+                        "TD_OBSERVABLE_SAMPLE step 2 time_fs 0.200000",
+                        "P = 1.100000000000000 2.100000000000000",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            instrumented.write_text(
+                "\n".join(
+                    [
+                        "TD_OBSERVABLE_SAMPLE step 1 time_fs 0.100000",
+                        "P = 1.000000000000100 2.000000000000000",
+                        "BERRY_DIAGNOSTICS sample=1 direction=0",
+                        "TD_OBSERVABLE_SAMPLE step 2 time_fs 0.200000",
+                        "P = 1.100000000000000 2.100000000000000",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            base_current = root / "base.current"
+            inst_current = root / "inst.current"
+            base_current.write_text("2 1.0e-01 2.0e-01 3.0e-01\n3 4.0e-01 5.0e-01 6.0e-01\n", encoding="utf-8")
+            inst_current.write_text("2 1.0e-01 2.0e-01 3.000000000001e-01\n3 4.0e-01 5.0e-01 6.0e-01\n", encoding="utf-8")
+            (root / "run-identity.json").write_text(
+                json.dumps(
+                    {
+                        "source_identity_sha256": "test",
+                        "baseline_binary_sha256": "off",
+                        "instrumented_binary_sha256": "on",
+                        "baseline_ldd_normalized_sha256": "ldd-off",
+                        "instrumented_ldd_normalized_sha256": "ldd-on",
+                        "input_bundle_sha256": "inputs",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            command = run_tool(
+                "compare_observables.py",
+                str(baseline),
+                str(instrumented),
+                "--baseline-current",
+                str(base_current),
+                "--instrumented-current",
+                str(inst_current),
+                "--run-identity",
+                str(root / "run-identity.json"),
+                "--require-diagnostics",
+            )
+            self.assertEqual(command.returncode, 2, command.stdout + command.stderr)
+            self.assertIn("strict_text=FAIL", command.stdout)
+            self.assertIn("physical_numeric=PASS", command.stdout)
+            self.assertIn("current_numeric=PASS", command.stdout)
+            self.assertIn("result=UNDETERMINED", command.stdout)
+
+            pair = root / "pair.json"
+            repeat = root / "repeat.json"
+            pair.write_text(
+                '{"verdict": "PASS", "source_identity_sha256": "test", '
+                '"off": {"binary_sha256": "off", "ldd_normalized_sha256": "ldd-off"}, '
+                '"on": {"binary_sha256": "on", "ldd_normalized_sha256": "ldd-on"}}\n',
+                encoding="utf-8",
+            )
+            repeat.write_text(
+                '{"verdict": "PASS", "source_identity_sha256": "test", '
+                '"baseline_binary_sha256": "off", "instrumented_binary_sha256": "on", '
+                '"baseline_ldd_normalized_sha256": "ldd-off", '
+                '"instrumented_ldd_normalized_sha256": "ldd-on", '
+                '"input_bundle_sha256": "inputs", '
+                '"baseline_vs_baseline": {"verdict": "PASS"}, '
+                '"instrumented_vs_instrumented": {"verdict": "PASS"}}\n',
+                encoding="utf-8",
+            )
+            pair_data = json.loads(pair.read_text(encoding="utf-8"))
+            pair_data["receipt_sha256_placeholder"] = True
+            pair.write_text(json.dumps(pair_data), encoding="utf-8")
+            run_identity = root / "run-identity.json"
+            run_identity.write_text(
+                json.dumps(
+                    {
+                        "source_identity_sha256": "test",
+                        "baseline_binary_sha256": "off",
+                        "instrumented_binary_sha256": "on",
+                        "baseline_ldd_normalized_sha256": "ldd-off",
+                        "instrumented_ldd_normalized_sha256": "ldd-on",
+                        "input_bundle_sha256": "inputs",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            command = run_tool(
+                "compare_observables.py",
+                str(baseline),
+                str(instrumented),
+                "--pair-manifest",
+                str(pair),
+                "--repeatability-receipt",
+                str(repeat),
+                "--run-identity",
+                str(run_identity),
+                "--require-diagnostics",
+            )
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            self.assertIn("result=PASS", command.stdout)
+
+            run_identity.write_text(
+                json.dumps(
+                    {
+                        "source_identity_sha256": "test",
+                        "baseline_binary_sha256": "off",
+                        "instrumented_binary_sha256": "on",
+                        "baseline_ldd_normalized_sha256": "wrong-ldd",
+                        "instrumented_ldd_normalized_sha256": "ldd-on",
+                        "input_bundle_sha256": "inputs",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            command = run_tool(
+                "compare_observables.py",
+                str(baseline),
+                str(instrumented),
+                "--pair-manifest",
+                str(pair),
+                "--repeatability-receipt",
+                str(repeat),
+                "--run-identity",
+                str(run_identity),
+                "--require-diagnostics",
+            )
+            self.assertEqual(command.returncode, 1, command.stdout + command.stderr)
+            self.assertIn("baseline-ldd-not-bound-to-run", command.stdout)
+
+            empty_current = root / "empty.current"
+            empty_current.write_text("2 0.1 0.2 0.3\n", encoding="utf-8")
+            command = run_tool(
+                "compare_observables.py",
+                str(baseline),
+                str(instrumented),
+                "--baseline-current",
+                str(empty_current),
+                "--instrumented-current",
+                str(empty_current),
+                "--pair-manifest",
+                str(pair),
+                "--repeatability-receipt",
+                str(repeat),
+                "--run-identity",
+                str(run_identity),
+                "--require-diagnostics",
+            )
+            self.assertEqual(command.returncode, 1, command.stdout + command.stderr)
+            self.assertIn("current/sample mapping mismatch", command.stdout)
+
+    def test_observable_gate_rejects_nonfinite_value(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            baseline = root / "baseline.log"
+            instrumented = root / "instrumented.log"
+            text = "TD_OBSERVABLE_SAMPLE step 1 time_fs 0.1\nP = 1.0 2.0\n"
+            baseline.write_text(text, encoding="utf-8")
+            instrumented.write_text(
+                "TD_OBSERVABLE_SAMPLE step 1 time_fs 0.1\nP = nan 2.0\n"
+                "BERRY_DIAGNOSTICS sample=1\n",
+                encoding="utf-8",
+            )
+            command = run_tool("compare_observables.py", str(baseline), str(instrumented), "--require-diagnostics")
+            self.assertEqual(command.returncode, 1, command.stdout + command.stderr)
+            self.assertIn("physical_numeric=FAIL", command.stdout)
+            self.assertIn("result=FAIL", command.stdout)
+
+    def test_prepare_input_checks_frozen_timestep(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "INPUT"
+            output = root / "derived" / "INPUT"
+            source.write_text(
+                "td_dt 0.1\ntd_tend 68\nscf_thr 1.0e-8\nmd_nstep 10\nestep_per_md 20\nsuffix production\n",
+                encoding="utf-8",
+            )
+            command = run_tool(
+                "prepare_smoke_input.py",
+                "--input",
+                str(source),
+                "--output",
+                str(output),
+                "--td-dt",
+                "0.10000000",
+                "--td-tend",
+                "68",
+                "--scf-thr",
+                "1.5e-1",
+                "--md-nstep",
+                "1",
+                "--estep-per-md",
+                "4",
+                "--suffix",
+                "berry_diag_32x2",
+            )
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            derived = output.read_text(encoding="utf-8")
+            self.assertIn("td_dt 0.1", derived)
+            self.assertIn("td_tend 68", derived)
+            self.assertIn("scf_thr 1.5e-1", derived)
+            self.assertIn("md_nstep 1", derived)
+            self.assertIn("estep_per_md 4", derived)
+            self.assertIn("suffix berry_diag_32x2", derived)
+
+            bad_output = root / "bad" / "INPUT"
+            command = run_tool(
+                "prepare_smoke_input.py",
+                "--input",
+                str(source),
+                "--output",
+                str(bad_output),
+                "--td-dt",
+                "0.05",
+                "--td-tend",
+                "68",
+                "--scf-thr",
+                "1.5e-1",
+                "--md-nstep",
+                "1",
+                "--estep-per-md",
+                "4",
+                "--suffix",
+                "berry_diag_32x2",
+            )
+            self.assertNotEqual(command.returncode, 0)
+            self.assertIn("expected 0.05", command.stderr)
+
+    def test_source_identity_and_build_pair_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            identity = root / "source-identity.json"
+            command = run_tool("source_identity.py", "--root", str(SOURCE_ROOT), "--output", str(identity))
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            identity_data = json.loads(identity.read_text(encoding="utf-8"))
+            inventory = {entry["path"] for entry in identity_data["changed_file_inventory"]}
+            self.assertIn("source/source_io/module_unk/berryphase_lcao_determinant.cpp", inventory)
+            self.assertIn("source/source_io/test/berry_lcao_determinant_test.cpp", inventory)
+            self.assertIn("tools/berry_phase_diagnostics/regression_tolerances.json", inventory)
+            self.assertIn("tools/berry_phase_diagnostics/current_tot_contract.json", inventory)
+            self.assertTrue(identity_data["tracked_patch_sha256"])
+            self.assertTrue(identity_data["identity_sha256"])
+
+            off_cache = root / "off.CMakeCache.txt"
+            on_cache = root / "on.CMakeCache.txt"
+            cache_common = "CMAKE_BUILD_TYPE:STRING=Release\nCMAKE_CXX_COMPILER:FILEPATH=/opt/c++\nENABLE_MPI:BOOL=ON\nENABLE_LCAO:BOOL=ON\nENABLE_LIBRI:BOOL=OFF\nENABLE_MLALGO:BOOL=OFF\n"
+            off_cache.write_text(cache_common + "ENABLE_BERRY_DIAGNOSTICS:BOOL=OFF\n", encoding="utf-8")
+            on_cache.write_text(cache_common + "ENABLE_BERRY_DIAGNOSTICS:BOOL=ON\n", encoding="utf-8")
+            off_binary = root / "abacus-off"
+            on_binary = root / "abacus-on"
+            off_binary.write_bytes(b"off")
+            on_binary.write_bytes(b"on")
+            off_binary.chmod(0o755)
+            on_binary.chmod(0o755)
+            off_ldd = root / "off.ldd"
+            on_ldd = root / "on.ldd"
+            ldd = "linux-vdso.so.1 (0x0000000000000000)\nlibmpi.so => /opt/libmpi.so (0x00007f00)\n"
+            off_ldd.write_text(ldd, encoding="utf-8")
+            on_ldd.write_text(ldd.replace("0x00007f00", "0x00008f00"), encoding="utf-8")
+            receipt = root / "build-pair.json"
+            command = run_tool(
+                "verify_build_pair.py",
+                "--source-identity",
+                str(identity),
+                "--off-cache",
+                str(off_cache),
+                "--on-cache",
+                str(on_cache),
+                "--off-binary",
+                str(off_binary),
+                "--on-binary",
+                str(on_binary),
+                "--off-ldd",
+                str(off_ldd),
+                "--on-ldd",
+                str(on_ldd),
+                "--output",
+                str(receipt),
+            )
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            receipt_data = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertEqual(receipt_data["verdict"], "PASS")
+            self.assertTrue(receipt_data["off"]["ldd_normalized_sha256"])
+            check_arguments = (
+                "--check-receipt",
+                str(receipt),
+                "--source-identity",
+                str(identity),
+                "--off-binary",
+                str(off_binary),
+                "--on-binary",
+                str(on_binary),
+                "--off-ldd",
+                str(off_ldd),
+                "--on-ldd",
+                str(on_ldd),
+            )
+            command = run_tool("verify_build_pair.py", *check_arguments)
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            off_binary.write_bytes(b"off-stale")
+            command = run_tool("verify_build_pair.py", *check_arguments)
+            self.assertEqual(command.returncode, 1, command.stdout + command.stderr)
+            self.assertIn("does not match receipt", command.stdout)
+            off_binary.write_bytes(b"off")
+
+            off_ldd.write_text(ldd.replace("/opt/libmpi.so", "/opt/libmpi-stale.so"), encoding="utf-8")
+            command = run_tool("verify_build_pair.py", *check_arguments)
+            self.assertEqual(command.returncode, 1, command.stdout + command.stderr)
+            self.assertIn("normalized ldd hash", command.stdout)
+            off_ldd.write_text(ldd, encoding="utf-8")
+
+            on_cache.write_text(cache_common + "ENABLE_BERRY_DIAGNOSTICS:BOOL=ON\nCMAKE_CXX_FLAGS:STRING=-O0\n", encoding="utf-8")
+            command = run_tool(
+                "verify_build_pair.py",
+                "--source-identity",
+                str(identity),
+                "--off-cache",
+                str(off_cache),
+                "--on-cache",
+                str(on_cache),
+                "--off-binary",
+                str(off_binary),
+                "--on-binary",
+                str(on_binary),
+                "--off-ldd",
+                str(off_ldd),
+                "--on-ldd",
+                str(on_ldd),
+                "--output",
+                str(root / "build-pair-fail.json"),
+            )
+            self.assertEqual(command.returncode, 1, command.stdout + command.stderr)
+
+    def test_actual_path_reference_parser_has_six_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "berry-lu-probe.log"
+            log.write_text(
+                "\n".join(
+                    [
+                        "BERRY_LU_PROBE case=pivot_2x2 info=0 real=-5 imag=-5 finite=1 phase_defined=1",
+                        "BERRY_LU_PROBE case=near_singular_2x2 info=0 real=0 imag=1e-12 finite=1 phase_defined=1",
+                        "BERRY_LU_PROBE case=singular_2x2 info=2 real=0 imag=0 finite=1 phase_defined=0",
+                        "BERRY_LU_PROBE case=overflow_2x2 info=0 real=inf imag=nan finite=0 phase_defined=0",
+                        "BERRY_LU_PROBE case=underflow_2x2 info=0 real=0 imag=0 finite=1 phase_defined=0",
+                        "BERRY_LU_PROBE case=nan_1x1 info=0 real=nan imag=nan finite=0 phase_defined=0",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            command = run_tool("reference_lu.py", "--actual-log", str(log))
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            self.assertIn("cases=6", command.stdout)
+
+            wrong_phase = Path(temporary) / "wrong-phase.log"
+            wrong_phase.write_text(
+                log.read_text(encoding="utf-8").replace(
+                    "case=near_singular_2x2 info=0 real=0 imag=1e-12",
+                    "case=near_singular_2x2 info=0 real=0 imag=-1e-12",
+                ),
+                encoding="utf-8",
+            )
+            command = run_tool("reference_lu.py", "--actual-log", str(wrong_phase))
+            self.assertEqual(command.returncode, 1, command.stdout + command.stderr)
+            self.assertIn("phase error", command.stdout)
+
+            wrong_finite = Path(temporary) / "wrong-finite.log"
+            wrong_finite.write_text(
+                log.read_text(encoding="utf-8").replace(
+                    "case=pivot_2x2 info=0 real=-5 imag=-5",
+                    "case=pivot_2x2 info=0 real=nan imag=nan",
+                ),
+                encoding="utf-8",
+            )
+            command = run_tool("reference_lu.py", "--actual-log", str(wrong_finite))
+            self.assertEqual(command.returncode, 1, command.stdout + command.stderr)
+            self.assertIn("finite marker", command.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

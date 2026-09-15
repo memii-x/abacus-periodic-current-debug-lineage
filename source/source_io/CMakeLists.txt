@@ -57,6 +57,10 @@ list(APPEND objects_advanced
     module_wannier/fR_overlap.cpp
 )
 
+if(ENABLE_BERRY_DIAGNOSTICS)
+  list(APPEND objects_advanced module_unk/berryphase_diagnostics.cpp)
+endif()
+
 if(ENABLE_LCAO)
   list(APPEND objects
       module_dos/write_dos_lcao.cpp
@@ -86,6 +90,7 @@ if(ENABLE_LCAO)
   )
   list(APPEND objects_advanced	   
       module_unk/unk_overlap_lcao.cpp
+      module_unk/berryphase_lcao_determinant.cpp
       module_hs/write_HS_R.cpp
       module_hs/write_H_terms.cpp
       module_hs/write_HS_sparse.cpp

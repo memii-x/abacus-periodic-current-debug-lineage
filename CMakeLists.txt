@@ -50,6 +50,7 @@ option(ENABLE_DFTD4 "Enable DFT-D4 dispersion correction" OFF)
 
 option(BUILD_TESTING "Build unittests" OFF)
 option(DEBUG_INFO "Print message to debug" OFF)
+option(ENABLE_BERRY_DIAGNOSTICS "Enable low-overhead Berry phase diagnostics" OFF)
 option(ENABLE_ASAN "Enable AddressSanitizer" OFF)
 option(MATH_INFO "Enable gathering math library information" OFF)
 option(ENABLE_COVERAGE "Enable coverage build" OFF)

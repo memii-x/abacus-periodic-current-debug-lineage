@@ -8,6 +8,9 @@
 #include "source_cell/klist.h"
 #include "source_psi/psi.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+#include "berryphase_diagnostics.h"
+#endif
 
 class berryphase
 {
@@ -25,6 +28,9 @@ class berryphase
 #ifdef __LCAO
     unkOverlap_lcao lcao_method;
     const Parallel_Orbitals* paraV = nullptr;
+#endif
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    BerryPhaseDiagnostics diagnostics_;
 #endif
 
     int total_string=0;

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "file": "current_tot.txt",
+  "columns": ["step", "J_x", "J_y", "J_z"],
+  "directions": ["x", "y", "z"],
+  "unit": "ABACUS native current_total/ucell.omega",
+  "step_mapping": "current_tot row step = TD_OBSERVABLE_SAMPLE istep + 1",
+  "writer": "source/source_io/module_current/td_current_io.cpp:169-176",
+  "sampling": "written only when the observable sampler invokes ctrl_output_td with out_current=1"
+}

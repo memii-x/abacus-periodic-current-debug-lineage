@@ -10,12 +10,18 @@ bool berryphase::berry_phase_flag = false;
 berryphase::berryphase()
 {
     GDIR = PARAM.inp.gdir;
+#if defined(__LCAO) && defined(ABACUS_BERRY_DIAGNOSTICS)
+    lcao_method.set_diagnostics(&diagnostics_);
+#endif
 }
 
 #ifdef __LCAO
 berryphase::berryphase(const Parallel_Orbitals* paraV_in) : paraV(paraV_in)
 {
     GDIR = PARAM.inp.gdir;
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    lcao_method.set_diagnostics(&diagnostics_);
+#endif
 }
 #endif
 
@@ -234,6 +240,9 @@ double berryphase::stringPhase(const UnitCell& ucell,
 
     for (int k_start = 0; k_start < (nppstr - 1); k_start++)
     {
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+        diagnostics_.record_link();
+#endif
         ik_1 = k_index[index_str][k_start];
         ik_2 = k_index[index_str][k_start + 1];
 
@@ -372,6 +381,9 @@ void berryphase::Berry_Phase(const UnitCell& ucell,
 
     for (int istring = 0; istring < total_string; istring++)
     {
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+        diagnostics_.begin_string();
+#endif
         phik[istring] = stringPhase(ucell,istring, nbands, npwx, psi_in, rhopw, wfcpw, kv);
         // transfer phase to complex number
         cphik[istring] = std::complex<double>(cos(phik[istring]), sin(phik[istring]));
@@ -417,6 +429,9 @@ void berryphase::Macroscopic_polarization(const UnitCell& ucell,
                                           const ModulePW::PW_Basis_K* wfcpw,
                                           const K_Vectors& kv)
 {
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    diagnostics_.begin_sample();
+#endif
     get_occupation_bands();
 
     GlobalV::ofs_running << "\n\n\n\n";
@@ -537,6 +552,36 @@ void berryphase::Macroscopic_polarization(const UnitCell& ucell,
     {
         direction = i + 1;
         set_kpoints(kv, direction);
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+        const char* route = "pw";
+        std::size_t global_basis = 0;
+        std::size_t local_workspace = 0;
+        std::size_t local_pivot = 0;
+        std::size_t local_rows = 0;
+        std::size_t local_columns = 0;
+#ifdef __LCAO
+        if (paraV != nullptr)
+        {
+            route = "lcao";
+            global_basis = static_cast<std::size_t>(PARAM.globalv.nlocal);
+            local_workspace = static_cast<std::size_t>(paraV->nloc);
+            local_pivot = static_cast<std::size_t>(std::max(1, paraV->nrow + paraV->get_block_size()));
+            local_rows = static_cast<std::size_t>(paraV->nrow);
+            local_columns = static_cast<std::size_t>(paraV->ncol);
+        }
+#endif
+        const std::size_t links_per_string = nppstr > 1 ? static_cast<std::size_t>(nppstr - 1) : 0;
+        diagnostics_.begin_direction(direction,
+                                      static_cast<std::size_t>(total_string),
+                                      static_cast<std::size_t>(total_string) * links_per_string,
+                                      occ_nbands,
+                                      global_basis,
+                                      local_workspace,
+                                      local_pivot,
+                                      local_rows,
+                                      local_columns,
+                                      route);
+#endif
         double pdl_elec_tot = 0.0;
         int mod_elec_tot = 0;
         Berry_Phase(ucell, occ_nbands, pdl_elec_tot, mod_elec_tot, npwx, psi_in, rhopw, wfcpw, kv);
@@ -576,6 +621,9 @@ void berryphase::Macroscopic_polarization(const UnitCell& ucell,
         GlobalV::ofs_running << std::endl;
     }
 
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    diagnostics_.finish_sample(GlobalV::ofs_running);
+#endif
 
     return;
 }

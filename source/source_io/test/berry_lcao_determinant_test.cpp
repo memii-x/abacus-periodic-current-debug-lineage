@@ -1,0 +1,255 @@
+#include "gtest/gtest.h"
+
+#include "../module_unk/berryphase_lcao_determinant.h"
+#include "source_base/module_external/scalapack_connector.h"
+#include "source_base/parallel_comm.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <iomanip>
+#include <limits>
+#include <iostream>
+#include <vector>
+
+namespace
+{
+
+using Complex = std::complex<double>;
+
+struct MatrixCase
+{
+    const char* name;
+    int size;
+    std::vector<Complex> values;
+    Complex expected;
+    bool expect_lu_success;
+    bool expect_phase;
+};
+
+std::vector<Complex> column_major(const std::vector<Complex>& row_major, const int size)
+{
+    std::vector<Complex> result(static_cast<std::size_t>(size * size));
+    for (int row = 0; row < size; ++row)
+    {
+        for (int column = 0; column < size; ++column)
+        {
+            result[static_cast<std::size_t>(column * size + row)] =
+                row_major[static_cast<std::size_t>(row * size + column)];
+        }
+    }
+    return result;
+}
+
+std::vector<Complex> local_matrix(const std::vector<Complex>& global, const Parallel_Orbitals& para_orb, const int size)
+{
+    std::vector<Complex> local(static_cast<std::size_t>(para_orb.nloc));
+    for (int column = 0; column < para_orb.ncol; ++column)
+    {
+        const int global_column = para_orb.local2global_col(column);
+        for (int row = 0; row < para_orb.nrow; ++row)
+        {
+            const int global_row = para_orb.local2global_row(row);
+            local[static_cast<std::size_t>(column * para_orb.nrow + row)] =
+                global[static_cast<std::size_t>(global_column * size + global_row)];
+        }
+    }
+    return local;
+}
+
+int global_info(const int local_info)
+{
+    int result = 0;
+    MPI_Allreduce(&local_info, &result, 1, MPI_INT, MPI_MAX, DIAG_WORLD);
+    return result;
+}
+
+MatrixCase pivot_case()
+{
+    // det([[0, 1+2i], [3-i, 4]]) = -5-5i; this forces a row pivot.
+    return {"pivot_2x2",
+            2,
+            {Complex(0.0, 0.0), Complex(1.0, 2.0), Complex(3.0, -1.0), Complex(4.0, 0.0)},
+            Complex(-5.0, -5.0),
+            true,
+            true};
+}
+
+MatrixCase near_singular_case()
+{
+    return {"near_singular_2x2",
+            2,
+            {Complex(1.0, 0.0), Complex(1.0, 0.0), Complex(1.0, 0.0), Complex(1.0, 1.0e-12)},
+            Complex(0.0, 1.0e-12),
+            true,
+            true};
+}
+
+MatrixCase singular_case()
+{
+    return {"singular_2x2",
+            2,
+            {Complex(1.0, 0.0), Complex(2.0, 0.0), Complex(2.0, 0.0), Complex(4.0, 0.0)},
+            Complex(0.0, 0.0),
+            false,
+            false};
+}
+
+MatrixCase overflow_case()
+{
+    return {"overflow_2x2",
+            2,
+            {Complex(1.0e200, 0.0), Complex(0.0, 0.0), Complex(0.0, 0.0), Complex(1.0e200, 0.0)},
+            Complex(0.0, 0.0),
+            true,
+            false};
+}
+
+MatrixCase underflow_case()
+{
+    return {"underflow_2x2",
+            2,
+            {Complex(1.0e-200, 0.0), Complex(0.0, 0.0), Complex(0.0, 0.0), Complex(1.0e-200, 0.0)},
+            Complex(0.0, 0.0),
+            true,
+            false};
+}
+
+} // namespace
+
+TEST(BerryLcaoDeterminant, UsesDistributedGetrfPivotAndProduct)
+{
+    DIAG_WORLD = MPI_COMM_WORLD;
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    const std::vector<MatrixCase> cases{pivot_case(), near_singular_case(), singular_case(), overflow_case(), underflow_case()};
+
+    for (const MatrixCase& matrix_case : cases)
+    {
+        Parallel_Orbitals para_orb;
+        ASSERT_EQ(para_orb.init(matrix_case.size, matrix_case.size, 1, MPI_COMM_WORLD), 0);
+        std::vector<Complex> local = local_matrix(column_major(matrix_case.values, matrix_case.size), para_orb, matrix_case.size);
+        const int pivot_size = std::max(1, para_orb.nrow + para_orb.get_block_size());
+        std::vector<int> ipiv(static_cast<std::size_t>(pivot_size));
+        int info = 0;
+        ScalapackConnector::getrf(matrix_case.size,
+                                  matrix_case.size,
+                                  local.data(),
+                                  1,
+                                  1,
+                                  para_orb.desc,
+                                  ipiv.data(),
+                                  &info);
+        const int info_global = global_info(info);
+        const Complex local_determinant =
+            berryphase_lcao::determinant_from_local_lu(matrix_case.size, para_orb, local.data(), ipiv.data());
+        const Complex result = berryphase_lcao::reduce_determinant_product(local_determinant);
+        const double magnitude = std::abs(result);
+        const bool finite = std::isfinite(magnitude);
+        const bool phase_defined = berryphase_lcao::determinant_has_defined_phase(info_global, result);
+
+        if (rank == 0)
+        {
+            std::cout << std::setprecision(17) << "BERRY_LU_PROBE case=" << matrix_case.name << " info="
+                      << info_global << " real=" << result.real() << " imag=" << result.imag()
+                      << " finite=" << (finite ? 1 : 0) << " phase_defined=" << (phase_defined ? 1 : 0)
+                      << std::endl;
+        }
+
+        EXPECT_EQ(info_global == 0, matrix_case.expect_lu_success) << matrix_case.name;
+        EXPECT_EQ(phase_defined, matrix_case.expect_phase) << matrix_case.name;
+        if (matrix_case.expect_lu_success && matrix_case.expect_phase)
+        {
+            const double tolerance = 1.0e-15 + 1.0e-10 * std::abs(matrix_case.expected);
+            EXPECT_NEAR(result.real(), matrix_case.expected.real(), tolerance) << matrix_case.name;
+            EXPECT_NEAR(result.imag(), matrix_case.expected.imag(), tolerance) << matrix_case.name;
+            const double phase_error = std::abs(
+                std::remainder(std::arg(result) - std::arg(matrix_case.expected), 2.0 * std::acos(-1.0)));
+            EXPECT_LT(phase_error, 1.0e-10) << matrix_case.name;
+        }
+        if (!matrix_case.expect_phase)
+        {
+            EXPECT_TRUE(!finite || magnitude == 0.0 || info_global != 0) << matrix_case.name;
+        }
+    }
+}
+
+TEST(BerryLcaoDeterminant, RejectsInvalidPhaseInputs)
+{
+    EXPECT_TRUE(berryphase_lcao::determinant_has_defined_phase(0, Complex(1.0, -2.0)));
+    EXPECT_FALSE(berryphase_lcao::determinant_has_defined_phase(1, Complex(1.0, 0.0)));
+    EXPECT_FALSE(berryphase_lcao::determinant_has_defined_phase(0, Complex(0.0, 0.0)));
+    EXPECT_FALSE(berryphase_lcao::determinant_has_defined_phase(
+        0, Complex(std::numeric_limits<double>::quiet_NaN(), 0.0)));
+    EXPECT_FALSE(berryphase_lcao::determinant_has_defined_phase(
+        0, Complex(std::numeric_limits<double>::infinity(), 0.0)));
+}
+
+TEST(BerryLcaoDeterminant, RejectsNonfiniteComplexValues)
+{
+    EXPECT_TRUE(berryphase_lcao::complex_is_finite(Complex(1.0, -2.0)));
+    EXPECT_FALSE(berryphase_lcao::complex_is_finite(
+        Complex(std::numeric_limits<double>::quiet_NaN(), 0.0)));
+    EXPECT_FALSE(berryphase_lcao::complex_is_finite(
+        Complex(0.0, std::numeric_limits<double>::infinity())));
+}
+
+TEST(BerryLcaoDeterminant, PropagatesInvalidLuFromAnyRank)
+{
+    DIAG_WORLD = MPI_COMM_WORLD;
+    int rank = 0;
+    int world_size = 1;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &world_size);
+    const int local_info = rank == world_size - 1 ? -3 : 0;
+    const double invalid = std::numeric_limits<double>::quiet_NaN();
+    const Complex local_determinant = local_info == 0 ? Complex(1.0, 0.0) : Complex(invalid, invalid);
+    const Complex result = berryphase_lcao::reduce_determinant_product(local_determinant);
+    EXPECT_FALSE(berryphase_lcao::determinant_has_defined_phase(0, result));
+}
+
+TEST(BerryLcaoDeterminant, NaNHasNoDefinedPhase)
+{
+    DIAG_WORLD = MPI_COMM_WORLD;
+    int rank = 0;
+    int world_size = 1;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &world_size);
+    const int matrix_size = world_size;
+    std::vector<Complex> global_values(static_cast<std::size_t>(matrix_size * matrix_size), Complex(0.0, 0.0));
+    for (int index = 0; index < matrix_size; ++index)
+    {
+        global_values[static_cast<std::size_t>(index * matrix_size + index)] = Complex(1.0, 0.0);
+    }
+    global_values[0] = Complex(std::numeric_limits<double>::quiet_NaN(), 0.0);
+
+    Parallel_Orbitals para_orb;
+    ASSERT_EQ(para_orb.init(matrix_size, matrix_size, 1, MPI_COMM_WORLD), 0);
+    std::vector<Complex> factors = local_matrix(column_major(global_values, matrix_size), para_orb, matrix_size);
+    std::vector<int> ipiv(static_cast<std::size_t>(para_orb.nrow));
+    for (int row = 0; row < para_orb.nrow; ++row)
+    {
+        ipiv[static_cast<std::size_t>(row)] = para_orb.local2global_row(row) + 1;
+    }
+    const Complex local_determinant =
+        berryphase_lcao::determinant_from_local_lu(matrix_size, para_orb, factors.data(), ipiv.data());
+    const Complex result = berryphase_lcao::reduce_determinant_product(local_determinant);
+    const bool finite = std::isfinite(std::abs(result));
+    if (rank == 0)
+    {
+        std::cout << std::setprecision(17) << "BERRY_LU_PROBE case=nan_1x1 info=0 real=" << result.real()
+                  << " imag=" << result.imag() << " finite=" << (finite ? 1 : 0)
+                  << " phase_defined=0" << std::endl;
+    }
+    EXPECT_FALSE(finite);
+}
+
+int main(int argc, char** argv)
+{
+    MPI_Init(&argc, &argv);
+    ::testing::InitGoogleTest(&argc, argv);
+    const int result = RUN_ALL_TESTS();
+    MPI_Finalize();
+    return result;
+}

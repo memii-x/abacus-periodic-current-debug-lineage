@@ -144,6 +144,23 @@ AddTest(
 )
 
 if(ENABLE_LCAO)
+if(ENABLE_MPI)
+AddTest(
+  TARGET MODULE_IO_berry_lcao_determinant_test
+  LIBS parameter base device MPI::MPI_CXX
+  SOURCES
+  berry_lcao_determinant_test.cpp
+  ../module_unk/berryphase_lcao_determinant.cpp
+  ../../source_basis/module_ao/parallel_orbitals.cpp
+)
+
+add_test(
+  NAME MODULE_IO_berry_lcao_determinant_test_parallel
+  COMMAND mpirun -np 2 ./MODULE_IO_berry_lcao_determinant_test
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)
+endif()
+
 AddTest(
   TARGET MODULE_IO_to_qo_test
   LIBS parameter  base device numerical_atomic_orbitals container orb

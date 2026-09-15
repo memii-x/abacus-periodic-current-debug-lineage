@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "status": "declared-for-future-matched-build-controls",
+  "declared_before_matched_build_runs": true,
+  "physical_markers": {
+    "absolute": 1e-12,
+    "relative": 1e-12
+  },
+  "current_tot": {
+    "absolute": 1e-12,
+    "relative": 1e-12
+  },
+  "prerequisites": [
+    "same-source identity manifest",
+    "same-configuration OFF/ON build receipt",
+    "baseline-vs-baseline and instrumented-vs-instrumented repeatability receipt"
+  ],
+  "note": "These engineering marker gates are not a scientific convergence claim and must not be applied retroactively to the 49724.143 pair."
+}
