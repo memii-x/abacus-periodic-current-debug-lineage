@@ -1124,8 +1124,10 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     {
         std::ostringstream message;
         message << "invalid Berry determinant: local_lu_info=" << info << ", determinant=(" << result.real() << ","
-                << result.imag() << ")";
-        ModuleBase::WARNING_QUIT("unkOverlap_lcao::det_berryphase", message.str());
+                << result.imag() << "); this Berry sample is marked NaN while TD propagation continues";
+        ModuleBase::WARNING("unkOverlap_lcao::det_berryphase", message.str());
+        const double invalid = std::numeric_limits<double>::quiet_NaN();
+        return std::complex<double>(invalid, invalid);
     }
     return result;
 }

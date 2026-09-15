@@ -209,7 +209,8 @@ determinant helper 等改动等价于旧源码。
 2. ScaLAPACK pivot 测试按 `nrow + block_size` 分配，与生产工作区一致，诊断输出
    也报告实际 pivot 容量；
 3. LU 返回非零时，在既有 determinant product 归约中传播无效标记，不增加每条
-   link 的第二次 MPI 归约；零、溢出、下溢或非有限 determinant 在取相位前终止。
+   link 的第二次 MPI 归约；零、溢出、下溢或非有限 determinant 会写入警告并将
+   该次 Berry 结果标为 NaN，TD 传播继续。只有显式验收比较失败才终止程序。
 
 重新构建 diagnostics ON 和 OFF 可执行文件。聚焦 determinant 测试在 1 MPI 和
 2 MPI 下均为 5/5 通过，包含 pivot、近奇异、奇异、上溢、下溢、NaN/Inf 及任一
@@ -226,11 +227,11 @@ $3.997\times10^{-15}$ C/m$^2$ 和 $6.744\times10^{-18}$。
 ```text
 diagnostics ON
 /tmp/codex-berry-phase2-release-20260915/abacus_basic_para
-e6fe8b81a6b6b7c4ca72e157885f75be8ee042cf86b9ab1cde945522135c002a
+20761c44fa1fa3c17ff581312dadc7e25b46fef167e80ed17ae01d4b7b8e3e3e
 
 diagnostics OFF
 /tmp/codex-berry-speed-stable-off-20260915/abacus_basic_para
-12768e8d385b80be3750ded93cd4a8b70ecdbf46fe23ad3c651c0a2e81f92f50
+0c4be657a8a99d0912bdf9f4ff9cfeaa07ee7f961cc4e012c74c29544be3e8f1
 ```
 
 当前速度候选的限定范围为：固定晶格、固定原子位置、LCAO、`nspin != 4`、
