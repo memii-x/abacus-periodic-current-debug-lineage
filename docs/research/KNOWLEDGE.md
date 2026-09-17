@@ -1,5 +1,13 @@
 # 可复用知识
 
+## 2026-09-17审计增量
+
+- sHG中点理论必须先声明矩阵空间：ordinary-frame密度`P`、协变`Gamma=SPS`与系数空间`PS`不可互换；固定离子、固定交换核时Fock对密度线性，但完整HSE Hamiltonian的半局域XC使两种中点构造一般仅同阶、不严格相等。
+- `td_projection_snapshots.dat`的存在不等于已经输出`N_exc(t)`；49283和49899--49903只给projection参考矩阵、场/时间元数据与`eig_occ`，科学激发曲线必须由定义明确的离线后处理生成。
+- y场MoS2的两个晶格方向Berry量相消得到的小`Px`会放大k点和打印精度误差；在Cartesian Berry未闭合前，不能用该重建量否定raw横向current。
+- scheduler `COMPLETED 0:0`之后还要核ABACUS结束标记和预期产物计数；本轮P1的9个完成case通过生命周期/计数门，但尚未通过任何响应科学门。
+- 兼容junction/hardlink是历史引用视图，不是第二份canonical原始数据；清理必须从migration receipt和引用审计出发，不能递归删除compatibility roots。
+
 ## 2026-09-14审计增量
 
 - `J=dP/dt`必须同时看波形相关、最小二乘幅值、最大残差/峰值和积分闭合；TZDP在k12修正了旧基组约5%的幅值问题，但k24仍保留约0.78%的全曲线幅值差，不能只凭一项指标宣称精确一致。

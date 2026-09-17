@@ -1,0 +1,20 @@
+{
+  "status": "PASS",
+  "runs": 149,
+  "run_fields": 14,
+  "inbox_ids": 72,
+  "delta_items": {
+    "duplicate": 29,
+    "new": 67,
+    "refinement": 54,
+    "supersession": 25,
+    "conflict": 1
+  },
+  "deltas_merged": 13,
+  "markers_clearable": 3,
+  "markers_retained": 27,
+  "artifacts_checked": 14,
+  "markdown_links": 8,
+  "markdown_tables": 9,
+  "scope": "Pre-cleanup validation; scheduler access was read-only and no scientific jobs were changed."
+}

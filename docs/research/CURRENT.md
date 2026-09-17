@@ -1,6 +1,6 @@
 # 当前研究状态
 
-更新时间：2026-09-14（统一审计；125只读SSH 22再次超时）
+更新时间：2026-09-17（统一审计；125只读SSH成功）
 
 ## 已确定
 
@@ -14,7 +14,7 @@
 - WS₂ 1.00–1.50 V/Å 正场结果只作强场诊断，不能作为微扰电导率；低场 `±E`、零场与频率扫描尚在闭合。
 - 项目记忆入口已固定为 `work/research-ledger/`，不再随正式源码工作树切换分支而失效。
 - beta7 绝缘体稳定版的正式运行基线为 `d862dd86693234f7e3bbf51e2961cbaa44702fb3`；125 二进制与原 INPUT 哈希已登记。远端集成分支后来推进到其直接子提交 `8c887b6f6e1185201b7d5c0e4eaab66683a6910b`，不得把可变分支 tip 与已运行 commit 混写。
-- beta7 HSE/LibRI 有两层 density/history frame 缺陷，另有 cached-left EXX 缺项（C-036）。固定离子修复 `d742e1ca8a96c79951a69d8af4ede1631d2b250e` 和 phase-map fallback `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` 已核对GitHub；49497/49498的db1长轨迹产物可用，但k12/k16对J/P/Nexc仍未过逐观测量`1e-3`。49283原8×8验证终态本轮因SSH超时仍open，固定离子结果不认证TD+MD。
+- beta7 HSE/LibRI 有两层 density/history frame 缺陷，另有 cached-left EXX 缺项（C-036）。固定离子修复 `d742e1ca8a96c79951a69d8af4ede1631d2b250e` 和 phase-map fallback `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` 已核对GitHub。49283现已只读核实完成615步HSE/EXX轨迹且输入哈希匹配，但projection文件没有直接`N_exc(t)`标量；49497/49498的k12/k16结果仍未过J/P/Nexc逐观测量`1e-3`，固定离子结果不认证TD+MD（C-059）。
 - AlP dual-restart 长时 A/B 已完成：提高 checkpoint 文本精度没有消除主方向接缝或后期 Jx 毛刺，但把 Jy/Jz 对称性噪声压低约 2000 倍。该结论只适用于旧生成场 A 时间层版本；下一步需在 corrected-A 谱系上从初态保存/恢复完整传播状态。
 - WS₂ 48330–48334支持2.80–2.84 eV宽峰区；48332/48422的`.05 fs`偶响应为`209.41 µA·Å/V²`，零场/幅值/步长仍未闭合。48423只有5 fs；49028已取消，最终电流文件2302行，不是25 fs完整控制。内存分配/起始电荷警告不等于OOM或科学失败（C-037）。
 - HfO₂ erf 力轨迹 48419 已完成。正确端点为 `q=2*MDSTEP`；全程原点约束拟合与零点到最后5步割线仅差约 0.1–0.2%，不支持 Born 电荷在该轨迹中大幅变化。近零场或平台上的局部 `ΔF/ΔE` 因分母过小而不适合作为严格零场值。
@@ -28,26 +28,32 @@
 - 对称性开发已到本地`747e9d26...`上的dirty候选树：HfO₂固定离子单MPI电流/rho/力短A/B仍成立；最新一阶matched test还闭合了恢复EDMK后的固定离子force（打印力最大差约`4e-12 eV/Angstrom`），full/reduced wall约`1.35x`。Route-A多MPI仍只限显式门控、KPAR=1与参考路径；Berry、HSE、移动离子、一般多MPI和正式版本仍open。
 - MoS₂本地匹配场尾测试支持：同`k=.4575`时`c=.01`相对`.001`显著放大平台振荡，但平台均值只变约0.005–0.014%。按DeltaPy、Mo/S Fy、Jy分别估计，当前工作区间为`1e-4 <= c <= 1e-3`；S力/J将下一个直接检验推向`c=1e-4`，现在不是收敛证书（C-040/C-041）。
 - WS₂ SG15/user-W-2f本地cell-relax明确收敛，primitive PyATB精扫在2.76 eV给出25.73164 uA/V²（C-044）。Job49451本地产物已闭合500点/25 fs，正场phase-balanced估计174.35 uA Angstrom/V²（C-047）；仍缺匹配负场、零场、幅值和dt，不能称最终shift conductivity。
-- physical-time shifted-erf与observable cadence已随`e7deb90d789d58c72a920ff0628deba1e56be7b0`推送核对，125 binary为`2355e96c...86aee`（C-052）。HfAlO 49721/49722正场`.05/.10 fs`均有完整本地产物但未过dt门；49741/49743零场相减显示J/P/F场相关响应，同时平台仍有残差。49724卡死后按用户授权取消并由49919替代。MoS₂ 49730-49734已确认为轨道路径启动失败，49899-49903修正路径重试。本轮125 SSH超时，所有旧状态均不升级为当前状态。
+- physical-time shifted-erf与observable cadence已随`e7deb90d789d58c72a920ff0628deba1e56be7b0`推送核对，125 binary为`2355e96c...86aee`（C-052）。HfAlO 49721/49722正场`.05/.10 fs`均有完整本地产物但未过dt门；49741/49743零场相减显示J/P/F场相关响应，同时平台仍有残差。MoS₂ 49899-49903修正路径后均已完整结束，正场筛选给出HSE约`-6.25 pm/V`、PBE前三平台约`4.8 pm/V`，但缺`-E`/零场/三步长且两泛函current定义不同（C-061）。
 - Berry Phase 2A的32x2探索样本显示overlap/prepare约27 s主导单方向计算，GEMM与LU次之、Allreduce很小；但诊断树未提交且严格P/J比较未过，必须先闭合重复性控制，不能宣称无扰动或性能收益。
 - 现有短窗模型不能用最初1 fs预测平台误差；较晚6.6--7.6 fs局部MoS₂ Py校准虽在既有数据上达到`.849 per mille`，仍是后验、状态依赖结果，不是初始短窗或通用预测器。
 - DMR workspace同binary HfO₂短A/B只证明workspace/restore局部降本，总墙时差仅0.0038%（C-051）；普通full-BZ/HSE不走该symmetry cache，不能宣传通用speedup。
 - 系统测试矩阵现将一个场扫组织为多平台单任务；只有固定物理的`h,h/2,h/4`且`R->4`才给二阶外推。这是方案与验收规则，不授权新计算（C-045）。
+- 单轨迹准静态缺陷补偿的解析/模型链已推进到full-curvature与history方案的约四阶全局密度收敛；它仍不是ABACUS或材料验证，实际metric/frame、startup、稳定性、observable与墙时门均open（C-060）。
+- Berry local cache/OpenMP候选在同binary Si短跑中闭合单MPI legacy/cached输出并降低prepare局部时间；4MPI smoke异常慢后停止，源码仍dirty/unpushed，不支持分布式、HSE或大体系性能结论（C-062）。
+- 七材料TZDP结构与44-case输入包已冻结。P1仅提交19个`1e5 V/m` case；2026-09-17约12:52只读状态为51933--51941完成并有完整计数、51942--51943运行、51944--51951排队，P2 25例未提交。尚无科学响应验收（C-064）。
+- canonical storage迁移已有41份receipt与本地commit `146f38c...`；历史`docs/figures/results`仅为兼容视图。commit尚未推送，三个UNDETERMINED tmp项和dirty/unique worktree保持原位（C-065）。
 
 ## 当前最重要的下一步
 
 1. 用同一脚本闭合47955/47995/48050。MoS₂ k12–k24已有分析且本轮复现：斜率0.95264→0.94388，幅值差未消失；下一步是物理时间轴、积分/微分与dt联合验收，不重复“下载k20/k24”。
 2. WS₂ 49451完整正场已到位；下一步若获授权是匹配负场（再加零场/幅值/dt），用`[J(+E)+J(-E)]/2`闭合，而不是继续从单正场174.35推最终值。
-3. 恢复125连接后核49283真实终态；同时闭合constant-A/矩阵回归。49497/49498可用于k敏感性，但不能替代冻结8×8原验证身份。
+3. 49283真实终态已闭合；下一步定义并执行projection离线`N_exc(t)`后处理，同时闭合constant-A/矩阵回归。49497/49498可用于k敏感性，但不能替代冻结8×8身份或认证移动离子。
 4. corrected-A 谱系从 fresh 初态保存/恢复完整传播状态，并保留短 uninterrupted overlap；不再重复只增加 checkpoint 小数位的长跑。
 5. 对 HfO₂ 做可分辨的低幅 `±E` 中心差分以获得严格零场 Born 电荷；现有单条 erf 极端尾部只用于方法与时间层诊断。
 6. 对 AlP OOM 做成本受控的 full-`norm_psi/evolve_psi` 长 replay或阶段分配归因；不再重复 eigensolver-only replay。
 7. MoS₂不再等待49118–49120；coherence范数已确认近似与`N_exc`重复，下一步是同frame速度算符的`Jdiag+Jcoh`闭合，不再只增加一个标量范数。
 8. 先写多台阶J/P、多材料弱场Z/chi及高阶响应的完整方案供老师审阅，再分阶段测试；少量台阶的误差校准只是待验证方案，不是统一乘法修正。
-9. 恢复125连接后只读核49742、49899-49903与49919当前终态、sample marker、输出完整和输入哈希；本审计不重提、不补跑。
+9. 49899-49903终态与完整输出已核；若继续科学闭合，应补匹配`-E`、零场与三步长，而不是重跑同一正场。49742/49919仍按既有缺口单独核验。
 10. TZDP包已完成第一轮本地J/P/E核验；若要升级运行身份，仍需补独立KPT、binary SHA和资源bundle。HSE k点若继续，24×24只是下一采样点，横向物理归因仍要`±E`/零场。
 11. Berry诊断先做baseline-baseline与diagnostic-diagnostic重复性，再决定严格门与64x1/16x4矩阵；不在未提交探索树上宣称优化完成。
 12. 短窗预测若继续，改用midpoint-stage与因果history特征并严格冻结训练前缀；不重复用后验平台窗证明最初1 fs可用。
+13. 等待P1 51933--51951自然进入终态后再统一下载与逐观测量分析；不提交P2，不把已完成9例的生命周期提升为科学结论。
+14. Berry local优化下一步只做匹配多MPI布局与重复性门；在源码commit/push和大体系/HSE验证前不宣传speedup。
 
 ## 新任务最小上下文
 

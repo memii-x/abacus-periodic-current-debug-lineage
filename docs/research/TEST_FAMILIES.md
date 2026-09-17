@@ -36,3 +36,7 @@
 | TF-HFALO-BORN-MATRIX | Hf14Al2O31三方向Born响应与性能布局 | PBEsol、固定离子、243 k、1171 NAO、e7deb90d | 三方向、.10/.05 fs、零场/放大场、MPI×OMP | `±E`/多台阶中心差分、force cadence、输出采样、同条件时序 | 49721/22、49741/43本地产物；49919当前终态open |
 | TF-BERRY-PHASE-PERF | 分解LCAO Berry极化耗时并守住数值门 | e7路径、固定INPUT/64核、原MPI拓扑与reduction | 64×1/32×2/16×4、diagnostics on/off、重复性 | P/J文本与数值A/B、LU info、det范围、prepare/GEMM/LU/reduce计时 | `worktrees/berry-phase-diagnostics-phase2/tools/berry_phase_diagnostics`；49724.143探索样本 |
 | TF-SHORT-WINDOW-ERROR | 检查短窗场特征能否预测台阶误差 | 同族多h、共同物理时刻、冻结前缀与heldout平台 | endpoint/midpoint $E,\dot E$、history、窗起点 | 严格未见窗误差、条件数、三步一致性、参考敏感度 | `results/short_window_field_coefficient_audit_20260910`；`results/first_fs_backtest_20260910`；`results/sliding_one_fs_backtest_20260910` |
+| TF-QUASISTATIC-COMPENSATION | 验证单轨迹准静态缺陷补偿 | 同一连续场、自洽map、非正交metric | K0/K1/K2、analytic startup/history curvature | 局部/全局阶、roundtrip、稳定性、observable误差、额外成本 | `analysis/quasistatic-defect-theory`；shared knowledge 06--09；目前仅模型验证 |
+| TF-BERRY-LOCAL-OPT | 验证Berry prepare缓存与局部OpenMP | 同binary、同短Si输入、legacy开关 | 1MPI下OMP数；后续MPI布局/HSE | P/J文本与数值、重复性、prepare及总墙时 | `worktrees/berry-phase-diagnostics-phase2`；当前单MPI探索结果 |
+| TF-MOS2-HSE-TZDP | 隔离MoS2 HSE响应的DZP→TZDP基组效应 | 固定PBE+TZDP几何、HSE、k20、dt=.04 fs | TZDP与历史DZP；后续signed/multistep | 完整614步、J/P、projection后处理、同定义比较 | 51621取消松弛；51778/51793派发前取消；51795步31后取消，无科学结果 |
+| TF-SYSTEMATIC-RT-P1 | 七材料TZDP弱场三方向响应矩阵 | dt=.02 fs、1e5 V/m、最终结构/资源、固定采样合同 | 材料、Cartesian方向、MPI布局 | 生命周期后逐观测量J/P/F、ASR/对称性、零场与后续控制 | 51469-51475结构；44-case包；P1 Jobs51933-51951；P2未提交 |

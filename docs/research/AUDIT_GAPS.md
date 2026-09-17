@@ -12,7 +12,7 @@
 8. **后处理 Endpoint-A-only 47736/47737。** 运行完成，尚缺与 native 同 dt 的 Jz 和 Im epsilon 差异统计。
 9. **设计 HFX current2 最小 A/B。** 仅改变 `cell_nearest` 映射与 A 相位次序，验证 C-013；完成前保持 hypothesis。
 10. **修复 RT Studio 资源与生命周期边界。** 首批 48316–48320 因轨道路径渲染失败；derived-r2 可工作，但 clean-rerun 仍受 legacy `job_id` 阻塞，提交成功后 Run snapshot 必须原子持久化。
-11. **闭合 HSE/LibRI三项修复。** density/history frame加cached-left EXX缺项；d742/db1已推送核对，但49283终态在本轮125 SSH超时后仍不能刷新。49497/49498已提供db1固定离子24.56 fs输出并支持k敏感性结论，不替代49283原8×8验证身份，也不认证TD+MD。移动基未启用、跨胞HR/SR cache未同步是独立问题；仍需constant-A/矩阵回归及源码随版本设计说明。
+11. **闭合 HSE/LibRI三项修复。** density/history frame加cached-left EXX缺项；d742/db1已推送核对，49283现已确认615步HSE/EXX完整结束且输入哈希匹配。它没有直接`N_exc(t)`标量输出，仍需定义离线projection后处理、constant-A/矩阵回归及源码随版本设计说明。49497/49498的k敏感性结果不认证TD+MD；移动基未启用、跨胞HR/SR cache未同步仍是独立问题。
 12. **闭合 HfO₂ 严格零场 Born 电荷。** 48419 只支持全程近线性与稳定平台割线；极端小场局部斜率不可分辨。需同一初态的可分辨 `±E` 中心差分、零场漂移和偶残差。
 13. **实现 hard-event 双侧 Hamiltonian cache。** 现有单 `H_q` cache 不能同时表示到达区间的 `H_q^-` 与离开区间的 `H_q^+`；修复前硬切换端点及 restart side 保持 open。
 14. **闭合 MoS₂ excitation projection。** 49118–49120及49188/49191已完成，但新网格/长窗校准仍缺。现有coherence范数与sqrt(Nexc)近同义，需Jdiag+Jcoh重构闭合而非多报一个范数；三角门控汇总和WSL五k扫描尚待全原始provenance闭合。不得把y场的z图当y响应，也不能用混源码/混采样的反对称力dt点证明Richardson阶数。
@@ -33,11 +33,15 @@
 27. **TZDP外部数据身份。** 三例数据包已导入并核验INPUT、raw current/field/log、分析与包SHA；k24确实降低残差和积分差，但全曲线幅值比仍为1.007773。包内缺独立KPT文件、binary SHA和完整资源bundle，故只升级为本地可审计的scoped结论，不认证完整Run identity。
 28. **HSE k点与横向响应。** 49497/49498的Jx、DeltaPx和Nexc峰值差仍在`1.1e-3–4.7e-3`；下一点若获授权应为匹配24×24，但横向Jy物理归因还必须用`±E`/零场分离允许的偶响应与数值背景。
 29. **field-symmetry MPI/DMR边界。** Route-A只在显式环境门、KPAR=1与短程2/4 rank reference中通过；DMR相对门通过但max-abs在full/full rank噪声同量级，阈值尚未正式重定义。源树仍dirty，Route B、EDMK/力、Berry、HSE与移动离子保持关闭。
-30. **新提交矩阵状态更正。** 49721/49722已有完整本地产物且未过dt门；49723完成、49724卡死后取消、49725/26取消。49730-49734为轨道路径启动失败，49899-49903是修正路径后的新身份。当前125 SSH超时，不能把9月10/11快照当今天终态；先核新作业sample marker、输出完整和哈希，不自动重提或补作业。
+30. **新提交矩阵状态更正。** 49721/49722已有完整本地产物且未过dt门；49723完成、49724卡死后取消、49725/26取消。49730-49734为轨道路径启动失败；49899-49903修正路径后均完成45.76 fs并已分析，但只支持强场正向筛选，缺`-E`/零场/三步长与同current定义比较，不自动重提。
 31. **Berry Phase 2A重复性与正式身份。** default-off诊断树仍未提交/推送，49724.143只给一条32x2探索样本；严格比较在约`1e-13`极化和`4.5e-18`电流差处失败。需同环境baseline-baseline和diagnostic-diagnostic重复性、构建身份及64x1/16x4完整矩阵，不能把分项timer直接升级为优化结论。
-32. **HfAlO控制链。** 49721/49722正场对明确未过dt门；49741/49743零场相减虽显著改善信号归因，平台仍有残差。49742只读记录为完成但当前无法刷新；49919及其余方向/步长当前终态也因125超时保持open。严格BEC仍缺`+/-E`与三步长。
-33. **MoS2 20x20重试终态。** 49730--49734已确认为轨道相对路径导致的初始化失败，49899--49903使用修正路径重试；本轮125连接失败，不能把9月10日PENDING快照升级为当前状态或科学结果。
+32. **HfAlO控制链。** 49721/49722正场对明确未过dt门；49741/49743零场相减虽显著改善信号归因，平台仍有残差。49742与49919未在本轮逐产物复核，保持既有scope。严格BEC仍缺`+/-E`与三步长。
+33. **MoS2 20x20有符号控制。** 49899--49903终态与正场分析已闭合，旧PENDING缺口关闭；仍缺匹配`-E`、零场、三步长与同current定义比较，故最终`chi^(2)`保持open。
 34. **TZDP身份剩余边界。** 数据包已补足三条INPUT、raw current/field/log、分析脚本和指标并核SHA，旧“完全无本地产物”阻塞解除；但包内没有独立KPT文件，运行binary SHA与完整资源bundle仍未登记，源码commit来自当前dirty开发谱系，故只支持scoped J--dP/dt/k比较。
 35. **短窗预测器边界。** 最初1 fs严格回测失败；6--8 fs附近局部拟合成功是后验、状态依赖证据。若继续，必须使用midpoint-stage特征、因果累积/history和未见窗口评分，并先确认输出精度足以辨识目标误差。
+36. **Systematic RT P1尚未终态/分析闭合。** 51933--51941已完成并通过ABACUS结束标记及current/field/force计数门；51942--51943在2026-09-17约12:52仍运行，51944--51951排队。P2 25例未提交。等待自然终态后统一核输入/产物、下载并逐观测量分析；不由`sacct`状态推出科学有效。
+37. **MoS2 HSE+TZDP探索Run未完成。** 51621 HSE cell-relax按用户授权在首离子步取消；51795固定PBE几何RT在2:10:48后取消且只到电子步31。两者均保留远端partial目录，不作为结构或614步响应结果；如继续须新的明确授权与独立Run身份。
+38. **Berry local优化仍缺正式版本与多MPI门。** 单MPI Si短跑已闭合legacy/cached数值与局部prepare时间；4MPI smoke异常慢后停止，源码dirty/unpushed。需同binary重复性、MPI布局、HSE/LibRI和代表大体系后才可讨论通用性能。
+39. **Workspace兼容视图与未决清理。** root commit `146f38c...`尚未推送；`tmp/build-trees`、`tmp/stage-summary-ppt-20260802-revision3`、`tmp/TotpAskPass.exe`仍UNDETERMINED。兼容junction/hardlink不可递归清理，dirty或本地unique worktree不得释放。
 
 任何新科学结论若命中仍开放的上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`；源码缺项和调度事实可以明确限定为source-only或operational证据。

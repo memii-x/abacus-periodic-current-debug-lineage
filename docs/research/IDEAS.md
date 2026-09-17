@@ -22,7 +22,7 @@
 | I-018 | candidate | 一步 predictor + residual gate 减少每步 SCF 修正 | AlP 基线已约2次迭代/步；需报告一步接受率及 J/P 误差，不能只放宽阈值。 |
 | I-019 | retracted | 5.2M isolated PZHEEVD replay 已超过 AlP 失败阈值并排除 eigensolver | 调用数曾少算 SCF迭代×k点；11M corrected test 才真正跨过约10M阈值并稳定。 |
 | I-020 | completed-diagnostic | PZHEEVD workspace 长度取 communicator-wide maxima | synthetic non-diagonal 4×8 A/B 消除 PDLASRT错误/挂起；是通用正确性修复，但未证明是 AlP OOM 唯一原因。 |
-| I-021 | implemented-validation-open | HSE各源密度先回ordinary P0，再混合history；补齐cached-left EXX | d742及db1已核对远端；49283运行中。限制固定离子；不能把简单reset mixer或纯构建通过作为验证。 |
+| I-021 | implemented-validation-open | HSE各源密度先回ordinary P0，再混合history；补齐cached-left EXX | d742及db1已核对远端；49283固定离子615步完成，但直接Nexc标量缺失。不能把该轨迹外推到移动离子。 |
 | I-022 | planned | corrected-A 谱系保存/恢复完整传播状态 | 从 fresh 初态运行，并在 checkpoint 后保留短 uninterrupted overlap；只增加文本小数位已无高诊断价值。 |
 | I-023 | planned | HfO₂ Born 电荷低幅 `±E` 中心差分 | 现有 erf 全程割线稳定但极端尾部不可分辨；以零场漂移、偶残差和跨幅一致性确定噪声下限。 |
 | I-024 | active | hard-event Hamiltonian 双侧 `H_q^- / H_q^+` cache 与 restart side 语义 | 单 cache 会把有限跳变涂抹成一个 `dt` 的过渡；平滑窗口严格用 `t<t_cut`，事件本身尚未放行。 |
@@ -37,8 +37,11 @@
 | I-033 | completed-scoped | 外部TZDP 12x12x1与24x24x1 k收敛复核 | 已导入带SHA的三例包并核current/field/log/分析；完整运行身份仍缺独立KPT、binary SHA和资源bundle，结论范围见C-054。 |
 | I-034 | reference-only | field-symmetry多MPI Route-A复制full-k参考路径 | KPAR=1、2/4 rank多步current与离线layers通过相对门；默认仍fail-closed，DMR max-abs及EDMK/力/Berry/HSE未闭合。 |
 | I-035 | frozen-exploratory | full-DMR可复用workspace与in-place DMK refresh | HfO₂同binary生命周期A/B只证明restore局部降本，总墙时无材料收益；在DMR严格门闭合前不推进Route B。 |
-| I-036 | retry-terminal-open | MoS₂ 20×20多台阶`chi_yxx`五例矩阵 | 49730-49734因轨道路径启动失败；49899-49903只修路径后重试，当前125不可达，不猜终态或自动补作业。 |
+| I-036 | completed-screening-controls-open | MoS₂ 20×20多台阶`chi_yxx`五例矩阵 | 49899-49903已完整；只支持强场正向筛选，负场/零场/三步长与同current定义比较仍open。 |
 | I-037 | partial-controls-open | HfAlO三方向`.10/.05 fs`六例Born响应矩阵 | 49721/22未过dt门，49724取消并由49919替代；49741/43零场相减可用但仍缺`+/-E`和三步长。 |
 | I-038 | exploratory-validation-open | Berry原路径分项诊断与固定64核布局A/B | Phase 2A已加入default-off诊断并得到一条32×2分项样本；先闭合同binary重复性、baseline-baseline和diagnostic-diagnostic，再谈数值无扰动或优化。 |
 | I-039 | rejected-current-model | 用最初1 fs的endpoint $E,\dot E$系数预测完整平台误差 | 严格冻结前缀回测失败；后续如继续须改用midpoint stage、因果history与更高精度输出，并对未见窗口评分。 |
 | I-040 | active-controls | HfAlO零场相减与固定物理三步长/中心差分 | 49741/49743已把共享零场背景分离出来，但平台仍不稳；需要同幅`+/-E`及`h,h/2,h/4`，不从`.05/.10`两点提取BEC。 |
+| I-041 | theory-complete-implementation-open | 单生产轨迹准静态缺陷补偿 | 解析与非正交自洽模型支持full-curvature四阶和history替代；实际ABACUS metric/frame、startup、稳定性与成本未闭合，不用未来benchmark拟合系数。 |
+| I-042 | active-running | systematic RT P1弱场矩阵 | 19个`1e5 V/m` case已提交；本轮只读快照为9完成/2运行/8排队。先等自然终态并做逐观测量分析；P2保持未提交。 |
+| I-043 | exploratory-validation-open | Berry local cache/OpenMP优化 | 单MPI Si短回归闭合且prepare局部加速；多MPI、HSE/LibRI、大体系与提交/推送均open。 |

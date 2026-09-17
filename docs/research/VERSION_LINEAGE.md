@@ -1,11 +1,20 @@
 # 科学源码谱系
 
+## 2026-09-17核对增量
+
+| 版本 | 完整commit/二进制 | 核验 | 边界 |
+|---|---|---|---|
+| HSE phase-map fallback | `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` / `7eb01d06fd222a3d939888a4d048c0c1c5bdc9287077f33fec90bc3b7fcea57a` | 49283远端INPUT/STRU/KPT及完整结束日志只读核验 | 固定离子615步完成；缺直接Nexc标量，不覆盖TD+MD |
+| Berry local optimize candidate | dirty `2693557cc789028e89132a2824ccab817d790194+changes` / local `a3e4a356ded7ac4751d885ea778e5d7c36f905f5a4003c73cea782532f68e297` | WSL build、6 tests、Si legacy/cached单MPI短A/B | 未提交/未推送；不得与125正式binary混写 |
+| 125 systematic runtime | `2693557cc789028e89132a2824ccab817d790194` / `68628e3ee19b547299fdaa0a10885b303ba5269b23a33200c663634edb025526` | version/ldd、bundle远端哈希和P1执行身份已核 | 用于51469-51475、51621/51795及51933-51951；每个科学结论仍绑定各自INPUT/输出 |
+| workspace layout commit | `146f38cba9ae24974a935ff7ea586931bcb472b4` | 提交时root main clean、ahead origin/main 1；后续systematic任务产生新dirty改动 | 仅本地workspace治理提交，未推送；不是ABACUS源码版本 |
+
 ## 2026-09-14核对增量
 
 | 版本/产物 | 完整commit | 身份 | 本轮边界 |
 |---|---|---|---|
 | physical-time/observable基线 | `e7deb90d789d58c72a920ff0628deba1e56be7b0` | 2026-09-14经GitHub SSH443核对远端ref一致 | HfAlO正式binary仍为`2355e96c...86aee`；本轮未重编译，125 SSH22超时 |
-| HSE phase-map fallback | `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` | 2026-09-14经GitHub SSH443核对远端ref一致 | 49283终态/HSE验收仍因125不可达而open |
+| HSE phase-map fallback | `db1e8ef4d6b8fb63d6d472676e0a58dcdf066063` | 2026-09-14经GitHub SSH443核对远端ref一致 | 当时终态不可达；2026-09-17终态见上表 |
 | field-symmetry/TZDP源码点 | `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e` | 2026-09-14远端ref一致；本地正式源码树仍dirty | TZDP包声明使用此commit，但缺运行binary SHA；不能把dirty当前树当运行源码快照 |
 | Berry Phase 2A exploratory binary | `e7deb90d...+uncommitted diagnostics` | binary SHA-256 `9d0cc3db27e0de8f0ec50498b2d8ed28de79ede99b07ce37f282eafac4356683` | 独立dirty worktree；只用于49724.143探索诊断，不是正式源码版本 |
 
