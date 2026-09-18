@@ -605,3 +605,12 @@ helper 单测、AO/link/reference、固定波函数机械比较以及 HSE+sHG sm
 HSE/sHG 与长时窗口继续后置；下一步应把本轮短窗筛查与独立指数/占据子空间
 参考绑定，预先写明生产误差阈值，再决定是否扩大精度模式。路线 B 继续作为
 独立参考或后续高精度路线，默认一阶行为保持不变。
+
+截至当前阶段，真实 AO link、占据子空间 determinant 和稳定场短时 $P/J$ 三个
+工程 evaluator 已在同一工作树上重新返回 `PASS`。合并后的验收包保存在外部
+manifest：
+`C:\\Users\\15425\\AppData\\Local\\Temp\\berry-phase2-precision-dossier-20260919.json`
+（SHA-256 `a6a06575c2cfcf040f13927a7a156d1b091fcf82bd33dbff074c1d1a347e5e00`）。
+它明确保留 legacy order-1 默认，并把独立占据子空间指数参考、生产时间步/k 点
+收敛、HSE/sHG 精度和长时窗口列为未闭合边界；因此这些 `PASS` 不能单独触发
+生产默认切换。
