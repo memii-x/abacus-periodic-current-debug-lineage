@@ -339,6 +339,26 @@ $3.78\times10^{-10}$ C/m$^2$，而积分电流与 $\Delta P_y$ 的相关系数�
 匹配输入的 SHA-256 均为
 `6a50998d8bcb6d63a82092da36d2c204365d68a46fc694e930e89142c8903de0`。
 
+为核对当前源码的 HSE 构建边界，又在 checkpoint
+`5abc67a519cf0cb18d86093f11c13f3add6192c9` 上用
+`ENABLE_LIBRI=ON`、`ENABLE_LIBXC=ON` 重新构建了 HSE/sHG 二进制；二进制
+SHA-256 为 `545173ca8b9d11c7e71201454f49dce97238f2375842a5d0f8818d1729bb6316`。
+使用此前已成功完成 HSE 自洽的 MoS$_2$ DZP 资源、$2\times2\times1$ k 网格、
+`td_dt=0.04` fs、`td_tend=1`、$k=0.5\,\mathrm{fs}^{-1}$、
+`t0=7.5512` fs 和本机 $2$ MPI $\times2$ OMP；order-1 与 order-2
+factor 8 均退出码为 0，并完成 step 0/1 的三方向 Berry 极化，日志没有
+非有限、LU 失败或 Berry 错误。墙钟为 191.40/208.54 s，峰值 RSS 为
+6.66/7.86 GB；二阶日志确认 `base=779 auxiliary=6225`，两次
+`current_tot_comm.txt` 均为有限值。
+
+这只关闭了“当前带 LibRI/LibXC 的构建可运行 HSE+sHG+Berry”这一功能冒烟门。
+由于 $2\times2$ 网格的 link 间隔很大，order-1 与 factor-8 的首个极化标量
+相差约 $3.57\times10^{-1}$ (e/Omega).bohr；这是粗 k 网格下有限阶 Taylor
+链路的阶数差异，不能当作精度结论。此前用 TZDP、$4\times4$ 甚至 $1\times1$
+的尝试都在 LibRI 初始辅助基组分配阶段被本机资源终止，故 TZDP/HSE 资源边界
+仍未闭合。上述结果不改变二阶 opt-in、稳定场 $P/J$ 物理门和长时窗口的
+未验收状态。
+
 随后用当前 HSE/sHG 二进制重新做了同一输入的 order-1/order-2 TD 对照，运行
 固定为 $2\,\mathrm{MPI}\times1\,\mathrm{OMP}$。5 个电子子步（6 个观测样本）
 的最终能量都为 $-206.5677309548498$ eV；以输出中的 C/m$^2$ 极化分量比较，
