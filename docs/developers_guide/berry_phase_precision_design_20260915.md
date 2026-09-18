@@ -339,6 +339,30 @@ $3.78\times10^{-10}$ C/m$^2$，而积分电流与 $\Delta P_y$ 的相关系数�
 匹配输入的 SHA-256 均为
 `6a50998d8bcb6d63a82092da36d2c204365d68a46fc694e930e89142c8903de0`。
 
+为让短窗内的 $P/J$ 一致性具有可分辨信号，又在同一 MoS$_2$、同一
+$10\times10\times1$ k 网格和 $2\,\mathrm{MPI}\times2\,\mathrm{OMP}$ 资源上做了
+放大场诊断：$k=0.45\,\mathrm{fs}^{-1}$、$t_0=4.8558316$ fs、
+$td\_dt=0.01$ fs、108 个电子步（1.09 fs），仅将
+$td\_error\_amp$ 设为 $10^{-5}$ V/\AA（$10^5$ V/m）。这不是线性响应或生产
+场强的结果，只用于区分数值曲线。legacy order-1、order-2 factor 1 和
+order-2 factor 8 三个案例均正常退出，各有 109 个观测样本（327 个三方向
+极化值），并且诊断扫描中 `lu_info_max`、
+`lu_info_nonzero_rank_calls`、`det_nonfinite_rank_calls` 的最大值均为 0。
+order-1 / factor 1 / factor 8 的墙钟分别为 112.39 / 144.20 / 164.73 s，
+峰值 RSS 分别为 1.53 / 1.80 / 3.10 GB。相对于 factor 1，factor 8 的墙钟
+增加约 14.2%；相对于 legacy，增加约 46.6%。
+
+在这个信号放大的短窗中，legacy 的中心差分 $J$ 与 $dP_y/dt$ 相关系数为
+0.691，而 factor 1 和 factor 8 分别为 0.993696 和 0.993698；积分电流与
+$\Delta P_y$ 的相关系数由 0.999558 提高到 0.999987。factor 1 与 factor 8
+之间的最大 $P_y$ 差为 $4.04\times10^{-14}$ C/m$^2$，最大 $J_y$ 差为
+$1.93\times10^{-17}$ au，说明本例中二阶链路的主要变化来自 order-1 到
+order-2，而不是 factor 1 到 factor 8。结果目录为
+`/tmp/berry-mos2-k045-1e5-20260918`（Windows 可由
+`\\\\wsl$\\Ubuntu-22.04\\tmp\\berry-mos2-k045-1e5-20260918` 访问）。该证据只
+关闭了一个有限时长的数值 $P/J$ 诊断门，不能替代稳定物理场、独立参考、生产
+容差或长时窗口；因此二阶实现和 factor 8 仍保持 opt-in。
+
 为核对当前源码的 HSE 构建边界，又在 checkpoint
 `5abc67a519cf0cb18d86093f11c13f3add6192c9` 上用
 `ENABLE_LIBRI=ON`、`ENABLE_LIBXC=ON` 重新构建了 HSE/sHG 二进制；二进制
