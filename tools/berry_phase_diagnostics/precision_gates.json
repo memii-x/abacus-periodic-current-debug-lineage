@@ -25,5 +25,16 @@
     "max_abs_phase_delta_rad": 1.0e-10,
     "max_abs_log_abs_delta": 1.0e-10,
     "note": "Diagnostics-only full occupied-subspace reconstruction checked against the explicit partial-pivoting reference; this is not an exponential-link or production-convergence claim."
+  },
+  "real_ao_link_reference": {
+    "minimum_records_per_factor": 5,
+    "maximum_factor8_S_abs_error": 5.0e-5,
+    "maximum_factor8_T_abs_error": 1.0e-5,
+    "maximum_factor8_Q_abs_error": 3.0e-5,
+    "maximum_factor8_observed_order2_link_error": 2.0e-4,
+    "minimum_factor8_Q_improvement_ratio": 10.0,
+    "order1_q_doubling_ratio": [3.5, 4.5],
+    "order2_q_doubling_ratio": [7.0, 9.0],
+    "note": "Exploratory real-ABACUS fixed-AO reference using independent spherical quadrature; this closes only the local moment/link trend and is not a production P/J, k-point, HSE, or long-window certificate."
   }
 }

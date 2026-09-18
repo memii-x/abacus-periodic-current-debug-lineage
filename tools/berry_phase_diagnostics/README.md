@@ -125,6 +125,14 @@ Run `evaluate_determinant_reference.py --log <running_md.log>` to parse the
 diagnostic records and return `PASS`, `FAIL`, or `UNDETERMINED`; use
 `--metrics-out` to preserve the parsed receipt outside the source tree.
 
+The `real_ao_link_reference` section declares the exploratory fixed-AO gate for
+an `ao_moment_reference.py` manifest. Run
+`evaluate_ao_link_reference.py --manifest <manifest.json>` to check the
+factor-8 moment errors, the factor-1-to-factor-8 improvement, and the
+first-/second-order $q$-scaling ratios. This gate only covers the local
+two-centre moment/link reference; it is not a production $P/J$, k-point, HSE,
+or long-window certificate.
+
 The second-order moment cache accepts an additional exploratory control,
 `ABACUS_BERRY_MOMENT_KMESH_FACTOR=N` (default `1`, supported range `1..8`).
 For `N>1`, the row and

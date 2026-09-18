@@ -28,6 +28,43 @@ def run_tool(name: str, *arguments: str) -> subprocess.CompletedProcess[str]:
 
 
 class BerryDiagnosticToolsTest(unittest.TestCase):
+    def test_real_ao_link_reference_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = root / "manifest.json"
+            payload = {
+                "logs": {
+                    "factor1": {"metrics": {"record_count": 5, "max_Q_abs_error": 1.5e-3}},
+                    "factor8": {
+                        "metrics": {
+                            "record_count": 5,
+                            "max_S_abs_error": 1.8e-6,
+                            "max_T_abs_error": 9.0e-7,
+                            "max_Q_abs_error": 1.9e-5,
+                            "max_observed_link_order2_abs_error": 1.4e-4,
+                        }
+                    },
+                },
+                "q_scaling_factor8": {
+                    "doubling_q_error_ratios": {
+                        "order1_00125_to_0025": 4.0,
+                        "order1_0025_to_005": 4.0,
+                        "order2_00125_to_0025": 8.0,
+                        "order2_0025_to_005": 8.0,
+                    }
+                },
+            }
+            manifest.write_text(json.dumps(payload), encoding="utf-8")
+            command = run_tool("evaluate_ao_link_reference.py", "--manifest", str(manifest))
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            self.assertIn("real_ao_link_gate=PASS", command.stdout)
+
+            payload["q_scaling_factor8"]["doubling_q_error_ratios"]["order2_0025_to_005"] = 6.0
+            manifest.write_text(json.dumps(payload), encoding="utf-8")
+            command = run_tool("evaluate_ao_link_reference.py", "--manifest", str(manifest))
+            self.assertNotEqual(command.returncode, 0)
+            self.assertIn("real_ao_link_gate=FAIL", command.stdout)
+
     def test_independent_determinant_reference_gate(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
