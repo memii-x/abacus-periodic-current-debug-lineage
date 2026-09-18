@@ -353,6 +353,23 @@ $1\,\mathrm{MPI}\times4\,\mathrm{OMP}$ 时，两种 factor 仍各有 3300 条
 `PASS` 记录并得到相同的相位差量级；该 0.11 fs 窗口太短，不能用于 $P/J$
 积分门。
 
+为闭合诊断通道的身份与重复性控制，又在同一源码 checkpoint 上生成了
+`ENABLE_BERRY_DIAGNOSTICS=OFF/ON` 的 Release、LCAO、MPI、LibRI=OFF 构建对；
+`verify_build_pair.py` 返回 `PASS`，两边唯一的有效 CMake 差异是该诊断开关，
+归一化依赖哈希相同。两份二进制 SHA-256 分别为
+`2c4aad80038ee6d12fe35329c411e5927aa9f6951ed6796543544ebdac3764f1`（OFF）和
+`3b0dc2029ba6306e771f92883066a62b82507233b4f3b7a45af12939d888a81d`（ON）。
+在完全相同的 MoS$_2$ 输入包、$2\,\mathrm{MPI}\times2\,\mathrm{OMP}$ 和 10 个
+电子步下，OFF→OFF 与 ON→ON 重复性均为 `PASS`；OFF→ON 的
+`compare_observables.py` 也返回 `COMPARE_OBSERVABLES result=PASS`，其中
+时间/样本对齐的物理量和 `current_tot.txt` 数值比较均通过，严格文本差异单独
+保留为诊断信息。该回执只关闭“同源码诊断通道的可重复性”工程门，不代表
+二阶链路、HSE 或长时物理收敛；回执目录为
+`/tmp/berry-mos2-k045-1e4-repeat-20260918`，source identity SHA-256 为
+`cad7b869d1c53630e4aafc31045749f46aad89078e5d54a362ef190fccf52a0a`，
+input bundle SHA-256 为
+`c179ef89e7ecd2d99a12485ed8fb5878984b42d72529ac76be9568c71ceefadd`。
+
 随后提交 `tools/berry_phase_diagnostics/precision_gates.json`，预先声明短窗
 工程门：固定波函数比较要求所有记录 `PASS`、无非有限/LU 失败，且最大包裹
 determinant 相位差不超过 $5\times10^{-3}$ rad；$P/J$ 门要求场强至少
