@@ -330,6 +330,32 @@ determinant 的分布式重建和相位归约，不能替代独立指数 link �
 determinant 的分布式归约仍与独立消元一致，但额外的参考 all-reduce 成本和
 factor-8 的内存成本都只属于诊断/精度实验，不能作为生产性能或默认设置依据。
 
+为补上真实 ABACUS 两中心表与独立指数积分之间的固定 AO 链路证据，又用当前
+代码 checkpoint `9e80df94ef45880fc590b0457532bc7c28cf72e3` 的
+`abacus_basic_para` 对同一 Pb/Ti/O 静态输入重新采集了 $L_1=L_2=1$、
+$m_1=m_2=0$ 的 5 个 `BERRY_MOMENT_PROBE` 记录。运行使用 2 MPI
+$\times1$ OMP（2 个逻辑核心），factor 1/8 的 wall/RSS 分别为
+9.23 s/1.21 GiB 和 36.82 s/1.81 GiB。独立球坐标积分读取同一 `.orb` 的径向
+表，但使用独立的线性插值和 quadrature；factor 1 到 factor 8 的最大误差为：
+
+| moment/link 量 | factor 1 | factor 8 |
+| --- | ---: | ---: |
+| $|\Delta S|$ | $2.44\times10^{-5}$ | $1.73\times10^{-6}$ |
+| $|\Delta T|_{\max}$ | $1.15\times10^{-6}$ | $8.54\times10^{-7}$ |
+| $|\Delta Q|_{\max}$ | $1.50\times10^{-3}$ | $1.87\times10^{-5}$ |
+| 观测二阶 link 误差，$q=(0.05,0.03,-0.04)$ | $1.3489\times10^{-4}$ | $1.3489\times10^{-4}$ |
+
+在 factor 8 上把 $q$ 依次减半到
+$(0.025,0.015,-0.02)$ 和 $(0.0125,0.0075,-0.01)$，观测一阶余项在放大
+$q$ 时的比值为 3.98、3.99，二阶余项比值为 7.97、7.99。这与一阶
+$O(q^2)$、二阶 $O(q^3)$ 的固定 AO 截断阶数相符；同时说明在这个探针上
+factor 8 主要降低矩积分误差，有限-$q$ 的二阶 Taylor 截断仍是主导项。这组
+证据闭合了当前代码的真实 AO 固定链路局部门，但不等同于占据子空间全路径的
+指数参考，也不构成生产 $P/J$、k 点、HSE 或长时收敛证书。可复现清单及原始
+日志哈希保存在外部 manifest：
+`C:\\Users\\15425\\AppData\\Local\\Temp\\berry-phase2-current-probe-20260919-manifest.json`
+（SHA-256 `ed6c08a4b5f4d11a337dc0ee66db50d5306110e8c1b72579a2406b9b0f49697d`）。
+
 在同一静态输入上打开 `ABACUS_BERRY_MOMENT_KMESH_FACTOR=8` 后，384 条
 determinant 比较仍全部 `first_order_info=0/status=PASS`，无非有限值，最终能量
 与 factor 1 完全一致；三方向首个非平凡 $P_z$ 只改变
