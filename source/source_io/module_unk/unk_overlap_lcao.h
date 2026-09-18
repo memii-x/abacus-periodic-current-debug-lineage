@@ -27,6 +27,11 @@
 class BerryPhaseDiagnostics;
 #endif
 
+namespace berryphase_lcao
+{
+struct DeterminantPhase;
+}
+
 class unkOverlap_lcao
 {
   public:
@@ -198,6 +203,7 @@ class unkOverlap_lcao
     bool prepare_compare_requested() const;
     bool link_order_compare_requested() const;
     bool determinant_order_compare_requested() const;
+    bool determinant_reference_requested() const;
     bool compare_cached_prepare(const UnitCell& ucell,
                                 const int ik_R,
                                 const ModuleBase::Vector3<double>& dk,
@@ -219,6 +225,12 @@ class unkOverlap_lcao
                                     const psi::Psi<std::complex<double>>* psi_in,
                                     const K_Vectors& kv,
                                     const std::complex<double>& second_order_result);
+    void compare_determinant_reference(const int ik_L,
+                                       const int ik_R,
+                                       const int occ_bands,
+                                       const Parallel_Orbitals& para_orb,
+                                       const std::vector<std::complex<double>>& local_matrix,
+                                       const berryphase_lcao::DeterminantPhase& production_phase);
 #endif
 
     std::vector<OrbitalInfo> orbital_info_;

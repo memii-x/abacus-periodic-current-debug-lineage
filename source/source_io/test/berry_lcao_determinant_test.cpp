@@ -218,6 +218,31 @@ TEST(BerryLcaoDeterminant, RejectsInvalidPhaseInputs)
         0, Complex(std::numeric_limits<double>::infinity(), 0.0)));
 }
 
+TEST(BerryLcaoDeterminant, IndependentReferenceMatchesKnownMatrices)
+{
+    const std::vector<MatrixCase> cases{pivot_case(), near_singular_case(), singular_case(), overflow_case(), underflow_case()};
+    for (const MatrixCase& matrix_case : cases)
+    {
+        const std::vector<Complex> column_major_matrix = column_major(matrix_case.values, matrix_case.size);
+        const berryphase_lcao::DeterminantPhase phase = berryphase_lcao::determinant_phase_from_reference_matrix(
+            matrix_case.size, column_major_matrix.data());
+        const bool defined = berryphase_lcao::determinant_phase_is_defined(phase);
+        EXPECT_EQ(defined, matrix_case.expect_lu_success) << matrix_case.name;
+        if (matrix_case.expect_lu_success)
+        {
+            EXPECT_NEAR(std::remainder(phase.phase - std::arg(matrix_case.expected), 2.0 * std::acos(-1.0)),
+                        0.0,
+                        1.0e-10)
+                << matrix_case.name;
+            if (std::abs(matrix_case.expected) > 0.0)
+            {
+                EXPECT_NEAR(phase.log_abs, std::log(std::abs(matrix_case.expected)), 1.0e-10)
+                    << matrix_case.name;
+            }
+        }
+    }
+}
+
 TEST(BerryLcaoDeterminant, ConvertsInvalidStablePhaseToNaN)
 {
     berryphase_lcao::DeterminantPhase invalid_phase;

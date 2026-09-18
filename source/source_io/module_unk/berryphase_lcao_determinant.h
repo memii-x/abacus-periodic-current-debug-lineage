@@ -31,6 +31,12 @@ DeterminantPhase determinant_phase_from_local_lu(const int occ_bands,
                                                  const std::complex<double>* factored_matrix,
                                                  const int* ipiv);
 
+// Independent serial reference used only by the diagnostics channel.  The
+// input is a complete column-major matrix and is factored by a small explicit
+// partial-pivoting elimination, independently of ScaLAPACK getrf.
+DeterminantPhase determinant_phase_from_reference_matrix(const int size,
+                                                         const std::complex<double>* matrix);
+
 std::complex<double> reduce_determinant_product(const std::complex<double>& local_determinant);
 
 DeterminantPhase reduce_determinant_phase(const DeterminantPhase& local_phase);

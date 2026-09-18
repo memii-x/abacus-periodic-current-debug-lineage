@@ -1164,6 +1164,15 @@ bool unkOverlap_lcao::determinant_order_compare_requested() const
     return requested;
 }
 
+bool unkOverlap_lcao::determinant_reference_requested() const
+{
+    static const bool requested = []() {
+        const char* value = std::getenv("ABACUS_BERRY_DETERMINANT_REFERENCE");
+        return value != nullptr && (value[0] == '1' || value[0] == 'y' || value[0] == 'Y');
+    }();
+    return requested;
+}
+
 bool unkOverlap_lcao::compare_cached_prepare(const UnitCell& ucell,
                                              const int ik_R,
                                              const ModuleBase::Vector3<double>& dk,
@@ -1429,6 +1438,82 @@ void unkOverlap_lcao::compare_determinant_orders(
     (void)second_order_result;
 #endif
 }
+
+void unkOverlap_lcao::compare_determinant_reference(
+    const int ik_L,
+    const int ik_R,
+    const int occ_bands,
+    const Parallel_Orbitals& para_orb,
+    const std::vector<std::complex<double>>& local_matrix,
+    const berryphase_lcao::DeterminantPhase& production_phase)
+{
+    const std::size_t global_size = static_cast<std::size_t>(std::max(0, occ_bands));
+    std::vector<std::complex<double>> global_matrix(global_size * global_size, std::complex<double>(0.0, 0.0));
+    const std::size_t expected_local_size = para_orb.nloc > 0 ? static_cast<std::size_t>(para_orb.nloc) : 0;
+    if (local_matrix.size() != expected_local_size)
+    {
+        GlobalV::ofs_running << " BERRY_DETERMINANT_REFERENCE ik_L=" << ik_L << " ik_R=" << ik_R
+                             << " status=FAIL reason=local_matrix_size" << std::endl;
+        return;
+    }
+
+    for (int column = 0; column < para_orb.ncol; ++column)
+    {
+        const int global_column = para_orb.local2global_col(column);
+        if (global_column < 0 || global_column >= occ_bands)
+        {
+            continue;
+        }
+        for (int row = 0; row < para_orb.nrow; ++row)
+        {
+            const int global_row = para_orb.local2global_row(row);
+            if (global_row < 0 || global_row >= occ_bands)
+            {
+                continue;
+            }
+            global_matrix[static_cast<std::size_t>(global_column) * global_size + static_cast<std::size_t>(global_row)]
+                = local_matrix[static_cast<std::size_t>(column) * static_cast<std::size_t>(para_orb.nrow)
+                               + static_cast<std::size_t>(row)];
+        }
+    }
+#ifdef __MPI
+    if (!global_matrix.empty())
+    {
+        MPI_Allreduce(MPI_IN_PLACE,
+                      global_matrix.data(),
+                      static_cast<int>(global_matrix.size()),
+                      MPI_DOUBLE_COMPLEX,
+                      MPI_SUM,
+                      DIAG_WORLD);
+    }
+#endif
+
+    const berryphase_lcao::DeterminantPhase reference_phase =
+        berryphase_lcao::determinant_phase_from_reference_matrix(occ_bands, global_matrix.data());
+    const bool reference_defined = berryphase_lcao::determinant_phase_is_defined(reference_phase);
+    const bool production_defined = berryphase_lcao::determinant_phase_is_defined(production_phase);
+    double phase_delta = std::numeric_limits<double>::quiet_NaN();
+    double log_abs_delta = std::numeric_limits<double>::quiet_NaN();
+    if (reference_defined && production_defined)
+    {
+        phase_delta = std::remainder(reference_phase.phase - production_phase.phase, ModuleBase::TWO_PI);
+        log_abs_delta = reference_phase.log_abs - production_phase.log_abs;
+    }
+    const double phase_tolerance = 1.0e-10;
+    const double log_abs_tolerance = 1.0e-10;
+    const bool pass = reference_defined && production_defined && std::isfinite(phase_delta)
+                      && std::isfinite(log_abs_delta) && std::abs(phase_delta) <= phase_tolerance
+                      && std::abs(log_abs_delta) <= log_abs_tolerance;
+    if (GlobalV::MY_RANK == 0)
+    {
+        GlobalV::ofs_running << " BERRY_DETERMINANT_REFERENCE ik_L=" << ik_L << " ik_R=" << ik_R
+                             << " reference_phase=" << reference_phase.phase
+                             << " production_phase=" << production_phase.phase
+                             << " delta_phase=" << phase_delta << " delta_log_abs=" << log_abs_delta
+                             << " tolerance_phase=" << phase_tolerance << " tolerance_log_abs=" << log_abs_tolerance
+                             << " status=" << (pass ? "PASS" : "FAIL") << std::endl;
+    }
+}
 #endif
 
 void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
@@ -1545,6 +1630,11 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     std::complex<double>* out_matrix = workspace_.out_matrix.data();
 #ifdef ABACUS_BERRY_DIAGNOSTICS
     std::complex<double> local_determinant(1.0, 0.0);
+    std::vector<std::complex<double>> reference_local_matrix;
+    if (this->determinant_reference_requested())
+    {
+        reference_local_matrix.resize(local_size);
+    }
 #endif
     berryphase_lcao::DeterminantPhase local_phase;
     int info = 0;
@@ -1617,6 +1707,12 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
             one,
             para_orb.desc);
 #ifdef ABACUS_BERRY_DIAGNOSTICS
+    if (this->determinant_reference_requested() && !reference_local_matrix.empty())
+    {
+        reference_local_matrix = workspace_.out_matrix;
+    }
+#endif
+#ifdef ABACUS_BERRY_DIAGNOSTICS
     if (diagnostics_ != nullptr)
     {
         diagnostics_->stop_stage(BerryPhaseDiagnostics::Stage::Gemm2);
@@ -1682,6 +1778,10 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     if (this->link_order_ >= 2 && this->determinant_order_compare_requested())
     {
         this->compare_determinant_orders(ucell, ik_L, ik_R, dk, occ_bands, para_orb, psi_in, kv, result);
+    }
+    if (this->determinant_reference_requested())
+    {
+        this->compare_determinant_reference(ik_L, ik_R, occ_bands, para_orb, reference_local_matrix, determinant_phase);
     }
     if (diagnostics_ != nullptr)
     {

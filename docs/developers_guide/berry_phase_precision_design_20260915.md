@@ -310,6 +310,20 @@ $9.594\times10^{-3}$ rad。这关闭了固定波函数比较的机械完整性�
 路径没有引入 LU/非有限失败；相位差的物理容差尚未预先确定，不能据此宣布
 生产精度门通过。
 
+为补上“同一 ScaLAPACK 路径之外的占据子空间参考”，增加了
+diagnostics-only 的 `ABACUS_BERRY_DETERMINANT_REFERENCE=1`。它在每条 link 的
+ScaLAPACK `getrf` 之前复制分布式占据矩阵，用 MPI 求和重建完整矩阵，再用独立
+的显式部分主元消元计算 phase 和 log|det|；固定工程容差为 $10^{-10}$。在当前
+MoS$_2$ PBE、$10\times10\times1$、order-2 factor-1、$2$ MPI $\times2$ OMP 的
+10 步输入上覆盖 3300 条记录，全部 `PASS`，最大相位差为
+$3.55\times10^{-15}$ rad，最大 log|det| 差为 $4.16\times10^{-16}$；同一源码
+的 diagnostics=OFF 构建也完成了对应 10 步运行。该参考验证的是占据子空间
+determinant 的分布式重建和相位归约，不能替代独立指数 link 积分，也不构成
+生产收敛证书；正常构建完全不调用它。该轮 diagnostics=ON/OFF 二进制 SHA-256
+分别为 `326d124edca19fb92f0830edd428c5a899ca0eb14bc8a2f452db2642c73db875` 和
+`2812c36dd083517fe7c41b5c176a1e913a2929d7377a7c6a46e9f0d6dcb4ed4b`，结果目录
+为 `/tmp/berry-mos2-detref-20260919`。
+
 在同一静态输入上打开 `ABACUS_BERRY_MOMENT_KMESH_FACTOR=8` 后，384 条
 determinant 比较仍全部 `first_order_info=0/status=PASS`，无非有限值，最终能量
 与 factor 1 完全一致；三方向首个非平凡 $P_z$ 只改变

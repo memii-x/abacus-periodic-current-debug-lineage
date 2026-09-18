@@ -105,6 +105,20 @@ first-order legacy link, then prints the wrapped determinant-phase difference.
 This is a mechanical fixed-wavefunction check; its physical tolerance must be
 declared separately before production use.
 
+For an independent occupied-subspace determinant check, set
+`ABACUS_BERRY_DETERMINANT_REFERENCE=1` in a diagnostics build. For each link,
+the channel copies the pre-LU distributed matrix, reconstructs the complete
+occupied-band matrix with an MPI sum, and evaluates its phase and log-magnitude
+with a small explicit partial-pivoting elimination. It reports
+`BERRY_DETERMINANT_REFERENCE` with `delta_phase`, `delta_log_abs`, and fixed
+engineering tolerances of `1e-10`. The reference is diagnostics-only and adds
+an $O(n_{occ}^2)$ all-reduce per link; it is never called by a normal build.
+On the 10-step MoS$_2$ PBE check, 3300 records were `PASS`, with maximum phase
+and log-magnitude differences of $3.6\times10^{-15}$ and
+$4.2\times10^{-16}$, respectively. This validates the occupied-subspace
+determinant reduction independently of ScaLAPACK, but it is not an independent
+exponential link integral or a production convergence certificate.
+
 The second-order moment cache accepts an additional exploratory control,
 `ABACUS_BERRY_MOMENT_KMESH_FACTOR=N` (default `1`, supported range `1..8`).
 For `N>1`, the row and
