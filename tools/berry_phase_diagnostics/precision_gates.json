@@ -17,5 +17,13 @@
     "minimum_integrated_current_polarization_corr": 0.995,
     "maximum_integrated_rms_residual_over_peak_delta_P": 0.05,
     "note": "Use integrated current versus delta-P for short windows; direct dP/dt is excluded because low-signal endpoint noise dominates."
+  },
+  "independent_determinant_reference": {
+    "required_status": "PASS",
+    "minimum_records": 1,
+    "max_nonfinite_records": 0,
+    "max_abs_phase_delta_rad": 1.0e-10,
+    "max_abs_log_abs_delta": 1.0e-10,
+    "note": "Diagnostics-only full occupied-subspace reconstruction checked against the explicit partial-pivoting reference; this is not an exponential-link or production-convergence claim."
   }
 }

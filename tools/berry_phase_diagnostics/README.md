@@ -119,6 +119,12 @@ $4.2\times10^{-16}$, respectively. This validates the occupied-subspace
 determinant reduction independently of ScaLAPACK, but it is not an independent
 exponential link integral or a production convergence certificate.
 
+The committed `independent_determinant_reference` section in
+`precision_gates.json` declares the $10^{-10}$ phase and log-magnitude markers.
+Run `evaluate_determinant_reference.py --log <running_md.log>` to parse the
+diagnostic records and return `PASS`, `FAIL`, or `UNDETERMINED`; use
+`--metrics-out` to preserve the parsed receipt outside the source tree.
+
 The second-order moment cache accepts an additional exploratory control,
 `ABACUS_BERRY_MOMENT_KMESH_FACTOR=N` (default `1`, supported range `1..8`).
 For `N>1`, the row and

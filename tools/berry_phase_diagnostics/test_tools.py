@@ -28,6 +28,40 @@ def run_tool(name: str, *arguments: str) -> subprocess.CompletedProcess[str]:
 
 
 class BerryDiagnosticToolsTest(unittest.TestCase):
+    def test_independent_determinant_reference_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            log = root / "reference.log"
+            log.write_text(
+                "\n".join(
+                    [
+                        " BERRY_DETERMINANT_REFERENCE ik_L=0 ik_R=1 "
+                        "delta_phase=3.0e-15 delta_log_abs=-4.0e-16 status=PASS",
+                        " BERRY_DETERMINANT_REFERENCE ik_L=1 ik_R=2 "
+                        "delta_phase=-2.0e-15 delta_log_abs=1.0e-16 status=PASS",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            metrics = root / "metrics.json"
+            command = run_tool(
+                "evaluate_determinant_reference.py", "--log", str(log), "--metrics-out", str(metrics)
+            )
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            self.assertIn("determinant_reference_gate=PASS", command.stdout)
+            payload = json.loads(metrics.read_text(encoding="utf-8"))
+            self.assertEqual(payload["independent_determinant_reference"]["record_count"], 2)
+
+            log.write_text(
+                " BERRY_DETERMINANT_REFERENCE ik_L=0 ik_R=1 "
+                "delta_phase=2.0e-10 delta_log_abs=0.0 status=PASS\n",
+                encoding="utf-8",
+            )
+            command = run_tool("evaluate_determinant_reference.py", "--log", str(log))
+            self.assertNotEqual(command.returncode, 0)
+            self.assertIn("determinant_reference_gate=FAIL", command.stdout)
+
     def test_precision_gate_accepts_and_rejects_declared_metrics(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
