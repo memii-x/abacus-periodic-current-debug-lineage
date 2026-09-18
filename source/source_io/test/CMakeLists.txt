@@ -151,6 +151,7 @@ AddTest(
   SOURCES
   berry_lcao_determinant_test.cpp
   ../module_unk/berryphase_lcao_determinant.cpp
+  ../module_unk/berryphase_lcao_moments.cpp
   ../../source_basis/module_ao/parallel_orbitals.cpp
 )
 

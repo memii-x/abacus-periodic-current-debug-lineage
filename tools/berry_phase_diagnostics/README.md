@@ -60,6 +60,75 @@ arrays (`midmatrix`, `C_matrix`, and `out_matrix`) expressed in element count;
 run only after all three directions of the sample and do not replace or reorder
 the existing determinant Allreduce.
 
+## Independent AO second-moment reference
+
+An `ENABLE_BERRY_DIAGNOSTICS=ON` LCAO binary can emit a small, opt-in probe
+for the cached second-position moments:
+
+```bash
+ABACUS_BERRY_LINK_ORDER=2 \
+ABACUS_BERRY_MOMENT_PROBE=1 \
+mpirun -np 2 <abacus_basic_para>
+```
+
+The probe is diagnostics-only and does not run unless
+`ABACUS_BERRY_MOMENT_PROBE` is set. It defaults to the $(L,N,m)=(0,0,0)
+pair and prints $R$, $S$, and
+$(Q_{xx},Q_{xy},Q_{xz},Q_{yy},Q_{yz},Q_{zz})$. The
+`ABACUS_BERRY_MOMENT_PROBE_L1/L2/M1/M2` environment variables select a
+different angular channel for a follow-up check. The independent Python
+reference evaluates s, p, and d pairs directly in spherical coordinates:
+
+```bash
+python tools/berry_phase_diagnostics/ao_moment_reference.py \
+  --orbital <source.orb> --probe-log <running_nscf.log>
+```
+
+It deliberately uses linear interpolation instead of ABACUS's spline table,
+so the comparison is an independent integration check rather than a duplicate
+of the production table builder. It is a numerical AO check, not a claim that
+the second-order link is already the production default. Adding
+`--q qx,qy,qz` also evaluates the direct exponential and reports the first- and
+second-order link errors for that controlled $q$; this is a link-level
+reference, not a full occupied-subspace Berry result.
+
+For a same-input, same-wavefunction AO-link comparison, set
+`ABACUS_BERRY_LINK_ORDER=2 ABACUS_BERRY_LINK_ORDER_COMPARE=1`. The diagnostics
+path temporarily rebuilds the first-order legacy `midmatrix` from the same
+cached $S,T$ data and reports finite per-link differences. It does not replace
+the production determinant path and does not claim a determinant-level gate.
+
+For the static occupied-subspace check, additionally set
+`ABACUS_BERRY_DETERMINANT_ORDER_COMPARE=1`. After the normal order-2 result,
+the diagnostics path performs a second GEMM/LU with the same `psi_in` and the
+first-order legacy link, then prints the wrapped determinant-phase difference.
+This is a mechanical fixed-wavefunction check; its physical tolerance must be
+declared separately before production use.
+
+The second-order moment cache accepts an additional exploratory control,
+`ABACUS_BERRY_MOMENT_KMESH_FACTOR=N` (default `1`, supported range `1..8`).
+For `N>1`, the row and
+column numerical orbitals are rebuilt together with the `r^2` auxiliary
+channels on one matched radial k-mesh; changing only the auxiliary orbital is
+unsafe because `Orb21`'s Fourier convolution reads both `Psi_k2` arrays on the
+same grid. In the opt-in second-order path the same copies are also used for
+the regular `S` and first-moment `T` tables, so all Taylor coefficients share
+the mesh. Factor `8` reduced the Pb p/p $R=0$ independent $Q$ residual to
+about $1.7\times10^{-5}$ in the local probe, but increased the small HSE/sHG
+20-substep wall time from about 7.0 s to 7.8 s. This remains an opt-in
+precision experiment; it is not a production default or a convergence claim.
+Values outside `1..8` emit a runtime warning and use the safe default `1`; they
+are not implicit requests for an unsupported factor-16 convergence point.
+
+On the existing 47-atom Hf$_{14}$Al$_2$O$_{31}$ PBEsol fixture, a one-k-point
+resource smoke (1171 LCAO basis functions, `scf_thr=0.2`, one MD call and a
+0.2-fs TD window, 2 MPI ranks x 1 OpenMP thread) completed for both factors.
+Factor 1 versus 8 used 351.93 versus 400.18 s wall time and 6040880 versus
+7785840 kB peak process RSS; the printed polarization and `current_tot.txt`
+were identical. The production-like 243-k-point input did not finish its first
+TD step within five minutes on this low-resource host, so the reduced-k result
+is a resource boundary only and is not a k-point convergence result.
+
 ## Same-input plan
 
 `emit_layout_commands.sh` prints, without executing, the uninstrumented versus
@@ -94,8 +163,9 @@ dependencies, and (when present) input/receipt hashes through `run-identity.json
 This prevents the old `49724.143` pair from being retroactively promoted: it has
 neither receipt under the corrected identity contract.
 
-`source_identity.py` records the base commit, complete tracked patch, and the
-SHA-256 inventory of every modified or untracked file. `verify_build_pair.py`
+`source_identity.py` records the base commit, complete tracked patch, the
+SHA-256 inventory of every modified or untracked file, and the fixed tolerance
+and current-file contract consumed by the comparator. `verify_build_pair.py`
 then requires OFF/ON CMake caches to differ only in
 `ENABLE_BERRY_DIAGNOSTICS`, checks normalized `ldd` output, and records both
 binary hashes. Its `--check-receipt` mode additionally requires the actual

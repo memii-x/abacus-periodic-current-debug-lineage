@@ -14,6 +14,7 @@ import cmath
 import json
 import math
 from dataclasses import dataclass
+from typing import Optional
 Vec = tuple[float, float, float]
 
 
@@ -149,6 +150,136 @@ class GaussianPair:
         )
 
 
+ComplexMatrix = tuple[tuple[complex, ...], ...]
+
+
+def matrix_det_2x2(matrix: ComplexMatrix) -> complex:
+    """Return the determinant of the two-by-two link fixture matrix."""
+    if len(matrix) != 2 or any(len(row) != 2 for row in matrix):
+        raise ValueError("the link fixture currently expects a two-by-two matrix")
+    return matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0]
+
+
+def matrix_norm_difference(left: ComplexMatrix, right: ComplexMatrix) -> float:
+    """Return the Frobenius norm of a complex matrix difference."""
+    return math.sqrt(
+        sum(abs(value_left - value_right) ** 2 for row_left, row_right in zip(left, right) for value_left, value_right in zip(row_left, row_right))
+    )
+
+
+def phase_difference(left: complex, right: complex) -> float:
+    """Return the wrapped phase difference in radians."""
+    if abs(left) == 0.0 or abs(right) == 0.0:
+        raise ValueError("phase comparison requires nonzero complex values")
+    return abs(cmath.phase(left / right))
+
+
+# This fixture deliberately has nonzero row endpoints and independent static
+# entry phases.  The latter stand in for the lattice/Bloch factors that make a
+# determinant-phase check less symmetric than a single real Gaussian pair.
+_MATRIX_PAIRS = (
+    (
+        GaussianPair(0.7, 1.1, (0.15, -0.25, 0.05), (1.4, -0.6, 0.8), 1.0),
+        GaussianPair(0.8, 1.2, (0.15, -0.25, 0.05), (-0.7, 0.9, 0.4), 0.35),
+    ),
+    (
+        GaussianPair(0.9, 1.3, (1.05, 0.35, -0.15), (1.4, -0.6, 0.8), 0.55),
+        GaussianPair(0.6, 1.0, (1.05, 0.35, -0.15), (-0.7, 0.9, 0.4), 1.1),
+    ),
+)
+_MATRIX_ENDPOINTS = ((0.15, -0.25, 0.05), (1.05, 0.35, -0.15))
+_MATRIX_ENTRY_PHASES = (
+    (cmath.exp(1j * 0.37), cmath.exp(-1j * 1.12)),
+    (cmath.exp(1j * 0.83), cmath.exp(-1j * 0.51)),
+)
+
+
+def exact_link_matrix(q: Vec) -> ComplexMatrix:
+    """Build the exact complex two-centre link matrix."""
+    return tuple(
+        tuple(_MATRIX_ENTRY_PHASES[row][column] * pair.exact(q) for column, pair in enumerate(pairs))
+        for row, pairs in enumerate(_MATRIX_PAIRS)
+    )
+
+
+def taylor_link_matrix(q: Vec, order: int) -> ComplexMatrix:
+    """Build a first- or second-order relative-coordinate link matrix."""
+    return tuple(
+        tuple(
+            _MATRIX_ENTRY_PHASES[row][column]
+            * cmath.exp(-1j * dot(q, _MATRIX_ENDPOINTS[row]))
+            * pair.relative_taylor(q, order)
+            for column, pair in enumerate(pairs)
+        )
+        for row, pairs in enumerate(_MATRIX_PAIRS)
+    )
+
+
+def matrix_factorization_abs_error(q: Vec) -> float:
+    """Check exact = endpoint phase times the relative exact integral."""
+    return max(
+        abs(
+            pair.exact(q)
+            - cmath.exp(-1j * dot(q, _MATRIX_ENDPOINTS[row])) * pair.relative_exact(q)
+        )
+        for row, pairs in enumerate(_MATRIX_PAIRS)
+        for pair in pairs
+    )
+
+
+def matrix_records(q: Vec) -> dict[str, object]:
+    """Return entry-norm and determinant-phase errors for one finite-dk link."""
+    exact = exact_link_matrix(q)
+    exact_det = matrix_det_2x2(exact)
+    half_q = scale(q, 0.5)
+    half_exact = exact_link_matrix(half_q)
+    records: dict[str, object] = {"q": q, "factorization_abs_error": matrix_factorization_abs_error(q)}
+    for order in (1, 2):
+        approximation = taylor_link_matrix(q, order)
+        half_approximation = taylor_link_matrix(half_q, order)
+        entry_error = matrix_norm_difference(approximation, exact)
+        half_entry_error = matrix_norm_difference(half_approximation, half_exact)
+        determinant_phase_error = phase_difference(matrix_det_2x2(approximation), exact_det)
+        half_determinant_phase_error = phase_difference(
+            matrix_det_2x2(half_approximation), matrix_det_2x2(half_exact)
+        )
+        records[f"order{order}_matrix_abs_error"] = entry_error
+        records[f"order{order}_matrix_halving_ratio"] = entry_error / half_entry_error
+        records[f"order{order}_det_phase_error"] = determinant_phase_error
+        records[f"order{order}_det_phase_halving_ratio"] = (
+            determinant_phase_error / half_determinant_phase_error
+        )
+    return records
+
+
+_CLOSED_CHAIN_QS = ((0.07, 0.0, 0.0), (0.0, 0.05, 0.0), (-0.07, -0.05, 0.0))
+
+
+def chain_det_product(qs: tuple[Vec, ...], order: Optional[int]) -> complex:
+    product = complex(1.0, 0.0)
+    for q in qs:
+        matrix = exact_link_matrix(q) if order is None else taylor_link_matrix(q, order)
+        product *= matrix_det_2x2(matrix)
+    return product
+
+
+def closed_chain_records() -> dict[str, object]:
+    """Compare a synthetic closed increment chain in determinant phase."""
+    half_qs = tuple(scale(q, 0.5) for q in _CLOSED_CHAIN_QS)
+    exact = chain_det_product(_CLOSED_CHAIN_QS, None)
+    half_exact = chain_det_product(half_qs, None)
+    records: dict[str, object] = {
+        "q_sum": tuple(sum(q[index] for q in _CLOSED_CHAIN_QS) for index in range(3)),
+        "exact_phase": cmath.phase(exact),
+    }
+    for order in (1, 2):
+        error = phase_difference(chain_det_product(_CLOSED_CHAIN_QS, order), exact)
+        half_error = phase_difference(chain_det_product(half_qs, order), half_exact)
+        records[f"order{order}_phase_error"] = error
+        records[f"order{order}_phase_halving_ratio"] = error / half_error
+    return records
+
+
 def parse_vec(text: str) -> Vec:
     values = tuple(float(value) for value in text.split(","))
     if len(values) != 3:
@@ -203,6 +334,17 @@ def main() -> int:
     )
     shifted_exact = pair.shifted(args.shift).exact(q)
     expected_shifted = pair.exact(q) * cmath.exp(-1j * dot(q, args.shift))
+    matrix_directions = {
+        "x": matrix_records((0.08, 0.0, 0.0)),
+        "y": matrix_records((0.0, 0.08, 0.0)),
+        "z": matrix_records((0.0, 0.0, 0.08)),
+        "xyz": matrix_records((0.07, -0.05, 0.03)),
+    }
+    matrix_reference = {
+        "directions": matrix_directions,
+        "endpoint_norms": [math.sqrt(norm2(endpoint)) for endpoint in _MATRIX_ENDPOINTS],
+        "closed_chain": closed_chain_records(),
+    }
     payload = {
         "model": "two-centre-isotropic-gaussian",
         "pair": {
@@ -220,6 +362,7 @@ def main() -> int:
         "relative_order2_halving_ratio": relative_row["order2_abs_error"] / relative_half["order2_abs_error"],
         "relative_factorization_abs_error": relative_factorization_abs_error,
         "origin_shift_abs_error": abs(shifted_exact - expected_shifted),
+        "matrix_link_reference": matrix_reference,
     }
 
     if row["order1_abs_error"] <= 0.0 or row["order2_abs_error"] <= 0.0:
@@ -241,6 +384,33 @@ def main() -> int:
     if payload["origin_shift_abs_error"] > 1.0e-14:
         raise AssertionError(f"origin shift is not a pure phase: {payload['origin_shift_abs_error']}")
 
+    if max(record["factorization_abs_error"] for record in matrix_directions.values()) > 1.0e-14:
+        raise AssertionError("matrix endpoint-phase factorization failed")
+    for direction, record in matrix_directions.items():
+        if record["order1_matrix_abs_error"] <= 0.0 or record["order2_matrix_abs_error"] <= 0.0:
+            raise AssertionError(f"matrix Taylor remainder vanished for direction {direction}")
+        if not 3.5 < record["order1_matrix_halving_ratio"] < 4.5:
+            raise AssertionError(
+                f"matrix first-order remainder is not quadratic for {direction}: "
+                f"{record['order1_matrix_halving_ratio']}"
+            )
+        if not 7.5 < record["order2_matrix_halving_ratio"] < 8.5:
+            raise AssertionError(
+                f"matrix second-order remainder is not cubic for {direction}: "
+                f"{record['order2_matrix_halving_ratio']}"
+            )
+    closed_chain = matrix_reference["closed_chain"]
+    if any(abs(value) > 1.0e-14 for value in closed_chain["q_sum"]):
+        raise AssertionError(f"closed chain does not close: {closed_chain['q_sum']}")
+    if not 3.0 < closed_chain["order1_phase_halving_ratio"] < 6.0:
+        raise AssertionError(
+            f"closed-chain first-order phase is not quadratic: {closed_chain['order1_phase_halving_ratio']}"
+        )
+    if not 6.0 < closed_chain["order2_phase_halving_ratio"] < 10.0:
+        raise AssertionError(
+            f"closed-chain second-order phase is not cubic: {closed_chain['order2_phase_halving_ratio']}"
+        )
+
     if args.json:
         print(json.dumps(payload, sort_keys=True))
     else:
@@ -251,6 +421,11 @@ def main() -> int:
             f"order2={payload['order2_halving_ratio']:.8f}"
         )
         print(f"origin_shift_abs_error={payload['origin_shift_abs_error']:.3e}")
+        print(
+            "LINK_MATRIX_REFERENCE directions=x,y,z,xyz "
+            f"closed_chain_order1_ratio={closed_chain['order1_phase_halving_ratio']:.8f} "
+            f"order2_ratio={closed_chain['order2_phase_halving_ratio']:.8f}"
+        )
     return 0
 
 

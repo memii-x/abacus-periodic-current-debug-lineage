@@ -28,6 +28,100 @@ def run_tool(name: str, *arguments: str) -> subprocess.CompletedProcess[str]:
 
 
 class BerryDiagnosticToolsTest(unittest.TestCase):
+    def test_ao_moment_reference_parser_and_direct_fixture(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            orbital = root / "simple.orb"
+            orbital.write_text(
+                "\n".join(
+                    [
+                        "Element Si",
+                        "Mesh 5",
+                        "dr 0.5",
+                        "Type                   L                   N",
+                        "                   0                   0                   0",
+                        "1.0 0.8 0.5 0.2 0.0",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            probe = root / "probe.log"
+            probe.write_text(
+                " BERRY_MOMENT_PROBE index=0 iw1=0 iw2=0 atom1=0 atom2=0 "
+                "R=(0,0,0) S=0 rcut_sum=1 Q=(0,0,0,0,0,0)\n",
+                encoding="utf-8",
+            )
+            command = run_tool(
+                "ao_moment_reference.py",
+                "--orbital",
+                str(orbital),
+                "--probe-log",
+                str(probe),
+                "--radial-order",
+                "20",
+                "--cosine-order",
+                "12",
+                "--azimuth-order",
+                "16",
+                "--q",
+                "0.01,0.0,0.0",
+            )
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            payload = json.loads(command.stdout)
+            self.assertEqual(len(payload["records"]), 1)
+            self.assertGreater(payload["records"][0]["reference_S"], 0.0)
+            self.assertGreater(payload["records"][0]["reference_Q"][0], 0.0)
+            self.assertIn("observed_link_order2_abs_error", payload["records"][0])
+
+    def test_ao_moment_reference_accepts_real_low_l_channels(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            orbital = root / "low_l.orb"
+            orbital.write_text(
+                "\n".join(
+                    [
+                        "Element Si",
+                        "Mesh 5",
+                        "dr 0.5",
+                        "Type                   L                   N",
+                        "                   0                   0                   0",
+                        "1.0 0.8 0.5 0.2 0.0",
+                        "Type                   L                   N",
+                        "                   0                   1                   0",
+                        "0.7 0.6 0.4 0.1 0.0",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            probe = root / "probe.log"
+            probe.write_text(
+                " BERRY_MOMENT_PROBE index=0 iw1=0 iw2=0 atom1=0 atom2=0 "
+                "L1=1 N1=0 m1=0 L2=0 N2=0 m2=0 "
+                "R=(0,0,0) S=0 rcut_sum=1 Q=(0,0,0,0,0,0)\n",
+                encoding="utf-8",
+            )
+            command = run_tool(
+                "ao_moment_reference.py",
+                "--orbital",
+                str(orbital),
+                "--probe-log",
+                str(probe),
+                "--radial-order",
+                "20",
+                "--cosine-order",
+                "12",
+                "--azimuth-order",
+                "16",
+            )
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            payload = json.loads(command.stdout)
+            record = payload["records"][0]
+            self.assertEqual((record["L1"], record["L2"]), (1, 0))
+            self.assertLess(record["S_abs_error"], 1.0e-12)
+            self.assertLess(record["Q_abs_error_max"], 1.0e-12)
+
     def test_independent_link_taylor_reference_orders_and_origin_shift(self) -> None:
         for q in ("0.1,0.0,0.0", "0.07,-0.05,0.03"):
             command = run_tool("link_taylor_reference.py", "--q", q, "--json")
@@ -40,6 +134,27 @@ class BerryDiagnosticToolsTest(unittest.TestCase):
             self.assertGreater(payload["order2_halving_ratio"], 6.0)
             self.assertLess(payload["order2_halving_ratio"], 10.0)
             self.assertLess(payload["origin_shift_abs_error"], 1.0e-14)
+
+    def test_complex_link_matrix_reference_covers_directions_and_closed_chain(self) -> None:
+        command = run_tool("link_taylor_reference.py", "--json")
+        self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+        payload = json.loads(command.stdout)
+        reference = payload["matrix_link_reference"]
+        self.assertEqual(set(reference["directions"]), {"x", "y", "z", "xyz"})
+        self.assertLess(max(record["factorization_abs_error"] for record in reference["directions"].values()), 1.0e-14)
+        for record in reference["directions"].values():
+            self.assertGreater(record["order1_matrix_abs_error"], 0.0)
+            self.assertGreater(record["order2_matrix_abs_error"], 0.0)
+            self.assertGreater(record["order1_matrix_halving_ratio"], 3.5)
+            self.assertLess(record["order1_matrix_halving_ratio"], 4.5)
+            self.assertGreater(record["order2_matrix_halving_ratio"], 7.5)
+            self.assertLess(record["order2_matrix_halving_ratio"], 8.5)
+        closed_chain = reference["closed_chain"]
+        self.assertEqual(closed_chain["q_sum"], [0.0, 0.0, 0.0])
+        self.assertGreater(closed_chain["order1_phase_halving_ratio"], 3.0)
+        self.assertLess(closed_chain["order1_phase_halving_ratio"], 6.0)
+        self.assertGreater(closed_chain["order2_phase_halving_ratio"], 6.0)
+        self.assertLess(closed_chain["order2_phase_halving_ratio"], 10.0)
 
     def test_copied_runner_uses_external_absolute_tool_dir(self) -> None:
         wsl_executable = shutil.which("wsl.exe") or "wsl.exe"

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Create a reproducible identity for a dirty exploratory source tree.
 
-The manifest covers the parent commit, the complete tracked patch, and every
-file in modified or untracked paths.  Write it outside the source tree (for
+The manifest covers the parent commit, the complete tracked patch, every file
+in modified or untracked paths, and the fixed control files consumed by the
+Berry observable comparator.  The latter are included even when unchanged so
+that a run identity binds the tolerance and current-file contracts used to
+interpret its output.  Write the manifest outside the source tree (for
 example, into a run directory) so the manifest cannot change its own inventory.
 """
 
@@ -13,6 +16,14 @@ import hashlib
 import json
 import subprocess
 from pathlib import Path
+
+
+# These files define how a Berry run is interpreted.  They are part of the
+# reproducibility identity even when the source tree itself is otherwise clean.
+IDENTITY_CONTROL_FILES = (
+    "tools/berry_phase_diagnostics/regression_tolerances.json",
+    "tools/berry_phase_diagnostics/current_tot_contract.json",
+)
 
 
 def git(root: Path, *args: str, binary: bool = False) -> bytes:
@@ -62,6 +73,21 @@ def file_inventory(root: Path, status_items: list[tuple[str, str]]) -> list[dict
             files[rel] = {
                 "path": rel,
                 "status": status,
+                "size": len(data),
+                "sha256": sha256_bytes(data),
+            }
+    for relative in IDENTITY_CONTROL_FILES:
+        candidate = root / relative
+        if not candidate.is_file():
+            continue
+        rel = candidate.relative_to(root).as_posix()
+        # Preserve a real Git status if a control file is also modified or
+        # untracked; otherwise mark its role explicitly in the manifest.
+        if rel not in files:
+            data = candidate.read_bytes()
+            files[rel] = {
+                "path": rel,
+                "status": "CONTROL",
                 "size": len(data),
                 "sha256": sha256_bytes(data),
             }

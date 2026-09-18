@@ -1,0 +1,374 @@
+# Berry LCAO 精度阶段：link 矩阵设计与实施门槛
+
+日期：2026-09-15  
+源码工作树：worktrees/berry-phase-diagnostics-phase2  
+当前状态：**真实 AO 的代表性 s/p/d 两中心参考门和固定波函数 determinant 机械门已通过；二阶位置矩仍是 opt-in 探索路径，物理精度门和生产默认切换仍待验收**
+
+## 1. 当前公式和误差来源
+
+当前 LCAO 路径对每一条 $k$ link 使用已有的 overlap 和位置一阶矩。按照源码中
+dk 为约化倒空间坐标、ucell.tpiba 提供单位因子的写法，可以把单个 $R$ 项写成
+
+$$
+M^R_{\mu\nu}
+=
+e^{i 2\pi k_R\cdot R}
+e^{-i 2\pi\Delta k\cdot\tau_\mu}
+e^{i A_{\rm end}\cdot R a_0}
+\left[
+S^R_{\mu\nu}
+-i\,q_i T^{R,{\rm rel}}_{\mu\nu,i}
+\right]
++O(|\Delta k|^2),
+$$
+
+其中
+
+$$
+S^R_{\mu\nu}=\langle\phi_{\mu 0}|\phi_{\nu R}\rangle,
+\qquad
+T^{R,{\rm rel}}_{\mu\nu,i}
+=\langle\phi_{\mu 0}|(r_i-\tau_{\mu,i})|\phi_{\nu R}\rangle,
+$$
+
+这里 $q$ 表示源码中 `dk * ucell.tpiba` 的笛卡尔波矢因子。对 Berry 的
+`unkOverlap_lcao::cal_orb_overlap`，`psi_r_psi` 直接保存
+$T^{R,{\rm rel}}$；`prepare_midmatrix_pblas` 再用
+$e^{-i2\pi\Delta k\cdot\tau_\mu}$ 处理行原子中心。`cal_r_overlap_R::get_psi_r_psi`
+属于另一条电流/矩阵输出路径，它才把 $\tau_\mu S^R$ 加回绝对坐标。二阶缓存
+应沿用 Berry 路径的相对坐标定义，不能把该绝对中心项再加进来。
+
+对指数的 Taylor 展开给出下一项
+
+$$
+-\frac12\sum_{ij}\Delta k_{{\rm cart},i}
+\Delta k_{{\rm cart},j} Q^{R,{\rm rel}}_{\mu\nu,ij},
+\qquad
+Q^{R,{\rm rel}}_{\mu\nu,ij}
+=\langle\phi_{\mu 0}|(r_i-\tau_{\mu,i})(r_j-\tau_{\mu,j})|\phi_{\nu R}\rangle.
+$$
+
+因此二阶 bracket 应写成
+
+$$
+S^R-iq_iT^{R,{\rm rel}}_i
+-\frac12q_iq_jQ^{R,{\rm rel}}_{ij},
+$$
+
+外部的行原子中心相位保持原式不变。
+
+所以二阶 link 的目标误差是 $O(|\Delta k|^3)$，但它只有在 $Q$ 的单位、原点和
+辅助轨道归一化都经过独立验证后才有意义。
+
+精度需要分开看四件事：
+
+1. berry_output_precision 只影响输出格式，不改变 link 或 LU 的内部数值；
+2. overlap/位置矩的两中心数值积分和截断；
+3. 有限 $\Delta k$ 的一阶展开；
+4. occupied 子空间、$k$ 网格和时间步的物理收敛。
+
+## 2. 源码能力核查
+
+现有 Center2_Orb::Orb21 是三因子两中心积分类，当前通过 $L=1$ 辅助对象
+orb_r 生成 psi_r_psi。Orb22 实际计算的是两边各两个轨道的四因子积
+分，不是 $\langle\phi|r_i r_j|\phi\rangle$，不能直接当作二阶位置矩缓存。
+当前树中没有现成的 rr overlap 或直接
+$\langle\phi|e^{-i\Delta k\cdot r}|\phi\rangle$ 路径。
+
+这意味着“只把 psi_r_psi 的类型改成更高精度”不能完成目标。二阶方案需要
+新增辅助角动量通道和笛卡尔组合，直接指数方案则需要独立的径向/角向积分或
+等价的 Fourier-Bessel 实现。
+
+## 3. 本机 $k$ 网格筛查
+
+使用同一探索性诊断二进制
+a3e4a356ded7ac4751d885ea778e5d7c36f905f5a4003c73cea782532f68e297、两原子 Si
+输入、固定离子、1 MPI × 8 OMP，仅改变 $k$ 网格。下表是第 11 个时间采样的
+代表量；$P_1$ 是输出的 Berry 标量（C/m$^2$），$J_z$ 来自 current_tot.txt：
+
+| 网格 | 有效 strings/link（每方向） | $P_1$ | $J_z$ |
+|---|---:|---:|---:|
+| $2\times2\times2$ | 4/8 | 1.555147631123428 | $1.011141369159934\times10^{-5}$ |
+| $3\times3\times3$ | 9/27 | 1.555148325819739 | $1.038877747198275\times10^{-5}$ |
+| $4\times4\times4$ | 16/64 | 1.555188840297450 | $1.092658679647951\times10^{-5}$ |
+
+Berry diagnostics 在三个网格上均报告有效 strings/links、lu_info_max=0 和
+有限 determinant。这个实验**不是**一阶 link 截断的独立误差；网格改变了
+采样点、波函数和布里渊区求积，因而只能作为精度筛查和后续参考输入选择。
+
+源码外的独立高斯两中心 fixture 位于
+`tools/berry_phase_diagnostics/link_taylor_reference.py`。它直接计算
+$\langle\phi_a|e^{-i q\cdot r}|\phi_b\rangle$，并与一阶、二阶展开及整体原点
+平移相位进行比较；现已由 `test_tools.py` 的 7 个本机工具测试自动调用。代表性
+非轴向输入 $q=(0.07,-0.05,0.03)$ 给出一阶/二阶误差
+
+$$
+3.5511941659\times 10^{-3},\qquad
+1.5635056832\times 10^{-4},
+$$
+
+将 $q$ 减半后的误差比为 $3.9981$ 和 $7.9971$，原点平移残差为
+$1.4\times10^{-17}$；把行中心平移到同一非零位置后，绝对指数积分与
+“行中心相位 × 相对积分”的分解残差也是 $1.4\times10^{-17}$。这只验证
+Taylor 阶数、符号、原点变换和相对坐标分解，不替代真实 ABACUS 两中心积分。
+
+## 4. 候选路线
+
+### 路线 A：二阶位置矩（推荐先做）
+
+为每个已有 $(\mu,\nu,R)$ 保存对称的六个 $Q_{ij}$，在 prepare 中使用
+
+$$
+S-i\,q_iT_i-\frac12q_iq_jQ_{ij},
+\qquad q=\Delta k_{\rm cart}.
+$$
+
+实现上可沿用 Orb21 的两中心框架，但必须显式构造 $r^2Y_{00}$、$r^2Y_{2m}$
+通道，再按当前 Ylm 归一化组合成 $x^2,y^2,z^2,xy,xz,yz$。标量 $r^2$ 和无
+迹二阶通道的径向因子不同，不能只复制当前 orb_r。这条路线的优点是局部矩可
+在结构重建时一次计算、prepare 仍可按 local element 做 OpenMP；风险是辅助
+轨道单位、原点平移、$R=0$ 特例和 Hermiticity 都必须逐项关门。
+
+### 路线 B：直接指数矩阵元
+
+直接计算
+
+$$
+\langle\phi_{\mu0}|e^{-i q\cdot r}|\phi_{\nu R}\rangle
+$$
+
+可消除有限阶截断，适合作为小体系参考甚至最终路线。它需要新的角向展开和
+径向积分，或把现有 Fourier-Bessel 表扩展到任意 $q$；实现、缓存和单位风险都
+高于路线 A，初期不宜与速度优化同时合并。
+
+### 路线 C：半步/中点 link
+
+把一条 link 拆成两条半步 link，可以降低局部 Taylor 误差而不新增 $Q$，但会
+增加波函数 link、determinant 和通信次数，且中间 $k$ 态必须实际可用。它更像
+求积策略，不能替代独立的指数参考，也不符合长时演化的速度目标。
+
+### 路线 D：只加密 $k$ 网格或做外推
+
+它改进的是布里渊区求积，不能证明当前有限 $\Delta k$ 的 AO link 已经精确；长时
+传播成本随 link 数上升，暂不作为代码层主线。
+
+## 5. 建议的精度阶段顺序
+
+### P0：冻结速度版并建立参考身份
+
+保留当前局部元素/相位缓存和 ABACUS_BERRY_PREPARE_LEGACY 回退开关。记录
+源码工作树、编译选项、二进制 SHA-256 及输入哈希；速度版没有被解释成精度版。
+
+### P1：先做独立 link 参考（Gaussian 门和 s-s 真实 AO 门已通过）
+
+在源码外建立小型 s/p 基组 fixture，固定同一组 $S,T$ 和原子中心，计算：
+
+1. 现有一阶式；
+2. 二阶式的候选 $Q$；
+3. 独立数值积分的指数矩阵元。
+
+先检查单个 AO 对和单个 $R$，再检查复矩阵的 determinant 相位。必须覆盖
+$R=0$、非零 $R$、三个方向、非零 $A_{\rm end}$ 和最后闭合 link。当前源码外
+Gaussian/复矩阵 fixture 已覆盖这些方向、非零端点相位和闭合链，确认 Taylor
+阶数、符号、原点变换和 determinant 相位的缩放关系。它仍不替代真实 ABACUS
+两中心积分。当前 diagnostics-only 探针在 PbTiO$_3$ 输入上覆盖了 Pb
+$(L,N,m)=(0,0,0)$ 对的 $R=0$、三个非零方向和一个非轴向位移；用独立球坐标
+积分（线性插值，不复用 ABACUS spline）得到 s-s 的
+$|\Delta S|\le 1.7\times10^{-6}$、$|\Delta Q|_{\max}\le 2.7\times10^{-5}$；
+同一 Pb 表的选定 p-s、d-s 通道分别得到
+$|\Delta S|\le1.5\times10^{-7},|\Delta Q|_{\max}\le5.7\times10^{-6}$ 和
+$|\Delta S|\le1.3\times10^{-7},|\Delta Q|_{\max}\le1.7\times10^{-6}$。
+这关闭了低角动量的代表性子门；完整 p/p、p/d、d/d 组合、不同元素对和全路径
+复矩阵仍需后续覆盖，因此不能单独把它称为生产精度提升。
+
+随后补测了 Pb 的 p/p、p/d、d/d 通道（每组 5 个 $R$，相同的 2 MPI x 1 OMP
+探针）。独立球坐标积分给出的最大残差分别为
+
+| 通道 | $\max|\Delta S|$ | $\max|\Delta T|$ | $\max|\Delta Q|$ |
+| --- | ---: | ---: | ---: |
+| p/p | $1.018\times10^{-5}$ | $6.34\times10^{-7}$ | $6.949\times10^{-4}$ |
+| p/d | $2.532\times10^{-7}$ | $7.27\times10^{-6}$ | $9.619\times10^{-6}$ |
+| d/d | $1.379\times10^{-5}$ | $5.12\times10^{-7}$ | $1.204\times10^{-5}$ |
+
+p/p 的最大值来自 $R=0$；将独立参考的角向积分阶数从
+$(160,256)$ 提高到 $(320,512)$ 后仍为 $|\Delta S|=1.018\times10^{-5}$、
+$|\Delta Q|=6.949\times10^{-4}$。这排除了简单角向采样不足，但还不能把残差
+归因于某一处代码；当前判断是应先拆分现有 Orb21 的有限 $k$-mesh/径向积分误差
+与 $r^2$ 辅助通道误差。因而全角动量 P1 门保持开放，不能据此切换生产默认。
+
+用同一 p/p、$R=0$ 探针改变 `lcao_ecut`（它决定 Orb21 的 radial $k$-mesh）得到
+了单调的数值趋势：
+
+| `lcao_ecut` | $S$ | $Q_{xx}$ | $Q_{zz}$ |
+| ---: | ---: | ---: | ---: |
+| 20 | 0.9999738684 | 2.4188498934 | 7.2565496801 |
+| 50 | 0.9999881084 | 2.4191161025 | 7.2573483075 |
+| 100 | 0.9999947826 | 2.4192442034 | 7.2577326103 |
+| 独立参考 | 0.9999982843 | 2.4193477362 | 7.2580432086 |
+
+这把主要残差指向有限 $k$-mesh/径向变换，而不是简单的 p/p 角向公式错误；
+但直接把全局 `lcao_ecut` 提高会改变其它两中心积分的成本和数值，不能作为已
+验收的局部修复。当前保留原有 auxiliary 构造，下一步应设计独立的高精度矩积分
+或直接指数参考，并重新测量 P/J 的实际影响。
+
+在相同 PbTiO$_3$ 静态探针上，order-2 的 $P_z$ 也随全局 `lcao_ecut` 改变：
+`20`、`50`、`100` 分别为 $0.8960938197$、$0.8879061613$、
+$0.8879973099$ C/m$^2$。这组数把矩积分误差对物理量的可能影响量级暴露出来，
+但同时混入了整个 LCAO 两中心表和 NSCF 波函数的变化；它是敏感性证据，不是
+可以直接采用的精度修复或收敛证明。
+
+在同一 s-s 探针上取受控 $q=(0.01,0.02,-0.015)$ bohr$^{-1}$，独立积分的直接
+指数与表值重建的最大误差分别为一阶 $7.30\times10^{-4}$、二阶
+$1.96\times10^{-6}$；这是固定 AO 对的局部 link 证据，不能替代占据子空间
+determinant 或时间传播比较。
+
+### P2：二阶实现（当前为 opt-in 探索路径）
+
+把 $Q$ 放入与 psi_r_psi 同生命周期的静态数据，增加
+ABACUS_BERRY_LINK_ORDER=2 诊断开关，默认仍为一阶。prepare 的 OpenMP 只
+读取缓存并写唯一 local element；不在并行区插入容器、调用 MPI 或 BLAS。当前
+实现使用 `ABACUS_BERRY_LINK_ORDER=2`，默认值仍为一阶；$r^2Y_{lm}$ 到六个
+Cartesian 分量的转换已提取为独立 helper，并有反向张量闭环单测。
+
+针对 p/p 通道暴露的有限 $k$-mesh 误差，增加了一个仍为 opt-in 的
+`ABACUS_BERRY_MOMENT_KMESH_FACTOR=N`。当 $N>1$ 时，行 orbital、列 orbital
+和 $r^2$ 辅助 orbital 一起重建到同一个更细的 radial $k$-mesh；只加密辅助
+orbital 会违反 `Orb21` 对两侧 `Psi_k2` 网格一致的假设。默认 factor 仍为 1。
+当前实现支持的 factor 范围是 $1\ldots8$；超出范围的请求会给出运行时警告并
+回退到安全默认值 1，不应把未支持的 factor 16 运行当作一个收敛点。
+在 Pb ecut=20 的 p/p $R=0$ 探针上，factor 1/2/4/8 的
+$Q_{xx}$ 分别为 2.4188498934、2.4192060810、2.4193345981、2.4193420062，
+独立参考为 2.4193477362；factor 8 的全组最大 $|\Delta Q|$ 为
+$1.719\times10^{-5}$。这说明成套高-$k$ 重建能消除主要的 p/p 矩积分残差，
+但它增加初始化和内存成本，仍需进入性能和更大体系边界测试。
+
+为检查角动量通道是否只在 Pb 的 p/p 例子上成立，又用同一份 Si DZP
+`.orb` 做了 s/s、p/p、d/d 和 p/d 四类探针。每类取 4 个非零平移和
+$R=0$，使用独立球坐标积分（径向/余弦/方位阶数 $240/240/320$）作为
+参考；运行是本机 $2$ MPI $\times 2$ OMP，未进入 TD 长窗。factor 1 到
+factor 8 的全组最大 $|\Delta Q|$ 分别为：
+
+| 通道 | factor 1 | factor 8 |
+| --- | ---: | ---: |
+| s/s | $1.403\times10^{-4}$ | $9.795\times10^{-6}$ |
+| p/p | $8.233\times10^{-6}$ | $3.110\times10^{-6}$ |
+| d/d | $4.287\times10^{-4}$ | $1.405\times10^{-5}$ |
+| p/d | $6.697\times10^{-5}$ | $2.267\times10^{-6}$ |
+
+这个结果支持把 factor 8 作为当前局部 $Q_{ij}$ 诊断上限：四类通道均落在
+$2\times10^{-5}$ 的矩积分误差门内，而 factor 1 的 d/d 和 s/s 仍明显超出。
+同时，二阶 opt-in 路径现在让 $S$、$T$ 和 $Q$ 共用匹配的高-$k$ orbital；在
+同一批 Si 数据上，factor 8 的全组最大 $|\Delta S|$ 为
+$3.3\times10^{-6}$、最大 $|\Delta T|$ 为 $2.3\times10^{-6}$。对
+$q=(0.05,0.03,-0.04)$ 的独立指数积分，四类通道的观测二阶 link 误差均不超过
+独立参考自身 Taylor 二阶截断误差（最大观测值约 $1.05\times10^{-4}$，出现在
+p/d 通道）。因此这关闭了“$Q_{ij}$ 独立参考、匹配 $S/T$ 实现和固定小-$q$
+link”的局部门，尚未关闭 TD 传播中的物理极化误差门。factor 16 的早期扫描值
+回到 factor 1 是因为它超出当前支持的 $1\ldots8$ 范围；现在程序会显式告警并
+回退到 factor 1。
+
+把同一 Si 10 子步 TD smoke 用来测 opt-in 开销（本机 $2$ MPI $\times2$ OMP，
+同一输入、同一当前构建）时，factor 1/8 的墙钟为 4.39/5.46 s，峰值 RSS 为
+445292/810548 kB；对应约 24% 的墙钟和 82% 的峰值内存增加。两份
+`current_tot.txt` 的逐元素最大差为 $6.2\times10^{-18}$（11 行），而
+C/m$^2$ 极化 33 个分量的最大差为 $1.2\times10^{-7}$。这说明共享高-$k$
+路径的精度收益已经可见，但 factor 8 仍只能作为明确 opt-in 的精度模式，不能
+直接改成默认。
+
+### P3：生产路径数值门
+
+在同一输入、同一二进制和同一 $k$ 网格下逐 link 比较一阶/二阶/指数参考，随后
+逐时间步分别比较 $P$ 和 $J$。$P$ 采用周期相位差
+
+$$
+\delta\theta=\operatorname{atan2}(\sin(\theta_2-\theta_1),
+\cos(\theta_2-\theta_1)),
+$$
+
+并单独记录跳支；$J$ 在近零段使用绝对门。阈值应在运行前依据内部矩阵精度和
+输出位数写明，不能从结果反调。
+
+本机筛查已按 $2\,\mathrm{MPI}\times1\,\mathrm{OMP}$（最多 2 个逻辑核心）完成两组
+对照：PbTiO$_3$ 静态 Berry 输入的三方向首个非平凡极化分量由一阶的
+$0.8846394613$ C/m$^2$ 变为二阶的 $0.8879062181$ C/m$^2$；最近 HSE 分支的
+5 个 TD 子步/sHG smoke 中，逐条 C/m$^2$ 极化记录的一阶/二阶最大差为
+$1.45\times10^{-3}$，`current_tot.txt` 的 6 行逐值相同。这说明二阶路径确实
+进入了传播极化计算，但这些是候选实现的差异证据，还不是独立精确值或长时收敛
+证书；P3 的固定波函数机械门已补齐，物理容差和长时门仍需补齐。
+
+新增的 diagnostics-only `ABACUS_BERRY_LINK_ORDER_COMPARE=1` 在同一 PbTiO$_3$
+静态输入上实际覆盖了 $3\times128=384$ 条 link、每条 3528 个 AO 局部元素；
+order-1 legacy 与 order-2 cached 矩阵均为有限值（`global_nonfinite=0`）。该
+接口证明了同一 AO/波函数输入下两阶 midmatrix 可以并排生成，但当前只比较
+AO-link 矩阵，不包含占据子空间 GEMM/LU 和 determinant 相位，所以仍不是完整
+固定波函数 Berry 门。
+
+随后打开 `ABACUS_BERRY_DETERMINANT_ORDER_COMPARE=1`，在相同 PbTiO$_3$ 静态
+波函数上对 384 条 link 额外做一阶 GEMM/LU；全部 `first_order_info=0`、
+`status=PASS`，包裹 determinant 相位差的最大绝对值为
+$9.594\times10^{-3}$ rad。这关闭了固定波函数比较的机械完整性门，说明两阶
+路径没有引入 LU/非有限失败；相位差的物理容差尚未预先确定，不能据此宣布
+生产精度门通过。
+
+在同一静态输入上打开 `ABACUS_BERRY_MOMENT_KMESH_FACTOR=8` 后，384 条
+determinant 比较仍全部 `first_order_info=0/status=PASS`，无非有限值，最终能量
+与 factor 1 完全一致；三方向首个非平凡 $P_z$ 只改变
+$3.79\times10^{-7}$ C/m$^2$。这关闭了成套高-$k$ 重建的静态完整性门，但不替代
+独立指数参考，也不代表 factor 8 已应成为默认。
+
+在本轮共享 $S/T/Q$ 高-$k$ 改动后，又用 Si DZP 的 10 子步 smoke 做了完整
+占据子空间比较（本机 $2$ MPI $\times2$ OMP、factor 8）。264 条 link 全部为
+`first_order_info=0/status=PASS`，无非有限 determinant；一阶/二阶包裹相位差的
+最大值为 $4.8\times10^{-4}$ rad，RMS 为 $1.21\times10^{-4}$ rad。这个数值
+只说明当前固定波函数链路机械闭合；它采用 Heaviside smoke 场，尚未使用稳定
+$k=0.4\ldots0.5\,\mathrm{fs}^{-1}$ 的目标电场，因此不作为生产物理容差。
+
+随后用当前 HSE/sHG 二进制重新做了同一输入的 order-1/order-2 TD 对照，运行
+固定为 $2\,\mathrm{MPI}\times1\,\mathrm{OMP}$。5 个电子子步（6 个观测样本）
+的最终能量都为 $-206.5677309548498$ eV；以输出中的 C/m$^2$ 极化分量比较，
+最大差为 $1.449\times10^{-3}$ C/m$^2$，两份 `current_tot.txt` 逐字节相同。
+这说明候选二阶 link 已进入 HSE/sHG 传播，而且当前短样本没有改变电流文件；
+它仍然是阶数差异和稳定性证据，不是对独立精确值的误差证书。
+
+在同一 HSE/sHG 输入上进一步比较 order-2 factor 1 与 factor 8：5 子步和 20
+子步的最终能量均保持不变，`current_tot.txt` 逐字节相同；极化最大差分别为
+$1.057\times10^{-6}$ 和 $1.057\times10^{-6}$ C/m$^2$，20 子步最后 6 个
+样本的最大差为 $4.998\times10^{-7}$ C/m$^2$。20 子步本机时间统计约为
+7.01 s（factor 1）和 7.84 s（factor 8），所以 factor 8 的精度收益需要与
+约 12% 的小体系开销一起评估。
+
+随后把同一套 opt-in 路径放到已有的 47 原子多元素
+Hf$_{14}$Al$_2$O$_{31}$ PBEsol fixture 上做资源边界筛查。为使本机测试可完成，
+固定为 $kspacing=1.0$（1 个 k 点）、1171 个 LCAO 基函数、
+`scf_thr=0.2`、1 个 MD 调用和 0.2 fs TD 窗口，仍为 $2\,\mathrm{MPI}\times1\,\mathrm{OMP}$。
+factor 1/8 都正常退出、两份最终能量相同，三方向输出的 C/m$^2$ 极化和
+`current_tot.txt` 完全一致；factor 1/8 的墙钟分别为 351.93/400.18 s（约
+13.7%），`/usr/bin/time` 记录的峰值进程 RSS 分别为 6040880/7785840 kB
+（约 28.9%）。`td_step0_propagation` 为 83.41/81.95 s，新增成本主要落在
+高-$k$ moment 初始化和首步聚合，而非后续传播。原始 $kspacing=0.075$ 展开为
+243 个 k 点，在本机 2 MPI×1 OMP 下 5 分钟仍未完成首个 TD 步，已中止并只作为
+低资源边界记录；降 k 点结果不能替代生产 k 点收敛。
+
+### P4：HSE/sHG 和长时窗口
+
+先完成 PBE/sHG 的矩阵和 $P/J$ 门，再在最近 HSE 分支身份核对后复用同一套
+fixture。HSE、LibRI、远端节点和长时性能在本机小体系结果之后单独排队；没有
+匹配构建和重复性证据时保持 UNDETERMINED。
+
+作为本机边界 smoke，将同一 HSE/sHG 输入的 `estep_per_md` 从 5 扩到 20，仍用
+$2\,\mathrm{MPI}\times1\,\mathrm{OMP}$ 分别运行两阶。两边均得到 21 个有限观测
+样本和相同的最终能量 $-206.5676894094995$ eV，`current_tot.txt` 逐字节相同；
+全窗口 C/m$^2$ 极化最大差为 $1.802\times10^{-3}$ C/m$^2$，最后 6 个样本的
+最大差为 $5.401\times10^{-4}$ C/m$^2$。这只关闭了 20 子步的短长时有限性
+检查，不能外推到生产长时、HSE 收敛或物理精度。
+
+## 6. 当前决策
+
+当前决策是：**保留当前二阶实现为 opt-in；factor 8 的成套高-$k$ 重建已经通过
+Pb 代表性 AO、Si 的 s/p/d 与交叉通道独立 $Q_{ij}$ 局部门、静态 determinant
+和 HSE/sHG 20 子步有限性 smoke，下一步转入固定波函数的物理容差以及短窗
+$P/J$ 验证。** 长时窗口暂不作为当前阶段的必需测试，待电场的稳定 $k$ 参数
+锁定后再安排。Gaussian fixture、helper 单测、AO/link/reference、固定波函数
+机械比较以及 HSE+sHG smoke 证明了候选路径的数学缩放、局部矩积分、编译链接
+和短程运行闭合；完整 link 的物理容差、factor 8 的生产资源边界和生产默认切换
+仍未通过。路线 B 继续作为独立参考或后续高精度路线，默认一阶行为保持不变。

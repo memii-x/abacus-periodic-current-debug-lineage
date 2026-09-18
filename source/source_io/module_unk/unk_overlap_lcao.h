@@ -14,6 +14,7 @@
 #include "source_lcao/center2_orb-orb21.h"
 #include "source_lcao/center2_orb.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
+#include "berryphase_lcao_moments.h"
 
 #include <array>
 #include <complex>
@@ -32,10 +33,18 @@ class unkOverlap_lcao
     ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
     ORB_gaunt_table MGT;
     Numerical_Orbital_Lm orb_r; // New r vector, exists in atomic orbital form, expanded in solid spherical function
+    Numerical_Orbital_Lm orb_r2_scalar;
+    Numerical_Orbital_Lm orb_r2_tensor;
+    std::vector<double> orb_r2_radial_;
+    // Optional matched high-k copies used by the opt-in second-order link
+    // tables (S/T/Q) so every Taylor coefficient shares one radial k-mesh.
+    std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> moment_orbitals_;
 
     std::vector<std::vector<std::vector<ModuleBase::Vector3<double>>>> orb1_orb2_R;
     std::vector<std::vector<std::vector<double>>> psi_psi;
     std::vector<std::vector<std::vector<ModuleBase::Vector3<double>>>> psi_r_psi;
+    using SecondPositionMoment = berryphase_lcao::SecondPositionMoment;
+    std::vector<std::vector<std::vector<SecondPositionMoment>>> psi_rr_psi;
 
     int kpoints_number=0;
 
@@ -54,6 +63,16 @@ class unkOverlap_lcao
         size_t,
         std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, Center2_Orb::Orb21>>>>>>
         center2_orb21_r;
+
+    std::map<
+        size_t,
+        std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, Center2_Orb::Orb21>>>>>>
+        center2_orb21_r2_scalar;
+
+    std::map<
+        size_t,
+        std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, Center2_Orb::Orb21>>>>>>
+        center2_orb21_r2_tensor;
 
     unkOverlap_lcao();
     ~unkOverlap_lcao();
@@ -107,6 +126,7 @@ class unkOverlap_lcao
         const std::vector<ModuleBase::Vector3<double>>* translations = nullptr;
         const std::vector<double>* overlaps = nullptr;
         const std::vector<ModuleBase::Vector3<double>>* position_overlaps = nullptr;
+        const std::vector<SecondPositionMoment>* second_position_overlaps = nullptr;
         std::size_t phase_offset = 0;
     };
 
@@ -172,14 +192,33 @@ class unkOverlap_lcao
                                   std::complex<double>* midmatrix,
                                   const Parallel_Orbitals& pv,
                                   const K_Vectors& kv);
+    void initialize_second_position_moment_orbitals(const LCAO_Orbitals& orb);
+    void initialize_second_position_moment_integrals(const UnitCell& ucell, const LCAO_Orbitals& orb);
 #ifdef ABACUS_BERRY_DIAGNOSTICS
     bool prepare_compare_requested() const;
+    bool link_order_compare_requested() const;
+    bool determinant_order_compare_requested() const;
     bool compare_cached_prepare(const UnitCell& ucell,
                                 const int ik_R,
                                 const ModuleBase::Vector3<double>& dk,
                                 const std::complex<double>* cached_midmatrix,
                                 const Parallel_Orbitals& pv,
                                 const K_Vectors& kv);
+    void compare_link_orders(const UnitCell& ucell,
+                             const int ik_R,
+                             const ModuleBase::Vector3<double>& dk,
+                             const std::complex<double>* second_order_midmatrix,
+                             const Parallel_Orbitals& pv,
+                             const K_Vectors& kv);
+    void compare_determinant_orders(const UnitCell& ucell,
+                                    const int ik_L,
+                                    const int ik_R,
+                                    const ModuleBase::Vector3<double>& dk,
+                                    const int occ_bands,
+                                    const Parallel_Orbitals& para_orb,
+                                    const psi::Psi<std::complex<double>>* psi_in,
+                                    const K_Vectors& kv,
+                                    const std::complex<double>& second_order_result);
 #endif
 
     std::vector<OrbitalInfo> orbital_info_;
@@ -220,6 +259,9 @@ class unkOverlap_lcao
     bool field_phase_cache_valid_ = false;
     double field_phase_lat0_ = 0.0;
     ModuleBase::Vector3<double> field_phase_A_;
+    int link_order_ = 1;
+    int moment_kmesh_factor_ = 1;
+    int moment_kmesh_ = 0;
 };
 
 #endif

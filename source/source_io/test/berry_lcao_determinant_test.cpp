@@ -1,6 +1,8 @@
 #include "gtest/gtest.h"
 
 #include "../module_unk/berryphase_lcao_determinant.h"
+#include "../module_unk/berryphase_lcao_moments.h"
+#include "source_base/constants.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_comm.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
@@ -145,20 +147,50 @@ TEST(BerryLcaoDeterminant, UsesDistributedGetrfPivotAndProduct)
         const Complex local_determinant =
             berryphase_lcao::determinant_from_local_lu(matrix_case.size, para_orb, local.data(), ipiv.data());
         const Complex result = berryphase_lcao::reduce_determinant_product(local_determinant);
+        berryphase_lcao::DeterminantPhase local_phase =
+            berryphase_lcao::determinant_phase_from_local_lu(matrix_case.size, para_orb, local.data(), ipiv.data());
+        if (info != 0)
+        {
+            const double invalid = std::numeric_limits<double>::quiet_NaN();
+            local_phase.phase = invalid;
+            local_phase.log_abs = invalid;
+        }
+        const berryphase_lcao::DeterminantPhase phase = berryphase_lcao::reduce_determinant_phase(local_phase);
+        const Complex phase_result = berryphase_lcao::complex_from_determinant_phase(phase);
         const double magnitude = std::abs(result);
         const bool finite = std::isfinite(magnitude);
         const bool phase_defined = berryphase_lcao::determinant_has_defined_phase(info_global, result);
+        const bool stable_phase_defined = berryphase_lcao::determinant_phase_is_defined(phase)
+                                          && berryphase_lcao::determinant_has_defined_phase(0, phase_result);
 
         if (rank == 0)
         {
             std::cout << std::setprecision(17) << "BERRY_LU_PROBE case=" << matrix_case.name << " info="
                       << info_global << " real=" << result.real() << " imag=" << result.imag()
                       << " finite=" << (finite ? 1 : 0) << " phase_defined=" << (phase_defined ? 1 : 0)
+                      << " stable_phase=" << phase_result.real() << "," << phase_result.imag()
+                      << " stable_log_abs=" << phase.log_abs
+                      << " stable_phase_ok=" << (stable_phase_defined ? 1 : 0)
                       << std::endl;
         }
 
         EXPECT_EQ(info_global == 0, matrix_case.expect_lu_success) << matrix_case.name;
         EXPECT_EQ(phase_defined, matrix_case.expect_phase) << matrix_case.name;
+        EXPECT_EQ(stable_phase_defined, matrix_case.expect_lu_success) << matrix_case.name;
+        if (matrix_case.expect_lu_success)
+        {
+            const double expected_phase = std::arg(matrix_case.expected);
+            const double phase_error = std::abs(
+                std::remainder(phase.phase - expected_phase, 2.0 * std::acos(-1.0)));
+            EXPECT_LT(phase_error, 1.0e-10) << matrix_case.name;
+            EXPECT_NEAR(phase_result.real(), std::cos(expected_phase), 1.0e-10) << matrix_case.name;
+            EXPECT_NEAR(phase_result.imag(), std::sin(expected_phase), 1.0e-10) << matrix_case.name;
+            if (std::abs(matrix_case.expected) > 0.0)
+            {
+                EXPECT_NEAR(phase.log_abs, std::log(std::abs(matrix_case.expected)), 1.0e-10)
+                    << matrix_case.name;
+            }
+        }
         if (matrix_case.expect_lu_success && matrix_case.expect_phase)
         {
             const double tolerance = 1.0e-15 + 1.0e-10 * std::abs(matrix_case.expected);
@@ -186,6 +218,16 @@ TEST(BerryLcaoDeterminant, RejectsInvalidPhaseInputs)
         0, Complex(std::numeric_limits<double>::infinity(), 0.0)));
 }
 
+TEST(BerryLcaoDeterminant, ConvertsInvalidStablePhaseToNaN)
+{
+    berryphase_lcao::DeterminantPhase invalid_phase;
+    invalid_phase.phase = std::numeric_limits<double>::quiet_NaN();
+    invalid_phase.log_abs = std::numeric_limits<double>::quiet_NaN();
+    const Complex result = berryphase_lcao::complex_from_determinant_phase(invalid_phase);
+    EXPECT_FALSE(berryphase_lcao::complex_is_finite(result));
+    EXPECT_FALSE(berryphase_lcao::determinant_phase_is_defined(invalid_phase));
+}
+
 TEST(BerryLcaoDeterminant, RejectsNonfiniteComplexValues)
 {
     EXPECT_TRUE(berryphase_lcao::complex_is_finite(Complex(1.0, -2.0)));
@@ -207,6 +249,26 @@ TEST(BerryLcaoDeterminant, PropagatesInvalidLuFromAnyRank)
     const Complex local_determinant = local_info == 0 ? Complex(1.0, 0.0) : Complex(invalid, invalid);
     const Complex result = berryphase_lcao::reduce_determinant_product(local_determinant);
     EXPECT_FALSE(berryphase_lcao::determinant_has_defined_phase(0, result));
+}
+
+TEST(BerryLcaoDeterminant, PropagatesInvalidStablePhaseFromAnyRank)
+{
+    DIAG_WORLD = MPI_COMM_WORLD;
+    int rank = 0;
+    int world_size = 1;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &world_size);
+
+    berryphase_lcao::DeterminantPhase local_phase;
+    if (rank == world_size - 1)
+    {
+        const double invalid = std::numeric_limits<double>::quiet_NaN();
+        local_phase.phase = invalid;
+        local_phase.log_abs = invalid;
+    }
+    const berryphase_lcao::DeterminantPhase global_phase = berryphase_lcao::reduce_determinant_phase(local_phase);
+    EXPECT_FALSE(berryphase_lcao::determinant_phase_is_defined(global_phase));
+    EXPECT_FALSE(berryphase_lcao::complex_is_finite(berryphase_lcao::complex_from_determinant_phase(global_phase)));
 }
 
 TEST(BerryLcaoDeterminant, NaNHasNoDefinedPhase)
@@ -243,6 +305,24 @@ TEST(BerryLcaoDeterminant, NaNHasNoDefinedPhase)
                   << " phase_defined=0" << std::endl;
     }
     EXPECT_FALSE(finite);
+}
+
+TEST(BerryLcaoMoments, RealSphericalChannelsRoundTripToCartesianTensor)
+{
+    const berryphase_lcao::SecondPositionMoment expected = {1.2, -0.3, 0.7, 2.4, 0.6, 3.1};
+    const double scalar = expected[0] + expected[3] + expected[5];
+    const double tensor20 = (3.0 * expected[5] - scalar) / (4.0 * std::sqrt(ModuleBase::PI / 5.0));
+    const double tensor21 = -expected[2] / (2.0 * std::sqrt(ModuleBase::PI / 15.0));
+    const double tensor2m1 = -expected[4] / (2.0 * std::sqrt(ModuleBase::PI / 15.0));
+    const double tensor22 = (expected[0] - expected[3]) / (4.0 * std::sqrt(ModuleBase::PI / 15.0));
+    const double tensor2m2 = expected[1] / (2.0 * std::sqrt(ModuleBase::PI / 15.0));
+
+    const berryphase_lcao::SecondPositionMoment recovered = berryphase_lcao::cartesian_second_position_moment(
+        scalar, tensor20, tensor21, tensor2m1, tensor22, tensor2m2);
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        EXPECT_NEAR(recovered[index], expected[index], 5.0e-15) << "component=" << index;
+    }
 }
 
 int main(int argc, char** argv)

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <iomanip>
 #include <limits>
 #include <sstream>
 #ifdef ABACUS_BERRY_DIAGNOSTICS
@@ -23,10 +24,199 @@ unkOverlap_lcao::~unkOverlap_lcao()
 {
 }
 
+void unkOverlap_lcao::initialize_second_position_moment_orbitals(const LCAO_Orbitals& orb)
+{
+    // Use the longest available radial mesh.  The auxiliary r^2 channels are
+    // shared by every atom type, so choosing the first type would silently
+    // truncate moments for a later species with a larger cutoff.
+    int reference_type = 0;
+    for (int type = 1; type < orb.get_ntype(); ++type)
+    {
+        if (orb.Phi[type].PhiLN(0, 0).getNr() > orb.Phi[reference_type].PhiLN(0, 0).getNr())
+        {
+            reference_type = type;
+        }
+    }
+    const Numerical_Orbital_Lm& reference = orb.Phi[reference_type].PhiLN(0, 0);
+
+    // Rebuild every row/column orbital on the same optional mesh as the
+    // r^2 auxiliary channels.  Orb21's Fourier convolution assumes that both
+    // input orbitals expose the same k-grid; changing only the auxiliary
+    // orbital would otherwise read past the original Psi_k2 array.
+    this->moment_orbitals_.clear();
+    this->moment_orbitals_.resize(static_cast<std::size_t>(orb.get_ntype()));
+    for (int type = 0; type < orb.get_ntype(); ++type)
+    {
+        auto& type_copies = this->moment_orbitals_[static_cast<std::size_t>(type)];
+        type_copies.resize(static_cast<std::size_t>(orb.Phi[type].getLmax() + 1));
+        for (int L = 0; L <= orb.Phi[type].getLmax(); ++L)
+        {
+            auto& copies = type_copies[static_cast<std::size_t>(L)];
+            copies.resize(static_cast<std::size_t>(orb.Phi[type].getNchi(L)));
+            for (int N = 0; N < orb.Phi[type].getNchi(L); ++N)
+            {
+                const Numerical_Orbital_Lm& source = orb.Phi[type].PhiLN(L, N);
+                copies[static_cast<std::size_t>(N)].set_orbital_info(
+                    source.getLabel(),
+                    source.getType(),
+                    source.getL(),
+                    source.getChi(),
+                    source.getNr(),
+                    source.getRab(),
+                    source.getRadial(),
+                    Numerical_Orbital_Lm::Psi_Type::Psi,
+                    source.getPsi(),
+                    this->moment_kmesh_,
+                    source.getDk(),
+                    source.getDruniform(),
+                    false,
+                    true,
+                    PARAM.inp.cal_force);
+            }
+        }
+    }
+
+    this->orb_r2_radial_.resize(static_cast<std::size_t>(reference.getNr()));
+    for (int ir = 0; ir < reference.getNr(); ++ir)
+    {
+        const double radius = reference.getRadial(ir);
+        this->orb_r2_radial_[static_cast<std::size_t>(ir)] = radius * radius;
+    }
+
+    this->orb_r2_scalar.set_orbital_info(reference.getLabel(),
+                                         reference.getType(),
+                                         0,
+                                         1,
+                                         reference.getNr(),
+                                         reference.getRab(),
+                                         reference.getRadial(),
+                                         Numerical_Orbital_Lm::Psi_Type::Psi,
+                                         this->orb_r2_radial_.data(),
+                                         this->moment_kmesh_,
+                                         reference.getDk(),
+                                         reference.getDruniform(),
+                                         false,
+                                         true,
+                                         PARAM.inp.cal_force);
+    this->orb_r2_tensor.set_orbital_info(reference.getLabel(),
+                                         reference.getType(),
+                                         2,
+                                         1,
+                                         reference.getNr(),
+                                         reference.getRab(),
+                                         reference.getRadial(),
+                                         Numerical_Orbital_Lm::Psi_Type::Psi,
+                                         this->orb_r2_radial_.data(),
+                                         this->moment_kmesh_,
+                                         reference.getDk(),
+                                         reference.getDruniform(),
+                                         false,
+                                         true,
+                                         PARAM.inp.cal_force);
+}
+
+void unkOverlap_lcao::initialize_second_position_moment_integrals(const UnitCell& ucell,
+                                                                  const LCAO_Orbitals& orb)
+{
+    for (int TA = 0; TA < ucell.ntype; ++TA)
+    {
+        for (int TB = 0; TB < ucell.ntype; ++TB)
+        {
+            for (int LA = 0; LA <= orb.Phi[TA].getLmax(); ++LA)
+            {
+                for (int NA = 0; NA < orb.Phi[TA].getNchi(LA); ++NA)
+                {
+                    for (int LB = 0; LB <= orb.Phi[TB].getLmax(); ++LB)
+                    {
+                        for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
+                        {
+                            center2_orb21_r2_scalar[TA][TB][LA][NA][LB].insert(
+                                std::make_pair(NB,
+                                               Center2_Orb::Orb21(moment_orbitals_[TA][LA][NA],
+                                                                  orb_r2_scalar,
+                                                                  moment_orbitals_[TB][LB][NB],
+                                                                  psb_,
+                                                                  MGT)));
+                            center2_orb21_r2_tensor[TA][TB][LA][NA][LB].insert(
+                                std::make_pair(NB,
+                                               Center2_Orb::Orb21(moment_orbitals_[TA][LA][NA],
+                                                                  orb_r2_tensor,
+                                                                  moment_orbitals_[TB][LB][NB],
+                                                                  psb_,
+                                                                  MGT)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (auto& co1 : center2_orb21_r2_scalar)
+    {
+        for (auto& co2 : co1.second)
+        {
+            for (auto& co3 : co2.second)
+            {
+                for (auto& co4 : co3.second)
+                {
+                    for (auto& co5 : co4.second)
+                    {
+                        for (auto& co6 : co5.second)
+                        {
+                            co6.second.init_radial_table();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (auto& co1 : center2_orb21_r2_tensor)
+    {
+        for (auto& co2 : co1.second)
+        {
+            for (auto& co3 : co2.second)
+            {
+                for (auto& co4 : co3.second)
+                {
+                    for (auto& co5 : co4.second)
+                    {
+                        for (auto& co6 : co5.second)
+                        {
+                            co6.second.init_radial_table();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 void unkOverlap_lcao::init(const UnitCell& ucell,
                            const int nkstot, 
                            const LCAO_Orbitals& orb)
 {
+    const char* link_order_env = std::getenv("ABACUS_BERRY_LINK_ORDER");
+    this->link_order_ = (link_order_env != nullptr && link_order_env[0] == '2' && link_order_env[1] == '\0') ? 2 : 1;
+    this->moment_kmesh_factor_ = 1;
+    if (this->link_order_ >= 2)
+    {
+        const char* factor_env = std::getenv("ABACUS_BERRY_MOMENT_KMESH_FACTOR");
+        if (factor_env != nullptr)
+        {
+            const int requested_factor = std::atoi(factor_env);
+            if (requested_factor >= 1 && requested_factor <= 8)
+            {
+                this->moment_kmesh_factor_ = requested_factor;
+            }
+            else
+            {
+                GlobalV::ofs_running << " WARNING: ABACUS_BERRY_MOMENT_KMESH_FACTOR="
+                                     << factor_env << " is outside the supported range [1, 8];"
+                                     << " using factor=1" << std::endl;
+            }
+        }
+    }
+    GlobalV::ofs_running << " BERRY_LINK_ORDER active=" << this->link_order_ << std::endl;
     const int ntype = orb.get_ntype();
     int lmax_orb = -1;
     for (int it = 0; it < ntype; it++)
@@ -35,12 +225,17 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
     }
     const double dr = orb.get_dR();
     const double dk = orb.get_dk();
-    const int kmesh = orb.get_kmesh() * 4 + 1;
+    const long long base_kmesh = static_cast<long long>(orb.get_kmesh());
+    const long long requested_moment_kmesh = base_kmesh * this->moment_kmesh_factor_
+                                             - static_cast<long long>(this->moment_kmesh_factor_ - 1);
+    this->moment_kmesh_ = static_cast<int>(std::max(1LL, requested_moment_kmesh));
+    const int kmesh = static_cast<int>(std::max(base_kmesh * 4 + 1, static_cast<long long>(this->moment_kmesh_)));
     int Rmesh = static_cast<int>(orb.get_Rmax() / dr) + 4;
     Rmesh += 1 - Rmesh % 2;
 
-    const int Lmax = lmax_orb + 1;
-    const int Lmax_used = 2 * lmax_orb + 1;
+    const int auxiliary_lmax = this->link_order_ >= 2 ? 2 : 1;
+    const int Lmax = lmax_orb + auxiliary_lmax;
+    const int Lmax_used = 2 * lmax_orb + auxiliary_lmax;
     Center2_Orb::init_Table_Spherical_Bessel(Lmax_used,
                                              dr,
                                              dk,
@@ -63,12 +258,18 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
                            orb.Phi[T].PhiLN(0, 0).getRadial(), // radial mesh value(a.u.)
                            Numerical_Orbital_Lm::Psi_Type::Psi,
                            orb.Phi[T].PhiLN(0, 0).getRadial(), // radial wave function
-                           orb.Phi[T].PhiLN(0, 0).getNk(),
+                           this->link_order_ >= 2 ? this->moment_kmesh_ : orb.Phi[T].PhiLN(0, 0).getNk(),
                            orb.Phi[T].PhiLN(0, 0).getDk(),
                            orb.Phi[T].PhiLN(0, 0).getDruniform(),
                            false,
                            true,
                            PARAM.inp.cal_force);
+    if (this->link_order_ >= 2)
+    {
+        GlobalV::ofs_running << " BERRY_MOMENT_KMESH factor=" << this->moment_kmesh_factor_
+                             << " base=" << orb.get_kmesh() << " auxiliary=" << this->moment_kmesh_ << std::endl;
+        this->initialize_second_position_moment_orbitals(orb);
+    }
 
     // The overlap data and its derived local cache are rebuilt by the
     // cal_R_number/cal_orb_overlap lifecycle below.  Keeping the orbital
@@ -90,10 +291,16 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
                     {
                         for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
                         {
+                            const Numerical_Orbital_Lm& row_orbital = this->link_order_ >= 2
+                                                                            ? this->moment_orbitals_[TA][LA][NA]
+                                                                            : orb.Phi[TA].PhiLN(LA, NA);
+                            const Numerical_Orbital_Lm& column_orbital = this->link_order_ >= 2
+                                                                               ? this->moment_orbitals_[TB][LB][NB]
+                                                                               : orb.Phi[TB].PhiLN(LB, NB);
                             center2_orb11[TA][TB][LA][NA][LB].insert(
                                 std::make_pair(NB,
-                                               Center2_Orb::Orb11(orb.Phi[TA].PhiLN(LA, NA),
-                                                                  orb.Phi[TB].PhiLN(LB, NB),
+                                               Center2_Orb::Orb11(row_orbital,
+                                                                  column_orbital,
                                                                   psb_,
                                                                   MGT)));
                         }
@@ -115,11 +322,17 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
                     {
                         for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
                         {
+                            const Numerical_Orbital_Lm& row_orbital = this->link_order_ >= 2
+                                                                            ? this->moment_orbitals_[TA][LA][NA]
+                                                                            : orb.Phi[TA].PhiLN(LA, NA);
+                            const Numerical_Orbital_Lm& column_orbital = this->link_order_ >= 2
+                                                                               ? this->moment_orbitals_[TB][LB][NB]
+                                                                               : orb.Phi[TB].PhiLN(LB, NB);
                             center2_orb21_r[TA][TB][LA][NA][LB].insert(
                                 std::make_pair(NB,
-                                               Center2_Orb::Orb21(orb.Phi[TA].PhiLN(LA, NA),
+                                               Center2_Orb::Orb21(row_orbital,
                                                                   orb_r,
-                                                                  orb.Phi[TB].PhiLN(LB, NB),
+                                                                  column_orbital,
                                                                   psb_,
                                                                   MGT)));
                         }
@@ -127,6 +340,11 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
                 }
             }
         }
+    }
+
+    if (this->link_order_ >= 2)
+    {
+        this->initialize_second_position_moment_integrals(ucell, orb);
     }
 
     for (auto& co1: center2_orb11) 
@@ -386,8 +604,40 @@ void unkOverlap_lcao::cal_orb_overlap(const UnitCell& ucell)
     this->build_orbital_index(ucell);
     psi_psi.assign(nlocal, std::vector<std::vector<double>>(nlocal));
     psi_r_psi.assign(nlocal, std::vector<std::vector<ModuleBase::Vector3<double>>>(nlocal));
+    if (this->link_order_ >= 2)
+    {
+        psi_rr_psi.assign(nlocal, std::vector<std::vector<SecondPositionMoment>>(nlocal));
+    }
+    else
+    {
+        psi_rr_psi.clear();
+    }
 
     ModuleBase::Vector3<double> origin_point(0.0, 0.0, 0.0);
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    static const bool moment_probe_requested = []() {
+        const char* value = std::getenv("ABACUS_BERRY_MOMENT_PROBE");
+        return value != nullptr && (value[0] == '1' || value[0] == 'y' || value[0] == 'Y');
+    }();
+    static const int moment_probe_l1 = []() {
+        const char* value = std::getenv("ABACUS_BERRY_MOMENT_PROBE_L1");
+        return value == nullptr ? 0 : std::atoi(value);
+    }();
+    static const int moment_probe_l2 = []() {
+        const char* value = std::getenv("ABACUS_BERRY_MOMENT_PROBE_L2");
+        return value == nullptr ? 0 : std::atoi(value);
+    }();
+    static const int moment_probe_m1 = []() {
+        const char* value = std::getenv("ABACUS_BERRY_MOMENT_PROBE_M1");
+        return value == nullptr ? 0 : std::atoi(value);
+    }();
+    static const int moment_probe_m2 = []() {
+        const char* value = std::getenv("ABACUS_BERRY_MOMENT_PROBE_M2");
+        return value == nullptr ? 0 : std::atoi(value);
+    }();
+    static int moment_probe_count = 0;
+    static bool moment_probe_zero_emitted = false;
+#endif
 
     for (int iw1 = 0; iw1 < PARAM.globalv.nlocal; iw1++)
     {
@@ -447,6 +697,71 @@ void unkOverlap_lcao::cal_orb_overlap(const UnitCell& ucell)
                 ModuleBase::Vector3<double> overlap(overlap_x, overlap_y, overlap_z);
 
                 psi_r_psi[iw1][iw2].push_back(overlap);
+
+                if (this->link_order_ >= 2)
+                {
+                    // The L=0/L=2 auxiliary channels are r^2 Y_lm in the
+                    // real-harmonic convention used by Ylm::rl_sph_harm.
+                    // Convert them to Cartesian (xx, xy, xz, yy, yz, zz)
+                    // moments before the relative-coordinate Taylor term.
+                    const double scalar = std::sqrt(ModuleBase::FOUR_PI)
+                                           * center2_orb21_r2_scalar[atomType1][atomType2][L1][N1][L2]
+                                                 .at(N2)
+                                                 .cal_overlap(origin_point, r_distance, m1, 0, m2);
+                    const double tensor_20
+                        = center2_orb21_r2_tensor[atomType1][atomType2][L1][N1][L2].at(N2).cal_overlap(
+                            origin_point, r_distance, m1, 0, m2);
+                    const double tensor_21
+                        = center2_orb21_r2_tensor[atomType1][atomType2][L1][N1][L2].at(N2).cal_overlap(
+                            origin_point, r_distance, m1, 1, m2);
+                    const double tensor_2m1
+                        = center2_orb21_r2_tensor[atomType1][atomType2][L1][N1][L2].at(N2).cal_overlap(
+                            origin_point, r_distance, m1, 2, m2);
+                    const double tensor_22
+                        = center2_orb21_r2_tensor[atomType1][atomType2][L1][N1][L2].at(N2).cal_overlap(
+                            origin_point, r_distance, m1, 3, m2);
+                    const double tensor_2m2
+                        = center2_orb21_r2_tensor[atomType1][atomType2][L1][N1][L2].at(N2).cal_overlap(
+                            origin_point, r_distance, m1, 4, m2);
+
+                    const SecondPositionMoment second = berryphase_lcao::cartesian_second_position_moment(
+                        scalar, tensor_20, tensor_21, tensor_2m1, tensor_22, tensor_2m2);
+                    psi_rr_psi[iw1][iw2].push_back(second);
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+                    const bool zero_separation = r_distance.norm() <= 1.0e-12;
+                    // Use a non-negligible computed overlap instead of
+                    // aggregate cutoff metadata, which may be a conservative
+                    // sum of radii.  This keeps the small reference fixture
+                    // focused on well-conditioned two-centre pairs.
+                    const bool within_probe_cutoff = zero_separation
+                                                     || std::abs(psi_psi[iw1][iw2].back()) > 1.0e-3;
+                    const bool selected_probe = zero_separation ? !moment_probe_zero_emitted : moment_probe_count < 4;
+                    if (moment_probe_requested && GlobalV::MY_RANK == 0 && L1 == moment_probe_l1
+                        && L2 == moment_probe_l2 && m1 == moment_probe_m1 && m2 == moment_probe_m2
+                        && within_probe_cutoff && selected_probe)
+                    {
+                        GlobalV::ofs_running << std::setprecision(17) << " BERRY_MOMENT_PROBE index="
+                                             << moment_probe_count << " iw1=" << iw1 << " iw2=" << iw2
+                                             << " atom1=" << atomType1 << " atom2=" << atomType2 << " L1=" << L1
+                                             << " N1=" << N1 << " m1=" << m1 << " L2=" << L2 << " N2=" << N2
+                                             << " m2=" << m2 << " R=(" << r_distance.x << "," << r_distance.y << ","
+                                             << r_distance.z << ") S=" << psi_psi[iw1][iw2].back() << " T=("
+                                             << overlap.x << "," << overlap.y << "," << overlap.z << ") rcut_sum="
+                                             << (rcut_orb_[atomType1] + rcut_orb_[atomType2]) << " Q=(" << second[0]
+                                             << "," << second[1]
+                                             << "," << second[2] << "," << second[3] << "," << second[4] << ","
+                                             << second[5] << ")" << std::endl;
+                        if (zero_separation)
+                        {
+                            moment_probe_zero_emitted = true;
+                        }
+                        else
+                        {
+                            ++moment_probe_count;
+                        }
+                    }
+#endif
+                }
             }
         }
     }
@@ -614,7 +929,8 @@ bool unkOverlap_lcao::build_local_element_cache(const UnitCell& ucell, const Par
     const std::size_t nlocal = static_cast<std::size_t>(PARAM.globalv.nlocal);
     if (orbital_info_.size() != nlocal || pv.nrow < 0 || pv.ncol < 0 || pv.nloc < 0
         || static_cast<long long>(pv.nrow) * static_cast<long long>(pv.ncol) != static_cast<long long>(pv.nloc)
-        || orb1_orb2_R.size() != nlocal || psi_psi.size() != nlocal || psi_r_psi.size() != nlocal)
+        || orb1_orb2_R.size() != nlocal || psi_psi.size() != nlocal || psi_r_psi.size() != nlocal
+        || (this->link_order_ >= 2 && psi_rr_psi.size() != nlocal))
     {
         local_cache_valid_ = false;
         return false;
@@ -640,7 +956,8 @@ bool unkOverlap_lcao::build_local_element_cache(const UnitCell& ucell, const Par
             }
 
             if (orb1_orb2_R[global_row].size() != nlocal || psi_psi[global_row].size() != nlocal
-                || psi_r_psi[global_row].size() != nlocal)
+                || psi_r_psi[global_row].size() != nlocal
+                || (this->link_order_ >= 2 && psi_rr_psi[global_row].size() != nlocal))
             {
                 local_cache_valid_ = false;
                 return false;
@@ -653,7 +970,13 @@ bool unkOverlap_lcao::build_local_element_cache(const UnitCell& ucell, const Par
             }
             const std::vector<double>& overlaps = psi_psi[global_row][global_column];
             const std::vector<ModuleBase::Vector3<double>>& position_overlaps = psi_r_psi[global_row][global_column];
-            if (overlaps.size() < translations.size() || position_overlaps.size() < translations.size())
+            const std::vector<SecondPositionMoment>* second_position_overlaps = nullptr;
+            if (this->link_order_ >= 2)
+            {
+                second_position_overlaps = &psi_rr_psi[global_row][global_column];
+            }
+            if (overlaps.size() < translations.size() || position_overlaps.size() < translations.size()
+                || (second_position_overlaps != nullptr && second_position_overlaps->size() < translations.size()))
             {
                 local_cache_valid_ = false;
                 return false;
@@ -666,6 +989,7 @@ bool unkOverlap_lcao::build_local_element_cache(const UnitCell& ucell, const Par
             element.translations = &translations;
             element.overlaps = &overlaps;
             element.position_overlaps = &position_overlaps;
+            element.second_position_overlaps = second_position_overlaps;
             element.phase_offset = local_phase_ids_.size();
             local_elements_.push_back(element);
 
@@ -777,6 +1101,7 @@ void unkOverlap_lcao::prepare_midmatrix_legacy(const UnitCell& ucell,
         this->build_orbital_index(ucell);
     }
     std::fill(midmatrix, midmatrix + pv.nloc, std::complex<double>(0.0, 0.0));
+    const ModuleBase::Vector3<double> q = dk * ucell.tpiba;
     for (int iw_row = 0; iw_row < PARAM.globalv.nlocal; ++iw_row)
     {
         for (int iw_col = 0; iw_col < PARAM.globalv.nlocal; ++iw_col)
@@ -794,8 +1119,16 @@ void unkOverlap_lcao::prepare_midmatrix_legacy(const UnitCell& ucell,
                     const double arg_td = TD_info::cart_At_end * translations[iR] * ucell.lat0;
                     const double kRn = (kv.kvec_c[ik_R] * translations[iR] - dk * tau1) * ModuleBase::TWO_PI + arg_td;
                     const std::complex<double> kRn_phase(cos(kRn), sin(kRn));
-                    const std::complex<double> orb_overlap(psi_psi[iw_row][iw_col][iR],
-                                                            (-dk * ucell.tpiba * psi_r_psi[iw_row][iw_col][iR]));
+                    double quadratic = 0.0;
+                    if (this->link_order_ >= 2)
+                    {
+                        const SecondPositionMoment& second = psi_rr_psi[iw_row][iw_col][iR];
+                        quadratic = q.x * q.x * second[0] + 2.0 * q.x * q.y * second[1]
+                                    + 2.0 * q.x * q.z * second[2] + q.y * q.y * second[3]
+                                    + 2.0 * q.y * q.z * second[4] + q.z * q.z * second[5];
+                    }
+                    const std::complex<double> orb_overlap(psi_psi[iw_row][iw_col][iR] - 0.5 * quadratic,
+                                                            (-q * psi_r_psi[iw_row][iw_col][iR]));
                     midmatrix[index] = midmatrix[index] + kRn_phase * orb_overlap;
                 }
             }
@@ -808,6 +1141,24 @@ bool unkOverlap_lcao::prepare_compare_requested() const
 {
     static const bool requested = []() {
         const char* value = std::getenv("ABACUS_BERRY_PREPARE_COMPARE");
+        return value != nullptr && (value[0] == '1' || value[0] == 'y' || value[0] == 'Y');
+    }();
+    return requested;
+}
+
+bool unkOverlap_lcao::link_order_compare_requested() const
+{
+    static const bool requested = []() {
+        const char* value = std::getenv("ABACUS_BERRY_LINK_ORDER_COMPARE");
+        return value != nullptr && (value[0] == '1' || value[0] == 'y' || value[0] == 'Y');
+    }();
+    return requested;
+}
+
+bool unkOverlap_lcao::determinant_order_compare_requested() const
+{
+    static const bool requested = []() {
+        const char* value = std::getenv("ABACUS_BERRY_DETERMINANT_ORDER_COMPARE");
         return value != nullptr && (value[0] == '1' || value[0] == 'y' || value[0] == 'Y');
     }();
     return requested;
@@ -898,6 +1249,186 @@ bool unkOverlap_lcao::compare_cached_prepare(const UnitCell& ucell,
                          << " status=" << (global_mismatch_count == 0 ? "PASS" : "FAIL") << std::endl;
     return global_mismatch_count == 0;
 }
+
+void unkOverlap_lcao::compare_link_orders(const UnitCell& ucell,
+                                          const int ik_R,
+                                          const ModuleBase::Vector3<double>& dk,
+                                          const std::complex<double>* second_order_midmatrix,
+                                          const Parallel_Orbitals& pv,
+                                          const K_Vectors& kv)
+{
+    const std::size_t local_size = pv.nloc > 0 ? static_cast<std::size_t>(pv.nloc) : 0;
+    if (local_size > 0 && second_order_midmatrix == nullptr)
+    {
+        GlobalV::ofs_running << " BERRY_LINK_ORDER_COMPARE ik_R=" << ik_R << " status=SKIP null_matrix"
+                             << std::endl;
+        return;
+    }
+
+    std::vector<std::complex<double>> first_order_midmatrix(local_size, std::complex<double>(0.0, 0.0));
+    const int saved_link_order = this->link_order_;
+    this->link_order_ = 1;
+    this->prepare_midmatrix_legacy(ucell, ik_R, dk, first_order_midmatrix.data(), pv, kv);
+    this->link_order_ = saved_link_order;
+
+    double maximum_absolute_difference = 0.0;
+    double maximum_relative_difference = 0.0;
+    unsigned long long nonfinite_count = 0;
+    for (std::size_t index = 0; index < local_size; ++index)
+    {
+        const std::complex<double> first_order = first_order_midmatrix[index];
+        const std::complex<double> second_order = second_order_midmatrix[index];
+        if (!berryphase_lcao::complex_is_finite(first_order) || !berryphase_lcao::complex_is_finite(second_order))
+        {
+            ++nonfinite_count;
+            continue;
+        }
+        const double absolute_difference = std::abs(second_order - first_order);
+        const double scale = std::max(std::abs(first_order), std::abs(second_order));
+        const double relative_difference = scale > 0.0 ? absolute_difference / scale : absolute_difference;
+        maximum_absolute_difference = std::max(maximum_absolute_difference, absolute_difference);
+        maximum_relative_difference = std::max(maximum_relative_difference, relative_difference);
+    }
+
+    double global_maximum_absolute_difference = maximum_absolute_difference;
+    double global_maximum_relative_difference = maximum_relative_difference;
+    unsigned long long global_nonfinite_count = nonfinite_count;
+#ifdef __MPI
+    MPI_Allreduce(&maximum_absolute_difference,
+                  &global_maximum_absolute_difference,
+                  1,
+                  MPI_DOUBLE,
+                  MPI_MAX,
+                  DIAG_WORLD);
+    MPI_Allreduce(&maximum_relative_difference,
+                  &global_maximum_relative_difference,
+                  1,
+                  MPI_DOUBLE,
+                  MPI_MAX,
+                  DIAG_WORLD);
+    MPI_Allreduce(&nonfinite_count,
+                  &global_nonfinite_count,
+                  1,
+                  MPI_UNSIGNED_LONG_LONG,
+                  MPI_SUM,
+                  DIAG_WORLD);
+#endif
+
+    GlobalV::ofs_running << " BERRY_LINK_ORDER_COMPARE ik_R=" << ik_R << " order1=legacy order2=cached"
+                         << " compared=" << local_size << " global_nonfinite=" << global_nonfinite_count
+                         << " max_abs_delta=" << global_maximum_absolute_difference
+                         << " max_rel_delta=" << global_maximum_relative_difference << " status="
+                         << (global_nonfinite_count == 0 ? "PASS" : "FAIL") << std::endl;
+}
+
+void unkOverlap_lcao::compare_determinant_orders(
+    const UnitCell& ucell,
+    const int ik_L,
+    const int ik_R,
+    const ModuleBase::Vector3<double>& dk,
+    const int occ_bands,
+    const Parallel_Orbitals& para_orb,
+    const psi::Psi<std::complex<double>>* psi_in,
+    const K_Vectors& kv,
+    const std::complex<double>& second_order_result)
+{
+#ifdef __MPI
+    const std::size_t local_size = para_orb.nloc > 0 ? static_cast<std::size_t>(para_orb.nloc) : 0;
+    std::vector<std::complex<double>> first_order_midmatrix(local_size, std::complex<double>(0.0, 0.0));
+    const int saved_link_order = this->link_order_;
+    this->link_order_ = 1;
+    this->prepare_midmatrix_legacy(ucell, ik_R, dk, first_order_midmatrix.data(), para_orb, kv);
+    this->link_order_ = saved_link_order;
+
+    const int occBands = occ_bands;
+    const int nlocal = PARAM.globalv.nlocal;
+    const int one = 1;
+    const std::complex<double> alpha = {1.0, 0.0};
+    const std::complex<double> beta = {0.0, 0.0};
+    std::vector<std::complex<double>> first_order_c(local_size, std::complex<double>(0.0, 0.0));
+    std::vector<std::complex<double>> first_order_out(local_size, std::complex<double>(0.0, 0.0));
+    const long long pivot_length = static_cast<long long>(std::max(para_orb.nrow, 0))
+                                   + static_cast<long long>(std::max(para_orb.get_block_size(), 0));
+    const std::size_t pivot_size = static_cast<std::size_t>(std::max(1LL, pivot_length));
+    std::vector<int> first_order_ipiv(pivot_size, 0);
+    int first_order_info = 0;
+
+    ScalapackConnector::gemm('C',
+                             'N',
+                             occBands,
+                             nlocal,
+                             nlocal,
+                             alpha,
+                             &psi_in[0](ik_L, 0, 0),
+                             one,
+                             one,
+                             para_orb.desc,
+                             first_order_midmatrix.data(),
+                             one,
+                             one,
+                             para_orb.desc,
+                             beta,
+                             first_order_c.data(),
+                             one,
+                             one,
+                             para_orb.desc);
+    ScalapackConnector::gemm('N',
+                             'N',
+                             occBands,
+                             occBands,
+                             nlocal,
+                             alpha,
+                             first_order_c.data(),
+                             one,
+                             one,
+                             para_orb.desc,
+                             &psi_in[0](ik_R, 0, 0),
+                             one,
+                             one,
+                             para_orb.desc,
+                             beta,
+                             first_order_out.data(),
+                             one,
+                             one,
+                             para_orb.desc);
+    ScalapackConnector::getrf(
+        occBands, occBands, first_order_out.data(), one, one, para_orb.desc, first_order_ipiv.data(), &first_order_info);
+
+    berryphase_lcao::DeterminantPhase first_order_local_phase
+        = berryphase_lcao::determinant_phase_from_local_lu(occBands, para_orb, first_order_out.data(), first_order_ipiv.data());
+    if (first_order_info != 0)
+    {
+        const double invalid = std::numeric_limits<double>::quiet_NaN();
+        first_order_local_phase.phase = invalid;
+        first_order_local_phase.log_abs = invalid;
+    }
+    const berryphase_lcao::DeterminantPhase first_order_phase
+        = berryphase_lcao::reduce_determinant_phase(first_order_local_phase);
+    const std::complex<double> first_order_result = berryphase_lcao::complex_from_determinant_phase(first_order_phase);
+    const bool first_order_finite = berryphase_lcao::determinant_has_defined_phase(0, first_order_result);
+    const bool second_order_finite = berryphase_lcao::determinant_has_defined_phase(0, second_order_result);
+    double phase_delta = std::numeric_limits<double>::quiet_NaN();
+    if (first_order_finite && second_order_finite)
+    {
+        phase_delta = std::remainder(std::arg(second_order_result) - std::arg(first_order_result), ModuleBase::TWO_PI);
+    }
+
+    GlobalV::ofs_running << " BERRY_DETERMINANT_ORDER_COMPARE ik_L=" << ik_L << " ik_R=" << ik_R
+                         << " first_order_info=" << first_order_info << " first_phase=" << std::arg(first_order_result)
+                         << " second_phase=" << std::arg(second_order_result) << " delta_phase=" << phase_delta
+                         << " status=" << ((first_order_finite && second_order_finite) ? "PASS" : "FAIL") << std::endl;
+#else
+    (void)ucell;
+    (void)ik_L;
+    (void)ik_R;
+    (void)dk;
+    (void)occ_bands;
+    (void)para_orb;
+    (void)psi_in;
+    (void)kv;
+    (void)second_order_result;
+#endif
+}
 #endif
 
 void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
@@ -932,6 +1463,7 @@ void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
     force_legacy_prepare = legacy_env != nullptr && legacy_env[0] == '1' && legacy_env[1] == '\0';
 #endif
     const bool use_cached_elements = !force_legacy_prepare && this->ensure_local_element_cache(ucell, pv);
+    const ModuleBase::Vector3<double> q = dk * ucell.tpiba;
     if (use_cached_elements)
     {
         this->refresh_phase_cache(ik_R, dk, kv.kvec_c[ik_R], ucell);
@@ -944,11 +1476,20 @@ void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
             const std::vector<ModuleBase::Vector3<double>>& translations = *element.translations;
             const std::vector<double>& overlaps = *element.overlaps;
             const std::vector<ModuleBase::Vector3<double>>& position_overlaps = *element.position_overlaps;
+            const std::vector<SecondPositionMoment>* second_position_overlaps = element.second_position_overlaps;
             std::complex<double> value(0.0, 0.0);
             for (std::size_t iR = 0; iR < translations.size(); ++iR)
             {
                 const std::complex<double>& kRn_phase = phase_values_[local_phase_ids_[element.phase_offset + iR]];
-                const std::complex<double> orb_overlap(overlaps[iR],
+                double quadratic = 0.0;
+                if (this->link_order_ >= 2 && second_position_overlaps != nullptr)
+                {
+                    const SecondPositionMoment& second = (*second_position_overlaps)[iR];
+                    quadratic = q.x * q.x * second[0] + 2.0 * q.x * q.y * second[1]
+                                + 2.0 * q.x * q.z * second[2] + q.y * q.y * second[3]
+                                + 2.0 * q.y * q.z * second[4] + q.z * q.z * second[5];
+                }
+                const std::complex<double> orb_overlap(overlaps[iR] - 0.5 * quadratic,
                                                         (-dk * ucell.tpiba * position_overlaps[iR]));
                 value = value + kRn_phase * orb_overlap;
             }
@@ -971,6 +1512,10 @@ void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
             ModuleBase::WARNING_QUIT("unkOverlap_lcao::prepare_midmatrix_pblas",
                                      "cached and legacy Berry prepare matrices differ");
         }
+    }
+    if (use_cached_elements && this->link_order_ >= 2 && this->link_order_compare_requested())
+    {
+        this->compare_link_orders(ucell, ik_R, dk, midmatrix, pv, kv);
     }
 #endif
 }
@@ -998,7 +1543,10 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     std::complex<double>* midmatrix = workspace_.midmatrix.data();
     std::complex<double>* C_matrix = workspace_.c_matrix.data();
     std::complex<double>* out_matrix = workspace_.out_matrix.data();
+#ifdef ABACUS_BERRY_DIAGNOSTICS
     std::complex<double> local_determinant(1.0, 0.0);
+#endif
+    berryphase_lcao::DeterminantPhase local_phase;
     int info = 0;
 #ifdef ABACUS_BERRY_DIAGNOSTICS
     if (diagnostics_ != nullptr)
@@ -1092,12 +1640,27 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     }
 #endif
 
-    local_determinant = berryphase_lcao::determinant_from_local_lu(occBands, para_orb, out_matrix, ipiv);
+    local_phase = berryphase_lcao::determinant_phase_from_local_lu(occBands, para_orb, out_matrix, ipiv);
     if (info != 0)
     {
         const double invalid = std::numeric_limits<double>::quiet_NaN();
-        local_determinant = std::complex<double>(invalid, invalid);
+        local_phase.phase = invalid;
+        local_phase.log_abs = invalid;
     }
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    // Keep the raw determinant only for the existing diagnostic magnitude
+    // fields.  The production phase below uses the logarithmic path and does
+    // not form this potentially overflowing product when diagnostics are off.
+    if (diagnostics_ != nullptr)
+    {
+        local_determinant = berryphase_lcao::determinant_from_local_lu(occBands, para_orb, out_matrix, ipiv);
+        if (info != 0)
+        {
+            const double invalid = std::numeric_limits<double>::quiet_NaN();
+            local_determinant = std::complex<double>(invalid, invalid);
+        }
+    }
+#endif
 #ifdef ABACUS_BERRY_DIAGNOSTICS
     if (diagnostics_ != nullptr)
     {
@@ -1112,19 +1675,28 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
         diagnostics_->start_stage(BerryPhaseDiagnostics::Stage::Allreduce);
     }
 #endif
-    const std::complex<double> result = berryphase_lcao::reduce_determinant_product(local_determinant);
+    const berryphase_lcao::DeterminantPhase determinant_phase =
+        berryphase_lcao::reduce_determinant_phase(local_phase);
+    const std::complex<double> result = berryphase_lcao::complex_from_determinant_phase(determinant_phase);
 #ifdef ABACUS_BERRY_DIAGNOSTICS
+    if (this->link_order_ >= 2 && this->determinant_order_compare_requested())
+    {
+        this->compare_determinant_orders(ucell, ik_L, ik_R, dk, occ_bands, para_orb, psi_in, kv, result);
+    }
     if (diagnostics_ != nullptr)
     {
         diagnostics_->stop_stage(BerryPhaseDiagnostics::Stage::Allreduce);
-        diagnostics_->record_determinant(std::abs(result), std::isfinite(std::abs(result)));
+        const std::complex<double> raw_result = berryphase_lcao::reduce_determinant_product(local_determinant);
+        diagnostics_->record_determinant(std::abs(raw_result), std::isfinite(std::abs(raw_result)));
     }
 #endif
-    if (!berryphase_lcao::determinant_has_defined_phase(0, result))
+    if (!berryphase_lcao::determinant_phase_is_defined(determinant_phase)
+        || !berryphase_lcao::determinant_has_defined_phase(0, result))
     {
         std::ostringstream message;
-        message << "invalid Berry determinant: local_lu_info=" << info << ", determinant=(" << result.real() << ","
-                << result.imag() << "); this Berry sample is marked NaN while TD propagation continues";
+        message << "invalid Berry determinant phase: local_lu_info=" << info << ", phase=(" << result.real() << ","
+                << result.imag() << "), log_abs=" << determinant_phase.log_abs
+                << "; this Berry sample is marked NaN while TD propagation continues";
         ModuleBase::WARNING("unkOverlap_lcao::det_berryphase", message.str());
         const double invalid = std::numeric_limits<double>::quiet_NaN();
         return std::complex<double>(invalid, invalid);
