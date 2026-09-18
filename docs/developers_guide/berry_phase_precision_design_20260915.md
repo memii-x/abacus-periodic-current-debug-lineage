@@ -474,6 +474,15 @@ $2\,\mathrm{MPI}\times1\,\mathrm{OMP}$ 分别运行两阶。两边均得到 21 �
 最大差为 $5.401\times10^{-4}$ C/m$^2$。这只关闭了 20 子步的短长时有限性
 检查，不能外推到生产长时、HSE 收敛或物理精度。
 
+随后尝试在同一台本机、同一 MoS$_2$ DZP HSE/sHG 输入上启用固定波函数
+`link_order`/determinant compare，资源为 $2$ MPI $\\times2$ OMP、$2\\times2\\times1$
+网格、`td_tend=1`、order-2 factor-8。该进程在 TD 初始化之前停止：日志停在
+LibRI 辅助基组构造，`ORB::Jl(x)` 的内存分配警告已达到约 667.5 MB，未写出任何
+TD/Berry 样本，也没有正常退出码或计时文件。运行结束后检查到 WSL 约 22 GiB
+可用内存且无残留目标进程；由于没有可用的内核 OOM 记录，只将其标为本机资源压力/
+外部终止证据，不判为 Berry 实现错误或 HSE 精度结果。当前 HSE compare 仍保持
+未闭合，后续不得在相同内存上限下盲目重跑。
+
 ## 6. 当前决策
 
 当前决策是：**保留当前二阶实现为 opt-in；factor 8 的成套高-$k$ 重建已经通过
