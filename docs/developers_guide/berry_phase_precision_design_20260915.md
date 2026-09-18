@@ -339,6 +339,37 @@ $3.78\times10^{-10}$ C/m$^2$，而积分电流与 $\Delta P_y$ 的相关系数�
 匹配输入的 SHA-256 均为
 `6a50998d8bcb6d63a82092da36d2c204365d68a46fc694e930e89142c8903de0`。
 
+在同一稳定场和同一波函数链路上开启
+`ABACUS_BERRY_LINK_ORDER_COMPARE=1` 与
+`ABACUS_BERRY_DETERMINANT_ORDER_COMPARE=1`，先做 10 个电子步的固定波函数
+校准。$2\,\mathrm{MPI}\times2\,\mathrm{OMP}$ 下，factor 1 和 factor 8 各有
+3300 条 link/determinant 比较，全部 `status=PASS`、`first_order_info=0`，
+最大非有限计数为 0；包裹 determinant 相位差的最大绝对值分别为
+$3.79167041\times10^{-3}$ 和 $3.79164862\times10^{-3}$ rad，RMS 分别为
+$1.32227362\times10^{-3}$ 和 $1.32229254\times10^{-3}$ rad。两种 factor
+逐条相减的相位差统计最大仅 $3.51\times10^{-7}$ rad，说明在这个 MoS$_2$
+输入上 factor 1 到 factor 8 不是相位差的主导来源。相同 10 步比较改用
+$1\,\mathrm{MPI}\times4\,\mathrm{OMP}$ 时，两种 factor 仍各有 3300 条
+`PASS` 记录并得到相同的相位差量级；该 0.11 fs 窗口太短，不能用于 $P/J$
+积分门。
+
+随后提交 `tools/berry_phase_diagnostics/precision_gates.json`，预先声明短窗
+工程门：固定波函数比较要求所有记录 `PASS`、无非有限/LU 失败，且最大包裹
+determinant 相位差不超过 $5\times10^{-3}$ rad；$P/J$ 门要求场强至少
+$10^4$ V/m、积分电流与 $\Delta P$ 的相关系数不低于 0.995，归一化积分残差
+不高于 0.05。这个阈值只用于后续匹配短窗诊断，不是生产物理收敛阈值。
+在提交阈值后的匹配 factor 8、$2\,\mathrm{MPI}\times2\,\mathrm{OMP}$、
+1.09 fs 运行中，32700 条比较全部 `PASS`，最大相位差为
+$3.79164999\times10^{-3}$ rad；积分 $J\leftrightarrow\Delta P$ 相关系数为
+0.998857857，归一化残差为 0.0455065，gate 返回 `PASS`。运行墙钟为 178.25 s、
+峰值 RSS 为 3.10 GB；比较开关只用于诊断，不能把这次墙钟当生产性能。结果目录为
+`/tmp/berry-mos2-k045-1e4-gate-2mpi2omp-20260918`，二进制 SHA-256 为
+`1e3ed5739daa806b61d2bcc9275195a6f0f42624658b5edcff126c8513cd97b8`，
+`INPUT` SHA-256 为
+`62ddd303e4a3b543a7e7a87d564f7af8c713bbf869e70d9a088bf511aa69d609`。
+这关闭了“目标稳定场短窗的固定波函数/积分 $P/J$ 工程门”，仍不替代独立指数
+参考、k 点/时间步收敛和生产 HSE 精度验收。
+
 为让短窗内的 $P/J$ 一致性具有可分辨信号，又在同一 MoS$_2$、同一
 $10\times10\times1$ k 网格和 $2\,\mathrm{MPI}\times2\,\mathrm{OMP}$ 资源上做了
 放大场诊断：$k=0.45\,\mathrm{fs}^{-1}$、$t_0=4.8558316$ fs、
@@ -448,7 +479,8 @@ $2\,\mathrm{MPI}\times1\,\mathrm{OMP}$ 分别运行两阶。两边均得到 21 �
 当前决策是：**保留当前二阶实现为 opt-in；factor 8 的成套高-$k$ 重建已经通过
 Pb 代表性 AO、Si 的 s/p/d 与交叉通道独立 $Q_{ij}$ 局部门、静态 determinant、
 HSE/sHG 20 子步有限性 smoke，以及 MoS$_2$ 稳定 $k$ 的两个信号尺度短窗
-$P/J$ 数值诊断。** 长时窗口暂不作为当前阶段的必需测试。Gaussian fixture、
+$P/J$ 数值诊断，并通过了预声明的稳定场短窗固定波函数/积分 $P/J$ 工程门。**
+长时窗口暂不作为当前阶段的必需测试。Gaussian fixture、
 helper 单测、AO/link/reference、固定波函数机械比较以及 HSE+sHG smoke 证明了
 候选路径的数学缩放、局部矩积分、编译链接和短程运行闭合；完整 link 的物理
 容差、factor 8 的生产资源边界和生产默认切换仍未通过。下一步应在不启动长窗的
