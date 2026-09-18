@@ -324,6 +324,12 @@ determinant 的分布式重建和相位归约，不能替代独立指数 link �
 `2812c36dd083517fe7c41b5c176a1e913a2929d7377a7c6a46e9f0d6dcb4ed4b`，结果目录
 为 `/tmp/berry-mos2-detref-20260919`。
 
+同一独立参考随后在 factor-8 上复跑，3300 条记录仍全部 `PASS`，最大相位差
+为 $5.33\times10^{-15}$ rad，最大 log|det| 差为 $2.22\times10^{-16}$；
+墙钟 51.59 s、峰值 RSS 2.96 GiB。它证明高-$k$ moment 路径进入占据子空间后，
+determinant 的分布式归约仍与独立消元一致，但额外的参考 all-reduce 成本和
+factor-8 的内存成本都只属于诊断/精度实验，不能作为生产性能或默认设置依据。
+
 在同一静态输入上打开 `ABACUS_BERRY_MOMENT_KMESH_FACTOR=8` 后，384 条
 determinant 比较仍全部 `first_order_info=0/status=PASS`，无非有限值，最终能量
 与 factor 1 完全一致；三方向首个非平凡 $P_z$ 只改变
