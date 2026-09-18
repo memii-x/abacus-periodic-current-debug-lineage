@@ -483,6 +483,11 @@ TD/Berry 样本，也没有正常退出码或计时文件。运行结束后检�
 外部终止证据，不判为 Berry 实现错误或 HSE 精度结果。当前 HSE compare 仍保持
 未闭合，后续不得在相同内存上限下盲目重跑。
 
+随后对三个 compare 入口 `compare_cached_prepare`、`compare_link_orders` 和
+`compare_determinant_orders` 做了源码审查：临时矩阵均为单个 link 调用内的局部
+`std::vector`，没有按 TD 步或样本累积的容器；因此本次内存峰值没有证据指向
+compare 诊断的内存泄漏，而与日志所示的 Berry 初始化前 LibRI 辅助基组分配相符。
+
 ## 6. 当前决策
 
 当前决策是：**保留当前二阶实现为 opt-in；factor 8 的成套高-$k$ 重建已经通过
