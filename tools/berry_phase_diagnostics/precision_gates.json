@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "status": "predeclared-short-window-engineering-gate",
+  "scope": "fixed-wavefunction and short-TD diagnostics only",
+  "scientific_convergence_claim": false,
+  "default_policy": "keep_legacy_order1",
+  "fixed_wavefunction": {
+    "required_status": "PASS",
+    "minimum_records": 1,
+    "max_nonfinite_records": 0,
+    "max_first_order_info": 0,
+    "max_abs_determinant_phase_delta_rad": 0.005,
+    "note": "Apply only to a future matched run after this file is committed; calibration runs are evidence, not a retroactive pass."
+  },
+  "short_td_pj": {
+    "minimum_field_V_per_m": 10000.0,
+    "minimum_integrated_current_polarization_corr": 0.995,
+    "maximum_integrated_rms_residual_over_peak_delta_P": 0.05,
+    "note": "Use integrated current versus delta-P for short windows; direct dP/dt is excluded because low-signal endpoint noise dominates."
+  }
+}

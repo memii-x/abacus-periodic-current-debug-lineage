@@ -178,6 +178,25 @@ repeatability receipt must contain `baseline_vs_baseline.verdict=PASS` and
 `instrumented_vs_instrumented.verdict=PASS`; a bare `{"verdict":"PASS"}` is
 intentionally insufficient.
 
+### Short-window precision gate
+
+`precision_gates.json` contains the predeclared engineering markers for the
+next fixed-wavefunction and short-TD checks. It requires finite/pass LU and
+determinant diagnostics, bounds the wrapped determinant phase difference, and
+checks the integrated-current versus $\Delta P$ relation above the declared
+signal floor. Evaluate an analysis-produced metrics JSON with:
+
+```powershell
+python tools/berry_phase_diagnostics/evaluate_precision_gates.py `
+  --metrics <short-window-metrics.json>
+```
+
+This checker reports a diagnostic `PASS` or `FAIL`; it does not promote the
+second-order path to the default and does not represent k-point, timestep,
+HSE, or long-window scientific convergence. The gate specification is included
+in `source_identity.py` so a run identity binds the thresholds used to
+interpret its output.
+
 `run_64core_smoke.sbatch` is retained as historical evidence only; it uses the
 wrong `dt0050` case, `ENABLE_LIBRI=ON`, and `abacus_std_para`. The reviewed
 `run_64core_dt0100_pair.sbatch` is the reusable 32 MPI x 2 OMP / 64-core asset:

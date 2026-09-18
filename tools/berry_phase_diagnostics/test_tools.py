@@ -28,6 +28,40 @@ def run_tool(name: str, *arguments: str) -> subprocess.CompletedProcess[str]:
 
 
 class BerryDiagnosticToolsTest(unittest.TestCase):
+    def test_precision_gate_accepts_and_rejects_declared_metrics(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            metrics = root / "metrics.json"
+            metrics.write_text(
+                json.dumps(
+                    {
+                        "fixed_wavefunction": {
+                            "record_count": 3300,
+                            "status_counts": {"PASS": 3300},
+                            "max_nonfinite_records": 0,
+                            "max_first_order_info": 0,
+                            "max_abs_determinant_phase_delta_rad": 3.8e-3,
+                        },
+                        "short_td_pj": {
+                            "field_V_per_m": 1.0e4,
+                            "integrated_current_polarization_corr": 0.998,
+                            "integrated_rms_residual_over_peak_delta_P": 0.04,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            command = run_tool("evaluate_precision_gates.py", "--metrics", str(metrics))
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            self.assertIn("precision_gate=PASS", command.stdout)
+
+            failed = json.loads(metrics.read_text(encoding="utf-8"))
+            failed["fixed_wavefunction"]["max_abs_determinant_phase_delta_rad"] = 6.0e-3
+            metrics.write_text(json.dumps(failed), encoding="utf-8")
+            command = run_tool("evaluate_precision_gates.py", "--metrics", str(metrics))
+            self.assertNotEqual(command.returncode, 0)
+            self.assertIn("precision_gate=FAIL", command.stdout)
+
     def test_ao_moment_reference_parser_and_direct_fixture(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -441,10 +475,18 @@ class BerryDiagnosticToolsTest(unittest.TestCase):
             self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
             identity_data = json.loads(identity.read_text(encoding="utf-8"))
             inventory = {entry["path"] for entry in identity_data["changed_file_inventory"]}
-            self.assertIn("source/source_io/module_unk/berryphase_lcao_determinant.cpp", inventory)
-            self.assertIn("source/source_io/test/berry_lcao_determinant_test.cpp", inventory)
+            source_paths = {
+                "source/source_io/module_unk/berryphase_lcao_determinant.cpp",
+                "source/source_io/test/berry_lcao_determinant_test.cpp",
+            }
+            # A clean committed tree has no source patch to inventory. When a
+            # source path is dirty, both members of this diagnostic patch must
+            # remain visible in the identity manifest.
+            if inventory & source_paths:
+                self.assertTrue(source_paths.issubset(inventory))
             self.assertIn("tools/berry_phase_diagnostics/regression_tolerances.json", inventory)
             self.assertIn("tools/berry_phase_diagnostics/current_tot_contract.json", inventory)
+            self.assertIn("tools/berry_phase_diagnostics/precision_gates.json", inventory)
             self.assertTrue(identity_data["tracked_patch_sha256"])
             self.assertTrue(identity_data["identity_sha256"])
 

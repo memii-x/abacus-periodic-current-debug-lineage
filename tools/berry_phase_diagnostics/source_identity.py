@@ -23,6 +23,7 @@ from pathlib import Path
 IDENTITY_CONTROL_FILES = (
     "tools/berry_phase_diagnostics/regression_tolerances.json",
     "tools/berry_phase_diagnostics/current_tot_contract.json",
+    "tools/berry_phase_diagnostics/precision_gates.json",
 )
 
 
