@@ -388,8 +388,9 @@ factor 1/8 都正常退出、两份最终能量相同，三方向输出的 C/m$^
 ### P4：HSE/sHG 和长时窗口
 
 先完成 PBE/sHG 的矩阵和 $P/J$ 门，再在最近 HSE 分支身份核对后复用同一套
-fixture。HSE、LibRI、远端节点和长时性能在本机小体系结果之后单独排队；没有
-匹配构建和重复性证据时保持 UNDETERMINED。
+fixture。当前带 LibRI/LibXC 的 DZP 构建已经通过 1 个 TD 步的 HSE/sHG+Berry
+功能冒烟；TZDP 资源边界、HSE 物理精度、远端节点和生产性能仍保持
+UNDETERMINED。长时窗口按当前阶段决策暂不安排。
 
 作为本机边界 smoke，将同一 HSE/sHG 输入的 `estep_per_md` 从 5 扩到 20，仍用
 $2\,\mathrm{MPI}\times1\,\mathrm{OMP}$ 分别运行两阶。两边均得到 21 个有限观测
