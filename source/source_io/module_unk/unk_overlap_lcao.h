@@ -41,6 +41,9 @@ class unkOverlap_lcao
     Numerical_Orbital_Lm orb_r2_scalar;
     Numerical_Orbital_Lm orb_r2_tensor;
     std::vector<double> orb_r2_radial_;
+    Numerical_Orbital_Lm orb_r3_vector;
+    Numerical_Orbital_Lm orb_r3_tensor;
+    std::vector<double> orb_r3_radial_;
     // Optional matched high-k copies used by the opt-in second-order link
     // tables (S/T/Q) so every Taylor coefficient shares one radial k-mesh.
     std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> moment_orbitals_;
@@ -49,7 +52,9 @@ class unkOverlap_lcao
     std::vector<std::vector<std::vector<double>>> psi_psi;
     std::vector<std::vector<std::vector<ModuleBase::Vector3<double>>>> psi_r_psi;
     using SecondPositionMoment = berryphase_lcao::SecondPositionMoment;
+    using ThirdPositionMoment = berryphase_lcao::ThirdPositionMoment;
     std::vector<std::vector<std::vector<SecondPositionMoment>>> psi_rr_psi;
+    std::vector<std::vector<std::vector<ThirdPositionMoment>>> psi_rrr_psi;
 
     int kpoints_number=0;
 
@@ -78,6 +83,16 @@ class unkOverlap_lcao
         size_t,
         std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, Center2_Orb::Orb21>>>>>>
         center2_orb21_r2_tensor;
+
+    std::map<
+        size_t,
+        std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, Center2_Orb::Orb21>>>>>>
+        center2_orb21_r3_vector;
+
+    std::map<
+        size_t,
+        std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, Center2_Orb::Orb21>>>>>>
+        center2_orb21_r3_tensor;
 
     unkOverlap_lcao();
     ~unkOverlap_lcao();
@@ -136,6 +151,7 @@ class unkOverlap_lcao
         const std::vector<double>* overlaps = nullptr;
         const std::vector<ModuleBase::Vector3<double>>* position_overlaps = nullptr;
         const std::vector<SecondPositionMoment>* second_position_overlaps = nullptr;
+        const std::vector<ThirdPositionMoment>* third_position_overlaps = nullptr;
         std::size_t phase_offset = 0;
     };
 

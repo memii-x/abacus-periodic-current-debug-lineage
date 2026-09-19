@@ -145,6 +145,27 @@ expected cubic residual of a second-order link. The next precision change must
 therefore target a third-order or direct-exponential link, rather than only
 raising the cached-Q mesh factor.
 
+The diagnostics build also accepts the explicit exploratory control
+`ABACUS_BERRY_LINK_ORDER=3`. It constructs matched `r^3 Y_1m` and `r^3 Y_3m`
+channels, converts the ten real-harmonic channels to Cartesian third moments,
+and adds `+i(q.r)^3/6` to the link expansion. The default remains order 1 and
+order 2 is unchanged. On the same one-step MoS2 PBE input (2 MPI x 2 OMP,
+factor 1, direction 1), the first-link direct-reference results were:
+
+| k mesh | order 2 phase | order 3 phase | order 2 matrix max | order 3 matrix max |
+| --- | ---: | ---: | ---: | ---: |
+| 8x8x1 | `-1.308e-3` | `-1.998e-4` | `5.697e-2` | `1.434e-2` |
+| 10x10x1 | `-6.505e-4` | `-1.288e-4` | `3.212e-2` | `1.450e-2` |
+| 12x12x1 | `-3.841e-4` | `-1.006e-4` | `1.957e-2` | `1.459e-2` |
+
+These are exploratory link-level improvements, not a production tolerance gate;
+the remaining error includes finite radial/moment-table and direct-quadrature
+effects. With `ABACUS_BERRY_PREPARE_COMPARE=1`, the order-3 cached and legacy
+prepare paths covered 80 links with `global_mismatches=0` and
+`global_nonfinite=0`. The extra third-moment tables increase initialization
+cost and memory, so order 3 remains opt-in and HSE/long-window production
+validation is still open.
+
 The committed `independent_determinant_reference` section in
 `precision_gates.json` declares the $10^{-10}$ phase and log-magnitude markers.
 Run `evaluate_determinant_reference.py --log <running_md.log>` to parse the
