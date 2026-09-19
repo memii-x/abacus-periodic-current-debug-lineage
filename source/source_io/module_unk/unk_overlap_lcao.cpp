@@ -1809,13 +1809,19 @@ void unkOverlap_lcao::compare_exact_determinant_reference(
                                     && std::isfinite(log_abs_delta);
     if (GlobalV::MY_RANK == 0)
     {
-        GlobalV::ofs_running << " BERRY_EXACT_LINK_REFERENCE ik_L=" << ik_L << " ik_R=" << ik_R
+        auto& log = GlobalV::ofs_running;
+        const std::ios::fmtflags old_flags = log.flags();
+        const std::streamsize old_precision = log.precision();
+        log << std::scientific << std::setprecision(17);
+        log << " BERRY_EXACT_LINK_REFERENCE ik_L=" << ik_L << " ik_R=" << ik_R
                              << " exact_info=" << exact_info << " exact_phase=" << exact_phase.phase
                              << " production_phase=" << production_phase.phase << " delta_phase=" << phase_delta
                              << " delta_log_abs=" << log_abs_delta << " matrix_max_abs_delta="
                              << global_max_matrix_difference << " exact_matrix_norm=" << std::sqrt(global_exact_matrix_norm)
                              << " production_matrix_norm=" << std::sqrt(global_production_matrix_norm)
                              << " status=" << (reference_available ? "AVAILABLE" : "FAIL") << std::endl;
+        log.flags(old_flags);
+        log.precision(old_precision);
     }
 #else
     (void)ucell;

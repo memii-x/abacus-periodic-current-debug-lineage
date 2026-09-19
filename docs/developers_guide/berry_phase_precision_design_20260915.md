@@ -216,6 +216,15 @@ $-6.506\times10^{-4}$ rad、$3.213\times10^{-2}$。这确认了完整占据子�
 Berry 行列式相位误差下降；因此多方向、多 link、field-endpoint 和明确相位
 容差仍是开放的 P1/P2 验收项，生产默认继续保持 legacy 一阶。
 
+随后在相同 MoS$_2$ 输入上对三个 Berry 方向各抽取 3 条 link（factor 1、二阶
+link、2 MPI×2 OMP）得到：方向 1 的最大 $|\Delta\theta|$ 为
+$6.505\times10^{-4}$ rad、最大矩阵差 $3.212\times10^{-2}$；方向 2 为
+$3.036\times10^{-4}$ rad、$3.683\times10^{-2}$；方向 3（$\Delta k=0$ 的
+单层 z 闭合 link）为 $1.386\times10^{-4}$ rad、$1.603\times10^{-2}$。
+三组的最大 $|\Delta\log|$ 分别约为 $1.42\times10^{-3}$、
+$1.22\times10^{-3}$、$1.08\times10^{-3}$。这说明误差在方向和 link 间有
+系统变化，不能用单条 link 的相位差作为全局精度门。
+
 用同一 p/p、$R=0$ 探针改变 `lcao_ecut`（它决定 Orb21 的 radial $k$-mesh）得到
 了单调的数值趋势：
 

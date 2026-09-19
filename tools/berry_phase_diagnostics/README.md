@@ -136,7 +136,9 @@ check, factor 1/order 1 gave a phase difference of `4.31e-4` rad and factor
 1/order 2 gave `-6.51e-4` rad, while the matrix maximum difference fell from
 `1.74e-1` to `3.21e-2`. This wires the direct reference through the actual
 occupied subspace, but the phase-error tolerance and multi-link convergence
-gate remain open.
+gate remain open. A three-link sample in each direction gave maximum absolute
+phase differences of about `6.51e-4`, `3.04e-4`, and `1.39e-4` rad for directions
+1, 2, and 3; this directional spread is why no global tolerance is declared yet.
 
 The committed `independent_determinant_reference` section in
 `precision_gates.json` declares the $10^{-10}$ phase and log-magnitude markers.
