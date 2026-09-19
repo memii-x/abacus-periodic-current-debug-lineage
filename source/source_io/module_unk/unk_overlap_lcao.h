@@ -204,6 +204,23 @@ class unkOverlap_lcao
     bool link_order_compare_requested() const;
     bool determinant_order_compare_requested() const;
     bool determinant_reference_requested() const;
+    bool exact_link_reference_requested() const;
+    int exact_link_reference_limit() const;
+    bool build_exact_link_matrix(const UnitCell& ucell,
+                                 const int ik_R,
+                                 const ModuleBase::Vector3<double> dk,
+                                 std::vector<std::complex<double>>& exact_midmatrix,
+                                 const Parallel_Orbitals& pv,
+                                 const K_Vectors& kv) const;
+    void compare_exact_determinant_reference(const UnitCell& ucell,
+                                             const int ik_L,
+                                             const int ik_R,
+                                             const ModuleBase::Vector3<double> dk,
+                                             const int occ_bands,
+                                             const Parallel_Orbitals& para_orb,
+                                             const psi::Psi<std::complex<double>>* psi_in,
+                                             const K_Vectors& kv,
+                                             const berryphase_lcao::DeterminantPhase& production_phase);
     bool compare_cached_prepare(const UnitCell& ucell,
                                 const int ik_R,
                                 const ModuleBase::Vector3<double>& dk,
@@ -274,6 +291,11 @@ class unkOverlap_lcao
     int link_order_ = 1;
     int moment_kmesh_factor_ = 1;
     int moment_kmesh_ = 0;
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    const Grid_Driver* grid_driver_ = nullptr;
+    const LCAO_Orbitals* orbital_basis_ = nullptr;
+    int exact_link_reference_count_ = 0;
+#endif
 };
 
 #endif

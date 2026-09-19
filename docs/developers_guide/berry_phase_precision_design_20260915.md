@@ -196,6 +196,24 @@ $|\Delta Q|=6.949\times10^{-4}$。这排除了简单角向采样不足，但还�
 归因于某一处代码；当前判断是应先拆分现有 Orb21 的有限 $k$-mesh/径向积分误差
 与 $r^2$ 辅助通道误差。因而全角动量 P1 门保持开放，不能据此切换生产默认。
 
+随后补上了一个只在 `ENABLE_BERRY_DIAGNOSTICS=ON` 且显式设置
+`ABACUS_BERRY_EXACT_LINK_REFERENCE=1` 时启用的实际占据子空间诊断。它调用现有
+`FR_overlap` 的 Lebedev/Gauss 实空间积分器，直接构造
+$\langle\phi_{\mu0}|e^{-iq\cdot r}|\phi_{\nu R}\rangle$，再复用当前分布式
+占据系数 GEMM/LU 和行列式相位归约；`ABACUS_BERRY_EXACT_LINK_REFERENCE_LIMIT`
+限制最多检查 16 条 link，默认 1。该路径固定使用 400 个径向点和 302 阶
+Lebedev 网格，只用于小体系诊断，正常生产路径完全不调用。`status=AVAILABLE`
+只表示独立行列式和生产行列式均为有限值，不是精度通过。
+
+在单层 MoS$_2$、$10\times10\times1$、2 MPI×2 OMP 的短测试中，factor 1 的
+一阶 link 给出行列式相位差 $4.314\times10^{-4}$ rad、矩阵最大差
+$1.745\times10^{-1}$；同一输入的二阶 link 为
+$-6.505\times10^{-4}$ rad、$3.212\times10^{-2}$。factor 8 的二阶结果为
+$-6.506\times10^{-4}$ rad、$3.213\times10^{-2}$。这确认了完整占据子空间
+参考链路和实空间指数矩阵元已经接通，也显示矩阵误差下降并不自动等价于
+Berry 行列式相位误差下降；因此多方向、多 link、field-endpoint 和明确相位
+容差仍是开放的 P1/P2 验收项，生产默认继续保持 legacy 一阶。
+
 用同一 p/p、$R=0$ 探针改变 `lcao_ecut`（它决定 Orb21 的 radial $k$-mesh）得到
 了单调的数值趋势：
 

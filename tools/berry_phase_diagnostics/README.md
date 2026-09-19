@@ -119,6 +119,22 @@ $4.2\times10^{-16}$, respectively. This validates the occupied-subspace
 determinant reduction independently of ScaLAPACK, but it is not an independent
 exponential link integral or a production convergence certificate.
 
+For a diagnostics-only occupied-subspace comparison against a direct real-space
+exponential link, set `ABACUS_BERRY_EXACT_LINK_REFERENCE=1` in a build with
+`ENABLE_BERRY_DIAGNOSTICS=ON`. The path reuses the existing Lebedev/Gauss
+`FR_overlap` integrator to form the direct exponential AO link, then applies
+the same distributed occupied-coefficient GEMM/LU and reports
+`BERRY_EXACT_LINK_REFERENCE`. `ABACUS_BERRY_EXACT_LINK_REFERENCE_LIMIT=N`
+limits the number of links (default `1`, maximum `16`). The fixed quadrature is
+`400` radial points and Lebedev degree `302`; this explicit reference path is
+never entered by a normal production build. `status=AVAILABLE` means both
+determinants are finite; it is not a tolerance pass. In a short MoS2 PBE link
+check, factor 1/order 1 gave a phase difference of `4.31e-4` rad and factor
+1/order 2 gave `-6.51e-4` rad, while the matrix maximum difference fell from
+`1.74e-1` to `3.21e-2`. This wires the direct reference through the actual
+occupied subspace, but the phase-error tolerance and multi-link convergence
+gate remain open.
+
 The committed `independent_determinant_reference` section in
 `precision_gates.json` declares the $10^{-10}$ phase and log-magnitude markers.
 Run `evaluate_determinant_reference.py --log <running_md.log>` to parse the

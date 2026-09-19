@@ -13,6 +13,7 @@
 #include <sstream>
 #ifdef ABACUS_BERRY_DIAGNOSTICS
 #include "berryphase_diagnostics.h"
+#include "source_io/module_wannier/fR_overlap.h"
 #endif
 #include "berryphase_lcao_determinant.h"
 
@@ -195,6 +196,9 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
                            const int nkstot, 
                            const LCAO_Orbitals& orb)
 {
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    this->orbital_basis_ = &orb;
+#endif
     const char* link_order_env = std::getenv("ABACUS_BERRY_LINK_ORDER");
     this->link_order_ = (link_order_env != nullptr && link_order_env[0] == '2' && link_order_env[1] == '\0') ? 2 : 1;
     this->moment_kmesh_factor_ = 1;
@@ -217,6 +221,14 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
         }
     }
     GlobalV::ofs_running << " BERRY_LINK_ORDER active=" << this->link_order_ << std::endl;
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    if (this->exact_link_reference_requested() && GlobalV::MY_RANK == 0)
+    {
+        GlobalV::ofs_running << " BERRY_EXACT_LINK_REFERENCE active=1 limit="
+                             << this->exact_link_reference_limit() << " radial_grid=400 lebedev_degree=302"
+                             << std::endl;
+    }
+#endif
     const int ntype = orb.get_ntype();
     int lmax_orb = -1;
     for (int it = 0; it < ntype; it++)
@@ -535,6 +547,9 @@ int unkOverlap_lcao::iw2im(const UnitCell& ucell, int iw)
 // search for the nearest neighbor atoms
 void unkOverlap_lcao::cal_R_number(const UnitCell& ucell, const Grid_Driver& gd)
 {
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    this->grid_driver_ = &gd;
+#endif
     // The number of overlaps between atomic orbitals 1 and atomic orbitals 2,
     // or the number of R, is empty when there is no overlap
     this->invalidate_overlap_cache();
@@ -1173,6 +1188,109 @@ bool unkOverlap_lcao::determinant_reference_requested() const
     return requested;
 }
 
+bool unkOverlap_lcao::exact_link_reference_requested() const
+{
+    static const bool requested = []() {
+        const char* value = std::getenv("ABACUS_BERRY_EXACT_LINK_REFERENCE");
+        return value != nullptr && (value[0] == '1' || value[0] == 'y' || value[0] == 'Y');
+    }();
+    return requested;
+}
+
+int unkOverlap_lcao::exact_link_reference_limit() const
+{
+    static const int limit = []() {
+        const char* value = std::getenv("ABACUS_BERRY_EXACT_LINK_REFERENCE_LIMIT");
+        if (value == nullptr || value[0] == '\0')
+        {
+            return 1;
+        }
+        const int requested = std::atoi(value);
+        return requested > 0 ? std::min(requested, 16) : 1;
+    }();
+    return limit;
+}
+
+bool unkOverlap_lcao::build_exact_link_matrix(const UnitCell& ucell,
+                                              const int ik_R,
+                                              const ModuleBase::Vector3<double> dk,
+                                              std::vector<std::complex<double>>& exact_midmatrix,
+                                              const Parallel_Orbitals& pv,
+                                              const K_Vectors& kv) const
+{
+    exact_midmatrix.assign(pv.nloc > 0 ? static_cast<std::size_t>(pv.nloc) : 0,
+                           std::complex<double>(0.0, 0.0));
+    if (pv.nloc <= 0 || this->grid_driver_ == nullptr || this->orbital_basis_ == nullptr)
+    {
+        return false;
+    }
+
+    const ModuleBase::Vector3<double> q = dk * ucell.tpiba;
+    const auto exact_operator = [q](const ModuleBase::Vector3<double>& position) {
+        return std::exp(std::complex<double>(0.0, -(q * position)));
+    };
+    // This path is diagnostics-only.  It reuses ABACUS's independent
+    // real-space Lebedev/Gauss integrator, rather than the production
+    // Fourier two-centre tables, and is intentionally bounded to a few links.
+    FR_overlap<std::complex<double>> exact_overlap;
+    exact_overlap.set_parameters(exact_operator,
+                                 &ucell,
+                                 this->orbital_basis_,
+                                 this->grid_driver_,
+                                 &pv,
+                                 400,
+                                 302);
+    exact_overlap.calculate_FR();
+    const hamilt::HContainer<std::complex<double>>* exact_container = exact_overlap.get_FR_pointer();
+    if (exact_container == nullptr)
+    {
+        return false;
+    }
+
+    for (int atom_pair_index = 0; atom_pair_index < exact_container->size_atom_pairs(); ++atom_pair_index)
+    {
+        const hamilt::AtomPair<std::complex<double>>& atom_pair = exact_container->get_atom_pair(atom_pair_index);
+        const int atom_i = atom_pair.get_atom_i();
+        const int atom_j = atom_pair.get_atom_j();
+        const std::vector<int> row_indexes = pv.get_indexes_row(atom_i);
+        const std::vector<int> col_indexes = pv.get_indexes_col(atom_j);
+        const int npol = std::max(1, ucell.get_npol());
+        const int row_count = static_cast<int>(row_indexes.size()) / npol;
+        const int col_count = static_cast<int>(col_indexes.size()) / npol;
+        for (int iR = 0; iR < atom_pair.get_R_size(); ++iR)
+        {
+            const ModuleBase::Vector3<int> R_index = atom_pair.get_R_index(iR);
+            const ModuleBase::Vector3<double> R_car = static_cast<double>(R_index.x) * ucell.a1
+                                                       + static_cast<double>(R_index.y) * ucell.a2
+                                                       + static_cast<double>(R_index.z) * ucell.a3;
+            const double field_phase = TD_info::cart_At_end * R_car * ucell.lat0;
+            const double k_phase = (kv.kvec_c[ik_R] * R_car) * ModuleBase::TWO_PI + field_phase;
+            const std::complex<double> phase(std::cos(k_phase), std::sin(k_phase));
+            const hamilt::BaseMatrix<std::complex<double>>& matrix = atom_pair.get_HR_values(iR);
+            for (int irow = 0; irow < row_count; ++irow)
+            {
+                for (int icol = 0; icol < col_count; ++icol)
+                {
+                    const std::complex<double> value = matrix.get_value(irow, icol) * phase;
+                    for (int ipol = 0; ipol < npol; ++ipol)
+                    {
+                        const int global_row = ucell.get_iat2iwt()[atom_i] + row_indexes[npol * irow + ipol];
+                        const int global_column = ucell.get_iat2iwt()[atom_j] + col_indexes[npol * icol + ipol];
+                        const int local_row = pv.global2local_row(global_row);
+                        const int local_column = pv.global2local_col(global_column);
+                        if (local_row >= 0 && local_column >= 0)
+                        {
+                            exact_midmatrix[static_cast<std::size_t>(local_column) * pv.nrow
+                                           + static_cast<std::size_t>(local_row)] += value;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
 bool unkOverlap_lcao::compare_cached_prepare(const UnitCell& ucell,
                                              const int ik_R,
                                              const ModuleBase::Vector3<double>& dk,
@@ -1514,6 +1632,160 @@ void unkOverlap_lcao::compare_determinant_reference(
                              << " status=" << (pass ? "PASS" : "FAIL") << std::endl;
     }
 }
+
+void unkOverlap_lcao::compare_exact_determinant_reference(
+    const UnitCell& ucell,
+    const int ik_L,
+    const int ik_R,
+    const ModuleBase::Vector3<double> dk,
+    const int occ_bands,
+    const Parallel_Orbitals& para_orb,
+    const psi::Psi<std::complex<double>>* psi_in,
+    const K_Vectors& kv,
+    const berryphase_lcao::DeterminantPhase& production_phase)
+{
+#ifdef __MPI
+    std::vector<std::complex<double>> exact_midmatrix;
+    const bool matrix_defined = this->build_exact_link_matrix(ucell, ik_R, dk, exact_midmatrix, para_orb, kv);
+    if (!matrix_defined)
+    {
+        if (GlobalV::MY_RANK == 0)
+        {
+            GlobalV::ofs_running << " BERRY_EXACT_LINK_REFERENCE ik_L=" << ik_L << " ik_R=" << ik_R
+                                 << " status=FAIL reason=exact_matrix_unavailable" << std::endl;
+        }
+        return;
+    }
+
+    double local_max_matrix_difference = 0.0;
+    double local_exact_matrix_norm = 0.0;
+    double local_production_matrix_norm = 0.0;
+    for (std::size_t index = 0; index < exact_midmatrix.size(); ++index)
+    {
+        local_max_matrix_difference = std::max(local_max_matrix_difference,
+                                               std::abs(exact_midmatrix[index] - workspace_.midmatrix[index]));
+        local_exact_matrix_norm += std::norm(exact_midmatrix[index]);
+        local_production_matrix_norm += std::norm(workspace_.midmatrix[index]);
+    }
+    double global_max_matrix_difference = local_max_matrix_difference;
+    double global_exact_matrix_norm = local_exact_matrix_norm;
+    double global_production_matrix_norm = local_production_matrix_norm;
+    MPI_Allreduce(&local_max_matrix_difference,
+                  &global_max_matrix_difference,
+                  1,
+                  MPI_DOUBLE,
+                  MPI_MAX,
+                  DIAG_WORLD);
+    MPI_Allreduce(&local_exact_matrix_norm,
+                  &global_exact_matrix_norm,
+                  1,
+                  MPI_DOUBLE,
+                  MPI_SUM,
+                  DIAG_WORLD);
+    MPI_Allreduce(&local_production_matrix_norm,
+                  &global_production_matrix_norm,
+                  1,
+                  MPI_DOUBLE,
+                  MPI_SUM,
+                  DIAG_WORLD);
+
+    const std::size_t local_size = para_orb.nloc > 0 ? static_cast<std::size_t>(para_orb.nloc) : 0;
+    std::vector<std::complex<double>> exact_c(local_size, std::complex<double>(0.0, 0.0));
+    std::vector<std::complex<double>> exact_out(local_size, std::complex<double>(0.0, 0.0));
+    const long long pivot_length = static_cast<long long>(std::max(para_orb.nrow, 0))
+                                   + static_cast<long long>(std::max(para_orb.get_block_size(), 0));
+    const std::size_t pivot_size = static_cast<std::size_t>(std::max(1LL, pivot_length));
+    std::vector<int> exact_ipiv(pivot_size, 0);
+
+    const int one = 1;
+    const int nlocal = PARAM.globalv.nlocal;
+    const int occBands = occ_bands;
+    const std::complex<double> alpha = {1.0, 0.0};
+    const std::complex<double> beta = {0.0, 0.0};
+    ScalapackConnector::gemm('C',
+                             'N',
+                             occBands,
+                             nlocal,
+                             nlocal,
+                             alpha,
+                             &psi_in[0](ik_L, 0, 0),
+                             one,
+                             one,
+                             para_orb.desc,
+                             exact_midmatrix.data(),
+                             one,
+                             one,
+                             para_orb.desc,
+                             beta,
+                             exact_c.data(),
+                             one,
+                             one,
+                             para_orb.desc);
+    ScalapackConnector::gemm('N',
+                             'N',
+                             occBands,
+                             occBands,
+                             nlocal,
+                             alpha,
+                             exact_c.data(),
+                             one,
+                             one,
+                             para_orb.desc,
+                             &psi_in[0](ik_R, 0, 0),
+                             one,
+                             one,
+                             para_orb.desc,
+                             beta,
+                             exact_out.data(),
+                             one,
+                             one,
+                             para_orb.desc);
+
+    int exact_info = 0;
+    ScalapackConnector::getrf(
+        occBands, occBands, exact_out.data(), one, one, para_orb.desc, exact_ipiv.data(), &exact_info);
+    berryphase_lcao::DeterminantPhase local_phase = berryphase_lcao::determinant_phase_from_local_lu(
+        occBands, para_orb, exact_out.data(), exact_ipiv.data());
+    if (exact_info != 0)
+    {
+        const double invalid = std::numeric_limits<double>::quiet_NaN();
+        local_phase.phase = invalid;
+        local_phase.log_abs = invalid;
+    }
+    const berryphase_lcao::DeterminantPhase exact_phase = berryphase_lcao::reduce_determinant_phase(local_phase);
+    const bool exact_defined = berryphase_lcao::determinant_phase_is_defined(exact_phase);
+    const bool production_defined = berryphase_lcao::determinant_phase_is_defined(production_phase);
+    double phase_delta = std::numeric_limits<double>::quiet_NaN();
+    double log_abs_delta = std::numeric_limits<double>::quiet_NaN();
+    if (exact_defined && production_defined)
+    {
+        phase_delta = std::remainder(exact_phase.phase - production_phase.phase, ModuleBase::TWO_PI);
+        log_abs_delta = exact_phase.log_abs - production_phase.log_abs;
+    }
+    const bool reference_available = exact_defined && production_defined && std::isfinite(phase_delta)
+                                    && std::isfinite(log_abs_delta);
+    if (GlobalV::MY_RANK == 0)
+    {
+        GlobalV::ofs_running << " BERRY_EXACT_LINK_REFERENCE ik_L=" << ik_L << " ik_R=" << ik_R
+                             << " exact_info=" << exact_info << " exact_phase=" << exact_phase.phase
+                             << " production_phase=" << production_phase.phase << " delta_phase=" << phase_delta
+                             << " delta_log_abs=" << log_abs_delta << " matrix_max_abs_delta="
+                             << global_max_matrix_difference << " exact_matrix_norm=" << std::sqrt(global_exact_matrix_norm)
+                             << " production_matrix_norm=" << std::sqrt(global_production_matrix_norm)
+                             << " status=" << (reference_available ? "AVAILABLE" : "FAIL") << std::endl;
+    }
+#else
+    (void)ucell;
+    (void)ik_L;
+    (void)ik_R;
+    (void)dk;
+    (void)occ_bands;
+    (void)para_orb;
+    (void)psi_in;
+    (void)kv;
+    (void)production_phase;
+#endif
+}
 #endif
 
 void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
@@ -1782,6 +2054,13 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     if (this->determinant_reference_requested())
     {
         this->compare_determinant_reference(ik_L, ik_R, occ_bands, para_orb, reference_local_matrix, determinant_phase);
+    }
+    if (this->exact_link_reference_requested()
+        && this->exact_link_reference_count_ < this->exact_link_reference_limit())
+    {
+        ++this->exact_link_reference_count_;
+        this->compare_exact_determinant_reference(
+            ucell, ik_L, ik_R, dk, occ_bands, para_orb, psi_in, kv, determinant_phase);
     }
     if (diagnostics_ != nullptr)
     {
