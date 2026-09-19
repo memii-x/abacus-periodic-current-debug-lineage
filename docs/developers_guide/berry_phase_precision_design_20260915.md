@@ -225,6 +225,16 @@ $3.036\times10^{-4}$ rad、$3.683\times10^{-2}$；方向 3（$\Delta k=0$ 的
 $1.22\times10^{-3}$、$1.08\times10^{-3}$。这说明误差在方向和 link 间有
 系统变化，不能用单条 link 的相位差作为全局精度门。
 
+再把方向 1 的首条 link 改用 $8\times8\times1$ 和 $12\times12\times1$ 网格
+复测（factor 1、二阶、2 MPI×2 OMP）：$8\times8$ 的
+$|\Delta\theta|=1.308\times10^{-3}$ rad、矩阵差 $5.697\times10^{-2}$；
+$10\times10$ 为 $6.505\times10^{-4}$ rad、$3.212\times10^{-2}$；
+$12\times12$ 为 $3.841\times10^{-4}$ rad、$1.957\times10^{-2}$。
+相位误差随 link 间隔近似按三次幂下降，符合二阶 Taylor 截断的
+$O(q^3)$；这把当前 full-link 误差的主导来源指向有限阶截断，而不是
+factor 1/8 的局部 $Q$ 积分误差。要继续提高精度，应增加三阶矩或采用更高阶/直接
+指数 link，并重新评估生产成本。
+
 用同一 p/p、$R=0$ 探针改变 `lcao_ecut`（它决定 Orb21 的 radial $k$-mesh）得到
 了单调的数值趋势：
 

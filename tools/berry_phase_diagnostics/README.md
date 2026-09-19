@@ -139,6 +139,11 @@ occupied subspace, but the phase-error tolerance and multi-link convergence
 gate remain open. A three-link sample in each direction gave maximum absolute
 phase differences of about `6.51e-4`, `3.04e-4`, and `1.39e-4` rad for directions
 1, 2, and 3; this directional spread is why no global tolerance is declared yet.
+Changing the direction-1 mesh to 8x8, 10x10, and 12x12 gave phase differences
+`1.308e-3`, `6.505e-4`, and `3.841e-4` rad, respectively, consistent with the
+expected cubic residual of a second-order link. The next precision change must
+therefore target a third-order or direct-exponential link, rather than only
+raising the cached-Q mesh factor.
 
 The committed `independent_determinant_reference` section in
 `precision_gates.json` declares the $10^{-10}$ phase and log-magnitude markers.
