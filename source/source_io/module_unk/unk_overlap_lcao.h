@@ -87,6 +87,10 @@ class unkOverlap_lcao
     {
         diagnostics_ = diagnostics;
     }
+    void set_diagnostics_direction(const int direction)
+    {
+        diagnostics_direction_ = direction;
+    }
 #endif
 
     void init(const UnitCell& ucell, const int nkstot, const LCAO_Orbitals& orb);
@@ -206,6 +210,8 @@ class unkOverlap_lcao
     bool determinant_reference_requested() const;
     bool exact_link_reference_requested() const;
     int exact_link_reference_limit() const;
+    int exact_link_reference_direction() const;
+    bool exact_link_reference_matches_direction(const ModuleBase::Vector3<double>& dk) const;
     bool build_exact_link_matrix(const UnitCell& ucell,
                                  const int ik_R,
                                  const ModuleBase::Vector3<double> dk,
@@ -295,6 +301,7 @@ class unkOverlap_lcao
     const Grid_Driver* grid_driver_ = nullptr;
     const LCAO_Orbitals* orbital_basis_ = nullptr;
     int exact_link_reference_count_ = 0;
+    int diagnostics_direction_ = 0;
 #endif
 };
 

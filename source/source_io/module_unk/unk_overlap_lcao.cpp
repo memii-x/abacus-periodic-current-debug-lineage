@@ -225,7 +225,8 @@ void unkOverlap_lcao::init(const UnitCell& ucell,
     if (this->exact_link_reference_requested() && GlobalV::MY_RANK == 0)
     {
         GlobalV::ofs_running << " BERRY_EXACT_LINK_REFERENCE active=1 limit="
-                             << this->exact_link_reference_limit() << " radial_grid=400 lebedev_degree=302"
+                             << this->exact_link_reference_limit() << " direction="
+                             << this->exact_link_reference_direction() << " radial_grid=400 lebedev_degree=302"
                              << std::endl;
     }
 #endif
@@ -1211,6 +1212,48 @@ int unkOverlap_lcao::exact_link_reference_limit() const
     return limit;
 }
 
+int unkOverlap_lcao::exact_link_reference_direction() const
+{
+    static const int direction = []() {
+        const char* value = std::getenv("ABACUS_BERRY_EXACT_LINK_REFERENCE_DIRECTION");
+        if (value == nullptr || value[0] == '\0')
+        {
+            return 0;
+        }
+        const int requested = std::atoi(value);
+        return requested >= 1 && requested <= 3 ? requested : 0;
+    }();
+    return direction;
+}
+
+bool unkOverlap_lcao::exact_link_reference_matches_direction(const ModuleBase::Vector3<double>& dk) const
+{
+    const int requested_direction = this->exact_link_reference_direction();
+    if (requested_direction == 0)
+    {
+        return true;
+    }
+    if (this->diagnostics_direction_ >= 1 && this->diagnostics_direction_ <= 3)
+    {
+        return this->diagnostics_direction_ == requested_direction;
+    }
+    const double magnitude = std::abs(dk.x) + std::abs(dk.y) + std::abs(dk.z);
+    if (magnitude <= 1.0e-12)
+    {
+        return requested_direction == 3;
+    }
+    int dominant_direction = 1;
+    if (std::abs(dk.y) > std::abs(dk.x) && std::abs(dk.y) >= std::abs(dk.z))
+    {
+        dominant_direction = 2;
+    }
+    else if (std::abs(dk.z) > std::abs(dk.x) && std::abs(dk.z) > std::abs(dk.y))
+    {
+        dominant_direction = 3;
+    }
+    return dominant_direction == requested_direction;
+}
+
 bool unkOverlap_lcao::build_exact_link_matrix(const UnitCell& ucell,
                                               const int ik_R,
                                               const ModuleBase::Vector3<double> dk,
@@ -2056,6 +2099,7 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
         this->compare_determinant_reference(ik_L, ik_R, occ_bands, para_orb, reference_local_matrix, determinant_phase);
     }
     if (this->exact_link_reference_requested()
+        && this->exact_link_reference_matches_direction(dk)
         && this->exact_link_reference_count_ < this->exact_link_reference_limit())
     {
         ++this->exact_link_reference_count_;

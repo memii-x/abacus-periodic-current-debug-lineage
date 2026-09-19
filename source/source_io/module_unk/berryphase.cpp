@@ -553,6 +553,9 @@ void berryphase::Macroscopic_polarization(const UnitCell& ucell,
         direction = i + 1;
         set_kpoints(kv, direction);
 #ifdef ABACUS_BERRY_DIAGNOSTICS
+#ifdef __LCAO
+        lcao_method.set_diagnostics_direction(direction);
+#endif
         const char* route = "pw";
         std::size_t global_basis = 0;
         std::size_t local_workspace = 0;

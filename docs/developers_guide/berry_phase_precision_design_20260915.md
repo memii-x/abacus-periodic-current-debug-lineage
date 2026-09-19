@@ -202,7 +202,9 @@ $|\Delta Q|=6.949\times10^{-4}$。这排除了简单角向采样不足，但还�
 $\langle\phi_{\mu0}|e^{-iq\cdot r}|\phi_{\nu R}\rangle$，再复用当前分布式
 占据系数 GEMM/LU 和行列式相位归约；`ABACUS_BERRY_EXACT_LINK_REFERENCE_LIMIT`
 限制最多检查 16 条 link，默认 1。该路径固定使用 400 个径向点和 302 阶
-Lebedev 网格，只用于小体系诊断，正常生产路径完全不调用。`status=AVAILABLE`
+Lebedev 网格，只用于小体系诊断，正常生产路径完全不调用；可用
+`ABACUS_BERRY_EXACT_LINK_REFERENCE_DIRECTION=1|2|3` 只计数指定方向的 link。
+`status=AVAILABLE`
 只表示独立行列式和生产行列式均为有限值，不是精度通过。
 
 在单层 MoS$_2$、$10\times10\times1$、2 MPI×2 OMP 的短测试中，factor 1 的

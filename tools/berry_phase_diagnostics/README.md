@@ -127,7 +127,10 @@ the same distributed occupied-coefficient GEMM/LU and reports
 `BERRY_EXACT_LINK_REFERENCE`. `ABACUS_BERRY_EXACT_LINK_REFERENCE_LIMIT=N`
 limits the number of links (default `1`, maximum `16`). The fixed quadrature is
 `400` radial points and Lebedev degree `302`; this explicit reference path is
-never entered by a normal production build. `status=AVAILABLE` means both
+never entered by a normal production build. Set
+`ABACUS_BERRY_EXACT_LINK_REFERENCE_DIRECTION=1|2|3` to count only links whose
+`dk` is along the selected reciprocal direction; zero selects all directions.
+`status=AVAILABLE` means both
 determinants are finite; it is not a tolerance pass. In a short MoS2 PBE link
 check, factor 1/order 1 gave a phase difference of `4.31e-4` rad and factor
 1/order 2 gave `-6.51e-4` rad, while the matrix maximum difference fell from
