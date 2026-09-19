@@ -635,6 +635,28 @@ TD/Berry 样本，也没有正常退出码或计时文件。运行结束后检�
 `std::vector`，没有按 TD 步或样本累积的容器；因此本次内存峰值没有证据指向
 compare 诊断的内存泄漏，而与日志所示的 Berry 初始化前 LibRI 辅助基组分配相符。
 
+为重新核对当前源码而不是旧的 HSE 冒烟二进制，在 checkpoint
+`cf324437ebf405e70076a401decf17d15558f028`（分支
+`codex/berry-phase-diagnostics-phase2`）上重新配置了
+`ENABLE_MPI=ON`、`ENABLE_LCAO=ON`、`ENABLE_OPENMP=ON`、`ENABLE_ELPA=ON`、
+`ENABLE_LIBRI=ON`、`ENABLE_LIBXC=ON` 和 `ENABLE_BERRY_DIAGNOSTICS=ON` 的构建。
+二进制 `abacus_std_para` 的 SHA-256 为
+`51cd3e8a6b2205d194f65d7ada84d20a573d1ae92178d772297c4b67fea7af9c`。
+沿用 Si 两原子、DZP 轨道、2×1×1 k 点的 HSE/sHG 短输入，固定为
+2 MPI×4 OMP（8 个逻辑核心）、`estep_per_md=5`；order-2 和 opt-in order-3
+均正常退出并写出 6 行 `current_tot.txt` 与 18 条 C/m$^2$ 极化分量。两种阶数
+的 Berry diagnostics 三方向均为 `lu_info_max=0`、`det_nonfinite_rank_calls=0`。
+order-2 的墙钟/峰值 RSS 为 6.07 s/611420 kB，order-3 为 6.46 s/664532 kB；
+同一输入的 `INPUT`、`KPT`、`STRU` SHA-256 分别为
+`c4c44c0297e5fcad74f4470e4e0c6cb153577280692588a103de808689914f5d`、
+`21fc510c3257d08959bb57ff7e6d1c17d437286853f861b2c1fb9abeb4603334` 和
+`70c290598ba1086b304e53250d8757d14a8475c811827e9d4332f47d989c15ea`。
+在这个粗 k 点、短 TD 窗口上，order-3 相对 order-2 的 C/m$^2$ 极化逐条最大差为
+$(0,1.4311\times10^{-4},1.4311\times10^{-4})$，`current_tot.txt` 三分量最大
+逐元素差为 $1.66\times10^{-10}$，末态能量最大差为
+$3.45\times10^{-8}$ eV。这只证明当前源码的 HSE/sHG+Berry 功能和新阶数路径
+可以运行；它不是 HSE 精度、k 点收敛、长时稳定性或生产默认切换的验收。
+
 ### P3b：PBE 短窗时间步与 k 点筛查
 
 在不启动 HSE 或长时窗口的前提下，使用同一单层 MoS$_2$ PBE DZP 输入、
@@ -689,6 +711,10 @@ helper 单测、AO/link/reference、固定波函数机械比较以及 HSE+sHG sm
 HSE/sHG 与长时窗口继续后置；下一步应把本轮短窗筛查与独立指数/占据子空间
 参考绑定，预先写明生产误差阈值，再决定是否扩大精度模式。路线 B 继续作为
 独立参考或后续高精度路线，默认一阶行为保持不变。
+
+当前源码还加入了 `RealThirdOrderChannelsRoundTripToCartesianTensor` 聚焦单测；
+在 2 MPI×1 OMP 下与原有 Berry determinant 测试合计 10/10 通过，覆盖了
+L=1/L=3 实球谐通道到十个笛卡尔三阶单项式的转换。
 
 截至当前阶段，真实 AO link、占据子空间 determinant 和稳定场短时 $P/J$ 三个
 工程 evaluator 已在同一工作树上重新返回 `PASS`。合并后的验收包保存在外部

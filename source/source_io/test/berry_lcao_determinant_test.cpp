@@ -5,9 +5,11 @@
 #include "source_base/constants.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_comm.h"
+#include "source_base/ylm.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <iomanip>
@@ -347,6 +349,50 @@ TEST(BerryLcaoMoments, RealSphericalChannelsRoundTripToCartesianTensor)
     for (std::size_t index = 0; index < expected.size(); ++index)
     {
         EXPECT_NEAR(recovered[index], expected[index], 5.0e-15) << "component=" << index;
+    }
+}
+
+TEST(BerryLcaoMoments, RealThirdOrderChannelsRoundTripToCartesianTensor)
+{
+    // A point mass at (x,y,z) has r^3 Y_lm channels and Cartesian third
+    // moments equal to the ten homogeneous cubic monomials below.  This
+    // supplies an independent, non-collinear probe of the L=1/L=3 mapping.
+    const double x = 0.7;
+    const double y = -0.4;
+    const double z = 1.1;
+    const double radius = std::sqrt(x * x + y * y + z * z);
+    std::vector<double> harmonics;
+    ModuleBase::Ylm::sph_harm(3, x / radius, y / radius, z / radius, harmonics);
+
+    const std::array<int, 10> harmonic_indices = {1, 2, 3, 9, 10, 11, 12, 13, 14, 15};
+    const double radius_cubed = radius * radius * radius;
+    std::array<double, 3> vector{};
+    std::array<double, 7> tensor{};
+    for (int channel = 0; channel < 3; ++channel)
+    {
+        vector[static_cast<std::size_t>(channel)] = radius_cubed * harmonics[harmonic_indices[channel]];
+    }
+    for (int channel = 0; channel < 7; ++channel)
+    {
+        tensor[static_cast<std::size_t>(channel)] =
+            radius_cubed * harmonics[harmonic_indices[static_cast<std::size_t>(channel + 3)]];
+    }
+
+    const berryphase_lcao::ThirdPositionMoment expected = {x * x * x,
+                                                            x * x * y,
+                                                            x * x * z,
+                                                            x * y * y,
+                                                            x * y * z,
+                                                            x * z * z,
+                                                            y * y * y,
+                                                            y * y * z,
+                                                            y * z * z,
+                                                            z * z * z};
+    const berryphase_lcao::ThirdPositionMoment recovered =
+        berryphase_lcao::cartesian_third_position_moment(vector, tensor);
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        EXPECT_NEAR(recovered[index], expected[index], 5.0e-13) << "component=" << index;
     }
 }
 
