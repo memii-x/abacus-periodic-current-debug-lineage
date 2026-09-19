@@ -36,5 +36,14 @@
     "order1_q_doubling_ratio": [3.5, 4.5],
     "order2_q_doubling_ratio": [7.0, 9.0],
     "note": "Exploratory real-ABACUS fixed-AO reference using independent spherical quadrature; this closes only the local moment/link trend and is not a production P/J, k-point, HSE, or long-window certificate."
+  },
+  "independent_exact_link_reference": {
+    "minimum_records_per_factor": 5,
+    "minimum_q_levels": 3,
+    "maximum_factor8_order2_link_error": 2.0e-4,
+    "minimum_factor8_order1_to_order2_improvement": 5.0,
+    "order1_q_doubling_ratio": [3.5, 4.5],
+    "order2_q_doubling_ratio": [7.0, 9.0],
+    "note": "Independent spherical-quadrature exponential-link reference at fixed AO level. It explicitly does not certify occupied-subspace, TD propagation, HSE/sHG, or production convergence."
   }
 }

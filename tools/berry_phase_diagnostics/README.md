@@ -133,6 +133,14 @@ first-/second-order $q$-scaling ratios. This gate only covers the local
 two-centre moment/link reference; it is not a production $P/J$, k-point, HSE,
 or long-window certificate.
 
+The `independent_exact_link_reference` section is the narrower gate for the
+direct exponential values emitted by the same real-AO manifest. Run
+`evaluate_exact_link_reference.py --manifest <manifest.json>` to require
+positive order-1 and order-2 errors, a declared order-2 improvement, at least
+three halved-$q$ levels, and the expected quadratic/cubic scaling. A `PASS`
+closes only the fixed-AO exponential-link check; it does not combine the link
+with the occupied coefficients or certify TD propagation.
+
 The second-order moment cache accepts an additional exploratory control,
 `ABACUS_BERRY_MOMENT_KMESH_FACTOR=N` (default `1`, supported range `1..8`).
 For `N>1`, the row and

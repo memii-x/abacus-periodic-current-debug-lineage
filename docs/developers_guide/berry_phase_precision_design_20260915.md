@@ -356,6 +356,16 @@ factor 8 主要降低矩积分误差，有限-$q$ 的二阶 Taylor 截断仍是�
 `C:\\Users\\15425\\AppData\\Local\\Temp\\berry-phase2-current-probe-20260919-manifest.json`
 （SHA-256 `ed6c08a4b5f4d11a337dc0ee66db50d5306110e8c1b72579a2406b9b0f49697d`）。
 
+本轮把这份 manifest 的独立指数部分单独设为
+`independent_exact_link_reference` 验收门。`evaluate_exact_link_reference.py`
+要求 factor 8 的直接指数误差有限且低于预声明阈值，二阶重建相对一阶有明确
+改善，并且至少三个 $q$ 层级满足一阶 $O(q^2)$、二阶 $O(q^3)$ 的缩放区间。
+当前 manifest 返回 `exact_link_reference_gate=PASS`：三个 $q$ 层级、factor 8
+的一阶/二阶误差分别为 $9.8709\times10^{-3}$ 和
+$1.3489\times10^{-4}$，改善约 $73.18$ 倍。这个门只闭合固定 AO 的独立
+指数链路；它仍不把 exact AO link 与实际占据系数 GEMM/LU 组合，因此完整
+占据子空间指数参考和生产 $P/J$ 门仍保持开放。
+
 在同一静态输入上打开 `ABACUS_BERRY_MOMENT_KMESH_FACTOR=8` 后，384 条
 determinant 比较仍全部 `first_order_info=0/status=PASS`，无非有限值，最终能量
 与 factor 1 完全一致；三方向首个非平凡 $P_z$ 只改变
