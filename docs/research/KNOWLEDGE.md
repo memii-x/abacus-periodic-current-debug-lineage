@@ -105,3 +105,12 @@
 - `results/ws2_frequency_scan_r2_20260815/`
 - `analysis/mos2-projection-validation-20260824/`
 - `submissions/mos2_projection_validation_20260824/`
+
+## 2026-09-21统一审计增量
+
+- Job 51895 的可信结果链必须把远端 `RUN_IDENTITY.txt` 与本地 `REPORT.md/metrics.json/Nexc provenance` 一起保存；source、binary、INPUT、KPT、STRU和投影定义缺一不可。615个current点和400个k点投影通过后，也只能支持固定离子、同身份、同帧诊断。
+- 场幅线性检查要同时比较原始J、P和F以及除以场幅后的曲线；J峰值接近十倍不代表P在有限窗内严格十倍，采样、场尾和积分残差要独立保留。
+- 赝势或轨道对照中，近零横向分量不使用病态相对误差；初始单原子力异常要与 `Total drift` 分开记录，因为相反原子力可以在净漂移中抵消。
+- 准静态补偿的组件测试、短材料控制和生产ABACUS验收是三层证据。`converged && algorithm_accepted`的保存门、dirty source和短窗四帧不能被叙述成生产精度或收敛阶。
+- system RT 的调度终态、原始输出完整性、派生图集和逐观测量科学门必须分别登记；缺本地原始目录的完成任务不能被图集或`sacct`补成可分析结果。
+- 统一审计中的外部pending/SessionEnd marker只有在对应原文已进入inbox、canonical状态已更新、远端账本完整SHA核对后才可清理；锁定transcript、缺失transcript和Berry临时证据按fail-closed保留。

@@ -43,5 +43,11 @@
 37. **MoS2 HSE+TZDP探索Run未完成。** 51621 HSE cell-relax按用户授权在首离子步取消；51795固定PBE几何RT在2:10:48后取消且只到电子步31。两者均保留远端partial目录，不作为结构或614步响应结果；如继续须新的明确授权与独立Run身份。
 38. **Berry local优化仍缺正式版本与多MPI门。** 单MPI Si短跑已闭合legacy/cached数值与局部prepare时间；4MPI smoke异常慢后停止，源码dirty/unpushed。需同binary重复性、MPI布局、HSE/LibRI和代表大体系后才可讨论通用性能。
 39. **Workspace兼容视图与未决清理。** root commit `146f38c...`尚未推送；`tmp/build-trees`、`tmp/stage-summary-ppt-20260802-revision3`、`tmp/TotpAskPass.exe`仍UNDETERMINED。兼容junction/hardlink不可递归清理，dirty或本地unique worktree不得释放。
+40. **HSE+TZDP同身份范围。** Job 51895 的 20x20 轨迹、投影和J/P闭合已核实，但历史8x8在赝势、轨道、结构和source上不匹配；HSE sHG force path未接通，后续只能以同身份signed/multistep控制推进。
+41. **MoS₂输入控制仍非纯因果隔离。** Mo PBE1.2、S PBE1.1、FR包、`1e6/10`和`.04 fs`均有本地产物，但二进制、布局、source或资源组合存在混杂；S/FR初始单原子Fz异常必须独立核查，不能写成已证实UPF缺陷。
+42. **准静态缺陷原型未进入正式版本。** dirty worktree中的adapter/history/stage/startup/workflow测试与`.01`短控制只支持探索性组件契约；生产metric/frame/HContainer接线、INPUT行为、提交/推送source、正式binary/input和材料级长窗验证仍缺。
+43. **P1生命周期与科学产物分层。** 51933--51951及51995--51997的scheduler终态已刷新，但本地canonical图集只有17个case/153图；51943--51947没有对应本地原始输出。`COMPLETED 0:0`和图集完整都不等于响应科学验收，且现有P1 README仍写“10 cases”，需后续修订索引。
+44. **53531--53533终态更正。** LiNbO3 zero和HfO2 Dojo是完成运行但未分析的操作证据；GaP k13是启动失败且无current/MD_dump。任何重提或补资源动作均需新的明确授权，本审计不执行。
+45. **Berry精度队列暂不合并。** stable-phase/order2、HSE smoke和current-source order3 delta及三个source-identity JSON仍有临时binary/log缺失、dirty snapshot或无法独立复现的部分；相关pending与25个缺transcript/identity不完整marker继续保留，不能用推测补齐。
 
 任何新科学结论若命中仍开放的上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`；源码缺项和调度事实可以明确限定为source-only或operational证据。

@@ -45,3 +45,8 @@
 | I-041 | theory-complete-implementation-open | 单生产轨迹准静态缺陷补偿 | 解析与非正交自洽模型支持full-curvature四阶和history替代；实际ABACUS metric/frame、startup、稳定性与成本未闭合，不用未来benchmark拟合系数。 |
 | I-042 | active-running | systematic RT P1弱场矩阵 | 19个`1e5 V/m` case已提交；本轮只读快照为9完成/2运行/8排队。先等自然终态并做逐观测量分析；P2保持未提交。 |
 | I-043 | exploratory-validation-open | Berry local cache/OpenMP优化 | 单MPI Si短回归闭合且prepare局部加速；多MPI、HSE/LibRI、大体系与提交/推送均open。 |
+| I-044 | completed-scoped-controls-open | MoS₂ HSE+TZDP `20x20x1`响应与同帧激发投影 | 51895已完成并有完整运行身份、J/P闭合和Nexc后处理；下一步若继续只能做同source/同binary的signed或多台阶控制，不能把旧8x8比较当纯k收敛。 |
+| I-045 | diagnostic-controls-open | Mo/S赝势、场幅和dt联合隔离 | PBE1.2、S1.1、FR与`1e6/10`控制已给出边界；仍需固定本地binary和单变量资源后再判断UPF/场尾/时间步因果。 |
+| I-046 | prototype-integration-open | 单轨迹准静态缺陷补偿生产接线 | adapter/history/stage/startup/workflow原型和短材料控制已存在；生产metric/frame/HContainer、INPUT默认门和正式source/binary/input provenance仍未闭合。 |
+| I-047 | lifecycle-complete-science-open | systematic RT P1产物清单与终态核验 | 17个case图集可复现，但51943--51947只有调度终态；逐观测量J/P/F、J-dP/dt、对称性与零场控制仍待独立分析，P2不提交。 |
+| I-048 | operational-failure-open | GaP `13x13x13`启动失败后的证据边界 | 53533失败且无current/MD_dump；下一步若要诊断需新的明确授权，当前不重提、不把失败作k收敛点。 |

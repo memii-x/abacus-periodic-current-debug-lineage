@@ -100,3 +100,10 @@ Berry15 `971b1eb85010d9693516d693cba5d00b16bd3767`/binary `7ae2d436c0017652c8e36
 但125的旧stable目录source已是clean `c94d250cc3a18754a6a60bbfcc5003b09a8f25f3`，父提交为探索性Berry精度 `971b1eb85010d9693516d693cba5d00b16bd3767`。本轮不证明c94的GitHub覆盖，也不把它作为旧stable binary的源码身份。971b verify binary SHA-256为 `7768c5673aa9ff7792b84ab9d5961a58a992c873939a4374f6eb96f64ed9451a`，仅48699烟雾完成。
 
 HfO₂ 48743–46用独立de6正式binary，并非旧目录c94 exploratory产物；cadbc后处理文件与本地副本仅换行不同。具体路径和逐INPUT SHA见 [补审](audits/2026-08-31-history-followup-audit.md) 与manifest。
+
+## 2026-09-21新增运行与探索谱系
+
+- Job 51895：source `2693557cc789028e89132a2824ccab817d790194`，binary `68628e3ee19b547299fdaa0a10885b303ba5269b23a33200c663634edb025526`；固定离子HSE+sHG/TZDP 20x20运行。INPUT/KPT/STRU分别为`50808a...`/`7f7a7e...`/`503401...`，完整身份在远端`RUN_IDENTITY.txt`，不可与历史8x8混写。
+- 本轮本地MoS₂ PP/dt控制使用binary-only SHA `20761c44fa1fa3c17ff581312dadc7e25b46fef167e80ed17ae01d4b7b8e3e3e`，source未嵌入；PR#7709匹配重跑使用dirty适配source `eff2a34d170025c34853e0ca57b0ba2746da0327`和binary `ec33bede009ef0b9fa1e1b2fefe07c10515acac4e89441a6613923a51116144b`，均为探索性本地运行。
+- 准静态缺陷补偿原型来自`worktrees/quasistatic-defect-compensation-20260918`的dirty HEAD `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e`；`.01`材料短控制使用binary `0abd38e1748f51f0523eb512380798841a2b1b48d7d482874deb60d311de4d6e`，`.02/.10`代表性控制使用`14859fad631eea652bd6ba4f36ffe325da0340c3be43995f7af713d970c3ac07`，均不构成正式版本。
+- 125 systematic runtime继续绑定source `2693557cc789028e89132a2824ccab817d790194`和binary `68628e3ee19b547299fdaa0a10885b303ba5269b23a33200c663634edb025526`；53531--53533仅在RUNS中记录scheduler终态和逐INPUT身份，不把失败/未分析任务升级为科学版本。

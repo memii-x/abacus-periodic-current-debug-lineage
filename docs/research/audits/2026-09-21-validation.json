@@ -1,0 +1,108 @@
+{
+  "audit_id": "2026-09-21",
+  "validated_at": "2026-09-21T12:42:12+08:00",
+  "phase": "pre-cleanup",
+  "passed": true,
+  "failures": [],
+  "warnings": [
+    "retained transcript hash drift or unavailable: 01a0a52d-de9f-7e01-8c25-25788e691a90"
+  ],
+  "checks": {
+    "frozen-input-counts": {
+      "passed": true,
+      "details": {
+        "markdown": 17,
+        "json": 3,
+        "expected": [
+          17,
+          3
+        ]
+      }
+    },
+    "frozen-input-sha256": {
+      "passed": true,
+      "details": []
+    },
+    "marker-sha256": {
+      "passed": true,
+      "details": []
+    },
+    "readable-transcript-sha256": {
+      "passed": true,
+      "details": []
+    },
+    "merged-inbox-body-equivalence": {
+      "passed": true,
+      "details": []
+    },
+    "classification-item-count": {
+      "passed": true,
+      "details": {
+        "classified": 323,
+        "input_items": 323
+      }
+    },
+    "runs-tsv-format": {
+      "passed": true,
+      "details": {
+        "rows": 163,
+        "field_counts": [
+          14
+        ]
+      }
+    },
+    "runs-duplicate-keys": {
+      "passed": true,
+      "details": []
+    },
+    "claims-duplicate-ids": {
+      "passed": true,
+      "details": {
+        "count": 75,
+        "duplicates": []
+      }
+    },
+    "ideas-duplicate-ids": {
+      "passed": true,
+      "details": {
+        "count": 48,
+        "duplicates": []
+      }
+    },
+    "test-families-duplicate-ids": {
+      "passed": true,
+      "details": {
+        "count": 42,
+        "duplicates": []
+      }
+    },
+    "manifest-duplicate-ids": {
+      "passed": true,
+      "details": {
+        "delta_duplicates": [],
+        "marker_duplicates": []
+      }
+    },
+    "audit-report-links": {
+      "passed": true,
+      "details": []
+    },
+    "git-diff-check": {
+      "passed": true,
+      "details": {
+        "unstaged": {
+          "returncode": 0,
+          "output": ""
+        },
+        "head": {
+          "returncode": 0,
+          "output": ""
+        },
+        "staged": {
+          "returncode": 0,
+          "output": ""
+        }
+      }
+    }
+  }
+}
