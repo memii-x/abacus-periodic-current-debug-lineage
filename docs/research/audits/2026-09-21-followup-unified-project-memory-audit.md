@@ -49,6 +49,13 @@
 - 外部 pending 文件的字节数/SHA-256 与输入 manifest 一致；35 个 marker 仍为 `pending-review`。
 - 125 的 SSH 22 端口连接超时；Berry 当前工作树为 clean `9c75554dae69db0d50007637d9555d18fb5f3952`，三个 identity JSON 仍记录旧 `203b229b7256083e947ff7fe9b90d9e5081a7877` 且清单哈希不一致。
 
+## Git handoff
+
+- 固定账本仓库：`https://github.com/memii-x/abacus-periodic-current-debug-lineage.git`。
+- 分支：`docs/research-dialogue-ledger-20260805`；审计提交：`9ada035f67e5c9e9663cc8bebd4c61253b51e79b`。
+- HTTPS push 成功；`git ls-remote` 返回同一完整 SHA `9ada035f67e5c9e9663cc8bebd4c61253b51e79b`。
+- 账本工作树在 push 后 clean；正式源码工作树仍保留用户的 12 项 dirty 改动，本轮未触碰。
+
 ## 清理边界
 
 本轮未归档外部 delta、未写 `merged` 标记、未清除 pending 或 SessionEnd marker。原因是四份 delta 尚未全部覆盖，且 scheduler 终态和 Berry identity 仍不可验证；具体保留收据见[cleanup receipt](2026-09-21-followup-cleanup-receipt.json)。账本提交并推送、远端完整 SHA 核对完成后，仍需人工/后续只读证据覆盖这些队列才能清理。
