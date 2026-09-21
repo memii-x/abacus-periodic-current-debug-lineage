@@ -63,8 +63,9 @@
     "git_handoff": {
       "pass": true,
       "branch": "docs/research-dialogue-ledger-20260805",
-      "local_head": "9ada035f67e5c9e9663cc8bebd4c61253b51e79b",
-      "remote_head": "9ada035f67e5c9e9663cc8bebd4c61253b51e79b",
+      "audit_content_commit": "9ada035f67e5c9e9663cc8bebd4c61253b51e79b",
+      "verification_commit": "8f0efe888d1bdab65ff3d51fbba3ac02f3e5644d",
+      "remote_sha_at_verification": "8f0efe888d1bdab65ff3d51fbba3ac02f3e5644d",
       "remote_sha_matches": true,
       "ledger_worktree_clean": true
     }

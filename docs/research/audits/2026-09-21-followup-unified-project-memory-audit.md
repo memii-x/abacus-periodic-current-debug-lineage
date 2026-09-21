@@ -52,8 +52,8 @@
 ## Git handoff
 
 - 固定账本仓库：`https://github.com/memii-x/abacus-periodic-current-debug-lineage.git`。
-- 分支：`docs/research-dialogue-ledger-20260805`；审计提交：`9ada035f67e5c9e9663cc8bebd4c61253b51e79b`。
-- HTTPS push 成功；`git ls-remote` 返回同一完整 SHA `9ada035f67e5c9e9663cc8bebd4c61253b51e79b`。
+- 分支：`docs/research-dialogue-ledger-20260805`；审计内容提交：`9ada035f67e5c9e9663cc8bebd4c61253b51e79b`。
+- 审计内容的 HTTPS push 成功；随后把远端核对结果写入收据的验证提交为 `8f0efe888d1bdab65ff3d51fbba3ac02f3e5644d`，其 push 后 `git ls-remote` 返回同一完整 SHA `8f0efe888d1bdab65ff3d51fbba3ac02f3e5644d`。
 - 账本工作树在 push 后 clean；正式源码工作树仍保留用户的 12 项 dirty 改动，本轮未触碰。
 
 ## 清理边界
