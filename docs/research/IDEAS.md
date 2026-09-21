@@ -50,3 +50,4 @@
 | I-046 | prototype-integration-open | 单轨迹准静态缺陷补偿生产接线 | adapter/history/stage/startup/workflow原型和短材料控制已存在；生产metric/frame/HContainer、INPUT默认门和正式source/binary/input provenance仍未闭合。 |
 | I-047 | lifecycle-complete-science-open | systematic RT P1产物清单与终态核验 | 17个case图集可复现，但51943--51947只有调度终态；逐观测量J/P/F、J-dP/dt、对称性与零场控制仍待独立分析，P2不提交。 |
 | I-048 | operational-failure-open | GaP `13x13x13`启动失败后的证据边界 | 53533失败且无current/MD_dump；下一步若要诊断需新的明确授权，当前不重提、不把失败作k收敛点。 |
+| I-049 | provisional-validation-open | shifted-erf 在物理中心`t0`附近只传播半窗，再以`P/F`中心点对称和`J`左右对称恢复另一半 | 排除 GaP、铌酸锂、HfO₂后，MoS₂ x/y、AlP x/y/z、NaCl x 的完整单场原始曲线给出候选门：场残差不超过`0.031% RMS`，J左右对称 RMS `0.709--2.335%`，P/F中心对称在约`0.591--2.119%`与`<0.062%` RMS范围；MoS₂ z 的`P_parallel`为数值零，剔除。下一步仍需同一输入截断/留出、`t0`网格偏移、raw-J噪声门及步长/场尾控制；不提交新作业，不把单正场结果写成生产加速。 |

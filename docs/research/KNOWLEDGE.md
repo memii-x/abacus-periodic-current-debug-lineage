@@ -114,3 +114,10 @@
 - 准静态补偿的组件测试、短材料控制和生产ABACUS验收是三层证据。`converged && algorithm_accepted`的保存门、dirty source和短窗四帧不能被叙述成生产精度或收敛阶。
 - system RT 的调度终态、原始输出完整性、派生图集和逐观测量科学门必须分别登记；缺本地原始目录的完成任务不能被图集或`sacct`补成可分析结果。
 - 统一审计中的外部pending/SessionEnd marker只有在对应原文已进入inbox、canonical状态已更新、远端账本完整SHA核对后才可清理；锁定transcript、缺失transcript和Berry临时证据按fail-closed保留。
+
+## 2026-09-21 半程传播镜像候选门
+
+- 对 normalized shifted-erf，物理中心附近的场满足 `E(t0+tau)+E(t0-tau)≈F`，其导数是左右偶对称。若响应仍处于可逆线性包络，候选恢复规则是 `P(t0+tau)+P(t0-tau)≈2P(t0)`、`F(t0+tau)+F(t0-tau)≈2F(t0)`、`J(t0+tau)≈J(t0-tau)`。
+- 用户指出 HfO₂ 电流结果有问题，因此该材料、GaP、铌酸锂不进入本轮正例。对不需零场相减的完整单场轨迹，MoS₂ x/y、AlP x/y/z、NaCl x 的场残差不超过`0.031% RMS`，J左右对称 RMS `0.709--2.335%`，P中心对称 RMS `0.591--2.119%`，同向逐原子力最大 RMS `0.062%`；MoS₂ z 因场向 P 数值为零而剔除。
+- `corr(Delta P, integral J dt)` 为`0.999970--1.000000`只能说明时间形状一致，镜像方案仍应同时保留 raw-J 点wise误差、积分/平滑包络和绝对幅值门，不能只用相关系数。
+- 该验证复用 `TF-SYSTEMATIC-RT-P1` 和 `TF-RT-LIFECYCLE-PROVENANCE`；在同输入留出验证、`t0`采样对齐、步长/场尾控制和实际半窗截断完成前，不把镜像作为生产默认或时间减半证书。

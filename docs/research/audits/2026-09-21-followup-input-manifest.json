@@ -1,0 +1,220 @@
+{
+  "audit_id": "2026-09-21-followup",
+  "collected_at": "2026-09-21T16:29:16+08:00",
+  "root": "E:\\agent projects\\codex\\abacus代码检查",
+  "ledger": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger",
+  "ledger_branch_before": "docs/research-dialogue-ledger-20260805",
+  "ledger_head_before": "04beba0fc48a256d6c74ca977593aca7fb265336",
+  "pending_file_count": 7,
+  "markdown_delta_count": 4,
+  "identity_json_count": 3,
+  "marker_count": 35,
+  "pending_files": [
+    {
+      "id": "20260918-010454-berry-precision-stable-phase-20260918",
+      "file": "20260918-010454-berry-precision-stable-phase-20260918.md",
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260918-010454-berry-precision-stable-phase-20260918.md",
+      "bytes": 22298,
+      "sha256": "6ec47be7b5bb7e39bbc667decae20d4ee268569a1fd202683ca3ebdd0430d4e7",
+      "items": 57,
+      "disposition": "retain-pending"
+    },
+    {
+      "id": "20260918-181217-berry-phase-current-hse-smoke-boundary",
+      "file": "20260918-181217-berry-phase-current-hse-smoke-boundary.md",
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260918-181217-berry-phase-current-hse-smoke-boundary.md",
+      "bytes": 19929,
+      "sha256": "95fc550f45f5c945986a69e2570977502b1d9adffe25d28bbdfbb3d2fa44476d",
+      "items": 47,
+      "disposition": "retain-pending"
+    },
+    {
+      "id": "20260920-001205-berry-current-source-hse-third-order-validation",
+      "file": "20260920-001205-berry-current-source-hse-third-order-validation.md",
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260920-001205-berry-current-source-hse-third-order-validation.md",
+      "bytes": 5430,
+      "sha256": "202dc10bf44043bca5cda5e52da56979b6d87903df279b38b7a60eb10ab21cc9",
+      "items": 13,
+      "disposition": "retain-pending"
+    },
+    {
+      "id": "20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026",
+      "file": "20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md",
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md",
+      "bytes": 5214,
+      "sha256": "9be345272e7e1947c4be8073ae3dfc98fafe2c6f8d302dc46eb2dc0268b6178b",
+      "items": 12,
+      "disposition": "retain-pending-partial-canonical"
+    },
+    {
+      "id": "berry-precision-order2-ao-reference-source-identity-20260918",
+      "file": "berry-precision-order2-ao-reference-source-identity-20260918.json",
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\berry-precision-order2-ao-reference-source-identity-20260918.json",
+      "bytes": 5008,
+      "sha256": "59a05de0389880b3ed41c64907ac5297098c2f642906608c43fe1f2133eb7fe3",
+      "items": 1,
+      "disposition": "retain-pending-conflict"
+    },
+    {
+      "id": "berry-precision-order2-source-identity-20260918",
+      "file": "berry-precision-order2-source-identity-20260918.json",
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\berry-precision-order2-source-identity-20260918.json",
+      "bytes": 3164,
+      "sha256": "96f698bf6e83ca028dccd20354279cf1d9e6f0aaa0f74a4071ab24a2d9187385",
+      "items": 1,
+      "disposition": "retain-pending-conflict"
+    },
+    {
+      "id": "berry-precision-stable-phase-source-identity-20260918",
+      "file": "berry-precision-stable-phase-source-identity-20260918.json",
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\berry-precision-stable-phase-source-identity-20260918.json",
+      "bytes": 2222,
+      "sha256": "7871be96e6bc30279cd25bd91d9377f6e9abe102ce5883d030275bc1e76dd0d9",
+      "items": 1,
+      "disposition": "retain-pending-conflict"
+    }
+  ],
+  "marker_status": "pending-review",
+  "marker_ids": [
+    "019fb336-4e89-7662-b57f-7886439246ed",
+    "019ff511-371e-70f2-ad60-16132d6d96b2",
+    "01a004fc-81fc-7e43-83e5-e6e208d0326c",
+    "01a00afd-22b5-70c0-99f6-174950ea3086",
+    "01a055cd-8725-7593-abbe-0a58a19d5790",
+    "01a057c0-814b-7131-850c-89db98603ad5",
+    "01a057c6-b197-7db3-822d-1ccef5dab545",
+    "01a05855-bea9-71a0-b70e-09f6585b74fe",
+    "01a05d80-957b-7040-a782-64f5202e01d0",
+    "01a062ab-e485-7f41-a014-9811f1ce6a6f",
+    "01a06546-019f-74b1-b035-85e60924924a",
+    "01a0720c-80ea-7973-b662-e3078bf4febd",
+    "01a074c1-916a-78b1-b30a-9cdef1c82124",
+    "01a07a26-66af-7813-bca4-ae70a02f0a02",
+    "01a07a27-2824-75b0-96e9-2965236e1517",
+    "01a0802b-259f-79d1-8fe0-9f248b29fcfe",
+    "01a08566-df7f-7bf2-a114-00a45f153054",
+    "01a085d2-8523-7b82-87de-210c3e4b52f8",
+    "01a085d8-e048-75e0-87c7-69bcdd0eb960",
+    "01a0867c-4548-7d13-aa9b-215b15422af0",
+    "01a08a90-f416-7840-a282-c162223cf0d6",
+    "01a08f06-78bb-7431-b783-87d5e7da40d3",
+    "01a09e9f-ae62-7950-a99a-8da702e8a89a",
+    "01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd",
+    "01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3",
+    "01a0a401-e25f-78a0-abd9-f5c04fd22253",
+    "01a0a45f-14e5-7192-a988-d9504c326da4",
+    "01a0a524-2ea4-7ce2-9044-17b8a41ea0ab",
+    "01a0a52d-de9f-7e01-8c25-25788e691a90",
+    "01a0a8f1-e215-7932-a2fc-70f5aaedd847",
+    "01a0ae1b-f1b4-7c01-b354-3b8b5af408c0",
+    "01a0b347-afd8-7b83-ab21-68405d0ecacb",
+    "01a0b91d-bb7d-7531-94b9-da6c0f490001",
+    "01a0bdbf-aaeb-7f93-82fe-771ef0f75008",
+    "01a0c2fd-6814-7592-9074-91fa3c3728b2"
+  ],
+  "active_session_excluded": "E:\\CodexData\\project-memory-state\\sessions\\abacus-periodic-current-debug--01a0c225-264c-7951-8844-f014a2dfa690.json",
+  "classification_counts": {
+    "new": 73,
+    "refinement": 31,
+    "duplicate": 0,
+    "conflict": 8,
+    "supersession": 20,
+    "total_items": 132
+  },
+  "canonical_updates": [
+    "CLAIMS.md:C-076",
+    "CLAIMS.md:C-077",
+    "IDEAS.md:I-049",
+    "CURRENT.md:2026-09-21 follow-up",
+    "KNOWLEDGE.md:2026-09-21 mirror gate",
+    "AUDIT_GAPS.md:46-48",
+    "docs/learning/2026-09-21-half-propagation-mirror-gate.md"
+  ],
+  "local_parallel_curve_check": {
+    "scope": "MoS2 PBE/TZDP 24x24x1 x/y; AlP PBE/TZDP 10x10x10 x/y/z; NaCl PBE/TZDP 10x10x10 x; dt=0.02 fs; +1e5 V/m; raw single-field trajectories; GaP, LiNbO3 and HfO2 excluded",
+    "t0_fs": {
+      "MoS2": 7.893600544187573,
+      "AlP": 7.978746310984204,
+      "NaCl": 2.308205625523553
+    },
+    "symmetry_window_tau_fs": {
+      "MoS2": 6.5,
+      "AlP": 6.62,
+      "NaCl": 2.28
+    },
+    "zero_field_subtraction": false,
+    "initial_same_trajectory_berry_offset_removed": true,
+    "metrics": {
+      "field_point_rms_percent_max": 0.0307,
+      "field_point_peak_percent_max": 0.0307,
+      "P_parallel_point_rms_percent": {
+        "MoS2_x_y": [0.8401, 0.9693],
+        "AlP_x_y_z": [0.5910, 0.5910, 0.5910],
+        "NaCl_x": [2.1194]
+      },
+      "P_parallel_point_peak_percent": {
+        "MoS2_x_y": [1.3835, 1.5475],
+        "AlP_x_y_z": [0.9153, 0.9153, 0.9153],
+        "NaCl_x": [3.1916]
+      },
+      "J_parallel_even_rms_percent": {
+        "MoS2_x_y": [0.7667, 0.7667],
+        "AlP_x_y_z": [0.7090, 0.7090, 0.7090],
+        "NaCl_x": [2.3353]
+      },
+      "J_parallel_even_peak_percent": {
+        "MoS2_x_y": [1.3304, 1.3304],
+        "AlP_x_y_z": [1.2197, 1.2197, 1.2197],
+        "NaCl_x": [4.1871]
+      },
+      "same_direction_force_point_rms_percent_max": {
+        "MoS2_x_y": [0.0616, 0.0611],
+        "AlP_x_y_z": [0.0001402, 0.0002405, 0.0003538],
+        "NaCl_x": [0.0158]
+      },
+      "same_direction_force_point_peak_percent_max": {
+        "MoS2_x_y": [0.1633, 0.1627],
+        "AlP_x_y_z": [0.0003621, 0.0004897, 0.0007557],
+        "NaCl_x": [0.0219]
+      },
+      "integral_J_P_correlation": {
+        "MoS2_x_y": [0.9999815, 0.9999705],
+        "AlP_x_y_z": [0.9999997, 0.9999997, 0.9999997],
+        "NaCl_x": [0.9999913]
+      },
+      "excluded_case": {
+        "MoS2_z": "P_parallel is numerically zero; J/P closure and relative P mirror metric are undefined"
+      }
+    },
+    "evidence_paths": [
+      "data/systematic-rt-p1-20260917/MoS2_E1e5_{x,y}/OUT.MoS2_E1e5_{x,y}/{current_tot.txt,p_values_all.txt,MD_dump,efield_0.txt}",
+      "data/systematic-rt-p1-20260917/AlP_E1e5_{x,y,z}/OUT.AlP_E1e5_{x,y,z}/{current_tot.txt,p_values_all.txt,MD_dump,efield_0.txt}",
+      "data/systematic-rt-p1-20260917/NaCl_E1e5_x/OUT.NaCl_E1e5_x/{current_tot.txt,p_values_all.txt,MD_dump,efield_0.txt}",
+      "analysis/systematic-rt-p1-20260917/figures/{MoS2_PBE_TZDP_k24x24x1_E1e5_{x,y},AlP_PBE_TZDP_k10x10x10_E1e5_{x,y,z},NaCl_PBE_TZDP_k10x10x10_E1e5_x}/"
+    ]
+  },
+  "scheduler_probe": {
+    "host": "222.195.68.125",
+    "command": "read-only sacct/squeue/remote output existence for 53546,53547,53548",
+    "port_22": "connection timed out",
+    "terminal_state_verified": false,
+    "scientific_jobs_changed": false
+  },
+  "berry_identity_check": {
+    "current_worktree": "worktrees/berry-phase-diagnostics-phase2",
+    "current_head": "9c75554dae69db0d50007637d9555d18fb5f3952",
+    "current_status": "clean",
+    "pending_identity_heads": [
+      "203b229b7256083e947ff7fe9b90d9e5081a7877",
+      "203b229b7256083e947ff7fe9b90d9e5081a7877",
+      "203b229b7256083e947ff7fe9b90d9e5081a7877"
+    ],
+    "result": "inventory/hash mismatch; retain fail-closed"
+  },
+  "archive": {
+    "merged_pending_files": [],
+    "archived_files": [],
+    "external_cleanup_performed": false,
+    "reason": "No delta has complete coverage while scheduler and Berry identity evidence remain unresolved."
+  }
+}

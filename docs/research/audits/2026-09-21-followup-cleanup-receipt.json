@@ -1,0 +1,19 @@
+{
+  "audit_id": "2026-09-21-followup",
+  "cleanup_performed": false,
+  "merged_pending_files": [],
+  "archived_pending_files": [],
+  "marked_merged": [],
+  "deleted_external_markers": [],
+  "retained_pending_file_count": 7,
+  "retained_marker_count": 35,
+  "retention_reasons": [
+    "scheduler terminal state and remote output for jobs 53546, 53547 and 53548 could not be verified because SSH port 22 timed out",
+    "three Berry source-identity snapshots conflict with the current clean worktree and file inventory",
+    "the occupation/HfO2 delta has partial canonical coverage but is not fully represented",
+    "no pending delta is marked merged until every item is represented or explicitly rejected"
+  ],
+  "pending_sha256_verified_against_manifest": true,
+  "scientific_jobs_changed": false,
+  "report": "2026-09-21-followup-unified-project-memory-audit.md"
+}

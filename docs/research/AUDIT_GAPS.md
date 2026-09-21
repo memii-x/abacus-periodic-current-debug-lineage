@@ -49,5 +49,8 @@
 43. **P1生命周期与科学产物分层。** 51933--51951及51995--51997的scheduler终态已刷新，但本地canonical图集只有17个case/153图；51943--51947没有对应本地原始输出。`COMPLETED 0:0`和图集完整都不等于响应科学验收，且现有P1 README仍写“10 cases”，需后续修订索引。
 44. **53531--53533终态更正。** LiNbO3 zero和HfO2 Dojo是完成运行但未分析的操作证据；GaP k13是启动失败且无current/MD_dump。任何重提或补资源动作均需新的明确授权，本审计不执行。
 45. **Berry精度队列暂不合并。** stable-phase/order2、HSE smoke和current-source order3 delta及三个source-identity JSON仍有临时binary/log缺失、dirty snapshot或无法独立复现的部分；相关pending与25个缺transcript/identity不完整marker继续保留，不能用推测补齐。
+46. **53546/53547/53548终态未核实。** 本轮只读SSH到125的22端口连接超时；本地receipt只证明提交时身份和初始状态，不能替代`sacct/squeue`终态或远端输出。相关delta、提交证据和35个pending-review marker继续保留，不重提、不取消、不解释科学结果。
+47. **Berry source-identity快照冲突。** 三个待审JSON都记录旧的`203b229b...` dirty-tree身份；当前Berry工作树已是clean `9c75554dae69db0d50007637d9555d18fb5f3952`，且清单文件哈希不一致。不能把这些临时binary/日志升级为当前源码可复现实验。
+48. **半程镜像仅通过候选包络筛选。** 用户指出 HfO₂ 电流结果有问题，故本轮不再使用 HfO₂、GaP、铌酸锂；剩余 MoS₂ x/y、AlP x/y/z、NaCl x 的单正场原始曲线给出 J 左右对称 RMS `0.709--2.335%`、P 中心对称 RMS `0.591--2.119%`、同向力最大 RMS `0.062%`，但 MoS₂ z 的场向 P 为数值零而剔除。尚缺同输入留出窗、`t0`网格对齐、raw-J噪声门、步长/场尾控制和实际截断重建验证，不得宣传已节约一半生产时间。
 
 任何新科学结论若命中仍开放的上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`；源码缺项和调度事实可以明确限定为source-only或operational证据。

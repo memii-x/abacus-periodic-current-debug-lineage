@@ -1,0 +1,64 @@
+{
+  "audit_id": "2026-09-21-followup",
+  "validated_at": "2026-09-21T16:52:04+08:00",
+  "checks": {
+    "pending_markdown_validate": {
+      "pass": true,
+      "files": 4
+    },
+    "manifest_json": {
+      "pass": true,
+      "pending_files": 7,
+      "markers": 35,
+      "active_session_excluded": true
+    },
+    "classification": {
+      "pass": true,
+      "new": 73,
+      "refinement": 31,
+      "duplicate": 0,
+      "conflict": 8,
+      "supersession": 20,
+      "total": 132,
+      "markdown_delta_items": 129,
+      "identity_json_items": 3
+    },
+    "runs_tsv": {
+      "pass": true,
+      "header_fields": 14,
+      "observed_row_field_counts": [14]
+    },
+    "duplicate_definition_ids": {
+      "pass": true,
+      "claims": [],
+      "ideas": [],
+      "test_families": []
+    },
+    "report_links": {
+      "pass": true,
+      "links": [
+        "2026-09-21-followup-input-manifest.json",
+        "2026-09-21-followup-item-classification.md",
+        "2026-09-21-followup-cleanup-receipt.json"
+      ]
+    },
+    "git_diff_check": {
+      "pass": true,
+      "whitespace_errors": 0
+    },
+    "external_pending_hashes": {
+      "pass": true,
+      "all_7_bytes_and_sha256_match_manifest": true,
+      "markers_changed": false
+    },
+    "scientific_scheduler_side_effects": {
+      "pass": true,
+      "jobs_changed": false,
+      "terminal_states_verified": false,
+      "blockers": [
+        "SSH 22 connection to 222.195.68.125 timed out",
+        "Berry identity snapshots conflict with current clean worktree/inventory"
+      ]
+    }
+  }
+}
