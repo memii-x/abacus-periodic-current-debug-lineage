@@ -773,3 +773,20 @@ $2.14\times10^{-5}$。$p$-$s$ 最大差出现在零位移记录，径向 801 点
 为界；order-2/3 和 factor-8 都是显式精度实验模式。三阶真实 AO 的
 更多角动量/元素/位移、实际占据子空间完整 link 的独立指数参考、生产信号
 下的 $P/J$ 与时间步/k 点收敛、HSE 物理精度和资源成本还需分别过门。
+
+在同一已推送的 runtime 源码和 diagnostics ON PBE 二进制上，随后对
+MoS$_2$ $10\times10\times1$、2 MPI $\times$ 2 OMP、factor-1 的前
+4 条 x 方向实际占据子空间 link 做了 order-2/order-3 与直接指数积分的
+匹配比较。四条 link 的 `exact_info=0` 且 `status=AVAILABLE`。
+order-2 相位绝对误差分别为
+$(6.505,5.255,2.019,2.226)\times10^{-4}$ rad，order-3 为
+$(1.288,2.346,1.101,0.454)\times10^{-4}$ rad，即逐条改善约
+$5.05,2.24,1.83,4.91$ 倍。然而前两条的 $|\Delta\log|\det||$
+分别从 order-2 的 $6.19\times10^{-5},6.36\times10^{-4}$ 增至
+order-3 的 $1.56\times10^{-3},1.35\times10^{-3}$；不能把相位改善
+称为复 link 全面改善。原始日志位于
+`/tmp/berry-f8c788-exact4-order2-zDHEy7` 和
+`/tmp/berry-f8c788-exact4-8PEb4o`。此输入 `scf_thr=0.2`、仅一子步，
+是固定波函数算法检查而非物理 P/J 精度测试；直接指数参考本身也尚无
+径向/Lebedev 加密收敛回执。下一阶段须对 x/y/z、更多 links 和 k 网格
+分别预声明相位、幅值与 P/J 的容差，再决定高阶模式的使用范围。
