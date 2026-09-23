@@ -265,3 +265,28 @@ $6.16\times10^{-19}$。
 这组结果只验证小输入、order-1、2 MPI $\times$ 2 OMP 下的缓存局部路径。
 报告、输入和二进制哈希、逐次原始日志及 rank 绑定见
 `/tmp/berry-mpi-prepare-compare-20260923/REPORT.md`。
+
+### 已推送源码的匹配构建和短输入回归
+
+源码 `f8c788382dc35a4ffdb3c60bf22abf4948165853` 已推送到
+`git@github.com:memii-x/abacus-periodic-current-debug-lineage.git` 的
+`codex/berry-phase-diagnostics-phase2`，远端完整 SHA 与本地核对一致。
+在该源码上重建 PBE/sHG 的 Release、MPI、OpenMP、LCAO、LibRI OFF、
+LibXC OFF、ELPA OFF 二进制；ON/OFF 均用 `/usr/bin/mpicxx`，配置除
+`ENABLE_BERRY_DIAGNOSTICS` 外相同，归一化 `ldd` 依赖一致。严格
+`verify_build_pair.py` 回执为 `PASS`，`--check-receipt` 再校验也为 `PASS`。
+二进制 SHA-256：OFF
+`f21566f7b56d62e59e29777de353e5a24ed286762e937069bcf3be927ee57899`，
+ON `991cdf3432904880a0c78e9d371c939d69bd586ddf70e1033602c475bdc42f0a`。
+回执保存在 Windows 临时目录的
+`berry_f8c788_release_receipt_20260923/{source-identity,build-pair,repeatability,run-identity}.json`。
+
+同一 MoS$_2$ $10\times10\times1$、2 MPI $\times$ 2 OMP 单子步输入，
+ON/OFF 各独立运行并重复一次，四次均退出 0。`compare_observables.py`
+给出 `physical_numeric=PASS`、`current_numeric=PASS`、
+`build_identity=PASS`、`repeatability=PASS`、最终 `PASS`；主配对
+P 最大差 $7.99\times10^{-15}$ C/m$^2$，J 最大差为原生单位
+$1.11\times10^{-18}$。原始输出在 `/tmp/berry-f8c788-onoff-smoke`。
+严格文本因 diagnostics 行和浮点格式差异而 FAIL，物理量的匹配数值门
+单独 PASS。这是小输入默认 order-1 的构建/回归门，不能证明高阶物理精度、
+HSE 专用二进制、完整 Berry 耗时或整作业加速。

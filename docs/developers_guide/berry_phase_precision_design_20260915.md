@@ -756,6 +756,19 @@ factor-8 的 88 s；这是单次初始化成本，不是生产 TD 的性能比�
 `/tmp/berry-r3-probe-f8-9UMXvM`，独立 JSON 在 Windows 临时目录的
 `berry_r3_pb_reference_f{1,8}_qdense2_20260923.json`。
 
+在已推送的 `f8c788382dc35a4ffdb3c60bf22abf4948165853` 上重新核对同一
+二进制后，又用相同输入和 factor-1 对 Pb $p$-$s$（$L_1=1,L_2=0$）及
+$d$-$s$（$L_1=2,L_2=0$）各采集 5 条真实 C++ R3 probe；均退出 0，
+无非有限分量。径向 1601 点、角向 $96\times96$ 的独立积分下，
+$p$-$s$ 最大绝对差 $6.57\times10^{-4}$、相对该记录最大参考分量
+约 $7.30\times10^{-5}$；$d$-$s$ 分别为 $6.57\times10^{-6}$ 和
+$2.14\times10^{-5}$。$p$-$s$ 最大差出现在零位移记录，径向 801 点、
+角向 $64\times64$ 的复核约为 $6.57\times10^{-4}$，说明该项不随这次
+独立求积加密明显消失。日志位于 `/tmp/berry-r3-probe-l1-4DHcMN` 与
+`/tmp/berry-r3-probe-l2-lIGTb0`，JSON 为 Windows 临时目录的
+`berry_r3_pb_reference_l{1,2}_20260923.json`。这些是局部矩积分误差的
+定量证据，不代替完整占据子空间和 $P/J$ 的生产精度门。
+
 当前生产候选仍以 **order-1 默认、固定离子/晶格、LCAO、普通 KPAR=1**
 为界；order-2/3 和 factor-8 都是显式精度实验模式。三阶真实 AO 的
 更多角动量/元素/位移、实际占据子空间完整 link 的独立指数参考、生产信号
