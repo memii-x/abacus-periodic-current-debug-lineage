@@ -724,3 +724,39 @@ manifest：
 它明确保留 legacy order-1 默认，并把独立占据子空间指数参考、生产时间步/k 点
 收敛、HSE/sHG 精度和长时窗口列为未闭合边界；因此这些 `PASS` 不能单独触发
 生产默认切换。
+
+## 2026-09-23：三阶矩独立参考与生产候选边界
+
+本轮在 diagnostics 构建的 `BERRY_MOMENT_PROBE` 中附加可选的十个笛卡尔
+`R3=(xxx,xxy,xxz,xyy,xyz,xzz,yyy,yyz,yzz,zzz)` 分量；非 diagnostics
+构建的物理路径不变。独立工具直接读取原始 `.orb` 径向数据，用球坐标求积
+计算 $S,T,Q,R3$ 与 $\exp(-i\mathbf q\cdot\mathbf r)$，并检查 x、y、z
+和斜方向的四级 $q$ 减半。真实 Si 轨道的独立积分给出 order-2 约
+$8.00$--$8.07$、order-3 约 $15.99$--$16.00$ 的误差减半比；这验证
+参考积分与 Taylor 阶数，尚不是生产积分表的测试。
+
+在同一 PbTiO$_3$ 固定电荷 nscf 输入上，使用本机重新构建的 diagnostics
+二进制（SHA-256
+`8ed3e6d15f9466bc6019c2922c800902065ee6a559709981df349d5858d3a1e6`）
+各运行一次 order-3 factor-1 与 factor-8；两次均退出 0，并各输出 5 条
+Pb $s$-$s$ 的有限 R3 probe。使用 Pb 轨道、径向 1601 点、极角与方位角
+各 96 点的独立积分，非零分量的最大绝对差约 $4.13\times10^{-5}$
+（factor-1）和 $4.10\times10^{-5}$（factor-8）；相对于每条记录最大的
+参考分量，最大比值约 $2.84\times10^{-5}$。零位移记录的 R3 在数值零附近，
+只解释绝对误差，不用逐分量相对误差作放行依据。把独立角向网格从
+$32\times32$ 提升到 $96\times96$ 会明显改变若干记录的差值，且 factor-8
+没有一致降低残余；因此这组探索性结果不能指定生产 R3 容差或证明 Fourier
+辅助网格是当前误差主因。该小输入的 ABACUS 总时约为 factor-1 的 19 s 与
+factor-8 的 88 s；这是单次初始化成本，不是生产 TD 的性能比。输入
+`INPUT/KPT/STRU` SHA-256 分别为
+`30fbf50b06b44fdf0184623bbe1ac033e3236305e468b35233f79fab678ab4de`、
+`589d730570217da2f4bf75cbbd9b806f5be8a8b28ff22c2678300409f65137fe`、
+`f2811a81631d5a27ae453b11d3c482a3fc2b3a40ff4bd1eb22e45616c377d964`。
+原始日志在 `/tmp/berry-r3-probe-IkS6iA` 与
+`/tmp/berry-r3-probe-f8-9UMXvM`，独立 JSON 在 Windows 临时目录的
+`berry_r3_pb_reference_f{1,8}_qdense2_20260923.json`。
+
+当前生产候选仍以 **order-1 默认、固定离子/晶格、LCAO、普通 KPAR=1**
+为界；order-2/3 和 factor-8 都是显式精度实验模式。三阶真实 AO 的
+更多角动量/元素/位移、实际占据子空间完整 link 的独立指数参考、生产信号
+下的 $P/J$ 与时间步/k 点收敛、HSE 物理精度和资源成本还需分别过门。

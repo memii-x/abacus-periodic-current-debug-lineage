@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -212,6 +213,7 @@ class BerryDiagnosticToolsTest(unittest.TestCase):
             self.assertGreater(payload["records"][0]["reference_S"], 0.0)
             self.assertGreater(payload["records"][0]["reference_Q"][0], 0.0)
             self.assertIn("observed_link_order2_abs_error", payload["records"][0])
+            self.assertIn("link_order3_abs_error", payload["records"][0])
 
     def test_ao_moment_reference_accepts_real_low_l_channels(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -260,6 +262,105 @@ class BerryDiagnosticToolsTest(unittest.TestCase):
             self.assertEqual((record["L1"], record["L2"]), (1, 0))
             self.assertLess(record["S_abs_error"], 1.0e-12)
             self.assertLess(record["Q_abs_error_max"], 1.0e-12)
+
+    def test_ao_moment_reference_r3_and_four_direction_q_halving(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            orbital = root / "s.orb"
+            orbital.write_text(
+                "\n".join(
+                    [
+                        "Element Si",
+                        "Mesh 5",
+                        "dr 0.5",
+                        "Type                   L                   N",
+                        "                   0                   0                   0",
+                        "1.0 0.8 0.5 0.2 0.0",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            probe = root / "probe.log"
+            probe.write_text(
+                " BERRY_MOMENT_KMESH factor=4 base=100 auxiliary=400\n"
+                " BERRY_MOMENT_PROBE index=0 iw1=0 iw2=0 atom1=0 atom2=1 "
+                "R=(0.25,-0.35,0.45) S=0 rcut_sum=1 Q=(0,0,0,0,0,0) "
+                "R3=(0,0,0,0,0,0,0,0,0,0)\n",
+                encoding="utf-8",
+            )
+            json_output = root / "reference.json"
+            command = run_tool(
+                "ao_moment_reference.py",
+                "--orb",
+                str(orbital),
+                "--probe-log",
+                str(probe),
+                "--factor",
+                "4",
+                "--json-out",
+                str(json_output),
+                "--radial-order",
+                "20",
+                "--cosine-order",
+                "12",
+                "--azimuth-order",
+                "16",
+                "--q-halving",
+                "0.24",
+            )
+            self.assertEqual(command.returncode, 0, command.stdout + command.stderr)
+            payload = json.loads(json_output.read_text(encoding="utf-8"))
+            self.assertEqual(payload["moment_kmesh_factor"], 4)
+            self.assertEqual(payload["moment_kmesh_factor_source"], "probe_log")
+            self.assertEqual(payload["probe_log"], str(probe))
+            record = payload["records"][0]
+            self.assertEqual(
+                record["reference_R3_component_order"],
+                ["xxx", "xxy", "xxz", "xyy", "xyz", "xzz", "yyy", "yyz", "yzz", "zzz"],
+            )
+            r3 = record["reference_R3"]
+            self.assertEqual(len(r3), 10)
+            self.assertTrue(all(math.isfinite(value) for value in r3))
+            self.assertTrue(all(abs(value) > 1.0e-8 for value in r3))
+            self.assertEqual(record["observed_R3_component_order"], record["reference_R3_component_order"])
+            self.assertEqual(record["observed_R3"], [0.0] * 10)
+            self.assertEqual(record["R3_nonfinite_count"], 0)
+            self.assertAlmostEqual(record["R3_abs_error_max"], max(abs(value) for value in r3))
+
+            directions = record["q_halving"]["directions"]
+            self.assertEqual([entry["direction"] for entry in directions], ["x", "y", "z", "oblique_123"])
+            for direction in directions:
+                levels = direction["levels"]
+                self.assertEqual(len(levels), 4)
+                self.assertEqual([entry["scale"] for entry in levels], [1.0, 0.5, 0.25, 0.125])
+                for entry in levels:
+                    self.assertEqual(len(entry["direct_exp_minus_iqr"]), 2)
+                    self.assertGreater(entry["order2_abs_error"], 0.0)
+                    self.assertGreater(entry["order3_abs_error"], 0.0)
+                    self.assertLess(entry["order3_abs_error"], entry["order2_abs_error"])
+                # In the small-q regime, adding the independently integrated
+                # cubic moment must change the leading residual from O(q^3)
+                # to O(q^4), giving approximately 8x and 16x per halving.
+                for index in range(3):
+                    order2_ratio = levels[index]["order2_abs_error"] / levels[index + 1]["order2_abs_error"]
+                    order3_ratio = levels[index]["order3_abs_error"] / levels[index + 1]["order3_abs_error"]
+                    self.assertGreater(order2_ratio, 6.0)
+                    self.assertLess(order2_ratio, 10.0)
+                    self.assertGreater(order3_ratio, 12.0)
+                    self.assertLess(order3_ratio, 20.0)
+
+            mismatch = run_tool(
+                "ao_moment_reference.py",
+                "--orb",
+                str(orbital),
+                "--probe-log",
+                str(probe),
+                "--factor",
+                "2",
+            )
+            self.assertEqual(mismatch.returncode, 1)
+            self.assertIn("does not match probe-log factor=4", mismatch.stdout + mismatch.stderr)
 
     def test_independent_link_taylor_reference_orders_and_origin_shift(self) -> None:
         for q in ("0.1,0.0,0.0", "0.07,-0.05,0.03"):

@@ -28,7 +28,36 @@ PROBE_RE = re.compile(
     r"\s+R=\((?P<R>[^)]*)\)"
     r"\s+S=(?P<S>[^\s]+)(?:\s+T=\((?P<T>[^)]*)\))?"
     r"\s+rcut_sum=(?P<rcut>[^\s]+)\s+Q=\((?P<Q>[^)]*)\)"
+    r"(?:\s+R3=\((?P<R3>[^)]*)\))?"
 )
+MOMENT_KMESH_FACTOR_RE = re.compile(r"BERRY_MOMENT_KMESH\s+factor=(?P<factor>\d+)\b")
+
+THIRD_COMPONENTS = (
+    (0, 0, 0),  # xxx
+    (0, 0, 1),  # xxy
+    (0, 0, 2),  # xxz
+    (0, 1, 1),  # xyy
+    (0, 1, 2),  # xyz
+    (0, 2, 2),  # xzz
+    (1, 1, 1),  # yyy
+    (1, 1, 2),  # yyz
+    (1, 2, 2),  # yzz
+    (2, 2, 2),  # zzz
+)
+THIRD_COMPONENT_NAMES = ("xxx", "xxy", "xxz", "xyy", "xyz", "xzz", "yyy", "yyz", "yzz", "zzz")
+
+
+def contract_symmetric_third(q_vector: np.ndarray, third: np.ndarray) -> float:
+    """Contract a symmetric Cartesian rank-three tensor with q_i q_j q_k."""
+    if q_vector.shape != (3,) or third.shape != (10,):
+        raise ValueError("third-moment contraction expects q shape (3,) and ten components")
+    result = 0.0
+    for value, indices in zip(third, THIRD_COMPONENTS):
+        multiplicity = math.factorial(3)
+        for count in (indices.count(0), indices.count(1), indices.count(2)):
+            multiplicity //= math.factorial(count)
+        result += multiplicity * float(value) * float(np.prod(q_vector[list(indices)]))
+    return result
 
 
 def parse_orbital_channels(path: Path) -> tuple[np.ndarray, dict[tuple[int, int], np.ndarray]]:
@@ -100,9 +129,21 @@ def parse_probe(path: Path) -> list[dict[str, object]]:
                 "T": [float(value) for value in (record["T"] or "0,0,0").split(",")],
                 "rcut_sum": float(record["rcut"]),
                 "Q": [float(value) for value in record["Q"].split(",")],
+                "R3": None if record["R3"] is None else [float(value) for value in record["R3"].split(",")],
             }
         )
     return records
+
+
+def parse_moment_kmesh_factor(path: Path) -> int | None:
+    factors = {
+        int(match.group("factor"))
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if (match := MOMENT_KMESH_FACTOR_RE.search(line)) is not None
+    }
+    if len(factors) > 1:
+        raise ValueError(f"probe log contains multiple Berry moment k-mesh factors: {sorted(factors)}")
+    return next(iter(factors)) if factors else None
 
 
 def real_ylm(angular_momentum: int, magnetic_index: int, direction: np.ndarray) -> np.ndarray:
@@ -152,8 +193,13 @@ def direct_moments(
     cosine_order: int,
     azimuth_order: int,
     q_vector: np.ndarray | None = None,
-) -> tuple[float, np.ndarray, np.ndarray, complex | None]:
-    """Integrate phi_A(r) phi_B(r-R) times 1 and r_i r_j."""
+) -> tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+    """Integrate phi_A(r) phi_B(r-R) times moments through rank three.
+
+    ``q_vector`` may be one Cartesian vector or an ``(n, 3)`` array.  Exact
+    exponential links for all requested vectors are accumulated in the same
+    quadrature pass as the moments.
+    """
     if separation.shape != (3,):
         raise ValueError("separation must have three components")
     separation_radius = float(np.linalg.norm(separation))
@@ -181,16 +227,25 @@ def direct_moments(
     overlap = 0.0
     first = np.zeros(3, dtype=float)
     second = np.zeros(6, dtype=float)
-    exact = 0.0j if q_vector is not None else None
+    third = np.zeros(10, dtype=float)
+    q_vectors = None
+    exact = None
+    if q_vector is not None:
+        q_vectors = np.asarray(q_vector, dtype=float)
+        if q_vectors.shape == (3,):
+            q_vectors = q_vectors[None, :]
+        if q_vectors.ndim != 2 or q_vectors.shape[1] != 3 or not np.all(np.isfinite(q_vectors)):
+            raise ValueError("q_vector must have shape (3,) or (n, 3) and contain finite values")
+        exact = np.zeros(q_vectors.shape[0], dtype=complex)
     radial_limit = float(radial_a[-1])
+    direction = (
+        cosine_nodes[:, None, None] * e3[None, None, :]
+        + sin_polar[:, None, None]
+        * (cos_azimuth[None, :, None] * e1[None, None, :] + sin_azimuth[None, :, None] * e2[None, None, :])
+    )
     for node, weight in zip(radial_nodes, radial_weights):
         r = 0.5 * radial_limit * (node + 1.0)
         radial_weight = 0.5 * radial_limit * weight * r * r
-        direction = (
-            cosine_nodes[:, None, None] * e3[None, None, :]
-            + sin_polar[:, None, None]
-            * (cos_azimuth[None, :, None] * e1[None, None, :] + sin_azimuth[None, :, None] * e2[None, None, :])
-        )
         points = r * direction
         distance_b = np.linalg.norm(points - separation[None, None, :], axis=2)
         direction_b = np.zeros_like(points)
@@ -214,31 +269,87 @@ def direct_moments(
         y = points[:, :, 1]
         z = points[:, :, 2]
         if exact is not None:
-            phase = np.exp(-1j * (q_vector[0] * x + q_vector[1] * y + q_vector[2] * z))
-            exact += radial_weight * np.sum(weighted * phase)
+            phase_argument = (
+                q_vectors[:, 0, None, None] * x[None, :, :]
+                + q_vectors[:, 1, None, None] * y[None, :, :]
+                + q_vectors[:, 2, None, None] * z[None, :, :]
+            )
+            exact += radial_weight * np.sum(weighted[None, :, :] * np.exp(-1j * phase_argument), axis=(1, 2))
 
         for component, value in enumerate((x, y, z)):
             first[component] += radial_weight * float(np.sum(weighted * value))
         components = (x * x, x * y, x * z, y * y, y * z, z * z)
         for component, value in enumerate(components):
             second[component] += radial_weight * float(np.sum(weighted * value))
-    return overlap, first, second, exact
+        third_products = tuple(
+            x ** indices.count(0) * y ** indices.count(1) * z ** indices.count(2) for indices in THIRD_COMPONENTS
+        )
+        for component, value in enumerate(third_products):
+            third[component] += radial_weight * float(np.sum(weighted * value))
+    return overlap, first, second, third, exact
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--orbital", type=Path, required=True, help="row-centre .orb file")
+    parser.add_argument("--orbital", "--orb", dest="orbital", type=Path, required=True, help="row-centre .orb file")
     parser.add_argument("--orbital-b", type=Path, help="column-centre .orb file (defaults to --orbital)")
     parser.add_argument("--probe-log", type=Path, required=True)
+    parser.add_argument("--factor", type=int, choices=range(1, 9), help="expected production Berry moment k-mesh factor")
+    parser.add_argument("--json-out", type=Path, help="write the JSON result to this file instead of stdout")
     parser.add_argument("--radial-order", type=int, default=220)
     parser.add_argument("--cosine-order", type=int, default=100)
     parser.add_argument("--azimuth-order", type=int, default=128)
-    parser.add_argument("--q", help="optional comma-separated Cartesian q for link comparison")
+    q_group = parser.add_mutually_exclusive_group()
+    q_group.add_argument("--q", help="optional comma-separated Cartesian q for one link comparison")
+    q_group.add_argument(
+        "--q-halving",
+        type=float,
+        metavar="Q0",
+        help="compare order 1/2/3 to direct exp(-iq.r) at q0, q0/2, q0/4, q0/8 along x/y/z/oblique",
+    )
     args = parser.parse_args()
+
+    q_requests: list[dict[str, object]] = []
+    q_vectors: np.ndarray | None = None
+    if args.q:
+        q_vector = np.asarray([float(value) for value in args.q.split(",")], dtype=float)
+        if q_vector.shape != (3,) or not np.all(np.isfinite(q_vector)):
+            raise SystemExit("--q must contain three finite comma-separated components")
+        q_vectors = q_vector[None, :]
+        q_requests.append({"kind": "single", "q": q_vector.tolist(), "indices": [0]})
+    elif args.q_halving is not None:
+        if not math.isfinite(args.q_halving) or args.q_halving <= 0.0:
+            raise SystemExit("--q-halving must be a positive finite q magnitude")
+        diagonal = np.asarray([1.0, 2.0, 3.0], dtype=float)
+        diagonal /= np.linalg.norm(diagonal)
+        directions = (
+            ("x", np.asarray([1.0, 0.0, 0.0])),
+            ("y", np.asarray([0.0, 1.0, 0.0])),
+            ("z", np.asarray([0.0, 0.0, 1.0])),
+            ("oblique_123", diagonal),
+        )
+        request_groups: list[dict[str, object]] = []
+        vectors: list[np.ndarray] = []
+        for name, unit_vector in directions:
+            indices: list[int] = []
+            levels: list[dict[str, object]] = []
+            for level in range(4):
+                scale = 0.5**level
+                indices.append(len(vectors))
+                vectors.append(args.q_halving * scale * unit_vector)
+                levels.append({"level": level, "scale": scale, "q": (args.q_halving * scale * unit_vector).tolist()})
+            request_groups.append({"direction": name, "unit_vector": unit_vector.tolist(), "indices": indices, "levels": levels})
+        q_vectors = np.asarray(vectors, dtype=float)
+        q_requests = [{"kind": "halving", "q0": args.q_halving, "directions": request_groups}]
 
     radial_a, channels_a = parse_orbital_channels(args.orbital)
     orbital_b = args.orbital_b or args.orbital
     radial_b, channels_b = parse_orbital_channels(orbital_b)
+    logged_factor = parse_moment_kmesh_factor(args.probe_log)
+    if args.factor is not None and logged_factor is not None and args.factor != logged_factor:
+        raise SystemExit(f"--factor={args.factor} does not match probe-log factor={logged_factor}")
+    moment_kmesh_factor = logged_factor if logged_factor is not None else args.factor
+    moment_kmesh_factor_source = "probe_log" if logged_factor is not None else "argument" if args.factor is not None else None
     records = parse_probe(args.probe_log)
     if not records:
         raise SystemExit("no BERRY_MOMENT_PROBE records found")
@@ -249,12 +360,7 @@ def main() -> int:
         key_b = (int(record["L2"]), int(record["N2"]))
         if key_a not in channels_a or key_b not in channels_b:
             raise SystemExit(f"missing probe channel(s): A={key_a} B={key_b}")
-        q_vector = None
-        if args.q:
-            q_vector = np.asarray([float(value) for value in args.q.split(",")], dtype=float)
-            if q_vector.shape != (3,):
-                raise SystemExit("--q must contain three comma-separated components")
-        reference_s, reference_t, reference_q, reference_exact = direct_moments(
+        reference_s, reference_t, reference_q, reference_r3, reference_exact = direct_moments(
             radial_a,
             channels_a[key_a],
             int(record["L1"]),
@@ -267,7 +373,7 @@ def main() -> int:
             args.radial_order,
             args.cosine_order,
             args.azimuth_order,
-            q_vector,
+            q_vectors,
         )
         observed_s = float(record["S"])
         observed_t = np.asarray(record["T"], dtype=float)
@@ -293,42 +399,116 @@ def main() -> int:
                 "Q_relative_error_max": float(
                     np.max(np.abs(observed_q - reference_q) / np.maximum(np.abs(reference_q), 1.0e-14))
                 ),
+                "reference_R3_component_order": list(THIRD_COMPONENT_NAMES),
+                "reference_R3": reference_r3.tolist(),
             }
-        if q_vector is not None and reference_exact is not None:
-            q = q_vector
-            linear = reference_s - 1j * float(np.dot(q, reference_t))
-            quadratic = float(
-                q[0] * q[0] * reference_q[0]
-                + 2.0 * q[0] * q[1] * reference_q[1]
-                + 2.0 * q[0] * q[2] * reference_q[2]
-                + q[1] * q[1] * reference_q[3]
-                + 2.0 * q[1] * q[2] * reference_q[4]
-                + q[2] * q[2] * reference_q[5]
-            )
-            # The exact exponential is evaluated in the same quadrature loop
-            # only in the optional link mode; the moment-only path above stays
-            # independent of any production Fourier helper.
-            result["link_q"] = q.tolist()
-            result["link_exact"] = [float(reference_exact.real), float(reference_exact.imag)]
-            result["link_order1_from_reference"] = [float(linear.real), float(linear.imag)]
-            result["link_order2_from_reference"] = [float((linear - 0.5 * quadratic).real), float((linear - 0.5 * quadratic).imag)]
-            result["link_order1_abs_error"] = float(abs(reference_exact - linear))
-            result["link_order2_abs_error"] = float(abs(reference_exact - (linear - 0.5 * quadratic)))
-            observed_linear = observed_s - 1j * float(np.dot(q, observed_t))
-            observed_quadratic = float(
-                q[0] * q[0] * observed_q[0]
-                + 2.0 * q[0] * q[1] * observed_q[1]
-                + 2.0 * q[0] * q[2] * observed_q[2]
-                + q[1] * q[1] * observed_q[3]
-                + 2.0 * q[1] * q[2] * observed_q[4]
-                + q[2] * q[2] * observed_q[5]
-            )
-            result["observed_link_order1_abs_error"] = float(abs(reference_exact - observed_linear))
-            result["observed_link_order2_abs_error"] = float(
-                abs(reference_exact - (observed_linear - 0.5 * observed_quadratic))
-            )
+        if record["R3"] is not None:
+            observed_r3 = np.asarray(record["R3"], dtype=float)
+            if observed_r3.shape != (10,):
+                raise SystemExit(f"probe index={record['index']} has {observed_r3.size} R3 values; expected 10")
+            result["observed_R3_component_order"] = list(THIRD_COMPONENT_NAMES)
+            finite_r3 = np.isfinite(observed_r3)
+            result["observed_R3"] = [float(value) if is_finite else None for value, is_finite in zip(observed_r3, finite_r3)]
+            result["R3_nonfinite_count"] = int(np.count_nonzero(~finite_r3))
+            if np.all(finite_r3) and np.all(np.isfinite(reference_r3)):
+                result["R3_abs_error_max"] = float(np.max(np.abs(observed_r3 - reference_r3)))
+                max_reference = float(np.max(np.abs(reference_r3)))
+                result["R3_error_over_max_reference"] = (
+                    float(result["R3_abs_error_max"] / max_reference) if max_reference > 1.0e-12 else None
+                )
+                result["R3_relative_error_max"] = float(
+                    np.max(np.abs(observed_r3 - reference_r3) / np.maximum(np.abs(reference_r3), 1.0e-14))
+                )
+            else:
+                result["R3_abs_error_max"] = None
+                result["R3_error_over_max_reference"] = None
+                result["R3_relative_error_max"] = None
+        if q_vectors is not None and reference_exact is not None:
+            def link_expansion(q: np.ndarray) -> tuple[complex, complex, complex]:
+                linear = reference_s - 1j * float(np.dot(q, reference_t))
+                quadratic = float(
+                    q[0] * q[0] * reference_q[0]
+                    + 2.0 * q[0] * q[1] * reference_q[1]
+                    + 2.0 * q[0] * q[2] * reference_q[2]
+                    + q[1] * q[1] * reference_q[3]
+                    + 2.0 * q[1] * q[2] * reference_q[4]
+                    + q[2] * q[2] * reference_q[5]
+                )
+                cubic = contract_symmetric_third(q, reference_r3)
+                order2 = linear - 0.5 * quadratic
+                order3 = order2 + 1j * cubic / 6.0
+                return linear, order2, order3
+
+            def complex_pair(value: complex) -> list[float]:
+                return [float(value.real), float(value.imag)]
+
+            for request in q_requests:
+                if request["kind"] == "single":
+                    index = int(request["indices"][0])
+                    q = q_vectors[index]
+                    exact = reference_exact[index]
+                    linear, quadratic, cubic = link_expansion(q)
+                    result["link_q"] = q.tolist()
+                    result["link_exact"] = complex_pair(exact)
+                    result["link_order1_from_reference"] = complex_pair(linear)
+                    result["link_order2_from_reference"] = complex_pair(quadratic)
+                    result["link_order3_from_reference"] = complex_pair(cubic)
+                    result["link_order1_abs_error"] = float(abs(exact - linear))
+                    result["link_order2_abs_error"] = float(abs(exact - quadratic))
+                    result["link_order3_abs_error"] = float(abs(exact - cubic))
+
+                    observed_linear = observed_s - 1j * float(np.dot(q, observed_t))
+                    observed_quadratic = float(
+                        q[0] * q[0] * observed_q[0]
+                        + 2.0 * q[0] * q[1] * observed_q[1]
+                        + 2.0 * q[0] * q[2] * observed_q[2]
+                        + q[1] * q[1] * observed_q[3]
+                        + 2.0 * q[1] * q[2] * observed_q[4]
+                        + q[2] * q[2] * observed_q[5]
+                    )
+                    result["observed_link_order1_abs_error"] = float(abs(exact - observed_linear))
+                    result["observed_link_order2_abs_error"] = float(
+                        abs(exact - (observed_linear - 0.5 * observed_quadratic))
+                    )
+                else:
+                    directions_output: list[dict[str, object]] = []
+                    for direction in request["directions"]:
+                        levels_output: list[dict[str, object]] = []
+                        for level in direction["levels"]:
+                            index = int(direction["indices"][int(level["level"])])
+                            q = q_vectors[index]
+                            exact = reference_exact[index]
+                            order1, order2, order3 = link_expansion(q)
+                            levels_output.append(
+                                {
+                                    **level,
+                                    "direct_exp_minus_iqr": complex_pair(exact),
+                                    "order1": complex_pair(order1),
+                                    "order2": complex_pair(order2),
+                                    "order3": complex_pair(order3),
+                                    "order1_abs_error": float(abs(exact - order1)),
+                                    "order2_abs_error": float(abs(exact - order2)),
+                                    "order3_abs_error": float(abs(exact - order3)),
+                                }
+                            )
+                        directions_output.append(
+                            {"direction": direction["direction"], "unit_vector": direction["unit_vector"], "levels": levels_output}
+                        )
+                    result["q_halving"] = {"q0": request["q0"], "directions": directions_output}
         output.append(result)
-    print(json.dumps({"orbital": str(args.orbital), "records": output}, indent=2, sort_keys=True))
+    payload = {
+        "orbital": str(args.orbital),
+        "orbital_b": str(orbital_b),
+        "probe_log": str(args.probe_log),
+        "moment_kmesh_factor": moment_kmesh_factor,
+        "moment_kmesh_factor_source": moment_kmesh_factor_source,
+        "records": output,
+    }
+    serialized = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    if args.json_out is None:
+        print(serialized, end="")
+    else:
+        args.json_out.write_text(serialized, encoding="utf-8")
     return 0
 
 

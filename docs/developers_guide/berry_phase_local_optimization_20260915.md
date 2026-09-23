@@ -239,3 +239,29 @@ diagnostics OFF
 更新。HSE/LibRI、SOC/noncollinear、`KPAR>1`、移动离子/变胞、远端节点和长时
 严格收敛运行均未放行。当前源码仍 dirty、未 commit/push，故它是本机稳定候选，
 不是正式生产发布版。
+
+## 2026-09-23：本机有绑核的多 MPI 局部复核
+
+上述 2026-09-15 的 dirty/uncommitted 描述是当时的历史状态。复核开始时，
+源码分支为 `codex/berry-phase-diagnostics-phase2`、HEAD
+`9c75554dae69db0d50007637d9555d18fb5f3952`；该提交未配置 upstream，
+远端完整 SHA 未核实，因此仍不称作正式生产发布。
+
+在 MoS$_2$ $10\times10\times1$、`scf_thr=0.2`、1000 V/m、默认
+order-1 的单子步**性能输入**上，同一 diagnostics 二进制、相同
+`INPUT/KPT/STRU` 和 2 MPI $\times$ 2 OMP 绑核布局，交替运行 cached 和
+`ABACUS_BERRY_PREPARE_LEGACY=1` 各两次。每个 rank 绑定两个不同的物理核，
+BLAS 线程为 1；所有运行退出 0、峰值 RSS 约 1.47 GB，无 swap。
+六项 `prepare_max_s` 合计的两次均值从 legacy `0.279779 s` 降至 cached
+`0.022742 s`，即约 $12.3\times$ 的**局部 prepare 加速**。独立
+`ABACUS_BERRY_PREPARE_COMPARE=1` 运行中 600/600 条矩阵比较 PASS，
+`global_mismatches=global_nonfinite=0`；配对极化最大差
+$4.03\times10^{-16}$ C/m$^2$，电流最大差为原生单位
+$6.16\times10^{-19}$。
+
+整作业墙时 cached 均值 `12.615 s`，legacy 均值 `12.260 s`，各两次的
+约 3% 差异不足以确认整作业提速；普通 cached 日志没有与 legacy 成对的
+完整 `td_berry_phase_output` timer，因此也不据此宣称 Berry 总耗时提速。
+这组结果只验证小输入、order-1、2 MPI $\times$ 2 OMP 下的缓存局部路径。
+报告、输入和二进制哈希、逐次原始日志及 rank 绑定见
+`/tmp/berry-mpi-prepare-compare-20260923/REPORT.md`。

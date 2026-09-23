@@ -74,23 +74,44 @@ mpirun -np 2 <abacus_basic_para>
 The probe is diagnostics-only and does not run unless
 `ABACUS_BERRY_MOMENT_PROBE` is set. It defaults to the $(L,N,m)=(0,0,0)
 pair and prints $R$, $S$, and
-$(Q_{xx},Q_{xy},Q_{xz},Q_{yy},Q_{yz},Q_{zz})$. The
+$(Q_{xx},Q_{xy},Q_{xz},Q_{yy},Q_{yz},Q_{zz})$. Probe records may also append
+`R3=(...)` in the ten-component order below; older logs without it remain
+valid. When present, the tool reports the observed-to-reference absolute and
+relative R3 errors. `R3_error_over_max_reference` normalizes the maximum
+absolute error by the largest reference component and is null when every
+reference component is numerically zero. The
 `ABACUS_BERRY_MOMENT_PROBE_L1/L2/M1/M2` environment variables select a
 different angular channel for a follow-up check. The independent Python
 reference evaluates s, p, and d pairs directly in spherical coordinates:
 
 ```bash
 python tools/berry_phase_diagnostics/ao_moment_reference.py \
-  --orbital <source.orb> --probe-log <running_nscf.log>
+  --orb tests/PP_ORB/Si_gga_8au_100Ry_2s2p1d.orb \
+  --probe-log <order3-factor1-run>/running_nscf.log \
+  --factor 1 --json-out <result-dir>/ao-r3-factor1.json
 ```
+
+`--orb` is an alias for `--orbital`; `--factor` labels the production
+moment-k-mesh factor and, if the log contains a `BERRY_MOMENT_KMESH` marker,
+requires it to match. It does not change the independent quadrature. Use
+`--q-halving Q0` on the same command to add the four-direction order-scaling
+series to the JSON output.
 
 It deliberately uses linear interpolation instead of ABACUS's spline table,
 so the comparison is an independent integration check rather than a duplicate
-of the production table builder. It is a numerical AO check, not a claim that
-the second-order link is already the production default. Adding
-`--q qx,qy,qz` also evaluates the direct exponential and reports the first- and
-second-order link errors for that controlled $q$; this is a link-level
-reference, not a full occupied-subspace Berry result.
+of the production table builder. The quadrature reports the ten independent
+symmetric Cartesian third moments in the fixed order
+`xxx,xxy,xxz,xyy,xyz,xzz,yyy,yyz,yzz,zzz`. Adding `--q qx,qy,qz` evaluates the
+direct exponential in the same quadrature pass and reports order-1, order-2,
+and order-3 Taylor link errors. For a compact truncation-order check,
+`--q-halving Q0` evaluates $q_0,q_0/2,q_0/4,q_0/8$ along x, y, z, and the
+normalized oblique direction $(1,2,3)/\sqrt{14}$. The order-3 term is
+$+i\sum_{ijk}q_iq_jq_kR_{ijk}/6$, with symmetric-component multiplicities
+included in the contraction. If the input probe contains `R3=(...)`, this also
+compares that production diagnostic value against the independent AO integral.
+The q-halving result is still only a fixed-AO Taylor-order check; it does not
+certify the occupied-subspace determinant, Berry polarization, or TD
+propagation, and is not a production tolerance gate.
 
 For a same-input, same-wavefunction AO-link comparison, set
 `ABACUS_BERRY_LINK_ORDER=2 ABACUS_BERRY_LINK_ORDER_COMPARE=1`. The diagnostics

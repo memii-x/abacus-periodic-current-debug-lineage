@@ -930,7 +930,22 @@ void unkOverlap_lcao::cal_orb_overlap(const UnitCell& ucell)
                                              << (rcut_orb_[atomType1] + rcut_orb_[atomType2]) << " Q=(" << second[0]
                                              << "," << second[1]
                                              << "," << second[2] << "," << second[3] << "," << second[4] << ","
-                                             << second[5] << ")" << std::endl;
+                                             << second[5] << ")";
+                        if (this->link_order_ >= 3)
+                        {
+                            const ThirdPositionMoment& third = psi_rrr_psi[iw1][iw2].back();
+                            GlobalV::ofs_running << " R3=(";
+                            for (std::size_t component = 0; component < third.size(); ++component)
+                            {
+                                if (component != 0)
+                                {
+                                    GlobalV::ofs_running << ",";
+                                }
+                                GlobalV::ofs_running << third[component];
+                            }
+                            GlobalV::ofs_running << ")";
+                        }
+                        GlobalV::ofs_running << std::endl;
                         if (zero_separation)
                         {
                             moment_probe_zero_emitted = true;
