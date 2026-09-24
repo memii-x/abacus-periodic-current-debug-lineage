@@ -83,3 +83,12 @@
 6. 单个任务的新持久变化先写 `.project-memory.yaml` 配置的 E 盘外部 pending 队列；只有统一同步任务更新主总账，已处理 delta 才可归档进仓库。
 7. 稳定账本位于 `work/research-ledger/`；不要从当前源码 checkout 的分支猜测账本是否存在。
 8. 根目录迁移的 `abacus zstar` 资产没有顶层 Git 身份；复用其中源码、INPUT 或结果前必须重新核对 provenance，不能据目录名推断正式版本。
+
+## 2026-09-24 统一审计增量
+
+- shifted-erf builder 中 `eta` 同时影响 warm-start $k$ 和可行域约束；最终 $(k,c)$ 是重新扫描后按总步数目标选择的结果，不能把不同 `eta` 的参数差解释成仅有图形水平平移。源码与稳定学习见 [字段选参与采样中心学习](../learning/2026-09-24-field-selection-and-mirror-interpolation.md)。
+- 半程镜像的非网格中心必须在精确 $t_0$ 及反射时刻插值；9/22 修正力镜像图仍只作可视化诊断。C-076/I-049 的单场候选数值不升级为半窗留出或生产节时结论。
+- Berry order-3 的四条 x-link 相位误差优于 order-2，但前两条 log-determinant 幅值误差变大；y-link 中仅第一条相位误差改善。order-1 仍是默认，order-2/3 保持 opt-in，完整方向/k 网格和物理 P/J 门未闭合（C-078、I-050）。
+- 准静态补偿 9/24 源映射复核与旧 `+E^2 L_AA/12` 结论冲突；旧 focused test 复用了同一预期。没有改源码、编译或材料重跑，系数与其材料含义保持 open（AG-49）。
+- 本轮到 125 的只读 SSH 22 查询超时；收据中的初始状态不等于当前终态。审计涉及的 Slurm 作业不新增 RUNS 完成记录、不推断科学有效性（AG-51）。
+- 分析图集整理与零场/多方向材料增量见本轮审计报告；已核实的输入包/派生材料仍按 scoped/provisional 口径，不替代 scheduler 和逐观测量门。

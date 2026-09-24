@@ -51,6 +51,10 @@
 45. **Berry精度队列暂不合并。** stable-phase/order2、HSE smoke和current-source order3 delta及三个source-identity JSON仍有临时binary/log缺失、dirty snapshot或无法独立复现的部分；相关pending与25个缺transcript/identity不完整marker继续保留，不能用推测补齐。
 46. **53546/53547/53548终态未核实。** 本轮只读SSH到125的22端口连接超时；本地receipt只证明提交时身份和初始状态，不能替代`sacct/squeue`终态或远端输出。相关delta、提交证据和35个pending-review marker继续保留，不重提、不取消、不解释科学结果。
 47. **Berry source-identity快照冲突。** 三个待审JSON都记录旧的`203b229b...` dirty-tree身份；当前Berry工作树已是clean `9c75554dae69db0d50007637d9555d18fb5f3952`，且清单文件哈希不一致。不能把这些临时binary/日志升级为当前源码可复现实验。
-48. **半程镜像仅通过候选包络筛选。** 用户指出 HfO₂ 电流结果有问题，故本轮不再使用 HfO₂、GaP、铌酸锂；剩余 MoS₂ x/y、AlP x/y/z、NaCl x 的单正场原始曲线给出 J 左右对称 RMS `0.709--2.335%`、P 中心对称 RMS `0.591--2.119%`、同向力最大 RMS `0.062%`，但 MoS₂ z 的场向 P 为数值零而剔除。尚缺同输入留出窗、`t0`网格对齐、raw-J噪声门、步长/场尾控制和实际截断重建验证，不得宣传已节约一半生产时间。
+48. **半程镜像仅通过候选包络筛选。** 用户指出 HfO₂ 电流结果有问题，故本轮不再使用 HfO₂、GaP、铌酸锂；剩余 MoS₂ x/y、AlP x/y/z、NaCl x 的单正场原始曲线给出 J 左右对称 RMS `0.709--2.335%`、P 中心对称 RMS `0.591--2.119%`、同向力最大 RMS `0.062%`，但 MoS₂ z 的场向 P 为数值零而剔除。修正图采用精确 `t0` 与反射时刻插值；仍缺同输入留出窗、`t0`网格偏移、raw-J噪声门、步长/场尾控制和实际截断重建验证，不得宣传已节约一半生产时间。
+
+49. **准静态补偿场系数存在未决公式冲突。** 9/24 对 dirty exploratory sHG map 的复核反对旧 `+E² L_AA/12`，给出当前 endpoint-average common-phase stage 的 `-E² L_AA/24` 与 `-E_dot L_A/12`；旧 focused test 使用同一旧预期，不能作独立验证。独立两能级例支持系数符号/幅值差异，但尚无人审阅源码约定、测试和推导；不修改 C-060 的模型级边界、不判断材料不稳定根因，等待科学判断及独立 map 测试。
+50. **Berry 高阶 link 精度非方向一致。** fixed-wavefunction 首四条 MoS₂ x/y link 中，order-3 的 phase、`log|det|` 指标方向不一致；y 向 order-3 最大相位误差高于 order-2。原始直接指数求积参考尚未提供加密收敛回执，保持 order-1 默认、order-2/3 opt-in；需预声明 phase/magnitude 与 P/J 容差后再扩展。
+51. **本轮 Slurm 终态未刷新。** 审计中的系统 RT 作业包含已提交、曾报告完成或仍为初始排队状态的多组 ID；本轮 125 只读 SSH 22 超时，不能用本地 receipt、图集或分析时间戳替代 `sacct/squeue`。本报告逐文件列出相关 delta；不得写入完成态 RUNS 行、解释未闭合结果或提交/重提/重跑作业。
 
 任何新科学结论若命中仍开放的上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`；源码缺项和调度事实可以明确限定为source-only或operational证据。

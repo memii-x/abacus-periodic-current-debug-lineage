@@ -107,3 +107,9 @@ HfO₂ 48743–46用独立de6正式binary，并非旧目录c94 exploratory产物
 - 本轮本地MoS₂ PP/dt控制使用binary-only SHA `20761c44fa1fa3c17ff581312dadc7e25b46fef167e80ed17ae01d4b7b8e3e3e`，source未嵌入；PR#7709匹配重跑使用dirty适配source `eff2a34d170025c34853e0ca57b0ba2746da0327`和binary `ec33bede009ef0b9fa1e1b2fefe07c10515acac4e89441a6613923a51116144b`，均为探索性本地运行。
 - 准静态缺陷补偿原型来自`worktrees/quasistatic-defect-compensation-20260918`的dirty HEAD `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e`；`.01`材料短控制使用binary `0abd38e1748f51f0523eb512380798841a2b1b48d7d482874deb60d311de4d6e`，`.02/.10`代表性控制使用`14859fad631eea652bd6ba4f36ffe325da0340c3be43995f7af713d970c3ac07`，均不构成正式版本。
 - 125 systematic runtime继续绑定source `2693557cc789028e89132a2824ccab817d790194`和binary `68628e3ee19b547299fdaa0a10885b303ba5269b23a33200c663634edb025526`；53531--53533仅在RUNS中记录scheduler终态和逐INPUT身份，不把失败/未分析任务升级为科学版本。
+
+## 2026-09-24 Berry link-order exploratory checkpoint
+
+- Local Release PBE/sHG diagnostics OFF/ON matched build pair used runtime source checkpoint `f8c788382dc35a4ffdb3c60bf22abf4948165853`; binary SHA-256: OFF `f21566f7b56d62e59e29777de353e5a24ed286762e937069bcf3be927ee57899`, ON `991cdf3432904880a0c78e9d371c939d69bd586ddf70e1033602c475bdc42f0a`. Pair check and two-repeat one-step MoS2 PBE regression passed, but this is order-1 small-input engineering evidence, not a precision-convergence result.
+- The clean local branch `codex/berry-phase-diagnostics-phase2` advanced through documentation-only commits to `e261e83d10df323278b5bba1167af891e638f3c1`; this full SHA matched the remote earlier in this audit. A later remote refresh attempt was reset, so the report records both the prior verification and refresh failure. The four-link order comparison itself used `f8c788...`; do not bind its local binaries to later commits.
+- Keep this lineage exploratory. It does not certify HSE physical accuracy, k/dt convergence, `kpar_lcao>1`, moving geometry, or long-time behavior.
