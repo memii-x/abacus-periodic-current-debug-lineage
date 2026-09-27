@@ -206,6 +206,8 @@ class unkOverlap_lcao
     void capture_layout(const Parallel_Orbitals& pv);
     bool build_local_element_cache(const UnitCell& ucell, const Parallel_Orbitals& pv);
     bool ensure_local_element_cache(const UnitCell& ucell, const Parallel_Orbitals& pv);
+    bool ensure_moment_contraction_cache(const ModuleBase::Vector3<double>& q);
+    void invalidate_moment_contraction_cache();
     void refresh_phase_cache(const int ik_R,
                              const ModuleBase::Vector3<double>& dk,
                              const ModuleBase::Vector3<double>& k_R,
@@ -285,6 +287,15 @@ class unkOverlap_lcao
     std::size_t overlap_generation_ = 0;
     std::size_t local_cache_generation_ = 0;
     bool local_cache_valid_ = false;
+    std::size_t local_cache_epoch_ = 0;
+    std::vector<double> contracted_second_moments_;
+    std::vector<double> contracted_third_moments_;
+    bool moment_contraction_cache_valid_ = false;
+    std::size_t moment_contraction_overlap_generation_ = 0;
+    std::size_t moment_contraction_local_cache_epoch_ = 0;
+    std::size_t moment_contraction_entry_count_ = 0;
+    ModuleBase::Vector3<double> moment_contraction_q_;
+    int moment_contraction_link_order_ = 1;
 
     const Parallel_Orbitals* layout_owner_ = nullptr;
     int layout_nrow_ = 0;

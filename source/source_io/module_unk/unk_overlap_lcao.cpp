@@ -1014,6 +1014,7 @@ void unkOverlap_lcao::build_orbital_index(const UnitCell& ucell)
 void unkOverlap_lcao::invalidate_overlap_cache()
 {
     ++overlap_generation_;
+    this->invalidate_moment_contraction_cache();
     local_elements_.clear();
     local_phase_ids_.clear();
     phase_keys_.clear();
@@ -1113,6 +1114,8 @@ void unkOverlap_lcao::capture_layout(const Parallel_Orbitals& pv)
 
 bool unkOverlap_lcao::build_local_element_cache(const UnitCell& ucell, const Parallel_Orbitals& pv)
 {
+    this->invalidate_moment_contraction_cache();
+    ++local_cache_epoch_;
     local_elements_.clear();
     local_phase_ids_.clear();
     phase_keys_.clear();
@@ -1236,6 +1239,117 @@ bool unkOverlap_lcao::ensure_local_element_cache(const UnitCell& ucell, const Pa
     {
         return this->build_local_element_cache(ucell, pv);
     }
+    return true;
+}
+
+void unkOverlap_lcao::invalidate_moment_contraction_cache()
+{
+    moment_contraction_cache_valid_ = false;
+    contracted_second_moments_.clear();
+    contracted_third_moments_.clear();
+}
+
+bool unkOverlap_lcao::ensure_moment_contraction_cache(const ModuleBase::Vector3<double>& q)
+{
+    if (this->link_order_ < 2 || !local_cache_valid_ || local_cache_generation_ != overlap_generation_)
+    {
+        return false;
+    }
+
+    const std::size_t entry_count = local_phase_ids_.size();
+    const bool cache_matches = moment_contraction_cache_valid_
+                               && moment_contraction_overlap_generation_ == overlap_generation_
+                               && moment_contraction_local_cache_epoch_ == local_cache_epoch_
+                               && moment_contraction_entry_count_ == entry_count
+                               && moment_contraction_link_order_ == this->link_order_
+                               && moment_contraction_q_ == q
+                               && contracted_second_moments_.size() == entry_count
+                               && (this->link_order_ < 3 || contracted_third_moments_.size() == entry_count);
+    if (cache_matches)
+    {
+        return true;
+    }
+
+    // Validate the complete rank-local flat-array partition and moment extents
+    // before the OpenMP fill.  No worker may invalidate shared state or return.
+    std::size_t expected_offset = 0;
+    for (const LocalElement& element : local_elements_)
+    {
+        if (element.translations == nullptr)
+        {
+            this->invalidate_moment_contraction_cache();
+            return false;
+        }
+        const std::vector<ModuleBase::Vector3<double>>& translations = *element.translations;
+        const std::vector<SecondPositionMoment>* second_position_overlaps = element.second_position_overlaps;
+        const std::vector<ThirdPositionMoment>* third_position_overlaps = element.third_position_overlaps;
+        if (element.phase_offset != expected_offset || expected_offset > entry_count
+            || translations.size() > entry_count - expected_offset || second_position_overlaps == nullptr
+            || second_position_overlaps->size() < translations.size()
+            || (this->link_order_ >= 3
+                && (third_position_overlaps == nullptr || third_position_overlaps->size() < translations.size())))
+        {
+            this->invalidate_moment_contraction_cache();
+            return false;
+        }
+        expected_offset += translations.size();
+    }
+    if (expected_offset != entry_count)
+    {
+        this->invalidate_moment_contraction_cache();
+        return false;
+    }
+
+    moment_contraction_cache_valid_ = false;
+    contracted_second_moments_.assign(entry_count, 0.0);
+    if (this->link_order_ >= 3)
+    {
+        contracted_third_moments_.assign(entry_count, 0.0);
+    }
+    else
+    {
+        contracted_third_moments_.clear();
+    }
+
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (long long element_index = 0; element_index < static_cast<long long>(local_elements_.size()); ++element_index)
+    {
+        const LocalElement& element = local_elements_[static_cast<std::size_t>(element_index)];
+        const std::vector<ModuleBase::Vector3<double>>& translations = *element.translations;
+        const std::vector<SecondPositionMoment>* second_position_overlaps = element.second_position_overlaps;
+        const std::vector<ThirdPositionMoment>* third_position_overlaps = element.third_position_overlaps;
+        for (std::size_t iR = 0; iR < translations.size(); ++iR)
+        {
+            const std::size_t moment_index = element.phase_offset + iR;
+            if (second_position_overlaps != nullptr)
+            {
+                const SecondPositionMoment& second = (*second_position_overlaps)[iR];
+                contracted_second_moments_[moment_index] =
+                    q.x * q.x * second[0] + 2.0 * q.x * q.y * second[1]
+                    + 2.0 * q.x * q.z * second[2] + q.y * q.y * second[3]
+                    + 2.0 * q.y * q.z * second[4] + q.z * q.z * second[5];
+            }
+            if (this->link_order_ >= 3 && third_position_overlaps != nullptr)
+            {
+                const ThirdPositionMoment& third = (*third_position_overlaps)[iR];
+                contracted_third_moments_[moment_index] =
+                    q.x * q.x * q.x * third[0] + 3.0 * q.x * q.x * q.y * third[1]
+                    + 3.0 * q.x * q.x * q.z * third[2] + 3.0 * q.x * q.y * q.y * third[3]
+                    + 6.0 * q.x * q.y * q.z * third[4] + 3.0 * q.x * q.z * q.z * third[5]
+                    + q.y * q.y * q.y * third[6] + 3.0 * q.y * q.y * q.z * third[7]
+                    + 3.0 * q.y * q.z * q.z * third[8] + q.z * q.z * q.z * third[9];
+            }
+        }
+    }
+
+    moment_contraction_q_ = q;
+    moment_contraction_overlap_generation_ = overlap_generation_;
+    moment_contraction_local_cache_epoch_ = local_cache_epoch_;
+    moment_contraction_entry_count_ = entry_count;
+    moment_contraction_link_order_ = this->link_order_;
+    moment_contraction_cache_valid_ = true;
     return true;
 }
 
@@ -2070,6 +2184,8 @@ void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
     const ModuleBase::Vector3<double> q = dk * ucell.tpiba;
     if (use_cached_elements)
     {
+        const bool use_contracted_moments =
+            this->link_order_ >= 2 && this->ensure_moment_contraction_cache(q);
         this->refresh_phase_cache(ik_R, dk, kv.kvec_c[ik_R], ucell);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
@@ -2086,23 +2202,38 @@ void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
             for (std::size_t iR = 0; iR < translations.size(); ++iR)
             {
                 const std::complex<double>& kRn_phase = phase_values_[local_phase_ids_[element.phase_offset + iR]];
+                const std::size_t moment_index = element.phase_offset + iR;
                 double quadratic = 0.0;
                 if (this->link_order_ >= 2 && second_position_overlaps != nullptr)
                 {
-                    const SecondPositionMoment& second = (*second_position_overlaps)[iR];
-                    quadratic = q.x * q.x * second[0] + 2.0 * q.x * q.y * second[1]
-                                + 2.0 * q.x * q.z * second[2] + q.y * q.y * second[3]
-                                + 2.0 * q.y * q.z * second[4] + q.z * q.z * second[5];
+                    if (use_contracted_moments)
+                    {
+                        quadratic = contracted_second_moments_[moment_index];
+                    }
+                    else
+                    {
+                        const SecondPositionMoment& second = (*second_position_overlaps)[iR];
+                        quadratic = q.x * q.x * second[0] + 2.0 * q.x * q.y * second[1]
+                                    + 2.0 * q.x * q.z * second[2] + q.y * q.y * second[3]
+                                    + 2.0 * q.y * q.z * second[4] + q.z * q.z * second[5];
+                    }
                 }
                 double cubic = 0.0;
                 if (this->link_order_ >= 3 && third_position_overlaps != nullptr)
                 {
-                    const ThirdPositionMoment& third = (*third_position_overlaps)[iR];
-                    cubic = q.x * q.x * q.x * third[0] + 3.0 * q.x * q.x * q.y * third[1]
-                            + 3.0 * q.x * q.x * q.z * third[2] + 3.0 * q.x * q.y * q.y * third[3]
-                            + 6.0 * q.x * q.y * q.z * third[4] + 3.0 * q.x * q.z * q.z * third[5]
-                            + q.y * q.y * q.y * third[6] + 3.0 * q.y * q.y * q.z * third[7]
-                            + 3.0 * q.y * q.z * q.z * third[8] + q.z * q.z * q.z * third[9];
+                    if (use_contracted_moments)
+                    {
+                        cubic = contracted_third_moments_[moment_index];
+                    }
+                    else
+                    {
+                        const ThirdPositionMoment& third = (*third_position_overlaps)[iR];
+                        cubic = q.x * q.x * q.x * third[0] + 3.0 * q.x * q.x * q.y * third[1]
+                                + 3.0 * q.x * q.x * q.z * third[2] + 3.0 * q.x * q.y * q.y * third[3]
+                                + 6.0 * q.x * q.y * q.z * third[4] + 3.0 * q.x * q.z * q.z * third[5]
+                                + q.y * q.y * q.y * third[6] + 3.0 * q.y * q.y * q.z * third[7]
+                                + 3.0 * q.y * q.z * q.z * third[8] + q.z * q.z * q.z * third[9];
+                    }
                 }
                 const std::complex<double> orb_overlap(overlaps[iR] - 0.5 * quadratic,
                                                         (-dk * ucell.tpiba * position_overlaps[iR] + cubic / 6.0));
