@@ -99,7 +99,7 @@
 - HfO₂ Dojo field-zero对照新增C-079：两点dt比值强烈指示横向$\Delta P_z$主要随$h^2$缩放；这不是收敛阶证明或非零$\chi_{zx}$。AlP交叉场新增C-080只登记正号E/2E/3E代理。AlAs K16失败作业的31点上升沿筛选新增C-081，不外推到平台或最终张量。
 - 125在2026-09-28 13:00只读核验：AlP K16 jobs53702–53704有完整轨迹；AlAs53705–53707失败且仅有partial output；错目录LiNbO₃ jobs53727–53730不算RT；修正jobs53740–53743和Berry order-2 jobs53756–53758仍排队。不得从终态推断科学接受。
 - Berry q-cache候选已推送并远端核对full SHA `7692afe4c286608b0fac9bf01ea40f9a9dbb859e`；600项矩阵等价只关闭局部正确性门，不关闭端到端净速度或P/J门。
-- 准静态系数冲突仍由AG-49跟踪；原型停在用户暂停时最后source edit未编译/测试的边界（AG-54）。所有22份delta和44个marker继续留在外部队列；不归档/清除，待冲突判断、运行证据闭合和transcript覆盖确认。
+- 准静态系数冲突仍由AG-49跟踪；原型停在用户暂停时最后source edit未编译/测试的边界（AG-54）。所有22份delta、3份source-identity JSON和44个marker继续留在外部队列；不归档/清除，待冲突判断、运行证据闭合和transcript覆盖确认。
 
 ### 下一步
 

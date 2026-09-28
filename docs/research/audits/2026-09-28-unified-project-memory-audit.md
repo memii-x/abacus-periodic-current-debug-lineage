@@ -29,7 +29,7 @@
 
 ## 队列保留决定
 
-19条冲突、旧Berry identity JSON与当前源码谱系不一致、9个transcript路径失效及24个空transcript、仍排队的LiNbO₃/order-2作业、AlAs partial failure，以及用户暂停的dirty准静态工作树，均阻止安全宣告各delta/marker已完整覆盖。依项目规则，22个pending输入（19份常规delta、3份identity JSON）和44个SessionEnd marker全部保留；没有将原文移至`docs/research/inbox`，没有改外部status或删除marker。此为明确未决边界，不表示本轮没有合并安全增量。
+19条冲突、旧Berry identity JSON与当前源码谱系不一致、9个transcript路径失效及24个空transcript、仍排队的LiNbO₃/order-2作业、AlAs partial failure，以及用户暂停的dirty准静态工作树，均阻止安全宣告各delta/marker已完整覆盖。依项目规则，25个pending输入（22份Markdown delta、3份identity JSON）和44个SessionEnd marker全部保留；没有将原文移至`docs/research/inbox`，没有改外部status或删除marker。此为明确未决边界，不表示本轮没有合并安全增量。
 
 ## 验证
 
