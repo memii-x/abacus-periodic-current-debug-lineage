@@ -53,8 +53,12 @@
 47. **Berry source-identity快照冲突。** 三个待审JSON都记录旧的`203b229b...` dirty-tree身份；当前Berry工作树已是clean `9c75554dae69db0d50007637d9555d18fb5f3952`，且清单文件哈希不一致。不能把这些临时binary/日志升级为当前源码可复现实验。
 48. **半程镜像仅通过候选包络筛选。** 用户指出 HfO₂ 电流结果有问题，故本轮不再使用 HfO₂、GaP、铌酸锂；剩余 MoS₂ x/y、AlP x/y/z、NaCl x 的单正场原始曲线给出 J 左右对称 RMS `0.709--2.335%`、P 中心对称 RMS `0.591--2.119%`、同向力最大 RMS `0.062%`，但 MoS₂ z 的场向 P 为数值零而剔除。修正图采用精确 `t0` 与反射时刻插值；仍缺同输入留出窗、`t0`网格偏移、raw-J噪声门、步长/场尾控制和实际截断重建验证，不得宣传已节约一半生产时间。
 
-49. **准静态补偿场系数存在未决公式冲突。** 9/24 对 dirty exploratory sHG map 的复核反对旧 `+E² L_AA/12`，给出当前 endpoint-average common-phase stage 的 `-E² L_AA/24` 与 `-E_dot L_A/12`；旧 focused test 使用同一旧预期，不能作独立验证。独立两能级例支持系数符号/幅值差异，但尚无人审阅源码约定、测试和推导；不修改 C-060 的模型级边界、不判断材料不稳定根因，等待科学判断及独立 map 测试。
-50. **Berry 高阶 link 精度非方向一致。** fixed-wavefunction 首四条 MoS₂ x/y link 中，order-3 的 phase、`log|det|` 指标方向不一致；y 向 order-3 最大相位误差高于 order-2。原始直接指数求积参考尚未提供加密收敛回执，保持 order-1 默认、order-2/3 opt-in；需预声明 phase/magnitude 与 P/J 容差后再扩展。
-51. **本轮 Slurm 终态未刷新。** 审计中的系统 RT 作业包含已提交、曾报告完成或仍为初始排队状态的多组 ID；本轮 125 只读 SSH 22 超时，不能用本地 receipt、图集或分析时间戳替代 `sacct/squeue`。本报告逐文件列出相关 delta；不得写入完成态 RUNS 行、解释未闭合结果或提交/重提/重跑作业。
+49. **准静态补偿场系数存在未决公式冲突。** 9/24 对 dirty exploratory sHG map 的复核反对旧 `+E² L_AA/12`，给出当前 endpoint-average common-phase stage 的 `-E² L_AA/24` 与 `-E_dot L_A/12`；旧 focused test 使用同一旧预期，不能作独立验证。独立两能级例及新增多占据delta中的解析、two-level oracle与timed-map测试支持新系数候选，但证据仍来自dirty exploratory tree，末次source编辑也未重新构建；这缩小候选解释范围，不消除旧账本与新记录的冲突。尚无人对源码约定、完整测试和推导作最终审阅；不修改 C-060 的模型级边界、不判断材料不稳定根因，等待科学判断及独立 map 测试。
+50. **Berry 高阶link参考与q-cache净性能仍未闭合。** 首四条MoS₂ x/y link中order-3的phase、`log|det|`改善方向不一致；新增同波函数`60→70` y-link参考对Lebedev角网格仍敏感，变化约`1e-5 rad`，超过预声明`3e-6`门，直接参考尚未收敛。q-cache候选已有600项矩阵等价PASS及小案例layout计时，但缺同布局cache/no-cache端到端比较和可分辨信号P/J门。保持order-1默认、order-2/3 opt-in；不宣称净加速或生产精度。详见[9/28审计](audits/2026-09-28-unified-project-memory-audit.md)。
+51. **Slurm生命周期已在2026-09-28 13:00刷新，科学输出仍分层未闭合。** `sacct/squeue`只读快照显示53532/53569/53587/53588完成；AlP 53702–53704完成且远端轨迹文件存在；AlAs 53705–53707为`FAILED 127:0`并有partial轨迹与上升沿筛选；错误工作目录的LiNbO₃批次53727–53730虽为`COMPLETED 0:0`但不是RT证据；修正批次53740–53743和order-2批次53756–53758仍`PENDING`。终态不等于科学验收，详见[9/28调度快照](audits/2026-09-28-scheduler-snapshot.txt)。本审计不提交、重提、重跑、取消或改动作业。
+
+52. **LiNbO₃线性批次出现错误工作目录。** 53727–53730调度器均报`COMPLETED 0:0`，但submit脚本在`sbatch --chdir`之后执行`cd "$SLURM_SUBMIT_DIR"`；53730实际INPUT SHA-256 `2f0ce4bf74853f8020389f8aad3b6df8a256e674507ff67e9a7ff944ae69724e`对应W/S PBE+SG15 cell-relax。四个作业均不得作为LiNbO₃ RT结果。修正作业53740–53743远端INPUT/KPT/STRU与回执匹配，但截至13:00仍排队，无输出。
+53. **K16 AlAs轨迹中断且仅有上升沿筛选。** 53705–53707的调度状态为`FAILED 127:0`；log含MPI signal 9及`ABACUS_RUN_EXIT code=255`，MaxRSS接近请求资源但无内核/cgroup OOM记录，原因未证实。本地hash匹配的partial数据有31个20.64–21.24 fs共同样点，selected platform从24.18244 fs开始；E/2E/3E $q$中位数变化约1.4%，只能称上升沿筛选，不得称平台响应或最终AlAs`χ_xyz`。没有零场/符号反转，也不自动重提。
+54. **准静态多占据原型停在未验证编辑边界。** dirty worktree `worktrees/quasistatic-defect-compensation-20260918`有多组局部/合成测试和较早构建记录；用户暂停时最后一次schema/identity写入尚未重新编译、测试或fresh-OUT smoke。源码保持未提交/未推送，不能把较早测试通过外推到最后修改，也不作生产精度或作业放行。
 
 任何新科学结论若命中仍开放的上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`；源码缺项和调度事实可以明确限定为source-only或operational证据。

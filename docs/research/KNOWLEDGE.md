@@ -127,3 +127,10 @@
 - shifted-erf builder 用 $k_{warm}=E_g/[2\hbar\sqrt{\ln(1/\eta)}]$ 生成搜索 warm start；随后重新扫描 $k,c$，只保留所有指定步长均满足 $\Lambda_h\le\eta$ 的候选，并按总传播步数等目标选择。因此改变 `eta` 会同时改变搜索范围和可行域，最终 $k$ 不是对固定曲线作简单水平平移。以当前实现和同一带隙/步长定义为准，不把 `eta` 当作无激发或传播收敛保证。详见[稳定学习笔记](../learning/2026-09-24-field-selection-and-mirror-interpolation.md)。
 - 若镜像中心 $t_0$ 不在离散时间网格，需先在精确 $t_0$ 插值，再在全部反射时刻 $2t_0-t$ 插值；用最近网格样本替代中心会引入一格偏移并污染镜像残差。该处理仍只解决离散重构对齐，不证明实际截断半窗与完整传播等价。
 - Berry order-3 必须把相位与 $\log|\det|$ 分别验收，并按方向、link、k 网格和直接参考收敛性报告；单方向相位改善不能升级成完整 link 或物理 P/J 精度结论。
+
+## 2026-09-28 统一审计学习
+
+- 非正交广义本征问题中，H+αS整体平移本征能并保持本征向量；H+αI一般不等价。局部kernel测试不验证材料补偿，见[标量平移学习](../learning/2026-09-28-nonorthogonal-scalar-shift.md)。
+- `td_error_amp=0.016`以`V/Å`解释；先用匹配field-zero分离共同波动，再讨论dt差值。HfO₂两步长的横向ΔPz近似按h²缩放，但两次SCF独立且仅两个dt，见[单位与步长学习](../learning/2026-09-28-field-units-and-timestep-diagnostics.md)。
+- RT整步SCF收敛不能自动证明传播ψ、DMK/DMR/ρ、实际使用的H/S和history属于同一接受帧；诊断必须记录时间层、接受索引与密度/Hamiltonian来源，见[接受态边界](../learning/2026-09-28-rt-accepted-state-boundary.md)。
+- `sbatch --chdir`选择case目录后，作业脚本的`cd "$SLURM_SUBMIT_DIR"`会覆盖该选择；运行验收需检查实际INPUT哈希与case目录，不能仅信scheduler名称或提交卡片。LiNbO₃批次53727–53730的纠正见AG-52。

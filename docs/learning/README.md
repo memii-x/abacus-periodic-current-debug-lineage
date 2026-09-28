@@ -15,3 +15,9 @@
 8. [HPC 运行、版本身份与可复现性](08-reproducibility.md)。
 
 章节文件在出现经过审计的稳定内容时创建，避免空文件和未经核实的教材式扩写。
+
+补充专题：
+
+9. [非正交基下的标量能量平移](2026-09-28-nonorthogonal-scalar-shift.md)；
+10. [shifted-erf 输入幅值单位与场零差分](2026-09-28-field-units-and-timestep-diagnostics.md)；
+11. [RT 补偿原型的接受态边界](2026-09-28-rt-accepted-state-boundary.md)。

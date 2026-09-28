@@ -1,0 +1,56 @@
+# 125 read-only scheduler snapshot
+
+Snapshot time: 2026-09-28 13:00:08 Asia/Shanghai (UTC+08:00). Host alias `125`; commands were read-only `sacct`, `squeue`, `sha256sum`, `find`, and log inspection. No job was submitted, resubmitted, rerun, cancelled, or modified by this audit.
+
+Command: `sacct -X -n -P -j 53532,53569,53587,53588,53702,53703,53704,53705,53706,53707,53727,53728,53729,53730,53740,53741,53742,53743,53749,53750,53751,53756,53757,53758 --format=JobID,State,ExitCode,Start,End`
+
+```text
+2026-09-28T13:00:08+0800
+53532|COMPLETED|0:0|2026-09-21T00:33:59|2026-09-21T03:20:51
+53569|COMPLETED|0:0|2026-09-21T23:36:36|2026-09-22T02:16:21
+53587|COMPLETED|0:0|2026-09-22T17:16:05|2026-09-22T21:25:37
+53588|COMPLETED|0:0|2026-09-22T19:33:01|2026-09-22T23:38:27
+53702|COMPLETED|0:0|2026-09-25T20:33:39|2026-09-26T11:30:40
+53703|COMPLETED|0:0|2026-09-25T21:38:19|2026-09-26T12:51:19
+53704|COMPLETED|0:0|2026-09-26T02:25:05|2026-09-26T17:21:51
+53705|FAILED|127:0|2026-09-26T08:59:37|2026-09-27T10:16:01
+53706|FAILED|127:0|2026-09-26T11:30:40|2026-09-27T12:39:22
+53707|FAILED|127:0|2026-09-26T12:51:20|2026-09-27T14:38:41
+53727|COMPLETED|0:0|2026-09-27T12:39:22|2026-09-27T12:42:43
+53728|COMPLETED|0:0|2026-09-27T12:42:43|2026-09-27T12:46:09
+53729|COMPLETED|0:0|2026-09-27T12:46:09|2026-09-27T12:49:29
+53730|COMPLETED|0:0|2026-09-27T12:49:29|2026-09-27T12:52:47
+53740|PENDING|0:0|Unknown|Unknown
+53741|PENDING|0:0|Unknown|Unknown
+53742|PENDING|0:0|Unknown|Unknown
+53743|PENDING|0:0|Unknown|Unknown
+53749|CANCELLED by 32029|0:0|2026-09-27T16:10:01|2026-09-27T16:10:01
+53750|CANCELLED by 32029|0:0|2026-09-27T16:10:01|2026-09-27T16:10:01
+53751|CANCELLED by 32029|0:0|2026-09-27T16:10:01|2026-09-27T16:10:01
+53756|PENDING|0:0|Unknown|Unknown
+53757|PENDING|0:0|Unknown|Unknown
+53758|PENDING|0:0|Unknown|Unknown
+```
+
+Command: `squeue -h -j 53740,53741,53742,53743,53756,53757,53758 -o "%i|%T|%R"`
+
+```text
+53740|PENDING|(Resources)
+53741|PENDING|(Priority)
+53742|PENDING|(Priority)
+53743|PENDING|(Priority)
+53756|PENDING|(Priority)
+53757|PENDING|(Priority)
+53758|PENDING|(Priority)
+```
+
+Follow-up at 2026-09-28 13:15:18 Asia/Shanghai: read-only `sacct` and `squeue` recheck found jobs 53740–53743 and 53756–53758 still `PENDING`; reasons remained `Resources` for 53740 and `Priority` for the other six. No job state or remote resource was changed.
+
+## Remote input/output checks
+
+- HfO₂ Dojo `53532/53569` and `53587/53588` are `COMPLETED 0:0`; the locally retained 0.01 fs pair has 501 current/Berry samples and 51 force frames per run. INPUT/KPT/STRU identities and output checksums are recorded in receipts, data review packets, and `analysis/systematic-rt-p1-20260917/figures/HfO2/analysis/dt001-vs-dt002-20260924/metrics.json`.
+- Jobs `53702–53707`: remote INPUT/KPT/STRU hashes match local receipts; KPT SHA-256 `f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca`. AlP STRU `82b1ddd920dd22016601d7522bcefaa89baa464cfaa8ba34a7a6ca93392e2189`; AlAs STRU `28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b`. AlP `53702–53704` have `current_tot.txt`, `MD_dump`, and `running_md.log`; they are operationally complete, not scientifically accepted as a cross-field response.
+- AlAs `53705–53707` have partial output files but `sacct FAILED 127:0`; logs record MPI signal 9 and `ABACUS_RUN_EXIT code=255`. Local copies of INPUT/KPT/STRU/current/efields/logs match recorded remote hashes. The partial analysis file has SHA-256 `8452cfbd2fb4f326e11950e6142eafde3179423461c05a9e5ecd51a6412f4829`; its analyzer SHA-256 is `258b22ce4b3e0d840fbb78f7b15102aaf1807da4bbbe91679522cfee7b602706`. On 31 matched points from 20.64 to 21.24 fs, `q=ΔPx/(Ey Ez)` medians are `-1.54306e-21`, `-1.54998e-21`, `-1.56429e-21 C/V²`; this is before the selected 24.18244 fs platform start, with no matched zero field or sign reversal. It is partial rising-field screening only. Signal-9 root cause is unconfirmed; do not call it confirmed OOM or fit a final susceptibility.
+- Corrected LiNbO₃ linear jobs `53740–53743` remote INPUT/KPT/STRU hashes match the submission receipt (INPUTs `b69291bd…`, `1095fa42…`, `613ed8da…`, `cceb9823…`; KPT `4e57a809…`; STRU `59211fe1…`). They remain pending and have no output.
+- Berry order-2 jobs `53756–53758` remain pending. INPUT hashes match the receipt and STRU is `59211fe1…`; KPT is generated from the `kspacing=0.05 bohr^-1` card and no standalone KPT file was present at case paths during the read-only check. Runtime activation of order 2 and outputs remain unverified.
+- LiNbO₃ jobs `53727–53730` report `COMPLETED 0:0`, but job `53730` actual INPUT SHA-256 `2f0ce4bf74853f8020389f8aad3b6df8a256e674507ff67e9a7ff944ae69724e` identifies W/S PBE+SG15 cell relaxation. The four-job batch is invalid as LiNbO₃ RT evidence. Its unintended outputs/logs were previously moved to a failed-home-run archive, not deleted.

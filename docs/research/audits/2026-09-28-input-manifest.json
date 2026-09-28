@@ -1,0 +1,561 @@
+{
+  "frozen_at": "2026-09-28T13:08:05+08:00",
+  "pending_root": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug",
+  "pending_inputs": [
+    {
+      "name": "20260918-010454-berry-precision-stable-phase-20260918.md",
+      "kind": "delta",
+      "bytes": 22298,
+      "items": 57,
+      "sha256": "6ec47be7b5bb7e39bbc667decae20d4ee268569a1fd202683ca3ebdd0430d4e7",
+      "status": "pending"
+    },
+    {
+      "name": "20260918-181217-berry-phase-current-hse-smoke-boundary.md",
+      "kind": "delta",
+      "bytes": 19929,
+      "items": 47,
+      "sha256": "95fc550f45f5c945986a69e2570977502b1d9adffe25d28bbdfbb3d2fa44476d",
+      "status": "pending"
+    },
+    {
+      "name": "20260920-001205-berry-current-source-hse-third-order-validation.md",
+      "kind": "delta",
+      "bytes": 5430,
+      "items": 13,
+      "sha256": "202dc10bf44043bca5cda5e52da56979b6d87903df279b38b7a60eb10ab21cc9",
+      "status": "pending"
+    },
+    {
+      "name": "20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md",
+      "kind": "delta",
+      "bytes": 24308,
+      "items": 48,
+      "sha256": "64e6eb4726d36cd002edcba2d4df29659bab86c087166367e748bc6105502bcc",
+      "status": "pending"
+    },
+    {
+      "name": "20260921-201654-linbo3-active-mask-rerun-package.md",
+      "kind": "delta",
+      "bytes": 1585,
+      "items": 5,
+      "sha256": "404d989a46e2f0efd091bf6cdb8251ed18bb8e3360fb6c9d2cd2d7ab64ad81c6",
+      "status": "pending"
+    },
+    {
+      "name": "20260922-164034-prepare-dojo-input-bundle-for-systematic-rt-exam.md",
+      "kind": "delta",
+      "bytes": 10415,
+      "items": 24,
+      "sha256": "66bb93297a2cead1aad76a602424b1cb24982e16d09b2f40e8e9bd244617b67f",
+      "status": "pending"
+    },
+    {
+      "name": "20260922-225434-alas-linear-tensor-raw-plots-and-preliminary-fit.md",
+      "kind": "delta",
+      "bytes": 2426,
+      "items": 7,
+      "sha256": "179fe854e35202e6949b7d7a462d0a9a4d177b1ade69763f4ebeefcf57b5ad82",
+      "status": "pending"
+    },
+    {
+      "name": "20260923-002702-submit-linbo3-pbesol-dojo-relax-scf-pyatb-workfl.md",
+      "kind": "delta",
+      "bytes": 1649,
+      "items": 4,
+      "sha256": "eefbbdf14a7a91a2ba77c90657c50c53b6b7d5aac99407485a2614bf98fc7f2d",
+      "status": "pending"
+    },
+    {
+      "name": "20260923-010354-prepare-alp-cross-second-order-multi-field-revie.md",
+      "kind": "delta",
+      "bytes": 2744,
+      "items": 7,
+      "sha256": "971235280f9b7ae6e97077cdbf38b3df29cc2f035da19cfc8551e7a3b1e1415f",
+      "status": "pending"
+    },
+    {
+      "name": "20260923-124500-hfo2-final-dojo-direction-follow-up.md",
+      "kind": "delta",
+      "bytes": 2589,
+      "items": 6,
+      "sha256": "3672eae0cc542bd4d9d67ac90281c70542be642b39ad05caaab31e23b98d16ef",
+      "status": "pending"
+    },
+    {
+      "name": "20260923-162818-consolidate-rt-system-test-analysis-catalog.md",
+      "kind": "delta",
+      "bytes": 16691,
+      "items": 28,
+      "sha256": "9bb6d27c55371c6f6364befbdd07f0ed9c45e9a70fe71a70a158267bdb7dd200",
+      "status": "pending"
+    },
+    {
+      "name": "20260923-191512-berry-phase2-matched-build-and-r3-reference.md",
+      "kind": "delta",
+      "bytes": 26715,
+      "items": 41,
+      "sha256": "79853ee623f29810548f0d2ab9a6b3aef20481774440aa8ef16be52f2a562027",
+      "status": "pending"
+    },
+    {
+      "name": "20260924-000555-linbo3-k12-xyz-submission.md",
+      "kind": "delta",
+      "bytes": 1294,
+      "items": 1,
+      "sha256": "2a0407a647cfdb704b0ecf45b6d8bc676bc455620b938429c4ad26ff999ad974",
+      "status": "pending"
+    },
+    {
+      "name": "20260924-002817-quasistatic-compensation-validation-20260924.md",
+      "kind": "delta",
+      "bytes": 33823,
+      "items": 58,
+      "sha256": "33ba9297623cf660db822caa2d032938dea0d2996e8ad4420c9e514032feb5d6",
+      "status": "pending"
+    },
+    {
+      "name": "20260924-182502-scalar-energy-shift-covariance-test.md",
+      "kind": "delta",
+      "bytes": 2993,
+      "items": 4,
+      "sha256": "364830f41b2d34a6fc2c9f07c1d63b1bbfce1293860963ef4a64438c23c7bf8c",
+      "status": "pending"
+    },
+    {
+      "name": "20260924-184023-submit-alp-alas-k16-cross-field-rt.md",
+      "kind": "delta",
+      "bytes": 1351,
+      "items": 3,
+      "sha256": "a15fa2dfc7e521846689e06b8fd86757fa846553738d43ab8da94c45744a26a1",
+      "status": "pending"
+    },
+    {
+      "name": "20260924-211508-alp-yz-vector-observable-figure-set.md",
+      "kind": "delta",
+      "bytes": 1106,
+      "items": 1,
+      "sha256": "481a6dab23f3ba0e2bb2c7db64e28c6e59bde8cdb09fd9aae30db6a28a57f842",
+      "status": "pending"
+    },
+    {
+      "name": "20260924-213354-multi-occupied-static-cn-test.md",
+      "kind": "delta",
+      "bytes": 44228,
+      "items": 77,
+      "sha256": "6984a0102af29a6af06e65c81cfb86949e2cfb30be848a6b5652ef5c48c81020",
+      "status": "pending"
+    },
+    {
+      "name": "20260925-133057-alp-alas-k16-occupation-threshold-failure.md",
+      "kind": "delta",
+      "bytes": 4650,
+      "items": 9,
+      "sha256": "bc8f8d2299a9c4e02d91430a2c06237d06474063bd7b4a074efb2f49ffd081e8",
+      "status": "pending"
+    },
+    {
+      "name": "20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md",
+      "kind": "delta",
+      "bytes": 6019,
+      "items": 14,
+      "sha256": "3d118b9dc1e8b24f6566009c6dff698faaa9148fe57310b755a6ca4aff3e4457",
+      "status": "pending"
+    },
+    {
+      "name": "20260926-134954-pbesol-dojo-field-zero-plot-paused-after-staging.md",
+      "kind": "delta",
+      "bytes": 3584,
+      "items": 9,
+      "sha256": "0c94bddd6d86f9147c571b99c83533e3c94f1b7055e1cee883e81d70e3f21f5c",
+      "status": "pending"
+    },
+    {
+      "name": "20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md",
+      "kind": "delta",
+      "bytes": 3380,
+      "items": 7,
+      "sha256": "c4b97240ee10d60e28bf585f23d646deabd5ef4f809404e6abbe127394f94658",
+      "status": "pending"
+    },
+    {
+      "name": "berry-precision-order2-ao-reference-source-identity-20260918.json",
+      "kind": "source_identity",
+      "bytes": 5008,
+      "items": 1,
+      "sha256": "59a05de0389880b3ed41c64907ac5297098c2f642906608c43fe1f2133eb7fe3",
+      "status": "pending"
+    },
+    {
+      "name": "berry-precision-order2-source-identity-20260918.json",
+      "kind": "source_identity",
+      "bytes": 3164,
+      "items": 1,
+      "sha256": "96f698bf6e83ca028dccd20354279cf1d9e6f0aaa0f74a4071ab24a2d9187385",
+      "status": "pending"
+    },
+    {
+      "name": "berry-precision-stable-phase-source-identity-20260918.json",
+      "kind": "source_identity",
+      "bytes": 2222,
+      "items": 1,
+      "sha256": "7871be96e6bc30279cd25bd91d9377f6e9abe102ce5883d030275bc1e76dd0d9",
+      "status": "pending"
+    }
+  ],
+  "audit_queue_root": "E:\\CodexData\\project-memory-state\\audit",
+  "audit_markers": [
+    {
+      "id": "019fb336-4e89-7662-b57f-7886439246ed",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--019fb336-4e89-7662-b57f-7886439246ed.json",
+      "marker_sha256": "b5c3924d580151f68a92d34aa57983e4f4f2f1b020da80f9e0ec57baa5da7a6d",
+      "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\07\\30\\rollout-2026-07-30T21-28-28-019fb336-4e89-7662-b57f-7886439246ed.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "019ff511-371e-70f2-ad60-16132d6d96b2",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--019ff511-371e-70f2-ad60-16132d6d96b2.json",
+      "marker_sha256": "c68529fc77d21d16695d36d53a56c2031c2560304d452bb39f5ee7ec630178a4",
+      "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\12\\rollout-2026-08-12T16-22-53-019ff511-371e-70f2-ad60-16132d6d96b2.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a004fc-81fc-7e43-83e5-e6e208d0326c",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a004fc-81fc-7e43-83e5-e6e208d0326c.json",
+      "marker_sha256": "eeb2807e005b97117ad7fef92270416c652d79ac9c19e4cb297436f0b3590df8",
+      "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\14\\rollout-2026-09-14T20-09-22-01a004fc-81fc-7e43-83e5-e6e208d0326c_01a09fd2-6c3f-74d1-84da-8061a21b5714.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a00afd-22b5-70c0-99f6-174950ea3086",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a00afd-22b5-70c0-99f6-174950ea3086.json",
+      "marker_sha256": "e5f891d7fb08f839f4ac119b58f986c04043009c28d267294996904ffa21bf19",
+      "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\16\\rollout-2026-08-16T22-32-36-01a00afd-22b5-70c0-99f6-174950ea3086.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a055cd-8725-7593-abbe-0a58a19d5790",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a055cd-8725-7593-abbe-0a58a19d5790.json",
+      "marker_sha256": "afe04046cbe66311a917af17b7ddf7ec3907bd4208b2be6cafae8fab157403c7",
+      "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T14-26-23-01a055cd-8725-7593-abbe-0a58a19d5790_01a0567f-613c-7053-8169-474fd3ae5911.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a057c0-814b-7131-850c-89db98603ad5",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a057c0-814b-7131-850c-89db98603ad5.json",
+      "marker_sha256": "07e10250a57499e4d9e083a0c3c92902b83d5f4becb8460befbd5308fbdc308b",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T20-17-08-01a057c0-814b-7131-850c-89db98603ad5.jsonl",
+      "transcript_state": "missing"
+    },
+    {
+      "id": "01a057c6-b197-7db3-822d-1ccef5dab545",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a057c6-b197-7db3-822d-1ccef5dab545.json",
+      "marker_sha256": "72ed766304ffa0d9c9814972a3e8f03ec5158c9367a6e1de20a4cab32baa6b96",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T20-23-54-01a057c6-b197-7db3-822d-1ccef5dab545.jsonl",
+      "transcript_state": "missing"
+    },
+    {
+      "id": "01a05855-bea9-71a0-b70e-09f6585b74fe",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a05855-bea9-71a0-b70e-09f6585b74fe.json",
+      "marker_sha256": "0fac701ba6fa335ac6b93a59a78d3ef257ff723d0c5d39368e0c8634e3f2db67",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a05d80-957b-7040-a782-64f5202e01d0",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a05d80-957b-7040-a782-64f5202e01d0.json",
+      "marker_sha256": "ba3ab9326694a032033d9b65485c36eb86e10bd370c0dc3ef4e5c1e136740ab8",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a062ab-e485-7f41-a014-9811f1ce6a6f",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a062ab-e485-7f41-a014-9811f1ce6a6f.json",
+      "marker_sha256": "3c3324fdf9577ba6b6e9277ab3b3110e8192f88a52c979e030d99cdd511a5721",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a06546-019f-74b1-b035-85e60924924a",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a06546-019f-74b1-b035-85e60924924a.json",
+      "marker_sha256": "b109d8941588370a614ec0e1f352cb7b03c9b51e46d8265f78f2ee5c6f209fe8",
+      "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\03\\rollout-2026-09-03T11-18-01-01a06546-019f-74b1-b035-85e60924924a.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a0720c-80ea-7973-b662-e3078bf4febd",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0720c-80ea-7973-b662-e3078bf4febd.json",
+      "marker_sha256": "37da9b56a8eb651d9f2a55a2bb3e0568efda16b7f4618423b6b19a3ee2d9ef80",
+      "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\05\\rollout-2026-09-05T22-50-17-01a0720c-80ea-7973-b662-e3078bf4febd.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a074c1-916a-78b1-b30a-9cdef1c82124",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a074c1-916a-78b1-b30a-9cdef1c82124.json",
+      "marker_sha256": "d02218029fefd4151c64b36e1fbfa5399a9f12dcf583497f180bd4a914f371ea",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a07a26-66af-7813-bca4-ae70a02f0a02",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a07a26-66af-7813-bca4-ae70a02f0a02.json",
+      "marker_sha256": "f499a6a83ad27945a3e3a14986acabb04cd9a3eb1f0fd012027b27abcdf5f794",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\07\\rollout-2026-09-07T12-35-32-01a07a26-66af-7813-bca4-ae70a02f0a02.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a07a27-2824-75b0-96e9-2965236e1517",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a07a27-2824-75b0-96e9-2965236e1517.json",
+      "marker_sha256": "d2327909b07b8c72ce57798e235d39e6e26d8f805ee2b8b050a9de60d2aaa2ac",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0802b-259f-79d1-8fe0-9f248b29fcfe",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0802b-259f-79d1-8fe0-9f248b29fcfe.json",
+      "marker_sha256": "13c61c1854b7eee7a51d5fcd9effc7346ebe3cee8b8f75eedb14fde2789fe9ba",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a08566-df7f-7bf2-a114-00a45f153054",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a08566-df7f-7bf2-a114-00a45f153054.json",
+      "marker_sha256": "24e31ab626e2cb1f13988120648bb8d5cb46b863cae5be0fcdad5e925bf30116",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a085d2-8523-7b82-87de-210c3e4b52f8",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a085d2-8523-7b82-87de-210c3e4b52f8.json",
+      "marker_sha256": "c4b96deff1c89e5b9bd4f4a963f1d7cc25984ff76475a39e8fac1990eabeb109",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\09\\rollout-2026-09-09T18-59-21-01a085d2-8523-7b82-87de-210c3e4b52f8.jsonl",
+      "transcript_state": "missing"
+    },
+    {
+      "id": "01a085d8-e048-75e0-87c7-69bcdd0eb960",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a085d8-e048-75e0-87c7-69bcdd0eb960.json",
+      "marker_sha256": "3b78b6423a9f5c98ff9549cef28120af458dff8a13e02b3453594c4cd79e09d0",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\09\\rollout-2026-09-09T19-06-18-01a085d8-e048-75e0-87c7-69bcdd0eb960.jsonl",
+      "transcript_state": "missing"
+    },
+    {
+      "id": "01a0867c-4548-7d13-aa9b-215b15422af0",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0867c-4548-7d13-aa9b-215b15422af0.json",
+      "marker_sha256": "e041a21cf937c43f805aa26eebb1fb17dc26d539a007ef11b172ab9b8fc1f120",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a08a90-f416-7840-a282-c162223cf0d6",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a08a90-f416-7840-a282-c162223cf0d6.json",
+      "marker_sha256": "d0accbcd58438376be9ec29c9f0dd5094e6a8c7eb56baf45b4f2c21a437a8b25",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a08f06-78bb-7431-b783-87d5e7da40d3",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a08f06-78bb-7431-b783-87d5e7da40d3.json",
+      "marker_sha256": "969e0c6107ee4a01b63e232bcbb317e839657bd083a9bf9efbf4ebc6633d5ca6",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a09e9f-ae62-7950-a99a-8da702e8a89a",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a09e9f-ae62-7950-a99a-8da702e8a89a.json",
+      "marker_sha256": "6278b7f579bba9b24ed26fbfa3e0110598ba9fdcc2e22ce6a1a2f65e883c1393",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd.json",
+      "marker_sha256": "eab1ca94cdeda76be818ae92da725d52a7f7e6b49b1a3b5b398a1964c1c1c42b",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\15\\rollout-2026-09-15T14-05-54-01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd.jsonl",
+      "transcript_state": "missing"
+    },
+    {
+      "id": "01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3.json",
+      "marker_sha256": "da402bfa349a6d853eff46a5e0415f9367bc7799b262f675a6a027f675b3b584",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0a401-e25f-78a0-abd9-f5c04fd22253",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0a401-e25f-78a0-abd9-f5c04fd22253.json",
+      "marker_sha256": "e18f9f09b39fae4b6f9fc3fe65ff9704cdb3fa01191e53454e2686e03dce0641",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\15\\rollout-2026-09-15T15-39-42-01a0a401-e25f-78a0-abd9-f5c04fd22253.jsonl",
+      "transcript_state": "missing"
+    },
+    {
+      "id": "01a0a45f-14e5-7192-a988-d9504c326da4",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0a45f-14e5-7192-a988-d9504c326da4.json",
+      "marker_sha256": "cb691816f8a75de388702744987fed02bbe066416694311a2e618ed612b971f4",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\15\\rollout-2026-09-15T17-21-29-01a0a45f-14e5-7192-a988-d9504c326da4.jsonl",
+      "transcript_state": "missing"
+    },
+    {
+      "id": "01a0a524-2ea4-7ce2-9044-17b8a41ea0ab",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0a524-2ea4-7ce2-9044-17b8a41ea0ab.json",
+      "marker_sha256": "e2c8175a8979d0ee7e2729656f727c8c6a0a807f562c5a1aead16de24bc4e5bb",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\15\\rollout-2026-09-15T20-56-47-01a0a524-2ea4-7ce2-9044-17b8a41ea0ab.jsonl",
+      "transcript_state": "missing"
+    },
+    {
+      "id": "01a0a52d-de9f-7e01-8c25-25788e691a90",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0a52d-de9f-7e01-8c25-25788e691a90.json",
+      "marker_sha256": "f9e44374ac8a39f3a2c0bf8132b0b30d3a2f0d93b030a8df069e1c281a949590",
+      "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\18\\rollout-2026-09-18T16-26-53-01a0a52d-de9f-7e01-8c25-25788e691a90_01a0b3a0-2b00-7df2-a382-540955e00020.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a0a8f1-e215-7932-a2fc-70f5aaedd847",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0a8f1-e215-7932-a2fc-70f5aaedd847.json",
+      "marker_sha256": "0e65d3e497dd92b3fb34293ad64d6eb4b84c934ef9ad78a0200061682af8d997",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0ae1b-f1b4-7c01-b354-3b8b5af408c0",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0ae1b-f1b4-7c01-b354-3b8b5af408c0.json",
+      "marker_sha256": "fb4535e26e33d13d0ed3156476f802b50e92d5a92b18a3fb7a0ba566c0804a8c",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0b347-afd8-7b83-ab21-68405d0ecacb",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0b347-afd8-7b83-ab21-68405d0ecacb.json",
+      "marker_sha256": "9287bb223db890acce37637bb803c13cfaf2fc0ea2b0014e0be25668acbaadec",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0b91d-bb7d-7531-94b9-da6c0f490001",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0b91d-bb7d-7531-94b9-da6c0f490001.json",
+      "marker_sha256": "02f7bcc7e692ff2455f78c0647bb63eebbe95f2a2c8e078cd359328276d6dec9",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0bdbf-aaeb-7f93-82fe-771ef0f75008",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0bdbf-aaeb-7f93-82fe-771ef0f75008.json",
+      "marker_sha256": "55f1bc5d8d67e50a45cfe1c090d08703632545434666591449f5a2b1828b66ca",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0c225-264c-7951-8844-f014a2dfa690",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0c225-264c-7951-8844-f014a2dfa690.json",
+      "marker_sha256": "8ccb1632331db5656e3e599c1ef9b1c6dc710d798191c99052603e9e991ccf61",
+      "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\21\\rollout-2026-09-21T12-06-49-01a0c225-264c-7951-8844-f014a2dfa690.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a0c2fd-6814-7592-9074-91fa3c3728b2",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0c2fd-6814-7592-9074-91fa3c3728b2.json",
+      "marker_sha256": "15228f21e00ea11ef7c13e2349e1d300d79308bdca2a20b1853ad11e4e462408",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0c825-2d3a-7e52-ac77-e1bb4f83b171",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0c825-2d3a-7e52-ac77-e1bb4f83b171.json",
+      "marker_sha256": "09dffbac27b8cc0be1ab4ad3e3a33c8c38d523ac78e08e25291964038fcd5e46",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0c837-5a57-7823-901d-d453fdfb587f",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0c837-5a57-7823-901d-d453fdfb587f.json",
+      "marker_sha256": "222ef60342ab525b09402788df820dcc2c81594713531d1a065d96add7348e94",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\27\\rollout-2026-09-27T15-57-48-01a0c837-5a57-7823-901d-d453fdfb587f_01a0e1de-c836-7bc3-b55f-deb552a5ebbb.jsonl",
+      "transcript_state": "readable"
+    },
+    {
+      "id": "01a0cd4f-401e-7400-b151-f85612ebe260",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0cd4f-401e-7400-b151-f85612ebe260.json",
+      "marker_sha256": "fd02e3f96de3661fa3da426d7698ceaf6b812458a4bacb1f2625e5df0ae47d8b",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0d277-474e-7a50-af15-bfcf4b3fd374",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0d277-474e-7a50-af15-bfcf4b3fd374.json",
+      "marker_sha256": "82767c36766c0a28b2a032b25f9e13077c13c2842fd69d70f035141dca10df0a",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0d7af-5d2d-7a40-a3ad-2b833d82aa05",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0d7af-5d2d-7a40-a3ad-2b833d82aa05.json",
+      "marker_sha256": "cf1b06beccc03aa6d6f58ef85639178dea6e149d7723007caaa7093158088279",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0dcf0-2efc-7ff0-925a-18d686fc4a02",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0dcf0-2efc-7ff0-925a-18d686fc4a02.json",
+      "marker_sha256": "d2c881c0d581f78d4d0618507630c5f51e0cc091d514193ef0415ef22c5c6e38",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0e223-9992-7153-b4c0-ede200de4997",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0e223-9992-7153-b4c0-ede200de4997.json",
+      "marker_sha256": "cda4397a4554b48b2115664e549ed3e10f934ea916124eb8a2e5650df50017e7",
+      "transcript_path": null,
+      "transcript_state": "null"
+    },
+    {
+      "id": "01a0e64a-ab5a-7381-a1db-19915b7e95db",
+      "status": "pending-review",
+      "marker_file": "abacus-periodic-current-debug--01a0e64a-ab5a-7381-a1db-19915b7e95db.json",
+      "marker_sha256": "08f6b1e1302905bc4b553435cda239bdcc0d860a53296ddd67d18e95d1d9d65d",
+      "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\28\\rollout-2026-09-28T12-34-08-01a0e64a-ab5a-7381-a1db-19915b7e95db.jsonl",
+      "transcript_state": "missing"
+    }
+  ]
+}

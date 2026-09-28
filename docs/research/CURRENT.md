@@ -92,3 +92,18 @@
 - 准静态补偿 9/24 源映射复核与旧 `+E^2 L_AA/12` 结论冲突；旧 focused test 复用了同一预期。没有改源码、编译或材料重跑，系数与其材料含义保持 open（AG-49）。
 - 本轮到 125 的只读 SSH 22 查询超时；收据中的初始状态不等于当前终态。审计涉及的 Slurm 作业不新增 RUNS 完成记录、不推断科学有效性（AG-51）。
 - 分析图集整理与零场/多方向材料增量见本轮审计报告；已核实的输入包/派生材料仍按 scoped/provisional 口径，不替代 scheduler 和逐观测量门。
+
+## 2026-09-28 跨任务记忆统一审计
+
+- 冻结输入为22份Markdown delta（470条结构化记录）和3份Berry source-identity JSON（总计473条）；SessionEnd审计队列44个marker，全部`pending-review`。输入SHA、marker/transcript状态及逐条分类见[输入清单](audits/2026-09-28-input-manifest.json)、[分类表](audits/2026-09-28-item-classification.md)和[审计报告](audits/2026-09-28-unified-project-memory-audit.md)。
+- HfO₂ Dojo field-zero对照新增C-079：两点dt比值强烈指示横向$\Delta P_z$主要随$h^2$缩放；这不是收敛阶证明或非零$\chi_{zx}$。AlP交叉场新增C-080只登记正号E/2E/3E代理。AlAs K16失败作业的31点上升沿筛选新增C-081，不外推到平台或最终张量。
+- 125在2026-09-28 13:00只读核验：AlP K16 jobs53702–53704有完整轨迹；AlAs53705–53707失败且仅有partial output；错目录LiNbO₃ jobs53727–53730不算RT；修正jobs53740–53743和Berry order-2 jobs53756–53758仍排队。不得从终态推断科学接受。
+- Berry q-cache候选已推送并远端核对full SHA `7692afe4c286608b0fac9bf01ea40f9a9dbb859e`；600项矩阵等价只关闭局部正确性门，不关闭端到端净速度或P/J门。
+- 准静态系数冲突仍由AG-49跟踪；原型停在用户暂停时最后source edit未编译/测试的边界（AG-54）。所有22份delta和44个marker继续留在外部队列；不归档/清除，待冲突判断、运行证据闭合和transcript覆盖确认。
+
+### 下一步
+
+1. 等待53740–53743与53756–53758自然进入终态后，先核运行目录和完整身份；本审计不采取调度动作。
+2. 对AlAs K16失败原因保持未决；31点$P_x/(E_yE_z)$只属上升沿筛选，不自动重提或报告最终$\chi_{xyz}$。
+3. 保持准静态系数冲突open；后续恢复前遵守用户暂停边界，先复核源码与独立离散映射。
+4. 完成每条delta的全信息覆盖和SessionEnd transcript映射后再考虑清理队列。
