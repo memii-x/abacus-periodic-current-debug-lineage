@@ -40,14 +40,22 @@
 
 ## Delta 格式
 
-每个文件包含 `id`、`project`、`created_at`、`base_ledger_commit`、`status`、
-`source_session` 和 `title`。正文只写实际存在的类型化条目，例如：
+新文件还包含 `schema_version: 2` 和一次性的 `topic`；v1 历史文件保持原样。
+其余身份字段为 `id`、`project`、`created_at`、`base_ledger_commit`、`status`、
+`source_session` 和 `title`。正文只写实际存在的类型化条目及一个归属提示，例如：
 
 ```markdown
-- [evidence] Job 123 获得结果…… Evidence: registry/path/hash。
-- [decision] C-017 从 provisional 变为 supported。Basis: Job 123。
-- [handoff] 尚缺…… Next: 使用同一后处理窗口比较 Job 124。
+- [repro] @run job=123; purpose=k convergence; parameters=K16; dir=/runs/case-a. Evidence: receipt.json。
+- [decision] @current C-017 从 provisional 变为 supported。Basis: Job 123。
+- [handoff] @open 尚缺…… Next: 使用同一后处理窗口比较 Job 124。
 ```
+
+归属可选 `@current`（当前状态）、`@run`（作业）、`@method`（方法）、`@open`
+（未决）、`@history`（版本或被取代上下文）；它提示审计去向，不自动证明内容。
+提交时作业只记 ID、目的、关键参数、运行目录，必要时链接既有回执。实际分析后
+再补结果、问题和后续；不复制完整 provenance，也不要求后台扫描。
+检索用 `project_memory.py lookup --start <项目根> --query <编号或关键词>`，
+命中 pending 时仍需核对原文和证据。
 
 ## 统一同步
 
@@ -55,12 +63,16 @@
 
 1. 比较 delta 的 `base_ledger_commit` 与当前账本 HEAD；
 2. 按 claim、run/job、commit、hash、test family 等稳定标识查重；
-3. 将条目标为新增、重复、细化、冲突或证据不足；
+3. 每条分类为 `new/refinement/duplicate/conflict/supersession`，证据是否支持另记为
+   `supported/provisional/open/rejected`；
 4. 先合并证据，再改变 claim 状态；保留 excluded 和 superseded 历史；
 5. 稳定的解释性知识进入 `docs/learning/`，但不进入默认启动上下文；
-6. 刷新精简的 `CURRENT.md`；
-7. 全部条目得到处理后才把 delta 标为 `merged`，无法采纳时标 `rejected` 并写原因。
-8. 已处理的 delta 可归档到 `docs/research/inbox/`，并与正式账本变更一起提交；未处理的 pending 不单独提交或推送。
+6. 同一任务立即按主题整理接受内容，刷新精简的 `CURRENT.md` 与导航；
+7. 报告列出冻结输入、逐条分类、去向/ID、未决项和组织位置；
+8. 全部条目得到覆盖后才把原文归档到 `docs/research/inbox/` 并标 `merged`。
+   未覆盖或冲突的外部 delta 与 SessionEnd marker 保留；
+9. 检查格式、TSV、重复 ID、链接和 diff，提交并推送固定账本分支，核对远端完整 SHA。
+   清理前再比对冻结哈希，防止审计期间输入变化。
 
 科学身份无法核实、结论证据等级需要提升或记录之间存在语义冲突时，停止猜测并进入人工审计。
 

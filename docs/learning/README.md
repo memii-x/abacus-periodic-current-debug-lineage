@@ -21,3 +21,4 @@
 9. [非正交基下的标量能量平移](2026-09-28-nonorthogonal-scalar-shift.md)；
 10. [shifted-erf 输入幅值单位与场零差分](2026-09-28-field-units-and-timestep-diagnostics.md)；
 11. [RT 补偿原型的接受态边界](2026-09-28-rt-accepted-state-boundary.md)。
+12. [RT 轨迹的快速阅读与诊断](09-rt-analysis-workflow.md)。
