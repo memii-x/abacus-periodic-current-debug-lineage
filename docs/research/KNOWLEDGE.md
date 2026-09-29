@@ -2,6 +2,18 @@
 
 按问题读取本页及对应专题；历史逐次审计积累的原文保存在 [2026-09-28 前知识快照](history/KNOWLEDGE-through-2026-09-28.md)。方法入口不替代源码、输入或原始数据身份核验；科学结论以 [CLAIMS.md](CLAIMS.md) 和 [缺口](AUDIT_GAPS.md) 为准。
 
+## 按问题选脚本
+
+`skill/scripts/` 指 `E:/CodexData/.codex/skills/abacus-rt-analysis/scripts/`；其余路径相对项目根。先核对输入合同，再调用具体函数；表中的材料脚本保留原案例假设。
+
+| 问题/检索词 | 可复用入口 | 输入与适用边界 |
+|---|---|---|
+| 场零对照、zero、差值图 | `skill/scripts/response_diagnostics.py`: `align_pair`、`compare_zero`、`plot_zero_comparison` | 已明确单位、分量与独立时间轴的数组；只在重叠时间窗插值，原始场/零场共用纵轴，差值主图可独立缩放 |
+| 力、Born、原子平均、振荡抵消 | `skill/scripts/response_diagnostics.py`: `force_diagnostics`；`analysis/systematic-rt-p1-20260917/processing/tensor-fit/fit_linear_tensors.py` | 前者用显式原子组/时间窗描述振荡；后者是力/Berry 张量案例，固定 0.10 fs 力间隔与案例清单须重新核对；不自动认证对称等价或 Born 电荷 |
+| 时间步、dt、Richardson、曲线比较 | `skill/scripts/response_diagnostics.py`: `align_pair`、`series_metrics`；`TEST_FAMILIES.md` | 同物理初态/场/采样口径，逐观测量比对；函数仅对齐和描述曲线，不自动给收敛阶或 Richardson 通过结论 |
+| 批量材料、J/P/F 图集、atlas | `skill/scripts/batch_atlas.py` | 显式 JSON 与规范化 NPZ 数组，保留各原子；原始 ABACUS 加载与单位转换由调用者先完成 |
+| 吸收谱、FFT、epsilon、sigma | `work/abacus-periodic-current-debug-lineage/tools/02_postprocessing/rt-tddft-tools/plot_absorption.py` | 电流/偶极与场匹配；核对时间索引、dt、窗口、阻尼和场方向；尚未在本轮真实材料验证，Studio 占位适配器不可替代它 |
+
 ## 运行身份与作业生命周期
 
 - 运行身份连接源码完整 commit、二进制 SHA-256、INPUT/KPT/STRU、调度器记录和输出。Review packet、Job、Run、调度器完成、产物完整与科学接受是不同状态。

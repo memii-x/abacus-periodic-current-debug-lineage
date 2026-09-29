@@ -15,6 +15,11 @@ canonical:
   knowledge: docs/research/KNOWLEDGE.md
   versions: docs/research/VERSION_LINEAGE.md
   learning: docs/learning
+  test_families: docs/research/TEST_FAMILIES.md
+
+lookup:
+  history:
+    - docs/research/history/KNOWLEDGE-through-2026-09-28.md
 
 hooks:
   remind_every_user_turns: 4

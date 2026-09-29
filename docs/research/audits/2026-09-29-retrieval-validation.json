@@ -1,0 +1,139 @@
+{
+  "scope": "six real local CLI lookups in fresh processes under GBK environment; not an independent-agent or scientific validation",
+  "queries": [
+    {
+      "query": "53763",
+      "route": "run",
+      "expected_found": "matched zero-field control",
+      "elapsed_ms": 90.6,
+      "stdout_bytes": 1556,
+      "hits": 2,
+      "remaining": 0,
+      "origins": [
+        "canonical",
+        "pending-unreviewed"
+      ],
+      "first_source": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\RUNS.tsv",
+      "first_line": 180
+    },
+    {
+      "query": "Born",
+      "route": "method",
+      "expected_found": "fit_linear_tensors.py",
+      "elapsed_ms": 91.0,
+      "stdout_bytes": 1884,
+      "hits": 3,
+      "remaining": 15,
+      "origins": [
+        "canonical",
+        "pending-unreviewed"
+      ],
+      "first_source": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\KNOWLEDGE.md",
+      "first_line": 12
+    },
+    {
+      "query": "场零",
+      "route": "method",
+      "expected_found": "plot_zero_comparison",
+      "elapsed_ms": 87.6,
+      "stdout_bytes": 1568,
+      "hits": 3,
+      "remaining": 3,
+      "origins": [
+        "canonical"
+      ],
+      "first_source": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\KNOWLEDGE.md",
+      "first_line": 11
+    },
+    {
+      "query": "dt",
+      "route": "method",
+      "expected_found": "align_pair",
+      "elapsed_ms": 85.2,
+      "stdout_bytes": 2086,
+      "hits": 3,
+      "remaining": 73,
+      "origins": [
+        "canonical",
+        "pending-unreviewed"
+      ],
+      "first_source": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\KNOWLEDGE.md",
+      "first_line": 13
+    },
+    {
+      "query": "Cholesky",
+      "route": "method",
+      "expected_found": "occupation-aware",
+      "elapsed_ms": 82.8,
+      "stdout_bytes": 605,
+      "hits": 1,
+      "remaining": 0,
+      "origins": [
+        "historical"
+      ],
+      "first_source": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\history\\KNOWLEDGE-through-2026-09-28.md",
+      "first_line": 61
+    },
+    {
+      "query": "吸收谱",
+      "route": "method",
+      "expected_found": "plot_absorption.py",
+      "elapsed_ms": 81.5,
+      "stdout_bytes": 1146,
+      "hits": 2,
+      "remaining": 0,
+      "origins": [
+        "canonical"
+      ],
+      "first_source": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\KNOWLEDGE.md",
+      "first_line": 15
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "E:\\CodexData\\.codex\\skills\\checkpoint-project-memory\\scripts\\project_memory.py",
+      "sha256": "787db068b30b409e4ae5ba1ed92f0231d172a7bc607f0a8165a503024531466e"
+    },
+    {
+      "path": "E:\\CodexData\\.codex\\skills\\checkpoint-project-memory\\SKILL.md",
+      "sha256": "3653f1da9ae6a27875531d16d086927ed09690b37e6a04e7a3b53da6ccfe75b8"
+    },
+    {
+      "path": "E:\\CodexData\\.codex\\skills\\checkpoint-project-memory\\scripts\\test_project_memory.py",
+      "sha256": "7cef2caab0396fe3f48eb29c2d49210900f1061ace8490d90d003544c31e9d76"
+    },
+    {
+      "path": "E:\\CodexData\\.codex\\skills\\checkpoint-project-memory\\references\\merge-protocol.md",
+      "sha256": "f7f52c39fc626f9b27cc9e87afbd0ee9b5f5602b587201b8ec8b0063c7875ab7"
+    },
+    {
+      "path": "E:\\CodexData\\.codex\\skills\\checkpoint-project-memory\\references\\delta-schema.md",
+      "sha256": "e9a71845f2dbbe00327f8f81a8d5c75bad26332b55019bba529184dc1c44cc9f"
+    },
+    {
+      "path": "E:\\CodexData\\.codex\\skills\\abacus-rt-agent\\SKILL.md",
+      "sha256": "2abc7a918f79f34591a566ee14a9eb80470b2f8b0d741b089fe7a94f09d77135"
+    },
+    {
+      "path": "E:\\CodexData\\.codex\\skills\\abacus-rt-analysis\\SKILL.md",
+      "sha256": "78c57bd8b8d92aa51347e5b3fa92c96de59e7d5e37cbfc687fa620b9cddccd2f"
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-p1-20260917\\processing\\tensor-fit\\fit_linear_tensors.py",
+      "sha256": "8313ff72d4c602f8e0f904af223a800b37c72ef0cf0589eef8fa324777edffd8"
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\abacus-periodic-current-debug-lineage\\tools\\02_postprocessing\\rt-tddft-tools\\plot_absorption.py",
+      "sha256": "8de715e899dc753c5b8557e7cc20d22d70a519399c72a46bdd13b1251dba135e"
+    },
+    {
+      "path": "E:\\CodexData\\.codex\\skills\\abacus-rt-analysis\\scripts\\response_diagnostics.py",
+      "sha256": "5f6258799adfad620f7beaa4f4e44e1b0ad9cf6cd8beb5253c095fbc6ddbd964"
+    },
+    {
+      "path": "E:\\CodexData\\.codex\\skills\\abacus-rt-analysis\\scripts\\batch_atlas.py",
+      "sha256": "22f9c8a2900135972ef9a87ce81f536dfe1da52a3d7aeca71d727de79e8497e3"
+    }
+  ],
+  "limits": "single local timing samples; no token measurement; outputs intentionally retain unreviewed matches and source pointers"
+}

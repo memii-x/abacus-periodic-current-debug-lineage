@@ -16,6 +16,7 @@
 - RT 作业优先走直接提交；Agent 人工核最终文件，可用项目根 `tools/rt_preflight/check.py` 一次预检单例或批次，用 `tools/rt_run_monitor/batch_status.py` 按 SSH 目标批量只读查状态。RT Studio 路径保留，曲线实时监测已暂缓。工具输出是证据或检查提示，不自动提交、重提、重跑或判定科学接受。
 - 科学后处理入口为 `abacus-rt-analysis` skill；J/P/F、零场差分、力/Born 稳定性、频谱和多例图集是模块，真实材料/频谱适用边界按 [知识索引](KNOWLEDGE.md) 和 [审计缺口](AUDIT_GAPS.md) 查询。
 - Pending delta 使用 topic 与单条 `@route` 提示归属；统一审计逐条核证后立即按主题整理。运行提交的轻量记录为作业号、目的、关键参数、运行目录，分析后再补结果与问题。见 [协议](PROJECT_MEMORY_PROTOCOL.md)。
+- 检索已支持紧凑作业事实、待审补充、问题到脚本索引及配置历史页回查；后续审计可用正文哈希定位变化。六项真实查询已验证，跨聊天自主复用率尚未评估。见 [检索改进](audits/2026-09-29-retrieval-improvement.md)。
 - 2026-09-29 整理时，旧 Berry 身份/精度冲突、部分会话 transcript 缺失、若干运行证据和新工具的广泛真实算例验证仍未闭合；外部队列保持待审。见 [本轮审计](audits/2026-09-29-memory-organization-audit.md)。
 
 ## 按需查找

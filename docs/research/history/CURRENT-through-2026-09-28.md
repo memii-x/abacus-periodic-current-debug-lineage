@@ -1,5 +1,7 @@
 # 当前研究状态
 
+历史链接修复：原文来自账本 `58b82b2185a9abd99af99d64c4950c5e393fad2e` 的同名入口；迁移后相对链接已调整。当前入口见 [CURRENT](../CURRENT.md) 与 [KNOWLEDGE](../KNOWLEDGE.md)，本页仅作历史检索。
+
 更新时间：2026-09-17（统一审计；125只读SSH成功）
 
 ## 已确定
@@ -71,9 +73,9 @@
 
 ## 新任务最小上下文
 
-本轮逐条分类185项delta；安全合并与保留队列分开，见[9月3日审计](audits/2026-09-03-unified-project-memory-audit.md)。缺记录、未闭合科学解释和未提交测试树不能用推测清队列。中央账本更新不修改源码工作树或科学作业。
+本轮逐条分类185项delta；安全合并与保留队列分开，见[9月3日审计](../audits/2026-09-03-unified-project-memory-audit.md)。缺记录、未闭合科学解释和未提交测试树不能用推测清队列。中央账本更新不修改源码工作树或科学作业。
 
-补审结论：HfO₂截断通过不代表时间步通过，`.05/.10 fs`曲线外推仍有11.42%归一残差（C-034）。HfO₂投影小残差未校准，不是严格激发上界（C-035）。用户放弃三个缺失记录marker并确认归属修复；其余三份历史已分类，具体未决科学问题由AUDIT_GAPS跟踪。详见 [历史补审](audits/2026-08-31-history-followup-audit.md)。
+补审结论：HfO₂截断通过不代表时间步通过，`.05/.10 fs`曲线外推仍有11.42%归一残差（C-034）。HfO₂投影小残差未校准，不是严格激发上界（C-035）。用户放弃三个缺失记录marker并确认归属修复；其余三份历史已分类，具体未决科学问题由AUDIT_GAPS跟踪。详见 [历史补审](../audits/2026-08-31-history-followup-audit.md)。
 
 1. 先读本文件；只按当前问题检索 `CLAIMS.md` 或 `AUDIT_GAPS.md`。
 2. 查运行身份用 `RUNS.tsv`；查源码用 `VERSION_LINEAGE.md`。
@@ -86,7 +88,7 @@
 
 ## 2026-09-24 统一审计增量
 
-- shifted-erf builder 中 `eta` 同时影响 warm-start $k$ 和可行域约束；最终 $(k,c)$ 是重新扫描后按总步数目标选择的结果，不能把不同 `eta` 的参数差解释成仅有图形水平平移。源码与稳定学习见 [字段选参与采样中心学习](../learning/2026-09-24-field-selection-and-mirror-interpolation.md)。
+- shifted-erf builder 中 `eta` 同时影响 warm-start $k$ 和可行域约束；最终 $(k,c)$ 是重新扫描后按总步数目标选择的结果，不能把不同 `eta` 的参数差解释成仅有图形水平平移。源码与稳定学习见 [字段选参与采样中心学习](../../learning/2026-09-24-field-selection-and-mirror-interpolation.md)。
 - 半程镜像的非网格中心必须在精确 $t_0$ 及反射时刻插值；9/22 修正力镜像图仍只作可视化诊断。C-076/I-049 的单场候选数值不升级为半窗留出或生产节时结论。
 - Berry order-3 的四条 x-link 相位误差优于 order-2，但前两条 log-determinant 幅值误差变大；y-link 中仅第一条相位误差改善。order-1 仍是默认，order-2/3 保持 opt-in，完整方向/k 网格和物理 P/J 门未闭合（C-078、I-050）。
 - 准静态补偿 9/24 源映射复核与旧 `+E^2 L_AA/12` 结论冲突；旧 focused test 复用了同一预期。没有改源码、编译或材料重跑，系数与其材料含义保持 open（AG-49）。
@@ -95,7 +97,7 @@
 
 ## 2026-09-28 跨任务记忆统一审计
 
-- 冻结输入为22份Markdown delta（470条结构化记录）和3份Berry source-identity JSON（总计473条）；SessionEnd审计队列44个marker，全部`pending-review`。输入SHA、marker/transcript状态及逐条分类见[输入清单](audits/2026-09-28-input-manifest.json)、[分类表](audits/2026-09-28-item-classification.md)和[审计报告](audits/2026-09-28-unified-project-memory-audit.md)。
+- 冻结输入为22份Markdown delta（470条结构化记录）和3份Berry source-identity JSON（总计473条）；SessionEnd审计队列44个marker，全部`pending-review`。输入SHA、marker/transcript状态及逐条分类见[输入清单](../audits/2026-09-28-input-manifest.json)、[分类表](../audits/2026-09-28-item-classification.md)和[审计报告](../audits/2026-09-28-unified-project-memory-audit.md)。
 - HfO₂ Dojo field-zero对照新增C-079：两点dt比值强烈指示横向$\Delta P_z$主要随$h^2$缩放；这不是收敛阶证明或非零$\chi_{zx}$。AlP交叉场新增C-080只登记正号E/2E/3E代理。AlAs K16失败作业的31点上升沿筛选新增C-081，不外推到平台或最终张量。
 - 125在2026-09-28 13:00只读核验：AlP K16 jobs53702–53704有完整轨迹；AlAs53705–53707失败且仅有partial output；错目录LiNbO₃ jobs53727–53730不算RT；修正jobs53740–53743和Berry order-2 jobs53756–53758仍排队。不得从终态推断科学接受。
 - Berry q-cache候选已推送并远端核对full SHA `7692afe4c286608b0fac9bf01ea40f9a9dbb859e`；600项矩阵等价只关闭局部正确性门，不关闭端到端净速度或P/J门。

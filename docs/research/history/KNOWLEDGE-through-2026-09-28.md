@@ -1,5 +1,7 @@
 # 可复用知识
 
+历史链接修复：原文来自账本 `58b82b2185a9abd99af99d64c4950c5e393fad2e` 的同名入口；迁移后相对链接已调整。当前入口见 [CURRENT](../CURRENT.md) 与 [KNOWLEDGE](../KNOWLEDGE.md)，本页仅作历史检索。
+
 ## 2026-09-17审计增量
 
 - sHG中点理论必须先声明矩阵空间：ordinary-frame密度`P`、协变`Gamma=SPS`与系数空间`PS`不可互换；固定离子、固定交换核时Fock对密度线性，但完整HSE Hamiltonian的半局域XC使两种中点构造一般仅同阶、不严格相等。
@@ -30,8 +32,8 @@
 
 ## 2026-09-03增量入口
 
-- [统一审计](audits/2026-09-03-unified-project-memory-audit.md)逐条分类185个delta条目；不重复8月31日已处理历史。缺transcript或未验证的测试树继续保留队列。
-- [场、frame与验收学习笔记](../learning/rt-field-frame-and-validation-boundaries.md)覆盖动态Berry、stage谱、条件Richardson、HSE三对象和静态sewing边界；非启动必读全文。
+- [统一审计](../audits/2026-09-03-unified-project-memory-audit.md)逐条分类185个delta条目；不重复8月31日已处理历史。缺transcript或未验证的测试树继续保留队列。
+- [场、frame与验收学习笔记](../../learning/rt-field-frame-and-validation-boundaries.md)覆盖动态Berry、stage谱、条件Richardson、HSE三对象和静态sewing边界；非启动必读全文。
 - 共享四对话入口在项目根`studies/rt-tddft-dialogue-knowledge/README.md`；48轮、41主题和10个来源哈希检查通过。D19相对百分比推得的阶数与另报数字不同，保持AUDIT_GAPS-22开放。
 - HSE `47393/47394`是容纳手工8×8案例的allocation ID，不是冻结8×8案例独立Job身份；其正式Job后来取消。取模板应使用`results/hse_k0808_full/patched`的冻结INPUT/STRU/KPT。
 - 49171的`sacct COMPLETED 0:0`只表示包装脚本结束；程序报不识别HSE。加载libxc模块不等于编译打开USE_LIBXC。49283的runtime文件名仍含旧短SHA，源码身份以注册db1及binary哈希为准。
@@ -71,7 +73,7 @@
 
 ## 可复用资产
 
-- 统一电场定义与适用边界：[学习笔记](../learning/field-metrics-and-run-horizon.md)；草案当前位置为项目根下 `studies/field-design/README.md`，旧根文件名已失效。
+- 统一电场定义与适用边界：[学习笔记](../../learning/field-metrics-and-run-horizon.md)；草案当前位置为项目根下 `studies/field-design/README.md`，旧根文件名已失效。
 - `c` 是未截断sigmoid左尾；`q1=E(h)/F` 是首步增量比；`F*q1/h` 是首区间平均绝对斜率，不是瞬时初始导数。区间误差需独立报告max/MSE/RMS。
 - FOH导数谱的增量求和已经完成区间积分；不能再乘h。区分理想全线、实际有限因果窗、FOH和打印舍入，也区分复谱差与幅值差。
 - `I2`是谱平方积分，取平方根才是L2范数；`W2/W3`已包含实际场幅平方。参考子空间投影泄漏不自动等于不可逆激发；两步长不能自证Richardson阶数。
@@ -124,13 +126,13 @@
 
 ## 2026-09-24 字段选参与离网格中心
 
-- shifted-erf builder 用 $k_{warm}=E_g/[2\hbar\sqrt{\ln(1/\eta)}]$ 生成搜索 warm start；随后重新扫描 $k,c$，只保留所有指定步长均满足 $\Lambda_h\le\eta$ 的候选，并按总传播步数等目标选择。因此改变 `eta` 会同时改变搜索范围和可行域，最终 $k$ 不是对固定曲线作简单水平平移。以当前实现和同一带隙/步长定义为准，不把 `eta` 当作无激发或传播收敛保证。详见[稳定学习笔记](../learning/2026-09-24-field-selection-and-mirror-interpolation.md)。
+- shifted-erf builder 用 $k_{warm}=E_g/[2\hbar\sqrt{\ln(1/\eta)}]$ 生成搜索 warm start；随后重新扫描 $k,c$，只保留所有指定步长均满足 $\Lambda_h\le\eta$ 的候选，并按总传播步数等目标选择。因此改变 `eta` 会同时改变搜索范围和可行域，最终 $k$ 不是对固定曲线作简单水平平移。以当前实现和同一带隙/步长定义为准，不把 `eta` 当作无激发或传播收敛保证。详见[稳定学习笔记](../../learning/2026-09-24-field-selection-and-mirror-interpolation.md)。
 - 若镜像中心 $t_0$ 不在离散时间网格，需先在精确 $t_0$ 插值，再在全部反射时刻 $2t_0-t$ 插值；用最近网格样本替代中心会引入一格偏移并污染镜像残差。该处理仍只解决离散重构对齐，不证明实际截断半窗与完整传播等价。
 - Berry order-3 必须把相位与 $\log|\det|$ 分别验收，并按方向、link、k 网格和直接参考收敛性报告；单方向相位改善不能升级成完整 link 或物理 P/J 精度结论。
 
 ## 2026-09-28 统一审计学习
 
-- 非正交广义本征问题中，H+αS整体平移本征能并保持本征向量；H+αI一般不等价。局部kernel测试不验证材料补偿，见[标量平移学习](../learning/2026-09-28-nonorthogonal-scalar-shift.md)。
-- `td_error_amp=0.016`以`V/Å`解释；先用匹配field-zero分离共同波动，再讨论dt差值。HfO₂两步长的横向ΔPz近似按h²缩放，但两次SCF独立且仅两个dt，见[单位与步长学习](../learning/2026-09-28-field-units-and-timestep-diagnostics.md)。
-- RT整步SCF收敛不能自动证明传播ψ、DMK/DMR/ρ、实际使用的H/S和history属于同一接受帧；诊断必须记录时间层、接受索引与密度/Hamiltonian来源，见[接受态边界](../learning/2026-09-28-rt-accepted-state-boundary.md)。
+- 非正交广义本征问题中，H+αS整体平移本征能并保持本征向量；H+αI一般不等价。局部kernel测试不验证材料补偿，见[标量平移学习](../../learning/2026-09-28-nonorthogonal-scalar-shift.md)。
+- `td_error_amp=0.016`以`V/Å`解释；先用匹配field-zero分离共同波动，再讨论dt差值。HfO₂两步长的横向ΔPz近似按h²缩放，但两次SCF独立且仅两个dt，见[单位与步长学习](../../learning/2026-09-28-field-units-and-timestep-diagnostics.md)。
+- RT整步SCF收敛不能自动证明传播ψ、DMK/DMR/ρ、实际使用的H/S和history属于同一接受帧；诊断必须记录时间层、接受索引与密度/Hamiltonian来源，见[接受态边界](../../learning/2026-09-28-rt-accepted-state-boundary.md)。
 - `sbatch --chdir`选择case目录后，作业脚本的`cd "$SLURM_SUBMIT_DIR"`会覆盖该选择；运行验收需检查实际INPUT哈希与case目录，不能仅信scheduler名称或提交卡片。LiNbO₃批次53727–53730的纠正见AG-52。
