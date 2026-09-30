@@ -117,4 +117,4 @@ HfO₂ 48743–46用独立de6正式binary，并非旧目录c94 exploratory产物
 
 - `codex/berry-order2-qcache-candidate-20260927` is clean at full commit `7692afe4c286608b0fac9bf01ea40f9a9dbb859e`; a fresh GitHub `ls-remote` returned the same full SHA. This records candidate source lineage only.
 - Temporary q-cache evidence includes 600-item matrix-equivalence PASS and small-case layout timings. Do not infer net cache acceleration or physical P/J accuracy; same-layout cached/no-cache end-to-end timing and resolvable-signal P/J gates remain open (I-051/AG-50).
-- LiNbO₃ jobs 53756–53758 record this source and binary `3f9469c9d51d3edfc9e50188d174195d1a1a302119e5c654c874ab37ce2543a0`, but remain pending; runtime activation of order 2 is not verified.
+- LiNbO₃ jobs 53756–53758 use this source and binary `3f9469c9d51d3edfc9e50188d174195d1a1a302119e5c654c874ab37ce2543a0`. Local run identities and input hashes match; `ABACUS_RUN_EXIT code=0`, 436 current rows/88 force frames, and every `running_md.log` reports `BERRY_LINK_ORDER active=2`. This verifies these executions and activation, not order-2 accuracy or nonlinear scientific acceptance (C-082).

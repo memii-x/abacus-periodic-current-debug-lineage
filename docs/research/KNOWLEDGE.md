@@ -14,6 +14,20 @@
 | 批量材料、J/P/F 图集、atlas | `skill/scripts/batch_atlas.py` | 显式 JSON 与规范化 NPZ 数组，保留各原子；原始 ABACUS 加载与单位转换由调用者先完成 |
 | 吸收谱、FFT、epsilon、sigma | `work/abacus-periodic-current-debug-lineage/tools/02_postprocessing/rt-tddft-tools/plot_absorption.py` | 电流/偶极与场匹配；核对时间索引、dt、窗口、阻尼和场方向；尚未在本轮真实材料验证，Studio 占位适配器不可替代它 |
 
+`batch_atlas.py` remains a curve/window renderer; it does not fit response tensors.
+For requested estimates, `response_diagnostics.py` consumes aligned numerical
+arrays and records the declared window, estimator and intercept choice. The
+case-specific Dojo extraction at `analysis/sg15-dojo-field-zero-20260929/refresh_atlas_response.py`
+adds plateau secants and ramp OLS without symmetry projection; do not treat its
+fit as generic skill integration, independent-sample uncertainty or scientific
+acceptance. Plot style and reporting limits are summarized in
+[`rt-analysis-skill`](../../../../studies/rt-analysis-skill/README.md).
+
+For field/zero pairing, `gdir` is provenance rather than a matching gate; retain
+differences in the run record. SG15/PBE and Dojo/PBEsol are separate calculation
+families, so cross-family differences are descriptive and do not isolate a
+pseudopotential effect.
+
 ## 运行身份与作业生命周期
 
 - 运行身份连接源码完整 commit、二进制 SHA-256、INPUT/KPT/STRU、调度器记录和输出。Review packet、Job、Run、调度器完成、产物完整与科学接受是不同状态。
