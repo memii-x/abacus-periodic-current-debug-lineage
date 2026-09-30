@@ -58,6 +58,6 @@ marker有1项变化和1项新增：01a0e648-54f8-7ba3-a90e-38dafb95e851 marker S
 
 检查结果：本轮全部30份pending Markdown delta及4份拟归档副本均通过skill结构校验（34/34）；RUNS.tsv为180条数据行、14列、无重复run_key；CLAIMS/IDEAS/TEST_FAMILIES为86/51/45个唯一ID；逐条分类表47行、列分隔一致；本轮涉及的15份Markdown页内/相对链接均可解析；三份项目主题页无新增行尾空格。git diff --check无空白错误，Git仅提示7个既有CRLF文件在下次写入时会做LF→CRLF转换。未添加或运行科学测试。
 
-固定账本branch docs/research-dialogue-ledger-20260805 的内容提交 63ced9da711a48c3f23c96db88453763ed5cf8df 已推送至 origin HTTPS；首次推送后的 git ls-remote 返回相同完整SHA。删除外部pending前，冻结清单复核为80项unchanged、changes=[]、absent_from_pending=[]，四个待清理delta逐文件hash与冻结值一致。随后只删除这四份已覆盖且已发布delta；没有清理marker或其余输入。最终审计报告的清理回执将在本文件的后续报告提交中一并发布。
+固定账本branch docs/research-dialogue-ledger-20260805 的内容提交 63ced9da711a48c3f23c96db88453763ed5cf8df 已推送至 origin HTTPS；首次推送后的 git ls-remote 返回相同完整SHA。删除外部pending前，冻结清单复核为80项unchanged、changes=[]、absent_from_pending=[]，四个待清理delta逐文件hash与冻结值一致。随后只删除这四份已覆盖且已发布delta；没有清理marker或其余输入。清理回执已随report commit b56ba908b12a43b14ee08113f94ab2cbea486f10发布，推送后git ls-remote也返回相同完整SHA。
 
 项目根工作树另有既存用户改动；本轮只改所列主题入口，不将项目根改动并入固定账本提交。
