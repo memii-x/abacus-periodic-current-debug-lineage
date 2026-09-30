@@ -51,11 +51,13 @@ marker有1项变化和1项新增：01a0e648-54f8-7ba3-a90e-38dafb95e851 marker S
 
 - 五材料图集delta整体保留pending：off-diagonal Born统计与“简化显示”之间的解释冲突未转成物理可忽略结论；Hf/O资源头信息本次SSH核验失败；HfO₂有限差分没有完整设置/RT原子映射；PRL定义不匹配；LiNbO₃系数分离、AlAs力控制均未闭合。相关内容已按provisional/open定位，但不足以将混合delta整份标为merged。
 - 其余旧pending delta、3份Berry身份JSON和47个SessionEnd marker均不清理。01a0e648 transcript虽可读但未独立证明整会话覆盖，01a0ecee transcript缺失；早期marker状态沿用既有审计，不因delta处理而清除。
-- 完全覆盖的四份delta（9/26 PBEsol Dojo、9/29 meeting handoff、plot-style note、LiNbO₃ E²/E⁴ fit）各自的原文已准备归档至 docs/research/inbox/，归档件标记 merged。发布并核对远端SHA后，必须逐份复核冻结SHA未变，才删除对应外部pending文件。未满足该门之前外部文件继续pending。四份不包含其source session marker的独立完整覆盖授权。
+- 完全覆盖的四份delta（9/26 PBEsol Dojo、9/29 meeting handoff、plot-style note、LiNbO₃ E²/E⁴ fit）已逐份归档至 docs/research/inbox/，归档件标记 merged、正文与外部原文一致。固定账本首个内容提交推送并核对远端完整SHA后，audit-diff显示冻结队列80项全不变、无新增/缺失；再次核对四个外部文件SHA均匹配冻结值后删除了这四个外部pending文件。最终剩26份Markdown delta和3份Berry身份JSON；47个SessionEnd marker全部保留。四份delta不包含其source session marker的独立完整覆盖授权。
 - 历史manifest 527/526条计数差、scheduler未读日志和Berry身份冲突均留在本报告/对应open项，不猜测补齐。
 
 ## 检查与发布
 
 检查结果：本轮全部30份pending Markdown delta及4份拟归档副本均通过skill结构校验（34/34）；RUNS.tsv为180条数据行、14列、无重复run_key；CLAIMS/IDEAS/TEST_FAMILIES为86/51/45个唯一ID；逐条分类表47行、列分隔一致；本轮涉及的15份Markdown页内/相对链接均可解析；三份项目主题页无新增行尾空格。git diff --check无空白错误，Git仅提示7个既有CRLF文件在下次写入时会做LF→CRLF转换。未添加或运行科学测试。
 
-项目根工作树另有既存用户改动；本轮只改所列主题入口，不将项目根改动并入固定账本提交。固定账本分支提交、推送和远端完整SHA核对将在下节补记。
+固定账本branch docs/research-dialogue-ledger-20260805 的内容提交 63ced9da711a48c3f23c96db88453763ed5cf8df 已推送至 origin HTTPS；首次推送后的 git ls-remote 返回相同完整SHA。删除外部pending前，冻结清单复核为80项unchanged、changes=[]、absent_from_pending=[]，四个待清理delta逐文件hash与冻结值一致。随后只删除这四份已覆盖且已发布delta；没有清理marker或其余输入。最终审计报告的清理回执将在本文件的后续报告提交中一并发布。
+
+项目根工作树另有既存用户改动；本轮只改所列主题入口，不将项目根改动并入固定账本提交。
