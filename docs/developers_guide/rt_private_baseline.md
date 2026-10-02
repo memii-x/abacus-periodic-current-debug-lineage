@@ -57,6 +57,13 @@ Any follow-up must bind source step, source A/E, ion representative/topology,
 weights and EXX snapshot together, then compare split/uninterrupted trajectories;
 do not silently synthesize zero/arrival-stage H as preceding accepted H.
 
+An additional HSE np2 local smoke changes only KPT to Gamma 2x1x1, with
+confirmed k=(0,0,0)/(0.5,0,0), weights 0.5. It emits accepted_step=4/nks=2
+sewing, exits 0, and records nine converged SCFs/nine finite currents.
+The runtime executable is unchanged from the 36bb1dd production build; the
+subsequent coupled-invariant commit changes tests/docs only. This expands
+nonzero Bloch phase/multiple-k call-path coverage, not trajectory accuracy.
+
 ## Integration slice 1: Berry output precision
 
 Ported from private commit `b1d30274342b788d7483f58a3689db5e9980951c`.
