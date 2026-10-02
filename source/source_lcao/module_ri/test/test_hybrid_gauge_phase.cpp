@@ -1,4 +1,5 @@
 #include "source_lcao/module_ri/hybrid_gauge_phase.h"
+#include "source_lcao/module_ri/mix_dmk_2d.h"
 
 #include "gtest/gtest.h"
 
@@ -53,4 +54,72 @@ TEST(HybridGaugePhase, EqualPhysicalDensityAcrossTwoSourceFrames)
     EXPECT_NEAR(std::abs(common_mixed - physical), 0.0, 1e-15);
     const auto wrong_stage_mixed = (0.4 * left_raw + 0.6 * right_raw) * right_phase;
     EXPECT_GT(std::abs(wrong_stage_mixed - physical), 0.01);
+}
+
+TEST(HybridGaugePhase, ProductionPlainMixerAndTransactionalTopologyGuard)
+{
+    const std::array<int, 3> cell = {{1, 0, 0}};
+    const auto key = std::make_pair(1, cell);
+    RI_2D_Comm::HybridGaugeComplexDensity density(1);
+    density[0][0][key] = RI::Tensor<std::complex<double>>({1, 2});
+    density[0][0][key](0, 0) = std::complex<double>(0.5, 0.2);
+    density[0][0][key](0, 1) = std::complex<double>(0.3, -0.1);
+    const auto accepted = density;
+    const auto layout = RI_2D_Comm::hybrid_density_layout(density);
+    auto first = RI_2D_Comm::flatten_hybrid_density(density);
+    auto second = first;
+    second[0][0] += std::complex<double>(0.4, -0.2);
+    Mix_DMk_2D<std::complex<double>> mixer;
+    mixer.set_nks(1);
+    mixer.set_mixing_plain(0.25);
+    mixer.mix(first, true);
+    mixer.mix(second, false);
+    const auto output = mixer.get_DMk_out();
+    RI_2D_Comm::assign_flat_hybrid_density(output, layout, density);
+    EXPECT_NEAR(std::abs(density[0][0][key](0, 0) - std::complex<double>(0.6, 0.15)), 0.0, 1e-15);
+    EXPECT_EQ(accepted[0].at(0).at(key)(0, 0), first[0][0]);
+
+    auto changed = density;
+    const std::array<int, 3> other_cell = {{2, 0, 0}};
+    const auto other_key = std::make_pair(1, other_cell);
+    changed[0][0][other_key] = changed[0][0][key];
+    changed[0][0].erase(key);
+    EXPECT_THROW(RI_2D_Comm::assign_flat_hybrid_density(output, layout, changed), std::invalid_argument);
+    EXPECT_EQ(changed[0][0][other_key](0, 0), density[0][0][key](0, 0));
+    changed = density;
+    changed[0][0][key] = RI::Tensor<std::complex<double>>({2, 1});
+    EXPECT_THROW(RI_2D_Comm::assign_flat_hybrid_density(output, layout, changed), std::invalid_argument);
+    const std::vector<const std::vector<std::complex<double>>*> invalid(1, nullptr);
+    EXPECT_THROW(RI_2D_Comm::assign_flat_hybrid_density(invalid, layout, density), std::invalid_argument);
+}
+
+TEST(HybridGaugePhase, ProductionMixerReceivesCommonFrameNotRawSourceFrames)
+{
+    const ModuleBase::Matrix3 lattice(1.0, 0.0, 0.0,
+                                     0.0, 1.0, 0.0,
+                                     0.0, 0.0, 1.0);
+    const ModuleBase::Vector3<double> left_A(0.2, 0.0, 0.0);
+    const ModuleBase::Vector3<double> right_A(0.5, 0.0, 0.0);
+    const std::array<int, 3> cell = {{1, 0, 0}};
+    const auto key = std::make_pair(1, cell);
+    const std::complex<double> physical(0.8, -0.1);
+    RI_2D_Comm::HybridGaugeComplexDensity left(1);
+    RI_2D_Comm::HybridGaugeComplexDensity right(1);
+    left[0][0][key] = RI::Tensor<std::complex<double>>({1, 1});
+    right[0][0][key] = RI::Tensor<std::complex<double>>({1, 1});
+    left[0][0][key](0, 0) = physical * std::exp(std::complex<double>(0.0, 0.2));
+    right[0][0][key](0, 0) = physical * std::exp(std::complex<double>(0.0, 0.5));
+    RI_2D_Comm::apply_hybrid_input_phase(lattice, 1.0, left_A, left);
+    RI_2D_Comm::apply_hybrid_input_phase(lattice, 1.0, right_A, right);
+    const auto layout = RI_2D_Comm::hybrid_density_layout(left);
+    const auto flat_left = RI_2D_Comm::flatten_hybrid_density(left);
+    const auto flat_right = RI_2D_Comm::flatten_hybrid_density(right);
+    Mix_DMk_2D<std::complex<double>> mixer;
+    mixer.set_nks(1);
+    mixer.set_mixing_plain(0.6);
+    mixer.mix(flat_left, true);
+    mixer.mix(flat_right, false);
+    const auto mixed = mixer.get_DMk_out();
+    RI_2D_Comm::assign_flat_hybrid_density(mixed, layout, right);
+    EXPECT_NEAR(std::abs(right[0][0][key](0, 0) - physical), 0.0, 1e-15);
 }

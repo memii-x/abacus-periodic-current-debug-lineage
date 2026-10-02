@@ -50,6 +50,23 @@ Fresh verification: built `MODULE_RI_hybrid_gauge_phase_test` in the independent
 LibRI/LibXC-enabled build and ran its CTest with OMP_NUM_THREADS=1: 1/1 passed
 (three GTests). This does not certify the full EXX translation units or solver.
 
+The follow-up packing helpers preserve a deterministic spin/atom/R/shape layout.
+Assignment validates all keys, tensor shapes and lengths before writing, and
+copies tensor storage to avoid mutating accepted snapshots through LibRI aliases.
+Five GTests now pass with OpenMP enabled and OMP_NUM_THREADS=1, including the
+actual production Mix_DMk_2D plain mixer and rejection of equal-size but changed
+R or tensor-shape layouts. Empty tensors and null mixed buffers are rejected.
+The production SCF caller must also validate its input layout before mixing;
+post-mix assignment checks alone do not validate a mixer history.
+
+The first full HSE build with ENABLE_OPENMP=OFF compiled but failed at linking:
+LibRI's path referenced omp_unset_lock without the OpenMP runtime being linked.
+The independent HSE configuration now enables OpenMP. No upstream CMake source
+was changed, and this configuration issue is distinct from SCF convergence.
+The initial packing test also exposed a const-map access typo; the corrected
+test uses .at() and the fresh build/test passes. Full HSE executable verification
+under the new configuration is still required.
+
 Header dependency rationale: the inline numerical helper needs concrete Vector3
 and Matrix3 operators and RI Tensor multiplication; the public density alias
 needs array/map/pair/vector/complex. There is no UnitCell, PARAM or solver include.

@@ -7,10 +7,13 @@
 #include <RI/global/Tensor.h>
 
 #include <array>
+#include <algorithm>
 #include <complex>
 #include <map>
 #include <utility>
 #include <vector>
+#include <stdexcept>
+#include <tuple>
 
 namespace RI_2D_Comm
 {
@@ -27,6 +30,96 @@ inline std::complex<double> hybrid_input_phase(
 
 using HybridGaugeComplexDensity = std::vector<
     std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<std::complex<double>>>>>;
+
+using HybridDensityBlock = std::tuple<int, int, std::array<int, 3>, std::vector<std::size_t>>;
+using HybridDensityLayout = std::vector<std::vector<HybridDensityBlock>>;
+
+inline HybridDensityLayout hybrid_density_layout(const HybridGaugeComplexDensity& density)
+{
+    HybridDensityLayout layout(density.size());
+    for (std::size_t is = 0; is < density.size(); ++is)
+    {
+        for (const auto& row_atom : density[is])
+        {
+            for (const auto& block : row_atom.second)
+            {
+                if (block.second.empty())
+                {
+                    throw std::invalid_argument("Empty RI density block in common-frame mixing");
+                }
+                const std::vector<std::size_t> shape(block.second.shape.begin(), block.second.shape.end());
+                layout[is].emplace_back(row_atom.first, block.first.first, block.first.second, shape);
+            }
+        }
+    }
+    return layout;
+}
+
+inline std::vector<std::vector<std::complex<double>>> flatten_hybrid_density(
+    const HybridGaugeComplexDensity& density)
+{
+    std::vector<std::vector<std::complex<double>>> flat(density.size());
+    for (std::size_t is = 0; is < density.size(); ++is)
+    {
+        for (const auto& row_atom : density[is])
+        {
+            for (const auto& block : row_atom.second)
+            {
+                const auto& tensor = block.second;
+                if (tensor.empty())
+                {
+                    throw std::invalid_argument("Empty RI density block in common-frame mixing");
+                }
+                const std::size_t size = tensor.shape.get_shape_all();
+                flat[is].insert(flat[is].end(), tensor.ptr(), tensor.ptr() + size);
+            }
+        }
+    }
+    return flat;
+}
+
+inline void assign_flat_hybrid_density(
+    const std::vector<const std::vector<std::complex<double>>*>& flat,
+    const HybridDensityLayout& expected_layout,
+    HybridGaugeComplexDensity& density)
+{
+    const auto actual_layout = hybrid_density_layout(density);
+    if (flat.size() != density.size() || actual_layout != expected_layout)
+    {
+        throw std::invalid_argument("RI density topology changed during common-frame mixing");
+    }
+    // Validate the whole transaction before writing any block.
+    for (std::size_t is = 0; is < density.size(); ++is)
+    {
+        std::size_t expected_size = 0;
+        for (const auto& row_atom : density[is])
+        {
+            for (const auto& block : row_atom.second)
+            {
+                expected_size += block.second.shape.get_shape_all();
+            }
+        }
+        if (flat[is] == nullptr || flat[is]->size() != expected_size)
+        {
+            throw std::invalid_argument("RI density size changed during common-frame mixing");
+        }
+    }
+    for (std::size_t is = 0; is < density.size(); ++is)
+    {
+        std::size_t offset = 0;
+        for (auto& row_atom : density[is])
+        {
+            for (auto& block : row_atom.second)
+            {
+                const std::size_t size = block.second.shape.get_shape_all();
+                // Avoid writing through a shallow copy into accepted-state storage.
+                block.second = block.second.copy();
+                std::copy(flat[is]->begin() + offset, flat[is]->begin() + offset + size, block.second.ptr());
+                offset += size;
+            }
+        }
+    }
+}
 
 // Tensor copies share storage in LibRI. Allocate a new phased tensor rather
 // than changing entries in place, so cached source density remains untouched.

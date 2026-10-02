@@ -4,7 +4,7 @@ abacus_disable_feature_definitions(__ROCM)
 AddTest(
   TARGET MODULE_RI_hybrid_gauge_phase_test
   LIBS parameter base device
-  SOURCES test_hybrid_gauge_phase.cpp
+  SOURCES test_hybrid_gauge_phase.cpp ../mix_dmk_2d.cpp
 )
 AddTest(
   TARGET MODULE_RI_dm_mixing_test
