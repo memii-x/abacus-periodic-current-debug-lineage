@@ -4,6 +4,52 @@ This candidate starts from upstream `ebc79913134f314888b44c78e27edcac4555b5b4`.
 It does not merge the legacy private branches or the experimental compensation
 worktree. Existing scientific commits and their run identities remain unchanged.
 
+## Local integration acceptance (2026-10-03)
+
+The original five migration units have local implementation and focused evidence:
+
+| Unit | Authoritative source/evidence | Acceptance boundary |
+| --- | --- | --- |
+| Berry precision | `berryphase.cpp`; `test_berryphase_output.py` passes on the current formatter | Serialization only |
+| Official HR/EXX foundation | `op_exx_lcao.cpp`/`.h` unchanged from pinned base; official `contributeHR` retained | No duplicate private EXX insertion or HR/Hk restructuring |
+| HSE common density frame | `exx_lri_interface.hpp`, explicit `ExxDensityFrame` and owned snapshots; seven hybrid phase tests and HSE local smokes | Complex sHG RI; no new real-EXX or k-star feature |
+| Common-phase endpoint average and endpoint H/S | Solver's owned per-spin history/refold, `prepare_arrival`, explicit EndpointMatrices through CPU/tensor; field/history/evolve entrance tests | `middle_hamilt.cpp` unchanged: endpoint average, not strict midpoint |
+| Optional occupied-only normalization | Default-false registration, FixedOccupiedSet/compact RHS/Lowdin; parser, tiny-weight/empty/non-prefix tests and on/off smokes | Initial positive weights retained unchanged; weighted-threshold repair deferred |
+
+Fresh current-source basic/HSE full executable builds pass. HSE RT/RI CTests
+pass 11/11; basic RT/field/MD pass 12/12. Input help/parser passes separately in
+both builds, HSE field tests also pass. EvolveSelected's six tests pass on basic
+np4 and HSE np2 with real BLACS grids and tensor-LAPACK gathers. The shared
+legacy MPI fixture lacks Finalize; only these unit launches use its documented
+OpenMPI exit-without-sync option. Production launchers do not use that option.
+CLI version, default-false help and a fresh valid HSE `--check-input` pass.
+
+The unrelated full `MODULE_IO_input_test_para` fails at its unchanged ParaRead
+fixture because INPUTs requests genelpa and these builds disable ELPA. This is
+not reported as a passing full IO suite; fixture/reference and build options were
+not relaxed. The independent new switch parser test is passing. Whole-candidate
+governance has no blockers; necessary owned/header-template dependencies and
+the net-zero legacy global-reference move are explained in the slices below.
+
+Binary identities after the help-only rebuild (not new material outputs): basic
+`906b08f8731c4f20fe9a8c6c1ae61622dd8904309c9003d583639b651783ced9`, HSE
+`c21dff2da88a843592913051bb2b014b8db25faf6c24580edd56b27008436265`.
+Earlier material output identities are retained separately in the project
+submission README; never rebind those outputs to these rebuilt executables.
+Help/YAML/Markdown now explicitly distinguish sHG arrival-endpoint S from
+current Hamiltonian-frame S in other gauges; this is a documentation correction,
+not an algorithm/default change. Generated docs differ only in this description.
+
+This accepts local candidate integration, not a formal scientific release,
+all-backend/all-INPUT compatibility, timestep accuracy, connection-free physical
+band energy or F/P invariance. GPU/moving-lattice/file-stage-A/EXX symmetry
+crossings and full restart extension remain the explicitly documented boundaries.
+Experimental compensation, occupancy-threshold changes and remote science were
+not imported. The candidate must stay separate from main; push/remote full-SHA
+verification, formal binary provenance and promotion require a separate gate.
+Historical slice notes below are chronological receipts; their superseded
+"not yet wired" statements are not the current local implementation status.
+
 ## Current image-sewing integration status
 
 This section supersedes the historical no-production-caller/crossing-guard

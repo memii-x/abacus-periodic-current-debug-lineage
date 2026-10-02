@@ -1,5 +1,6 @@
 #include "source_io/module_parameter/read_input.h"
 #include <gtest/gtest.h>
+#include <string>
 
 TEST(ReadInpTDDFT, OccupiedLowdinDefaultMetadataAndBooleanParser)
 {
@@ -17,6 +18,7 @@ TEST(ReadInpTDDFT, OccupiedLowdinDefaultMetadataAndBooleanParser)
         auto item = entry.second;
         EXPECT_EQ(item.type, "Boolean");
         EXPECT_EQ(item.default_value, "False");
+        EXPECT_NE(item.description.find("explicit arrival-endpoint overlap"), std::string::npos);
         EXPECT_EQ(item.get_availability(), "basis_type==lcao and esolver_type==tddft");
         item.str_values = {"true"};
         item.read_value(item, parameters);
