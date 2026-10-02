@@ -481,6 +481,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     bool force_save = conv_esolver || (iter == this->maxniter);
     this->store_h_s_psi(ucell, istep, iter, force_save);
 
+    if (conv_esolver && this->inp_->td_stype == 2)
+    {
+        // store_h_s_psi updated every k/spin before the buffers are copied.
+        // Do not record max-iteration force-save as accepted chronological HR.
+        auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+        const auto spin_hr = hamilt_lcao->getHR_vector();
+        const auto& sr = *hamilt_lcao->getSR();
+        this->real_space_hs_history_.capture(spin_hr, sr, istep);
+    }
+
     // Calculate energy-density matrix for RT-TDDFT
     if (conv_esolver && estep == estep_max - 1 && istep >= (this->inp_->init_wfc == "file" ? 0 : 1) && this->inp_->td_edm == 0
         && this->inp_->td_stype != 2)

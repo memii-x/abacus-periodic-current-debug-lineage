@@ -8,6 +8,7 @@
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_lcao/module_rt/velocity_op.h"
 #include "source_lcao/module_ri/exx_density_state.h"
+#include "source_lcao/module_rt/real_space_hs_history.h"
 
 #include <memory>
 
@@ -80,6 +81,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
   private:
     ExxDensityFrame current_density_frame_;
+    module_rt::RealSpaceHSHistory<TR> real_space_hs_history_;
     void weight_dm_rho(const UnitCell& ucell);
 };
 

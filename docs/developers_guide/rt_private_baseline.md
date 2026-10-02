@@ -64,6 +64,39 @@ template needs the complete data definitions. The base solver and I/O entry
 headers only forward-declare the frame. No new `.hpp` is introduced; the existing
 EXX implementation header is updated because that is the upstream template path.
 
+### Chronological real-space H/S history (capture wired; propagation reader pending)
+
+`RealSpaceHSHistory` captures every spin HR and shared SR only after true SCF
+acceptance, after the existing Hk save has visited every k/spin. Max-iteration
+force-save does not advance this history. HContainer's copy constructor copies
+structure but not values; capture explicitly adds the source values into owned
+storage. The two spin buffers are never collapsed into whichever spin was last
+active. Replacement validates chronological step and all input pointers before
+swapping the accepted state.
+
+Its explicit-phase fold uses the existing folding_HR_td and validates both
+HR/SR phase-key coverage and output-buffer bounds before any writes or OpenMP
+work. Two GTests cover independent spin values, source-buffer mutation, row and
+column layouts, requested-phase refolding, rejected backward/null capture,
+missing phase keys and undersized output. The new non-HSE CTest and the existing
+middle-Hamiltonian/normalization/propagator CTests passed 4/4. HSE history and
+source-frame CTests passed 2/2 (eight GTests combined); both complete executables
+rebuilt successfully after the final source edit. Binary SHA-256:
+HSE `5deff771f5c9c7d2a814b7cb43f5a677ef5ed395cda9e9f7cfe845e09ff077f6`;
+non-HSE `4fcbb73b1e69795398a1c4cdef3110d6f40ec80fe8b5d3c0c227e975a422e222`.
+
+The propagation reader still uses existing Hk_laststep/Sk_laststep. Next extract
+the existing local/global H/S storage adapter and fold this history at the
+current common propagation phase for both CPU and tensor paths. Do not silently
+switch only one backend. Subsequent coefficient/endpoint-metric and boundary
+sewing validation is still needed; captured HR is chronological stage-assembled
+data, not an independently verified physical endpoint Hamiltonian.
+
+Header rationale: the solver owns the concrete history value; the history owns
+HContainers and defines template copying/folding operations. It needs their
+complete types and the existing folding declaration, not EXX or PARAM. No new
+INPUT behavior or defaults occur in this slice.
+
 ### Production common-frame density mixing (local validation only)
 
 The EXX interface consumes the explicit frame in both each-iteration and

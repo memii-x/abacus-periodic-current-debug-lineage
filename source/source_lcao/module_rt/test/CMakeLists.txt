@@ -10,6 +10,17 @@ target_link_libraries(tddft_test_lib PRIVATE Threads::Threads GTest::gtest_main 
 #target_include_directories(tddft_test_lib PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${GTEST_INCLUDE_DIRS}>)
 
 AddTest(
+  TARGET MODULE_LCAO_real_space_hs_history_test
+  LIBS parameter psi base device
+  SOURCES test_real_space_hs_history.cpp ../td_folding.cpp
+    ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+    ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+    ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_tddft_middle_hamilt_test
   LIBS parameter base device tddft_test_lib
   SOURCES middle_hamilt_test.cpp ../middle_hamilt.cpp 
