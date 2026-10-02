@@ -126,6 +126,22 @@ void TDFieldManager::prepare_sample(const int step)
 
 void TDFieldManager::prepare_interval(const int left_step, const int sample_step)
 {
+    advance_interval(left_step, sample_step, left_step);
+}
+
+void TDFieldManager::prepare_arrival(const int endpoint_step)
+{
+    if (endpoint_step == 0)
+    {
+        prepare_sample(0);
+        select_A_prop();
+        return;
+    }
+    advance_interval(endpoint_step - 1, endpoint_step, endpoint_step);
+}
+
+void TDFieldManager::advance_interval(const int left_step, const int sample_step, const int activation_step)
+{
     if (left_step == interval_left_ && sample_step == current_step_)
     {
         return;
@@ -135,7 +151,7 @@ void TDFieldManager::prepare_interval(const int left_step, const int sample_step
         ModuleBase::WARNING_QUIT("TDFieldManager::prepare_interval", "Invalid field interval sequence.");
     }
     A_left_ha_ = A_right_ha_;
-    if (A_samples_ha_.empty() && enabled_ && left_step >= start_step_ && left_step <= end_step_)
+    if (A_samples_ha_.empty() && enabled_ && activation_step >= start_step_ && activation_step <= end_step_)
     {
         for (const TDField& field: fields_)
         {
@@ -175,7 +191,9 @@ void TDFieldManager::read_restart(const std::string& file_dir)
     double dt = 0.0;
     if (!(state >> current_step_ >> interval_left_ >> gauge >> dt >> file_source) || !(left >> A_left_ha_.x >> A_left_ha_.y >> A_left_ha_.z)
         || !(right >> A_right_ha_.x >> A_right_ha_.y >> A_right_ha_.z) || current_step_ < 0 || interval_left_ < -1
-        || (gauge_ == 0 && interval_left_ != -1) || (gauge_ != 0 && interval_left_ != current_step_ && interval_left_ != current_step_ - 1)
+        || (gauge_ == 0 && interval_left_ != -1)
+        || (gauge_ != 0 && !(current_step_ == 0 && interval_left_ == -1)
+            && interval_left_ != current_step_ && interval_left_ != current_step_ - 1)
         || file_source != !A_samples_ha_.empty() || gauge != gauge_ || !std::isfinite(dt) || std::abs(dt - dt_ha_) > 1.0e-12 * dt_ha_)
     {
         ModuleBase::WARNING_QUIT("TDFieldManager::read_restart", "Invalid or incompatible field restart state.");
@@ -296,6 +314,10 @@ const ModuleBase::Vector3<double>& TDFieldManager::A_right_ha() const
 const ModuleBase::Vector3<double>& TDFieldManager::A_prop_ha() const
 {
     return A_prop_ha_;
+}
+const ModuleBase::Vector3<double>& TDFieldManager::A_state_ha() const
+{
+    return A_samples_ha_.empty() ? A_right_ha_ : A_prop_ha_;
 }
 const ModuleBase::Vector3<double>& TDFieldManager::efield_ha() const
 {

@@ -32,6 +32,11 @@ class TDFieldManager
      */
     void prepare_interval(const int left_step, const int sample_step);
 
+    /** @brief LCAO arrival q: no integration at q=0, otherwise integrate [q-1,q].
+     * Field activation uses arrival q, preserving the stable LCAO step contract.
+     */
+    void prepare_arrival(const int endpoint_step);
+
     /** @brief Supply file-based propagation samples before preparing any steps. */
     void set_A_samples(const std::vector<ModuleBase::Vector3<double>>& samples_ha);
 
@@ -40,6 +45,10 @@ class TDFieldManager
     const ModuleBase::Vector3<double>& A_right_ha() const;
     /** @brief Return the endpoint average or supplied file sample used for propagation, in Hartree units. */
     const ModuleBase::Vector3<double>& A_prop_ha() const;
+    /** @brief Coefficient-state A: integrated endpoint, or legacy file-sample alias.
+     * A file of stage samples cannot supply an independently resolved endpoint.
+     */
+    const ModuleBase::Vector3<double>& A_state_ha() const;
 
     /**
      * @brief Restore the electronic step and vector-potential state.
@@ -106,6 +115,7 @@ class TDFieldManager
     ModuleBase::Vector3<double> efield_ha_;
     void sample_field(const int step);
     void select_A_prop();
+    void advance_interval(const int left_step, const int sample_step, const int activation_step);
 
     friend std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input);
 };

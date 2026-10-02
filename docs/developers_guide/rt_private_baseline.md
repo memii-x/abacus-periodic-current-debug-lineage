@@ -316,6 +316,33 @@ parameter-document change is required. Next wire an independently owned endpoint
 pair provider and the matching accepted-density/source phases together, then
 run fresh local smokes; the preceding f466 outputs keep their original hashes.
 
+### Arrival-field timeline provider (implemented, solver wiring pending)
+
+TDFieldManager now has an explicit prepare_arrival(q) entry, matching the local
+stable td_field_time::make_interval contract: q=0 samples the initial state
+without integrating A, q>=1 integrates [(q-1)h,qh], and td_tstart/td_tend gate
+the arriving step q. The existing prepare_interval API and its left-step gating
+are unchanged for other callers. Both entries share the integration implementation;
+callers must use one timeline convention consistently. The LCAO runner is not
+switched in this isolated slice, so its existing behavior is still unchanged.
+
+A_state_ha returns the integrated right endpoint for generated fields. File
+stage samples use an explicitly documented legacy alias A_state=A_prop, as in
+the inspected stable snapshot; no independent physical endpoint can be inferred
+from those samples. Raw A_left/A_right getters still reject file samples.
+Restart validation now accepts the initial arrival state (q=0,left=-1) while
+preserving the existing three-row format and other consistency checks.
+
+Two new tests cover initial no-integration, first/subsequent arrival increments,
+idempotence, end gating, initial and running restart continuation, and explicit
+file-sample aliasing. Basic and HSE full executables build; each field/potential
+and endpoint-entrance CTest pair passes2/2. The solver/density provider patch
+attempt did not apply due to context mismatch and changed no solver files.
+Next connect this timeline with independently owned endpoint H/S and density
+phase maps as one validated solver change; do not mistake this API for completed
+physical endpoint handling. Discontinuous-profile event-side integration and
+nonzero-field material acceptance remain additional gates.
+
 ### Local fixed-Si2 call-path smokes
 
 At clean source d034512f16bef226b810064ca93c6498422a9784, local CPU sHG CN3

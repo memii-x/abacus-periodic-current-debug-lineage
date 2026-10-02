@@ -127,4 +127,62 @@ TEST(TDFieldManagerTest, RestartRequiresCompleteState)
     std::remove(restart_path.c_str());
 }
 
+TEST(TDFieldManagerTest, ArrivalGroundStateAndEndpointTimeline)
+{
+    Input_para input;
+    input.td_vext = true;
+    input.td_stype = 2;
+    input.td_tstart = 1;
+    input.td_tend = 2;
+    input.td_dt = ModuleBase::AU_to_FS;
+    input.td_ttype = {3};
+    input.td_vext_dire = {1};
+    input.td_heavi_t0 = {10.0};
+    input.td_heavi_amp = {3.0};
+    const double field = 3.0 * ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
+    auto manager = elecstate::create_td_field_manager(input);
+    manager->prepare_arrival(0);
+    EXPECT_DOUBLE_EQ(manager->A_prop_ha().norm(), 0.0);
+    EXPECT_DOUBLE_EQ(manager->A_state_ha().norm(), 0.0);
+    manager->write_restart("td_field_arrival_ground_");
+    auto restored = elecstate::create_td_field_manager(input);
+    restored->read_restart("td_field_arrival_ground_");
+    restored->prepare_arrival(1);
+    manager->prepare_arrival(1);
+    EXPECT_NEAR(manager->A_prop_ha()[0], -0.5 * field, 1e-14);
+    EXPECT_NEAR(manager->A_state_ha()[0], -field, 1e-14);
+    EXPECT_EQ(restored->A_state_ha(), manager->A_state_ha());
+    manager->prepare_arrival(1);
+    EXPECT_NEAR(manager->A_state_ha()[0], -field, 1e-14);
+    manager->prepare_arrival(2);
+    EXPECT_NEAR(manager->A_prop_ha()[0], -1.5 * field, 1e-14);
+    EXPECT_NEAR(manager->A_state_ha()[0], -2.0 * field, 1e-14);
+    manager->write_restart("td_field_arrival_running_");
+    auto resumed = elecstate::create_td_field_manager(input);
+    resumed->read_restart("td_field_arrival_running_");
+    EXPECT_EQ(resumed->current_step(), 2);
+    EXPECT_EQ(resumed->A_prop_ha(), manager->A_prop_ha());
+    EXPECT_EQ(resumed->A_state_ha(), manager->A_state_ha());
+    resumed->prepare_arrival(3);
+    manager->prepare_arrival(3);
+    EXPECT_NEAR(manager->A_prop_ha()[0], -2.0 * field, 1e-14);
+    EXPECT_NEAR(manager->A_state_ha()[0], -2.0 * field, 1e-14);
+    EXPECT_EQ(resumed->A_state_ha(), manager->A_state_ha());
+    std::remove("td_field_arrival_ground_Restart_td.txt");
+    std::remove("td_field_arrival_running_Restart_td.txt");
+}
+
+TEST(TDFieldManagerTest, ArrivalFileSampleIsExplicitLegacyAlias)
+{
+    Input_para input;
+    input.td_stype = 2;
+    auto manager = elecstate::create_td_field_manager(input);
+    manager->set_A_samples({{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}});
+    manager->prepare_arrival(0);
+    EXPECT_EQ(manager->A_state_ha(), manager->A_prop_ha());
+    manager->prepare_arrival(1);
+    EXPECT_DOUBLE_EQ(manager->A_state_ha()[0], 4.0);
+    EXPECT_EQ(manager->A_state_ha(), manager->A_prop_ha());
+}
+
 } // namespace
