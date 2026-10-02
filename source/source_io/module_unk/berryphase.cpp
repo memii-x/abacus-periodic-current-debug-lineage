@@ -681,11 +681,18 @@ std::string berryphase::outFormat(const double polarization,
                                   const ModuleBase::Vector3<double> project) const
 {
     std::stringstream outStr;
-    outStr << std::setw(12) << std::fixed << std::setprecision(7) << polarization << "  (mod ";
-    outStr << std::setw(12) << std::fixed << std::setprecision(7) << modulus << ")  (";
-    outStr << std::setw(12) << std::fixed << std::setprecision(7) << project.x << ",";
-    outStr << std::setw(12) << std::fixed << std::setprecision(7) << project.y << ",";
-    outStr << std::setw(12) << std::fixed << std::setprecision(7) << project.z << ") ";
+    constexpr int berry_output_precision = 15;
+    constexpr int berry_output_width = 23;
+    outStr << std::setw(berry_output_width) << std::scientific << std::setprecision(berry_output_precision)
+           << polarization << "  (mod ";
+    outStr << std::setw(berry_output_width) << std::scientific << std::setprecision(berry_output_precision)
+           << modulus << ")  (";
+    outStr << std::setw(berry_output_width) << std::scientific << std::setprecision(berry_output_precision)
+           << project.x << ",";
+    outStr << std::setw(berry_output_width) << std::scientific << std::setprecision(berry_output_precision)
+           << project.y << ",";
+    outStr << std::setw(berry_output_width) << std::scientific << std::setprecision(berry_output_precision)
+           << project.z << ") ";
 
     return outStr.str();
 }
