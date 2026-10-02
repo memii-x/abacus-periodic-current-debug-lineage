@@ -499,6 +499,7 @@
     - [td\_edm](#td_edm)
     - [td\_print\_eij](#td_print_eij)
     - [td\_propagator](#td_propagator)
+    - [td\_orthonormalize](#td_orthonormalize)
     - [init\_vecpot\_file](#init_vecpot_file)
     - [out\_vecpot](#out_vecpot)
   - [Real-Time TDDFT (PW)](#real-time-tddft-pw)
@@ -4661,6 +4662,13 @@
 
   > Note: GPU execution currently supports only method 0 in both single-GPU and multi-GPU solver configurations. CPU execution supports methods 0 through 3.
 - **Default**: 0
+
+### td_orthonormalize
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Optional Lowdin orthonormalization after propagation. False retains the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and orthonormalizes that block using the current Hamiltonian-frame overlap, rather than the propagation-averaged overlap. Exactly zero weights are excluded; positive smearing tails are retained without a weighted threshold. The original density weights are not changed. Changed weights or a singular occupied Gram matrix are errors. This switch does not by itself establish physical endpoint frame consistency or timestep accuracy.
+- **Default**: False
 
 ### init_vecpot_file
 

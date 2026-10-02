@@ -10,6 +10,7 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/kernels/cublasmp_context.h"
+#include <vector>
 
 namespace module_rt
 {
@@ -26,7 +27,9 @@ void evolve_psi(const int nband,
                 double* ekb,
                 int propagator,
                 std::ofstream& ofs_running,
-                const int print_matrix);
+                const int print_matrix,
+                const bool orthonormalize,
+                const std::vector<int>& occupied_bands);
 
 template <typename Device>
 void evolve_psi_tensor(const int nband,
@@ -42,7 +45,9 @@ void evolve_psi_tensor(const int nband,
                        std::ofstream& ofs_running,
                        const int print_matrix,
                        const bool use_lapack,
-                       CublasMpResources& cublas_res);
+                       CublasMpResources& cublas_res,
+                       const bool orthonormalize,
+                       const std::vector<int>& occupied_bands);
 } // namespace module_rt
 
 #endif

@@ -3,6 +3,9 @@
 #include "band_energy.h"
 #include "middle_hamilt.h"
 #include "norm_psi.h"
+#include "occupied_lowdin.h"
+#include "occupied_lowdin_parallel.h"
+#include "source_base/module_external/blacs_connector.h"
 #include "propagator.h"
 #include "solve_propagation.h"
 #include "source_base/module_external/blas_connector.h"
@@ -15,7 +18,9 @@
 #include "gather_mat.h"
 #include "upsi.h"
 
+#include <algorithm>
 #include <complex>
+#include <stdexcept>
 
 namespace module_rt
 {
@@ -32,7 +37,9 @@ void evolve_psi(const int nband,
                 double* ekb,
                 int propagator,
                 std::ofstream& ofs_running,
-                const int print_matrix)
+                const int print_matrix,
+                const bool orthonormalize,
+                const std::vector<int>& occupied_bands)
 {
     ModuleBase::TITLE("module_rt", "evolve_psi");
     time_t time_start = time(nullptr);
@@ -106,7 +113,14 @@ void evolve_psi(const int nband,
     /// @brief normalize psi_k
     /// @input Stmp, psi_not_norm, psi_k, print_matrix
     /// @output psi_k
-    norm_psi(pv, nband, nlocal, Stmp, psi_k, ofs_running, print_matrix);
+    if (orthonormalize)
+    {
+        occupied_lowdin_parallel(*pv, nlocal, nband, s_mat.p, occupied_bands, 1e-12, psi_k);
+    }
+    else
+    {
+        norm_psi(pv, nband, nlocal, Stmp, psi_k, ofs_running, print_matrix);
+    }
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
@@ -142,7 +156,9 @@ void evolve_psi_tensor(const int nband,
                        std::ofstream& ofs_running,
                        const int print_matrix,
                        const bool use_lapack,
-                       CublasMpResources& cublas_res)
+                       CublasMpResources& cublas_res,
+                       const bool orthonormalize,
+                       const std::vector<int>& occupied_bands)
 {
     ModuleBase::TITLE("module_rt", "evolve_psi_tensor");
     time_t time_start = time(nullptr);
@@ -173,6 +189,31 @@ void evolve_psi_tensor(const int nband,
     MPI_Comm_rank(MPI_COMM_WORLD, &myid);
     MPI_Comm_size(MPI_COMM_WORLD, &num_procs);
     const int root_proc = 0;
+    int grid_rows = 0;
+    int grid_cols = 0;
+    int grid_row = 0;
+    int grid_col = 0;
+    bool grid_root = false;
+    char broadcast_scope[] = "All";
+    char broadcast_topology[] = " ";
+    if (orthonormalize && use_lapack)
+    {
+        Cblacs_gridinfo(pv->desc[1], &grid_rows, &grid_cols, &grid_row, &grid_col);
+        grid_root = grid_row == 0 && grid_col == 0;
+        int invalid_root = grid_root && myid != root_proc ? 1 : 0;
+        if (grid_root)
+        {
+            Cxgebs2d(pv->desc[1], broadcast_scope, broadcast_topology, 1, 1, &invalid_root, 1);
+        }
+        else
+        {
+            Cxgebr2d(pv->desc[1], broadcast_scope, broadcast_topology, 1, 1, &invalid_root, 1, 0, 0);
+        }
+        if (invalid_root || grid_rows * grid_cols != num_procs)
+        {
+            throw std::invalid_argument("Occupied Lowdin LAPACK requires one world-root BLACS grid");
+        }
+    }
 
     std::complex<double>* h_src = nullptr;
     std::complex<double>* s_src = nullptr;
@@ -285,7 +326,55 @@ void evolve_psi_tensor(const int nband,
     }
 
     // (4) Normalize psi_k
-    if (!use_lapack)
+    if (orthonormalize)
+    {
+        const std::size_t coefficient_size = use_lapack
+            ? static_cast<std::size_t>(nlocal) * nband : static_cast<std::size_t>(pv->nloc_wfc);
+        // Opt-in host adapter also handles device tensors explicitly. It is
+        // not a diagonal-normalization fallback or a device-native kernel.
+        const std::size_t storage_size = std::max<std::size_t>(1, coefficient_size);
+        std::vector<std::complex<double>> coefficients(storage_size);
+        if (!use_lapack || grid_root)
+        {
+            auto host_coefficients = psi_k.to_device<ct::DEVICE_CPU>();
+            const auto* source = host_coefficients.data<std::complex<double>>();
+            std::copy(source, source + coefficient_size, coefficients.begin());
+        }
+        if (!use_lapack)
+        {
+            occupied_lowdin_parallel(*pv, nlocal, nband, s_src, occupied_bands, 1e-12, coefficients.data());
+        }
+        else
+        {
+            int failure = 0;
+            if (grid_root)
+            {
+                try
+                {
+                    const std::vector<std::complex<double>> overlap(s_src, s_src + len_HS);
+                    occupied_lowdin(nlocal, nband, overlap, occupied_bands, 1e-12, coefficients);
+                }
+                catch (const std::exception&)
+                {
+                    failure = 1;
+                }
+                Cxgebs2d(pv->desc[1], broadcast_scope, broadcast_topology, 1, 1, &failure, 1);
+            }
+            else
+            {
+                Cxgebr2d(pv->desc[1], broadcast_scope, broadcast_topology, 1, 1, &failure, 1, 0, 0);
+            }
+            if (failure)
+            {
+                throw std::runtime_error("Occupied Lowdin LAPACK metric diagonalization failed");
+            }
+        }
+        if (!use_lapack || grid_root)
+        {
+            syncmem_complex_h2d_op()(psi_k.data<std::complex<double>>(), coefficients.data(), coefficient_size);
+        }
+    }
+    else if (!use_lapack)
     {
         norm_psi_tensor(pv, nband, nlocal, Stmp, psi_k, ofs_running, print_matrix, cublas_res);
     }
@@ -347,7 +436,9 @@ template void evolve_psi_tensor<base_device::DEVICE_CPU>(const int nband,
                                                          std::ofstream& ofs_running,
                                                          const int print_matrix,
                                                          const bool use_lapack,
-                                                         CublasMpResources& cublas_res);
+                                                         CublasMpResources& cublas_res,
+                                                         const bool orthonormalize,
+                                                         const std::vector<int>& occupied_bands);
 
 #if ((defined __CUDA) /* || (defined __ROCM) */)
 template void evolve_psi_tensor<base_device::DEVICE_GPU>(const int nband,
@@ -363,7 +454,9 @@ template void evolve_psi_tensor<base_device::DEVICE_GPU>(const int nband,
                                                          std::ofstream& ofs_running,
                                                          const int print_matrix,
                                                          const bool use_lapack,
-                                                         CublasMpResources& cublas_res);
+                                                         CublasMpResources& cublas_res,
+                                                         const bool orthonormalize,
+                                                         const std::vector<int>& occupied_bands);
 #endif // __CUDA
 
 } // namespace module_rt

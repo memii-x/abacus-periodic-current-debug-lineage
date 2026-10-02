@@ -64,7 +64,7 @@ template needs the complete data definitions. The base solver and I/O entry
 headers only forward-declare the frame. No new `.hpp` is introduced; the existing
 EXX implementation header is updated because that is the upstream template path.
 
-### Selected-column Lowdin kernel (not yet a production switch)
+### Selected-column Lowdin kernel (historical preparatory slice)
 
 The new occupied_lowdin dense kernel ports the positive Hermitian inverse-square
 root algorithm used in the legacy occupied-subspace implementation (5a96e82e),
@@ -98,7 +98,7 @@ Header rationale: public inputs are vectors of complex numbers and indices only;
 LAPACK, validation and matrix operations stay in the cpp. No solver/parameter or
 MPI dependencies are introduced.
 
-### Distributed selected-column adapter (not yet a production switch)
+### Distributed selected-column adapter (historical preparatory slice)
 
 occupied_lowdin_parallel uses the existing BLACS/ScaLAPACK interfaces to pack
 only selected columns, form their Gram matrix, gather that small matrix on grid
@@ -136,6 +136,49 @@ Exploratory executable SHA-256: HSE
 basic `49d41d47890305175c68d62968e7ee513732a3f2c5df1c56b57395e9b324134f`.
 Header rationale: complex/vector declare explicit inputs; Parallel_Orbitals is
 forward-declared. BLACS, layouts, gather helpers and validation remain in cpp.
+
+### Opt-in production wiring (current incremental state)
+
+The default-false td_orthonormalize INPUT now reaches Evolve_elec and both CPU
+and tensor evolution functions explicitly. False calls the original normalization
+with its propagation-averaged metric unchanged. True calls selected-block Lowdin
+with the current Hamiltonian-frame S before band-energy evaluation. The CPU path
+uses distributed selected-column Lowdin. Device tensors use an explicit host
+adapter; this is not a device-native speedup. LAPACK tensors verify the existing
+single-world-grid/root constraint and broadcast diagonalization failure before
+writeback. CUDA execution is not tested by these CPU builds.
+
+FixedOccupiedSet captures only on true initial SCF acceptance, keeps all strictly
+positive weights (including 1e-300 in its test), excludes exact zero weights,
+and validates identical weights/layout before each propagation. No weighted
+threshold, density-weight replacement, nbands override or smearing change is
+introduced. Empty local k occupations are valid. Changing weights is an explicit
+error; this is not a silently refreshed selection at an MD boundary.
+
+This slice freezes the normalization set, but still propagates all original
+bands. Packing and evolving only selected columns, with unchanged excluded
+columns, remains required to finish the fixed propagated-set objective. Current
+Hamiltonian-frame S is not called a verified physical endpoint metric: the
+endpoint coefficient/source-frame repair is a separate outstanding gate.
+
+Both complete executables build. Basic fixed-set/kernel CTests pass3/3 and the
+input-help suite including the new real registration/parser test passes1/1.
+HSE fixed-set/kernel/source-phase CTests pass4/4. The broad input fixture still
+requires genelpa and fails on this ELPA-disabled configuration; it was preserved,
+not relaxed. The dedicated test checks default False, metadata and true/0 parsing
+through public registered Input_Item callbacks without access hacks. CLI help and
+--check-input pass for the new valid Si2 input. Generated YAML/Markdown contain
+only the new parameter (regenerated from HSE binary and existing docs script).
+
+Exploratory binary SHA-256: basic
+`d2240a49554a4f54115f957dace120c1b70a5ebff90caa2a0dc39c99a73c5785`;
+HSE `939ecb9c490304039e0bf502ae6ea03535cf102f6723b3712d4633e3e8b93ad6`.
+New opt-in runtime smokes have not yet been accepted. The older Si2 outputs
+remain bound to their original source and binary identities.
+
+Header rationale: the solver owns a concrete FixedOccupiedSet; its header owns
+vector data, and evolve_psi declares a vector selection. No new PARAM/GlobalV
+control, direct MPI call, default argument or .hpp dependency is introduced.
 
 ### Local fixed-Si2 call-path smokes
 

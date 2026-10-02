@@ -365,6 +365,18 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_orthonormalize");
+        item.annotation = "Lowdin orthonormalization of the fixed occupied block";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = R"(Optional Lowdin orthonormalization after propagation. False retains the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and orthonormalizes that block using the current Hamiltonian-frame overlap, rather than the propagation-averaged overlap. Exactly zero weights are excluded; positive smearing tails are retained without a weighted threshold. The original density weights are not changed. Changed weights or a singular occupied Gram matrix are errors. This switch does not by itself establish physical endpoint frame consistency or timestep accuracy.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_orthonormalize);
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_vext");
         item.annotation = "add extern potential or not";
         item.category = "Real-Time TDDFT (Common)";

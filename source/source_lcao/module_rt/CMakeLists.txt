@@ -5,6 +5,7 @@ if(ENABLE_LCAO)
         store_hs_matrix.cpp
         occupied_lowdin.cpp
         occupied_lowdin_parallel.cpp
+        fixed_occupied_set.cpp
         band_energy.cpp
         middle_hamilt.cpp
         norm_psi.cpp

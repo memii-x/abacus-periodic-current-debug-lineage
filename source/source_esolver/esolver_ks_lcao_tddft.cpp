@@ -345,6 +345,10 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
     const bool propagate = this->inp_->init_wfc == "file" ? istep >= TD_info::estep_shift + 1 : istep >= 1;
+    if (propagate && this->inp_->td_orthonormalize)
+    {
+        this->fixed_occupied_set_.validate(this->kv.get_nks(), this->inp_->nbands, this->pelec->wg.c);
+    }
     const bool common_phase = this->inp_->td_stype == 2 && propagate;
     if (common_phase && iter == 1)
     {
@@ -382,7 +386,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       this->td_mg_,
                                                       &ucell,
                                                       this->kv.kvec_d,
-                                                      use_td_moving_gauge);
+                                                      use_td_moving_gauge,
+                                                      this->inp_->td_orthonormalize,
+                                                      this->fixed_occupied_set_.bands());
         }
         this->weight_dm_rho(ucell);
     }
@@ -406,7 +412,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   this->td_mg_,
                                                   &ucell,
                                                   this->kv.kvec_d,
-                                                  use_td_moving_gauge);
+                                                  use_td_moving_gauge,
+                                                  this->inp_->td_orthonormalize,
+                                                  this->fixed_occupied_set_.bands());
         this->weight_dm_rho(ucell);
     }
     else
@@ -480,6 +488,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     }
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
+
+    if (conv_esolver && this->inp_->td_orthonormalize && !this->fixed_occupied_set_.ready())
+    {
+        this->fixed_occupied_set_.capture(this->kv.get_nks(), this->inp_->nbands, this->pelec->wg.c);
+    }
 
 #ifdef __EXX
     // Capture only true SCF acceptance, not max-iteration force_save.

@@ -3,6 +3,7 @@
 #include "evolve_psi.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
+#include <stdexcept>
 
 namespace module_rt
 {
@@ -34,13 +35,20 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                     module_rt::TD_MovingGauge* td_mg,
                                     const UnitCell* ucell,
                                     const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                    const bool use_td_moving_gauge)
+                                    const bool use_td_moving_gauge,
+                                    const bool orthonormalize,
+                                    const std::vector<std::vector<int>>& occupied_bands)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
 
     // Control the print of matrix to running_md.log
     const int print_matrix = 0;
+    if (orthonormalize && occupied_bands.size() != static_cast<std::size_t>(nks))
+    {
+        throw std::invalid_argument("Missing fixed per-k RT occupied sets");
+    }
+    const std::vector<int> disabled_selection;
 
     // Multi-GPU support
     CublasMpResources cublas_res;
@@ -55,6 +63,13 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
         ModuleBase::timer::start("TD_Efficiency", "evolve_k");
         psi->fix_k(ik);
         psi_laststep->fix_k(ik);
+        const std::vector<int>& selected = orthonormalize ? occupied_bands[ik] : disabled_selection;
+        if (orthonormalize)
+        {
+            ofs_running << "RT_OCCUPIED_LOWDIN step=" << istep << " k=" << ik
+                        << " selected=" << selected.size() << " bands=" << nband
+                        << " metric=current_HS_frame" << std::endl;
+        }
 
         if (!use_tensor)
         {
@@ -79,7 +94,9 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                        &(ekb(ik, 0)),
                        propagator,
                        ofs_running,
-                       print_matrix);
+                       print_matrix,
+                       orthonormalize,
+                       selected);
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }
@@ -188,7 +205,9 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                       ofs_running,
                                       print_matrix,
                                       use_lapack,
-                                      cublas_res);
+                                      cublas_res,
+                                      orthonormalize,
+                                      selected);
 
             ModuleBase::timer::start("TD_Efficiency", "host_device_comm");
             // Need to distribute global psi back to all processes

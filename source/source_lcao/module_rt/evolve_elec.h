@@ -167,7 +167,9 @@ class Evolve_elec
                           module_rt::TD_MovingGauge* td_mg,
                           const UnitCell* ucell,
                           const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                          const bool use_td_moving_gauge);
+                          const bool use_td_moving_gauge,
+                          const bool orthonormalize,
+                          const std::vector<std::vector<int>>& occupied_bands);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     static ct::DeviceType ct_device_type;

@@ -321,6 +321,7 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_EQ(param.inp.td_vext, 0);
     EXPECT_EQ(param.inp.propagator, 0);
     EXPECT_EQ(param.inp.td_stype, 0);
+    EXPECT_FALSE(param.inp.td_orthonormalize);
     EXPECT_THAT(param.inp.td_ttype, testing::ElementsAre(0));
     EXPECT_EQ(param.inp.td_tstart, 1);
     EXPECT_EQ(param.inp.td_tend, 1000);
