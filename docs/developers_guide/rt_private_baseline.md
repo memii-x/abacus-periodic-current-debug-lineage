@@ -28,6 +28,50 @@ header dependency to production code. It does not duplicate the formatter body.
 
 ## Remaining gates
 
+### HSE source-frame helper (unit-tested, not yet wired into SCF)
+
+`source/source_lcao/module_ri/hybrid_gauge_phase.h` ports the complex-density
+phase convention from `a6f77e44bf225ed835c2d88836274cae8d780321` and the
+source-time-layer requirement from `d742e1ca8a96c79951a69d8af4ede1631d2b250e`.
+Unlike the legacy interface, lattice geometry and source A are explicit inputs;
+the helper reads no TD_info singleton or INPUT state. RI uses exp(-ik.R), so its
+source-density phase is exp(-i A_source.R). It allocates the phased tensor rather
+than mutating shared LibRI storage. Real EXX density is not silently supported by
+this complex-only helper.
+
+The focused `MODULE_RI_hybrid_gauge_phase_test` covers the sign, inverse map,
+nonorthogonal lattice, spin blocks, unchanged shared source storage and mixing
+equal physical densities expressed in different source frames. The latter is a
+synthetic algebraic test, not proof that production density source times have
+been identified correctly. The helper is not yet called by production SCF;
+common-frame density mixing and endpoint-state plumbing remain required.
+
+Fresh verification: built `MODULE_RI_hybrid_gauge_phase_test` in the independent
+LibRI/LibXC-enabled build and ran its CTest with OMP_NUM_THREADS=1: 1/1 passed
+(three GTests). This does not certify the full EXX translation units or solver.
+
+Header dependency rationale: the inline numerical helper needs concrete Vector3
+and Matrix3 operators and RI Tensor multiplication; the public density alias
+needs array/map/pair/vector/complex. There is no UnitCell, PARAM or solver include.
+The new test is registered in the existing LibRI-gated module CMake file. No
+INPUT behavior changes or generated parameter documentation updates occur.
+
+The independent non-HSE build at `/tmp/rt-official-baseline-20261002-cmake`
+completed and reports v3.11.0-beta10. Middle-Hamiltonian, normalization and
+propagator CTests passed 3/3 before this helper was introduced. Its executable
+SHA-256 is `e97c5b015e59831b8808a5b1d709cc95f93f7b72910d1e827b214e0966d7e35e`.
+This build has LibRI/LibXC off and does not validate HSE. WSL could not resolve
+the Windows worktree Git pointer, so it is not a formal embedded-commit binary.
+
+The independent HSE test build uses installed LibXC 5.1.7 and the exact archives
+selected by upstream CMake: LibRI b0eff7a (SHA-256
+`bee9df54e0d827942524640897c3a57c0c738d2db6b2d73a09ab6c054bef94ea`)
+and LibComm 965bf90 (SHA-256
+`d7b991465d98d7b715b484d86880bf3525b9bf0cc62c3e5d38b0f6d140f6b9d4`).
+Sources: https://codeload.github.com/abacusmodeling/LibRI/tar.gz/b0eff7a
+and https://codeload.github.com/abacusmodeling/LibComm/tar.gz/965bf90.
+They reside in system temporary storage, not this source repository.
+
 Review full HR/EXX phase keys and common-frame density mixing, then migrate
 common-phase endpoint history and endpoint H/S handling with focused tests.
 Occupied-only orthogonalization must be optional, retain upstream behavior when
