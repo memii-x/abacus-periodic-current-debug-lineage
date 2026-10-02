@@ -27,6 +27,24 @@ namespace module_rt
 #ifdef __MPI
 namespace
 {
+void validate_endpoint(const Parallel_Orbitals& layout, const EndpointMatrices* endpoint)
+{
+    if (endpoint == nullptr)
+    {
+        return;
+    }
+    for (const auto* block : {&endpoint->h, &endpoint->s})
+    {
+        if (block->p == nullptr || block->desc == nullptr
+            || block->row != static_cast<std::size_t>(layout.nrow)
+            || block->col != static_cast<std::size_t>(layout.ncol)
+            || !std::equal(block->desc, block->desc + 9, layout.desc))
+        {
+            throw std::invalid_argument("Endpoint H/S must match the local propagation basis layout");
+        }
+    }
+}
+
 void validate_selected_bands(const int nband, const std::vector<int>& bands)
 {
     if (nband < 0)
@@ -110,9 +128,11 @@ void evolve_psi(const int nband,
                 std::ofstream& ofs_running,
                 const int print_matrix,
                 const bool orthonormalize,
-                const std::vector<int>& occupied_bands)
+                const std::vector<int>& occupied_bands,
+                const EndpointMatrices* endpoint)
 {
 #ifdef __MPI
+    validate_endpoint(*pv, endpoint);
     if (orthonormalize)
     {
         validate_selected_bands(nband, occupied_bands);
@@ -140,7 +160,7 @@ void evolve_psi(const int nband,
             }
             evolve_psi(count, nlocal, &packed, p_hamilt, current.data(), previous.data(),
                         H_laststep, S_laststep, P_k, use_td_moving_gauge, energies.data(),
-                        propagator, ofs_running, print_matrix, true, all_columns);
+                        propagator, ofs_running, print_matrix, true, all_columns, endpoint);
             transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), false, false);
             for (int i = 0; i < count; ++i)
             {
@@ -228,11 +248,12 @@ void evolve_psi(const int nband,
     /// @output psi_k
     if (orthonormalize)
     {
-        occupied_lowdin_parallel(*pv, nlocal, nband, s_mat.p, occupied_bands, 1e-12, psi_k);
+        occupied_lowdin_parallel(*pv, nlocal, nband, endpoint ? endpoint->s.p : s_mat.p,
+                                 occupied_bands, 1e-12, psi_k);
     }
     else
     {
-        norm_psi(pv, nband, nlocal, Stmp, psi_k, ofs_running, print_matrix);
+        norm_psi(pv, nband, nlocal, endpoint ? endpoint->s.p : Stmp, psi_k, ofs_running, print_matrix);
     }
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -240,7 +261,7 @@ void evolve_psi(const int nband,
     /// @brief compute ekb
     /// @input Htmp, psi_k
     /// @output ekb
-    compute_ekb(pv, nband, nlocal, Hold, psi_k, ekb, ofs_running);
+    compute_ekb(pv, nband, nlocal, endpoint ? endpoint->h.p : Hold, psi_k, ekb, ofs_running);
 
 #endif // __MPI
 
@@ -266,9 +287,11 @@ void evolve_psi_tensor(const int nband,
                        const bool use_lapack,
                        CublasMpResources& cublas_res,
                        const bool orthonormalize,
-                       const std::vector<int>& occupied_bands)
+                       const std::vector<int>& occupied_bands,
+                       const EndpointMatrices* endpoint)
 {
 #ifdef __MPI
+    validate_endpoint(*pv, endpoint);
     if (orthonormalize)
     {
         validate_selected_bands(nband, occupied_bands);
@@ -355,7 +378,7 @@ void evolve_psi_tensor(const int nband,
             evolve_psi_tensor<Device>(count, nlocal, &packed, p_hamilt, selected_current,
                                       selected_previous, H_laststep, S_laststep, selected_energies,
                                       propagator, ofs_running, print_matrix, use_lapack, cublas_res,
-                                      true, all_columns);
+                                      true, all_columns, endpoint);
             if (owns_data)
             {
                 auto corrected = selected_current.to_device<ct::DEVICE_CPU>();
@@ -413,7 +436,7 @@ void evolve_psi_tensor(const int nband,
     bool grid_root = false;
     char broadcast_scope[] = "All";
     char broadcast_topology[] = " ";
-    if (orthonormalize && use_lapack)
+    if ((orthonormalize || endpoint != nullptr) && use_lapack)
     {
         Cblacs_gridinfo(pv->desc[1], &grid_rows, &grid_cols, &grid_row, &grid_col);
         grid_root = grid_row == 0 && grid_col == 0;
@@ -459,6 +482,25 @@ void evolve_psi_tensor(const int nband,
     {
         h_src = h_mat.p;
         s_src = s_mat.p;
+    }
+
+    std::complex<double>* post_h = h_src;
+    std::complex<double>* post_s = s_src;
+    module_rt::Matrix_g<std::complex<double>> endpoint_h_global, endpoint_s_global;
+    if (endpoint != nullptr)
+    {
+        if (use_lapack && num_procs > 1)
+        {
+            gatherMatrix(myid, root_proc, endpoint->h, endpoint_h_global);
+            gatherMatrix(myid, root_proc, endpoint->s, endpoint_s_global);
+            post_h = myid == root_proc ? endpoint_h_global.p.get() : nullptr;
+            post_s = myid == root_proc ? endpoint_s_global.p.get() : nullptr;
+        }
+        else
+        {
+            post_h = endpoint->h.p;
+            post_s = endpoint->s.p;
+        }
     }
 
     const int len_HS = use_lapack ? nlocal * nlocal : pv->nloc;
@@ -543,6 +585,12 @@ void evolve_psi_tensor(const int nband,
     }
 
     // (4) Normalize psi_k
+    // The propagation above already consumed its private averaged Stmp.
+    // Replace only this post-propagation temporary, never the input H/S.
+    if (endpoint != nullptr && (!use_lapack || myid == root_proc))
+    {
+        syncmem_complex_h2d_op()(Stmp.data<std::complex<double>>(), post_s, len_HS);
+    }
     if (orthonormalize)
     {
         const std::size_t coefficient_size = use_lapack
@@ -559,7 +607,7 @@ void evolve_psi_tensor(const int nband,
         }
         if (!use_lapack)
         {
-            occupied_lowdin_parallel(*pv, nlocal, nband, s_src, occupied_bands, 1e-12, coefficients.data());
+            occupied_lowdin_parallel(*pv, nlocal, nband, post_s, occupied_bands, 1e-12, coefficients.data());
         }
         else
         {
@@ -568,7 +616,7 @@ void evolve_psi_tensor(const int nband,
             {
                 try
                 {
-                    const std::vector<std::complex<double>> overlap(s_src, s_src + len_HS);
+                    const std::vector<std::complex<double>> overlap(post_s, post_s + len_HS);
                     occupied_lowdin(nlocal, nband, overlap, occupied_bands, 1e-12, coefficients);
                 }
                 catch (const std::exception&)
@@ -604,12 +652,12 @@ void evolve_psi_tensor(const int nband,
     ct::Tensor Hold(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({len_HS}));
 
     // Resync H matrix
-    if (h_src != nullptr)
+    if (post_h != nullptr)
     {
         if (!use_lapack || myid == root_proc)
         {
             ModuleBase::timer::start("TD_Efficiency", "host_device_comm");
-            syncmem_complex_h2d_op()(Hold.data<std::complex<double>>(), h_src, len_HS);
+            syncmem_complex_h2d_op()(Hold.data<std::complex<double>>(), post_h, len_HS);
             ModuleBase::timer::end("TD_Efficiency", "host_device_comm");
         }
     }
@@ -655,7 +703,8 @@ template void evolve_psi_tensor<base_device::DEVICE_CPU>(const int nband,
                                                          const bool use_lapack,
                                                          CublasMpResources& cublas_res,
                                                          const bool orthonormalize,
-                                                         const std::vector<int>& occupied_bands);
+                                                         const std::vector<int>& occupied_bands,
+                                                         const EndpointMatrices* endpoint);
 
 #if ((defined __CUDA) /* || (defined __ROCM) */)
 template void evolve_psi_tensor<base_device::DEVICE_GPU>(const int nband,
@@ -673,7 +722,8 @@ template void evolve_psi_tensor<base_device::DEVICE_GPU>(const int nband,
                                                          const bool use_lapack,
                                                          CublasMpResources& cublas_res,
                                                          const bool orthonormalize,
-                                                         const std::vector<int>& occupied_bands);
+                                                         const std::vector<int>& occupied_bands,
+                                                         const EndpointMatrices* endpoint);
 #endif // __CUDA
 
 } // namespace module_rt

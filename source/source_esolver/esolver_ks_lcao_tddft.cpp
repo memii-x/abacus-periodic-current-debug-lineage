@@ -388,7 +388,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       this->kv.kvec_d,
                                                       use_td_moving_gauge,
                                                       this->inp_->td_orthonormalize,
-                                                      this->fixed_occupied_set_.bands());
+                                                      this->fixed_occupied_set_.bands(),
+                                                      nullptr);
         }
         this->weight_dm_rho(ucell);
     }
@@ -414,7 +415,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   this->kv.kvec_d,
                                                   use_td_moving_gauge,
                                                   this->inp_->td_orthonormalize,
-                                                  this->fixed_occupied_set_.bands());
+                                                  this->fixed_occupied_set_.bands(),
+                                                  nullptr);
         this->weight_dm_rho(ucell);
     }
     else

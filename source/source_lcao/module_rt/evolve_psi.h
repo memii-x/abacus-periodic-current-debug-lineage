@@ -14,6 +14,14 @@
 
 namespace module_rt
 {
+// Borrowed, local block-cyclic endpoint matrices on the propagation basis grid.
+// This pair is used only after propagation; it does not change its generator.
+struct EndpointMatrices
+{
+    hamilt::MatrixBlock<std::complex<double>> h;
+    hamilt::MatrixBlock<std::complex<double>> s;
+};
+
 void evolve_psi(const int nband,
                 const int nlocal,
                 const Parallel_Orbitals* pv,
@@ -29,7 +37,8 @@ void evolve_psi(const int nband,
                 std::ofstream& ofs_running,
                 const int print_matrix,
                 const bool orthonormalize,
-                const std::vector<int>& occupied_bands);
+                const std::vector<int>& occupied_bands,
+                const EndpointMatrices* endpoint);
 
 template <typename Device>
 void evolve_psi_tensor(const int nband,
@@ -47,7 +56,8 @@ void evolve_psi_tensor(const int nband,
                        const bool use_lapack,
                        CublasMpResources& cublas_res,
                        const bool orthonormalize,
-                       const std::vector<int>& occupied_bands);
+                       const std::vector<int>& occupied_bands,
+                       const EndpointMatrices* endpoint);
 } // namespace module_rt
 
 #endif

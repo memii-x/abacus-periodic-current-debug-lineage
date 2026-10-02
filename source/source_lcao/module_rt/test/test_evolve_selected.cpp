@@ -12,6 +12,28 @@ namespace
 {
 using Complex = std::complex<double>;
 
+std::vector<Complex> diagonal_normalized(const int basis, const std::vector<Complex>& s,
+                                         const std::vector<Complex>& initial)
+{
+    auto result = initial;
+    for (std::size_t col = 0; col < initial.size() / basis; ++col)
+    {
+        Complex norm = 0.0;
+        for (int i = 0; i < basis; ++i)
+        {
+            for (int j = 0; j < basis; ++j)
+            {
+                norm += std::conj(initial[col * basis + i]) * s[j * basis + i] * initial[col * basis + j];
+            }
+        }
+        for (int i = 0; i < basis; ++i)
+        {
+            result[col * basis + i] /= std::sqrt(norm.real());
+        }
+    }
+    return result;
+}
+
 class MatrixHamiltonian : public hamilt::Hamilt<Complex>
 {
   public:
@@ -34,7 +56,7 @@ class MatrixHamiltonian : public hamilt::Hamilt<Complex>
     std::vector<Complex>& s_;
 };
 
-void check_selected_propagation(const bool distribute_rows)
+void check_selected_propagation(const bool distribute_rows, const bool use_endpoint)
 {
     int rank = 0;
     int size = 0;
@@ -108,11 +130,22 @@ void check_selected_propagation(const bool distribute_rows)
         double energies[] = {7.0, 8.0, 9.0};
         const std::vector<int> selected = {2, 0};
         auto expected = dense_c;
-        module_rt::occupied_lowdin(basis, bands, dense_s, selected, 1e-12, expected);
+        auto endpoint_dense_s = dense_s;
+        auto endpoint_s = s;
+        for (auto& entry : endpoint_dense_s) { entry *= 3.0; }
+        for (auto& entry : endpoint_s) { entry *= 3.0; }
+        auto endpoint_h = endpoint_s;
+        for (auto& entry : endpoint_h) { entry *= 2.0; }
+        module_rt::EndpointMatrices endpoint = {
+            {endpoint_h.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc},
+            {endpoint_s.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc}};
+        const auto* pair = use_endpoint ? &endpoint : nullptr;
+        const double expected_energy = use_endpoint ? 2.0 : 0.0;
+        module_rt::occupied_lowdin(basis, bands, use_endpoint ? endpoint_dense_s : dense_s, selected, 1e-12, expected);
         // H=0 makes propagation the identity at any dt, independently of
         // global parameter state. The distinct old S checks the metric stage.
         module_rt::evolve_psi(bands, basis, &layout, &hamilt, c.data(), previous.data(),
-                              h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, selected);
+                              h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, selected, pair);
         for (int col = 0; col < wfc.ncol; ++col)
         {
             for (int row = 0; row < wfc.nrow; ++row)
@@ -126,9 +159,9 @@ void check_selected_propagation(const bool distribute_rows)
                 }
             }
         }
-        EXPECT_DOUBLE_EQ(energies[0], 0.0);
+        EXPECT_NEAR(energies[0], expected_energy, 5e-13);
         EXPECT_DOUBLE_EQ(energies[1], 8.0);
-        EXPECT_DOUBLE_EQ(energies[2], 0.0);
+        EXPECT_NEAR(energies[2], expected_energy, 5e-13);
         const auto after = c;
         EXPECT_EQ(previous.size(), c.size());
         for (int col = 0; col < wfc.ncol; ++col)
@@ -140,11 +173,11 @@ void check_selected_propagation(const bool distribute_rows)
             }
         }
         module_rt::evolve_psi(bands, basis, &layout, &hamilt, c.data(), previous.data(),
-                              h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, {});
+                              h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, {}, pair);
         EXPECT_EQ(c, after);
         const std::vector<int> duplicate = {0, 0};
         EXPECT_THROW(module_rt::evolve_psi(bands, basis, &layout, &hamilt, c.data(), previous.data(),
-                                           h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, duplicate),
+                                           h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, duplicate, pair),
                      std::invalid_argument);
         EXPECT_EQ(c, after);
         EXPECT_DOUBLE_EQ(energies[1], 8.0);
@@ -159,12 +192,30 @@ void check_selected_propagation(const bool distribute_rows)
             }
         }
         EXPECT_THROW(module_rt::evolve_psi(bands, basis, &layout, &hamilt, c.data(), previous.data(),
-                                           h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, selected),
+                                           h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, selected, pair),
                      std::runtime_error);
         EXPECT_EQ(c, after);
-        EXPECT_DOUBLE_EQ(energies[0], 0.0);
+        EXPECT_NEAR(energies[0], expected_energy, 5e-13);
         EXPECT_DOUBLE_EQ(energies[1], 8.0);
-        EXPECT_DOUBLE_EQ(energies[2], 0.0);
+        EXPECT_NEAR(energies[2], expected_energy, 5e-13);
+        auto invalid_endpoint = endpoint;
+        invalid_endpoint.s.p = nullptr;
+        EXPECT_THROW(module_rt::evolve_psi(bands, basis, &layout, &hamilt, c.data(), previous.data(),
+                     h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, selected, &invalid_endpoint),
+                     std::invalid_argument);
+        EXPECT_EQ(c, after);
+        if (use_endpoint && size == 1)
+        {
+            previous = dense_c;
+            const auto diagonal_expected = diagonal_normalized(basis, endpoint_dense_s, dense_c);
+            module_rt::evolve_psi(bands, basis, &layout, &hamilt, c.data(), previous.data(),
+                h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, false, {}, pair);
+            for (std::size_t i = 0; i < c.size(); ++i)
+            {
+                EXPECT_NEAR(std::abs(c[i] - diagonal_expected[i]), 0.0, 5e-13);
+            }
+            for (const auto energy : energies) { EXPECT_NEAR(energy, 2.0, 5e-13); }
+        }
     }
     Cblacs_gridexit(context);
 }
@@ -172,34 +223,43 @@ void check_selected_propagation(const bool distribute_rows)
 
 TEST(EvolveSelected, ReversedColumnGridWithEmptyLocalRhs)
 {
-    check_selected_propagation(false);
+    check_selected_propagation(false, false);
 }
 
 TEST(EvolveSelected, ReversedRowGridWithNonPrefixSelection)
 {
-    check_selected_propagation(true);
+    check_selected_propagation(true, false);
 }
 
-TEST(EvolveSelected, TensorLapackPreservesExcludedColumnsAndEnergies)
+TEST(EvolveSelected, EndpointMatricesOnReversedColumnGrid)
+{
+    check_selected_propagation(false, true);
+}
+
+TEST(EvolveSelected, EndpointMatricesOnReversedRowGrid)
+{
+    check_selected_propagation(true, true);
+}
+
+void check_tensor_endpoint(const bool use_endpoint)
 {
     int rank = 0;
     int size = 0;
     Cblacs_pinfo(&rank, &size);
-    if (size != 1)
-    {
-        GTEST_SKIP() << "This test exercises the dense single-root tensor path";
-    }
     int context = 0;
     Cblacs_get(-1, 0, &context);
     char order[] = "R";
-    Cblacs_gridinit(&context, order, 1, 1);
+    Cblacs_gridinit(&context, order, 1, size);
     {
         Parallel_Orbitals layout;
         layout.set(4, 4, 1, context);
-        layout.nbands = layout.ncol_bands = 3;
+        Parallel_2D wfc;
+        wfc.set(4, 3, 1, context);
+        layout.nbands = 3;
+        layout.ncol_bands = wfc.ncol;
         layout.nrow_bands = 4;
-        layout.nloc_wfc = 12;
-        layout.nloc_Eij = 16;
+        layout.nloc_wfc = wfc.get_local_size();
+        layout.nloc_Eij = layout.nloc;
         layout.set_desc_wfc_Eij(4, 3, 4);
         std::vector<Complex> s(16, 0.0), h(16, 0.0);
         for (int i = 0; i < 4; ++i)
@@ -213,7 +273,30 @@ TEST(EvolveSelected, TensorLapackPreservesExcludedColumnsAndEnergies)
                                                Complex(0.2, -0.1), 0.9, 0.0, 0.0};
         auto expected = initial;
         const std::vector<int> selected = {2, 0};
-        module_rt::occupied_lowdin(4, 3, s, selected, 1e-12, expected);
+        auto endpoint_s = s;
+        for (auto& entry : endpoint_s) { entry *= 3.0; }
+        auto endpoint_h = endpoint_s;
+        for (auto& entry : endpoint_h) { entry *= 2.0; }
+        std::vector<Complex> local_s(layout.nloc), local_h(layout.nloc);
+        std::vector<Complex> local_endpoint_s(layout.nloc), local_endpoint_h(layout.nloc);
+        for (int col = 0; col < layout.ncol; ++col)
+        {
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                const int local = col * layout.nrow + row;
+                const int global = layout.local2global_col(col) * 4 + layout.local2global_row(row);
+                local_s[local] = s[global];
+                local_h[local] = h[global];
+                local_endpoint_s[local] = endpoint_s[global];
+                local_endpoint_h[local] = endpoint_h[global];
+            }
+        }
+        module_rt::EndpointMatrices endpoint = {
+            {local_endpoint_h.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc},
+            {local_endpoint_s.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc}};
+        const auto* pair = use_endpoint ? &endpoint : nullptr;
+        const double expected_energy = use_endpoint ? 2.0 : 0.0;
+        module_rt::occupied_lowdin(4, 3, use_endpoint ? endpoint_s : s, selected, 1e-12, expected);
         ct::Tensor current(ct::DataType::DT_COMPLEX_DOUBLE, ct::TensorShape({3, 4}));
         ct::Tensor previous(ct::DataType::DT_COMPLEX_DOUBLE, ct::TensorShape({3, 4}));
         ct::Tensor old_h(ct::DataType::DT_COMPLEX_DOUBLE, ct::TensorShape({16}));
@@ -226,12 +309,12 @@ TEST(EvolveSelected, TensorLapackPreservesExcludedColumnsAndEnergies)
         energies.data<double>()[0] = 7.0;
         energies.data<double>()[1] = 8.0;
         energies.data<double>()[2] = 9.0;
-        MatrixHamiltonian hamilt(layout, h, s);
+        MatrixHamiltonian hamilt(layout, local_h, local_s);
         std::ofstream log;
         CublasMpResources resources;
         module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
-            current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, selected);
-        for (int i = 0; i < 12; ++i)
+            current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, selected, pair);
+        for (int i = 0; rank == 0 && i < 12; ++i)
         {
             EXPECT_NEAR(std::abs(current.data<Complex>()[i] - expected[i]), 0.0, 5e-13);
             EXPECT_EQ(previous.data<Complex>()[i], initial[i]);
@@ -240,26 +323,57 @@ TEST(EvolveSelected, TensorLapackPreservesExcludedColumnsAndEnergies)
                 EXPECT_EQ(current.data<Complex>()[i], initial[i]);
             }
         }
-        EXPECT_DOUBLE_EQ(energies.data<double>()[0], 0.0);
+        if (rank == 0) EXPECT_NEAR(energies.data<double>()[0], expected_energy, 5e-13);
         EXPECT_DOUBLE_EQ(energies.data<double>()[1], 8.0);
-        EXPECT_DOUBLE_EQ(energies.data<double>()[2], 0.0);
+        if (rank == 0) EXPECT_NEAR(energies.data<double>()[2], expected_energy, 5e-13);
         const std::vector<Complex> after(current.data<Complex>(), current.data<Complex>() + 12);
         module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
-            current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, {});
+            current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, {}, pair);
         EXPECT_EQ(std::vector<Complex>(current.data<Complex>(), current.data<Complex>() + 12), after);
+        if (use_endpoint)
+        {
+            auto invalid_endpoint = endpoint;
+            invalid_endpoint.s.col = 5;
+            EXPECT_THROW(module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
+                current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, selected, &invalid_endpoint),
+                std::invalid_argument);
+            EXPECT_EQ(std::vector<Complex>(current.data<Complex>(), current.data<Complex>() + 12), after);
+        }
         std::copy(initial.begin(), initial.begin() + 4, previous.data<Complex>() + 8);
         EXPECT_THROW(module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
-            current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, selected),
+            current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, selected, pair),
             std::runtime_error);
         EXPECT_EQ(std::vector<Complex>(current.data<Complex>(), current.data<Complex>() + 12), after);
-        EXPECT_DOUBLE_EQ(energies.data<double>()[0], 0.0);
+        if (rank == 0) EXPECT_NEAR(energies.data<double>()[0], expected_energy, 5e-13);
         EXPECT_DOUBLE_EQ(energies.data<double>()[1], 8.0);
-        EXPECT_DOUBLE_EQ(energies.data<double>()[2], 0.0);
+        if (rank == 0) EXPECT_NEAR(energies.data<double>()[2], expected_energy, 5e-13);
         const std::vector<int> invalid = {3};
         EXPECT_THROW(module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
-            current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, invalid),
+            current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, invalid, pair),
             std::invalid_argument);
         EXPECT_EQ(std::vector<Complex>(current.data<Complex>(), current.data<Complex>() + 12), after);
+        if (use_endpoint)
+        {
+            std::copy(initial.begin(), initial.end(), previous.data<Complex>());
+            const auto diagonal_expected = diagonal_normalized(4, endpoint_s, initial);
+            module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
+                current, previous, old_h, old_s, energies, 0, log, 0, true, resources, false, {}, pair);
+            for (int i = 0; rank == 0 && i < 12; ++i)
+            {
+                EXPECT_NEAR(std::abs(current.data<Complex>()[i] - diagonal_expected[i]), 0.0, 5e-13);
+            }
+            for (int i = 0; rank == 0 && i < 3; ++i) { EXPECT_NEAR(energies.data<double>()[i], 2.0, 5e-13); }
+        }
     }
     Cblacs_gridexit(context);
+}
+
+TEST(EvolveSelected, TensorLapackPreservesExcludedColumnsAndEnergies)
+{
+    check_tensor_endpoint(false);
+}
+
+TEST(EvolveSelected, TensorLapackUsesSeparateEndpointMatrices)
+{
+    check_tensor_endpoint(true);
 }

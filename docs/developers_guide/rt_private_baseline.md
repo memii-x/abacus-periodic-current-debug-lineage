@@ -279,6 +279,43 @@ handling has been completed or that a new coefficient-transport algorithm is
 approved. Next port the known endpoint matrix separation through explicit
 interfaces and test it, then wire the matching density/frame/time semantics.
 
+### Explicit post-propagation matrix interface (implemented intermediate slice)
+
+EndpointMatrices now borrows a local block-cyclic H/S pair with the same complete
+descriptor and local shape as the propagation basis. Evolve_elec accepts an
+explicit optional per-k vector, validates its cardinality and forwards each
+pair through CPU/tensor and compact occupied-RHS recursion. All arguments are
+explicit; there is no default argument, new global read or Hamiltonian dynamic
+cast. The existing solver calls deliberately pass nullptr in this intermediate
+commit: construction from arriving-endpoint field/density metadata is not yet
+wired, and no physical endpoint acceptance is claimed.
+
+When a pair is provided, CPU Lowdin or original per-band normalization consumes
+its S, and band energies consume its H. Tensor propagation keeps its stage
+temporaries until U has been applied, then uses the pair for normalization and
+energy; LAPACK gathers the local endpoint matrices separately to the compatible
+world-root BLACS grid. Partial pairs or descriptor/shape mismatches are errors,
+not a fallback. Null pairs preserve the existing behavior. Borrowed matrix
+storage must outlive the call and be supplied consistently across the grid.
+
+The entrance suite now has six GTests, all passing on basic np1/np4 and HSE
+np1/np2. The endpoint oracle uses a distinct end S=3*S_stage and nonzero
+H_end=2*S_end, with zero propagation H and distinct previous S; it checks both
+Lowdin and per-band normalization, energies, non-prefix compact writeback,
+empty selections, invalid endpoint layouts and failed occupied Gram. CPU uses
+reversed BLACS row/column grids. Tensor LAPACK now also runs on the full MPI
+grid, directly exercising endpoint gathers rather than skipping multi-rank
+cases. Both complete executables rebuild; HSE occupied CTests4/4 pass. CUDA
+device execution and physical field/density semantics are still unverified.
+
+Exploratory precommit SHA-256: basic
+`0fa1220f823d36b58e3df3f209503793e4a0e5866fda2d068ce49a1a8c229b3f`;
+HSE `0b7748e56c572262d6faf2f01d364860d4bc984a1898af6994cab95f91d45527`.
+No INPUT behavior is changed in this interface-only slice, so no generated
+parameter-document change is required. Next wire an independently owned endpoint
+pair provider and the matching accepted-density/source phases together, then
+run fresh local smokes; the preceding f466 outputs keep their original hashes.
+
 ### Local fixed-Si2 call-path smokes
 
 At clean source d034512f16bef226b810064ca93c6498422a9784, local CPU sHG CN3
