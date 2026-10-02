@@ -64,7 +64,43 @@ template needs the complete data definitions. The base solver and I/O entry
 headers only forward-declare the frame. No new `.hpp` is introduced; the existing
 EXX implementation header is updated because that is the upstream template path.
 
-### HSE source-frame helper (unit-tested, not yet wired into SCF)
+### Production common-frame density mixing (local validation only)
+
+The EXX interface consumes the explicit frame in both each-iteration and
+separate-loop paths. Ordinary SCF retains DMK mixing followed by RI splitting.
+For sHG, the interface restores/splits raw DMK, applies exp(-i A_source.R), then
+mixes real-space blocks in a common frame. The production transaction checks
+spin/atom/R/shape topology before touching history. The first electronic
+iteration uses the independent accepted snapshot; a later charge-mixing engine
+restart uses the current density and frame. Both borrowed mixer pointers are
+refreshed after engine replacement.
+
+The dH/dR path uses the same latest common density as the EXX Hamiltonian instead
+of stale ordinary-mixer DMK. Real RI tensors explicitly reject sHG (use
+`exx_real_number 0`); no imaginary phase is silently discarded. No INPUT default
+is changed. The transaction regression calls the same helper as production,
+including topology rejection without history mutation and an explicit restart
+with a new layout. Nonfinite source A is rejected before mixing.
+
+Full HSE and non-HSE executables rebuilt successfully. HSE focused CTest passed
+1/1 (six GTests); independent non-HSE middle-Hamiltonian, normalization and
+propagator CTests passed 3/3. HSE binary SHA-256:
+`fee3bbc49a358f946ca5e7c914121f0d83584be9b5f50ce088ba9f44003bb068`;
+non-HSE binary remains
+`0828669d12d2ea679ad9e4531d9a50530862739960554fb37c4f95dec6a6171d`.
+These tests do not exercise a complete material trajectory, borrowed-engine
+replacement or EXX dHs at runtime. Runtime smokes and endpoint H/S/coefficient
+frame repair remain required. Source labels still mirror the existing stage-DMR
+convention; this wiring does not establish physical endpoint accuracy.
+Cross-MD basis changes and field-file time layers remain acceptance boundaries.
+
+Header rationale: the existing EXX template includes the concrete density layout
+for persistent mixing state; the phase helper now explicitly depends on the
+existing Mix_DMk_2D engine because the tested production transaction calls it.
+The existing PARAM.inp.nspin read moves to the shared preparation call (net
+global-dependency delta zero); no new configuration read is introduced.
+
+### HSE source-frame helper (historical preparation slices)
 
 `source/source_lcao/module_ri/hybrid_gauge_phase.h` ports the complex-density
 phase convention from `a6f77e44bf225ed835c2d88836274cae8d780321` and the
@@ -79,8 +115,9 @@ The focused `MODULE_RI_hybrid_gauge_phase_test` covers the sign, inverse map,
 nonorthogonal lattice, spin blocks, unchanged shared source storage and mixing
 equal physical densities expressed in different source frames. The latter is a
 synthetic algebraic test, not proof that production density source times have
-been identified correctly. The helper is not yet called by production SCF;
-common-frame density mixing and endpoint-state plumbing remain required.
+been identified correctly. At that preparation slice the helper was not called
+by production SCF. The production wiring above supersedes that limitation;
+endpoint-state plumbing remains required.
 
 Fresh verification: built `MODULE_RI_hybrid_gauge_phase_test` in the independent
 LibRI/LibXC-enabled build and ran its CTest with OMP_NUM_THREADS=1: 1/1 passed

@@ -3,12 +3,14 @@
 
 #include "source_base/vector3.h"
 #include "source_base/matrix3.h"
+#include "source_lcao/module_ri/mix_dmk_2d.h"
 
 #include <RI/global/Tensor.h>
 
 #include <array>
 #include <algorithm>
 #include <complex>
+#include <cmath>
 #include <map>
 #include <utility>
 #include <vector>
@@ -128,6 +130,13 @@ inline void apply_hybrid_input_phase(const ModuleBase::Matrix3& lattice,
                                      const ModuleBase::Vector3<double>& source_A,
                                      HybridGaugeComplexDensity& density)
 {
+    for (int idir = 0; idir < 3; ++idir)
+    {
+        if (!std::isfinite(source_A[idir]))
+        {
+            throw std::invalid_argument("Nonfinite RI density source phase");
+        }
+    }
     for (auto& spin_density : density)
     {
         for (auto& row_atom : spin_density)
@@ -142,6 +151,36 @@ inline void apply_hybrid_input_phase(const ModuleBase::Matrix3& lattice,
             }
         }
     }
+}
+
+// The production transaction: transform first, validate topology before mixing,
+// then copy the mixed values back without changing shared source storage.
+inline void mix_hybrid_density(const ModuleBase::Matrix3& lattice,
+                               const double lat0,
+                               const ModuleBase::Vector3<double>& source_A,
+                               const bool restart,
+                               Mix_DMk_2D<std::complex<double>>& mixer,
+                               HybridDensityLayout& history_layout,
+                               HybridGaugeComplexDensity& density)
+{
+    if (density.empty())
+    {
+        throw std::invalid_argument("Missing spin blocks in RI density mixing");
+    }
+    const auto layout = hybrid_density_layout(density);
+    if (!restart && layout != history_layout)
+    {
+        throw std::invalid_argument("RI density topology changed without a mixing restart");
+    }
+    apply_hybrid_input_phase(lattice, lat0, source_A, density);
+    const auto flat = flatten_hybrid_density(density);
+    if (restart)
+    {
+        mixer.set_nks(static_cast<int>(density.size()));
+        history_layout = layout;
+    }
+    mixer.mix(flat, restart);
+    assign_flat_hybrid_density(mixer.get_DMk_out(), history_layout, density);
 }
 } // namespace RI_2D_Comm
 

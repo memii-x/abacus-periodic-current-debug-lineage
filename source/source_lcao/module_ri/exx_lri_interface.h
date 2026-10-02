@@ -5,6 +5,7 @@
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_lcao/module_ri/mix_dmk_2d.h"
 #include "source_lcao/module_ri/exx_density_state.h"
+#include "source_lcao/module_ri/hybrid_gauge_phase.h"
 #include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
 #include "source_hamilt/hamilt.h"
@@ -168,6 +169,27 @@ private:
 
     Mix_DMk_2D<T> mix_DMk_2D;
     ExxDensitySnapshot<T> accepted_rt_density_;
+    Mix_DMk_2D<std::complex<double>> mix_common_density_;
+    RI_2D_Comm::HybridDensityLayout common_density_layout_;
+    std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> latest_common_density_;
+    bool latest_density_is_common_ = false;
+
+    std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> prepare_exx_density(
+        const std::vector<std::vector<T>>& dmk,
+        const ExxDensityFrame& frame,
+        const UnitCell& ucell,
+        const K_Vectors& kv,
+        const Parallel_Orbitals& pv,
+        const int nspin,
+        const bool restart);
+    void mix_common_density(RI_2D_Comm::HybridGaugeComplexDensity& density,
+                            const ExxDensityFrame& frame,
+                            const UnitCell& ucell,
+                            const bool restart);
+    void mix_common_density(std::vector<std::map<TA, std::map<TAC, RI::Tensor<double>>>>& density,
+                            const ExxDensityFrame& frame,
+                            const UnitCell& ucell,
+                            const bool restart);
 
     Exx_Info_Global info_global;
     size_t hybrid_step_ = 1;

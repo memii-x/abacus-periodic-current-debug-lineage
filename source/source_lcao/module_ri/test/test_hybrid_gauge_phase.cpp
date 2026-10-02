@@ -111,19 +111,28 @@ TEST(HybridGaugePhase, ProductionMixerReceivesCommonFrameNotRawSourceFrames)
     right[0][0][key] = RI::Tensor<std::complex<double>>({1, 1});
     left[0][0][key](0, 0) = physical * std::exp(std::complex<double>(0.0, 0.2));
     right[0][0][key](0, 0) = physical * std::exp(std::complex<double>(0.0, 0.5));
-    RI_2D_Comm::apply_hybrid_input_phase(lattice, 1.0, left_A, left);
-    RI_2D_Comm::apply_hybrid_input_phase(lattice, 1.0, right_A, right);
-    const auto layout = RI_2D_Comm::hybrid_density_layout(left);
-    const auto flat_left = RI_2D_Comm::flatten_hybrid_density(left);
-    const auto flat_right = RI_2D_Comm::flatten_hybrid_density(right);
     Mix_DMk_2D<std::complex<double>> mixer;
-    mixer.set_nks(1);
     mixer.set_mixing_plain(0.6);
-    mixer.mix(flat_left, true);
-    mixer.mix(flat_right, false);
-    const auto mixed = mixer.get_DMk_out();
-    RI_2D_Comm::assign_flat_hybrid_density(mixed, layout, right);
+    RI_2D_Comm::HybridDensityLayout layout;
+    RI_2D_Comm::mix_hybrid_density(lattice, 1.0, left_A, true, mixer, layout, left);
+    RI_2D_Comm::mix_hybrid_density(lattice, 1.0, right_A, false, mixer, layout, right);
     EXPECT_NEAR(std::abs(right[0][0][key](0, 0) - physical), 0.0, 1e-15);
+
+    const auto before = *mixer.get_DMk_out()[0];
+    auto changed = right;
+    const auto other_key = std::make_pair(1, std::array<int, 3>{{2, 0, 0}});
+    changed[0][0][other_key] = changed[0][0][key];
+    changed[0][0].erase(key);
+    EXPECT_THROW(RI_2D_Comm::mix_hybrid_density(lattice, 1.0, right_A, false,
+                                              mixer, layout, changed), std::invalid_argument);
+    EXPECT_EQ(*mixer.get_DMk_out()[0], before);
+    EXPECT_EQ(changed[0][0][other_key](0, 0), right[0][0][key](0, 0));
+    const ModuleBase::Vector3<double> invalid_A(std::numeric_limits<double>::infinity(), 0.0, 0.0);
+    EXPECT_THROW(RI_2D_Comm::mix_hybrid_density(lattice, 1.0, invalid_A, true,
+                                              mixer, layout, changed), std::invalid_argument);
+    EXPECT_EQ(*mixer.get_DMk_out()[0], before);
+    RI_2D_Comm::mix_hybrid_density(lattice, 1.0, right_A, true, mixer, layout, changed);
+    EXPECT_EQ(layout, RI_2D_Comm::hybrid_density_layout(changed));
 }
 
 TEST(ExxDensitySnapshot, OwnsAcceptedValuesAndSourceFrame)

@@ -99,12 +99,72 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_dHs(const UnitCell& ucell,
     const Parallel_Orbitals& pv,
     const int nspin)
 {
+    if (this->latest_density_is_common_)
+    {
+        this->cal_exx_dHs(this->latest_common_density_, ucell, pv);
+        return;
+    }
     // build D(R) from the current mixed D(k) (mirrors the Ds construction in exx_iter_finish)
     const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds
         = PARAM.globalv.gamma_only_local
         ? RI_2D_Comm::split_m2D_ktoR<Tdata>(ucell, *this->exx_ptr->p_kv, this->mix_DMk_2D.get_DMk_out(), pv, nspin)
         : RI_2D_Comm::split_m2D_ktoR<Tdata>(ucell, *this->exx_ptr->p_kv, this->mix_DMk_2D.get_DMk_out(), pv, nspin, this->exx_spacegroup_symmetry);
     this->cal_exx_dHs(Ds, ucell, pv);
+}
+
+template<typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::mix_common_density(
+    RI_2D_Comm::HybridGaugeComplexDensity& density,
+    const ExxDensityFrame& frame,
+    const UnitCell& ucell,
+    const bool restart)
+{
+    RI_2D_Comm::mix_hybrid_density(ucell.latvec, ucell.lat0, frame.source_A_ha, restart,
+                                 this->mix_common_density_, this->common_density_layout_, density);
+}
+
+template<typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::mix_common_density(
+    std::vector<std::map<TA, std::map<TAC, RI::Tensor<double>>>>& density,
+    const ExxDensityFrame& frame,
+    const UnitCell& ucell,
+    const bool restart)
+{
+    throw std::invalid_argument("sHG EXX density requires complex RI tensors (exx_real_number 0)");
+}
+
+template<typename T, typename Tdata>
+std::vector<std::map<typename Exx_LRI_Interface<T, Tdata>::TA,
+    std::map<typename Exx_LRI_Interface<T, Tdata>::TAC, RI::Tensor<Tdata>>>>
+Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
+    const std::vector<std::vector<T>>& dmk,
+    const ExxDensityFrame& frame,
+    const UnitCell& ucell,
+    const K_Vectors& kv,
+    const Parallel_Orbitals& pv,
+    const int nspin,
+    const bool restart)
+{
+    const auto restored = this->exx_spacegroup_symmetry ? this->symrot_.restore_dm(kv, dmk, pv) : dmk;
+    if (!frame.hybrid)
+    {
+        this->mix_DMk_2D.mix(restored, restart);
+        this->latest_density_is_common_ = false;
+        return RI_2D_Comm::split_m2D_ktoR<Tdata>(
+            ucell, *this->exx_ptr->p_kv, this->mix_DMk_2D.get_DMk_out(), pv, nspin,
+            this->exx_spacegroup_symmetry);
+    }
+    std::vector<const std::vector<T>*> raw;
+    for (const auto& block : restored)
+    {
+        raw.push_back(&block);
+    }
+    auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
+        ucell, *this->exx_ptr->p_kv, raw, pv, nspin, this->exx_spacegroup_symmetry);
+    this->mix_common_density(density, frame, ucell, restart);
+    this->latest_common_density_ = density;
+    this->latest_density_is_common_ = true;
+    return density;
 }
 
 template<typename T, typename Tdata>
@@ -161,9 +221,18 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(const int istep,
             { this->mix_DMk_2D.set_nks(kv.get_nks()); }
 
         if (this->info_global.separate_loop)
-            { this->mix_DMk_2D.set_mixing_plain(this->info_global.mixing_beta_for_loop1); }
+        {
+            this->mix_DMk_2D.set_mixing_plain(this->info_global.mixing_beta_for_loop1);
+            this->mix_common_density_.set_mixing_plain(this->info_global.mixing_beta_for_loop1);
+        }
         else
-            { this->mix_DMk_2D.set_mixing(chgmix.get_mixing()); }
+        {
+            this->mix_DMk_2D.set_mixing(chgmix.get_mixing());
+            this->mix_common_density_.set_mixing(chgmix.get_mixing());
+        }
+        this->common_density_layout_.clear();
+        this->latest_common_density_.clear();
+        this->latest_density_is_common_ = false;
 
         // remember chgmix so exx_eachiterinit can re-borrow its mixing pointer after
         // mixing_restart's init_mixing() has reallocated it (else use-after-free -> SIGSEGV)
@@ -211,32 +280,32 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                     { flag_restart = true; }   
                 this->last_borrowed_mixing_ = cur_mixing;
                 this->mix_DMk_2D.set_mixing(this->p_chgmix_->get_mixing());
+                this->mix_common_density_.set_mixing(this->p_chgmix_->get_mixing());
             }
 
-            auto cal = [this, &ucell,&kv, &pv, &flag_restart](const module_dm::DensityMatrix<T, double>& dm_in)
+            auto cal = [this, &ucell,&kv, &pv, &flag_restart](
+                const std::vector<std::vector<T>>& dmk, const ExxDensityFrame& frame)
             {
-                if (this->exx_spacegroup_symmetry)
-                    { this->mix_DMk_2D.mix(symrot_.restore_dm(kv, dm_in.get_dmk_vec(), pv), flag_restart); }
-                else
-                    { this->mix_DMk_2D.mix(dm_in.get_dmk_vec(), flag_restart); }
-                const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
-                    RI_2D_Comm::split_m2D_ktoR<Tdata>(
-                        ucell,
-                        *this->exx_ptr->p_kv,
-                        this->mix_DMk_2D.get_DMk_out(),
-                        pv,
-                        PARAM.inp.nspin,
-                        this->exx_spacegroup_symmetry);
+                const auto Ds = this->prepare_exx_density(
+                    dmk, frame, ucell, kv, pv, PARAM.inp.nspin, flag_restart);
                 if(this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
                     { this->cal_exx_elec(Ds, ucell, pv, &this->symrot_); }
                 else
                     { this->cal_exx_elec(Ds, ucell, pv); }
             };
 
-            if(istep > 0 && flag_restart)
-                { cal(*this->dm_last_step); }
+            if (density_frame.hybrid && istep > 0 && iter == 1)
+            {
+                if (!this->accepted_rt_density_.ready())
+                {
+                    throw std::runtime_error("Missing accepted sHG EXX density at the start of propagation");
+                }
+                cal(this->accepted_rt_density_.dmk(), this->accepted_rt_density_.frame());
+            }
+            else if (!density_frame.hybrid && istep > 0 && flag_restart)
+                { cal(this->dm_last_step->get_dmk_vec(), density_frame); }
             else
-                { cal(dm); }
+                { cal(dm.get_dmk_vec(), density_frame); }
         }
     }
 }
@@ -432,18 +501,8 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
             // if init_wfc == "file", DM is calculated in the 1st iter of the 1st two-level step, so we mix it here
             const bool flag_restart = (this->two_level_step == 0 && PARAM.inp.init_wfc != "file") ? true : false;
 
-            if(this->exx_spacegroup_symmetry)
-                { this->mix_DMk_2D.mix(symrot_.restore_dm(kv, dm.get_dmk_vec(), pv), flag_restart); }
-            else
-                { this->mix_DMk_2D.mix(dm.get_dmk_vec(), flag_restart); }
-            const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
-                RI_2D_Comm::split_m2D_ktoR<Tdata>(
-                    ucell,
-                    *this->exx_ptr->p_kv,
-                    this->mix_DMk_2D.get_DMk_out(),
-                    pv,
-                    nspin,
-                    this->exx_spacegroup_symmetry);
+            const auto Ds = this->prepare_exx_density(
+                dm.get_dmk_vec(), density_frame, ucell, kv, pv, nspin, flag_restart);
             if(this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
                 { this->cal_exx_elec(Ds, ucell, pv, &this->symrot_); }
             else
