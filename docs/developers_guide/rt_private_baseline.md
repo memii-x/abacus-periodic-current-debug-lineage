@@ -28,6 +28,42 @@ header dependency to production code. It does not duplicate the formatter body.
 
 ## Remaining gates
 
+### Explicit EXX density metadata and accepted snapshots
+
+The LCAO solver now passes `ExxDensityFrame` explicitly through each-iteration
+EXX initialization, `ctrl_iter_lcao`, EXX iteration finish and outer-loop updates.
+Ordinary SCF supplies a disabled frame. RT sHG records the field-manager phase
+used by its current DM reconstruction and the electronic step; no EXX routine
+has to infer that source tag from the requested Hamiltonian stage.
+
+The accepted RT EXX snapshot owns a deep vector copy of DMK plus its source tag.
+It is captured only after the final EXX-adjusted SCF acceptance, never from the
+max-iteration force-save path. Invalid/nonfinite/backwards frame captures leave
+the existing snapshot untouched. A focused GTest verifies independent data and
+frame ownership; the helper suite now has six passing GTests.
+
+This interface/snapshot slice intentionally does not switch EXX to common-frame
+mixing yet. Its tag follows the existing stage-frame density reconstruction;
+physical endpoint frame tagging must change with the later endpoint H/S and
+wavefunction-frame repair, not by relabeling unchanged coefficients. The old
+`dm_last_step` route remains active until the common-frame path consumes the
+independent snapshot. There are no new INPUT defaults or switches in this slice.
+
+Verification: the HSE+OpenMP full executable build passed before this interface
+slice (SHA-256 `e8effb1b76bafd3e3497a9380f80a36292756d1139a7d99a56f68641593bd595`).
+The modified HSE executable then rebuilt successfully (SHA-256
+`18736b724df304c69f1995a7d0b38db7e4c93869d79854c07828f8a701c6b0f5`), and
+the focused CTest passed 1/1 with six GTests. These are local exploratory builds
+with the previously documented WSL embedded-Git limitation, not material or
+runtime call-path acceptance. The modified non-HSE executable also rebuilt
+successfully, SHA-256
+`0828669d12d2ea679ad9e4531d9a50530862739960554fb37c4f95dec6a6171d`.
+
+Header rationale: the snapshot owns a concrete frame and nested vectors; its
+template needs the complete data definitions. The base solver and I/O entry
+headers only forward-declare the frame. No new `.hpp` is introduced; the existing
+EXX implementation header is updated because that is the upstream template path.
+
 ### HSE source-frame helper (unit-tested, not yet wired into SCF)
 
 `source/source_lcao/module_ri/hybrid_gauge_phase.h` ports the complex-density

@@ -4,6 +4,7 @@
 #include "exx_lri.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_lcao/module_ri/mix_dmk_2d.h"
+#include "source_lcao/module_ri/exx_density_state.h"
 #include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
 #include "source_hamilt/hamilt.h"
@@ -112,7 +113,8 @@ public:
                           const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
                           const K_Vectors& kv,
                           const Parallel_Orbitals& pv,
-                          const int& iter);
+                          const int& iter,
+                          const ExxDensityFrame& density_frame);
 
     /// @brief in hamilt2rho: calculate Hexx and Eexx
     void exx_hamilt2rho(elecstate::ElecState& elec, const Parallel_Orbitals& pv, const int iter);
@@ -128,7 +130,8 @@ public:
                          const double& scf_ene_thr,
                          int& iter,
                          const int istep,
-                         bool& conv_esolver);
+                         bool& conv_esolver,
+                         const ExxDensityFrame& density_frame);
     /// @brief: in do_after_converge: add exx operators; do DM mixing if seperate loop
     bool exx_after_converge(const UnitCell& ucell,
                             hamilt::Hamilt<T>& hamilt,
@@ -139,7 +142,14 @@ public:
                             int& iter,
                             const int& istep,
                             const double& etot,
-                            const double& scf_ene_thr);
+                            const double& scf_ene_thr,
+                            const ExxDensityFrame& density_frame);
+
+    void capture_rt_density(const std::vector<std::vector<T>>& dmk, const ExxDensityFrame& frame)
+    {
+        this->accepted_rt_density_.capture(dmk, frame);
+    }
+    const ExxDensitySnapshot<T>& accepted_rt_density() const { return accepted_rt_density_; }
 
     /// @brief  the step of the outer loop.
     /// nullptr: no dependence on the number of two_level_step, contributeHk will do enerything normally.
@@ -157,6 +167,7 @@ public:
 private:
 
     Mix_DMk_2D<T> mix_DMk_2D;
+    ExxDensitySnapshot<T> accepted_rt_density_;
 
     Exx_Info_Global info_global;
     size_t hybrid_step_ = 1;

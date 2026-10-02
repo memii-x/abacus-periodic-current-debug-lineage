@@ -1,9 +1,11 @@
 #include "source_lcao/module_ri/hybrid_gauge_phase.h"
 #include "source_lcao/module_ri/mix_dmk_2d.h"
+#include "source_lcao/module_ri/exx_density_state.h"
 
 #include "gtest/gtest.h"
 
 #include <cmath>
+#include <limits>
 
 TEST(HybridGaugePhase, NegativeRIConventionAndRoundTrip)
 {
@@ -122,4 +124,29 @@ TEST(HybridGaugePhase, ProductionMixerReceivesCommonFrameNotRawSourceFrames)
     const auto mixed = mixer.get_DMk_out();
     RI_2D_Comm::assign_flat_hybrid_density(mixed, layout, right);
     EXPECT_NEAR(std::abs(right[0][0][key](0, 0) - physical), 0.0, 1e-15);
+}
+
+TEST(ExxDensitySnapshot, OwnsAcceptedValuesAndSourceFrame)
+{
+    ExxDensitySnapshot<std::complex<double>> snapshot;
+    EXPECT_FALSE(snapshot.ready());
+    std::vector<std::vector<std::complex<double>>> density(1);
+    density[0].push_back(std::complex<double>(0.4, 0.1));
+    ExxDensityFrame source;
+    source.hybrid = true;
+    source.electronic_step = 3;
+    source.source_A_ha = ModuleBase::Vector3<double>(0.2, 0.1, 0.0);
+    snapshot.capture(density, source);
+    density[0][0] = std::complex<double>(0.9, 0.3);
+    source.source_A_ha.x = 0.8;
+    EXPECT_TRUE(snapshot.ready());
+    EXPECT_EQ(snapshot.dmk()[0][0], std::complex<double>(0.4, 0.1));
+    EXPECT_DOUBLE_EQ(snapshot.frame().source_A_ha.x, 0.2);
+    source.electronic_step = 2;
+    EXPECT_THROW(snapshot.capture(density, source), std::invalid_argument);
+    EXPECT_EQ(snapshot.frame().electronic_step, 3);
+    source.electronic_step = 4;
+    source.source_A_ha.x = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(snapshot.capture(density, source), std::invalid_argument);
+    EXPECT_EQ(snapshot.dmk()[0][0], std::complex<double>(0.4, 0.1));
 }

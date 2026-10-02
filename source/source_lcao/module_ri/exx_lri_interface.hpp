@@ -181,7 +181,8 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                                                    const module_dm::DensityMatrix<T, double>& dm,
                                                    const K_Vectors& kv,
                                                    const Parallel_Orbitals& pv,
-                                                   const int& iter)
+                                                   const int& iter,
+                                                   const ExxDensityFrame& density_frame)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","exx_eachiterinit");
     if (this->info_global.cal_exx)
@@ -283,7 +284,8 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
         const double& scf_ene_thr,
         int& iter,
         const int istep,
-        bool& conv_esolver)
+        bool& conv_esolver,
+        const ExxDensityFrame& density_frame)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","exx_iter_finish");
     if (GlobalC::restart.info_save.save_H && (this->two_level_step > 0 || istep > 0)
@@ -339,7 +341,8 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
             iter,
             istep,
             elec.f_en.etot,
-            scf_ene_thr);
+            scf_ene_thr,
+            density_frame);
 
         // On the 0->1 transition, exx_after_converge switches the XC functional (PBE->hybrid), 
         // but v_eff was already set for this (converged) iteration under the OLD functional. 
@@ -369,7 +372,8 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
     int& iter,
     const int& istep,
     const double& etot,
-    const double& scf_ene_thr)
+    const double& scf_ene_thr,
+    const ExxDensityFrame& density_frame)
 {   // only called if (this->info_global.cal_exx)
     ModuleBase::TITLE("Exx_LRI_Interface","exx_after_converge");
     auto restart_reset = [this]()

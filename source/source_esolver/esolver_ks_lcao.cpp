@@ -1,4 +1,5 @@
 #include "esolver_ks_lcao.h"
+#include "source_lcao/module_ri/exx_density_state.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_estate/elecstate_tools.h"
@@ -407,11 +408,13 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell& ucell, const int istep, const 
     {
         if (exx_info_.info_ri.real_number)
         {
-            this->exx_nao.exd->exx_eachiterinit(istep, ucell, *this->dmat.dm, this->kv, this->pv, iter);
+            const auto density_frame = this->exx_density_frame();
+            this->exx_nao.exd->exx_eachiterinit(istep, ucell, *this->dmat.dm, this->kv, this->pv, iter, density_frame);
         }
         else
         {
-            this->exx_nao.exc->exx_eachiterinit(istep, ucell, *this->dmat.dm, this->kv, this->pv, iter);
+            const auto density_frame = this->exx_density_frame();
+            this->exx_nao.exc->exx_eachiterinit(istep, ucell, *this->dmat.dm, this->kv, this->pv, iter, density_frame);
         }
     }
 #endif
@@ -614,10 +617,17 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(UnitCell& ucell, const int istep, int&
     }
 
     // control the output related to the finished iteration
+    const auto density_frame = this->exx_density_frame();
     ModuleIO::ctrl_iter_lcao<TK, TR>(ucell, *this->inp_, this->kv, this->pelec, *this->dmat.dm,
       this->pv, this->gd, this->psi, this->chr, this->p_chgmix,
       hamilt_lcao, this->orb_, this->deepks,
-      this->exx_nao, this->exx_info_, iter, istep, conv_esolver, this->scf_ene_thr);
+      this->exx_nao, this->exx_info_, iter, istep, conv_esolver, this->scf_ene_thr, density_frame);
+}
+
+template <typename TK, typename TR>
+ExxDensityFrame ESolver_KS_LCAO<TK, TR>::exx_density_frame() const
+{
+    return ExxDensityFrame();
 }
 
 template <typename TK, typename TR>

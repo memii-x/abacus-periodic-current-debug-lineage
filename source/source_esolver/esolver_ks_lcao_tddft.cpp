@@ -409,6 +409,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         }
     }
 
+    // Tag the coefficient density with the phase currently used by the DM
+    // reconstruction. Endpoint-frame repair will replace this stage label
+    // with the physical endpoint label together with the wavefunction map.
+    current_density_frame_.source_A_ha = this->td_field_manager_->A_prop_ha();
+    current_density_frame_.electronic_step = istep;
+
     // Symmetrize the charge density only for ground state
     if (istep <= 1)
     {
@@ -452,6 +458,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     }
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
+
+#ifdef __EXX
+    // Capture only true SCF acceptance, not max-iteration force_save.
+    if (conv_esolver && this->inp_->td_stype == 2 && this->exx_info_.info_global.cal_exx)
+    {
+        const auto frame = this->exx_density_frame();
+        const auto& dmk = this->dmat.dm->get_dmk_vec();
+        if (this->exx_info_.info_ri.real_number)
+        {
+            this->exx_nao.exd->capture_rt_density(dmk, frame);
+        }
+        else
+        {
+            this->exx_nao.exc->capture_rt_density(dmk, frame);
+        }
+    }
+#endif
 
     // Store wave function, Hamiltonian and Overlap matrix, to be used in next time step
     // Store when converged or reach max iteration
@@ -621,6 +644,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                                  this->exx_info_);
 
     ModuleBase::timer::end(this->classname, "after_scf");
+}
+
+template <typename TR, typename Device>
+ExxDensityFrame ESolver_KS_LCAO_TDDFT<TR, Device>::exx_density_frame() const
+{
+    auto frame = current_density_frame_;
+    frame.hybrid = this->inp_->td_stype == 2;
+    return frame;
 }
 
 template <typename TR, typename Device>

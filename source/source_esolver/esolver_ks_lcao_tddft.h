@@ -7,6 +7,7 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_lcao/module_rt/velocity_op.h"
+#include "source_lcao/module_ri/exx_density_state.h"
 
 #include <memory>
 
@@ -29,6 +30,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void before_all_runners(BaseCell& basecell, const Input_para& inp) override;
 
   protected:
+    ExxDensityFrame exx_density_frame() const override;
     virtual void runner(BaseCell& basecell, const int istep) override;
 
     virtual void hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr) override;
@@ -77,6 +79,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::shared_ptr<elecstate::TDFieldManager> td_field_manager_;
 
   private:
+    ExxDensityFrame current_density_frame_;
     void weight_dm_rho(const UnitCell& ucell);
 };
 
