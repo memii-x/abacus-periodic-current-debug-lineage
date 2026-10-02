@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <limits>
+#include "source_base/constants.h"
 
 namespace
 {
@@ -113,4 +114,88 @@ TEST(RealSpaceHSHistory, InvalidCaptureAndMissingPhaseLeaveAcceptedStateUntouche
     s.resize(3);
     EXPECT_THROW(history.fold(0, zero, zero, phase, 2, 0, h, s), std::invalid_argument);
     EXPECT_EQ(h[0], Complex(7.0, 0.0));
+}
+
+TEST(RealSpaceHSHistory, ImageRelabelRequiresHybridPhaseAndKetConnection)
+{
+    // A source-matched algebraic oracle, not an enabled production sewing path.
+    // boundary_shift b means tau_new=tau_old+b. For pair (i,j), preservation
+    // of the physical separation requires R_new=R_old+b_i-b_j.
+    const ModuleBase::Vector3<int> r(1, -2, 0);
+    const ModuleBase::Vector3<int> bi(-1, 0, 1);
+    const ModuleBase::Vector3<int> bj(0, 1, -1);
+    const auto r_new = r + bi - bj;
+    const ModuleBase::Vector3<double> k(0.17, -0.08, 0.11);
+    // These are projections on lattice vectors, already including lat0.
+    // Non-collinear entries exercise a general (not just orthogonal) lattice.
+    const ModuleBase::Vector3<double> a(0.13, -0.21, 0.07);
+    const ModuleBase::Vector3<double> e_ha(0.04, -0.015, 0.025);
+    const Complex overlap(0.27, -0.08);
+    const Complex physical_h(0.61, 0.14);
+    const Complex position_x(0.12, -0.03);
+    const Complex position_y(-0.17, 0.02);
+    const Complex position_z(0.09, 0.04);
+    const auto projection = [](const ModuleBase::Vector3<double>& v,
+                               const ModuleBase::Vector3<int>& image)
+    {
+        return v.x * image.x + v.y * image.y + v.z * image.z;
+    };
+    const Complex e_position = e_ha.x * position_x + e_ha.y * position_y + e_ha.z * position_z;
+    const Complex h_old = physical_h + 2.0 * (e_position - projection(e_ha, r) * overlap);
+    // Translating both orbital centres by b_i translates <r> by b_i*S.
+    const Complex h_new = physical_h + 2.0 * (e_position + projection(e_ha, bi) * overlap
+                                             - projection(e_ha, r_new) * overlap);
+    EXPECT_NEAR(std::abs(h_new - h_old - 2.0 * projection(e_ha, bj) * overlap), 0.0, 1e-14);
+
+    const auto make_pair_matrix = [](const Complex value, const ModuleBase::Vector3<int>& image)
+    {
+        const int begins[] = {0, 1, 2};
+        hamilt::HContainer<Complex> matrix(2);
+        hamilt::AtomPair<Complex> pair(0, 1, image.x, image.y, image.z, begins, begins, 2);
+        matrix.insert_pair(pair);
+        matrix.allocate(nullptr, true);
+        matrix.get_atom_pair(0).get_HR_values(0).get_pointer()[0] = value;
+        return matrix;
+    };
+    auto h_before = make_pair_matrix(h_old, r);
+    auto s_before = make_pair_matrix(overlap, r);
+    auto h_after = make_pair_matrix(h_new, r_new);
+    auto s_after = make_pair_matrix(overlap, r_new);
+    const ModuleBase::Vector3<double> q = k * ModuleBase::TWO_PI + a;
+    const Complex ui = std::exp(Complex(0.0, projection(q, bi)));
+    const Complex uj = std::exp(Complex(0.0, projection(q, bj)));
+    const Complex transform = ui * std::conj(uj);
+    const std::map<ModuleBase::Vector3<int>, Complex> old_phase = {
+        {r, std::exp(Complex(0.0, projection(a, r)))}};
+    const std::map<ModuleBase::Vector3<int>, Complex> new_phase = {
+        {r_new, std::exp(Complex(0.0, projection(a, r_new)))}};
+    for (int layout : {0, 1})
+    {
+        std::vector<Complex> ho(4, 0.0);
+        std::vector<Complex> so(4, 0.0);
+        std::vector<Complex> hn(4, 0.0);
+        std::vector<Complex> sn(4, 0.0);
+        module_rt::folding_HR_td(h_before, ho.data(), k, a, old_phase, 2, layout);
+        module_rt::folding_HR_td(s_before, so.data(), k, a, old_phase, 2, layout);
+        module_rt::folding_HR_td(h_after, hn.data(), k, a, new_phase, 2, layout);
+        module_rt::folding_HR_td(s_after, sn.data(), k, a, new_phase, 2, layout);
+        const int index = layout == 0 ? 1 : 2;
+        EXPECT_NEAR(std::abs(sn[index] - transform * so[index]), 0.0, 1e-14);
+        const Complex expected = transform * ho[index] + 2.0 * projection(e_ha, bj) * sn[index];
+        EXPECT_NEAR(std::abs(hn[index] - expected), 0.0, 1e-14);
+        // A k-only phase and dropping the connection are independently wrong.
+        const Complex k_only = std::exp(Complex(0.0, projection(k * ModuleBase::TWO_PI, bi - bj)));
+        EXPECT_GT(std::abs(sn[index] - k_only * so[index]), 1e-3);
+        EXPECT_GT(std::abs(hn[index] - transform * ho[index]), 1e-3);
+    }
+
+    // Check the moving-frame derivative sign independently of folding.
+    // q_dot=-E_ha, C_new=U*C_old, H_Ry_new=U*H_Ry_old*U^dagger+2*S_new*E.b.
+    const double epsilon = 1e-6;
+    const auto coefficient_phase = [&](const double t)
+    {
+        return std::exp(Complex(0.0, projection(q - e_ha * t, bj)));
+    };
+    const Complex derivative = (coefficient_phase(epsilon) - coefficient_phase(-epsilon)) / (2.0 * epsilon);
+    EXPECT_NEAR(std::abs(Complex(0.0, 1.0) * derivative / uj - projection(e_ha, bj)), 0.0, 1e-10);
 }

@@ -58,6 +58,68 @@ TEST(HybridGaugePhase, EqualPhysicalDensityAcrossTwoSourceFrames)
     EXPECT_GT(std::abs(wrong_stage_mixed - physical), 0.01);
 }
 
+TEST(HybridGaugePhase, ImageRelabelCommutesWithOrdinaryFrameConversion)
+{
+    // Algebraic oracle for the inspected conj-first DMK / RI transpose
+    // conventions. It does not enable transport of production snapshots.
+    const ModuleBase::Matrix3 lattice(2.0, 0.5, 0.0,
+                                     0.0, 3.0, 0.2,
+                                     0.1, 0.0, 4.0);
+    const double lat0 = 1.7;
+    const ModuleBase::Vector3<double> a(0.2, -0.1, 0.07);
+    const ModuleBase::Vector3<double> k_phase(0.31, 0.19, -0.23);
+    const ModuleBase::Vector3<int> bi(-1, 0, 1);
+    const ModuleBase::Vector3<int> bj(0, 1, -1);
+    const ModuleBase::Vector3<int> r(1, -2, 0);
+    const auto delta = bi - bj;
+    const auto rn = r + delta;
+    const auto cartesian = [&](const ModuleBase::Vector3<int>& image)
+    {
+        return ModuleBase::Vector3<double>(image.x, image.y, image.z) * lattice * lat0;
+    };
+    const auto coefficient_phase = [&](const ModuleBase::Vector3<int>& image)
+    {
+        const double argument = k_phase.x * image.x + k_phase.y * image.y
+            + k_phase.z * image.z + a * cartesian(image);
+        return std::exp(std::complex<double>(0.0, argument));
+    };
+    const std::complex<double> ci(0.7, -0.2);
+    const std::complex<double> cj(-0.1, 0.6);
+    const std::complex<double> ui = coefficient_phase(bi);
+    const std::complex<double> uj = coefficient_phase(bj);
+    // dm_from_psi stores conj(C_i)*C_j; RI's row-major tensor view
+    // transposes its column-major buffer before Fourier conversion.
+    const auto stored_old = std::conj(ci) * cj;
+    const auto stored_new = std::conj(ui * ci) * (uj * cj);
+    EXPECT_NEAR(std::abs(stored_new - std::conj(ui) * stored_old * uj), 0.0, 1e-14);
+    EXPECT_GT(std::abs(stored_new - ui * stored_old * std::conj(uj)), 1e-3);
+
+    const double k_delta = k_phase.x * delta.x + k_phase.y * delta.y + k_phase.z * delta.z;
+    const auto transposed_new_ratio = ui * std::conj(uj);
+    const auto fourier_relabel = std::exp(std::complex<double>(0.0, -k_delta));
+    const auto raw_ri_ratio = transposed_new_ratio * fourier_relabel;
+    EXPECT_NEAR(std::abs(raw_ri_ratio - std::exp(std::complex<double>(0.0, a * cartesian(delta)))),
+                0.0, 1e-14);
+
+    const auto old_key = std::make_pair(1, std::array<int, 3>{{r.x, r.y, r.z}});
+    const auto new_key = std::make_pair(1, std::array<int, 3>{{rn.x, rn.y, rn.z}});
+    RI_2D_Comm::HybridGaugeComplexDensity old_density(1);
+    RI_2D_Comm::HybridGaugeComplexDensity new_density(1);
+    old_density[0][0][old_key] = RI::Tensor<std::complex<double>>({1, 1});
+    new_density[0][0][new_key] = RI::Tensor<std::complex<double>>({1, 1});
+    const std::complex<double> raw(0.8, -0.3);
+    old_density[0][0][old_key](0, 0) = raw;
+    new_density[0][0][new_key](0, 0) = raw * raw_ri_ratio;
+    const auto old_source = old_density;
+    const auto new_source = new_density;
+    RI_2D_Comm::apply_hybrid_input_phase(lattice, lat0, a, old_density);
+    RI_2D_Comm::apply_hybrid_input_phase(lattice, lat0, a, new_density);
+    EXPECT_NEAR(std::abs(old_density[0][0][old_key](0, 0) - new_density[0][0][new_key](0, 0)),
+                0.0, 1e-14);
+    EXPECT_EQ(old_source[0].at(0).at(old_key)(0, 0), raw);
+    EXPECT_EQ(new_source[0].at(0).at(new_key)(0, 0), raw * raw_ri_ratio);
+}
+
 TEST(HybridGaugePhase, ProductionPlainMixerAndTransactionalTopologyGuard)
 {
     const std::array<int, 3> cell = {{1, 0, 0}};
