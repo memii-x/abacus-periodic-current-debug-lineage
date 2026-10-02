@@ -4,6 +4,7 @@
 #include "source_base/module_external/scalapack_connector.h" // Cpxgemr2d
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_hamilt/matrixblock.h"
+#include <memory>
 
 namespace module_rt
 {
@@ -30,15 +31,15 @@ void gatherMatrix(const int myid, const int root_proc, const hamilt::MatrixBlock
 
     if (myid == root_proc)
     {
-        mat_g.p.reset(new T[nrows * ncols]); // No need to delete[] since it is a shared_ptr
+        mat_g.p.reset(new T[nrows * ncols], std::default_delete<T[]>());
     }
     else
     {
-        mat_g.p.reset(new T[nrows * ncols]); // Placeholder for non-root processes
+        mat_g.p.reset(new T[nrows * ncols], std::default_delete<T[]>());
     }
 
     // Set the descriptor of the global matrix
-    mat_g.desc.reset(new int[9]{1, ctxt, nrows, ncols, nrows, ncols, 0, 0, nrows});
+    mat_g.desc.reset(new int[9]{1, ctxt, nrows, ncols, nrows, ncols, 0, 0, nrows}, std::default_delete<int[]>());
     mat_g.row = nrows;
     mat_g.col = ncols;
 

@@ -10,6 +10,12 @@ target_link_libraries(tddft_test_lib PRIVATE Threads::Threads GTest::gtest_main 
 #target_include_directories(tddft_test_lib PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${GTEST_INCLUDE_DIRS}>)
 
 AddTest(
+  TARGET MODULE_LCAO_store_hs_matrix_test
+  LIBS parameter base device
+  SOURCES test_store_hs_matrix.cpp ../store_hs_matrix.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_real_space_hs_history_test
   LIBS parameter psi base device
   SOURCES test_real_space_hs_history.cpp ../td_folding.cpp

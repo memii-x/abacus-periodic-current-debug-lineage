@@ -23,6 +23,7 @@
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
+#include "source_lcao/module_rt/store_hs_matrix.h"
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
 #include "source_lcao/module_ri/exx_lri_interface.h"
@@ -190,6 +191,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     // Reset laststep matrix and wfc, if any atom cross the boundary
     // Apply a phase correction to H, S, and psi to keep consistency when atoms cross periodic boundaries
     const size_t len_hs_ik = use_tensor && use_lapack ? PARAM.globalv.nlocal * PARAM.globalv.nlocal : this->pv.nloc;
+    if (this->inp_->td_stype == 2 && this->real_space_hs_history_.ready())
+    {
+        const ModuleBase::Vector3<int> zero(0, 0, 0);
+        for (int iat = 0; iat < ucell.nat; ++iat)
+        {
+            const int it = ucell.iat2it[iat];
+            const int ia = ucell.iat2ia[iat];
+            if (ucell.atoms[it].boundary_shift[ia] != zero)
+            {
+                throw std::runtime_error("sHG real-space history requires periodic-boundary sewing before propagation");
+            }
+        }
+    }
     module_rt::reset_matrix_boundary(ucell, this->kv, &(this->pv), this->Hk_laststep, this->Sk_laststep, this->psi_laststep, len_hs_ik);
 
     for (int estep = 0; estep < estep_max; estep++)
@@ -330,6 +344,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::print_step()
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
+    const bool propagate = this->inp_->init_wfc == "file" ? istep >= TD_info::estep_shift + 1 : istep >= 1;
+    const bool common_phase = this->inp_->td_stype == 2 && propagate;
+    if (common_phase && iter == 1)
+    {
+        this->prepare_common_phase_history(istep);
+    }
+    ct::Tensor& previous_h = common_phase ? this->common_phase_h_history_ : this->Hk_laststep;
+    ct::Tensor& previous_s = common_phase ? this->common_phase_s_history_ : this->Sk_laststep;
     // Update the moving spatial gauge
     if (use_td_moving_gauge)
     {
@@ -350,8 +372,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       this->pv,
                                                       this->psi,
                                                       this->psi_laststep,
-                                                      this->Hk_laststep,
-                                                      this->Sk_laststep,
+                                                      previous_h,
+                                                      previous_s,
                                                       this->pelec->ekb,
                                                       GlobalV::ofs_running,
                                                       this->inp_->propagator,
@@ -374,8 +396,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   this->pv,
                                                   this->psi,
                                                   this->psi_laststep,
-                                                  this->Hk_laststep,
-                                                  this->Sk_laststep,
+                                                  previous_h,
+                                                  previous_s,
                                                   this->pelec->ekb,
                                                   GlobalV::ofs_running,
                                                   this->inp_->propagator,
@@ -571,55 +593,55 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(UnitCell& ucell, const int
             hamilt::MatrixBlock<std::complex<double>> s_mat;
             static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt)->matrix(h_mat, s_mat);
 
-            // Store H and S matrices to Hk_laststep and Sk_laststep
-            if (use_tensor && use_lapack)
-            {
-#ifdef __MPI
-                int myid = 0;
-                int num_procs = 1;
-                MPI_Comm_rank(MPI_COMM_WORLD, &myid);
-                MPI_Comm_size(MPI_COMM_WORLD, &num_procs);
-
-                std::complex<double>* h_ptr = nullptr;
-                std::complex<double>* s_ptr = nullptr;
-
-                // Define containers for gathered data (only needed for multi-process)
-                module_rt::Matrix_g<std::complex<double>> h_mat_g;
-                module_rt::Matrix_g<std::complex<double>> s_mat_g;
-
-                if (num_procs == 1)
-                {
-                    // Single process: directly point to local data without gather
-                    h_ptr = h_mat.p;
-                    s_ptr = s_mat.p;
-                }
-                else
-                {
-                    // Multiple processes: gather data to the root process (myid == 0) and point to the gathered data
-                    module_rt::gatherMatrix(myid, 0, h_mat, h_mat_g);
-                    module_rt::gatherMatrix(myid, 0, s_mat, s_mat_g);
-                    if (myid == 0)
-                    {
-                        h_ptr = h_mat_g.p.get();
-                        s_ptr = s_mat_g.p.get();
-                    }
-                }
-
-                // Only the root process (myid == 0) performs the copy
-                if (myid == 0 && h_ptr != nullptr && s_ptr != nullptr)
-                {
-                    BlasConnector::copy(len_HS_ik, h_ptr, 1, this->Hk_laststep.template data<std::complex<double>>() + ik * len_HS_ik, 1);
-                    BlasConnector::copy(len_HS_ik, s_ptr, 1, this->Sk_laststep.template data<std::complex<double>>() + ik * len_HS_ik, 1);
-                }
-#endif
-            }
-            else
-            {
-                BlasConnector::copy(len_HS_ik, h_mat.p, 1, this->Hk_laststep.template data<std::complex<double>>() + ik * len_HS_ik, 1);
-                BlasConnector::copy(len_HS_ik, s_mat.p, 1, this->Sk_laststep.template data<std::complex<double>>() + ik * len_HS_ik, 1);
-            } // end use_tensor
+            const bool gather_global = use_tensor && use_lapack;
+            auto* stored_h = this->Hk_laststep.template data<std::complex<double>>() + ik * len_HS_ik;
+            auto* stored_s = this->Sk_laststep.template data<std::complex<double>>() + ik * len_HS_ik;
+            module_rt::store_hs_matrix(h_mat, gather_global, len_HS_ik, stored_h);
+            module_rt::store_hs_matrix(s_mat, gather_global, len_HS_ik, stored_s);
         } // end ik
     } // conv_esolver
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_common_phase_history(const int electronic_step)
+{
+    if (!this->real_space_hs_history_.ready()
+        || this->real_space_hs_history_.electronic_step() != electronic_step - 1)
+    {
+        throw std::runtime_error("Missing preceding accepted real-space H/S history for sHG propagation");
+    }
+    const int nks = this->kv.get_nks();
+    const int global_dimension = this->pv.get_global_row_size();
+    const bool gather_global = use_tensor && use_lapack;
+    const int stored_size = gather_global ? global_dimension * global_dimension : this->pv.nloc;
+    const ct::TensorShape shape({nks, stored_size});
+    this->common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, shape);
+    this->common_phase_s_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, shape);
+    this->common_phase_h_history_.zero();
+    this->common_phase_s_history_.zero();
+    const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
+    const int layout = column_major ? 1 : 0;
+    const int leading_dimension = column_major ? this->pv.get_row_size() : this->pv.get_col_size();
+    std::vector<std::complex<double>> local_h(this->pv.nloc);
+    std::vector<std::complex<double>> local_s(this->pv.nloc);
+    const auto& phase = this->td_p->get_phase_hybrid();
+    const auto& phase_a = this->td_field_manager_->A_prop_ha();
+    for (int ik = 0; ik < nks; ++ik)
+    {
+        const int spin = this->inp_->nspin == 2 ? this->kv.isk[ik] : 0;
+        this->real_space_hs_history_.fold(spin, this->kv.kvec_d[ik], phase_a, phase,
+                                         leading_dimension, layout, local_h, local_s);
+        const hamilt::MatrixBlock<std::complex<double>> h_block = {
+            local_h.data(), static_cast<std::size_t>(this->pv.nrow),
+            static_cast<std::size_t>(this->pv.ncol), this->pv.desc};
+        const hamilt::MatrixBlock<std::complex<double>> s_block = {
+            local_s.data(), static_cast<std::size_t>(this->pv.nrow),
+            static_cast<std::size_t>(this->pv.ncol), this->pv.desc};
+        auto* stored_h = this->common_phase_h_history_.template data<std::complex<double>>() + ik * stored_size;
+        auto* stored_s = this->common_phase_s_history_.template data<std::complex<double>>() + ik * stored_size;
+        module_rt::store_hs_matrix(h_block, gather_global, stored_size, stored_h);
+        module_rt::store_hs_matrix(s_block, gather_global, stored_size, stored_s);
+    }
 }
 
 template <typename TR, typename Device>

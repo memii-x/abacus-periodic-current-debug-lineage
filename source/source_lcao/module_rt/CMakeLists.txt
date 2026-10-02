@@ -2,6 +2,7 @@ if(ENABLE_LCAO)
     list(APPEND objects
         evolve_elec.cpp
         evolve_psi.cpp
+        store_hs_matrix.cpp
         band_energy.cpp
         middle_hamilt.cpp
         norm_psi.cpp

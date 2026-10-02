@@ -64,7 +64,41 @@ template needs the complete data definitions. The base solver and I/O entry
 headers only forward-declare the frame. No new `.hpp` is introduced; the existing
 EXX implementation header is updated because that is the upstream template path.
 
-### Chronological real-space H/S history (capture wired; propagation reader pending)
+### Common-phase propagation reader (local builds; runtime acceptance pending)
+
+The sHG propagation reader now folds preceding accepted per-spin HR/SR at the
+current common propagation phase and passes those tensors to solve_psi for both
+CPU and tensor paths. Chronology must be exactly the previous electronic step;
+missing/nonaccepted history fails explicitly, not by silently falling back to
+stale folded Hk. Ordinary gauges retain their previous Hk/Sk reader.
+
+The existing save path and new reader share store_hs_matrix: local copies preserve
+layout; tensor LAPACK gathers to the descriptor's BLACS (0,0) owner. Dependencies
+are explicit, with no new global reads or direct MPI calls. Matrix gather arrays
+and descriptors now have array deleters; standalone compilation exposed a missing
+memory include in the historical header, now supplied explicitly.
+
+The new storage GTest covers local values, independent storage and buffer/descriptor
+rejection. Non-HSE CTests passed 5/5, HSE storage/history/phase CTests passed 3/3;
+both full executables rebuilt after the include correction. SHA-256: HSE
+`b38ed47d3d449f3a98b31cdaac5a2e0b0d87258ea64d0caa509c331883c4ab5e`,
+non-HSE `3a426372b3e066b9fcf2736431ef8297a24482f43f54ef40852c4289815440ae`.
+Global gather, MPI grid/root ordering, tensor GPU and material RT are not covered
+by those unit tests. The existing tensor solver still assumes world rank zero;
+its compatibility with the BLACS owner must be checked, not presumed.
+
+Periodic-boundary crossing currently fails explicitly: the old Hk sewing cannot
+substitute for saved HR relabeling. This is a temporary candidate limitation,
+not the final accepted behavior. Next implement/review HR and density history
+sewing, finish endpoint coefficient/metric time-layer handling, and test real
+call paths. The analogous gatherPsi array ownership still needs correction and
+runtime testing. No INPUT change; no scientific release or main promotion.
+
+Header rationale: the new declaration uses only a base matrix layout and scalar
+buffer types; gather implementation stays in the cpp. The memory include is
+required for existing shared_ptr ownership in gather_mat.h.
+
+### Chronological real-space H/S history (historical capture slice)
 
 `RealSpaceHSHistory` captures every spin HR and shared SR only after true SCF
 acceptance, after the existing Hk save has visited every k/spin. Max-iteration
@@ -85,7 +119,8 @@ rebuilt successfully after the final source edit. Binary SHA-256:
 HSE `5deff771f5c9c7d2a814b7cb43f5a677ef5ed395cda9e9f7cfe845e09ff077f6`;
 non-HSE `4fcbb73b1e69795398a1c4cdef3110d6f40ec80fe8b5d3c0c227e975a422e222`.
 
-The propagation reader still uses existing Hk_laststep/Sk_laststep. Next extract
+At this capture slice the propagation reader still used Hk_laststep/Sk_laststep.
+The reader described above supersedes that limitation. The planned step was to extract
 the existing local/global H/S storage adapter and fold this history at the
 current common propagation phase for both CPU and tensor paths. Do not silently
 switch only one backend. Subsequent coefficient/endpoint-metric and boundary
