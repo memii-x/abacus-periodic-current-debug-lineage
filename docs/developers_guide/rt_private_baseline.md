@@ -343,6 +343,33 @@ phase maps as one validated solver change; do not mistake this API for completed
 physical endpoint handling. Discontinuous-profile event-side integration and
 nonzero-field material acceptance remain additional gates.
 
+### Solver arrival/endpoint wiring (supersedes the provider-pending slice)
+
+The sHG runner now calls prepare_arrival. Each propagation SCF owns per-k
+local endpoint H/S buffers folded from the current spin HR and SR at A_state;
+their complete basis descriptor is passed to both CPU/tensor consumers.
+Propagation still uses the stage generator and common-phase chronological
+history. No additional coefficient remapping is inserted. Accepted DMR and EXX
+density source metadata use A_state, with independently built R phase coverage.
+After chronological history capture, the existing observable phase is switched
+to A_state; the next arrival restores the stage phase before SCF. The accepted
+history is a deep snapshot and is not mutated by output phase changes.
+
+HR retains the existing E-dependent moving-basis connection. Endpoint folding
+does not prove that its band-energy expectation is a connection-free physical
+Hamiltonian. File stage/state aliasing, discontinuous-field event conventions,
+restart restoration and periodic sewing remain separate outstanding gates.
+
+Both full executables build. Existing field and endpoint entrance CTests pass
+2/2 in each build; the consumer oracle has distinct stage/endpoint metrics.
+Fresh local Si2 PBE np1/HSE np2 on/off cases all return ABACUS_RUN_EXIT=0,
+five accepted SCFs and five finite current records. Enabled cases have twenty
+metric=endpoint markers. Canonical outputs and exact precommit binary/source
+identities are recorded in the project submissions README, under the
+endpoint-working-001 cases. These are short CPU engineering regressions, not
+material accuracy, tensor/GPU runtime or scientific acceptance. No INPUT
+parameter registration changes occur in this solver-wiring slice.
+
 ### Local fixed-Si2 call-path smokes
 
 At clean source d034512f16bef226b810064ca93c6498422a9784, local CPU sHG CN3

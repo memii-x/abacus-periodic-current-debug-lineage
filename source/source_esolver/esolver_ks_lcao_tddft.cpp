@@ -1,5 +1,10 @@
 #include "esolver_ks_lcao_tddft.h"
 
+#include <cmath>
+#include <complex>
+#include <map>
+#include <stdexcept>
+
 #include "source_base/constants.h"
 #include "source_lcao/module_rt/boundary_fix.h"
 
@@ -23,6 +28,7 @@
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
+#include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/store_hs_matrix.h"
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
@@ -31,6 +37,30 @@
 
 namespace ModuleESolver
 {
+namespace
+{
+template <typename TR>
+void append_state_phase(const hamilt::HContainer<TR>& matrix, const UnitCell& cell,
+                        const ModuleBase::Vector3<double>& a,
+                        std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase)
+{
+    for (int i = 0; i < matrix.size_atom_pairs(); ++i)
+    {
+        const auto& pair = matrix.get_atom_pair(i);
+        for (int j = 0; j < pair.get_R_size(); ++j)
+        {
+            const auto r = pair.get_R_index(j);
+            const auto cart = double(r.x) * cell.a1 + double(r.y) * cell.a2 + double(r.z) * cell.a3;
+            const double argument = a * cart * cell.lat0;
+            if (!std::isfinite(argument))
+            {
+                throw std::invalid_argument("Nonfinite coefficient-state phase");
+            }
+            phase[r] = std::polar(1.0, argument);
+        }
+    }
+}
+}
 
 template <typename TR, typename Device>
 ESolver_KS_LCAO_TDDFT<TR, Device>::ESolver_KS_LCAO_TDDFT()
@@ -164,7 +194,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
 
     if (this->inp_->td_stype == 2)
     {
-        this->dmat.dm->cal_dmr_td(td_p->get_phase_hybrid(), TD_info::A_prop_ha, -1);
+        std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
+        for (const auto* matrix : this->dmat.dm->get_dmr_vec())
+        {
+            append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
+        }
+        this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
     }
     else
     {
@@ -214,7 +249,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         // update At
         if (this->inp_->td_stype > 0)
         {
-            td_field_manager_->prepare_interval(this->totstep, this->totstep);
+            if (this->inp_->td_stype == 2)
+            {
+                td_field_manager_->prepare_arrival(this->totstep);
+            }
+            else
+            {
+                td_field_manager_->prepare_interval(this->totstep, this->totstep);
+            }
             elecstate::H_TDDFT_pw::set_field_state(*td_field_manager_);
             td_p->set_A_prop(this->totstep, td_field_manager_->A_prop_ha());
             if (this->inp_->out_vecpot && GlobalV::MY_RANK == 0)
@@ -356,6 +398,35 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     }
     ct::Tensor& previous_h = common_phase ? this->common_phase_h_history_ : this->Hk_laststep;
     ct::Tensor& previous_s = common_phase ? this->common_phase_s_history_ : this->Sk_laststep;
+    std::vector<std::vector<std::complex<double>>> endpoint_h;
+    std::vector<std::vector<std::complex<double>>> endpoint_s;
+    std::vector<module_rt::EndpointMatrices> endpoints;
+    if (common_phase)
+    {
+        auto* hamilt_lcao = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+        const int nks = this->kv.get_nks();
+        endpoint_h.resize(nks, std::vector<std::complex<double>>(this->pv.nloc, 0.0));
+        endpoint_s.resize(nks, std::vector<std::complex<double>>(this->pv.nloc, 0.0));
+        endpoints.resize(nks);
+        const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
+        const int leading = column_major ? this->pv.nrow : this->pv.ncol;
+        const auto& state_a = td_field_manager_->A_state_ha();
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            this->p_hamilt->updateHk(ik);
+            std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
+            append_state_phase(*hamilt_lcao->getHR(), ucell, state_a, phase);
+            append_state_phase(*hamilt_lcao->getSR(), ucell, state_a, phase);
+            module_rt::folding_HR_td(*hamilt_lcao->getHR(), endpoint_h[ik].data(), this->kv.kvec_d[ik],
+                                     state_a, phase, leading, column_major ? 1 : 0);
+            module_rt::folding_HR_td(*hamilt_lcao->getSR(), endpoint_s[ik].data(), this->kv.kvec_d[ik],
+                                     state_a, phase, leading, column_major ? 1 : 0);
+            endpoints[ik] = {{endpoint_h[ik].data(), static_cast<std::size_t>(this->pv.nrow),
+                              static_cast<std::size_t>(this->pv.ncol), this->pv.desc},
+                             {endpoint_s[ik].data(), static_cast<std::size_t>(this->pv.nrow),
+                              static_cast<std::size_t>(this->pv.ncol), this->pv.desc}};
+        }
+    }
     // Update the moving spatial gauge
     if (use_td_moving_gauge)
     {
@@ -389,7 +460,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       use_td_moving_gauge,
                                                       this->inp_->td_orthonormalize,
                                                       this->fixed_occupied_set_.bands(),
-                                                      nullptr);
+                                                      common_phase ? &endpoints : nullptr);
         }
         this->weight_dm_rho(ucell);
     }
@@ -416,7 +487,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   use_td_moving_gauge,
                                                   this->inp_->td_orthonormalize,
                                                   this->fixed_occupied_set_.bands(),
-                                                  nullptr);
+                                                  common_phase ? &endpoints : nullptr);
         this->weight_dm_rho(ucell);
     }
     else
@@ -441,10 +512,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         }
     }
 
-    // Tag the coefficient density with the phase currently used by the DM
-    // reconstruction. Endpoint-frame repair will replace this stage label
-    // with the physical endpoint label together with the wavefunction map.
-    current_density_frame_.source_A_ha = this->td_field_manager_->A_prop_ha();
+    // The stage-evaluated moving-basis ODE returns arriving coefficients.
+    // Their density source frame is the endpoint, not the generator stage.
+    current_density_frame_.source_A_ha = this->inp_->td_stype == 2
+        ? this->td_field_manager_->A_state_ha() : this->td_field_manager_->A_prop_ha();
     current_density_frame_.electronic_step = istep;
 
     // Symmetrize the charge density only for ground state
@@ -665,6 +736,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
     ModuleBase::TITLE("ESolver_LCAO_TDDFT", "after_scf");
     ModuleBase::timer::start(this->classname, "after_scf");
 
+    if (this->inp_->td_stype == 2)
+    {
+        // Observables consume the arriving coefficient frame. The next
+        // arrival restores the independently held propagation-stage A.
+        td_p->set_A_prop(istep, td_field_manager_->A_state_ha());
+    }
+
     ESolver_KS_LCAO<std::complex<double>, TR>::after_scf(ucell, istep, conv_esolver);
 
     // Output energy for sub-loop (electronic step)
@@ -720,7 +798,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell)
     module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
     if (this->inp_->td_stype == 2)
     {
-        this->dmat.dm->cal_dmr_td(td_p->get_phase_hybrid(), TD_info::A_prop_ha, -1);
+        std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
+        for (const auto* matrix : this->dmat.dm->get_dmr_vec())
+        {
+            append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
+        }
+        this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
     }
     else
     {
