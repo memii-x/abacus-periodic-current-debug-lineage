@@ -32,7 +32,8 @@ void compute_ekb(const Parallel_Orbitals* pv,
                  double* ekb,
                  std::ofstream& ofs_running)
 {
-    assert(pv->nloc_wfc > 0 && pv->nloc > 0);
+    // A compact occupied block may have zero local columns on this rank.
+    assert(pv->nloc_wfc >= 0 && pv->nloc > 0);
 
     std::complex<double>* tmp1 = new std::complex<double>[pv->nloc_wfc];
     ModuleBase::GlobalFunc::ZEROS(tmp1, pv->nloc_wfc);

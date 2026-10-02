@@ -155,11 +155,21 @@ threshold, density-weight replacement, nbands override or smearing change is
 introduced. Empty local k occupations are valid. Changing weights is an explicit
 error; this is not a silently refreshed selection at an MD boundary.
 
-This slice freezes the normalization set, but still propagates all original
-bands. Packing and evolving only selected columns, with unchanged excluded
-columns, remains required to finish the fixed propagated-set objective. Current
-Hamiltonian-frame S is not called a verified physical endpoint metric: the
-endpoint coefficient/source-frame repair is a separate outstanding gate.
+The subsequent selected-RHS slice packs only the fixed occupied columns into
+temporary descriptors on the same basis BLACS grid, calls the original CPU or
+tensor propagator with that smaller RHS count, then scatters only those columns
+and their energies. Arbitrary non-prefix selections are supported. Empty sets
+return without propagation or writeback. Excluded columns/energies and the
+previous-state coefficients are preserved; compact-block failures do not scatter
+partial results. CPU propagation temporaries now have automatic ownership on
+exception paths. False still uses the original all-band path.
+
+Distributed tensor execution is rejected without initialized GPU/cuBLASMp
+resources; empty local occupied device RHS blocks are also rejected consistently
+on all grid ranks. Those existing device kernels are not silently replaced with
+normalization-only execution. CPU/LAPACK tensors are tested; CUDA is not.
+Current Hamiltonian-frame S is not called a verified physical endpoint metric:
+endpoint coefficient/source-frame repair remains a separate outstanding gate.
 
 Both complete executables build. Basic fixed-set/kernel CTests pass3/3 and the
 input-help suite including the new real registration/parser test passes1/1.
@@ -187,6 +197,27 @@ outputs remain bound to their original source and binary identities.
 Header rationale: the solver owns a concrete FixedOccupiedSet; its header owns
 vector data, and evolve_psi declares a vector selection. No new PARAM/GlobalV
 control, direct MPI call, default argument or .hpp dependency is introduced.
+
+Selected-RHS verification: both complete executables rebuild; basic selected-set,
+Lowdin, history, storage and propagator CTests pass 7/7. The new actual
+evolve_psi/evolve_psi_tensor entrance suite has three single-process GTests:
+non-prefix selection, current versus averaged S, empty/invalid selections,
+unchanged excluded columns/energies and failed occupied Gram with no compact
+writeback. The two distributed CPU cases also pass on reversed BLACS row/column
+grids with basic np4 and HSE np2, including zero-local RHS columns on np4.
+The dense tensor test runs on one process only, not on those MPI reruns.
+The shared legacy test harness still uses its documented OpenMPI exit-without-
+sync option; no production MPI lifecycle change is made. H=0 is intentionally
+used for the exact coefficient oracle, so these are call-path/selection tests,
+not nonzero-field material-accuracy acceptance. New local material smokes,
+endpoint/sewing repair and GPU validation remain outstanding.
+
+Exploratory selected-RHS executable SHA-256 (built before this local commit,
+not a published scientific build): basic
+`dc9e72abaa2fdc615024b1dac71231c5cb2ac936dede2a13d82b8956d3e67d12`;
+HSE `a439a28530557c323db086a6104cb7897668a55cc13410807c4db012c117c29c`.
+The regenerated INPUT documents and CLI help describe selected-only propagation;
+only td_orthonormalize description changed. Older run hashes above are unchanged.
 
 ### Local fixed-Si2 call-path smokes
 

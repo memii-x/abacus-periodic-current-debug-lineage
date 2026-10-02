@@ -10,6 +10,18 @@ target_link_libraries(tddft_test_lib PRIVATE Threads::Threads GTest::gtest_main 
 #target_include_directories(tddft_test_lib PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${GTEST_INCLUDE_DIRS}>)
 
 AddTest(
+  TARGET MODULE_LCAO_evolve_selected_test
+  LIBS parameter psi base device tddft_test_lib
+  SOURCES test_evolve_selected.cpp ../evolve_psi.cpp ../middle_hamilt.cpp
+    ../norm_psi.cpp ../propagator.cpp ../propagator_cn2.cpp
+    ../propagator_taylor.cpp ../propagator_etrs.cpp ../upsi.cpp
+    ../band_energy.cpp ../solve_propagation.cpp
+    ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_fixed_occupied_set_test
   LIBS parameter base device
   SOURCES test_fixed_occupied_set.cpp ../fixed_occupied_set.cpp

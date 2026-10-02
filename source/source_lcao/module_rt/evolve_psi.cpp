@@ -24,6 +24,77 @@
 
 namespace module_rt
 {
+#ifdef __MPI
+namespace
+{
+void validate_selected_bands(const int nband, const std::vector<int>& bands)
+{
+    if (nband < 0)
+    {
+        throw std::invalid_argument("Negative propagation band count");
+    }
+    std::vector<bool> seen(nband, false);
+    for (const int band : bands)
+    {
+        if (band < 0 || band >= nband || seen[band])
+        {
+            throw std::invalid_argument("Invalid selected propagation band");
+        }
+        seen[band] = true;
+    }
+}
+
+void selected_layout(const Parallel_Orbitals& full,
+                     const int nlocal,
+                     const int count,
+                     Parallel_Orbitals& packed)
+{
+    packed.set(nlocal, nlocal, full.nb, full.desc[1]);
+    const int zero = 0;
+    const int col = packed.get_coord_col();
+    packed.nbands = count;
+    packed.ncol_bands = numroc_(&count, &packed.nb, &col, &zero, &packed.dim1);
+    packed.nrow_bands = packed.nrow;
+    packed.nloc_wfc = static_cast<long>(packed.nrow) * packed.ncol_bands;
+    packed.nloc_Eij = packed.nloc;
+    const int leading_dimension = std::max(1, packed.nrow);
+    packed.set_desc_wfc_Eij(nlocal, count, leading_dimension);
+}
+
+void transfer_selected(const Parallel_Orbitals& full,
+                       const Parallel_Orbitals& packed,
+                       const std::vector<int>& bands,
+                       std::complex<double>* full_coefficients,
+                       std::complex<double>* packed_coefficients,
+                       const bool pack,
+                       const bool dense)
+{
+    const int nlocal = full.desc_wfc[2];
+    for (std::size_t i = 0; i < bands.size(); ++i)
+    {
+        auto* source = pack ? full_coefficients : packed_coefficients;
+        auto* target = pack ? packed_coefficients : full_coefficients;
+        const int source_col = pack ? bands[i] : static_cast<int>(i);
+        const int target_col = pack ? static_cast<int>(i) : bands[i];
+        if (dense)
+        {
+            std::copy(source + source_col * nlocal, source + (source_col + 1) * nlocal,
+                       target + target_col * nlocal);
+        }
+        else
+        {
+            const int* source_desc = pack ? full.desc_wfc : packed.desc_wfc;
+            const int* target_desc = pack ? packed.desc_wfc : full.desc_wfc;
+            const int source_start = source_col + 1;
+            const int target_start = target_col + 1;
+            Cpxgemr2d(nlocal, 1, source, 1, source_start, const_cast<int*>(source_desc),
+                       target, 1, target_start, const_cast<int*>(target_desc), full.desc[1]);
+        }
+    }
+}
+}
+#endif
+
 void evolve_psi(const int nband,
                 const int nlocal,
                 const Parallel_Orbitals* pv,
@@ -41,6 +112,44 @@ void evolve_psi(const int nband,
                 const bool orthonormalize,
                 const std::vector<int>& occupied_bands)
 {
+#ifdef __MPI
+    if (orthonormalize)
+    {
+        validate_selected_bands(nband, occupied_bands);
+        const int count = static_cast<int>(occupied_bands.size());
+        if (count != nband)
+        {
+            ofs_running << "RT_OCCUPIED_PROPAGATION rhs=" << count << " total=" << nband
+                        << " backend=CPU" << std::endl;
+            if (count == 0)
+            {
+                return;
+            }
+            Parallel_Orbitals packed;
+            selected_layout(*pv, nlocal, count, packed);
+            const std::size_t storage_size = std::max<std::size_t>(1, packed.nloc_wfc);
+            std::vector<std::complex<double>> current(storage_size);
+            std::vector<std::complex<double>> previous(storage_size);
+            transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), true, false);
+            transfer_selected(*pv, packed, occupied_bands, psi_k_laststep, previous.data(), true, false);
+            std::vector<double> energies(count);
+            std::vector<int> all_columns(count);
+            for (int i = 0; i < count; ++i)
+            {
+                all_columns[i] = i;
+            }
+            evolve_psi(count, nlocal, &packed, p_hamilt, current.data(), previous.data(),
+                        H_laststep, S_laststep, P_k, use_td_moving_gauge, energies.data(),
+                        propagator, ofs_running, print_matrix, true, all_columns);
+            transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), false, false);
+            for (int i = 0; i < count; ++i)
+            {
+                ekb[occupied_bands[i]] = energies[i];
+            }
+            return;
+        }
+    }
+#endif
     ModuleBase::TITLE("module_rt", "evolve_psi");
     time_t time_start = time(nullptr);
 
@@ -50,19 +159,23 @@ void evolve_psi(const int nband,
     hamilt::MatrixBlock<std::complex<double>> s_mat;
     p_hamilt->matrix(h_mat, s_mat);
 
-    std::complex<double>* Stmp = new std::complex<double>[pv->nloc];
+    std::vector<std::complex<double>> overlap_storage(pv->nloc);
+    std::complex<double>* Stmp = overlap_storage.data();
     ModuleBase::GlobalFunc::ZEROS(Stmp, pv->nloc);
     BlasConnector::copy(pv->nloc, s_mat.p, 1, Stmp, 1);
 
-    std::complex<double>* Htmp = new std::complex<double>[pv->nloc];
+    std::vector<std::complex<double>> hamiltonian_storage(pv->nloc);
+    std::complex<double>* Htmp = hamiltonian_storage.data();
     ModuleBase::GlobalFunc::ZEROS(Htmp, pv->nloc);
     BlasConnector::copy(pv->nloc, h_mat.p, 1, Htmp, 1);
 
-    std::complex<double>* Hold = new std::complex<double>[pv->nloc];
+    std::vector<std::complex<double>> energy_hamiltonian_storage(pv->nloc);
+    std::complex<double>* Hold = energy_hamiltonian_storage.data();
     ModuleBase::GlobalFunc::ZEROS(Hold, pv->nloc);
     BlasConnector::copy(pv->nloc, h_mat.p, 1, Hold, 1);
 
-    std::complex<double>* U_operator = new std::complex<double>[pv->nloc];
+    std::vector<std::complex<double>> propagator_storage(pv->nloc);
+    std::complex<double>* U_operator = propagator_storage.data();
     ModuleBase::GlobalFunc::ZEROS(U_operator, pv->nloc);
 
     // (1)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -129,11 +242,6 @@ void evolve_psi(const int nband,
     /// @output ekb
     compute_ekb(pv, nband, nlocal, Hold, psi_k, ekb, ofs_running);
 
-    delete[] Stmp;
-    delete[] Htmp;
-    delete[] Hold;
-    delete[] U_operator;
-
 #endif // __MPI
 
     time_t time_end = time(nullptr);
@@ -160,6 +268,115 @@ void evolve_psi_tensor(const int nband,
                        const bool orthonormalize,
                        const std::vector<int>& occupied_bands)
 {
+#ifdef __MPI
+    if (orthonormalize)
+    {
+        validate_selected_bands(nband, occupied_bands);
+        const int count = static_cast<int>(occupied_bands.size());
+        if (!use_lapack && count > 0)
+        {
+#ifndef __CUBLASMP
+            throw std::invalid_argument("Occupied tensor propagation requires LAPACK or cuBLASMp");
+#else
+            if (ct::DeviceTypeToEnum<Device>::value != ct::DeviceType::GpuDevice
+                || !cublas_res.is_initialized)
+            {
+                throw std::invalid_argument("Occupied distributed tensor propagation requires initialized GPU resources");
+            }
+            // Existing distributed device kernels require nonempty local
+            // blocks. Reject this shape on every grid rank, not just empty
+            // ranks, until zero-local device support is validated.
+            const int zero = 0;
+            for (int col = 0; col < pv->dim1; ++col)
+            {
+                if (numroc_(&count, &pv->nb, &col, &zero, &pv->dim1) == 0)
+                {
+                    throw std::invalid_argument("Occupied GPU propagation does not support empty local RHS blocks");
+                }
+            }
+#endif
+        }
+        if (count != nband)
+        {
+            ofs_running << "RT_OCCUPIED_PROPAGATION rhs=" << count << " total=" << nband
+                        << " backend=tensor" << std::endl;
+            if (count == 0)
+            {
+                return;
+            }
+            Parallel_Orbitals packed;
+            selected_layout(*pv, nlocal, count, packed);
+            const int tensor_bands = use_lapack ? count : packed.ncol_bands;
+            const int tensor_rows = use_lapack ? nlocal : packed.nrow;
+            const std::size_t storage_size = std::max<std::size_t>(1,
+                static_cast<std::size_t>(tensor_bands) * tensor_rows);
+            std::vector<std::complex<double>> current(storage_size);
+            std::vector<std::complex<double>> previous(storage_size);
+            int world_rank = 0;
+            int world_size = 0;
+            Cblacs_pinfo(&world_rank, &world_size);
+            const bool owns_data = !use_lapack || world_rank == 0;
+            ct::Tensor full_current;
+            ct::Tensor full_previous;
+            ct::Tensor full_energies;
+            if (owns_data)
+            {
+                full_current = psi_k.to_device<ct::DEVICE_CPU>();
+                full_previous = psi_k_laststep.to_device<ct::DEVICE_CPU>();
+                full_energies = ekb.to_device<ct::DEVICE_CPU>();
+            }
+            if (!use_lapack || owns_data)
+            {
+                transfer_selected(*pv, packed, occupied_bands, full_current.data<std::complex<double>>(),
+                                   current.data(), true, use_lapack);
+                transfer_selected(*pv, packed, occupied_bands, full_previous.data<std::complex<double>>(),
+                                   previous.data(), true, use_lapack);
+            }
+            const auto device = ct::DeviceTypeToEnum<Device>::value;
+            const ct::TensorShape shape({tensor_bands, tensor_rows});
+            ct::Tensor selected_current(ct::DataType::DT_COMPLEX_DOUBLE, device, shape);
+            ct::Tensor selected_previous(ct::DataType::DT_COMPLEX_DOUBLE, device, shape);
+            ct::Tensor selected_energies(ct::DataType::DT_DOUBLE, device, ct::TensorShape({count}));
+            using CopyComplex = base_device::memory::synchronize_memory_op<std::complex<double>, Device,
+                                                                           base_device::DEVICE_CPU>;
+            using CopyDouble = base_device::memory::synchronize_memory_op<double, Device,
+                                                                         base_device::DEVICE_CPU>;
+            const std::size_t coefficient_size = static_cast<std::size_t>(tensor_bands) * tensor_rows;
+            if (owns_data && coefficient_size > 0)
+            {
+                CopyComplex()(selected_current.data<std::complex<double>>(), current.data(), coefficient_size);
+                CopyComplex()(selected_previous.data<std::complex<double>>(), previous.data(), coefficient_size);
+            }
+            std::vector<int> all_columns(count);
+            for (int i = 0; i < count; ++i)
+            {
+                all_columns[i] = i;
+            }
+            evolve_psi_tensor<Device>(count, nlocal, &packed, p_hamilt, selected_current,
+                                      selected_previous, H_laststep, S_laststep, selected_energies,
+                                      propagator, ofs_running, print_matrix, use_lapack, cublas_res,
+                                      true, all_columns);
+            if (owns_data)
+            {
+                auto corrected = selected_current.to_device<ct::DEVICE_CPU>();
+                transfer_selected(*pv, packed, occupied_bands, full_current.data<std::complex<double>>(),
+                                   corrected.data<std::complex<double>>(), false, use_lapack);
+                auto selected_energy_host = selected_energies.to_device<ct::DEVICE_CPU>();
+                for (int i = 0; i < count; ++i)
+                {
+                    full_energies.data<double>()[occupied_bands[i]] = selected_energy_host.data<double>()[i];
+                }
+                const std::size_t full_size = use_lapack ? static_cast<std::size_t>(nband) * nlocal : pv->nloc_wfc;
+                if (full_size > 0)
+                {
+                    CopyComplex()(psi_k.data<std::complex<double>>(), full_current.data<std::complex<double>>(), full_size);
+                }
+                CopyDouble()(ekb.data<double>(), full_energies.data<double>(), nband);
+            }
+            return;
+        }
+    }
+#endif
     ModuleBase::TITLE("module_rt", "evolve_psi_tensor");
     time_t time_start = time(nullptr);
 
