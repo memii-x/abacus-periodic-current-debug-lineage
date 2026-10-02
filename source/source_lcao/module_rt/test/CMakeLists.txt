@@ -10,6 +10,12 @@ target_link_libraries(tddft_test_lib PRIVATE Threads::Threads GTest::gtest_main 
 #target_include_directories(tddft_test_lib PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${GTEST_INCLUDE_DIRS}>)
 
 AddTest(
+  TARGET MODULE_LCAO_image_transport_test
+  LIBS parameter base device
+  SOURCES test_image_transport.cpp ../image_transport.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_evolve_selected_test
   LIBS parameter psi base device tddft_test_lib
   SOURCES test_evolve_selected.cpp ../evolve_psi.cpp ../middle_hamilt.cpp

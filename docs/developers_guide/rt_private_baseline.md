@@ -347,6 +347,25 @@ nonzero-field material acceptance remain additional gates.
 
 #### Atom-image transport contract (history adapter; production crossing guarded)
 
+The compiled image_transport module now supplies source-q atom phases,
+explicit local-basis atom mapping (including non-prefix/repeated/empty maps),
+column-major coefficient transport and both-layout conj-first DMK transport.
+All numerical kernels return new owned buffers and validate finite unit phases,
+values, layout, extent and multiplication overflow before returning. They do
+not infer endpoint/stage A, read global state, change occupations, or mutate
+source data. The public header needs Vector3 for the explicit phase/image
+contract, plus complex/vector/cstddef for its declared value types; numerical
+implementation lives in the .cpp. No header-only workflow is introduced.
+
+Four new image GTests check phase/inverse, metric Gram invariance for multiple
+coefficient columns, stored DMK against independent reconstruction with fixed
+weights, real ExxDensitySnapshot recapture preserving step/A and failure state,
+rectangular layouts, empty local blocks, non-prefix atom maps and invalid/
+nonfinite/overflow inputs. Both full executables rebuild and image/history/
+endpoint CTests pass3/3 each. This is the numerical component of the coupled
+adapter, not a production runner call, actual distributed collective, GPU
+test or full image-crossing material run. Production integration remains next.
+
 RealSpaceHSHistory capture now explicitly saves the old field projections
 $2E\cdot a_j\,lat0$ with the accepted HR/SR. transport_images implements
 R relabelling and the ket connection on owned copies of every spin HR and SR;
