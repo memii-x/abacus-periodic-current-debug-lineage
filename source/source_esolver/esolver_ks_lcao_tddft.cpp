@@ -1,9 +1,12 @@
 #include "esolver_ks_lcao_tddft.h"
 
 #include <cmath>
+#include <algorithm>
 #include <complex>
 #include <map>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 #include "source_base/constants.h"
 #include "source_lcao/module_rt/boundary_fix.h"
@@ -29,6 +32,8 @@
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/image_transport.h"
+#include "source_base/parallel_reduce.h"
 #include "source_lcao/module_rt/store_hs_matrix.h"
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
@@ -163,6 +168,158 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 }
 
 template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::transport_image_state(const UnitCell& ucell)
+{
+    if (!this->real_space_hs_history_.ready())
+    {
+        return; // Initial ground state has no preceding coefficient frame.
+    }
+    std::vector<ModuleBase::Vector3<int>> shifts(ucell.nat);
+    bool crossing = false;
+    for (int i = 0; i < ucell.nat; ++i)
+    {
+        shifts[i] = ucell.atoms[ucell.iat2it[i]].boundary_shift[ucell.iat2ia[i]];
+        crossing = crossing || shifts[i] != ModuleBase::Vector3<int>(0, 0, 0);
+    }
+    if (!crossing)
+    {
+        return;
+    }
+    module_rt::RealSpaceHSHistory<TR> prepared_history;
+    std::vector<std::vector<std::complex<double>>> prepared_c;
+    std::vector<std::vector<std::complex<double>>> prepared_last_c;
+    std::vector<std::vector<std::complex<double>>> prepared_dm;
+    ExxDensitySnapshot<std::complex<double>> prepared_exx;
+    int failed = 0;
+    std::string error;
+    const int current_k = this->psi ? this->psi->get_current_k() : 0;
+    const int last_k = this->psi_laststep ? this->psi_laststep->get_current_k() : 0;
+    try
+    {
+        if (this->inp_->device != "cpu" || ucell.cell_parameter_updated)
+        {
+            throw std::runtime_error("sHG image sewing currently requires CPU and an unchanged lattice");
+        }
+        // A file of stage samples does not resolve the saved endpoint phase.
+        this->td_field_manager_->A_right_ha();
+        const int nks = this->kv.get_nks();
+        if (!this->psi || !this->psi_laststep || this->psi->get_nk() != nks
+            || this->psi_laststep->get_nk() != nks || !ucell.iwt2iat
+            || this->real_space_hs_history_.electronic_step() != this->totstep
+            || current_density_frame_.electronic_step != this->totstep
+            || this->psi->get_nbasis() != this->pv.nrow
+            || this->psi_laststep->get_nbasis() != this->pv.nrow)
+        {
+            throw std::runtime_error("Missing compatible accepted sHG image state");
+        }
+        std::vector<int> row_atoms(this->pv.nrow);
+        std::vector<int> col_atoms(this->pv.ncol);
+        for (int i = 0; i < this->pv.nrow; ++i)
+        {
+            row_atoms[i] = ucell.iwt2iat[this->pv.local2global_row(i)];
+        }
+        for (int j = 0; j < this->pv.ncol; ++j)
+        {
+            col_atoms[j] = ucell.iwt2iat[this->pv.local2global_col(j)];
+        }
+        const auto phases_for = [&](const int ik, const ModuleBase::Vector3<double>& source_a)
+        {
+            const auto& k = this->kv.kvec_d[ik];
+            const ModuleBase::Vector3<double> q(
+                ModuleBase::TWO_PI * k.x + (source_a * ucell.a1) * ucell.lat0,
+                ModuleBase::TWO_PI * k.y + (source_a * ucell.a2) * ucell.lat0,
+                ModuleBase::TWO_PI * k.z + (source_a * ucell.a3) * ucell.lat0);
+            return module_rt::atom_image_phases(q, shifts);
+        };
+        prepared_dm = this->dmat.dm->get_dmk_vec();
+        if (prepared_dm.size() != static_cast<std::size_t>(nks))
+        {
+            throw std::runtime_error("Missing sHG live DMK blocks for image sewing");
+        }
+        prepared_c.resize(nks);
+        prepared_last_c.resize(nks);
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            const auto atoms = phases_for(ik, current_density_frame_.source_A_ha);
+            const auto rows = module_rt::local_image_phases(atoms, row_atoms);
+            const auto cols = module_rt::local_image_phases(atoms, col_atoms);
+            this->psi->fix_k(ik);
+            this->psi_laststep->fix_k(ik);
+            const auto copy_coefficients = [&](const psi::Psi<std::complex<double>>& source)
+            {
+                std::vector<std::complex<double>> copy;
+                const std::size_t size = static_cast<std::size_t>(source.get_nbasis()) * source.get_nbands();
+                if (size != 0)
+                {
+                    copy.assign(source.get_pointer(), source.get_pointer() + size);
+                }
+                return module_rt::transport_coefficient_block(copy, rows, source.get_nbands());
+            };
+            prepared_c[ik] = copy_coefficients(*this->psi);
+            prepared_last_c[ik] = copy_coefficients(*this->psi_laststep);
+            prepared_dm[ik] = module_rt::transport_conjugate_density_block(
+                prepared_dm[ik], rows, cols, module_rt::ImageBlockLayout::column_major);
+        }
+#ifdef __EXX
+        if (this->exx_info_.info_global.cal_exx)
+        {
+            if (this->exx_info_.info_ri.real_number || this->inp_->symmetry == "1" || !this->exx_nao.exc)
+            {
+                throw std::runtime_error("sHG image sewing requires complex EXX without symmetry reduction");
+            }
+            const auto& accepted = this->exx_nao.exc->accepted_rt_density();
+            if (!accepted.ready() || accepted.frame().electronic_step != this->totstep
+                || accepted.dmk().size() != static_cast<std::size_t>(nks))
+            {
+                throw std::runtime_error("Missing chronological accepted EXX image state");
+            }
+            auto transformed = accepted.dmk();
+            for (int ik = 0; ik < nks; ++ik)
+            {
+                const auto atoms = phases_for(ik, accepted.frame().source_A_ha);
+                transformed[ik] = module_rt::transport_conjugate_density_block(
+                    transformed[ik], module_rt::local_image_phases(atoms, row_atoms),
+                    module_rt::local_image_phases(atoms, col_atoms), module_rt::ImageBlockLayout::column_major);
+            }
+            prepared_exx.capture(transformed, accepted.frame());
+        }
+#endif
+        prepared_history = this->real_space_hs_history_.transported_images(shifts);
+    }
+    catch (const std::exception& exception)
+    {
+        failed = 1;
+        error = exception.what();
+    }
+    if (this->psi) { this->psi->fix_k(current_k); }
+    if (this->psi_laststep) { this->psi_laststep->fix_k(last_k); }
+    Parallel_Reduce::reduce_all(failed);
+    if (failed != 0)
+    {
+        throw std::runtime_error(error.empty() ? "sHG image sewing validation failed on another rank" : error);
+    }
+    // No allocation after collective validation: commit the coupled accepted state.
+    this->real_space_hs_history_ = std::move(prepared_history);
+    this->dmat.dm->get_dmk_vec().swap(prepared_dm);
+#ifdef __EXX
+    if (this->exx_info_.info_global.cal_exx)
+    {
+        this->exx_nao.exc->commit_rt_density(std::move(prepared_exx));
+    }
+#endif
+    for (int ik = 0; ik < this->kv.get_nks(); ++ik)
+    {
+        this->psi->fix_k(ik);
+        this->psi_laststep->fix_k(ik);
+        std::copy(prepared_c[ik].begin(), prepared_c[ik].end(), this->psi->get_pointer());
+        std::copy(prepared_last_c[ik].begin(), prepared_last_c[ik].end(), this->psi_laststep->get_pointer());
+    }
+    this->psi->fix_k(current_k);
+    this->psi_laststep->fix_k(last_k);
+    std::cout << "RT_IMAGE_SEWING accepted_step=" << this->totstep << " nks=" << this->kv.get_nks() << std::endl;
+}
+
+template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int istep)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
@@ -179,6 +336,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     {
         td_field_manager_->prepare_sample(first_electronic_step);
         elecstate::H_TDDFT_pw::set_field_state(*td_field_manager_);
+    }
+    if (this->inp_->td_stype == 2)
+    {
+        this->transport_image_state(ucell);
     }
     this->before_scf(ucell, istep); // From ESolver_KS_LCAO
     td_p->initialize_phase_hybrid(ucell, dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt)->getHR());
@@ -226,20 +387,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     // Reset laststep matrix and wfc, if any atom cross the boundary
     // Apply a phase correction to H, S, and psi to keep consistency when atoms cross periodic boundaries
     const size_t len_hs_ik = use_tensor && use_lapack ? PARAM.globalv.nlocal * PARAM.globalv.nlocal : this->pv.nloc;
-    if (this->inp_->td_stype == 2 && this->real_space_hs_history_.ready())
+    if (this->inp_->td_stype != 2)
     {
-        const ModuleBase::Vector3<int> zero(0, 0, 0);
-        for (int iat = 0; iat < ucell.nat; ++iat)
-        {
-            const int it = ucell.iat2it[iat];
-            const int ia = ucell.iat2ia[iat];
-            if (ucell.atoms[it].boundary_shift[ia] != zero)
-            {
-                throw std::runtime_error("sHG real-space history requires periodic-boundary sewing before propagation");
-            }
-        }
+        module_rt::reset_matrix_boundary(ucell, this->kv, &(this->pv), this->Hk_laststep,
+                                         this->Sk_laststep, this->psi_laststep, len_hs_ik);
     }
-    module_rt::reset_matrix_boundary(ucell, this->kv, &(this->pv), this->Hk_laststep, this->Sk_laststep, this->psi_laststep, len_hs_ik);
 
     for (int estep = 0; estep < estep_max; estep++)
     {

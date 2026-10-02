@@ -56,6 +56,8 @@ public:
     const NeighborSearch& neighbor_search() const;
     void set_lattice_vectors(const ModuleBase::Matrix3& latvec);
     void refresh_cart_from_frac();
+    // Start a new position-update image event; repeated syncs preserve it.
+    void wrap_owned_positions();
     void sync_backing_unitcell();
 
     std::vector<LocalAtom>& owned_atoms() { return owned_atoms_; }
@@ -107,6 +109,7 @@ private:
     std::vector<std::int64_t> type_atom_counts_;
     StruMeta stru_meta_;
     UnitCell* backing_unitcell_ = nullptr;
+    std::vector<int> position_image_shifts_;
 
     double cutoff_ = 0.0;
     double skin_ = 0.0;

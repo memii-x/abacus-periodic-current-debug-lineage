@@ -4,6 +4,41 @@ This candidate starts from upstream `ebc79913134f314888b44c78e27edcac4555b5b4`.
 It does not merge the legacy private branches or the experimental compensation
 worktree. Existing scientific commits and their run identities remain unchanged.
 
+## Current image-sewing integration status
+
+This section supersedes the historical no-production-caller/crossing-guard
+statements below. The sHG runner now prepares owned history, current/saved C,
+conjugate-first DMK and accepted EXX buffers before `before_scf`. It restores
+psi cursors after preparation, collectively rejects failures, then commits the
+prepared state. Each source uses its own accepted endpoint A; history keeps its
+own chronological E. CPU fixed-lattice analytic-field crossings are implemented;
+GPU, changed lattice, stage-only file A and EXX symmetry reduction fail closed.
+This does not certify physical moving-ion accuracy or restart restoration.
+
+The official MDCell path wrapped positions without populating UnitCell's legacy
+`boundary_shift`, so the initial crossing-working-001 runs never exercised sewing.
+`MDCell::wrap_owned_positions` now records exact signed integer translations
+indexed by global atom identity before wrapping. Repeated output synchronization
+retains the same event without accumulating it; the next position update clears
+it. CommunicationDomain's explicit communicator sum wrapper joins rank-local
+events without assuming MPI_COMM_WORLD. This is geometry metadata, not a hidden
+RT workflow switch. Existing MD displacement/velocity synchronization is retained.
+
+Local exploratory crossing-working-002 PBE np1 and HSE np2 both emit
+`RT_IMAGE_SEWING accepted_step=4 nks=1`, terminate with exit 0, and have nine
+converged SCFs and nine finite current records. The event occurs after nonzero A
+has accumulated (analytic y-field 0.016 V/angstrom). Input, binary and log identity
+receipts are in the project submission README; these binaries were not pushed or
+released. Basic full build and HSE full build pass; basic CTest image/history/
+endpoint/MD_verlet passes 4/4. The new MDCell test checks signed multi-cell wraps,
+exact boundary, repeated sync and clearing at the next update. Additional pure
+image invariance, multi-k material, unsupported-path failure and restart tests
+remain gates; finite current and exit 0 are only engineering acceptance.
+
+Header utility is needed for the explicit move commit; no INPUT behavior/default
+or metadata changes are introduced by this slice. MPI is used only inside the
+communication wrapper, not by new cell/solver orchestration.
+
 ## Integration slice 1: Berry output precision
 
 Ported from private commit `b1d30274342b788d7483f58a3689db5e9980951c`.

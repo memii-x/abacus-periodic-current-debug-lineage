@@ -123,6 +123,7 @@ AddTest(
   TARGET MODULE_MD_verlet
   LIBS parameter psi device
   SOURCES verlet_test.cpp
+  test_mdcell.cpp
   ../md_base.cpp
   ../verlet.cpp
   ${depend_files}

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 MDCell::MDCell() = default;
@@ -80,6 +81,7 @@ void MDCell::initialize_from_owned_atoms(const ModuleBase::Matrix3& latvec,
     type_masses_ = type_masses;
     type_atom_counts_ = type_atom_counts;
     backing_unitcell_ = nullptr;
+    position_image_shifts_.clear();
     cutoff_ = 0.0;
     skin_ = skin;
     neighbor_search_.reset();
@@ -136,12 +138,49 @@ void MDCell::set_lattice_vectors(const ModuleBase::Matrix3& latvec)
 
 void MDCell::refresh_cart_from_frac()
 {
+    wrap_owned_positions();
     for (std::size_t i = 0; i < owned_atoms_.size(); ++i)
     {
         owned_atoms_[i].frac.x = wrap_fractional_(owned_atoms_[i].frac.x);
         owned_atoms_[i].frac.y = wrap_fractional_(owned_atoms_[i].frac.y);
         owned_atoms_[i].frac.z = wrap_fractional_(owned_atoms_[i].frac.z);
         owned_atoms_[i].cart = owned_atoms_[i].frac * latvec_;
+    }
+    neighbor_layout_valid_ = false;
+}
+
+void MDCell::wrap_owned_positions()
+{
+    // Record exact integer translations, not nearest-image displacements.
+    // Global atom indexing keeps the event independent of later ownership changes.
+    position_image_shifts_.clear();
+    std::vector<int> offsets(type_atom_counts_.size() + 1, 0);
+    if (backing_unitcell_ != nullptr)
+    {
+        position_image_shifts_.assign(3 * nat_, 0);
+        for (std::size_t it = 0; it < type_atom_counts_.size(); ++it)
+        {
+            offsets[it + 1] = offsets[it] + type_atom_counts_[it];
+        }
+    }
+    for (LocalAtom& atom : owned_atoms_)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const double image = -std::floor(atom.frac[axis]);
+            if (!std::isfinite(image) || image < std::numeric_limits<int>::min()
+                || image > std::numeric_limits<int>::max())
+            {
+                throw std::runtime_error("MDCell position image is nonfinite or out of range.");
+            }
+            if (backing_unitcell_ != nullptr)
+            {
+                const int iat = offsets.at(atom.type) + atom.type_index;
+                position_image_shifts_.at(3 * iat + axis) = static_cast<int>(image);
+            }
+            atom.frac[axis] += image;
+        }
+        atom.cart = atom.frac * latvec_;
     }
     neighbor_layout_valid_ = false;
 }
@@ -154,6 +193,29 @@ void MDCell::sync_backing_unitcell()
     }
 
     sync_backing_unitcell_geometry_();
+
+    std::vector<int> images = position_image_shifts_;
+    if (images.empty())
+    {
+        images.assign(3 * nat_, 0);
+    }
+    ModuleBase::CommunicationDomain domain;
+#ifdef __MPI
+    domain.initialize(comm_);
+#endif
+    const int image_count = static_cast<int>(images.size());
+    domain.sum(images.data(), image_count);
+    int image_iat = 0;
+    for (int it = 0; it < backing_unitcell_->ntype; ++it)
+    {
+        backing_unitcell_->atoms[it].boundary_shift.resize(backing_unitcell_->atoms[it].na);
+        for (int ia = 0; ia < backing_unitcell_->atoms[it].na; ++ia, ++image_iat)
+        {
+            backing_unitcell_->atoms[it].boundary_shift[ia].set(images[3 * image_iat],
+                                                               images[3 * image_iat + 1],
+                                                               images[3 * image_iat + 2]);
+        }
+    }
 
 #ifdef __MPI
     if (size_ > 1)

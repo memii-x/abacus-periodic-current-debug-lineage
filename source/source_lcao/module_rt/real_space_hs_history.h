@@ -62,6 +62,11 @@ class RealSpaceHSHistory
     // Build every spin and overlap replacement before committing any change.
     void transport_images(const std::vector<ModuleBase::Vector3<int>>& shifts)
     {
+        *this = transported_images(shifts);
+    }
+
+    RealSpaceHSHistory transported_images(const std::vector<ModuleBase::Vector3<int>>& shifts) const
+    {
         if (!ready() || shifts.empty()
             || shifts.size() >= static_cast<std::size_t>(std::numeric_limits<int>::max()))
         {
@@ -76,8 +81,12 @@ class RealSpaceHSHistory
             copies.push_back(std::move(copy));
         }
         auto overlap = relabel_values(*sr_, shifts);
-        hr_.swap(copies);
-        sr_.swap(overlap);
+        RealSpaceHSHistory result;
+        result.hr_.swap(copies);
+        result.sr_.swap(overlap);
+        result.step_ = step_;
+        result.lattice_field_ry_ = lattice_field_ry_;
+        return result;
     }
 
     // Build coverage from the owned chronological topology, not the current

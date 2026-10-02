@@ -11,6 +11,7 @@
 #include "source_hamilt/hamilt.h"
 #include "source_hamilt/module_xc/exx_info_global.h"
 #include <memory>
+#include <utility>
 
 class LCAO_Matrix;
 class Charge_Mixing;
@@ -151,6 +152,11 @@ public:
         this->accepted_rt_density_.capture(dmk, frame);
     }
     const ExxDensitySnapshot<T>& accepted_rt_density() const { return accepted_rt_density_; }
+    // The caller prepares and validates the complete image transaction first.
+    void commit_rt_density(ExxDensitySnapshot<T>&& prepared) noexcept
+    {
+        accepted_rt_density_ = std::move(prepared);
+    }
 
     /// @brief  the step of the outer loop.
     /// nullptr: no dependence on the number of two_level_step, contributeHk will do enerything normally.

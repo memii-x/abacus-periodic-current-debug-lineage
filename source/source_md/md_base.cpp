@@ -109,11 +109,8 @@ void MD_base::update_pos()
         }
         pos = pos * mdcell.GT();
         atom.frac += pos;
-        atom.frac.x -= std::floor(atom.frac.x);
-        atom.frac.y -= std::floor(atom.frac.y);
-        atom.frac.z -= std::floor(atom.frac.z);
-        atom.cart = atom.frac * mdcell.latvec();
     }
+    mdcell.wrap_owned_positions();
 
     return;
 }

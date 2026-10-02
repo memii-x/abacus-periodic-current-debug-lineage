@@ -19,6 +19,7 @@ public:
     int size() const;
     int max(int value) const;
     double max(double value) const;
+    void sum(int* values, int count) const;
 
 private:
 #ifdef __MPI

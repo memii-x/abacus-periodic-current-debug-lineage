@@ -66,4 +66,16 @@ CommunicationDomain world_comm_domain()
 #endif
     return comm_domain;
 }
+void CommunicationDomain::sum(int* values, int count) const
+{
+#ifdef __MPI
+    if (communicator_ != MPI_COMM_NULL && count > 0)
+    {
+        MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_INT, MPI_SUM, communicator_);
+    }
+#else
+    static_cast<void>(values);
+    static_cast<void>(count);
+#endif
+}
 } // namespace ModuleBase
