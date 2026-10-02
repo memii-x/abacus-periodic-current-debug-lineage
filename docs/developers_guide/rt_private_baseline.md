@@ -64,6 +64,25 @@ template needs the complete data definitions. The base solver and I/O entry
 headers only forward-declare the frame. No new `.hpp` is introduced; the existing
 EXX implementation header is updated because that is the upstream template path.
 
+### Local fixed-Si2 call-path smokes
+
+At clean source d034512f16bef226b810064ca93c6498422a9784, local CPU sHG CN3
+Si2/Gamma/nspin1 tests completed ground state and four electronic steps (dt
+0.01 fs). PBE np1 and HSE np1 both passed input checking and reported five
+accepted SCFs, nonzero propagation A and finite current outputs. HSE np2 with
+LAPACK correctly rejected distributed 26x13 blocks before ground-state solving;
+the fresh retry changing only ks_solver to scalapack_gvx completed all five SCFs
+and emitted ABACUS_RUN_EXIT=0. No remote/scheduler run or formal binary used.
+
+Inputs/output identities are recorded in workspace
+submissions/official-rt-baseline-local-smoke-20261002/README.md; canonical outputs
+reside under data/official-rt-baseline-local-smoke-20261002/. Resource hashes match
+tests/PP_ORB. The upstream field parser lacks private erf/occupation/compensation
+parameters, so this test uses its supported constant Heaviside segment, not erf
+accuracy validation. These runtime smokes exercise EXX common mixing and the
+CPU common-phase history reader, not tensor/GPU, crossings, occupied-only or
+endpoint metric/scientific accuracy. The full objective remains incomplete.
+
 ### Gather lifetime fix and real single-process BLACS regression
 
 The analogous gatherPsi arrays/descriptors now use array deleters as well as
