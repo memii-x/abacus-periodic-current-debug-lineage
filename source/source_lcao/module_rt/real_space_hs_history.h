@@ -8,8 +8,10 @@
 #include <cmath>
 #include <complex>
 #include <map>
+#include <limits>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace module_rt
@@ -22,11 +24,19 @@ class RealSpaceHSHistory
   public:
     void capture(const std::vector<hamilt::HContainer<TR>*>& hr,
                  const hamilt::HContainer<TR>& sr,
-                 const int electronic_step)
+                 const int electronic_step,
+                 const ModuleBase::Vector3<double>& lattice_field_ry)
     {
         if (hr.empty() || electronic_step < 0 || electronic_step < step_)
         {
             throw std::invalid_argument("Invalid chronological real-space H/S snapshot");
+        }
+        for (int j = 0; j < 3; ++j)
+        {
+            if (!std::isfinite(lattice_field_ry[j]))
+            {
+                throw std::invalid_argument("Nonfinite chronological H/S field");
+            }
         }
         std::vector<std::unique_ptr<hamilt::HContainer<TR>>> copies;
         for (const auto* spin_hr : hr)
@@ -41,11 +51,34 @@ class RealSpaceHSHistory
         hr_.swap(copies);
         sr_.swap(overlap);
         step_ = electronic_step;
+        lattice_field_ry_ = lattice_field_ry;
     }
 
     bool ready() const { return sr_ != nullptr; }
     int electronic_step() const { return step_; }
     std::size_t spin_count() const { return hr_.size(); }
+
+    // b_i is the change of atom representative tau_new=tau_old+b_i.
+    // Build every spin and overlap replacement before committing any change.
+    void transport_images(const std::vector<ModuleBase::Vector3<int>>& shifts)
+    {
+        if (!ready() || shifts.empty()
+            || shifts.size() >= static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        {
+            throw std::invalid_argument("Invalid H/S image transport request");
+        }
+        std::vector<std::unique_ptr<hamilt::HContainer<TR>>> copies;
+        for (const auto& matrix : hr_)
+        {
+            auto copy = relabel_values(*matrix, shifts);
+            // H_new(R_new)=H_old(R_old)+S_old(R_old)*2E_old.B_j.
+            append_relabelled(*sr_, shifts, true, *copy);
+            copies.push_back(std::move(copy));
+        }
+        auto overlap = relabel_values(*sr_, shifts);
+        hr_.swap(copies);
+        sr_.swap(overlap);
+    }
 
     // Build coverage from the owned chronological topology, not the current
     // Hamiltonian's neighbour list. lattice_phase[j] is A dot a_j * lat0.
@@ -111,6 +144,87 @@ class RealSpaceHSHistory
     }
 
   private:
+    static int shifted_component(const int r, const int bi, const int bj)
+    {
+        const long long result = static_cast<long long>(r) + bi - bj;
+        if (result < std::numeric_limits<int>::min() || result > std::numeric_limits<int>::max())
+        {
+            throw std::invalid_argument("H/S image transport R index overflow");
+        }
+        return static_cast<int>(result);
+    }
+
+    void append_relabelled(const hamilt::HContainer<TR>& source,
+                           const std::vector<ModuleBase::Vector3<int>>& shifts,
+                           const bool connection,
+                           hamilt::HContainer<TR>& target) const
+    {
+        if (source.get_paraV() != target.get_paraV())
+        {
+            throw std::invalid_argument("Mismatched H/S image transport basis descriptor");
+        }
+        for (int iap = 0; iap < source.size_atom_pairs(); ++iap)
+        {
+            const auto& pair = source.get_atom_pair(iap);
+            const int i = pair.get_atom_i();
+            const int j = pair.get_atom_j();
+            if (i < 0 || j < 0 || static_cast<std::size_t>(i) >= shifts.size()
+                || static_cast<std::size_t>(j) >= shifts.size())
+            {
+                throw std::invalid_argument("Missing atom image in H/S transport");
+            }
+            const auto* existing = target.find_pair(i, j);
+            if (existing != nullptr && (existing->get_begin_row() != pair.get_begin_row()
+                || existing->get_begin_col() != pair.get_begin_col()
+                || existing->get_row_size() != pair.get_row_size()
+                || existing->get_col_size() != pair.get_col_size()))
+            {
+                throw std::invalid_argument("Mismatched H/S image transport layout");
+            }
+            const double factor = connection ? lattice_field_ry_.x * shifts[j].x
+                + lattice_field_ry_.y * shifts[j].y + lattice_field_ry_.z * shifts[j].z : 1.0;
+            if (!std::isfinite(factor))
+            {
+                throw std::invalid_argument("Nonfinite H/S image connection");
+            }
+            std::vector<int> row_begin(shifts.size() + 1, 0);
+            std::vector<int> col_begin(shifts.size() + 1, 0);
+            row_begin[i] = pair.get_begin_row();
+            row_begin[i + 1] = row_begin[i] + pair.get_row_size();
+            col_begin[j] = pair.get_begin_col();
+            col_begin[j + 1] = col_begin[j] + pair.get_col_size();
+            for (int ir = 0; ir < pair.get_R_size(); ++ir)
+            {
+                const auto r = pair.get_R_index(ir);
+                const ModuleBase::Vector3<int> rn(
+                    shifted_component(r.x, shifts[i].x, shifts[j].x),
+                    shifted_component(r.y, shifts[i].y, shifts[j].y),
+                    shifted_component(r.z, shifts[i].z, shifts[j].z));
+                hamilt::AtomPair<TR> replacement(i, j, rn.x, rn.y, rn.z,
+                    row_begin.data(), col_begin.data(), static_cast<int>(shifts.size()));
+                replacement.set_paraV(source.get_paraV());
+                replacement.allocate(nullptr, true);
+                auto* output = replacement.get_HR_values(0).get_pointer();
+                const auto* input = pair.get_HR_values(ir).get_pointer();
+                for (int v = 0; v < pair.get_size(); ++v)
+                {
+                    output[v] = input[v] * factor;
+                }
+                target.insert_pair(replacement);
+            }
+        }
+    }
+
+    std::unique_ptr<hamilt::HContainer<TR>> relabel_values(
+        const hamilt::HContainer<TR>& source,
+        const std::vector<ModuleBase::Vector3<int>>& shifts) const
+    {
+        std::unique_ptr<hamilt::HContainer<TR>> copy(new hamilt::HContainer<TR>(static_cast<int>(shifts.size())));
+        copy->set_paraV(source.get_paraV());
+        append_relabelled(source, shifts, false, *copy);
+        return copy;
+    }
+
     static void validate_buffer(const hamilt::HContainer<TR>& matrix,
                                 const int leading_dimension,
                                 const int layout,
@@ -168,6 +282,7 @@ class RealSpaceHSHistory
     std::vector<std::unique_ptr<hamilt::HContainer<TR>>> hr_;
     std::unique_ptr<hamilt::HContainer<TR>> sr_;
     int step_ = -1;
+    ModuleBase::Vector3<double> lattice_field_ry_;
 };
 } // namespace module_rt
 

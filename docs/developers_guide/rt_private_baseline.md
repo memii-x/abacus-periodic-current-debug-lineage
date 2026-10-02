@@ -345,7 +345,29 @@ nonzero-field material acceptance remain additional gates.
 
 ### Solver arrival/endpoint wiring (supersedes the provider-pending slice)
 
-#### Atom-image transport contract (oracle only; production crossing guarded)
+#### Atom-image transport contract (history adapter; production crossing guarded)
+
+RealSpaceHSHistory capture now explicitly saves the old field projections
+$2E\cdot a_j\,lat0$ with the accepted HR/SR. transport_images implements
+R relabelling and the ket connection on owned copies of every spin HR and SR;
+the whole replacement commits only after every matrix has been constructed.
+It keeps chronology and source buffers unchanged, preserves local atom-block
+offsets/descriptors and rejects missing images, incompatible H/S blocks,
+nonfinite field/connection and R-index overflow. The connection draws from
+saved E only; no later field getter is consulted. Standard limits/utility
+headers are required by inline checked integer arithmetic and unique_ptr moves.
+
+The previously independent translation oracle now compares the real adapter
+against its separately constructed target in both dense layouts, with two
+distinct spin values, reverse-image round trip, unchanged borrowed source and
+failure-without-writeback checks. A fifth history GTest covers zero row, zero
+column and fully empty local blocks. Both full executables and the related
+field/endpoint/history CTests pass3/3 each. The first overflow test mistakenly
+used an in-range INT_MAX shift; it failed as expected from that incorrect
+assertion and was corrected to an actual overflow before fresh successful
+reruns. No threshold was relaxed. This API is not yet called by the production
+crossing path. Saved/current coefficients, accepted EXX and mixer state must
+be transported together before the runner's crossing guard can be removed.
 
 The source convention in periodic_boundary_adjustment is
 $\tau_i^{new}=\tau_i^{old}+b_i$, where $b_i$ is an integer lattice image.

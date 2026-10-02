@@ -596,7 +596,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         const auto spin_hr = hamilt_lcao->getHR_vector();
         const auto& sr = *hamilt_lcao->getSR();
-        this->real_space_hs_history_.capture(spin_hr, sr, istep);
+        const auto& e = this->td_field_manager_->efield_ha();
+        const ModuleBase::Vector3<double> lattice_field_ry(
+            2.0 * (e * ucell.a1) * ucell.lat0,
+            2.0 * (e * ucell.a2) * ucell.lat0,
+            2.0 * (e * ucell.a3) * ucell.lat0);
+        this->real_space_hs_history_.capture(spin_hr, sr, istep, lattice_field_ry);
     }
 
     // Calculate energy-density matrix for RT-TDDFT

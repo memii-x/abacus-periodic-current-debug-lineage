@@ -40,7 +40,7 @@ TEST(RealSpaceHSHistory, PhaseCoverageUsesOwnedSpinAndOverlapTopology)
     module_rt::RealSpaceHSHistory<Complex> history;
     const ModuleBase::Vector3<double> lattice_phase(0.13, -0.21, 0.07);
     EXPECT_THROW(history.phase_map(lattice_phase), std::invalid_argument);
-    history.capture({&up, &down}, overlap, 6);
+    history.capture({&up, &down}, overlap, 6, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
     // Current operators can discard all those neighbours. The accepted
     // snapshot must still supply its own complete phase coverage.
     up = make_matrix(Complex(9.0, 0.0));
@@ -72,7 +72,7 @@ TEST(RealSpaceHSHistory, OwnsBothSpinBuffersAndRefoldsWithRequestedPhase)
     auto down = make_matrix(Complex(3.0, -0.2));
     auto overlap = make_matrix(Complex(1.0, 0.0));
     module_rt::RealSpaceHSHistory<Complex> history;
-    history.capture({&up, &down}, overlap, 4);
+    history.capture({&up, &down}, overlap, 4, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
     EXPECT_EQ(history.spin_count(), 2u);
     up.set_zero();
     down.set_zero();
@@ -97,9 +97,12 @@ TEST(RealSpaceHSHistory, InvalidCaptureAndMissingPhaseLeaveAcceptedStateUntouche
     auto h_source = make_matrix(Complex(2.0, 0.0));
     auto s_source = make_matrix(Complex(1.0, 0.0));
     module_rt::RealSpaceHSHistory<Complex> history;
-    history.capture({&h_source}, s_source, 2);
-    EXPECT_THROW(history.capture({&h_source}, s_source, 1), std::invalid_argument);
-    EXPECT_THROW(history.capture({&h_source, nullptr}, s_source, 3), std::invalid_argument);
+    const ModuleBase::Vector3<double> no_field(0.0, 0.0, 0.0);
+    history.capture({&h_source}, s_source, 2, no_field);
+    EXPECT_THROW(history.capture({&h_source}, s_source, 1, no_field), std::invalid_argument);
+    EXPECT_THROW(history.capture({&h_source, nullptr}, s_source, 3, no_field), std::invalid_argument);
+    EXPECT_THROW(history.capture({&h_source}, s_source, 3,
+        ModuleBase::Vector3<double>(std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0)), std::invalid_argument);
     EXPECT_EQ(history.electronic_step(), 2);
     const ModuleBase::Vector3<double> zero(0.0, 0.0, 0.0);
     const std::map<ModuleBase::Vector3<int>, Complex> missing;
@@ -158,6 +161,7 @@ TEST(RealSpaceHSHistory, ImageRelabelRequiresHybridPhaseAndKetConnection)
         return matrix;
     };
     auto h_before = make_pair_matrix(h_old, r);
+    auto h_down = make_pair_matrix(h_old * 1.4, r);
     auto s_before = make_pair_matrix(overlap, r);
     auto h_after = make_pair_matrix(h_new, r_new);
     auto s_after = make_pair_matrix(overlap, r_new);
@@ -169,6 +173,17 @@ TEST(RealSpaceHSHistory, ImageRelabelRequiresHybridPhaseAndKetConnection)
         {r, std::exp(Complex(0.0, projection(a, r)))}};
     const std::map<ModuleBase::Vector3<int>, Complex> new_phase = {
         {r_new, std::exp(Complex(0.0, projection(a, r_new)))}};
+    module_rt::RealSpaceHSHistory<Complex> transported;
+    transported.capture({&h_before, &h_down}, s_before, 9, e_ha * 2.0);
+    transported.transport_images({bi, bj});
+    EXPECT_EQ(transported.electronic_step(), 9);
+    EXPECT_EQ(transported.spin_count(), 2u);
+    EXPECT_EQ(transported.phase_map(a).count(r_new), 1u);
+    EXPECT_EQ(transported.phase_map(a).count(r), 0u);
+    EXPECT_THROW(transported.transport_images({bi}), std::invalid_argument);
+    EXPECT_THROW(transported.transport_images({ModuleBase::Vector3<int>(std::numeric_limits<int>::max(), 0, 0),
+                                               ModuleBase::Vector3<int>(-1, 0, 0)}), std::invalid_argument);
+    EXPECT_EQ(transported.phase_map(a).count(r_new), 1u);
     for (int layout : {0, 1})
     {
         std::vector<Complex> ho(4, 0.0);
@@ -183,11 +198,33 @@ TEST(RealSpaceHSHistory, ImageRelabelRequiresHybridPhaseAndKetConnection)
         EXPECT_NEAR(std::abs(sn[index] - transform * so[index]), 0.0, 1e-14);
         const Complex expected = transform * ho[index] + 2.0 * projection(e_ha, bj) * sn[index];
         EXPECT_NEAR(std::abs(hn[index] - expected), 0.0, 1e-14);
+        for (std::size_t spin : {0u, 1u})
+        {
+            std::vector<Complex> transported_h(4);
+            std::vector<Complex> transported_s(4);
+            transported.fold(spin, k, a, transported.phase_map(a), 2, layout, transported_h, transported_s);
+            for (int v = 0; v < 4; ++v)
+            {
+                const Complex spin_h = spin == 0 ? hn[v] : hn[v] + 0.4 * transform * ho[v];
+                EXPECT_NEAR(std::abs(transported_h[v] - spin_h), 0.0, 1e-14);
+                EXPECT_NEAR(std::abs(transported_s[v] - sn[v]), 0.0, 1e-14);
+            }
+        }
         // A k-only phase and dropping the connection are independently wrong.
         const Complex k_only = std::exp(Complex(0.0, projection(k * ModuleBase::TWO_PI, bi - bj)));
         EXPECT_GT(std::abs(sn[index] - k_only * so[index]), 1e-3);
         EXPECT_GT(std::abs(hn[index] - transform * ho[index]), 1e-3);
     }
+    transported.transport_images({ModuleBase::Vector3<int>(-bi.x, -bi.y, -bi.z),
+                                  ModuleBase::Vector3<int>(-bj.x, -bj.y, -bj.z)});
+    std::vector<Complex> roundtrip_h(4);
+    std::vector<Complex> roundtrip_s(4);
+    transported.fold(0, k, a, transported.phase_map(a), 2, 0, roundtrip_h, roundtrip_s);
+    const Complex old_fold = std::exp(Complex(0.0, projection(q, r)));
+    EXPECT_NEAR(std::abs(roundtrip_h[1] - h_old * old_fold), 0.0, 1e-14);
+    EXPECT_NEAR(std::abs(roundtrip_s[1] - overlap * old_fold), 0.0, 1e-14);
+    EXPECT_EQ(h_before.get_atom_pair(0).get_HR_values(0).get_pointer()[0], h_old);
+    EXPECT_EQ(s_before.get_atom_pair(0).get_HR_values(0).get_pointer()[0], overlap);
 
     // Check the moving-frame derivative sign independently of folding.
     // q_dot=-E_ha, C_new=U*C_old, H_Ry_new=U*H_Ry_old*U^dagger+2*S_new*E.b.
@@ -198,4 +235,27 @@ TEST(RealSpaceHSHistory, ImageRelabelRequiresHybridPhaseAndKetConnection)
     };
     const Complex derivative = (coefficient_phase(epsilon) - coefficient_phase(-epsilon)) / (2.0 * epsilon);
     EXPECT_NEAR(std::abs(Complex(0.0, 1.0) * derivative / uj - projection(e_ha, bj)), 0.0, 1e-10);
+}
+
+TEST(RealSpaceHSHistory, ImageTransportPreservesEmptyLocalBlocks)
+{
+    for (const auto& shape : {std::make_pair(0, 1), std::make_pair(1, 0), std::make_pair(0, 0)})
+    {
+        const int row_begin[] = {0, shape.first};
+        const int col_begin[] = {0, shape.second};
+        hamilt::HContainer<Complex> h(1);
+        hamilt::AtomPair<Complex> pair(0, 0, 1, 0, 0, row_begin, col_begin, 1);
+        h.insert_pair(pair);
+        h.allocate(nullptr, true);
+        module_rt::RealSpaceHSHistory<Complex> history;
+        history.capture({&h}, h, 1, ModuleBase::Vector3<double>(0.12, 0.0, 0.0));
+        history.transport_images({ModuleBase::Vector3<int>(1, 0, 0)});
+        const ModuleBase::Vector3<double> zero(0.0, 0.0, 0.0);
+        std::vector<Complex> folded_h;
+        std::vector<Complex> folded_s;
+        EXPECT_NO_THROW(history.fold(0, zero, zero, history.phase_map(zero), 1, 0, folded_h, folded_s));
+        EXPECT_TRUE(folded_h.empty());
+        EXPECT_TRUE(folded_s.empty());
+        EXPECT_EQ(history.electronic_step(), 1);
+    }
 }
