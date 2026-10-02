@@ -44,7 +44,12 @@ int main(int argc, char** argv)
     testing::InitGoogleTest(&argc, argv);
     result = RUN_ALL_TESTS();
 
-    Cblacs_gridexit(ictxt);
+    // Multi-rank tests may create their own grid. The shared 1x1 fixture
+    // excludes other ranks, for which BLACS returns an invalid context.
+    if (ictxt >= 0)
+    {
+        Cblacs_gridexit(ictxt);
+    }
 
     // MPI_Finalize();
     return result;

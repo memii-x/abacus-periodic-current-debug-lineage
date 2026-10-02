@@ -4,6 +4,7 @@ if(ENABLE_LCAO)
         evolve_psi.cpp
         store_hs_matrix.cpp
         occupied_lowdin.cpp
+        occupied_lowdin_parallel.cpp
         band_energy.cpp
         middle_hamilt.cpp
         norm_psi.cpp

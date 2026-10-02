@@ -16,6 +16,14 @@ AddTest(
 )
 
 AddTest(
+  TARGET MODULE_LCAO_occupied_lowdin_parallel_test
+  LIBS parameter psi base device tddft_test_lib
+  SOURCES test_occupied_lowdin_parallel.cpp ../occupied_lowdin_parallel.cpp ../occupied_lowdin.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_store_hs_matrix_test
   LIBS parameter psi base device tddft_test_lib
   SOURCES test_store_hs_matrix.cpp ../store_hs_matrix.cpp

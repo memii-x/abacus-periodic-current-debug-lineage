@@ -98,6 +98,45 @@ Header rationale: public inputs are vectors of complex numbers and indices only;
 LAPACK, validation and matrix operations stay in the cpp. No solver/parameter or
 MPI dependencies are introduced.
 
+### Distributed selected-column adapter (not yet a production switch)
+
+occupied_lowdin_parallel uses the existing BLACS/ScaLAPACK interfaces to pack
+only selected columns, form their Gram matrix, gather that small matrix on grid
+coordinate (0,0), distribute its inverse square root, and transform/scatter the
+selected columns. Full S and full C are never gathered. The dense kernel is
+reused with an identity coefficient matrix to construct the inverse square root.
+Selection and descriptor metadata must be consistent across participating ranks.
+Failure status is broadcast on the BLACS grid before coefficient writeback;
+world rank zero is not assumed to be its root. Ranks with no local elements
+retain sentinel storage. Parallel_2D::set's return value flags zero local size,
+not a descriptor failure; the adapter must not reject such ranks.
+
+Two GTests compare local results against the dense kernel on reversed row and
+column grids, including non-prefix selection, bitwise-unchanged unselected
+columns, empty selection, duplicate rejection and collective metric failure.
+Non-HSE four-process and HSE two-process runs pass; reversing the map places the
+BLACS root on the last world rank. Single-process CTests pass in both configs.
+The shared historical fixture's gridexit is now conditional on a valid context:
+its 1x1 grid excludes other ranks, which previously aborted after assertions.
+The first four-process attempt also exposed the misread set() return flag; it
+was stopped and corrected before the successful rerun. Neither failed attempt
+is counted as acceptance.
+
+Reproduce the multi-rank checks with OMP_NUM_THREADS=1 and
+`mpirun --mca orte_allowed_exit_without_sync 1 -np 4
+<basic-build>/source/source_lcao/module_rt/test/MODULE_LCAO_occupied_lowdin_parallel_test`.
+The MCA option accommodates the existing harness's commented MPI_Finalize;
+no production MPI lifecycle or new direct MPI calls are introduced. This is a
+test-harness limitation, not a license to bypass runtime exit errors.
+
+Both complete executables rebuild, but this adapter has no propagation caller
+or GPU runtime acceptance yet. No INPUT behavior or default changes here.
+Exploratory executable SHA-256: HSE
+`634bd1ea5a5e7985f6ac2b7c59fae7e59473ad245b6a99094ca08ba4e78f48f1`;
+basic `49d41d47890305175c68d62968e7ee513732a3f2c5df1c56b57395e9b324134f`.
+Header rationale: complex/vector declare explicit inputs; Parallel_Orbitals is
+forward-declared. BLACS, layouts, gather helpers and validation remain in cpp.
+
 ### Local fixed-Si2 call-path smokes
 
 At clean source d034512f16bef226b810064ca93c6498422a9784, local CPU sHG CN3
