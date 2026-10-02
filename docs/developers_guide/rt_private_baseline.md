@@ -64,6 +64,40 @@ template needs the complete data definitions. The base solver and I/O entry
 headers only forward-declare the frame. No new `.hpp` is introduced; the existing
 EXX implementation header is updated because that is the upstream template path.
 
+### Selected-column Lowdin kernel (not yet a production switch)
+
+The new occupied_lowdin dense kernel ports the positive Hermitian inverse-square
+root algorithm used in the legacy occupied-subspace implementation (5a96e82e),
+with explicit S, coefficients, selected column indices and safety floor. It
+computes C_occ <- C_occ (C_occ^dagger S C_occ)^(-1/2), supports non-prefix column
+sets and commits corrected coefficients only after successful validation and
+diagonalization. Unselected columns remain bitwise unchanged. Singular/nonfinite
+metrics or duplicate/out-of-range selections throw without modifying coefficients.
+
+Two GTests verify a complex nonorthogonal metric with multiple selected states,
+non-prefix selection, unchanged empty-band columns, empty selection and invalid
+metrics. Non-HSE focused CTest passes1/1; HSE kernel/storage/history/phase CTests
+pass4/4, and both complete executables rebuild. This kernel is not yet called by
+propagation; no INPUT switch/default or smearing/occupation semantics change.
+It is a reusable numerical unit, not occupied-only runtime acceptance. The
+previous Si2 smoke used the previous binary hashes, not these new builds.
+The new exploratory HSE executable SHA-256 is
+`41e2bba65916242c2127800c55cd44c7e242a6eb027269096c84e5b7c514ca54`;
+the basic executable SHA-256 is
+`37fa38c424668adf5089fd05d544744b58e41e036aee9cd849183e91f295f2e5`.
+
+Next route explicit fixed per-k occupied index sets through the solver/propagator,
+implement the distributed/GPU adapter without silently falling back to diagonal
+normalization when enabled, and register a default-off INPUT with generated docs.
+No weighted occupation threshold is introduced: truncating tiny smearing weights
+remains deferred, and freezing a set must not silently alter density weights.
+Normalization must also use the verified endpoint metric, not merely the
+propagation-averaged metric. These integration requirements remain open.
+
+Header rationale: public inputs are vectors of complex numbers and indices only;
+LAPACK, validation and matrix operations stay in the cpp. No solver/parameter or
+MPI dependencies are introduced.
+
 ### Local fixed-Si2 call-path smokes
 
 At clean source d034512f16bef226b810064ca93c6498422a9784, local CPU sHG CN3

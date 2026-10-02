@@ -10,6 +10,12 @@ target_link_libraries(tddft_test_lib PRIVATE Threads::Threads GTest::gtest_main 
 #target_include_directories(tddft_test_lib PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${GTEST_INCLUDE_DIRS}>)
 
 AddTest(
+  TARGET MODULE_LCAO_occupied_lowdin_test
+  LIBS parameter base device
+  SOURCES test_occupied_lowdin.cpp ../occupied_lowdin.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_store_hs_matrix_test
   LIBS parameter psi base device tddft_test_lib
   SOURCES test_store_hs_matrix.cpp ../store_hs_matrix.cpp
