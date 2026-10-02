@@ -219,6 +219,66 @@ HSE `a439a28530557c323db086a6104cb7897668a55cc13410807c4db012c117c29c`.
 The regenerated INPUT documents and CLI help describe selected-only propagation;
 only td_orthonormalize description changed. Older run hashes above are unchanged.
 
+At clean f466f498a8593eb8cb96faa1336820289af6cbe5 the same four Si2 on/off
+inputs were rerun in fresh canonical data directories. Each returned exit zero,
+five accepted SCFs and five finite current records. Enabled cases report20
+CPU compact RHS4/total6 calls; disabled cases report none. Each current file
+matches its corresponding 71f hash exactly for this short engineering trajectory.
+The source-entry tests, not the markers alone, establish excluded-column
+preservation. Full run/binary/input/output identities are in project
+submissions/official-rt-baseline-local-smoke-20261002/README.md, section f466f498.
+No scheduler/remote job or scientific accuracy acceptance is implied.
+
+### Endpoint migration contract: inspected, not yet wired
+
+The existing local stable snapshot is d862dd86693234f7e3bbf51e2961cbaa44702fb3;
+its endpoint H/S repair source commit is
+da4918481ee7ad1589ebe644eae74318974eff5c. That repair folds current bare HR/SR
+at the arriving endpoint phase before CPU normalization and band-energy
+evaluation. Its EndFoldArgs carries only double HR and is passed only by the
+CPU caller; it is not a complete portable endpoint implementation.
+
+Current candidate evidence: TDFieldManager integrates an interval and supplies
+its endpoint-average A_prop (or a file-provided stage sample). Overlap folds
+SR at A_prop; weight_dm_rho and current_density_frame_ also use A_prop.
+TD_pot_hybrid adds the E-dependent connection contribution to HR. Therefore
+current HR must not be casually renamed a physical GKS Hamiltonian, and current
+S must not be casually renamed endpoint S. A sample-only A file does not define
+the missing endpoint values. Also runner calls prepare_interval(totstep,totstep)
+including the ground-state slot: the relation between field interval, propagated
+coefficient index and output time must be verified before changing source tags.
+
+Migration requirements already within the approved baseline scope:
+
+1. Keep propagation H/S at the common propagation phase; supply a separate
+   explicit endpoint matrix pair to post-propagation normalization/energy.
+   Fold from current HR/SR without changing the propagation operator's buffers.
+   Support real and complex HR, per-spin storage and local/global layouts.
+2. CPU and tensor consume the same declared endpoint pair, including recursive
+   occupied-RHS calls. Avoid the old double-only dynamic cast and default pointer
+   argument. Invalid/missing endpoint metadata must not silently use stage S.
+3. Build DMR and accepted EXX source-density history using the phase belonging
+   to accepted coefficients, not merely the phase used to assemble propagation
+   H/S. Keep source and destination phase maps independently owned.
+4. Verify the moving-basis generator convention first. Midpoint evaluation of
+   its ODE can already return endpoint coefficients; do not add a separate
+   coefficient remap simply because the generator was evaluated at a midpoint.
+   If an actual additional representation change is required, specify its map
+   and density/metric covariance before inserting it. Lowdin normalization alone
+   does not prove representation equivalence.
+5. Resolve field/sample time labels and file-A/restart semantics explicitly;
+   test distinct stage/end metrics and nonzero Hamiltonians, both normalizers,
+   occupied packing, accepted-density tags and forward chronological history.
+   Old trajectories are not retroactively certified by a helper test.
+6. Periodic-boundary sewing remains a separate acceptance gate; retain its
+   existing fail-closed guard until HR/SR/density/coefficient transformations
+   and both storage backends are checked together.
+
+These are implementation/verification boundaries, not a claim that endpoint
+handling has been completed or that a new coefficient-transport algorithm is
+approved. Next port the known endpoint matrix separation through explicit
+interfaces and test it, then wire the matching density/frame/time semantics.
+
 ### Local fixed-Si2 call-path smokes
 
 At clean source d034512f16bef226b810064ca93c6498422a9784, local CPU sHG CN3
