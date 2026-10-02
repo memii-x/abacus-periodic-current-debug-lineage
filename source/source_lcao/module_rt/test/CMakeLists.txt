@@ -11,8 +11,10 @@ target_link_libraries(tddft_test_lib PRIVATE Threads::Threads GTest::gtest_main 
 
 AddTest(
   TARGET MODULE_LCAO_store_hs_matrix_test
-  LIBS parameter base device
+  LIBS parameter psi base device tddft_test_lib
   SOURCES test_store_hs_matrix.cpp ../store_hs_matrix.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )
 
 AddTest(

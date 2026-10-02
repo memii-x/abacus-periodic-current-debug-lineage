@@ -64,6 +64,28 @@ template needs the complete data definitions. The base solver and I/O entry
 headers only forward-declare the frame. No new `.hpp` is introduced; the existing
 EXX implementation header is updated because that is the upstream template path.
 
+### Gather lifetime fix and real single-process BLACS regression
+
+The analogous gatherPsi arrays/descriptors now use array deleters as well as
+gatherMatrix. The storage test links the existing MPI/BLACS test harness and
+executes a real 2x3 global gather on its 1x1 grid. It checks stored values,
+gatherMatrix and gatherPsi values, and the concrete array deleters returned by
+get_deleter. This tests the actual gather calls/lifetime contracts, not a mock
+copy of the production body. Two storage GTests pass; HSE storage/history/phase
+CTests pass 3/3 and both complete executables rebuilt. Binary SHA-256:
+HSE `03b4fe8d873553c8b727f94e689a771f92c21cb13c50b55fc07438e86afa75f7`;
+non-HSE `4687b91e9693a1eb6f98ab50c51569243734947ac79f7ff1105e002a75b8d77f`.
+This does not validate a multi-process grid, GPU or a complete RT trajectory.
+
+Boundary audit: boundary_shift_mat multiplies columns by exp(-ik.b) and rows by
+exp(+ik.b); boundary_shift_c multiplies coefficients by exp(+ik.b). In contrast,
+overlap.cpp builds bare SR from two-center integrals and folding_HR_td multiplies
+exp(ik.R) by the supplied A phase. Therefore simple R relabeling changes the
+folded factor through both k and A; a k-only history transplant cannot be assumed
+correct without deriving the matching coefficient/gauge frame. The temporary
+boundary guard remains. Finish this explicit frame derivation before removing
+it; no material or sHG boundary acceptance is claimed.
+
 ### Common-phase propagation reader (local builds; runtime acceptance pending)
 
 The sHG propagation reader now folds preceding accepted per-spin HR/SR at the

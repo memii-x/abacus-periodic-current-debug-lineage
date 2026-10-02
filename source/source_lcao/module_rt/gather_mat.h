@@ -79,15 +79,15 @@ void gatherPsi(const int myid,
 
     if (myid == root_proc)
     {
-        psi_g.p.reset(new T[nrows * ncols]); // No need to delete[] since it is a shared_ptr
+        psi_g.p.reset(new T[nrows * ncols], std::default_delete<T[]>());
     }
     else
     {
-        psi_g.p.reset(new T[nrows * ncols]); // Placeholder for non-root processes
+        psi_g.p.reset(new T[nrows * ncols], std::default_delete<T[]>());
     }
 
     // Set the descriptor of the global psi
-    psi_g.desc.reset(new int[9]{1, ctxt, nrows, ncols, nrows, ncols, 0, 0, nrows});
+    psi_g.desc.reset(new int[9]{1, ctxt, nrows, ncols, nrows, ncols, 0, 0, nrows}, std::default_delete<int[]>());
     psi_g.row = nrows;
     psi_g.col = ncols;
 
