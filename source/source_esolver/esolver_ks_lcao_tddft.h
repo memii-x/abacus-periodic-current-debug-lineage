@@ -86,7 +86,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     module_rt::RealSpaceHSHistory<TR> real_space_hs_history_;
     ct::Tensor common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     ct::Tensor common_phase_s_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
-    void prepare_common_phase_history(const int electronic_step);
+    void prepare_common_phase_history(const UnitCell& ucell, const int electronic_step);
     void weight_dm_rho(const UnitCell& ucell);
 };
 

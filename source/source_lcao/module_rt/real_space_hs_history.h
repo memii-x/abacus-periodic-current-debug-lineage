@@ -5,6 +5,7 @@
 #include "source_lcao/module_rt/td_folding.h"
 
 #include <algorithm>
+#include <cmath>
 #include <complex>
 #include <map>
 #include <memory>
@@ -45,6 +46,43 @@ class RealSpaceHSHistory
     bool ready() const { return sr_ != nullptr; }
     int electronic_step() const { return step_; }
     std::size_t spin_count() const { return hr_.size(); }
+
+    // Build coverage from the owned chronological topology, not the current
+    // Hamiltonian's neighbour list. lattice_phase[j] is A dot a_j * lat0.
+    std::map<ModuleBase::Vector3<int>, std::complex<double>> phase_map(
+        const ModuleBase::Vector3<double>& lattice_phase) const
+    {
+        if (!ready() || !std::isfinite(lattice_phase.x)
+            || !std::isfinite(lattice_phase.y) || !std::isfinite(lattice_phase.z))
+        {
+            throw std::invalid_argument("Invalid real-space H/S history phase request");
+        }
+        std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
+        const auto append = [&](const hamilt::HContainer<TR>& matrix)
+        {
+            for (int i = 0; i < matrix.size_atom_pairs(); ++i)
+            {
+                const auto& pair = matrix.get_atom_pair(i);
+                for (int j = 0; j < pair.get_R_size(); ++j)
+                {
+                    const auto r = pair.get_R_index(j);
+                    const double argument = lattice_phase.x * r.x
+                        + lattice_phase.y * r.y + lattice_phase.z * r.z;
+                    if (!std::isfinite(argument))
+                    {
+                        throw std::invalid_argument("Nonfinite real-space H/S history phase");
+                    }
+                    phase[r] = std::polar(1.0, argument);
+                }
+            }
+        };
+        for (const auto& matrix : hr_)
+        {
+            append(*matrix);
+        }
+        append(*sr_);
+        return phase;
+    }
 
     void fold(const std::size_t spin,
               const ModuleBase::Vector3<double>& kvec,

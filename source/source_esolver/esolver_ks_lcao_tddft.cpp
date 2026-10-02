@@ -394,7 +394,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     const bool common_phase = this->inp_->td_stype == 2 && propagate;
     if (common_phase && iter == 1)
     {
-        this->prepare_common_phase_history(istep);
+        this->prepare_common_phase_history(ucell, istep);
     }
     ct::Tensor& previous_h = common_phase ? this->common_phase_h_history_ : this->Hk_laststep;
     ct::Tensor& previous_s = common_phase ? this->common_phase_s_history_ : this->Sk_laststep;
@@ -689,7 +689,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(UnitCell& ucell, const int
 }
 
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_common_phase_history(const int electronic_step)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_common_phase_history(const UnitCell& ucell,
+                                                               const int electronic_step)
 {
     if (!this->real_space_hs_history_.ready()
         || this->real_space_hs_history_.electronic_step() != electronic_step - 1)
@@ -710,8 +711,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_common_phase_history(const int e
     const int leading_dimension = column_major ? this->pv.get_row_size() : this->pv.get_col_size();
     std::vector<std::complex<double>> local_h(this->pv.nloc);
     std::vector<std::complex<double>> local_s(this->pv.nloc);
-    const auto& phase = this->td_p->get_phase_hybrid();
     const auto& phase_a = this->td_field_manager_->A_prop_ha();
+    const ModuleBase::Vector3<double> lattice_phase(
+        phase_a * ucell.a1 * ucell.lat0,
+        phase_a * ucell.a2 * ucell.lat0,
+        phase_a * ucell.a3 * ucell.lat0);
+    const auto phase = this->real_space_hs_history_.phase_map(lattice_phase);
     for (int ik = 0; ik < nks; ++ik)
     {
         const int spin = this->inp_->nspin == 2 ? this->kv.isk[ik] : 0;
