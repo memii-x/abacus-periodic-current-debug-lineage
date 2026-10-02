@@ -1,4 +1,5 @@
 #include "source_lcao/module_rt/real_space_hs_history.h"
+#include "source_lcao/module_rt/image_transport.h"
 
 #include <gtest/gtest.h>
 #include <limits>
@@ -258,4 +259,115 @@ TEST(RealSpaceHSHistory, ImageTransportPreservesEmptyLocalBlocks)
         EXPECT_TRUE(folded_s.empty());
         EXPECT_EQ(history.electronic_step(), 1);
     }
+}
+
+TEST(RealSpaceHSHistory, CoupledCoefficientDensityAndConnectionRemovedExpectation)
+{
+    // Two full atom blocks, two occupied RHS, positive nonorthogonal metric.
+    const auto matrix_from = [](const std::vector<Complex>& values)
+    {
+        const int offsets[] = {0, 1, 2};
+        hamilt::HContainer<Complex> matrix(2);
+        for (int i = 0; i < 2; ++i)
+        {
+            for (int j = 0; j < 2; ++j)
+            {
+                hamilt::AtomPair<Complex> pair(i, j, 0, 0, 0, offsets, offsets, 2);
+                matrix.insert_pair(pair);
+            }
+        }
+        matrix.allocate(nullptr, true);
+        for (int i = 0; i < 2; ++i)
+        {
+            for (int j = 0; j < 2; ++j)
+            {
+                matrix.find_pair(i, j)->get_HR_values(0).get_pointer()[0] = values[j * 2 + i];
+            }
+        }
+        return matrix;
+    };
+    const std::vector<Complex> metric = {1.4, Complex(0.12, 0.03), Complex(0.12, -0.03), 1.1};
+    const std::vector<Complex> h_values = {0.8, Complex(-0.2, 0.07), Complex(-0.2, -0.07), 1.3};
+    auto h = matrix_from(h_values);
+    auto s = matrix_from(metric);
+    const ModuleBase::Vector3<double> old_field_ry(0.16, -0.08, 0.03);
+    const ModuleBase::Vector3<double> k(0.19, -0.11, 0.07);
+    const std::vector<ModuleBase::Vector3<int>> shifts = {{1, -1, 0}, {-1, 0, 2}};
+    module_rt::RealSpaceHSHistory<Complex> history;
+    history.capture({&h}, s, 5, old_field_ry);
+    const auto sewn = history.transported_images(shifts);
+    const std::vector<Complex> c = {{0.7, 0.1}, {-0.2, 0.4}, {0.3, -0.2}, {0.6, 0.1}};
+    const double weights[] = {1.5, 0.25};
+    const auto density = [&](const std::vector<Complex>& coefficients)
+    {
+        std::vector<Complex> result(4, 0.0);
+        for (int j = 0; j < 2; ++j)
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                for (int band = 0; band < 2; ++band)
+                {
+                    result[j * 2 + i] += weights[band] * std::conj(coefficients[band * 2 + i])
+                                          * coefficients[band * 2 + j];
+                }
+            }
+        }
+        return result;
+    };
+    const auto old_dm = density(c);
+    // Endpoint and stage phases differ: each assertion uses one matched source.
+    for (const auto& a : {ModuleBase::Vector3<double>(0.13, -0.04, 0.06),
+                          ModuleBase::Vector3<double>(0.09, -0.02, 0.03)})
+    {
+        const ModuleBase::Vector3<double> q = k * ModuleBase::TWO_PI + a;
+        const auto phase = module_rt::atom_image_phases(q, shifts);
+        const auto changed_c = module_rt::transport_coefficient_block(c, phase, 2);
+        const auto changed_dm = module_rt::transport_conjugate_density_block(
+            old_dm, phase, phase, module_rt::ImageBlockLayout::column_major);
+        const auto reconstructed_dm = density(changed_c);
+        std::vector<Complex> old_h(4);
+        std::vector<Complex> old_s(4);
+        std::vector<Complex> new_h(4);
+        std::vector<Complex> new_s(4);
+        history.fold(0, k, a, history.phase_map(a), 2, 1, old_h, old_s);
+        sewn.fold(0, k, a, sewn.phase_map(a), 2, 1, new_h, new_s);
+        Complex old_expectation = 0.0;
+        Complex new_expectation = 0.0;
+        Complex uncorrected_expectation = 0.0;
+        for (int j = 0; j < 2; ++j)
+        {
+            const double connection = old_field_ry.x * shifts[j].x + old_field_ry.y * shifts[j].y
+                                      + old_field_ry.z * shifts[j].z;
+            for (int i = 0; i < 2; ++i)
+            {
+                const int index = j * 2 + i;
+                EXPECT_NEAR(std::abs(changed_dm[index] - reconstructed_dm[index]), 0.0, 1e-14);
+                old_expectation += old_dm[index] * old_h[index];
+                new_expectation += changed_dm[index] * (new_h[index] - connection * new_s[index]);
+                uncorrected_expectation += changed_dm[index] * new_h[index];
+            }
+        }
+        EXPECT_NEAR(std::abs(old_expectation - new_expectation), 0.0, 1e-14);
+        EXPECT_GT(std::abs(old_expectation - uncorrected_expectation), 1e-3);
+        for (int band_i = 0; band_i < 2; ++band_i)
+        {
+            for (int band_j = 0; band_j < 2; ++band_j)
+            {
+                Complex before = 0.0;
+                Complex after = 0.0;
+                for (int j = 0; j < 2; ++j)
+                {
+                    for (int i = 0; i < 2; ++i)
+                    {
+                        before += std::conj(c[band_i * 2 + i]) * old_s[j * 2 + i] * c[band_j * 2 + j];
+                        after += std::conj(changed_c[band_i * 2 + i]) * new_s[j * 2 + i]
+                                 * changed_c[band_j * 2 + j];
+                    }
+                }
+                EXPECT_NEAR(std::abs(before - after), 0.0, 1e-14);
+            }
+        }
+    }
+    EXPECT_EQ(history.electronic_step(), 5);
+    EXPECT_EQ(history.phase_map({0.0, 0.0, 0.0}).size(), 1u);
 }

@@ -39,6 +39,24 @@ Header utility is needed for the explicit move commit; no INPUT behavior/default
 or metadata changes are introduced by this slice. MPI is used only inside the
 communication wrapper, not by new cell/solver orchestration.
 
+The coupled history regression now calls both production H/S folding and C/DMK
+transport on a complete two-atom nonorthogonal model with two distinct occupied
+weights. Six history GTests pass in both builds. Matching endpoint and stage A
+are tested separately: the Gram matrix, directly reconstructed weighted DMK and
+connection-removed density-weighted H expectation are invariant. Keeping the
+connection term produces a detectable different expectation (negative control).
+This tests a pure image at one state, not full time-discrete gauge covariance,
+atomic forces, Berry polarization or material accuracy.
+
+Restart inspection: field/WFC input loading does not restore accepted HR/SR,
+its chronological E or FixedOccupiedSet. On the first propagation,
+`hamilt2rho_single` validates occupations and requests preceding accepted
+history before an SCF could capture it. No restore/bootstrap entry exists for
+that state. Restoring field/WFC alone therefore is not accepted sHG restart.
+Any follow-up must bind source step, source A/E, ion representative/topology,
+weights and EXX snapshot together, then compare split/uninterrupted trajectories;
+do not silently synthesize zero/arrival-stage H as preceding accepted H.
+
 ## Integration slice 1: Berry output precision
 
 Ported from private commit `b1d30274342b788d7483f58a3689db5e9980951c`.
