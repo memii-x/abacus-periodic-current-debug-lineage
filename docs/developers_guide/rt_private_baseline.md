@@ -173,8 +173,16 @@ only the new parameter (regenerated from HSE binary and existing docs script).
 Exploratory binary SHA-256: basic
 `d2240a49554a4f54115f957dace120c1b70a5ebff90caa2a0dc39c99a73c5785`;
 HSE `939ecb9c490304039e0bf502ae6ea03535cf102f6723b3712d4633e3e8b93ad6`.
-New opt-in runtime smokes have not yet been accepted. The older Si2 outputs
-remain bound to their original source and binary identities.
+At clean source 71f47177b1e0cc4383c22751ffaed323eca740a0, local Si2 on/off
+smokes (nbands6, fixed smearing, four occupied/two empty) completed with five
+accepted SCFs and five finite current records each: PBE np1, HSE np2, all CPU
+ScaLAPACK. Enabled logs report selected4/bands6/current_HS_frame; disabled logs
+have no Lowdin marker. Each on/off pair differs only by td_orthonormalize.
+These smokes do not establish tensor/GPU, timestep accuracy, empty-band
+nonpropagation or physical endpoint-frame acceptance. Canonical outputs are
+project data/official-rt-baseline-local-smoke-20261002/*-ortho-*-71f47177-001;
+INPUT/output identities are in the associated submissions README. Older Si2
+outputs remain bound to their original source and binary identities.
 
 Header rationale: the solver owns a concrete FixedOccupiedSet; its header owns
 vector data, and evolve_psi declares a vector selection. No new PARAM/GlobalV
