@@ -373,6 +373,10 @@ struct Input_para
     std::vector<double> td_heavi_t0 = {100.0};
     std::vector<double> td_heavi_amp = {1.0}; // V/A
 
+    std::vector<double> td_erf_rate = {0.3}; ///< fs^-1, not a k-point coordinate
+    std::vector<double> td_erf_t0 = {5.0};   ///< physical time in fs
+    std::vector<double> td_erf_amp = {0.5};  ///< asymptotic plateau in V/A
+
     // Supersine
     std::vector<double> td_supsine_amp = {0.27};           ///< V/A
     std::vector<double> td_supsine_freq = {0.18737028625}; ///< time(fs)^-1

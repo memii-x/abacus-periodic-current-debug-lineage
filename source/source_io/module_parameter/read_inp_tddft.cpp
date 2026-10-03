@@ -63,17 +63,20 @@ void check_td_efield_parameters(const Input_para& input)
         }
     }
 
-    std::array<std::size_t, 5> field_counts = {{0, 0, 0, 0, 0}};
+    std::array<std::size_t, 6> field_counts = {{0, 0, 0, 0, 0, 0}};
     for (const int field_type: input.td_ttype)
     {
-        if (field_type < 0 || field_type > 4)
+        if (field_type < 0 || field_type > 5)
         {
-            ModuleBase::WARNING_QUIT("ReadInput", "td_ttype must contain values from 0 to 4.");
+            ModuleBase::WARNING_QUIT("ReadInput", "td_ttype must contain values from 0 to 5.");
         }
         ++field_counts[field_type];
     }
 
-    const std::array<FieldParameterRule, 24> rules = {{
+    const std::array<FieldParameterRule, 27> rules = {{
+        {"td_erf_rate", 5, input.td_erf_rate.size()},
+        {"td_erf_t0", 5, input.td_erf_t0.size()},
+        {"td_erf_amp", 5, input.td_erf_amp.size()},
         {"td_gauss_freq", 0, input.td_gauss_freq.size()},
         {"td_gauss_phase", 0, input.td_gauss_phase.size()},
         {"td_gauss_sigma", 0, input.td_gauss_sigma.size()},
@@ -108,6 +111,16 @@ void check_td_efield_parameters(const Input_para& input)
                                      std::string(rule.name)
                                          + " must contain exactly one value for each td_ttype "
                                          + std::to_string(rule.field_type) + " occurrence.");
+        }
+    }
+
+    for (std::size_t index = 0; index < field_counts[5]; ++index)
+    {
+        if (!std::isfinite(input.td_erf_rate[index]) || input.td_erf_rate[index] <= 0.0
+            || !std::isfinite(input.td_erf_t0[index]) || input.td_erf_t0[index] < 0.0
+            || !std::isfinite(input.td_erf_amp[index]))
+        {
+            ModuleBase::WARNING_QUIT("ReadInput", "erf fields require finite rate > 0, t0 >= 0, and finite amp.");
         }
     }
 
@@ -434,7 +447,9 @@ The formulas below use Hartree atomic units. For every ordinary input frequency 
 * 3: Heaviside pulse defined on electronic steps. With $n_0=\mathtt{td\_heavi\_t0}$, $E(n)=E_0$ for $n\lt n_0$ and $E(n)=0$ for $n\geqslant n_0$.
 * 4: Finite-support supersine pulse. For $t_{\mathrm{s}}\lt t\lt t_{\mathrm{e}}$, the envelope is $f(t)=\left\{\sin\left[\pi\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}\right]\right\}^{\frac{\pi}{\sigma}\left|\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}-\frac{1}{2}\right|}$ and the electric field is $E(t)=E_0\left\{f(t)\cos\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]+\frac{\dot{f}(t)}{\omega}\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\right\}$. The corresponding analytic vector potential is $\boldsymbol{A}(t)=-\frac{E_0}{\omega}f(t)\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\hat{\boldsymbol{e}}$, with $\boldsymbol{E}(t)=-\partial\boldsymbol{A}(t)/\partial t$. The envelope, electric field, and vector potential are zero at the pulse boundaries and outside the interval.
 
-In the velocity and hybrid gauges, ABACUS obtains the vector potential actually used in propagation by Simpson integration of the selected electric fields, including the supersine field, so a residual at the numerical-quadrature accuracy scale may remain.)";
+* 5: Normalized shifted-erf ramp, $E(t)=E_0[\operatorname{erfc}(r(t_0-t))/2-c]/(1-c)$, with $c=\operatorname{erfc}(rt_0)/2$, $r=\mathtt{td\_erf\_rate}$ and physical center $t_0=\mathtt{td\_erf\_t0}$ (fs, not steps). Thus $E(0)=0$ and the asymptotic plateau is $E_0=\mathtt{td\_erf\_amp}$.
+
+In the velocity and hybrid gauges, ABACUS obtains the vector potential actually used in propagation by Simpson integration of the selected electric fields, including the supersine and erf fields, so a residual at the numerical-quadrature accuracy scale may remain.)";
         item.default_value = "0";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -757,6 +772,72 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
         };
         sync_doublevec(input.td_heavi_amp, para.input.td_heavi_amp.size(), 0.0);
         this->add_item(item);
+    }
+    {
+        // Aliases share canonical storage. Reject duplicate naming after all
+        // tokens have been read, independently of their order in INPUT.
+        const std::array<const char*, 3> names = {{"td_erf_rate", "td_erf_t0", "td_erf_amp"}};
+        const std::array<const char*, 3> aliases = {{"td_error_k", "td_error_t0", "td_error_amp"}};
+        const std::array<const char*, 3> units = {{"fs^-1", "fs", "V/Angstrom"}};
+        const std::array<const char*, 3> defaults = {{"0.3", "5.0", "0.5"}};
+        const std::array<const char*, 3> descriptions = {{
+            "Positive ramp rate, not a k-point coordinate.",
+            "Nonnegative physical center time in fs, never electronic steps.",
+            "Signed asymptotic plateau electric field, not the unnormalized erf prefactor."}};
+        typedef std::vector<double> Input_para::* FieldMember;
+        const std::array<FieldMember, 3> members = {{&Input_para::td_erf_rate, &Input_para::td_erf_t0, &Input_para::td_erf_amp}};
+        for (std::size_t index = 0; index < names.size(); ++index)
+        {
+            const std::string canonical = names[index];
+            const std::string alias = aliases[index];
+            const FieldMember member = members[index];
+            for (int legacy = 0; legacy < 2; ++legacy)
+            {
+                Input_Item item(legacy ? alias : canonical);
+                item.annotation = descriptions[index];
+                item.category = "Real-Time TDDFT (Erf)";
+                item.type = "Vector of Real";
+                item.description = std::string(descriptions[index])
+                    + " Supply exactly one value per td_ttype 5 occurrence, in occurrence order. "
+                    + (legacy ? "Compatibility alias of " + canonical + "; do not also set the canonical name."
+                              : "Compatibility alias: " + alias + "; do not set both names.");
+                item.default_value = defaults[index];
+                item.unit = units[index];
+                item.set_availability("td_ttype contains 5");
+                item.read_value = [member](const Input_Item& item, Parameter& para) {
+                    parse_expression(item.str_values, para.input.*member);
+                };
+                if (!legacy)
+                {
+                    item.get_final_value = [member](Input_Item& item, const Parameter& para) {
+                        for (const double value : para.inp.*member) { item.final_value << value << " "; }
+                    };
+                }
+                else
+                {
+                    // OUTPUT INPUT must be reusable without containing both
+                    // canonical and alias cards, which would conflict on read.
+                    item.get_final_value = nullptr;
+                }
+                item.check_value = [this, canonical, alias](const Input_Item&, const Parameter&) {
+                    bool canonical_read = false;
+                    bool alias_read = false;
+                    for (const auto& entry : this->get_input_lists())
+                    {
+                        if (entry.first == canonical) { canonical_read = entry.second.is_read(); }
+                        if (entry.first == alias) { alias_read = entry.second.is_read(); }
+                    }
+                    if (canonical_read && alias_read)
+                    {
+                        ModuleBase::WARNING_QUIT("ReadInput", "Do not specify both " + canonical + " and " + alias + ".");
+                    }
+                };
+                this->add_item(item);
+            }
+        }
+        add_doublevec_bcast(input.td_erf_rate, para.input.td_erf_rate.size(), 0.0);
+        add_doublevec_bcast(input.td_erf_t0, para.input.td_erf_t0.size(), 0.0);
+        add_doublevec_bcast(input.td_erf_amp, para.input.td_erf_amp.size(), 0.0);
     }
     {
         Input_Item item("td_supsine_amp");

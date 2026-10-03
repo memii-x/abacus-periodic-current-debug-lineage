@@ -796,6 +796,43 @@ The old weighted-occupation threshold behavior is not imported automatically.
 Experimental compensation, k-star functionality, projection exports and restart
 extensions are outside this common-baseline slice.
 
+### Shifted-erf compatibility migration
+
+The field formula is taken from physical-time commit
+`6459467a0b16566c67eaabd1e1a1a611f9bea214` (also present in
+`2693557cc789028e89132a2824ccab817d790194`), not the older step-valued
+interface or the c-input variant. Type 5 uses
+$E(t)=F[\operatorname{erfc}(r(t_0-t))/2-c]/(1-c)$,
+$c=\operatorname{erfc}(rt_0)/2$. It is zero at time zero and tends to F.
+Canonical names are `td_erf_rate` (fs^-1), `td_erf_t0` (fs), and
+`td_erf_amp` (V/Angstrom); defaults remain 0.3, 5.0, and 0.5.
+Legacy `td_error_k`, `td_error_t0`, and `td_error_amp` alias the same
+canonical vectors. Specifying both names for any one quantity is rejected.
+An old electronic-step t0 is NOT automatically detected or converted.
+The c-input interface is not accepted. Positive finite rate, nonnegative
+finite center, finite signed amplitude, and occurrence counts are validated.
+
+The official profile/factory interfaces perform conversion to Hartree atomic
+units and sample at each Simpson node's physical time. No legacy mutable
+field counters or additional global dependencies are introduced. Existing
+sHG arrival integration and endpoint/stage A handling remain unchanged.
+Focused tests cover zero/center/plateau, signed field, tail underflow, aliases,
+name conflicts, invalid values/counts, two summed ramps and ten arriving
+intervals with independently calculated Simpson-node values. These are local
+engineering checks, not material/timestep accuracy acceptance.
+
+Local verification (2026-10-03): both complete basic/HSE builds pass;
+the selected RT/field/parser/MD basic suite and RT/field/parser/RI HSE suite
+each pass 12/12 CTests. Real CLI INPUT checks pass for canonical and legacy
+names and fail as expected for duplicate naming. Generated parameter YAML
+and input-main documentation are regenerated from the executable metadata.
+The basic binary SHA-256 is
+`a5763662dc442286e9ea53ae48a6cc4bd0c61535fbef68150c974bc3461bd296`;
+HSE is `e4c3171a80613cbd46d430a755a0be254aca23d80c429dc6cb85015fd9714598`.
+They are local exploratory builds; the pre-existing material outputs are not
+reassigned to these binaries. Full generic IO and GPU/restart acceptance
+remain outside this verification record.
+
 No formal scientific release is established until the candidate has the required
 tests, a pushed commit with verified remote SHA, and a separately identified
 binary. Remote scientific jobs require separate authorization.

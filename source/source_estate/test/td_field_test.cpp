@@ -5,11 +5,82 @@
 
 #include "gtest/gtest.h"
 #include <cstdio>
+#include <cmath>
 #include <fstream>
 #include <string>
 
 namespace
 {
+
+TEST(TDFieldProfileTest, ShiftedErfPhysicalTimeAndNormalizedPlateau)
+{
+    elecstate::TDErfProfile ramp(0.5, 2.0, 3.0);
+    EXPECT_DOUBLE_EQ(ramp.electric_field(elecstate::TDFieldSample(0, 0, 2, 0.0)), 0.0);
+    const double c = 0.5 * std::erfc(1.0);
+    EXPECT_NEAR(ramp.electric_field(elecstate::TDFieldSample(4, 1, 2, 2.0)),
+                3.0 * (0.5 - c) / (1.0 - c), 1.0e-14);
+    EXPECT_NEAR(ramp.electric_field(elecstate::TDFieldSample(20, 0, 2, 40.0)), 3.0, 1.0e-14);
+    elecstate::TDErfProfile tail_underflow(1.0, 40.0, -2.0);
+    EXPECT_DOUBLE_EQ(tail_underflow.electric_field(elecstate::TDFieldSample(0, 0, 2, 0.0)), 0.0);
+    EXPECT_DOUBLE_EQ(tail_underflow.electric_field(elecstate::TDFieldSample(0, 0, 2, 40.0)), -1.0);
+}
+
+TEST(TDFieldManagerTest, ErfArrivalUsesPhysicalUnitsAndSimpsonNodes)
+{
+    Input_para input;
+    input.td_vext = true;
+    input.td_stype = 2;
+    input.td_tstart = 1;
+    input.td_tend = 100;
+    input.td_dt = 0.04;
+    input.td_ttype = {5, 5};
+    input.td_vext_dire = {2, 2};
+    input.td_erf_rate = {0.5, 0.3};
+    input.td_erf_t0 = {0.1, 0.2};
+    input.td_erf_amp = {0.016, -0.004};
+    const auto manager = elecstate::create_td_field_manager(input);
+    const double conversion = ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
+    const auto field = [&input, conversion](double time_fs) {
+        double sum = 0.0;
+        for (std::size_t i = 0; i < 2; ++i)
+        {
+            const double c = 0.5 * std::erfc(input.td_erf_rate[i] * input.td_erf_t0[i]);
+            sum += input.td_erf_amp[i] * conversion
+                * (0.5 * std::erfc(input.td_erf_rate[i] * (input.td_erf_t0[i] - time_fs)) - c) / (1.0 - c);
+        }
+        return sum;
+    };
+    manager->prepare_arrival(0);
+    EXPECT_DOUBLE_EQ(manager->efield_ha().y, 0.0);
+    EXPECT_DOUBLE_EQ(manager->A_state_ha().y, 0.0);
+    double accumulated = 0.0;
+    for (int q = 1; q <= 10; ++q)
+    {
+        const double left = accumulated;
+        accumulated -= input.td_dt / ModuleBase::AU_to_FS / 6.0
+            * (field((q - 1) * input.td_dt) + 4.0 * field((q - 0.5) * input.td_dt) + field(q * input.td_dt));
+        manager->prepare_arrival(q);
+        EXPECT_NEAR(manager->efield_ha().y, field(q * input.td_dt), 1.0e-15);
+        EXPECT_NEAR(manager->A_state_ha().y, accumulated, 1.0e-15);
+        EXPECT_NEAR(manager->A_prop_ha().y, (left + accumulated) / 2.0, 1.0e-15);
+    }
+    // Independent continuous antiderivative, rather than a second quadrature.
+    double exact_A = 0.0;
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+        const double rate = input.td_erf_rate[i];
+        const double center = input.td_erf_t0[i];
+        const double c = 0.5 * std::erfc(rate * center);
+        const auto primitive = [rate, center, c](double time) {
+            const double x = rate * (time - center);
+            return 0.5 * ((time - center) * std::erfc(-x)
+                          + std::exp(-x * x) / (rate * std::sqrt(ModuleBase::PI))) - c * time;
+        };
+        exact_A -= input.td_erf_amp[i] * conversion / ModuleBase::AU_to_FS
+            * (primitive(10.0 * input.td_dt) - primitive(0.0)) / (1.0 - c);
+    }
+    EXPECT_NEAR(manager->A_state_ha().y, exact_A, 1.0e-11);
+}
 
 TEST(TDFieldProfileTest, RepresentativeSamples)
 {

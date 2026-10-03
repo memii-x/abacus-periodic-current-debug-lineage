@@ -2,6 +2,66 @@
 #include <gtest/gtest.h>
 #include <string>
 
+TEST(ReadInpTDDFT, ErfCanonicalAndLegacyNamesShareStorageAndRejectConflicts)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& items = const_cast<std::vector<std::pair<std::string, ModuleIO::Input_Item>>&>(reader.get_input_lists());
+    const std::vector<std::pair<std::string, std::string>> names = {
+        {"td_erf_rate", "td_error_k"}, {"td_erf_t0", "td_error_t0"}, {"td_erf_amp", "td_error_amp"}};
+    for (const auto& names_pair : names)
+    {
+        ModuleIO::Input_Item* canonical = nullptr;
+        ModuleIO::Input_Item* alias = nullptr;
+        for (auto& entry : items)
+        {
+            if (entry.first == names_pair.first) { canonical = &entry.second; }
+            if (entry.first == names_pair.second) { alias = &entry.second; }
+        }
+        ASSERT_NE(canonical, nullptr);
+        ASSERT_NE(alias, nullptr);
+        EXPECT_EQ(canonical->unit, alias->unit);
+        canonical->str_values = {"0.5", "0.25"};
+        canonical->read_value(*canonical, parameters);
+        EXPECT_EQ(alias->get_final_value, nullptr);
+        canonical->get_final_value(*canonical, parameters);
+        EXPECT_EQ(canonical->final_value.str(), "0.5 0.25 ");
+        canonical->final_value.str("");
+        canonical->check_value(*canonical, parameters);
+        alias->str_values = {"0.3"};
+        EXPECT_EXIT(canonical->check_value(*canonical, parameters), testing::ExitedWithCode(1), "");
+        canonical->str_values.clear();
+        alias->read_value(*alias, parameters);
+        alias->check_value(*alias, parameters);
+        canonical->get_final_value(*canonical, parameters);
+        EXPECT_EQ(canonical->final_value.str(), "0.3 ");
+        alias->str_values.clear();
+    }
+    EXPECT_EQ(parameters.inp.td_erf_rate, std::vector<double>({0.3}));
+    EXPECT_EQ(parameters.inp.td_erf_t0, std::vector<double>({0.3}));
+    EXPECT_EQ(parameters.inp.td_erf_amp, std::vector<double>({0.3}));
+}
+
+TEST(ReadInpTDDFT, ErfRejectsInvalidValuesAndOccurrenceCounts)
+{
+    Input_para input;
+    input.td_ttype = {5};
+    input.td_vext_dire = {2};
+    input.td_erf_rate = {0.5};
+    input.td_erf_t0 = {2.0};
+    input.td_erf_amp = {-0.016};
+    ModuleIO::check_td_efield_parameters(input);
+    input.td_erf_rate = {0.0};
+    EXPECT_EXIT(ModuleIO::check_td_efield_parameters(input), testing::ExitedWithCode(1), "");
+    input.td_erf_rate = {0.5};
+    input.td_erf_t0 = {-1.0};
+    EXPECT_EXIT(ModuleIO::check_td_efield_parameters(input), testing::ExitedWithCode(1), "");
+    input.td_erf_t0 = {2.0};
+    input.td_ttype = {5, 5};
+    input.td_vext_dire = {2, 2};
+    EXPECT_EXIT(ModuleIO::check_td_efield_parameters(input), testing::ExitedWithCode(1), "");
+}
+
 TEST(ReadInpTDDFT, OccupiedLowdinDefaultMetadataAndBooleanParser)
 {
     ModuleIO::ReadInput reader(0);

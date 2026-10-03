@@ -332,7 +332,7 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
         = input.td_dt != -1.0 ? input.td_dt / ModuleBase::AU_to_FS : input.mdp.md_dt / input.estep_per_md / ModuleBase::AU_to_FS;
     // Each waveform-specific parameter vector is indexed by occurrences of
     // that waveform, not by the overall position in td_ttype.
-    std::vector<std::size_t> occurrences(5, 0);
+    std::vector<std::size_t> occurrences(6, 0);
     std::vector<TDField> fields;
     fields.reserve(input.td_ttype.size());
 
@@ -390,6 +390,14 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
                                                  input.td_supsine_tend.at(occurrence),
                                                  field_amplitude(input.td_supsine_amp.at(occurrence)),
                                                  dt));
+        }
+
+        else if (field_type == 5)
+        {
+            subdivisions = input.td_stype == 0 ? 1 : 2;
+            profile.reset(new TDErfProfile(input.td_erf_rate.at(occurrence) * ModuleBase::AU_to_FS,
+                                          input.td_erf_t0.at(occurrence) / ModuleBase::AU_to_FS,
+                                          field_amplitude(input.td_erf_amp.at(occurrence))));
         }
 
         fields.push_back(TDField(input.td_vext_dire.at(field_index) - 1, std::move(profile), subdivisions));

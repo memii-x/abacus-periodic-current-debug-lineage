@@ -599,6 +599,13 @@
   - [Reduced Density Matrix Functional Theory](#reduced-density-matrix-functional-theory)
     - [rdmft](#rdmft)
     - [rdmft\_power\_alpha](#rdmft_power_alpha)
+  - [Real-Time TDDFT (Erf)](#real-time-tddft-erf)
+    - [td\_erf\_rate](#td_erf_rate)
+    - [td\_error\_k](#td_error_k)
+    - [td\_erf\_t0](#td_erf_t0)
+    - [td\_error\_t0](#td_error_t0)
+    - [td\_erf\_amp](#td_erf_amp)
+    - [td\_error\_amp](#td_error_amp)
   - [Density functional perturbation theory](#density-functional-perturbation-theory)
     - [dfpt\_qmesh](#dfpt_qmesh)
     - [dfpt\_qfile](#dfpt_qfile)
@@ -4355,7 +4362,9 @@
   - 3: Heaviside pulse defined on electronic steps. With $n_0=\mathtt{td\_heavi\_t0}$, $E(n)=E_0$ for $n\lt n_0$ and $E(n)=0$ for $n\geqslant n_0$.
   - 4: Finite-support supersine pulse. For $t_{\mathrm{s}}\lt t\lt t_{\mathrm{e}}$, the envelope is $f(t)=\left\{\sin\left[\pi\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}\right]\right\}^{\frac{\pi}{\sigma}\left|\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}-\frac{1}{2}\right|}$ and the electric field is $E(t)=E_0\left\{f(t)\cos\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]+\frac{\dot{f}(t)}{\omega}\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\right\}$. The corresponding analytic vector potential is $\boldsymbol{A}(t)=-\frac{E_0}{\omega}f(t)\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\hat{\boldsymbol{e}}$, with $\boldsymbol{E}(t)=-\partial\boldsymbol{A}(t)/\partial t$. The envelope, electric field, and vector potential are zero at the pulse boundaries and outside the interval.
 
-  In the velocity and hybrid gauges, ABACUS obtains the vector potential actually used in propagation by Simpson integration of the selected electric fields, including the supersine field, so a residual at the numerical-quadrature accuracy scale may remain.
+  - 5: Normalized shifted-erf ramp, $E(t)=E_0[\operatorname{erfc}(r(t_0-t))/2-c]/(1-c)$, with $c=\operatorname{erfc}(rt_0)/2$, $r=\mathtt{td\_erf\_rate}$ and physical center $t_0=\mathtt{td\_erf\_t0}$ (fs, not steps). Thus $E(0)=0$ and the asymptotic plateau is $E_0=\mathtt{td\_erf\_amp}$.
+
+  In the velocity and hybrid gauges, ABACUS obtains the vector potential actually used in propagation by Simpson integration of the selected electric fields, including the supersine and erf fields, so a residual at the numerical-quadrature accuracy scale may remain.
 - **Default**: 0
 
 ### td_tstart
@@ -5319,6 +5328,58 @@
 - **Type**: Real
 - **Description**: The alpha parameter of power-functional(or other exx-type/hybrid functionals) which used in RDMFT, g(occ_number) = occ_number^alpha
 - **Default**: 0.656
+
+[back to top](#full-list-of-input-keywords)
+
+## Real-Time TDDFT (Erf)
+
+### td_erf_rate
+
+- **Type**: Vector of Real
+- **Availability**: *[`td_ttype`](#td_ttype) contains 5*
+- **Description**: Positive ramp rate, not a k-point coordinate. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias: td_error_k; do not set both names.
+- **Default**: 0.3
+- **Unit**: fs^-1
+
+### td_error_k
+
+- **Type**: Vector of Real
+- **Availability**: *[`td_ttype`](#td_ttype) contains 5*
+- **Description**: Positive ramp rate, not a k-point coordinate. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias of td_erf_rate; do not also set the canonical name.
+- **Default**: 0.3
+- **Unit**: fs^-1
+
+### td_erf_t0
+
+- **Type**: Vector of Real
+- **Availability**: *[`td_ttype`](#td_ttype) contains 5*
+- **Description**: Nonnegative physical center time in fs, never electronic steps. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias: td_error_t0; do not set both names.
+- **Default**: 5.0
+- **Unit**: fs
+
+### td_error_t0
+
+- **Type**: Vector of Real
+- **Availability**: *[`td_ttype`](#td_ttype) contains 5*
+- **Description**: Nonnegative physical center time in fs, never electronic steps. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias of td_erf_t0; do not also set the canonical name.
+- **Default**: 5.0
+- **Unit**: fs
+
+### td_erf_amp
+
+- **Type**: Vector of Real
+- **Availability**: *[`td_ttype`](#td_ttype) contains 5*
+- **Description**: Signed asymptotic plateau electric field, not the unnormalized erf prefactor. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias: td_error_amp; do not set both names.
+- **Default**: 0.5
+- **Unit**: V/Angstrom
+
+### td_error_amp
+
+- **Type**: Vector of Real
+- **Availability**: *[`td_ttype`](#td_ttype) contains 5*
+- **Description**: Signed asymptotic plateau electric field, not the unnormalized erf prefactor. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias of td_erf_amp; do not also set the canonical name.
+- **Default**: 0.5
+- **Unit**: V/Angstrom
 
 [back to top](#full-list-of-input-keywords)
 

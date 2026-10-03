@@ -7,6 +7,17 @@
 namespace elecstate
 {
 
+TDErfProfile::TDErfProfile(const double rate, const double center, const double amplitude)
+    : rate_(rate), center_(center), amplitude_(amplitude), left_tail_(0.5 * std::erfc(rate * center))
+{
+}
+
+double TDErfProfile::electric_field(const TDFieldSample& sample) const
+{
+    const double raw = 0.5 * std::erfc(rate_ * (center_ - sample.time));
+    return amplitude_ * (raw - left_tail_) / (1.0 - left_tail_);
+}
+
 TDGaussianProfile::TDGaussianProfile(const double omega,
                                      const double phase,
                                      const double sigma,

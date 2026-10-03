@@ -2620,7 +2620,9 @@ parameters:
       * 3: Heaviside pulse defined on electronic steps. With $n_0=\mathtt{td\_heavi\_t0}$, $E(n)=E_0$ for $n\lt n_0$ and $E(n)=0$ for $n\geqslant n_0$.
       * 4: Finite-support supersine pulse. For $t_{\mathrm{s}}\lt t\lt t_{\mathrm{e}}$, the envelope is $f(t)=\left\{\sin\left[\pi\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}\right]\right\}^{\frac{\pi}{\sigma}\left|\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}-\frac{1}{2}\right|}$ and the electric field is $E(t)=E_0\left\{f(t)\cos\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]+\frac{\dot{f}(t)}{\omega}\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\right\}$. The corresponding analytic vector potential is $\boldsymbol{A}(t)=-\frac{E_0}{\omega}f(t)\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\hat{\boldsymbol{e}}$, with $\boldsymbol{E}(t)=-\partial\boldsymbol{A}(t)/\partial t$. The envelope, electric field, and vector potential are zero at the pulse boundaries and outside the interval.
 
-      In the velocity and hybrid gauges, ABACUS obtains the vector potential actually used in propagation by Simpson integration of the selected electric fields, including the supersine field, so a residual at the numerical-quadrature accuracy scale may remain.
+      * 5: Normalized shifted-erf ramp, $E(t)=E_0[\operatorname{erfc}(r(t_0-t))/2-c]/(1-c)$, with $c=\operatorname{erfc}(rt_0)/2$, $r=\mathtt{td\_erf\_rate}$ and physical center $t_0=\mathtt{td\_erf\_t0}$ (fs, not steps). Thus $E(0)=0$ and the asymptotic plateau is $E_0=\mathtt{td\_erf\_amp}$.
+
+      In the velocity and hybrid gauges, ABACUS obtains the vector potential actually used in propagation by Simpson integration of the selected electric fields, including the supersine and erf fields, so a residual at the numerical-quadrature accuracy scale may remain.
     default_value: "0"
     unit: ""
     availability: ""
@@ -2800,6 +2802,54 @@ parameters:
     default_value: "1.0"
     unit: V/Angstrom
     availability: td_ttype contains 3
+  - name: td_erf_rate
+    category: Real-Time TDDFT (Erf)
+    type: Vector of Real
+    description: |
+      Positive ramp rate, not a k-point coordinate. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias: td_error_k; do not set both names.
+    default_value: "0.3"
+    unit: fs^-1
+    availability: td_ttype contains 5
+  - name: td_error_k
+    category: Real-Time TDDFT (Erf)
+    type: Vector of Real
+    description: |
+      Positive ramp rate, not a k-point coordinate. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias of td_erf_rate; do not also set the canonical name.
+    default_value: "0.3"
+    unit: fs^-1
+    availability: td_ttype contains 5
+  - name: td_erf_t0
+    category: Real-Time TDDFT (Erf)
+    type: Vector of Real
+    description: |
+      Nonnegative physical center time in fs, never electronic steps. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias: td_error_t0; do not set both names.
+    default_value: "5.0"
+    unit: fs
+    availability: td_ttype contains 5
+  - name: td_error_t0
+    category: Real-Time TDDFT (Erf)
+    type: Vector of Real
+    description: |
+      Nonnegative physical center time in fs, never electronic steps. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias of td_erf_t0; do not also set the canonical name.
+    default_value: "5.0"
+    unit: fs
+    availability: td_ttype contains 5
+  - name: td_erf_amp
+    category: Real-Time TDDFT (Erf)
+    type: Vector of Real
+    description: |
+      Signed asymptotic plateau electric field, not the unnormalized erf prefactor. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias: td_error_amp; do not set both names.
+    default_value: "0.5"
+    unit: V/Angstrom
+    availability: td_ttype contains 5
+  - name: td_error_amp
+    category: Real-Time TDDFT (Erf)
+    type: Vector of Real
+    description: |
+      Signed asymptotic plateau electric field, not the unnormalized erf prefactor. Supply exactly one value per td_ttype 5 occurrence, in occurrence order. Compatibility alias of td_erf_amp; do not also set the canonical name.
+    default_value: "0.5"
+    unit: V/Angstrom
+    availability: td_ttype contains 5
   - name: td_supsine_amp
     category: Real-Time TDDFT (Common)
     type: Vector of Real
