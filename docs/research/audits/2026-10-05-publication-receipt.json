@@ -1,7 +1,34 @@
 {
-  "status": "awaiting-publication",
+  "status": "content-published-and-verified; covered-marker-cleaned",
+  "repository": "memii-x/abacus-periodic-current-debug-lineage",
   "branch": "docs/research-dialogue-ledger-20260805",
-  "planned_delta_cleanup": [],
-  "independently_covered_marker": "01a0f3cc-4317-7350-9767-afc3bdc0a49d",
-  "cleanup_performed": false
+  "transport": "HTTPS origin",
+  "content_commit": "39fd34d9885febe95494967c99f69d897f1a84be",
+  "remote_full_sha_before_cleanup": "39fd34d9885febe95494967c99f69d897f1a84be",
+  "cleanup_time": "2026-10-05T16:38:26.507520+08:00",
+  "frozen_manifest_sha256": "f045c7714d232cf4fdab67999b4e23efa24ec9c2e8ae0df60452e31e7d12e427",
+  "frozen_unchanged_files_before_cleanup": 80,
+  "pending_inputs_archived_or_removed": [],
+  "markers_removed": [
+    {
+      "id": "01a0f3cc-4317-7350-9767-afc3bdc0a49d",
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0f3cc-4317-7350-9767-afc3bdc0a49d.json",
+      "sha256": "7dd2d5ff6558d54b7512f49f6f94ef9ea72ece1762164217e3b19dd9a493bd0c",
+      "transcript_sha256": "dff012467a0f172a42e0bbae7a6b6357923def24198e2d7b02b577c28d6c54dd",
+      "coverage": "one own audit task; all durable work covered by published 2026-10-01 report/archive/publish/cleanup; no later work events"
+    }
+  ],
+  "remaining_pending_markdown": 26,
+  "remaining_pending_identity_json": 3,
+  "remaining_markers": 50,
+  "scientific_operations": [],
+  "scope_note": "Only fixed ledger published; two workspace topic navigation pages changed locally among existing workspace changes. Candidate/source branches unchanged.",
+  "post_cleanup_validation": {
+    "pending_unchanged": 29,
+    "retained_marker_hashes_unchanged": 50,
+    "removed_marker_ids": [
+      "01a0f3cc-4317-7350-9767-afc3bdc0a49d"
+    ],
+    "unresolved_inputs_cleaned": false
+  }
 }

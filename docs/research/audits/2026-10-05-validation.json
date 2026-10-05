@@ -231,5 +231,6 @@
     }
   ],
   "diff_check": "PASS",
-  "status": "PASS"
+  "status": "PASS",
+  "phase": "before-publication-and-cleanup"
 }

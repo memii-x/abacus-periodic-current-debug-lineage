@@ -56,3 +56,5 @@
 本轮检查已通过：26/26 delta结构有效；608条typed正文覆盖链完整，旧77条哈希和次序精确匹配；RUNS为201条数据×14字段且180条旧记录逐字段不变；C/I/TF为89/53/46个唯一ID，inbox90个ID无重复。13个涉及Markdown、81条相对/本地链接、22个表格、公式/代码围栏和文本控制检查通过。7个真实lookup查询包括53756同时命中canonical/pending、weighted方法、curvature helper、Cholesky method历史fallback及official-first的当前/待审关系；只确认检索路径，不推断跨聊天节省或自主复用率。diff检查通过，只有RUNS既有LF/CRLF转换提示。
 
 项目根的两份维护主题页已在本地同步，但根工作树还有大量既存改动，本轮没有把根仓库或候选源码纳入固定账本提交。完整source合同和运行回执仍在既有路径，证据清单保存此次核对的来源hash；固定账本发布范围以本报告所列中央文件为准。
+
+实际发布/清理：内容提交 `39fd34d9885febe95494967c99f69d897f1a84be` 已经HTTPS推送，ls-remote返回相同完整SHA。清理前audit-diff显示80项unchanged、无changes/absent，逐文件冻结hash与唯一可清理会话transcript再次匹配；随后仅删除01a0f3cc上次审计自身marker。29个pending输入保留（26 Markdown+3 JSON），其余50 marker保留。没有delta被归档或标merged。完整清理原对象及回执见publication receipt。
