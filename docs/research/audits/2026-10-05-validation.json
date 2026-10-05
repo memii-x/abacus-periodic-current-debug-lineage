@@ -1,0 +1,235 @@
+{
+  "scope": "Read-only structure/evidence/retrieval checks; no scientific test/build/run.",
+  "pending_hashes_checked": 29,
+  "marker_hashes_checked": 51,
+  "delta_schema_validated": 26,
+  "run_rows": 201,
+  "run_fields": 14,
+  "existing_run_rows_unchanged": 180,
+  "record_ids": {
+    "CLAIMS.md": 89,
+    "IDEAS.md": 53,
+    "TEST_FAMILIES.md": 46
+  },
+  "inbox_unique_ids": 90,
+  "new_classifications": {
+    "supersession": 15,
+    "new": 33,
+    "refinement": 15,
+    "conflict": 1
+  },
+  "markdown_files": 13,
+  "markdown_links": 81,
+  "markdown_tables": 22,
+  "paired_short_current_hash_matches": 4,
+  "on_off_only_switch": true,
+  "local_runs_checked": 21,
+  "sewing_successful_callpaths": 3,
+  "sewing_missing_callpaths": 2,
+  "unchanged_source_artifacts": 30,
+  "independently_covered_marker": "01a0f3cc-4317-7350-9767-afc3bdc0a49d",
+  "retrieval": [
+    {
+      "query": "L-RT-OFFICIAL-hse-image-crossing-multik-working-001",
+      "route": "run",
+      "result": {
+        "query": "L-RT-OFFICIAL-hse-image-crossing-multik-working-001",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\RUNS.tsv",
+            "line": 185,
+            "run": {
+              "job": "none-local",
+              "purpose": "检查official-first候选的CPU生产调用与表示合同",
+              "parameters": "system=Si2-HSE; variant=hse-image-crossing-multik-working-001; dt_fs=0.01",
+              "dir": "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-multik-working-001",
+              "recorded_state": "completed-local-exit0",
+              "observed_dates": [
+                "2026-10-05"
+              ],
+              "result_or_issue": "observed 2026-10-05; SCF=9; finite-current=9; selected-calls=80; no scheduler ID; local engineering only; RT_IMAGE_SEWING accepted_step=4 nks=2",
+              "evidence_level": "local-engineering-output-verified"
+            }
+          }
+        ],
+        "remaining": 0,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "53756",
+      "route": "run",
+      "result": {
+        "query": "53756",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\RUNS.tsv",
+            "line": 177,
+            "run": {
+              "job": "53756",
+              "purpose": "比较 occupied-subspace Berry link 的阶数、复行列式分量与独立指数参考",
+              "parameters": "system=LiNbO3; variant=+z; dt_fs=0.02",
+              "dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-polar-axis-order2-kspacing005-thr1e8-20260927/LiNbO3_plus_z",
+              "recorded_state": "completed-output-reported",
+              "observed_dates": [
+                "2026-10-01 03:37 CST"
+              ],
+              "result_or_issue": "RUN_IDENTITY and INPUT hashes match; ABACUS_RUN_EXIT=0; 436 current rows/88 force frames; running_md.log confirms BERRY_LINK_ORDER active=2. Response projections are single-field exploratory, not susceptibility acceptanc",
+              "result_or_issue_truncated": true,
+              "evidence_level": "response-screened"
+            }
+          },
+          {
+            "origin": "pending-unreviewed",
+            "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md",
+            "line": 16,
+            "file_created_at": "2026-09-27T15:44:37+08:00",
+            "excerpt": "- [evidence] Replacement 125 Slurm jobs 53756 (+z), 53757 (-z), 53758 (zero) submitted and initially PENDING/Priority. New INPUT SHA-256s, unchanged binary/source, remote batch root, and script SHA-256 are in `submissions/linbo3-polar-axis-order2-thr1e8-20260927/SUBMISSION_RECEIPT.md`; three preflights and `sbatch --test-only` passed. Verify `BERRY_LINK_ORDER active=2`, realized Gamma mesh, and scientific outputs after execution.",
+            "truncated": false
+          },
+          {
+            "origin": "pending-unreviewed",
+            "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md",
+            "line": 26,
+            "file_created_at": "2026-09-26T13:26:05+08:00",
+            "excerpt": "- [handoff] Runtime/output integrity is verified, not scientific response acceptance. Proceed only with read-only analysis of these matched field/zero trajectories; keep the separate polar-axis order-2 jobs 53756--53758 distinct (they were still `RUNNING` at the 2026-09-28 11:03 UTC check, and their order-2 runtime activation remains unverified until `running_md.log` confirms it).",
+            "truncated": false
+          }
+        ],
+        "remaining": 0,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "weighted polar",
+      "route": "method",
+      "result": {
+        "query": "weighted polar",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\KNOWLEDGE.md",
+            "line": 65,
+            "excerpt": "- 固定正占据列、weighted polar（Procrustes）、fractional occupations、every=2、Gram TSV和分布式PZHEEVD/PZGESVD的条件统一查[占据子空间](../learning/03-occupied-subspace.md)，脚本/测试入口为候选`module_rt/test/test_{occupied_lowdin,occupied_lowdin_parallel,fixed_occupied_set,evolve_selected}.cpp`。不把smearing尾部当严格空带，不以小矩阵/局部微基准认证材料精度和净速度。",
+            "truncated": false
+          }
+        ],
+        "remaining": 0,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "build_rt_defect_fold_curvature_payload",
+      "route": "method",
+      "result": {
+        "query": "build_rt_defect_fold_curvature_payload",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\KNOWLEDGE.md",
+            "line": 67,
+            "excerpt": "- 补偿history curvature提取入口为`build_rt_defect_fold_curvature_payload`，位于补偿工作树`rt_defect_fold_derivatives.{h,cpp}`；normal/lagged、common phase与Ry→Hartree合同查维护guide。构建/2个CTest不认证driver的schema/identity或材料稳定性（C-089、AG-54）。",
+            "truncated": false
+          },
+          {
+            "origin": "pending-unreviewed",
+            "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-213354-multi-occupied-static-cn-test.md",
+            "line": 98,
+            "file_created_at": "2026-09-24T21:33:54+08:00",
+            "excerpt": "- [evidence] Extracted build_rt_defect_fold_curvature_payload into existing rt_defect_fold_derivatives module; evolve_psi retains caller gates and consumes readiness/Hartree curvature. Preserved normal/lagged stencils, common-phase folding order, trial fold in lagged mode and single Ry-to-Hartree conversion. Added cubic-time analytic curvature and incomplete/null-history tests. Main rebuilt executable and both focused targets; 2/2 CTests (6 GTests) passed, printed propagation diagnostics match this round's baseline, diff-check and four-source LF checks passed. Post-refactor binary SHA-256 50c9",
+            "truncated": true
+          }
+        ],
+        "remaining": 0,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "Cholesky",
+      "route": "method",
+      "result": {
+        "query": "Cholesky",
+        "hits": [
+          {
+            "origin": "historical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\history\\KNOWLEDGE-through-2026-09-28.md",
+            "line": 61,
+            "excerpt": "- symmetric Löwdin 与 Cholesky repair 在等占据子空间只差右酉规范；不等占据时直接替换会改变密度，必须 occupation-aware 分块。",
+            "truncated": false
+          }
+        ],
+        "remaining": 0,
+        "history_searched": true,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "official-first",
+      "route": null,
+      "result": {
+        "query": "official-first",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\CURRENT.md",
+            "line": 14,
+            "excerpt": "- Official-first本地候选已基于固定official ebc799完成27个提交至ca5f，接入common-frame EXX、共同相位HR/SR、arrival端点、selected RHS与耦合换像；当前weighted polar/cadence/diagnostics追加仍dirty，GitHub无该候选ref。21个本地smoke及聚焦测试只支持工程调用/矩阵合同，未发布或晋升main；物理精度、完整restart和部分后端仍open。见C-087/088、I-052/053、[维护与版本入口](VERSION_LINEAGE.md)。",
+            "truncated": false
+          },
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\CLAIMS.md",
+            "line": 92,
+            "excerpt": "| C-087 | supported-local-engineering | Official-first候选在固定official `ebc79913134f314888b44c78e27edcac4555b5b4` 上实现common-frame EXX、deep per-spin HR/SR、共同传播相位、显式arrival端点H/S、固定正占据列传播与耦合原子换像；21例本地smoke有20条完整短轨迹与1条np2 LAPACK启动失败。 | 本地27 commits至`ca5f80908b05fcd681ebf44d73d58a96f4b36f1c`；[artifact evidence](audits/2026-10-05-artifact-evidence.json)；TF-RT-OFFICIAL-BASELINE；项目`submissions/official-rt-baseline-local-smoke-20261002/README.md`身份回执 | 未推送；当前候选有24个tracked dirty文件。crossing-001虽exit0却无sewing；002及双k只验证调用路径，未证明材料精度、全轨迹F/P/能量不变性、GPU或完整restart（AG-57）。 |",
+            "truncated": false
+          },
+          {
+            "origin": "pending-unreviewed",
+            "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-213354-multi-occupied-static-cn-test.md",
+            "line": 112,
+            "file_created_at": "2026-09-24T21:33:54+08:00",
+            "excerpt": "- [decision] @current User enabled a new continuous goal for isolated official-first private mature RT fixes, common-phase/endpoint H-S, and opt-in occupied-only orthogonalization/fixed propagated set with local tests. Goal active; no remote science or premature main promotion. No new subagent delegation requested this turn.",
+            "truncated": false
+          }
+        ],
+        "remaining": 22,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "AG-54",
+      "route": "open",
+      "result": {
+        "query": "AG-54",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\AUDIT_GAPS.md",
+            "line": 56,
+            "excerpt": "49. **准静态补偿场系数存在未决公式冲突。** 9/24 对 dirty exploratory sHG map 的复核反对旧 `+E² L_AA/12`，给出当前 endpoint-average common-phase stage 的 `-E² L_AA/24` 与 `-E_dot L_A/12`；旧 focused test 使用同一旧预期，不能作独立验证。独立两能级例及新增多占据delta中的解析、two-level oracle与timed-map测试支持新系数候选，但证据仍来自dirty exploratory tree，末次schema/identity编辑已于10/1构建并有2/2聚焦CTest记录（AG-54），但fresh-driver输出仍缺；这缩小候选解释范围，不消除旧账本与新记录的冲突。尚无人对源码约定、完整测试和推导作最终审阅；不修改 C-060 的模型级边界、不判断材料不稳定根因，等待科学判断及独立 map 测试。",
+            "truncated": false
+          }
+        ],
+        "remaining": 0,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    }
+  ],
+  "diff_check": "PASS",
+  "status": "PASS"
+}

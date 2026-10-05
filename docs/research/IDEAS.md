@@ -53,3 +53,6 @@
 | I-049 | provisional-validation-open | shifted-erf 在物理中心`t0`附近只传播半窗，再以`P/F`中心点对称和`J`左右对称恢复另一半 | 排除 GaP、铌酸锂、HfO₂后，MoS₂ x/y、AlP x/y/z、NaCl x 的完整单场原始曲线给出候选门：场残差不超过`0.031% RMS`，J左右对称 RMS `0.709--2.335%`，P/F中心对称在约`0.591--2.119%`与`<0.062%` RMS范围；MoS₂ z 的`P_parallel`为数值零，剔除。下一步仍需同一输入截断/留出、`t0`网格偏移、raw-J噪声门及步长/场尾控制；不提交新作业，不把单正场结果写成生产加速。 |
 | I-050 | provisional-validation-open | Berry occupied-subspace link 的 order-2/order-3 与直接指数参考比较 | MoS₂ `10x10x1`、2 MPI×2 OMP 的首四条 x/y link 已发现相位、行列式幅值和方向门不一致；order-3 不构成统一精度改进。下一步加密直接求积并扩展方向、link、k 网格及同输入 P/J 容差；order-1 保持默认。 |
 | I-051 | provisional-performance-open | Berry order-2 q-contraction cache候选的正确性与净性能门 | clean候选branch `codex/berry-order2-qcache-candidate-20260927`，commit `7692afe4c286608b0fac9bf01ea40f9a9dbb859e`；600项矩阵等价对照通过，短小体系layout计时有改善候选。下一步在同一MPI/OMP绑定下对cache/no-cache做交错完整墙时A/B，并通过可分辨P/J门；不把layout差异等同cache净加速或生产精度。 |
+
+| I-052 | local-integration-complete-release-open | official-first隔离共同基线 | 稳定私有分支优先的早期提案已被official-first取代；ca5f及27个本地提交完成原范围的工程整合。阈值/smearing修复和完整重启扩展不在批准范围；最新weighted/cadence slice为dirty追加，不改变旧完成证据。正式发布/远端SHA/main晋升仍独立，见C-087、AG-57。 |
+| I-053 | exploratory-material-validation-open | 固定正权重的weighted polar和隔步occupied-block修复 | 不取逆occupation；等权快速路径、MPI分布式小矩阵和每trial的raw/repaired诊断已实现。下一门为实际接受SCF材料diagnostic及步长/观测量/成本检查，不能用临时NumPy微基准声称ABACUS净速度。见C-088、AG-58及占据子空间学习页；本审计不执行计算。 |

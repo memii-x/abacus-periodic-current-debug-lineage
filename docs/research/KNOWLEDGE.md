@@ -58,6 +58,15 @@ pseudopotential effect.
 - Berry link 阶数、q-cache、准静态补偿与 symmetry/DMR 加速均有局部探索结果；未闭合的 P/J、metric/frame、多 MPI、材料和墙时门保持未决。不能由 dirty 树或小矩阵等价推断正式生产改进。
 - 外部无顶层 Git 的迁移快照是工作资产，不生成正式源码谱系；历史路径兼容视图不是第二份 canonical 原始数据。见 [版本谱系](VERSION_LINEAGE.md)、[MPI/OOM](../learning/06-mpi-and-oom.md) 和 [复现学习](../learning/08-reproducibility.md)。
 
+## 本地RT源码维护与official-first候选
+
+- 修改入口：项目`studies/rt-code-maintenance/README.md`；official-first迁移路线：`studies/rt-code-maintenance/official-baseline-integration.md`。候选`docs/developers_guide/rt_private_baseline.md`维护源代码合同，旧分阶段“尚未接入”是历史回执；当前摘要查C-087/088与AG-57/58，不按日期段落推断状态。
+- 源密度的A、传播A_prop、arrival A_state和旧HR自己的E分别标记；common-phase历史refold不改端点平均为严格中点。纯换像同时作用C、conj-first DMK、HR/SR及accepted EXX；k-only相位不替代连接项。实际代码与支持边界以候选合同为准。
+- 固定正占据列、weighted polar（Procrustes）、fractional occupations、every=2、Gram TSV和分布式PZHEEVD/PZGESVD的条件统一查[占据子空间](../learning/03-occupied-subspace.md)，脚本/测试入口为候选`module_rt/test/test_{occupied_lowdin,occupied_lowdin_parallel,fixed_occupied_set,evolve_selected}.cpp`。不把smearing尾部当严格空带，不以小矩阵/局部微基准认证材料精度和净速度。
+- physical-time shifted-erf用`td_erf_rate/t0/amp`（fs^-1/fs/V/Å）；保留`td_error_k/t0/amp`兼容，混合别名同一量拒绝，输出canonical names。候选profile/parser来源与范围查VERSION_LINEAGE；旧c-input和电子步t0不能混为此实现。
+- 补偿history curvature提取入口为`build_rt_defect_fold_curvature_payload`，位于补偿工作树`rt_defect_fold_derivatives.{h,cpp}`；normal/lagged、common phase与Ry→Hartree合同查维护guide。构建/2个CTest不认证driver的schema/identity或材料稳定性（C-089、AG-54）。
+- Git审查区分ancestor、patch-equivalent和remote ref；无upstream不证明未发布，失败空ls-remote不证明远端删除。固定账本与runtime source是不同职责，不把ledger branch合入源码，不因clean删除工作树。
+
 ## 共享记忆写入
 
 使用固定 `.project-memory.yaml`。任务只写稀疏 pending delta；topic 写一次、每条选一个 `@current/@run/@method/@open/@history`，已有 v1 无需改写。统一审计按 `new/refinement/duplicate/conflict/supersession` 分类、核证后立即按主题整理；证据不足保持 provisional/open。细节见 [协议](PROJECT_MEMORY_PROTOCOL.md)，旧记录在 [知识快照](history/KNOWLEDGE-through-2026-09-28.md) 和历次 [审计](audits/) 中可追溯。

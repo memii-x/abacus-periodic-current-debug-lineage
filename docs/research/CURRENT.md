@@ -1,15 +1,17 @@
 # 当前研究状态
 
-更新：2026-10-01。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
+更新：2026-10-05。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
 
 ## 科学主线
 
 - HSE/sHG 的 density/history frame 与 cached-left EXX 缺陷已有版本和运行证据；固定离子 49283 完整结束，但 projection 文件不直接给出 $N_\mathrm{exc}(t)$，不能以固定离子结果认证 TD+MD。见 C-036、C-059 与 [版本谱系](VERSION_LINEAGE.md)。
-- 当前传播方向为 occupied-only、精确 sHG 中点相位与 endpoint H/S 一致性。准静态补偿仅有探索性原型；9/24 系数复核冲突 AG-49 和暂停后未编译改动 AG-54 仍 open，不作为正式算法结论。
+- 当前传播方向为 occupied-only、精确 sHG 中点相位与 endpoint H/S 一致性。准静态补偿仅有探索性原型；9/24 系数复核冲突 AG-49 与 AG-54 的fresh-driver诊断仍 open；10/1维护已补构建和局部测试，不作为正式算法结论。
 - $J$ 与 $dP/dt$ 的幅值、波形、残差和积分闭合须分别验收；TZDP k12 改善幅值比，k24 仍有约 0.78% 差异。不能套统一缩放或据此改电流单位。见 [可复用方法](KNOWLEDGE.md)。
 - 弱场、Born 电荷、二阶响应和吸收谱必须按对应的零场、符号、幅值、时间步、k 网格及运行身份门解释。HfO₂ Dojo 横向 $\Delta P_z$ 的两步长结果仅强烈指示 $h^2$ 离散误差（C-079）；AlP 正号交叉场与 AlAs 失败作业的上升沿/力值只作筛选（C-080、C-081、C-083）。
 - LiNbO₃ Dojo order-2 jobs 53756–53758 已核实 exit 0、436 个电子步与 88 个力帧，运行日志报告 `BERRY_LINK_ORDER active=2`；单幅值奇偶分解和 E²+E⁴ ramp fit 仍是探索性诊断，不验收静态张量（C-082；AG-51）。
 - Berry order-2/3 与 q-cache 保持 opt-in 候选；局部 link 精度或矩阵等价不等于完整 P/J 精度、端到端净加速或生产放行。见 C-078、[缺口](AUDIT_GAPS.md)和[谱系](VERSION_LINEAGE.md)。
+
+- Official-first本地候选已基于固定official ebc799完成27个提交至ca5f，接入common-frame EXX、共同相位HR/SR、arrival端点、selected RHS与耦合换像；当前weighted polar/cadence/diagnostics追加仍dirty，GitHub无该候选ref。21个本地smoke及聚焦测试只支持工程调用/矩阵合同，未发布或晋升main；物理精度、完整restart和部分后端仍open。见C-087/088、I-052/053、[维护与版本入口](VERSION_LINEAGE.md)。
 
 ## 共享工作状态
 
@@ -18,7 +20,7 @@
 - 科学后处理入口为 `abacus-rt-analysis` skill；J/P/F、零场差分、力/Born 稳定性、频谱和多例图集是模块，真实材料/频谱适用边界按 [知识索引](KNOWLEDGE.md) 和 [审计缺口](AUDIT_GAPS.md) 查询。
 - Pending delta 使用 topic 与单条 `@route` 提示归属；统一审计逐条核证后立即按主题整理。运行提交的轻量记录为作业号、目的、关键参数、运行目录，分析后再补结果与问题。见 [协议](PROJECT_MEMORY_PROTOCOL.md)。
 - 检索已支持紧凑作业事实、待审补充、问题到脚本索引及配置历史页回查；后续审计可用正文哈希定位变化。六项真实查询已验证，跨聊天自主复用率尚未评估。见 [检索改进](audits/2026-09-29-retrieval-improvement.md)。
-- 旧 Berry 身份/精度冲突、部分会话 transcript 缺失、AlAs 零场匹配分析及新工具的广泛真实算例验证仍未闭合；对应外部队列保持待审。见 [本轮审计](audits/2026-10-01-unified-project-memory-audit.md)。
+- 旧 Berry 身份/精度冲突、部分会话 transcript 缺失、AlAs 零场匹配分析及新工具的广泛真实算例验证仍未闭合；对应外部队列保持待审。见 [本轮审计](audits/2026-10-05-unified-project-memory-audit.md)。
 
 ## 按需查找
 
@@ -31,4 +33,4 @@
 | 查测试矩阵 | [TEST_FAMILIES.md](TEST_FAMILIES.md) |
 | 查方法、脚本与学习资料 | [KNOWLEDGE.md](KNOWLEDGE.md)、[docs/learning](../learning/README.md) |
 
-下一步先对 53763/53764 做只读日志、输出身份检查后再判断是否有匹配零场可分析；53763失败原因与53764输出目前未核实。LiNbO₃ ramp 系数保持 open；新增科学计算仍须用户明确授权。
+候选下一门为材料接受SCF的Gram诊断与时间步/观测量验证，当前无新计算授权；保持与旧smoke的二进制身份分离。科学主线继续先对 53763/53764 做只读日志、输出身份检查后再判断是否有匹配零场可分析；53763失败原因与53764输出目前未核实。LiNbO₃ ramp 系数保持 open；新增科学计算仍须用户明确授权。

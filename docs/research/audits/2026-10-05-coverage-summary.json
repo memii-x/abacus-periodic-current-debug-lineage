@@ -1,0 +1,16 @@
+{
+  "new_items": 64,
+  "classification_counts": {
+    "supersession": 15,
+    "new": 33,
+    "refinement": 15,
+    "conflict": 1
+  },
+  "frozen_markdown_items": 608,
+  "frozen_pending": 29,
+  "frozen_markers": 51,
+  "delta_merged": 0,
+  "marker_clearable": [
+    "01a0f3cc-4317-7350-9767-afc3bdc0a49d"
+  ]
+}

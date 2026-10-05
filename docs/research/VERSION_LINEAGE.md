@@ -118,3 +118,21 @@ HfO₂ 48743–46用独立de6正式binary，并非旧目录c94 exploratory产物
 - `codex/berry-order2-qcache-candidate-20260927` is clean at full commit `7692afe4c286608b0fac9bf01ea40f9a9dbb859e`; a fresh GitHub `ls-remote` returned the same full SHA. This records candidate source lineage only.
 - Temporary q-cache evidence includes 600-item matrix-equivalence PASS and small-case layout timings. Do not infer net cache acceleration or physical P/J accuracy; same-layout cached/no-cache end-to-end timing and resolvable-signal P/J gates remain open (I-051/AG-50).
 - LiNbO₃ jobs 53756–53758 use this source and binary `3f9469c9d51d3edfc9e50188d174195d1a1a302119e5c654c874ab37ce2543a0`. Local run identities and input hashes match; `ABACUS_RUN_EXIT code=0`, 436 current rows/88 force frames, and every `running_md.log` reports `BERRY_LINK_ORDER active=2`. This verifies these executions and activation, not order-2 accuracy or nonlinear scientific acceptance (C-082).
+
+
+## Official-first候选与维护谱系
+
+本轮核对时间为10/5；完整本地提交链、当前dirty清单及GitHubref结果在[artifact evidence](audits/2026-10-05-artifact-evidence.json)。候选由official `ebc79913134f314888b44c78e27edcac4555b5b4`建立，本地27提交至`ca5f80908b05fcd681ebf44d73d58a96f4b36f1c`；同名remote ref不存在，main仍`70f5df450f2ad2620ebc8689d22c1526264de870`。本审计只发布账本，未发布候选或晋升main。
+
+| 子线 | 关键提交/证据 | 当前解释 |
+|---|---|---|
+| 序列化与common EXX | 592ed662 → a13bc086 → 3a6610e → 70e92492 → cc346c90 | Berry输出精度、explicit源密度和deep accepted snapshot、生产common-frame mixer；沿用official complete HR，不重复旧EXX augmentation |
+| chronological H/S | 04ffe2bb → 50a7205 → d034512f | deep全自旋历史、common A_prop reader、gather数组生命周期；4条初始smoke与np2 retry在RUNS |
+| occupied-only opt-in | 267f0c83 → 2c171119 → 71f47177 → f466f498 | dense/原root adapter、固定权重和selected RHS；71f与f466分别4条on/off输出，禁止重绑新binary |
+| arrival端点 | 51c6cc95 → 8b54b461 → d8928015 → 937ac898 | separate endpoint pair、arrival provider、solver接入、owned历史key覆盖；此前nullptr/old-interval状态是历史 |
+| 原子换像 | 61edda8b → 9784fad2 → 87fdeafe → 36bb1dd0 → e08ea9e2/157d50cd | ket连接/源q合同，coupled before_scf transaction与MDCell精确位移；保留crossing001漏调用和002/双k成功的不同证据等级 |
+| 本地原范围收尾与erf | 2cf75265 → ca5f8090 | 本地工程收尾；随后获准canonical physical-time erf迁入，不包含旧c-input或threshold修复；不是正式科学发布 |
+| 最新dirty追加 | ca5f上24个tracked改动；adapter SHA`89774f7c90fac0356264dbe3db46747fd81944d1e435068a6b59120f47d7c418` | weighted polar、cadence=2、TSV和全分布式小矩阵；取代旧root LAPACK adapter。当前basic/HSE binary SHA为`d42348ce7750e72d813bec1ccbc902f7bf318eadd61108a9d2f3ee87c816e8d9` / `889aca5e785b33a80dad9ed5f20e943d9c73c529f0ca12436a103f401a6921ba`，无材料运行 |
+| 补偿维护（另一工作树） | dirty747；curvature helper及binary`50c9ed30bd69515ea2ca1efed8cb6b070b54d254ffffc1a7abed57292e64ed36` | 已补构建与2/2局部测试，未迁入official候选。AG-49/54科学与driver门仍open |
+
+详尽source/设计正文继续保持候选原位置；项目整合页为导航，逐次过程和失败在其既有阶段回执。10/1旧31 branches/20 worktrees、remote snapshot与patch-equivalence盘点是历史，不用其数量描述现在。Stable-first计划已被official-first取代；保留旧main与科学运行source/binary/input身份，不做reset/强推/整支盲合。

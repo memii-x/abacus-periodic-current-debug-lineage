@@ -1,0 +1,2260 @@
+{
+  "runs": [
+    {
+      "directory": "hse-d034512f-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-001/INPUT": {
+          "exists": true,
+          "sha256": "0a8660c4cba9f45693143ab5c4fce8225c9326f1ce5cec7431d3a81873c2c3f7"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-001/console.log": {
+          "exists": true,
+          "sha256": "d744d5151f565057b52d6e6e060b91d56a422a0cf9becc0c5583062a9f5ec4f4"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "9fd88638a812cfdd0e743bff65eedab0096c10828ec88f0aef2fdfc0cbff4157"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "9b7e63bbdf3247276fdd44126a1ccd55c65b5460b65f6e33f5900c807c46481b"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [
+        "0a8660c4cba9f45693143ab5c4fce8225c9326f1ce5cec7431d3a81873c2c3f7"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-d034512f-np2-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-001/INPUT": {
+          "exists": true,
+          "sha256": "0a8660c4cba9f45693143ab5c4fce8225c9326f1ce5cec7431d3a81873c2c3f7"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-001/console.log": {
+          "exists": true,
+          "sha256": "f2aa91e1d606bfb0d19a6a5a04466bf22e3a59e91fb17ac57443ece0929b2c3e"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "f405bc2ce9ea470a55a5c7d3b6df6c170bb78290dfd3634a9816e50d96bce570"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-001/OUT.ABACUS/current_tot.txt": {
+          "exists": false,
+          "sha256": null
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "106c991b7037426797c81953b8d706cda3bb13b6c4a841f7587b5c6b9e7c8a9c"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "exit_markers": [],
+      "console_failure": true,
+      "scf_converged": 0,
+      "current_rows": 0,
+      "current_finite": false,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-d034512f-np2-002",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-002/INPUT": {
+          "exists": true,
+          "sha256": "ef32bd23a19fe46cd30b0076ca53a93b822f8345a75d0dd3cbe1eb601791775e"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-002/console.log": {
+          "exists": true,
+          "sha256": "c524aeccfa3e7165ef4ff8d5e767ebd0146d448d96ffb908194bd46a81357227"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-002/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "774ee60aa3045b4bb17cb07b1dce000a67a675833ec48f055c6aba88e8ae1711"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-002/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "95d4458aa290d7265b8d59175ab521a54675e450d106129be083c163f3040b97"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-002/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-d034512f-np2-002/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [
+        "ef32bd23a19fe46cd30b0076ca53a93b822f8345a75d0dd3cbe1eb601791775e"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-image-crossing-multik-working-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-multik-working-001/INPUT": {
+          "exists": true,
+          "sha256": "245f2864b1f9c0d8de79a50c8ee5ddd3e1ed37fa114ec6cd3aefd20395e32473"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-multik-working-001/console.log": {
+          "exists": true,
+          "sha256": "368a6f7e1ad6dab092b5f6506695fb73060fee156593d99267f08d6598891097"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-multik-working-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "c6e7a32af16dcf7f1ceef25e59975a616bbfb59d14432715ec011a394e9052e3"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-multik-working-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "316650e8ecb5767e6047fa59fbb3c7011ee87c2ffefe92dc9f8a0154f97da298"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-multik-working-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "c5443ed0d416afbe0ba391ba01f2fe6e32324be743f486f3f8f147d4ec001040"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-multik-working-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "080f809376b3f67c6dc1164367b796653521eb1f9c189a4571190295bf76cb9b"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 9,
+      "current_rows": 9,
+      "current_finite": true,
+      "sewing": [
+        "RT_IMAGE_SEWING accepted_step=4 nks=2"
+      ],
+      "occupied_calls": 80,
+      "lowdin_calls": 80,
+      "receipt_table_hashes": [],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-image-crossing-working-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-001/INPUT": {
+          "exists": true,
+          "sha256": "0806a51677d104d0217f58be32b5cb478a4f742730ac424a0beae7e4f021ea97"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-001/console.log": {
+          "exists": true,
+          "sha256": "ad9742e54213a7cad81de10c22ac735b2deb688f9cea2761f218244679ad27d1"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "35313ffd187e934794e0fa24fbf51a99e5dbf825fa1a5e3ac748d3f80faf54cf"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "53c5092bc9c658d43cae68a34b00d051e2df7f3954a4fa29ca3385ff86505cc3"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "c5443ed0d416afbe0ba391ba01f2fe6e32324be743f486f3f8f147d4ec001040"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "080f809376b3f67c6dc1164367b796653521eb1f9c189a4571190295bf76cb9b"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 9,
+      "current_rows": 9,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 43,
+      "lowdin_calls": 43,
+      "receipt_table_hashes": [],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-image-crossing-working-002",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-002/INPUT": {
+          "exists": true,
+          "sha256": "0806a51677d104d0217f58be32b5cb478a4f742730ac424a0beae7e4f021ea97"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-002/console.log": {
+          "exists": true,
+          "sha256": "7c9661313de2f0ebbf98215d7b2716386be26c9e42dcbbebbcaa28f6faa94ccc"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-002/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "c953610c2373cd227fa7b2840c1e5c5220b71e073aa20a99f4b1d346ebf5aa1f"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-002/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "c349409b760d6a846e13820c442bcaba258f91dd32b5c027b9cbc98fd906af40"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-002/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "c5443ed0d416afbe0ba391ba01f2fe6e32324be743f486f3f8f147d4ec001040"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-image-crossing-working-002/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "080f809376b3f67c6dc1164367b796653521eb1f9c189a4571190295bf76cb9b"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 9,
+      "current_rows": 9,
+      "current_finite": true,
+      "sewing": [
+        "RT_IMAGE_SEWING accepted_step=4 nks=1"
+      ],
+      "occupied_calls": 44,
+      "lowdin_calls": 44,
+      "receipt_table_hashes": [],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-ortho-off-71f47177-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-71f47177-001/INPUT": {
+          "exists": true,
+          "sha256": "88b44b9aa0f9572349cfd055214d6b93850bae82d6b0649c256d83279e4ab043"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-71f47177-001/console.log": {
+          "exists": true,
+          "sha256": "bcc96f2db6196c7b5154a0b20174efdf57360f746198499f81d32f5cd93dfcc1"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-71f47177-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "eb7e04adb2ba80db6de8e91de34ccb9ce7efeade7c1fb43f9df45c379af97369"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-71f47177-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "5ccce8173e405e65e50c4552e691f43c5c547443a59dec2bd135bc415bbce318"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-71f47177-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-71f47177-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [
+        "88b44b9aa0f9572349cfd055214d6b93850bae82d6b0649c256d83279e4ab043"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-ortho-off-endpoint-working-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-endpoint-working-001/INPUT": {
+          "exists": true,
+          "sha256": "88b44b9aa0f9572349cfd055214d6b93850bae82d6b0649c256d83279e4ab043"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-endpoint-working-001/console.log": {
+          "exists": true,
+          "sha256": "196aae3953ae719617d2390e609bac20175a043bbf1a43bfa5b4fdb4c9d07d2d"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-endpoint-working-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "23d7790a61acf875addbb81709f202b9e71feffa36cb8215fc60f451e646bf62"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-endpoint-working-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "c3f8ffe4c01988ff5dcf51f078f801bb5805accc708fe8050fa6ace79c5e7fff"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-endpoint-working-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-endpoint-working-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [
+        "23d7790a61acf875addbb81709f202b9e71feffa36cb8215fc60f451e646bf62"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-ortho-off-f466f498-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-f466f498-001/INPUT": {
+          "exists": true,
+          "sha256": "88b44b9aa0f9572349cfd055214d6b93850bae82d6b0649c256d83279e4ab043"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-f466f498-001/console.log": {
+          "exists": true,
+          "sha256": "2b9775e0eac78558270880a451a9d3a29f07fa2196a997cb56096d0d79db2645"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-f466f498-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "48fa3cec1914634805e2a39d8395844c6e2c262db77b895e9776c5e276020ac9"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-f466f498-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "5ccce8173e405e65e50c4552e691f43c5c547443a59dec2bd135bc415bbce318"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-f466f498-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-off-f466f498-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [
+        "48fa3cec1914634805e2a39d8395844c6e2c262db77b895e9776c5e276020ac9"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-ortho-on-71f47177-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-71f47177-001/INPUT": {
+          "exists": true,
+          "sha256": "27de37be004a861e03dc59c94c6391b2547835e03e066c3971051e989850a698"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-71f47177-001/console.log": {
+          "exists": true,
+          "sha256": "b1da46c674bfb264c2ff75b24e1f31c2b6d0fd231847297a6de109da106152a3"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-71f47177-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "530ef7a4451ed71474a3eadc52fb9dfb250b80a624e96d23a62f368a2d5d6649"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-71f47177-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "e41ef9f4a3111b1d67e20c5e2812b756c645331822742a0a8fe19f66a7e53cdb"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-71f47177-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-71f47177-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 20,
+      "receipt_table_hashes": [
+        "27de37be004a861e03dc59c94c6391b2547835e03e066c3971051e989850a698"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-ortho-on-endpoint-working-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-endpoint-working-001/INPUT": {
+          "exists": true,
+          "sha256": "27de37be004a861e03dc59c94c6391b2547835e03e066c3971051e989850a698"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-endpoint-working-001/console.log": {
+          "exists": true,
+          "sha256": "7906e20f31253275242ab2780f14df2f05aadcb74040f18c1baa12ca3905c8d2"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-endpoint-working-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "f5b6885f8873e84e9661f55c7498a8b3ab6d11a2c8e453cb8ca4cf1f992258d5"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-endpoint-working-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "62fdd6cad3a465eb8a635df129f2d2ecec0b93cb22cd73f1fa55da0277a59856"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-endpoint-working-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-endpoint-working-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 20,
+      "lowdin_calls": 20,
+      "receipt_table_hashes": [
+        "f5b6885f8873e84e9661f55c7498a8b3ab6d11a2c8e453cb8ca4cf1f992258d5"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "hse-ortho-on-f466f498-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-f466f498-001/INPUT": {
+          "exists": true,
+          "sha256": "27de37be004a861e03dc59c94c6391b2547835e03e066c3971051e989850a698"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-f466f498-001/console.log": {
+          "exists": true,
+          "sha256": "4f3002e4b5c1079f7979cb9394fdf8f519df7f45ee9d9aa91362f45483fec275"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-f466f498-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "8f5d2d44fbfda9eec6fdaba026af58b82757eafef1a0e8f4270e73ac101613ba"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-f466f498-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "e41ef9f4a3111b1d67e20c5e2812b756c645331822742a0a8fe19f66a7e53cdb"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-f466f498-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/hse-ortho-on-f466f498-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 20,
+      "lowdin_calls": 20,
+      "receipt_table_hashes": [
+        "8f5d2d44fbfda9eec6fdaba026af58b82757eafef1a0e8f4270e73ac101613ba"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "pbe-d034512f-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/pbe-d034512f-001/INPUT": {
+          "exists": true,
+          "sha256": "40858f931c65b97742aa506611570cf161f477818f3109045a528322c4b60708"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-d034512f-001/console.log": {
+          "exists": true,
+          "sha256": "2ffab2193ebe322fde3046dd7804975eec83332a460010e77b049dc241c06724"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-d034512f-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "2730b214552d8bc5583931d8f2471cba78d6081f0f43c15c1d1f7df6059179c0"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-d034512f-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "e3b4a9e575f6fa68c3620585f749b56fc8d4ccbbfc34edcafe8d973fb9af9eed"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-d034512f-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-d034512f-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [
+        "40858f931c65b97742aa506611570cf161f477818f3109045a528322c4b60708"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "pbe-image-crossing-working-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-001/INPUT": {
+          "exists": true,
+          "sha256": "70f27dbf5819be250df6334b5d6c8f171d0441c7e8b918d56f1af261e1b7d613"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-001/console.log": {
+          "exists": true,
+          "sha256": "f1de6bf042132c00d283771aa8e0951c61274310bb949995dfccfa7e28ccfa9d"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "27ea4b444c0b5de5914ed0fa6b69dbb771609175421297fd356c40ab87aff5a3"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "e37c59d88d623856aaffc0bdee02cec3de20e19984b64039906c98d821431d71"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "c5443ed0d416afbe0ba391ba01f2fe6e32324be743f486f3f8f147d4ec001040"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "080f809376b3f67c6dc1164367b796653521eb1f9c189a4571190295bf76cb9b"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 9,
+      "current_rows": 9,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 45,
+      "lowdin_calls": 45,
+      "receipt_table_hashes": [],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "pbe-image-crossing-working-002",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-002/INPUT": {
+          "exists": true,
+          "sha256": "70f27dbf5819be250df6334b5d6c8f171d0441c7e8b918d56f1af261e1b7d613"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-002/console.log": {
+          "exists": true,
+          "sha256": "b60cf494b98ffdb26c1c8b22f7e9e07070d7335fb606eba454bbe59f902f1859"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-002/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "6ff87998940d6c74a27c70d5e693d9ea567c5b3f100d616ac595a7c44ec21712"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-002/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "95637e9c6a6ce8092565b5aeb1266205e40542f02404cb372f18082215a7753e"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-002/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "c5443ed0d416afbe0ba391ba01f2fe6e32324be743f486f3f8f147d4ec001040"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-image-crossing-working-002/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "080f809376b3f67c6dc1164367b796653521eb1f9c189a4571190295bf76cb9b"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 9,
+      "current_rows": 9,
+      "current_finite": true,
+      "sewing": [
+        "RT_IMAGE_SEWING accepted_step=4 nks=1"
+      ],
+      "occupied_calls": 44,
+      "lowdin_calls": 44,
+      "receipt_table_hashes": [],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "pbe-ortho-off-71f47177-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-71f47177-001/INPUT": {
+          "exists": true,
+          "sha256": "a70e58684af33602dc3a36f89c4d4fa7ce7e64ed38fe694f5b2eb0f61e3d378a"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-71f47177-001/console.log": {
+          "exists": true,
+          "sha256": "9120c80ed3f34d5776f5842acfa5f38ea393121b501230a4409efb0e51941a07"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-71f47177-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "2f13b41759b107c4caa75919e2754f6dec14b4c0e81d3e4a29ac977c896f6910"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-71f47177-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "bf215e483b7de75c0eba1fb3288905a2da788df23c9ebf4b1f5172aae2021f0d"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-71f47177-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-71f47177-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [
+        "a70e58684af33602dc3a36f89c4d4fa7ce7e64ed38fe694f5b2eb0f61e3d378a"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "pbe-ortho-off-endpoint-working-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-endpoint-working-001/INPUT": {
+          "exists": true,
+          "sha256": "a70e58684af33602dc3a36f89c4d4fa7ce7e64ed38fe694f5b2eb0f61e3d378a"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-endpoint-working-001/console.log": {
+          "exists": true,
+          "sha256": "d077de80a79434d118eb55c956791febb85a6bc05094dd6e6e20691ee235d5e2"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-endpoint-working-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "1a224f704ad25926b04f6da8297995cd33c0479500a860079ba8384501d4ee40"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-endpoint-working-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "761c3bc98fd9433c56685cb8cdb7b40d864335532612a921c4b1698d60ac1b4b"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-endpoint-working-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-endpoint-working-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [
+        "1a224f704ad25926b04f6da8297995cd33c0479500a860079ba8384501d4ee40"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "pbe-ortho-off-f466f498-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-f466f498-001/INPUT": {
+          "exists": true,
+          "sha256": "a70e58684af33602dc3a36f89c4d4fa7ce7e64ed38fe694f5b2eb0f61e3d378a"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-f466f498-001/console.log": {
+          "exists": true,
+          "sha256": "ca0f38fe717a6883d2cb884c95eaa747be47284331d1aef86365c062ddf4946e"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-f466f498-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "756af1829a824e7e8b72e052d0c6643a38dd4ca27e0f9ca52b4526daedc85ba5"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-f466f498-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "bf215e483b7de75c0eba1fb3288905a2da788df23c9ebf4b1f5172aae2021f0d"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-f466f498-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-off-f466f498-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 0,
+      "receipt_table_hashes": [
+        "756af1829a824e7e8b72e052d0c6643a38dd4ca27e0f9ca52b4526daedc85ba5"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "pbe-ortho-on-71f47177-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-71f47177-001/INPUT": {
+          "exists": true,
+          "sha256": "f01698f069754c64465ba633d0f38f3be3e437f1a4f7af8432cb2a41e5443545"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-71f47177-001/console.log": {
+          "exists": true,
+          "sha256": "3cab1b0366b71e5ea13d8f5b58ba2d503a11af1ae6ec5a862ba97bc27c27c4a9"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-71f47177-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "d70044f986978948142d159f28ad5da437d3ee145330c69a32f2c9d499865467"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-71f47177-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "0dafc4a51cddc0156b9e95103235caef49680a297f97ff81aad08e68d5dac686"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-71f47177-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-71f47177-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 0,
+      "lowdin_calls": 20,
+      "receipt_table_hashes": [
+        "f01698f069754c64465ba633d0f38f3be3e437f1a4f7af8432cb2a41e5443545"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "pbe-ortho-on-endpoint-working-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-endpoint-working-001/INPUT": {
+          "exists": true,
+          "sha256": "f01698f069754c64465ba633d0f38f3be3e437f1a4f7af8432cb2a41e5443545"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-endpoint-working-001/console.log": {
+          "exists": true,
+          "sha256": "005f90b52cc22213477bee39b71c591b7662ca83e37fd069293d266f8bf3058f"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-endpoint-working-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "6f617213e75cb7e2e82a7310d8351810ca535a5df347b37d4b5fdd64aeda5e8c"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-endpoint-working-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "0cd213ccb5f1d2ee9da29a184f974c9153e0ad45a4b8f3381d7785da188e4627"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-endpoint-working-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-endpoint-working-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 20,
+      "lowdin_calls": 20,
+      "receipt_table_hashes": [
+        "6f617213e75cb7e2e82a7310d8351810ca535a5df347b37d4b5fdd64aeda5e8c"
+      ],
+      "receipt_table_hashes_match": true
+    },
+    {
+      "directory": "pbe-ortho-on-f466f498-001",
+      "files": {
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-f466f498-001/INPUT": {
+          "exists": true,
+          "sha256": "f01698f069754c64465ba633d0f38f3be3e437f1a4f7af8432cb2a41e5443545"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-f466f498-001/console.log": {
+          "exists": true,
+          "sha256": "7ee97eb52055e67b48ca74516b1f98aa72544b191cd813840f0fb9269ea82b9d"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-f466f498-001/OUT.ABACUS/running_md.log": {
+          "exists": true,
+          "sha256": "806b7ed036497c746ebf75de0135cb667f868ca2ebe566843c5a5828601e611c"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-f466f498-001/OUT.ABACUS/current_tot.txt": {
+          "exists": true,
+          "sha256": "0dafc4a51cddc0156b9e95103235caef49680a297f97ff81aad08e68d5dac686"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-f466f498-001/OUT.ABACUS/vector_pot.txt": {
+          "exists": true,
+          "sha256": "45751985b34d108dcd5bec290c8f432c451dadd41b9a3485b4f7450d7e625643"
+        },
+        "data/official-rt-baseline-local-smoke-20261002/pbe-ortho-on-f466f498-001/OUT.ABACUS/efield_1.txt": {
+          "exists": true,
+          "sha256": "4d494107788cc7a3353f8e7cccd7d4545f3b3fea1fdba710af50893eb71c0bd8"
+        }
+      },
+      "exit_markers": [
+        "0"
+      ],
+      "console_failure": false,
+      "scf_converged": 5,
+      "current_rows": 5,
+      "current_finite": true,
+      "sewing": [],
+      "occupied_calls": 20,
+      "lowdin_calls": 20,
+      "receipt_table_hashes": [
+        "806b7ed036497c746ebf75de0135cb667f868ca2ebe566843c5a5828601e611c"
+      ],
+      "receipt_table_hashes_match": true
+    }
+  ],
+  "builds": [
+    {
+      "binary_path": "/tmp/rt-official-baseline-20261002-cmake/abacus_basic_para",
+      "binary_sha256": "d42348ce7750e72d813bec1ccbc902f7bf318eadd61108a9d2f3ee87c816e8d9",
+      "last_test_path": "/tmp/rt-official-baseline-20261002-cmake/Testing/Temporary/LastTest.log",
+      "last_test_sha256": "ce0b1f6ef94d473826f3b06fa353c72dbef86c863d5c370f6ea9abd28c87bb7f",
+      "last_test_text": "Start testing: Oct 05 01:15 CST\n----------------------------------------------------------\n216/397 Testing: MODULE_LCAO_evolve_selected_test\n216/397 Test: MODULE_LCAO_evolve_selected_test\nCommand: \"/tmp/rt-official-baseline-20261002-cmake/source/source_lcao/module_rt/test/MODULE_LCAO_evolve_selected_test\"\nDirectory: /tmp/rt-official-baseline-20261002-cmake/source/source_lcao/module_rt/test\n\"MODULE_LCAO_evolve_selected_test\" start time: Oct 05 01:15 CST\nOutput:\n----------------------------------------------------------\n[==========] Running 6 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 6 tests from EvolveSelected\n[ RUN      ] EvolveSelected.ReversedColumnGridWithEmptyLocalRhs\n[       OK ] EvolveSelected.ReversedColumnGridWithEmptyLocalRhs (3 ms)\n[ RUN      ] EvolveSelected.ReversedRowGridWithNonPrefixSelection\n[       OK ] EvolveSelected.ReversedRowGridWithNonPrefixSelection (0 ms)\n[ RUN      ] EvolveSelected.EndpointMatricesOnReversedColumnGrid\n[       OK ] EvolveSelected.EndpointMatricesOnReversedColumnGrid (0 ms)\n[ RUN      ] EvolveSelected.EndpointMatricesOnReversedRowGrid\n[       OK ] EvolveSelected.EndpointMatricesOnReversedRowGrid (0 ms)\n[ RUN      ] EvolveSelected.TensorLapackPreservesExcludedColumnsAndEnergies\n[       OK ] EvolveSelected.TensorLapackPreservesExcludedColumnsAndEnergies (0 ms)\n[ RUN      ] EvolveSelected.TensorLapackUsesSeparateEndpointMatrices\n[       OK ] EvolveSelected.TensorLapackUsesSeparateEndpointMatrices (0 ms)\n[----------] 6 tests from EvolveSelected (4 ms total)\n\n[----------] Global test environment tear-down\n[==========] 6 tests from 1 test suite ran. (4 ms total)\n[  PASSED  ] 6 tests.\n<end of output>\nTest time =   0.83 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_evolve_selected_test\" end time: Oct 05 01:15 CST\n\"MODULE_LCAO_evolve_selected_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\n217/397 Testing: MODULE_LCAO_fixed_occupied_set_test\n217/397 Test: MODULE_LCAO_fixed_occupied_set_test\nCommand: \"/tmp/rt-official-baseline-20261002-cmake/source/source_lcao/module_rt/test/MODULE_LCAO_fixed_occupied_set_test\"\nDirectory: /tmp/rt-official-baseline-20261002-cmake/source/source_lcao/module_rt/test\n\"MODULE_LCAO_fixed_occupied_set_test\" start time: Oct 05 01:15 CST\nOutput:\n----------------------------------------------------------\nRunning main() from ./googletest/src/gtest_main.cc\n[==========] Running 2 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 2 tests from FixedOccupiedSet\n[ RUN      ] FixedOccupiedSet.KeepsTinyWeightsAndFreezesNonprefixBands\n[       OK ] FixedOccupiedSet.KeepsTinyWeightsAndFreezesNonprefixBands (0 ms)\n[ RUN      ] FixedOccupiedSet.RejectsInvalidCaptureTransactionally\n[       OK ] FixedOccupiedSet.RejectsInvalidCaptureTransactionally (0 ms)\n[----------] 2 tests from FixedOccupiedSet (0 ms total)\n\n[----------] Global test environment tear-down\n[==========] 2 tests from 1 test suite ran. (0 ms total)\n[  PASSED  ] 2 tests.\n<end of output>\nTest time =   0.01 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_fixed_occupied_set_test\" end time: Oct 05 01:15 CST\n\"MODULE_LCAO_fixed_occupied_set_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\n218/397 Testing: MODULE_LCAO_occupied_lowdin_test\n218/397 Test: MODULE_LCAO_occupied_lowdin_test\nCommand: \"/tmp/rt-official-baseline-20261002-cmake/source/source_lcao/module_rt/test/MODULE_LCAO_occupied_lowdin_test\"\nDirectory: /tmp/rt-official-baseline-20261002-cmake/source/source_lcao/module_rt/test\n\"MODULE_LCAO_occupied_lowdin_test\" start time: Oct 05 01:15 CST\nOutput:\n----------------------------------------------------------\nRunning main() from ./googletest/src/gtest_main.cc\n[==========] Running 4 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 4 tests from OccupiedLowdin\n[ RUN      ] OccupiedLowdin.NonorthogonalMetricAndNonprefixSelection\n[       OK ] OccupiedLowdin.NonorthogonalMetricAndNonprefixSelection (0 ms)\n[ RUN      ] OccupiedLowdin.TransactionalRejectionAndEmptySelection\n[       OK ] OccupiedLowdin.TransactionalRejectionAndEmptySelection (0 ms)\n[ RUN      ] OccupiedLowdin.WeightedCorrectionProtectsHighlyOccupiedColumn\n[       OK ] OccupiedLowdin.WeightedCorrectionProtectsHighlyOccupiedColumn (0 ms)\n[ RUN      ] OccupiedLowdin.DiagnosticsDoNotChangeSkippedCoefficients\n[       OK ] OccupiedLowdin.DiagnosticsDoNotChangeSkippedCoefficients (0 ms)\n[----------] 4 tests from OccupiedLowdin (0 ms total)\n\n[----------] Global test environment tear-down\n[==========] 4 tests from 1 test suite ran. (0 ms total)\n[  PASSED  ] 4 tests.\n<end of output>\nTest time =   0.01 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_occupied_lowdin_test\" end time: Oct 05 01:15 CST\n\"MODULE_LCAO_occupied_lowdin_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\n219/397 Testing: MODULE_LCAO_occupied_lowdin_parallel_test\n219/397 Test: MODULE_LCAO_occupied_lowdin_parallel_test\nCommand: \"/tmp/rt-official-baseline-20261002-cmake/source/source_lcao/module_rt/test/MODULE_LCAO_occupied_lowdin_parallel_test\"\nDirectory: /tmp/rt-official-baseline-20261002-cmake/source/source_lcao/module_rt/test\n\"MODULE_LCAO_occupied_lowdin_parallel_test\" start time: Oct 05 01:15 CST\nOutput:\n----------------------------------------------------------\n[==========] Running 4 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 4 tests from OccupiedLowdinParallel\n[ RUN      ] OccupiedLowdinParallel.ReversedColumnGridAndTransactionalSelection\n[       OK ] OccupiedLowdinParallel.ReversedColumnGridAndTransactionalSelection (0 ms)\n[ RUN      ] OccupiedLowdinParallel.ReversedRowGridAndTransactionalSelection\n[       OK ] OccupiedLowdinParallel.ReversedRowGridAndTransactionalSelection (0 ms)\n[ RUN      ] OccupiedLowdinParallel.ReversedSquareGrid\n[       OK ] OccupiedLowdinParallel.ReversedSquareGrid (0 ms)\n[ RUN      ] OccupiedLowdinParallel.BlockLargerThanSelectedSet\n[       OK ] OccupiedLowdinParallel.BlockLargerThanSelectedSet (0 ms)\n[----------] 4 tests from OccupiedLowdinParallel (2 ms total)\n\n[----------] Global test environment tear-down\n[==========] 4 tests from 1 test suite ran. (2 ms total)\n[  PASSED  ] 4 tests.\n<end of output>\nTest time =   0.29 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_occupied_lowdin_parallel_test\" end time: Oct 05 01:15 CST\n\"MODULE_LCAO_occupied_lowdin_parallel_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\nEnd testing: Oct 05 01:15 CST\n",
+      "test_passed_count": 4,
+      "test_failed_count": 0
+    },
+    {
+      "binary_path": "/tmp/rt-official-baseline-20261002-hse-cmake/abacus_std_para",
+      "binary_sha256": "889aca5e785b33a80dad9ed5f20e943d9c73c529f0ca12436a103f401a6921ba",
+      "last_test_path": "/tmp/rt-official-baseline-20261002-hse-cmake/Testing/Temporary/LastTest.log",
+      "last_test_sha256": "7403df5f47d187479397706a28f8cc0760c717c3468922d688687db6ec205775",
+      "last_test_text": "Start testing: Oct 05 01:15 CST\n----------------------------------------------------------\n228/417 Testing: MODULE_LCAO_evolve_selected_test\n228/417 Test: MODULE_LCAO_evolve_selected_test\nCommand: \"/tmp/rt-official-baseline-20261002-hse-cmake/source/source_lcao/module_rt/test/MODULE_LCAO_evolve_selected_test\"\nDirectory: /tmp/rt-official-baseline-20261002-hse-cmake/source/source_lcao/module_rt/test\n\"MODULE_LCAO_evolve_selected_test\" start time: Oct 05 01:15 CST\nOutput:\n----------------------------------------------------------\n[==========] Running 6 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 6 tests from EvolveSelected\n[ RUN      ] EvolveSelected.ReversedColumnGridWithEmptyLocalRhs\n[       OK ] EvolveSelected.ReversedColumnGridWithEmptyLocalRhs (3 ms)\n[ RUN      ] EvolveSelected.ReversedRowGridWithNonPrefixSelection\n[       OK ] EvolveSelected.ReversedRowGridWithNonPrefixSelection (0 ms)\n[ RUN      ] EvolveSelected.EndpointMatricesOnReversedColumnGrid\n[       OK ] EvolveSelected.EndpointMatricesOnReversedColumnGrid (0 ms)\n[ RUN      ] EvolveSelected.EndpointMatricesOnReversedRowGrid\n[       OK ] EvolveSelected.EndpointMatricesOnReversedRowGrid (0 ms)\n[ RUN      ] EvolveSelected.TensorLapackPreservesExcludedColumnsAndEnergies\n[       OK ] EvolveSelected.TensorLapackPreservesExcludedColumnsAndEnergies (0 ms)\n[ RUN      ] EvolveSelected.TensorLapackUsesSeparateEndpointMatrices\n[       OK ] EvolveSelected.TensorLapackUsesSeparateEndpointMatrices (0 ms)\n[----------] 6 tests from EvolveSelected (4 ms total)\n\n[----------] Global test environment tear-down\n[==========] 6 tests from 1 test suite ran. (4 ms total)\n[  PASSED  ] 6 tests.\n<end of output>\nTest time =   0.82 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_evolve_selected_test\" end time: Oct 05 01:15 CST\n\"MODULE_LCAO_evolve_selected_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\n229/417 Testing: MODULE_LCAO_fixed_occupied_set_test\n229/417 Test: MODULE_LCAO_fixed_occupied_set_test\nCommand: \"/tmp/rt-official-baseline-20261002-hse-cmake/source/source_lcao/module_rt/test/MODULE_LCAO_fixed_occupied_set_test\"\nDirectory: /tmp/rt-official-baseline-20261002-hse-cmake/source/source_lcao/module_rt/test\n\"MODULE_LCAO_fixed_occupied_set_test\" start time: Oct 05 01:15 CST\nOutput:\n----------------------------------------------------------\nRunning main() from ./googletest/src/gtest_main.cc\n[==========] Running 2 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 2 tests from FixedOccupiedSet\n[ RUN      ] FixedOccupiedSet.KeepsTinyWeightsAndFreezesNonprefixBands\n[       OK ] FixedOccupiedSet.KeepsTinyWeightsAndFreezesNonprefixBands (0 ms)\n[ RUN      ] FixedOccupiedSet.RejectsInvalidCaptureTransactionally\n[       OK ] FixedOccupiedSet.RejectsInvalidCaptureTransactionally (0 ms)\n[----------] 2 tests from FixedOccupiedSet (0 ms total)\n\n[----------] Global test environment tear-down\n[==========] 2 tests from 1 test suite ran. (0 ms total)\n[  PASSED  ] 2 tests.\n<end of output>\nTest time =   0.01 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_fixed_occupied_set_test\" end time: Oct 05 01:15 CST\n\"MODULE_LCAO_fixed_occupied_set_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\n230/417 Testing: MODULE_LCAO_occupied_lowdin_test\n230/417 Test: MODULE_LCAO_occupied_lowdin_test\nCommand: \"/tmp/rt-official-baseline-20261002-hse-cmake/source/source_lcao/module_rt/test/MODULE_LCAO_occupied_lowdin_test\"\nDirectory: /tmp/rt-official-baseline-20261002-hse-cmake/source/source_lcao/module_rt/test\n\"MODULE_LCAO_occupied_lowdin_test\" start time: Oct 05 01:15 CST\nOutput:\n----------------------------------------------------------\nRunning main() from ./googletest/src/gtest_main.cc\n[==========] Running 4 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 4 tests from OccupiedLowdin\n[ RUN      ] OccupiedLowdin.NonorthogonalMetricAndNonprefixSelection\n[       OK ] OccupiedLowdin.NonorthogonalMetricAndNonprefixSelection (0 ms)\n[ RUN      ] OccupiedLowdin.TransactionalRejectionAndEmptySelection\n[       OK ] OccupiedLowdin.TransactionalRejectionAndEmptySelection (0 ms)\n[ RUN      ] OccupiedLowdin.WeightedCorrectionProtectsHighlyOccupiedColumn\n[       OK ] OccupiedLowdin.WeightedCorrectionProtectsHighlyOccupiedColumn (0 ms)\n[ RUN      ] OccupiedLowdin.DiagnosticsDoNotChangeSkippedCoefficients\n[       OK ] OccupiedLowdin.DiagnosticsDoNotChangeSkippedCoefficients (0 ms)\n[----------] 4 tests from OccupiedLowdin (0 ms total)\n\n[----------] Global test environment tear-down\n[==========] 4 tests from 1 test suite ran. (0 ms total)\n[  PASSED  ] 4 tests.\n<end of output>\nTest time =   0.01 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_occupied_lowdin_test\" end time: Oct 05 01:15 CST\n\"MODULE_LCAO_occupied_lowdin_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\n231/417 Testing: MODULE_LCAO_occupied_lowdin_parallel_test\n231/417 Test: MODULE_LCAO_occupied_lowdin_parallel_test\nCommand: \"/tmp/rt-official-baseline-20261002-hse-cmake/source/source_lcao/module_rt/test/MODULE_LCAO_occupied_lowdin_parallel_test\"\nDirectory: /tmp/rt-official-baseline-20261002-hse-cmake/source/source_lcao/module_rt/test\n\"MODULE_LCAO_occupied_lowdin_parallel_test\" start time: Oct 05 01:15 CST\nOutput:\n----------------------------------------------------------\n[==========] Running 4 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 4 tests from OccupiedLowdinParallel\n[ RUN      ] OccupiedLowdinParallel.ReversedColumnGridAndTransactionalSelection\n[       OK ] OccupiedLowdinParallel.ReversedColumnGridAndTransactionalSelection (0 ms)\n[ RUN      ] OccupiedLowdinParallel.ReversedRowGridAndTransactionalSelection\n[       OK ] OccupiedLowdinParallel.ReversedRowGridAndTransactionalSelection (0 ms)\n[ RUN      ] OccupiedLowdinParallel.ReversedSquareGrid\n[       OK ] OccupiedLowdinParallel.ReversedSquareGrid (0 ms)\n[ RUN      ] OccupiedLowdinParallel.BlockLargerThanSelectedSet\n[       OK ] OccupiedLowdinParallel.BlockLargerThanSelectedSet (0 ms)\n[----------] 4 tests from OccupiedLowdinParallel (2 ms total)\n\n[----------] Global test environment tear-down\n[==========] 4 tests from 1 test suite ran. (2 ms total)\n[  PASSED  ] 4 tests.\n<end of output>\nTest time =   0.28 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_occupied_lowdin_parallel_test\" end time: Oct 05 01:15 CST\n\"MODULE_LCAO_occupied_lowdin_parallel_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\nEnd testing: Oct 05 01:15 CST\n",
+      "test_passed_count": 4,
+      "test_failed_count": 0
+    },
+    {
+      "binary_path": "/tmp/rt-defect-evolve-psi-mpi-cmake/abacus_basic_para",
+      "binary_sha256": "50c9ed30bd69515ea2ca1efed8cb6b070b54d254ffffc1a7abed57292e64ed36",
+      "last_test_path": "/tmp/rt-defect-evolve-psi-mpi-cmake/Testing/Temporary/LastTest.log",
+      "last_test_sha256": "0843a81376212c18285c8332820565f8e4bc47fa3504f3337d3f7f0f89378c4d",
+      "last_test_text": "Start testing: Oct 01 23:17 CST\n----------------------------------------------------------\n138/311 Testing: MODULE_LCAO_tddft_rt_defect_fold_derivatives_test\n138/311 Test: MODULE_LCAO_tddft_rt_defect_fold_derivatives_test\nCommand: \"/tmp/rt-defect-evolve-psi-mpi-cmake/source/source_lcao/module_rt/MODULE_LCAO_tddft_rt_defect_fold_derivatives_test\"\nDirectory: /tmp/rt-defect-evolve-psi-mpi-cmake/source/source_lcao/module_rt\n\"MODULE_LCAO_tddft_rt_defect_fold_derivatives_test\" start time: Oct 01 23:17 CST\nOutput:\n----------------------------------------------------------\nRunning main() from ./googletest/src/gtest_main.cc\n[==========] Running 4 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 4 tests from RtDefectFoldDerivatives\n[ RUN      ] RtDefectFoldDerivatives.EndpointAverageDerivativesMatchFoldFiniteDifferences\n[       OK ] RtDefectFoldDerivatives.EndpointAverageDerivativesMatchFoldFiniteDifferences (0 ms)\n[ RUN      ] RtDefectFoldDerivatives.FixedAVariationalSecantsMatchFoldFiniteDifferences\n[       OK ] RtDefectFoldDerivatives.FixedAVariationalSecantsMatchFoldFiniteDifferences (0 ms)\n[ RUN      ] RtDefectFoldDerivatives.CurvatureUsesCommonMidpointPhaseAndHartreeUnits\n[       OK ] RtDefectFoldDerivatives.CurvatureUsesCommonMidpointPhaseAndHartreeUnits (0 ms)\n[ RUN      ] RtDefectFoldDerivatives.IncompleteOrNullAcceptedHistoryIsNotReady\n[       OK ] RtDefectFoldDerivatives.IncompleteOrNullAcceptedHistoryIsNotReady (0 ms)\n[----------] 4 tests from RtDefectFoldDerivatives (0 ms total)\n\n[----------] Global test environment tear-down\n[==========] 4 tests from 1 test suite ran. (0 ms total)\n[  PASSED  ] 4 tests.\n<end of output>\nTest time =   0.03 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_tddft_rt_defect_fold_derivatives_test\" end time: Oct 01 23:17 CST\n\"MODULE_LCAO_tddft_rt_defect_fold_derivatives_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\n154/311 Testing: MODULE_LCAO_tddft_evolve_psi_rt_defect_test\n154/311 Test: MODULE_LCAO_tddft_evolve_psi_rt_defect_test\nCommand: \"/tmp/rt-defect-evolve-psi-mpi-cmake/source/source_lcao/module_rt/test/MODULE_LCAO_tddft_evolve_psi_rt_defect_test\"\nDirectory: /tmp/rt-defect-evolve-psi-mpi-cmake/source/source_lcao/module_rt/test\n\"MODULE_LCAO_tddft_evolve_psi_rt_defect_test\" start time: Oct 01 23:17 CST\nOutput:\n----------------------------------------------------------\n[==========] Running 2 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 2 tests from EvolvePsiRtDefect\n[ RUN      ] EvolvePsiRtDefect.DirectCorrectionReachesNormalizedCallerWavefunction\nevolve_psi direct: delta_psi=5.73589e-06, rejected_gate_delta=0, final_metric(diag,offdiag)=0,8.74112e-19\n[       OK ] EvolvePsiRtDefect.DirectCorrectionReachesNormalizedCallerWavefunction (2 ms)\n[ RUN      ] EvolvePsiRtDefect.NonzeroSghConnectionPassesMetricAndUsesEndpointOverlap\nevolve_psi nonzero sHG: S_delta=0.00817687, history_ready=1, metric_passed=1, metric_relative=0, eligible=1, applied=1, report_delta=2.03542e-05, evolve_delta=2.03526e-05, endpoint_metric(diag,offdiag)=6.66134e-16,2.04567e-18, wrong_midpoint_diag=0.00810996\nevolve_psi nonzero sHG gate-off: history_ready=1, metric_passed(previous paired input)=1, eligible=0, report_applied=0, psi_delta=0, accepted_count=3\n[       OK ] EvolvePsiRtDefect.NonzeroSghConnectionPassesMetricAndUsesEndpointOverlap (0 ms)\n[----------] 2 tests from EvolvePsiRtDefect (3 ms total)\n\n[----------] Global test environment tear-down\n[==========] 2 tests from 1 test suite ran. (3 ms total)\n[  PASSED  ] 2 tests.\n<end of output>\nTest time =   0.37 sec\n----------------------------------------------------------\nTest Passed.\n\"MODULE_LCAO_tddft_evolve_psi_rt_defect_test\" end time: Oct 01 23:17 CST\n\"MODULE_LCAO_tddft_evolve_psi_rt_defect_test\" time elapsed: 00:00:00\n----------------------------------------------------------\n\nEnd testing: Oct 01 23:17 CST\n",
+      "test_passed_count": 2,
+      "test_failed_count": 0
+    }
+  ],
+  "git_head": {
+    "exit": 0,
+    "stdout": "ca5f80908b05fcd681ebf44d73d58a96f4b36f1c",
+    "stderr": ""
+  },
+  "git_status": {
+    "exit": 0,
+    "stdout": "## codex/official-rt-baseline-20261002\n M docs/advanced/input_files/input-main.md\n M docs/developers_guide/rt_private_baseline.md\n M docs/parameters.yaml\n M source/source_base/module_external/blacs_connector.h\n M source/source_base/module_external/scalapack_connector.h\n M source/source_esolver/esolver_ks_lcao_tddft.cpp\n M source/source_esolver/esolver_ks_lcao_tddft.h\n M source/source_io/module_parameter/input_parameter.h\n M source/source_io/module_parameter/read_inp_tddft.cpp\n M source/source_io/test/test_read_inp_tddft.cpp\n M source/source_lcao/module_rt/evolve_elec.cpp\n M source/source_lcao/module_rt/evolve_elec.h\n M source/source_lcao/module_rt/evolve_psi.cpp\n M source/source_lcao/module_rt/evolve_psi.h\n M source/source_lcao/module_rt/fixed_occupied_set.cpp\n M source/source_lcao/module_rt/fixed_occupied_set.h\n M source/source_lcao/module_rt/occupied_lowdin.cpp\n M source/source_lcao/module_rt/occupied_lowdin.h\n M source/source_lcao/module_rt/occupied_lowdin_parallel.cpp\n M source/source_lcao/module_rt/occupied_lowdin_parallel.h\n M source/source_lcao/module_rt/test/test_evolve_selected.cpp\n M source/source_lcao/module_rt/test/test_fixed_occupied_set.cpp\n M source/source_lcao/module_rt/test/test_occupied_lowdin.cpp\n M source/source_lcao/module_rt/test/test_occupied_lowdin_parallel.cpp",
+    "stderr": ""
+  },
+  "candidate_remote": {
+    "exit": 0,
+    "stdout": "3824e8576dafe60df723fcb9ced4bea7054eb831\trefs/heads/docs/research-dialogue-ledger-20260805\n70f5df450f2ad2620ebc8689d22c1526264de870\trefs/heads/main",
+    "stderr": ""
+  },
+  "candidate_commits": {
+    "exit": 0,
+    "stdout": "ca5f80908b05fcd681ebf44d73d58a96f4b36f1c feat(tddft): migrate physical-time erf ramp with canonical names\n2cf75265184ac27ae5c3b5f7d02ac1da099c55f6 docs(rt): align occupied metric help and record local integration audit\n157d50cd1295e04d6072679f01f2ddf02315ff48 docs(rt): record nonzero-k periodic sewing smoke coverage\ne08ea9e26df5c7cca3aaad2dbc50d132499358d3 test(rt): verify coupled image-state invariants and document restart gap\n36bb1dd00d89d89104eac0da34e3842d3d9bac95 fix(rt): couple periodic image sewing before frame consumption\n87fdeafef1c92ea7dcc6fd3232e3a15ead62320a feat(rt): add explicit image transforms for coefficients and DMK\n9784fad265692f74d334825cec9a6cbfe479a273 feat(rt): transport owned image history with its accepted field\n61edda8be60962067987f6330af4b53e864d2e1a test(rt): establish coupled image transport and connection oracles\n937ac8989852b10c258daf8ebc954a8c20cf2a2d fix(rt): derive chronological phase coverage from owned history\nd8928015907bc344c4e4de6e2783f6d5b2afbb79 fix(rt): wire arrival endpoint matrices and density frames\n8b54b461372674ea5fecb192052b9bc79be7a9c8 feat(rt): provide explicit arriving-step field timeline\n51c6cc9511acb2734184690a9dd9edc482519f6e refactor(rt): separate explicit endpoint H/S from propagation matrices\n485b386366a37d86297fa7de7c487c6eaf0922bd docs(rt): record packed runtime and endpoint migration gates\nf466f498a8593eb8cb96faa1336820289af6cbe5 feat(rt): propagate only the fixed occupied RHS block\nfa0e7f3b5341eed015eb441fd63b9ff73025649e docs(rt): record occupied Lowdin local call-path smokes\n71f47177b1e0cc4383c22751ffaed323eca740a0 feat(rt): wire opt-in occupied Lowdin with frozen initial weights\n2c171119fd036733da20a27bcc797350f6c64728 feat(rt): add distributed selected-column Lowdin adapter\n267f0c832bbb89c80241072c86a816f6f85f5883 feat(rt): add explicit selected-column Lowdin kernel\n28b6e1fee22b3405adcf6836c490d052de7e3d82 docs(rt): record fixed-Si2 local propagation smokes\nd034512f16bef226b810064ca93c6498422a9784 fix(rt): release gathered wavefunction arrays with array deleters\n50a7205a5688b7ae0c9bdfa65c3a20d75dc41968 fix(rt): refold accepted H/S history at common propagation phase\n04ffe2bbbda178a9d69d67423101bbef4598f2fd refactor(rt): own chronological real-space H/S history per spin\ncc346c90632d23fa6a7ae36b0f33d859b4e8a47d fix(rt): mix sHG EXX densities in explicit common frame\n70e924927a11453d4ec208fe592aa078316053ea refactor(ri): carry explicit RT density frames and accepted snapshots\n3a6610e9626215b94cd59309c5a58b00c4a64e8e test(ri): validate common-frame density packing and mixing\na13bc086d1127cac50d83d53f54a847184480414 test(ri): port explicit hybrid density source-frame helper\n592ed66203f0f39f2aa3077b33fc642c63626de1 fix(io): preserve small Berry polarization values in output",
+    "stderr": ""
+  },
+  "artifacts": [
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\studies\\rt-code-maintenance\\README.md",
+      "sha256": "b02af562ddec97b6efc301ec502630692abbb7c2270df9f850af8fc15d8776bf",
+      "bytes": 10656
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\studies\\rt-code-maintenance\\official-baseline-integration.md",
+      "sha256": "27b4d07b63a926bce26495ffe4cc38e10eba47115ddcbbe0594d9f281c1a8f13",
+      "bytes": 27221
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\official-rt-baseline-local-smoke-20261002\\README.md",
+      "sha256": "6467e3946f02e31815047d5aebf10c513d98ca5af68bf3d0f34e3db8ce47993b",
+      "bytes": 13504
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\docs\\developers_guide\\rt_private_baseline.md",
+      "sha256": "4adf09597e3acc2373d8dbe2065bded0ce8ce12d42bc711c5420c29d1a782f79",
+      "bytes": 59128
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\docs\\advanced\\input_files\\input-main.md",
+      "sha256": "496b51412a19483ae55b743455b5880e300ec7f27a9996961b49d5552b6a9050",
+      "bytes": 255566
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\docs\\developers_guide\\rt_private_baseline.md",
+      "sha256": "4adf09597e3acc2373d8dbe2065bded0ce8ce12d42bc711c5420c29d1a782f79",
+      "bytes": 59128
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\docs\\parameters.yaml",
+      "sha256": "1f8dda6e037b599430d306799c57a6063ac30ce329f5fe24002331b6319604fc",
+      "bytes": 268612
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_base\\module_external\\blacs_connector.h",
+      "sha256": "d73e0286aef64a11dd66dadbd79c725cc4c145ea9eecf9081a238b8af0e9abed",
+      "bytes": 6482
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_base\\module_external\\scalapack_connector.h",
+      "sha256": "047d2073bbd40246bea64953021b89408a50db62fc36b939ae7e9ace8c92187d",
+      "bytes": 23926
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_esolver\\esolver_ks_lcao_tddft.cpp",
+      "sha256": "ac846922e07564c2e2e34f3e2a85e06e85626cacf7b61c0684ac512ea2960a8c",
+      "bytes": 47653
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_esolver\\esolver_ks_lcao_tddft.h",
+      "sha256": "29d25e7ef31c061f5c4f695479cb17db584bec8d8502aabc6121d1dc471744e7",
+      "bytes": 3492
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_io\\module_parameter\\input_parameter.h",
+      "sha256": "425868426eada776da04146d7018dcbaadf1da07bb8e44ec792096abfefd2419",
+      "bytes": 56562
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_io\\module_parameter\\read_inp_tddft.cpp",
+      "sha256": "0abf7942627623da3dbdfafdc86a1a2bfb6aa5bdd564fd8e0d4de0338d54f1d5",
+      "bytes": 68261
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_io\\test\\test_read_inp_tddft.cpp",
+      "sha256": "63893d447055ace355ae3b56e4adc1d5b1c1fbf215468394c4b93002301271b3",
+      "bytes": 5203
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\evolve_elec.cpp",
+      "sha256": "3003846e473693726a8e316c7b002f8ccc6ee741ac2b5672f2f180135a2e9247",
+      "bytes": 15231
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\evolve_elec.h",
+      "sha256": "6bb99115164e795caf98d7d8d32975f6eef0224ea819ad88c4cb3a99805a5299",
+      "bytes": 7801
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\evolve_psi.cpp",
+      "sha256": "27a8e9ae4e54ea42f2f0ea5fd3a72593c0bb5812dae93a92376525fd532f8c36",
+      "bytes": 38752
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\evolve_psi.h",
+      "sha256": "3e8455c232053754040f9aeccc2f42ed106e0f5d67698154979c8cdb68cb49b4",
+      "bytes": 4393
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\fixed_occupied_set.cpp",
+      "sha256": "3e8a432e33a31c074cab509a98bc25804b299491393eacbc86dbe8d2112f0166",
+      "bytes": 2214
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\fixed_occupied_set.h",
+      "sha256": "4d73170868da912255633b3faadd243bbe24748b19eb6c22bab88735cbc8afc1",
+      "bytes": 734
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\occupied_lowdin.cpp",
+      "sha256": "d11d8d56ca958fc81cacbd9dda3c37ff4afff4874a5c7bc546d1eef3fb3fbb07",
+      "bytes": 11780
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\occupied_lowdin.h",
+      "sha256": "64c8a001d8afc59957dadb49c78c1af4487780d1cdb846b5cb659d9a6dd2aa71",
+      "bytes": 1826
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\occupied_lowdin_parallel.cpp",
+      "sha256": "89774f7c90fac0356264dbe3db46747fd81944d1e435068a6b59120f47d7c418",
+      "bytes": 15334
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\occupied_lowdin_parallel.h",
+      "sha256": "b8cd7614316ffa8afd35b822c4f4a48ce3b11a172efce9c20b1cf323debcfc1b",
+      "bytes": 1640
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\test\\test_evolve_selected.cpp",
+      "sha256": "1a0faad42f97de0272e03c3332256e6381edc2192e0f4829a44d7fd3b8c5af07",
+      "bytes": 19633
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\test\\test_fixed_occupied_set.cpp",
+      "sha256": "563d1131c36f698ca1a54db9f9b9cc1759ded09f835b4b7eabd34e37fcc99843",
+      "bytes": 1406
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\test\\test_occupied_lowdin.cpp",
+      "sha256": "2377bc589ab04a8484e4d846c9dd122e4abcce03d115b31d575e90e38fc46350",
+      "bytes": 4374
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\official-rt-baseline-20261002\\source\\source_lcao\\module_rt\\test\\test_occupied_lowdin_parallel.cpp",
+      "sha256": "dc11bc2b3bb30ca74d54627ae6ba50a7614e792dbc7570e312bcc549e244dbaa",
+      "bytes": 9831
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\quasistatic-defect-compensation-20260918\\source\\source_lcao\\module_rt\\rt_defect_fold_derivatives.h",
+      "sha256": "335644b4f03144f5eaec11cf938163a135cabd52e987849a9294308e0f4d3dd7",
+      "bytes": 2272
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\quasistatic-defect-compensation-20260918\\source\\source_lcao\\module_rt\\rt_defect_fold_derivatives.cpp",
+      "sha256": "362bdc92b5fc3d6dae52e1183c44d5a7617c829faaeb440cd658e32f6f1837f5",
+      "bytes": 6740
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\quasistatic-defect-compensation-20260918\\source\\source_lcao\\module_rt\\evolve_psi.cpp",
+      "sha256": "15976143156b3e47ae64d2cddf9dfd45eff5d5f9609324f14e88181973864711",
+      "bytes": 33249
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\worktrees\\quasistatic-defect-compensation-20260918\\source\\source_lcao\\module_rt\\test\\rt_defect_fold_derivatives_test.cpp",
+      "sha256": "8d7ec4beac82f366051a8dad0074d656988dadbd36666a29b060ce4f17ad04cf",
+      "bytes": 15920
+    }
+  ],
+  "changed_marker_evidence": [
+    {
+      "id": "01a004fc-81fc-7e43-83e5-e6e208d0326c",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a004fc-81fc-7e43-83e5-e6e208d0326c",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\10\\03\\rollout-2026-10-03T00-27-47-01a004fc-81fc-7e43-83e5-e6e208d0326c_01a0fd71-7995-7f63-891d-de7921ac2bd8.jsonl",
+        "ended_at": "2026-10-03T00:38:44+08:00",
+        "status": "pending-review"
+      },
+      "marker_sha256": "ee88e3fd048c5f6320003f95b134372e78ba4f88c7d766498158b28df044cdb7",
+      "transcript_exists": true,
+      "transcript_sha256": "77485f6fc95f4aea34544a2370990aa20c1e0d67bd9fc639df760e9efddf3231",
+      "transcript_bytes": 156439,
+      "own_session_ids": [
+        "01a004fc-81fc-7e43-83e5-e6e208d0326c"
+      ],
+      "finals": [
+        {
+          "timestamp": "2026-10-02T16:29:33.073Z",
+          "text_sha256": "425bf825e3a2839b940aefeeff8d1a1097b21be91153f1c315dbeccb547b9af5"
+        }
+      ],
+      "user_messages": [
+        {
+          "timestamp": "2026-10-02T16:27:58.578Z",
+          "prefix": "<environment_context>\n  <current_date>2026-10-03</current_date>\n  <timezone>Asia/Shanghai</timezone>\n  <filesystem><workspace_roots><root>E:\\agent projects\\code"
+        },
+        {
+          "timestamp": "2026-10-02T16:27:58.856Z",
+          "prefix": "根我讲讲具体做了哪些"
+        }
+      ],
+      "task_events": [
+        {
+          "timestamp": "2026-10-02T16:27:47.788Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-10-02T16:29:33.160Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-10-02T16:38:37.612Z",
+          "type": "task_started"
+        }
+      ],
+      "post_audit_final_events": []
+    },
+    {
+      "id": "01a0e648-54f8-7ba3-a90e-38dafb95e851",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0e648-54f8-7ba3-a90e-38dafb95e851",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\28\\rollout-2026-09-28T19-12-36-01a0e648-54f8-7ba3-a90e-38dafb95e851_01a0e7b7-7c75-7370-bfc7-177c7f7d02fd.jsonl",
+        "ended_at": "2026-10-02T02:43:51+08:00",
+        "status": "pending-review"
+      },
+      "marker_sha256": "ba302a057b3f23ae0ee59669d0919cf54731b53d049694168d06022442562732",
+      "transcript_exists": true,
+      "transcript_sha256": "1e052773127415f50d10bae34967c2dcbd710a0afb0c0d0742b88cd19486641e",
+      "transcript_bytes": 36500245,
+      "own_session_ids": [
+        "01a0e648-54f8-7ba3-a90e-38dafb95e851"
+      ],
+      "finals": [
+        {
+          "timestamp": "2026-09-28T11:12:52.798Z",
+          "text_sha256": "ac09a8b94ebe821959faf1bbc3b46308ad4cb0b75d9bf07505ae54d8b1df901a"
+        },
+        {
+          "timestamp": "2026-09-28T11:18:12.389Z",
+          "text_sha256": "ede23cc3d1d0c3e516c188ad24f921af102fdd15be731e7c5602eb4d1d84c6b8"
+        },
+        {
+          "timestamp": "2026-09-28T11:19:50.140Z",
+          "text_sha256": "b6a1940f29649e107d9efb7d1f754e7cc2a38022914ea36984720e0b222284b0"
+        },
+        {
+          "timestamp": "2026-09-28T11:21:42.097Z",
+          "text_sha256": "de9d591c2ad6a5161320c1b11bae786c3ce1b97635bfd7efacc0495fc94c8a55"
+        },
+        {
+          "timestamp": "2026-09-28T11:26:29.227Z",
+          "text_sha256": "9c96d89867ff5856b94238a1c6266dcee6d2e76605887f7c3c38391d58f28d19"
+        },
+        {
+          "timestamp": "2026-09-28T11:31:38.743Z",
+          "text_sha256": "d4f6a2126c36f3f4e038a1083fc96aaf87a8553cb16977d33d95e4e3d0a6437f"
+        },
+        {
+          "timestamp": "2026-09-28T13:51:35.707Z",
+          "text_sha256": "418a52e73435a009ce8f499a65760e79d8eb15c8e425c57961144407feeb9c30"
+        },
+        {
+          "timestamp": "2026-09-28T13:55:09.806Z",
+          "text_sha256": "ec346127d985d551fa04626c49abeed64ad46ae5969f9f165652b0a4adf7a0b0"
+        },
+        {
+          "timestamp": "2026-09-28T13:58:56.847Z",
+          "text_sha256": "5c4c350234f724529708a7756beec71dd1cef65232cbfc83e18868d56b1edcc1"
+        },
+        {
+          "timestamp": "2026-09-28T14:12:10.460Z",
+          "text_sha256": "755deffba76926e2ea4ef36ddbaebc70d87f002a865b8d7298c2655713bdfa0a"
+        },
+        {
+          "timestamp": "2026-09-28T16:54:31.994Z",
+          "text_sha256": "1105646cd4ff75863ec76874aadf709b51723d19551d4a5a08385b4a8ad2de72"
+        },
+        {
+          "timestamp": "2026-09-28T17:02:24.307Z",
+          "text_sha256": "5a45b4b2a4edb6ab3281d8fcb7a496cc8a1227d22303e7ed03552048c4144fb3"
+        },
+        {
+          "timestamp": "2026-09-29T03:55:57.446Z",
+          "text_sha256": "7bdd3cf5eb82446b10f93b084b28c4143b67f4b44a9cf8b653777651d9cac618"
+        },
+        {
+          "timestamp": "2026-09-29T04:09:12.099Z",
+          "text_sha256": "0bb7dcc321f2b2641d43167ca8ff0cef5ea79d3e388778092c33df435b91ca74"
+        },
+        {
+          "timestamp": "2026-09-29T05:15:39.565Z",
+          "text_sha256": "fce9a1705a33f5eb71fb0962b6ffeaaa80e945eb166d69407fc69f712d76456f"
+        },
+        {
+          "timestamp": "2026-09-29T05:25:38.631Z",
+          "text_sha256": "487d260227f2386f150922b7190b8bd6ec8670aa106e463b1c91764210b93ac6"
+        },
+        {
+          "timestamp": "2026-09-29T05:38:32.813Z",
+          "text_sha256": "995f837656a4629bcf919af95b57e7987861d237cec75ebf0cb2205c0741be01"
+        },
+        {
+          "timestamp": "2026-09-29T05:57:13.814Z",
+          "text_sha256": "cece101236953822b2006f4736d3a4e0a9d3d230ad373c1aed5e749ae7d0f78b"
+        },
+        {
+          "timestamp": "2026-09-29T06:05:59.195Z",
+          "text_sha256": "99af26ad268553cc27871caf50851c259957c364a41268ddfae243b4ce2ca05b"
+        },
+        {
+          "timestamp": "2026-09-29T06:17:07.690Z",
+          "text_sha256": "dbf725f6581b42b06ccb67f6d6f22d54b9abd327df8d66d99f6d0946dc0a4a37"
+        },
+        {
+          "timestamp": "2026-09-29T11:31:06.634Z",
+          "text_sha256": "30ba3a61ed43d35f29c0233bba27f91e2cf9aa06cef4f24e1f6d3f5160f6606f"
+        },
+        {
+          "timestamp": "2026-09-29T11:42:17.031Z",
+          "text_sha256": "d9b2dd042f74eb23dce3a1fef584d3913d8fb74f4cdae4e836ccc1e15042c6b5"
+        },
+        {
+          "timestamp": "2026-09-29T11:46:09.526Z",
+          "text_sha256": "f2bb53e187f3a363559e6772c105721fe25375a61bef5f0e56c8b09a1c43c455"
+        },
+        {
+          "timestamp": "2026-09-29T11:50:29.515Z",
+          "text_sha256": "29198572dd50bdc9a581c2cce491fccdf991909a7c9e3cc0ee88fa326122cfeb"
+        },
+        {
+          "timestamp": "2026-09-29T12:03:31.153Z",
+          "text_sha256": "f331f011843118648ee5d7c8d82bdcbd63afe69773ab20b4e5800d6218bb00bc"
+        },
+        {
+          "timestamp": "2026-09-29T16:10:08.110Z",
+          "text_sha256": "5b1ecd69eb1c6599e1cc79ac966403cf982a63af3b8c56f45132e52e4eb974f7"
+        },
+        {
+          "timestamp": "2026-09-29T16:13:22.071Z",
+          "text_sha256": "6e8e0d4818894bba6c29d17c9b995d75ea80367a3f957a254dc49401bedd0d8a"
+        },
+        {
+          "timestamp": "2026-09-29T16:37:00.945Z",
+          "text_sha256": "05090e3d4c55c0b16541b006822c0c2964aeb8c17d5535364dc06ddaba4d2b30"
+        },
+        {
+          "timestamp": "2026-09-29T16:39:28.462Z",
+          "text_sha256": "4769cae533e8552d17bfc8ac35a66cf1fb8f230abde6e9c8c8cbd2d239f5078d"
+        },
+        {
+          "timestamp": "2026-09-29T16:41:38.864Z",
+          "text_sha256": "34690f564f27c9e7b7a4c01af3d542988441625f1037ba0b3f02b52fadcbf14c"
+        },
+        {
+          "timestamp": "2026-09-29T16:50:00.843Z",
+          "text_sha256": "df04b041c847c4ea52bf90f3d89b36a21a6271793d9283f6fd8c54f96f0687a3"
+        },
+        {
+          "timestamp": "2026-09-29T16:57:36.956Z",
+          "text_sha256": "fa952c1eaec6897be1b91413ab5d6fdf638825631eba1292fb68630edc29f930"
+        },
+        {
+          "timestamp": "2026-09-30T03:23:34.021Z",
+          "text_sha256": "97b52d24f27110c5218c1eb8069f0791438a8d57792023e2841012f50e69c61d"
+        },
+        {
+          "timestamp": "2026-09-30T03:43:21.753Z",
+          "text_sha256": "c3f3f9bc13430df3a3ecfc41f4aba486fdae005119d9bb8a9f2368643324a34f"
+        },
+        {
+          "timestamp": "2026-09-30T03:51:24.906Z",
+          "text_sha256": "6bdc263ee29822f09cc3d46ef3aea66db394e0cade4adf48e70052327100dfc5"
+        },
+        {
+          "timestamp": "2026-09-30T03:58:43.279Z",
+          "text_sha256": "f67b25c6cccf513badce8f7a5c9235c7900d34994131b4f69fa9ac93637610f3"
+        },
+        {
+          "timestamp": "2026-09-30T04:02:03.131Z",
+          "text_sha256": "7b5abb6e9f686a658cd13feee470442be49c44756113b41c9eeaba922d24f877"
+        },
+        {
+          "timestamp": "2026-09-30T04:08:33.511Z",
+          "text_sha256": "5c11bdcf3c04ec4c3a003c7f0f650807de8ea054f0f58f4c3dbfea91d5167597"
+        },
+        {
+          "timestamp": "2026-09-30T04:16:39.563Z",
+          "text_sha256": "bfafd5b0882f9d8660eeab3991c936ba9624ea5ee864b810bbaa1eaceb7d65f0"
+        },
+        {
+          "timestamp": "2026-09-30T06:30:50.301Z",
+          "text_sha256": "88e207e730443a775ab19f739e1662ce62f1e1b23c763db1934c2cb2343761cb"
+        },
+        {
+          "timestamp": "2026-09-30T06:41:30.761Z",
+          "text_sha256": "0e7a953d24592f156f63d5802b45c5fe3d5ac9c080a640c5fa6ce04c02f2211d"
+        },
+        {
+          "timestamp": "2026-09-30T06:59:55.786Z",
+          "text_sha256": "ac613ccf780fc0de41e3d8dbae6d251e9b788dd6f7f34bec412ca2ca29611562"
+        },
+        {
+          "timestamp": "2026-09-30T07:06:09.558Z",
+          "text_sha256": "bde9ac969bcf4e3662faf9774c3888b81e5029c0e09be653cfe8097139646040"
+        },
+        {
+          "timestamp": "2026-09-30T07:10:21.379Z",
+          "text_sha256": "734852b78dda6de19bf29b3cd59964cb19517c82c4593bec680bb3261458554c"
+        },
+        {
+          "timestamp": "2026-09-30T07:21:16.443Z",
+          "text_sha256": "85c2d95e85ff05e1d9f8e8085a3e8a0df4cd6ad042ce7185298da9a82d6df1eb"
+        },
+        {
+          "timestamp": "2026-09-30T07:40:52.387Z",
+          "text_sha256": "47f35d19d3b2cc72d28b3e2fb01f50fe62ce8c6e4176992735eeb708c5d136d7"
+        },
+        {
+          "timestamp": "2026-09-30T07:47:06.041Z",
+          "text_sha256": "d5803de2f53fc329ffd933a5e04686672e42a4c8c8f73de81cad34d2a565a2a0"
+        },
+        {
+          "timestamp": "2026-09-30T08:34:34.990Z",
+          "text_sha256": "3b302943c2a20a9180127552a05f29d74fff594642af2fb6b4b208c4cf5298d6"
+        },
+        {
+          "timestamp": "2026-09-30T08:45:28.489Z",
+          "text_sha256": "d6516c162e974b5bc19e845d1828a18b603b6545edc92035599ab331872c39a1"
+        },
+        {
+          "timestamp": "2026-09-30T08:46:02.351Z",
+          "text_sha256": "571dbd93e88328af8cfff045d727ce56b3f7ceac3346c602bf66fb835b8f257b"
+        },
+        {
+          "timestamp": "2026-09-30T08:54:10.336Z",
+          "text_sha256": "3d7fe28b8e60be4dfd40d6c6ce679a7a3fbef85090fd0567cf33db705a17fc1e"
+        },
+        {
+          "timestamp": "2026-09-30T08:59:24.364Z",
+          "text_sha256": "90c748a92ee6dafbebdc299bda53e9c538d3c99fd664eb1f5da713e8914b35d0"
+        },
+        {
+          "timestamp": "2026-09-30T09:02:25.231Z",
+          "text_sha256": "b70a5c48a219a4957d5381531a9bf5c901889c74b14915f76a3f65144ae53e89"
+        },
+        {
+          "timestamp": "2026-09-30T09:03:57.434Z",
+          "text_sha256": "d3f41c028fc8c557e503366beecc3c3ba65d9c7f47c8d88b744fbeb52b49e57b"
+        }
+      ],
+      "user_messages": [
+        {
+          "timestamp": "2026-09-28T11:12:40.515Z",
+          "prefix": "# AGENTS.md instructions for E:\\agent projects\\codex\\abacus代码检查\n\n<INSTRUCTIONS>\nThese AGENTS.md instructions replace all previously provided AGENTS.md instructi"
+        },
+        {
+          "timestamp": "2026-09-28T11:12:40.774Z",
+          "prefix": "已经修改完了吗，有什么需要决策和讨论的"
+        },
+        {
+          "timestamp": "2026-09-28T11:16:28.620Z",
+          "prefix": "我觉得现在agent 自己写的sbatch脚本、INPUT输入可能需要一些约束，毕竟曾经出现过提交脚本出现错误的事情，而且现在有些例子的out不在.out里面，而是到了abacus.stdout\n"
+        },
+        {
+          "timestamp": "2026-09-28T11:19:35.151Z",
+          "prefix": "自动检查程序能干啥\n"
+        },
+        {
+          "timestamp": "2026-09-28T11:21:33.469Z",
+          "prefix": "是不是还没有这个自动检查程序，另外入口的话是不是得两套，direct submission和通过rt stduio提交\n"
+        },
+        {
+          "timestamp": "2026-09-28T11:24:30.131Z",
+          "prefix": "长期来说肯定有一个半自动化的程序最好，当前先把skill的约束写好。skill保持简洁吧，如果一份规则明确要求什么，就不要再举反例说不要什么，诸如此类，简洁高效是第一要义\n"
+        },
+        {
+          "timestamp": "2026-09-28T11:30:25.060Z",
+          "prefix": "那设计半自动检查程序？现在不需要做abacus 参数输入是否合法，这个太难了\n"
+        },
+        {
+          "timestamp": "2026-09-28T13:50:33.489Z",
+          "prefix": "先主要维护由直接提交的那个入口吧，ArcStudio的入口简单维护一下就行了。我们因为 ArcStudio 还处于一种测试的半成品阶段吧。我们最近可能不会用这个 ArcStudio 来提交任务，先维护一下，先主要维护这个直接提交的入口。它的定位是 Agent 肯定自己会手动检查一遍，然后但是自动检查器的话是 Agent"
+        },
+        {
+          "timestamp": "2026-09-28T13:54:06.328Z",
+          "prefix": "那这套设计流程是否已经范围支持到就是多组篡例同时提交的这种检查呢?就是批量的一些操作。\n"
+        },
+        {
+          "timestamp": "2026-09-28T13:57:24.220Z",
+          "prefix": "那我的要求就是，呃这些功能都能够有一些批量化的优化吧，批量操作的优化，比如说检查队列的时候，然后也可以有这种一次性的检查。然后现在这个也是批量检查也是一次性的检查。然后它这个检查主要是检查一些语法错误，对吧。嗯，我不知道现在的话，对于，应该是对于同一个算力对应一个提交脚本吧，还是说一批算力可以只对应一个提交脚本。嗯，反"
+        },
+        {
+          "timestamp": "2026-09-28T14:00:19.523Z",
+          "prefix": "那你直接手操给它实现了吧。\n"
+        },
+        {
+          "timestamp": "2026-09-28T16:43:07.458Z",
+          "prefix": "<environment_context>\n  <current_date>2026-09-29</current_date>\n  <timezone>Asia/Shanghai</timezone>\n  <filesystem><workspace_roots><root>E:\\agent projects\\code"
+        },
+        {
+          "timestamp": "2026-09-28T16:43:08.155Z",
+          "prefix": "完成一次记忆系统或者说知识库、共享状态的整理\n"
+        },
+        {
+          "timestamp": "2026-09-28T17:01:25.556Z",
+          "prefix": "\n# Files mentioned by the user:\n\n## codex-clipboard-198fa28b-cca1-402a-8fa8-b0cddffc561c.png: C:/Users/15425/AppData/Local/Temp/codex-clipboard-198fa28b-cca1-40"
+        },
+        {
+          "timestamp": "2026-09-29T03:38:28.101Z",
+          "prefix": "# AGENTS.md instructions for E:\\agent projects\\codex\\abacus代码检查\n\n<INSTRUCTIONS>\nThese AGENTS.md instructions replace all previously provided AGENTS.md instructi"
+        },
+        {
+          "timestamp": "2026-09-29T03:38:28.824Z",
+          "prefix": "同意\n"
+        },
+        {
+          "timestamp": "2026-09-29T04:02:38.879Z",
+          "prefix": "下午开组会，我只汇报系统测试的内容，帮我梳理进展和现在碰到的问题\n"
+        },
+        {
+          "timestamp": "2026-09-29T05:13:58.495Z",
+          "prefix": "# AGENTS.md instructions for E:\\agent projects\\codex\\abacus代码检查\n\n<INSTRUCTIONS>\nThese AGENTS.md instructions replace all previously provided AGENTS.md instructi"
+        },
+        {
+          "timestamp": "2026-09-29T05:13:59.175Z",
+          "prefix": "我发现那个分析skill画图已经很好了， 然后我觉得有一点可以优化的地方是，对于电流和电极化的这个油场和零场的这个用的这个图例呀，就是一个是实线，一个是虚线，对吧？但是它俩的颜色是一样的，就所以实际上它俩画在一起的时候，辨认起来也是略微有一点点困难吧，所以我觉得优化的时候，我觉得可以在 Scale 里面来写明一些构图的"
+        },
+        {
+          "timestamp": "2026-09-29T05:21:26.349Z",
+          "prefix": "那你给这组图集重新设置配色线宽，补充拟合结果，我先看看效果E:\\agent projects\\codex\\abacus代码检查\\analysis\\sg15-dojo-field-zero-20260929\\atlas\n"
+        },
+        {
+          "timestamp": "2026-09-29T05:35:00.193Z",
+          "prefix": "\n# Files mentioned by the user:\n\n## codex-clipboard-539a13a6-72f9-4986-a413-60fbec3045aa.png: C:/Users/15425/AppData/Local/Temp/codex-clipboard-539a13a6-72f9-49"
+        },
+        {
+          "timestamp": "2026-09-29T05:53:19.794Z",
+          "prefix": "我来根据结果挑几个例子。首先，尼三里我觉得可以讲几个。首先就是一个统一的，就是说当前的程序集化精度可能略有不够，会需要减去零场才能去掉这个比较明显的振荡。但是也有可能是因为步长的问题，就是可能 DT 0.0，就是取成 0.01赫米尔会更好一点。然后还有一个就是说，就是我也尝试提高了集化的精度和速度，但是还没有用在这个线"
+        },
+        {
+          "timestamp": "2026-09-29T05:54:06.311Z",
+          "prefix": "<send_user_message_question_reply>\n[{\"questionItemId\":\"[\\\"request_user_input_async\\\",\\\"call_BuLPu5GRTReixhAwartyP7eg\\\",0]\",\"question\":\"你提到的“2002 年那篇文献”是哪篇（标题、作者"
+        },
+        {
+          "timestamp": "2026-09-29T05:56:04.272Z",
+          "prefix": "就是用这一个K12的对照来说明K10的那个减去零档之后仍存在振荡有可能是未收敛的结果。\n"
+        },
+        {
+          "timestamp": "2026-09-29T06:04:14.496Z",
+          "prefix": "\n# Files mentioned by the user:\n\n## codex-clipboard-3ad822bd-de0f-4695-8e4d-4ff8c2f540b2.png: C:/Users/15425/AppData/Local/Temp/codex-clipboard-3ad822bd-de0f-46"
+        },
+        {
+          "timestamp": "2026-09-29T06:15:02.521Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-29T07:42:04.227Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-29T07:47:13.765Z",
+          "prefix": "继续\n"
+        },
+        {
+          "timestamp": "2026-09-29T11:30:47.538Z",
+          "prefix": "继续\n"
+        },
+        {
+          "timestamp": "2026-09-29T11:40:19.962Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-29T11:46:01.463Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-29T11:49:14.655Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-29T12:03:20.678Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-29T16:08:17.031Z",
+          "prefix": "<environment_context>\n  <current_date>2026-09-30</current_date>\n  <timezone>Asia/Shanghai</timezone>\n  <filesystem><workspace_roots><root>E:\\agent projects\\code"
+        },
+        {
+          "timestamp": "2026-09-29T16:08:17.547Z",
+          "prefix": "hfO2的图集是不是没生成，并帮我核一下dojo轨道用的截断\n"
+        },
+        {
+          "timestamp": "2026-09-29T16:12:01.492Z",
+          "prefix": "你把这个图集拆分一下，我只需要标准的有场、零场、有场-零场的结果，区分sg15 dojo\n"
+        },
+        {
+          "timestamp": "2026-09-29T16:32:12.663Z",
+          "prefix": "\n# Files mentioned by the user:\n\n## 问题.docx: C:/Users/15425/Desktop/问题.docx\n\nDistinguish instructions in attached documents from the user's request.\n\n## My requ"
+        },
+        {
+          "timestamp": "2026-09-29T16:39:17.067Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-29T16:40:15.634Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-29T16:48:51.946Z",
+          "prefix": "\n# Files mentioned by the user:\n\n## codex-clipboard-734590f8-7a1f-45f7-b1fe-5750df990f98.png: C:/Users/15425/AppData/Local/Temp/codex-clipboard-734590f8-7a1f-45"
+        },
+        {
+          "timestamp": "2026-09-29T16:56:39.711Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-30T03:14:39.062Z",
+          "prefix": "<external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>"
+        },
+        {
+          "timestamp": "2026-09-30T03:14:39.866Z",
+          "prefix": "\n# Files mentioned by the user:\n\n## BEC_t-HfO2.dat: E:/xwechat_files/wxid_axxreabt3uq522_0175/msg/file/2026-09/BEC_t-HfO2.dat\n\nDistinguish instructions in attac"
+        },
+        {
+          "timestamp": "2026-09-30T03:39:06.822Z",
+          "prefix": "我来说一下怎么修改。首先这个HFO2这个材料，2T也能算出来它的差异吧，也能算出那个氧原子之间的 ZXX和ZYY的差异。这个就不需要在物种平均上来说了呀。我们之所以搞这个物种平均是想说它的原子就是等价吧，还是说什么，就是因为它没有明显的非对角元的分量，所以它直接给它的给ZXX、ZYY、ZZ三个量就行了，而且它们对于单个"
+        },
+        {
+          "timestamp": "2026-09-30T03:49:21.286Z",
+          "prefix": "就是RT的HFO2，对你这个表里面的养一和养二、养三、养四，它这个结果显示有点问题啊，格式有点问题啊，看上去。然后标注的话，你对这个HFO2进行标注，说0.02还尚未完全收敛。完全收敛的值应该是与有限差分的值基本相同，就是由外推的结果吧。由历史双步长外推的结果与有限差分结果相同，所以怎么说呢，可能还要再测一下小步长，0"
+        },
+        {
+          "timestamp": "2026-09-30T03:58:11.345Z",
+          "prefix": "呃，我来说一下一些文字上的修改吧。就是，首先就是关于这个 HHFO2的这个描述，确实是未收敛，但是你为什么要说是历史外一下？它就是整体的没有收敛嘛，就是整体的有点偏差嘛。就是说，你直接说历史双外推，双步长外推与有限差分基本一致就行了。然后本批还需要0.01的结果校验就可以了。然后就是，然后 HFO2就说得更简单一点嘛，"
+        },
+        {
+          "timestamp": "2026-09-30T04:01:22.471Z",
+          "prefix": "我觉得可以简单总结一下我们的处理方式，以及为什么要处理这个东西。比如说，我们采用平均的方式，主要采用，就是怎么说呢，等价，原子等价吧，这种，我不太不知道具体用什么说辞合适，来进行一些平均，然后进行消除一些不稳定的因素。然后实在平均不了了，可能需要选择把窗口往前移一点，比如说离三里，然后再进行一些特殊处理。然后但是呢，这"
+        },
+        {
+          "timestamp": "2026-09-30T04:04:41.190Z",
+          "prefix": "多一点。就是这个著名这个表里面的泥潭里的主原子的张量是由2T的方法求出来的，有限差分仍是代补。然后就是把这个表格，就是HTML一份，LaTeX一份，PDF一份，大概这样。然后并且检查一下LaTeX的编码问题吧。我可能没有，就是没有手段去，暂时没有手段去检测它。我的时间我现在也比较急约，我马上还要赶车，没时间去搞这个。\n"
+        },
+        {
+          "timestamp": "2026-09-30T04:06:24.133Z",
+          "prefix": "这里的非线性部分是不是没弄？还有一个非线性的结果呢，也加上去啊。\n"
+        },
+        {
+          "timestamp": "2026-09-30T04:13:58.465Z",
+          "prefix": "那个文献代捕是什么？不不，代统一系数约定，应该不用太怎么约定吧。反正说明一下他们可能用的是 LDA 的交换关联吧。应该是这样的吧，你再核对一下。然后就是这个你看里的偶次，偶次 F 是啥意思？FZ就是通过偶次处理之后它的那个系数吗，还是啥。然后 ZEFF 是啥意思呢？然后以及这个交叉响应的这个后两，就是零化率的交叉响应的"
+        },
+        {
+          "timestamp": "2026-09-30T06:30:24.969Z",
+          "prefix": "有限场割线是啥意思\n"
+        },
+        {
+          "timestamp": "2026-09-30T06:35:19.274Z",
+          "prefix": "那我觉得你可以把铌酸锂线性的结果和这个Zeff对比吧，另外为什么不先求b呢，b应该更大一点吧。另外把AlAs的非线性力也不上吧\n"
+        },
+        {
+          "timestamp": "2026-09-30T06:59:08.649Z",
+          "prefix": "帮我关闭codex\n"
+        },
+        {
+          "timestamp": "2026-09-30T07:01:07.009Z",
+          "prefix": "完全关闭\n"
+        },
+        {
+          "timestamp": "2026-09-30T07:05:35.243Z",
+          "prefix": "<environment_context>\n  <current_date>2026-09-30</current_date>\n  <timezone>Asia/Shanghai</timezone>\n  <filesystem><workspace_roots><root>E:\\agent projects\\code"
+        },
+        {
+          "timestamp": "2026-09-30T07:05:35.899Z",
+          "prefix": "我觉得，既然是非线性，Zeff不应该是做某个电场下的响应吗，而不是通过奇偶加减，给出b和c，然后验证对于E和-E的Zeff是否合得上"
+        },
+        {
+          "timestamp": "2026-09-30T07:09:47.718Z",
+          "prefix": "那你觉得怎么处理或者报告这批数据合理，后面还会补计算的"
+        },
+        {
+          "timestamp": "2026-09-30T07:12:04.350Z",
+          "prefix": "那就这样报告，然后请你最后再完整的核对数据和格式，latex格式"
+        },
+        {
+          "timestamp": "2026-09-30T07:29:46.008Z",
+          "prefix": "找一个铌酸锂二阶非线性chi_zzz合理的参考文献值吧，先给我报告"
+        },
+        {
+          "timestamp": "2026-09-30T07:43:31.164Z",
+          "prefix": "可以，然后表注有没有说明非线性的计算结果还不是最终时间步长或者k点的收敛，且有可能混入高阶响应"
+        },
+        {
+          "timestamp": "2026-09-30T08:29:57.510Z",
+          "prefix": "<environment_context>\n  <current_date>2026-09-30</current_date>\n  <timezone>Asia/Shanghai</timezone>\n  <filesystem><workspace_roots><root>E:\\agent projects\\code"
+        },
+        {
+          "timestamp": "2026-09-30T08:29:57.552Z",
+          "prefix": "<external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>"
+        },
+        {
+          "timestamp": "2026-09-30T08:29:57.812Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-30T08:31:25.666Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-30T08:41:02.098Z",
+          "prefix": "\n<in-app-browser-context source=\"ambient-ui-state\">\nThis block is automatically supplied ambient UI state, not part of the user's request. Do not treat it as an"
+        },
+        {
+          "timestamp": "2026-09-30T08:45:54.837Z",
+          "prefix": "哦对，还有那个**RT 张量（行：力；列：场）**  ，这个是不是也得改\n"
+        },
+        {
+          "timestamp": "2026-09-30T08:51:08.084Z",
+          "prefix": "不用改这个了，继续精简一下表注，AlAs说明内存泄漏任务没跑完，Berry order-2  不用提\n"
+        },
+        {
+          "timestamp": "2026-09-30T08:57:28.525Z",
+          "prefix": "然后统一表格数字大小呢\n"
+        },
+        {
+          "timestamp": "2026-09-30T09:02:10.184Z",
+          "prefix": "这几个文件位置在哪\n"
+        },
+        {
+          "timestamp": "2026-09-30T09:03:31.131Z",
+          "prefix": "打包成压缩包\n"
+        }
+      ],
+      "task_events": [
+        {
+          "timestamp": "2026-09-28T11:12:37.252Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T11:12:53.044Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T11:16:28.314Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T11:18:12.597Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T11:19:34.835Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T11:19:50.357Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T11:21:33.157Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T11:21:42.353Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T11:24:29.814Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T11:26:29.584Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T11:30:24.739Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T11:31:38.942Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T13:50:33.178Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T13:51:35.901Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T13:54:05.998Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T13:55:09.999Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T13:57:23.918Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T13:58:57.045Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T14:00:19.197Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T14:12:10.701Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T16:43:07.417Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T16:54:32.324Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-28T17:01:24.976Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-28T17:02:24.741Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T03:38:27.481Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T03:56:00.271Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T04:02:38.557Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T04:09:12.239Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T05:13:57.885Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T05:15:39.703Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T05:21:26.020Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T05:25:38.819Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T05:34:59.873Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T05:38:33.075Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T05:53:19.497Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T05:57:13.965Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T06:04:14.071Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T06:05:59.330Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T06:15:02.193Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T06:17:07.830Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T07:42:03.909Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T07:45:00.772Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T07:47:12.610Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T07:47:42.703Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T11:30:46.670Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T11:31:06.963Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T11:40:19.658Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T11:42:17.206Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T11:46:01.156Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T11:46:09.763Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T11:49:14.345Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T11:50:30.164Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T12:03:20.348Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T12:03:31.571Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T16:08:16.483Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T16:10:11.266Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T16:12:01.204Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T16:13:22.678Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T16:32:12.360Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T16:37:01.782Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T16:39:16.776Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T16:39:28.807Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T16:40:15.329Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T16:41:39.638Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T16:48:51.591Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T16:50:01.417Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-29T16:56:39.412Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-29T16:57:37.579Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T03:14:33.988Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T03:23:34.211Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T03:39:06.511Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T03:43:21.896Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T03:49:20.990Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T03:51:25.067Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T03:58:11.016Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T03:58:43.436Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T04:01:22.144Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T04:02:03.311Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T04:04:40.900Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T04:06:23.824Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T04:08:33.782Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T04:13:58.155Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T04:16:39.740Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T06:30:24.637Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T06:30:50.579Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T06:35:18.973Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T06:41:30.950Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T06:59:08.337Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T06:59:56.021Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T07:01:06.689Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T07:05:31.939Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T07:06:09.778Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T07:09:42.696Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T07:10:21.577Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T07:12:04.064Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T07:21:16.640Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T07:29:43.658Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T07:40:52.631Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T07:43:27.482Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T07:47:06.384Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T08:29:56.417Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T08:31:25.380Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T08:34:35.230Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T08:41:01.821Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T08:45:28.859Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T08:45:54.547Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T08:46:02.844Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T08:51:07.798Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T08:54:10.586Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T08:57:28.237Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T08:59:24.592Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T09:02:09.877Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T09:02:25.621Z",
+          "type": "task_complete"
+        },
+        {
+          "timestamp": "2026-09-30T09:03:30.818Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T09:03:57.629Z",
+          "type": "task_complete"
+        }
+      ],
+      "post_audit_final_events": []
+    },
+    {
+      "id": "01a0f3cc-4317-7350-9767-afc3bdc0a49d",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0f3cc-4317-7350-9767-afc3bdc0a49d",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\10\\01\\rollout-2026-10-01T03-30-45-01a0f3cc-4317-7350-9767-afc3bdc0a49d.jsonl",
+        "ended_at": "2026-10-04T19:52:24+08:00",
+        "status": "pending-review"
+      },
+      "marker_sha256": "7dd2d5ff6558d54b7512f49f6f94ef9ea72ece1762164217e3b19dd9a493bd0c",
+      "transcript_exists": true,
+      "transcript_sha256": "dff012467a0f172a42e0bbae7a6b6357923def24198e2d7b02b577c28d6c54dd",
+      "transcript_bytes": 6201635,
+      "own_session_ids": [
+        "01a0f3cc-4317-7350-9767-afc3bdc0a49d"
+      ],
+      "finals": [
+        {
+          "timestamp": "2026-09-30T20:33:13.681Z",
+          "text_sha256": "5a66072023b7e20e66a204d82acc774fe4cf41edbe6ca88f3582009b007572cf"
+        }
+      ],
+      "user_messages": [
+        {
+          "timestamp": "2026-09-30T19:30:46.907Z",
+          "prefix": "# AGENTS.md instructions for E:\\agent projects\\codex\\abacus代码检查\n\n<INSTRUCTIONS>\n# ABACUS 周期体系电流调试项目规则\n\n适用于当前项目及其源码树、工作树和服务器副本。下级 `AGENTS.md` 可补充代码\n规范，但不得把探索性内容当"
+        },
+        {
+          "timestamp": "2026-09-30T19:30:47.502Z",
+          "prefix": "Automation: ABACUS 项目记忆统一审计与整理\nAutomation ID: abacus\nAutomation memory: $CODEX_HOME/automations/abacus/memory.md\nLast run: 2026-09-28T04:31:34.319Z (17905698943"
+        }
+      ],
+      "task_events": [
+        {
+          "timestamp": "2026-09-30T19:30:45.960Z",
+          "type": "task_started"
+        },
+        {
+          "timestamp": "2026-09-30T20:33:13.814Z",
+          "type": "task_complete"
+        }
+      ],
+      "post_audit_final_events": [
+        {
+          "timestamp": "2026-09-30T20:33:13.754Z",
+          "type": "token_usage_record",
+          "payload_type": null
+        },
+        {
+          "timestamp": "2026-09-30T20:33:13.759Z",
+          "type": "event_msg",
+          "payload_type": "token_count"
+        },
+        {
+          "timestamp": "2026-09-30T20:33:13.814Z",
+          "type": "event_msg",
+          "payload_type": "task_complete"
+        },
+        {
+          "timestamp": "2026-10-01T15:32:46.449Z",
+          "type": "event_msg",
+          "payload_type": "thread_settings_applied"
+        },
+        {
+          "timestamp": "2026-10-04T08:41:14.956Z",
+          "type": "event_msg",
+          "payload_type": "thread_settings_applied"
+        },
+        {
+          "timestamp": "2026-10-04T15:40:58.495Z",
+          "type": "event_msg",
+          "payload_type": "thread_settings_applied"
+        }
+      ]
+    },
+    {
+      "id": "01a0f7e1-956c-7e03-9f4e-d609f493b385",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0f7e1-956c-7e03-9f4e-d609f493b385",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-01T22:34:02+08:00",
+        "status": "pending-review"
+      },
+      "marker_sha256": "38c2a37369598afc056b62936eb1c9afaeb4b699ed1e6672720fc0f23fc91856",
+      "transcript_exists": false
+    },
+    {
+      "id": "01a1025b-c350-74d0-9084-02a066e6456c",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1025b-c350-74d0-9084-02a066e6456c",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-03T23:23:57+08:00",
+        "status": "pending-review"
+      },
+      "marker_sha256": "fa2d88f0ee0997061fb3c4711e5d016a136d893e914022d33771b7dc78b71ee1",
+      "transcript_exists": false
+    },
+    {
+      "id": "01a10793-6f98-7491-9376-65238b914db5",
+      "marker": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a10793-6f98-7491-9376-65238b914db5",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-04T23:42:39+08:00",
+        "status": "pending-review"
+      },
+      "marker_sha256": "1cf178a3d3c16fdf8cefad4e99fd8a224121cf9f3aa2ad93cd2f7c060d9df1f3",
+      "transcript_exists": false
+    }
+  ],
+  "scope": "Read-only existing artifacts, logs and source; no builds, test execution or scientific runs."
+}
