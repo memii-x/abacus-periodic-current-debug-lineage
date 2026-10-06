@@ -6,6 +6,29 @@ worktree. Existing scientific commits and their run identities remain unchanged.
 
 ## Local integration acceptance (2026-10-03)
 
+### Material-input gate: missing RT Berry caller (2026-10-06)
+
+The first MoS2 check-input exposed that only Berry serialization precision had
+been ported; the upstream parameter gate still allowed only NSCF, and this
+candidate had no RT caller. The user-approved P/J/F validation therefore adds
+the narrow LCAO RT-MD exception and ports the owned Berry object, per-MD-block
+integral initialization and accepted-step macroscopic-polarization call from
+`2693557cc789028e89132a2824ccab817d790194`. Output uses the existing high-precision
+running-log formatter and arrives after the solver selects endpoint A. Static
+NSCF behavior, occupied-band Berry mathematics and link order are unchanged;
+no Berry order-2/cache exploration is imported. Ordinary MD and PW RT remain
+rejected by the new gate. Geometry-dependent integrals rebuild per MD block.
+
+Five focused ReadInpTDDFT GTests pass, including the allowed/denied Berry cases.
+An exploratory two-step 2x2 MoS2 run with 2 MPI x 3 threads exits zero and emits
+three Berry/current/force frames and occupied-Gram diagnostic rows. Its source
+was the uncommitted Berry patch on `8800d31565d9fa8de4e90f4c2f22cc2898bb5bc5`;
+it is wiring evidence, not material accuracy acceptance. The initial attempt
+failed before SCF because INPUT tokenized a resource path containing spaces;
+the second uses no-space symlinks to the same hash-verified resources. The
+separate ca5f reference lacks an RT Berry caller and is consequently a force/
+current reference only; it must not be represented as a polarization baseline.
+
 The original five migration units have local implementation and focused evidence:
 
 | Unit | Authoritative source/evidence | Acceptance boundary |

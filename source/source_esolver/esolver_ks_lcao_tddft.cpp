@@ -19,6 +19,7 @@
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/module_wf/read_wfc_nao.h"
+#include "source_io/module_unk/berryphase.h"
 //------LCAO HSolver ElecState-------
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/module_charge/chg_atomic.h"
@@ -379,6 +380,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         this->transport_image_state(ucell);
     }
     this->before_scf(ucell, istep); // From ESolver_KS_LCAO
+    if (this->inp_->berry_phase)
+    {
+        this->rt_berry_.reset(new berryphase(&this->pv));
+        this->rt_berry_->lcao_init(ucell, this->gd, this->kv, this->orb_);
+    }
     td_p->initialize_phase_hybrid(ucell, dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt)->getHR());
     td_p->calculate_grad_overlap(this->pv, ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
     // Initialize the moving spatial gauge
@@ -987,6 +993,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                                  this->td_p,
                                  this->exx_nao,
                                  this->exx_info_);
+
+    if (this->rt_berry_ && conv_esolver)
+    {
+        this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
+                                                  this->psi, this->pw_rho,
+                                                  this->pw_wfc, this->kv);
+    }
 
     ModuleBase::timer::end(this->classname, "after_scf");
 }

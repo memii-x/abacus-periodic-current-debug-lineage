@@ -4225,7 +4225,7 @@
 
 - **Type**: Boolean
 - **Description**: Controls the calculation of Berry phase
-  - true: Calculate Berry phase.
+  - true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. RT output is written in the running log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged.
   - false: Do not calculate Berry phase.
 - **Default**: false
 

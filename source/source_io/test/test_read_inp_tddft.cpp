@@ -2,6 +2,36 @@
 #include <gtest/gtest.h>
 #include <string>
 
+TEST(ReadInpTDDFT, BerryAllowsLcaoRealTimeMdAndStaticNscf)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    input.berry_phase = true;
+    input.basis_type = "lcao";
+    input.calculation = "md";
+    input.esolver_type = "tddft";
+    input.gdir = 2;
+    input.symmetry = "-1";
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "berry_phase") { continue; }
+        found = true;
+        const auto& item = entry.second;
+        item.check_value(item, parameters);
+        input.esolver_type = "ksdft";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.calculation = "nscf";
+        item.check_value(item, parameters);
+        input.calculation = "md";
+        input.esolver_type = "tddft";
+        input.basis_type = "pw";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, ErfCanonicalAndLegacyNamesShareStorageAndRejectConflicts)
 {
     ModuleIO::ReadInput reader(0);

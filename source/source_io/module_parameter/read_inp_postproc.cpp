@@ -280,7 +280,7 @@ void ReadInput::item_postprocess()
         item.category = "Berry phase and wannier90 interface";
         item.type = "Boolean";
         item.description = R"(Controls the calculation of Berry phase
-* true: Calculate Berry phase.
+* true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. RT output is written in the running log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged.
 * false: Do not calculate Berry phase.)";
         item.default_value = "false";
         item.unit = "";
@@ -294,9 +294,12 @@ void ReadInput::item_postprocess()
                                              "calculate berry phase, please "
                                              "set basis_type = pw or lcao");
                 }
-                if (para.input.calculation != "nscf")
+                const bool lcao_rt = para.input.calculation == "md"
+                                     && para.input.esolver_type == "tddft"
+                                     && para.input.basis_type == "lcao";
+                if (para.input.calculation != "nscf" && !lcao_rt)
                 {
-                    ModuleBase::WARNING_QUIT("ReadInput", "calculate berry phase, please set calculation = nscf");
+                    ModuleBase::WARNING_QUIT("ReadInput", "Berry phase requires NSCF or LCAO RT-TDDFT MD");
                 }
                 if (!(para.input.gdir == 1 || para.input.gdir == 2 || para.input.gdir == 3))
                 {
