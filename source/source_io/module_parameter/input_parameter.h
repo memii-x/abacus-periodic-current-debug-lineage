@@ -330,6 +330,8 @@ struct Input_para
     int td_edm = 0;                  ///< 0: new edm method   1: old edm method
     int propagator = 0;              ///< method of propagator
     bool td_orthonormalize = false;  ///< optional fixed-occupied-block Lowdin
+    int td_orthonormalize_every = 2; ///< accepted electronic steps per orthonormalization
+    bool td_orthonormalize_diagnostics = false; ///< log raw occupied Gram defects
     int td_stype = 0;                ///< type of space domain  0 : length gauge  1: velocity gauge
     std::vector<int> td_ttype = {0}; ///< type of time domain
     ///<  0  Gauss type function.

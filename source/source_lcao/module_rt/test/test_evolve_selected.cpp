@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -162,6 +163,32 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
         EXPECT_NEAR(energies[0], expected_energy, 5e-13);
         EXPECT_DOUBLE_EQ(energies[1], 8.0);
         EXPECT_NEAR(energies[2], expected_energy, 5e-13);
+        // An intervening electronic step still propagates only the selected
+        // columns, but leaves their raw Gram uncorrected when apply=false.
+        auto skipped = previous;
+        const std::vector<double> accepted_energies(energies, energies + bands);
+        module_rt::OccupiedOrthSettings skipped_settings;
+        skipped_settings.apply = false;
+        skipped_settings.diagnostics = true;
+        skipped_settings.electronic_step = 2;
+        skipped_settings.scf_iteration = 3;
+        skipped_settings.k_index = 4;
+        skipped_settings.weights = {0.2, 1.0};
+        std::ostringstream diagnostic_capture;
+        skipped_settings.diagnostic_output = rank == 0 ? &diagnostic_capture : nullptr;
+        module_rt::evolve_psi(bands, basis, &layout, &hamilt, skipped.data(), previous.data(),
+                              h.data(), old_s.data(), nullptr, false, energies, 3, log, 0,
+                              true, selected, pair, skipped_settings);
+        for (std::size_t i = 0; i < skipped.size(); ++i)
+        {
+            EXPECT_NEAR(std::abs(skipped[i] - previous[i]), 0.0, 5e-13);
+        }
+        if (rank == 0)
+        {
+            EXPECT_NE(diagnostic_capture.str().find("2\t3\t4\traw\t0\t2\t"), std::string::npos);
+            EXPECT_EQ(diagnostic_capture.str().find("repaired"), std::string::npos);
+        }
+        std::copy(accepted_energies.begin(), accepted_energies.end(), energies);
         const auto after = c;
         EXPECT_EQ(previous.size(), c.size());
         for (int col = 0; col < wfc.ncol; ++col)
@@ -326,6 +353,31 @@ void check_tensor_endpoint(const bool use_endpoint)
         if (rank == 0) EXPECT_NEAR(energies.data<double>()[0], expected_energy, 5e-13);
         EXPECT_DOUBLE_EQ(energies.data<double>()[1], 8.0);
         if (rank == 0) EXPECT_NEAR(energies.data<double>()[2], expected_energy, 5e-13);
+        ct::Tensor skipped(ct::DataType::DT_COMPLEX_DOUBLE, ct::TensorShape({3, 4}));
+        std::copy(initial.begin(), initial.end(), skipped.data<Complex>());
+        module_rt::OccupiedOrthSettings skipped_settings;
+        skipped_settings.apply = false;
+        skipped_settings.diagnostics = true;
+        skipped_settings.electronic_step = 2;
+        skipped_settings.scf_iteration = 3;
+        skipped_settings.k_index = 4;
+        skipped_settings.weights = {0.2, 1.0};
+        std::ostringstream diagnostic_capture;
+        skipped_settings.diagnostic_output = rank == 0 ? &diagnostic_capture : nullptr;
+        module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
+            skipped, previous, old_h, old_s, energies, 0, log, 0, true, resources,
+            true, selected, pair, skipped_settings);
+        for (int i = 0; rank == 0 && i < 12; ++i)
+        {
+            EXPECT_NEAR(std::abs(skipped.data<Complex>()[i] - initial[i]), 0.0, 5e-13);
+        }
+        if (rank == 0)
+        {
+            EXPECT_NE(diagnostic_capture.str().find("2\t3\t4\traw\t0\t2\t"), std::string::npos);
+            EXPECT_EQ(diagnostic_capture.str().find("repaired"), std::string::npos);
+        }
+        energies.data<double>()[0] = expected_energy;
+        energies.data<double>()[2] = expected_energy;
         const std::vector<Complex> after(current.data<Complex>(), current.data<Complex>() + 12);
         module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
             current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, {}, pair);

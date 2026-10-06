@@ -11,6 +11,7 @@
 #include "source_lcao/module_rt/real_space_hs_history.h"
 #include "source_lcao/module_rt/fixed_occupied_set.h"
 
+#include <fstream>
 #include <memory>
 
 namespace elecstate
@@ -83,6 +84,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
   private:
     ExxDensityFrame current_density_frame_;
     module_rt::FixedOccupiedSet fixed_occupied_set_;
+    std::ofstream occupied_orth_diagnostics_;
     module_rt::RealSpaceHSHistory<TR> real_space_hs_history_;
     ct::Tensor common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     ct::Tensor common_phase_s_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);

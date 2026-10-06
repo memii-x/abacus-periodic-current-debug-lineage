@@ -171,6 +171,11 @@ class Evolve_elec
                           const bool use_td_moving_gauge,
                           const bool orthonormalize,
                           const std::vector<std::vector<int>>& occupied_bands,
+                          const std::vector<std::vector<double>>& occupied_weights,
+                          const bool apply_orthonormalization,
+                          const bool orthonormalization_diagnostics,
+                          const int scf_iteration,
+                          std::ostream* diagnostic_output,
                           const std::vector<EndpointMatrices>* endpoints);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice

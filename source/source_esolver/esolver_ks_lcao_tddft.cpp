@@ -129,19 +129,56 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     {
         td_field_manager_->read_restart(PARAM.globalv.global_readin_dir);
     }
-    if (inp.out_efield && GlobalV::MY_RANK == 0)
+    const bool is_world_root = GlobalV::MY_RANK == 0;
+    const std::string& output_dir = PARAM.globalv.global_out_dir;
+    if (inp.out_efield && is_world_root)
     {
-        ModuleIO::prepare_td_field_output(PARAM.globalv.global_out_dir, td_field_manager_->fields().size(), inp.mdp.md_restart);
+        ModuleIO::prepare_td_field_output(output_dir, td_field_manager_->fields().size(), inp.mdp.md_restart);
     }
-    if (inp.out_vecpot && GlobalV::MY_RANK == 0)
+    if (inp.out_vecpot && is_world_root)
     {
-        ModuleIO::prepare_td_vector_pot_output(PARAM.globalv.global_out_dir, inp.mdp.md_restart);
+        ModuleIO::prepare_td_vector_pot_output(output_dir, inp.mdp.md_restart);
     }
     elecstate::H_TDDFT_pw::set_field_state(*td_field_manager_);
 
     // Run before_all_runners in ESolver_KS_LCAO
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
     this->pelec->pot->set_td_field_manager(td_field_manager_);
+
+    if (inp.td_orthonormalize_diagnostics && !inp.td_orthonormalize)
+    {
+        throw std::invalid_argument("td_orthonormalize_diagnostics requires td_orthonormalize");
+    }
+    if (inp.td_orthonormalize_diagnostics)
+    {
+        int open_failure = 0;
+        if (is_world_root)
+        {
+            const std::string path = output_dir + "td_orthonormalization_diagnostics.tsv";
+            bool write_header = !inp.mdp.md_restart;
+            if (inp.mdp.md_restart)
+            {
+                std::ifstream previous(path, std::ios::binary | std::ios::ate);
+                write_header = !previous || previous.tellg() == 0;
+            }
+            const auto mode = std::ios::out | (inp.mdp.md_restart ? std::ios::app : std::ios::trunc);
+            occupied_orth_diagnostics_.open(path, mode);
+            open_failure = !occupied_orth_diagnostics_;
+            if (!open_failure && write_header)
+            {
+                occupied_orth_diagnostics_
+                    << "# G=C^dagger S C; f=frozen k-weighted occupation; k is zero-based\n"
+                    << "step\titer\tk\tphase\tapply\tselected\tmax_diag\tmax_offdiag\tfro\tweighted_fro\tdelta_electrons\n";
+                occupied_orth_diagnostics_.flush();
+                open_failure = !occupied_orth_diagnostics_;
+            }
+        }
+        Parallel_Reduce::reduce_all(open_failure);
+        if (open_failure)
+        {
+            throw std::runtime_error("Cannot open RT occupied-orthonormalization diagnostics file");
+        }
+    }
 
     const int restart_step = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
     td_p = new TD_info(&ucell, this->pv, this->orb_, restart_step);
@@ -543,6 +580,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     {
         this->fixed_occupied_set_.validate(this->kv.get_nks(), this->inp_->nbands, this->pelec->wg.c);
     }
+    if (propagate && this->inp_->td_orthonormalize_diagnostics && !this->inp_->td_orthonormalize)
+    {
+        throw std::invalid_argument("td_orthonormalize_diagnostics requires td_orthonormalize");
+    }
+    const bool apply_orthonormalization = this->inp_->td_orthonormalize
+                                          && istep % this->inp_->td_orthonormalize_every == 0;
+    std::ostream* diagnostics_output = nullptr;
+    if (this->occupied_orth_diagnostics_.is_open())
+    {
+        diagnostics_output = &this->occupied_orth_diagnostics_;
+    }
     const bool common_phase = this->inp_->td_stype == 2 && propagate;
     if (common_phase && iter == 1)
     {
@@ -612,6 +660,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       use_td_moving_gauge,
                                                       this->inp_->td_orthonormalize,
                                                       this->fixed_occupied_set_.bands(),
+                                                      this->fixed_occupied_set_.positive_weights(),
+                                                      apply_orthonormalization,
+                                                      this->inp_->td_orthonormalize_diagnostics,
+                                                      iter,
+                                                      diagnostics_output,
                                                       common_phase ? &endpoints : nullptr);
         }
         this->weight_dm_rho(ucell);
@@ -639,6 +692,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   use_td_moving_gauge,
                                                   this->inp_->td_orthonormalize,
                                                   this->fixed_occupied_set_.bands(),
+                                                  this->fixed_occupied_set_.positive_weights(),
+                                                  apply_orthonormalization,
+                                                  this->inp_->td_orthonormalize_diagnostics,
+                                                  iter,
+                                                  diagnostics_output,
                                                   common_phase ? &endpoints : nullptr);
         this->weight_dm_rho(ucell);
     }

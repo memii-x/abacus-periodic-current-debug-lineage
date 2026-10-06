@@ -500,6 +500,8 @@
     - [td\_print\_eij](#td_print_eij)
     - [td\_propagator](#td_propagator)
     - [td\_orthonormalize](#td_orthonormalize)
+    - [td\_orthonormalize\_every](#td_orthonormalize_every)
+    - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
     - [init\_vecpot\_file](#init_vecpot_file)
     - [out\_vecpot](#out_vecpot)
   - [Real-Time TDDFT (PW)](#real-time-tddft-pw)
@@ -4676,7 +4678,21 @@
 
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
-- **Description**: Optional fixed-occupied-block propagation and Lowdin orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and propagates only those columns. The occupied block is orthonormalized using the explicit arrival-endpoint overlap in sHG (td_stype=2), or the current Hamiltonian-frame overlap in other gauges, rather than the propagation-averaged overlap. Exactly zero weights are excluded: their coefficients and band energies are left unchanged. Positive smearing tails are retained without a weighted threshold. The original density weights are not changed. Changed weights or a singular occupied Gram matrix are errors. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks; unsupported configurations are errors. This switch does not by itself certify timestep accuracy or restart support.
+- **Description**: Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and propagates only those columns. Every td_orthonormalize_every accepted electronic propagation steps, the selected block is orthonormalized using the explicit arrival-endpoint overlap in sHG (td_stype=2), or the current Hamiltonian-frame overlap in other gauges. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and positive smearing tails are retained. The original density weights are unchanged. Changed weights or a singular occupied Gram matrix are errors. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy or restart support.
+- **Default**: False
+
+### td_orthonormalize_every
+
+- **Type**: Integer
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Orthonormalize the selected positive-occupation block on every Nth accepted electronic propagation step. The initial ground-state SCF and the inner electronic self-consistency iterations do not advance this count. Selected-band propagation remains active on intervening steps.
+- **Default**: 2
+
+### td_orthonormalize_diagnostics
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Opt-in test diagnostics written only to OUT.&lt;suffix&gt;/td_orthonormalization_diagnostics.tsv, not to running_md.log. On every electronic self-consistency trial and every k point with selected occupied columns, construct the selected-band Gram matrix in the arrival-endpoint overlap (sHG) or current Hamiltonian-frame overlap. Record raw pre-repair diagonal, off-diagonal, full and occupation-weighted Frobenius defects plus the k-weighted electron-count defect, including steps where orthonormalization is skipped. Applied steps also record repaired defects. Extra Gram construction and communication can be significant.
 - **Default**: False
 
 ### init_vecpot_file

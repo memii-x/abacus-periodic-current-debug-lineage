@@ -23,6 +23,7 @@ void FixedOccupiedSet::capture(const int k_count, const int band_count, const do
     const std::size_t size = static_cast<std::size_t>(k_count) * band_count;
     std::vector<double> accepted_weights(weights, weights + size);
     std::vector<std::vector<int>> accepted_bands(k_count);
+    std::vector<std::vector<double>> accepted_positive_weights(k_count);
     for (int ik = 0; ik < k_count; ++ik)
     {
         for (int band = 0; band < band_count; ++band)
@@ -35,11 +36,13 @@ void FixedOccupiedSet::capture(const int k_count, const int band_count, const do
             if (weight > 0.0)
             {
                 accepted_bands[ik].push_back(band);
+                accepted_positive_weights[ik].push_back(weight);
             }
         }
     }
     weights_.swap(accepted_weights);
     bands_.swap(accepted_bands);
+    positive_weights_.swap(accepted_positive_weights);
     k_count_ = k_count;
     band_count_ = band_count;
 }
@@ -62,5 +65,10 @@ void FixedOccupiedSet::validate(const int k_count, const int band_count, const d
 const std::vector<std::vector<int>>& FixedOccupiedSet::bands() const
 {
     return bands_;
+}
+
+const std::vector<std::vector<double>>& FixedOccupiedSet::positive_weights() const
+{
+    return positive_weights_;
 }
 }

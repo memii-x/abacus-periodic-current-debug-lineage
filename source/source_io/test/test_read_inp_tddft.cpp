@@ -89,3 +89,41 @@ TEST(ReadInpTDDFT, OccupiedLowdinDefaultMetadataAndBooleanParser)
     }
     EXPECT_TRUE(found);
 }
+
+TEST(ReadInpTDDFT, OccupiedOrthonormalizationCadenceAndDiagnostics)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    EXPECT_EQ(parameters.inp.td_orthonormalize_every, 2);
+    EXPECT_FALSE(parameters.inp.td_orthonormalize_diagnostics);
+    bool found_cadence = false;
+    bool found_diagnostics = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        auto item = entry.second;
+        if (entry.first == "td_orthonormalize_every")
+        {
+            found_cadence = true;
+            EXPECT_EQ(item.type, "Integer");
+            EXPECT_EQ(item.default_value, "2");
+            item.str_values = {"3"};
+            item.read_value(item, parameters);
+            EXPECT_EQ(parameters.inp.td_orthonormalize_every, 3);
+            item.check_value(item, parameters);
+            item.str_values = {"0"};
+            item.read_value(item, parameters);
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        }
+        else if (entry.first == "td_orthonormalize_diagnostics")
+        {
+            found_diagnostics = true;
+            EXPECT_EQ(item.type, "Boolean");
+            EXPECT_EQ(item.default_value, "False");
+            item.str_values = {"true"};
+            item.read_value(item, parameters);
+            EXPECT_TRUE(parameters.inp.td_orthonormalize_diagnostics);
+        }
+    }
+    EXPECT_TRUE(found_cadence);
+    EXPECT_TRUE(found_diagnostics);
+}

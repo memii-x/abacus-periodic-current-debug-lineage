@@ -24,6 +24,16 @@
 
 extern "C"
 {
+    void pzheevd_(const char* jobz, const char* uplo, const int* n,
+        std::complex<double>* a, const int* ia, const int* ja, const int* desca,
+        double* w, std::complex<double>* z, const int* iz, const int* jz, const int* descz,
+        std::complex<double>* work, const int* lwork, double* rwork, const int* lrwork,
+        int* iwork, const int* liwork, int* info);
+    void pzgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n,
+        std::complex<double>* a, const int* ia, const int* ja, const int* desca,
+        double* s, std::complex<double>* u, const int* iu, const int* ju, const int* descu,
+        std::complex<double>* vt, const int* ivt, const int* jvt, const int* descvt,
+        std::complex<double>* work, const int* lwork, double* rwork, int* info);
     int numroc_( const int *n, const int *nb, const int *iproc, const int *srcproc, const int *nprocs );
     void descinit_( 
         int *desc, 
@@ -218,6 +228,30 @@ extern "C"
 class ScalapackConnector
 {
 public:
+    // Full square matrices sharing one block-cyclic descriptor.
+    static inline void heevd(const int n, std::complex<double>* a, const int* desc,
+        double* w, std::complex<double>* z, std::complex<double>* work, const int lwork,
+        double* rwork, const int lrwork, int* iwork, const int liwork, int& info)
+    {
+        const char jobz = 'V';
+        const char uplo = 'U';
+        const int first = 1;
+        pzheevd_(&jobz, &uplo, &n, a, &first, &first, desc, w, z, &first, &first,
+                 desc, work, &lwork, rwork, &lrwork, iwork, &liwork, &info);
+    }
+
+    static inline void gesvd(const int n, std::complex<double>* a, const int* desc,
+        double* s, std::complex<double>* u, std::complex<double>* vt,
+        std::complex<double>* work, const int lwork, double* rwork, int& info)
+    {
+        const char jobu = 'V';
+        const char jobvt = 'V';
+        const int first = 1;
+        pzgesvd_(&jobu, &jobvt, &n, &n, a, &first, &first, desc, s,
+                 u, &first, &first, desc, vt, &first, &first, desc,
+                 work, &lwork, rwork, &info);
+    }
+
     static inline
     void geadd(
         const char transa,

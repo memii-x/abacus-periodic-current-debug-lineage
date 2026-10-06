@@ -20,6 +20,8 @@
 
 #include <algorithm>
 #include <complex>
+#include <iomanip>
+#include <sstream>
 #include <stdexcept>
 
 namespace module_rt
@@ -110,6 +112,29 @@ void transfer_selected(const Parallel_Orbitals& full,
         }
     }
 }
+
+void report_orth_gram(const OccupiedOrthSettings& settings,
+                      const int selected,
+                      const bool repaired,
+                      const OccupiedGramDiagnostics& metrics)
+{
+    if (!settings.diagnostics || !metrics.available || settings.diagnostic_output == nullptr)
+    {
+        return;
+    }
+    std::ostringstream line;
+    line << settings.electronic_step
+         << '\t' << settings.scf_iteration << '\t' << settings.k_index
+         << '\t' << (repaired ? "repaired" : "raw")
+         << '\t' << settings.apply << '\t' << selected
+         << std::scientific << std::setprecision(16)
+         << '\t' << metrics.max_diagonal_error
+         << '\t' << metrics.max_offdiagonal_error
+         << '\t' << metrics.frobenius_error
+         << '\t' << metrics.weighted_frobenius_error
+         << '\t' << metrics.electron_count_error;
+    *settings.diagnostic_output << line.str() << '\n';
+}
 }
 #endif
 
@@ -130,6 +155,30 @@ void evolve_psi(const int nband,
                 const bool orthonormalize,
                 const std::vector<int>& occupied_bands,
                 const EndpointMatrices* endpoint)
+{
+    evolve_psi(nband, nlocal, pv, p_hamilt, psi_k, psi_k_laststep, H_laststep, S_laststep,
+               P_k, use_td_moving_gauge, ekb, propagator, ofs_running, print_matrix,
+               orthonormalize, occupied_bands, endpoint, OccupiedOrthSettings{});
+}
+
+void evolve_psi(const int nband,
+                const int nlocal,
+                const Parallel_Orbitals* pv,
+                hamilt::Hamilt<std::complex<double>>* p_hamilt,
+                std::complex<double>* psi_k,
+                std::complex<double>* psi_k_laststep,
+                std::complex<double>* H_laststep,
+                std::complex<double>* S_laststep,
+                std::complex<double>* P_k,
+                const bool use_td_moving_gauge,
+                double* ekb,
+                int propagator,
+                std::ofstream& ofs_running,
+                const int print_matrix,
+                const bool orthonormalize,
+                const std::vector<int>& occupied_bands,
+                const EndpointMatrices* endpoint,
+                const OccupiedOrthSettings& orth_settings)
 {
 #ifdef __MPI
     validate_endpoint(*pv, endpoint);
@@ -160,7 +209,7 @@ void evolve_psi(const int nband,
             }
             evolve_psi(count, nlocal, &packed, p_hamilt, current.data(), previous.data(),
                         H_laststep, S_laststep, P_k, use_td_moving_gauge, energies.data(),
-                        propagator, ofs_running, print_matrix, true, all_columns, endpoint);
+                        propagator, ofs_running, print_matrix, true, all_columns, endpoint, orth_settings);
             transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), false, false);
             for (int i = 0; i < count; ++i)
             {
@@ -248,8 +297,22 @@ void evolve_psi(const int nband,
     /// @output psi_k
     if (orthonormalize)
     {
-        occupied_lowdin_parallel(*pv, nlocal, nband, endpoint ? endpoint->s.p : s_mat.p,
-                                 occupied_bands, 1e-12, psi_k);
+        if (orth_settings.apply || orth_settings.diagnostics)
+        {
+            OccupiedGramDiagnostics raw;
+            occupied_orthonormalize_parallel(*pv, nlocal, nband, endpoint ? endpoint->s.p : s_mat.p,
+                                             occupied_bands, orth_settings.weights, 1e-12,
+                                             orth_settings.apply, orth_settings.diagnostics ? &raw : nullptr, psi_k);
+            report_orth_gram(orth_settings, nband, false, raw);
+            if (orth_settings.apply && orth_settings.diagnostics)
+            {
+                OccupiedGramDiagnostics repaired;
+                occupied_orthonormalize_parallel(*pv, nlocal, nband, endpoint ? endpoint->s.p : s_mat.p,
+                                                 occupied_bands, orth_settings.weights, 1e-12,
+                                                 false, &repaired, psi_k);
+                report_orth_gram(orth_settings, nband, true, repaired);
+            }
+        }
     }
     else
     {
@@ -289,6 +352,32 @@ void evolve_psi_tensor(const int nband,
                        const bool orthonormalize,
                        const std::vector<int>& occupied_bands,
                        const EndpointMatrices* endpoint)
+{
+    evolve_psi_tensor<Device>(nband, nlocal, pv, p_hamilt, psi_k, psi_k_laststep,
+                              H_laststep, S_laststep, ekb, propagator, ofs_running,
+                              print_matrix, use_lapack, cublas_res, orthonormalize,
+                              occupied_bands, endpoint, OccupiedOrthSettings{});
+}
+
+template <typename Device>
+void evolve_psi_tensor(const int nband,
+                       const int nlocal,
+                       const Parallel_Orbitals* pv,
+                       hamilt::Hamilt<std::complex<double>>* p_hamilt,
+                       ct::Tensor& psi_k,
+                       ct::Tensor& psi_k_laststep,
+                       ct::Tensor& H_laststep,
+                       ct::Tensor& S_laststep,
+                       ct::Tensor& ekb,
+                       int propagator,
+                       std::ofstream& ofs_running,
+                       const int print_matrix,
+                       const bool use_lapack,
+                       CublasMpResources& cublas_res,
+                       const bool orthonormalize,
+                       const std::vector<int>& occupied_bands,
+                       const EndpointMatrices* endpoint,
+                       const OccupiedOrthSettings& orth_settings)
 {
 #ifdef __MPI
     validate_endpoint(*pv, endpoint);
@@ -378,7 +467,7 @@ void evolve_psi_tensor(const int nband,
             evolve_psi_tensor<Device>(count, nlocal, &packed, p_hamilt, selected_current,
                                       selected_previous, H_laststep, S_laststep, selected_energies,
                                       propagator, ofs_running, print_matrix, use_lapack, cublas_res,
-                                      true, all_columns, endpoint);
+                                      true, all_columns, endpoint, orth_settings);
             if (owns_data)
             {
                 auto corrected = selected_current.to_device<ct::DEVICE_CPU>();
@@ -591,7 +680,7 @@ void evolve_psi_tensor(const int nband,
     {
         syncmem_complex_h2d_op()(Stmp.data<std::complex<double>>(), post_s, len_HS);
     }
-    if (orthonormalize)
+    if (orthonormalize && (orth_settings.apply || orth_settings.diagnostics))
     {
         const std::size_t coefficient_size = use_lapack
             ? static_cast<std::size_t>(nlocal) * nband : static_cast<std::size_t>(pv->nloc_wfc);
@@ -607,7 +696,20 @@ void evolve_psi_tensor(const int nband,
         }
         if (!use_lapack)
         {
-            occupied_lowdin_parallel(*pv, nlocal, nband, post_s, occupied_bands, 1e-12, coefficients.data());
+            OccupiedGramDiagnostics raw;
+            occupied_orthonormalize_parallel(*pv, nlocal, nband, post_s, occupied_bands,
+                                             orth_settings.weights, 1e-12,
+                                             orth_settings.apply, orth_settings.diagnostics ? &raw : nullptr,
+                                             coefficients.data());
+            report_orth_gram(orth_settings, nband, false, raw);
+            if (orth_settings.apply && orth_settings.diagnostics)
+            {
+                OccupiedGramDiagnostics repaired;
+                occupied_orthonormalize_parallel(*pv, nlocal, nband, post_s, occupied_bands,
+                                                 orth_settings.weights, 1e-12,
+                                                 false, &repaired, coefficients.data());
+                report_orth_gram(orth_settings, nband, true, repaired);
+            }
         }
         else
         {
@@ -617,7 +719,20 @@ void evolve_psi_tensor(const int nband,
                 try
                 {
                     const std::vector<std::complex<double>> overlap(post_s, post_s + len_HS);
-                    occupied_lowdin(nlocal, nband, overlap, occupied_bands, 1e-12, coefficients);
+                    OccupiedGramDiagnostics raw;
+                    occupied_orthonormalize(nlocal, nband, overlap, occupied_bands,
+                                            orth_settings.weights, 1e-12,
+                                            orth_settings.apply, orth_settings.diagnostics ? &raw : nullptr,
+                                            coefficients);
+                    report_orth_gram(orth_settings, nband, false, raw);
+                    if (orth_settings.apply && orth_settings.diagnostics)
+                    {
+                        OccupiedGramDiagnostics repaired;
+                        occupied_orthonormalize(nlocal, nband, overlap, occupied_bands,
+                                                orth_settings.weights, 1e-12,
+                                                false, &repaired, coefficients);
+                        report_orth_gram(orth_settings, nband, true, repaired);
+                    }
                 }
                 catch (const std::exception&)
                 {
@@ -634,16 +749,16 @@ void evolve_psi_tensor(const int nband,
                 throw std::runtime_error("Occupied Lowdin LAPACK metric diagonalization failed");
             }
         }
-        if (!use_lapack || grid_root)
+        if (orth_settings.apply && (!use_lapack || grid_root))
         {
             syncmem_complex_h2d_op()(psi_k.data<std::complex<double>>(), coefficients.data(), coefficient_size);
         }
     }
-    else if (!use_lapack)
+    else if (!orthonormalize && !use_lapack)
     {
         norm_psi_tensor(pv, nband, nlocal, Stmp, psi_k, ofs_running, print_matrix, cublas_res);
     }
-    else if (myid == root_proc)
+    else if (!orthonormalize && myid == root_proc)
     {
         norm_psi_tensor_lapack<Device>(pv, nband, nlocal, Stmp, psi_k, ofs_running, print_matrix);
     }
@@ -706,6 +821,25 @@ template void evolve_psi_tensor<base_device::DEVICE_CPU>(const int nband,
                                                          const std::vector<int>& occupied_bands,
                                                          const EndpointMatrices* endpoint);
 
+template void evolve_psi_tensor<base_device::DEVICE_CPU>(const int nband,
+                                                         const int nlocal,
+                                                         const Parallel_Orbitals* pv,
+                                                         hamilt::Hamilt<std::complex<double>>* p_hamilt,
+                                                         ct::Tensor& psi_k,
+                                                         ct::Tensor& psi_k_laststep,
+                                                         ct::Tensor& H_laststep,
+                                                         ct::Tensor& S_laststep,
+                                                         ct::Tensor& ekb,
+                                                         int propagator,
+                                                         std::ofstream& ofs_running,
+                                                         const int print_matrix,
+                                                         const bool use_lapack,
+                                                         CublasMpResources& cublas_res,
+                                                         const bool orthonormalize,
+                                                         const std::vector<int>& occupied_bands,
+                                                         const EndpointMatrices* endpoint,
+                                                         const OccupiedOrthSettings& orth_settings);
+
 #if ((defined __CUDA) /* || (defined __ROCM) */)
 template void evolve_psi_tensor<base_device::DEVICE_GPU>(const int nband,
                                                          const int nlocal,
@@ -724,6 +858,25 @@ template void evolve_psi_tensor<base_device::DEVICE_GPU>(const int nband,
                                                          const bool orthonormalize,
                                                          const std::vector<int>& occupied_bands,
                                                          const EndpointMatrices* endpoint);
+
+template void evolve_psi_tensor<base_device::DEVICE_GPU>(const int nband,
+                                                         const int nlocal,
+                                                         const Parallel_Orbitals* pv,
+                                                         hamilt::Hamilt<std::complex<double>>* p_hamilt,
+                                                         ct::Tensor& psi_k,
+                                                         ct::Tensor& psi_k_laststep,
+                                                         ct::Tensor& H_laststep,
+                                                         ct::Tensor& S_laststep,
+                                                         ct::Tensor& ekb,
+                                                         int propagator,
+                                                         std::ofstream& ofs_running,
+                                                         const int print_matrix,
+                                                         const bool use_lapack,
+                                                         CublasMpResources& cublas_res,
+                                                         const bool orthonormalize,
+                                                         const std::vector<int>& occupied_bands,
+                                                         const EndpointMatrices* endpoint,
+                                                         const OccupiedOrthSettings& orth_settings);
 #endif // __CUDA
 
 } // namespace module_rt

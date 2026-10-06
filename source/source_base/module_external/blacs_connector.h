@@ -59,6 +59,14 @@ extern "C"
 
     void Czgebs2d(int ConTxt, char *scope, char *top, int m, int n, std::complex<double> *A, int lda);
     void Czgebr2d(int ConTxt, char *scope, char *top, int m, int n, std::complex<double> *A, int lda, int rsrc, int csrc);
+
+    // Grid-scoped reductions; rdest = cdest = -1 returns the result to all ranks.
+    void Cigamx2d(int context, char* scope, char* top, int m, int n, int* a,
+                 int lda, int* ra, int* ca, int rcflag, int rdest, int cdest);
+    void Cdgamx2d(int context, char* scope, char* top, int m, int n, double* a,
+                 int lda, int* ra, int* ca, int rcflag, int rdest, int cdest);
+    void Cdgsum2d(int context, char* scope, char* top, int m, int n, double* a,
+                 int lda, int rdest, int cdest);
 }
 
 // unified interface for broadcast

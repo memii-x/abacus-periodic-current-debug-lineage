@@ -16,6 +16,90 @@ The original five migration units have local implementation and focused evidence
 | Common-phase endpoint average and endpoint H/S | Solver's owned per-spin history/refold, `prepare_arrival`, explicit EndpointMatrices through CPU/tensor; field/history/evolve entrance tests | `middle_hamilt.cpp` unchanged: endpoint average, not strict midpoint |
 | Optional occupied-only normalization | Default-false registration, FixedOccupiedSet/compact RHS/Lowdin; parser, tiny-weight/empty/non-prefix tests and on/off smokes | Initial positive weights retained unchanged; weighted-threshold repair deferred |
 
+## Exploratory fractional-occupation cadence and diagnostics (2026-10-04)
+
+This uncommitted candidate extends the default-off `td_orthonormalize` path. It
+still propagates the fixed set of columns whose initial accepted weights are
+strictly positive; it does not impose a threshold or change density weights.
+`td_orthonormalize_every` defaults to 2 and counts global electronic propagation
+steps, not SCF trials or MD blocks. Selected-column propagation continues on
+intervening steps without per-band normalization. The orthonormalization decision
+is fixed for all SCF trials at the same electronic step.
+
+For trial columns $C$, endpoint overlap $S$, $G=C^\dagger SC$ and fixed positive
+weights $F=\mathrm{diag}(f_i)$, unequal weights use
+$Q=C G^{-1/2}UV^\dagger$, where $UV^\dagger$ is the unitary polar factor of
+$G^{1/2}F$. This minimizes the weighted metric displacement of columns subject
+to $Q^\dagger SQ=I$; equal weights retain ordinary Lowdin. Scaling all weights
+at one k point changes neither the transform nor the selected set. No inverse
+occupation is taken, so arbitrarily small positive smearing tails remain in the
+subspace, though the additional SVD adds cost.
+
+### Distributed occupied-matrix decomposition (2026-10-05)
+
+For the 2026-10-06 material validation, solver diagnostics reuse the existing
+world-root/output-directory reads shared with field-file preparation, reducing
+the global-reference count by two. Propagation receives the diagnostics stream
+only on the process that owns its open file; no extra rank lookup is needed.
+The `fstream` header owns the solver's file stream and the occupied-kernel header
+defines the value diagnostics/settings passed through evolution. These are the
+necessary header dependencies reported by the staged governance check.
+
+The MPI selected-column adapter now follows the legacy distributed Lowdin
+design (`41d110bfe4e430e7e8c87df514cd71b2bf584a8d`, `norm_psi.cpp`): its
+selected Gram matrix stays block-cyclic throughout Hermitian symmetrization,
+`PZHEEVD`, spectral reconstruction and coefficient correction. The legacy
+grid-global workspace maxima are retained. Unequal occupations keep the same
+weighted polar formula above and use `PZGESVD` with distributed singular
+vectors, followed by distributed GEMMs. The selected Gram and transform are
+no longer gathered onto a BLACS root. Diagnostic extrema and sums use the
+same BLACS grid, including reversed grids whose root is not world rank zero.
+Exactly zero local row/column blocks are valid. Serial/tensor-LAPACK paths
+continue to use their dense kernels; the GPU host adapter has no fresh device
+validation. Packing and scattering arbitrary selected columns still use
+per-column redistribution. No end-to-end performance result is claimed.
+
+Fresh local np4 tests compare distributed results against the LAPACK reference
+on reversed row, column and 2x2 grids, including block size larger than the
+selected set, one selected column, tails of `1e-30` and `1e-300`, diagnostic
+agreement and collective rejection of a nonfinite Gram without writeback.
+The six full selected-propagation entrance tests pass on basic np4 and HSE np2;
+the four distributed-kernel tests pass on np4 in both builds. Both full
+executables build successfully, and the occupied-kernel, distributed-kernel,
+fixed-selection and selected-propagation CTests pass 4/4 in each build. Tests
+use `OMP_NUM_THREADS=1`; only the legacy unit-test MPI launches use
+`--mca orte_allowed_exit_without_sync 1`. `git diff --check` and the governance
+checker (`python -X utf8 tools/03_code_analysis/agent_governance_check.py`) pass.
+No INPUT behavior changes in this slice, so its generated parameter documents
+remain those from the preceding diagnostics update.
+
+These local WSL Release builds use GCC 11.4.0 and OpenMPI 4.1.2. Basic disables
+LibRI/LibXC/OpenMP/ELPA; HSE enables LibRI/LibXC/OpenMP and disables ELPA. Both
+report `v3.11.0-beta10`. Source is the dirty/uncommitted candidate
+`codex/official-rt-baseline-20261002` based on
+`ca5f80908b05fcd681ebf44d73d58a96f4b36f1c` in the private lineage repository.
+There is no new remote branch SHA verification, material run or INPUT identity
+for this slice. Preceding binary hashes and material outputs remain associated
+with their earlier source.
+
+| Local executable | SHA-256 after this slice |
+| --- | --- |
+| `/tmp/rt-official-baseline-20261002-cmake/abacus_basic_para` | `d42348ce7750e72d813bec1ccbc902f7bf318eadd61108a9d2f3ee87c816e8d9` |
+| `/tmp/rt-official-baseline-20261002-hse-cmake/abacus_std_para` | `889aca5e785b33a80dad9ed5f20e943d9c73c529f0ca12436a103f401a6921ba` |
+
+`td_orthonormalize_diagnostics` is default false. When enabled, only world rank
+zero writes `OUT.<suffix>/td_orthonormalization_diagnostics.tsv` with one
+tabular `raw` row per nonempty selected k point and SCF trial, including skipped steps; corrected
+steps also write a `repaired` row. Fresh runs truncate the diagnostic file;
+MD restart appends. `max_diag`, `max_offdiag` and `fro` refer to
+$G-I$; `weighted_fro` weights each element by $f_i f_j/f_{\max}^2$;
+`delta_electrons` is $\sum_i f_i(G_{ii}-1)$ using the frozen ABACUS k-weighted
+occupation. The diagnostic uses the same arrival-endpoint $S$ as correction in
+sHG. It adds Gram construction and BLACS communication; it does not alter the
+coefficients on skipped steps. This measures numerical defects, not force/Berry
+accuracy or optimal correction cadence. The previous binary hashes and smokes
+below predate this candidate and cannot be rebound to it.
+
 Fresh current-source basic/HSE full executable builds pass. HSE RT/RI CTests
 pass 11/11; basic RT/field/MD pass 12/12. Input help/parser passes separately in
 both builds, HSE field tests also pass. EvolveSelected's six tests pass on basic
@@ -205,6 +289,9 @@ LAPACK, validation and matrix operations stay in the cpp. No solver/parameter or
 MPI dependencies are introduced.
 
 ### Distributed selected-column adapter (historical preparatory slice)
+
+The gathered small-matrix implementation below is historical; the
+2026-10-05 distributed occupied-matrix decomposition above supersedes it.
 
 occupied_lowdin_parallel uses the existing BLACS/ScaLAPACK interfaces to pack
 only selected columns, form their Gram matrix, gather that small matrix on grid

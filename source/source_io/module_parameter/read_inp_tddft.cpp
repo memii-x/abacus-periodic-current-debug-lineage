@@ -382,11 +382,41 @@ Both methods check the final residual explicitly.)";
         item.annotation = "Lowdin orthonormalization of the fixed occupied block";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = R"(Optional fixed-occupied-block propagation and Lowdin orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and propagates only those columns. The occupied block is orthonormalized using the explicit arrival-endpoint overlap in sHG (td_stype=2), or the current Hamiltonian-frame overlap in other gauges, rather than the propagation-averaged overlap. Exactly zero weights are excluded: their coefficients and band energies are left unchanged. Positive smearing tails are retained without a weighted threshold. The original density weights are not changed. Changed weights or a singular occupied Gram matrix are errors. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks; unsupported configurations are errors. This switch does not by itself certify timestep accuracy or restart support.)";
+        item.description = R"(Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and propagates only those columns. Every td_orthonormalize_every accepted electronic propagation steps, the selected block is orthonormalized using the explicit arrival-endpoint overlap in sHG (td_stype=2), or the current Hamiltonian-frame overlap in other gauges. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and positive smearing tails are retained. The original density weights are unchanged. Changed weights or a singular occupied Gram matrix are errors. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy or restart support.)";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft");
         read_sync_bool(input.td_orthonormalize);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_orthonormalize_every");
+        item.annotation = "Accepted electronic propagation steps between occupied-block orthonormalizations";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Integer";
+        item.description = R"(Orthonormalize the selected positive-occupation block on every Nth accepted electronic propagation step. The initial ground-state SCF and the inner electronic self-consistency iterations do not advance this count. Selected-band propagation remains active on intervening steps.)";
+        item.default_value = "2";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_int(input.td_orthonormalize_every);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.inp.td_orthonormalize_every <= 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_orthonormalize_every must be positive.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_orthonormalize_diagnostics");
+        item.annotation = "Log occupied Gram defects before optional orthonormalization";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = R"(Opt-in test diagnostics written only to OUT.<suffix>/td_orthonormalization_diagnostics.tsv, not to running_md.log. On every electronic self-consistency trial and every k point with selected occupied columns, construct the selected-band Gram matrix in the arrival-endpoint overlap (sHG) or current Hamiltonian-frame overlap. Record raw pre-repair diagonal, off-diagonal, full and occupation-weighted Frobenius defects plus the k-weighted electron-count defect, including steps where orthonormalization is skipped. Applied steps also record repaired defects. Extra Gram construction and communication can be significant.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_orthonormalize_diagnostics);
         this->add_item(item);
     }
     {

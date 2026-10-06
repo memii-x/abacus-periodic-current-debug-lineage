@@ -38,6 +38,11 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                     const bool use_td_moving_gauge,
                                     const bool orthonormalize,
                                     const std::vector<std::vector<int>>& occupied_bands,
+                                    const std::vector<std::vector<double>>& occupied_weights,
+                                    const bool apply_orthonormalization,
+                                    const bool orthonormalization_diagnostics,
+                                    const int scf_iteration,
+                                    std::ostream* diagnostic_output,
                                     const std::vector<EndpointMatrices>* endpoints)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
@@ -45,7 +50,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 
     // Control the print of matrix to running_md.log
     const int print_matrix = 0;
-    if (orthonormalize && occupied_bands.size() != static_cast<std::size_t>(nks))
+    if (orthonormalize && (occupied_bands.size() != static_cast<std::size_t>(nks)
+                          || occupied_weights.size() != static_cast<std::size_t>(nks)))
     {
         throw std::invalid_argument("Missing fixed per-k RT occupied sets");
     }
@@ -69,11 +75,27 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
         psi->fix_k(ik);
         psi_laststep->fix_k(ik);
         const std::vector<int>& selected = orthonormalize ? occupied_bands[ik] : disabled_selection;
+        OccupiedOrthSettings orth_settings;
+        orth_settings.apply = apply_orthonormalization;
+        orth_settings.diagnostics = orthonormalization_diagnostics;
+        orth_settings.electronic_step = istep;
+        orth_settings.scf_iteration = scf_iteration;
+        orth_settings.k_index = ik;
+        orth_settings.diagnostic_output = diagnostic_output;
+        if (orthonormalize)
+        {
+            orth_settings.weights = occupied_weights[ik];
+            if (orth_settings.weights.size() != selected.size())
+            {
+                throw std::invalid_argument("Missing frozen per-band RT occupation weights");
+            }
+        }
         const EndpointMatrices* endpoint = endpoints == nullptr ? nullptr : &(*endpoints)[ik];
         if (orthonormalize)
         {
             ofs_running << "RT_OCCUPIED_LOWDIN step=" << istep << " k=" << ik
                         << " selected=" << selected.size() << " bands=" << nband
+                        << " apply=" << apply_orthonormalization
                         << " metric=" << (endpoint ? "endpoint" : "current_HS_frame") << std::endl;
         }
 
@@ -103,7 +125,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                        print_matrix,
                        orthonormalize,
                        selected,
-                       endpoint);
+                       endpoint,
+                       orth_settings);
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }
@@ -215,7 +238,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                       cublas_res,
                                       orthonormalize,
                                       selected,
-                                      endpoint);
+                                      endpoint,
+                                      orth_settings);
 
             ModuleBase::timer::start("TD_Efficiency", "host_device_comm");
             // Need to distribute global psi back to all processes
@@ -280,6 +304,21 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 
         ModuleBase::timer::end("TD_Efficiency", "evolve_k");
     } // end k
+
+    if (orthonormalization_diagnostics)
+    {
+        int write_failure = 0;
+        if (diagnostic_output != nullptr)
+        {
+            diagnostic_output->flush();
+            write_failure = !*diagnostic_output;
+        }
+        Parallel_Reduce::reduce_all(write_failure);
+        if (write_failure)
+        {
+            throw std::runtime_error("Cannot write RT occupied-orthonormalization diagnostics file");
+        }
+    }
 
 #ifdef __CUBLASMP
     finalize_cublasmp_resources(cublas_res);

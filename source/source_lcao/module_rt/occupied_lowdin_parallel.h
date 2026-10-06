@@ -9,9 +9,23 @@ class Parallel_Orbitals;
 namespace module_rt
 {
 #ifdef __MPI
+struct OccupiedGramDiagnostics;
+
+void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
+                                      int basis_size,
+                                      int band_count,
+                                      const std::complex<double>* overlap,
+                                      const std::vector<int>& selected_bands,
+                                      const std::vector<double>& weights,
+                                      double eigenvalue_floor,
+                                      bool apply,
+                                      OccupiedGramDiagnostics* diagnostics,
+                                      std::complex<double>* coefficients);
+
 // Collective on the orbitals BLACS grid. All ranks supply the same selection.
 // S and C retain their distributed column-major layouts. Only the selected
-// Gram/transform is gathered; failure leaves the original coefficients intact.
+// Gram, eigensystem, weighted SVD and transform remain distributed; failure
+// leaves the original coefficients intact. Weights are identical on all ranks.
 void occupied_lowdin_parallel(const Parallel_Orbitals& orbitals,
                               int basis_size,
                               int band_count,
