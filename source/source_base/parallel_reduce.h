@@ -50,6 +50,18 @@ struct MPI_Type<long long>
 {
     static const MPI_Datatype value;
 };
+
+template <>
+struct MPI_Type<unsigned long long>
+{
+    static const MPI_Datatype value;
+};
+
+template <typename T>
+void reduce_comm(const T* send, T* receive, int count, MPI_Op operation, MPI_Comm communicator);
+template <typename T>
+void reduce_root(const T* send, T* receive, int count, MPI_Op operation, int root, MPI_Comm communicator);
+void communicator_info(MPI_Comm communicator, int& size, int& rank);
 #endif
 
 /// reduce in all process

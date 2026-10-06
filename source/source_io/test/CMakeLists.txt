@@ -4,6 +4,12 @@ abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
 AddTest(
+  TARGET MODULE_IO_berryphase_lcao_moments_test
+  LIBS parameter base device
+  SOURCES test_berryphase_lcao_moments.cpp ../module_unk/berryphase_lcao_moments.cpp
+)
+
+AddTest(
   TARGET MODULE_IO_write_bands
   LIBS parameter base device symmetry
   SOURCES write_bands_test.cpp ../module_energy/write_bands.cpp
@@ -13,6 +19,53 @@ AddTest(
 
 if(NOT ENABLE_MPI)
   return()
+endif()
+
+AddTest(
+  TARGET MODULE_IO_berryphase_lcao_determinant_test
+  LIBS parameter base device MPI::MPI_CXX
+  SOURCES test_berryphase_lcao_determinant.cpp
+    ../module_unk/berryphase_lcao_determinant.cpp
+    ../../source_basis/module_ao/parallel_orbitals.cpp
+    ../module_unk/berryphase_lcao_moments.cpp
+)
+
+add_test(NAME MODULE_IO_berryphase_lcao_determinant_test_parallel
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+    $<TARGET_FILE:MODULE_IO_berryphase_lcao_determinant_test>
+)
+set_tests_properties(MODULE_IO_berryphase_lcao_determinant_test_parallel
+  PROPERTIES PROCESSORS 2 TIMEOUT 120)
+
+if(ENABLE_LCAO AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND UNIX AND NOT APPLE)
+AddTest(
+  TARGET MODULE_IO_unk_overlap_lcao_test
+  LIBS parameter psi base device symmetry numerical_atomic_orbitals container orb MPI::MPI_CXX
+  SOURCES test_unk_overlap_lcao.cpp
+    ../module_unk/unk_overlap_lcao.cpp
+    ../module_unk/berryphase_lcao_moments.cpp
+    ../module_unk/berryphase_lcao_determinant.cpp
+    ../module_unk/berryphase_diagnostics.cpp
+    ../../source_cell/test/support/mock_unitcell.cpp
+    ../../source_cell/atom_spec.cpp
+    ../../source_cell/atom_pseudo.cpp
+    ../../source_cell/pseudo.cpp
+    ../../source_cell/magnetism.cpp
+    ../../source_cell/klist.cpp
+    ../../source_cell/klist_io.cpp
+    ../../source_cell/parallel_kpoints.cpp
+    ../../source_cell/reciprocal_grid.cpp
+)
+# Keep actual production matrix/cache code; discard unrelated orbital-table
+# builders and solver entrypoints instead of mocking functions under test.
+target_compile_options(MODULE_IO_unk_overlap_lcao_test PRIVATE -ffunction-sections -fdata-sections)
+target_compile_definitions(MODULE_IO_unk_overlap_lcao_test PRIVATE
+  ABACUS_BERRY_TEST_ORBITAL_DIR="${PROJECT_SOURCE_DIR}/source/source_basis/module_ao/test/lcao_H2O/")
+target_link_options(MODULE_IO_unk_overlap_lcao_test PRIVATE -Wl,--gc-sections)
+add_test(NAME MODULE_IO_unk_overlap_lcao_test_parallel
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4
+    $<TARGET_FILE:MODULE_IO_unk_overlap_lcao_test>)
+set_tests_properties(MODULE_IO_unk_overlap_lcao_test_parallel PROPERTIES PROCESSORS 4 TIMEOUT 120)
 endif()
 
 add_test(NAME MODULE_IO_write_bands_parallel

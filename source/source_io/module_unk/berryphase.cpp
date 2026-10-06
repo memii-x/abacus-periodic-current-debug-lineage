@@ -1,6 +1,7 @@
 #include "berryphase.h"
 
 #include "source_base/module_external/lapack_connector.h"
+#include "source_base/timer.h"
 
 #include "source_io/module_parameter/parameter.h"
 #include "source_cell/klist.h"
@@ -49,6 +50,10 @@ void berryphase::lcao_init(const UnitCell& ucell,
     lcao_method.init(ucell, kv.get_nkstot(), orb);
     lcao_method.cal_R_number(ucell, gd);
     lcao_method.cal_orb_overlap(ucell);
+    if (paraV != nullptr)
+    {
+        lcao_method.capture_integral_layout(*paraV);
+    }
     return;
 }
 #endif
@@ -417,6 +422,7 @@ void berryphase::Macroscopic_polarization(const UnitCell& ucell,
                                           const ModulePW::PW_Basis_K* wfcpw,
                                           const K_Vectors& kv)
 {
+    ModuleBase::timer::start("berryphase", "Macroscopic_polarization");
     get_occupation_bands();
 
     GlobalV::ofs_running << "\n\n\n\n";
@@ -673,6 +679,7 @@ void berryphase::Macroscopic_polarization(const UnitCell& ucell,
     }
     }
 
+    ModuleBase::timer::end("berryphase", "Macroscopic_polarization");
     return;
 }
 

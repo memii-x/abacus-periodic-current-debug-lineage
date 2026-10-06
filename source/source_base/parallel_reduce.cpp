@@ -11,6 +11,36 @@ const MPI_Datatype Parallel_Reduce::MPI_Type<float>::value = MPI_FLOAT;
 const MPI_Datatype Parallel_Reduce::MPI_Type<std::complex<double>>::value = MPI_DOUBLE_COMPLEX;
 const MPI_Datatype Parallel_Reduce::MPI_Type<std::complex<float>>::value = MPI_C_FLOAT_COMPLEX;
 const MPI_Datatype Parallel_Reduce::MPI_Type<long long>::value = MPI_LONG_LONG;
+const MPI_Datatype Parallel_Reduce::MPI_Type<unsigned long long>::value = MPI_UNSIGNED_LONG_LONG;
+
+template <typename T>
+void Parallel_Reduce::reduce_comm(const T* send, T* receive, const int count,
+                                  const MPI_Op operation, const MPI_Comm communicator)
+{
+    MPI_Allreduce(send, receive, count, MPI_Type<T>::value, operation, communicator);
+}
+
+template <typename T>
+void Parallel_Reduce::reduce_root(const T* send, T* receive, const int count,
+                                  const MPI_Op operation, const int root,
+                                  const MPI_Comm communicator)
+{
+    MPI_Reduce(send, receive, count, MPI_Type<T>::value, operation, root, communicator);
+}
+
+void Parallel_Reduce::communicator_info(const MPI_Comm communicator, int& size, int& rank)
+{
+    MPI_Comm_size(communicator, &size);
+    MPI_Comm_rank(communicator, &rank);
+}
+
+template void Parallel_Reduce::reduce_comm<double>(const double*, double*, int, MPI_Op, MPI_Comm);
+template void Parallel_Reduce::reduce_comm<int>(const int*, int*, int, MPI_Op, MPI_Comm);
+template void Parallel_Reduce::reduce_comm<unsigned long long>(const unsigned long long*, unsigned long long*, int, MPI_Op, MPI_Comm);
+template void Parallel_Reduce::reduce_comm<std::complex<double>>(const std::complex<double>*, std::complex<double>*, int, MPI_Op, MPI_Comm);
+template void Parallel_Reduce::reduce_root<double>(const double*, double*, int, MPI_Op, int, MPI_Comm);
+template void Parallel_Reduce::reduce_root<int>(const int*, int*, int, MPI_Op, int, MPI_Comm);
+template void Parallel_Reduce::reduce_root<unsigned long long>(const unsigned long long*, unsigned long long*, int, MPI_Op, int, MPI_Comm);
 #endif
 
 template <typename T>

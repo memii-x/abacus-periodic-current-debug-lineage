@@ -87,7 +87,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     ExxDensityFrame current_density_frame_;
     module_rt::FixedOccupiedSet fixed_occupied_set_;
     std::ofstream occupied_orth_diagnostics_;
-    // Rebuilt at each MD block after before_scf updates geometry and neighbors.
+    // Reuse only while the explicit geometry, basis and layout checks pass.
     std::unique_ptr<berryphase> rt_berry_;
     module_rt::RealSpaceHSHistory<TR> real_space_hs_history_;
     ct::Tensor common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);

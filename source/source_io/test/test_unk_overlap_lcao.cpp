@@ -1,0 +1,326 @@
+#include "source_io/module_unk/unk_overlap_lcao.h"
+#include "source_io/module_parameter/parameter.h"
+#include "source_base/parallel_comm.h"
+#include "source_base/parallel_reduce.h"
+#include <gtest/gtest.h>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+
+// Existing explicit test friendship of Parameter, no access-control macros.
+class TestParameters
+{
+public:
+    static void set_dimension(int n) { PARAM.sys.nlocal = n; }
+};
+
+class UnkOverlapLcaoTest : public ::testing::Test
+{
+protected:
+    using V = ModuleBase::Vector3<double>;
+    using C = std::complex<double>;
+    UnitCell cell;
+    Parallel_Orbitals pv;
+    K_Vectors kv;
+    unkOverlap_lcao link;
+    const int n = 4;
+    int saved_dimension = 0;
+    void check_matrix();
+    void check_invalidations();
+    void check_determinant();
+    void check_determinant_layout(const Parallel_Orbitals& layout);
+    void check_lifecycle();
+
+    void SetUp() override
+    {
+        saved_dimension = PARAM.globalv.nlocal;
+        TestParameters::set_dimension(n);
+        DIAG_WORLD = MPI_COMM_WORLD;
+        ASSERT_EQ(pv.init(n, n, 1, DIAG_WORLD), 0);
+        cell.ntype = 1;
+        cell.nat = 2;
+        cell.lat0 = 2.3;
+        cell.tpiba = 2*std::acos(-1.0)/cell.lat0;
+        cell.a1 = V(1., .2, 0.);
+        cell.a2 = V(-.1, .9, .2);
+        cell.a3 = V(.1, 0., 1.1);
+        cell.atoms = new Atom[1];
+        cell.set_atom_flag = true;
+        cell.atoms[0].na = 2;
+        cell.atoms[0].nw = 2;
+        cell.atoms[0].nwl = 0;
+        cell.atoms[0].l_nchi = {2};
+        cell.atoms[0].tau = {V(.07, -.04, .02), V(-.11, .08, .03)};
+        kv.kvec_c = {V(.12, -.07, .03), V(-.04, .13, .02)};
+        link.orbital_info_.resize(n);
+        link.orb1_orb2_R.resize(n);
+        link.psi_psi.resize(n);
+        link.psi_r_psi.resize(n);
+        link.psi_rr_psi.resize(n);
+        for (int i=0; i<n; ++i)
+        {
+            link.orbital_info_[i].atom_index = i/2;
+            link.orb1_orb2_R[i].resize(n);
+            link.psi_psi[i].resize(n);
+            link.psi_r_psi[i].resize(n);
+            link.psi_rr_psi[i].resize(n);
+            for (int j=0; j<n; ++j)
+            {
+                // Include absent links and shared translations, not only diagonal entries.
+                if (i==0 && j==3) continue;
+                link.orb1_orb2_R[i][j] = {V(0.,0.,0.), cell.a1, -cell.a2};
+                for (int r=0; r<3; ++r)
+                {
+                    const double s = .2+.03*i-.02*j+.01*r;
+                    link.psi_psi[i][j].push_back(s);
+                    link.psi_r_psi[i][j].push_back(V(.1*s, -.3*s, .2*s));
+                    link.psi_rr_psi[i][j].push_back({s, -.2*s, .1*s, 1.3*s, -.4*s, .8*s});
+                }
+            }
+        }
+        link.capture_cell_geometry(cell);
+        link.capture_integral_layout(pv);
+    }
+
+    void TearDown() override
+    {
+        TestParameters::set_dimension(saved_dimension);
+        unsetenv("ABACUS_BERRY_Q_CACHE");
+        unsetenv("ABACUS_BERRY_PREPARE_LEGACY");
+    }
+
+    std::vector<C> evaluate(const V& dk, int right)
+    {
+        std::vector<C> result(pv.nloc);
+        link.prepare_midmatrix_pblas(cell, 0, right, dk, result.data(), pv, kv);
+        return result;
+    }
+
+    void expect_oracle(const std::vector<C>& result, const V& dk, int right, const V& a)
+    {
+        const V q = dk*cell.tpiba;
+        const double pi = std::acos(-1.0);
+        for(int col=0; col<pv.ncol; ++col)
+        {
+            const int j = pv.local2global_col(col);
+            for(int row=0; row<pv.nrow; ++row)
+            {
+                const int i = pv.local2global_row(row);
+                C expected(0.,0.);
+                const V tau = cell.atoms[0].tau[i/2];
+                for(std::size_t r=0; r<link.orb1_orb2_R[i][j].size(); ++r)
+                {
+                    const V translation = link.orb1_orb2_R[i][j][r];
+                    const double theta = 2*pi*(kv.kvec_c[right]*translation-dk*tau)
+                                       + cell.lat0*(a*translation);
+                    const double tensor[3][3] = {
+                        {link.psi_rr_psi[i][j][r][0], link.psi_rr_psi[i][j][r][1], link.psi_rr_psi[i][j][r][2]},
+                        {link.psi_rr_psi[i][j][r][1], link.psi_rr_psi[i][j][r][3], link.psi_rr_psi[i][j][r][4]},
+                        {link.psi_rr_psi[i][j][r][2], link.psi_rr_psi[i][j][r][4], link.psi_rr_psi[i][j][r][5]}};
+                    double quadratic = 0.;
+                    if(link.link_order_==2)
+                        for(int x=0;x<3;++x) for(int y=0;y<3;++y) quadratic+=q[x]*tensor[x][y]*q[y];
+                    const double linear = q*link.psi_r_psi[i][j][r];
+                    const C overlap(link.psi_psi[i][j][r]-.5*quadratic, -linear);
+                    const C phase(std::cos(theta),std::sin(theta));
+                    expected += phase*overlap;
+                }
+                EXPECT_NEAR(std::abs(result[col*pv.nrow+row]-expected),0.,2e-14);
+            }
+        }
+    }
+};
+
+void UnkOverlapLcaoTest::check_matrix()
+{
+    const V fields[] = {V(0.,0.,0.),V(.18,-.23,.05),V(-.09,.04,.13)};
+    const V directions[] = {V(0.,0.,0.),V(.02,0.,0.),V(0.,-.03,0.),V(.01,-.02,.03)};
+    for(int order=1;order<=2;++order)
+    {
+        link.link_order_=order;
+        link.invalidate_overlap_cache();
+        link.capture_cell_geometry(cell);
+        for(const auto& field:fields)
+        {
+            link.set_endpoint_vector_potential(field);
+            for(const auto& direction:directions) for(int right=0;right<2;++right)
+            {
+                const auto cached=evaluate(direction,right);
+                expect_oracle(cached,direction,right,field);
+                std::vector<C> legacy(pv.nloc);
+                link.prepare_midmatrix_legacy(cell,right,direction,legacy.data(),pv,kv);
+                for(std::size_t i=0;i<cached.size();++i) EXPECT_NEAR(std::abs(cached[i]-legacy[i]),0.,2e-14);
+                setenv("ABACUS_BERRY_Q_CACHE","0",1);
+                const auto uncached=evaluate(direction,right);
+                unsetenv("ABACUS_BERRY_Q_CACHE");
+                for(std::size_t i=0;i<cached.size();++i) EXPECT_EQ(cached[i],uncached[i]);
+            }
+        }
+    }
+}
+
+void UnkOverlapLcaoTest::check_invalidations()
+{
+    link.link_order_=2;
+    const V field(.18,-.23,.05);
+    const V dk(.01,-.02,.03);
+    link.set_endpoint_vector_potential(field);
+    const auto first=evaluate(dk,0);
+    ASSERT_TRUE(link.second_cache_valid_);
+    const auto epoch=link.layout_epoch_;
+    Parallel_Orbitals other;
+    const int other_empty=other.init(n,n,4,DIAG_WORLD);
+    const int expected_other_empty=other.nrow==0 || other.ncol==0;
+    EXPECT_EQ(other_empty,expected_other_empty);
+    EXPECT_FALSE(link.layout_matches(other));
+    std::vector<C> changed_layout(other.nloc);
+    link.prepare_midmatrix_pblas(cell,0,0,dk,changed_layout.data(),other,kv);
+    EXPECT_GT(link.layout_epoch_,epoch);
+    EXPECT_TRUE(link.layout_matches(other));
+    const auto back=evaluate(dk,0);
+    EXPECT_EQ(first,back);
+    cell.atoms[0].tau[1].x+=.07;
+    EXPECT_FALSE(link.cell_geometry_matches(cell));
+    EXPECT_FALSE(link.ensure_local_element_cache(cell,pv));
+    const auto moved=evaluate(dk,0); // Matrix fallback parity only; the solver must rebuild physical integrals.
+    expect_oracle(moved,dk,0,field);
+    link.invalidate_overlap_cache();
+    link.capture_cell_geometry(cell);
+    link.psi_rr_psi[1][1][0][0]+=.4;
+    const auto rebuilt=evaluate(dk,0);
+    expect_oracle(rebuilt,dk,0,field);
+    EXPECT_EQ(link.second_cache_generation_,link.overlap_generation_);
+    EXPECT_THROW(link.set_endpoint_vector_potential(V(std::numeric_limits<double>::quiet_NaN(),0.,0.)),std::invalid_argument);
+}
+
+TEST_F(UnkOverlapLcaoTest, ActualMatrixMatchesIndependentOracleAndLegacy)
+{
+    check_matrix();
+}
+
+TEST_F(UnkOverlapLcaoTest, ChangesInvalidateLayoutGeometryAndMomentGenerations)
+{
+    check_invalidations();
+}
+
+void UnkOverlapLcaoTest::check_determinant()
+{
+    check_determinant_layout(pv);
+    Parallel_Orbitals sparse;
+    const int sparse_empty=sparse.init(n,n,4,DIAG_WORLD);
+    const int expected_sparse_empty=sparse.nrow==0 || sparse.ncol==0;
+    EXPECT_EQ(sparse_empty,expected_sparse_empty);
+    check_determinant_layout(sparse);
+}
+
+void UnkOverlapLcaoTest::check_determinant_layout(const Parallel_Orbitals& layout)
+{
+    unsetenv("ABACUS_BERRY_Q_CACHE");
+    unsetenv("ABACUS_BERRY_PREPARE_LEGACY");
+    const V dk(.01,-.02,.03);
+    const V field(.18,-.23,.05);
+    link.link_order_=2;
+    link.set_endpoint_vector_potential(field);
+    psi::Psi<C> states;
+    const int local_basis=std::max(1,layout.nrow);
+    states.resize(2,layout.ncol,local_basis);
+    for(int k=0;k<2;++k) for(int col=0;col<layout.ncol;++col) for(int row=0;row<layout.nrow;++row)
+    {
+        const int band=layout.local2global_col(col);
+        const int basis=layout.local2global_row(row);
+        const double angle=.11*k+.13*band;
+        states(k,col,row)=basis==2*band ? C(std::cos(angle),std::sin(angle)) : C(0.,0.);
+    }
+    // Independent occupied-link oracle, not extracted from distributed output.
+    C occupied[2][2];
+    const double pi=std::acos(-1.0);
+    const V q=dk*cell.tpiba;
+    for(int row=0;row<2;++row) for(int col=0;col<2;++col)
+    {
+        const int i=2*row;
+        const int j=2*col;
+        C sum(0.,0.);
+        for(std::size_t r=0;r<link.orb1_orb2_R[i][j].size();++r)
+        {
+            const V translation=link.orb1_orb2_R[i][j][r];
+            const V tau=cell.atoms[0].tau[i/2];
+            const double angle=2*pi*(kv.kvec_c[1]*translation-dk*tau)+cell.lat0*(field*translation);
+            const auto& tensor=link.psi_rr_psi[i][j][r];
+            const double quadratic=q.x*q.x*tensor[0]+2*q.x*q.y*tensor[1]+2*q.x*q.z*tensor[2]
+                                   +q.y*q.y*tensor[3]+2*q.y*q.z*tensor[4]+q.z*q.z*tensor[5];
+            const double linear=q*link.psi_r_psi[i][j][r];
+            sum+=C(std::cos(angle),std::sin(angle))*C(link.psi_psi[i][j][r]-.5*quadratic,-linear);
+        }
+        const double coefficient_angle=.11+.13*col-.13*row;
+        occupied[row][col]=sum*C(std::cos(coefficient_angle),std::sin(coefficient_angle));
+    }
+    const C determinant=occupied[0][0]*occupied[1][1]-occupied[0][1]*occupied[1][0];
+    const C expected=determinant/std::abs(determinant);
+    const C cached=link.det_berryphase(cell,0,1,dk,2,layout,&states,kv);
+    EXPECT_NEAR(std::abs(cached-expected),0.,2e-12);
+    setenv("ABACUS_BERRY_Q_CACHE","0",1);
+    const C no_qcache=link.det_berryphase(cell,0,1,dk,2,layout,&states,kv);
+    EXPECT_NEAR(std::abs(cached-no_qcache),0.,2e-12);
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    setenv("ABACUS_BERRY_PREPARE_LEGACY","1",1);
+    const C legacy=link.det_berryphase(cell,0,1,dk,2,layout,&states,kv);
+    EXPECT_NEAR(std::abs(cached-legacy),0.,2e-12);
+#endif
+}
+
+void UnkOverlapLcaoTest::check_lifecycle()
+{
+    LCAO_Orbitals orbitals;
+    const std::string filename="H_gga_8au_60Ry_2s1p.orb";
+    const std::string directory=ABACUS_BERRY_TEST_ORBITAL_DIR;
+    const std::string descriptor;
+    std::ofstream log;
+    int rank=0;
+    int size=1;
+    Parallel_Reduce::communicator_info(DIAG_WORLD,size,rank);
+    orbitals.init(log,1,directory,&filename,descriptor,2,50.,.01,.01,12.,false,0,false,false,rank);
+    link.orbital_owner_=&orbitals;
+    link.basis_kmesh_=orbitals.get_kmesh();
+    link.basis_dk_=orbitals.get_dk();
+    link.basis_dr_=orbitals.get_dR();
+    link.basis_rmax_=orbitals.get_Rmax();
+    link.rcut_orb_=orbitals.cutoffs();
+    link.kpoints_number=2;
+    EXPECT_TRUE(link.can_reuse_integrals(cell,orbitals,pv,2));
+    const V field(.18,-.23,.05);
+    link.set_endpoint_vector_potential(field);
+    EXPECT_TRUE(link.can_reuse_integrals(cell,orbitals,pv,2));
+    EXPECT_FALSE(link.can_reuse_integrals(cell,orbitals,pv,3));
+    cell.lat0+=.1;
+    EXPECT_FALSE(link.can_reuse_integrals(cell,orbitals,pv,2));
+    cell.lat0-=.1;
+    link.capture_cell_geometry(cell);
+    cell.atoms[0].l_nchi[0]=1;
+    EXPECT_FALSE(link.can_reuse_integrals(cell,orbitals,pv,2));
+    cell.atoms[0].l_nchi[0]=2;
+    EXPECT_TRUE(link.can_reuse_integrals(cell,orbitals,pv,2));
+    link.rcut_orb_[0]+=.1;
+    EXPECT_FALSE(link.can_reuse_integrals(cell,orbitals,pv,2));
+    link.rcut_orb_=orbitals.cutoffs();
+    LCAO_Orbitals different_owner;
+    EXPECT_FALSE(link.can_reuse_integrals(cell,different_owner,pv,2));
+}
+
+TEST_F(UnkOverlapLcaoTest, FixedWavefunctionsGiveIndependentOccupiedLinkPhase)
+{
+    check_determinant();
+}
+
+TEST_F(UnkOverlapLcaoTest, IntegralReuseRequiresExactBasisGeometryAndLayout)
+{
+    check_lifecycle();
+}
+
+int main(int argc,char** argv)
+{
+    MPI_Init(&argc,&argv);
+    ::testing::InitGoogleTest(&argc,argv);
+    const int result=RUN_ALL_TESTS();
+    MPI_Finalize();
+    return result;
+}

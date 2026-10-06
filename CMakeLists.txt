@@ -34,6 +34,10 @@ project(
 
 option(ENABLE_MPI "Enable MPI" ON)
 option(ENABLE_OPENMP "Enable OpenMP" ON)
+option(ENABLE_BERRY_DIAGNOSTICS "Enable opt-in Berry kernel comparisons and stage diagnostics" OFF)
+if(ENABLE_BERRY_DIAGNOSTICS)
+  add_compile_definitions(ABACUS_BERRY_DIAGNOSTICS)
+endif()
 option(USE_CUDA "Enable CUDA" OFF)
 cmake_dependent_option(ENABLE_GPU_NEIGHBOR_LIST
                        "Enable the CUDA GPU neighbor-list implementation"

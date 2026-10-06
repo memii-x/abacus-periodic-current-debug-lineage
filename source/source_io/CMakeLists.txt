@@ -87,6 +87,9 @@ if(ENABLE_LCAO)
   )
   list(APPEND objects_advanced	   
       module_unk/unk_overlap_lcao.cpp
+      module_unk/berryphase_lcao_moments.cpp
+      module_unk/berryphase_lcao_determinant.cpp
+      module_unk/berryphase_diagnostics.cpp
       module_hs/hs_dense_io.cpp
       module_hs/hs_sparse_io.cpp
       module_hs/dhs_sparse_writer.cpp

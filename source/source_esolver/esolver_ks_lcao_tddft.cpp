@@ -382,8 +382,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     this->before_scf(ucell, istep); // From ESolver_KS_LCAO
     if (this->inp_->berry_phase)
     {
-        this->rt_berry_.reset(new berryphase(&this->pv));
-        this->rt_berry_->lcao_init(ucell, this->gd, this->kv, this->orb_);
+        const bool reuse_berry = this->rt_berry_
+                                  && this->rt_berry_->lcao_method.can_reuse_integrals(
+                                      ucell, this->orb_, this->pv, this->kv.get_nkstot());
+        if (!reuse_berry)
+        {
+            this->rt_berry_.reset(new berryphase(&this->pv));
+            this->rt_berry_->lcao_init(ucell, this->gd, this->kv, this->orb_);
+        }
+        std::cout << "RT_BERRY_INTEGRALS step=" << this->totstep + 1
+                  << " reused=" << reuse_berry << std::endl;
     }
     td_p->initialize_phase_hybrid(ucell, dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt)->getHR());
     td_p->calculate_grad_overlap(this->pv, ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
@@ -996,6 +1004,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 
     if (this->rt_berry_ && conv_esolver)
     {
+        ModuleBase::Vector3<double> berry_a_ha;
+        if (this->inp_->td_stype == 2)
+        {
+            berry_a_ha = td_field_manager_->A_state_ha();
+        }
+        this->rt_berry_->lcao_method.set_endpoint_vector_potential(berry_a_ha);
         this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
                                                   this->psi, this->pw_rho,
                                                   this->pw_wfc, this->kv);
