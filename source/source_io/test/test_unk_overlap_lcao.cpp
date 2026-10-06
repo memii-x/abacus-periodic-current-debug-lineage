@@ -1,4 +1,5 @@
 #include "source_io/module_unk/unk_overlap_lcao.h"
+#include "source_io/module_unk/berryphase.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_reduce.h"
@@ -6,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <sstream>
 
 // Existing explicit test friendship of Parameter, no access-control macros.
 class TestParameters
@@ -30,6 +32,7 @@ protected:
     void check_determinant();
     void check_determinant_layout(const Parallel_Orbitals& layout);
     void check_lifecycle();
+    void check_polarization_output();
 
     void SetUp() override
     {
@@ -314,6 +317,87 @@ TEST_F(UnkOverlapLcaoTest, FixedWavefunctionsGiveIndependentOccupiedLinkPhase)
 TEST_F(UnkOverlapLcaoTest, IntegralReuseRequiresExactBasisGeometryAndLayout)
 {
     check_lifecycle();
+}
+
+void UnkOverlapLcaoTest::check_polarization_output()
+{
+    auto& input = const_cast<Input_para&>(PARAM.inp);
+    const Input_para saved = input;
+    input.basis_type = "lcao";
+    input.nspin = 1;
+    input.nelec = 2.0;
+    input.nbands = 2;
+    cell.omega = 12.0;
+    cell.G = ModuleBase::Matrix3(1., 0., 0., 0., 1., 0., 0., 0., 1.);
+    cell.atoms[0].ncpp.zv = 2.0;
+    kv.nmp[0] = 1;
+    kv.nmp[1] = 1;
+    kv.nmp[2] = 1;
+    kv.set_nkstot(1);
+    kv.kvec_c = {V(0., 0., 0.)};
+    berryphase phase(&pv);
+    auto& target = phase.lcao_method;
+    target.orbital_info_ = link.orbital_info_;
+    target.orb1_orb2_R = link.orb1_orb2_R;
+    target.psi_psi = link.psi_psi;
+    target.psi_r_psi = link.psi_r_psi;
+    target.psi_rr_psi = link.psi_rr_psi;
+    target.capture_cell_geometry(cell);
+    target.capture_integral_layout(pv);
+    target.set_endpoint_vector_potential(V(.02, -.03, .01));
+    const std::vector<int> ngk(1, pv.nrow);
+    psi::Psi<C> states(1, pv.ncol, pv.nrow, ngk, true);
+    for (int col = 0; col < pv.ncol; ++col)
+    {
+        const int band = pv.local2global_col(col);
+        for (int row = 0; row < pv.nrow; ++row)
+        {
+            const int basis = pv.local2global_row(row);
+            states(0, col, row) = C(0.2 + 0.03 * basis + 0.01 * band, 0.04 * basis);
+        }
+    }
+    // The production loop must reproduce three independent direction calls,
+    // including repeated output on one persistent Berry object after q changes.
+    for (int order : {1, 2})
+    {
+        target.link_order_ = order;
+        target.invalidate_overlap_cache();
+        std::ostringstream all;
+        phase.GDIR = 0;
+        phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, all);
+        const auto text = all.str();
+        EXPECT_NE(text.find("TOTAL CARTESIAN POLARIZATION"), std::string::npos);
+        EXPECT_EQ(text.find("nan"), std::string::npos);
+        std::size_t position = text.find(" VALUES OF POLARIZATION");
+        for (int direction = 1; direction <= 3; ++direction)
+        {
+            std::ostringstream single;
+            phase.GDIR = direction;
+            phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, single);
+            const auto one = single.str();
+            const auto begin = one.find(" VALUES OF POLARIZATION");
+            const auto block = one.substr(begin);
+            EXPECT_EQ(text.substr(position, block.size()), block);
+            position += block.size();
+            phase.set_kpoints(kv, direction);
+            const V reciprocal[3] = {V(1., 0., 0.), V(0., 1., 0.), V(0., 0., 1.)};
+            const auto determinant = target.det_berryphase(
+                cell, 0, 0, reciprocal[direction - 1], 1, pv, &states, kv);
+            const double expected = std::arg(determinant);
+            const double actual = phase.stringPhase(cell, 0, 1, 0, &states, nullptr, nullptr, kv);
+            EXPECT_NEAR(actual, expected, 1e-14);
+        }
+        std::ostringstream second;
+        phase.GDIR = 0;
+        phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, second);
+        EXPECT_EQ(second.str(), text);
+    }
+    input = saved;
+}
+
+TEST_F(UnkOverlapLcaoTest, AllDirectionOutputMatchesSingleCallsAndSingletonClosure)
+{
+    check_polarization_output();
 }
 
 int main(int argc,char** argv)

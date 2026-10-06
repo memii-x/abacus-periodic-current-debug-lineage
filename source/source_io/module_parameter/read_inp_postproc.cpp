@@ -280,7 +280,7 @@ void ReadInput::item_postprocess()
         item.category = "Berry phase and wannier90 interface";
         item.type = "Boolean";
         item.description = R"(Controls the calculation of Berry phase
-* true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. RT output is written in the running log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged.
+* true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged.
 * false: Do not calculate Berry phase.)";
         item.default_value = "false";
         item.unit = "";
@@ -301,14 +301,39 @@ void ReadInput::item_postprocess()
                 {
                     ModuleBase::WARNING_QUIT("ReadInput", "Berry phase requires NSCF or LCAO RT-TDDFT MD");
                 }
-                if (!(para.input.gdir == 1 || para.input.gdir == 2 || para.input.gdir == 3))
+                if (para.input.gdir < 0 || para.input.gdir > 3)
                 {
-                    ModuleBase::WARNING_QUIT("ReadInput", "calculate berry phase, please set gdir = 1 or 2 or 3");
+                    ModuleBase::WARNING_QUIT("ReadInput", "calculate berry phase, please set gdir = 0, 1, 2 or 3");
                 }
                 if (para.input.symmetry != "-1")
                 {
                     ModuleBase::WARNING_QUIT("ReadInput", "calculate berry phase, please set symmetry = -1");
                 }
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("berry_link_order");
+        item.annotation = "LCAO Berry link expansion order";
+        item.category = "Berry phase and wannier90 interface";
+        item.type = "Integer";
+        item.description = R"(Expansion order of the LCAO Berry overlap link.
+* 1: Legacy first-order position-moment expansion (default).
+* 2: Include second-order Cartesian position moments.
+This controls Berry overlap accuracy, not time propagation. The legacy ABACUS_BERRY_LINK_ORDER environment variable is no longer used.)";
+        item.default_value = "1";
+        item.unit = "";
+        item.set_availability("basis_type==lcao");
+        read_sync_int(input.berry_link_order);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.berry_link_order != 1 && para.input.berry_link_order != 2)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "berry_link_order must be 1 or 2");
+            }
+            if (para.input.berry_link_order == 2 && para.input.basis_type != "lcao")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "berry_link_order=2 requires basis_type=lcao");
             }
         };
         this->add_item(item);
@@ -320,6 +345,7 @@ void ReadInput::item_postprocess()
         item.category = "Berry phase and wannier90 interface";
         item.type = "Integer";
         item.description = R"(The direction of the polarization in the lattice vector for Berry phase calculation
+* 0: Calculate all three lattice-direction contributions and their full Cartesian sum. Directions are lattice vectors, not Cartesian axes; polarization remains defined modulo lattice polarization quanta.
 * 1: Calculate the polarization in the direction of the lattice vector a_1 defined in the STRU file.
 * 2: Calculate the polarization in the direction of the lattice vector a_2 defined in the STRU file.
 * 3: Calculate the polarization in the direction of the lattice vector a_3 defined in the STRU file.)";

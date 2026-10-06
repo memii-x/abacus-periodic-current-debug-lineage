@@ -532,7 +532,8 @@ struct Input_para
     bool cond_mgga_vel = true;  ///< if calculate meta-GGA velocity correction
 
     bool berry_phase = false; ///< berry phase calculation: calculate berry phase or not
-    int gdir = 3;             ///< berry phase calculation: calculate the polarization in
+    int berry_link_order = 1; ///< LCAO Berry overlap expansion order: 1 or 2
+    int gdir = 3;             ///< berry phase calculation: 0=all, 1/2/3=lattice directions
                               ///< the direction of the lattice vector
 
     ///<==========================================================

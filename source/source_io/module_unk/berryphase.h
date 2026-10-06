@@ -1,6 +1,7 @@
 #ifndef MODULE_IO_BERRYPHASE_H
 #define MODULE_IO_BERRYPHASE_H
 #include "unk_overlap_pw.h"
+#include <iosfwd>
 #ifdef __LCAO
 #include "unk_overlap_lcao.h"
 #endif
@@ -39,7 +40,8 @@ class berryphase
     void lcao_init(const UnitCell& ucell,
                    const Grid_Driver& gd,
                    const K_Vectors& kv,
-                   const LCAO_Orbitals& orb);
+                   const LCAO_Orbitals& orb,
+                   const int link_order);
 #endif
     void set_kpoints(const K_Vectors& kv, const int direction);
 
@@ -77,6 +79,19 @@ class berryphase
                                   const ModulePW::PW_Basis* rhopw,
                                   const ModulePW::PW_Basis_K* wfcpw,
                                   const K_Vectors& kv);
+
+    // All MPI ranks must call; only the caller's writer rank owns output.
+    void Macroscopic_polarization(const UnitCell& ucell,
+                                  const int npwx,
+                                  const psi::Psi<std::complex<double>>* psi_in,
+                                  const ModulePW::PW_Basis* rhopw,
+                                  const ModulePW::PW_Basis_K* wfcpw,
+                                  const K_Vectors& kv,
+                                  std::ostream& output);
+
+    static std::vector<int> polarization_directions(const int gdir);
+    static ModuleBase::Vector3<double> cartesian_sum(
+        const UnitCell& ucell, const std::vector<double>& lattice_phases);
 
     std::string outFormat(const double polarization, const double modulus, const ModuleBase::Vector3<double> project) const;
 };

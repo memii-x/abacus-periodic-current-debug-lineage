@@ -388,7 +388,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         if (!reuse_berry)
         {
             this->rt_berry_.reset(new berryphase(&this->pv));
-            this->rt_berry_->lcao_init(ucell, this->gd, this->kv, this->orb_);
+            this->rt_berry_->lcao_init(ucell, this->gd, this->kv, this->orb_, this->inp_->berry_link_order);
         }
         std::cout << "RT_BERRY_INTEGRALS step=" << this->totstep + 1
                   << " reused=" << reuse_berry << std::endl;
@@ -1004,6 +1004,22 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 
     if (this->rt_berry_ && conv_esolver)
     {
+        if (GlobalV::MY_RANK == 0)
+        {
+            if (!rt_berry_output_.is_open())
+            {
+                rt_berry_output_.open(PARAM.globalv.global_out_dir + "berry_pol.log");
+                if (!rt_berry_output_)
+                {
+                    ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Cannot open berry_pol.log");
+                }
+            }
+            const double time_fs = istep * this->inp_->td_dt;
+            rt_berry_output_ << "\nRT_BERRY_SAMPLE electronic_step=" << istep
+                             << " time_fs=" << std::scientific << std::setprecision(15) << time_fs
+                             << " gdir=" << this->inp_->gdir
+                             << " link_order=" << this->inp_->berry_link_order << "\n";
+        }
         ModuleBase::Vector3<double> berry_a_ha;
         if (this->inp_->td_stype == 2)
         {
@@ -1012,7 +1028,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
         this->rt_berry_->lcao_method.set_endpoint_vector_potential(berry_a_ha);
         this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
                                                   this->psi, this->pw_rho,
-                                                  this->pw_wfc, this->kv);
+                                                  this->pw_wfc, this->kv, rt_berry_output_);
     }
 
     ModuleBase::timer::end(this->classname, "after_scf");

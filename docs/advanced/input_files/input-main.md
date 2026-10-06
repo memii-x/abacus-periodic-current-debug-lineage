@@ -443,6 +443,7 @@
     - [vdw\_cn\_thr\_unit](#vdw_cn_thr_unit)
   - [Berry phase and wannier90 interface](#berry-phase-and-wannier90-interface)
     - [berry\_phase](#berry_phase)
+    - [berry\_link\_order](#berry_link_order)
     - [gdir](#gdir)
     - [towannier90](#towannier90)
     - [nnkpfile](#nnkpfile)
@@ -4225,14 +4226,25 @@
 
 - **Type**: Boolean
 - **Description**: Controls the calculation of Berry phase
-  - true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. RT output is written in the running log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged.
+  - true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged.
   - false: Do not calculate Berry phase.
 - **Default**: false
+
+### berry_link_order
+
+- **Type**: Integer
+- **Availability**: *[`basis_type`](#basis_type)==lcao*
+- **Description**: Expansion order of the LCAO Berry overlap link.
+  - 1: Legacy first-order position-moment expansion (default).
+  - 2: Include second-order Cartesian position moments.
+  This controls Berry overlap accuracy, not time propagation. The legacy ABACUS_BERRY_LINK_ORDER environment variable is no longer used.
+- **Default**: 1
 
 ### gdir
 
 - **Type**: Integer
 - **Description**: The direction of the polarization in the lattice vector for Berry phase calculation
+  - 0: Calculate all three lattice-direction contributions and their full Cartesian sum. Directions are lattice vectors, not Cartesian axes; polarization remains defined modulo lattice polarization quanta.
   - 1: Calculate the polarization in the direction of the lattice vector a_1 defined in the STRU file.
   - 2: Calculate the polarization in the direction of the lattice vector a_2 defined in the STRU file.
   - 3: Calculate the polarization in the direction of the lattice vector a_3 defined in the STRU file.

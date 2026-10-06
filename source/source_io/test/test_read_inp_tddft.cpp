@@ -32,6 +32,60 @@ TEST(ReadInpTDDFT, BerryAllowsLcaoRealTimeMdAndStaticNscf)
     EXPECT_TRUE(found);
 }
 
+TEST(ReadInpTDDFT, BerryOrderInputAndAllDirections)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_EQ(input.berry_link_order, 1);
+    EXPECT_EQ(input.gdir, 3);
+    input.basis_type = "lcao";
+    input.calculation = "md";
+    input.esolver_type = "tddft";
+    input.berry_phase = true;
+    input.symmetry = "-1";
+    bool found_order = false;
+    bool found_direction = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        auto item = entry.second;
+        if (entry.first == "berry_link_order")
+        {
+            found_order = true;
+            EXPECT_EQ(item.type, "Integer");
+            EXPECT_EQ(item.default_value, "1");
+            item.str_values = {"2"};
+            item.read_value(item, parameters);
+            EXPECT_EQ(input.berry_link_order, 2);
+            item.check_value(item, parameters);
+            for (int value : {0, 3})
+            {
+                input.berry_link_order = value;
+                EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            }
+            input.berry_link_order = 2;
+            input.basis_type = "pw";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.basis_type = "lcao";
+        }
+        if (entry.first == "berry_phase")
+        {
+            found_direction = true;
+            for (int direction : {0, 1, 2, 3})
+            {
+                input.gdir = direction;
+                item.check_value(item, parameters);
+            }
+            input.gdir = 4;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.gdir = -1;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        }
+    }
+    EXPECT_TRUE(found_order);
+    EXPECT_TRUE(found_direction);
+}
+
 TEST(ReadInpTDDFT, ErfCanonicalAndLegacyNamesShareStorageAndRejectConflicts)
 {
     ModuleIO::ReadInput reader(0);

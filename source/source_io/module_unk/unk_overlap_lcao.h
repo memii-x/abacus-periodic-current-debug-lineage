@@ -84,7 +84,7 @@ class unkOverlap_lcao
     }
 #endif
 
-    void init(const UnitCell& ucell, const int nkstot, const LCAO_Orbitals& orb);
+    void init(const UnitCell& ucell, const int nkstot, const LCAO_Orbitals& orb, const int link_order);
     void set_endpoint_vector_potential(const ModuleBase::Vector3<double>& a_ha);
     void capture_integral_layout(const Parallel_Orbitals& pv);
     bool can_reuse_integrals(const UnitCell& ucell, const LCAO_Orbitals& orb,

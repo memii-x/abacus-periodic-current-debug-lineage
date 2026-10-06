@@ -251,15 +251,19 @@ void unkOverlap_lcao::initialize_second_position_moment_integrals(const UnitCell
 
 void unkOverlap_lcao::init(const UnitCell& ucell,
                            const int nkstot,
-                           const LCAO_Orbitals& orb)
+                           const LCAO_Orbitals& orb,
+                           const int link_order)
 {
     orbital_owner_ = &orb;
     basis_kmesh_ = orb.get_kmesh();
     basis_dk_ = orb.get_dk();
     basis_dr_ = orb.get_dR();
     basis_rmax_ = orb.get_Rmax();
-    const char* link_order_env = std::getenv("ABACUS_BERRY_LINK_ORDER");
-    this->link_order_ = (link_order_env != nullptr && link_order_env[0] == '2' && link_order_env[1] == '\0') ? 2 : 1;
+    if (link_order != 1 && link_order != 2)
+    {
+        ModuleBase::WARNING_QUIT("unkOverlap_lcao::init", "Berry link order must be 1 or 2");
+    }
+    this->link_order_ = link_order;
     this->moment_kmesh_factor_ = 1;
     if (this->link_order_ >= 2)
     {

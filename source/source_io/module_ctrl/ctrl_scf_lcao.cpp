@@ -604,7 +604,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     {
         std::cout << FmtCore::format("\n * * * * * *\n << Start %s.\n", "Berry phase calculation");
         berryphase bp(&pv);
-        bp.lcao_init(ucell, gd, kv, orb);
+        bp.lcao_init(ucell, gd, kv, orb, PARAM.inp.berry_link_order);
         // additional step before calling macroscopic_polarization
         bp.Macroscopic_polarization(ucell, pw_wfc->npwk_max, psi, pw_rho, pw_wfc, kv);
         std::cout << FmtCore::format(" >> Finish %s.\n * * * * * *\n", "Berry phase calculation");

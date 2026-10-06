@@ -22,7 +22,10 @@ The solver passes the endpoint explicitly before every accepted Berry output;
 other gauges pass zero. No old global TD_info endpoint state is read.
 
 The second-order local overlap is $S-iq\cdot r-q^TQq/2$. Order 1 remains the
-default; `ABACUS_BERRY_LINK_ORDER=2` opts in. Auxiliary second-moment channels
+default; `berry_link_order 2` in INPUT opts in. The original migration used
+`ABACUS_BERRY_LINK_ORDER=2`; the subsequent INPUT-interface change removes that
+environment selector, so legacy launch scripts must now set INPUT explicitly.
+Auxiliary second-moment channels
 and their orbital partners share the selected Fourier mesh. The mesh-factor
 default remains 1. Stable determinant phase/log-magnitude accumulation avoids
 overflow and underflow of products without modifying propagation.

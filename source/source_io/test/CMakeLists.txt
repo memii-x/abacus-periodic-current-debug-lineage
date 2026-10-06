@@ -40,8 +40,11 @@ set_tests_properties(MODULE_IO_berryphase_lcao_determinant_test_parallel
 if(ENABLE_LCAO AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND UNIX AND NOT APPLE)
 AddTest(
   TARGET MODULE_IO_unk_overlap_lcao_test
-  LIBS parameter psi base device symmetry numerical_atomic_orbitals container orb MPI::MPI_CXX
+  LIBS parameter psi base device symmetry numerical_atomic_orbitals container orb planewave MPI::MPI_CXX
   SOURCES test_unk_overlap_lcao.cpp
+    test_berryphase.cpp
+    ../module_unk/berryphase.cpp
+    ../module_unk/unk_overlap_pw.cpp
     ../module_unk/unk_overlap_lcao.cpp
     ../module_unk/berryphase_lcao_moments.cpp
     ../module_unk/berryphase_lcao_determinant.cpp
