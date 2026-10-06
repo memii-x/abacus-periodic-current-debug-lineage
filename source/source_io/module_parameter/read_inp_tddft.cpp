@@ -382,7 +382,7 @@ Both methods check the final residual explicitly.)";
         item.annotation = "Lowdin orthonormalization of the fixed occupied block";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = R"(Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and propagates only those columns. Every td_orthonormalize_every accepted electronic propagation steps, the selected block is orthonormalized using the explicit arrival-endpoint overlap in sHG (td_stype=2), or the current Hamiltonian-frame overlap in other gauges. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and positive smearing tails are retained. The original density weights are unchanged. Changed weights or a singular occupied Gram matrix are errors. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy or restart support.)";
+        item.description = R"(Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and propagates only those columns. In sHG (td_stype=2), td_orthonormalize_every must be 1: every propagation trial is orthonormalized using the explicit arrival-endpoint overlap before constructing the density. Other gauges use the current Hamiltonian-frame overlap at the configured cadence. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and positive smearing tails are retained. The original density weights are unchanged. Changed weights or a singular occupied Gram matrix are errors. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy or restart support.)";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft");
@@ -394,8 +394,8 @@ Both methods check the final residual explicitly.)";
         item.annotation = "Accepted electronic propagation steps between occupied-block orthonormalizations";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Integer";
-        item.description = R"(Orthonormalize the selected positive-occupation block on every Nth accepted electronic propagation step. The initial ground-state SCF and the inner electronic self-consistency iterations do not advance this count. Selected-band propagation remains active on intervening steps.)";
-        item.default_value = "2";
+        item.description = R"(Orthonormalize the selected positive-occupation block on every Nth electronic propagation step, in every self-consistency trial of that step. The initial ground-state SCF and the inner iterations do not advance the electronic-step count. Default 1. When td_orthonormalize is true and td_stype is 2 (sHG), only 1 is supported: the propagator does not guarantee arrival-endpoint orthogonality on skipped steps, so larger values are rejected rather than admitting uncorrected density/force/current states. Other gauges retain selected-band propagation on intervening steps; their cadence accuracy requires separate validation.)";
+        item.default_value = "1";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft");
         read_sync_int(input.td_orthonormalize_every);
@@ -403,6 +403,11 @@ Both methods check the final residual explicitly.)";
             if (para.inp.td_orthonormalize_every <= 0)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "td_orthonormalize_every must be positive.");
+            }
+            if (para.inp.td_orthonormalize && para.inp.td_stype == 2
+                && para.inp.td_orthonormalize_every != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "sHG occupied orthonormalization requires td_orthonormalize_every=1; skipped steps do not preserve the arrival-endpoint metric.");
             }
         };
         this->add_item(item);

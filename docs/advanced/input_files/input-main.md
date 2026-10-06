@@ -4690,15 +4690,15 @@
 
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
-- **Description**: Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and propagates only those columns. Every td_orthonormalize_every accepted electronic propagation steps, the selected block is orthonormalized using the explicit arrival-endpoint overlap in sHG (td_stype=2), or the current Hamiltonian-frame overlap in other gauges. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and positive smearing tails are retained. The original density weights are unchanged. Changed weights or a singular occupied Gram matrix are errors. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy or restart support.
+- **Description**: Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and propagates only those columns. In sHG (td_stype=2), td_orthonormalize_every must be 1: every propagation trial is orthonormalized using the explicit arrival-endpoint overlap before constructing the density. Other gauges use the current Hamiltonian-frame overlap at the configured cadence. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and positive smearing tails are retained. The original density weights are unchanged. Changed weights or a singular occupied Gram matrix are errors. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy or restart support.
 - **Default**: False
 
 ### td_orthonormalize_every
 
 - **Type**: Integer
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
-- **Description**: Orthonormalize the selected positive-occupation block on every Nth accepted electronic propagation step. The initial ground-state SCF and the inner electronic self-consistency iterations do not advance this count. Selected-band propagation remains active on intervening steps.
-- **Default**: 2
+- **Description**: Orthonormalize the selected positive-occupation block on every Nth electronic propagation step, in every self-consistency trial of that step. The initial ground-state SCF and the inner iterations do not advance the electronic-step count. Default 1. When td_orthonormalize is true and td_stype is 2 (sHG), only 1 is supported: the propagator does not guarantee arrival-endpoint orthogonality on skipped steps, so larger values are rejected rather than admitting uncorrected density/force/current states. Other gauges retain selected-band propagation on intervening steps; their cadence accuracy requires separate validation.
+- **Default**: 1
 
 ### td_orthonormalize_diagnostics
 

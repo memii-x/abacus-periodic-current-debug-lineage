@@ -178,7 +178,7 @@ TEST(ReadInpTDDFT, OccupiedOrthonormalizationCadenceAndDiagnostics)
 {
     ModuleIO::ReadInput reader(0);
     Parameter parameters;
-    EXPECT_EQ(parameters.inp.td_orthonormalize_every, 2);
+    EXPECT_EQ(parameters.inp.td_orthonormalize_every, 1);
     EXPECT_FALSE(parameters.inp.td_orthonormalize_diagnostics);
     bool found_cadence = false;
     bool found_diagnostics = false;
@@ -189,7 +189,7 @@ TEST(ReadInpTDDFT, OccupiedOrthonormalizationCadenceAndDiagnostics)
         {
             found_cadence = true;
             EXPECT_EQ(item.type, "Integer");
-            EXPECT_EQ(item.default_value, "2");
+            EXPECT_EQ(item.default_value, "1");
             item.str_values = {"3"};
             item.read_value(item, parameters);
             EXPECT_EQ(parameters.inp.td_orthonormalize_every, 3);
@@ -210,4 +210,38 @@ TEST(ReadInpTDDFT, OccupiedOrthonormalizationCadenceAndDiagnostics)
     }
     EXPECT_TRUE(found_cadence);
     EXPECT_TRUE(found_diagnostics);
+}
+
+TEST(ReadInpTDDFT, SHGOccupiedOrthonormalizationRejectsSkippedSteps)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    const auto& items = reader.get_input_lists();
+    bool found = false;
+    for (const auto& entry : items)
+    {
+        if (entry.first != "td_orthonormalize_every") { continue; }
+        found = true;
+        const auto& item = entry.second;
+        input.td_orthonormalize = true;
+        input.td_stype = 2;
+        input.td_orthonormalize_every = 1;
+        item.check_value(item, parameters);
+        for (int cadence : {2, 3})
+        {
+            input.td_orthonormalize_every = cadence;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        }
+        // The restriction is confined to the optional sHG occupied contract.
+        for (int gauge : {0, 1})
+        {
+            input.td_stype = gauge;
+            item.check_value(item, parameters);
+        }
+        input.td_stype = 2;
+        input.td_orthonormalize = false;
+        item.check_value(item, parameters);
+    }
+    EXPECT_TRUE(found);
 }
