@@ -1064,3 +1064,31 @@ Verification: full PBE build, CTest3/3, complete15-test DM suite MPI1/2/4,
 and field/geometry17/17 pass. Receipts:
 analysis/symmetry-main-integration-20261007/endpoint-fold-runtime-fields-geometry-final/.
 No INPUT behavior changes or full-k atom-map modifications.
+
+## Occupation compatibility of the existing insulating Berry consumer
+
+Restricted accepted-state Berry output now validates actual restored weights
+against the full-grid k weights before calling the existing determinant method.
+ABACUS already includes spin degeneracy in wk; a fully occupied band has wg=wk,
+not an additional factor2. The existing consumer uses nelec/2 leading columns
+for nspin1/2, so this count must be integral and available at every k/spin.
+All leading columns must have unit normalized occupation (relative tolerance
+1e-12), and every remaining column must have exactly zero weight. Even tiny
+positive smearing tails are rejected rather than silently discarded. Failure
+is collectively propagated before determinant evaluation.
+
+This check does not change frozen propagation, orthogonalization selection,
+density or current weights: arbitrary nonnegative fractions remain supported
+by those restoration interfaces. Non-prefix excited states, unequal spin band
+counts and fractional occupation require another Berry observable/subspace
+interface; the current insulating algorithm does not calculate those correctly.
+Passing the occupation check is not proof of an energy gap or adiabaticity.
+Default full-k Berry behavior is unchanged, not certified by this new gate.
+
+Tests cover valid nonuniform k weights/spin channels, fractional spin weight,
+non-prefix excitation, positive1e-300 tail, noninteger electron count,
+insufficient bands, malformed weight shape and NaN. Full PBE builds, CTest3/3
+and complete16-test DM suite MPI1/2/4 pass. Receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-berry-occupation/.
+Solver gate compiles but remains trajectory-unverified; no lock release,
+INPUT change, material run, remote mutation or main merge.

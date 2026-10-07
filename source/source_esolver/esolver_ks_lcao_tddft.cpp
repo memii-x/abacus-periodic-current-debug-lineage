@@ -1248,6 +1248,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
             }
             this->rt_accepted_state_->require_accepted();
             const auto& accepted_a = this->rt_accepted_state_->identity().a_ha;
+            const double occupation_tolerance = 1e-12;
+            int invalid_berry = !ModuleRT::valid_insulating_berry_weights(
+                this->rt_accepted_state_->weights(), this->rt_full_grid_->wk,
+                this->inp_->nelec, this->inp_->nspin, occupation_tolerance);
+            Parallel_Reduce::reduce_max(invalid_berry);
+            if (invalid_berry)
+            {
+                throw std::invalid_argument("Restricted insulating Berry output requires identical fully occupied leading bands and exactly empty remaining bands at every k/spin");
+            }
             this->rt_berry_->lcao_method.set_endpoint_vector_potential(accepted_a);
             this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
                 this->rt_full_psi_.get(), this->pw_rho, this->pw_wfc, *this->rt_full_grid_, rt_berry_output_);

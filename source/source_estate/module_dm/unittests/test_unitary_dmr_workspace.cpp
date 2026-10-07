@@ -338,3 +338,31 @@ void check_production_dm_reconstruction(const int channels)
 }
 TEST(UnitaryStoredDm, ActualProducerMatchesRestoredWavefunctions) { check_production_dm_reconstruction(1); }
 TEST(UnitaryStoredDm, ActualProducerWithFractionalSpinWeights) { check_production_dm_reconstruction(2); }
+
+TEST(UnitaryStoredDm, InsulatingBerryChecksActualOccupationsNotBandCount)
+{
+    ModuleBase::matrix weights(4,3);
+    const std::vector<double> wk = {.2,.8,.2,.8};
+    for (int point = 0; point < 4; ++point) { weights(point,0) = wk[point]; }
+    const auto valid = [&](const int spin) {
+        return ModuleRT::valid_insulating_berry_weights(weights,wk,2.0,spin,1e-12);
+    };
+    EXPECT_TRUE(valid(1));
+    EXPECT_TRUE(valid(2));
+    weights(2,0) *= .9;
+    EXPECT_FALSE(valid(2)); // one spin channel fractional
+    weights(2,0) = wk[2];
+    weights(1,0) = 0;
+    weights(1,2) = wk[1];
+    EXPECT_FALSE(valid(1)); // excited non-prefix occupation
+    weights(1,0) = wk[1];
+    weights(1,2) = 1e-300;
+    EXPECT_FALSE(valid(1)); // even positive tiny tails are not insulating input
+    weights(1,2) = 0;
+    EXPECT_FALSE(ModuleRT::valid_insulating_berry_weights(weights,wk,1.5,1,1e-12));
+    EXPECT_FALSE(ModuleRT::valid_insulating_berry_weights(weights,wk,8,1,1e-12));
+    const std::vector<double> short_wk = {.2};
+    EXPECT_FALSE(ModuleRT::valid_insulating_berry_weights(weights,short_wk,2,1,1e-12));
+    weights(0,0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(valid(1));
+}

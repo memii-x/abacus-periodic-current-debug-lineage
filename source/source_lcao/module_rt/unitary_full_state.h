@@ -15,6 +15,11 @@ namespace ModuleRT
 {
 enum class UnitaryStateLayer { Trial, Accepted };
 
+// Existing insulating Berry determinant consumes the same leading occupied
+// bands at every k/spin. K weights already include ABACUS spin degeneracy.
+bool valid_insulating_berry_weights(const ModuleBase::matrix& weights,
+    const std::vector<double>& k_weights, double electrons, int nspin, double tolerance);
+
 struct UnitaryStateIdentity
 {
     UnitaryStateLayer layer = UnitaryStateLayer::Trial;
