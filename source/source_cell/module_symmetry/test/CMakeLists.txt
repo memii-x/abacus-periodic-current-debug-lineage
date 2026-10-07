@@ -12,6 +12,11 @@ AddTest(
   LIBS base device symmetry parameter psi ${math_libs}
   SOURCES test_symm_rotation_k.cpp ../../parallel_kpoints.cpp
     ../../../source_lcao/module_rt/unitary_full_state.cpp
+    ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+    ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+    ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+    ../../../source_hamilt/module_hcontainer/func_folding.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
 )
 AddTest(
   TARGET MODULE_CELL_SYMMETRY_analysis

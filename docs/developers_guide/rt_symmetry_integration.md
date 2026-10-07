@@ -5,6 +5,12 @@ Long-lived branch: `codex/develop-symmetry`, based on published main
 The legacy `feature/rt-field-symmetry-response-pbe` checkout and its dirty
 changes remain untouched; do not merge its full history over the official-first baseline.
 
+Current orientation warning: the historical $C_{full}=M^T C$ interpretation
+below is superseded by the production geometry/Fourier eigenproblem regression
+at the end of this document. Its old internal-consistency passes are not
+physical sewing covariance evidence. Current restricted restoration uses
+$C_{full}=M^\dagger C$ and $Q_{full}=M^T Q\overline M/m$.
+
 ## Scope and promotion
 
 Port existing conservative spatial-unitary field-preserving subgroup selection,
@@ -1265,3 +1271,41 @@ still invalidate the hit key. Ordinary cal_Ms/full-k behavior is unchanged.
 Full PBE build, CTest3/3, DM19 MPI1/2/4 and actual sewing11 MPI1/2/4 pass.
 Receipts: analysis/symmetry-main-integration-20261007/endpoint-fold-sewing-clock-before/
 and endpoint-fold-sewing-clock-fixed/. No material or main acceptance follows.
+
+## Production geometry/Fourier eigenproblem corrects restoration orientation
+
+The first authorized MoS2 short pair failed material acceptance: full-k completed
+32steps, but restricted initial GS differed by -0.7754417eV and Berry rejected
+Gaussian smearing tails before propagation. Neither issue is resolved by a
+successful build. Raw runs are preserved; no retry or main merge is implied.
+
+A new regression constructs real sewing from two s centres at0 and.5 with x
+reflection, distinct return lattices0 and-1, no atom exchange, and no TR. It
+builds an independent reflection-invariant real hopping H01(R=0,-1)=1 and
+Hermitian reverse pairs in actual HContainer, plus nonorthogonal S=I+.15H,
+then calls production folding_HR at k=.23 and -k. The restored wavefunction
+must satisfy the target generalized eigenproblem, not just regenerate its own
+density consistently. Previous M^T restoration fails with element residual3.08537;
+the failure receipt is endpoint-fold-covariance-before/ctest.log.
+
+Under these production phase signs, C_full=M^dagger C and thus the stored
+conj-first Q transforms as M^T Q conj(M)/m. Restricted wavefunction GEMM now
+uses dagger; restricted stored-density kernel uses transpose and conjugated
+sewing. Generic crystal restoration, default full-k and INPUT behavior remain
+unchanged. The test also checks restored Q against an independently constructed
+target-k eigenstate. Previous synthetic DM oracle/complex wavefunction expectations
+and synthetic EDMK H/S endpoints are updated from this physical covariance
+contract, not merely to force numerical agreement. The intermediate fixed stage
+retains failures showing that old EDMK tests assumed the superseded orientation.
+
+Full PBE build, CTest3/3, complete DM19 MPI1/2/4 and actual sewing12 MPI1/2/4
+pass in endpoint-fold-covariance-aligned/. Historical sections using T=M^T
+are superseded for their interpretation of geometric sewing, not for the
+general algebra that a compatible T transports H/S/EDMK together. EDMK's
+stored-density formula itself is unchanged.
+
+The physical regression covers fixed-atom two-centre s orbitals and complex
+return phases with nonorthogonal S; it does not verify arbitrary p/d rotations,
+atom permutations, inverse operation routing or actual MoS2 H/S covariance.
+The MoS2 energy difference has not yet been shown to disappear. These gates and
+Gaussian/Berry occupation handling remain open before material/main acceptance.

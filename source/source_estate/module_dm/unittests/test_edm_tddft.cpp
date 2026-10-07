@@ -156,6 +156,7 @@ void check_actual_energy_covariance(const int channels)
     std::vector<Dense> expected_full;
     const Dense mt = transpose(m);
     const Dense mc = conjugate(m);
+    const Dense md = conjugate(mt);
     for (int spin = 0; spin < channels; ++spin)
     {
         const double scale = 1.0 + 0.3 * spin;
@@ -179,10 +180,12 @@ void check_actual_energy_covariance(const int channels)
         const Dense rep_reference = energy_reference(h, s, q);
         const Dense local_rep_reference = local_matrix(rep_reference, pv);
         expected_rep.push_back(local_rep_reference);
-        const Dense mh = product(mt, h);
-        const Dense ms = product(mt, s);
-        const Dense member_h = product(mh, mc);
-        const Dense member_s = product(ms, mc);
+        // C'=M^dagger C is independently checked by actual geometry/Fourier
+        // eigenproblem regression; H'=M^dagger H M, S'=M^dagger S M.
+        const Dense mh = product(md, h);
+        const Dense ms = product(md, s);
+        const Dense member_h = product(mh, m);
+        const Dense member_s = product(ms, m);
         const Dense local_member_h = local_matrix(member_h, pv);
         const Dense local_h = local_matrix(h, pv);
         const Dense local_member_s = local_matrix(member_s, pv);
@@ -191,9 +194,8 @@ void check_actual_energy_covariance(const int channels)
         full_h.push_back(local_h);
         full_s.push_back(local_member_s);
         full_s.push_back(local_s);
-        const Dense md = conjugate(mt);
-        const Dense mq = product(md, q);
-        Dense member_q = product(mq, m);
+        const Dense mq = product(mt, q);
+        Dense member_q = product(mq, mc);
         Dense identity_q = q;
         for (auto& value : member_q) { value *= 0.5; }
         for (auto& value : identity_q) { value *= 0.5; }

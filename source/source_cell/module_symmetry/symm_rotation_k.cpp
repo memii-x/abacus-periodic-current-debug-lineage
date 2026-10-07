@@ -438,8 +438,9 @@ namespace ModuleSymmetry
         const std::vector<std::complex<double>>& density, const int representative,
         const int operation, const int star_size, const Parallel_2D& pv) const
     {
-        // Production DMK Q = conj(C) f C^T. With C_full = M^T C_rep,
-        // Q_full = M^dagger Q_rep M / star_size (not M^T Q_rep conj(M)).
+        // Production DMK Q = conj(C) f C^T. The geometric/Fourier
+        // convention gives C_full = M^dagger C_rep, hence
+        // Q_full = M^T Q_rep conj(M) / star_size.
         const auto& rotation = this->Ms_[representative].at(operation);
         const int n = pv.get_global_row_size();
         const std::size_t local_size = pv.get_local_size();
@@ -449,21 +450,25 @@ namespace ModuleSymmetry
         const std::complex<double> dummy(0.0,0.0);
         const auto* m = rotation.empty() ? &dummy : rotation.data();
         const auto* q = density.empty() ? &dummy : density.data();
-        const char dagger = 'C';
+        const char transpose = 'T';
         const char notrans = 'N';
         const std::complex<double> one(1.0,0.0);
         const std::complex<double> zero(0.0,0.0);
         const double inverse_star = 1.0 / star_size;
         const std::complex<double> scale(inverse_star,0.0);
         const int first = 1;
+        std::vector<std::complex<double>> conjugate_rotation(rotation.size());
+        for (std::size_t i = 0; i < rotation.size(); ++i)
+        { conjugate_rotation[i] = std::conj(rotation[i]); }
+        const auto* mc = conjugate_rotation.empty() ? &dummy : conjugate_rotation.data();
 #ifdef __MPI
-        ScalapackConnector::gemm(dagger,notrans,n,n,n,one,m,first,first,pv.desc,
+        ScalapackConnector::gemm(transpose,notrans,n,n,n,one,m,first,first,pv.desc,
             q,first,first,pv.desc,zero,temporary.data(),first,first,pv.desc);
         ScalapackConnector::gemm(notrans,notrans,n,n,n,scale,temporary.data(),first,first,pv.desc,
-            m,first,first,pv.desc,zero,output.data(),first,first,pv.desc);
+            mc,first,first,pv.desc,zero,output.data(),first,first,pv.desc);
 #else
-        BlasConnector::gemm_cm(dagger,notrans,n,n,n,one,m,n,q,n,zero,temporary.data(),n);
-        BlasConnector::gemm_cm(notrans,notrans,n,n,n,scale,temporary.data(),n,m,n,zero,output.data(),n);
+        BlasConnector::gemm_cm(transpose,notrans,n,n,n,one,m,n,q,n,zero,temporary.data(),n);
+        BlasConnector::gemm_cm(notrans,notrans,n,n,n,scale,temporary.data(),n,mc,n,zero,output.data(),n);
 #endif
         output.resize(local_size);
         return output;
@@ -526,7 +531,7 @@ namespace ModuleSymmetry
         this->validate_unitary_full_order(kv, mapping, coefficients, pv, local_size);
         const int channels = this->nspin_ == 2 ? 2 : 1;
         const int nk = kv.kstars.size();
-        const char transpose = 'T';
+        const char dagger = 'C';
         const char notrans = 'N';
         const std::complex<double> one(1.0, 0.0);
         const std::complex<double> zero(0.0, 0.0);
@@ -548,12 +553,12 @@ namespace ModuleSymmetry
                 input.resize(buffer_size, zero);
                 std::vector<std::complex<double>> output(input.size(), zero);
 #ifdef __MPI
-                ScalapackConnector::gemm(transpose, notrans, nbasis, nbands, nbasis,
+                ScalapackConnector::gemm(dagger, notrans, nbasis, nbands, nbasis,
                     one, rotation.data(), first, first, pv.desc,
                     input.data(), first, first, coefficient_layout.desc,
                     zero, output.data(), first, first, coefficient_layout.desc);
 #else
-                BlasConnector::gemm_cm(transpose, notrans, nbasis, nbands, nbasis,
+                BlasConnector::gemm_cm(dagger, notrans, nbasis, nbands, nbasis,
                     one, rotation.data(), nbasis, input.data(), nbasis, zero, output.data(), nbasis);
 #endif
                 output.resize(local_size);

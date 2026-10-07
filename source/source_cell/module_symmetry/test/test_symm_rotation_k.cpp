@@ -2,6 +2,8 @@
 #include "source_base/parallel_global.h"
 #include "source_base/parallel_reduce.h"
 #include "source_lcao/module_rt/unitary_full_state.h"
+#include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "gtest/gtest.h"
 
 namespace ModuleSymmetry
@@ -61,7 +63,7 @@ std::vector<Complex> rotate_reference(const std::vector<Complex>& density,
     return result;
 }
 
-// Independent dense oracle for production conj-first DMK, RT route only.
+// Conj-first DMK under the Fourier-validated C_full=M^dagger C convention.
 std::vector<Complex> rotate_stored_reference(const std::vector<Complex>& density,
     const std::vector<Complex>& rotation, const int n)
 {
@@ -74,7 +76,7 @@ std::vector<Complex> rotate_stored_reference(const std::vector<Complex>& density
             {
                 for (int b = 0; b < n; ++b)
                 {
-                    result[i+j*n] += std::conj(rotation[a+i*n]) * density[a+b*n] * rotation[b+j*n];
+                    result[i+j*n] += rotation[a+i*n] * density[a+b*n] * std::conj(rotation[b+j*n]);
                 }
             }
         }
@@ -432,7 +434,7 @@ void check_full_order(const int nspin, const int rank_local_corruption)
         }
         Parallel_Reduce::reduce_comm(send, gathered, n, MPI_SUM, pv.comm());
         const bool rotated_member = member % 2 == 0;
-        const Complex expected0 = rotated_member ? Complex(0.0,1.0) * c[1] : c[0];
+        const Complex expected0 = rotated_member ? Complex(0.0,-1.0) * c[1] : c[0];
         const Complex expected1 = rotated_member ? c[0] : c[1];
         EXPECT_NEAR(std::abs(gathered[0] - expected0), 0.0, 1e-12);
         EXPECT_NEAR(std::abs(gathered[1] - expected1), 0.0, 1e-12);
@@ -600,6 +602,168 @@ TEST(SymmetryDensityRestoration, ConstructsAndRefreshesGeometryReturnPhase)
     EXPECT_THROW(sewing.get_return_lattice(0,0), std::out_of_range);
     sewing.cal_Ms_for_operations(kv, cell, pv, nspin, identity_only);
     EXPECT_EQ(sewing.get_Ms()[0].size(), 1U);
+}
+
+TEST(SymmetryDensityRestoration, GeometrySewingPreservesActualFourierEigenproblem)
+{
+    // Distinct return phases, unlike a common phase on two co-centred zetas.
+    UnitCell cell;
+    Atom atom;
+    cell.atoms = &atom;
+    cell.latvec = ModuleBase::Matrix3();
+    cell.nat = 2;
+    cell.ntype = 1;
+    cell.lmax = 0;
+    cell.st.iat2it = new int[2]{0,0};
+    cell.st.iat2ia = new int[2]{0,1};
+    atom.na = 2;
+    atom.nw = 1;
+    atom.stapos_wf = 0;
+    atom.iw2l = {0};
+    atom.taud = {{0,0,0}, {0.5,0,0}};
+    int atom_counts[1] = {2};
+    int atom_starts[1] = {0};
+    double positions[6] = {};
+    double rotated_positions[6] = {};
+    auto& symmetry = cell.symm;
+    symmetry.nat = 2;
+    symmetry.ntype = 1;
+    symmetry.na = atom_counts;
+    symmetry.istart = atom_starts;
+    symmetry.newpos = positions;
+    symmetry.rotpos = rotated_positions;
+    symmetry.nrotk = 2;
+    symmetry.nrotk_anti = 0;
+    symmetry.gmatrix[0] = ModuleBase::Matrix3();
+    symmetry.gmatrix[1] = ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,1);
+    symmetry.kgmatrix[0] = symmetry.gmatrix[0];
+    symmetry.kgmatrix[1] = symmetry.gmatrix[1];
+    symmetry.gtrans[0] = {0,0,0};
+    symmetry.gtrans[1] = {0,0,0};
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry, &atom);
+    ASSERT_EQ(symmetry.get_rotated_atom(1,0), 0);
+    ASSERT_EQ(symmetry.get_rotated_atom(1,1), 1);
+    Parallel_2D pv;
+    pv.init(2,2,1,MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(), size, rank);
+    K_Vectors kv;
+    const double k = 0.23;
+    kv.set_nkstot(1);
+    kv.set_nks(1);
+    kv.kvec_d = {{k,0,0}};
+    kv.kstars = {{{0,{k,0,0}}, {1,{-k,0,0}}}};
+    kv.ik2iktot = {0};
+    const int pools = 1;
+    const int pool = 0;
+    const int spin = 1;
+    kv.para_k.kinfo(kv.nkstot, pools, pool, rank, size, spin);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    const std::vector<int> operations = {0,1};
+    sewing.cal_Ms_for_operations(kv, cell, pv, spin, operations);
+    EXPECT_DOUBLE_EQ(sewing.get_return_lattice(0,1).x, 0);
+    EXPECT_DOUBLE_EQ(sewing.get_return_lattice(1,1).x, -1);
+
+    // Independent reflection-invariant hopping, then production Fourier fold.
+    // H01(0)=H01(-1)=1 and Hermitian reverse pairs; S=I+.15H.
+    const int begins[3] = {0,1,2};
+    hamilt::HContainer<double> hr(2);
+    hamilt::HContainer<double> sr(2);
+    for (int row = 0; row < 2; ++row)
+    {
+        for (int col = 0; col < 2; ++col)
+        {
+            const int last = row == col ? 0 : 1;
+            for (int shift = 0; shift <= last; ++shift)
+            {
+                const int r = row < col ? -shift : shift;
+                hamilt::AtomPair<double> hp(row,col,r,0,0,begins,begins,2,nullptr);
+                hamilt::AtomPair<double> sp(row,col,r,0,0,begins,begins,2,nullptr);
+                hp.allocate(nullptr,true);
+                sp.allocate(nullptr,true);
+                hp.get_pointer(0)[0] = row == col ? 0.0 : 1.0;
+                sp.get_pointer(0)[0] = row == col ? 1.0 : 0.15;
+                hr.insert_pair(hp);
+                sr.insert_pair(sp);
+            }
+        }
+    }
+    Complex hplus[4] = {};
+    Complex hminus[4] = {};
+    Complex sminus[4] = {};
+    const ModuleBase::Vector3<double> plus(k,0,0);
+    const ModuleBase::Vector3<double> minus(-k,0,0);
+    const int column_major = 1;
+    hamilt::folding_HR(hr,hplus,plus,2,column_major);
+    hamilt::folding_HR(hr,hminus,minus,2,column_major);
+    hamilt::folding_HR(sr,sminus,minus,2,column_major);
+    const double hopping = std::abs(hplus[2]);
+    const double energy = -hopping / (1.0 - 0.15 * hopping);
+    const double normalization = std::sqrt(2.0 * (1.0 - 0.15 * hopping));
+    const Complex c[2] = {-hplus[2] / hopping / normalization, 1.0 / normalization};
+    Parallel_2D coefficients;
+    coefficients.set(2,1,1,pv.blacs_ctxt);
+    std::vector<Complex> local_c(coefficients.get_local_size());
+    for (int row = 0; row < 2; ++row)
+    {
+        if (coefficients.in_this_processor(row,0))
+        { local_c[coefficients.global2local_row(row)] = c[row]; }
+    }
+    K_Vectors::UnitaryStarMap map;
+    map.full_points = {{-k,0,0}, {k,0,0}};
+    map.full_weights = {0.5,0.5};
+    map.representative_points = {{k,0,0}};
+    map.representative_indices = {0,0};
+    map.member_operations = {1,0};
+    map.restoration_indices = {1,0};
+    map.star_sizes = {2};
+    map.permitted_operations = operations;
+    const std::vector<std::vector<Complex>> input = {local_c};
+    const auto restored = sewing.restore_unitary_wfc_full_order(kv,map,input,pv,coefficients);
+    Complex send[2] = {};
+    Complex full[2] = {};
+    for (int row = 0; row < 2; ++row)
+    {
+        if (coefficients.in_this_processor(row,0))
+        { send[row] = restored[0][coefficients.global2local_row(row)]; }
+    }
+    Parallel_Reduce::reduce_comm(send,full,2,MPI_SUM,pv.comm());
+    for (int row = 0; row < 2; ++row)
+    {
+        Complex residual = 0;
+        for (int col = 0; col < 2; ++col)
+        { residual += (hminus[row+2*col] - energy*sminus[row+2*col]) * full[col]; }
+        EXPECT_NEAR(std::abs(residual), 0.0, 1e-12);
+    }
+    // Independent target-k eigenstate from folded H, not from restored C.
+    const Complex target_c[2] = {-hminus[2] / hopping / normalization, 1.0 / normalization};
+    std::vector<Complex> local_q(pv.get_local_size());
+    for (int col = 0; col < 2; ++col)
+    {
+        for (int row = 0; row < 2; ++row)
+        {
+            if (pv.in_this_processor(row,col))
+            {
+                const int index = pv.global2local_row(row) + pv.global2local_col(col) * pv.get_row_size();
+                local_q[index] = std::conj(c[row]) * c[col];
+            }
+        }
+    }
+    const std::vector<std::vector<Complex>> q_input = {local_q};
+    const auto q_full = sewing.restore_unitary_dm_full_order(kv,map,q_input,pv);
+    for (int col = 0; col < 2; ++col)
+    {
+        for (int row = 0; row < 2; ++row)
+        {
+            if (pv.in_this_processor(row,col))
+            {
+                const int index = pv.global2local_row(row) + pv.global2local_col(col) * pv.get_row_size();
+                const Complex expected = 0.5 * std::conj(target_c[row]) * target_c[col];
+                EXPECT_NEAR(std::abs(q_full[0][index] - expected), 0.0, 1e-12);
+            }
+        }
+    }
 }
 
 pseudo::pseudo() {}
