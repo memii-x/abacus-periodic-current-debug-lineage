@@ -1,6 +1,7 @@
 #include "unitary_full_state.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_base/parallel_reduce.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include <cmath>
 #include <stdexcept>
 #include <algorithm>
@@ -20,6 +21,27 @@ std::vector<int> coefficient_key(const Parallel_2D& layout)
     return key;
 }
 }
+const char* unitary_consumer_rejection(const Input_para& input, const bool exact_exchange)
+{
+    if (!input.td_kpoint_symmetry) { return nullptr; }
+    if (exact_exchange) { return "EXX density and real-space symmetry adapters are not connected"; }
+    if (input.dft_plus_u) { return "DFT+U full-grid trial projection is not connected"; }
+    if (input.deepks_scf || input.deepks_out_labels || input.deepks_out_unittest
+        || input.deepks_out_base != "none") { return "DeepKS full-grid density/label adapters are not connected"; }
+    if (input.rdmft || input.sc_mag_switch) { return "RDMFT/DeltaSpin restricted consumers are not connected"; }
+    if (input.cal_stress) { return "Restricted stress is not connected"; }
+    if (input.mdp.md_restart || input.init_wfc == "file" || input.restart_save || input.out_freq_td > 0
+        || input.init_chg == "dm" || input.init_chg == "dm_no_renormalize" || input.init_chg == "hr")
+    { return "Restricted restart and matrix/wavefunction initialization are not connected"; }
+    if (input.out_current < 0 || input.out_current > 2) { return "Unsupported restricted current selector"; }
+    if (input.out_dipole || input.towannier90 || input.rpa || input.rpa_out_vel
+        || input.out_dos || input.out_proj_band || input.out_mul || input.out_wfc_lcao || input.out_wfc_pw
+        || !input.out_pchg.empty() || !input.out_wfc_norm.empty() || !input.out_wfc_re_im.empty()
+        || (!input.out_band.empty() && input.out_band[0]) || (!input.out_ldos.empty() && input.out_ldos[0]))
+    { return "Requested optional physical output has no restricted full-state adapter"; }
+    return nullptr;
+}
+
 void UnitaryFullState::require_accepted() const
 {
     if (identity_.layer != UnitaryStateLayer::Accepted)

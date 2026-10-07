@@ -188,10 +188,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
     if (inp.td_kpoint_symmetry)
     {
+        const char* rejection = ModuleRT::unitary_consumer_rejection(inp, this->exx_info_.info_global.cal_exx);
+        int rejected = rejection != nullptr;
+        Parallel_Reduce::reduce_max(rejected);
+        if (rejected)
+        {
+            const char* reason = rejection ? rejection : "Restricted consumer support differs across ranks";
+            throw std::invalid_argument(reason);
+        }
         this->rt_sewing_.reset(new ModuleSymmetry::Symmetry_rotation_k());
         this->rt_trial_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Trial));
         this->rt_accepted_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Accepted));
-        throw std::runtime_error("td_kpoint_symmetry configured the restricted grid, but restored trial/accepted consumers are not yet connected; evolution is disabled");
     }
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 

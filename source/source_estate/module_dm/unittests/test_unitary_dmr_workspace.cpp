@@ -4,6 +4,7 @@
 #include "source_estate/module_dm/dm_from_psi.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_base/parallel_reduce.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <algorithm>
@@ -388,4 +389,48 @@ TEST(UnitaryStoredDm, UnacceptedScfCannotAdvanceChronologicalEndpoint)
     EXPECT_THROW(ModuleRT::require_unitary_scf_progress(true,false,rank==0 ? 0 : 1,3,layout), std::invalid_argument);
     if (size > 1)
     { EXPECT_THROW(ModuleRT::require_unitary_scf_progress(rank==0,false,1,3,layout), std::logic_error); }
+}
+
+TEST(UnitaryStoredDm, RestrictedBasicConsumersDoNotAdmitUnadaptedBackends)
+{
+    Input_para input;
+    input.td_kpoint_symmetry = true;
+    input.cal_force = true;
+    input.berry_phase = true;
+    input.out_current = 2;
+    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,true), nullptr);
+    input.dft_plus_u = 2;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.dft_plus_u = 0;
+    input.deepks_scf = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.deepks_scf = false;
+    input.rdmft = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.rdmft = false;
+    input.sc_mag_switch = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.sc_mag_switch = false;
+    input.cal_stress = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.cal_stress = false;
+    input.mdp.md_restart = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.mdp.md_restart = false;
+    input.init_wfc = "file";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.init_wfc = "atomic";
+    input.out_freq_td = 1;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.out_freq_td = 0;
+    input.out_dipole = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.out_dipole = false;
+    input.out_current = 1;
+    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.out_current = 3;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    input.td_kpoint_symmetry = false;
+    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input,true), nullptr); // legacy choices untouched
 }

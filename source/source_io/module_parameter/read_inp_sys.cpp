@@ -284,7 +284,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 * 0: Only time reversal symmetry would be considered in symmetry operations, which implied k point and -k point would be treated as a single k point with twice the weight.
 * 1: Symmetry analysis will be performed to determine the type of Bravais lattice and associated symmetry operations (point groups, space groups, primitive cells, and irreducible k-points). For a magnetic system, the symmetry of the initial magnetic structure will be analyzed and preserved.
 
-[NOTE] When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used. The experimental td_kpoint_symmetry LCAO RT-MD configuration preserves value 1 for conservative subgroup analysis instead of the ordinary MD/TDDFT/Berry reset; its evolution remains disabled at this development stage.)";
+[NOTE] When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used. The experimental td_kpoint_symmetry LCAO RT-MD mode preserves value 1 for conservative subgroup selection instead of the ordinary MD/TDDFT/Berry reset; its basic restored consumers are available for exploration, not scientific acceptance.)";
         item.default_value = "default";
         read_sync_string(input.symmetry);
         item.reset_value = [](const Input_Item& item, Parameter& para) {

@@ -697,7 +697,7 @@
   - 0: Only time reversal symmetry would be considered in symmetry operations, which implied k point and -k point would be treated as a single k point with twice the weight.
   - 1: Symmetry analysis will be performed to determine the type of Bravais lattice and associated symmetry operations (point groups, space groups, primitive cells, and irreducible k-points). For a magnetic system, the symmetry of the initial magnetic structure will be analyzed and preserved.
 
-  > Note: When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used. The experimental td_kpoint_symmetry LCAO RT-MD configuration preserves value 1 for conservative subgroup analysis instead of the ordinary MD/TDDFT/Berry reset; its evolution remains disabled at this development stage.
+  > Note: When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used. The experimental td_kpoint_symmetry LCAO RT-MD mode preserves value 1 for conservative subgroup selection instead of the ordinary MD/TDDFT/Berry reset; its basic restored consumers are available for exploration, not scientific acceptance.
 - **Default**: default
 
 ### symmetry_prec
@@ -4227,7 +4227,7 @@
 
 - **Type**: Boolean
 - **Description**: Controls the calculation of Berry phase
-  - true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged. Requires symmetry=-1, except the experimental td_kpoint_symmetry LCAO RT configuration accepts symmetry=1 for subgroup analysis; that mode currently stops before evolution.
+  - true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged. Requires symmetry=-1, except the experimental td_kpoint_symmetry LCAO RT configuration accepts symmetry=1 with restored full-grid accepted states and runtime occupation checks; that mode is not scientifically accepted.
   - false: Do not calculate Berry phase.
 - **Default**: false
 
@@ -4691,7 +4691,7 @@
 
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
-- **Description**: Default False preserves the existing k-grid setup. True selects only spatial unitary operations preserving every configured Cartesian field direction and the static atom-center sewing condition, without time reversal. Requires LCAO TDDFT with calculation=md, sHG (td_stype=2), CPU, nspin=1 or 2, kpar=bndpar=1, symmetry=1 and an MP grid. This development stage supports initialization configuration only: it deliberately stops before electronic evolution until the restored trial-density and accepted force/current/Berry consumer chain is connected. Do not use it for production results or speed claims.
+- **Description**: Default False preserves the existing k-grid setup. True selects spatial unitary operations preserving every configured Cartesian field direction and static atom-center sewing, without time reversal. Requires CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1, symmetry=1 and an MP grid. The connected trial-density and accepted force/current/Berry paths are experimental and not scientifically accepted. Runtime rejects unadapted EXX, DFT+U, DeepKS, RDMFT, DeltaSpin, stress, restart/matrix initialization and optional physical-output paths. Berry requires fully occupied leading bands with exactly empty remaining bands; changing geometry/fields must retain the selected subgroup, and an unconverged SCF cannot advance. Do not use it for production results or speed claims before matched material validation.
 - **Default**: False
 
 ### td_orthonormalize

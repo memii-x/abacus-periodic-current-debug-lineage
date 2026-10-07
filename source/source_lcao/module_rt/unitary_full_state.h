@@ -9,11 +9,16 @@
 #include <vector>
 
 class Parallel_2D;
+struct Input_para;
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
 
 namespace ModuleRT
 {
 enum class UnitaryStateLayer { Trial, Accepted };
+
+// Null means the connected basic consumer chain can be exercised. This is
+// an implementation support check, not material accuracy/speed acceptance.
+const char* unitary_consumer_rejection(const Input_para& input, bool exact_exchange);
 
 // Existing insulating Berry determinant consumes the same leading occupied
 // bands at every k/spin. K weights already include ABACUS spin degeneracy.

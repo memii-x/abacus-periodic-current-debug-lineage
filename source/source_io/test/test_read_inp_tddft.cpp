@@ -159,7 +159,7 @@ TEST(ReadInpTDDFT, ConservativeKGridDefaultParserAndEligibility)
         auto item = entry.second;
         EXPECT_EQ(item.type, "Boolean");
         EXPECT_EQ(item.default_value, "False");
-        EXPECT_NE(item.description.find("stops before electronic evolution"), std::string::npos);
+        EXPECT_NE(item.description.find("not scientifically accepted"), std::string::npos);
         item.str_values = {"true"};
         item.read_value(item, parameters);
         EXPECT_TRUE(parameters.inp.td_kpoint_symmetry);

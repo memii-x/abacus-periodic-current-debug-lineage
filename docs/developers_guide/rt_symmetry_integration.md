@@ -1200,3 +1200,33 @@ pass. Receipts: analysis/symmetry-main-integration-20261007/endpoint-fold-reinit
 The focused test verifies occupied-set lifecycle, not full repeated solver,
 GPU-to-CPU transition, restart trajectory or operator-destruction runtime.
 These remain explicit integration gates; no scientific run or main merge.
+
+## Experimental basic-consumer runtime gate
+
+The unconditional pre-evolution lock described above is now replaced by an
+explicit consumer-support gate. This supersedes those historical lock statements,
+not their unverified material and optional-backend boundaries. The opt-in basic
+semilocal path can enter electronic evolution with trial full-grid density and
+accepted full-state Berry, force and current consumers connected. The default
+td_kpoint_symmetry=false path does not enter this gate and retains its choices.
+
+The gate rejects actual enabled EXX, DFT+U, DeepKS, RDMFT/DeltaSpin, stress,
+unsupported restart or matrix/wavefunction initialization, unsupported current
+selectors and the listed optional physical exports lacking full-state adapters.
+It checks actual EXX enablement after base initialization, not just a functional
+name. Rejection is collective; it does not supply any missing backend adapter.
+Geometry, occupation and SCF acceptance checks remain active at their runtime
+boundaries. A null consumer rejection means implementation support only, not
+an insulating gap, adiabaticity, covariance or physical accuracy certificate.
+
+Full PBE build, CTest3/3, complete18-test DM suite MPI1/2/4 and INPUT metadata
+tests pass in endpoint-fold-basic-runtime. The new support test covers the
+basic positive path and representative incompatible choices, not every optional
+export or an actual solver trajectory. Generated INPUT descriptions now state
+this experimental availability instead of the unconditional development stop.
+Receipts: analysis/symmetry-main-integration-20261007/endpoint-fold-basic-runtime/.
+
+Full solver initialization, multi-block propagation, material F/J/P accuracy,
+current-polarization closure and net speed remain required acceptance gates.
+No new material calculation, HSE adaptation, production binary or main merge
+is authorized or implied by removal of the development lock.
