@@ -1,6 +1,7 @@
 add_library(
     symmetry
     OBJECT
+    field_symmetry.cpp
     symm_other.cpp
     symm_basic.cpp
     symm_basic_order.cpp
