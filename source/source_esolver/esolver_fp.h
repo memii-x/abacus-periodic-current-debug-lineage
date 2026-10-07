@@ -13,6 +13,7 @@
 
 #include <fstream>
 #include <memory>
+#include <string>
 
 namespace vdw
 {
@@ -42,6 +43,12 @@ class ESolver_FP : public ESolver
     virtual void after_all_runners(BaseCell& basecell) override;
 
   protected:
+    // Called after symmetry analysis and before k-dependent consumer setup.
+    // Derived RT solvers can supply a restricted map without replacing a live
+    // propagation grid after its dependent objects have been allocated.
+    virtual void setup_k_points(UnitCell& ucell, const Input_para& inp,
+                                const std::string& global_out_dir);
+
     virtual void before_scf(UnitCell& ucell, const int istep);
 
     virtual void after_scf(UnitCell& ucell, const int istep, const bool conv_esolver);

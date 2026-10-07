@@ -653,3 +653,26 @@ of a real solver acceptance/reinitialization trajectory. No scientific run is
 authorized or performed. Actual reduced solver configuration, trial-density
 restoration and accepted observable consumption remain open; this change only
 connects the history's source tag to the real acceptance event.
+
+## Pre-allocation solver k-grid initialization hook
+
+`ESolver_FP::before_all_runners` now calls protected virtual `setup_k_points`
+after actual symmetry analysis and before parameter printing and subsequent
+k-dependent allocations. Its default implementation contains the existing
+K_Vectors set call unchanged in behavior: the same Berry/symmetry use_ibz rule,
+gamma flag, KPT, nspin, G/lattice, kspacing/koffset and output streams/directory.
+The INPUT object is the same object already bound to inp_. Output-directory
+dependency is passed explicitly; the global-reference budget does not increase.
+This extraction lets a TD-derived override choose the conservative map before
+allocation instead of replacing an already live grid under H/S/Psi/Berry owners.
+No override, INPUT mode or new k selection is activated by this commit.
+
+Fresh full PBE build, CTest3/3 (klist/field/restoration), all39 serial klist tests,
+and complete parallel klist suite np1/2/4 pass. Receipts are in
+analysis/symmetry-main-integration-20261007/ksetup-hook/.
+The standard string include is required by the new explicit output-path type.
+Existing tests cover unchanged k setup machinery; no new runtime test of full
+solver initialization/virtual dispatch or material behavior is claimed.
+This is a small mechanical integration refactor; no generated INPUT docs change.
+Next is the TD override/configuration and actual trial/accepted consumers, not
+completion of the complete symmetry feature.
