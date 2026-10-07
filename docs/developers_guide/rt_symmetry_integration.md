@@ -1092,3 +1092,44 @@ and complete16-test DM suite MPI1/2/4 pass. Receipts:
 analysis/symmetry-main-integration-20261007/endpoint-fold-berry-occupation/.
 Solver gate compiles but remains trajectory-unverified; no lock release,
 INPUT change, material run, remote mutation or main merge.
+
+## MD-block preparation and additional density consumers
+
+Audit at25a7920d3 found another full-crystal charge average in
+ESolver_KS_LCAO::before_scf, called at every MD block by the TD runner.
+Its initial-density preparation now has an explicit nullable symmetry view:
+the ordinary virtual wrapper passes the existing cell symmetry, while restricted
+RT passes null. Only this density average is skipped; no global symmetry table,
+Hamiltonian initialization or default wrapper behavior is changed. The existing
+before_scf timer label is retained for timing-report compatibility. TD trial
+restoration still runs after initialization. The runner branch and real solver
+helper require an authorized multi-block trajectory for runtime acceptance;
+component regression tests do not exercise that initialization chain.
+
+Additional consumers are NOT certified by restored DMR alone:
+
+- Base iter_finish passes representative DMK and kv to finish_dftu_lcao and
+  deepks.delta_e. A future explicit density-view adapter must preserve paired
+  full-DMK/full-grid and the same trial endpoint H/S where projections need it.
+- ctrl_iter_lcao additionally passes representative Psi, band metadata, density,
+  grid and Hamiltonian to EXX iteration completion and DeepKS label generation.
+  Changing just its grid would create mismatched band/Psi/H dimensions.
+- EXX prepare_exx_density calls full-crystal symrot_.restore_dm when symmetry=1;
+  its startup builds crystal AO/ABFS rotations and real-space irreducible sectors.
+  Thus injecting already restored full-DMK is insufficient: it could be restored
+  again or receive forbidden crystal averaging. Density conversion, accepted
+  first-iteration history, mixer layout and real-space EXX symmetry must be
+  adapted together. Existing restricted HSE force remains explicitly unsupported.
+- ctrl_scf_lcao receives representative state for optional end-of-step outputs;
+  each requested observable/restart export needs a representation audit, rather
+  than blanket substitution of accepted full-grid into the base solver.
+
+The global pre-evolution lock remains while these support boundaries and real
+solver integration gates are resolved. PBE four-observable and optional backend
+acceptance are separate; none of these findings changes default full-k operation.
+
+The PBE build and existing CTest3/3 plus16-test DM suite MPI1/2/4 pass after
+the MD-block helper isolation. Those tests do not exercise before_scf runtime;
+the branch is compile/code-review evidence only, with multi-block integration
+verification still required. Receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-md-density-symmetry/.

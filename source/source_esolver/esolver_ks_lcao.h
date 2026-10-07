@@ -50,6 +50,8 @@ class ESolver_KS_LCAO : public ESolver_KS
         ModuleSymmetry::Symmetry* force_symmetry);
     virtual ExxDensityFrame exx_density_frame() const;
     virtual void before_scf(UnitCell& ucell, const int istep) override;
+    void before_scf_with_density_symmetry(UnitCell& ucell, const int istep,
+        ModuleSymmetry::Symmetry* density_symmetry);
 
     virtual void iter_init(UnitCell& ucell, const int istep, const int iter) override;
 

@@ -407,7 +407,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     {
         this->transport_image_state(ucell);
     }
-    this->before_scf(ucell, istep); // From ESolver_KS_LCAO
+    if (this->inp_->td_kpoint_symmetry)
+    {
+        // Full-crystal averaging would remove the field response at every MD
+        // block. The restored subgroup density is already the physical source.
+        this->before_scf_with_density_symmetry(ucell, istep, nullptr);
+    }
+    else { this->before_scf(ucell, istep); }
     if (this->inp_->berry_phase)
     {
         if (this->inp_->td_kpoint_symmetry && !this->rt_full_grid_)

@@ -121,6 +121,13 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
 template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell& ucell, const int istep)
 {
+    this->before_scf_with_density_symmetry(ucell, istep, &ucell.symm);
+}
+
+template <typename TK, typename TR>
+void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
+    UnitCell& ucell, const int istep, ModuleSymmetry::Symmetry* density_symmetry)
+{
     ModuleBase::TITLE("ESolver_KS_LCAO", "before_scf");
     ModuleBase::timer::start("ESolver_KS_LCAO", "before_scf");
 
@@ -238,7 +245,10 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell& ucell, const int istep)
 #endif
 
     // 16) the electron charge density should be symmetrized,
-    module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
+    if (density_symmetry != nullptr)
+    {
+        module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, *density_symmetry);
+    }
 
     // 17) update of RDMFT, added by jghan
     if (this->inp_->rdmft == true)
