@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <complex>
 #include <map>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -105,6 +106,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    // A new solver initialization cannot reuse an accepted source from an old
+    // basis/grid. Ordinary MD blocks enter runner(), not this reset boundary.
+    this->real_space_hs_history_ = module_rt::RealSpaceHSHistory<TR>();
+    // Keep the instance's source clock monotonic across reinitialization;
+    // clearing values must not make old and new snapshots share a version.
 
     // If the device is GPU, we must open use_tensor and use_lapack
     ct::DeviceType ct_device_type = ct::DeviceTypeToEnum<Device>::value;
@@ -851,7 +857,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             2.0 * (e * ucell.a1) * ucell.lat0,
             2.0 * (e * ucell.a2) * ucell.lat0,
             2.0 * (e * ucell.a3) * ucell.lat0);
-        this->real_space_hs_history_.capture(spin_hr, sr, istep, lattice_field_ry);
+        if (this->accepted_source_version_ == std::numeric_limits<unsigned long long>::max())
+        {
+            throw std::overflow_error("RT accepted H/S source version exhausted");
+        }
+        const unsigned long long next_source = this->accepted_source_version_ + 1;
+        this->real_space_hs_history_.capture(spin_hr, sr, istep, lattice_field_ry, next_source);
+        // Commit provenance only after capture succeeds, not on force-save or
+        // a failed partial history allocation.
+        this->accepted_source_version_ = next_source;
     }
 
     // Calculate energy-density matrix for RT-TDDFT

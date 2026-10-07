@@ -629,3 +629,27 @@ of an argument-index error; endpoint-fold-final/ does not support a three-target
 claim. The corrected full selection is retained in the final receipts.
 No INPUT behavior or actual ESolver/observable consumer hook is enabled yet;
 those hooks, zero-local-AO runtime and material/net-speed gates remain open.
+
+## Actual solver accepted-source capture
+
+The actual sHG `ESolver_KS_LCAO_TDDFT::iter_finish` accepted-history call now
+passes an instance-local nonzero source version. The counter is advanced only
+after successful capture inside the existing true `conv_esolver` branch, after
+all k/spin H/S buffers have been refreshed by `store_h_s_psi`. The separate
+max-iteration force-save path does not advance it. Overflow is rejected instead
+of allowing version0 or reuse. This is provenance, not a workflow switch.
+
+`before_all_runners` clears chronological H/S values on solver reinitialization.
+The counter itself stays monotonic throughout the instance lifetime; resetting
+it at reinitialization would allow old and new snapshots to share a version.
+Ordinary MD blocks enter `runner` and do not clear history or reset the counter.
+No persistent restart format, propagation formula, occupations, INPUT switch
+or representative k selection is changed.
+
+Full PBE build, CTest3/3 and existing 14-test DMR/EDMK/endpoint suite np1/2/4 pass
+under analysis/symmetry-main-integration-20261007/endpoint-fold-solver-source-final/.
+These validate compilation and existing source/folding contracts, not execution
+of a real solver acceptance/reinitialization trajectory. No scientific run is
+authorized or performed. Actual reduced solver configuration, trial-density
+restoration and accepted observable consumption remain open; this change only
+connects the history's source tag to the real acceptance event.
