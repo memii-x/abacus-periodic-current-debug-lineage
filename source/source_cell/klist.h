@@ -90,6 +90,17 @@ public:
         const std::string& kmesh_type,
         const double koffset[3]);
 
+    // Explicit unitary MP route, before pool distribution and spin expansion.
+    // The caller performs field/center selection; this overload broadcasts its
+    // resulting spin-free full map and normalized weights. No implicit TR.
+    void set(const UnitCell& ucell, const ModuleSymmetry::Symmetry& symm,
+        const std::string& k_file_name, const int& nspin,
+        const ModuleBase::Matrix3& reciprocal_vec, const ModuleBase::Matrix3& latvec,
+        std::ofstream& ofs, std::ofstream& ofs_warning, const bool use_ibz,
+        const std::string& global_out_dir, const bool gamma_only_local,
+        const double kspacing[3], const std::string& kmesh_type, const double koffset[3],
+        const std::vector<int>& permitted_operations, UnitaryStarMap& mapping);
+
     int get_nks() const
     {
         return this->nks;
@@ -249,6 +260,13 @@ public:
     }
 
   private:
+    void set_impl(const UnitCell& ucell, const ModuleSymmetry::Symmetry& symm,
+        const std::string& k_file_name, const int& nspin,
+        const ModuleBase::Matrix3& reciprocal_vec, const ModuleBase::Matrix3& latvec,
+        std::ofstream& ofs, std::ofstream& ofs_warning, const bool use_ibz,
+        const std::string& global_out_dir, const bool gamma_only_local,
+        const double kspacing[3], const std::string& kmesh_type, const double koffset[3],
+        const std::vector<int>* permitted_operations, UnitaryStarMap* mapping);
     /// Spin multiplicity used to size the k-point list: 1 for input nspin 1
     /// or 4 (non-collinear k points are not doubled) and 2 for input nspin 2
     /// (LSDA up/down k points). This is NOT the physical nspin (1/2/4).

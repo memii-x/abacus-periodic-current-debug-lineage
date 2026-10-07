@@ -10,6 +10,7 @@
 #include <iostream>
 #include <streambuf>
 #include "source_cell/klist.h"
+#include "source_cell/module_symmetry/field_symmetry.h"
 #include "source_cell/atom_pseudo.h"
 #include "source_cell/atom_spec.h"
 #include "source_cell/parallel_kpoints.h"
@@ -295,14 +296,15 @@ TEST_F(KlistParaTest, Set)
 
 TEST_F(KlistParaTest, SetAfterVC)
 {
+    std::ofstream& log = GlobalV::ofs_running;
     // construct cell and symmetry
     ModuleSymmetry::Symmetry symm;
     construct_ucell(stru_lib[0]);
     if (GlobalV::MY_RANK == 0) {
-        GlobalV::ofs_running.open("tmp_klist_6");
+        log.open("tmp_klist_6");
 }
     const int cal_symm_repr[2] = {0, 6};
-    symm.analy_sys(ucell.lat, ucell.st, ucell.atoms, GlobalV::ofs_running, 1e-6, 1, "scf", cal_symm_repr);
+    symm.analy_sys(ucell.lat, ucell.st, ucell.atoms, log, 1e-6, 1, "scf", cal_symm_repr);
     // read KPT
     std::string k_file = "./support/KPT1";
     // note: do NOT pre-set kv->spin_mult here; set() takes the physical
@@ -329,7 +331,7 @@ TEST_F(KlistParaTest, SetAfterVC)
     const double kspacing[3] = {0.0, 0.0, 0.0};
     const std::string kmesh_type = "gamma";
     const double koffset[3] = {0.0, 0.0, 0.0};
-    kv->set(ucell, symm, k_file, /*nspin_in*/ 1, ucell.G, ucell.latvec, GlobalV::ofs_running, GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset);
+    kv->set(ucell, symm, k_file, /*nspin_in*/ 1, ucell.G, ucell.latvec, log, GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset);
     EXPECT_EQ(kv->get_nkstot(), 35);
     EXPECT_TRUE(kv->kc_done);
     EXPECT_TRUE(kv->kd_done);
@@ -350,14 +352,44 @@ TEST_F(KlistParaTest, SetAfterVC)
     }
     // call set_after_vc here
     kv->kc_done = false;
-    kv->set_after_vc(ucell.G, GlobalV::ofs_running);
+    kv->set_after_vc(ucell.G, log);
     EXPECT_TRUE(kv->kc_done);
     EXPECT_TRUE(kv->kd_done);
+    const ModuleBase::Vector3<double> field(0.0, 1.0, 0.0);
+    const auto permitted = ModuleSymmetry::FieldSymmetry::preserving_operation_indices(
+        symm.gmatrix, symm.nrotk, ucell.latvec, field, 1e-8);
+    ASSERT_GT(permitted.size(), 1U);
+    std::ofstream warnings;
+    for (const int spin : {1, 2})
+    {
+        K_Vectors::UnitaryStarMap mapping;
+        kv->set(ucell, symm, k_file, spin, ucell.G, ucell.latvec, log, warnings,
+                use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, permitted, mapping);
+        ASSERT_EQ(mapping.full_points.size(), 512U);
+        ASSERT_LT(mapping.star_sizes.size(), mapping.full_points.size());
+        EXPECT_EQ(kv->get_nks(), spin * mapping.star_sizes.size());
+        EXPECT_EQ(kv->kstars.size(), mapping.star_sizes.size());
+        EXPECT_EQ(kv->ibz_index, mapping.representative_indices);
+        EXPECT_EQ(mapping.permitted_operations, permitted);
+        const double expected_weight = spin == 1 ? 2.0 / 512.0 : 1.0 / 512.0;
+        double total = 0.0;
+        for (std::size_t member = 0; member < mapping.full_points.size(); ++member)
+        {
+            const int representative = mapping.representative_indices[member];
+            const int operation = mapping.member_operations[member];
+            EXPECT_NEAR(mapping.full_weights[member], expected_weight, 1e-12);
+            EXPECT_NEAR(kv->wk[representative] / mapping.star_sizes[representative], expected_weight, 1e-12);
+            EXPECT_NEAR((kv->kstars[representative].at(operation) - mapping.full_points[member]).norm(), 0.0, 1e-12);
+            total += mapping.full_weights[member];
+        }
+        const double expected_total = spin == 1 ? 2.0 : 1.0;
+        EXPECT_NEAR(total, expected_total, 1e-12);
+    }
     // clear
     ClearUcell();
     if (GlobalV::MY_RANK == 0)
     {
-        GlobalV::ofs_running.close();
+        log.close();
         remove("tmp_klist_6");
     }
 }

@@ -232,3 +232,40 @@ WFC assertions extend the existing two full-order spin tests. Governance and
 diff checks pass. Persistent commands/exit codes/logs:
 `analysis/symmetry-main-integration-20261007/full-order-wfc/`. Tests remain
 synthetic; neither full solver integration nor material acceptance is asserted.
+
+## Explicit unitary grid setup entry
+
+An explicit `K_Vectors::set` overload accepts permitted original operation ids
+and an output UnitaryStarMap. Both entry points delegate to a call-local
+`set_impl`; no persistent workflow flag is added. The original entry uses null
+subset/map arguments and retains the original reduction, normalization,
+distribution and spin-expansion path. The unitary entry requires reduction,
+MP nspin1/2 and KPAR1; root rejection is broadcast before exiting on all ranks.
+It performs no time-reversal completion or symmetry-autoclose fallback.
+
+The unitary entry normalizes full-mesh weights from normalized representative
+weights/star sizes, broadcasts full/final representative points, weights,
+representative/operation/packed indices, star sizes and permitted operations,
+then preserves the true full-to-representative ibz_index instead of resetting it
+to identity. Existing pool setup and spin expansion are retained. Root map is
+authoritative; all ranks must enter the same overload with consistent settings.
+No INPUT parameter or ESolver caller is enabled yet; field/atomic-center gates
+remain required at the future RT caller.
+
+Repeated setup must replace old k-star metadata. A first np4 test failed because
+the existing bcast_kstars inserts rather than replaces keys on nonroot ranks:
+members from the prior default/full-group setup survived. The new restricted
+route clears nonroot stars before distribution. The unchanged default route is
+not claimed to fix this historical repeated-setup issue generally.
+Tests extend the existing real cubic-cell symmetry fixture's SetAfterVC test,
+cover original default setup and repeated restricted nspin1/2 setup on Gamma8^3,
+checking star-member coordinates, full map broadcast, weights and retained
+ibz_index. This is grid setup validation, not a physical trajectory.
+
+Fresh full PBE build and focused CTest3/3 pass; all39 serial klist tests pass.
+The complete existing parallel klist executable including the extended setup
+test passes at np1/2/4, OMP/BLAS1. Commands/exits/logs are retained under
+`analysis/symmetry-main-integration-20261007/unitary-setup/`. Governance has no
+errors: remaining test launcher globals are unchanged infrastructure; localizing
+its running-log stream lowers the net global-reference count by4. No default
+argument, direct MPI routine, INPUT switch or runtime result is introduced.

@@ -11,6 +11,59 @@
 #include <iterator>
 #include <utility>
 
+#ifdef __MPI
+namespace
+{
+void broadcast_vector(std::vector<int>& values)
+{
+    int size = values.size();
+    Parallel_Common::bcast_int(size);
+    values.resize(size);
+    Parallel_Common::bcast_int(values.data(), size);
+}
+
+void broadcast_vector(std::vector<double>& values)
+{
+    int size = values.size();
+    Parallel_Common::bcast_int(size);
+    values.resize(size);
+    Parallel_Common::bcast_double(values.data(), size);
+}
+
+void broadcast_points(std::vector<ModuleBase::Vector3<double>>& points, const int rank)
+{
+    std::vector<double> packed;
+    if (rank == 0)
+    {
+        for (const auto& point : points)
+        {
+            packed.push_back(point.x);
+            packed.push_back(point.y);
+            packed.push_back(point.z);
+        }
+    }
+    broadcast_vector(packed);
+    points.resize(packed.size() / 3);
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        points[i] = {packed[3 * i], packed[3 * i + 1], packed[3 * i + 2]};
+    }
+}
+
+void broadcast_unitary_mapping(K_Vectors::UnitaryStarMap& mapping, const int rank)
+{
+    broadcast_points(mapping.full_points, rank);
+    broadcast_points(mapping.representative_points, rank);
+    broadcast_vector(mapping.full_weights);
+    broadcast_vector(mapping.representative_indices);
+    broadcast_vector(mapping.member_operations);
+    broadcast_vector(mapping.restoration_indices);
+    broadcast_vector(mapping.star_sizes);
+    broadcast_vector(mapping.permitted_operations);
+}
+}
+#endif
+
 bool K_Vectors::reduce_by_unitary_operations(const ModuleSymmetry::Symmetry& symm,
     const int nspin, const std::vector<int>& permitted_operations,
     UnitaryStarMap& mapping)
@@ -156,6 +209,48 @@ void K_Vectors::set(const UnitCell& ucell,
                     const std::string& kmesh_type,
                     const double koffset[3])
 {
+    this->set_impl(ucell, symm, k_file_name, nspin_in, reciprocal_vec, latvec, ofs, ofs_warning,
+        use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, nullptr, nullptr);
+}
+
+void K_Vectors::set(const UnitCell& ucell,
+                    const ModuleSymmetry::Symmetry& symm,
+                    const std::string& k_file_name,
+                    const int& nspin_in,
+                    const ModuleBase::Matrix3& reciprocal_vec,
+                    const ModuleBase::Matrix3& latvec,
+                    std::ofstream& ofs,
+                    std::ofstream& ofs_warning,
+                    const bool use_ibz,
+                    const std::string& global_out_dir,
+                    const bool gamma_only_local,
+                    const double kspacing[3],
+                    const std::string& kmesh_type,
+                    const double koffset[3],
+                    const std::vector<int>& permitted_operations,
+                    UnitaryStarMap& mapping)
+{
+    this->set_impl(ucell, symm, k_file_name, nspin_in, reciprocal_vec, latvec, ofs, ofs_warning,
+        use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, &permitted_operations, &mapping);
+}
+
+void K_Vectors::set_impl(const UnitCell& ucell,
+                    const ModuleSymmetry::Symmetry& symm,
+                    const std::string& k_file_name,
+                    const int& nspin_in,
+                    const ModuleBase::Matrix3& reciprocal_vec,
+                    const ModuleBase::Matrix3& latvec,
+                    std::ofstream& ofs,
+                    std::ofstream& ofs_warning,
+                    const bool use_ibz,
+                    const std::string& global_out_dir,
+                    const bool gamma_only_local,
+                    const double kspacing[3],
+                    const std::string& kmesh_type,
+                    const double koffset[3],
+                    const std::vector<int>* permitted_operations,
+                    UnitaryStarMap* mapping)
+{
     ModuleBase::TITLE("K_Vectors", "set");
 
     ofs << "\n";
@@ -222,7 +317,22 @@ void K_Vectors::set(const UnitCell& ucell,
 
     // (2)
     // reduce kpoints to IBZ according to symmetry operations
-    if (use_ibz)
+    if (permitted_operations != nullptr)
+    {
+        bool valid = use_ibz;
+        if (my_rank == 0 && valid)
+        {
+            valid = this->reduce_by_unitary_operations(symm, nspin_in, *permitted_operations, *mapping);
+        }
+#ifdef __MPI
+        Parallel_Common::bcast_bool(valid);
+#endif
+        if (!valid)
+        {
+            ModuleBase::WARNING_QUIT("K_Vectors::set", "Invalid unitary MP setup; reduction must be enabled");
+        }
+    }
+    else if (use_ibz)
     {
         bool match = true;
         // calculate kpoints in IBZ and reduce kpoints according to symmetry
@@ -255,6 +365,14 @@ void K_Vectors::set(const UnitCell& ucell,
     int deg = (nspin_in == 1) ? 2 : 1;
     // normalize k points weights according to nspin
     this->normalize_wk(deg);
+    if (mapping != nullptr && my_rank == 0)
+    {
+        for (std::size_t member = 0; member < mapping->full_weights.size(); ++member)
+        {
+            const int representative = mapping->representative_indices[member];
+            mapping->full_weights[member] = this->wk[representative] / mapping->star_sizes[representative];
+        }
+    }
 
     // It's very important in parallel case,
     // firstly do the mpi_k() and then
@@ -265,19 +383,41 @@ void K_Vectors::set(const UnitCell& ucell,
                        GlobalV::RANK_IN_POOL,
                        GlobalV::NPROC,
                        nspin_in); // assign k points to several process pools
+    if (mapping != nullptr && this->para_k.kpar != 1)
+    {
+        ModuleBase::WARNING_QUIT("K_Vectors::set", "Unitary RT setup currently requires KPAR=1");
+    }
 #ifdef __MPI
     // distribute K point data to the corresponding process
+    if (mapping != nullptr && my_rank != 0)
+    {
+        // bcast_kstars inserts members rather than replacing existing keys.
+        // A second setup must not retain members from the preceding geometry.
+        this->kstars.clear();
+    }
     this->mpi_k(ofs, my_rank, my_pool);
+    if (mapping != nullptr)
+    {
+        KListIO::bcast_kstars(this->kstars, this->nkstot, my_rank);
+        broadcast_unitary_mapping(*mapping, my_rank);
+    }
 #endif
 
     // set the k vectors for the up and down spin
     this->set_kup_and_kdw(ofs);
 
     // initialize ibz_index
-    this->ibz_index.resize(this->nkstot_nospin);
-    for (int ik = 0; ik < this->nkstot_nospin; ik++)
+    if (mapping != nullptr)
     {
-        this->ibz_index[ik] = ik;
+        this->ibz_index = mapping->representative_indices;
+    }
+    else
+    {
+        this->ibz_index.resize(this->nkstot_nospin);
+        for (int ik = 0; ik < this->nkstot_nospin; ik++)
+        {
+            this->ibz_index[ik] = ik;
+        }
     }
     
     // get ik2iktot: map local k indices to global indices in the pool
