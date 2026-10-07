@@ -27,6 +27,8 @@ namespace LCAO_domain
 // (drift) correction, then print the per-term and total forces.
 // force_threshold is Force_Stress_LCAO<T>::force_invalid_threshold_ev, passed
 // in explicitly so this function need not be a class member.
+// A null symmetry pointer explicitly disables crystal-group averaging, e.g.
+// when the caller already supplies a full-grid field-preserving RT density.
 void assemble_print_force(const UnitCell& ucell,
                           const bool istestf,
                           const vdw::VdwResult* vdw_result,

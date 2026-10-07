@@ -831,3 +831,34 @@ these are components, not end-to-end current-writer/solver tests.
 Receipts: analysis/symmetry-main-integration-20261007/endpoint-fold-accepted-current/.
 No INPUT behavior or generated docs changes in this source-wiring step. Actual
 current/force material accuracy, commutator/backend support and net speed are open.
+
+## Accepted total-force views and band-metadata isolation
+
+The restricted TD force override now builds a temporary full density owner from
+the current accepted DMK and separately cached accepted DMR topology. Values are
+always refolded at the accepted endpoint A; only allocation/topology is reused.
+Actual edm_tddft consumes the full-grid endpoint H/S provider. The base force
+kernel accepts explicit density, Psi, grid and Hamiltonian views; its default
+wrapper retains the original objects. Shared charge/potential remain the solver's
+trial-restored, converged real-space fields, not a fabricated ElecState.
+
+The restricted call supplies a null symmetry pointer to skip full-crystal force
+averaging: the supplied density is already full-grid and the field breaks the
+discarded crystal operations. Existing net-force removal is unchanged and still
+requires a physical trajectory gate. Stress and HSE forces explicitly reject this
+restricted path. DFT+U/DeepKS and other optional consumers require separate
+eligibility review before releasing the global pre-evolution lock.
+
+CalEDM's complex explicit-EDMK branch no longer constructs WG*EKB from representative
+band metadata. It validates the EDMK count against the supplied full grid. A focused
+test calls the actual producer with null band metadata, full-grid explicit EDMK,
+and empty real-space topology; the copy and wrong-count rejection pass. Empty
+topology isolates metadata access, not physical overlap-force accuracy. A narrow
+friend test accessor retains the private producer interface without access macros.
+
+Full PBE build, CTest3/3 and the complete15-test DM suite at np1/2/4 pass. Receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-accepted-force-final/.
+No INPUT behavior changes. Temporary force density/EDMK allocations have not been
+optimized or timed. The pre-evolution lock remains: actual reduced SCF, total
+force curves, net-force physics, material accuracy and speed are not accepted.
+No science submission, remote job change or main merge is performed.

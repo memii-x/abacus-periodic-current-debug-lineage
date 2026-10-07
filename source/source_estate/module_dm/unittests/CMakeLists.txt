@@ -37,6 +37,7 @@ AddTest(
   test_unitary_dmr_workspace.cpp
   ../dm_from_psi.cpp
   test_edm_tddft.cpp ../edm_tddft.cpp
+  test_edm.cpp ${ABACUS_SOURCE_DIR}/source_lcao/edm.cpp
   test_unitary_endpoint_hamilt.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/td_folding.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/unitary_full_state.cpp

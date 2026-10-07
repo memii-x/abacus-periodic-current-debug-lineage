@@ -259,7 +259,7 @@ void assemble_print_force(const UnitCell& ucell,
     }
 
     // pengfei 2016-12-20
-    if (ModuleSymmetry::Symmetry::symm_flag == 1)
+    if (symm != nullptr && ModuleSymmetry::Symmetry::symm_flag == 1)
     {
         ModuleSymmetry::symmetrize_force_cartesian(symm, nat, ucell.a1, ucell.a2, ucell.a3, fcs);
     }
@@ -321,7 +321,7 @@ void assemble_print_stress(const UnitCell& ucell,
             sum_stress_terms(i, j, vdw_result, exx_info, sparts, scs);
         }
     }
-    if (ModuleSymmetry::Symmetry::symm_flag == 1)
+    if (symm != nullptr && ModuleSymmetry::Symmetry::symm_flag == 1)
     {
         symm->symmetrize_mat3(scs, ucell.lat);
     } // end symmetry

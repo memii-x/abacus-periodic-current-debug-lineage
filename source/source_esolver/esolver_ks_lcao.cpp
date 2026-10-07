@@ -262,9 +262,21 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell& basecell, ModuleBase::matrix& 
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    auto* hamiltonian = static_cast<hamilt::Hamilt<TK>*>(this->p_hamilt);
+    this->cal_force_with_views(basecell, force, this->dmat, this->psi, this->kv, hamiltonian, &ucell.symm);
+}
 
-    ModuleBase::TITLE("ESolver_KS_LCAO", "cal_force");
-    ModuleBase::timer::start("ESolver_KS_LCAO", "cal_force");
+template <typename TK, typename TR>
+void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBase::matrix& force,
+    module_dm::Setup_DM<TK>& density, const psi::Psi<TK>* states,
+    const K_Vectors& points, hamilt::Hamilt<TK>* hamiltonian,
+    ModuleSymmetry::Symmetry* force_symmetry)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+
+    ModuleBase::TITLE("ESolver_KS_LCAO", "cal_force_with_views");
+    ModuleBase::timer::start("ESolver_KS_LCAO", "cal_force_with_views");
 
     Force_Stress_LCAO<TK> fsl(this->RA, ucell.nat);
 
@@ -277,21 +289,21 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell& basecell, ModuleBase::matrix& 
 
     fsl.getForceStress(ucell, this->get_vdw_result(), this->inp_->cal_force, this->inp_->cal_stress,
                        this->inp_->test_force, this->inp_->test_stress,
-                       this->gd, this->pv, this->pelec, this->dmat, this->psi,
+                       this->gd, this->pv, this->pelec, density, states,
                        two_center_bundle_, orb_, force, this->scs,
-                       this->locpp, this->sf, this->kv,
+                       this->locpp, this->sf, points,
                        this->pw_rho, this->solvent, *this->dftu_, this->deepks,
-                       this->exx_nao, &ucell.symm, this->exx_info_,
+                       this->exx_nao, force_symmetry, this->exx_info_,
                        fs_cfg,
                        this->inp_->td_stype,
-                       static_cast<hamilt::Hamilt<TK>*>(this->p_hamilt));
+                       hamiltonian);
 
     // delete RA after cal_force
     this->RA.delete_grid();
 
     this->have_force = true;
 
-    ModuleBase::timer::end("ESolver_KS_LCAO", "cal_force");
+    ModuleBase::timer::end("ESolver_KS_LCAO", "cal_force_with_views");
 }
 
 template <typename TK, typename TR>

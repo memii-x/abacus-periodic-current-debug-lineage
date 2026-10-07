@@ -15,6 +15,7 @@ class CalEDM
 {
   public:
     friend class Force_Stress_LCAO<T>;
+    friend class ForceEdmTestAccess;
 
     CalEDM(){};
     ~CalEDM(){};

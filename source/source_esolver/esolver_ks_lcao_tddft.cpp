@@ -1389,6 +1389,59 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     this->rt_endpoint_hamilt_ = std::move(endpoint);
 }
 
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase::matrix& force)
+{
+    if (!this->inp_->td_kpoint_symmetry)
+    {
+        ESolver_KS_LCAO<std::complex<double>, TR>::cal_force(basecell, force);
+        return;
+    }
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    if (this->inp_->cal_stress || this->exx_info_.info_global.cal_exx)
+    {
+        throw std::logic_error("Restricted stress/HSE force consumers have not been validated");
+    }
+    if (!this->rt_accepted_state_ || !this->rt_full_grid_ || !this->rt_full_psi_
+        || !this->rt_accepted_density_ || !this->rt_endpoint_hamilt_
+        || this->rt_accepted_state_->identity().electronic_step != this->totstep
+        || this->rt_accepted_state_->identity().source_version != this->accepted_source_version_
+        || this->rt_accepted_density_->identity().source_version != this->accepted_source_version_)
+    {
+        throw std::logic_error("Total force requires the current accepted full-grid views");
+    }
+    this->rt_accepted_state_->require_accepted();
+    this->rt_endpoint_hamilt_->require_source(*this->rt_accepted_state_);
+    const auto& accepted_a = this->rt_accepted_state_->identity().a_ha;
+    if (accepted_a.x != TD_info::A_prop_ha.x || accepted_a.y != TD_info::A_prop_ha.y
+        || accepted_a.z != TD_info::A_prop_ha.z)
+    {
+        throw std::logic_error("Total-force phase does not match the accepted endpoint");
+    }
+    const int channels = this->inp_->nspin;
+    const int nk = this->rt_accepted_state_->full_points().size();
+    module_dm::Setup_DM<std::complex<double>> full_density;
+    full_density.dm = new module_dm::DensityMatrix<std::complex<double>, double>(
+        &this->pv, channels, this->rt_accepted_state_->full_points(), nk, channels);
+    full_density.dm->get_dmk_vec() = this->rt_accepted_state_->dmk();
+    const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
+    full_density.dm->init_dmr(shape);
+    // refresh is an accepted-owner allocation hit, but always folds current values.
+    std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
+    for (const auto* matrix : this->dmat.dm->get_dmr_vec())
+    {
+        append_state_phase(*matrix, ucell, accepted_a, phase);
+    }
+    const auto& accepted_density = this->rt_accepted_density_->refresh(
+        *this->rt_accepted_state_, this->pv, shape, phase);
+    full_density.dm->import_dmr_values(accepted_density, this->pv);
+    module_dm::edm_tddft(this->pv, full_density, *this->rt_full_grid_, this->rt_endpoint_hamilt_.get());
+    ModuleSymmetry::Symmetry* no_crystal_averaging = nullptr;
+    this->cal_force_with_views(basecell, force, full_density, this->rt_full_psi_.get(),
+        *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging);
+}
+
 template class ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>;
 template class ESolver_KS_LCAO_TDDFT<std::complex<double>, base_device::DEVICE_CPU>;
 #if ((defined __CUDA) /* || (defined __ROCM) */)

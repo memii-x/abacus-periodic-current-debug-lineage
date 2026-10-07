@@ -3,6 +3,7 @@
 #include "source_estate/elecstate_lcao.h"
 #include "source_base/memory_recorder.h"
 #include "source_io/module_parameter/parameter.h"
+#include <stdexcept>
 template<>
 module_dm::DensityMatrix<double, double> CalEDM<double>::cal_edm(const elecstate::ElecState* pelec,
     const psi::Psi<double>& psi,
@@ -73,23 +74,13 @@ module_dm::DensityMatrix<std::complex<double>, double> CalEDM<std::complex<doubl
     // calculate the energy density matrix here.
     //--------------------------------------------
 
-    ModuleBase::matrix wg_ekb;
-    wg_ekb.create(kv.get_nks(), nbands);
-    ModuleBase::Memory::record("Force::wg_ekb", sizeof(double) * kv.get_nks() * nbands);
-#ifdef _OPENMP
-#pragma omp parallel for collapse(2) schedule(static, 1024)
-#endif
-    for (int ik = 0; ik < kv.get_nks(); ik++)
-    {
-        for (int ib = 0; ib < nbands; ib++)
-        {
-            wg_ekb(ik, ib) = pelec->wg(ik, ib) * pelec->ekb(ik, ib);
-        }
-    }
-
     // use the original formula (Hamiltonian matrix) to calculate energy density matrix
     if (dm.edmk.size())
     {
+        if (dm.edmk.size() != static_cast<std::size_t>(kv.get_nks()))
+        {
+            throw std::invalid_argument("Force EDMK count does not match the supplied k-grid");
+        }
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
@@ -100,6 +91,18 @@ module_dm::DensityMatrix<std::complex<double>, double> CalEDM<std::complex<doubl
     }
     else
     {
+        ModuleBase::matrix wg_ekb(kv.get_nks(), nbands);
+        ModuleBase::Memory::record("Force::wg_ekb", sizeof(double) * kv.get_nks() * nbands);
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) schedule(static, 1024)
+#endif
+        for (int ik = 0; ik < kv.get_nks(); ++ik)
+        {
+            for (int ib = 0; ib < nbands; ++ib)
+            {
+                wg_ekb(ik, ib) = pelec->wg(ik, ib) * pelec->ekb(ik, ib);
+            }
+        }
         // dm_from_psi
         module_dm::dm_from_psi(&pv, wg_ekb, psi, edm);
     }

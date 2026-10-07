@@ -40,6 +40,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     ~ESolver_KS_LCAO_TDDFT();
 
     void before_all_runners(BaseCell& basecell, const Input_para& inp) override;
+    void cal_force(BaseCell& basecell, ModuleBase::matrix& force) override;
 
   protected:
     void setup_k_points(UnitCell& ucell, const Input_para& inp,

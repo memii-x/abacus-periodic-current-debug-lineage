@@ -44,6 +44,10 @@ class ESolver_KS_LCAO : public ESolver_KS
     void after_all_runners(BaseCell& basecell) override;
 
   protected:
+    void cal_force_with_views(BaseCell& basecell, ModuleBase::matrix& force,
+        module_dm::Setup_DM<TK>& density, const psi::Psi<TK>* states,
+        const K_Vectors& points, hamilt::Hamilt<TK>* hamiltonian,
+        ModuleSymmetry::Symmetry* force_symmetry);
     virtual ExxDensityFrame exx_density_frame() const;
     virtual void before_scf(UnitCell& ucell, const int istep) override;
 
