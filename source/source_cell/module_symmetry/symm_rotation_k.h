@@ -61,6 +61,20 @@ namespace ModuleSymmetry
         void cal_Ms(const K_Vectors& kv,
             const UnitCell& ucell, const Parallel_2D& pv, const int nspin);
 
+        // Restricted spatial-unitary route for RT. Original operation ids
+        // are preserved; antiunitary star members are rejected.
+        void cal_Ms_for_operations(const K_Vectors& kv, const UnitCell& ucell,
+            const Parallel_2D& pv, const int nspin,
+            const std::vector<int>& permitted_operations);
+        const std::vector<std::map<int, std::vector<std::complex<double>>>>& get_Ms() const
+        {
+            return this->Ms_;
+        }
+        const std::vector<std::vector<int>>& get_little_groups() const
+        {
+            return this->little_groups_;
+        }
+
         /// Use calculated M matrix to recover D(k) from D(k_ibz): D(k) = M(R, k)^\dagger D(k_ibz) M(R, k)
         /// the link "ik_ibz-isym-ik" can be found in kstars: k_bz = gmat[isym](k)
         std::vector<std::vector<std::complex<double>>>restore_dm(const K_Vectors& kv,
@@ -126,6 +140,11 @@ namespace ModuleSymmetry
         /// list all cells in a Born-von-Karman supercell of the given period (no LibRI dependency,
         /// unlike RI_Util::get_Born_von_Karmen_cells which this mirrors for 3D periods).
         static std::vector<TC> get_bvk_cells(const TC& period);
+
+    private:
+        void cal_Ms_impl(const K_Vectors& kv, const UnitCell& ucell,
+            const Parallel_2D& pv, const int nspin,
+            const std::vector<int>* permitted_operations);
 
     protected:
         /// set by cal_Ms() (or set_density_rotations_for_testing()); avoids reading the global

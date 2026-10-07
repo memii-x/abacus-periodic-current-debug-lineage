@@ -1,6 +1,9 @@
 #include "symm_rotation_k.h"
+#include "field_symmetry.h"
 #include "source_base/constants.h"
 #include <cmath>
+#include <algorithm>
+#include <stdexcept>
 #include "source_base/parallel_reduce.h"
 #include "source_base/parallel_global.h"
 #include "source_base/module_external/scalapack_connector.h"
@@ -25,15 +28,45 @@ namespace ModuleSymmetry
     void Symmetry_rotation_k::cal_Ms(const K_Vectors& kv,
         const UnitCell& ucell, const Parallel_2D& pv, const int nspin)
     {
-        ModuleBase::TITLE("Symmetry_rotation_k", "cal_Ms");
-        ModuleBase::timer::start("Symmetry_rotation_k", "cal_Ms");
+        this->cal_Ms_impl(kv, ucell, pv, nspin, nullptr);
+    }
+
+    void Symmetry_rotation_k::cal_Ms_for_operations(const K_Vectors& kv,
+        const UnitCell& ucell, const Parallel_2D& pv, const int nspin,
+        const std::vector<int>& permitted_operations)
+    {
+        std::vector<int> star_operations;
+        for (const auto& star : kv.kstars)
+        {
+            for (const auto& member : star)
+            {
+                star_operations.push_back(member.first);
+            }
+        }
+        const bool valid = FieldSymmetry::valid_unitary_star_operations(
+            ucell.symm.nrotk, nspin, permitted_operations, star_operations);
+        if (!valid)
+        {
+            throw std::invalid_argument("RT sewing has invalid unitary subgroup or k-star operation ids");
+        }
+        // Caller supplies consistent metadata on all ranks before this entry;
+        // collective validation belongs to the RT service, before any GEMM.
+        this->cal_Ms_impl(kv, ucell, pv, nspin, &permitted_operations);
+    }
+
+    void Symmetry_rotation_k::cal_Ms_impl(const K_Vectors& kv,
+        const UnitCell& ucell, const Parallel_2D& pv, const int nspin,
+        const std::vector<int>* permitted_operations)
+    {
+        ModuleBase::TITLE("Symmetry_rotation_k", "cal_Ms_impl");
+        ModuleBase::timer::start("Symmetry_rotation_k", "cal_Ms_impl");
 
         this->nspin_ = nspin;
         this->nsym_ = ucell.symm.nrotk;
         this->nanti_ = ucell.symm.nrotk_anti;
         this->magnetic_nspin4_ = ucell.symm.magnetic_nspin4;
         this->eps_ = ucell.symm.epsilon;
-        if (this->irs_.invmap_.empty())
+        if (this->irs_.invmap_.empty() || permitted_operations != nullptr)
         {
             this->irs_.invmap_.resize(ucell.symm.nrotk);
             ucell.symm.gmatrix_invmap(ucell.symm.gmatrix, ucell.symm.nrotk, this->irs_.invmap_.data());
@@ -100,6 +133,12 @@ namespace ModuleSymmetry
             }
             for (int op = 0; op < nsym_; ++op)
             {
+                if (permitted_operations != nullptr
+                    && std::find(permitted_operations->begin(), permitted_operations->end(), op)
+                           == permitted_operations->end())
+                {
+                    continue;
+                }
                 const ModuleBase::Vector3<double> delta = kvec_d_ibz_global[ik_ibz] * ucell.symm.kgmatrix[op] - kvec_d_ibz_global[ik_ibz];
                 if (std::abs(delta.x - std::round(delta.x)) < this->eps_
                     && std::abs(delta.y - std::round(delta.y)) < this->eps_
@@ -116,7 +155,7 @@ namespace ModuleSymmetry
             }
         }
 
-        ModuleBase::timer::end("Symmetry_rotation_k", "cal_Ms");
+        ModuleBase::timer::end("Symmetry_rotation_k", "cal_Ms_impl");
     }
 
     std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_dm(const K_Vectors& kv,

@@ -103,3 +103,37 @@ Main is not changed by this migration. The active DZP trajectory still uses
 its frozen main binary. Next step is the explicit permitted-operation adapter
 and sHG DMK/DMR restoration; do not enable a reduced solver before that path,
 its occupation/star weights and consumer guards are complete and validated.
+
+## Explicit restricted sewing interface (2026-10-07)
+
+`Symmetry_rotation_k::cal_Ms_for_operations` accepts the original unitary
+operation ids explicitly. It rejects unsupported nspin=4, empty/duplicate/out-of-
+range subsets, missing id 0, excluded star members and antiunitary ids before
+modifying cached rotations. The common construction filters little-group
+operations by this subset, preserving the existing four-argument `cal_Ms`
+full-crystal route. The call-local subset pointer is not stored workflow state.
+The shared whole-function timer now uses `cal_Ms_impl` as its label.
+The restricted route refreshes inverse-operation metadata on construction.
+
+The RT caller must still validate physical identity, subgroup closure/inverses,
+field/center projection, mesh compatibility and rank-consistent metadata before
+calling this API; rank-local exceptions are not a collective validation service.
+The restricted interface is not yet called by the RT solver. Static rotation
+cache keys and accepted/trial-state full WFC/DMK/DMR views remain to implement.
+No new INPUT behavior is enabled, so parameter documentation is unchanged.
+
+Fresh full PBE build and CTest 3/3 pass (field helper 12 GTests; rotation-k
+restoration 6 GTests; existing SOC density tests). The new LibRI-free test ports
+the existing RI rotation density oracle and directly calls production
+`restore_dm` on synthetic complex distributed matrices. All six tests also pass
+at 2 and 4 MPI ranks, OMP/BLAS=1, KPAR=1. Tests cover original full little-group
+average, star weight, independent collinear spins, existing spinor restoration,
+identity-only subgroup retaining response blocks and rejected-entry cache
+preservation. Rotation matrices are injected: these tests do not validate real
+geometry `cal_Ms` construction or material observables. The test initially failed
+in shared MPI finalization after all assertions passed; its isolated fixture now
+initializes unowned pool/grid communicators to MPI_COMM_NULL. No production MPI
+finalizer or communication semantics were changed.
+
+Persistent checks: `analysis/symmetry-main-integration-20261007/restricted-sewing/`.
+No material rerun, remote job change or main promotion occurs in this stage.

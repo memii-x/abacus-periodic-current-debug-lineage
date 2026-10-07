@@ -14,6 +14,10 @@ namespace ModuleSymmetry
 namespace FieldSymmetry
 {
 
+bool valid_unitary_star_operations(int operation_count, int nspin,
+    const std::vector<int>& permitted_operations,
+    const std::vector<int>& star_operations);
+
 ModuleBase::Matrix3 cartesian_rotation(const ModuleBase::Matrix3& direct_rotation,
                                        const ModuleBase::Matrix3& lattice_vectors);
 

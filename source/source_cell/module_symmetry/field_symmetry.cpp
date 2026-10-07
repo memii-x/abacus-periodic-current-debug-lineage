@@ -5,11 +5,42 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <set>
 
 namespace ModuleSymmetry
 {
 namespace FieldSymmetry
 {
+
+bool valid_unitary_star_operations(const int operation_count, const int nspin,
+    const std::vector<int>& permitted_operations,
+    const std::vector<int>& star_operations)
+{
+    if ((nspin != 1 && nspin != 2) || operation_count <= 0 || permitted_operations.empty())
+    {
+        return false;
+    }
+    std::set<int> allowed;
+    for (const int operation : permitted_operations)
+    {
+        if (operation < 0 || operation >= operation_count || !allowed.insert(operation).second)
+        {
+            return false;
+        }
+    }
+    if (allowed.count(0) == 0)
+    {
+        return false;
+    }
+    for (const int operation : star_operations)
+    {
+        if (allowed.count(operation) == 0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
 
 ModuleBase::Matrix3 cartesian_rotation(const ModuleBase::Matrix3& direct_rotation,
                                        const ModuleBase::Matrix3& lattice_vectors)

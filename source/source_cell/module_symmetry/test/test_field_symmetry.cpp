@@ -152,4 +152,34 @@ TEST(FieldSymmetryTest, InvalidStarMapLeavesOutputsUnchanged)
     EXPECT_EQ(sizes, (std::vector<int>{43}));
 }
 
+TEST(FieldSymmetryTest, RestrictedSewingAcceptsOriginalIdsForBothCollinearSpins)
+{
+    const std::vector<int> allowed = {0, 3};
+    const std::vector<int> members = {0, 3, 0};
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, allowed, members));
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 2, allowed, members));
+}
+
+TEST(FieldSymmetryTest, RestrictedSewingRejectsExcludedAndAntiunitaryStarMembers)
+{
+    const std::vector<int> allowed = {0, 3};
+    const std::vector<int> excluded = {0, 2};
+    const std::vector<int> antiunitary = {0, 4};
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, allowed, excluded));
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, allowed, antiunitary));
+}
+
+TEST(FieldSymmetryTest, RestrictedSewingRejectsMalformedSubsetAndSpinorMode)
+{
+    const std::vector<int> members = {0};
+    const std::vector<int> no_identity = {3};
+    const std::vector<int> duplicates = {0, 0};
+    const std::vector<int> invalid = {0, -1};
+    const std::vector<int> allowed = {0};
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, no_identity, members));
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, duplicates, members));
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, invalid, members));
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 4, allowed, members));
+}
+
 } // namespace
