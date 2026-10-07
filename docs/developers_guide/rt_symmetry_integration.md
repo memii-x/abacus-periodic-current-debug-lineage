@@ -310,3 +310,51 @@ Final full PBE rebuild, CTest3/3 and all11 restoration/geometry GTests at np2/np
 pass, including the shape-change assertion. Governance/diff checks pass.
 Final-stage receipts are geometry-sewing-final/ (the earlier geometry-sewing/
 receipt predates the inner-shape fix). No main promotion or material run.
+
+## Static restricted sewing cache
+
+The restricted entry compares exact integer/real construction metadata, without
+hash-only acceptance or tolerance-based approximate hits. The key includes
+spin, geometry/lattice, atom order/type/index maps, AO angular/radial index
+metadata and cutoff, full symmetry rotations/translations/atom permutations,
+allowed original operation ids, representative/star coordinates, local-to-global
+indices, pool metadata and the complete local distribution descriptor. Slm
+generation is included so explicit harmonic-rotation rebuilds force a miss.
+It is a rotation-construction key: separate integral/basis-file identities and
+DMR layout/nnr keys still belong to the future RT service and its consumers.
+
+If any rank misses or invalidates its cache, world-wrapper max reduction makes
+every rank rebuild, matching existing cal_Ms's world representative gather.
+Invalid star-operation ids and nonfinite key values are collectively rejected.
+Shared key sizes and complete shared geometry/map values are compared exactly
+across ranks before hit/rebuild branching. Rank-local distribution and Slm
+generation are kept outside that shared comparison. KPAR1 is enforced for this
+entry. A fresh valid analyzed atom map must still be supplied by the caller;
+equality of metadata does not prove physical symmetry covariance.
+Key publication occurs only after successful construction; failures clear the
+matrices, little groups, return lattice and inverse map. Explicit invalidation
+does the same. A local sewing generation marks initialization/invalidation;
+it is not a globally synchronized physical step or accepted-state version.
+
+The normal cal_Ms entry clears the restricted hit key and retains its rebuild
+behavior; injected test rotations invalidate it too. No raw external mutation
+of public rotation vectors is covered unless the caller explicitly invalidates.
+No A, trial density or accepted WFC value is cached by this key. Current state
+reconstruction still overwrites physical output every call, so an unchanged
+structure never permits reuse of a previous SCF trial.
+
+Geometry tests now check exact repeat hits retain generation and matrix values,
+rank0-only invalidation causes all ranks to rebuild, changed atomic coordinates,
+operation shape and AO cutoff trigger refresh, and explicit invalidation removes
+return-lattice lookup as well as matrices. Basis/layout variants and complete
+consumer cache lifecycle remain separate gates. No INPUT/solver activation.
+
+An added rank0-only change of a shared basis cutoff is collectively rejected
+without changing cached matrices. Final-stage commands/exits/logs are in
+analysis/symmetry-main-integration-20261007/static-sewing-cache-final/;
+the initial static-sewing-cache/ check predates the shared metadata guard.
+
+Final full PBE rebuild, CTest3/3 and11 restoration/geometry tests np2/np4 pass.
+Governance/diff checks pass. Tests extend geometry assertions; they do not
+establish integral/DMR caches, real RT state ownership, material precision or
+end-to-end speed. No default solver behavior or INPUT parameter is activated.

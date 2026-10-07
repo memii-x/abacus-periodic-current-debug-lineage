@@ -74,6 +74,8 @@ namespace ModuleSymmetry
         {
             return this->little_groups_;
         }
+        void invalidate_unitary_sewing_cache();
+        std::size_t get_sewing_generation() const { return this->sewing_generation_; }
 
         /// Use calculated M matrix to recover D(k) from D(k_ibz): D(k) = M(R, k)^\dagger D(k_ibz) M(R, k)
         /// the link "ik_ibz-isym-ik" can be found in kstars: k_bz = gmat[isym](k)
@@ -144,6 +146,7 @@ namespace ModuleSymmetry
         void set_density_rotations_for_testing(const std::vector<std::map<int, std::vector<std::complex<double>>>>& Ms,
             const std::vector<std::vector<int>>& little_groups, const int nsym, const int nspin)
         {
+            this->invalidate_unitary_sewing_cache();
             this->Ms_ = Ms;
             this->little_groups_ = little_groups;
             this->nsym_ = nsym;
@@ -156,6 +159,21 @@ namespace ModuleSymmetry
         static std::vector<TC> get_bvk_cells(const TC& period);
 
     private:
+        struct UnitarySewingKey
+        {
+            std::vector<int> integers;
+            std::vector<double> reals;
+            std::size_t shared_integer_count = 0;
+            bool operator==(const UnitarySewingKey& other) const
+            {
+                return integers == other.integers && reals == other.reals
+                    && shared_integer_count == other.shared_integer_count;
+            }
+        };
+        UnitarySewingKey unitary_sewing_key_;
+        std::size_t sewing_generation_ = 0;
+        UnitarySewingKey make_unitary_sewing_key(const K_Vectors& kv, const UnitCell& ucell,
+            const Parallel_2D& pv, const int nspin, const std::vector<int>& permitted_operations) const;
         void validate_unitary_full_order(const K_Vectors& kv,
             const K_Vectors::UnitaryStarMap& mapping,
             const std::vector<std::vector<std::complex<double>>>& blocks,

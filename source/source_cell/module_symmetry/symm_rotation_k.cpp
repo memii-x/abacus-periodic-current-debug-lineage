@@ -29,7 +29,107 @@ namespace ModuleSymmetry
     void Symmetry_rotation_k::cal_Ms(const K_Vectors& kv,
         const UnitCell& ucell, const Parallel_2D& pv, const int nspin)
     {
+        this->unitary_sewing_key_ = UnitarySewingKey();
         this->cal_Ms_impl(kv, ucell, pv, nspin, nullptr);
+        ++this->sewing_generation_;
+    }
+
+    void Symmetry_rotation_k::invalidate_unitary_sewing_cache()
+    {
+        this->unitary_sewing_key_ = UnitarySewingKey();
+        this->Ms_.clear();
+        this->little_groups_.clear();
+        this->irs_.return_lattice_.clear();
+        this->irs_.invmap_.clear();
+        ++this->sewing_generation_;
+    }
+
+    Symmetry_rotation_k::UnitarySewingKey Symmetry_rotation_k::make_unitary_sewing_key(
+        const K_Vectors& kv, const UnitCell& ucell, const Parallel_2D& pv,
+        const int nspin, const std::vector<int>& permitted_operations) const
+    {
+        UnitarySewingKey key;
+        const auto append_point = [&key](const ModuleBase::Vector3<double>& point) {
+            key.reals.push_back(point.x);
+            key.reals.push_back(point.y);
+            key.reals.push_back(point.z);
+        };
+        const auto append_matrix = [&key](const ModuleBase::Matrix3& matrix) {
+            const double entries[9] = {matrix.e11,matrix.e12,matrix.e13,matrix.e21,matrix.e22,matrix.e23,
+                                       matrix.e31,matrix.e32,matrix.e33};
+            key.reals.insert(key.reals.end(), entries, entries + 9);
+        };
+        const auto append_ints = [&key](const std::vector<int>& values) {
+            key.integers.push_back(values.size());
+            key.integers.insert(key.integers.end(), values.begin(), values.end());
+        };
+        key.integers = {nspin, ucell.nat, ucell.ntype, ucell.lmax, this->abfs_Lmax_,
+            ucell.symm.nrotk, ucell.symm.nrotk_anti, ucell.symm.magnetic_nspin4,
+            pv.get_global_row_size(), pv.get_global_col_size(), pv.get_block_size(), pv.get_dim0(), pv.get_dim1(),
+            kv.para_k.kpar, kv.para_k.my_pool, kv.para_k.nks_np, kv.get_nks()};
+        key.reals = {ucell.lat0, ucell.symm.epsilon};
+        append_matrix(ucell.latvec);
+        append_ints(permitted_operations);
+        append_ints(kv.para_k.startk_pool);
+        append_ints(kv.ik2iktot);
+        for (int op = 0; op < ucell.symm.nrotk; ++op)
+        {
+            append_matrix(ucell.symm.gmatrix[op]);
+            append_matrix(ucell.symm.kgmatrix[op]);
+            append_point(ucell.symm.gtrans[op]);
+            for (int atom = 0; atom < ucell.nat; ++atom)
+            {
+                key.integers.push_back(ucell.symm.get_rotated_atom(op,atom));
+            }
+        }
+        for (int op = 0; op < ucell.symm.nrotk_anti; ++op)
+        {
+            append_matrix(ucell.symm.gmatrix_anti[op]);
+            append_point(ucell.symm.gtrans_anti[op]);
+            for (int atom = 0; atom < ucell.nat; ++atom)
+            {
+                key.integers.push_back(ucell.symm.get_rotated_atom_anti(op,atom));
+            }
+        }
+        for (int atom = 0; atom < ucell.nat; ++atom)
+        {
+            key.integers.push_back(ucell.st.iat2it[atom]);
+            key.integers.push_back(ucell.st.iat2ia[atom]);
+        }
+        for (int type = 0; type < ucell.ntype; ++type)
+        {
+            const Atom& atom = ucell.atoms[type];
+            key.integers.push_back(atom.na);
+            key.integers.push_back(atom.taud.size());
+            key.integers.push_back(atom.nw);
+            key.integers.push_back(atom.stapos_wf);
+            append_ints(atom.iw2l);
+            append_ints(atom.iw2n);
+            append_ints(atom.iw2m);
+            append_ints(atom.l_nchi);
+            key.reals.push_back(atom.Rcut);
+            for (const auto& position : atom.taud) { append_point(position); }
+        }
+        key.integers.push_back(kv.kvec_d.size());
+        for (const auto& point : kv.kvec_d) { append_point(point); }
+        key.integers.push_back(kv.kstars.size());
+        for (const auto& star : kv.kstars)
+        {
+            key.integers.push_back(star.size());
+            for (const auto& member : star)
+            {
+                key.integers.push_back(member.first);
+                append_point(member.second);
+            }
+        }
+        key.shared_integer_count = key.integers.size();
+        const int local_metadata[5] = {pv.get_row_size(), pv.get_col_size(), pv.get_coord_row(),
+                                      pv.get_coord_col(), this->rotmat_Slm_version_};
+        key.integers.insert(key.integers.end(), local_metadata, local_metadata + 5);
+#ifdef __MPI
+        key.integers.insert(key.integers.end(), pv.desc, pv.desc + 9);
+#endif
+        return key;
     }
 
     void Symmetry_rotation_k::cal_Ms_for_operations(const K_Vectors& kv,
@@ -46,14 +146,64 @@ namespace ModuleSymmetry
         }
         const bool valid = FieldSymmetry::valid_unitary_star_operations(
             ucell.symm.nrotk, nspin, permitted_operations, star_operations);
-        if (!valid)
+        int invalid = !valid;
+        invalid |= ucell.symm.nrotk > 48 || ucell.symm.nrotk_anti < 0 || ucell.symm.nrotk_anti > 48
+            || ucell.nat <= 0 || ucell.ntype <= 0 || ucell.atoms == nullptr
+            || ucell.st.iat2it == nullptr || ucell.st.iat2ia == nullptr || kv.para_k.kpar != 1;
+        Parallel_Reduce::reduce_max(invalid);
+        if (invalid)
         {
             throw std::invalid_argument("RT sewing has invalid unitary subgroup or k-star operation ids");
         }
-        // Caller supplies consistent metadata on all ranks before this entry;
-        // collective validation belongs to the RT service, before any GEMM.
-        this->irs_.prepare_kspace_sewing(ucell.symm, ucell.atoms, ucell.st);
-        this->cal_Ms_impl(kv, ucell, pv, nspin, &permitted_operations);
+        // Caller supplies analyzed geometry and consistent metadata on all
+        // ranks. This cache compares local construction dependencies exactly.
+        const UnitarySewingKey key = this->make_unitary_sewing_key(kv, ucell, pv, nspin, permitted_operations);
+        for (const double value : key.reals)
+        {
+            invalid |= !std::isfinite(value);
+        }
+        Parallel_Reduce::reduce_max(invalid);
+        if (invalid) { throw std::invalid_argument("RT sewing has nonfinite construction metadata"); }
+#ifdef __MPI
+        const int sizes[2] = {static_cast<int>(key.shared_integer_count), static_cast<int>(key.reals.size())};
+        int minimum_sizes[2];
+        int maximum_sizes[2];
+        Parallel_Reduce::reduce_comm(sizes, minimum_sizes, 2, MPI_MIN, MPI_COMM_WORLD);
+        Parallel_Reduce::reduce_comm(sizes, maximum_sizes, 2, MPI_MAX, MPI_COMM_WORLD);
+        if (minimum_sizes[0] != maximum_sizes[0] || minimum_sizes[1] != maximum_sizes[1])
+        {
+            throw std::invalid_argument("RT sewing has rank-inconsistent geometry/map sizes");
+        }
+        std::vector<int> minimum_integers(sizes[0]);
+        std::vector<int> maximum_integers(sizes[0]);
+        std::vector<double> minimum_reals(sizes[1]);
+        std::vector<double> maximum_reals(sizes[1]);
+        Parallel_Reduce::reduce_comm(key.integers.data(), minimum_integers.data(), sizes[0], MPI_MIN, MPI_COMM_WORLD);
+        Parallel_Reduce::reduce_comm(key.integers.data(), maximum_integers.data(), sizes[0], MPI_MAX, MPI_COMM_WORLD);
+        Parallel_Reduce::reduce_comm(key.reals.data(), minimum_reals.data(), sizes[1], MPI_MIN, MPI_COMM_WORLD);
+        Parallel_Reduce::reduce_comm(key.reals.data(), maximum_reals.data(), sizes[1], MPI_MAX, MPI_COMM_WORLD);
+        if (minimum_integers != maximum_integers || minimum_reals != maximum_reals)
+        {
+            throw std::invalid_argument("RT sewing has rank-inconsistent geometry/map values");
+        }
+#endif
+        int rebuild = !(key == this->unitary_sewing_key_) || this->Ms_.empty();
+        Parallel_Reduce::reduce_max(rebuild);
+        if (!rebuild) { return; }
+        // Invalidate the hit key before work; a failed rebuild cannot claim a hit.
+        this->unitary_sewing_key_ = UnitarySewingKey();
+        try
+        {
+            this->irs_.prepare_kspace_sewing(ucell.symm, ucell.atoms, ucell.st);
+            this->cal_Ms_impl(kv, ucell, pv, nspin, &permitted_operations);
+        }
+        catch (...)
+        {
+            this->invalidate_unitary_sewing_cache();
+            throw;
+        }
+        this->unitary_sewing_key_ = this->make_unitary_sewing_key(kv, ucell, pv, nspin, permitted_operations);
+        ++this->sewing_generation_;
     }
 
     void Symmetry_rotation_k::cal_Ms_impl(const K_Vectors& kv,

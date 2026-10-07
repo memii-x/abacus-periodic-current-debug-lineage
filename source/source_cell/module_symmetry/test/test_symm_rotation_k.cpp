@@ -448,6 +448,23 @@ TEST(SymmetryDensityRestoration, ConstructsAndRefreshesGeometryReturnPhase)
     ModuleSymmetry::Symmetry_rotation_k sewing;
     const std::vector<int> permitted = {0,1};
     sewing.cal_Ms_for_operations(kv, cell, pv, nspin, permitted);
+    const std::size_t first_generation = sewing.get_sewing_generation();
+    const auto first_matrices = sewing.get_Ms();
+    sewing.cal_Ms_for_operations(kv, cell, pv, nspin, permitted);
+    EXPECT_EQ(sewing.get_sewing_generation(), first_generation);
+    EXPECT_EQ(sewing.get_Ms(), first_matrices);
+    if (rank == 0) { sewing.invalidate_unitary_sewing_cache(); }
+    sewing.cal_Ms_for_operations(kv, cell, pv, nspin, permitted);
+    EXPECT_GT(sewing.get_sewing_generation(), first_generation);
+    EXPECT_EQ(sewing.get_Ms(), first_matrices);
+    if (size > 1)
+    {
+        const double original_cutoff = atom.Rcut;
+        if (rank == 0) { atom.Rcut = 1.0; }
+        EXPECT_THROW(sewing.cal_Ms_for_operations(kv, cell, pv, nspin, permitted), std::invalid_argument);
+        atom.Rcut = original_cutoff;
+        EXPECT_EQ(sewing.get_Ms(), first_matrices);
+    }
     const auto displacement = sewing.get_return_lattice(0,1);
     EXPECT_DOUBLE_EQ(displacement.x, -1.0);
     EXPECT_EQ(sewing.get_little_groups()[0], (std::vector<int>{0}));
@@ -465,7 +482,9 @@ TEST(SymmetryDensityRestoration, ConstructsAndRefreshesGeometryReturnPhase)
         }
     }
     atom.taud[0].x = 0.0; // map still fixes this atom, but return lattice changes
+    const std::size_t before_move = sewing.get_sewing_generation();
     sewing.cal_Ms_for_operations(kv, cell, pv, nspin, permitted);
+    EXPECT_GT(sewing.get_sewing_generation(), before_move);
     EXPECT_DOUBLE_EQ(sewing.get_return_lattice(0,1).x, 0.0);
     for (int diagonal = 0; diagonal < 2; ++diagonal)
     {
@@ -482,6 +501,16 @@ TEST(SymmetryDensityRestoration, ConstructsAndRefreshesGeometryReturnPhase)
     sewing.cal_Ms_for_operations(kv, cell, pv, nspin, identity_only);
     EXPECT_EQ(sewing.get_Ms()[0].count(1), 0U);
     EXPECT_THROW(sewing.get_return_lattice(0,1), std::out_of_range);
+    const std::size_t before_basis = sewing.get_sewing_generation();
+    atom.Rcut = 8.0;
+    sewing.cal_Ms_for_operations(kv, cell, pv, nspin, identity_only);
+    EXPECT_GT(sewing.get_sewing_generation(), before_basis);
+    sewing.invalidate_unitary_sewing_cache();
+    EXPECT_TRUE(sewing.get_Ms().empty());
+    EXPECT_TRUE(sewing.get_little_groups().empty());
+    EXPECT_THROW(sewing.get_return_lattice(0,0), std::out_of_range);
+    sewing.cal_Ms_for_operations(kv, cell, pv, nspin, identity_only);
+    EXPECT_EQ(sewing.get_Ms()[0].size(), 1U);
 }
 
 pseudo::pseudo() {}
