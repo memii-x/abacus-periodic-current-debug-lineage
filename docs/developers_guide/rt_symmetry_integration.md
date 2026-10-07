@@ -1230,3 +1230,21 @@ Full solver initialization, multi-block propagation, material F/J/P accuracy,
 current-polarization closure and net speed remain required acceptance gates.
 No new material calculation, HSE adaptation, production binary or main merge
 is authorized or implied by removal of the development lock.
+
+## Nonfinite restoration sources are rejected before distributed multiplication
+
+The shared full-order restoration validator now checks real and imaginary parts
+of every local input block and sewing matrix. It rejects NaN/Inf collectively
+before either density or wavefunction distributed GEMM. Dimensions and finite
+occupation weights alone did not previously exclude corrupted matrix values.
+This applies only to the new unitary restoration interface, not legacy full-k
+propagation or the ordinary crystal restoration algorithm.
+
+The new two-spin production-DM fixture injects NaN in density or Inf in a
+coefficient on one BLACS rank. Both assertions fail against the previous code
+(no exception), and pass after the fix on MPI1/2/4. It additionally rejects a
+single-rank stale sewing generation and negative weight. Full PBE build,
+CTest3/3 and complete19-test DM suite MPI1/2/4 pass. Receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-finite-source-before/
+and endpoint-fold-finite-source-fixed/. These are matrix/interface contracts,
+not evidence that a material evolution remains finite or physically accurate.

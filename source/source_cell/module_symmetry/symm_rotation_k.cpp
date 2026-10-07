@@ -340,6 +340,10 @@ namespace ModuleSymmetry
             {
                 invalid |= dm_k_ibz[i].size() != local_block_size;
                 invalid |= kv.ik2iktot[i] != static_cast<int>(i);
+                for (const auto& value : dm_k_ibz[i])
+                {
+                    invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag());
+                }
             }
             for (std::size_t member = 0; member < full_nk; ++member)
             {
@@ -364,6 +368,10 @@ namespace ModuleSymmetry
                     break;
                 }
                 invalid |= rotation->second.size() != static_cast<std::size_t>(pv.get_local_size());
+                for (const auto& value : rotation->second)
+                {
+                    invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag());
+                }
                 const double displacement = (star_member->second - mapping.full_points[member]).norm();
                 invalid |= !std::isfinite(displacement) || displacement > this->eps_;
                 invalid |= !std::isfinite(mapping.full_weights[member]) || mapping.full_weights[member] <= 0.0;

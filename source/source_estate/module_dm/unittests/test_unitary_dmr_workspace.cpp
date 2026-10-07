@@ -253,7 +253,7 @@ TEST(UnitaryDmrWorkspace, IndependentSpinChannels) { check_workspace<Complex>(2)
 
 namespace
 {
-void check_production_dm_reconstruction(const int channels)
+void check_production_dm_reconstruction(const int channels, const bool invalid_sources)
 {
     Parallel_Orbitals pv;
     pv.init(2,2,1,MPI_COMM_WORLD);
@@ -336,10 +336,29 @@ void check_production_dm_reconstruction(const int channels)
             EXPECT_NEAR(std::abs(actual[k][i] - state.dmk()[k][i]), 0.0, 1e-12);
         }
     }
+    if (!invalid_sources) { return; }
+    const bool injecting_rank = pv.get_coord_row() == 0 && pv.get_coord_col() == 0;
+    auto invalid_dm = rep_dm.get_dmk_vec();
+    if (injecting_rank) { invalid_dm[0][0] = Complex(std::numeric_limits<double>::quiet_NaN(),0.0); }
+    EXPECT_THROW(ModuleRT::restore_static_unitary_state(
+        sewing,kv,map,weights,rep_coefficients,invalid_dm,source,pv,coefficient_layout), std::invalid_argument);
+    auto invalid_coefficients = rep_coefficients;
+    if (injecting_rank) { invalid_coefficients[0][0] = Complex(0.0,std::numeric_limits<double>::infinity()); }
+    EXPECT_THROW(ModuleRT::restore_static_unitary_state(
+        sewing,kv,map,weights,invalid_coefficients,rep_dm.get_dmk_vec(),source,pv,coefficient_layout), std::invalid_argument);
+    auto stale_source = source;
+    if (injecting_rank) { ++stale_source.sewing_generation; }
+    EXPECT_THROW(ModuleRT::restore_static_unitary_state(
+        sewing,kv,map,weights,rep_coefficients,rep_dm.get_dmk_vec(),stale_source,pv,coefficient_layout), std::invalid_argument);
+    auto invalid_weights = weights;
+    if (injecting_rank) { invalid_weights(0,0) = -0.1; }
+    EXPECT_THROW(ModuleRT::restore_static_unitary_state(
+        sewing,kv,map,invalid_weights,rep_coefficients,rep_dm.get_dmk_vec(),source,pv,coefficient_layout), std::invalid_argument);
 }
 }
-TEST(UnitaryStoredDm, ActualProducerMatchesRestoredWavefunctions) { check_production_dm_reconstruction(1); }
-TEST(UnitaryStoredDm, ActualProducerWithFractionalSpinWeights) { check_production_dm_reconstruction(2); }
+TEST(UnitaryStoredDm, ActualProducerMatchesRestoredWavefunctions) { check_production_dm_reconstruction(1,false); }
+TEST(UnitaryStoredDm, ActualProducerWithFractionalSpinWeights) { check_production_dm_reconstruction(2,false); }
+TEST(UnitaryStoredDm, NonfiniteSourcesRejectedCollectively) { check_production_dm_reconstruction(2,true); }
 
 TEST(UnitaryStoredDm, InsulatingBerryChecksActualOccupationsNotBandCount)
 {
