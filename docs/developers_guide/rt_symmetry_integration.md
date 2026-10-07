@@ -489,3 +489,33 @@ fixture correction. Final accepted/trial isolation receipts are under
 analysis/symmetry-main-integration-20261007/dmr-workspace-isolation/;
 dmr-workspace-final/ predates only the extra accepted-owner assertion.
 Governance no errors; required ownership/type header includes are documented.
+
+## Production stored-DMK convention correction
+
+The actual `module_dm::dm_from_psi` producer stores
+$Q=\overline{C}fC^T$, the transpose of the physical coefficient density
+$CfC^\dagger$. Consequently the restricted RT reconstruction
+$C_{full}=M^T C_{rep}$ requires
+$Q_{full}=M^\dagger Q_{rep}M/m$, with star size $m$.
+The previous toy WFC/DM consistency checks used the physical-density convention;
+they did not establish compatibility with the production DMK producer and are
+superseded for that claim. A separate private two-GEMM stored-DMK kernel now
+serves only `restore_unitary_dm_full_order`. Generic crystal `restore_dm` and
+`rot_matrix_ao`, main and existing scientific binaries are not changed.
+
+Two regressions link and call the real `dm_from_psi`, restore actual Psi and
+compare its regenerated full-grid DMK to the restored stored DMK. Complex sewing
+and complex coefficients detect conjugation mistakes; unequal fractional weights
+and two spin channels check occupation handling. Both tests failed before the
+fix. Afterward full PBE build, both CTest targets (restoration11 and DMR9 tests)
+and the complete DMR suite at np1/np2/np4 pass. Receipts retain both stages under
+analysis/symmetry-main-integration-20261007/dm-convention-before/ and
+dm-convention-fixed/. These are algebra/interface tests, not material acceptance.
+No INPUT behavior is changed; generated parameter documentation is unaffected.
+
+The production EDMK formula must likewise use stored-matrix conventions:
+$Q_E=[(HS^{-1})^T Q+Q(S^{-1}H)^T]/2$.
+Transporting it with the same stored-DMK kernel additionally requires verified
+H/S covariance for the selected static unitary subgroup. It is not generally
+equivalent to multiplying the density by ground-state band energies during RT.
+Actual EDMK, total-force and ESolver consumer integration remain open.

@@ -61,6 +61,27 @@ std::vector<Complex> rotate_reference(const std::vector<Complex>& density,
     return result;
 }
 
+// Independent dense oracle for production conj-first DMK, RT route only.
+std::vector<Complex> rotate_stored_reference(const std::vector<Complex>& density,
+    const std::vector<Complex>& rotation, const int n)
+{
+    std::vector<Complex> result(n*n,0.0);
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+        {
+            for (int a = 0; a < n; ++a)
+            {
+                for (int b = 0; b < n; ++b)
+                {
+                    result[i+j*n] += std::conj(rotation[a+i*n]) * density[a+b*n] * rotation[b+j*n];
+                }
+            }
+        }
+    }
+    return result;
+}
+
 void check_little_group_restoration(const int nspin, const bool subgroup_only)
 {
     const int channels = nspin == 2 ? 2 : 1;
@@ -277,7 +298,7 @@ void check_full_order(const int nspin, const int rank_local_corruption)
         }
         return;
     }
-    const auto dense_rotated = rotate_reference(density, rotation_matrix, n);
+    const auto dense_rotated = rotate_stored_reference(density, rotation_matrix, n);
     auto expected_rotated = local(dense_rotated);
     auto expected_identity = local(density);
     for (auto& value : expected_rotated) { value *= 0.5; }
@@ -326,7 +347,7 @@ void check_full_order(const int nspin, const int rank_local_corruption)
     {
         for (int row = 0; row < n; ++row)
         {
-            weighted_density[row + n * col] = occupation * c[row] * std::conj(c[col]);
+            weighted_density[row + n * col] = occupation * std::conj(c[row]) * c[col];
         }
     }
     const std::vector<std::vector<Complex>> dm_input(channels, local(weighted_density));
@@ -423,7 +444,7 @@ void check_full_order(const int nspin, const int rank_local_corruption)
                 if (pv.in_this_processor(row, col))
                 {
                     const int index = pv.global2local_row(row) + pv.global2local_col(col) * pv.get_row_size();
-                    const Complex expected = 0.5 * occupation * gathered[row] * std::conj(gathered[col]);
+                    const Complex expected = 0.5 * occupation * std::conj(gathered[row]) * gathered[col];
                     EXPECT_NEAR(std::abs(dm_from_representative[member][index] - expected), 0.0, 1e-12);
                 }
             }

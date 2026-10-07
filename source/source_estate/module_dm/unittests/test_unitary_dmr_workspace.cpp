@@ -1,9 +1,11 @@
 #include "source_lcao/module_rt/unitary_dmr_workspace.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_estate/module_dm/density_matrix.h"
+#include "source_estate/module_dm/dm_from_psi.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include <gtest/gtest.h>
 #include <cmath>
+#include <algorithm>
 
 namespace
 {
@@ -155,7 +157,7 @@ void check_workspace(const int channels)
     EXPECT_THROW(accepted.refresh(changed, pv, shape, expanded_phase), std::invalid_argument);
     // A consistent two-band Cholesky factor of the original dense DMK.
     const double root2 = std::sqrt(2.0);
-    const Complex lower = Complex(0.3,0.2) / root2;
+    const Complex lower = Complex(0.3,-0.2) / root2; // conj-first DMK convention
     const std::vector<Complex> coefficients = {root2, lower, 0.0, std::sqrt(1.0 - std::norm(lower))};
     const std::vector<std::vector<Complex>> accepted_coefficients(channels, local(coefficients));
     auto original_dmk = dmk;
@@ -181,3 +183,93 @@ void check_workspace(const int channels)
 TEST(UnitaryDmrWorkspace, ComplexOnceOnlyPhaseAndAllocationReuse) { check_workspace<Complex>(1); }
 TEST(UnitaryDmrWorkspace, RealDensityUsesSameFoldAndNoHistory) { check_workspace<double>(1); }
 TEST(UnitaryDmrWorkspace, IndependentSpinChannels) { check_workspace<Complex>(2); }
+
+namespace
+{
+void check_production_dm_reconstruction(const int channels)
+{
+    Parallel_Orbitals pv;
+    pv.init(2,2,1,MPI_COMM_WORLD);
+    const int basis = 2;
+    const int bands = 2;
+    const int local_rows = pv.get_row_size();
+    pv.set_desc_wfc_Eij(basis, bands, local_rows);
+    Parallel_2D coefficient_layout;
+    coefficient_layout.set(basis,bands,1,pv.blacs_ctxt);
+    const auto local = [&pv](const std::vector<Complex>& dense) {
+        std::vector<Complex> result(pv.get_local_size());
+        for (int col = 0; col < 2; ++col)
+        {
+            for (int row = 0; row < 2; ++row)
+            {
+                if (pv.in_this_processor(row,col))
+                {
+                    const int index = pv.global2local_row(row) + pv.global2local_col(col) * pv.get_row_size();
+                    result[index] = dense[row + 2 * col];
+                }
+            }
+        }
+        return result;
+    };
+    const double q = 1.0 / std::sqrt(2.0);
+    const std::vector<Complex> c = {q, Complex(0,q), Complex(0,q), q};
+    const std::vector<Complex> m = {0.0, Complex(0,1), 1.0, 0.0};
+    const std::vector<Complex> identity = {1.0,0.0,0.0,1.0};
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing({{{0,local(identity)}, {1,local(m)}}}, {{0}}, 2, channels);
+    K_Vectors kv;
+    kv.para_k.kpar = 1;
+    kv.set_nks(channels);
+    kv.set_nkstot(channels);
+    for (int spin = 0; spin < channels; ++spin) { kv.ik2iktot.push_back(spin); }
+    kv.kstars = {{{0,{0.125,0,0.25}}, {1,{-0.125,0,0.25}}}};
+    K_Vectors::UnitaryStarMap map;
+    map.full_points = {{-0.125,0,0.25}, {0.125,0,0.25}};
+    map.full_weights = {0.5,0.5};
+    map.representative_points = {{0.125,0,0.25}};
+    map.representative_indices = {0,0};
+    map.member_operations = {1,0};
+    map.restoration_indices = {1,0};
+    map.star_sizes = {2};
+    map.permitted_operations = {0,1};
+    const bool k_first = true;
+    const int local_bands = coefficient_layout.get_col_size();
+    psi::Psi<Complex> source_psi(channels,local_bands,local_rows,local_rows,k_first);
+    const auto local_c = local(c);
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        source_psi.fix_k(spin);
+        std::copy(local_c.begin(), local_c.end(), source_psi.get_pointer());
+    }
+    ModuleBase::matrix weights(channels,bands);
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        weights(spin,0) = 0.7 - 0.1 * spin;
+        weights(spin,1) = 0.2 + 0.1 * spin;
+    }
+    const int nk_rep = 1;
+    module_dm::DensityMatrix<Complex,double> rep_dm(&pv,channels,map.representative_points,nk_rep,channels);
+    module_dm::dm_from_psi(&pv,weights,source_psi,rep_dm);
+    const std::vector<std::vector<Complex>> rep_coefficients(channels,local_c);
+    ModuleRT::UnitaryStateIdentity source;
+    source.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    source.sewing_generation = sewing.get_sewing_generation();
+    const auto state = ModuleRT::restore_static_unitary_state(
+        sewing,kv,map,weights,rep_coefficients,rep_dm.get_dmk_vec(),source,pv,coefficient_layout);
+    const auto full_psi = ModuleRT::make_unitary_psi(state,pv,coefficient_layout);
+    const int nk_full = 2;
+    module_dm::DensityMatrix<Complex,double> actual_full_dm(&pv,channels,map.full_points,nk_full,channels);
+    module_dm::dm_from_psi(&pv,state.weights(),*full_psi,actual_full_dm);
+    const auto& actual = actual_full_dm.get_dmk_vec();
+    ASSERT_EQ(actual.size(), state.dmk().size());
+    for (std::size_t k = 0; k < actual.size(); ++k)
+    {
+        for (std::size_t i = 0; i < actual[k].size(); ++i)
+        {
+            EXPECT_NEAR(std::abs(actual[k][i] - state.dmk()[k][i]), 0.0, 1e-12);
+        }
+    }
+}
+}
+TEST(UnitaryStoredDm, ActualProducerMatchesRestoredWavefunctions) { check_production_dm_reconstruction(1); }
+TEST(UnitaryStoredDm, ActualProducerWithFractionalSpinWeights) { check_production_dm_reconstruction(2); }

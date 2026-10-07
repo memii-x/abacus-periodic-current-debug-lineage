@@ -413,6 +413,41 @@ namespace ModuleSymmetry
         }
     }
 
+    std::vector<std::complex<double>> Symmetry_rotation_k::rotate_unitary_stored_dm(
+        const std::vector<std::complex<double>>& density, const int representative,
+        const int operation, const int star_size, const Parallel_2D& pv) const
+    {
+        // Production DMK Q = conj(C) f C^T. With C_full = M^T C_rep,
+        // Q_full = M^dagger Q_rep M / star_size (not M^T Q_rep conj(M)).
+        const auto& rotation = this->Ms_[representative].at(operation);
+        const int n = pv.get_global_row_size();
+        const std::size_t local_size = pv.get_local_size();
+        const std::size_t buffer_size = std::max<std::size_t>(local_size,1);
+        std::vector<std::complex<double>> temporary(buffer_size,0.0);
+        std::vector<std::complex<double>> output(buffer_size,0.0);
+        const std::complex<double> dummy(0.0,0.0);
+        const auto* m = rotation.empty() ? &dummy : rotation.data();
+        const auto* q = density.empty() ? &dummy : density.data();
+        const char dagger = 'C';
+        const char notrans = 'N';
+        const std::complex<double> one(1.0,0.0);
+        const std::complex<double> zero(0.0,0.0);
+        const double inverse_star = 1.0 / star_size;
+        const std::complex<double> scale(inverse_star,0.0);
+        const int first = 1;
+#ifdef __MPI
+        ScalapackConnector::gemm(dagger,notrans,n,n,n,one,m,first,first,pv.desc,
+            q,first,first,pv.desc,zero,temporary.data(),first,first,pv.desc);
+        ScalapackConnector::gemm(notrans,notrans,n,n,n,scale,temporary.data(),first,first,pv.desc,
+            m,first,first,pv.desc,zero,output.data(),first,first,pv.desc);
+#else
+        BlasConnector::gemm_cm(dagger,notrans,n,n,n,one,m,n,q,n,zero,temporary.data(),n);
+        BlasConnector::gemm_cm(notrans,notrans,n,n,n,scale,temporary.data(),n,m,n,zero,output.data(),n);
+#endif
+        output.resize(local_size);
+        return output;
+    }
+
     std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_dm_full_order(
         const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
         const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
@@ -433,9 +468,8 @@ namespace ModuleSymmetry
                 const int source = spin * nk + representative;
                 const int star_size = mapping.star_sizes[representative];
                 const int operation = mapping.member_operations[member];
-                const bool conjugate = false;
-                result.push_back(this->rot_matrix_ao(dm_k_ibz[source], representative,
-                                                     star_size, operation, pv, conjugate));
+                result.push_back(this->rotate_unitary_stored_dm(dm_k_ibz[source], representative,
+                                                               operation, star_size, pv));
             }
         }
         return result;

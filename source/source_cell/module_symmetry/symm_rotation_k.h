@@ -159,6 +159,9 @@ namespace ModuleSymmetry
         static std::vector<TC> get_bvk_cells(const TC& period);
 
     private:
+        std::vector<std::complex<double>> rotate_unitary_stored_dm(
+            const std::vector<std::complex<double>>& density, const int representative,
+            const int operation, const int star_size, const Parallel_2D& pv) const;
         struct UnitarySewingKey
         {
             std::vector<int> integers;
