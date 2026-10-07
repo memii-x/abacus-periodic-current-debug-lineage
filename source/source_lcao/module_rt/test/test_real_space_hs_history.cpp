@@ -67,6 +67,38 @@ TEST(RealSpaceHSHistory, PhaseCoverageUsesOwnedSpinAndOverlapTopology)
     EXPECT_EQ(history.phase_map(lattice_phase).size(), 3u);
 }
 
+TEST(RealSpaceHSHistory, ObservableCopiesKeepSpinAndSourceIdentity)
+{
+    auto up = make_matrix(Complex(2.0, 0.5));
+    auto down = make_matrix(Complex(3.0, -0.2));
+    auto overlap = make_matrix(Complex(1.0, 0.0));
+    module_rt::RealSpaceHSHistory<Complex> history;
+    const ModuleBase::Vector3<double> zero(0.0, 0.0, 0.0);
+    EXPECT_THROW(history.copy_overlap(5, 7), std::invalid_argument);
+    history.capture({&up, &down}, overlap, 5, zero);
+    EXPECT_THROW(history.copy_hamiltonian(0, 5, 0), std::invalid_argument);
+    const unsigned long long version = 7;
+    // Tagged captures require an actual layout owner, even for an empty MPI grid.
+    Parallel_Orbitals layout;
+    up.set_paraV(&layout);
+    down.set_paraV(&layout);
+    overlap.set_paraV(&layout);
+    history.capture({&up, &down}, overlap, 5, zero, version);
+    auto copied_up = history.copy_hamiltonian(0, 5, version);
+    auto copied_down = history.copy_hamiltonian(1, 5, version);
+    auto copied_s = history.copy_overlap(5, version);
+    EXPECT_EQ(copied_up->get_atom_pair(0).get_HR_values(1, 0, 0).get_pointer()[0], Complex(2.0, 0.5));
+    EXPECT_EQ(copied_down->get_atom_pair(0).get_HR_values(1, 0, 0).get_pointer()[0], Complex(3.0, -0.2));
+    EXPECT_EQ(copied_s->get_atom_pair(0).get_HR_values(1, 0, 0).get_pointer()[0], Complex(1.0, 0.0));
+    copied_down->get_atom_pair(0).get_HR_values(1, 0, 0).get_pointer()[0] = Complex(90.0, 0.0);
+    auto fresh_down = history.copy_hamiltonian(1, 5, version);
+    EXPECT_EQ(fresh_down->get_atom_pair(0).get_HR_values(1, 0, 0).get_pointer()[0], Complex(3.0, -0.2));
+    EXPECT_EQ(fresh_down->get_paraV(), &layout);
+    EXPECT_THROW(history.copy_hamiltonian(2, 5, version), std::invalid_argument);
+    EXPECT_THROW(history.copy_hamiltonian(0, 6, version), std::invalid_argument);
+    EXPECT_THROW(history.copy_overlap(5, version + 1), std::invalid_argument);
+}
+
 TEST(RealSpaceHSHistory, OwnsBothSpinBuffersAndRefoldsWithRequestedPhase)
 {
     auto up = make_matrix(Complex(2.0, 0.5));

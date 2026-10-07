@@ -862,3 +862,32 @@ No INPUT behavior changes. Temporary force density/EDMK allocations have not bee
 optimized or timed. The pre-evolution lock remains: actual reduced SCF, total
 force curves, net-force physics, material accuracy and speed are not accepted.
 No science submission, remote job change or main merge is performed.
+
+## Commutator-current dependencies: explicit weights and owned real-space values
+
+The existing commutator-current producer is now a compatibility wrapper over
+cal_current_comm_k_with_weights. The underlying contraction receives weights
+explicitly; its formula, factor1/2 and output accumulation remain unchanged.
+Grid/weight/output shapes reject collectively before matrix work. The old caller
+still supplies ElecState::wg, so default full-k behavior is retained. Both real
+and complex overlap instantiations are linked in the actual PBE executable.
+
+RealSpaceHSHistory can provide owning spin-resolved H(R) and S(R) copies only for
+a nonzero matching source version and electronic step. Values are unphased;
+consumers must fold at the same accepted A, with no double phase or EXX addition.
+Copies retain the distributed layout owner, which must outlive them. Regression
+checks both spin values, overlap, independent mutation, stale step/version,
+missing history, legacy untagged source and invalid spin rejection.
+
+Full PBE build, CTest3/3 and complete15-test DM suite np1/2/4 pass; receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-current-comm-source/.
+The new history-copy regression runs in its existing serial test target. It is
+not a commutator-matrix/current numerical regression. Profiler labels now name
+the explicit-weight kernel. No INPUT changes or added global dependency budget.
+
+Remaining actual integration must select the accepted H(R) for each physical
+spin in the velocity-basis loop and wire full Psi/grid/weights into the writer.
+The old writer still feeds one H(R) to all spins. Neither restricted current2
+nor the global pre-evolution lock is released by this preparatory interface step.
+Actual current numerical agreement, solver/material accuracy and net speed remain
+open; no scientific run or main merge is performed.

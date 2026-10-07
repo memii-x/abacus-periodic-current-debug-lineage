@@ -115,6 +115,18 @@ void cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
                          const std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k,
                          std::vector<std::array<ModuleBase::ComplexMatrix, 3>>& velocity_k);
 template <typename TR>
+void cal_current_comm_k_with_weights(const UnitCell& ucell,
+                        const Grid_Driver& GridD,
+                        const LCAO_Orbitals& orb,
+                        const Parallel_Orbitals* pv,
+                        const K_Vectors& kv,
+                        TD_info* td_p,
+                        const hamilt::HContainer<TR>& sR,
+                        const hamilt::HContainer<std::complex<double>>& hR,
+                        const psi::Psi<std::complex<double>>* psi,
+                        const ModuleBase::matrix& weights,
+                        std::vector<ModuleBase::Vector3<double>>& current_k);
+template <typename TR>
 void cal_current_comm_k(const UnitCell& ucell,
                         const Grid_Driver& GridD,
                         const LCAO_Orbitals& orb,

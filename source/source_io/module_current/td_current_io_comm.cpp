@@ -13,6 +13,7 @@
 #include "source_lcao/module_rt/td_folding.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "td_current_io.h"
+#include <stdexcept>
 #ifdef __EXX
 #include "source_lcao/module_operator_lcao/op_exx_lcao.h"
 #include "source_lcao/module_ri/exx_lri.h"
@@ -624,11 +625,34 @@ void ModuleIO::cal_current_comm_k(const UnitCell& ucell,
                                   const elecstate::ElecState* pelec,
                                   std::vector<ModuleBase::Vector3<double>>& current_k)
 {
-    ModuleBase::TITLE("ModuleIO", "cal_current_exx");
-    ModuleBase::timer::start("ModuleIO", "cal_current_exx");
+    cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, hR, psi, pelec->wg, current_k);
+}
+
+template <typename TR>
+void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
+                                  const Grid_Driver& GridD,
+                                  const LCAO_Orbitals& orb,
+                                  const Parallel_Orbitals* pv,
+                                  const K_Vectors& kv,
+                                  TD_info* td_p,
+                                  const hamilt::HContainer<TR>& sR,
+                                  const hamilt::HContainer<std::complex<double>>& hR,
+                                  const psi::Psi<std::complex<double>>* psi,
+                                  const ModuleBase::matrix& weights,
+                                  std::vector<ModuleBase::Vector3<double>>& current_k)
+{
+    ModuleBase::TITLE("ModuleIO", "cal_current_comm_k_with_weights");
+    ModuleBase::timer::start("ModuleIO", "cal_current_comm_k_with_weights");
 
     const int nlocal = PARAM.globalv.nlocal;
     const int nbands = PARAM.inp.nbands;
+    int invalid = weights.nr != kv.get_nks() || weights.nc != nbands
+        || current_k.size() != static_cast<std::size_t>(kv.get_nks());
+    Parallel_Reduce::reduce_all(invalid);
+    if (invalid != 0)
+    {
+        throw std::invalid_argument("Commutator current requires matching grid/weight/output shapes");
+    }
     // init
     ModuleBase::Vector3<hamilt::HContainer<double>*> rR(nullptr, nullptr, nullptr);
     std::vector<ModuleBase::Vector3<std::complex<double>*>> velocity_basis_k;
@@ -657,9 +681,9 @@ void ModuleIO::cal_current_comm_k(const UnitCell& ucell,
     {
         for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
         {
-            for (size_t ib = 0; ib != PARAM.inp.nbands; ++ib)
+            for (size_t ib = 0; ib != nbands; ++ib)
             {
-                current_k[ik][i_alpha] -= pelec->wg(ik, ib) * velocity_k[ik][i_alpha](ib, ib).real() / 2.0; // for unit
+                current_k[ik][i_alpha] -= weights(ik, ib) * velocity_k[ik][i_alpha](ib, ib).real() / 2.0; // for unit
             }
         }
     }
@@ -679,9 +703,19 @@ void ModuleIO::cal_current_comm_k(const UnitCell& ucell,
         }
     }
 
-    ModuleBase::timer::end("ModuleIO", "cal_current_exx");
-    ModuleBase::TITLE("ModuleIO", "cal_current_exx");
+    ModuleBase::timer::end("ModuleIO", "cal_current_comm_k_with_weights");
 }
+
+template void ModuleIO::cal_current_comm_k_with_weights<double>(const UnitCell&, const Grid_Driver&,
+    const LCAO_Orbitals&, const Parallel_Orbitals*, const K_Vectors&, TD_info*,
+    const hamilt::HContainer<double>&, const hamilt::HContainer<std::complex<double>>&,
+    const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&,
+    std::vector<ModuleBase::Vector3<double>>&);
+template void ModuleIO::cal_current_comm_k_with_weights<std::complex<double>>(const UnitCell&, const Grid_Driver&,
+    const LCAO_Orbitals&, const Parallel_Orbitals*, const K_Vectors&, TD_info*,
+    const hamilt::HContainer<std::complex<double>>&, const hamilt::HContainer<std::complex<double>>&,
+    const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&,
+    std::vector<ModuleBase::Vector3<double>>&);
 template <typename TR>
 void ModuleIO::write_current(const UnitCell& ucell,
                              const Grid_Driver& GridD,

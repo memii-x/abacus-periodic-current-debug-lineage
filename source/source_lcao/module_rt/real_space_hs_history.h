@@ -89,6 +89,27 @@ class RealSpaceHSHistory
     const Parallel_Orbitals* layout_owner() const { return ready() ? sr_->get_paraV() : nullptr; }
     std::size_t spin_count() const { return hr_.size(); }
 
+    // Observable consumers receive owning copies of accepted values, never
+    // mutable aliases of propagation history. Phase folding remains separate.
+    std::unique_ptr<hamilt::HContainer<TR>> copy_hamiltonian(
+        const std::size_t spin, const int electronic_step,
+        const unsigned long long source_version) const
+    {
+        require_source(electronic_step, source_version);
+        if (spin >= hr_.size())
+        {
+            throw std::invalid_argument("Accepted H(R) spin is out of range");
+        }
+        return copy_values(*hr_[spin]);
+    }
+
+    std::unique_ptr<hamilt::HContainer<TR>> copy_overlap(
+        const int electronic_step, const unsigned long long source_version) const
+    {
+        require_source(electronic_step, source_version);
+        return copy_values(*sr_);
+    }
+
     // b_i is the change of atom representative tau_new=tau_old+b_i.
     // Build every spin and overlap replacement before committing any change.
     void transport_images(const std::vector<ModuleBase::Vector3<int>>& shifts)
@@ -302,6 +323,15 @@ class RealSpaceHSHistory
         // Upstream copy construction reproduces structure and allocates zeros.
         copy->add(source);
         return copy;
+    }
+
+    void require_source(const int electronic_step, const unsigned long long source_version) const
+    {
+        if (!ready() || source_version == 0 || source_version != source_version_
+            || electronic_step != step_)
+        {
+            throw std::invalid_argument("Observable real-space H/S source is not the accepted version");
+        }
     }
 
     static void validate_phase(
