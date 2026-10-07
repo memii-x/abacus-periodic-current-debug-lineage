@@ -1248,3 +1248,20 @@ CTest3/3 and complete19-test DM suite MPI1/2/4 pass. Receipts:
 analysis/symmetry-main-integration-20261007/endpoint-fold-finite-source-before/
 and endpoint-fold-finite-source-fixed/. These are matrix/interface contracts,
 not evidence that a material evolution remains finite or physically accurate.
+
+## Rank-local sewing invalidation uses a collective generation on rebuild
+
+A local cache invalidation increments that rank's generation. Previously the
+collective rebuild then incremented each local clock separately, so matrices
+were rebuilt on all ranks but generation tags differed. The real geometry/cache
+test reproduces this on MPI2: rank0 reports3 and another rank reports2 after
+one local invalidation of generation1. Its strengthened assertion fails before
+the fix and passes after it on MPI1/2/4.
+
+The restricted rebuild now advances the maximum generation across its existing
+world communicator and publishes that one value on successful construction,
+with a generation overflow check. Cache hits retain the clock; failed builds
+still invalidate the hit key. Ordinary cal_Ms/full-k behavior is unchanged.
+Full PBE build, CTest3/3, DM19 MPI1/2/4 and actual sewing11 MPI1/2/4 pass.
+Receipts: analysis/symmetry-main-integration-20261007/endpoint-fold-sewing-clock-before/
+and endpoint-fold-sewing-clock-fixed/. No material or main acceptance follows.

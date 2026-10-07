@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
+#include <limits>
 #include "source_base/parallel_reduce.h"
 #include "source_base/parallel_global.h"
 #include "source_base/module_external/scalapack_connector.h"
@@ -190,6 +191,18 @@ namespace ModuleSymmetry
         int rebuild = !(key == this->unitary_sewing_key_) || this->Ms_.empty();
         Parallel_Reduce::reduce_max(rebuild);
         if (!rebuild) { return; }
+        // A rank-local invalidation advances only its clock. A collective
+        // rebuild must publish one generation for the coupled full state.
+        unsigned long long generation = this->sewing_generation_;
+#ifdef __MPI
+        unsigned long long collective_generation = 0;
+        Parallel_Reduce::reduce_comm(&generation, &collective_generation, 1, MPI_MAX, MPI_COMM_WORLD);
+        generation = collective_generation;
+#endif
+        if (generation >= std::numeric_limits<std::size_t>::max())
+        {
+            throw std::overflow_error("RT sewing generation exhausted");
+        }
         // Invalidate the hit key before work; a failed rebuild cannot claim a hit.
         this->unitary_sewing_key_ = UnitarySewingKey();
         try
@@ -203,7 +216,7 @@ namespace ModuleSymmetry
             throw;
         }
         this->unitary_sewing_key_ = this->make_unitary_sewing_key(kv, ucell, pv, nspin, permitted_operations);
-        ++this->sewing_generation_;
+        this->sewing_generation_ = static_cast<std::size_t>(generation + 1);
     }
 
     void Symmetry_rotation_k::cal_Ms_impl(const K_Vectors& kv,

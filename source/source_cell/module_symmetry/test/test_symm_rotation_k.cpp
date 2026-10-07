@@ -544,6 +544,7 @@ TEST(SymmetryDensityRestoration, ConstructsAndRefreshesGeometryReturnPhase)
     if (rank == 0) { sewing.invalidate_unitary_sewing_cache(); }
     sewing.cal_Ms_for_operations(kv, cell, pv, nspin, permitted);
     EXPECT_GT(sewing.get_sewing_generation(), first_generation);
+    EXPECT_EQ(sewing.get_sewing_generation(), first_generation + 2);
     EXPECT_EQ(sewing.get_Ms(), first_matrices);
     if (size > 1)
     {
