@@ -346,6 +346,25 @@ void check_full_order(const int nspin, const int rank_local_corruption)
     EXPECT_NO_THROW(snapshot.require_accepted());
     EXPECT_EQ(snapshot.coefficients(), wfc);
     EXPECT_EQ(snapshot.dmk(), dm_from_representative);
+    const auto full_psi = ModuleRT::make_unitary_psi(snapshot, pv, coefficient_layout);
+    EXPECT_EQ(full_psi->get_nk(), snapshot.coefficients().size());
+    EXPECT_EQ(full_psi->get_nbands(), coefficient_layout.get_col_size());
+    EXPECT_EQ(full_psi->get_nbasis(), coefficient_layout.get_row_size());
+    Parallel_2D changed_layout;
+    changed_layout.set(n, 1, 1, pv.blacs_ctxt);
+    ++changed_layout.desc[5]; // unchanged buffer shape, but incompatible block descriptor
+    EXPECT_THROW(ModuleRT::make_unitary_psi(snapshot, pv, changed_layout), std::invalid_argument);
+    if (coefficient_layout.get_local_size() > 0)
+    {
+        for (int ik = 0; ik < full_psi->get_nk(); ++ik)
+        {
+            full_psi->fix_k(ik);
+            for (std::size_t i = 0; i < snapshot.coefficients()[ik].size(); ++i)
+            {
+                EXPECT_EQ(full_psi->get_pointer()[i], snapshot.coefficients()[ik][i]);
+            }
+        }
+    }
     EXPECT_EQ(snapshot.identity().source_version, 17U);
     EXPECT_DOUBLE_EQ(snapshot.identity().a_ha.y, 0.01);
     for (int row = 0; row < snapshot.weights().nr; ++row)
@@ -358,6 +377,7 @@ void check_full_order(const int nspin, const int rank_local_corruption)
         rotation, kv, mapping, frozen_weights, wfc_input, dm_input, state_identity, pv, coefficient_layout);
     EXPECT_TRUE(trial.coefficients().empty());
     EXPECT_THROW(trial.require_accepted(), std::logic_error);
+    EXPECT_THROW(ModuleRT::make_unitary_psi(trial, pv, coefficient_layout), std::invalid_argument);
     EXPECT_EQ(snapshot.identity().source_version, 17U); // independent owning snapshot
     auto stale_identity = state_identity;
     ++stale_identity.sewing_generation;

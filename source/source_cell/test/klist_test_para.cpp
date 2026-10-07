@@ -384,6 +384,31 @@ TEST_F(KlistParaTest, SetAfterVC)
         }
         const double expected_total = spin == 1 ? 2.0 : 1.0;
         EXPECT_NEAR(total, expected_total, 1e-12);
+        const int original_count = kv->get_nks();
+        K_Vectors full_grid;
+        full_grid.set_full_unitary_view(*kv, mapping, spin, ucell.G);
+        EXPECT_EQ(kv->get_nks(), original_count);
+        EXPECT_EQ(full_grid.get_nks(), spin * 512);
+        EXPECT_EQ(full_grid.get_nkstot_nospin(), 512);
+        EXPECT_EQ(full_grid.para_k.nks_np, 512);
+        EXPECT_TRUE(full_grid.get_is_mp());
+        for (int direction = 0; direction < 3; ++direction)
+        {
+            EXPECT_EQ(full_grid.nmp[direction], kv->nmp[direction]);
+            EXPECT_DOUBLE_EQ(full_grid.get_koffset(direction), kv->get_koffset(direction));
+        }
+        for (int channel = 0; channel < spin; ++channel)
+        {
+            for (int member = 0; member < 512; ++member)
+            {
+                const int index = channel * 512 + member;
+                EXPECT_EQ(full_grid.isk[index], channel);
+                EXPECT_EQ(full_grid.ik2iktot[index], index);
+                EXPECT_NEAR((full_grid.kvec_d[index] - mapping.full_points[member]).norm(), 0.0, 1e-12);
+                EXPECT_NEAR(full_grid.wk[index], mapping.full_weights[member], 1e-12);
+            }
+        }
+        EXPECT_THROW(kv->set_full_unitary_view(*kv, mapping, spin, ucell.G), std::invalid_argument);
     }
     // clear
     ClearUcell();

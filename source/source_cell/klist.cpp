@@ -10,6 +10,7 @@
 #include <cmath>
 #include <iterator>
 #include <utility>
+#include <stdexcept>
 
 #ifdef __MPI
 namespace
@@ -213,6 +214,81 @@ void K_Vectors::set(const UnitCell& ucell,
         use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, nullptr, nullptr);
 }
 
+void K_Vectors::set_full_unitary_view(const K_Vectors& representatives,
+    const UnitaryStarMap& mapping, const int nspin,
+    const ModuleBase::Matrix3& reciprocal_vectors)
+{
+    const int channels = nspin == 2 ? 2 : 1;
+    const int full_count = mapping.full_points.size();
+    const int rep_count = mapping.representative_points.size();
+    int invalid = this == &representatives || (nspin != 1 && nspin != 2)
+        || representatives.para_k.kpar != 1 || !representatives.is_mp
+        || full_count <= 0 || rep_count <= 0 || mapping.full_weights.size() != mapping.full_points.size()
+        || representatives.get_nks() != channels * rep_count;
+    for (const double weight : mapping.full_weights)
+    {
+        invalid |= !std::isfinite(weight) || weight <= 0.0;
+    }
+    for (const auto& point : mapping.full_points)
+    {
+        invalid |= !std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z);
+    }
+    Parallel_Reduce::reduce_max(invalid);
+    if (invalid) { throw std::invalid_argument("Invalid unitary full-grid view"); }
+    int minimum_count = full_count;
+    int maximum_count = full_count;
+    Parallel_Reduce::reduce_min(minimum_count);
+    Parallel_Reduce::reduce_max(maximum_count);
+    if (minimum_count != maximum_count)
+    {
+        throw std::invalid_argument("Unitary full-grid map sizes differ across ranks");
+    }
+    K_Vectors full;
+    full.spin_mult = channels;
+    full.nkstot_nospin = full_count;
+    full.nkstot = full_count;
+    full.para_k.kinfo(full.nkstot, representatives.para_k.kpar, representatives.para_k.my_pool,
+        representatives.para_k.rank_in_pool, representatives.para_k.nproc, nspin);
+    full.nkstot = channels * full_count;
+    full.nks = full.nkstot;
+    full.is_mp = true;
+    full.k_kword = representatives.k_kword;
+    full.k_nkstot = representatives.k_nkstot;
+    full.kd_done = true;
+    full.kc_done = true;
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        full.nmp[direction] = representatives.nmp[direction];
+        full.koffset[direction] = representatives.koffset[direction];
+    }
+    full.kvec_c_full.resize(full_count);
+    full.kstars.resize(full_count);
+    full.ibz_index.resize(full_count);
+    full.kvec_d.resize(full.nks);
+    full.kvec_c.resize(full.nks);
+    full.wk.resize(full.nks);
+    full.isk.resize(full.nks);
+    full.ngk.assign(full.nks, 0);
+    full.ik2iktot.resize(full.nks);
+    for (int member = 0; member < full_count; ++member)
+    {
+        const auto cartesian = mapping.full_points[member] * reciprocal_vectors;
+        full.kvec_c_full[member] = cartesian;
+        full.kstars[member] = {{0, mapping.full_points[member]}};
+        full.ibz_index[member] = member;
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            const int index = spin * full_count + member;
+            full.kvec_d[index] = mapping.full_points[member];
+            full.kvec_c[index] = cartesian;
+            full.wk[index] = mapping.full_weights[member];
+            full.isk[index] = spin;
+            full.ik2iktot[index] = index;
+        }
+    }
+    *this = std::move(full);
+}
+
 void K_Vectors::set(const UnitCell& ucell,
                     const ModuleSymmetry::Symmetry& symm,
                     const std::string& k_file_name,
@@ -400,6 +476,11 @@ void K_Vectors::set_impl(const UnitCell& ucell,
     {
         KListIO::bcast_kstars(this->kstars, this->nkstot, my_rank);
         broadcast_unitary_mapping(*mapping, my_rank);
+        // read_kpoints runs only on root. Consumers also need these MP
+        // flags/type fields, not just the already-broadcast nmp/offset arrays.
+        Parallel_Common::bcast_bool(this->is_mp);
+        Parallel_Common::bcast_string(this->k_kword);
+        Parallel_Common::bcast_int(this->k_nkstot);
     }
 #endif
 

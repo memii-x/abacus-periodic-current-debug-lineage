@@ -54,6 +54,12 @@ public:
         const int nspin, const std::vector<int>& permitted_operations,
         UnitaryStarMap& mapping);
 
+    // All ranks call with the same broadcast map. Separate owning full-BZ
+    // grid for consumers; never replaces the representative propagation grid.
+    void set_full_unitary_view(const K_Vectors& representatives,
+        const UnitaryStarMap& mapping, const int nspin,
+        const ModuleBase::Matrix3& reciprocal_vectors);
+
 
     /**
      * @brief Set up the k-points for the system.

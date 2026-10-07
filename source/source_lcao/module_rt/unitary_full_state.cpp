@@ -3,15 +3,67 @@
 #include "source_base/parallel_reduce.h"
 #include <cmath>
 #include <stdexcept>
+#include <algorithm>
 
 namespace ModuleRT
 {
+namespace
+{
+std::vector<int> coefficient_key(const Parallel_2D& layout)
+{
+    std::vector<int> key = {layout.get_global_row_size(), layout.get_global_col_size(),
+        layout.get_row_size(), layout.get_col_size(), layout.get_block_size(),
+        layout.get_dim0(), layout.get_dim1(), layout.get_coord_row(), layout.get_coord_col()};
+#ifdef __MPI
+    key.insert(key.end(), layout.desc, layout.desc + 9);
+#endif
+    return key;
+}
+}
 void UnitaryFullState::require_accepted() const
 {
     if (identity_.layer != UnitaryStateLayer::Accepted)
     {
         throw std::logic_error("RT observable requires an accepted full-state snapshot");
     }
+}
+
+std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
+    const UnitaryFullState& state, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout)
+{
+    const int nk = state.coefficients().size();
+    const int local_rows = coefficient_layout.get_row_size();
+    const int local_bands = coefficient_layout.get_col_size();
+    const std::size_t local_size = coefficient_layout.get_local_size();
+    const auto layout_key = coefficient_key(coefficient_layout);
+    int invalid = state.identity().layer != UnitaryStateLayer::Accepted || nk <= 0 || local_rows <= 0
+        || state.weights().nr != nk || state.weights().nc != coefficient_layout.get_global_col_size()
+        || coefficient_layout.get_global_row_size() != ao_layout.get_global_row_size();
+    invalid |= state.coefficient_layout_key() != layout_key;
+    for (const auto& block : state.coefficients()) { invalid |= block.size() != local_size; }
+#ifdef __MPI
+    invalid |= ao_layout.blacs_ctxt != coefficient_layout.blacs_ctxt;
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, ao_layout.comm());
+    invalid = rejected;
+#endif
+    if (invalid) { throw std::invalid_argument("RT full Psi requires accepted compatible coefficients"); }
+    // Five-argument owning constructor has no borrowed ngk vector lifetime.
+    const bool k_first = true;
+    std::unique_ptr<psi::Psi<std::complex<double>>> result(
+        new psi::Psi<std::complex<double>>(nk, local_bands, local_rows, local_rows, k_first));
+    if (local_size > 0)
+    {
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            result->fix_k(ik);
+            const auto& block = state.coefficients()[ik];
+            std::copy(block.begin(), block.end(), result->get_pointer());
+        }
+        result->fix_k(0);
+    }
+    return result;
 }
 
 UnitaryFullState restore_static_unitary_state(
@@ -81,6 +133,7 @@ UnitaryFullState restore_static_unitary_state(
 #endif
     UnitaryFullState result;
     result.identity_ = identity;
+    result.coefficient_layout_key_ = coefficient_key(coefficient_layout);
     // DM restoration validates mapping and divides its existing weights once.
     result.dmk_ = sewing.restore_unitary_dm_full_order(representatives, mapping, representative_dmk, ao_layout);
     if (identity.layer == UnitaryStateLayer::Accepted)

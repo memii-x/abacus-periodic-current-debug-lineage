@@ -3,6 +3,8 @@
 
 #include "source_cell/klist.h"
 #include "source_base/matrix.h"
+#include "source_psi/psi.h"
+#include <memory>
 #include <complex>
 #include <vector>
 
@@ -32,6 +34,7 @@ public:
     const std::vector<std::vector<std::complex<double>>>& dmk() const { return dmk_; }
     const ModuleBase::matrix& weights() const { return weights_; }
     const std::vector<ModuleBase::Vector3<double>>& full_points() const { return full_points_; }
+    const std::vector<int>& coefficient_layout_key() const { return coefficient_layout_key_; }
     void require_accepted() const;
 
 private:
@@ -41,6 +44,7 @@ private:
     std::vector<std::vector<std::complex<double>>> dmk_;
     ModuleBase::matrix weights_;
     std::vector<ModuleBase::Vector3<double>> full_points_;
+    std::vector<int> coefficient_layout_key_;
     friend UnitaryFullState restore_static_unitary_state(
         const ModuleSymmetry::Symmetry_rotation_k&, const K_Vectors&,
         const K_Vectors::UnitaryStarMap&, const ModuleBase::matrix&,
@@ -58,6 +62,11 @@ UnitaryFullState restore_static_unitary_state(
     const std::vector<std::vector<std::complex<double>>>& representative_coefficients,
     const std::vector<std::vector<std::complex<double>>>& representative_dmk,
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout);
+
+// Owning CPU Psi in the existing AO-row / band-column LCAO convention.
+std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
+    const UnitaryFullState& state, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout);
 }
 #endif

@@ -400,3 +400,45 @@ extend the existing nspin1/2 full-order tests. Persistent commands/exit codes/lo
 are in analysis/symmetry-main-integration-20261007/full-state-snapshot/.
 Governance has no errors; required complete-type header dependencies are explained
 above. No scientific trajectory, material response or end-to-end speed is tested.
+
+## Owning full-grid and CPU Psi consumer adapters
+
+`K_Vectors::set_full_unitary_view` constructs a separate owning full-BZ grid
+from the shared broadcast map. It preserves original full order, MP dimensions,
+keyword and offsets, reciprocal coordinate conversion, spin-major expansion and
+normalized grid weights, and initializes KPAR1 pool/global index metadata for
+the full count. Self-aliasing with the representative grid is collectively
+rejected. The representative propagation grid is never replaced. The caller
+must supply the same broadcast map/settings and valid reciprocal vectors on all
+ranks. LCAO ngk placeholders are zero; this is not a PW basis initialization.
+
+The first np4 adapter test exposed root-only is_mp/k_kword/k_nkstot values:
+existing mpi_k broadcasts nmp and offsets but not those fields. Restricted setup
+now explicitly broadcasts them. Default setup remains unchanged. Expanded cubic
+grid tests check both spins, full coordinate/weight order, offsets/dimensions,
+pool and spin/global-index metadata, and unchanged representative size.
+The fixture currently uses zero offsets; nonzero offset numerical strings remain
+a separate coverage gate, not inferred from copying the private offset fields.
+
+`make_unitary_psi` converts accepted snapshot coefficients into an owning CPU
+Psi with the existing AO-row/band-column contiguous layout. The five-argument
+constructor does not borrow a temporary ngk array. Snapshot stores the exact
+coefficient descriptor/local shape; a changed descriptor is rejected, including
+equal buffer sizes with a different block descriptor. Trial and incompatible
+views are collectively rejected before allocation. Zero local bands are allowed;
+zero local AO rows remain rejected consistently with the existing Psi constructor.
+No snapshot or representative buffer is modified. Psi/unique_ptr includes are
+required by the public owning return type, and the test links existing Psi library.
+
+Tests inspect actual Psi dimensions/data, including np4 zero local band columns,
+trial rejection and descriptor mismatch, using the snapshot's independent complex
+arithmetic checks. No ESolver/Berry/current/force consumer is redirected yet;
+DMR/EDMK conversion and consumer cache ownership still remain. Grid weights are
+geometry metadata, not an extra factor to multiply snapshot occupied weights or
+DMK by. No INPUT parameter or scientific trajectory is introduced.
+
+Fresh full PBE build, CTest3/3, all39 serial klist tests, complete parallel
+klist executable np1/2/4 and11 restoration/snapshot/Psi tests np2/np4 pass.
+Persistent commands/exits/logs: analysis/symmetry-main-integration-20261007/full-grid-psi/.
+Governance has no errors; required public owning-type includes are documented.
+No material or end-to-end performance acceptance is inferred.
