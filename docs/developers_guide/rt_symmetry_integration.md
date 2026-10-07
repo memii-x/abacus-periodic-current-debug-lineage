@@ -442,3 +442,50 @@ klist executable np1/2/4 and11 restoration/snapshot/Psi tests np2/np4 pass.
 Persistent commands/exits/logs: analysis/symmetry-main-integration-20261007/full-grid-psi/.
 Governance has no errors; required public owning-type includes are documented.
 No material or end-to-end performance acceptance is inferred.
+
+## DMR allocation workspace and existing folding adapter
+
+Typed UnitaryDmrWorkspace<double/complex> owns existing DensityMatrix/HContainer
+allocations with a fixed trial or accepted layer. Its cache key includes scalar
+type (template), ParaV object identity, full AO descriptor/local shape, atom
+traces, exact IJR ordering/block dimensions/NNR, spin and full-point order. Every
+refresh replaces DMK and calls existing cal_dmr or cal_dmr_td. Phase maps must be
+finite and cover local R keys; no additional A/star/k/MPI factor is inserted.
+The caller still owns correct phase construction from the current geometry/A.
+Changing A/phase/density updates physical values without necessarily reallocating.
+
+Trial and accepted use distinct owners; a wrong-layer snapshot is collectively
+rejected. Returned const DensityMatrix references are scratch views valid until
+the next refresh/invalidate of that same owner, not permanent owning snapshots.
+Successful folds update source identity; rejected metadata leaves the previous
+valid state intact, and fold exceptions invalidate partial state. Local cache
+miss is collectively propagated before allocation. An exact AO-layout key is
+now retained in source snapshots to reject rebinding a differently distributed DMK.
+
+Three tests cover real/complex folds and distinct spin occupations. Independent
+phase-sum oracle checks R=(1,1,0), k=(+/-1/8,0,0), phase exp(i*.2): the canonical
+sum yields cos(pi/4), then the caller's sHG phase multiplies once. DMK x3 and
+phase change on allocation hit overwrite rather than accumulate; changed IJR
+at equal NNR reallocates, missing phases/layer mismatch reject, and accepted
+owner remains unchanged by subsequent trial refresh. This is synthetic algebra
+and allocation validation, not physical propagation or material response.
+
+First complete legacy np2 DMR suite exposed heap corruption: four old fixture
+loops passed local(row,col) into the legacy col-major setter indexing(col,row).
+Square serial layout had masked the out-of-bounds writes. The four test calls
+now pass col,row; production setter/folding and expected numerical values are
+unchanged. Only the failed local MPI test was terminated; initial failure logs
+remain in dmr-workspace/. Final reruns are retained separately.
+
+The workspace source is explicitly linked into tddft; tests reuse the existing
+DMR fixture/mocks and link actual restoration/workspace implementations, not a
+copied formula. Complete owning state is required by header; map and unique_ptr
+declare the phase interface and DensityMatrix ownership. No new INPUT or solver
+consumer is enabled. EDMK/full-force and material validation remain open.
+
+Final full PBE build, CTest2/2 (snapshot/restoration11tests and DMR7tests), and
+complete DMR suite7/7 np1/np2/np4 pass, including rectangular np2 after the
+fixture correction. Final accepted/trial isolation receipts are under
+analysis/symmetry-main-integration-20261007/dmr-workspace-isolation/;
+dmr-workspace-final/ predates only the extra accepted-owner assertion.
+Governance no errors; required ownership/type header includes are documented.

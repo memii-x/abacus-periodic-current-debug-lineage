@@ -7,6 +7,7 @@ if(ENABLE_LCAO)
         occupied_lowdin_parallel.cpp
         fixed_occupied_set.cpp
         unitary_full_state.cpp
+        unitary_dmr_workspace.cpp
         image_transport.cpp
         band_energy.cpp
         middle_hamilt.cpp

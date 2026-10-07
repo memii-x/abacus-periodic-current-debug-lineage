@@ -1,0 +1,44 @@
+#ifndef MODULE_RT_UNITARY_DMR_WORKSPACE_H
+#define MODULE_RT_UNITARY_DMR_WORKSPACE_H
+#include "unitary_full_state.h"
+#include <map>
+#include <memory>
+
+class Parallel_Orbitals;
+namespace module_dm { template <typename TK, typename TR> class DensityMatrix; }
+namespace hamilt { template <typename T> class HContainer; }
+
+namespace ModuleRT
+{
+// One owner per fixed layer/scalar type. Returned references are workspace
+// views, valid only until the next refresh/invalidate of this owner.
+template <typename TR>
+class UnitaryDmrWorkspace
+{
+public:
+    explicit UnitaryDmrWorkspace(const UnitaryStateLayer layer);
+    ~UnitaryDmrWorkspace();
+    UnitaryDmrWorkspace(const UnitaryDmrWorkspace&) = delete;
+    UnitaryDmrWorkspace& operator=(const UnitaryDmrWorkspace&) = delete;
+    void invalidate();
+    std::size_t allocation_generation() const { return allocation_generation_; }
+    const UnitaryStateIdentity& identity() const;
+    const module_dm::DensityMatrix<std::complex<double>, TR>& refresh(
+        const UnitaryFullState& state, const Parallel_Orbitals& layout,
+        const hamilt::HContainer<TR>& shape,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase);
+private:
+    const UnitaryStateLayer layer_;
+    std::unique_ptr<module_dm::DensityMatrix<std::complex<double>, TR>> density_;
+    const Parallel_Orbitals* layout_owner_ = nullptr;
+    std::vector<int> layout_key_;
+    std::vector<double> points_key_;
+    std::size_t nnr_ = 0;
+    int channels_ = 0;
+    std::size_t allocation_generation_ = 0;
+    UnitaryStateIdentity identity_;
+};
+extern template class UnitaryDmrWorkspace<double>;
+extern template class UnitaryDmrWorkspace<std::complex<double>>;
+}
+#endif

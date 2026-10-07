@@ -35,6 +35,7 @@ public:
     const ModuleBase::matrix& weights() const { return weights_; }
     const std::vector<ModuleBase::Vector3<double>>& full_points() const { return full_points_; }
     const std::vector<int>& coefficient_layout_key() const { return coefficient_layout_key_; }
+    const std::vector<int>& ao_layout_key() const { return ao_layout_key_; }
     void require_accepted() const;
 
 private:
@@ -45,6 +46,7 @@ private:
     ModuleBase::matrix weights_;
     std::vector<ModuleBase::Vector3<double>> full_points_;
     std::vector<int> coefficient_layout_key_;
+    std::vector<int> ao_layout_key_;
     friend UnitaryFullState restore_static_unitary_state(
         const ModuleSymmetry::Symmetry_rotation_k&, const K_Vectors&,
         const K_Vectors::UnitaryStarMap&, const ModuleBase::matrix&,

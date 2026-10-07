@@ -134,6 +134,7 @@ UnitaryFullState restore_static_unitary_state(
     UnitaryFullState result;
     result.identity_ = identity;
     result.coefficient_layout_key_ = coefficient_key(coefficient_layout);
+    result.ao_layout_key_ = coefficient_key(ao_layout);
     // DM restoration validates mapping and divides its existing weights once.
     result.dmk_ = sewing.restore_unitary_dm_full_order(representatives, mapping, representative_dmk, ao_layout);
     if (identity.layer == UnitaryStateLayer::Accepted)
