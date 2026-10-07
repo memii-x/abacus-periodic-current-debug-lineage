@@ -269,3 +269,44 @@ test passes at np1/2/4, OMP/BLAS1. Commands/exits/logs are retained under
 errors: remaining test launcher globals are unchanged infrastructure; localizing
 its running-log stream lowers the net global-reference count by4. No default
 argument, direct MPI routine, INPUT switch or runtime result is introduced.
+
+## K-space return-lattice preparation
+
+Restricted `cal_Ms_for_operations` now explicitly prepares return-lattice
+metadata before constructing AO matrices, instead of requiring the unrelated
+real-space irreducible-sector enumeration to have run first. A narrow public
+`Irreducible_Sector::prepare_kspace_sewing` wrapper rebuilds the existing return-
+lattice table for the supplied analyzed symmetry/atoms/Statistics. Ordinary
+four-argument `cal_Ms` behavior and real-space sector construction are unchanged.
+
+The new geometry test builds an atom map using the original private builder via
+a narrow friend accessor (no access-specifier macro and no injected AO matrix).
+Two s-zeta functions share a center at x=.5, reflection x->-x yields O=-1 and
+at k=.25 the actual constructed sewing has phase exp(-i2pi*k*O)=i. Moving that
+center to x=0 keeps its single-atom map valid but changes O to0; rebuilding on
+the same rotation object yields identity phase rather than the cached old one.
+The test also verifies restricted little-group construction. This covers actual
+return-lattice/Slm/AO construction, not full symmetry analysis, general basis
+rotations, structural cache hit keys, sHG A phases or material covariance.
+The caller must still supply a freshly analyzed, valid symmetry atom map and
+consistent geometry on every rank; this wrapper is not a collective geometry
+validation service. Complete cache identity/invalidation remains to implement.
+
+The first compile exposed private atom-map access in the test and was repaired
+using the friend seam; an accidental run of the stale binary selected zero tests
+and is not acceptance evidence. The subsequent fresh build runs the named new
+geometry test at np4 and it passes. Persistent full-stage checks are recorded
+under analysis/symmetry-main-integration-20261007/geometry-sewing/.
+
+The existing return-lattice builder used outer-vector resize, which retained
+old inner row lengths when atom count stayed fixed but operation count changed.
+It now assigns the current full shape on every rebuild. The geometry test also
+reinitializes from two operations to identity-only and requires the removed
+operation's return-lattice entry to throw rather than expose stale data.
+This scoped cache-shape fix applies to the shared return-lattice builder;
+no physical state-history cache or propagation algorithm is altered.
+
+Final full PBE rebuild, CTest3/3 and all11 restoration/geometry GTests at np2/np4
+pass, including the shape-change assertion. Governance/diff checks pass.
+Final-stage receipts are geometry-sewing-final/ (the earlier geometry-sewing/
+receipt predates the inner-shape fix). No main promotion or material run.

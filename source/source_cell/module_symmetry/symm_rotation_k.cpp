@@ -52,6 +52,7 @@ namespace ModuleSymmetry
         }
         // Caller supplies consistent metadata on all ranks before this entry;
         // collective validation belongs to the RT service, before any GEMM.
+        this->irs_.prepare_kspace_sewing(ucell.symm, ucell.atoms, ucell.st);
         this->cal_Ms_impl(kv, ucell, pv, nspin, &permitted_operations);
     }
 

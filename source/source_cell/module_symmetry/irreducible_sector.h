@@ -83,6 +83,12 @@ namespace ModuleSymmetry
             }
             return this->return_lattice_[iat][isym];
         }
+        // K-space sewing needs return-lattice metadata but no real-space
+        // irreducible-sector enumeration. Rebuild for the supplied geometry.
+        void prepare_kspace_sewing(const Symmetry& symm, const Atom* atoms, const Statistics& st)
+        {
+            this->cal_return_lattice_all(symm, atoms, st);
+        }
     protected:
         void cal_return_lattice_all(const Symmetry& symm, const Atom* atoms, const Statistics& st);
 

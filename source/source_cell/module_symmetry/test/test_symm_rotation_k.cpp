@@ -3,6 +3,20 @@
 #include "source_base/parallel_reduce.h"
 #include "gtest/gtest.h"
 
+namespace ModuleSymmetry
+{
+// Narrow friend seam: drive the existing atom-map builder without changing
+// access specifiers or injecting an AO sewing matrix.
+class SymmetrySewingGeometryTestAccess
+{
+public:
+    static void prepare_atom_map(Symmetry& symmetry, const Atom* atoms)
+    {
+        symmetry.set_atom_map(atoms);
+    }
+};
+}
+
 // K-point generation is outside this test: use explicit stars, but provide
 // the virtual symbols needed by the existing lightweight rotation test target.
 void ModuleCell::ReciprocalGrid::renew(const int&)
@@ -380,6 +394,96 @@ TEST(SymmetryDensityRestoration, FullOrderRejectsDifferentValidRoutingCollective
 
 // Link-only mocks match the existing symmetry test fixture. No real cell or
 // k-grid is generated; synthetic rotations exercise production restore_dm.
+TEST(SymmetryDensityRestoration, ConstructsAndRefreshesGeometryReturnPhase)
+{
+    UnitCell cell;
+    Atom atom;
+    cell.atoms = &atom;
+    cell.latvec = ModuleBase::Matrix3();
+    cell.nat = 1;
+    cell.ntype = 1;
+    cell.lmax = 0;
+    cell.st.iat2it = new int[1]{0};
+    cell.st.iat2ia = new int[1]{0}; // Statistics owns these buffers
+    atom.na = 1;
+    atom.nw = 2; // two s-zeta functions at the same center
+    atom.stapos_wf = 0;
+    atom.iw2l = {0,0};
+    atom.taud = {{0.5,0.0,0.0}};
+    int atom_counts[1] = {1};
+    int atom_starts[1] = {0};
+    double positions[3] = {};
+    double rotated_positions[3] = {};
+    auto& symm = cell.symm;
+    symm.nat = 1;
+    symm.ntype = 1;
+    symm.na = atom_counts;
+    symm.istart = atom_starts;
+    symm.newpos = positions;
+    symm.rotpos = rotated_positions;
+    symm.nrotk = 2;
+    symm.nrotk_anti = 0;
+    symm.gmatrix[0] = ModuleBase::Matrix3();
+    symm.gmatrix[1] = ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,1);
+    symm.kgmatrix[0] = symm.gmatrix[0];
+    symm.kgmatrix[1] = symm.gmatrix[1];
+    symm.gtrans[0] = {0.0,0.0,0.0};
+    symm.gtrans[1] = {0.0,0.0,0.0};
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symm, &atom);
+    ASSERT_EQ(symm.get_rotated_atom(1,0), 0);
+    Parallel_2D pv;
+    pv.init(2,2,1,MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(), size, rank);
+    K_Vectors kv;
+    kv.set_nkstot(1);
+    kv.set_nks(1);
+    kv.kvec_d = {{0.25,0.0,0.0}};
+    kv.kstars = {{{0,{0.25,0.0,0.0}}, {1,{-0.25,0.0,0.0}}}};
+    const int pools = 1;
+    const int pool = 0;
+    const int nspin = 1;
+    kv.para_k.kinfo(kv.nkstot, pools, pool, rank, size, nspin);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    const std::vector<int> permitted = {0,1};
+    sewing.cal_Ms_for_operations(kv, cell, pv, nspin, permitted);
+    const auto displacement = sewing.get_return_lattice(0,1);
+    EXPECT_DOUBLE_EQ(displacement.x, -1.0);
+    EXPECT_EQ(sewing.get_little_groups()[0], (std::vector<int>{0}));
+    const Complex phase(0.0,1.0); // exp(-i*2*pi*k*O), k=.25 and O=-1
+    for (int col = 0; col < 2; ++col)
+    {
+        for (int row = 0; row < 2; ++row)
+        {
+            if (pv.in_this_processor(row,col))
+            {
+                const int index = pv.global2local_row(row) + pv.global2local_col(col) * pv.get_row_size();
+                const Complex expected = row == col ? phase : Complex(0.0);
+                EXPECT_NEAR(std::abs(sewing.get_Ms()[0].at(1)[index] - expected), 0.0, 1e-12);
+            }
+        }
+    }
+    atom.taud[0].x = 0.0; // map still fixes this atom, but return lattice changes
+    sewing.cal_Ms_for_operations(kv, cell, pv, nspin, permitted);
+    EXPECT_DOUBLE_EQ(sewing.get_return_lattice(0,1).x, 0.0);
+    for (int diagonal = 0; diagonal < 2; ++diagonal)
+    {
+        if (pv.in_this_processor(diagonal,diagonal))
+        {
+            const int index = pv.global2local_row(diagonal) + pv.global2local_col(diagonal) * pv.get_row_size();
+            EXPECT_NEAR(std::abs(sewing.get_Ms()[0].at(1)[index] - Complex(1.0)), 0.0, 1e-12);
+        }
+    }
+    symm.nrotk = 1;
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symm, &atom);
+    kv.kstars = {{{0,{0.25,0.0,0.0}}}};
+    const std::vector<int> identity_only = {0};
+    sewing.cal_Ms_for_operations(kv, cell, pv, nspin, identity_only);
+    EXPECT_EQ(sewing.get_Ms()[0].count(1), 0U);
+    EXPECT_THROW(sewing.get_return_lattice(0,1), std::out_of_range);
+}
+
 pseudo::pseudo() {}
 pseudo::~pseudo() {}
 Atom::Atom() {}

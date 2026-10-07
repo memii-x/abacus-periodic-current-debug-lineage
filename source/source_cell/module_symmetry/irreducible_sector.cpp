@@ -109,7 +109,9 @@ namespace ModuleSymmetry
         // Columns [0, nrotk) are the unitary operations; columns [nrotk, nrotk+nrotk_anti) are the
         // spatial parts of the antiunitary elements Theta*g of the Shubnikov group (nspin=4 magnetic),
         // so that Symmetry_rotation can address both with one raw index.
-        this->return_lattice_.resize(st.nat, std::vector<TCdouble>(symm.nrotk + symm.nrotk_anti));
+        // Both atom count and operation count can change between setups.
+        // resize of only the outer vector preserves stale inner row shapes.
+        this->return_lattice_.assign(st.nat, std::vector<TCdouble>(symm.nrotk + symm.nrotk_anti));
         for (int iat1 = 0;iat1 < st.nat;++iat1)
         {
             int it = st.iat2it[iat1];

@@ -336,7 +336,8 @@ public:
         else { return -1; }
     }
 
-    private:
+      private:
+    friend class SymmetrySewingGeometryTestAccess;
 
     /// atom-map for each symmetry operation: isym_rotiat[isym][iat]=rotiat
     std::vector<std::vector<int>> isym_rotiat_;
