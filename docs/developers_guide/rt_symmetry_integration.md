@@ -137,3 +137,37 @@ finalizer or communication semantics were changed.
 
 Persistent checks: `analysis/symmetry-main-integration-20261007/restricted-sewing/`.
 No material rerun, remote job change or main promotion occurs in this stage.
+
+## Unitary MP reduction primitive
+
+`K_Vectors::reduce_by_unitary_operations` is the explicit root-local stage for
+the future RT setup route, before pool distribution or spin expansion. It uses
+only permitted original reciprocal-operation ids; it never appends time reversal.
+It validates physical identity, matrix-subgroup closure/inverses, uniform positive
+weights, finite coordinates and operation membership in the offset MP grid.
+Mesh membership is O(nk * nops), not pairwise full-point lookup. Affine space-group
+translations, atomic-center/field projection and geometry sewing remain the RT
+selection/adapter's responsibility; matrix closure alone does not prove these.
+
+The scratch reduction retains the existing max-norm representative selection and
+rebuilds stars after final representatives. Rejection leaves the original grid
+and output map unchanged. The value map preserves original full-mesh order,
+coordinates/weights, final representative coordinates, representative index,
+original operation id, star size and full-index-to-packed-restoration index.
+This last index is necessary because production `restore_dm` emits representative
+then operation-map order, not the original full MP order. Density and WFC consumers
+must use the explicit mapping, never assume those orders coincide.
+
+Scope is MP nspin=1/2. Listed/line grids, unequal weights and nspin=4 are rejected
+by this primitive. Existing `set`/`reduce_by_symmetry` is untouched and no INPUT
+parameter is enabled. The production setup wrapper, rank-consistent map broadcast,
+weight normalization and restoration consumers are the next integration step.
+
+Fresh full PBE build passes. CTest 3/3 passes (field, distributed restoration,
+klist); the complete klist executable reports 39/39 GTests including five new
+unitary-map tests. New tests verify original full order and original operation
+ids, reconstructed uniform weights, the packed-to-original permutation, no
+implicit TR in identity-only mode, incompatible-offset rejection without partial
+mutation, unequal-weight/spinor rejection and physical identity/closure checks.
+Existing 34 klist tests pass unchanged. Source governance and diff checks pass.
+Evidence: `analysis/symmetry-main-integration-20261007/unitary-kmesh/`.

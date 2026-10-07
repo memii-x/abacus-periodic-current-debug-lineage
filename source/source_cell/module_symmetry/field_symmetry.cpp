@@ -48,6 +48,62 @@ ModuleBase::Matrix3 cartesian_rotation(const ModuleBase::Matrix3& direct_rotatio
     return lattice_vectors.Inverse() * direct_rotation * lattice_vectors;
 }
 
+bool valid_unitary_subgroup(const std::vector<ModuleBase::Matrix3>& operations,
+    const std::vector<int>& permitted_operations, const double tolerance)
+{
+    const std::vector<int> no_members;
+    const bool ids_valid = valid_unitary_star_operations(
+        operations.size(), 1, permitted_operations, no_members);
+    if (!ids_valid || !std::isfinite(tolerance) || tolerance <= 0.0)
+    {
+        return false;
+    }
+    const auto equal = [tolerance](const ModuleBase::Matrix3& left,
+                                   const ModuleBase::Matrix3& right) {
+        const ModuleBase::Matrix3 delta = left - right;
+        const ModuleBase::Vector3<double> row1(delta.e11, delta.e12, delta.e13);
+        const ModuleBase::Vector3<double> row2(delta.e21, delta.e22, delta.e23);
+        const ModuleBase::Vector3<double> row3(delta.e31, delta.e32, delta.e33);
+        const double distance2 = row1.norm2() + row2.norm2() + row3.norm2();
+        return std::isfinite(distance2) && distance2 < tolerance * tolerance;
+    };
+    const ModuleBase::Matrix3 identity;
+    if (!equal(operations[0], identity))
+    {
+        return false;
+    }
+    for (const int left : permitted_operations)
+    {
+        bool inverse_found = false;
+        for (const int right : permitted_operations)
+        {
+            const ModuleBase::Matrix3 product = operations[left] * operations[right];
+            bool product_found = false;
+            for (const int candidate : permitted_operations)
+            {
+                if (equal(product, operations[candidate]))
+                {
+                    product_found = true;
+                    break;
+                }
+            }
+            if (!product_found)
+            {
+                return false;
+            }
+            if (equal(product, identity))
+            {
+                inverse_found = true;
+            }
+        }
+        if (!inverse_found)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool preserves_field(const ModuleBase::Matrix3& rotation,
                      const ModuleBase::Vector3<double>& field_direction,
                      const double tolerance)

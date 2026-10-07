@@ -6,6 +6,140 @@
 #include "source_base/parallel_global.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/symmetry.h"
+#include "source_cell/module_symmetry/field_symmetry.h"
+#include <cmath>
+#include <iterator>
+#include <utility>
+
+bool K_Vectors::reduce_by_unitary_operations(const ModuleSymmetry::Symmetry& symm,
+    const int nspin, const std::vector<int>& permitted_operations,
+    UnitaryStarMap& mapping)
+{
+    // This primitive operates on the complete spin-free mesh only. It does
+    // not read launcher globals or perform rank-local collective operations.
+    if (!this->is_mp || !this->kd_done || (nspin != 1 && nspin != 2)
+        || this->nkstot <= 0 || this->nkstot != this->nkstot_nospin
+        || this->nks != this->nkstot || this->kvec_d.size() < this->nkstot
+        || this->wk.size() < this->nkstot || symm.nrotk <= 0 || symm.nrotk > 48)
+    {
+        return false;
+    }
+    std::size_t mesh_size = 1;
+    for (const int dimension : this->nmp)
+    {
+        if (dimension <= 0 || mesh_size > static_cast<std::size_t>(this->nkstot) / dimension)
+        {
+            return false;
+        }
+        mesh_size *= dimension;
+    }
+    if (mesh_size != static_cast<std::size_t>(this->nkstot))
+    {
+        return false;
+    }
+    const std::vector<ModuleBase::Matrix3> operations(symm.kgmatrix, symm.kgmatrix + symm.nrotk);
+    if (!ModuleSymmetry::FieldSymmetry::valid_unitary_subgroup(
+            operations, permitted_operations, symm.epsilon))
+    {
+        return false;
+    }
+    const double weight = this->wk[0];
+    if (!std::isfinite(weight) || weight <= 0.0)
+    {
+        return false;
+    }
+    // Membership in the uniform MP mesh is tested in grid-index coordinates;
+    // this includes the offset, and avoids an O(nk^2) full-point lookup.
+    const ModuleBase::Vector3<double> origin = this->kvec_d[0];
+    for (int member = 0; member < this->nkstot; ++member)
+    {
+        if (!std::isfinite(this->wk[member])
+            || std::abs(this->wk[member] - weight) > symm.epsilon * weight)
+        {
+            return false;
+        }
+        for (const int operation : permitted_operations)
+        {
+            const ModuleBase::Vector3<double> difference = this->kvec_d[member] * operations[operation] - origin;
+            const double index[3] = {difference.x * this->nmp[0],
+                                     difference.y * this->nmp[1],
+                                     difference.z * this->nmp[2]};
+            for (const double component : index)
+            {
+                if (!std::isfinite(component) || std::abs(component - std::round(component)) >= symm.epsilon)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    // Work on a copy: reduce_ibz folds points and may replace representatives.
+    // All mappings must be built after that final replacement, not during it.
+    K_Vectors trial;
+    trial.nkstot = this->nkstot;
+    trial.nkstot_nospin = this->nkstot_nospin;
+    trial.kvec_d = this->kvec_d;
+    trial.wk = this->wk;
+    // A scratch listed-grid reducer uses equivalence modulo reciprocal
+    // lattice; the validated MP geometry needs no second Bravais analysis.
+    std::vector<ModuleBase::Matrix3> selected;
+    for (const int operation : permitted_operations)
+    {
+        selected.push_back(operations[operation]);
+    }
+    std::vector<ModuleBase::Vector3<double>> representatives;
+    std::vector<double> weights;
+    std::vector<int> indices;
+    std::vector<int> first_members;
+    const ModuleBase::Matrix3 unused_lattice;
+    const int selected_count = selected.size();
+    trial.reduce_ibz(selected.data(), selected_count, unused_lattice, unused_lattice,
+                     selected.data(), symm.epsilon, representatives, weights, indices, first_members);
+    UnitaryStarMap result;
+    result.full_points.assign(this->kvec_d.begin(), this->kvec_d.begin() + this->nkstot);
+    result.full_weights.assign(this->wk.begin(), this->wk.begin() + this->nkstot);
+    result.permitted_operations = permitted_operations;
+    result.representative_points = representatives;
+    result.representative_indices = indices;
+    if (!ModuleSymmetry::FieldSymmetry::build_static_star_map(result.full_points,
+            representatives, operations, permitted_operations, indices, symm.epsilon,
+            result.member_operations, result.star_sizes))
+    {
+        return false;
+    }
+    std::vector<std::map<int, ModuleBase::Vector3<double>>> stars(representatives.size());
+    for (std::size_t member = 0; member < result.full_points.size(); ++member)
+    {
+        const int representative = indices[member];
+        const int operation = result.member_operations[member];
+        if (!stars[representative].emplace(operation, result.full_points[member]).second)
+        {
+            return false;
+        }
+    }
+    std::vector<int> star_offsets(stars.size(), 0);
+    for (std::size_t representative = 1; representative < stars.size(); ++representative)
+    {
+        star_offsets[representative] = star_offsets[representative - 1] + stars[representative - 1].size();
+    }
+    result.restoration_indices.resize(result.full_points.size());
+    for (std::size_t member = 0; member < result.full_points.size(); ++member)
+    {
+        const int representative = indices[member];
+        const auto& star = stars[representative];
+        const auto operation = star.find(result.member_operations[member]);
+        result.restoration_indices[member] = star_offsets[representative] + std::distance(star.begin(), operation);
+    }
+    this->kvec_d = representatives;
+    this->wk = weights;
+    this->ibz_index = indices;
+    this->kstars = stars;
+    this->nkstot = representatives.size();
+    this->nks = this->nkstot;
+    this->kc_done = false;
+    mapping = std::move(result);
+    return true;
+}
 
 void K_Vectors::set(const UnitCell& ucell,
                     const ModuleSymmetry::Symmetry& symm,

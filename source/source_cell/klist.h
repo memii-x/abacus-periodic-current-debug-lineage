@@ -32,6 +32,28 @@ public:
 
     Parallel_Kpoints para_k; ///< parallel for kpoints
 
+    // Spin-free, original full-mesh ordering retained for RT consumers.
+    // Rebuild this value when geometry or the allowed operations change.
+    struct UnitaryStarMap
+    {
+        std::vector<ModuleBase::Vector3<double>> full_points;
+        std::vector<double> full_weights;
+        std::vector<ModuleBase::Vector3<double>> representative_points;
+        std::vector<int> representative_indices;
+        std::vector<int> member_operations;
+        // Original full index -> packed restore_dm star/map output index.
+        std::vector<int> restoration_indices;
+        std::vector<int> star_sizes;
+        std::vector<int> permitted_operations;
+    };
+
+    // Root-local primitive, before pool distribution or spin expansion.
+    // MP meshes only; no implicit TR. Neither the grid nor output is changed
+    // on rejection. The RT setup caller must distribute the resulting map.
+    bool reduce_by_unitary_operations(const ModuleSymmetry::Symmetry& symm,
+        const int nspin, const std::vector<int>& permitted_operations,
+        UnitaryStarMap& mapping);
+
 
     /**
      * @brief Set up the k-points for the system.
