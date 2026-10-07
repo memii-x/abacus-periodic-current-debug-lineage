@@ -14,6 +14,8 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "td_current_io.h"
 #include <stdexcept>
+#include <cmath>
+#include <memory>
 #ifdef __EXX
 #include "source_lcao/module_operator_lcao/op_exx_lcao.h"
 #include "source_lcao/module_ri/exx_lri.h"
@@ -817,12 +819,19 @@ void ModuleIO::write_current(const UnitCell& ucell,
 {
     ModuleBase::TITLE("ModuleIO", "write_current");
     ModuleBase::timer::start("ModuleIO", "write_current");
-    hamilt::HContainer<std::complex<double>>* full_hR;
-    full_hR = new hamilt::HContainer<std::complex<double>>(pv);
-    sum_HR(ucell, *pv, kv, hR, full_hR, exx_nao, exx_info);
-    const std::vector<const hamilt::HContainer<std::complex<double>>*> spin_hr = {full_hR};
-    write_current_comm_with_weights(ucell, GridD, istep, psi, pelec->wg, kv, pv, orb, td_p, *sR, spin_hr);
-    delete full_hR;
+    try
+    {
+        std::unique_ptr<hamilt::HContainer<std::complex<double>>> full_hR(
+            new hamilt::HContainer<std::complex<double>>(pv));
+        sum_HR(ucell, *pv, kv, hR, full_hR.get(), exx_nao, exx_info);
+        const std::vector<const hamilt::HContainer<std::complex<double>>*> spin_hr = {full_hR.get()};
+        write_current_comm_with_weights(ucell, GridD, istep, psi, pelec->wg, kv, pv, orb, td_p, *sR, spin_hr);
+    }
+    catch (...)
+    {
+        ModuleBase::timer::end("ModuleIO", "write_current");
+        throw;
+    }
     ModuleBase::timer::end("ModuleIO", "write_current");
 }
 
@@ -834,60 +843,85 @@ void ModuleIO::write_current_comm_with_weights(const UnitCell& ucell, const Grid
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr)
 {
     ModuleBase::timer::start("ModuleIO", "write_current_comm_with_weights");
-    const double omega = ucell.omega;
-    std::vector<ModuleBase::Vector3<double>> current_k(kv.get_nks());
-    cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k);
+    try
+    {
+        const double omega = ucell.omega;
+        std::vector<ModuleBase::Vector3<double>> current_k(kv.get_nks());
+        cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k);
 
-    int nspin0 = 1;
-    if (PARAM.inp.nspin == 2)
-    {
-        nspin0 = 2;
-    }
-    for (int is = 0; is < nspin0; ++is)
-    {
-        int kpoint_index = 0;
-        for (int ik = 0; ik < kv.get_nks(); ik++)
+        int nspin0 = 1;
+        if (PARAM.inp.nspin == 2)
         {
-            if (is == kv.isk[ik])
+            nspin0 = 2;
+        }
+        const auto& output_dir = PARAM.globalv.global_out_dir;
+        const int writer_rank = GlobalV::MY_RANK;
+        const bool output_each_k = TD_info::out_current_k;
+        write_current_comm_values(output_dir, writer_rank, istep, omega, kv, current_k, nspin0, output_each_k);
+    }
+    catch (...)
+    {
+        ModuleBase::timer::end("ModuleIO", "write_current_comm_with_weights");
+        throw;
+    }
+    ModuleBase::timer::end("ModuleIO", "write_current_comm_with_weights");
+}
+
+void ModuleIO::write_current_comm_values(const std::string& output_dir, const int writer_rank,
+    const int electronic_step, const double volume, const K_Vectors& kv,
+    const std::vector<ModuleBase::Vector3<double>>& current_k,
+    const int spin_channels, const bool output_each_k)
+{
+    int invalid = writer_rank < 0 || electronic_step < 0 || !std::isfinite(volume) || volume <= 0
+        || (spin_channels != 1 && spin_channels != 2)
+        || current_k.size() != static_cast<std::size_t>(kv.get_nks())
+        || kv.isk.size() != current_k.size();
+    for (const int spin : kv.isk) { invalid |= spin < 0 || spin >= spin_channels; }
+    for (const auto& current : current_k)
+    {
+        invalid |= !std::isfinite(current.x) || !std::isfinite(current.y) || !std::isfinite(current.z);
+    }
+    Parallel_Reduce::reduce_all(invalid);
+    if (invalid != 0) { throw std::invalid_argument("Invalid commutator current output metadata/values"); }
+    int failed = 0;
+    if (writer_rank == 0)
+    {
+        try
+        {
+            const auto emit = [&](const std::string& filename, const ModuleBase::Vector3<double>& value)
             {
-                ++kpoint_index;
-                if (GlobalV::MY_RANK == 0 && TD_info::out_current_k)
+                std::ofstream fout;
+                fout.exceptions(std::ios::badbit | std::ios::failbit);
+                fout.open(filename, std::ios::app);
+                fout << std::setprecision(16) << std::scientific;
+                fout << electronic_step + 1 << " " << value.x / volume << " " << value.y / volume
+                     << " " << value.z / volume << std::endl;
+                fout.close();
+            };
+            for (int is = 0; is < spin_channels; ++is)
+            {
+                int kpoint_index = 0;
+                for (int ik = 0; ik < kv.get_nks(); ++ik)
                 {
-                    std::string filename = PARAM.globalv.global_out_dir + "current_s" + std::to_string(is + 1) + "k"
-                                           + std::to_string(kpoint_index) + "_comm.txt";
-                    std::ofstream fout;
-                    fout.open(filename, std::ios::app);
-                    fout << std::setprecision(16);
-                    fout << std::scientific;
-                    fout << istep + 1 << " " << current_k[ik][0] / omega << " " << current_k[ik][1] / omega << " "
-                         << current_k[ik][2] / omega << std::endl;
-                    fout.close();
+                    if (is != kv.isk[ik]) { continue; }
+                    ++kpoint_index;
+                    if (output_each_k)
+                    {
+                        const std::string filename = output_dir + "current_s" + std::to_string(is + 1)
+                            + "k" + std::to_string(kpoint_index) + "_comm.txt";
+                        emit(filename, current_k[ik]);
+                    }
                 }
             }
+            ModuleBase::Vector3<double> current_total;
+            for (const auto& value : current_k) { current_total += value; }
+            const std::string filename = output_dir + "current_tot_comm.txt";
+            emit(filename, current_total);
         }
+        catch (const std::exception&) { failed = 1; }
     }
-
-    ModuleBase::Vector3<double> current_total;
-    for (int dir = 0; dir < 3; dir++)
-    {
-        for (int ik = 0; ik < kv.get_nks(); ik++)
-        {
-            current_total[dir] += current_k[ik][dir];
-        }
-    }
-    if (GlobalV::MY_RANK == 0)
-    {
-        std::string filename = PARAM.globalv.global_out_dir + "current_tot_comm.txt";
-        std::ofstream fout;
-        fout.open(filename, std::ios::app);
-        fout << std::setprecision(16);
-        fout << std::scientific;
-        fout << istep + 1 << " " << current_total[0] / omega << " " << current_total[1] / omega << " " << current_total[2] / omega
-             << std::endl;
-        fout.close();
-    }
-
-    ModuleBase::timer::end("ModuleIO", "write_current_comm_with_weights");
+    Parallel_Reduce::reduce_all(failed);
+    if (failed != 0) { throw std::runtime_error("Cannot write commutator current output files"); }
 }
 template void ModuleIO::write_current_comm_with_weights<double>(const UnitCell&, const Grid_Driver&,
     const int, const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,

@@ -981,3 +981,31 @@ pass. Initial test linkage failure lacked the actual Psi library; linked explici
 Still open: writer files/units/sample numbering integration, real orbital-position
 integrals, runtime eligibility and full solver/material accuracy/net speed.
 No INPUT changes, pre-evolution lock release, scientific run or main merge.
+
+## Commutator-current file interface
+
+Actual production writer delegates its value-output part to an explicit directory/
+writer-rank/step/volume/spin/per-k interface. Filenames, scientific precision16,
+append behavior, step+1 sample index, volume division and spin-local k numbering
+are unchanged. Invalid shapes/spins/nonfinite values/volume reject collectively
+before files; root file-open/write failure is propagated collectively. Partial
+append on a filesystem failure is not transactional and is not rolled back.
+
+Temporary-directory tests use interleaved spin indices and check all four per-k
+files, total sums, two appended samples, total-only suppression and non-writer
+suppression. Zero volume and unavailable output directory reject on all ranks.
+The writer role is injected from BLACS coordinates in tests, not read from
+GlobalV; each rank has a separate mkdtemp directory, so this is a real file-format/
+role test, not a shared-filesystem contention or production-GlobalV-rank test.
+Only the explicitly created fixture files/directories are removed afterward.
+
+The outer writers end timers on exceptions; the legacy full-HR temporary is now
+owned by unique_ptr. These exception-cleanup paths compile but are not exercised
+through full orbital-integral construction by this test. Full PBE build,
+CTest3/3, complete15-test DM suite and all3 filtered current tests np1/2/4 pass;
+final receipts: analysis/symmetry-main-integration-20261007/endpoint-fold-current-comm-matrix-output-final/.
+Final post-test edit only adjusts indentation. No INPUT behavior changes.
+
+Actual orbital-integral construction, runtime eligibility, cache/geometry/
+occupation consistency, full solver/material accuracy and speed remain open.
+The global pre-evolution lock is retained; no science or main merge performed.

@@ -4,6 +4,10 @@
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
+#include <cstdio>
+#include <cstdlib>
+#include <unistd.h>
+#include "source_base/parallel_reduce.h"
 
 TEST(CurrentCommutator, AcceptedPhaseAndDistinctSpinHamiltonians)
 {
@@ -258,4 +262,80 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
         EXPECT_NEAR(current[k].y,0,2e-13);
         EXPECT_NEAR(current[k].z,0,2e-13);
     }
+}
+
+TEST(CurrentCommutator, OutputFilesPreserveSpinOrderUnitsAndSampleIndex)
+{
+    Parallel_Orbitals pv;
+    ASSERT_EQ(pv.init(4,4,1,MPI_COMM_WORLD),0);
+    const int writer_rank = pv.get_coord_row() == 0 && pv.get_coord_col() == 0 ? 0 : 1;
+    char pattern[] = "/tmp/abacus-current-comm-XXXXXX";
+    char* folder = mkdtemp(pattern);
+    int failed = folder == nullptr;
+    Parallel_Reduce::reduce_all(failed);
+    ASSERT_EQ(failed,0);
+    const std::string directory = std::string(folder) + "/";
+    K_Vectors kv;
+    kv.set_nks(4);
+    kv.isk = {0,1,0,1};
+    const std::vector<ModuleBase::Vector3<double>> values = {{1,2,3},{4,-1,2},{-.5,.5,1},{2,0,-2}};
+    const int channels = 2;
+    const bool each = true;
+    const bool total_only = false;
+    const double volume = 5;
+    ModuleIO::write_current_comm_values(directory,writer_rank,2,volume,kv,values,channels,each);
+    ModuleIO::write_current_comm_values(directory,writer_rank,3,volume,kv,values,channels,total_only);
+    const double invalid_volume = 0;
+    EXPECT_THROW(ModuleIO::write_current_comm_values(directory,writer_rank,4,invalid_volume,
+        kv,values,channels,each),std::invalid_argument);
+    const std::string unavailable = directory + "missing/";
+    EXPECT_THROW(ModuleIO::write_current_comm_values(unavailable,writer_rank,4,volume,
+        kv,values,channels,total_only),std::runtime_error);
+    const std::string total_name = directory + "current_tot_comm.txt";
+    std::ifstream total(total_name);
+    EXPECT_EQ(total.good(),writer_rank == 0);
+    if (writer_rank == 0)
+    {
+        for (int frame = 0; frame < 2; ++frame)
+        {
+            int sample = -1;
+            double x = 0;
+            double y = 0;
+            double z = 0;
+            total >> sample >> x >> y >> z;
+            EXPECT_EQ(sample,frame+3);
+            EXPECT_DOUBLE_EQ(x,1.3);
+            EXPECT_DOUBLE_EQ(y,.3);
+            EXPECT_DOUBLE_EQ(z,.8);
+        }
+        int extra = 0;
+        EXPECT_FALSE(static_cast<bool>(total >> extra));
+    }
+    total.close();
+    const char* names[] = {"current_s1k1_comm.txt","current_s2k1_comm.txt",
+                           "current_s1k2_comm.txt","current_s2k2_comm.txt"};
+    for (int k = 0; k < 4; ++k)
+    {
+        const std::string filename = directory + names[k];
+        std::ifstream file(filename);
+        EXPECT_EQ(file.good(),writer_rank == 0);
+        if (writer_rank == 0)
+        {
+            int sample = -1;
+            double x = 0;
+            double y = 0;
+            double z = 0;
+            file >> sample >> x >> y >> z;
+            EXPECT_EQ(sample,3);
+            EXPECT_DOUBLE_EQ(x,values[k].x/volume);
+            EXPECT_DOUBLE_EQ(y,values[k].y/volume);
+            EXPECT_DOUBLE_EQ(z,values[k].z/volume);
+            int extra = 0;
+            EXPECT_FALSE(static_cast<bool>(file >> extra));
+        }
+        file.close();
+        if (writer_rank == 0) { EXPECT_EQ(std::remove(filename.c_str()),0); }
+    }
+    if (writer_rank == 0) { EXPECT_EQ(std::remove(total_name.c_str()),0); }
+    EXPECT_EQ(rmdir(folder),0);
 }
