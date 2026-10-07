@@ -278,4 +278,63 @@ TEST(FieldSymmetryTest, RuntimeCenterMapAndSubgroupAreStillRequired)
         operations,selected,singular,positions,maps,fields,tolerance));
 }
 
+TEST(FieldSymmetryTest, GeometryAllowsSymmetricMotionAndRejectsStaleMaps)
+{
+    const std::vector<ModuleBase::Matrix3> operations = {ModuleBase::Matrix3(),
+        ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,1)};
+    const std::vector<ModuleBase::Vector3<double>> translations = {{0,0,0},{.5,0,0}};
+    const std::vector<int> selected = {0,1};
+    const ModuleBase::Matrix3 lattice;
+    std::vector<ModuleBase::Vector3<double>> positions = {{.1,0,0},{.4,0,0}};
+    std::vector<int> types = {0,0};
+    std::vector<std::vector<int>> maps = {{0,1},{1,0}};
+    const auto valid = [&]() {
+        return ModuleSymmetry::FieldSymmetry::valid_unitary_geometry(
+            operations,translations,selected,lattice,positions,types,maps,1e-12);
+    };
+    EXPECT_TRUE(valid());
+    positions = {{.15,0,0},{.35,0,0}}; // retain the actual affine operation
+    EXPECT_TRUE(valid());
+    positions[0].x += 1; // periodic representation is irrelevant
+    EXPECT_TRUE(valid());
+    positions[1].x += .01; // field along y still passes the field-only gate
+    EXPECT_FALSE(valid());
+    positions[1].x -= .01;
+    types[1] = 1;
+    EXPECT_FALSE(valid());
+    types[1] = 0;
+    maps[1] = {0,0};
+    EXPECT_FALSE(valid());
+    maps[1] = {1,0};
+    maps[0] = {1,0}; // identity must fix coefficient columns
+    EXPECT_FALSE(valid());
+}
+
+TEST(FieldSymmetryTest, GeometryChecksLatticeMetricAndInvalidMetadata)
+{
+    const std::vector<ModuleBase::Matrix3> operations = {ModuleBase::Matrix3(),
+        ModuleBase::Matrix3(0,1,0,1,0,0,0,0,1)};
+    std::vector<ModuleBase::Vector3<double>> translations = {{0,0,0},{0,0,0}};
+    const std::vector<int> selected = {0,1};
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0,0,0}};
+    const std::vector<int> types = {0};
+    const std::vector<std::vector<int>> maps = {{0},{0}};
+    ModuleBase::Matrix3 lattice;
+    const auto valid = [&]() {
+        return ModuleSymmetry::FieldSymmetry::valid_unitary_geometry(
+            operations,translations,selected,lattice,positions,types,maps,1e-12);
+    };
+    EXPECT_TRUE(valid());
+    lattice.e11 = 2; // atom map is unchanged, but axis swap is no longer an isometry
+    EXPECT_FALSE(valid());
+    lattice = ModuleBase::Matrix3(1,.2,0,.2,1,0,0,0,1);
+    EXPECT_TRUE(valid()); // nonorthogonal symmetric lattice
+    translations[1].x = .1;
+    EXPECT_FALSE(valid());
+    translations[1].x = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(valid());
+    translations.pop_back();
+    EXPECT_FALSE(valid());
+}
+
 } // namespace

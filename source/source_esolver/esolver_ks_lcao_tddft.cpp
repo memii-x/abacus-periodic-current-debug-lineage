@@ -1308,6 +1308,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     {
         throw std::logic_error("Restricted RT density owners/gauge were not initialized");
     }
+    // MD-block preparation restores density before the first interval is prepared.
+    // Check the current crystal map before any return-lattice rounding/cache rebuild.
+    this->validate_unitary_field_state(ucell);
     std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
     for (const auto* matrix : this->dmat.dm->get_dmr_vec())
     {
@@ -1354,6 +1357,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     {
         throw std::logic_error("Restricted accepted-state owners were not initialized");
     }
+    this->validate_unitary_field_state(ucell);
     this->rt_sewing_->cal_Ms_for_operations(this->kv, ucell, this->pv, this->inp_->nspin,
                                           this->rt_unitary_map_.permitted_operations);
     Parallel_2D coefficients;
@@ -1423,9 +1427,14 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::validate_unitary_field_state(const UnitCell& ucell) const
 {
     std::vector<ModuleBase::Vector3<double>> positions;
+    std::vector<int> atom_types;
     for (int type = 0; type < ucell.ntype; ++type)
     {
-        for (const auto& position : ucell.atoms[type].taud) { positions.push_back(position); }
+        for (const auto& position : ucell.atoms[type].taud)
+        {
+            positions.push_back(position);
+            atom_types.push_back(type);
+        }
     }
     std::vector<std::vector<int>> atom_maps;
     for (int operation = 0; operation < ucell.symm.nrotk; ++operation)
@@ -1435,14 +1444,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::validate_unitary_field_state(const UnitC
         atom_maps.push_back(map);
     }
     const std::vector<ModuleBase::Matrix3> operations(ucell.symm.gmatrix, ucell.symm.gmatrix + ucell.symm.nrotk);
+    const std::vector<ModuleBase::Vector3<double>> translations(
+        ucell.symm.gtrans, ucell.symm.gtrans + ucell.symm.nrotk);
     const std::vector<ModuleBase::Vector3<double>> fields = {this->td_field_manager_->A_state_ha(),
         this->td_field_manager_->A_prop_ha(), this->td_field_manager_->efield_ha()};
     int invalid = positions.size() != static_cast<std::size_t>(ucell.nat)
+        || !ModuleSymmetry::FieldSymmetry::valid_unitary_geometry(operations, translations,
+            this->rt_unitary_map_.permitted_operations, ucell.latvec, positions,
+            atom_types, atom_maps, this->inp_->symmetry_prec)
         || !ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(operations,
             this->rt_unitary_map_.permitted_operations, ucell.latvec, positions, atom_maps,
             fields, this->inp_->symmetry_prec);
     Parallel_Reduce::reduce_max(invalid);
-    if (invalid) { throw std::invalid_argument("Actual RT A/E is incompatible with the selected static unitary subgroup"); }
+    if (invalid) { throw std::invalid_argument("Actual RT geometry or A/E is incompatible with the selected static unitary subgroup"); }
 }
 
 template <typename TR, typename Device>

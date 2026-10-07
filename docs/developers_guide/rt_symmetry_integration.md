@@ -1036,3 +1036,31 @@ geometry/layout, but rebuilding sewing does not itself rebuild or validate the
 initial k-star selection after motion. That remains a separate next gate, alongside
 optional consumers/EXX, occupation/Berry eligibility and real solver/material
 accuracy/net speed. No INPUT changes, run, lock release or main merge.
+
+## Current geometry eligibility before sewing refresh
+
+The runtime gate now also checks the actual affine atom map using ABACUS row
+vectors: tau*g+translation-tau_mapped must be a lattice integer. It requires
+same-type bijective maps, identity fixing each atom, finite metadata, and a
+Cartesian isometry under the current lattice metric. Type equality uses the
+current UnitCell type identity, so same-type atoms share its radial AO/species
+definition; this does not certify occupations or atom-specific potentials.
+Symmetry-preserving motion and periodic wrapping remain allowed. Broken symmetry
+fails closed: it does not silently change representatives or rebuild allocations.
+
+Besides the interval gate, trial and accepted restoration validate before any
+sewing refresh, including initial MD-block density preparation. This closes a
+gap where return-lattice construction rounded a noninteger displacement in
+Release builds and a geometry cache rebuild could reuse a stale atom map.
+The general full-k Symmetry::set_atom_map behavior is not changed.
+
+Pure tests cover affine translations, symmetric/broken motion, periodic images,
+type changes, invalid/identity permutations, distorted and nonorthogonal lattice
+metrics, and nonfinite/missing translations. Solver hooks require a future
+authorized trajectory; the global pre-evolution lock remains. Occupation,
+optional-consumer, physical/speed and main-integration acceptance are still open.
+
+Verification: full PBE build, CTest3/3, complete15-test DM suite MPI1/2/4,
+and field/geometry17/17 pass. Receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-runtime-fields-geometry-final/.
+No INPUT behavior changes or full-k atom-map modifications.

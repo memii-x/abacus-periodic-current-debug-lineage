@@ -246,6 +246,59 @@ std::vector<int> static_unitary_operation_indices(
     return selected;
 }
 
+bool valid_unitary_geometry(const std::vector<ModuleBase::Matrix3>& operations,
+    const std::vector<ModuleBase::Vector3<double>>& translations,
+    const std::vector<int>& permitted, const ModuleBase::Matrix3& lattice,
+    const std::vector<ModuleBase::Vector3<double>>& positions,
+    const std::vector<int>& types, const std::vector<std::vector<int>>& maps,
+    const double tolerance)
+{
+    if (positions.empty() || types.size() != positions.size()
+        || translations.size() != operations.size() || maps.size() != operations.size()
+        || !std::isfinite(lattice.Det()) || lattice.Det() == 0.0
+        || !valid_unitary_subgroup(operations, permitted, tolerance)) { return false; }
+    const auto finite = [](const ModuleBase::Vector3<double>& value) {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    };
+    const auto integral = [tolerance](const double value) {
+        return std::isfinite(value) && std::abs(value - std::round(value)) <= tolerance;
+    };
+    for (std::size_t atom = 0; atom < positions.size(); ++atom)
+    {
+        if (!finite(positions[atom]) || types[atom] < 0) { return false; }
+    }
+    for (const int operation : permitted)
+    {
+        if (!finite(translations[operation]) || maps[operation].size() != positions.size()) { return false; }
+        const auto rotation = cartesian_rotation(operations[operation], lattice);
+        const ModuleBase::Matrix3 metric_error = rotation * rotation.Transpose() - ModuleBase::Matrix3();
+        if (!finite({metric_error.e11, metric_error.e12, metric_error.e13})
+            || !finite({metric_error.e21, metric_error.e22, metric_error.e23})
+            || !finite({metric_error.e31, metric_error.e32, metric_error.e33})
+            || std::abs(metric_error.e11) > tolerance || std::abs(metric_error.e12) > tolerance
+            || std::abs(metric_error.e13) > tolerance || std::abs(metric_error.e21) > tolerance
+            || std::abs(metric_error.e22) > tolerance || std::abs(metric_error.e23) > tolerance
+            || std::abs(metric_error.e31) > tolerance || std::abs(metric_error.e32) > tolerance
+            || std::abs(metric_error.e33) > tolerance) { return false; }
+        std::set<int> seen;
+        for (std::size_t atom = 0; atom < positions.size(); ++atom)
+        {
+            const int target = maps[operation][atom];
+            if (target < 0 || static_cast<std::size_t>(target) >= positions.size()
+                || !seen.insert(target).second || types[atom] != types[target]) { return false; }
+            // ABACUS uses row vectors: tau' = tau*g + translation, modulo lattice integers.
+            const auto displacement = positions[atom] * operations[operation]
+                + translations[operation] - positions[target];
+            if (!integral(displacement.x) || !integral(displacement.y)
+                || !integral(displacement.z)) { return false; }
+            if (operation == 0 && (target != static_cast<int>(atom)
+                || !integral(translations[operation].x) || !integral(translations[operation].y)
+                || !integral(translations[operation].z))) { return false; }
+        }
+    }
+    return true;
+}
+
 bool valid_static_unitary_fields(const std::vector<ModuleBase::Matrix3>& direct_operations,
     const std::vector<int>& permitted_operations, const ModuleBase::Matrix3& lattice_vectors,
     const std::vector<ModuleBase::Vector3<double>>& positions,

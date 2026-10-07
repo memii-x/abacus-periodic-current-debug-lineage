@@ -50,6 +50,14 @@ std::vector<int> static_unitary_operation_indices(
     double tolerance);
 
 // Actual runtime vectors may be zero, unlike initial direction selection.
+// Validate the current affine crystal map before rounding return lattices.
+bool valid_unitary_geometry(const std::vector<ModuleBase::Matrix3>& direct_operations,
+    const std::vector<ModuleBase::Vector3<double>>& translations,
+    const std::vector<int>& permitted_operations, const ModuleBase::Matrix3& lattice_vectors,
+    const std::vector<ModuleBase::Vector3<double>>& positions,
+    const std::vector<int>& atom_types, const std::vector<std::vector<int>>& atom_maps,
+    double tolerance);
+
 bool valid_static_unitary_fields(const std::vector<ModuleBase::Matrix3>& direct_operations,
     const std::vector<int>& permitted_operations, const ModuleBase::Matrix3& lattice_vectors,
     const std::vector<ModuleBase::Vector3<double>>& atom_positions_direct,
