@@ -43,6 +43,10 @@ void symmetrize_rho(const int nspin,
                     const ModulePW::PW_Basis* pw,
                     ModuleSymmetry::Symmetry& symm);
 
+// Null explicitly disables averaging without modifying the global crystal group.
+void symmetrize_rho_with_view(const int nspin, const Charge& chr,
+    const ModulePW::PW_Basis* pw, ModuleSymmetry::Symmetry* symmetry);
+
 /**
  * @brief Symmetrize one spin channel of the charge density.
  *

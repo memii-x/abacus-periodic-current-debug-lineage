@@ -1133,3 +1133,21 @@ the MD-block helper isolation. Those tests do not exercise before_scf runtime;
 the branch is compile/code-review evidence only, with multi-block integration
 verification still required. Receipts:
 analysis/symmetry-main-integration-20261007/endpoint-fold-md-density-symmetry/.
+
+### Tested density-symmetry view
+
+The base preparation helper now calls module_charge::symmetrize_rho_with_view,
+whose explicit null view leaves density untouched without changing symm_flag
+or the crystal table; a nonnull view delegates to the unchanged original
+reference interface. A production charge-module test uses actual serial PW FFTs
+and a two-operation C2 crystal group for nspin1/2. Null view with even a null
+basis preserves asymmetric rho and kinetic-density data while global symmetry
+is enabled. Nonnull view really changes the asymmetric density and agrees with
+the original reference interface within1e-12. The test is not a fake symm_flag0
+only comparison and checks that group state stays enabled.
+
+Full charge suite5/5, full PBE build, existing CTest3/3 and16-test DM suite
+MPI1/2/4 pass. Receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-md-density-symmetry-tested/.
+This supersedes the prior missing focused-interface test boundary, not the
+still-open full before_scf/multi-block/material runtime acceptance.

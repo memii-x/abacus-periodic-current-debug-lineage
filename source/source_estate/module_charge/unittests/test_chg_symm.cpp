@@ -8,6 +8,7 @@
 #include "source_estate/module_charge/chg_symm.h"
 
 #include <complex>
+#include <cmath>
 #include <vector>
 
 // charge.cpp references Magnetism; provide a lightweight stub.
@@ -154,4 +155,73 @@ TEST_F(ChgSymmTest, CalRhogSymmSocNoop)
             EXPECT_EQ(rho_buf[is][ir], 1.0);
         }
     }
+}
+
+TEST_F(ChgSymmTest, ExplicitSymmetryViewPreservesResponseOrMatchesRealCrystalAverage)
+{
+    const int old_flag = ModuleSymmetry::Symmetry::symm_flag;
+    const bool old_primitive = ModuleSymmetry::Symmetry::pricell_loop;
+    ModuleSymmetry::Symmetry::symm_flag = 1;
+    ModuleSymmetry::Symmetry::pricell_loop = false;
+    ModuleSymmetry::Symmetry symm;
+    symm.nrot = 2;
+    symm.nrotk = 2;
+    symm.nrotk_anti = 0;
+    symm.ncell = 1;
+    symm.ptrans = {{0,0,0}};
+    symm.gmatrix[0] = ModuleBase::Matrix3();
+    symm.gmatrix[1] = ModuleBase::Matrix3(-1,0,0,0,-1,0,0,0,1);
+    for (int operation = 0; operation < 2; ++operation)
+    {
+        symm.kgmatrix[operation] = symm.gmatrix[operation];
+        symm.gtrans[operation] = {0,0,0};
+    }
+    for (const int spins : {1,2})
+    {
+        Charge source;
+        source.set_rhopw(&pw_basis);
+        source.allocate(spins, true, false, 0);
+        std::vector<std::vector<double>> raw(spins);
+        for (int spin = 0; spin < spins; ++spin)
+        {
+            for (int index = 0; index < pw_basis.nrxx; ++index)
+            {
+                source.rho[spin][index] = 1.0 + std::sin(.17 * index + .3 * spin);
+                source.kin_r[spin][index] = 2.0 + std::cos(.11 * index + .2 * spin);
+            }
+            raw[spin].assign(source.rho[spin], source.rho[spin] + pw_basis.nrxx);
+        }
+        const std::vector<double> kinetic(source.kin_r[0], source.kin_r[0] + pw_basis.nrxx);
+        // No FFT/basis access is allowed for an explicitly disabled view, even
+        // when the global crystal symmetry remains enabled.
+        module_charge::symmetrize_rho_with_view(spins, source, nullptr, nullptr);
+        for (int spin = 0; spin < spins; ++spin)
+        {
+            EXPECT_EQ(std::vector<double>(source.rho[spin], source.rho[spin] + pw_basis.nrxx), raw[spin]);
+        }
+        EXPECT_EQ(std::vector<double>(source.kin_r[0], source.kin_r[0] + pw_basis.nrxx), kinetic);
+        module_charge::symmetrize_rho_with_view(spins, source, &pw_basis, &symm);
+        std::vector<std::vector<double>> averaged(spins);
+        double change = 0.0;
+        for (int spin = 0; spin < spins; ++spin)
+        {
+            averaged[spin].assign(source.rho[spin], source.rho[spin] + pw_basis.nrxx);
+            for (int index = 0; index < pw_basis.nrxx; ++index)
+            {
+                change += std::abs(averaged[spin][index] - raw[spin][index]);
+                source.rho[spin][index] = raw[spin][index];
+            }
+        }
+        EXPECT_GT(change, 1e-6); // enabled group is not a no-op fixture
+        module_charge::symmetrize_rho(spins, source, &pw_basis, symm);
+        for (int spin = 0; spin < spins; ++spin)
+        {
+            for (int index = 0; index < pw_basis.nrxx; ++index)
+            { EXPECT_NEAR(source.rho[spin][index], averaged[spin][index], 1e-12); }
+        }
+        EXPECT_EQ(ModuleSymmetry::Symmetry::symm_flag, 1);
+        EXPECT_EQ(symm.nrotk, 2);
+    }
+    ModuleSymmetry::Symmetry::symm_flag = old_flag;
+    ModuleSymmetry::Symmetry::pricell_loop = old_primitive;
 }

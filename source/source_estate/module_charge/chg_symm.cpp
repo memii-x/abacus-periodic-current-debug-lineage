@@ -6,6 +6,12 @@
 namespace module_charge
 {
 
+void symmetrize_rho_with_view(const int nspin, const Charge& chr,
+    const ModulePW::PW_Basis* pw, ModuleSymmetry::Symmetry* symmetry)
+{
+    if (symmetry != nullptr) { symmetrize_rho(nspin, chr, pw, *symmetry); }
+}
+
 // TODO: callers currently pass different grids for LCAO-based paths:
 // esolver_ks_lcao (and TDDFT/SDFT LCAO) pass the smooth pw_rho, while
 // esolver_ks_lcaopw (LIP) and get_pchg_pw pass the dense pw_rhod. The two

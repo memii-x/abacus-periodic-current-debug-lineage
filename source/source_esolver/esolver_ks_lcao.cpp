@@ -245,10 +245,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
 #endif
 
     // 16) the electron charge density should be symmetrized,
-    if (density_symmetry != nullptr)
-    {
-        module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, *density_symmetry);
-    }
+    module_charge::symmetrize_rho_with_view(this->inp_->nspin, this->chr, this->pw_rho, density_symmetry);
 
     // 17) update of RDMFT, added by jghan
     if (this->inp_->rdmft == true)
