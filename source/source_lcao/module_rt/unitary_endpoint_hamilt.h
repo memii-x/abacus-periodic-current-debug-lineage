@@ -5,6 +5,8 @@
 #include "unitary_full_state.h"
 
 class Parallel_Orbitals;
+class UnitCell;
+namespace module_rt { template <typename TR> class RealSpaceHSHistory; }
 
 namespace ModuleRT
 {
@@ -34,5 +36,15 @@ private:
     std::vector<std::vector<std::complex<double>>> s_;
     int active_ = 0;
 };
+
+// Existing chronological real-space folding, at this accepted endpoint A.
+// The cell must be the same geometry/frame used to capture history and sewing.
+// Requires explicit nonzero matching source version; legacy untagged history
+// is ineligible. Captured layout keys must match the current AO distribution.
+template <typename TR>
+std::unique_ptr<UnitaryEndpointHamilt> fold_unitary_endpoint(
+    const UnitaryFullState& state, const K_Vectors& full_grid,
+    const Parallel_Orbitals& layout, const UnitCell& cell,
+    const module_rt::RealSpaceHSHistory<TR>& history);
 }
 #endif

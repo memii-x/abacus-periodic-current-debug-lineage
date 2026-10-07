@@ -27,6 +27,16 @@ class RealSpaceHSHistory
                  const int electronic_step,
                  const ModuleBase::Vector3<double>& lattice_field_ry)
     {
+        const unsigned long long legacy_source = 0;
+        capture(hr, sr, electronic_step, lattice_field_ry, legacy_source);
+    }
+
+    void capture(const std::vector<hamilt::HContainer<TR>*>& hr,
+                 const hamilt::HContainer<TR>& sr,
+                 const int electronic_step,
+                 const ModuleBase::Vector3<double>& lattice_field_ry,
+                 const unsigned long long source_version)
+    {
         if (hr.empty() || electronic_step < 0 || electronic_step < step_)
         {
             throw std::invalid_argument("Invalid chronological real-space H/S snapshot");
@@ -45,17 +55,38 @@ class RealSpaceHSHistory
             {
                 throw std::invalid_argument("Missing spin Hamiltonian in H/S snapshot");
             }
+            if (source_version != 0 && spin_hr->get_paraV() != sr.get_paraV())
+            {
+                throw std::invalid_argument("Tagged H/S snapshot has incompatible spin layout");
+            }
             copies.push_back(copy_values(*spin_hr));
         }
         auto overlap = copy_values(sr);
+        std::vector<int> layout_key;
+        if (source_version != 0)
+        {
+            const auto* pv = sr.get_paraV();
+            if (pv == nullptr) { throw std::invalid_argument("Tagged H/S history requires a distributed layout"); }
+            layout_key = {pv->get_global_row_size(), pv->get_global_col_size(),
+                pv->get_row_size(), pv->get_col_size(), pv->get_block_size(),
+                pv->get_dim0(), pv->get_dim1(), pv->get_coord_row(), pv->get_coord_col()};
+#ifdef __MPI
+            layout_key.insert(layout_key.end(), pv->desc, pv->desc + 9);
+#endif
+        }
         hr_.swap(copies);
         sr_.swap(overlap);
         step_ = electronic_step;
+        source_version_ = source_version;
+        source_layout_key_.swap(layout_key);
         lattice_field_ry_ = lattice_field_ry;
     }
 
     bool ready() const { return sr_ != nullptr; }
     int electronic_step() const { return step_; }
+    unsigned long long source_version() const { return source_version_; }
+    const std::vector<int>& source_layout_key() const { return source_layout_key_; }
+    const Parallel_Orbitals* layout_owner() const { return ready() ? sr_->get_paraV() : nullptr; }
     std::size_t spin_count() const { return hr_.size(); }
 
     // b_i is the change of atom representative tau_new=tau_old+b_i.
@@ -85,6 +116,8 @@ class RealSpaceHSHistory
         result.hr_.swap(copies);
         result.sr_.swap(overlap);
         result.step_ = step_;
+        result.source_version_ = source_version_;
+        result.source_layout_key_ = source_layout_key_;
         result.lattice_field_ry_ = lattice_field_ry_;
         return result;
     }
@@ -291,6 +324,8 @@ class RealSpaceHSHistory
     std::vector<std::unique_ptr<hamilt::HContainer<TR>>> hr_;
     std::unique_ptr<hamilt::HContainer<TR>> sr_;
     int step_ = -1;
+    unsigned long long source_version_ = 0;
+    std::vector<int> source_layout_key_;
     ModuleBase::Vector3<double> lattice_field_ry_;
 };
 } // namespace module_rt

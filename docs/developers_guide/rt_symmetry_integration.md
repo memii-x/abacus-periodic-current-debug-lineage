@@ -588,3 +588,44 @@ full-state header provides the owned identity value's complete definition.
 No INPUT behavior change requires generated parameter documentation.
 Real ESolver/total-force/current/Berry integration and actual H/S provenance
 remain separate open gates; no main merge or material acceptance is implied.
+
+## Full-grid H/S from chronological real-space data
+
+`fold_unitary_endpoint` now constructs the owning endpoint provider from the
+existing `RealSpaceHSHistory<double/complex>` and its existing folding kernel.
+It folds every original full-k/spin point directly; it neither queries a
+representative Hamiltonian with full indices nor infers H/S covariance. Phase
+coverage comes from the owned H(R)/S(R) topology and is generated from the
+accepted snapshot A and supplied cell. The phase factor is applied once.
+
+A new explicit history capture overload records source version and the exact
+AO-layout key. The legacy overload retains source0 and previous behavior.
+This new factory requires a nonzero source version, matching electronic step,
+spin count, layout owner/captured descriptor and accepted-state descriptor.
+Replacing a history at the same electronic step cannot satisfy an older
+snapshot's version. Image transport preserves the tag/layout metadata; no
+moving-ion acceptance follows. Tagged capture requires all spin H(R) layouts
+to match S(R). Captured keys are values, not aliases of mutable ParaV descriptors.
+
+Finite lattice-phase components must agree across ranks before folding.
+Rank-local folding errors are collected before entering the provider's
+collective constructor. Buffers are freshly zeroed by the existing fold on
+every call; these physical H/S values are not cached or accumulated.
+The caller must still supply the same geometry/frame as the captured history
+and sewing, and must capture HR from the correct accepted density/field layer.
+Source version is a provenance contract, not proof of matrix origin.
+
+New tests use actual HContainer capture/folding with R=0,+/-x, an independent
+cos(2pi*kR+A.R) oracle, original full order, separate spin values and real/complex
+storage. They cover owned endpoint isolation, same-step changed source version,
+legacy untagged rejection, captured descriptor isolation/rebind, and one-rank
+non-finite or inconsistent finite lattice phases. They are synthetic algebra
+tests, not a symmetry-reduced physical evolution.
+Full PBE build, CTest3/3 including the existing history suite, and complete
+DMR/EDMK/endpoint14tests np1/2/4 pass; final receipts are in
+analysis/symmetry-main-integration-20261007/endpoint-fold-collective/.
+An intermediate verification script selected only two CTest targets because
+of an argument-index error; endpoint-fold-final/ does not support a three-target
+claim. The corrected full selection is retained in the final receipts.
+No INPUT behavior or actual ESolver/observable consumer hook is enabled yet;
+those hooks, zero-local-AO runtime and material/net-speed gates remain open.
