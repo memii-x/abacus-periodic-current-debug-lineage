@@ -39,6 +39,29 @@ set_tests_properties(MODULE_IO_berryphase_lcao_determinant_test_parallel
 
 if(ENABLE_LCAO AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND UNIX AND NOT APPLE)
 AddTest(
+  TARGET MODULE_IO_td_current_io_comm_test
+  LIBS parameter base device symmetry container MPI::MPI_CXX
+  SOURCES test_td_current_io_comm.cpp
+    test_berryphase_lcao_determinant.cpp
+    ../module_unk/berryphase_lcao_determinant.cpp ../module_unk/berryphase_lcao_moments.cpp
+    ../module_current/td_current_io_comm.cpp
+    ../../source_lcao/module_rt/td_folding.cpp
+    ../../source_hamilt/module_hcontainer/base_matrix.cpp
+    ../../source_hamilt/module_hcontainer/hcontainer.cpp
+    ../../source_hamilt/module_hcontainer/atom_pair.cpp
+    ../../source_hamilt/module_hcontainer/func_folding.cpp
+    ../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../source_cell/test/support/mock_unitcell.cpp
+    ../../source_cell/atom_spec.cpp ../../source_cell/atom_pseudo.cpp
+    ../../source_cell/pseudo.cpp ../../source_cell/magnetism.cpp
+    ../../source_cell/klist.cpp ../../source_cell/klist_io.cpp
+    ../../source_cell/parallel_kpoints.cpp ../../source_cell/reciprocal_grid.cpp
+)
+# Reuse the existing MPI test entrypoint; retain actual current/folding kernels
+# and discard unused orbital-integral setup/writer/solver functions.
+target_compile_options(MODULE_IO_td_current_io_comm_test PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(MODULE_IO_td_current_io_comm_test PRIVATE -Wl,--gc-sections)
+AddTest(
   TARGET MODULE_IO_unk_overlap_lcao_test
   LIBS parameter psi base device symmetry numerical_atomic_orbitals container orb planewave MPI::MPI_CXX
   SOURCES test_unk_overlap_lcao.cpp

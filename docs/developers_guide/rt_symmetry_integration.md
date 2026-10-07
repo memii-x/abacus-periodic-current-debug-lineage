@@ -921,3 +921,33 @@ production release: the global pre-evolution lock is retained. Next gates includ
 actual commutator spin/phase/weight numerical regression, runtime eligibility,
 cache/geometry/occupation consistency and separately authorized material tests.
 No scientific run, remote job action, main merge or speed claim is made.
+
+## Direct commutator velocity-matrix oracle
+
+The actual velocity-basis kernel now takes explicit hybrid mode, endpoint A and
+phase map; compatibility wrappers provide the original TD values. Its matrix
+dimension comes from the distributed layout instead of global PARAM. The actual
+ScaLAPACK inversion/GEMMs and folding routines are retained, not mocked. Invalid
+spin metadata rejects collectively before those operations.
+
+A four-orbital diagonal H(R)/S(R) fixture includes R=0,+/-x, distinct spin
+Hamiltonians, two opposite k points and nonzero A. With zero position matrices,
+the independently calculated oracle is v_x=dH/dk_x-H/S*dS/dk_x; other components
+vanish. Every local element agrees within2e-13 at MPI1/2/4. A one-rank invalid
+spin rejects on all ranks. This tests actual spin selection, phase and the
+nonorthogonal derivative term; diagonal matrices do NOT test noncommuting r/H/S,
+band contraction, explicit occupation weighting or writer output.
+
+The test links the production current and folding sources, using section GC only
+for unused orbital-integral builders/writers. UnitCell initialization uses the
+existing mock; its geometric lattice values are real fixture inputs. The existing
+MPI test entrypoint is reused; no new direct MPI calls are introduced. Additional
+Berry tests linked by that entrypoint are not counted in the filtered receipt.
+
+Fresh full PBE build, CTest3/3, complete15-test DM suite and the new filtered
+current oracle at MPI1/2/4 pass. Final receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-current-comm-matrix-complete/.
+Earlier missing-target and missing-link-dependency attempts are preserved; neither
+was a numerical oracle failure. Global pre-evolution lock remains. Next numerical
+gate: noncommuting matrices, occupation-weighted band contraction/writer, then
+runtime eligibility and authorized material accuracy/net-speed validation.

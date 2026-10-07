@@ -277,10 +277,38 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
     std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k)
 {
-    ModuleBase::TITLE("ModuleIO", "cal_velocity_basis_k");
-    ModuleBase::timer::start("ModuleIO", "cal_velocity_basis_k");
+    const bool hybrid = elecstate::H_TDDFT_pw::stype == 2;
+    const auto& a_ha = TD_info::A_prop_ha;
+    const auto& phase = td_p->get_phase_hybrid();
+    cal_velocity_basis_k_with_phase(ucell, pv, kv, rR, sR, spin_hr, hybrid, a_ha, phase, velocity_basis_k);
+}
+
+template <typename TR>
+void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Parallel_Orbitals* pv,
+    const K_Vectors& kv, const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,
+    const hamilt::HContainer<TR>& sR,
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
+    const bool hybrid, const ModuleBase::Vector3<double>& a_ha,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
+    std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k)
+{
+    ModuleBase::TITLE("ModuleIO", "cal_velocity_basis_k_with_phase");
+    ModuleBase::timer::start("ModuleIO", "cal_velocity_basis_k_with_phase");
+    int invalid = spin_hr.empty() || spin_hr.size() > 2
+        || velocity_basis_k.size() != static_cast<std::size_t>(kv.get_nks());
+    for (const auto* matrix : spin_hr) { invalid |= matrix == nullptr; }
+    if (spin_hr.size() == 2)
+    {
+        invalid |= kv.isk.size() != static_cast<std::size_t>(kv.get_nks());
+        for (const int spin : kv.isk) { invalid |= spin < 0 || spin >= 2; }
+    }
+    Parallel_Reduce::reduce_all(invalid);
+    if (invalid != 0)
+    {
+        throw std::invalid_argument("Velocity basis requires matching spin Hamiltonians and grid");
+    }
 #ifdef __MPI
-    const int nlocal = PARAM.globalv.nlocal;
+    const int nlocal = pv->get_global_row_size();
     const char N_char = 'N';
     const std::complex<double> one_imag = ModuleBase::IMAG_UNIT;
     const std::complex<double> neg_one_imag = ModuleBase::NEG_IMAG_UNIT;
@@ -307,9 +335,9 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
         // 1.1 set H(k)
         ModuleBase::GlobalFunc::ZEROS(hk, pv->nloc);
         const int nrow = pv->get_row_size();
-        if (elecstate::H_TDDFT_pw::stype == 2)
+        if (hybrid)
         {
-            module_rt::folding_HR_td(hR, hk, kv.kvec_d[ik], TD_info::A_prop_ha, td_p->get_phase_hybrid(), nrow, 1);
+            module_rt::folding_HR_td(hR, hk, kv.kvec_d[ik], a_ha, phase, nrow, 1);
         }
         else
         {
@@ -317,9 +345,9 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
         }
         // 1.2 set S(k)
         ModuleBase::GlobalFunc::ZEROS(sk, pv->nloc);
-        if (elecstate::H_TDDFT_pw::stype == 2)
+        if (hybrid)
         {
-            module_rt::folding_HR_td(sR, sk, kv.kvec_d[ik], TD_info::A_prop_ha, td_p->get_phase_hybrid(), nrow, 1);
+            module_rt::folding_HR_td(sR, sk, kv.kvec_d[ik], a_ha, phase, nrow, 1);
         }
         else
         {
@@ -359,14 +387,14 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
             // 3. set partial_H(k), partial_S(k) and r(k)
             // 3.1 set partial_H(k)
             ModuleBase::GlobalFunc::ZEROS(partial_hk, pv->nloc);
-            if (elecstate::H_TDDFT_pw::stype == 2)
+            if (hybrid)
             {
                 module_rt::folding_partial_HR_td(ucell,
                                                  hR,
                                                  partial_hk,
                                                  kv.kvec_d[ik],
-                                                 TD_info::A_prop_ha,
-                                                 td_p->get_phase_hybrid(),
+                                                 a_ha,
+                                                 phase,
                                                  i_alpha,
                                                  nrow,
                                                  1);
@@ -377,14 +405,14 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
             }
             // 3.2 set partial S(k)
             ModuleBase::GlobalFunc::ZEROS(partial_sk, pv->nloc);
-            if (elecstate::H_TDDFT_pw::stype == 2)
+            if (hybrid)
             {
                 module_rt::folding_partial_HR_td(ucell,
                                                  sR,
                                                  partial_sk,
                                                  kv.kvec_d[ik],
-                                                 TD_info::A_prop_ha,
-                                                 td_p->get_phase_hybrid(),
+                                                 a_ha,
+                                                 phase,
                                                  i_alpha,
                                                  nrow,
                                                  1);
@@ -396,9 +424,9 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
             // 3.3 set r(k)
             ModuleBase::GlobalFunc::ZEROS(rk, pv->nloc);
             // folding_rR(rR[i_alpha], partial_sk, rk, pv, kv.kvec_d[ik], nrow, 1);
-            if (elecstate::H_TDDFT_pw::stype == 2)
+            if (hybrid)
             {
-                module_rt::folding_HR_td(*rR[i_alpha], rk, kv.kvec_d[ik], TD_info::A_prop_ha, td_p->get_phase_hybrid(), nrow, 1);
+                module_rt::folding_HR_td(*rR[i_alpha], rk, kv.kvec_d[ik], a_ha, phase, nrow, 1);
             }
             else
             {
@@ -533,7 +561,7 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
     delete[] r_is_h;
     delete[] h_is_ps;
 #endif //__MPI
-    ModuleBase::timer::end("ModuleIO", "cal_velocity_basis_k");
+    ModuleBase::timer::end("ModuleIO", "cal_velocity_basis_k_with_phase");
 }
 
 void ModuleIO::cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
