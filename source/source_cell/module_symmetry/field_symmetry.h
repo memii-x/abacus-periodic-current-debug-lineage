@@ -34,6 +34,19 @@ bool has_time_independent_center_sewing(
     const ModuleBase::Vector3<double>& field_direction,
     double tolerance);
 
+// Rebuild after the final representatives are fixed. Operation ids refer to
+// the original crystal table, not a compacted subgroup table. Outputs are
+// replaced only on success; identity must be operation 0.
+bool build_static_star_map(
+    const std::vector<ModuleBase::Vector3<double>>& full_points,
+    const std::vector<ModuleBase::Vector3<double>>& representatives,
+    const std::vector<ModuleBase::Matrix3>& reciprocal_operations,
+    const std::vector<int>& allowed_operations,
+    const std::vector<int>& representative_indices,
+    double tolerance,
+    std::vector<int>& member_operations,
+    std::vector<int>& star_sizes);
+
 } // namespace FieldSymmetry
 } // namespace ModuleSymmetry
 

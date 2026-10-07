@@ -18,10 +18,11 @@ void ModuleIO::write_eig_iter(const ModuleBase::matrix &ekb,
         const int nbands,
         const int nspin)
 {
+    std::ostream& eig_log = GlobalV::ofs_running;
     ModuleBase::TITLE("ModuleIO","write_eig_iter");
     ModuleBase::timer::start("ModuleIO", "write_eig_iter");
 
-    GlobalV::ofs_running << "\n PRINT #EIGENVALUES# AND #OCCUPATIONS#" << std::endl;
+    eig_log << "\n PRINT #EIGENVALUES# AND #OCCUPATIONS#" << '\n';
 
     // Taoni fix bndpar on 2026-08-21
     const Parallel::ParaBandOutput band_output(ekb.nc, nbands, Parallel::make_band_world());
@@ -47,27 +48,27 @@ void ModuleIO::write_eig_iter(const ModuleBase::matrix &ekb,
 
             if (GlobalV::MY_POOL == ip && ip_flag)
             {
-                GlobalV::ofs_running << std::setprecision(8);
+                eig_log << std::setprecision(8);
 //              ofs_eig << std::setiosflags(std::ios::showpoint);
 
                 const int start_ik = nks_np * is;
                 const int end_ik = nks_np * (is + 1);
                 for (int ik = start_ik; ik < end_ik; ++ik)
                 {
-                    GlobalV::ofs_running << " spin=" << is+1 << " k-point="
-                            << kv.ik2iktot[ik] + 1 - is * nkstot_np << std::endl;
+                    eig_log << " spin=" << is+1 << " k-point="
+                            << kv.ik2iktot[ik] + 1 - is * nkstot_np << '\n';
 
-                    GlobalV::ofs_running << std::setw(8) << "Index"
+                    eig_log << std::setw(8) << "Index"
                     << std::setw(18) << "Eigenvalues(eV)"
-                    << std::setw(18) << "Occupations" << std::endl;
+                    << std::setw(18) << "Occupations" << '\n';
 
                     for (int ib = 0; ib < global_ekb.nc; ib++)
                     {
-                        GlobalV::ofs_running << std::setw(8) << ib + 1 
+                        eig_log << std::setw(8) << ib + 1
                                 << std::setw(18) << global_ekb(ik, ib) * ModuleBase::Ry_to_eV
-                                << std::setw(18) << global_wg(ik, ib) << std::endl;
+                                << std::setw(18) << global_wg(ik, ib) << '\n';
                     }
-                    GlobalV::ofs_running << std::endl;
+                    eig_log << '\n';
                 }
             }
 
@@ -105,20 +106,20 @@ void ModuleIO::write_eig_iter(const ModuleBase::matrix &ekb,
                     // print EIGENVALUES and OCCUPATIONS of received k-points
                     for (int ik = 0; ik < recv_nks_np; ++ik)
                     {
-                        GlobalV::ofs_running << " spin=" << is+1 << " k-point="
-                                << recv_ik2iktot[ik] + 1 - is * nkstot_np  << std::endl;
+                        eig_log << " spin=" << is+1 << " k-point="
+                                << recv_ik2iktot[ik] + 1 - is * nkstot_np  << '\n';
 
-                        GlobalV::ofs_running << std::setw(8) << "Index"
+                        eig_log << std::setw(8) << "Index"
                         << std::setw(18) << "Eigenvalues(eV)"
-                        << std::setw(18) << "Occupations" << std::endl;
+                        << std::setw(18) << "Occupations" << '\n';
 
                         for (int ib = 0; ib < recv_nbands; ib++)
                         {
-                            GlobalV::ofs_running << std::setw(8) << ib + 1 
+                            eig_log << std::setw(8) << ib + 1
                                     << std::setw(18) << recv_ekb(ik, ib) * ModuleBase::Ry_to_eV
-                                    << std::setw(18) << recv_wg(ik, ib) << std::endl;
+                                    << std::setw(18) << recv_wg(ik, ib) << '\n';
                         }
-                        GlobalV::ofs_running << std::endl;
+                        eig_log << '\n';
                     }
                             
                     delete[] recv_ik2iktot;
@@ -161,6 +162,8 @@ void ModuleIO::write_eig_iter(const ModuleBase::matrix &ekb,
     }
 
     
+    // Preserve live-log visibility at function completion, without per-band flushes.
+    eig_log.flush();
     ModuleBase::timer::end("ModuleIO", "write_eig_iter");
 }
 
@@ -177,11 +180,11 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
 
 /*
     GlobalV::ofs_running << "\n";
-    GlobalV::ofs_running << " >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
-    GlobalV::ofs_running << " |                                                                    |" << std::endl;
-    GlobalV::ofs_running << " |            #Print out the eigenvalues and occupations#             |" << std::endl;
-    GlobalV::ofs_running << " |                                                                    |" << std::endl;
-    GlobalV::ofs_running << " <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<" << std::endl;
+    GlobalV::ofs_running << " >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>" << '\n';
+    GlobalV::ofs_running << " |                                                                    |" << '\n';
+    GlobalV::ofs_running << " |            #Print out the eigenvalues and occupations#             |" << '\n';
+    GlobalV::ofs_running << " |                                                                    |" << '\n';
+    GlobalV::ofs_running << " <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<" << '\n';
     GlobalV::ofs_running << "\n";
 */
 
@@ -201,7 +204,7 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
             if (std::abs(ekb(ik, ib)) > 1.0e10)
             {
                 GlobalV::ofs_warning << " ik=" << ik + 1 << " ib=" << ib + 1
-                    << " " << ekb(ik, ib) << " Ry" << std::endl;
+                    << " " << ekb(ik, ib) << " Ry" << '\n';
                 wrong = true;
             }
         }
@@ -223,7 +226,7 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
     // file name to store eigenvalues
     std::string filename = out_dir + "eig_occ.txt";
 
-    GlobalV::ofs_running << " Write eigenvalues and occupations to file: " << filename << std::endl;
+    GlobalV::ofs_running << " Write eigenvalues and occupations to file: " << filename << '\n';
 
     if (GlobalV::MY_RANK == 0)
     {
@@ -241,9 +244,9 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
             ofs_eig0.open(filename.c_str());
         }
        
-        ofs_eig0 << istep+1 << "     # ionic step" << std::endl;
-        ofs_eig0 << " Electronic state energy (eV) and occupations" << std::endl;
-        ofs_eig0 << " Spin number " << nspin << std::endl;
+        ofs_eig0 << istep+1 << "     # ionic step" << '\n';
+        ofs_eig0 << " Electronic state energy (eV) and occupations" << '\n';
+        ofs_eig0 << " Spin number " << nspin << '\n';
         ofs_eig0.close();
     }
 
@@ -275,7 +278,7 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
                     ofs_eig << " spin=" << is+1 << " k-point="
                             << kv.ik2iktot[ik] + 1 - is * nkstot_np << "/" << nkstot_np
                             << " Cartesian=" << kv.kvec_c[ik].x << " " << kv.kvec_c[ik].y
-                            << " " << kv.kvec_c[ik].z << " (" << ngk_tot[ik] << " plane wave)" << std::endl;
+                            << " " << kv.kvec_c[ik].z << " (" << ngk_tot[ik] << " plane wave)" << '\n';
 
                     ofs_eig << std::setprecision(16);
                     ofs_eig << std::setiosflags(std::ios::showpoint);
@@ -287,9 +290,9 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
                             occupation = 0.0;
                         }
                         ofs_eig << " " << ib + 1 << " " << global_ekb(ik, ib) * ModuleBase::Ry_to_eV
-                                << " " << occupation << std::endl;
+                                << " " << occupation << '\n';
                     }
-                    ofs_eig << std::endl;
+                    ofs_eig << '\n';
                 }
 
                 ofs_eig.close();

@@ -27,7 +27,9 @@ end-to-end timing evidence. Historical speedups are context, not new-version cer
 4. Guarded canonical-monomial/sparse restoration optimizations.
 5. Supported-path and default-off validation before selective main promotion.
 
-Current step: only step 1 code is added; no solver or INPUT caller is connected.
+Current integration: step 1 and the standalone final-star mapping kernel are
+added; subgroup solver/INPUT callers are not connected. Independent eigenvalue
+output buffering is connected to the existing production output functions.
 The historical selector assumes unitary input operations and identity at index 0.
 Before caller integration, verify current operation ordering and operation-table
 conventions; index 0 cannot be assumed identity without this caller contract.
@@ -47,3 +49,57 @@ this result establishes only the isolated kernel test, not solver integration.
 Evidence outside the source tree: `analysis/symmetry-main-integration-20261007/field-test.xml`.
 Header governance: Matrix3/Vector3 use forward declarations; `<vector>` is
 required for the explicit std::vector API and is the remaining expected warning.
+
+## Stable IO migration
+
+Replace per-line `std::endl` with newline characters in `write_eig_iter` and
+`write_eig_file`. Flush the live running-log stream once at function completion;
+file close still flushes file output. Retain existing band-world gathering,
+MPI communication, pool order, numbers, formatting, truncation and append rules.
+This is an IO gain, not a k-point reduction speedup. No INPUT changes are made;
+therefore generated parameter documentation does not need regeneration.
+
+Tests add complete file/log golden bytes and a stream sync counter. Shared
+fixture setup avoids repeated global configuration. Production log access is
+localized through one ostream reference; remaining existing globals represent
+unchanged launcher/pool infrastructure, not new cross-layer control. Governance
+global-reference budget is non-increasing.
+
+## Restoration-interface boundary
+
+The new baseline separates LibRI-free `Symmetry_rotation_k` from real-space RI
+restoration. Its `cal_Ms`/`restore_dm` also construct/average little-group rotations
+of the full crystal group. Those static averages cannot be reused blindly for
+the field-preserving RT subgroup: they can project out field-induced response.
+The RT adapter must pass the permitted operations explicitly and preserve
+representative/star weights, without reverting the official class separation.
+
+The migrated `build_static_star_map` kernel retains original operation ids,
+rebuilds after final representative selection, prioritizes identity, counts every
+full-mesh member, rejects invalid/unmatched/empty stars without partial output
+writeback, and checks operation 0 is identity. It is preparation for, not proof
+of, the future solver/restoration caller. No full-crystal little-group average,
+antiunitary operation or forensic WFC consumer is enabled by this kernel.
+
+## Fresh migration checks (2026-10-07)
+
+Separate Release PBE build `/tmp/develop-symmetry-basic-20261007`, GNU11.4,
+MPI/OpenMP enabled, ELPA/LibRI/LibXC disabled. Full `abacus_basic_para` and both
+focused CMake targets build successfully; final incremental rebuild includes
+the final-star kernel and consolidated test fixture. CTest 2/2 passes: field
+selection/star mapping has 9 GTests; eigenvalue output has 3 GTests. The log
+golden/one-flush test also passes at 2 and 4 MPI ranks (KPAR=1, OMP/BLAS=1).
+The file golden and truncate/append fixture are single-rank file tests; do not
+claim they test concurrent filesystem readers, every KPAR/bndpar/alllog layout,
+or HSE. No timing speedup or material-response acceptance is asserted.
+
+Source checks: diff check passes; remaining governance warnings are documented
+header/global dependencies with a non-increasing reference budget. No new
+direct MPI routine, global INPUT control or output parameter is added.
+Verification commands, exit codes and persistent logs:
+`analysis/symmetry-main-integration-20261007/verification.json`.
+
+Main is not changed by this migration. The active DZP trajectory still uses
+its frozen main binary. Next step is the explicit permitted-operation adapter
+and sHG DMK/DMR restoration; do not enable a reduced solver before that path,
+its occupation/star weights and consumer guards are complete and validated.

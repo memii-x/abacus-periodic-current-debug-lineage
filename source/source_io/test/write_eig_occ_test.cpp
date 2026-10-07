@@ -3,6 +3,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <streambuf>
+#include <sstream>
 #ifdef __MPI
 #include "source_base/parallel_global.h"
 #include "source_cell/parallel_kpoints.h"
@@ -28,6 +29,32 @@ class IstateInfoTest : public ::testing::Test
     K_Vectors* kv = nullptr;
     ModuleBase::matrix ekb;
     ModuleBase::matrix wg;
+    void initialize_pools()
+    {
+        GlobalV::KPAR = 1;
+        const int bndpar = 1;
+        Parallel_Global::init_pools(GlobalV::NPROC,
+                                GlobalV::MY_RANK,
+                                bndpar,
+                                GlobalV::KPAR,
+                                GlobalV::NPROC_IN_BNDGROUP,
+                                GlobalV::RANK_IN_BPGROUP,
+                                GlobalV::MY_BNDGROUP,
+                                GlobalV::NPROC_IN_POOL,
+                                GlobalV::RANK_IN_POOL,
+                                GlobalV::MY_POOL);
+
+    }
+    int initialize_kpoints(const int count, const int nspin)
+    {
+        initialize_pools();
+        kv->set_nkstot(count);
+        int nkstot = kv->get_nkstot();
+        kv->para_k.kinfo(nkstot, GlobalV::KPAR, GlobalV::MY_POOL, GlobalV::RANK_IN_POOL,
+                        GlobalV::NPROC_IN_POOL, nspin);
+        kv->set_nks(kv->para_k.nks_pool[GlobalV::MY_POOL]);
+        return nkstot;
+    }
     void SetUp()
     {
         kv = new K_Vectors;
@@ -41,31 +68,11 @@ class IstateInfoTest : public ::testing::Test
 TEST_F(IstateInfoTest, OutIstateInfoS1)
 {
     // Global variables
-    GlobalV::KPAR = 1;
     const int nbands = 4;
     const int nspin = 1;
     const std::string out_dir = "./";
-    // Mirrors the Input_para default (bndpar = 1) so the test does not depend on it.
-    const int bndpar = 1;
-
-    // MPI setting
-    Parallel_Global::init_pools(GlobalV::NPROC,
-                                GlobalV::MY_RANK,
-                                bndpar,
-                                GlobalV::KPAR,
-                                GlobalV::NPROC_IN_BNDGROUP,
-                                GlobalV::RANK_IN_BPGROUP,
-                                GlobalV::MY_BNDGROUP,
-                                GlobalV::NPROC_IN_POOL,
-                                GlobalV::RANK_IN_POOL,
-                                GlobalV::MY_POOL);
-
     const int nkstot_init = 10;
-    kv->set_nkstot(nkstot_init);
-    int nkstot = kv->get_nkstot();
-    kv->para_k.kinfo(nkstot, GlobalV::KPAR, GlobalV::MY_POOL, GlobalV::RANK_IN_POOL,
-    GlobalV::NPROC_IN_POOL, nspin);
-    kv->set_nks(kv->para_k.nks_pool[GlobalV::MY_POOL]);
+    int nkstot = initialize_kpoints(nkstot_init, nspin);
 
     // The number of plane waves for each k point
     kv->ngk.resize(nkstot);
@@ -117,6 +124,82 @@ TEST_F(IstateInfoTest, OutIstateInfoS1)
     ifs.close();
 
     remove("eig_occ.txt");
+}
+
+TEST_F(IstateInfoTest, WriteEigFileMatchesCompleteGoldenBytes)
+{
+    const int nbands = 2;
+    const int nspin = 1;
+    const std::string out_dir = "./";
+    initialize_kpoints(1, nspin);
+    const int local_nks = kv->get_nks();
+    kv->ngk = {7};
+    kv->ik2iktot = {0};
+    kv->kvec_c.resize(1);
+    kv->kvec_c[0].set(0.0, 0.0, 0.0);
+    ekb.create(local_nks, nbands);
+    wg.create(local_nks, nbands);
+    ekb.fill_out(0.0);
+    wg.fill_out(0.0);
+    wg(0, 1) = 0.5;
+    ModuleIO::write_eig_file(ekb, wg, *kv, nbands, nspin, out_dir, 0);
+    std::ifstream ifs("eig_occ.txt", std::ios::binary);
+    const std::string actual((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    const std::string expected =
+        "1     # ionic step\n"
+        " Electronic state energy (eV) and occupations\n"
+        " Spin number 1\n"
+        " spin=1 k-point=1/1 Cartesian=0.0000000 0.0000000 0.0000000 (7 plane wave)\n"
+        " 1 0.000000000000000 0.000000000000000\n"
+        " 2 0.000000000000000 0.5000000000000000\n\n";
+    EXPECT_EQ(actual, expected);
+    ifs.close();
+    if (GlobalV::MY_RANK == 0)
+    {
+        remove("eig_occ.txt");
+    }
+}
+
+class EigFlushCounter : public std::stringbuf
+{
+  public:
+    int flushes = 0;
+    int sync() override
+    {
+        ++flushes;
+        return std::stringbuf::sync();
+    }
+};
+
+TEST_F(IstateInfoTest, WriteEigIterFlushesOnceAndKeepsGoldenBytes)
+{
+    const int nbands = 2;
+    const int nspin = 1;
+    initialize_kpoints(1, nspin);
+    const int local_nks = kv->get_nks();
+    kv->ik2iktot = {0};
+    ekb.create(local_nks, nbands);
+    wg.create(local_nks, nbands);
+    ekb.fill_out(0.0);
+    wg.fill_out(0.0);
+    wg(0, 1) = 0.5;
+    EigFlushCounter counter;
+    std::ostream& stream = GlobalV::ofs_running;
+    std::streambuf* previous = stream.rdbuf(&counter);
+    stream.clear();
+    ModuleIO::write_eig_iter(ekb, wg, *kv, nbands, nspin);
+    stream.rdbuf(previous);
+    const std::string expected =
+        "\n PRINT #EIGENVALUES# AND #OCCUPATIONS#\n"
+        " spin=1 k-point=1\n"
+        "   Index   Eigenvalues(eV)       Occupations\n"
+        "       1                 0                 0\n"
+        "       2                 0               0.5\n\n";
+    EXPECT_EQ(counter.flushes, 1);
+    if (GlobalV::MY_RANK == 0)
+    {
+        EXPECT_EQ(counter.str(), expected);
+    }
 }
 
 #ifdef __MPI

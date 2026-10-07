@@ -95,5 +95,79 @@ bool has_time_independent_center_sewing(
     return true;
 }
 
+bool build_static_star_map(
+    const std::vector<ModuleBase::Vector3<double>>& full_points,
+    const std::vector<ModuleBase::Vector3<double>>& representatives,
+    const std::vector<ModuleBase::Matrix3>& reciprocal_operations,
+    const std::vector<int>& allowed_operations,
+    const std::vector<int>& representative_indices,
+    const double tolerance,
+    std::vector<int>& member_operations,
+    std::vector<int>& star_sizes)
+{
+    if (!std::isfinite(tolerance) || tolerance <= 0.0 || full_points.empty()
+        || representatives.empty() || reciprocal_operations.empty()
+        || full_points.size() != representative_indices.size()
+        || !(reciprocal_operations[0] == ModuleBase::Matrix3())
+        || std::find(allowed_operations.begin(), allowed_operations.end(), 0) == allowed_operations.end())
+    {
+        return false;
+    }
+    for (const int operation : allowed_operations)
+    {
+        if (operation < 0 || operation >= static_cast<int>(reciprocal_operations.size()))
+        {
+            return false;
+        }
+    }
+    const auto equivalent = [tolerance](const ModuleBase::Vector3<double>& left,
+                                       const ModuleBase::Vector3<double>& right) {
+        const ModuleBase::Vector3<double> delta = left - right;
+        return std::isfinite(delta.x) && std::isfinite(delta.y) && std::isfinite(delta.z)
+            && std::abs(delta.x - std::round(delta.x)) < tolerance
+            && std::abs(delta.y - std::round(delta.y)) < tolerance
+            && std::abs(delta.z - std::round(delta.z)) < tolerance;
+    };
+    std::vector<int> operations(full_points.size(), -1);
+    std::vector<int> sizes(representatives.size(), 0);
+    for (std::size_t member = 0; member < full_points.size(); ++member)
+    {
+        const int representative = representative_indices[member];
+        if (representative < 0 || representative >= static_cast<int>(representatives.size()))
+        {
+            return false;
+        }
+        const ModuleBase::Vector3<double>& target = representatives[representative];
+        if (equivalent(full_points[member], target))
+        {
+            operations[member] = 0;
+        }
+        else
+        {
+            for (const int operation : allowed_operations)
+            {
+                const ModuleBase::Vector3<double> rotated = full_points[member] * reciprocal_operations[operation];
+                if (equivalent(rotated, target))
+                {
+                    operations[member] = operation;
+                    break;
+                }
+            }
+        }
+        if (operations[member] < 0)
+        {
+            return false;
+        }
+        ++sizes[representative];
+    }
+    if (std::find(sizes.begin(), sizes.end(), 0) != sizes.end())
+    {
+        return false;
+    }
+    member_operations.swap(operations);
+    star_sizes.swap(sizes);
+    return true;
+}
+
 } // namespace FieldSymmetry
 } // namespace ModuleSymmetry

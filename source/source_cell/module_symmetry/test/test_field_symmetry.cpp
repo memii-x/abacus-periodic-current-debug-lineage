@@ -103,4 +103,53 @@ TEST(FieldSymmetryTest, CenterSewingUsesCartesianProjectionInSkewCell)
         equal_cartesian_z, swap, lattice, field, 1.0e-12));
 }
 
+TEST(FieldSymmetryTest, StarMapUsesOriginalOperationIdsAndPrefersIdentity)
+{
+    const std::vector<ModuleBase::Vector3<double>> full = {
+        {0.0, 0.0, 0.0}, {0.25, 0.0, 0.0}, {-0.25, 0.0, 0.0}};
+    const std::vector<ModuleBase::Vector3<double>> reps = {full[0], full[1]};
+    const std::vector<ModuleBase::Matrix3> ops = {
+        ModuleBase::Matrix3(), ModuleBase::Matrix3(),
+        ModuleBase::Matrix3(-1,0,0,0,-1,0,0,0,1)};
+    const std::vector<int> allowed = {2, 0};
+    const std::vector<int> indices = {0, 1, 1};
+    std::vector<int> members;
+    std::vector<int> sizes;
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::build_static_star_map(
+        full, reps, ops, allowed, indices, 1e-12, members, sizes));
+    EXPECT_EQ(members, (std::vector<int>{0, 0, 2}));
+    EXPECT_EQ(sizes, (std::vector<int>{1, 2}));
+}
+
+TEST(FieldSymmetryTest, StarMapRebuildsForChangedFinalRepresentative)
+{
+    const std::vector<ModuleBase::Vector3<double>> full = {{0.25,0,0}, {-0.25,0,0}};
+    const std::vector<ModuleBase::Vector3<double>> reps = {full[1]};
+    const std::vector<ModuleBase::Matrix3> ops = {
+        ModuleBase::Matrix3(), ModuleBase::Matrix3(-1,0,0,0,-1,0,0,0,1)};
+    const std::vector<int> allowed = {0, 1};
+    const std::vector<int> indices = {0, 0};
+    std::vector<int> members;
+    std::vector<int> sizes;
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::build_static_star_map(
+        full, reps, ops, allowed, indices, 1e-12, members, sizes));
+    EXPECT_EQ(members, (std::vector<int>{1, 0}));
+    EXPECT_EQ(sizes, (std::vector<int>{2}));
+}
+
+TEST(FieldSymmetryTest, InvalidStarMapLeavesOutputsUnchanged)
+{
+    const std::vector<ModuleBase::Vector3<double>> full = {{0.25,0,0}};
+    const std::vector<ModuleBase::Vector3<double>> reps = {{0.0,0,0}};
+    const std::vector<ModuleBase::Matrix3> ops = {ModuleBase::Matrix3()};
+    const std::vector<int> allowed = {0};
+    const std::vector<int> indices = {0};
+    std::vector<int> members = {42};
+    std::vector<int> sizes = {43};
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::build_static_star_map(
+        full, reps, ops, allowed, indices, 1e-12, members, sizes));
+    EXPECT_EQ(members, (std::vector<int>{42}));
+    EXPECT_EQ(sizes, (std::vector<int>{43}));
+}
+
 } // namespace
