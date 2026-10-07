@@ -39,6 +39,7 @@ AddTest(
   test_edm_tddft.cpp ../edm_tddft.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/unitary_full_state.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/unitary_dmr_workspace.cpp
+  ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/unitary_endpoint_hamilt.cpp
   ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/base_matrix.cpp
   ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/hcontainer.cpp
   ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/atom_pair.cpp

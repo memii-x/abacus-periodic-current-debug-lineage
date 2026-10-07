@@ -546,3 +546,45 @@ the accepted endpoint before consumers, despite the historical `A_prop` name.
 A full-grid force consumer cannot call `updateHk(full_index)` on a Hamiltonian
 bound to the representative grid. Both force routes still require an explicit
 compatible endpoint provider and real consumer integration; no guard is removed.
+
+## Owning accepted full-grid endpoint Hamiltonian interface
+
+`ModuleRT::UnitaryEndpointHamilt` implements the existing Hamiltonian matrix
+interface for observable consumers. It owns copied full-order H/S buffers and
+binds their explicit matrix-source identity to an accepted full-state snapshot:
+layer, electronic step, SCF iteration, source version, sewing generation,
+physical time and endpoint A. Exact full-k/spin order and AO descriptor/local
+shape are checked collectively. Trial, wrong source, wrong grid, non-finite
+matrix entries and incompatible block sizes are rejected before allocation.
+The matrices are supplied by the caller, not inferred from representative
+band energies or silently assumed covariant.
+
+`require_source` rejects a different snapshot source/order/layout. Both
+`updateHk` and `matrix` reject later layout rebinding collectively, including
+a descriptor change on only one rank. The referenced layout and communicator
+must remain alive; this view cannot detect destruction of either object.
+Zero local matrix buffers are padded for non-null BLAS input pointers.
+It is a matrix-only observable adapter, not a propagation Hamiltonian;
+consumers must check `require_source` at their entry boundary. The inherited
+matrix interface does not prove that a separately supplied DM belongs to it.
+No consumer outside the tests or INPUT switch is enabled yet.
+
+The actual EDMK regression now consumes this adapter instead of the full-grid
+test Hamiltonian. Independent oracle/restored-representative comparisons remain.
+Tests cover input-buffer mutation isolation, source version/A changes, trial,
+invalid indices, rank-local k/NaN rejection and later descriptor rebinding in
+all three methods. Full PBE build, both CTest targets, complete 11-test suite
+np1/2/4 pass; reviewed receipts are in
+analysis/symmetry-main-integration-20261007/endpoint-provider-collective/.
+Valid but rank-inconsistent full-k indices are also collectively rejected before
+returning matrices, preventing mixed-k distributed GEMM inputs. Empty local
+H/S padding exists but is not exercised by this 2x2 np4 fixture; actual EDMK and
+force consumption of zero local AO blocks remain a separate validation gate.
+Earlier endpoint-provider/ compile failure was test-only use of a deleted
+K_Vectors copy constructor; no numerical result came from that attempt.
+Standalone non-MPI C++11 syntax check of the new provider also passes, not
+a complete serial runtime build. Hamilt header is needed for inheritance;
+full-state header provides the owned identity value's complete definition.
+No INPUT behavior change requires generated parameter documentation.
+Real ESolver/total-force/current/Berry integration and actual H/S provenance
+remain separate open gates; no main merge or material acceptance is implied.
