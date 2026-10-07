@@ -305,6 +305,7 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
     Parallel_Reduce::reduce_all(invalid);
     if (invalid != 0)
     {
+        ModuleBase::timer::end("ModuleIO", "cal_velocity_basis_k_with_phase");
         throw std::invalid_argument("Velocity basis requires matching spin Hamiltonians and grid");
     }
 #ifdef __MPI
@@ -577,8 +578,8 @@ void ModuleIO::cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
     const char C_char = 'C';
     const std::complex<double> one_real = ModuleBase::ONE;
     const std::complex<double> zero_complex = ModuleBase::ZERO;
-    const int nlocal = PARAM.globalv.nlocal;
-    const int nbands = PARAM.inp.nbands;
+    const int nlocal = pv->get_wfc_global_nbasis();
+    const int nbands = pv->get_wfc_global_nbands();
     std::complex<double>* vk_c = new std::complex<double>[pv->ncol_bands * pv->nrow_bands]; // local one
     std::complex<double>* v_c = new std::complex<double>[pv->nloc_wfc];
 
@@ -632,9 +633,9 @@ void ModuleIO::cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
                                      1,
                                      pv->desc_Eij);
 
-            for (int ir = 0; ir < PARAM.inp.nbands; ++ir)
+            for (int ir = 0; ir < nbands; ++ir)
             {
-                for (int ic = 0; ic < PARAM.inp.nbands; ++ic)
+                for (int ic = 0; ic < nbands; ++ic)
                 {
                     if (pv->in_this_processor(ir, ic))
                     {
@@ -716,6 +717,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     Parallel_Reduce::reduce_all(invalid);
     if (invalid != 0)
     {
+        ModuleBase::timer::end("ModuleIO", "cal_current_comm_k_with_weights");
         throw std::invalid_argument("Commutator current requires matching grid/weight/output shapes");
     }
     // init
@@ -741,24 +743,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     // set velocity_k
     cal_velocity_matrix(psi, pv, kv, velocity_basis_k, velocity_k);
 
-    // sum n and m for current_k
-    for (size_t ik = 0; ik != kv.get_nks(); ++ik)
-    {
-        for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
-        {
-            for (size_t ib = 0; ib != nbands; ++ib)
-            {
-                current_k[ik][i_alpha] -= weights(ik, ib) * velocity_k[ik][i_alpha](ib, ib).real() / 2.0; // for unit
-            }
-        }
-    }
-    // Taoni fix 2026-07-12: Reduce the current_k values across all MPI processes to get the total current for each k-point.
-    for (size_t ik = 0; ik != kv.get_nks(); ++ik)
-    {
-        Parallel_Reduce::reduce_all(current_k[ik].x);
-        Parallel_Reduce::reduce_all(current_k[ik].y);
-        Parallel_Reduce::reduce_all(current_k[ik].z);
-    }
+    contract_current_comm_weights(weights, velocity_k, current_k);
     for (size_t i_alpha = 0; i_alpha < 3; ++i_alpha)
     {
         delete rR[i_alpha];
@@ -769,6 +754,40 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     }
 
     ModuleBase::timer::end("ModuleIO", "cal_current_comm_k_with_weights");
+}
+
+void ModuleIO::contract_current_comm_weights(const ModuleBase::matrix& weights,
+    const std::vector<std::array<ModuleBase::ComplexMatrix, 3>>& velocity_k,
+    std::vector<ModuleBase::Vector3<double>>& current_k)
+{
+    int invalid = weights.nr != static_cast<int>(velocity_k.size())
+        || current_k.size() != velocity_k.size();
+    for (const auto& velocity : velocity_k)
+    {
+        for (const auto& matrix : velocity)
+        {
+            invalid |= matrix.nr != weights.nc || matrix.nc != weights.nc;
+        }
+    }
+    Parallel_Reduce::reduce_all(invalid);
+    if (invalid != 0) { throw std::invalid_argument("Commutator contraction shapes do not match weights"); }
+    for (size_t ik = 0; ik != velocity_k.size(); ++ik)
+    {
+        for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
+        {
+            for (int ib = 0; ib != weights.nc; ++ib)
+            {
+                current_k[ik][i_alpha] -= weights(ik, ib) * velocity_k[ik][i_alpha](ib, ib).real() / 2.0; // for unit
+            }
+        }
+    }
+    // Taoni fix 2026-07-12: Reduce the current_k values across all MPI processes to get the total current for each k-point.
+    for (size_t ik = 0; ik != velocity_k.size(); ++ik)
+    {
+        Parallel_Reduce::reduce_all(current_k[ik].x);
+        Parallel_Reduce::reduce_all(current_k[ik].y);
+        Parallel_Reduce::reduce_all(current_k[ik].z);
+    }
 }
 
 template void ModuleIO::cal_current_comm_k_with_weights<double>(const UnitCell&, const Grid_Driver&,

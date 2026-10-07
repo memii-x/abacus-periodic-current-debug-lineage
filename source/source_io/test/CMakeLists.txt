@@ -40,7 +40,7 @@ set_tests_properties(MODULE_IO_berryphase_lcao_determinant_test_parallel
 if(ENABLE_LCAO AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND UNIX AND NOT APPLE)
 AddTest(
   TARGET MODULE_IO_td_current_io_comm_test
-  LIBS parameter base device symmetry container MPI::MPI_CXX
+  LIBS parameter psi base device symmetry container MPI::MPI_CXX
   SOURCES test_td_current_io_comm.cpp
     test_berryphase_lcao_determinant.cpp
     ../module_unk/berryphase_lcao_determinant.cpp ../module_unk/berryphase_lcao_moments.cpp

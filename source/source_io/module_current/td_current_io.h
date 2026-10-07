@@ -128,6 +128,9 @@ void cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
                          const K_Vectors& kv,
                          const std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k,
                          std::vector<std::array<ModuleBase::ComplexMatrix, 3>>& velocity_k);
+void contract_current_comm_weights(const ModuleBase::matrix& weights,
+    const std::vector<std::array<ModuleBase::ComplexMatrix, 3>>& velocity_k,
+    std::vector<ModuleBase::Vector3<double>>& current_k);
 template <typename TR>
 void cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Parallel_Orbitals* pv,
     const K_Vectors& kv, const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,

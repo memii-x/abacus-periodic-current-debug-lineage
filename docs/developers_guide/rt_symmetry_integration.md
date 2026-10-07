@@ -951,3 +951,33 @@ Earlier missing-target and missing-link-dependency attempts are preserved; neith
 was a numerical oracle failure. Global pre-evolution lock remains. Next numerical
 gate: noncommuting matrices, occupation-weighted band contraction/writer, then
 runtime eligibility and authorized material accuracy/net-speed validation.
+
+## Noncommuting matrices and actual occupation-weighted contraction
+
+A second oracle now supplies noncommuting symmetric H/S/position matrices in
+two dense2x2 blocks, distinct spin Hamiltonians and complex coefficients. Direct
+dense arithmetic independently evaluates i(H*S^-1*r-r*S^-1*H), then C^dagger*v*C
+and -sum_b(weight_b*Re(v_bb))/2. The actual production velocity, band-GEMM and
+weighted contraction kernels agree within2e-13 at MPI1/2/4. Four orbitals and two
+bands exercise distinct AO/WFC/Eij layouts, including padded leading dimensions.
+Coefficients are arbitrary matrix-test vectors, not self-consistent physical
+orbitals. R=0 isolates the noncommuting term; effective nonzero lattice phase is
+covered by the preceding R=+/-x derivative oracle, not this second fixture.
+
+The band-GEMM kernel derives dimensions from the actual WFC descriptors instead
+of global INPUT metadata. The actual contraction/reduction is extracted into
+contract_current_comm_weights with collective shape validation; formula and
+factor1/2 are unchanged. Production calls the same function exercised by tests.
+
+The new sequential tests exposed an early-rejection timer leak: invalid spin
+rejection left the velocity scope active, making the following valid call throw
+at timer::start. Both velocity/current metadata rejection paths now end their
+timer scopes before throwing. The first linked weighted attempt stopped on this
+timer error before its numerical oracle. Final fresh receipts are
+analysis/symmetry-main-integration-20261007/endpoint-fold-current-comm-matrix-weighted-final/:
+PBE build, CTest3/3, complete15-test DM suite and both current tests at MPI1/2/4
+pass. Initial test linkage failure lacked the actual Psi library; linked explicitly.
+
+Still open: writer files/units/sample numbering integration, real orbital-position
+integrals, runtime eligibility and full solver/material accuracy/net speed.
+No INPUT changes, pre-evolution lock release, scientific run or main merge.
