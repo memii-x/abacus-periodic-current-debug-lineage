@@ -519,3 +519,30 @@ Transporting it with the same stored-DMK kernel additionally requires verified
 H/S covariance for the selected static unitary subgroup. It is not generally
 equivalent to multiplying the density by ground-state band energies during RT.
 Actual EDMK, total-force and ESolver consumer integration remain open.
+
+## Actual EDMK producer covariance gate
+
+`test_edm_tddft.cpp` now links and calls the production `edm_tddft`, not a
+copied implementation. A matrix-only Hamiltonian supplies independently
+constructed endpoint matrices to its existing interface. Complex positive S,
+noncommuting Hermitian H, complex Hermitian stored Q and two distinct spin
+channels are compared to an independent 2x2 inverse/product oracle. For
+$T=M^T$, $H_k=TH_rT^\dagger$, $S_k=TS_rT^\dagger$ and
+$Q_k=M^\dagger Q_rM/m$, direct full-grid production EDMK equals restored
+representative production EDMK. No ground-state band-energy assumption is used.
+
+Full PBE build, both CTest targets and complete DMR/EDMK suite11/11 at np1/2/4
+pass; logs are in analysis/symmetry-main-integration-20261007/edmk-covariance-final/.
+The first attempt had a test-only compile error from the mutable-pointer legacy
+DMK setter; it is retained separately in edmk-covariance/, and is not numerical
+evidence. Tests now copy through the existing owned DMK vector interface.
+Production EDMK implementation and default behavior are unchanged.
+
+This proves conditional matrix covariance, not actual material H/S covariance
+or total-force correctness. In `td_stype=2`, `Force_Stress_LCAO` skips the ordinary
+EDMK overlap force and calls `cal_foverlap_rt`, which directly consumes DMK,
+current H/S, overlap derivatives and sHG phases. `after_scf` sets TD_info A to
+the accepted endpoint before consumers, despite the historical `A_prop` name.
+A full-grid force consumer cannot call `updateHk(full_index)` on a Hamiltonian
+bound to the representative grid. Both force routes still require an explicit
+compatible endpoint provider and real consumer integration; no guard is removed.
