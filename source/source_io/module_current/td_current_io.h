@@ -17,6 +17,12 @@ namespace ModuleIO
 #ifdef __LCAO
 /// @brief func to output current, only used in tddft
 template <typename TR>
+void write_current_comm_with_weights(const UnitCell& ucell, const Grid_Driver& GridD,
+    const int istep, const psi::Psi<std::complex<double>>* psi,
+    const ModuleBase::matrix& weights, const K_Vectors& kv, const Parallel_Orbitals* pv,
+    const LCAO_Orbitals& orb, TD_info* td_p, const hamilt::HContainer<TR>& sR,
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr);
+template <typename TR>
 void write_current_with_weights(const UnitCell& ucell, const int istep,
     const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
     const K_Vectors& kv, const TwoCenterIntegrator* intor, const Parallel_Orbitals* pv,
@@ -109,6 +115,14 @@ void cal_velocity_basis_k(const UnitCell& ucell,
                           const hamilt::HContainer<std::complex<double>>& hR,
                           std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k);
 
+template <typename TR>
+void cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
+    const LCAO_Orbitals& orb, const Parallel_Orbitals* pv, const K_Vectors& kv,
+    const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,
+    const hamilt::HContainer<TR>& sR,
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
+    std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k);
+
 void cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
                          const Parallel_Orbitals* pv,
                          const K_Vectors& kv,
@@ -126,6 +140,14 @@ void cal_current_comm_k_with_weights(const UnitCell& ucell,
                         const psi::Psi<std::complex<double>>* psi,
                         const ModuleBase::matrix& weights,
                         std::vector<ModuleBase::Vector3<double>>& current_k);
+template <typename TR>
+void cal_current_comm_k_with_weights(const UnitCell& ucell,
+    const Grid_Driver& GridD, const LCAO_Orbitals& orb,
+    const Parallel_Orbitals* pv, const K_Vectors& kv, TD_info* td_p,
+    const hamilt::HContainer<TR>& sR,
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
+    const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
+    std::vector<ModuleBase::Vector3<double>>& current_k);
 template <typename TR>
 void cal_current_comm_k(const UnitCell& ucell,
                         const Grid_Driver& GridD,

@@ -1128,9 +1128,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
     {
         if (conv_esolver && TD_info::out_current != 0)
         {
-            if (TD_info::out_current != 1)
+            if (TD_info::out_current != 1 && TD_info::out_current != 2)
             {
-                throw std::logic_error("Restricted commutator current consumer is not yet connected");
+                throw std::logic_error("Unknown restricted current consumer");
             }
             if (!this->rt_accepted_state_ || !this->rt_full_psi_ || !this->rt_full_grid_
                 || this->rt_accepted_state_->identity().electronic_step != istep
@@ -1148,7 +1148,36 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
             const auto& weights = this->rt_accepted_state_->weights();
             const auto* full_psi = this->rt_full_psi_.get();
             const auto* overlap = this->two_center_bundle_.overlap_orb.get();
-            if (TD_info::out_current_k)
+            if (TD_info::out_current == 2)
+            {
+                if (!this->rt_endpoint_hamilt_)
+                {
+                    throw std::logic_error("Commutator current requires accepted endpoint H/S");
+                }
+                this->rt_endpoint_hamilt_->require_source(*this->rt_accepted_state_);
+                const auto& identity = this->rt_accepted_state_->identity();
+                auto sr = this->real_space_hs_history_.copy_overlap(
+                    identity.electronic_step, identity.source_version);
+                std::vector<std::unique_ptr<hamilt::HContainer<std::complex<double>>>> hr_owners;
+                std::vector<const hamilt::HContainer<std::complex<double>>*> spin_hr;
+                for (std::size_t spin = 0; spin < this->real_space_hs_history_.spin_count(); ++spin)
+                {
+                    auto hr = this->real_space_hs_history_.copy_hamiltonian(
+                        spin, identity.electronic_step, identity.source_version);
+                    std::unique_ptr<hamilt::HContainer<std::complex<double>>> converted(
+                        new hamilt::HContainer<std::complex<double>>(&this->pv));
+                    ModuleIO::init_from_hR(hr.get(), converted.get());
+                    ModuleIO::add_HR(hr.get(), converted.get());
+                    spin_hr.push_back(converted.get());
+                    hr_owners.push_back(std::move(converted));
+                }
+                // History already includes EXX. No sum_HR/extra velocity term
+                // or endpoint phase is added before the actual sHG folding.
+                ModuleIO::write_current_comm_with_weights(ucell, this->gd, istep,
+                    full_psi, weights, *this->rt_full_grid_, &this->pv, this->orb_,
+                    this->td_p, *sr, spin_hr);
+            }
+            else if (TD_info::out_current_k)
             {
                 ModuleIO::write_current_eachk_with_weights<TR>(ucell, istep, full_psi, weights,
                     *this->rt_full_grid_, overlap, &this->pv, this->orb_, this->velocity_mat,

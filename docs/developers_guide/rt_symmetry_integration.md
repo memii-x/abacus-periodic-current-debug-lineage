@@ -891,3 +891,33 @@ The old writer still feeds one H(R) to all spins. Neither restricted current2
 nor the global pre-evolution lock is released by this preparatory interface step.
 Actual current numerical agreement, solver/material accuracy and net speed remain
 open; no scientific run or main merge is performed.
+
+## Spin-resolved accepted commutator-current wiring
+
+Restricted out_current2 now obtains version/step-qualified owned H(R)/S(R)
+copies from accepted history, converts each H(R) scalar buffer to complex once,
+and supplies full Psi/grid/weights to the explicit commutator writer. The
+accepted endpoint provider independently checks snapshot provenance. History
+already contains EXX, so no sum_HR or extra EXX/velocity term is appended; actual
+sHG folding applies endpoint phase once. EXX backend eligibility remains open.
+
+The velocity-basis loop selects spin_hr[kv.isk[k]] when two Hamiltonians are
+supplied. Legacy scalar interfaces wrap one H(R), retaining old behavior for
+default full-k calculations. Pointer/count and spin-index validation is
+collective before matrix work in the current producer. Position-integral setup
+is spin-independent; the existing setup function does not consume H(R) values.
+Full weights enter the existing factor1/2 contraction, with no extra star weight.
+Writer output filenames, sample numbering and volume normalization are unchanged.
+
+PBE build and CTest3/3 plus complete15-test DM suite np1/2/4 pass. Receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-current-comm-spin/.
+These compile/link the real/complex producer and solver wiring, but do not yet
+numerically exercise the new commutator matrix/writer. Existing history-copy,
+full-state and endpoint tests do not substitute for that test. No new INPUT
+behavior or generated parameter changes; profiler scope follows new writer name.
+
+The specific current2 missing-hook rejection is removed after wiring, not a
+production release: the global pre-evolution lock is retained. Next gates include
+actual commutator spin/phase/weight numerical regression, runtime eligibility,
+cache/geometry/occupation consistency and separately authorized material tests.
+No scientific run, remote job action, main merge or speed claim is made.
