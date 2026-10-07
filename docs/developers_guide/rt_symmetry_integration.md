@@ -358,3 +358,45 @@ Final full PBE rebuild, CTest3/3 and11 restoration/geometry tests np2/np4 pass.
 Governance/diff checks pass. Tests extend geometry assertions; they do not
 establish integral/DMR caches, real RT state ownership, material precision or
 end-to-end speed. No default solver behavior or INPUT parameter is activated.
+
+## RT owning full-state snapshot service
+
+ModuleRT `restore_static_unitary_state` combines the actual full-order DMK/WFC
+operators and frozen-weight expansion into an owning, read-only UnitaryFullState.
+Private data is published through const observers. Identity records layer,
+electronic step, SCF iteration, source version, physical time in fs, state A in
+atomic units (existing A_state_ha convention) and local sewing generation. The generation must match current sewing;
+shared identity and frozen occupation weights must agree across the AO communicator.
+Nonfinite/negative weights, invalid metadata and stale sewing are collectively
+rejected before restoration. Original full-k order is retained within each spin.
+
+Trial snapshots rebuild DMK/weights but deliberately omit WFC; accepted snapshots
+also rebuild coefficients. `require_accepted` rejects a trial passed to an
+observable. An old accepted snapshot retains its owned data and identity after a
+later trial is built. There is no shared mutable physical-result cache and no
+implicit occupation refilling. DMK weights are divided once by star size by the
+restoration operator; returned frozen weights are independently divided once for
+full-WFC consumers. Coefficient amplitudes are unchanged.
+
+The caller must supply representative DMK and WFC from the same propagated
+source/frozen occupations and prove static field/center sewing conditions. A/time
+metadata does not magically make static M valid for an arbitrary changing field.
+This function does not yet create a full K_Vectors/Psi view, fold DMR/EDMK, choose
+field-preserving operations, or replace any ESolver/Berry/current/force call.
+The source is linked into tddft production objects; existing distributed complex
+restoration tests link it directly to verify actual service arithmetic without
+copying a numerical implementation or creating material jobs.
+
+Tests cover nspin1/2 accepted WFC/DMK/weights agreeing with existing independent
+products, time/A/version retention, trial rejection, snapshot isolation, stale
+sewing rejection, a negative weight on rank0 and mismatched source version on
+rank0. Initial compile found a test local name collision with its existing
+identity matrix and was corrected; no production algorithm was relaxed.
+Headers require full K_Vectors for its nested map type and full matrix for owned
+weight storage; vector/complex includes declare owned coefficient buffers.
+
+Fresh full PBE build, CTest3/3 and11 restoration tests np2/np4 pass; assertions
+extend the existing nspin1/2 full-order tests. Persistent commands/exit codes/logs
+are in analysis/symmetry-main-integration-20261007/full-state-snapshot/.
+Governance has no errors; required complete-type header dependencies are explained
+above. No scientific trajectory, material response or end-to-end speed is tested.

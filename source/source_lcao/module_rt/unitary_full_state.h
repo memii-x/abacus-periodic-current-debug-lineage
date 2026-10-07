@@ -1,0 +1,63 @@
+#ifndef MODULE_RT_UNITARY_FULL_STATE_H
+#define MODULE_RT_UNITARY_FULL_STATE_H
+
+#include "source_cell/klist.h"
+#include "source_base/matrix.h"
+#include <complex>
+#include <vector>
+
+class Parallel_2D;
+namespace ModuleSymmetry { class Symmetry_rotation_k; }
+
+namespace ModuleRT
+{
+enum class UnitaryStateLayer { Trial, Accepted };
+
+struct UnitaryStateIdentity
+{
+    UnitaryStateLayer layer = UnitaryStateLayer::Trial;
+    int electronic_step = 0;
+    int scf_iteration = 0;
+    unsigned long long source_version = 0;
+    std::size_t sewing_generation = 0;
+    double time = 0.0; // physical time in fs
+    ModuleBase::Vector3<double> a_ha; // atomic units, existing A_state_ha convention
+};
+
+class UnitaryFullState
+{
+public:
+    const UnitaryStateIdentity& identity() const { return identity_; }
+    const std::vector<std::vector<std::complex<double>>>& coefficients() const { return coefficients_; }
+    const std::vector<std::vector<std::complex<double>>>& dmk() const { return dmk_; }
+    const ModuleBase::matrix& weights() const { return weights_; }
+    const std::vector<ModuleBase::Vector3<double>>& full_points() const { return full_points_; }
+    void require_accepted() const;
+
+private:
+    UnitaryFullState() = default;
+    UnitaryStateIdentity identity_;
+    std::vector<std::vector<std::complex<double>>> coefficients_;
+    std::vector<std::vector<std::complex<double>>> dmk_;
+    ModuleBase::matrix weights_;
+    std::vector<ModuleBase::Vector3<double>> full_points_;
+    friend UnitaryFullState restore_static_unitary_state(
+        const ModuleSymmetry::Symmetry_rotation_k&, const K_Vectors&,
+        const K_Vectors::UnitaryStarMap&, const ModuleBase::matrix&,
+        const std::vector<std::vector<std::complex<double>>>&,
+        const std::vector<std::vector<std::complex<double>>>&,
+        const UnitaryStateIdentity&, const Parallel_2D&, const Parallel_2D&);
+};
+
+// Caller must have verified field/center conditions for static sewing and
+// provide DMK from the same frozen occupations and propagated source as WFC.
+// A/time are state identity, not a replacement for time-dependent sewing.
+UnitaryFullState restore_static_unitary_state(
+    const ModuleSymmetry::Symmetry_rotation_k& sewing, const K_Vectors& representatives,
+    const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& representative_weights,
+    const std::vector<std::vector<std::complex<double>>>& representative_coefficients,
+    const std::vector<std::vector<std::complex<double>>>& representative_dmk,
+    const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout);
+}
+#endif

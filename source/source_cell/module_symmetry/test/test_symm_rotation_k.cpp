@@ -1,6 +1,7 @@
 #include "../symm_rotation_k.h"
 #include "source_base/parallel_global.h"
 #include "source_base/parallel_reduce.h"
+#include "source_lcao/module_rt/unitary_full_state.h"
 #include "gtest/gtest.h"
 
 namespace ModuleSymmetry
@@ -330,6 +331,52 @@ void check_full_order(const int nspin, const int rank_local_corruption)
     }
     const std::vector<std::vector<Complex>> dm_input(channels, local(weighted_density));
     const auto dm_from_representative = rotation.restore_unitary_dm_full_order(kv, mapping, dm_input, pv);
+    ModuleBase::matrix frozen_weights(channels,1);
+    for (int spin = 0; spin < channels; ++spin) { frozen_weights(spin,0) = occupation; }
+    ModuleRT::UnitaryStateIdentity state_identity;
+    state_identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    state_identity.electronic_step = 7;
+    state_identity.scf_iteration = 3;
+    state_identity.source_version = 17;
+    state_identity.time = 0.7;
+    state_identity.a_ha = {0.0,0.01,0.0};
+    state_identity.sewing_generation = rotation.get_sewing_generation();
+    const auto snapshot = ModuleRT::restore_static_unitary_state(
+        rotation, kv, mapping, frozen_weights, wfc_input, dm_input, state_identity, pv, coefficient_layout);
+    EXPECT_NO_THROW(snapshot.require_accepted());
+    EXPECT_EQ(snapshot.coefficients(), wfc);
+    EXPECT_EQ(snapshot.dmk(), dm_from_representative);
+    EXPECT_EQ(snapshot.identity().source_version, 17U);
+    EXPECT_DOUBLE_EQ(snapshot.identity().a_ha.y, 0.01);
+    for (int row = 0; row < snapshot.weights().nr; ++row)
+    {
+        EXPECT_DOUBLE_EQ(snapshot.weights()(row,0), 0.5 * occupation);
+    }
+    state_identity.layer = ModuleRT::UnitaryStateLayer::Trial;
+    state_identity.source_version = 18;
+    const auto trial = ModuleRT::restore_static_unitary_state(
+        rotation, kv, mapping, frozen_weights, wfc_input, dm_input, state_identity, pv, coefficient_layout);
+    EXPECT_TRUE(trial.coefficients().empty());
+    EXPECT_THROW(trial.require_accepted(), std::logic_error);
+    EXPECT_EQ(snapshot.identity().source_version, 17U); // independent owning snapshot
+    auto stale_identity = state_identity;
+    ++stale_identity.sewing_generation;
+    EXPECT_THROW(ModuleRT::restore_static_unitary_state(rotation, kv, mapping, frozen_weights,
+        wfc_input, dm_input, stale_identity, pv, coefficient_layout), std::invalid_argument);
+    int snapshot_processes = 0;
+    int snapshot_rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(), snapshot_processes, snapshot_rank);
+    if (snapshot_processes > 1)
+    {
+        auto mixed_identity = state_identity;
+        if (snapshot_rank == 0) { ++mixed_identity.source_version; }
+        EXPECT_THROW(ModuleRT::restore_static_unitary_state(rotation, kv, mapping, frozen_weights,
+            wfc_input, dm_input, mixed_identity, pv, coefficient_layout), std::invalid_argument);
+    }
+    auto bad_weights = frozen_weights;
+    if (snapshot_rank == 0) { bad_weights(0,0) = -1.0; }
+    EXPECT_THROW(ModuleRT::restore_static_unitary_state(rotation, kv, mapping, bad_weights,
+        wfc_input, dm_input, state_identity, pv, coefficient_layout), std::invalid_argument);
     ASSERT_EQ(wfc.size(), dm_from_representative.size());
     for (std::size_t member = 0; member < wfc.size(); ++member)
     {

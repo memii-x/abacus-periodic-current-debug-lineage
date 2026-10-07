@@ -11,6 +11,7 @@ AddTest(
   TARGET MODULE_CELL_SYMMETRY_rotation_k
   LIBS base device symmetry parameter ${math_libs}
   SOURCES test_symm_rotation_k.cpp ../../parallel_kpoints.cpp
+    ../../../source_lcao/module_rt/unitary_full_state.cpp
 )
 AddTest(
   TARGET MODULE_CELL_SYMMETRY_analysis
