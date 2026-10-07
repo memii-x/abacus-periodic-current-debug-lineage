@@ -4,6 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 #include "source_base/parallel_reduce.h"
 #include "source_base/parallel_global.h"
 #include "source_base/module_external/scalapack_connector.h"
@@ -158,10 +159,10 @@ namespace ModuleSymmetry
         ModuleBase::timer::end("Symmetry_rotation_k", "cal_Ms_impl");
     }
 
-    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_dm_full_order(
+    void Symmetry_rotation_k::validate_unitary_full_order(
         const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
         const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
-        const Parallel_2D& pv) const
+        const Parallel_2D& pv, const std::size_t local_block_size) const
     {
         const int channels = this->nspin_ == 2 ? 2 : 1;
         const std::size_t nk = kv.kstars.size();
@@ -186,7 +187,7 @@ namespace ModuleSymmetry
             std::vector<bool> packed_seen(full_nk, false);
             for (std::size_t i = 0; i < dm_k_ibz.size(); ++i)
             {
-                invalid |= dm_k_ibz[i].size() != static_cast<std::size_t>(pv.get_local_size());
+                invalid |= dm_k_ibz[i].size() != local_block_size;
                 invalid |= kv.ik2iktot[i] != static_cast<int>(i);
             }
             for (std::size_t member = 0; member < full_nk; ++member)
@@ -257,8 +258,20 @@ namespace ModuleSymmetry
 #endif
         if (invalid)
         {
-            throw std::invalid_argument("RT full-order DM restoration: invalid or rank-inconsistent map/matrix");
+            throw std::invalid_argument("RT full-order restoration: invalid or rank-inconsistent map/matrix");
         }
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_dm_full_order(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
+        const Parallel_2D& pv) const
+    {
+        const std::size_t local_size = pv.get_local_size();
+        this->validate_unitary_full_order(kv, mapping, dm_k_ibz, pv, local_size);
+        const int channels = this->nspin_ == 2 ? 2 : 1;
+        const std::size_t nk = kv.kstars.size();
+        const std::size_t full_nk = mapping.full_points.size();
         std::vector<std::vector<std::complex<double>>> result;
         result.reserve(channels * full_nk);
         for (int spin = 0; spin < channels; ++spin)
@@ -272,6 +285,73 @@ namespace ModuleSymmetry
                 const bool conjugate = false;
                 result.push_back(this->rot_matrix_ao(dm_k_ibz[source], representative,
                                                      star_size, operation, pv, conjugate));
+            }
+        }
+        return result;
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_wfc_full_order(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& coefficients,
+        const Parallel_2D& pv, const Parallel_2D& coefficient_layout) const
+    {
+        const int nbasis = pv.get_global_row_size();
+        const int nbands = coefficient_layout.get_global_col_size();
+        int invalid = nbands <= 0 || coefficient_layout.get_global_row_size() != nbasis;
+#ifdef __MPI
+        invalid |= coefficient_layout.blacs_ctxt != pv.blacs_ctxt
+            || coefficient_layout.desc[4] != pv.desc[4]
+            || coefficient_layout.desc[5] != pv.desc[5]
+            || coefficient_layout.desc[6] != pv.desc[6]
+            || coefficient_layout.desc[7] != pv.desc[7];
+        int collective_invalid = 0;
+        Parallel_Reduce::reduce_comm(&invalid, &collective_invalid, 1, MPI_MAX, pv.comm());
+        int minimum = 0;
+        int maximum = 0;
+        Parallel_Reduce::reduce_comm(&nbands, &minimum, 1, MPI_MIN, pv.comm());
+        Parallel_Reduce::reduce_comm(&nbands, &maximum, 1, MPI_MAX, pv.comm());
+        invalid = collective_invalid || minimum != maximum;
+#endif
+        if (invalid)
+        {
+            throw std::invalid_argument("RT WFC restoration: incompatible coefficient distribution");
+        }
+        const std::size_t local_size = coefficient_layout.get_local_size();
+        this->validate_unitary_full_order(kv, mapping, coefficients, pv, local_size);
+        const int channels = this->nspin_ == 2 ? 2 : 1;
+        const int nk = kv.kstars.size();
+        const char transpose = 'T';
+        const char notrans = 'N';
+        const std::complex<double> one(1.0, 0.0);
+        const std::complex<double> zero(0.0, 0.0);
+        const int first = 1;
+        std::vector<std::vector<std::complex<double>>> result;
+        result.reserve(channels * mapping.full_points.size());
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            for (std::size_t member = 0; member < mapping.full_points.size(); ++member)
+            {
+                const int representative = mapping.representative_indices[member];
+                const int operation = mapping.member_operations[member];
+                const int source = spin * nk + representative;
+                const auto& rotation = this->Ms_[representative].at(operation);
+                // ScaLAPACK can require a valid address even on an empty local
+                // coefficient block. Padding is temporary storage, not an AO.
+                std::vector<std::complex<double>> input = coefficients[source];
+                const std::size_t buffer_size = std::max<std::size_t>(local_size, 1);
+                input.resize(buffer_size, zero);
+                std::vector<std::complex<double>> output(input.size(), zero);
+#ifdef __MPI
+                ScalapackConnector::gemm(transpose, notrans, nbasis, nbands, nbasis,
+                    one, rotation.data(), first, first, pv.desc,
+                    input.data(), first, first, coefficient_layout.desc,
+                    zero, output.data(), first, first, coefficient_layout.desc);
+#else
+                BlasConnector::gemm_cm(transpose, notrans, nbasis, nbands, nbasis,
+                    one, rotation.data(), nbasis, input.data(), nbasis, zero, output.data(), nbasis);
+#endif
+                output.resize(local_size);
+                result.push_back(std::move(output));
             }
         }
         return result;

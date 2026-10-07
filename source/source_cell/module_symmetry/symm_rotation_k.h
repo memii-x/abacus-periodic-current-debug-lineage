@@ -91,6 +91,12 @@ namespace ModuleSymmetry
             const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
             const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
             const Parallel_2D& pv) const;
+        // AO-row / band-column distributed coefficients, same BLACS grid.
+        // C_full = M^T C_rep, with no star-weight scaling of coefficients.
+        std::vector<std::vector<std::complex<double>>> restore_unitary_wfc_full_order(
+            const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& coefficients,
+            const Parallel_2D& pv, const Parallel_2D& coefficient_layout) const;
         std::vector<std::complex<double>> rot_matrix_ao(const std::vector<std::complex<double>>& DMkibz,
             const int ik_ibz, const int kstar_size, const int isym, const Parallel_2D& pv, const bool TRS_conj = false) const;
 
@@ -150,6 +156,10 @@ namespace ModuleSymmetry
         static std::vector<TC> get_bvk_cells(const TC& period);
 
     private:
+        void validate_unitary_full_order(const K_Vectors& kv,
+            const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& blocks,
+            const Parallel_2D& pv, const std::size_t local_block_size) const;
         void cal_Ms_impl(const K_Vectors& kv, const UnitCell& ucell,
             const Parallel_2D& pv, const int nspin,
             const std::vector<int>* permitted_operations);

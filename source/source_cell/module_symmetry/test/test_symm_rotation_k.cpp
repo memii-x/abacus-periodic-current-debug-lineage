@@ -290,6 +290,71 @@ void check_full_order(const int nspin, const int rank_local_corruption)
             EXPECT_NEAR(std::abs(updated[k][i] - 3.0 * restored[k][i]), 0.0, 1e-12);
         }
     }
+
+    // Rectangular WFC with one band exercises zero local columns at np4.
+    Parallel_2D coefficient_layout;
+    coefficient_layout.set(n, 1, 1, pv.blacs_ctxt);
+    const Complex c[n] = {Complex(1.0,0.2), Complex(0.3,-0.4)};
+    std::vector<Complex> local_c(coefficient_layout.get_local_size());
+    for (int row = 0; row < n; ++row)
+    {
+        if (coefficient_layout.in_this_processor(row, 0))
+        {
+            local_c[coefficient_layout.global2local_row(row)] = c[row];
+        }
+    }
+    const std::vector<std::vector<Complex>> wfc_input(channels, local_c);
+    const auto wfc = rotation.restore_unitary_wfc_full_order(kv, mapping, wfc_input, pv, coefficient_layout);
+    std::vector<Complex> weighted_density(n * n);
+    const double occupation = 0.7;
+    for (int col = 0; col < n; ++col)
+    {
+        for (int row = 0; row < n; ++row)
+        {
+            weighted_density[row + n * col] = occupation * c[row] * std::conj(c[col]);
+        }
+    }
+    const std::vector<std::vector<Complex>> dm_input(channels, local(weighted_density));
+    const auto dm_from_representative = rotation.restore_unitary_dm_full_order(kv, mapping, dm_input, pv);
+    ASSERT_EQ(wfc.size(), dm_from_representative.size());
+    for (std::size_t member = 0; member < wfc.size(); ++member)
+    {
+        Complex send[n] = {};
+        Complex gathered[n] = {};
+        for (int row = 0; row < n; ++row)
+        {
+            if (coefficient_layout.in_this_processor(row, 0))
+            {
+                send[row] = wfc[member][coefficient_layout.global2local_row(row)];
+            }
+        }
+        Parallel_Reduce::reduce_comm(send, gathered, n, MPI_SUM, pv.comm());
+        const bool rotated_member = member % 2 == 0;
+        const Complex expected0 = rotated_member ? Complex(0.0,1.0) * c[1] : c[0];
+        const Complex expected1 = rotated_member ? c[0] : c[1];
+        EXPECT_NEAR(std::abs(gathered[0] - expected0), 0.0, 1e-12);
+        EXPECT_NEAR(std::abs(gathered[1] - expected1), 0.0, 1e-12);
+        // Only weights are halved. Scaling C itself would fail this identity.
+        for (int col = 0; col < n; ++col)
+        {
+            for (int row = 0; row < n; ++row)
+            {
+                if (pv.in_this_processor(row, col))
+                {
+                    const int index = pv.global2local_row(row) + pv.global2local_col(col) * pv.get_row_size();
+                    const Complex expected = 0.5 * occupation * gathered[row] * std::conj(gathered[col]);
+                    EXPECT_NEAR(std::abs(dm_from_representative[member][index] - expected), 0.0, 1e-12);
+                }
+            }
+        }
+    }
+    auto bad_coefficients = wfc_input;
+    int process_count = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(), process_count, rank);
+    if (rank == 0) { bad_coefficients[0].push_back(0.0); }
+    EXPECT_THROW(rotation.restore_unitary_wfc_full_order(kv, mapping, bad_coefficients, pv, coefficient_layout),
+                 std::invalid_argument);
 }
 }
 

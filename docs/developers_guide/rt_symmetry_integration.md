@@ -199,3 +199,36 @@ group, reverse packed/full ordering, check independent spins and changed trial
 density, and collectively reject a bad matrix on only rank 0 or locally valid
 but rank-inconsistent routing. These test the production reconstruction function,
 not actual geometry sewing, field covariance or material response.
+
+## Distributed full-order WFC reference
+
+`restore_unitary_wfc_full_order` implements $C_k=M_{g,k}^T C_r$ using
+ScaLAPACK rectangular GEMM on AO-row/band-column coefficients, preserving
+original full-k order within each spin channel. Coefficients are not multiplied
+by star weights; the frozen occupations must be divided by star size in the
+consumer's full-mesh weight view. The DMK and WFC entry points now share one
+collective map/block validator. WFC checks the square-AO and rectangular layouts
+have the same BLACS context, block sizes and source-process indices and checks
+global band count consistently before distributed arithmetic.
+
+Temporary padding provides a valid pointer when a rank owns zero coefficient
+elements, then is removed from the returned block. There is no per-step result
+cache or occupation refilling. The API uses explicit Parallel_2D views rather
+than reading ParaV or INPUT globals. Its rectangular layout must be constructed
+by the RT adapter from the existing coefficient descriptor; it is not a replacement
+for Psi's layout contract. Phase/covariance and endpoint-A ownership remain
+responsibilities of that adapter, not silently inferred here.
+
+Synthetic complex one-band tests (nspin1/2) verify the independent coefficient
+product, unchanged coefficient amplitude, and $D_k=C_k(f_r/m_r)C_k^\dagger$
+against production DMK restoration. np4 exercises zero local coefficient columns.
+A malformed coefficient block only on rank0 is collectively rejected. This is
+the full-WFC arithmetic foundation for Berry, not an accepted Berry string
+calculation: real cell sewing, Psi/weight view creation, consumers and structural
+cache keys remain incomplete. No INPUT behavior is enabled.
+
+Fresh full PBE build, CTest3/3 and all10 restoration GTests at np2/np4 pass;
+WFC assertions extend the existing two full-order spin tests. Governance and
+diff checks pass. Persistent commands/exit codes/logs:
+`analysis/symmetry-main-integration-20261007/full-order-wfc/`. Tests remain
+synthetic; neither full solver integration nor material acceptance is asserted.
