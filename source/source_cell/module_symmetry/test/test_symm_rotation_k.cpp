@@ -1,4 +1,5 @@
 #include "../symm_rotation_k.h"
+#include "../field_symmetry.h"
 #include "source_base/parallel_global.h"
 #include "source_base/parallel_reduce.h"
 #include "source_lcao/module_rt/unitary_full_state.h"
@@ -765,6 +766,188 @@ TEST(SymmetryDensityRestoration, GeometrySewingPreservesActualFourierEigenproble
         }
     }
 }
+
+void check_cartesian_pd_covariance(const bool quarter_turn)
+{
+    UnitCell cell;
+    Atom atom;
+    cell.atoms = &atom;
+    cell.latvec = ModuleBase::Matrix3();
+    cell.nat = quarter_turn ? 4 : 2;
+    cell.ntype = 1;
+    cell.lmax = 2;
+    cell.st.iat2it = new int[cell.nat]{};
+    cell.st.iat2ia = new int[cell.nat];
+    for (int i = 0; i < cell.nat; ++i) { cell.st.iat2ia[i] = i; }
+    atom.na = cell.nat;
+    atom.nw = 8;
+    atom.stapos_wf = 0;
+    atom.iw2l = {1,1,1,2,2,2,2,2};
+    atom.taud = {{0,0.25,0.75}, {0,0.75,0.25}};
+    if (quarter_turn) { atom.taud = {{0,0.25,0.25},{0,0.75,0.25},{0,0.75,0.75},{0,0.25,0.75}}; }
+    int counts[1] = {cell.nat};
+    int starts[1] = {0};
+    double positions[12] = {};
+    double rotated_positions[12] = {};
+    auto& symmetry = cell.symm;
+    symmetry.nat = cell.nat;
+    symmetry.ntype = 1;
+    symmetry.na = counts;
+    symmetry.istart = starts;
+    symmetry.newpos = positions;
+    symmetry.rotpos = rotated_positions;
+    symmetry.nrotk = quarter_turn ? 4 : 2;
+    symmetry.nrotk_anti = 0;
+    symmetry.gmatrix[0] = ModuleBase::Matrix3();
+    symmetry.gmatrix[1] = ModuleBase::Matrix3(1,0,0,0,0,1,0,1,0); // y/z exchange, preserves x field
+    symmetry.kgmatrix[0] = symmetry.gmatrix[0];
+    symmetry.kgmatrix[1] = symmetry.gmatrix[1];
+    symmetry.gtrans[0] = {0,0,0};
+    symmetry.gtrans[1] = {0,0,0};
+    if (quarter_turn)
+    {
+        symmetry.gmatrix[1] = ModuleBase::Matrix3(1,0,0,0,0,1,0,-1,0);
+        symmetry.gmatrix[2] = symmetry.gmatrix[1]*symmetry.gmatrix[1];
+        symmetry.gmatrix[3] = symmetry.gmatrix[2]*symmetry.gmatrix[1];
+        for (int op = 1; op < 4; ++op)
+        {
+            symmetry.kgmatrix[op] = symmetry.gmatrix[op];
+            symmetry.gtrans[op] = {0,0,0};
+        }
+    }
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry,&atom);
+    ASSERT_EQ(symmetry.get_rotated_atom(1,0), 1);
+    if (!quarter_turn) { ASSERT_EQ(symmetry.get_rotated_atom(1,1), 0); }
+    Parallel_2D pv;
+    const int n = cell.nat*8;
+    pv.init(n,n,2,MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(),size,rank);
+    const ModuleBase::Vector3<double> plus(0.11,0.13,0.27);
+    const ModuleBase::Vector3<double> target = plus*symmetry.kgmatrix[1];
+    K_Vectors kv;
+    kv.set_nks(1);
+    kv.set_nkstot(1);
+    kv.kvec_d = {plus};
+    kv.ik2iktot = {0};
+    const int pools = 1;
+    const int pool = 0;
+    const int spin = 1;
+    kv.para_k.kinfo(kv.nkstot,pools,pool,rank,size,spin);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    std::vector<int> operations = {0,1};
+    if (quarter_turn) { operations = {0,1,2,3}; }
+    // Production star IDs map member -> representative. In a quarter-turn
+    // star, target=plus*g1 is restored with the generator's inverse ID g3.
+    const std::vector<ModuleBase::Matrix3> reciprocal(
+        symmetry.kgmatrix,symmetry.kgmatrix+symmetry.nrotk);
+    std::vector<ModuleBase::Vector3<double>> members = {target,plus};
+    if (quarter_turn)
+    {
+        members.push_back(plus*symmetry.kgmatrix[2]);
+        members.push_back(plus*symmetry.kgmatrix[3]);
+    }
+    const std::vector<ModuleBase::Vector3<double>> representatives = {plus};
+    const std::vector<int> representative_indices(members.size(),0);
+    std::vector<int> member_operations;
+    std::vector<int> star_sizes;
+    ASSERT_TRUE(ModuleSymmetry::FieldSymmetry::build_static_star_map(members,representatives,
+        reciprocal,operations,representative_indices,symmetry.epsilon,member_operations,star_sizes));
+    const int target_operation = member_operations[0];
+    const int expected_operation = quarter_turn ? 3 : 1;
+    ASSERT_EQ(target_operation,expected_operation);
+    kv.kstars.resize(1);
+    for (std::size_t member = 0; member < members.size(); ++member)
+    { kv.kstars[0][member_operations[member]] = members[member]; }
+    sewing.cal_Ms_for_operations(kv,cell,pv,spin,operations);
+    std::vector<Complex> local_m(n*n,0.0);
+    std::vector<Complex> m(n*n,0.0);
+    for (int col = 0; col < n; ++col)
+    {
+        for (int row = 0; row < n; ++row)
+        {
+            if (pv.in_this_processor(row,col))
+            {
+                const int index = pv.global2local_row(row) + pv.global2local_col(col)*pv.get_row_size();
+                local_m[row+n*col] = sewing.get_Ms()[0].at(target_operation)[index];
+            }
+        }
+    }
+    const int dense_size = n*n;
+    Parallel_Reduce::reduce_comm(local_m.data(),m.data(),dense_size,MPI_SUM,pv.comm());
+    // Independent Cartesian real harmonics in [0,+1,-1,+2,-2] order.
+    // Common l-dependent radial factors do not affect the angular covariance.
+    const auto angular = [](const ModuleBase::Vector3<double>& d) {
+        const double root3 = std::sqrt(3.0);
+        return std::vector<double>{d.z,-d.x,-d.y,
+            0.5*(2*d.z*d.z-d.x*d.x-d.y*d.y), -root3*d.x*d.z,
+            -root3*d.y*d.z, 0.5*root3*(d.x*d.x-d.y*d.y), root3*d.x*d.y};
+    };
+    const int atoms = cell.nat;
+    hamilt::HContainer<double> hr(atoms);
+    const int begins[5] = {0,8,16,24,32};
+    for (int i = 0; i < atoms; ++i)
+    {
+        for (int j = 0; j < atoms; ++j)
+        {
+            for (int rx = -2; rx <= 2; ++rx)
+            {
+                for (int ry = -2; ry <= 2; ++ry)
+                {
+                    for (int rz = -2; rz <= 2; ++rz)
+                    {
+                        const ModuleBase::Vector3<double> r(rx,ry,rz);
+                        const auto d = r + atom.taud[j] - atom.taud[i];
+                        if (d.norm2() > 0.81) { continue; } // complete geometric shell, not R-cube truncation
+                        const ModuleBase::Vector3<double> negative(-d.x,-d.y,-d.z);
+                        const auto left = angular(d);
+                        const auto right = angular(negative);
+                        const double radial = 0.08*std::exp(-d.norm2());
+                        hamilt::AtomPair<double> pair(i,j,rx,ry,rz,begins,begins,atoms,nullptr);
+                        pair.allocate(nullptr,true);
+                        double* values = pair.get_pointer(0);
+                        for (int a = 0; a < 8; ++a)
+                        {
+                            for (int b = 0; b < 8; ++b)
+                            { values[8*a+b] = radial*left[a]*right[b]; }
+                        }
+                        if (i == j && rx == 0 && ry == 0 && rz == 0)
+                        {
+                            for (int a = 0; a < 8; ++a) { values[9*a] += a < 3 ? 0.5 : 0.8; }
+                        }
+                        hr.insert_pair(pair);
+                    }
+                }
+            }
+        }
+    }
+    std::vector<Complex> hplus(n*n,0.0);
+    std::vector<Complex> htarget(n*n,0.0);
+    const int column_major = 1;
+    hamilt::folding_HR(hr,hplus.data(),plus,n,column_major);
+    hamilt::folding_HR(hr,htarget.data(),target,n,column_major);
+    for (int col = 0; col < n; ++col)
+    {
+        for (int row = 0; row < n; ++row)
+        {
+            Complex expected = 0;
+            for (int a = 0; a < n; ++a)
+            {
+                for (int b = 0; b < n; ++b)
+                {
+                    expected += std::conj(m[a+n*row])*hplus[a+n*b]*m[b+n*col];
+                }
+            }
+            EXPECT_NEAR(std::abs(htarget[row+n*col]-expected),0.0,1e-12);
+        }
+    }
+}
+
+TEST(SymmetryDensityRestoration, CartesianPDHoppingChecksGeometryAndAtomPermutation)
+{ check_cartesian_pd_covariance(false); }
+TEST(SymmetryDensityRestoration, CartesianPDQuarterTurnChecksProductionStarRouting)
+{ check_cartesian_pd_covariance(true); }
 
 pseudo::pseudo() {}
 pseudo::~pseudo() {}

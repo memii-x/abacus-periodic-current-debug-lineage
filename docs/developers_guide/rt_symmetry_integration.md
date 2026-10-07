@@ -1309,3 +1309,32 @@ return phases with nonorthogonal S; it does not verify arbitrary p/d rotations,
 atom permutations, inverse operation routing or actual MoS2 H/S covariance.
 The MoS2 energy difference has not yet been shown to disappear. These gates and
 Gaussian/Berry occupation handling remain open before material/main acceptance.
+
+## p/d Cartesian hopping and production star routing
+
+Two further independent covariance fixtures use Cartesian real p/d polynomials
+in the production harmonic ordering and build real hopping blocks proportional
+to v(d)v(-d)^T, with a radial distance cutoff and l-dependent onsite terms.
+They do not generate expected H from the sewing matrix. Production atom maps,
+AO spherical rotations and Fourier folding are used on both k endpoints.
+The first fixture exchanges y/z and swaps two atoms; the second is a four-centre
+90-degree rotation around x with distinct return phases and non-self-inverse
+operations. Both preserve the configured x-field/atom-centre condition.
+
+The second fixture initially assigned its forward operation to a forward target
+member and failed covariance by.056016; the diagnostic inverse operation gave
+3.33518e-16. Source audit then confirmed KListIO::build_kstars and
+FieldSymmetry::build_static_star_map both encode member*operation=representative,
+not representative*operation=member. Therefore this was a fixture routing error,
+not evidence requiring another production orientation change. The final fixtures
+call actual build_static_star_map, assert the quarter-turn target's inverse ID3,
+and use its generated IDs to construct stars and select sewing.
+
+Full PBE build/CTest3/DM19 MPI1/2/4/sewing14 MPI1/2/4 pass in
+endpoint-fold-covariance-pd-production-map/. Intermediate failures and routing
+probe receipts are preserved. This extends independent H covariance coverage
+to p/d mixing, atom permutations and this non-involutive operation with complex
+phases. It is not exhaustive all-space-group, SOC, nonsymmorphic translation,
+general-lattice, force/current covariance or material acceptance. No production
+source formula, default full-k, INPUT or main change is part of this test extension.
+MoS2 GS discrepancy and Berry/smearing gates still require actual validation.
