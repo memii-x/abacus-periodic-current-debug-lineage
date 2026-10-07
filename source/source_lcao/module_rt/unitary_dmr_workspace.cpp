@@ -54,6 +54,16 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     {
         invalid |= block.size() != static_cast<std::size_t>(layout.get_local_size());
     }
+    for (int pair = 0; pair < shape.size_atom_pairs(); ++pair)
+    {
+        const auto& block = shape.get_atom_pair(pair);
+        if (block.get_row_size() > 0 && block.get_col_size() > 0)
+        {
+            invalid |= block.get_begin_row() < 0 || block.get_begin_col() < 0
+                || block.get_begin_row() + block.get_row_size() > layout.get_row_size()
+                || block.get_begin_col() + block.get_col_size() > layout.get_col_size();
+        }
+    }
     for (const auto& entry : phase)
     {
         invalid |= !std::isfinite(entry.second.real()) || !std::isfinite(entry.second.imag());
@@ -88,6 +98,8 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     {
         key.push_back(shape.get_atom_pair(pair).get_row_size());
         key.push_back(shape.get_atom_pair(pair).get_col_size());
+        key.push_back(shape.get_atom_pair(pair).get_begin_row());
+        key.push_back(shape.get_atom_pair(pair).get_begin_col());
     }
     std::vector<double> points;
     for (const auto& point : state.full_points())

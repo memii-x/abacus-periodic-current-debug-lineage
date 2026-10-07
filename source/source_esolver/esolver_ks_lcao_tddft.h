@@ -15,6 +15,8 @@
 #include <memory>
 
 class berryphase;
+namespace ModuleSymmetry { class Symmetry_rotation_k; }
+namespace ModuleRT { template <typename TR> class UnitaryDmrWorkspace; }
 
 namespace elecstate
 {
@@ -97,11 +99,15 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     // Advance only after successful accepted H/S capture; never per MD block.
     unsigned long long accepted_source_version_ = 0;
     K_Vectors::UnitaryStarMap rt_unitary_map_;
+    std::unique_ptr<ModuleSymmetry::Symmetry_rotation_k> rt_sewing_;
+    std::unique_ptr<ModuleRT::UnitaryDmrWorkspace<double>> rt_trial_density_;
+    unsigned long long trial_source_version_ = 0;
     ct::Tensor common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     ct::Tensor common_phase_s_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     void prepare_common_phase_history(const UnitCell& ucell, const int electronic_step);
     void transport_image_state(const UnitCell& ucell);
-    void weight_dm_rho(const UnitCell& ucell);
+    void weight_dm_rho(const UnitCell& ucell, const int electronic_step, const int iteration);
+    void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
 };
 
 } // namespace ModuleESolver

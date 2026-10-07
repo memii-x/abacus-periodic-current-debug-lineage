@@ -293,6 +293,9 @@ class DensityMatrix
     {
         return this->_dmr_ready;
     }
+    // Replace only ready, unswitched DMR values from an identical distributed
+    // real-space layout. K-space count/data and saved mixing history are kept.
+    void import_dmr_values(const DensityMatrix<TK, TR>& source, const Parallel_Orbitals& layout);
 
     /**
      * @brief get pointer vector of DMR

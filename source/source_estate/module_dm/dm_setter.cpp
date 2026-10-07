@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
+#include <cmath>
+#include "source_base/parallel_reduce.h"
 
 namespace module_dm
 {
@@ -79,6 +81,64 @@ void DensityMatrix<TK, TR>::save_dmr()
     }
 
     ModuleBase::timer::end("DensityMatrix", "save_dmr");
+}
+
+template <typename TK, typename TR>
+void DensityMatrix<TK, TR>::import_dmr_values(const DensityMatrix<TK, TR>& source,
+                                           const Parallel_Orbitals& layout)
+{
+    int invalid = !source._dmr_ready || this->pv != &layout || source.pv != &layout
+        || source.nspin != this->nspin || source.spin_mult != this->spin_mult
+        || this->dmr.size() != source.dmr.size() || this->dmr.empty()
+        || !source.dmr_tmp.empty() || !this->dmr_tmp.empty();
+    if (!invalid)
+    {
+        for (std::size_t spin = 0; spin < this->dmr.size(); ++spin)
+        {
+            const auto* target = this->dmr[spin];
+            const auto* input = source.dmr[spin];
+            if (target == nullptr || input == nullptr) { invalid = 1; break; }
+            invalid |= target->get_paraV() != this->pv || input->get_paraV() != this->pv
+                || target->get_nnr() != input->get_nnr() || target->get_ijr_info() != input->get_ijr_info();
+            invalid |= target->get_nnr() > 0 && target->get_wrapper() == nullptr;
+            if (!invalid)
+            {
+                for (int pair = 0; pair < target->size_atom_pairs(); ++pair)
+                {
+                    invalid |= target->get_atom_pair(pair).get_row_size() != input->get_atom_pair(pair).get_row_size()
+                        || target->get_atom_pair(pair).get_col_size() != input->get_atom_pair(pair).get_col_size()
+                        || target->get_atom_pair(pair).get_begin_row() != input->get_atom_pair(pair).get_begin_row()
+                        || target->get_atom_pair(pair).get_begin_col() != input->get_atom_pair(pair).get_begin_col();
+                }
+            }
+            const auto size = input->get_nnr();
+            const auto* values = input->get_wrapper();
+            if (size > 0 && values == nullptr) { invalid = 1; }
+            else
+            {
+                for (std::size_t element = 0; element < size; ++element)
+                {
+                    invalid |= !std::isfinite(std::real(values[element])) || !std::isfinite(std::imag(values[element]));
+                }
+            }
+        }
+    }
+#ifdef __MPI
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, layout.comm());
+    invalid = rejected;
+#endif
+    if (invalid) { throw std::invalid_argument("DMR import requires ready unswitched matching real-space layouts"); }
+    for (std::size_t spin = 0; spin < this->dmr.size(); ++spin)
+    {
+        const auto size = this->dmr[spin]->get_nnr();
+        if (size > 0)
+        {
+            const auto* input = source.dmr[spin]->get_wrapper();
+            std::copy(input, input + size, this->dmr[spin]->get_wrapper());
+        }
+    }
+    this->_dmr_ready = true;
 }
 
 // T of HContainer can be double or std::complex<double>

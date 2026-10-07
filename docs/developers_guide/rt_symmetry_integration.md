@@ -724,3 +724,40 @@ registry; no hand-edited metadata. Required standard vector include supports
 the explicit configuration interface. Next must connect actual trial rho and
 accepted full-grid force/current/Berry, cache reset/time layers and material
 gates, not mistake this initialization stage for completion or speed acceptance.
+
+## Actual trial-density call sites and DMR-only import
+
+The restricted solver now owns separate sewing and trial-DMR workspaces, cleared
+at reinitialization. Its trial source clock stays instance-monotonic and carries
+explicit electronic step/iteration/time/A/sewing generation into restoration.
+`restore_trial_density` is called from block initialization, ground-state SCF
+and propagation density assembly. It restores current representative stored DMK,
+folds full-grid DMR with accepted coefficient-frame A, then imports only DMR into
+the existing density holder. Representative DMK/k count and saved mixing history
+are not replaced. Existing dm2rho therefore consumes restored values, while
+propagation/H-S history still refer to the representative grid.
+
+For initial SCF, HSolver skips its intermediate charge integration; its generated
+DMK is restored and integrated once afterward. RT weight_dm_rho still regenerates
+DMK from the current Psi/weights before restoration. Restricted mode skips the
+old full-crystal ground/first-step rho averaging rather than imposing operations
+broken by the field. Default-off follows the original assembly/averaging paths.
+Accepted full-force/current/Berry and EXX-specific consumers remain separate
+gates. The pre-evolution lock is NOT removed; no actual SCF trajectory executes
+this new path yet, so source wiring is not runtime or material acceptance.
+
+DensityMatrix::import_dmr_values takes an explicit live AO layout/communicator.
+It collectively validates ready unswitched source, spin/layout owner, exact IJR,
+NNR, block sizes and row/column offsets, allocated buffers and finite values
+before writing. It changes only DMR values/readiness. Trial workspace keys now
+also include block offsets and reject nonempty blocks outside the local AO bounds
+before folding, closing a same-NNR/IJR-but-different-offset gap.
+
+Existing real/complex/spin workspace tests now exercise full-grid-to-representative
+DMR import, preserved DMK/k counts/readiness, unready/switched rejection,
+same-size shifted layouts and one-rank NaN rejection with unchanged target.
+Full PBE build, CTest3/3 and complete14-test suite np1/2/4 pass; final receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-trial-density-comm/.
+No INPUT changes or generated parameter-doc updates are needed for this step.
+Actual reduced SCF, conservative force/rho behavior, accepted views, unsupported
+backends/zero-local-AO runtime, material correctness and net speed remain open.

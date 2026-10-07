@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <cmath>
 #include <algorithm>
+#include <limits>
 
 namespace
 {
@@ -175,6 +176,60 @@ void check_workspace(const int channels)
     workspace.refresh(changed, pv, shape, expanded_phase);
     verify(accepted_view, 1.0, phase1); // separate owner remains unchanged
     EXPECT_EQ(accepted.identity().source_version, 4U);
+    const int representative_count = 1;
+    module_dm::DensityMatrix<Complex,TR> target(&pv, channels, map.representative_points,
+                                               representative_count, channels);
+    target.init_dmr(shape);
+    target.get_dmk_vec() = original_dmk;
+    const auto preserved_dmk = target.get_dmk_vec();
+    EXPECT_FALSE(target.is_dmr_ready());
+    target.import_dmr_values(accepted_view, pv);
+    EXPECT_TRUE(target.is_dmr_ready());
+    EXPECT_EQ(target.get_dmk_vec(), preserved_dmk);
+    EXPECT_EQ(target.get_dmk_nks(), channels);
+    verify(target, 1.0, phase1);
+    module_dm::DensityMatrix<Complex,TR> unready(&pv, channels, map.representative_points,
+                                                representative_count, channels);
+    unready.init_dmr(shape);
+    EXPECT_THROW(target.import_dmr_values(unready, pv), std::invalid_argument);
+    verify(target, 1.0, phase1); // rejected imports do not partly replace values
+    hamilt::HContainer<TR> shifted_shape(1);
+    shifted_shape.set_paraV(&pv);
+    const int shifted_rows[] = {1, 1 + pv.get_row_size()};
+    const int original_columns[] = {0, pv.get_col_size()};
+    const auto& original_pair = shape.get_atom_pair(0);
+    for (std::size_t ir = 0; ir < original_pair.get_R_size(); ++ir)
+    {
+        const int r_index = ir;
+        const auto r = original_pair.get_R_index(r_index);
+        hamilt::AtomPair<TR> shifted(0, 0, r.x, r.y, r.z, shifted_rows, original_columns, 1);
+        shifted.set_paraV(&pv);
+        shifted_shape.insert_pair(shifted);
+    }
+    shifted_shape.allocate(nullptr, true);
+    EXPECT_EQ(shifted_shape.get_nnr(), shape.get_nnr());
+    EXPECT_EQ(shifted_shape.get_ijr_info(), shape.get_ijr_info());
+    module_dm::DensityMatrix<Complex,TR> shifted_target(&pv, channels, map.representative_points,
+                                                      representative_count, channels);
+    shifted_target.init_dmr(shifted_shape);
+    EXPECT_THROW(shifted_target.import_dmr_values(accepted_view, pv), std::invalid_argument);
+    EXPECT_THROW(workspace.refresh(changed, pv, shifted_shape, expanded_phase), std::invalid_argument);
+    auto* source_values = accepted_view.get_dmr_ptr(1)->get_wrapper();
+    const TR original_value = source_values[0];
+    if (pv.get_coord_row() == 0 && pv.get_coord_col() == 0)
+    {
+        source_values[0] = std::numeric_limits<double>::quiet_NaN();
+    }
+    EXPECT_THROW(target.import_dmr_values(accepted_view, pv), std::invalid_argument);
+    source_values[0] = original_value;
+    verify(target, 1.0, phase1);
+    if (channels == 2)
+    {
+        target.switch_dmr(1);
+        EXPECT_THROW(target.import_dmr_values(accepted_view, pv), std::invalid_argument);
+        target.switch_dmr(0);
+        verify(target, 1.0, phase1);
+    }
     workspace.invalidate();
     EXPECT_THROW(workspace.identity(), std::logic_error);
 }

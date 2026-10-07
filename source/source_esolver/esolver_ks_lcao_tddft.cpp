@@ -37,6 +37,8 @@
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
+#include "source_cell/module_symmetry/symm_rotation_k.h"
+#include "source_lcao/module_rt/unitary_dmr_workspace.h"
 #include "source_lcao/module_rt/store_hs_matrix.h"
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
@@ -110,6 +112,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     // A new solver initialization cannot reuse an accepted source from an old
     // basis/grid. Ordinary MD blocks enter runner(), not this reset boundary.
     this->real_space_hs_history_ = module_rt::RealSpaceHSHistory<TR>();
+    this->rt_trial_density_.reset();
+    this->rt_sewing_.reset();
     // Keep the instance's source clock monotonic across reinitialization;
     // clearing values must not make old and new snapshots share a version.
 
@@ -153,6 +157,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
     if (inp.td_kpoint_symmetry)
     {
+        this->rt_sewing_.reset(new ModuleSymmetry::Symmetry_rotation_k());
+        this->rt_trial_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Trial));
         throw std::runtime_error("td_kpoint_symmetry configured the restricted grid, but restored trial/accepted consumers are not yet connected; evolution is disabled");
     }
     this->pelec->pot->set_td_field_manager(td_field_manager_);
@@ -415,7 +421,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         this->td_mg_->init_DR(sR_template, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get());
     }
 
-    if (this->inp_->td_stype == 2)
+    if (this->inp_->td_kpoint_symmetry)
+    {
+        const int density_step = std::max(this->totstep, 0);
+        const int preparation_iteration = 0;
+        this->restore_trial_density(ucell, density_step, preparation_iteration);
+    }
+    else if (this->inp_->td_stype == 2)
     {
         std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
         for (const auto* matrix : this->dmat.dm->get_dmr_vec())
@@ -710,7 +722,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       diagnostics_output,
                                                       common_phase ? &endpoints : nullptr);
         }
-        this->weight_dm_rho(ucell);
+        this->weight_dm_rho(ucell, istep, iter);
     }
     else if (istep >= 1)
     {
@@ -741,7 +753,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   iter,
                                                   diagnostics_output,
                                                   common_phase ? &endpoints : nullptr);
-        this->weight_dm_rho(ucell);
+        this->weight_dm_rho(ucell, istep, iter);
     }
     else
     {
@@ -750,7 +762,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         this->pelec->f_en.demet = 0.0;
         if (this->psi != nullptr)
         {
-            bool skip_charge = this->inp_->calculation == "nscf" ? true : false;
+            const bool skip_charge = this->inp_->calculation == "nscf" || this->inp_->td_kpoint_symmetry;
             hsolver::HSolverLCAO<std::complex<double>> hsolver_lcao_obj(&this->pv,
                                                                         this->inp_->ks_solver,
                                                                         PARAM.globalv.kpar_lcao,
@@ -762,6 +774,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                                         GlobalV::MY_RANK);
             hamilt::HamiltHSMatrix<std::complex<double>> hs(static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt));
             hsolver_lcao_obj.solve(hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega, skip_charge);
+            if (this->inp_->td_kpoint_symmetry)
+            {
+                this->restore_trial_density(ucell, istep, iter);
+                LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr,
+                                   this->inp_->nelec, ucell.omega, false);
+            }
         }
     }
 
@@ -772,7 +790,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     current_density_frame_.electronic_step = istep;
 
     // Symmetrize the charge density only for ground state
-    if (istep <= 1)
+    if (istep <= 1 && !this->inp_->td_kpoint_symmetry)
     {
         module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
     }
@@ -1146,13 +1164,18 @@ ExxDensityFrame ESolver_KS_LCAO_TDDFT<TR, Device>::exx_density_frame() const
 }
 
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
+                                                const int electronic_step, const int iteration)
 {
     // Calculate Eband energy
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
     module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
-    if (this->inp_->td_stype == 2)
+    if (this->inp_->td_kpoint_symmetry)
+    {
+        this->restore_trial_density(ucell, electronic_step, iteration);
+    }
+    else if (this->inp_->td_stype == 2)
     {
         std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
         for (const auto* matrix : this->dmat.dm->get_dmr_vec())
@@ -1168,6 +1191,52 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell)
 
     // get the real-space charge density, mohan add 2025-10-24
     LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& ucell,
+                                                         const int electronic_step, const int iteration)
+{
+    if (!this->rt_sewing_ || !this->rt_trial_density_ || this->inp_->td_stype != 2)
+    {
+        throw std::logic_error("Restricted RT density owners/gauge were not initialized");
+    }
+    std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
+    for (const auto* matrix : this->dmat.dm->get_dmr_vec())
+    {
+        append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
+    }
+    this->rt_sewing_->cal_Ms_for_operations(this->kv, ucell, this->pv, this->inp_->nspin,
+                                          this->rt_unitary_map_.permitted_operations);
+    Parallel_2D coefficients;
+    const int rows = this->pv.get_global_row_size();
+    const int bands = this->inp_->nbands;
+#ifdef __MPI
+    const int block = this->pv.get_block_size();
+    coefficients.set(rows, bands, block, this->pv.blacs_ctxt);
+#else
+    coefficients.set_serial(rows, bands);
+#endif
+    if (this->trial_source_version_ == std::numeric_limits<unsigned long long>::max())
+    {
+        throw std::overflow_error("RT trial density source version exhausted");
+    }
+    ModuleRT::UnitaryStateIdentity identity;
+    identity.layer = ModuleRT::UnitaryStateLayer::Trial;
+    identity.electronic_step = electronic_step;
+    identity.scf_iteration = iteration;
+    identity.source_version = this->trial_source_version_ + 1;
+    identity.sewing_generation = this->rt_sewing_->get_sewing_generation();
+    identity.time = electronic_step * this->inp_->td_dt;
+    identity.a_ha = this->td_field_manager_->A_state_ha();
+    const std::vector<std::vector<std::complex<double>>> no_coefficients;
+    const auto state = ModuleRT::restore_static_unitary_state(
+        *this->rt_sewing_, this->kv, this->rt_unitary_map_, this->pelec->wg,
+        no_coefficients, this->dmat.dm->get_dmk_vec(), identity, this->pv, coefficients);
+    const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
+    const auto& restored = this->rt_trial_density_->refresh(state, this->pv, shape, state_phase);
+    this->dmat.dm->import_dmr_values(restored, this->pv);
+    this->trial_source_version_ = identity.source_version;
 }
 
 template class ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>;
