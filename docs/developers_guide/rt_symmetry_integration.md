@@ -1174,3 +1174,29 @@ Final receipts:
 analysis/symmetry-main-integration-20261007/endpoint-fold-scf-acceptance-consistent/.
 Solver hooks compile; this does not exercise a real failed material SCF or
 certify optional consumers. Global evolution lock/main unchanged, no science.
+
+## New-run initialization clears propagation selection and owned history
+
+before_all_runners now additionally resets the fixed occupied set, electronic
+step and restart-done flag, current density frame, diagnostics stream, old
+last-step Psi/H/S and common-phase tensors, owned TD/moving-gauge/current
+operators and tensor backend defaults before selecting the new backend.
+The TD static published pointer is cleared only if it points to this owner's
+old TD object. The normal runner clears its velocity pointer after deletion,
+so later reinitialization cannot double-delete a completed-run operator.
+Ordinary MD blocks do not enter this reset boundary; accepted/trial source
+version clocks remain monotonic. Existing startup restart-step translation is
+retained (TD_info sets estep_shift from the new field manager's restart step).
+
+Previously resetting only the new restored-state caches left an old ready
+occupied selection and physical step active across runs. FixedOccupiedSet now
+has an explicit reset, tested for old non-prefix/tiny-weight selection removal,
+new k/band layout capture, rejection of old layout, repeated resets and recapture.
+This repairs repeated initialization for both modes; a first ordinary full-k
+initialization and ordinary per-block propagation use the same initial values.
+
+Full PBE build, CTest3/3, complete17-test DM MPI1/2/4 and occupied-selection3/3
+pass. Receipts: analysis/symmetry-main-integration-20261007/endpoint-fold-reinitialize/.
+The focused test verifies occupied-set lifecycle, not full repeated solver,
+GPU-to-CPU transition, restart trajectory or operator-destruction runtime.
+These remain explicit integration gates; no scientific run or main merge.

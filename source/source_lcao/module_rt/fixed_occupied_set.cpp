@@ -5,6 +5,15 @@
 
 namespace module_rt
 {
+void FixedOccupiedSet::reset()
+{
+    k_count_ = 0;
+    band_count_ = 0;
+    weights_.clear();
+    bands_.clear();
+    positive_weights_.clear();
+}
+
 bool FixedOccupiedSet::ready() const
 {
     return !weights_.empty();

@@ -10,6 +10,7 @@ class FixedOccupiedSet
 {
   public:
     bool ready() const;
+    void reset();
     void capture(int k_count, int band_count, const double* weights);
     void validate(int k_count, int band_count, const double* weights) const;
     const std::vector<std::vector<int>>& bands() const;

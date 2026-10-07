@@ -113,6 +113,27 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
     // A new solver initialization cannot reuse an accepted source from an old
     // basis/grid. Ordinary MD blocks enter runner(), not this reset boundary.
+    this->fixed_occupied_set_.reset();
+    this->totstep = -1;
+    this->restart_done = false;
+    this->current_density_frame_ = ExxDensityFrame();
+    this->occupied_orth_diagnostics_.close();
+    this->occupied_orth_diagnostics_.clear();
+    delete this->psi_laststep;
+    this->psi_laststep = nullptr;
+    if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
+    delete this->td_p;
+    this->td_p = nullptr;
+    delete this->td_mg_;
+    this->td_mg_ = nullptr;
+    delete this->velocity_mat;
+    this->velocity_mat = nullptr;
+    this->Hk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+    this->Sk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+    this->common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+    this->common_phase_s_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+    this->use_tensor = false;
+    this->use_lapack = false;
     this->real_space_hs_history_ = module_rt::RealSpaceHSHistory<TR>();
     this->rt_trial_density_.reset();
     this->rt_sewing_.reset();
@@ -622,6 +643,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     if (this->inp_->td_stype != 1 && TD_info::out_current == 1)
     {
         delete velocity_mat;
+        velocity_mat = nullptr;
     }
 
     ModuleBase::timer::end(this->classname, "runner");
