@@ -83,6 +83,14 @@ namespace ModuleSymmetry
         std::vector<std::vector<double>>restore_dm(const K_Vectors& kv,
             const std::vector<std::vector<double>>& dm_k_ibz,
             const Parallel_2D& pv)const;
+        // RT: restore each member directly, without a little-group projection.
+        // KPAR=1; retains original full-k order within each spin channel. Input
+        // already includes representative occupation weights, divided once by
+        // star size here. No physical-result cache; caller supplies current DMK.
+        std::vector<std::vector<std::complex<double>>> restore_unitary_dm_full_order(
+            const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
+            const Parallel_2D& pv) const;
         std::vector<std::complex<double>> rot_matrix_ao(const std::vector<std::complex<double>>& DMkibz,
             const int ik_ibz, const int kstar_size, const int isym, const Parallel_2D& pv, const bool TRS_conj = false) const;
 

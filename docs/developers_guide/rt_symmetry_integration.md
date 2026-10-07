@@ -171,3 +171,31 @@ implicit TR in identity-only mode, incompatible-offset rejection without partial
 mutation, unequal-weight/spinor rejection and physical identity/closure checks.
 Existing 34 klist tests pass unchanged. Source governance and diff checks pass.
 Evidence: `analysis/symmetry-main-integration-20261007/unitary-kmesh/`.
+
+## Direct full-order RT DMK restoration
+
+`restore_unitary_dm_full_order` directly calls the distributed AO rotation for
+each original full-mesh member, returns spin-major full-k order and divides the
+already occupation-weighted representative DMK by star size once. It deliberately
+does not call the legacy `restore_dm` little-group projector: a separate projection
+would alter the representative density and need not match restored WFC density.
+Static sewing covariance must be established by the RT selector/initial state;
+this reconstruction does not impose it by averaging after propagation.
+
+The first adapter is KPAR=1, nspin=1/2. Before GEMM it checks map sizes, unique
+packed indices, original star membership/coordinates, cached local rotation block
+sizes and local representative DMK sizes. BLACS-communicator reductions reject a
+rank-local invalid state collectively, compare dimensions, global matrix sizes
+and block sizes, then compare representative/operation/star-size routing exactly.
+No new direct MPI routine or global parameter dependency is introduced. Every
+call rebuilds physical DMK from the passed trial/accepted density: there is no
+physical-value cache. It does not yet establish a structural sewing cache key,
+restore WFC/EDMK or connect the RT/current/force solver consumers. Distribution
+of setup metadata, time-dependent phase and endpoint ownership remain open.
+
+Synthetic two-AO complex tests compare direct output to an independent dense
+product, preserve off-diagonal response despite a nontrivial injected little
+group, reverse packed/full ordering, check independent spins and changed trial
+density, and collectively reject a bad matrix on only rank 0 or locally valid
+but rank-inconsistent routing. These test the production reconstruction function,
+not actual geometry sewing, field covariance or material response.

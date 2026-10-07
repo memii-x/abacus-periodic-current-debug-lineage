@@ -158,6 +158,125 @@ namespace ModuleSymmetry
         ModuleBase::timer::end("Symmetry_rotation_k", "cal_Ms_impl");
     }
 
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_dm_full_order(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
+        const Parallel_2D& pv) const
+    {
+        const int channels = this->nspin_ == 2 ? 2 : 1;
+        const std::size_t nk = kv.kstars.size();
+        const std::size_t full_nk = mapping.full_points.size();
+        int invalid = (this->nspin_ != 1 && this->nspin_ != 2)
+            || pv.get_global_row_size() <= 0 || pv.get_global_row_size() != pv.get_global_col_size()
+            || kv.para_k.kpar != 1 || nk == 0 || full_nk == 0
+            || this->Ms_.size() != nk || kv.get_nks() != channels * nk
+            || kv.get_nkstot() != kv.get_nks() || kv.ik2iktot.size() != channels * nk
+            || dm_k_ibz.size() != channels * nk || mapping.star_sizes.size() != nk
+            || mapping.representative_points.size() != nk
+            || mapping.full_weights.size() != full_nk
+            || mapping.representative_indices.size() != full_nk
+            || mapping.member_operations.size() != full_nk
+            || mapping.restoration_indices.size() != full_nk;
+        const bool ids_valid = FieldSymmetry::valid_unitary_star_operations(
+            this->nsym_, this->nspin_, mapping.permitted_operations, mapping.member_operations);
+        invalid |= !ids_valid;
+        if (!invalid)
+        {
+            std::vector<int> counts(nk, 0);
+            std::vector<bool> packed_seen(full_nk, false);
+            for (std::size_t i = 0; i < dm_k_ibz.size(); ++i)
+            {
+                invalid |= dm_k_ibz[i].size() != static_cast<std::size_t>(pv.get_local_size());
+                invalid |= kv.ik2iktot[i] != static_cast<int>(i);
+            }
+            for (std::size_t member = 0; member < full_nk; ++member)
+            {
+                const int representative = mapping.representative_indices[member];
+                const int operation = mapping.member_operations[member];
+                const int packed = mapping.restoration_indices[member];
+                if (representative < 0 || representative >= static_cast<int>(nk)
+                    || packed < 0 || packed >= static_cast<int>(full_nk))
+                {
+                    invalid = 1;
+                    break;
+                }
+                invalid |= packed_seen[packed];
+                packed_seen[packed] = true;
+                ++counts[representative];
+                const auto star_member = kv.kstars[representative].find(operation);
+                const auto rotation = this->Ms_[representative].find(operation);
+                if (star_member == kv.kstars[representative].end()
+                    || rotation == this->Ms_[representative].end())
+                {
+                    invalid = 1;
+                    break;
+                }
+                invalid |= rotation->second.size() != static_cast<std::size_t>(pv.get_local_size());
+                const double displacement = (star_member->second - mapping.full_points[member]).norm();
+                invalid |= !std::isfinite(displacement) || displacement > this->eps_;
+                invalid |= !std::isfinite(mapping.full_weights[member]) || mapping.full_weights[member] <= 0.0;
+            }
+            for (std::size_t representative = 0; representative < nk; ++representative)
+            {
+                invalid |= counts[representative] != mapping.star_sizes[representative]
+                    || counts[representative] != static_cast<int>(kv.kstars[representative].size());
+            }
+        }
+#ifdef __MPI
+        // Reject on every rank before any distributed GEMM, even if just one
+        // local matrix or map is malformed. Compare valid routing metadata
+        // exactly across the BLACS communicator, not via a collision-prone hash.
+        int collective_invalid = 0;
+        Parallel_Reduce::reduce_comm(&invalid, &collective_invalid, 1, MPI_MAX, pv.comm());
+        invalid = collective_invalid;
+        if (!invalid)
+        {
+            const int dimensions[7] = {this->nspin_, static_cast<int>(nk), static_cast<int>(full_nk),
+                this->nsym_, pv.get_global_row_size(), pv.desc[4], pv.desc[5]};
+            int minimum[7];
+            int maximum[7];
+            Parallel_Reduce::reduce_comm(dimensions, minimum, 7, MPI_MIN, pv.comm());
+            Parallel_Reduce::reduce_comm(dimensions, maximum, 7, MPI_MAX, pv.comm());
+            for (int i = 0; i < 7; ++i)
+            {
+                invalid |= minimum[i] != maximum[i];
+            }
+            if (!invalid)
+            {
+                std::vector<int> route = mapping.representative_indices;
+                route.insert(route.end(), mapping.member_operations.begin(), mapping.member_operations.end());
+                route.insert(route.end(), mapping.star_sizes.begin(), mapping.star_sizes.end());
+                std::vector<int> route_min(route.size());
+                std::vector<int> route_max(route.size());
+                const int route_size = route.size();
+                Parallel_Reduce::reduce_comm(route.data(), route_min.data(), route_size, MPI_MIN, pv.comm());
+                Parallel_Reduce::reduce_comm(route.data(), route_max.data(), route_size, MPI_MAX, pv.comm());
+                invalid = route_min != route_max;
+            }
+        }
+#endif
+        if (invalid)
+        {
+            throw std::invalid_argument("RT full-order DM restoration: invalid or rank-inconsistent map/matrix");
+        }
+        std::vector<std::vector<std::complex<double>>> result;
+        result.reserve(channels * full_nk);
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            for (std::size_t member = 0; member < full_nk; ++member)
+            {
+                const int representative = mapping.representative_indices[member];
+                const int source = spin * nk + representative;
+                const int star_size = mapping.star_sizes[representative];
+                const int operation = mapping.member_operations[member];
+                const bool conjugate = false;
+                result.push_back(this->rot_matrix_ao(dm_k_ibz[source], representative,
+                                                     star_size, operation, pv, conjugate));
+            }
+        }
+        return result;
+    }
+
     std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_dm(const K_Vectors& kv,
         const std::vector<std::vector<std::complex<double>>>& dm_k_ibz, const Parallel_2D& pv)const
     {

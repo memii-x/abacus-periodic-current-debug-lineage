@@ -1,5 +1,6 @@
 #include "../symm_rotation_k.h"
 #include "source_base/parallel_global.h"
+#include "source_base/parallel_reduce.h"
 #include "gtest/gtest.h"
 
 // K-point generation is outside this test: use explicit stars, but provide
@@ -183,6 +184,133 @@ TEST(SymmetryDensityRestoration, RestrictedEntryRejectsBeforeChangingCachedRotat
     EXPECT_THROW(rotation.cal_Ms_for_operations(kv, cell, uninitialized_layout, 4, permitted),
                  std::invalid_argument);
     EXPECT_EQ(rotation.get_Ms(), cached);
+}
+
+// Link-only mocks match the existing symmetry test fixture. No real cell or
+namespace
+{
+void check_full_order(const int nspin, const int rank_local_corruption)
+{
+    const int n = 2;
+    const int channels = nspin == 2 ? 2 : 1;
+    Parallel_2D pv;
+    pv.init(n, n, 1, MPI_COMM_WORLD);
+    const std::vector<Complex> identity = {1.0, 0.0, 0.0, 1.0};
+    const std::vector<Complex> rotation_matrix = {0.0, Complex(0.0, 1.0), 1.0, 0.0};
+    const auto local = [&pv, n](const std::vector<Complex>& dense) {
+        std::vector<Complex> result(pv.get_local_size());
+        for (int col = 0; col < n; ++col)
+        {
+            for (int row = 0; row < n; ++row)
+            {
+                if (pv.in_this_processor(row, col))
+                {
+                    const int index = pv.global2local_row(row) + pv.global2local_col(col) * pv.get_row_size();
+                    result[index] = dense[row + n * col];
+                }
+            }
+        }
+        return result;
+    };
+    ModuleSymmetry::Symmetry_rotation_k rotation;
+    rotation.set_density_rotations_for_testing(
+        {{{0, local(identity)}, {1, local(rotation_matrix)}}}, {{0,1}}, 2, nspin);
+    K_Vectors kv;
+    kv.para_k.kpar = 1;
+    kv.set_nks(channels);
+    kv.set_nkstot(channels);
+    kv.ik2iktot.resize(channels);
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        kv.ik2iktot[spin] = spin;
+    }
+    kv.kstars = {{{0, {0.25,0,0}}, {1, {-0.25,0,0}}}};
+    K_Vectors::UnitaryStarMap mapping;
+    mapping.full_points = {{-0.25,0,0}, {0.25,0,0}};
+    mapping.representative_points = {{0.25,0,0}};
+    mapping.full_weights = {0.5, 0.5};
+    mapping.representative_indices = {0,0};
+    mapping.member_operations = {1,0};
+    mapping.restoration_indices = {1,0};
+    mapping.star_sizes = {2};
+    mapping.permitted_operations = {0,1};
+    const std::vector<Complex> density = {2.0, Complex(0.3,0.2), Complex(0.3,-0.2), 1.0};
+    std::vector<std::vector<Complex>> inputs(channels, local(density));
+    if (rank_local_corruption)
+    {
+        int size = 0;
+        int rank = 0;
+        Parallel_Reduce::communicator_info(pv.comm(), size, rank);
+        if (rank == 0)
+        {
+            if (rank_local_corruption == 1)
+            {
+                inputs[0].push_back(0.0);
+            }
+            else
+            {
+                // Locally valid, but different member routing on one rank:
+                // without a collective metadata gate GEMMs mix two problems.
+                std::swap(mapping.full_points[0], mapping.full_points[1]);
+                std::swap(mapping.member_operations[0], mapping.member_operations[1]);
+                std::swap(mapping.restoration_indices[0], mapping.restoration_indices[1]);
+            }
+        }
+        if (rank_local_corruption == 1 || size > 1)
+        {
+            EXPECT_THROW(rotation.restore_unitary_dm_full_order(kv, mapping, inputs, pv), std::invalid_argument);
+        }
+        return;
+    }
+    const auto dense_rotated = rotate_reference(density, rotation_matrix, n);
+    auto expected_rotated = local(dense_rotated);
+    auto expected_identity = local(density);
+    for (auto& value : expected_rotated) { value *= 0.5; }
+    for (auto& value : expected_identity) { value *= 0.5; }
+    const auto restored = rotation.restore_unitary_dm_full_order(kv, mapping, inputs, pv);
+    ASSERT_EQ(restored.size(), 2 * channels);
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        for (std::size_t i = 0; i < expected_identity.size(); ++i)
+        {
+            EXPECT_NEAR(std::abs(restored[2 * spin][i] - expected_rotated[i]), 0.0, 1e-12);
+            EXPECT_NEAR(std::abs(restored[2 * spin + 1][i] - expected_identity[i]), 0.0, 1e-12);
+        }
+    }
+    // A changed SCF trial must not reuse the preceding physical density.
+    for (auto& block : inputs)
+    {
+        for (auto& value : block) { value *= 3.0; }
+    }
+    const auto updated = rotation.restore_unitary_dm_full_order(kv, mapping, inputs, pv);
+    for (std::size_t k = 0; k < restored.size(); ++k)
+    {
+        for (std::size_t i = 0; i < restored[k].size(); ++i)
+        {
+            EXPECT_NEAR(std::abs(updated[k][i] - 3.0 * restored[k][i]), 0.0, 1e-12);
+        }
+    }
+}
+}
+
+TEST(SymmetryDensityRestoration, FullOrderWithoutLittleGroupProjection)
+{
+    check_full_order(1, 0);
+}
+
+TEST(SymmetryDensityRestoration, FullOrderSeparateSpinChannels)
+{
+    check_full_order(2, 0);
+}
+
+TEST(SymmetryDensityRestoration, FullOrderRejectsRankLocalBadMatrixCollectively)
+{
+    check_full_order(1, 1);
+}
+
+TEST(SymmetryDensityRestoration, FullOrderRejectsDifferentValidRoutingCollectively)
+{
+    check_full_order(1, 2);
 }
 
 // Link-only mocks match the existing symmetry test fixture. No real cell or
