@@ -50,6 +50,7 @@ AddTest(
   KEEP_FEATURE_DEFINITIONS __MPI
   LIBS parameter  base device symmetry
   SOURCES elecstate_base_test.cpp ../elecstate.cpp  ../elecstate_tools.cpp ../occupy.cpp ../../source_psi/psi.cpp
+  ../../source_lcao/module_rt/fixed_occupied_set.cpp
   ../../source_base/module_fft/fft_bundle.cpp ../../source_base/module_fft/fft_cpu.cpp
   ../../source_cell/klist.cpp ../../source_cell/klist_io.cpp ../../source_cell/parallel_kpoints.cpp ../../source_cell/reciprocal_grid.cpp
 )

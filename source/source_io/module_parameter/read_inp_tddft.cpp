@@ -382,7 +382,7 @@ Both methods check the final residual explicitly.)";
         item.annotation = "Lowdin orthonormalization of the fixed occupied block";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = R"(Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k set of strictly positive initial accepted occupation weights and propagates only those columns. In sHG (td_stype=2), td_orthonormalize_every must be 1: every propagation trial is orthonormalized using the explicit arrival-endpoint overlap before constructing the density. Other gauges use the current Hamiltonian-frame overlap at the configured cadence. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and positive smearing tails are retained. The original density weights are unchanged. Changed weights or a singular occupied Gram matrix are errors. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy or restart support.)";
+        item.description = R"(Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k strictly positive RT weights after the initial SCF is accepted: normally its occupations, or the requested ocp_set when ocp is true. Manual RT weights are applied before the first propagation, without changing the initial ground-state SCF density or its H/S history. Noncontiguous occupied columns are supported; nbands is not changed or extended. In sHG (td_stype=2), td_orthonormalize_every must be 1: every propagation trial is orthonormalized using the explicit arrival-endpoint overlap before constructing the density. Other gauges use the current Hamiltonian-frame overlap at the configured cadence. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and all positive smearing tails are retained. Weights must be finite and nonnegative; negative smearing tails, including possible Methfessel-Paxton tails, are rejected. The selected RT density weights remain fixed and are not changed by orthonormalization. Changed weights or a singular occupied Gram matrix are errors. Full H/S basis blocks must be nonempty on every BLACS rank; empty selected CPU RHS blocks are supported. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy, an excited-state initialization method, or restart support.)";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft");
@@ -989,7 +989,7 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
         item.annotation = "change occupation or not";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
-        item.description = R"(Controls fixed band occupations. In PW RT-TDDFT and calculations other than LCAO RT-TDDFT, fixed values from ocp_set are applied during electronic-state setup. PW real-time propagation preserves these initial occupations. In LCAO RT-TDDFT, the initial ground-state SCF determines occupations normally, and fixed values are applied during the subsequent real-time propagation steps.
+        item.description = R"(Controls fixed band occupations. In PW RT-TDDFT and calculations other than LCAO RT-TDDFT, fixed values from ocp_set are applied during electronic-state setup. PW real-time propagation preserves these initial occupations. In LCAO RT-TDDFT, the initial ground-state SCF determines occupations normally; requested RT weights are applied before the first propagation and used for both column selection and density. The initial ground-state density and H/S history are retained, so this is an occupation quench, not a self-consistent excited-state preparation.
 * True: Use the fixed occupations specified by ocp_set at the stage described above.
 * False: Determine occupations normally; real-time propagation preserves the initial SCF occupations.)";
         item.default_value = "False";
@@ -1002,14 +1002,34 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
         item.annotation = "set occupation";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "String";
-        item.description = R"(Fixed occupation weights used when ocp is true. Values are assigned in band order for each k-point, following k-point order. In PW RT-TDDFT and other calculations outside LCAO RT-TDDFT, this array is applied during electronic-state setup. PW propagation preserves these occupations. In LCAO RT-TDDFT, the initial ground-state SCF uses its normally determined occupations, and this array is applied only during subsequent real-time propagation steps. The repetition syntax N*x expands to N copies of x.
+        item.description = R"(Fixed finite nonnegative occupation weights used when ocp is true. Values are assigned in band order for each k-point, following k-point order. In PW RT-TDDFT and other calculations outside LCAO RT-TDDFT, this array is applied during electronic-state setup. PW propagation preserves these occupations. In LCAO RT-TDDFT, the initial ground-state SCF uses its normally determined occupations; this array is applied before the first RT propagation. Occupied columns may have intervening zero-occupation bands, but nbands must already contain every requested band. The repetition syntax N*x expands to N copies of x.
 * Example: 1 10*1 0 1 expands to 13 values, with the 12th value equal to 0 and all other values equal to 1.
 * After expansion, provide one block of nbands values for each k-point. If nspin is 2, provide all k-point blocks for spin up followed by all k-point blocks for spin down; otherwise, provide one block per k-point.
 * The sum of all weights must equal nelec; otherwise the calculation terminates with an error.)";
         item.default_value = "None";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
-            parse_expression(item.str_values, para.input.ocp_kb);
+            try
+            {
+                parse_expression(item.str_values, para.input.ocp_kb);
+            }
+            catch (const std::exception& exception)
+            {
+                const std::string message = "Invalid ocp_set: " + std::string(exception.what());
+                ModuleBase::WARNING_QUIT("ReadInput", message);
+            }
+        };
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.inp.ocp)
+            {
+                for (const double weight : para.inp.ocp_kb)
+                {
+                    if (!std::isfinite(weight) || weight < 0.0)
+                    {
+                        ModuleBase::WARNING_QUIT("ReadInput", "ocp_set weights must be finite and nonnegative");
+                    }
+                }
+            }
         };
         item.get_final_value = [](Input_Item& item, const Parameter& para) {
             if(item.is_read())

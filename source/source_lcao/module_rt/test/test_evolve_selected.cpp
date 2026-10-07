@@ -268,6 +268,77 @@ TEST(EvolveSelected, EndpointMatricesOnReversedRowGrid)
     check_selected_propagation(true, true);
 }
 
+TEST(EvolveSelected, EmptyFullBasisBlockRejectedOnEveryRank)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    char order[] = "R";
+    Cblacs_gridinit(&context, order, 1, size);
+    {
+        Parallel_Orbitals layout;
+        layout.set(1, 1, 1, context);
+        if (size == 1)
+        {
+            EXPECT_NO_THROW(module_rt::validate_propagation_basis(layout));
+        }
+        else
+        {
+            EXPECT_THROW(module_rt::validate_propagation_basis(layout), std::invalid_argument);
+            std::ofstream log;
+            const std::vector<int> selection = {0};
+            EXPECT_THROW(module_rt::evolve_psi(1, 1, &layout, nullptr, nullptr, nullptr,
+                                               nullptr, nullptr, nullptr, false, nullptr,
+                                               3, log, 0, true, selection, nullptr),
+                         std::invalid_argument);
+        }
+    }
+    Cblacs_gridexit(context);
+}
+
+TEST(EvolveSelected, OneRankInvalidEndpointRejectedCollectively)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    char order[] = "R";
+    Cblacs_gridinit(&context, order, 1, size);
+    {
+        const int basis = std::max(4, size);
+        Parallel_Orbitals layout;
+        layout.set(basis, basis, 1, context);
+        std::vector<Complex> storage(layout.nloc, 1.0);
+        module_rt::EndpointMatrices endpoint;
+        endpoint.h = {storage.data(), static_cast<std::size_t>(layout.nrow),
+                      static_cast<std::size_t>(layout.ncol), layout.desc};
+        endpoint.s = endpoint.h;
+        if (rank == 0)
+        {
+            endpoint.s.p = nullptr;
+        }
+        std::ofstream log;
+        const std::vector<int> selection = {0};
+        EXPECT_THROW(module_rt::evolve_psi(1, basis, &layout, nullptr, nullptr, nullptr,
+                                           nullptr, nullptr, nullptr, false, nullptr,
+                                           3, log, 0, true, selection, &endpoint),
+                     std::invalid_argument);
+        if (size > 1)
+        {
+            endpoint.s = endpoint.h;
+            const module_rt::EndpointMatrices* local_endpoint = rank == 0 ? nullptr : &endpoint;
+            EXPECT_THROW(module_rt::evolve_psi(1, basis, &layout, nullptr, nullptr, nullptr,
+                                               nullptr, nullptr, nullptr, false, nullptr,
+                                               3, log, 0, true, selection, local_endpoint),
+                         std::invalid_argument);
+        }
+    }
+    Cblacs_gridexit(context);
+}
+
 void check_tensor_endpoint(const bool use_endpoint)
 {
     int rank = 0;

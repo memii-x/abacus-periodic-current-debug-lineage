@@ -6,6 +6,7 @@
 #include "source_base/parallel_reduce.h"
 
 #include <vector>
+#include <cmath>
 
 namespace elecstate
 {
@@ -157,6 +158,10 @@ void fixed_weights(const std::vector<double>& ocp_kb,
     double num_elec = 0.0;
     for (std::size_t i = 0; i < ocp_kb.size(); ++i)
     {
+        if (!std::isfinite(ocp_kb[i]) || ocp_kb[i] < 0.0)
+        {
+            ModuleBase::WARNING_QUIT("ElecState::fixed_weights", "ocp_set weights must be finite and nonnegative");
+        }
         num_elec += ocp_kb[i];
     }
 
@@ -191,5 +196,21 @@ void fixed_weights(const std::vector<double>& ocp_kb,
     }
     // Subsequent eigensolver calls must not overwrite these user occupations.
     skip_weights = true;
+}
+
+ModuleBase::matrix initial_rt_weights(const ModuleBase::matrix& ground_weights,
+                                     const bool fixed,
+                                     const std::vector<double>& ocp_kb,
+                                     const int nbands,
+                                     const double nelec,
+                                     const K_Vectors* klist)
+{
+    ModuleBase::matrix weights(ground_weights);
+    if (fixed)
+    {
+        bool skip_weights = false;
+        fixed_weights(ocp_kb, nbands, nelec, klist, weights, skip_weights);
+    }
+    return weights;
 }
 } // namespace elecstate

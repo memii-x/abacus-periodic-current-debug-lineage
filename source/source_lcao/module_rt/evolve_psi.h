@@ -15,6 +15,12 @@
 
 namespace module_rt
 {
+#ifdef __MPI
+// All ranks on the basis BLACS grid reject unsupported empty full H/S blocks.
+// Empty selected RHS blocks remain supported by the CPU packing path.
+void validate_propagation_basis(const Parallel_Orbitals& layout);
+#endif
+
 // Borrowed, local block-cyclic endpoint matrices on the propagation basis grid.
 // This pair is used only after propagation; it does not change its generator.
 struct EndpointMatrices

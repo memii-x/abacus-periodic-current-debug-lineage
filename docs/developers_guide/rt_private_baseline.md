@@ -4,6 +4,39 @@ This candidate starts from upstream `ebc79913134f314888b44c78e27edcac4555b5b4`.
 It does not merge the legacy private branches or the experimental compensation
 worktree. Existing scientific commits and their run identities remain unchanged.
 
+## Occupation review fixes (2026-10-07)
+
+With occupied orthonormalization enabled, the initial accepted GS previously
+froze its occupations before LCAO TD's manual `ocp_set` was installed after the
+first propagation. That could put an unpropagated newly occupied band in the
+first density, then fail the next frozen-weight check. The solver now previews
+the requested RT weights on a copy at GS acceptance and freezes that selection;
+it installs the actual weights before every RT propagation trial. The density
+builder no longer changes occupations after propagation. Default `ocp=false`,
+the GS density, and the accepted GS H/S/EXX history are unchanged. This retains
+the legacy occupation-quench convention, not a self-consistent excited-state
+preparation; occupation labels remain attached to the propagated orbitals.
+
+The selector accepts noncontiguous occupied columns without changing `nbands`.
+All requested orbitals must already be present. Manual values must be finite
+and nonnegative, checked both in INPUT and before fixed-weight writeback.
+Negative smearing tails are incompatible with positive-weight orthogonalization;
+the runtime capture rejects them rather than discarding them silently.
+
+The propagation entrance rejects empty full H/S local blocks consistently on
+the basis BLACS grid before solver endpoint folding. A selected CPU RHS block
+may still be empty. Optional endpoint presence and invalid per-rank endpoint
+metadata are also checked collectively. This is a fail-closed guard, not new
+support for empty full-basis blocks, GPU configurations, or restart equivalence.
+Gram/eigen/SVD distribution and the weighted-polar formula are unchanged.
+
+Focused tests cover RT-only weight changes, excitation across an intervening
+empty band, noncontiguous local/global k mapping, GS-copy preservation, negative
+and NaN rejection, full-basis/endpoint collective rejection, and complex unequal
+weights with feasible-unitary objective comparisons and density spectral moments.
+These matrix/helper/entrance tests do not replace a full excited-state material
+trajectory or a continuous-vs-restarted solver acceptance test.
+
 ## Local integration acceptance (2026-10-03)
 
 ### Material-input gate: missing RT Berry caller (2026-10-06)

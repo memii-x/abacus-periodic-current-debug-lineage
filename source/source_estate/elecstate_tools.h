@@ -22,6 +22,14 @@ void fixed_weights(const std::vector<double>& ocp_kb,
                    const K_Vectors* klist,
                    ModuleBase::matrix& wg,
                    bool& skip_weights);
+
+// Preview the RT weights without changing the accepted ground-state density.
+ModuleBase::matrix initial_rt_weights(const ModuleBase::matrix& ground_weights,
+                                     bool fixed,
+                                     const std::vector<double>& ocp_kb,
+                                     int nbands,
+                                     double nelec,
+                                     const K_Vectors* klist);
 } // namespace elecstate
 
 #endif

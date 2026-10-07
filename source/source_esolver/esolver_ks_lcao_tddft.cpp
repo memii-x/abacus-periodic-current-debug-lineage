@@ -590,6 +590,24 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
     const bool propagate = this->inp_->init_wfc == "file" ? istep >= TD_info::estep_shift + 1 : istep >= 1;
+#ifdef __MPI
+    if (propagate)
+    {
+        module_rt::validate_propagation_basis(this->pv);
+    }
+#endif
+    // Apply the RT occupations before selecting/propagating any RHS, never
+    // after propagation when a newly occupied column would still be stale.
+    const bool use_rt_weights = propagate || this->inp_->init_wfc == "file";
+    if (use_rt_weights && this->inp_->ocp)
+    {
+        elecstate::fixed_weights(this->inp_->ocp_kb,
+                                this->inp_->nbands,
+                                this->inp_->nelec,
+                                this->pelec->klist,
+                                this->pelec->wg,
+                                this->pelec->skip_weights);
+    }
     if (propagate && this->inp_->td_orthonormalize)
     {
         this->fixed_occupied_set_.validate(this->kv.get_nks(), this->inp_->nbands, this->pelec->wg.c);
@@ -788,7 +806,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
 
     if (conv_esolver && this->inp_->td_orthonormalize && !this->fixed_occupied_set_.ready())
     {
-        this->fixed_occupied_set_.capture(this->kv.get_nks(), this->inp_->nbands, this->pelec->wg.c);
+        // Keep the accepted GS weights, DM and H/S history intact. Only the
+        // future RT selection is prepared from the explicitly requested weights.
+        const auto rt_weights = elecstate::initial_rt_weights(this->pelec->wg,
+                                                            this->inp_->ocp,
+                                                            this->inp_->ocp_kb,
+                                                            this->inp_->nbands,
+                                                            this->inp_->nelec,
+                                                            this->pelec->klist);
+        this->fixed_occupied_set_.capture(this->kv.get_nks(), this->inp_->nbands, rt_weights.c);
     }
 
 #ifdef __EXX
@@ -1045,16 +1071,6 @@ ExxDensityFrame ESolver_KS_LCAO_TDDFT<TR, Device>::exx_density_frame() const
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell)
 {
-    if (this->inp_->ocp == 1)
-    {
-        elecstate::fixed_weights(this->inp_->ocp_kb,
-                                 this->inp_->nbands,
-                                 this->inp_->nelec,
-                                 this->pelec->klist,
-                                 this->pelec->wg,
-                                 this->pelec->skip_weights);
-    }
-
     // Calculate Eband energy
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 

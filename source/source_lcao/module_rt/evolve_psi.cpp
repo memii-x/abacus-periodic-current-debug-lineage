@@ -27,23 +27,57 @@
 namespace module_rt
 {
 #ifdef __MPI
+void validate_propagation_basis(const Parallel_Orbitals& layout)
+{
+    int failed = layout.nloc <= 0 || layout.nrow <= 0 || layout.ncol <= 0;
+    char scope[] = "All";
+    char topology[] = " ";
+    int row = 0;
+    int col = 0;
+    Cigamx2d(layout.desc[1], scope, topology, 1, 1, &failed, 1, &row, &col, -1, -1, -1);
+    if (failed != 0)
+    {
+        throw std::invalid_argument("RT propagation requires nonempty full H/S basis blocks on every BLACS rank; reduce the grid or block size");
+    }
+}
+
 namespace
 {
 void validate_endpoint(const Parallel_Orbitals& layout, const EndpointMatrices* endpoint)
 {
-    if (endpoint == nullptr)
+    // Check optional endpoint presence collectively as well: a rank-local
+    // early return here would leave other ranks waiting in the reduction.
+    int flags[] = {layout.nloc <= 0 || layout.nrow <= 0 || layout.ncol <= 0,
+                   endpoint != nullptr, endpoint == nullptr, 0};
+    if (endpoint != nullptr)
     {
-        return;
-    }
-    for (const auto* block : {&endpoint->h, &endpoint->s})
-    {
-        if (block->p == nullptr || block->desc == nullptr
-            || block->row != static_cast<std::size_t>(layout.nrow)
-            || block->col != static_cast<std::size_t>(layout.ncol)
-            || !std::equal(block->desc, block->desc + 9, layout.desc))
+        for (const auto* block : {&endpoint->h, &endpoint->s})
         {
-            throw std::invalid_argument("Endpoint H/S must match the local propagation basis layout");
+            if (block->p == nullptr || block->desc == nullptr
+                || block->row != static_cast<std::size_t>(layout.nrow)
+                || block->col != static_cast<std::size_t>(layout.ncol)
+                || !std::equal(block->desc, block->desc + 9, layout.desc))
+            {
+                flags[3] = 1;
+            }
         }
+    }
+    char scope[] = "All";
+    char topology[] = " ";
+    int rows[4] = {};
+    int cols[4] = {};
+    Cigamx2d(layout.desc[1], scope, topology, 1, 4, flags, 1, rows, cols, -1, -1, -1);
+    if (flags[0] != 0)
+    {
+        throw std::invalid_argument("RT propagation requires nonempty full H/S basis blocks on every BLACS rank; reduce the grid or block size");
+    }
+    if (flags[1] != 0 && flags[2] != 0)
+    {
+        throw std::invalid_argument("Endpoint H/S presence must agree on every BLACS rank");
+    }
+    if (flags[3] != 0)
+    {
+        throw std::invalid_argument("Endpoint H/S must match the local propagation basis layout on every BLACS rank");
     }
 }
 

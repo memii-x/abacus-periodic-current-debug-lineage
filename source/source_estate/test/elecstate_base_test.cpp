@@ -10,6 +10,9 @@
 #include "source_estate/elecstate.h"
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/occupy.h"
+#include "source_lcao/module_rt/fixed_occupied_set.h"
+#include <limits>
+#include <stdexcept>
 #include "source_io/module_parameter/parameter.h"
 
 #ifdef __MPI
@@ -306,6 +309,76 @@ TEST_F(ElecStateTest, FixedWeights)
     EXPECT_EQ(elecstate->wg(0, 0), 1.0);
     EXPECT_EQ(elecstate->wg(klist->get_nks() - 1, PARAM.inp.nbands - 1), 1.0);
     EXPECT_TRUE(elecstate->skip_weights);
+}
+
+TEST_F(ElecStateTest, ManualRtExcitationSelectsHolesWithoutChangingGroundWeights)
+{
+    K_Vectors klist;
+    klist.set_nks(2);
+    klist.set_nkstot(3);
+    klist.ik2iktot = {2, 0};
+    ModuleBase::matrix ground(2, 4);
+    ground(0, 0) = 1.0;
+    ground(0, 1) = 1.0;
+    ground(1, 0) = 1.0;
+    ground(1, 1) = 1.0;
+    const std::vector<double> manual = {1.0, 0.0, 1.0, 0.0,
+                                       0.5, 0.5, 0.0, 1.0,
+                                       1.0, 0.0, 0.0, 1.0};
+    const auto rt = elecstate::initial_rt_weights(ground, true, manual, 4, 6.0, &klist);
+    EXPECT_DOUBLE_EQ(ground(0, 1), 1.0);
+    EXPECT_DOUBLE_EQ(ground(0, 3), 0.0);
+    EXPECT_DOUBLE_EQ(ground(1, 2), 0.0);
+    module_rt::FixedOccupiedSet frozen;
+    frozen.capture(2, 4, rt.c);
+    EXPECT_EQ(frozen.bands()[0], (std::vector<int>{0, 3}));
+    EXPECT_EQ(frozen.bands()[1], (std::vector<int>{0, 2}));
+    bool skip = false;
+    for (int trial = 0; trial < 3; ++trial)
+    {
+        elecstate::fixed_weights(manual, 4, 6.0, &klist, ground, skip);
+        EXPECT_NO_THROW(frozen.validate(2, 4, ground.c));
+        EXPECT_TRUE(skip);
+    }
+}
+
+TEST_F(ElecStateTest, RtWeightOnlyChangeAndDefaultSelection)
+{
+    K_Vectors klist;
+    klist.set_nks(1);
+    klist.set_nkstot(1);
+    klist.ik2iktot = {0};
+    ModuleBase::matrix ground(1, 3);
+    ground(0, 0) = 1.0;
+    ground(0, 1) = 1.0;
+    const std::vector<double> manual = {1.5, 0.5, 0.0};
+    const auto rt = elecstate::initial_rt_weights(ground, true, manual, 3, 2.0, &klist);
+    module_rt::FixedOccupiedSet frozen;
+    frozen.capture(1, 3, rt.c);
+    EXPECT_EQ(frozen.positive_weights()[0], (std::vector<double>{1.5, 0.5}));
+    EXPECT_THROW(frozen.validate(1, 3, ground.c), std::logic_error);
+    bool skip = false;
+    elecstate::fixed_weights(manual, 3, 2.0, &klist, ground, skip);
+    EXPECT_NO_THROW(frozen.validate(1, 3, ground.c));
+    const std::vector<double> ignored;
+    const auto unchanged = elecstate::initial_rt_weights(ground, false, ignored, 3, 2.0, &klist);
+    EXPECT_NO_THROW(frozen.validate(1, 3, unchanged.c));
+}
+
+TEST_F(ElecStateDeathTest, FixedWeightsRejectInvalidValuesBeforeWriteback)
+{
+    K_Vectors klist;
+    klist.set_nks(1);
+    klist.set_nkstot(1);
+    klist.ik2iktot = {0};
+    ModuleBase::matrix weights(1, 2);
+    bool skip = false;
+    const std::vector<double> negative = {2.1, -0.1};
+    const std::vector<double> nan = {std::numeric_limits<double>::quiet_NaN(), 2.0};
+    EXPECT_EXIT(elecstate::fixed_weights(negative, 2, 2.0, &klist, weights, skip),
+                ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(elecstate::fixed_weights(nan, 2, 2.0, &klist, weights, skip),
+                ::testing::ExitedWithCode(1), "");
 }
 
 TEST_F(ElecStateDeathTest, FixedWeightsWarning1)
