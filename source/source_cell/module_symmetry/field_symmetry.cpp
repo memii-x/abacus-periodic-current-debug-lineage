@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <set>
+#include <stdexcept>
 
 namespace ModuleSymmetry
 {
@@ -180,6 +181,69 @@ bool has_time_independent_center_sewing(
         }
     }
     return true;
+}
+
+std::vector<int> static_unitary_operation_indices(
+    const std::vector<ModuleBase::Matrix3>& direct_operations,
+    const ModuleBase::Matrix3& lattice_vectors,
+    const std::vector<ModuleBase::Vector3<double>>& atom_positions_direct,
+    const std::vector<std::vector<int>>& rotated_atom_indices,
+    const std::vector<ModuleBase::Vector3<double>>& field_directions,
+    const double tolerance)
+{
+    if (direct_operations.empty() || atom_positions_direct.empty() || field_directions.empty()
+        || rotated_atom_indices.size() != direct_operations.size()
+        || !std::isfinite(tolerance) || tolerance <= 0.0)
+    {
+        throw std::invalid_argument("Invalid static field-subgroup metadata");
+    }
+    for (const auto& position : atom_positions_direct)
+    {
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+        {
+            throw std::invalid_argument("Invalid static atom position");
+        }
+    }
+    for (const auto& field : field_directions)
+    {
+        const double norm = field.norm();
+        if (!std::isfinite(field.x) || !std::isfinite(field.y) || !std::isfinite(field.z)
+            || !std::isfinite(norm) || norm == 0.0)
+        {
+            throw std::invalid_argument("Invalid static field direction");
+        }
+    }
+    std::vector<int> selected;
+    for (std::size_t operation = 0; operation < direct_operations.size(); ++operation)
+    {
+        const auto& atom_map = rotated_atom_indices[operation];
+        if (atom_map.size() != atom_positions_direct.size())
+        {
+            throw std::invalid_argument("Invalid static field atom-map shape");
+        }
+        std::set<int> seen;
+        for (const int atom : atom_map)
+        {
+            if (atom < 0 || static_cast<std::size_t>(atom) >= atom_map.size() || !seen.insert(atom).second)
+            {
+                throw std::invalid_argument("Static field atom map must be a permutation");
+            }
+        }
+        const auto rotation = cartesian_rotation(direct_operations[operation], lattice_vectors);
+        bool preserves = true;
+        for (const auto& field : field_directions)
+        {
+            preserves &= preserves_field(rotation, field, tolerance);
+            preserves &= has_time_independent_center_sewing(
+                atom_positions_direct, atom_map, lattice_vectors, field, tolerance);
+        }
+        if (preserves) { selected.push_back(operation); }
+    }
+    if (!valid_unitary_subgroup(direct_operations, selected, tolerance))
+    {
+        throw std::invalid_argument("Static field/center selection is not a unitary subgroup");
+    }
+    return selected;
 }
 
 bool build_static_star_map(

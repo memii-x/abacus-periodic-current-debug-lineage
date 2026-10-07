@@ -35,6 +35,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void before_all_runners(BaseCell& basecell, const Input_para& inp) override;
 
   protected:
+    void setup_k_points(UnitCell& ucell, const Input_para& inp,
+                        const std::string& global_out_dir) override;
     ExxDensityFrame exx_density_frame() const override;
     virtual void runner(BaseCell& basecell, const int istep) override;
 
@@ -94,6 +96,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     // Instance-local provenance, not an electronic-step or workflow switch.
     // Advance only after successful accepted H/S capture; never per MD block.
     unsigned long long accepted_source_version_ = 0;
+    K_Vectors::UnitaryStarMap rt_unitary_map_;
     ct::Tensor common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     ct::Tensor common_phase_s_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     void prepare_common_phase_history(const UnitCell& ucell, const int electronic_step);

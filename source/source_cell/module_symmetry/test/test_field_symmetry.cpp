@@ -3,6 +3,7 @@
 #include "source_base/vector3.h"
 
 #include <gtest/gtest.h>
+#include <stdexcept>
 
 namespace
 {
@@ -180,6 +181,42 @@ TEST(FieldSymmetryTest, RestrictedSewingRejectsMalformedSubsetAndSpinorMode)
     EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, duplicates, members));
     EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, invalid, members));
     EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 4, allowed, members));
+}
+
+TEST(FieldSymmetryTest, CombinedStaticSelectionUsesAllFieldsAndCenterPermutation)
+{
+    const std::vector<ModuleBase::Matrix3> operations = {
+        ModuleBase::Matrix3(),
+        ModuleBase::Matrix3(-1, 0, 0, 0, 1, 0, 0, 0, 1),
+        ModuleBase::Matrix3(1, 0, 0, 0, -1, 0, 0, 0, 1),
+        ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, 1)};
+    const ModuleBase::Matrix3 lattice;
+    std::vector<ModuleBase::Vector3<double>> positions = {{-0.2, 0, 0}, {0.2, 0, 0}};
+    std::vector<std::vector<int>> atom_maps = {{0,1}, {1,0}, {0,1}, {1,0}};
+    const double tolerance = 1e-12;
+    std::vector<ModuleBase::Vector3<double>> fields = {{0,0,1}};
+    auto selected = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+        operations, lattice, positions, atom_maps, fields, tolerance);
+    const std::vector<int> whole = {0,1,2,3};
+    EXPECT_EQ(selected, whole);
+    fields = {{1,0,0}};
+    selected = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+        operations, lattice, positions, atom_maps, fields, tolerance);
+    const std::vector<int> x_preserving = {0,2};
+    EXPECT_EQ(selected, x_preserving);
+    fields.push_back({0,1,0});
+    selected = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+        operations, lattice, positions, atom_maps, fields, tolerance);
+    const std::vector<int> identity = {0};
+    EXPECT_EQ(selected, identity);
+    fields = {{0,0,1}};
+    positions[1].z = 0.5;
+    selected = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+        operations, lattice, positions, atom_maps, fields, tolerance);
+    EXPECT_EQ(selected, x_preserving); // field-preserving swaps fail the center condition
+    atom_maps[0] = {0,0};
+    EXPECT_THROW(ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+        operations, lattice, positions, atom_maps, fields, tolerance), std::invalid_argument);
 }
 
 } // namespace

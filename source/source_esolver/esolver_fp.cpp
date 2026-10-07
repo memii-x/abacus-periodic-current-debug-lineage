@@ -1,4 +1,5 @@
 #include "esolver_fp.h"
+#include <stdexcept>
 
 #include "source_base/tool_quit.h"
 #include "source_cell/cal_ux.h"
@@ -154,13 +155,38 @@ void ESolver_FP::before_all_runners(BaseCell& basecell, const Input_para& inp)
 void ESolver_FP::setup_k_points(UnitCell& ucell, const Input_para& inp,
                               const std::string& global_out_dir)
 {
+    const std::vector<int>* operations = nullptr;
+    K_Vectors::UnitaryStarMap* mapping = nullptr;
+    this->configure_k_points(ucell, inp, global_out_dir, operations, mapping);
+}
+
+void ESolver_FP::configure_k_points(UnitCell& ucell, const Input_para& inp,
+    const std::string& global_out_dir, const std::vector<int>* permitted_operations,
+    K_Vectors::UnitaryStarMap* mapping)
+{
     const bool use_ibz = !inp.berry_phase && ModuleSymmetry::Symmetry::symm_flag != -1;
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     const double kspacing[3] = {inp.kspacing[0], inp.kspacing[1], inp.kspacing[2]};
     const double koffset[3] = {inp.koffset[0], inp.koffset[1], inp.koffset[2]};
-    this->kv.set(ucell, ucell.symm, inp.kpoint_file, inp.nspin, ucell.G, ucell.latvec,
-                 GlobalV::ofs_running, GlobalV::ofs_warning, use_ibz, global_out_dir,
-                 gamma_only_local, kspacing, inp.kmesh_type, koffset);
+    auto& running = GlobalV::ofs_running;
+    auto& warning = GlobalV::ofs_warning;
+    if (permitted_operations == nullptr && mapping == nullptr)
+    {
+        this->kv.set(ucell, ucell.symm, inp.kpoint_file, inp.nspin, ucell.G, ucell.latvec,
+                     running, warning, use_ibz, global_out_dir,
+                     gamma_only_local, kspacing, inp.kmesh_type, koffset);
+    }
+    else if (permitted_operations != nullptr && mapping != nullptr)
+    {
+        const bool restricted_ibz = true;
+        this->kv.set(ucell, ucell.symm, inp.kpoint_file, inp.nspin, ucell.G, ucell.latvec,
+                     running, warning, restricted_ibz, global_out_dir,
+                     gamma_only_local, kspacing, inp.kmesh_type, koffset, *permitted_operations, *mapping);
+    }
+    else
+    {
+        throw std::invalid_argument("Restricted k-grid setup requires operations and output map together");
+    }
 }
 
 void ESolver_FP::after_scf(UnitCell& ucell, const int istep, const bool conv_esolver)

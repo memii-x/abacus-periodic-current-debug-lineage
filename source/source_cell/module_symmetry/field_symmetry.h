@@ -41,6 +41,14 @@ bool has_time_independent_center_sewing(
     const ModuleBase::Vector3<double>& field_direction,
     double tolerance);
 
+std::vector<int> static_unitary_operation_indices(
+    const std::vector<ModuleBase::Matrix3>& direct_operations,
+    const ModuleBase::Matrix3& lattice_vectors,
+    const std::vector<ModuleBase::Vector3<double>>& atom_positions_direct,
+    const std::vector<std::vector<int>>& rotated_atom_indices,
+    const std::vector<ModuleBase::Vector3<double>>& field_directions,
+    double tolerance);
+
 // Rebuild after the final representatives are fixed. Operation ids refer to
 // the original crystal table, not a compacted subgroup table. Outputs are
 // replaced only on success; identity must be operation 0.

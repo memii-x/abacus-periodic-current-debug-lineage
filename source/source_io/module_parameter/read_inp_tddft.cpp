@@ -378,6 +378,28 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_kpoint_symmetry");
+        item.annotation = "Experimental conservative static-unitary RT k-grid";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = R"(Default False preserves the existing k-grid setup. True selects only spatial unitary operations preserving every configured Cartesian field direction and the static atom-center sewing condition, without time reversal. Requires LCAO TDDFT with calculation=md, sHG (td_stype=2), CPU, nspin=1 or 2, kpar=bndpar=1, symmetry=1 and an MP grid. This development stage supports initialization configuration only: it deliberately stops before electronic evolution until the restored trial-density and accepted force/current/Berry consumer chain is connected. Do not use it for production results or speed claims.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_kpoint_symmetry);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.inp;
+            if (inp.td_kpoint_symmetry && (inp.basis_type != "lcao" || inp.esolver_type != "tddft"
+                || inp.calculation != "md"
+                || inp.td_stype != 2 || inp.device != "cpu" || (inp.nspin != 1 && inp.nspin != 2)
+                || inp.kpar != 1 || inp.bndpar != 1 || inp.symmetry != "1"))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_kpoint_symmetry requires CPU LCAO RT-MD sHG, nspin=1/2, kpar=bndpar=1 and symmetry=1.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_orthonormalize");
         item.annotation = "Lowdin orthonormalization of the fixed occupied block";
         item.category = "Real-Time TDDFT (LCAO)";

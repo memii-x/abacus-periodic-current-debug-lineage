@@ -36,6 +36,7 @@
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
+#include "source_cell/module_symmetry/field_symmetry.h"
 #include "source_lcao/module_rt/store_hs_matrix.h"
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
@@ -150,6 +151,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 
     // Run before_all_runners in ESolver_KS_LCAO
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
+    if (inp.td_kpoint_symmetry)
+    {
+        throw std::runtime_error("td_kpoint_symmetry configured the restricted grid, but restored trial/accepted consumers are not yet connected; evolution is disabled");
+    }
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 
     if (inp.td_orthonormalize_diagnostics && !inp.td_orthonormalize)
@@ -955,6 +960,64 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(UnitCell& ucell, const int
             module_rt::store_hs_matrix(s_mat, gather_global, len_HS_ik, stored_s);
         } // end ik
     } // conv_esolver
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const Input_para& inp,
+                                                    const std::string& global_out_dir)
+{
+    this->rt_unitary_map_ = K_Vectors::UnitaryStarMap();
+    if (!inp.td_kpoint_symmetry)
+    {
+        ESolver_FP::setup_k_points(ucell, inp, global_out_dir);
+        return;
+    }
+    std::vector<int> operations;
+    int invalid = ModuleSymmetry::Symmetry::symm_flag != 1 || ucell.symm.nrotk <= 0
+        || inp.td_vext_dire.empty();
+    if (!invalid)
+    {
+        try
+        {
+            std::vector<ModuleBase::Vector3<double>> positions;
+            for (int type = 0; type < ucell.ntype; ++type)
+            {
+                for (int atom = 0; atom < ucell.atoms[type].na; ++atom)
+                {
+                    positions.push_back(ucell.atoms[type].taud[atom]);
+                }
+            }
+            if (positions.size() != static_cast<std::size_t>(ucell.nat))
+            {
+                throw std::invalid_argument("Invalid RT atom-position count");
+            }
+            std::vector<std::vector<int>> atom_maps;
+            for (int operation = 0; operation < ucell.symm.nrotk; ++operation)
+            {
+                std::vector<int> rotated(positions.size());
+                for (int atom = 0; atom < ucell.nat; ++atom)
+                {
+                    rotated[atom] = ucell.symm.get_rotated_atom(operation, atom);
+                }
+                atom_maps.push_back(rotated);
+            }
+            const std::vector<ModuleBase::Matrix3> direct(ucell.symm.gmatrix, ucell.symm.gmatrix + ucell.symm.nrotk);
+            std::vector<ModuleBase::Vector3<double>> fields;
+            for (const int direction : inp.td_vext_dire)
+            {
+                if (direction < 1 || direction > 3) { throw std::invalid_argument("Invalid RT field direction"); }
+                ModuleBase::Vector3<double> field;
+                field[direction - 1] = 1.0;
+                fields.push_back(field);
+            }
+            operations = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+                direct, ucell.latvec, positions, atom_maps, fields, inp.symmetry_prec);
+        }
+        catch (const std::exception&) { invalid = 1; }
+    }
+    Parallel_Reduce::reduce_max(invalid);
+    if (invalid) { throw std::invalid_argument("RT field/atom-center selection does not define a valid static unitary subgroup"); }
+    this->configure_k_points(ucell, inp, global_out_dir, &operations, &this->rt_unitary_map_);
 }
 
 template <typename TR, typename Device>

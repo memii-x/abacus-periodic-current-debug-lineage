@@ -500,6 +500,7 @@
     - [td\_edm](#td_edm)
     - [td\_print\_eij](#td_print_eij)
     - [td\_propagator](#td_propagator)
+    - [td\_kpoint\_symmetry](#td_kpoint_symmetry)
     - [td\_orthonormalize](#td_orthonormalize)
     - [td\_orthonormalize\_every](#td_orthonormalize_every)
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
@@ -696,7 +697,7 @@
   - 0: Only time reversal symmetry would be considered in symmetry operations, which implied k point and -k point would be treated as a single k point with twice the weight.
   - 1: Symmetry analysis will be performed to determine the type of Bravais lattice and associated symmetry operations (point groups, space groups, primitive cells, and irreducible k-points). For a magnetic system, the symmetry of the initial magnetic structure will be analyzed and preserved.
 
-  > Note: When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used.
+  > Note: When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used. The experimental td_kpoint_symmetry LCAO RT-MD configuration preserves value 1 for conservative subgroup analysis instead of the ordinary MD/TDDFT/Berry reset; its evolution remains disabled at this development stage.
 - **Default**: default
 
 ### symmetry_prec
@@ -4226,7 +4227,7 @@
 
 - **Type**: Boolean
 - **Description**: Controls the calculation of Berry phase
-  - true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged.
+  - true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged. Requires symmetry=-1, except the experimental td_kpoint_symmetry LCAO RT configuration accepts symmetry=1 for subgroup analysis; that mode currently stops before evolution.
   - false: Do not calculate Berry phase.
 - **Default**: false
 
@@ -4685,6 +4686,13 @@
 
   > Note: GPU execution currently supports only method 0 in both single-GPU and multi-GPU solver configurations. CPU execution supports methods 0 through 3.
 - **Default**: 0
+
+### td_kpoint_symmetry
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Default False preserves the existing k-grid setup. True selects only spatial unitary operations preserving every configured Cartesian field direction and the static atom-center sewing condition, without time reversal. Requires LCAO TDDFT with calculation=md, sHG (td_stype=2), CPU, nspin=1 or 2, kpar=bndpar=1, symmetry=1 and an MP grid. This development stage supports initialization configuration only: it deliberately stops before electronic evolution until the restored trial-density and accepted force/current/Berry consumer chain is connected. Do not use it for production results or speed claims.
+- **Default**: False
 
 ### td_orthonormalize
 

@@ -676,3 +676,51 @@ solver initialization/virtual dispatch or material behavior is claimed.
 This is a small mechanical integration refactor; no generated INPUT docs change.
 Next is the TD override/configuration and actual trial/accepted consumers, not
 completion of the complete symmetry feature.
+
+## Actual TD static-unitary initialization configuration (evolution locked)
+
+New INPUT `td_kpoint_symmetry` defaults False. False uses the existing base
+setup and clears only the private restricted map. True is explicitly an
+initialization-only development configuration: CPU LCAO RT-MD/sHG, nspin1/2,
+kpar=bndpar1, symmetry1 and MP grid. The TD override collects actual analyzed
+direct operations, original atom permutations/positions and all configured
+Cartesian field axes. The combined FieldSymmetry selector intersects field
+and static-center predicates, validates permutations/finite metadata and checks
+identity/closure/inverses. Original operation IDs are passed to the existing
+restricted K_Vectors setup; time reversal is not added. Selection failures are
+collected before entering distributed k setup. The crystal table is not mutated.
+
+The base configuration helper carries explicit operations/map together or
+neither and reuses the same output-stream/gamma dependencies; no new global
+reference budget is introduced. The INPUT bool, not a hidden mutable solver
+switch, controls selection. The solver still deliberately throws before SCF
+evolution when enabled, because trial-density and full accepted observable
+consumers are not connected. Removing this guard before those integrations
+would silently expose the old reduced-density/force/Berry paths and is unsafe.
+
+The old symmetry reset forced all MD/TDDFT/Berry to0/-1 even when1 was explicitly
+requested. Only this LCAO RT-MD opt-in now bypasses those resets. Its Berry
+configuration accepts symmetry1 for crystal-group analysis; static NSCF and
+ordinary Berry still require-1. These exceptions do not enable a reduced Berry
+calculation. Other existing reset rules, including static electric-field/qo
+restrictions, remain unchanged. Full force/rho symmetrization must be given the
+conservative subgroup or disabled appropriately before evolution is unlocked;
+analyzed full crystal symmetry must not be blindly applied under the field.
+
+Tests cover bool/default/parser/eligibility, Berry opt-in versus ordinary/static
+rules, actual reset callbacks, combined field-axis intersections, center
+restriction and invalid permutation. Final full PBE build, CTest4/4,
+all39 serial klist tests and complete parallel klist np1/2/4 pass. CLI parameter
+help and actual --check-input on generated off/on fixtures pass; the frozen
+historical INPUT hash is unchanged. --check-input exits before solver creation,
+so it does not execute real symmetry analysis or prove the runtime stop guard.
+Source inspection proves the guard placement; no material trajectory is run.
+Final receipts: analysis/symmetry-main-integration-20261007/td-unitary-config-reset/.
+Earlier test-only const-view compile error, missing-MD test fixture failure,
+and actual CLI reset conflict are retained in their separate stage receipts.
+
+Parameter YAML and input-main.md are mechanically regenerated from the built
+registry; no hand-edited metadata. Required standard vector include supports
+the explicit configuration interface. Next must connect actual trial rho and
+accepted full-grid force/current/Berry, cache reset/time layers and material
+gates, not mistake this initialization stage for completion or speed acceptance.

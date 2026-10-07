@@ -146,6 +146,103 @@ TEST(ReadInpTDDFT, ErfRejectsInvalidValuesAndOccurrenceCounts)
     EXPECT_EXIT(ModuleIO::check_td_efield_parameters(input), testing::ExitedWithCode(1), "");
 }
 
+TEST(ReadInpTDDFT, ConservativeKGridDefaultParserAndEligibility)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    EXPECT_FALSE(parameters.inp.td_kpoint_symmetry);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_kpoint_symmetry") { continue; }
+        found = true;
+        auto item = entry.second;
+        EXPECT_EQ(item.type, "Boolean");
+        EXPECT_EQ(item.default_value, "False");
+        EXPECT_NE(item.description.find("stops before electronic evolution"), std::string::npos);
+        item.str_values = {"true"};
+        item.read_value(item, parameters);
+        EXPECT_TRUE(parameters.inp.td_kpoint_symmetry);
+        auto& input = const_cast<Input_para&>(parameters.inp);
+        input.basis_type = "lcao";
+        input.esolver_type = "tddft";
+        input.calculation = "md";
+        input.td_stype = 2;
+        input.device = "cpu";
+        input.symmetry = "1";
+        input.nspin = 1;
+        item.check_value(item, parameters);
+        input.nspin = 2;
+        item.check_value(item, parameters);
+        input.kpar = 2;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.kpar = 1;
+        input.device = "gpu";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        item.str_values = {"0"};
+        item.read_value(item, parameters);
+        EXPECT_FALSE(input.td_kpoint_symmetry);
+        item.check_value(item, parameters); // off preserves existing backend choices
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ReadInpTDDFT, BerryRestrictedRtConfigurationDoesNotRelaxStaticRule)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    input.berry_phase = true;
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.gdir = 0;
+    input.symmetry = "1";
+    input.td_kpoint_symmetry = true;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "berry_phase") { continue; }
+        const auto& item = entry.second;
+        item.check_value(item, parameters);
+        input.td_kpoint_symmetry = false;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.td_kpoint_symmetry = true;
+        input.calculation = "nscf";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+    }
+}
+
+TEST(ReadInpTDDFT, ConservativeRtSymmetryResetPreservesOptInOnly)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.berry_phase = true;
+    input.td_kpoint_symmetry = true;
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "symmetry") { continue; }
+        found = true;
+        const auto& item = entry.second;
+        input.symmetry = "1";
+        item.reset_value(item, parameters);
+        EXPECT_EQ(input.symmetry, "1");
+        input.td_kpoint_symmetry = false;
+        item.reset_value(item, parameters);
+        EXPECT_EQ(input.symmetry, "-1");
+        input.td_kpoint_symmetry = true;
+        input.symmetry = "1";
+        input.calculation = "nscf";
+        item.reset_value(item, parameters);
+        EXPECT_EQ(input.symmetry, "-1");
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, OccupiedLowdinDefaultMetadataAndBooleanParser)
 {
     ModuleIO::ReadInput reader(0);

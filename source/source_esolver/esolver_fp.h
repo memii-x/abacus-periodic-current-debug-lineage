@@ -14,6 +14,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace vdw
 {
@@ -48,6 +49,9 @@ class ESolver_FP : public ESolver
     // propagation grid after its dependent objects have been allocated.
     virtual void setup_k_points(UnitCell& ucell, const Input_para& inp,
                                 const std::string& global_out_dir);
+    void configure_k_points(UnitCell& ucell, const Input_para& inp,
+        const std::string& global_out_dir, const std::vector<int>* permitted_operations,
+        K_Vectors::UnitaryStarMap* mapping);
 
     virtual void before_scf(UnitCell& ucell, const int istep);
 
