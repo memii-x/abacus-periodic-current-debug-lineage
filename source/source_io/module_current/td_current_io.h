@@ -17,6 +17,18 @@ namespace ModuleIO
 #ifdef __LCAO
 /// @brief func to output current, only used in tddft
 template <typename TR>
+void write_current_with_weights(const UnitCell& ucell, const int istep,
+    const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
+    const K_Vectors& kv, const TwoCenterIntegrator* intor, const Parallel_Orbitals* pv,
+    const LCAO_Orbitals& orb, const Velocity_op<TR>* cal_current, TD_info* td_p,
+    Record_adj& ra, const bool sum_spin_channels);
+template <typename TR>
+void write_current_eachk_with_weights(const UnitCell& ucell, const int istep,
+    const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
+    const K_Vectors& kv, const TwoCenterIntegrator* intor, const Parallel_Orbitals* pv,
+    const LCAO_Orbitals& orb, const Velocity_op<TR>* cal_current, TD_info* td_p,
+    Record_adj& ra);
+template <typename TR>
 void write_current_eachk(const UnitCell& ucell,
                         const int istep,
                         const psi::Psi<std::complex<double>>* psi,

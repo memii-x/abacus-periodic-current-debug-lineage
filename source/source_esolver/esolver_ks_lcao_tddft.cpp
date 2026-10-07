@@ -15,6 +15,7 @@
 //----------------IO-----------------
 #include "source_base/global_variable.h"
 #include "source_io/module_ctrl/ctrl_output_td.h"
+#include "source_io/module_current/td_current_io.h"
 #include "source_io/module_efield/td_efield_io.h"
 #include "source_io/module_efield/td_vector_pot_io.h"
 #include "source_io/module_output/output_log.h"
@@ -1123,7 +1124,48 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 
     // Output dipole, current, etc.
     auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
-    ModuleIO::ctrl_output_td<TR>(ucell,
+    if (this->inp_->td_kpoint_symmetry)
+    {
+        if (conv_esolver && TD_info::out_current != 0)
+        {
+            if (TD_info::out_current != 1)
+            {
+                throw std::logic_error("Restricted commutator current consumer is not yet connected");
+            }
+            if (!this->rt_accepted_state_ || !this->rt_full_psi_ || !this->rt_full_grid_
+                || this->rt_accepted_state_->identity().electronic_step != istep
+                || this->rt_accepted_state_->identity().source_version != this->accepted_source_version_)
+            {
+                throw std::logic_error("Current consumer requires the current accepted full-grid snapshot");
+            }
+            this->rt_accepted_state_->require_accepted();
+            const auto& current_a = this->rt_accepted_state_->identity().a_ha;
+            if (current_a.x != TD_info::A_prop_ha.x || current_a.y != TD_info::A_prop_ha.y
+                || current_a.z != TD_info::A_prop_ha.z)
+            {
+                throw std::logic_error("Current operator phase does not match the accepted endpoint");
+            }
+            const auto& weights = this->rt_accepted_state_->weights();
+            const auto* full_psi = this->rt_full_psi_.get();
+            const auto* overlap = this->two_center_bundle_.overlap_orb.get();
+            if (TD_info::out_current_k)
+            {
+                ModuleIO::write_current_eachk_with_weights<TR>(ucell, istep, full_psi, weights,
+                    *this->rt_full_grid_, overlap, &this->pv, this->orb_, this->velocity_mat,
+                    this->td_p, this->RA);
+            }
+            else
+            {
+                const bool sum_spin_channels = true;
+                ModuleIO::write_current_with_weights<TR>(ucell, istep, full_psi, weights,
+                    *this->rt_full_grid_, overlap, &this->pv, this->orb_, this->velocity_mat,
+                    this->td_p, this->RA, sum_spin_channels);
+            }
+        }
+    }
+    else
+    {
+        ModuleIO::ctrl_output_td<TR>(ucell,
                                  this->chr.rho_save,
                                  this->chr.rhopw,
                                  istep,
@@ -1140,6 +1182,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                                  this->td_p,
                                  this->exx_nao,
                                  this->exx_info_);
+    }
 
     if (this->rt_berry_ && conv_esolver)
     {

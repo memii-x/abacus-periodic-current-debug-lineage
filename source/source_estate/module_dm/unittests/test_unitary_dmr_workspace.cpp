@@ -225,7 +225,17 @@ void check_workspace(const int channels)
     verify(target, 1.0, phase1);
     if (channels == 2)
     {
+        const auto count = target.get_dmr_ptr(1)->get_nnr();
+        const auto* up_pointer = target.get_dmr_ptr(1)->get_wrapper();
+        const auto* down_pointer = target.get_dmr_ptr(2)->get_wrapper();
+        const std::vector<TR> up(up_pointer, up_pointer + count);
+        const std::vector<TR> down(down_pointer, down_pointer + count);
         target.switch_dmr(1);
+        const auto* total = target.get_dmr_ptr(1)->get_wrapper();
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            EXPECT_NEAR(std::abs(as_complex(total[i]) - as_complex(up[i] + down[i])), 0.0, 1e-12);
+        }
         EXPECT_THROW(target.import_dmr_values(accepted_view, pv), std::invalid_argument);
         target.switch_dmr(0);
         verify(target, 1.0, phase1);

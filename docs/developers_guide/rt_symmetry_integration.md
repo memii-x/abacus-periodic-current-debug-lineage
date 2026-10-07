@@ -797,3 +797,37 @@ analysis/symmetry-main-integration-20261007/endpoint-fold-accepted-berry-checks/
 No INPUT behavior changes or generated parameter updates in this step. Required
 forward declarations avoid additional header includes. No material/science job
 or main merge is performed; full acceptance/runtime/backend gates remain open.
+
+## Accepted conventional-current call site and explicit weights
+
+The actual restricted after_scf path now passes owning full Psi, original-order
+full grid and the accepted snapshot's split occupation weights to explicit-weight
+current writers for out_current1, including per-k output. It requires convergence,
+current accepted step/version and matching operator endpoint A. Unconverged
+restricted states do not emit current. Existing full-k controller/writer signatures
+remain wrappers using the original ElecState weights; no fake ElecState or swapping
+of propagation objects is introduced.
+
+The writers still use the existing actual dm_from_psi and complex-DMR phase fold
+and velocity contraction. Full coefficients are not star-scaled; weights already
+contain the one star division. The restricted total-current call explicitly sums
+the two physical spin DMR channels. Source inspection found that the old total
+writer contracts only get_dmr_ptr1 without summing spin2; its old wrapper preserves
+that legacy behavior to avoid a silent default change in this migration. Historical
+spin2 total-current results therefore need a separate audit. Per-k output already
+loops both spin channels and remains unchanged mathematically. No new global refs.
+
+Out_current2 (direct commutator) is explicitly rejected in restricted mode until
+its spin-resolved H(R)/EXX consumption is connected; it must not silently fall back
+to representative states. Total-force and EXX consumers remain open. The global
+pre-evolution lock remains, so no actual new current file or material trajectory
+has been produced or accepted. Profiler labels now identify the explicit-weight
+kernel function names, not the old wrapper names; physics/output units are unchanged.
+
+Full PBE build, CTest3/3, complete14-test suite np1/2/4 pass, including added checks
+that the complex/real two-spin DMR total equals the separate channels without
+extra weighting. Existing actual-producer tests cover full-Psi/weight regeneration;
+these are components, not end-to-end current-writer/solver tests.
+Receipts: analysis/symmetry-main-integration-20261007/endpoint-fold-accepted-current/.
+No INPUT behavior or generated docs changes in this source-wiring step. Actual
+current/force material accuracy, commutator/backend support and net speed are open.

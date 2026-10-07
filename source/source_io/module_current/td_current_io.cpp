@@ -26,9 +26,21 @@ void ModuleIO::write_current(const UnitCell& ucell,
                              TD_info* td_p,
                              Record_adj& ra)
 {
+    const bool legacy_spin_behavior = false;
+    write_current_with_weights<TR>(ucell, istep, psi, pelec->wg, kv, intor, pv, orb,
+                                   cal_current, td_p, ra, legacy_spin_behavior);
+}
 
-    ModuleBase::TITLE("ModuleIO", "write_current");
-    ModuleBase::timer::start("ModuleIO", "write_current");
+template <typename TR>
+void ModuleIO::write_current_with_weights(const UnitCell& ucell, const int istep,
+    const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
+    const K_Vectors& kv, const TwoCenterIntegrator* intor, const Parallel_Orbitals* pv,
+    const LCAO_Orbitals& orb, const Velocity_op<TR>* cal_current, TD_info* td_p,
+    Record_adj& ra, const bool sum_spin_channels)
+{
+
+    ModuleBase::TITLE("ModuleIO", "write_current_with_weights");
+    ModuleBase::timer::start("ModuleIO", "write_current_with_weights");
     std::vector<hamilt::HContainer<std::complex<double>>*> current_term = {nullptr, nullptr, nullptr};
     if (PARAM.inp.td_stype != 1)
     {
@@ -56,7 +68,7 @@ void ModuleIO::write_current(const UnitCell& ucell,
     const int nspin_dm = std::map<int, int>({{1, 1}, {2, 2}, {4, 1}})[nspin0];
     module_dm::DensityMatrix<std::complex<double>, std::complex<double>> tmp_dm(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
     // calculate DMK
-    module_dm::dm_from_psi(pv, pelec->wg, psi[0], tmp_dm);
+    module_dm::dm_from_psi(pv, weights, psi[0], tmp_dm);
 
     // init DMR
     tmp_dm.init_dmr(ra, &ucell);
@@ -71,6 +83,7 @@ void ModuleIO::write_current(const UnitCell& ucell,
     }
     // DM_real.sum_DMR_spin();
     // DM_imag.sum_DMR_spin();
+    if (sum_spin_channels && nspin_dm == 2) { tmp_dm.switch_dmr(1); }
 
     double current_total[3] = {0.0, 0.0, 0.0};
 #ifdef _OPENMP
@@ -172,7 +185,7 @@ void ModuleIO::write_current(const UnitCell& ucell,
         fout.close();
     }
 
-    ModuleBase::timer::end("ModuleIO", "write_current");
+    ModuleBase::timer::end("ModuleIO", "write_current_with_weights");
     return;
 }
 template <typename TR>
@@ -188,9 +201,20 @@ void ModuleIO::write_current_eachk(const UnitCell& ucell,
                                    TD_info* td_p,
                                    Record_adj& ra)
 {
+    write_current_eachk_with_weights<TR>(ucell, istep, psi, pelec->wg, kv, intor, pv,
+                                         orb, cal_current, td_p, ra);
+}
 
-    ModuleBase::TITLE("ModuleIO", "write_current");
-    ModuleBase::timer::start("ModuleIO", "write_current");
+template <typename TR>
+void ModuleIO::write_current_eachk_with_weights(const UnitCell& ucell, const int istep,
+    const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
+    const K_Vectors& kv, const TwoCenterIntegrator* intor, const Parallel_Orbitals* pv,
+    const LCAO_Orbitals& orb, const Velocity_op<TR>* cal_current, TD_info* td_p,
+    Record_adj& ra)
+{
+
+    ModuleBase::TITLE("ModuleIO", "write_current_eachk_with_weights");
+    ModuleBase::timer::start("ModuleIO", "write_current_eachk_with_weights");
     std::vector<hamilt::HContainer<std::complex<double>>*> current_term = {nullptr, nullptr, nullptr};
     if (PARAM.inp.td_stype != 1)
     {
@@ -222,7 +246,7 @@ void ModuleIO::write_current_eachk(const UnitCell& ucell,
     // module_dm::DensityMatrix<std::complex<double>, double> DM_real(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
     // module_dm::DensityMatrix<std::complex<double>, double> DM_imag(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
     //  calculate DMK
-    module_dm::dm_from_psi(pv, pelec->wg, psi[0], tmp_dm);
+    module_dm::dm_from_psi(pv, weights, psi[0], tmp_dm);
 
     // init DMR
     tmp_dm.init_dmr(ra, &ucell);
@@ -364,7 +388,7 @@ void ModuleIO::write_current_eachk(const UnitCell& ucell,
         fout.close();
     }
 
-    ModuleBase::timer::end("ModuleIO", "write_current");
+    ModuleBase::timer::end("ModuleIO", "write_current_eachk_with_weights");
     return;
 }
 template void ModuleIO::write_current_eachk<double>(const UnitCell& ucell,
@@ -411,4 +435,20 @@ template void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucel
                                                             const Velocity_op<std::complex<double>>* cal_current,
                                                             TD_info* td_p,
                                                             Record_adj& ra);
+template void ModuleIO::write_current_with_weights<double>(const UnitCell&, const int,
+    const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
+    const TwoCenterIntegrator*, const Parallel_Orbitals*, const LCAO_Orbitals&,
+    const Velocity_op<double>*, TD_info*, Record_adj&, const bool);
+template void ModuleIO::write_current_with_weights<std::complex<double>>(const UnitCell&, const int,
+    const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
+    const TwoCenterIntegrator*, const Parallel_Orbitals*, const LCAO_Orbitals&,
+    const Velocity_op<std::complex<double>>*, TD_info*, Record_adj&, const bool);
+template void ModuleIO::write_current_eachk_with_weights<double>(const UnitCell&, const int,
+    const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
+    const TwoCenterIntegrator*, const Parallel_Orbitals*, const LCAO_Orbitals&,
+    const Velocity_op<double>*, TD_info*, Record_adj&);
+template void ModuleIO::write_current_eachk_with_weights<std::complex<double>>(const UnitCell&, const int,
+    const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
+    const TwoCenterIntegrator*, const Parallel_Orbitals*, const LCAO_Orbitals&,
+    const Velocity_op<std::complex<double>>*, TD_info*, Record_adj&);
 #endif //__LCAO
