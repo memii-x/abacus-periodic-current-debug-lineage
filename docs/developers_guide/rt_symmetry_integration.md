@@ -1151,3 +1151,26 @@ MPI1/2/4 pass. Receipts:
 analysis/symmetry-main-integration-20261007/endpoint-fold-md-density-symmetry-tested/.
 This supersedes the prior missing focused-interface test boundary, not the
 still-open full before_scf/multi-block/material runtime acceptance.
+
+## Failed SCF is not a chronological propagation source
+
+Restricted iter_finish now checks acceptance collectively before the legacy
+force_save path can overwrite last-step Psi/H/S. An unconverged max-iteration
+or density-oscillation exit throws; ordinary nonterminal trials continue.
+The runner also guards after the SCF loop, before after_scf and field restart
+output. This prevents silent propagation from an unaccepted endpoint even if
+all physical output switches are disabled. Default full-k force_save behavior
+is unchanged. Base iteration diagnostics may already exist when the guard
+throws; it does not roll back all trial calculations or disk diagnostics.
+
+The guard uses the AO-layout communicator and collective max reduction, not a
+local early throw. Invalid iteration counts and rank-divergent acceptance are
+rejected consistently. Tests cover continuing/accepted/terminal/max1 trials,
+early oscillation, invalid counts, single-rank oscillation/invalid metadata and
+rank-divergent convergence (MPI2/4). Complete17-test DM suite MPI1/2/4,
+CTest3/3 and full PBE build pass. The first MPI test build missed an explicit
+parallel_reduce include; fixed without changing references, failed receipt kept.
+Final receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-scf-acceptance-consistent/.
+Solver hooks compile; this does not exercise a real failed material SCF or
+certify optional consumers. Global evolution lock/main unchanged, no science.

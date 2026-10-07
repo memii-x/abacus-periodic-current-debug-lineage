@@ -28,6 +28,23 @@ void UnitaryFullState::require_accepted() const
     }
 }
 
+void require_unitary_scf_progress(const bool converged, const bool oscillating,
+    const int iteration, const int maximum_iterations, const Parallel_2D& layout)
+{
+    const int local[4] = {iteration <= 0 || maximum_iterations <= 0,
+        !converged && (oscillating || iteration >= maximum_iterations), converged, !converged};
+    int rejected[4] = {local[0], local[1], local[2], local[3]};
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm(local, rejected, 4, MPI_MAX, layout.comm());
+#endif
+    if (rejected[0])
+    { throw std::invalid_argument("Restricted RT SCF iteration metadata must be positive"); }
+    if (rejected[2] && rejected[3])
+    { throw std::logic_error("Restricted RT SCF acceptance differs across ranks"); }
+    if (rejected[1])
+    { throw std::runtime_error("Restricted RT SCF did not converge; refusing to advance an unaccepted endpoint"); }
+}
+
 bool valid_insulating_berry_weights(const ModuleBase::matrix& weights,
     const std::vector<double>& k_weights, const double electrons,
     const int nspin, const double tolerance)

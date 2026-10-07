@@ -20,6 +20,10 @@ enum class UnitaryStateLayer { Trial, Accepted };
 bool valid_insulating_berry_weights(const ModuleBase::matrix& weights,
     const std::vector<double>& k_weights, double electrons, int nspin, double tolerance);
 
+// Reject a terminal unaccepted trial before updating chronological history.
+void require_unitary_scf_progress(bool converged, bool oscillating,
+    int iteration, int maximum_iterations, const Parallel_2D& layout);
+
 struct UnitaryStateIdentity
 {
     UnitaryStateLayer layer = UnitaryStateLayer::Trial;

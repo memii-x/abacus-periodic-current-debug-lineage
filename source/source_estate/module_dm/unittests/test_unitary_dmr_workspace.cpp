@@ -3,6 +3,7 @@
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_estate/module_dm/dm_from_psi.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
+#include "source_base/parallel_reduce.h"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <algorithm>
@@ -365,4 +366,26 @@ TEST(UnitaryStoredDm, InsulatingBerryChecksActualOccupationsNotBandCount)
     EXPECT_FALSE(ModuleRT::valid_insulating_berry_weights(weights,short_wk,2,1,1e-12));
     weights(0,0) = std::numeric_limits<double>::quiet_NaN();
     EXPECT_FALSE(valid(1));
+}
+
+TEST(UnitaryStoredDm, UnacceptedScfCannotAdvanceChronologicalEndpoint)
+{
+    Parallel_2D layout;
+    layout.init(2,2,1,MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(),size,rank);
+    EXPECT_NO_THROW(ModuleRT::require_unitary_scf_progress(false,false,1,3,layout));
+    EXPECT_NO_THROW(ModuleRT::require_unitary_scf_progress(false,false,2,3,layout));
+    EXPECT_NO_THROW(ModuleRT::require_unitary_scf_progress(true,false,3,3,layout));
+    EXPECT_THROW(ModuleRT::require_unitary_scf_progress(false,false,3,3,layout), std::runtime_error);
+    EXPECT_THROW(ModuleRT::require_unitary_scf_progress(false,false,4,3,layout), std::runtime_error);
+    EXPECT_THROW(ModuleRT::require_unitary_scf_progress(false,true,1,3,layout), std::runtime_error);
+    EXPECT_THROW(ModuleRT::require_unitary_scf_progress(false,false,1,1,layout), std::runtime_error);
+    EXPECT_THROW(ModuleRT::require_unitary_scf_progress(false,false,0,3,layout), std::invalid_argument);
+    EXPECT_THROW(ModuleRT::require_unitary_scf_progress(true,false,1,0,layout), std::invalid_argument);
+    EXPECT_THROW(ModuleRT::require_unitary_scf_progress(false,rank==0,1,3,layout), std::runtime_error);
+    EXPECT_THROW(ModuleRT::require_unitary_scf_progress(true,false,rank==0 ? 0 : 1,3,layout), std::invalid_argument);
+    if (size > 1)
+    { EXPECT_THROW(ModuleRT::require_unitary_scf_progress(rank==0,false,1,3,layout), std::logic_error); }
 }

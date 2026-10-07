@@ -593,6 +593,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         //----------------------------------------------------------------
         // 7) after_scf
         //----------------------------------------------------------------
+        if (this->inp_->td_kpoint_symmetry)
+        {
+            // Also cover a loop that produced no accepted iteration.
+            ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
+        }
         this->after_scf(ucell, totstep, conv_esolver);
         if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0 && GlobalV::MY_RANK == 0)
         {
@@ -855,6 +860,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     }
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
+
+    if (this->inp_->td_kpoint_symmetry)
+    {
+        // Reject before force_save overwrites last-step Psi/H/S and before
+        // accepted history capture or the runner's observable/restart output.
+        ModuleRT::require_unitary_scf_progress(conv_esolver, this->oscillate_esolver, iter, this->maxniter, this->pv);
+    }
 
     if (conv_esolver && this->inp_->td_orthonormalize && !this->fixed_occupied_set_.ready())
     {
