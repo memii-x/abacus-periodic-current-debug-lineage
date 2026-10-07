@@ -120,6 +120,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void weight_dm_rho(const UnitCell& ucell, const int electronic_step, const int iteration);
     void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
     void capture_accepted_state(const UnitCell& ucell, const int electronic_step, const int iteration);
+    void validate_unitary_field_state(const UnitCell& ucell) const;
 };
 
 } // namespace ModuleESolver

@@ -246,6 +246,50 @@ std::vector<int> static_unitary_operation_indices(
     return selected;
 }
 
+bool valid_static_unitary_fields(const std::vector<ModuleBase::Matrix3>& direct_operations,
+    const std::vector<int>& permitted_operations, const ModuleBase::Matrix3& lattice_vectors,
+    const std::vector<ModuleBase::Vector3<double>>& positions,
+    const std::vector<std::vector<int>>& atom_maps,
+    const std::vector<ModuleBase::Vector3<double>>& fields, const double tolerance)
+{
+    const double determinant = lattice_vectors.Det();
+    if (positions.empty() || fields.empty() || atom_maps.size() != direct_operations.size()
+        || !std::isfinite(determinant) || determinant == 0.0
+        || !std::isfinite(tolerance) || tolerance <= 0.0
+        || !valid_unitary_subgroup(direct_operations, permitted_operations, tolerance)) { return false; }
+    for (const auto& position : positions)
+    {
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) { return false; }
+    }
+    std::vector<ModuleBase::Vector3<double>> directions;
+    for (const auto& field : fields)
+    {
+        if (!std::isfinite(field.x) || !std::isfinite(field.y) || !std::isfinite(field.z)) { return false; }
+        const double scale = std::max(std::abs(field.x), std::max(std::abs(field.y), std::abs(field.z)));
+        if (scale == 0.0) { directions.push_back(field); }
+        else { directions.push_back(field / scale); }
+    }
+    for (const int operation : permitted_operations)
+    {
+        const auto& map = atom_maps[operation];
+        if (map.size() != positions.size()) { return false; }
+        std::set<int> seen;
+        for (const int atom : map)
+        {
+            if (atom < 0 || static_cast<std::size_t>(atom) >= map.size()
+                || !seen.insert(atom).second) { return false; }
+        }
+        const auto rotation = cartesian_rotation(direct_operations[operation], lattice_vectors);
+        for (const auto& field : directions)
+        {
+            if (!preserves_field(rotation, field, tolerance)
+                || !has_time_independent_center_sewing(positions, map, lattice_vectors, field, tolerance))
+            { return false; }
+        }
+    }
+    return true;
+}
+
 bool build_static_star_map(
     const std::vector<ModuleBase::Vector3<double>>& full_points,
     const std::vector<ModuleBase::Vector3<double>>& representatives,

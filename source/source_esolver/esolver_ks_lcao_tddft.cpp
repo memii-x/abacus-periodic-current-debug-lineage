@@ -500,6 +500,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
                 td_field_manager_->prepare_interval(this->totstep, this->totstep);
             }
             elecstate::H_TDDFT_pw::set_field_state(*td_field_manager_);
+            if (this->inp_->td_kpoint_symmetry) { this->validate_unitary_field_state(ucell); }
             td_p->set_A_prop(this->totstep, td_field_manager_->A_prop_ha());
             if (this->inp_->out_vecpot && GlobalV::MY_RANK == 0)
             {
@@ -1416,6 +1417,32 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     this->rt_full_psi_ = std::move(full_psi);
     this->rt_accepted_state_ = std::move(snapshot);
     this->rt_endpoint_hamilt_ = std::move(endpoint);
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::validate_unitary_field_state(const UnitCell& ucell) const
+{
+    std::vector<ModuleBase::Vector3<double>> positions;
+    for (int type = 0; type < ucell.ntype; ++type)
+    {
+        for (const auto& position : ucell.atoms[type].taud) { positions.push_back(position); }
+    }
+    std::vector<std::vector<int>> atom_maps;
+    for (int operation = 0; operation < ucell.symm.nrotk; ++operation)
+    {
+        std::vector<int> map(ucell.nat);
+        for (int atom = 0; atom < ucell.nat; ++atom) { map[atom] = ucell.symm.get_rotated_atom(operation, atom); }
+        atom_maps.push_back(map);
+    }
+    const std::vector<ModuleBase::Matrix3> operations(ucell.symm.gmatrix, ucell.symm.gmatrix + ucell.symm.nrotk);
+    const std::vector<ModuleBase::Vector3<double>> fields = {this->td_field_manager_->A_state_ha(),
+        this->td_field_manager_->A_prop_ha(), this->td_field_manager_->efield_ha()};
+    int invalid = positions.size() != static_cast<std::size_t>(ucell.nat)
+        || !ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(operations,
+            this->rt_unitary_map_.permitted_operations, ucell.latvec, positions, atom_maps,
+            fields, this->inp_->symmetry_prec);
+    Parallel_Reduce::reduce_max(invalid);
+    if (invalid) { throw std::invalid_argument("Actual RT A/E is incompatible with the selected static unitary subgroup"); }
 }
 
 template <typename TR, typename Device>

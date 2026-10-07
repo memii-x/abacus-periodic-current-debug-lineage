@@ -1009,3 +1009,30 @@ Final post-test edit only adjusts indentation. No INPUT behavior changes.
 Actual orbital-integral construction, runtime eligibility, cache/geometry/
 occupation consistency, full solver/material accuracy and speed remain open.
 The global pre-evolution lock is retained; no science or main merge performed.
+
+## Actual field-state eligibility
+
+The restricted runner now validates actual coefficient endpoint A, propagation
+stage A and direction-summed E after preparing each interval, before publishing
+the propagation A and entering SCF. Configured INPUT axes alone do not prove
+that file-supplied vectors or restart values preserve the selected subgroup.
+Every selected original operation must preserve the actual vectors and equal
+field projections of mapped atom centers. Invalid subgroup/map/finite/lattice
+metadata rejects; exact zero fields remain valid. Directions are normalized by
+their largest component to avoid norm underflow/overflow at tiny/large amplitudes.
+
+The pure runtime validator has tests for zero/valid fields, independently invalid
+endpoint/stage/E directions, NaN, tiny incompatible and large compatible vectors,
+center-projection violation, malformed atom permutation, invalid operation and
+singular lattice. Full15-test field suite, PBE build, CTest3/3 and complete15-test
+DM suite MPI1/2/4 pass. Final receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-runtime-fields-final/.
+Runtime rejection is collective at the actual solver hook; that hook is compiled,
+not exercised by a new trajectory while the pre-evolution lock remains.
+
+This checks field/center compatibility, NOT crystal invariance of changed atomic
+geometry, basis or occupations. Existing static sewing key detects changed
+geometry/layout, but rebuilding sewing does not itself rebuild or validate the
+initial k-star selection after motion. That remains a separate next gate, alongside
+optional consumers/EXX, occupation/Berry eligibility and real solver/material
+accuracy/net speed. No INPUT changes, run, lock release or main merge.

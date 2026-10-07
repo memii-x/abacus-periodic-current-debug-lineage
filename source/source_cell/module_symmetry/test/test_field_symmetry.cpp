@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <stdexcept>
+#include <limits>
 
 namespace
 {
@@ -217,6 +218,64 @@ TEST(FieldSymmetryTest, CombinedStaticSelectionUsesAllFieldsAndCenterPermutation
     atom_maps[0] = {0,0};
     EXPECT_THROW(ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
         operations, lattice, positions, atom_maps, fields, tolerance), std::invalid_argument);
+}
+
+TEST(FieldSymmetryTest, RuntimeFieldsCheckStageEndpointAndZero)
+{
+    const std::vector<ModuleBase::Matrix3> operations = {ModuleBase::Matrix3(),
+        ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,1)};
+    const std::vector<int> selected = {0,1};
+    const ModuleBase::Matrix3 lattice;
+    const std::vector<ModuleBase::Vector3<double>> positions = {{-.2,0,0},{.2,0,0}};
+    const std::vector<std::vector<int>> maps = {{0,1},{1,0}};
+    const double tolerance = 1e-12;
+    const std::vector<ModuleBase::Vector3<double>> zeros = {{0,0,0},{0,0,0},{0,0,0}};
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+        operations,selected,lattice,positions,maps,zeros,tolerance));
+    std::vector<ModuleBase::Vector3<double>> fields = {{0,.12,0},{0,.08,0},{0,.02,0}};
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+        operations,selected,lattice,positions,maps,fields,tolerance));
+    for (int stage = 0; stage < 3; ++stage)
+    {
+        auto incompatible = fields;
+        incompatible[stage].x = .01;
+        EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+            operations,selected,lattice,positions,maps,incompatible,tolerance));
+    }
+    const std::vector<ModuleBase::Vector3<double>> tiny = {{1e-200,0,0}};
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+        operations,selected,lattice,positions,maps,tiny,tolerance));
+    const std::vector<ModuleBase::Vector3<double>> large = {{0,1e200,0}};
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+        operations,selected,lattice,positions,maps,large,tolerance));
+    fields[0].y = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+        operations,selected,lattice,positions,maps,fields,tolerance));
+}
+
+TEST(FieldSymmetryTest, RuntimeCenterMapAndSubgroupAreStillRequired)
+{
+    const std::vector<ModuleBase::Matrix3> operations = {ModuleBase::Matrix3(),
+        ModuleBase::Matrix3(1,0,0,0,-1,0,0,0,1)};
+    const std::vector<int> selected = {0,1};
+    const ModuleBase::Matrix3 lattice;
+    const std::vector<ModuleBase::Vector3<double>> positions = {{-.2,0,0},{.2,0,0}};
+    std::vector<std::vector<int>> maps = {{0,1},{1,0}};
+    const std::vector<ModuleBase::Vector3<double>> fields = {{.1,0,0}};
+    const double tolerance = 1e-12;
+    // Rotation preserves x, but swapped centers do not have equal x projection.
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+        operations,selected,lattice,positions,maps,fields,tolerance));
+    maps[1] = {0,0};
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+        operations,selected,lattice,positions,maps,fields,tolerance));
+    maps[1] = {0,1};
+    const std::vector<int> invalid = {0,2};
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+        operations,invalid,lattice,positions,maps,fields,tolerance));
+    const ModuleBase::Matrix3 singular(0,0,0,0,0,0,0,0,0);
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(
+        operations,selected,singular,positions,maps,fields,tolerance));
 }
 
 } // namespace
