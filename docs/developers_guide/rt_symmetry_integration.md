@@ -761,3 +761,39 @@ analysis/symmetry-main-integration-20261007/endpoint-fold-trial-density-comm/.
 No INPUT changes or generated parameter-doc updates are needed for this step.
 Actual reduced SCF, conservative force/rho behavior, accepted views, unsupported
 backends/zero-local-AO runtime, material correctness and net speed remain open.
+
+## Actual accepted snapshot and Berry call-site wiring
+
+Restricted setup now owns a separate original-order full K_Vectors view. On true
+sHG SCF acceptance, after tagged chronological H/S capture, the solver collects
+current representative Psi coefficients and DMK/weights into an accepted full
+snapshot. The source Psi's distributed shape is collectively checked before
+copying and its active k index is restored by a scoped guard, including exceptions.
+Full Psi, a separate accepted DMR workspace and full-grid endpoint H/S provider
+are built from the same source version/time/A/sewing generation. Trial owners
+remain independent and cannot overwrite accepted physical values.
+
+The actual Berry initialization/cache check now uses the full grid count and
+metadata in restricted mode. The actual accepted-step output call uses owning
+full Psi/full grid and the snapshot endpoint A, rejecting missing or wrong-step/
+version snapshots. Coefficients retain their amplitudes; star division belongs
+to weights/DMK only. Default mode still uses its original Psi/grid/A path. The
+existing insulating Berry algorithm is not made fractionally occupied by this
+adapter; that eligibility remains an independent gate.
+
+Reinitialization clears full grid/state/Psi, trial/accepted DMR and endpoint
+owners, plus Berry integral owner and output stream. Ordinary MD blocks retain
+the existing geometry/basis/layout-qualified integral reuse. This also prevents
+a formerly enabled Berry owner/stream from surviving disabled/reconfigured input.
+The pre-evolution lock remains: source call-site wiring is not evidence of an
+executed reduced solver, actual H/S covariance, polarization accuracy or speed.
+Full force/current/EXX consumers and conservative force handling are still open.
+
+Fresh full PBE build, CTest6/6 including Berry moments/determinant/overlap,
+Berry overlap/cache components np2/4, and complete14-test DMR suite np1/2/4 pass.
+These reuse actual producer/restoration/Psi/folding/Berry component tests, not a
+new end-to-end trajectory test. Final receipts:
+analysis/symmetry-main-integration-20261007/endpoint-fold-accepted-berry-checks/.
+No INPUT behavior changes or generated parameter updates in this step. Required
+forward declarations avoid additional header includes. No material/science job
+or main merge is performed; full acceptance/runtime/backend gates remain open.

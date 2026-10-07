@@ -39,6 +39,7 @@
 #include "source_cell/module_symmetry/field_symmetry.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_lcao/module_rt/unitary_dmr_workspace.h"
+#include "source_lcao/module_rt/unitary_endpoint_hamilt.h"
 #include "source_lcao/module_rt/store_hs_matrix.h"
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
@@ -114,6 +115,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->real_space_hs_history_ = module_rt::RealSpaceHSHistory<TR>();
     this->rt_trial_density_.reset();
     this->rt_sewing_.reset();
+    this->rt_full_grid_.reset();
+    this->rt_accepted_state_.reset();
+    this->rt_full_psi_.reset();
+    this->rt_berry_.reset();
+    this->rt_berry_output_.close();
+    this->rt_berry_output_.clear();
+    this->rt_accepted_density_.reset();
+    this->rt_endpoint_hamilt_.reset();
     // Keep the instance's source clock monotonic across reinitialization;
     // clearing values must not make old and new snapshots share a version.
 
@@ -159,6 +168,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     {
         this->rt_sewing_.reset(new ModuleSymmetry::Symmetry_rotation_k());
         this->rt_trial_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Trial));
+        this->rt_accepted_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Accepted));
         throw std::runtime_error("td_kpoint_symmetry configured the restricted grid, but restored trial/accepted consumers are not yet connected; evolution is disabled");
     }
     this->pelec->pot->set_td_field_manager(td_field_manager_);
@@ -399,13 +409,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     this->before_scf(ucell, istep); // From ESolver_KS_LCAO
     if (this->inp_->berry_phase)
     {
+        if (this->inp_->td_kpoint_symmetry && !this->rt_full_grid_)
+        {
+            throw std::logic_error("Restricted Berry grid was not initialized");
+        }
+        const K_Vectors& berry_grid = this->inp_->td_kpoint_symmetry ? *this->rt_full_grid_ : this->kv;
         const bool reuse_berry = this->rt_berry_
                                   && this->rt_berry_->lcao_method.can_reuse_integrals(
-                                      ucell, this->orb_, this->pv, this->kv.get_nkstot());
+                                      ucell, this->orb_, this->pv, berry_grid.get_nkstot());
         if (!reuse_berry)
         {
             this->rt_berry_.reset(new berryphase(&this->pv));
-            this->rt_berry_->lcao_init(ucell, this->gd, this->kv, this->orb_, this->inp_->berry_link_order);
+            this->rt_berry_->lcao_init(ucell, this->gd, berry_grid, this->orb_, this->inp_->berry_link_order);
         }
         std::cout << "RT_BERRY_INTEGRALS step=" << this->totstep + 1
                   << " reused=" << reuse_berry << std::endl;
@@ -889,6 +904,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         // Commit provenance only after capture succeeds, not on force-save or
         // a failed partial history allocation.
         this->accepted_source_version_ = next_source;
+        if (this->inp_->td_kpoint_symmetry) { this->capture_accepted_state(ucell, istep, iter); }
     }
 
     // Calculate energy-density matrix for RT-TDDFT
@@ -1036,6 +1052,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
     Parallel_Reduce::reduce_max(invalid);
     if (invalid) { throw std::invalid_argument("RT field/atom-center selection does not define a valid static unitary subgroup"); }
     this->configure_k_points(ucell, inp, global_out_dir, &operations, &this->rt_unitary_map_);
+    this->rt_full_grid_.reset(new K_Vectors());
+    this->rt_full_grid_->set_full_unitary_view(this->kv, this->rt_unitary_map_, inp.nspin, ucell.G);
 }
 
 template <typename TR, typename Device>
@@ -1147,9 +1165,25 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
             berry_a_ha = td_field_manager_->A_state_ha();
         }
         this->rt_berry_->lcao_method.set_endpoint_vector_potential(berry_a_ha);
-        this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
-                                                  this->psi, this->pw_rho,
-                                                  this->pw_wfc, this->kv, rt_berry_output_);
+        if (this->inp_->td_kpoint_symmetry)
+        {
+            if (!this->rt_accepted_state_ || !this->rt_full_psi_ || !this->rt_full_grid_
+                || this->rt_accepted_state_->identity().electronic_step != istep
+                || this->rt_accepted_state_->identity().source_version != this->accepted_source_version_)
+            {
+                throw std::logic_error("Berry consumer requires the current accepted full-grid snapshot");
+            }
+            this->rt_accepted_state_->require_accepted();
+            const auto& accepted_a = this->rt_accepted_state_->identity().a_ha;
+            this->rt_berry_->lcao_method.set_endpoint_vector_potential(accepted_a);
+            this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
+                this->rt_full_psi_.get(), this->pw_rho, this->pw_wfc, *this->rt_full_grid_, rt_berry_output_);
+        }
+        else
+        {
+            this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
+                this->psi, this->pw_rho, this->pw_wfc, this->kv, rt_berry_output_);
+        }
     }
 
     ModuleBase::timer::end(this->classname, "after_scf");
@@ -1237,6 +1271,79 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     const auto& restored = this->rt_trial_density_->refresh(state, this->pv, shape, state_phase);
     this->dmat.dm->import_dmr_values(restored, this->pv);
     this->trial_source_version_ = identity.source_version;
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& ucell,
+                                                          const int electronic_step, const int iteration)
+{
+    if (!this->rt_sewing_ || !this->rt_full_grid_ || !this->psi || !this->rt_accepted_density_)
+    {
+        throw std::logic_error("Restricted accepted-state owners were not initialized");
+    }
+    this->rt_sewing_->cal_Ms_for_operations(this->kv, ucell, this->pv, this->inp_->nspin,
+                                          this->rt_unitary_map_.permitted_operations);
+    Parallel_2D coefficients;
+    const int rows = this->pv.get_global_row_size();
+    const int bands = this->inp_->nbands;
+#ifdef __MPI
+    const int block = this->pv.get_block_size();
+    coefficients.set(rows, bands, block, this->pv.blacs_ctxt);
+#else
+    coefficients.set_serial(rows, bands);
+#endif
+    const std::size_t local_size = coefficients.get_local_size();
+    const int nks = this->kv.get_nks();
+    const std::size_t actual_size = static_cast<std::size_t>(this->psi->get_nbasis()) * this->psi->get_nbands();
+    int invalid = local_size != actual_size || nks != this->psi->get_nk();
+#ifdef __MPI
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, this->pv.comm());
+    invalid = rejected;
+#endif
+    if (invalid) { throw std::invalid_argument("Accepted Psi does not match the representative coefficient layout"); }
+    std::vector<std::vector<std::complex<double>>> representative_coefficients(nks);
+    const int original_k = this->psi->get_current_k();
+    struct RestoreK
+    {
+        psi::Psi<std::complex<double>>* source;
+        int index;
+        ~RestoreK() { source->fix_k(index); }
+    } restore_k = {this->psi, original_k};
+    for (int k = 0; k < nks; ++k)
+    {
+        this->psi->fix_k(k);
+        if (local_size > 0)
+        {
+            const auto* data = this->psi->get_pointer();
+            representative_coefficients[k].assign(data, data + local_size);
+        }
+    }
+    ModuleRT::UnitaryStateIdentity identity;
+    identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    identity.electronic_step = electronic_step;
+    identity.scf_iteration = iteration;
+    identity.source_version = this->accepted_source_version_;
+    identity.sewing_generation = this->rt_sewing_->get_sewing_generation();
+    identity.time = electronic_step * this->inp_->td_dt;
+    identity.a_ha = this->td_field_manager_->A_state_ha();
+    auto state = ModuleRT::restore_static_unitary_state(
+        *this->rt_sewing_, this->kv, this->rt_unitary_map_, this->pelec->wg,
+        representative_coefficients, this->dmat.dm->get_dmk_vec(), identity, this->pv, coefficients);
+    auto full_psi = ModuleRT::make_unitary_psi(state, this->pv, coefficients);
+    std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
+    for (const auto* matrix : this->dmat.dm->get_dmr_vec())
+    {
+        append_state_phase(*matrix, ucell, identity.a_ha, phase);
+    }
+    const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
+    this->rt_accepted_density_->refresh(state, this->pv, shape, phase);
+    auto endpoint = ModuleRT::fold_unitary_endpoint(state, *this->rt_full_grid_, this->pv,
+                                                   ucell, this->real_space_hs_history_);
+    std::unique_ptr<ModuleRT::UnitaryFullState> snapshot(new ModuleRT::UnitaryFullState(std::move(state)));
+    this->rt_full_psi_ = std::move(full_psi);
+    this->rt_accepted_state_ = std::move(snapshot);
+    this->rt_endpoint_hamilt_ = std::move(endpoint);
 }
 
 template class ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>;

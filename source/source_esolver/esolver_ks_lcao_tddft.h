@@ -16,7 +16,12 @@
 
 class berryphase;
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
-namespace ModuleRT { template <typename TR> class UnitaryDmrWorkspace; }
+namespace ModuleRT
+{
+template <typename TR> class UnitaryDmrWorkspace;
+class UnitaryFullState;
+class UnitaryEndpointHamilt;
+}
 
 namespace elecstate
 {
@@ -102,12 +107,18 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::unique_ptr<ModuleSymmetry::Symmetry_rotation_k> rt_sewing_;
     std::unique_ptr<ModuleRT::UnitaryDmrWorkspace<double>> rt_trial_density_;
     unsigned long long trial_source_version_ = 0;
+    std::unique_ptr<K_Vectors> rt_full_grid_;
+    std::unique_ptr<ModuleRT::UnitaryFullState> rt_accepted_state_;
+    std::unique_ptr<psi::Psi<std::complex<double>>> rt_full_psi_;
+    std::unique_ptr<ModuleRT::UnitaryDmrWorkspace<double>> rt_accepted_density_;
+    std::unique_ptr<ModuleRT::UnitaryEndpointHamilt> rt_endpoint_hamilt_;
     ct::Tensor common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     ct::Tensor common_phase_s_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     void prepare_common_phase_history(const UnitCell& ucell, const int electronic_step);
     void transport_image_state(const UnitCell& ucell);
     void weight_dm_rho(const UnitCell& ucell, const int electronic_step, const int iteration);
     void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
+    void capture_accepted_state(const UnitCell& ucell, const int electronic_step, const int iteration);
 };
 
 } // namespace ModuleESolver
