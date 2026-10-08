@@ -137,9 +137,13 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
     const double det = 1.2*1.4 - 0.1*0.1;
     const double h2[] = {0.8,0.2,0.2,1.6};
     const double s2[] = {1.2,0.1,0.1,1.4};
-    const double r2[] = {0.3,0.07,0.07,-0.2};
+    const double r2[3][4] = {{0.3,0.07,0.07,-0.2},
+                              {-0.1,0.13,0.13,0.4},
+                              {0.5,-0.09,-0.09,0.1}};
     const double inv2[] = {1.4/det,-0.1/det,-0.1/det,1.2/det};
-    C oracle[n*n] = {};
+    // Independent dense reference with the analytic 2x2 inverse. H and S
+    // do not commute, and each position matrix gives a nonzero direction.
+    C oracle[3][n*n] = {};
     for (int row = 0; row < n; ++row)
     {
         for (int col = 0; col < n; ++col)
@@ -147,16 +151,19 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
             if (row/2 != col/2) { continue; }
             const int i = row%2;
             const int j = col%2;
-            double commutator = 0;
-            for (int a = 0; a < 2; ++a)
+            for (int dir = 0; dir < 3; ++dir)
             {
-                for (int b = 0; b < 2; ++b)
+                double commutator = 0;
+                for (int a = 0; a < 2; ++a)
                 {
-                    commutator += h2[i*2+a]*inv2[a*2+b]*r2[b*2+j]
-                                  - r2[i*2+a]*inv2[a*2+b]*h2[b*2+j];
+                    for (int b = 0; b < 2; ++b)
+                    {
+                        commutator += h2[i*2+a]*inv2[a*2+b]*r2[dir][b*2+j]
+                                      - r2[dir][i*2+a]*inv2[a*2+b]*h2[b*2+j];
+                    }
                 }
+                oracle[dir][row*n+col] = C(0,commutator);
             }
-            oracle[row*n+col] = C(0,commutator);
         }
     }
     for (int row = 0; row < pv.get_row_size(); ++row)
@@ -170,7 +177,9 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
             up.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? h2[index] : 0;
             down.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? 2*h2[index] : 0;
             overlap.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? s2[index] : 0;
-            rx.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? r2[index] : 0;
+            rx.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? r2[0][index] : 0;
+            ry.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? r2[1][index] : 0;
+            rz.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? r2[2][index] : 0;
         }
     }
     UnitCell cell;
@@ -205,7 +214,10 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
                 const int i = pv.local2global_row(row);
                 const int j = pv.local2global_col(col);
                 const int index = row+col*pv.get_row_size();
-                EXPECT_NEAR(std::abs(buffers[k][0][index] - (k+1.0)*oracle[i*n+j]),0,2e-13);
+                for (int dir = 0; dir < 3; ++dir)
+                {
+                    EXPECT_NEAR(std::abs(buffers[k][dir][index] - (k+1.0)*oracle[dir][i*n+j]),0,2e-13);
+                }
             }
         }
     }
@@ -237,30 +249,36 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
     weights(0,1)=0.1;
     weights(1,0)=0.2;
     weights(1,1)=0.3;
-    double expected[2] = {};
+    double expected[2][3] = {};
     for (int k = 0; k < 2; ++k)
     {
         for (int b = 0; b < bands; ++b)
         {
-            C value = 0;
-            for (int i = 0; i < n; ++i)
+            for (int dir = 0; dir < 3; ++dir)
             {
-                for (int j = 0; j < n; ++j)
+                C value = 0;
+                for (int i = 0; i < n; ++i)
                 {
-                    value += std::conj(coeff[b*n+i])*(k+1.0)*oracle[i*n+j]*coeff[b*n+j];
+                    for (int j = 0; j < n; ++j)
+                    {
+                        value += std::conj(coeff[b*n+i])*(k+1.0)*oracle[dir][i*n+j]*coeff[b*n+j];
+                    }
                 }
+                expected[k][dir] -= weights(k,b)*value.real()/2.0;
             }
-            expected[k] -= weights(k,b)*value.real()/2.0;
         }
     }
-    ASSERT_GT(std::abs(expected[0]),1e-3);
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        ASSERT_GT(std::abs(expected[0][dir]),1e-3);
+    }
     std::vector<ModuleBase::Vector3<double>> current(2);
     ModuleIO::contract_current_comm_weights(weights,band_velocity,current);
     for (int k = 0; k < 2; ++k)
     {
-        EXPECT_NEAR(current[k].x,expected[k],2e-13);
-        EXPECT_NEAR(current[k].y,0,2e-13);
-        EXPECT_NEAR(current[k].z,0,2e-13);
+        EXPECT_NEAR(current[k].x,expected[k][0],2e-13);
+        EXPECT_NEAR(current[k].y,expected[k][1],2e-13);
+        EXPECT_NEAR(current[k].z,expected[k][2],2e-13);
     }
 }
 

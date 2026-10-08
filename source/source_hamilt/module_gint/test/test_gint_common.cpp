@@ -114,3 +114,100 @@ TEST_F(GintCommonTest, TransferDm2dToGintSupportsDoubleToFloat)
         EXPECT_FLOAT_EQ(dm_gint[0].get_wrapper()[i], static_cast<float>(dm.get_wrapper()[i]));
     }
 }
+
+TEST_F(GintCommonTest, ZeroShapeCloneDoesNotAliasGenerator)
+{
+    auto generator = gint_info_->get_hr<double>();
+    fill_values(generator);
+    const double* generator_values = generator.get_wrapper();
+    const std::vector<double> before(generator_values, generator_values + generator.get_nnr());
+
+    // This constructor copies the layout, not the values. A null buffer requests
+    // independently owned, zeroed storage for the endpoint potential increment.
+    hamilt::HContainer<double> delta(generator, nullptr);
+    EXPECT_EQ(delta.get_ijr_info(), generator.get_ijr_info());
+    EXPECT_EQ(delta.is_gamma_only(), generator.is_gamma_only());
+    EXPECT_EQ(delta.get_paraV(), generator.get_paraV());
+    ASSERT_EQ(delta.get_nnr(), generator.get_nnr());
+    ASSERT_NE(delta.get_wrapper(), generator.get_wrapper());
+    for (size_t i = 0; i < delta.get_nnr(); ++i)
+    {
+        EXPECT_DOUBLE_EQ(delta.get_wrapper()[i], 0.0);
+        delta.get_wrapper()[i] = -static_cast<double>(i + 1);
+        EXPECT_DOUBLE_EQ(generator.get_wrapper()[i], before[i]);
+    }
+
+    // A value snapshot requires an explicit add; mutating it must also leave
+    // the generator and the zero-shape clone independently owned.
+    hamilt::HContainer<double> snapshot(generator, nullptr);
+    snapshot.add(generator);
+    ASSERT_NE(snapshot.get_wrapper(), generator.get_wrapper());
+    ASSERT_NE(snapshot.get_wrapper(), delta.get_wrapper());
+    for (size_t i = 0; i < snapshot.get_nnr(); ++i)
+    {
+        EXPECT_DOUBLE_EQ(snapshot.get_wrapper()[i], before[i]);
+        snapshot.get_wrapper()[i] = 0.0;
+        EXPECT_DOUBLE_EQ(generator.get_wrapper()[i], before[i]);
+    }
+}
+
+TEST_F(GintCommonTest, TransferDeltaIsAdditiveAndLeavesGeneratorUntouched)
+{
+    auto generator = gint_info_->get_hr<double>();
+    fill_values(generator);
+    const double* generator_values = generator.get_wrapper();
+    const std::vector<double> before(generator_values, generator_values + generator.get_nnr());
+    auto grid_delta = gint_info_->get_hr<double>();
+    fill_values(grid_delta);
+    hamilt::HContainer<double> delta(generator, nullptr);
+
+    // Exercise the production serial transfer, with a supplied matrix increment.
+    // The fixture has no mesh or orbitals and does not integrate a grid potential.
+    ModuleGint::hr_gint_to_hR(grid_delta, delta);
+    for (size_t i = 0; i < delta.get_nnr(); ++i)
+    {
+        EXPECT_DOUBLE_EQ(delta.get_wrapper()[i], grid_delta.get_wrapper()[i]);
+        EXPECT_DOUBLE_EQ(generator.get_wrapper()[i], before[i]);
+    }
+    ModuleGint::hr_gint_to_hR(grid_delta, delta);
+    for (size_t i = 0; i < delta.get_nnr(); ++i)
+    {
+        const double increment = static_cast<double>(i + 1) / 8.0;
+        EXPECT_DOUBLE_EQ(grid_delta.get_wrapper()[i], increment);
+        EXPECT_DOUBLE_EQ(delta.get_wrapper()[i], 2.0 * increment);
+        EXPECT_DOUBLE_EQ(generator.get_wrapper()[i], before[i]);
+    }
+}
+
+TEST_F(GintCommonTest, IndependentSpinDeltaContainers)
+{
+    auto generator = gint_info_->get_hr<double>();
+    fill_values(generator);
+    auto grid_up = gint_info_->get_hr<double>();
+    auto grid_down = gint_info_->get_hr<double>();
+    fill_values(grid_up);
+    for (size_t i = 0; i < grid_down.get_nnr(); ++i)
+    {
+        grid_down.get_wrapper()[i] = -static_cast<double>(i + 1) / 4.0;
+    }
+    hamilt::HContainer<double> delta_up(generator, nullptr);
+    hamilt::HContainer<double> delta_down(generator, nullptr);
+    ASSERT_NE(delta_up.get_wrapper(), delta_down.get_wrapper());
+    ASSERT_NE(delta_up.get_wrapper(), generator.get_wrapper());
+    ASSERT_NE(delta_down.get_wrapper(), generator.get_wrapper());
+
+    // Transfer distinct channel increments without the force-SCC spin average.
+    ModuleGint::hr_gint_to_hR(grid_up, delta_up);
+    ModuleGint::hr_gint_to_hR(grid_down, delta_down);
+    ModuleGint::hr_gint_to_hR(grid_up, delta_up);
+    for (size_t i = 0; i < generator.get_nnr(); ++i)
+    {
+        const double up_increment = static_cast<double>(i + 1) / 8.0;
+        const double down_increment = -static_cast<double>(i + 1) / 4.0;
+        EXPECT_DOUBLE_EQ(delta_up.get_wrapper()[i], 2.0 * up_increment);
+        EXPECT_DOUBLE_EQ(delta_down.get_wrapper()[i], down_increment);
+        EXPECT_DOUBLE_EQ(grid_up.get_wrapper()[i], up_increment);
+        EXPECT_DOUBLE_EQ(grid_down.get_wrapper()[i], down_increment);
+        EXPECT_DOUBLE_EQ(generator.get_wrapper()[i], up_increment);
+    }
+}

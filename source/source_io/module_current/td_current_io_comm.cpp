@@ -385,6 +385,27 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
                                   &info);
         delete[] ipiv;
         assert(0 == info);
+        // H(k) and S(k)^-1 are unchanged across the three directions.
+        ModuleBase::GlobalFunc::ZEROS(h_is, pv->nloc);
+        ScalapackConnector::gemm(N_char,
+                                 N_char,
+                                 nlocal,
+                                 nlocal,
+                                 nlocal,
+                                 one_real,
+                                 hk,
+                                 1,
+                                 1,
+                                 pv->desc,
+                                 sk,
+                                 1,
+                                 1,
+                                 pv->desc,
+                                 zero_complex,
+                                 h_is,
+                                 1,
+                                 1,
+                                 pv->desc);
         for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
         {
             // 3. set partial_H(k), partial_S(k) and r(k)
@@ -437,27 +458,6 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
             }
             // 4. calculate <\vu,k|v_a|\mu,k> = partial_Hk + IMAG_UNIT * (Hk * Sk_inv * rk) - IMAG_UNIT * (rk * Sk_inv *
             // Hk) - Hk * Sk_inv * partial_Sk
-            // 4.1.1 Hk * Sk_inv (note 2.)
-            ModuleBase::GlobalFunc::ZEROS(h_is, pv->nloc);
-            ScalapackConnector::gemm(N_char,
-                                     N_char,
-                                     nlocal,
-                                     nlocal,
-                                     nlocal,
-                                     one_real,
-                                     hk,
-                                     1,
-                                     1,
-                                     pv->desc,
-                                     sk,
-                                     1,
-                                     1,
-                                     pv->desc,
-                                     zero_complex,
-                                     h_is,
-                                     1,
-                                     1,
-                                     pv->desc);
             // 4.1.2 (Hk * Sk_inv) * rk
             ModuleBase::GlobalFunc::ZEROS(h_is_r, pv->nloc);
             ScalapackConnector::gemm(N_char,
