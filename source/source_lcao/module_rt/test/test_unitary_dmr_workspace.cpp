@@ -7,6 +7,9 @@
 #include "source_estate/module_dm/edm_tddft.h"
 #include "source_lcao/module_rt/unitary_endpoint_hamilt.h"
 #include "source_lcao/module_rt/real_space_hs_history.h"
+#include "source_lcao/module_rt/middle_hamilt.h"
+#include "source_lcao/module_rt/solve_propagation.h"
+#include "source_lcao/module_rt/occupied_lowdin_parallel.h"
 #include "source_base/parallel_reduce.h"
 #include <gtest/gtest.h>
 #include <cmath>
@@ -131,6 +134,184 @@ void verify_dmr(const Density& density, const Parallel_Orbitals& layout,
 template <typename TR> TR finite_a_dmr_value(const Complex value);
 template <> double finite_a_dmr_value<double>(const Complex value) { return value.real(); }
 template <> Complex finite_a_dmr_value<Complex>(const Complex value) { return value; }
+
+void verify_native_common_phase_step(Parallel_Orbitals& layout,
+    const module_rt::RealSpaceHSHistory<Complex>& old_history,
+    const hamilt::HContainer<Complex>& old_hr, const hamilt::HContainer<Complex>& sr,
+    const ModuleRT::UnitaryFullState& state)
+{
+    auto new_hr = old_hr;
+    new_hr.add(old_hr);
+    // A new, symmetry-compatible potential. Old/new real-space values differ,
+    // so folding history at the common propagation phase cannot be bypassed.
+    for (int pair = 0; pair < new_hr.size_atom_pairs(); ++pair)
+    {
+        auto& block = new_hr.get_atom_pair(pair);
+        const auto* sblock = sr.find_pair(block.get_atom_i(),block.get_atom_j());
+        for (int ir = 0; ir < block.get_R_size(); ++ir)
+        {
+            const int r_index = ir;
+            const auto r = block.get_R_index(r_index);
+            const auto* overlap = sblock->find_matrix(r);
+            auto* values = block.get_HR_values(ir).get_pointer();
+            for (int entry = 0; entry < block.get_size(); ++entry)
+            { values[entry] += 0.06*overlap->get_pointer()[entry]; }
+        }
+    }
+    module_rt::RealSpaceHSHistory<Complex> next_history;
+    const std::vector<hamilt::HContainer<Complex>*> spin_h = {&new_hr};
+    const ModuleBase::Vector3<double> lattice_e_ry(0,0.08*2.1,0);
+    next_history.capture(spin_h,sr,state.identity().electronic_step+1,lattice_e_ry,30);
+    const std::size_t matrix_size = std::max<std::size_t>(1,layout.get_local_size());
+    const std::size_t coefficient_size = std::max<std::size_t>(1,layout.nloc_wfc);
+    const int leading = std::max(1,layout.get_row_size());
+    const int column_major = 1;
+    const std::vector<int> occupied = {0};
+    const auto gather = [&layout](const std::vector<Complex>& local) {
+        std::vector<Complex> send(2,0.0);
+        std::vector<Complex> result(2);
+        if (layout.get_coord_col() == layout.desc_wfc[7])
+        {
+            for (int row = 0; row < layout.nrow; ++row)
+            { send[layout.local2global_row(row)] = local[row]; }
+        }
+        Parallel_Reduce::reduce_comm(send.data(),result.data(),2,MPI_SUM,layout.comm());
+        return result;
+    };
+    const double steps[] = {0.2,0.1,0.05,0.025};
+    double previous_error = 0.0;
+    double previous_frame_difference = 0.0;
+    for (const double dt_au : steps)
+    {
+      std::vector<Complex> physical_cn;
+      for (int symmetry_frame = 0; symmetry_frame < 2; ++symmetry_frame)
+      {
+        const double endpoint_a = state.identity().a_ha.y;
+        const double initial_a = endpoint_a+0.04*dt_au;
+        const double propagation_a = 0.5*(endpoint_a+initial_a);
+        const ModuleBase::Vector3<double> initial_vector(0,initial_a,0);
+        const ModuleBase::Vector3<double> propagation_vector(0,propagation_a,0);
+        const ModuleBase::Vector3<double> endpoint_vector(0,endpoint_a,0);
+        const ModuleBase::Vector3<double> initial_phase(0,2.1*initial_a,0);
+        const ModuleBase::Vector3<double> propagation_phase(0,2.1*propagation_a,0);
+        const ModuleBase::Vector3<double> endpoint_phase(0,2.1*endpoint_a,0);
+        const auto begin_map = old_history.phase_map(initial_phase);
+        const auto common_map = old_history.phase_map(propagation_phase);
+        const auto end_map = next_history.phase_map(endpoint_phase);
+        const Complex c[2] = {Complex(0.7,0.1),Complex(0.2,-0.3)};
+        const Complex initial_full[2] = {std::polar(1.0,-1.05*initial_a)*c[1],
+            std::polar(1.0,2.0*ModuleBase::PI*0.34+1.05*initial_a)*c[0]};
+        std::vector<std::vector<Complex>> accepted(2);
+        for (int point = 0; point < 2; ++point)
+        {
+            const auto& k = state.full_points()[point];
+            std::vector<Complex> begin_h(matrix_size);
+            std::vector<Complex> begin_s(matrix_size);
+            std::vector<Complex> old_h(matrix_size);
+            std::vector<Complex> old_s(matrix_size);
+            std::vector<Complex> h(matrix_size);
+            std::vector<Complex> s(matrix_size);
+            std::vector<Complex> end_h(matrix_size);
+            std::vector<Complex> end_s(matrix_size);
+            old_history.fold(0,k,initial_vector,begin_map,leading,column_major,begin_h,begin_s);
+            old_history.fold(0,k,propagation_vector,common_map,leading,column_major,old_h,old_s);
+            next_history.fold(0,k,propagation_vector,common_map,leading,column_major,h,s);
+            next_history.fold(0,k,endpoint_vector,end_map,leading,column_major,end_h,end_s);
+            if (symmetry_frame != 0)
+            {
+                // Y=D_A^dagger C. Its sewing is the time-independent M0;
+                // H_Y=D_A^dagger H D_A-S_Y E_Ry tau, with dot A=-E_Ha.
+                const auto dress = [&layout](std::vector<Complex>& h, std::vector<Complex>& s,
+                                              const double a_y) {
+                    for (int col = 0; col < layout.ncol; ++col)
+                    {
+                        for (int row = 0; row < layout.nrow; ++row)
+                        {
+                            const int i = layout.local2global_row(row);
+                            const int j = layout.local2global_col(col);
+                            const int index = row+col*layout.nrow;
+                            const Complex phase = std::polar(1.0,1.05*a_y*(j-i));
+                            const double connection = 0.08*1.05*j;
+                            s[index] *= phase;
+                            h[index] = h[index]*phase-s[index]*connection;
+                        }
+                    }
+                };
+                dress(begin_h,begin_s,initial_a);
+                dress(old_h,old_s,propagation_a);
+                dress(h,s,propagation_a);
+                dress(end_h,end_s,endpoint_a);
+            }
+            std::vector<Complex> input(coefficient_size,0.0);
+            if (layout.get_coord_col() == layout.desc_wfc[7])
+            {
+                for (int row = 0; row < layout.nrow; ++row)
+                {
+                    const int global = layout.local2global_row(row);
+                    input[row] = point == 0 ? initial_full[global] : c[global];
+                    if (symmetry_frame != 0) { input[row] *= std::polar(1.0,-1.05*initial_a*global); }
+                }
+            }
+            module_rt::occupied_lowdin_parallel(layout,2,1,begin_s.data(),occupied,1e-12,input.data());
+            std::ofstream silent;
+            const int print = 0;
+            module_rt::half_Hmatrix(&layout,1,2,h.data(),s.data(),old_h.data(),old_s.data(),silent,print);
+            std::vector<Complex> output(coefficient_size,0.0);
+            const double dt_fs = dt_au*ModuleBase::AU_to_FS;
+            module_rt::solve_propagation(&layout,1,2,dt_fs,s.data(),h.data(),input.data(),output.data());
+            module_rt::occupied_lowdin_parallel(layout,2,1,end_s.data(),occupied,1e-12,output.data());
+            const auto gram_coefficients = gather(output);
+            accepted[point] = gram_coefficients;
+            if (symmetry_frame != 0)
+            {
+                for (int row = 0; row < 2; ++row)
+                { accepted[point][row] *= std::polar(1.0,1.05*endpoint_a*row); }
+            }
+            // Verify the actual distributed repair using an independent Gram.
+            std::vector<Complex> send_s(4,0.0);
+            std::vector<Complex> full_s(4);
+            for (int col = 0; col < layout.ncol; ++col)
+            { for (int row = 0; row < layout.nrow; ++row)
+            { send_s[layout.local2global_row(row)+2*layout.local2global_col(col)] = end_s[row+col*layout.nrow]; } }
+            Parallel_Reduce::reduce_comm(send_s.data(),full_s.data(),4,MPI_SUM,layout.comm());
+            Complex gram = 0;
+            for (int col = 0; col < 2; ++col)
+            { for (int row = 0; row < 2; ++row)
+            { gram += std::conj(gram_coefficients[row])*full_s[row+2*col]*gram_coefficients[col]; } }
+            EXPECT_NEAR(std::abs(gram-Complex(1)),0.0,2e-14);
+        }
+        const Complex restored[2] = {std::polar(1.0,-1.05*endpoint_a)*accepted[1][1],
+            std::polar(1.0,2.0*ModuleBase::PI*0.34+1.05*endpoint_a)*accepted[1][0]};
+        const double error = std::max(std::abs(accepted[0][0]-restored[0]),std::abs(accepted[0][1]-restored[1]));
+        double ratio = 0.0;
+        if (symmetry_frame == 0)
+        {
+            physical_cn = accepted[1];
+            if (previous_error > 0) { ratio = previous_error/error; }
+            EXPECT_GT(error,1e-12);
+            if (previous_error > 0) { EXPECT_GT(ratio,7.4); EXPECT_LT(ratio,8.6); }
+            previous_error = error;
+        }
+        else
+        {
+            EXPECT_LT(error,2e-14);
+            const double frame_difference = std::max(std::abs(accepted[1][0]-physical_cn[0]),
+                std::abs(accepted[1][1]-physical_cn[1]));
+            EXPECT_GT(frame_difference,1e-12);
+            if (previous_frame_difference > 0)
+            {
+                const double frame_ratio = previous_frame_difference/frame_difference;
+                EXPECT_GT(frame_ratio,7.4);
+                EXPECT_LT(frame_ratio,8.6);
+            }
+            previous_frame_difference = frame_difference;
+            std::cout << "NativeSymmetryFrame versus_physical_cn=" << frame_difference << std::endl;
+        }
+        std::cout << "NativeCommonPhase dt_au=" << dt_au << " repaired_sewing_error=" << error
+                  << " symmetry_frame=" << symmetry_frame << " halving_ratio=" << ratio << std::endl;
+      }
+    }
+}
 
 void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
     const ModuleRT::UnitaryFullState& state, const ModuleSymmetry::ShgSewingSnapshot& snapshot,
@@ -356,6 +537,7 @@ void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
     EXPECT_LT(native_edm_error,1e-12);
     EXPECT_LT(edm_covariance_error,1e-12);
     EXPECT_GT(missing_edm_connection,0.01);
+    verify_native_common_phase_step(layout,history,hr,sr,state);
     std::cout << "FiniteANativeHS overlap=" << overlap_error << " generator=" << generator_error
               << " missing_connection=" << missing_connection
               << " static_overlap=" << static_overlap_error << " native_edm=" << native_edm_error
@@ -415,6 +597,10 @@ void check_finite_a_glide_dmr(const int channels)
     layout.set_desc_wfc_Eij(2,1,rows);
     Parallel_2D coefficients;
     coefficients.set(2,1,1,layout.blacs_ctxt);
+    layout.nbands = 1;
+    layout.ncol_bands = coefficients.get_col_size();
+    layout.nrow_bands = rows;
+    layout.nloc_wfc = coefficients.get_local_size();
     int size = 0;
     int rank = 0;
     Parallel_Reduce::communicator_info(layout.comm(),size,rank);

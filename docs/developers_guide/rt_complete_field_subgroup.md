@@ -353,3 +353,51 @@ One-, two-, and four-rank checks cover empty columns and independent scalar or
 dense contraction references. Existing finite-A folding/DMR, noncommuting sewing,
 and four-dimensional nonorthogonal CN tests remain regression gates. This stage
 does not audit all other repository ScaLAPACK call sites or all error statuses.
+
+## Actual common-phase CN and endpoint Lowdin gate (2026-10-09)
+
+The geometric finite-A model now invokes actual history folding, `half_Hmatrix`,
+`solve_propagation`, and distributed occupied Lowdin. Old/new H(R) are different
+by a symmetry-compatible potential, both folded at the same `A_prop`. Initial
+and accepted metrics are independently folded at initial/end A. A single occupied
+band is propagated at four halved steps and three finite-field frames. Its
+independent accepted Gram agrees with one within `2e-14`. Full orbital integrals,
+SCF and multi-band occupation blocks remain later gates.
+
+Independent physical-coefficient midpoint CN and endpoint sewing still differ
+locally by $O(dt^3)$: the first field gives `8.20971e-6` at dt=0.2 atomic time
+and `1.60525e-8` at dt=0.025, with halving ratios approaching 8. Endpoint Lowdin
+does not remove this discrete covariance discrepancy. These steps are atomic
+time units, not femtoseconds, and these errors are not material-current errors.
+
+An explicit fixed-sewing-frame reference instead uses
+
+$$
+D_A=\operatorname{diag}(e^{iA\cdot\tau_j}),\quad Y=D_A^\dagger C,
+\quad S_Y=D_A^\dagger S D_A,\quad
+H_Y=D_A^\dagger H D_A-S_Y V_E,
+\qquad (V_E)_{jj}=E_{Ry}\cdot\tau_j.
+$$
+
+This follows from $\dot A_{Ha}=-E_{Ha}$ and the Ry generator convention.
+The transformed coefficients obey $Y_f=M_0^\dagger Y_r$ with time-independent
+M0, so common-phase averaging, CN and endpoint Lowdin are compatible with the
+same static sewing. Convert initial C to Y at initial A and accepted Y back to
+C at endpoint A; do not use propagation A for those endpoint conversions.
+
+The reference holds full/restored accepted WFC to roughly `1e-16` and passes
+MPI2/4. Its physical coefficients differ from original CN locally by $O(dt^3)$,
+also with halving ratios near8. This validates a candidate symmetry-compatible
+second-order step, not bitwise equality to the legacy discretization, long-time
+accuracy or scientific acceptance. Any runtime benchmark needs the same frame
+and discretization in full/reduced, plus a matched baseline convergence test.
+
+The first new fixture left `nloc_wfc` unset when creating only descriptors;
+its initial coefficient buffer was undersized. The fixture now explicitly sets
+the one-band distributed coefficient metadata. HContainer copy construction
+copies structure/zeros only, so new chronological values are explicitly added
+before modifying them. Neither incident diagnoses a production material bug.
+
+Next extract the tested frame algebra as an explicit reusable kernel and test
+multi-occupied/noncommuting shells and accumulated propagation error before
+connecting opt-in runtime. Existing default propagation remains unchanged.
