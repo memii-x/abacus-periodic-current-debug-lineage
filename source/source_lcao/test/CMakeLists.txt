@@ -3,6 +3,26 @@ abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
 
 if(ENABLE_LCAO)
+# Register here: module_operator_lcao/test is not traversed by the current
+# consolidated LCAO build. Link production OperatorLCAO, not its test mock.
+AddTest(
+  TARGET MODULE_LCAO_operator_cache_test
+  LIBS parameter psi base device container
+  SOURCES ../module_operator_lcao/test/test_operator_lcao.cpp
+    ../module_operator_lcao/operator_lcao.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/operator.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/func_folding.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/base_matrix.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/hcontainer.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/atom_pair.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/func_transfer.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/output_hcontainer.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/transfer.cpp
+    ${ABACUS_SOURCE_DIR}/source_basis/module_ao/parallel_orbitals.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+    ../module_rt/td_folding.cpp
+)
+
 AddTest(
   TARGET MODULE_LCAO_init_dm_from_file_test
   LIBS parameter base device symmetry

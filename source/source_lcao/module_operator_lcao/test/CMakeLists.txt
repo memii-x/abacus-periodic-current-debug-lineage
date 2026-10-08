@@ -1,6 +1,10 @@
 if(ENABLE_LCAO)
 abacus_disable_feature_definitions(__FFT_TWO_CENTER)
 
+# test_operator_lcao.cpp is registered by ../../test/CMakeLists.txt because
+# the consolidated LCAO build does not traverse this legacy test directory.
+# Keep its production-operator target separate from tmp_mocks.cpp below.
+
 AddTest(
   TARGET MODULE_LCAO_operator_overlap_test
   LIBS parameter psi base device container
