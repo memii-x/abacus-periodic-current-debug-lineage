@@ -35,6 +35,7 @@ AddTest(
   LIBS parameter  base device symmetry psi
   SOURCES test_cal_dm_r.cpp ../density_matrix.cpp ../dmr_gamma.cpp ../dmr_init.cpp ../dm_setter.cpp ../dm_getter.cpp ../dm_tools.cpp ../dmr_k.cpp ../dmr_td.cpp ../dmr_full.cpp tmp_mocks.cpp
   test_unitary_dmr_workspace.cpp
+  ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/test/test_unitary_dmr_workspace.cpp
   ../dm_from_psi.cpp
   test_edm_tddft.cpp ../edm_tddft.cpp
   test_edm.cpp ${ABACUS_SOURCE_DIR}/source_lcao/edm.cpp

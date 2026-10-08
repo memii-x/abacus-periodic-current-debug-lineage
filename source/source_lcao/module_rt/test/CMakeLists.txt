@@ -1,3 +1,6 @@
+# test_unitary_dmr_workspace.cpp is registered in source_estate/module_dm/unittests
+# under MODULE_ESTATE_dm_cal_DMR_test, which supplies the production DMR chain
+# and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 if(USE_CUDA)
   list(APPEND SNAP_PSIBETA_CUDA_TEST_SOURCES
