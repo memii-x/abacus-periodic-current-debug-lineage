@@ -240,3 +240,37 @@ Remaining DMR-specific scope includes trial/accepted chronological integration
 into complete-subgroup production propagation; the conservative runtime remains
 unchanged. Noncommuting/wrapped composition, physical H/S, EDMK and the discrete
 propagation gate still precede runtime activation and performance claims.
+
+## Noncommuting affine composition and reciprocal wraps (2026-10-09)
+
+A native `cal_Ms`/finite-A snapshot fixture now tests the 16 operations of
+xy D4 rotations/reflections combined with a half-z translation, on eight
+off-origin s-AO centers. All operations preserve a z-directed trajectory;
+the complete planner retains the entire closed affine group. Eight generic k
+frames are folded into `[0,1)`, including nonzero reciprocal shifts. They are
+explicit operator frames for testing, not a production irreducible mesh.
+
+For row-vector operations applied left then right, the test independently
+constructs atom permutations, lattice returns, centers and the composed affine
+operation. If its translation differs from the stored representative by the
+integer vector $T$, the convention is
+
+$$
+M_{h,A}(k_f) M_{g,A}(k_i)
+= e^{-i2\pi k_f\cdot T} M_{gh,A}(k_f),
+\qquad k_i=k g,\quad k_f=k_i h
+$$
+
+where k frames can be reciprocally folded because the return vectors are
+integer. The finite-A dressing telescopes but the nonsymmorphic Bloch cocycle
+does not disappear. Every one of 256 ordered pairs is checked, as are all
+128 independently predicted matrices. This tests both noncommuting rotations
+and the half-translation-square phase. It does not substitute a same-k ordinary
+matrix representation for the k-dependent sewing composition.
+
+The one-rank maximum composition residual is `5.46721e-16`. Negative controls
+omitting the lattice cocycle, using the wrong k frame or reversing matrix order
+give maximum errors `1.32262`, `1.99605`, and `1`, respectively. MPI verification
+is recorded with the source/binary receipt; this is still an engineering gate.
+Remaining scope is actual common-phase H/S propagation, physical EDMK and
+observable consumer chronology, then opt-in runtime and matched performance.

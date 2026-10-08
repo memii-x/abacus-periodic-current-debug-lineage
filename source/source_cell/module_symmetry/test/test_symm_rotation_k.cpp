@@ -1224,6 +1224,213 @@ TEST(SymmetryDensityRestoration, FiniteAGlideRestoresOwningWavefunctionsAndDensi
 TEST(SymmetryDensityRestoration, FiniteAGlideRestoresBothCollinearSpinChannels)
 { check_finite_center_snapshot(true,2); }
 
+TEST(SymmetryDensityRestoration, FiniteANoncommutingAffineCompositionWithReciprocalWraps)
+{
+    // D4 rotations/reflections in xy, times a half-z translation. This is
+    // noncommuting, field-preserving, and has a nontrivial affine Bloch cocycle.
+    // Explicit operator frames are not a production irreducible k mesh.
+    const int n = 8;
+    UnitCell cell;
+    Atom atom;
+    cell.atoms = &atom;
+    cell.lat0 = 1.0;
+    cell.latvec = ModuleBase::Matrix3(2.4,0,0,0,2.4,0,0,0,3.1);
+    cell.nat = n;
+    cell.ntype = 1;
+    cell.lmax = 0;
+    cell.st.iat2it = new int[n]{};
+    cell.st.iat2ia = new int[n];
+    atom.na = n;
+    atom.nw = 1;
+    atom.stapos_wf = 0;
+    atom.iw2l = {0};
+    const ModuleBase::Vector3<double> plane[] = {{0.25,0.25,0},{0.75,0.25,0},
+                                               {0.75,0.75,0},{0.25,0.75,0}};
+    for (int i = 0; i < n; ++i)
+    {
+        cell.st.iat2ia[i] = i;
+        auto center = plane[i%4];
+        center.z = i/4*0.5;
+        atom.taud.push_back(center);
+    }
+    auto& symmetry = cell.symm;
+    int counts[1] = {n};
+    int starts[1] = {0};
+    double positions[3*n] = {};
+    double rotated[3*n] = {};
+    symmetry.nat = n;
+    symmetry.ntype = 1;
+    symmetry.na = counts;
+    symmetry.istart = starts;
+    symmetry.newpos = positions;
+    symmetry.rotpos = rotated;
+    symmetry.nrotk = 16;
+    symmetry.nrotk_anti = 0;
+    const ModuleBase::Matrix3 quarter(0,1,0,-1,0,0,0,0,1);
+    const ModuleBase::Matrix3 reflection(1,0,0,0,-1,0,0,0,1);
+    ModuleBase::Matrix3 power;
+    std::vector<int> permitted;
+    for (int turn = 0; turn < 4; ++turn)
+    {
+        symmetry.gmatrix[turn] = power;
+        symmetry.gmatrix[turn+4] = power*reflection;
+        power = power*quarter;
+    }
+    for (int op = 0; op < 16; ++op)
+    {
+        if (op >= 8) { symmetry.gmatrix[op] = symmetry.gmatrix[op-8]; }
+        symmetry.kgmatrix[op] = symmetry.gmatrix[op];
+        symmetry.gtrans[op] = {0,0,op/8*0.5};
+        permitted.push_back(op);
+    }
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry,&atom);
+    std::vector<std::vector<int>> atom_maps(16,std::vector<int>(n));
+    for (int op = 0; op < 16; ++op)
+    { for (int i = 0; i < n; ++i) { atom_maps[op][i] = symmetry.get_rotated_atom(op,i); } }
+    const std::vector<ModuleBase::Matrix3> operations(symmetry.gmatrix,symmetry.gmatrix+16);
+    const std::vector<ModuleBase::Vector3<double>> translations(symmetry.gtrans,symmetry.gtrans+16);
+    const std::vector<int> types(n,0);
+    const std::vector<ModuleBase::Vector3<double>> directions = {{0,0,1}};
+    const auto selected = ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        operations,translations,cell.latvec,atom.taud,types,atom_maps,directions,1e-12);
+    ASSERT_EQ(selected,permitted);
+    Parallel_2D layout;
+    layout.init(n,n,2,MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(),size,rank);
+    K_Vectors kv;
+    const ModuleBase::Vector3<double> k(0.37,0.41,0.23);
+    kv.set_nks(8);
+    kv.set_nkstot(8);
+    const auto wrap = [](ModuleBase::Vector3<double> point) {
+        point.x -= std::floor(point.x);
+        point.y -= std::floor(point.y);
+        point.z -= std::floor(point.z);
+        return point;
+    };
+    kv.kstars.resize(8);
+    for (int frame = 0; frame < 8; ++frame)
+    {
+        const auto q = wrap(k*operations[frame]);
+        kv.kvec_d.push_back(q);
+        kv.ik2iktot.push_back(frame);
+        for (int op = 0; op < 16; ++op)
+        {
+            const auto inverse = operations[op].Inverse();
+            kv.kstars[frame][op] = wrap(q*inverse);
+        }
+    }
+    kv.para_k.kinfo(kv.nkstot,1,0,rank,size,1);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    const ModuleBase::Vector3<double> a(0,0,0.29);
+    const auto snapshot = sewing.make_shg_sewing_snapshot(kv,cell,layout,1,permitted,
+        a,7,ModuleSymmetry::SewingTimeLayer::Endpoint);
+    std::vector<std::vector<std::vector<Complex>>> matrices(8,std::vector<std::vector<Complex>>(16));
+    for (int frame = 0; frame < 8; ++frame)
+    {
+        for (int op = 0; op < 16; ++op)
+        {
+            std::vector<Complex> send(n*n,0.0);
+            matrices[frame][op].resize(n*n);
+            const auto& local = snapshot.matrices[frame].at(op);
+            for (int col = 0; col < layout.get_col_size(); ++col)
+            {
+                for (int row = 0; row < layout.get_row_size(); ++row)
+                {
+                    const int i = layout.local2global_row(row);
+                    const int j = layout.local2global_col(col);
+                    send[i+n*j] = local[row+col*layout.get_row_size()];
+                }
+            }
+            Parallel_Reduce::reduce_comm(send.data(),matrices[frame][op].data(),n*n,MPI_SUM,layout.comm());
+            // Independent affine action including return-lattice and center
+            // phases, for every k frame. It detects a sign or lost global phase.
+            for (int j = 0; j < n; ++j)
+            {
+                const int mapped = atom_maps[op][j];
+                const auto lattice_return = atom.taud[j]*operations[op]+translations[op]-atom.taud[mapped];
+                const double phase = -2.0*ModuleBase::PI*(kv.kvec_d[frame]*lattice_return)
+                    +3.1*a.z*(atom.taud[mapped].z-atom.taud[j].z);
+                for (int i = 0; i < n; ++i)
+                {
+                    const Complex expected = i == mapped ? std::polar(1.0,phase) : Complex(0);
+                    EXPECT_NEAR(std::abs(matrices[frame][op][i+n*j]-expected),0.0,1e-12);
+                }
+            }
+        }
+    }
+    int noncommuting_pairs = 0;
+    int nontrivial_cocycles = 0;
+    double maximum_residual = 0.0;
+    double missing_cocycle_error = 0.0;
+    double wrong_frame_error = 0.0;
+    double reversed_order_error = 0.0;
+    for (int left = 0; left < 16; ++left)
+    {
+        for (int right = 0; right < 16; ++right)
+        {
+            // Apply left then right in row-vector convention. Product AO
+            // matrices act in reverse order and at DIFFERENT output k frames.
+            const auto product_rotation = operations[left]*operations[right];
+            const auto product_translation = translations[left]*operations[right]+translations[right];
+            int composed = -1;
+            for (int candidate = 0; candidate < 16; ++candidate)
+            {
+                bool equal = true;
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    ModuleBase::Vector3<double> unit;
+                    unit[axis] = 1.0;
+                    equal &= (unit*product_rotation-unit*operations[candidate]).norm() < 1e-12;
+                }
+                const auto delta = product_translation-translations[candidate];
+                equal &= std::abs(delta.z-std::round(delta.z)) < 1e-12;
+                if (equal) { ASSERT_EQ(composed,-1); composed = candidate; }
+            }
+            ASSERT_GE(composed,0);
+            const auto extra_translation = product_translation-translations[composed];
+            const auto q_final = kv.kvec_d[composed%8];
+            const Complex cocycle = std::polar(1.0,-2.0*ModuleBase::PI*(q_final*extra_translation));
+            if (std::abs(cocycle-Complex(1)) > 0.1) { ++nontrivial_cocycles; }
+            if ((k*product_rotation-k*operations[right]*operations[left]).norm() > 0.1) { ++noncommuting_pairs; }
+            for (int col = 0; col < n; ++col)
+            {
+                for (int row = 0; row < n; ++row)
+                {
+                    Complex actual = 0;
+                    Complex wrong_frame = 0;
+                    Complex reversed_order = 0;
+                    for (int mid = 0; mid < n; ++mid)
+                    {
+                        actual += matrices[composed%8][right][row+n*mid]
+                            *matrices[left%8][left][mid+n*col];
+                        wrong_frame += matrices[0][right][row+n*mid]*matrices[0][left][mid+n*col];
+                        reversed_order += matrices[left%8][left][row+n*mid]
+                            *matrices[composed%8][right][mid+n*col];
+                    }
+                    const Complex expected = cocycle*matrices[composed%8][composed][row+n*col];
+                    maximum_residual = std::max(maximum_residual,std::abs(actual-expected));
+                    missing_cocycle_error = std::max(missing_cocycle_error,
+                        std::abs(actual-matrices[composed%8][composed][row+n*col]));
+                    wrong_frame_error = std::max(wrong_frame_error,std::abs(wrong_frame-expected));
+                    reversed_order_error = std::max(reversed_order_error,std::abs(reversed_order-expected));
+                }
+            }
+        }
+    }
+    EXPECT_GT(noncommuting_pairs,0);
+    EXPECT_GT(nontrivial_cocycles,0);
+    EXPECT_LT(maximum_residual,1e-12);
+    EXPECT_GT(missing_cocycle_error,0.1);
+    EXPECT_GT(wrong_frame_error,0.1);
+    EXPECT_GT(reversed_order_error,0.1);
+    std::cout << "FiniteAComposition max_residual=" << maximum_residual
+              << " missing_cocycle=" << missing_cocycle_error
+              << " wrong_frame=" << wrong_frame_error
+              << " reversed_order=" << reversed_order_error << std::endl;
+}
+
 pseudo::pseudo() {}
 pseudo::~pseudo() {}
 Atom::Atom() {}
