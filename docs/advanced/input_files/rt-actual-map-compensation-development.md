@@ -1,0 +1,116 @@
+# Actual-map coupled compensation reference
+
+2026-10-09. Exploratory CPU/global-dense kernel, not a production runtime option.
+No INPUT, MPI implementation, physical SCF driver, or accepted history mutation.
+
+## What this adapter preserves
+
+`actual_map_defect_step` accepts explicit root/inverse pairs at left, right,
+and stage, the existing coefficient-space stage generator $L_{C,s}$, equal
+packed orthonormal left columns $Q_-$, and the physical raw-map cubic defect K.
+Generator and defect may be non-anti-Hermitian; they are never silently repaired.
+Their stage/time/physical compatibility remains the caller's responsibility.
+This is distinct from the anti-Hermitian orthonormal reference kernel.
+
+The zero-defect map is exactly
+
+$$Q_+=\mathcal N\!\left(R_+\operatorname{Cayley}(hL_{C,s})R_-^{-1}Q_-\right),$$
+
+where $\mathcal N(C)=C(C^\dagger C)^{-1/2}$ uses the existing equal-weight
+occupied Lowdin routine. It is not replaced by an orthonormal Cayley solve.
+At every inner iteration, normalize the corrected-candidate midpoint to $Q_s$,
+then form $Y=-(I-Q_sQ_s^\dagger)KQ_s$ and
+$X=YQ_s^\dagger-Q_sY^\dagger$. The actual injection is
+
+$$Q_+=\mathcal N\!\left(R_+\operatorname{Cayley}
+ (hL_{C,s}+h^3R_s^{-1}XR_s)R_-^{-1}Q_-\right).$$
+
+X is recomputed from the current candidate, never accumulated into history or
+the next timestep. The returned endpoint must pass a separately recomputed X
+and propagation, endpoint Gram, and linear CN backward residual gate. A failed
+call throws before returning an accepted state and does not mutate inputs.
+
+Root pairs are independently checked for shapes/finiteness, Hermiticity,
+positive definiteness (three LAPACK Cholesky checks), and both inverse products.
+This does not prove that a caller supplied the physically correct endpoints.
+Units for h, L, K and supplied frames must be consistent: $hL$ and $h^3K$
+dimensionless. K extraction remains external, not inferred from raw history.
+
+## Low-rank path and cost boundaries
+
+DenseReference remains default. Explicit LowRank reuses one physical CN LU
+within a single fixed-physical-stage call. With $M=I-hL_{C,s}/2$, $a=h^3/2$,
+
+$$U=R_s^{-1}[-aY,\ aQ_s],\qquad
+ V^\dagger=\begin{bmatrix}Q_s^\dagger\\Y^\dagger\end{bmatrix}R_s,$$
+
+$$W=M^{-1}U,\qquad
+ C_+=C_{raw}-W(I+V^\dagger W)^{-1}V^\dagger(C_{raw}+C_-).$$
+
+Both sides of the corrected CN equation are updated. Endpoint normalization
+is applied after transporting this coefficient solution to the right frame.
+The small factorization is size $2N_{occ}$; if it is comparable to N, do not
+assume a net benefit. Counters distinguish full CN LU, small LU and root
+Cholesky checks. Root generation, validation, Gram eigensolves, matrix products,
+and residual checks are additional costs, not eliminated by the single-CN-LU
+counter. No measured speed claim is made.
+
+Linear acceptance checks the CN residual in the stage-root norm:
+
+$$\epsilon_{CN}=\frac{\|R_s(C_+-C_- -hL_{C,s}(C_++C_-)/2
+-h^3R_s^{-1}XR_s(C_++C_-)/2)\|_F}
+{\max(1,\|R_sC_+\|_F+\|R_sC_-\|_F)}.$$
+
+For the low-rank path the correction action is evaluated through U/V factors,
+without rebuilding a full X. This is a backward residual gate, not a guarantee
+of forward accuracy for arbitrarily ill-conditioned CN matrices.
+If physical H changes in an outer SCF iteration, its LU must be rebuilt;
+cross-SCF/time reuse is not implemented or authorized.
+
+## Fresh verification
+
+Fresh focused C++11 CMake/CTest passes 25 actual GTests: 11 prior orthonormal
+kernel, 7 root/connection, and 7 actual-map tests. Actual-map tests cover
+independent frozen NumPy raw/coupled endpoints, multioccupied raw order 2 vs
+complete order 4, complex dense/low-rank agreement, occupied gauge covariance,
+projector reversal, 16-basis/one-occupied thin-space factorization reuse,
+bad frames/controls, failed closure input immutability, and an intentionally
+unresolvable linear tolerance. No test reference was relaxed to get a pass.
+
+Workspace evidence outside source Git:
+`analysis/quasistatic-defect-theory/cpp-kernel-20261009-actual-adapter-linear-gate/verification.json`
+and `actual-adapter-oracle-20261009.json`. The former freezes hashes and checks
+actual RUN/OK counts; the latter binds the independent oracle generator.
+Earlier 24-test receipt without the new linear gate remains preserved.
+These are focused serial tests, not a full ABACUS build or MPI/material acceptance.
+Header complex/vector includes are needed by owned value members. No INPUT
+metadata regeneration is needed because no INPUT behavior changed.
+
+## Density-dependent response gate
+
+An independent NumPy finite model uses
+$F(P,t)=-i(H_0+\kappa\operatorname{diag}(\operatorname{diag}P)+E(t)V)$,
+$P=QQ^\dagger$, with noncommuting H0/V, two equal occupied states, and moving
+exponential metric. It recomputes endpoint physical H and corrected X together,
+then independently rebuilds H/K/X at the returned endpoint.
+For this linear density functional,
+
+$$\dot P=[F,P],\quad\dot F=DF[\dot P]+\partial_tF,$$
+
+$$\ddot P=[\dot F,P]+[F,\dot P],\quad
+\ddot F=DF[\ddot P]+\partial_{tt}F.$$
+
+This is a nonlinear density evolution, but does **not** exercise a nonzero
+functional Hessian $D^2F$. The field is smooth monotone erf. Full correction
+uses the actual-map defect plus $\ddot F/12+[F,\dot F]/12$; dropping the density
+parts of these derivatives keeps physical SCF closure but loses fourth order.
+
+Independent nonlinear RK4 with 2048/4096 steps differs in projector by
+$2.60\times10^{-14}$; all measured model errors are resolved above it.
+12 trajectories give complete orders3.979/3.995/3.999, raw near2, and
+density-response-omission control2.088/2.022/2.006. This proves a model need for
+response derivatives, not an ABACUS Hartree/XC/EXX or mixing validation.
+The existing C++ adapter holds physical stage fixed; this nonlinear driver is
+not connected to it or to production. Next: general matrix-jet extraction,
+actual H/S/operator response, startup/history-noise and physical SCF gates.
+Precision, tangent stability, and cost remain separate requirements.
