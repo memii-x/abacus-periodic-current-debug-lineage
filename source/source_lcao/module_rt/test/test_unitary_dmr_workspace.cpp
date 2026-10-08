@@ -1,0 +1,410 @@
+#include "source_lcao/module_rt/unitary_dmr_workspace.h"
+#include "source_cell/module_symmetry/symm_rotation_k.h"
+#include "source_estate/module_dm/density_matrix.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
+#include "source_base/constants.h"
+#include "source_base/parallel_reduce.h"
+#include <gtest/gtest.h>
+#include <cmath>
+#include <stdexcept>
+
+namespace ModuleSymmetry
+{
+// Reuse the already-declared narrow geometry seam from the rotation-k fixture.
+// This calls the production atom-map builder, not a synthetic sewing injection.
+class SymmetrySewingGeometryTestAccess
+{
+public:
+    static void prepare_atom_map(Symmetry& symmetry, const Atom* atoms)
+    {
+        symmetry.set_atom_map(atoms);
+    }
+};
+}
+
+namespace
+{
+using Complex = std::complex<double>;
+using Density = module_dm::DensityMatrix<Complex, Complex>;
+
+std::vector<Complex> local_matrix(const std::vector<Complex>& dense, const Parallel_Orbitals& layout)
+{
+    std::vector<Complex> result(layout.get_local_size());
+    for (int column = 0; column < layout.get_col_size(); ++column)
+    {
+        for (int row = 0; row < layout.get_row_size(); ++row)
+        {
+            const int global_row = layout.local2global_row(row);
+            const int global_column = layout.local2global_col(column);
+            result[row + column * layout.get_row_size()] = dense[global_row + 2 * global_column];
+        }
+    }
+    return result;
+}
+
+std::unique_ptr<hamilt::HContainer<Complex>> make_shape(const Parallel_Orbitals& layout,
+    const ModuleBase::Vector3<int>& second_r)
+{
+    std::unique_ptr<hamilt::HContainer<Complex>> shape(new hamilt::HContainer<Complex>(&layout));
+    const ModuleBase::Vector3<int> zero(0, 0, 0);
+    hamilt::AtomPair<Complex> first(0, 0, zero, &layout);
+    hamilt::AtomPair<Complex> second(0, 0, second_r, &layout);
+    shape->insert_pair(first);
+    shape->insert_pair(second);
+    shape->allocate(nullptr, true);
+    return shape;
+}
+
+std::vector<Complex> copy_dmr(const Density& density)
+{
+    std::vector<Complex> result;
+    for (int spin = 1; spin <= 2; ++spin)
+    {
+        const auto* container = density.get_dmr_ptr(spin);
+        const int count = container->get_nnr();
+        if (count > 0)
+        {
+            const auto* begin = container->get_wrapper();
+            result.insert(result.end(), begin, begin + count);
+        }
+    }
+    return result;
+}
+
+void verify_restored_members(const ModuleRT::UnitaryFullState& state,
+    const std::vector<std::vector<Complex>>& representative_dmk)
+{
+    // Independent stored-Q oracle for this iI geometry: each of the two
+    // full-star members is exactly the weighted representative Q divided by 2.
+    const std::size_t expected_blocks = 2 * representative_dmk.size();
+    ASSERT_EQ(state.dmk().size(), expected_blocks);
+    for (std::size_t spin = 0; spin < representative_dmk.size(); ++spin)
+    {
+        for (std::size_t member = 0; member < 2; ++member)
+        {
+            const auto& restored = state.dmk()[2 * spin + member];
+            const auto& source = representative_dmk[spin];
+            ASSERT_EQ(restored.size(), source.size());
+            for (std::size_t element = 0; element < source.size(); ++element)
+            {
+                const Complex expected = 0.5 * source[element];
+                EXPECT_NEAR(std::abs(restored[element] - expected), 0.0, 1e-12);
+            }
+        }
+    }
+}
+
+void verify_dmr(const Density& density, const Parallel_Orbitals& layout,
+    const std::vector<Complex>& dense, const double factor,
+    const ModuleBase::Vector3<int>& second_r, const double a_y)
+{
+    const ModuleBase::Vector3<int> zero(0, 0, 0);
+    const ModuleBase::Vector3<int> translations[] = {zero, second_r};
+    for (int spin = 1; spin <= 2; ++spin)
+    {
+        for (const auto& r : translations)
+        {
+            const auto* block = density.get_dmr_ptr(spin)->find_matrix(0, 0, r.x, r.y, r.z);
+            ASSERT_NE(block, nullptr);
+            // Independent native Fourier sum of the two Q/2 members at
+            // k_x=+/-1/4. M=iI cancels in stored Q; A phase is applied once.
+            const double native_sum = std::cos(2.0 * ModuleBase::PI * 0.25 * r.x);
+            const Complex phase = native_sum * std::polar(1.0, a_y * r.y);
+            for (int row = 0; row < layout.get_row_size(); ++row)
+            {
+                for (int column = 0; column < layout.get_col_size(); ++column)
+                {
+                    const int global_row = layout.local2global_row(row);
+                    const int global_column = layout.local2global_col(column);
+                    const Complex expected = factor * 0.25 * spin * phase * dense[global_row + 2 * global_column];
+                    EXPECT_NEAR(std::abs(block->get_value(row, column) - expected), 0.0, 1e-12);
+                }
+            }
+        }
+    }
+}
+}
+
+TEST(UnitaryCacheChain, StaticGeometrySurvivesFieldAndBlockChangesWhileDensityRefreshes)
+{
+    // Production geometry fixture: reflection returns the atom by lattice -1,
+    // giving the nonidentity complex sewing M=iI at representative k_x=1/4.
+    UnitCell cell;
+    Atom atom;
+    cell.atoms = &atom;
+    cell.lat0 = 1.0;
+    cell.latvec = ModuleBase::Matrix3();
+    cell.nat = 1;
+    cell.ntype = 1;
+    cell.lmax = 0;
+    cell.st.iat2it = new int[1]{0};
+    cell.st.iat2ia = new int[1]{0}; // Statistics owns these buffers.
+    atom.na = 1;
+    atom.nw = 2;
+    atom.stapos_wf = 0;
+    atom.iw2l = {0, 0};
+    atom.iw2n = {0, 1};
+    atom.iw2m = {0, 0};
+    atom.l_nchi = {2};
+    atom.Rcut = 6.0;
+    atom.taud = {{0.5, 0.0, 0.0}};
+    int atom_counts[1] = {1};
+    int atom_starts[1] = {0};
+    double positions[3] = {};
+    double rotated_positions[3] = {};
+    auto& symmetry = cell.symm;
+    symmetry.nat = 1;
+    symmetry.ntype = 1;
+    symmetry.na = atom_counts;
+    symmetry.istart = atom_starts;
+    symmetry.newpos = positions;
+    symmetry.rotpos = rotated_positions;
+    symmetry.nrotk = 2;
+    symmetry.nrotk_anti = 0;
+    symmetry.magnetic_nspin4 = false;
+    symmetry.epsilon = 1e-8;
+    symmetry.gmatrix[0] = ModuleBase::Matrix3();
+    symmetry.gmatrix[1] = ModuleBase::Matrix3(-1, 0, 0, 0, 1, 0, 0, 0, 1);
+    symmetry.kgmatrix[0] = symmetry.gmatrix[0];
+    symmetry.kgmatrix[1] = symmetry.gmatrix[1];
+    symmetry.gtrans[0] = {0, 0, 0};
+    symmetry.gtrans[1] = {0, 0, 0};
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry, &atom);
+    ASSERT_EQ(symmetry.get_rotated_atom(1, 0), 0);
+
+    Parallel_Orbitals layout;
+    layout.init(2, 2, 1, MPI_COMM_WORLD);
+    const int trace[1] = {0};
+    layout.set_atomic_trace(trace, 1, 2);
+    Parallel_2D coefficient_layout;
+    coefficient_layout.set(2, 2, 1, layout.blacs_ctxt);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(), size, rank);
+    K_Vectors representatives;
+    representatives.set_nkstot(2);
+    representatives.set_nks(2);
+    representatives.kvec_d = {{0.25, 0, 0}, {0.25, 0, 0}};
+    representatives.ik2iktot = {0, 1};
+    representatives.kstars = {{{0, {0.25, 0, 0}}, {1, {-0.25, 0, 0}}}};
+    const int pools = 1;
+    const int pool = 0;
+    const int channels = 2;
+    // Match K_Vectors::set: pool routing is initialized before spin doubling.
+    // The representative DMK still has two spin channels and ik2iktot={0,1}.
+    int spin_free_count = 1;
+    representatives.para_k.kinfo(spin_free_count, pools, pool, rank, size, channels);
+    ASSERT_EQ(representatives.para_k.nks_np, static_cast<int>(representatives.kstars.size()));
+    ASSERT_EQ(representatives.para_k.nkstot_np, spin_free_count);
+    ASSERT_EQ(representatives.get_nks(), channels);
+    ASSERT_EQ(representatives.get_nkstot(), channels);
+    K_Vectors::UnitaryStarMap mapping;
+    mapping.full_points = {{0.25, 0, 0}, {-0.25, 0, 0}};
+    mapping.full_weights = {0.5, 0.5};
+    mapping.representative_points = {{0.25, 0, 0}};
+    mapping.representative_indices = {0, 0};
+    mapping.member_operations = {0, 1};
+    mapping.restoration_indices = {0, 1};
+    mapping.star_sizes = {2};
+    mapping.permitted_operations = {0, 1};
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.cal_Ms_for_operations(representatives, cell, layout, 2, mapping.permitted_operations);
+    const auto initial_matrices = sewing.get_Ms();
+    const auto initial_generation = sewing.get_sewing_generation();
+    EXPECT_DOUBLE_EQ(sewing.get_return_lattice(0, 1).x, -1.0);
+    for (int row = 0; row < layout.get_row_size(); ++row)
+    {
+        for (int column = 0; column < layout.get_col_size(); ++column)
+        {
+            const int global_row = layout.local2global_row(row);
+            const int global_column = layout.local2global_col(column);
+            const int index = row + column * layout.get_row_size();
+            const Complex expected = global_row == global_column ? Complex(0, 1) : Complex(0);
+            const Complex expected_identity = global_row == global_column ? Complex(1, 0) : Complex(0);
+            EXPECT_NEAR(std::abs(initial_matrices[0].at(0)[index] - expected_identity), 0.0, 1e-12);
+            EXPECT_NEAR(std::abs(initial_matrices[0].at(1)[index] - expected), 0.0, 1e-12);
+        }
+    }
+
+    const std::vector<Complex> dense = {2, Complex(0.3, 0.2), Complex(0.3, -0.2), 1};
+    const double root2 = std::sqrt(2.0);
+    const Complex lower = Complex(0.3, -0.2) / root2;
+    const std::vector<Complex> coefficients = {root2, lower, 0, std::sqrt(1.0 - std::norm(lower))};
+    ModuleBase::matrix weights(2, 2);
+    for (int spin = 0; spin < 2; ++spin)
+    { for (int band = 0; band < 2; ++band) { weights(spin, band) = 0.25 * (spin + 1); } }
+    ModuleRT::UnitaryDmrWorkspace<Complex> trial(ModuleRT::UnitaryStateLayer::Trial);
+    ModuleRT::UnitaryDmrWorkspace<Complex> accepted(ModuleRT::UnitaryStateLayer::Accepted);
+    const ModuleBase::Vector3<int> r1(2, 1, 0);
+    auto shape = make_shape(layout, r1);
+    const auto initial_ijr = shape->get_ijr_info();
+    Density imported(&layout, 2, mapping.representative_points, 1, 2);
+    imported.init_dmr(*shape);
+    const Density* accepted_view = nullptr;
+    std::size_t trial_allocation = 0;
+    std::size_t accepted_allocation = 0;
+    const int steps[] = {0, 1, 16, 17};
+    for (int frame = 0; frame < 4; ++frame)
+    {
+        const int step = steps[frame];
+        const double factor = frame + 1.0;
+        const double a_y = 0.1 * (frame + 1);
+        if (step == 16)
+        {
+            auto replacement = make_shape(layout, r1);
+            EXPECT_NE(replacement.get(), shape.get());
+            EXPECT_EQ(replacement->get_ijr_info(), initial_ijr);
+            shape = std::move(replacement); // New block container, unchanged IJR/layout.
+        }
+        std::vector<std::vector<Complex>> dmk;
+        std::vector<std::vector<Complex>> representative_coefficients;
+        for (int spin = 0; spin < 2; ++spin)
+        {
+            auto q = local_matrix(dense, layout);
+            for (auto& value : q) { value *= factor * 0.25 * (spin + 1); }
+            dmk.push_back(q);
+            auto c = local_matrix(coefficients, layout);
+            for (auto& value : c) { value *= std::sqrt(factor); }
+            representative_coefficients.push_back(c);
+        }
+        imported.get_dmk_vec() = dmk;
+        const auto representative_snapshot = imported.get_dmk_vec();
+        std::vector<Complex> old_accepted;
+        unsigned long long old_accepted_version = 0;
+        if (accepted_view)
+        {
+            old_accepted = copy_dmr(*accepted_view);
+            old_accepted_version = accepted.identity().source_version;
+        }
+        sewing.cal_Ms_for_operations(representatives, cell, layout, 2, mapping.permitted_operations);
+        EXPECT_EQ(sewing.get_sewing_generation(), initial_generation);
+        EXPECT_EQ(sewing.get_Ms(), initial_matrices);
+        ModuleRT::UnitaryStateIdentity identity;
+        identity.layer = ModuleRT::UnitaryStateLayer::Trial;
+        identity.electronic_step = step;
+        identity.scf_iteration = 1;
+        identity.source_version = 100 + frame;
+        identity.sewing_generation = initial_generation;
+        identity.time = 0.02 * step;
+        identity.a_ha = {0, a_y, 0};
+        const ModuleBase::Vector3<int> zero(0, 0, 0);
+        const Complex current_phase = std::polar(1.0, a_y);
+        const std::map<ModuleBase::Vector3<int>, Complex> phase = {{zero, 1}, {r1, current_phase}};
+        const std::vector<std::vector<Complex>> no_coefficients;
+        const auto trial_state = ModuleRT::restore_static_unitary_state(sewing, representatives,
+            mapping, weights, no_coefficients, imported.get_dmk_vec(), identity, layout, coefficient_layout);
+        verify_restored_members(trial_state, representative_snapshot);
+        const auto& trial_view = trial.refresh(trial_state, layout, *shape, phase);
+        if (frame == 0) { trial_allocation = trial.allocation_generation(); }
+        EXPECT_EQ(trial.allocation_generation(), trial_allocation);
+        EXPECT_EQ(trial.identity().source_version, identity.source_version);
+        EXPECT_EQ(trial.identity().electronic_step, step);
+        EXPECT_EQ(trial.identity().layer, identity.layer);
+        EXPECT_EQ(trial.identity().sewing_generation, identity.sewing_generation);
+        EXPECT_EQ(trial.identity().scf_iteration, identity.scf_iteration);
+        EXPECT_DOUBLE_EQ(trial.identity().time, identity.time);
+        EXPECT_DOUBLE_EQ(trial.identity().a_ha.y, a_y);
+        verify_dmr(trial_view, layout, dense, factor, r1, a_y);
+        if (accepted_view)
+        {
+            EXPECT_EQ(copy_dmr(*accepted_view), old_accepted);
+            EXPECT_EQ(accepted.identity().source_version, old_accepted_version);
+            EXPECT_EQ(accepted.allocation_generation(), accepted_allocation);
+        }
+        imported.import_dmr_values(trial_view, layout);
+        EXPECT_EQ(imported.get_dmk_vec(), representative_snapshot);
+        verify_dmr(imported, layout, dense, factor, r1, a_y);
+        const auto trial_values = copy_dmr(trial_view);
+        identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+        identity.source_version = 200 + frame;
+        const auto accepted_state = ModuleRT::restore_static_unitary_state(sewing, representatives,
+            mapping, weights, representative_coefficients, imported.get_dmk_vec(), identity, layout, coefficient_layout);
+        verify_restored_members(accepted_state, representative_snapshot);
+        accepted_view = &accepted.refresh(accepted_state, layout, *shape, phase);
+        if (frame == 0) { accepted_allocation = accepted.allocation_generation(); }
+        EXPECT_EQ(accepted.allocation_generation(), accepted_allocation);
+        EXPECT_EQ(accepted.identity().source_version, identity.source_version);
+        EXPECT_EQ(accepted.identity().electronic_step, step);
+        EXPECT_EQ(accepted.identity().layer, identity.layer);
+        EXPECT_EQ(accepted.identity().sewing_generation, identity.sewing_generation);
+        EXPECT_EQ(accepted.identity().scf_iteration, identity.scf_iteration);
+        EXPECT_DOUBLE_EQ(accepted.identity().time, identity.time);
+        EXPECT_DOUBLE_EQ(accepted.identity().a_ha.y, a_y);
+        EXPECT_EQ(copy_dmr(trial_view), trial_values);
+        EXPECT_EQ(trial.identity().source_version, static_cast<unsigned long long>(100 + frame));
+        imported.import_dmr_values(*accepted_view, layout);
+        EXPECT_EQ(imported.get_dmk_vec(), representative_snapshot);
+        verify_dmr(*accepted_view, layout, dense, factor, r1, a_y);
+        verify_dmr(imported, layout, dense, factor, r1, a_y);
+
+        if (step == 17)
+        {
+            const auto accepted_before_shape_change = copy_dmr(*accepted_view);
+            const ModuleBase::Vector3<int> r2(4, 2, 0);
+            auto different_ijr = make_shape(layout, r2);
+            EXPECT_EQ(different_ijr->get_nnr(), shape->get_nnr());
+            EXPECT_NE(different_ijr->get_ijr_info(), shape->get_ijr_info());
+            const Complex changed_phase = std::polar(1.0, 2.0 * a_y);
+            const std::map<ModuleBase::Vector3<int>, Complex> other_phase = {{zero, 1}, {r2, changed_phase}};
+            const auto& changed_trial = trial.refresh(trial_state, layout, *different_ijr, other_phase);
+            EXPECT_EQ(trial.allocation_generation(), trial_allocation + 1);
+            verify_dmr(changed_trial, layout, dense, factor, r2, a_y);
+            EXPECT_EQ(copy_dmr(*accepted_view), accepted_before_shape_change);
+            EXPECT_EQ(accepted.allocation_generation(), accepted_allocation);
+            const auto& changed_accepted = accepted.refresh(accepted_state, layout, *different_ijr, other_phase);
+            EXPECT_EQ(accepted.allocation_generation(), accepted_allocation + 1);
+            verify_dmr(changed_accepted, layout, dense, factor, r2, a_y);
+            imported.init_dmr(*different_ijr);
+            imported.import_dmr_values(changed_accepted, layout);
+            EXPECT_EQ(imported.get_dmk_vec(), representative_snapshot);
+            verify_dmr(imported, layout, dense, factor, r2, a_y);
+            sewing.cal_Ms_for_operations(representatives, cell, layout, 2, mapping.permitted_operations);
+            EXPECT_EQ(sewing.get_sewing_generation(), initial_generation);
+            EXPECT_EQ(sewing.get_Ms(), initial_matrices);
+
+            // Component-level reset/recovery after the cross-block assertions.
+            // No solver initialization or MD runner is simulated here.
+            const auto trial_before_reset = trial.allocation_generation();
+            const auto accepted_before_reset = accepted.allocation_generation();
+            trial.invalidate();
+            accepted.invalidate();
+            accepted_view = nullptr; // Old workspace views are now invalid.
+            EXPECT_THROW(trial.identity(), std::logic_error);
+            EXPECT_THROW(accepted.identity(), std::logic_error);
+            sewing.invalidate_unitary_sewing_cache();
+            EXPECT_TRUE(sewing.get_Ms().empty());
+            sewing.cal_Ms_for_operations(representatives, cell, layout, 2, mapping.permitted_operations);
+            EXPECT_EQ(sewing.get_sewing_generation(), initial_generation + 2);
+            EXPECT_EQ(sewing.get_Ms(), initial_matrices);
+            EXPECT_THROW(ModuleRT::restore_static_unitary_state(sewing, representatives,
+                mapping, weights, representative_coefficients, imported.get_dmk_vec(),
+                identity, layout, coefficient_layout), std::invalid_argument);
+            identity.sewing_generation = sewing.get_sewing_generation();
+            identity.source_version = 300;
+            identity.layer = ModuleRT::UnitaryStateLayer::Trial;
+            const auto recovered_trial_state = ModuleRT::restore_static_unitary_state(sewing,
+                representatives, mapping, weights, no_coefficients, imported.get_dmk_vec(),
+                identity, layout, coefficient_layout);
+            verify_restored_members(recovered_trial_state, representative_snapshot);
+            const auto& recovered_trial = trial.refresh(recovered_trial_state, layout, *different_ijr, other_phase);
+            EXPECT_EQ(trial.allocation_generation(), trial_before_reset + 1);
+            EXPECT_EQ(trial.identity().source_version, 300U);
+            EXPECT_EQ(trial.identity().sewing_generation, sewing.get_sewing_generation());
+            verify_dmr(recovered_trial, layout, dense, factor, r2, a_y);
+            identity.source_version = 400;
+            identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+            const auto recovered_accepted_state = ModuleRT::restore_static_unitary_state(sewing,
+                representatives, mapping, weights, representative_coefficients, imported.get_dmk_vec(),
+                identity, layout, coefficient_layout);
+            verify_restored_members(recovered_accepted_state, representative_snapshot);
+            const auto& recovered_accepted = accepted.refresh(recovered_accepted_state, layout, *different_ijr, other_phase);
+            EXPECT_EQ(accepted.allocation_generation(), accepted_before_reset + 1);
+            EXPECT_EQ(accepted.identity().source_version, 400U);
+            EXPECT_EQ(accepted.identity().sewing_generation, sewing.get_sewing_generation());
+            verify_dmr(recovered_accepted, layout, dense, factor, r2, a_y);
+            imported.import_dmr_values(recovered_accepted, layout);
+            EXPECT_EQ(imported.get_dmk_vec(), representative_snapshot);
+            verify_dmr(imported, layout, dense, factor, r2, a_y);
+        }
+    }
+}
