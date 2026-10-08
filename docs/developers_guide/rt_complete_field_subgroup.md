@@ -218,3 +218,25 @@ not evidence of a production material defect.
 Remaining gates: noncommuting/wrapped finite-A composition, production DMR import,
 physical H/S and EDMK/force contracts, common-phase discrete propagation, full
 runtime opt-in, material/observable accuracy and matched performance validation.
+
+## Finite-A native DMR consumer gate (2026-10-09)
+
+The glide fixture now also exercises the actual `UnitaryDmrWorkspace`,
+`dm_from_psi`, `cal_dmr_td` and `import_dmr_values` with two atoms, positive and
+negative lattice translations, and skew Cartesian geometry. An independent
+coefficient/occupation/Fourier oracle predicts each local real-space atom-pair
+entry. It checks real and complex DMR and both collinear spin channels at three
+different finite fields. This is a matrix-level engineering case, not a material
+trajectory or a validation of the SCF/polarization/force/current consumers.
+
+All three field frames reuse one allocation but always refresh values. Static
+sewing matrices/generation remain unchanged; importing full DMR preserves the
+representative DMK. Independent Fourier values, recovered-WFC native DM producer
+and restored-DMK native DMR agree within the `1e-12` test tolerance. These three
+new cases pass with 1, 2 and 4 MPI ranks and terminal exit0; the whole existing
+DMR target is also run to detect conservative-path regressions.
+
+Remaining DMR-specific scope includes trial/accepted chronological integration
+into complete-subgroup production propagation; the conservative runtime remains
+unchanged. Noncommuting/wrapped composition, physical H/S, EDMK and the discrete
+propagation gate still precede runtime activation and performance claims.

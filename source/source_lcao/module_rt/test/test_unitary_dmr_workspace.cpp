@@ -3,6 +3,7 @@
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_base/constants.h"
+#include "source_estate/module_dm/dm_from_psi.h"
 #include "source_base/parallel_reduce.h"
 #include <gtest/gtest.h>
 #include <cmath>
@@ -123,7 +124,204 @@ void verify_dmr(const Density& density, const Parallel_Orbitals& layout,
         }
     }
 }
+
+template <typename TR> TR finite_a_dmr_value(const Complex value);
+template <> double finite_a_dmr_value<double>(const Complex value) { return value.real(); }
+template <> Complex finite_a_dmr_value<Complex>(const Complex value) { return value; }
+
+template <typename TR>
+void check_finite_a_glide_dmr(const int channels)
+{
+    UnitCell cell;
+    Atom atom;
+    cell.atoms = &atom;
+    cell.lat0 = 1.0;
+    cell.latvec = ModuleBase::Matrix3(2.7,0,0.4,0,2.1,0,0,0,1);
+    cell.nat = 2;
+    cell.ntype = 1;
+    cell.lmax = 0;
+    cell.st.iat2it = new int[2]{0,0};
+    cell.st.iat2ia = new int[2]{0,1};
+    atom.na = 2;
+    atom.nw = 1;
+    atom.stapos_wf = 0;
+    atom.iw2l = {0};
+    atom.iw2n = {0};
+    atom.iw2m = {0};
+    atom.l_nchi = {1};
+    atom.taud = {{0,0,0},{0,0.5,0}};
+    int counts[1] = {2};
+    int starts[1] = {0};
+    double positions[6] = {};
+    double rotated[6] = {};
+    auto& symmetry = cell.symm;
+    symmetry.nat = 2;
+    symmetry.ntype = 1;
+    symmetry.na = counts;
+    symmetry.istart = starts;
+    symmetry.newpos = positions;
+    symmetry.rotpos = rotated;
+    symmetry.nrotk = 2;
+    symmetry.nrotk_anti = 0;
+    symmetry.gmatrix[0] = ModuleBase::Matrix3();
+    symmetry.gmatrix[1] = ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,-1);
+    symmetry.kgmatrix[0] = symmetry.gmatrix[0];
+    symmetry.kgmatrix[1] = symmetry.gmatrix[1];
+    symmetry.gtrans[0] = {0,0,0};
+    symmetry.gtrans[1] = {0,0.5,0};
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry,&atom);
+    Parallel_Orbitals layout;
+    layout.init(2,2,1,MPI_COMM_WORLD);
+    const int trace[2] = {0,1};
+    layout.set_atomic_trace(trace,2,2);
+    const int rows = layout.get_row_size();
+    layout.set_desc_wfc_Eij(2,1,rows);
+    Parallel_2D coefficients;
+    coefficients.set(2,1,1,layout.blacs_ctxt);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(),size,rank);
+    K_Vectors kv;
+    const ModuleBase::Vector3<double> k(0.21,0.34,0);
+    const ModuleBase::Vector3<double> target(-0.21,0.34,0);
+    kv.set_nks(channels);
+    kv.set_nkstot(channels);
+    kv.kvec_d.assign(channels,k);
+    kv.kstars = {{{0,k},{1,target}}};
+    for (int spin = 0; spin < channels; ++spin) { kv.ik2iktot.push_back(spin); }
+    int spatial_count = 1;
+    kv.para_k.kinfo(spatial_count,1,0,rank,size,channels);
+    K_Vectors::UnitaryStarMap mapping;
+    mapping.full_points = {target,k};
+    mapping.full_weights = {0.5,0.5};
+    mapping.representative_points = {k};
+    mapping.representative_indices = {0,0};
+    mapping.member_operations = {1,0};
+    mapping.restoration_indices = {1,0};
+    mapping.star_sizes = {2};
+    mapping.permitted_operations = {0,1};
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.cal_Ms_for_operations(kv,cell,layout,channels,mapping.permitted_operations);
+    const auto static_matrices = sewing.get_Ms();
+    const auto geometry_generation = sewing.get_sewing_generation();
+    const Complex c[2] = {Complex(0.7,0.1),Complex(0.2,-0.3)};
+    std::vector<Complex> local_c(coefficients.get_local_size());
+    for (int row = 0; row < rows; ++row)
+    {
+        if (coefficients.get_col_size() > 0) { local_c[row] = c[layout.local2global_row(row)]; }
+    }
+    ModuleBase::matrix weights(channels,1);
+    const std::vector<std::vector<Complex>> input_c(channels,local_c);
+    std::vector<std::vector<Complex>> input_q(channels);
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        weights(spin,0) = 1.6*(spin+1);
+        std::vector<Complex> dense(4);
+        for (int col = 0; col < 2; ++col)
+        { for (int row = 0; row < 2; ++row) { dense[row+2*col] = weights(spin,0)*std::conj(c[row])*c[col]; } }
+        input_q[spin] = local_matrix(dense,layout);
+    }
+    const ModuleBase::Vector3<int> translations[] = {{0,0,0},{1,1,0},{-1,-1,0}};
+    hamilt::HContainer<TR> shape(&layout);
+    for (int row = 0; row < 2; ++row)
+    {
+        for (int col = 0; col < 2; ++col)
+        {
+            if (layout.is_invalid_atom_pair(row,col)) { continue; }
+            for (const auto& r : translations)
+            {
+                hamilt::AtomPair<TR> pair(row,col,r,&layout);
+                shape.insert_pair(pair);
+            }
+        }
+    }
+    shape.allocate(nullptr,true);
+    ModuleRT::UnitaryDmrWorkspace<TR> workspace(ModuleRT::UnitaryStateLayer::Accepted);
+    module_dm::DensityMatrix<Complex,TR> imported(&layout,channels,mapping.representative_points,1,channels);
+    imported.init_dmr(shape);
+    imported.get_dmk_vec() = input_q;
+    const auto representative_before = imported.get_dmk_vec();
+    std::size_t allocation = 0;
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        const double a_y = 0.32*(frame+1);
+        const double center_phase = 1.05*a_y;
+        const Complex full_c[2][2] = {
+            {std::polar(1.0,-center_phase)*c[1],std::polar(1.0,2.0*ModuleBase::PI*0.34+center_phase)*c[0]},
+            {c[0],c[1]}};
+        const ModuleBase::Vector3<double> a(0,a_y,0);
+        const auto snapshot = sewing.make_shg_sewing_snapshot(kv,cell,layout,channels,
+            mapping.permitted_operations,a,frame,ModuleSymmetry::SewingTimeLayer::Endpoint);
+        ModuleRT::UnitaryStateIdentity identity;
+        identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+        identity.electronic_step = frame;
+        identity.source_version = 10+frame;
+        identity.sewing_generation = geometry_generation;
+        identity.a_ha = a;
+        const auto state = ModuleRT::restore_shg_unitary_state(sewing,kv,mapping,weights,
+            input_c,input_q,identity,layout,coefficients,snapshot);
+        const auto full_psi = ModuleRT::make_unitary_psi(state,layout,coefficients);
+        module_dm::DensityMatrix<Complex,TR> from_psi(&layout,channels,mapping.full_points,2,channels);
+        module_dm::dm_from_psi(&layout,state.weights(),*full_psi,from_psi);
+        for (std::size_t point = 0; point < state.dmk().size(); ++point)
+        {
+            for (std::size_t entry = 0; entry < state.dmk()[point].size(); ++entry)
+            { EXPECT_NEAR(std::abs(from_psi.get_dmk_vec()[point][entry]-state.dmk()[point][entry]),0.0,1e-12); }
+        }
+        std::map<ModuleBase::Vector3<int>,Complex> phase;
+        for (const auto& r : translations) { phase[r] = std::polar(1.0,2.1*a_y*r.y); }
+        const auto& view = workspace.refresh(state,layout,shape,phase);
+        if (frame == 0) { allocation = workspace.allocation_generation(); }
+        EXPECT_EQ(workspace.allocation_generation(),allocation);
+        EXPECT_EQ(workspace.identity().source_version,identity.source_version);
+        from_psi.init_dmr(shape);
+        from_psi.cal_dmr_td(phase,a,-1);
+        imported.import_dmr_values(view,layout);
+        EXPECT_EQ(imported.get_dmk_vec(),representative_before);
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            for (int pair = 0; pair < shape.size_atom_pairs(); ++pair)
+            {
+                const auto& block = shape.get_atom_pair(pair);
+                const int row = block.get_atom_i();
+                const int col = block.get_atom_j();
+                for (const auto& r : translations)
+                {
+                    Complex expected = 0.0;
+                    for (int point = 0; point < 2; ++point)
+                    {
+                        const auto& p = mapping.full_points[point];
+                        const double angle = 2.0*ModuleBase::PI*(p.x*r.x+p.y*r.y)+2.1*a_y*r.y;
+                        const double occupation = 0.8*(spin+1);
+                        expected += std::polar(1.0,angle)*occupation*std::conj(full_c[point][row])*full_c[point][col];
+                    }
+                    const TR native = finite_a_dmr_value<TR>(expected);
+                    const auto* restored = view.get_dmr_ptr(spin+1)->find_matrix(row,col,r.x,r.y,r.z);
+                    const auto* direct = from_psi.get_dmr_ptr(spin+1)->find_matrix(row,col,r.x,r.y,r.z);
+                    const auto* copied = imported.get_dmr_ptr(spin+1)->find_matrix(row,col,r.x,r.y,r.z);
+                    ASSERT_NE(restored,nullptr);
+                    ASSERT_NE(direct,nullptr);
+                    ASSERT_NE(copied,nullptr);
+                    EXPECT_NEAR(std::abs(restored->get_value(0,0)-native),0.0,1e-12);
+                    EXPECT_NEAR(std::abs(direct->get_value(0,0)-native),0.0,1e-12);
+                    EXPECT_NEAR(std::abs(copied->get_value(0,0)-native),0.0,1e-12);
+                }
+            }
+        }
+        EXPECT_EQ(sewing.get_Ms(),static_matrices);
+        EXPECT_EQ(sewing.get_sewing_generation(),geometry_generation);
+    }
 }
+}
+
+TEST(UnitaryCacheChain, FiniteAGlideComplexDmrMatchesWavefunctionsAndIndependentFourier)
+{ check_finite_a_glide_dmr<Complex>(1); }
+
+TEST(UnitaryCacheChain, FiniteAGlideRealDmrMatchesWavefunctionsAndIndependentFourier)
+{ check_finite_a_glide_dmr<double>(1); }
+
+TEST(UnitaryCacheChain, FiniteAGlideBothSpinChannelsRefreshWithoutHistory)
+{ check_finite_a_glide_dmr<Complex>(2); }
 
 TEST(UnitaryCacheChain, StaticGeometrySurvivesFieldAndBlockChangesWhileDensityRefreshes)
 {
