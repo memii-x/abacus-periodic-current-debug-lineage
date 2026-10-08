@@ -5,6 +5,7 @@ if(ENABLE_LCAO)
         store_hs_matrix.cpp
         occupied_lowdin.cpp
         coupled_defect_step.cpp
+        metric_connection.cpp
         occupied_lowdin_parallel.cpp
         fixed_occupied_set.cpp
         unitary_full_state.cpp
