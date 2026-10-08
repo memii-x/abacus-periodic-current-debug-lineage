@@ -4,6 +4,7 @@ if(ENABLE_LCAO)
         evolve_psi.cpp
         store_hs_matrix.cpp
         occupied_lowdin.cpp
+        coupled_defect_step.cpp
         occupied_lowdin_parallel.cpp
         fixed_occupied_set.cpp
         unitary_full_state.cpp

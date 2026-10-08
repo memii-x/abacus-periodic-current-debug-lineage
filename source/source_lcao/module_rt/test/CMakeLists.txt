@@ -2,6 +2,11 @@
 # under MODULE_ESTATE_dm_cal_DMR_test, which supplies the production DMR chain
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
+AddTest(
+  TARGET MODULE_LCAO_coupled_defect_step_test
+  LIBS parameter base device
+  SOURCES test_coupled_defect_step.cpp ../coupled_defect_step.cpp ../occupied_lowdin.cpp
+)
 if(USE_CUDA)
   list(APPEND SNAP_PSIBETA_CUDA_TEST_SOURCES
        ../kernels/cuda/snap_psibeta_kernel.cu
