@@ -219,6 +219,104 @@ namespace ModuleSymmetry
         this->sewing_generation_ = static_cast<std::size_t>(generation + 1);
     }
 
+    Symmetry_rotation_k::ShgSewingSnapshot Symmetry_rotation_k::make_shg_sewing_snapshot(
+        const K_Vectors& kv, const UnitCell& ucell, const Parallel_2D& pv,
+        const int nspin, const std::vector<int>& permitted,
+        const ModuleBase::Vector3<double>& a, const int electronic_step,
+        const SewingTimeLayer time_layer)
+    {
+        int invalid = !std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(a.z)
+            || !std::isfinite(ucell.lat0) || ucell.lat0 <= 0.0 || electronic_step < 0
+            || (time_layer != SewingTimeLayer::Propagation && time_layer != SewingTimeLayer::Endpoint);
+        Parallel_Reduce::reduce_max(invalid);
+        if (invalid) { throw std::invalid_argument("Invalid finite-A sewing snapshot identity"); }
+        const double fields[] = {a.x, a.y, a.z, ucell.lat0};
+        for (const double value : fields)
+        {
+            double minimum = value;
+            double maximum = value;
+            Parallel_Reduce::reduce_min(minimum);
+            Parallel_Reduce::reduce_max(maximum);
+            invalid |= minimum != maximum;
+        }
+        const int identities[] = {electronic_step, static_cast<int>(time_layer)};
+        for (const int value : identities)
+        {
+            int minimum = value;
+            int maximum = value;
+            Parallel_Reduce::reduce_min(minimum);
+            Parallel_Reduce::reduce_max(maximum);
+            invalid |= minimum != maximum;
+        }
+        if (invalid) { throw std::invalid_argument("Rank-inconsistent finite-A sewing identity"); }
+        this->cal_Ms_for_operations(kv, ucell, pv, nspin, permitted);
+        const int basis = pv.get_global_row_size();
+        std::vector<std::complex<double>> phases(basis, 0.0);
+        const ModuleBase::Vector3<double> origin;
+        const double scale = std::max(std::abs(a.x), std::max(std::abs(a.y), std::abs(a.z)));
+        const auto direction = scale == 0.0 ? a : a / scale;
+        try
+        {
+            for (const int operation : permitted)
+            {
+                const auto rotation = FieldSymmetry::cartesian_rotation(ucell.symm.gmatrix[operation], ucell.latvec);
+                const bool compatible = FieldSymmetry::preserves_field(rotation, direction, this->eps_);
+                if (!compatible) { throw std::invalid_argument("Sewing operation does not preserve A"); }
+            }
+            for (int type = 0; type < ucell.ntype; ++type)
+            {
+                const auto& atom = ucell.atoms[type];
+                for (int center = 0; center < atom.na; ++center)
+                {
+                    const auto phase = FieldSymmetry::shg_center_sewing_phase(
+                        origin, atom.taud[center], ucell.latvec, ucell.lat0, a);
+                    for (int orbital = 0; orbital < atom.nw; ++orbital)
+                    {
+                        const int index = atom.stapos_wf + center * atom.nw + orbital;
+                        if (index < 0 || index >= basis || phases[index] != std::complex<double>(0.0,0.0))
+                        { throw std::invalid_argument("Invalid finite-A sewing AO ownership"); }
+                        phases[index] = phase;
+                    }
+                }
+            }
+            for (const auto& phase : phases)
+            {
+                if (phase == std::complex<double>(0.0,0.0))
+                { throw std::invalid_argument("Incomplete finite-A sewing AO centers"); }
+            }
+        }
+        catch (const std::invalid_argument&) { invalid = 1; }
+        Parallel_Reduce::reduce_max(invalid);
+        if (invalid) { throw std::invalid_argument("Invalid finite-A sewing geometry or field"); }
+        ShgSewingSnapshot snapshot;
+        snapshot.matrices = this->Ms_;
+        snapshot.a_cartesian_ha = a;
+        snapshot.geometry_generation = this->sewing_generation_;
+#ifdef __MPI
+        snapshot.layout_descriptor.assign(pv.desc, pv.desc + 9);
+#else
+        snapshot.layout_descriptor = {pv.nrow, pv.ncol};
+#endif
+        snapshot.electronic_step = electronic_step;
+        snapshot.time_layer = time_layer;
+        for (auto& representative : snapshot.matrices)
+        {
+            for (auto& operation : representative)
+            {
+                for (int col = 0; col < pv.ncol; ++col)
+                {
+                    const int global_col = pv.local2global_col(col);
+                    for (int row = 0; row < pv.nrow; ++row)
+                    {
+                        const int global_row = pv.local2global_row(row);
+                        operation.second[row + col*pv.nrow] *= phases[global_row] * std::conj(phases[global_col]);
+                    }
+                }
+            }
+        }
+        return snapshot;
+    }
+
     void Symmetry_rotation_k::cal_Ms_impl(const K_Vectors& kv,
         const UnitCell& ucell, const Parallel_2D& pv, const int nspin,
         const std::vector<int>* permitted_operations)

@@ -66,6 +66,24 @@ namespace ModuleSymmetry
         void cal_Ms_for_operations(const K_Vectors& kv, const UnitCell& ucell,
             const Parallel_2D& pv, const int nspin,
             const std::vector<int>& permitted_operations);
+
+        enum class SewingTimeLayer { Propagation, Endpoint };
+        struct ShgSewingSnapshot
+        {
+            std::vector<std::map<int, std::vector<std::complex<double>>>> matrices;
+            ModuleBase::Vector3<double> a_cartesian_ha;
+            std::size_t geometry_generation = 0;
+            std::vector<int> layout_descriptor;
+            int electronic_step = -1;
+            SewingTimeLayer time_layer = SewingTimeLayer::Propagation;
+        };
+        // Explicit finite-A owning view over the static geometry cache. The
+        // caller selects a subgroup preserving the entire field trajectory.
+        // No existing runtime route consumes this development API yet.
+        ShgSewingSnapshot make_shg_sewing_snapshot(const K_Vectors& kv, const UnitCell& ucell,
+            const Parallel_2D& pv, int nspin, const std::vector<int>& permitted_operations,
+            const ModuleBase::Vector3<double>& a_cartesian_ha, int electronic_step,
+            SewingTimeLayer time_layer);
         const std::vector<std::map<int, std::vector<std::complex<double>>>>& get_Ms() const
         {
             return this->Ms_;

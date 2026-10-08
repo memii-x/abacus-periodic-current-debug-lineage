@@ -9,6 +9,164 @@
 namespace
 {
 
+TEST(FieldSymmetryTest, ShgCenterPhaseIncludesFractionalTranslationGaugeFactor)
+{
+    const ModuleBase::Matrix3 lattice(2.7,0.4,0,0,2.1,0,0,0,1);
+    const ModuleBase::Vector3<double> a(0.15,0.32,0);
+    const ModuleBase::Vector3<double> original(0,0.5,0);
+    const ModuleBase::Vector3<double> rotated(0,0,0);
+    const double lat0 = 1.0;
+    const auto phase = ModuleSymmetry::FieldSymmetry::shg_center_sewing_phase(
+        original, rotated, lattice, lat0, a);
+    // Independent affine route: t=(0,.5,0), L=(0,1,0), A.(t-L)=-.336.
+    const std::complex<double> affine = std::polar(1.0, -0.336);
+    EXPECT_NEAR(std::abs(phase - affine), 0.0, 1e-14);
+}
+
+TEST(FieldSymmetryTest, ShgCenterPhaseUsesCartesianLatticeAndLat0)
+{
+    const ModuleBase::Matrix3 lattice(1,0.4,0,0.2,1.1,0,0,0,1);
+    const ModuleBase::Vector3<double> a(0.3,-0.2,0);
+    const ModuleBase::Vector3<double> original(0.1,0.2,0);
+    const ModuleBase::Vector3<double> rotated(0.4,0.7,0);
+    const double lat0 = 2.0;
+    const auto phase = ModuleSymmetry::FieldSymmetry::shg_center_sewing_phase(
+        original, rotated, lattice, lat0, a);
+    // delta_direct=(.3,.5), delta_cart=(.4,.67)*2 bohr.
+    const std::complex<double> expected = std::polar(1.0, -0.028);
+    EXPECT_NEAR(std::abs(phase - expected), 0.0, 1e-14);
+}
+
+TEST(FieldSymmetryTest, ShgCenterPhaseIsIdentityForConservativeSewing)
+{
+    const ModuleBase::Matrix3 lattice;
+    const ModuleBase::Vector3<double> original(0,0,0);
+    const ModuleBase::Vector3<double> rotated(0.5,0,0);
+    const ModuleBase::Vector3<double> transverse(0,0.7,0);
+    const ModuleBase::Vector3<double> zero;
+    const double lat0 = 2.0;
+    const auto transverse_phase = ModuleSymmetry::FieldSymmetry::shg_center_sewing_phase(
+        original, rotated, lattice, lat0, transverse);
+    const auto zero_phase = ModuleSymmetry::FieldSymmetry::shg_center_sewing_phase(
+        original, rotated, lattice, lat0, zero);
+    EXPECT_EQ(transverse_phase, (std::complex<double>(1,0)));
+    EXPECT_EQ(zero_phase, (std::complex<double>(1,0)));
+}
+
+TEST(FieldSymmetryTest, ShgCenterPhaseRejectsInvalidMetadata)
+{
+    const ModuleBase::Matrix3 lattice;
+    const ModuleBase::Vector3<double> center;
+    const ModuleBase::Vector3<double> a(0.1,0,0);
+    const double negative_lat0 = -1.0;
+    EXPECT_THROW(ModuleSymmetry::FieldSymmetry::shg_center_sewing_phase(
+        center, center, lattice, negative_lat0, a), std::invalid_argument);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const ModuleBase::Vector3<double> invalid(nan,0,0);
+    const double lat0 = 1.0;
+    EXPECT_THROW(ModuleSymmetry::FieldSymmetry::shg_center_sewing_phase(
+        center, invalid, lattice, lat0, a), std::invalid_argument);
+    const ModuleBase::Matrix3 singular(0,0,0,0,0,0,0,0,0);
+    EXPECT_THROW(ModuleSymmetry::FieldSymmetry::shg_center_sewing_phase(
+        center, center, singular, lat0, a), std::invalid_argument);
+}
+
+TEST(FieldSymmetryTest, CompletePlannerKeepsFieldPreservingGlideBeyondStaticCenters)
+{
+    const std::vector<ModuleBase::Matrix3> operations = {
+        ModuleBase::Matrix3(), ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,1)};
+    const std::vector<ModuleBase::Vector3<double>> translations = {{0,0,0}, {0,0.5,0}};
+    const ModuleBase::Matrix3 lattice;
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0,0,0}, {0,0.5,0}};
+    const std::vector<int> types = {0,0};
+    const std::vector<std::vector<int>> maps = {{0,1}, {1,0}};
+    const std::vector<ModuleBase::Vector3<double>> fields = {{0,1,0}};
+    const auto conservative = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+        operations, lattice, positions, maps, fields, 1e-12);
+    EXPECT_EQ(conservative, (std::vector<int>{0}));
+    const auto complete = ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        operations, translations, lattice, positions, types, maps, fields, 1e-12);
+    EXPECT_EQ(complete, (std::vector<int>{0,1}));
+}
+
+TEST(FieldSymmetryTest, CompletePlannerRejectsRotationClosedButAffineNonclosedTable)
+{
+    // Both affine maps fit this four-site geometry, but g*g translates by 1/2
+    // and that operation is missing: rotation-only closure is insufficient.
+    const std::vector<ModuleBase::Matrix3> operations = {
+        ModuleBase::Matrix3(), ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,1)};
+    const std::vector<ModuleBase::Vector3<double>> translations = {{0,0,0}, {0,0.25,0}};
+    const ModuleBase::Matrix3 lattice;
+    const std::vector<ModuleBase::Vector3<double>> positions = {
+        {0,0,0}, {0,0.25,0}, {0,0.5,0}, {0,0.75,0}};
+    const std::vector<int> types = {0,0,0,0};
+    const std::vector<std::vector<int>> maps = {{0,1,2,3}, {1,2,3,0}};
+    const std::vector<ModuleBase::Vector3<double>> fields = {{0,0,1}};
+    EXPECT_THROW(ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        operations, translations, lattice, positions, types, maps, fields, 1e-12),
+        std::invalid_argument);
+}
+
+TEST(FieldSymmetryTest, CompletePlannerComposesFractionalTranslationsWithRepeatedRotations)
+{
+    const std::vector<ModuleBase::Matrix3> operations(4);
+    const std::vector<ModuleBase::Vector3<double>> translations = {
+        {0,0,0}, {0,0.25,0}, {0,0.5,0}, {0,0.75,0}};
+    const ModuleBase::Matrix3 lattice;
+    const auto positions = translations;
+    const std::vector<int> types(4, 0);
+    const std::vector<std::vector<int>> maps = {
+        {0,1,2,3}, {1,2,3,0}, {2,3,0,1}, {3,0,1,2}};
+    const std::vector<ModuleBase::Vector3<double>> fields = {{0,1,0}};
+    const auto selected = ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        operations, translations, lattice, positions, types, maps, fields, 1e-12);
+    EXPECT_EQ(selected, (std::vector<int>{0,1,2,3}));
+}
+
+TEST(FieldSymmetryTest, CompletePlannerChecksEveryTrajectoryDirection)
+{
+    const std::vector<ModuleBase::Matrix3> operations = {
+        ModuleBase::Matrix3(), ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,1)};
+    const std::vector<ModuleBase::Vector3<double>> translations = {{0,0,0}, {0,0.5,0}};
+    const ModuleBase::Matrix3 lattice;
+    const auto positions = translations;
+    const std::vector<int> types = {0,0};
+    const std::vector<std::vector<int>> maps = {{0,1}, {1,0}};
+    const std::vector<ModuleBase::Vector3<double>> fields = {{0,1e-200,0}, {1e200,0,0}};
+    const auto selected = ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        operations, translations, lattice, positions, types, maps, fields, 1e-12);
+    EXPECT_EQ(selected, (std::vector<int>{0}));
+}
+
+TEST(FieldSymmetryTest, CompletePlannerRejectsInvalidGeometryAndDirections)
+{
+    const std::vector<ModuleBase::Matrix3> operations = {
+        ModuleBase::Matrix3(), ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,1)};
+    const std::vector<ModuleBase::Vector3<double>> translations = {{0,0,0}, {0,0.5,0}};
+    const ModuleBase::Matrix3 lattice;
+    const auto positions = translations;
+    const std::vector<int> types = {0,0};
+    const std::vector<std::vector<int>> maps = {{0,1}, {1,0}};
+    const std::vector<ModuleBase::Vector3<double>> fields = {{0,1,0}};
+    const std::vector<int> mismatched_types = {0,1};
+    EXPECT_THROW(ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        operations, translations, lattice, positions, mismatched_types, maps, fields, 1e-12),
+        std::invalid_argument);
+    const std::vector<std::vector<int>> stale_maps = {{0,1}, {0,1}};
+    EXPECT_THROW(ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        operations, translations, lattice, positions, types, stale_maps, fields, 1e-12),
+        std::invalid_argument);
+    const std::vector<ModuleBase::Vector3<double>> zero_fields = {{0,0,0}};
+    EXPECT_THROW(ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        operations, translations, lattice, positions, types, maps, zero_fields, 1e-12),
+        std::invalid_argument);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<ModuleBase::Vector3<double>> invalid_fields = {{nan,1,0}};
+    EXPECT_THROW(ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        operations, translations, lattice, positions, types, maps, invalid_fields, 1e-12),
+        std::invalid_argument);
+}
+
 TEST(FieldSymmetryTest, SelectsOnlyUnitaryOperationsThatPreserveFieldVector)
 {
     const ModuleBase::Matrix3 operations[] = {

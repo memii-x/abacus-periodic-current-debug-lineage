@@ -30,6 +30,15 @@ AddTest(
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )
 
+if(ENABLE_MPI)
+  AddTest(
+    TARGET MODULE_LCAO_solve_propagation_test
+    LIBS parameter base device ${math_libs}
+    SOURCES test_solve_propagation.cpp ../solve_propagation.cpp
+      ../../../source_basis/module_ao/parallel_orbitals.cpp
+  )
+endif()
+
 AddTest(
   TARGET MODULE_LCAO_fixed_occupied_set_test
   LIBS parameter base device

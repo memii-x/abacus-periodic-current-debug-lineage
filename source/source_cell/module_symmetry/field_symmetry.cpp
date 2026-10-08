@@ -13,6 +13,40 @@ namespace ModuleSymmetry
 namespace FieldSymmetry
 {
 
+std::complex<double> shg_center_sewing_phase(
+    const ModuleBase::Vector3<double>& original,
+    const ModuleBase::Vector3<double>& rotated,
+    const ModuleBase::Matrix3& lattice,
+    const double lat0,
+    const ModuleBase::Vector3<double>& a)
+{
+    const ModuleBase::Vector3<double> values[] = {
+        original, rotated, a,
+        {lattice.e11, lattice.e12, lattice.e13},
+        {lattice.e21, lattice.e22, lattice.e23},
+        {lattice.e31, lattice.e32, lattice.e33}};
+    for (const auto& value : values)
+    {
+        if (!std::isfinite(value.x) || !std::isfinite(value.y) || !std::isfinite(value.z))
+        {
+            throw std::invalid_argument("Nonfinite sHG center-sewing metadata");
+        }
+    }
+    const double determinant = lattice.Det();
+    if (!std::isfinite(lat0) || lat0 <= 0.0
+        || !std::isfinite(determinant) || determinant == 0.0)
+    {
+        throw std::invalid_argument("Invalid sHG center-sewing lattice");
+    }
+    const auto displacement = (rotated - original) * lattice;
+    const double argument = (a * displacement) * lat0;
+    if (!std::isfinite(argument))
+    {
+        throw std::invalid_argument("Nonfinite sHG center-sewing phase");
+    }
+    return std::complex<double>(std::cos(argument), std::sin(argument));
+}
+
 bool valid_unitary_star_operations(const int operation_count, const int nspin,
     const std::vector<int>& permitted_operations,
     const std::vector<int>& star_operations)
@@ -341,6 +375,107 @@ bool valid_static_unitary_fields(const std::vector<ModuleBase::Matrix3>& direct_
         }
     }
     return true;
+}
+
+std::vector<int> complete_unitary_operation_indices(
+    const std::vector<ModuleBase::Matrix3>& operations,
+    const std::vector<ModuleBase::Vector3<double>>& translations,
+    const ModuleBase::Matrix3& lattice,
+    const std::vector<ModuleBase::Vector3<double>>& positions,
+    const std::vector<int>& types,
+    const std::vector<std::vector<int>>& maps,
+    const std::vector<ModuleBase::Vector3<double>>& fields,
+    const double tolerance)
+{
+    if (operations.empty() || fields.empty() || !std::isfinite(tolerance) || tolerance <= 0.0)
+    {
+        throw std::invalid_argument("Invalid complete field-subgroup metadata");
+    }
+    const auto integral = [tolerance](const double value) {
+        return std::isfinite(value) && std::abs(value - std::round(value)) <= tolerance;
+    };
+    const auto same_rotation = [tolerance](const ModuleBase::Matrix3& left,
+                                            const ModuleBase::Matrix3& right) {
+        const ModuleBase::Matrix3 difference = left - right;
+        const ModuleBase::Vector3<double> row1(difference.e11, difference.e12, difference.e13);
+        const ModuleBase::Vector3<double> row2(difference.e21, difference.e22, difference.e23);
+        const ModuleBase::Vector3<double> row3(difference.e31, difference.e32, difference.e33);
+        const double distance = row1.norm2() + row2.norm2() + row3.norm2();
+        return std::isfinite(distance) && distance < tolerance * tolerance;
+    };
+    const ModuleBase::Vector3<double> lattice_rows[] = {
+        {lattice.e11, lattice.e12, lattice.e13},
+        {lattice.e21, lattice.e22, lattice.e23},
+        {lattice.e31, lattice.e32, lattice.e33}};
+    for (const auto& row : lattice_rows)
+    {
+        if (!std::isfinite(row.x) || !std::isfinite(row.y) || !std::isfinite(row.z))
+        {
+            throw std::invalid_argument("Invalid complete field lattice");
+        }
+    }
+    std::vector<int> all_operations;
+    for (std::size_t operation = 0; operation < operations.size(); ++operation)
+    {
+        all_operations.push_back(static_cast<int>(operation));
+    }
+    if (!valid_unitary_geometry(operations, translations, all_operations, lattice, positions, types, maps, tolerance))
+    {
+        throw std::invalid_argument("Invalid complete affine crystal geometry");
+    }
+    std::vector<ModuleBase::Vector3<double>> directions;
+    for (const auto& field : fields)
+    {
+        const double scale = std::max(std::abs(field.x), std::max(std::abs(field.y), std::abs(field.z)));
+        if (!std::isfinite(field.x) || !std::isfinite(field.y) || !std::isfinite(field.z) || scale == 0.0)
+        {
+            throw std::invalid_argument("Invalid complete field direction");
+        }
+        directions.push_back(field / scale);
+    }
+    std::vector<int> selected;
+    for (const int operation : all_operations)
+    {
+        const auto rotation = cartesian_rotation(operations[operation], lattice);
+        bool preserves = true;
+        for (const auto& field : directions)
+        {
+            preserves &= preserves_field(rotation, field, tolerance);
+        }
+        if (preserves) { selected.push_back(operation); }
+    }
+    if (!valid_unitary_subgroup(operations, selected, tolerance))
+    {
+        throw std::invalid_argument("Complete field selection is not a unitary subgroup");
+    }
+    // Compose row-vector affine maps in application order: left then right.
+    // A rotation-only table cannot establish closure of fractional translations.
+    for (const int left : selected)
+    {
+        for (const int right : selected)
+        {
+            const auto product = operations[left] * operations[right];
+            const auto translation = translations[left] * operations[right] + translations[right];
+            int matches = 0;
+            for (const int candidate : selected)
+            {
+                const auto delta = translation - translations[candidate];
+                if (!same_rotation(product, operations[candidate])
+                    || !integral(delta.x) || !integral(delta.y) || !integral(delta.z)) { continue; }
+                bool same_map = true;
+                for (std::size_t atom = 0; atom < positions.size(); ++atom)
+                {
+                    same_map &= maps[right][maps[left][atom]] == maps[candidate][atom];
+                }
+                if (same_map) { ++matches; }
+            }
+            if (matches != 1)
+            {
+                throw std::invalid_argument("Complete affine subgroup has missing or ambiguous composition");
+            }
+        }
+    }
+    return selected;
 }
 
 bool build_static_star_map(

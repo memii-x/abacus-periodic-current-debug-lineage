@@ -1,6 +1,7 @@
 #ifndef FIELD_SYMMETRY_H
 #define FIELD_SYMMETRY_H
 
+#include <complex>
 #include <vector>
 
 namespace ModuleBase
@@ -41,6 +42,16 @@ bool has_time_independent_center_sewing(
     const ModuleBase::Vector3<double>& field_direction,
     double tolerance);
 
+// Multiply M0[row=rotated AO, column=original AO] by this sHG phase.
+// A is Cartesian in inverse bohr; lattice rows are dimensionless, lat0 is bohr.
+// Affine geometry and preservation of A must be established by the caller.
+std::complex<double> shg_center_sewing_phase(
+    const ModuleBase::Vector3<double>& original_center_direct,
+    const ModuleBase::Vector3<double>& rotated_center_direct,
+    const ModuleBase::Matrix3& lattice_vectors,
+    double lat0_bohr,
+    const ModuleBase::Vector3<double>& a_cartesian_ha);
+
 std::vector<int> static_unitary_operation_indices(
     const std::vector<ModuleBase::Matrix3>& direct_operations,
     const ModuleBase::Matrix3& lattice_vectors,
@@ -56,6 +67,18 @@ bool valid_unitary_geometry(const std::vector<ModuleBase::Matrix3>& direct_opera
     const std::vector<int>& permitted_operations, const ModuleBase::Matrix3& lattice_vectors,
     const std::vector<ModuleBase::Vector3<double>>& positions,
     const std::vector<int>& atom_types, const std::vector<std::vector<int>>& atom_maps,
+    double tolerance);
+
+// Development planner only: preserving the field does not certify finite-A
+// sewing or propagation. No production caller uses this expanded selection.
+std::vector<int> complete_unitary_operation_indices(
+    const std::vector<ModuleBase::Matrix3>& direct_operations,
+    const std::vector<ModuleBase::Vector3<double>>& translations,
+    const ModuleBase::Matrix3& lattice_vectors,
+    const std::vector<ModuleBase::Vector3<double>>& positions,
+    const std::vector<int>& atom_types,
+    const std::vector<std::vector<int>>& atom_maps,
+    const std::vector<ModuleBase::Vector3<double>>& field_directions,
     double tolerance);
 
 bool valid_static_unitary_fields(const std::vector<ModuleBase::Matrix3>& direct_operations,

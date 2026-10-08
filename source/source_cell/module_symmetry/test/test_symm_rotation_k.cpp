@@ -6,6 +6,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "gtest/gtest.h"
+#include <limits>
 
 namespace ModuleSymmetry
 {
@@ -948,6 +949,128 @@ TEST(SymmetryDensityRestoration, CartesianPDHoppingChecksGeometryAndAtomPermutat
 { check_cartesian_pd_covariance(false); }
 TEST(SymmetryDensityRestoration, CartesianPDQuarterTurnChecksProductionStarRouting)
 { check_cartesian_pd_covariance(true); }
+
+TEST(SymmetryDensityRestoration, FiniteACenterPhaseMatchesProductionFractionalTranslation)
+{
+    UnitCell cell;
+    Atom atom;
+    cell.atoms = &atom;
+    cell.latvec = ModuleBase::Matrix3(2.7,0.4,0,0,2.1,0,0,0,1);
+    cell.lat0 = 1.0;
+    cell.nat = 2;
+    cell.ntype = 1;
+    cell.lmax = 0;
+    cell.st.iat2it = new int[2]{0,0};
+    cell.st.iat2ia = new int[2]{0,1};
+    atom.na = 2;
+    atom.nw = 1;
+    atom.stapos_wf = 0;
+    atom.iw2l = {0};
+    atom.taud = {{0,0,0}, {0,0.5,0}};
+    int atom_counts[1] = {2};
+    int atom_starts[1] = {0};
+    double positions[6] = {};
+    double rotated_positions[6] = {};
+    auto& symmetry = cell.symm;
+    symmetry.nat = 2;
+    symmetry.ntype = 1;
+    symmetry.na = atom_counts;
+    symmetry.istart = atom_starts;
+    symmetry.newpos = positions;
+    symmetry.rotpos = rotated_positions;
+    symmetry.nrotk = 2;
+    symmetry.nrotk_anti = 0;
+    symmetry.gmatrix[0] = ModuleBase::Matrix3();
+    symmetry.gmatrix[1] = ModuleBase::Matrix3();
+    symmetry.kgmatrix[0] = ModuleBase::Matrix3();
+    symmetry.kgmatrix[1] = ModuleBase::Matrix3();
+    symmetry.gtrans[0] = {0,0,0};
+    symmetry.gtrans[1] = {0,0.5,0};
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry, &atom);
+    ASSERT_EQ(symmetry.get_rotated_atom(1,0), 1);
+    ASSERT_EQ(symmetry.get_rotated_atom(1,1), 0);
+    Parallel_2D layout;
+    layout.init(2,2,1,MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(), size, rank);
+    K_Vectors kv;
+    const ModuleBase::Vector3<double> k(0.21,0.34,0);
+    kv.set_nkstot(1);
+    kv.set_nks(1);
+    kv.kvec_d = {k};
+    kv.kstars = {{{0,k}}};
+    kv.ik2iktot = {0};
+    const int pools = 1;
+    const int pool = 0;
+    const int spin = 1;
+    kv.para_k.kinfo(kv.nkstot, pools, pool, rank, size, spin);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    const std::vector<int> permitted = {0,1};
+    sewing.cal_Ms_for_operations(kv, cell, layout, spin, permitted);
+    EXPECT_DOUBLE_EQ(sewing.get_return_lattice(0,1).y, 0.0);
+    EXPECT_DOUBLE_EQ(sewing.get_return_lattice(1,1).y, 1.0);
+    const auto& static_matrix = sewing.get_Ms().at(0).at(1);
+    const auto frozen = static_matrix;
+    const auto generation = sewing.get_sewing_generation();
+    const ModuleBase::Vector3<double> a(0.15,0.32,0);
+    const double lat0 = 1.0;
+    const double pi = std::acos(-1.0);
+    using Layer = ModuleSymmetry::Symmetry_rotation_k::SewingTimeLayer;
+    const auto snapshot = sewing.make_shg_sewing_snapshot(kv, cell, layout, spin, permitted, a, 3, Layer::Propagation);
+    EXPECT_EQ(snapshot.geometry_generation, generation);
+    EXPECT_EQ(snapshot.electronic_step, 3);
+    EXPECT_EQ(snapshot.time_layer, Layer::Propagation);
+    EXPECT_DOUBLE_EQ(snapshot.a_cartesian_ha.y, a.y);
+    for (int col = 0; col < 2; ++col)
+    {
+        for (int row = 0; row < 2; ++row)
+        {
+            if (!layout.in_this_processor(row,col)) { continue; }
+            const int index = layout.global2local_row(row) + layout.global2local_col(col) * layout.get_row_size();
+            const auto phase = ModuleSymmetry::FieldSymmetry::shg_center_sewing_phase(
+                atom.taud[col], atom.taud[row], cell.latvec, lat0, a);
+            const Complex actual = static_matrix[index] * phase;
+            // Independent affine/Bloch oracle in Cartesian units. L=0 or (0,1,0).
+            Complex expected = 0.0;
+            if (row == 1 && col == 0) { expected = std::polar(1.0, 0.336); }
+            if (row == 0 && col == 1) { expected = std::polar(1.0, -2.0*pi*0.34 - 0.336); }
+            EXPECT_NEAR(std::abs(actual - expected), 0.0, 1e-12);
+            const Complex from_snapshot = snapshot.matrices.at(0).at(1)[index];
+            EXPECT_NEAR(std::abs(from_snapshot - expected), 0.0, 1e-12);
+        }
+    }
+    // A-dependent dressing must not overwrite static geometry cache/generation.
+    EXPECT_EQ(static_matrix, frozen);
+    EXPECT_EQ(sewing.get_sewing_generation(), generation);
+    const ModuleBase::Vector3<double> endpoint_a = a * 2.0;
+    const auto endpoint = sewing.make_shg_sewing_snapshot(kv, cell, layout, spin, permitted,
+                                                         endpoint_a, 3, Layer::Endpoint);
+    EXPECT_EQ(endpoint.time_layer, Layer::Endpoint);
+    EXPECT_EQ(endpoint.geometry_generation, generation);
+    double field_change = 0.0;
+    for (std::size_t i = 0; i < static_matrix.size(); ++i)
+    {
+        field_change = std::max(field_change, std::abs(endpoint.matrices.at(0).at(1)[i]
+                                                       - snapshot.matrices.at(0).at(1)[i]));
+    }
+    Parallel_Reduce::reduce_max(field_change);
+    EXPECT_GT(field_change, 0.1);
+    EXPECT_EQ(snapshot.time_layer, Layer::Propagation);
+    EXPECT_DOUBLE_EQ(snapshot.a_cartesian_ha.y, a.y);
+    EXPECT_EQ(static_matrix, frozen);
+    auto invalid_a = a;
+    if (rank == 0) { invalid_a.x = std::numeric_limits<double>::quiet_NaN(); }
+    EXPECT_THROW(sewing.make_shg_sewing_snapshot(kv, cell, layout, spin, permitted,
+                                                invalid_a, 3, Layer::Endpoint), std::invalid_argument);
+    if (size > 1)
+    {
+        const int inconsistent_step = rank == 0 ? 4 : 3;
+        EXPECT_THROW(sewing.make_shg_sewing_snapshot(kv, cell, layout, spin, permitted,
+                                                    a, inconsistent_step, Layer::Endpoint), std::invalid_argument);
+    }
+    EXPECT_EQ(sewing.get_sewing_generation(), generation);
+}
 
 pseudo::pseudo() {}
 pseudo::~pseudo() {}

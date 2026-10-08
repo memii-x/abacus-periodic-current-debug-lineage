@@ -1,0 +1,184 @@
+# Complete field-preserving spatial subgroup: staged development
+
+## Baseline and ownership
+
+Common baseline: `main@06e679f01ca1727939663c2da08d580c960c60b4`.
+Development branch: `codex/develop-full-field-subgroup-20261008`.
+This branch is exploratory; neither a published scientific version nor acceptance
+of an expanded production subgroup is implied by its unit tests.
+
+Keep the conservative field-preserving static-center selection unchanged. Do not
+merge historical branches wholesale. Compensation belongs to another workstream;
+current-product reuse and WFC borrowing performance candidates remain in their
+existing worktrees. No performance expansion is part of this development.
+
+## Scope and missing capabilities
+
+The target group consists of spatial unitary operations preserving the **entire
+same prescribed field trajectory**, not merely its initial or endpoint vector.
+Time reversal and field-reversing operations are excluded. The first scope is
+fixed ions, existing supported spin/layout modes and no k-pool parallelism.
+
+The conservative implementation additionally requires equal field projection of
+permuted orbital centers. The complete implementation must remove that restriction
+only after establishing finite-$A$ sewing for displaced centers, fractional
+translations and atom-return lattice vectors. Existing conservative propagation,
+full-state restoration and observable consumers should be reused.
+
+The modern coefficient convention is $C_{full}=M^\dagger C_{rep}$, with the stored
+conjugate-first density $Q=\overline C f C^T$ restored as
+$Q_{full}=M^T Q_{rep}\overline M/n_{star}$. Coefficients are not divided by star
+size. Historical $M^T C$ notes are not the current contract. This orientation alone
+does not settle the complete finite-$A$ operator or time-dependent generator.
+
+## Stage 1: candidate planner (implemented, not connected)
+
+`FieldSymmetry::complete_unitary_operation_indices` accepts the original affine
+operation table, atom maps/types, actual lattice/positions and the nonzero
+directions spanning the trajectory. It reuses geometry and Cartesian field
+checks, retains original operation IDs, and does not impose the static-center
+condition. Empty, zero or nonfinite direction specifications are invalid;
+zero instantaneous fields are not trajectory-direction specifications.
+
+Row-vector affine composition is checked as
+
+$$
+(R_l,t_l)(R_r,t_r)=(R_lR_r,\;t_lR_r+t_r),
+$$
+
+including periodic translation equivalence and atom-map composition
+$p_r(p_l(a))$. Every selected pair must have exactly one matching selected
+operation. Repeated rotation matrices with distinct fractional translations are
+allowed; rotation-only closure is insufficient. Malformed tables fail explicitly,
+without silently repairing geometry or projecting density.
+
+Tests cover a field-preserving glide rejected by the conservative selector,
+missing affine closure, repeated rotations with fractional translations,
+multi-direction trajectories at very small/large amplitudes and invalid maps,
+types and directions. The unchanged conservative tests remain in the same suite.
+
+No INPUT parameter, default, production caller or existing guard is changed.
+
+## Stage 2: finite-A sewing and propagation contracts
+
+Before any production hookup:
+
+1. Derive phases from the implemented sHG basis and its gauge-end phase. Verify
+   direct/Cartesian units and sign against $\exp(i2\pi A_d\cdot L)$; do not reuse
+   a historical sign convention without a physical basis test.
+2. Exercise nonzero fractional translations, nonorthogonal cells, reciprocal
+   wraps and noncommuting operations. Composition must evaluate its factors at
+   the correct intermediate k-point, not only at a single common k.
+3. Verify finite-$A$ overlap/Hamiltonian covariance using independently built
+   member matrices, and occupied-space $C^\dagger S C$ plus little-group/coset
+   independence. Do not enforce agreement by density averaging.
+4. Verify the implemented discrete propagator at stage and endpoint times. A
+   time-dependent coefficient transformation requires a generator/connection
+   derivation; instantaneous sewing covariance is not an evolution proof.
+5. Use small synthetic matrices and existing engineering fixtures first. Any
+   material calculation requires separate user authorization.
+
+## Stage 3: full-state and observable integration
+
+| Gate | Required checks |
+| --- | --- |
+| Evolution | Independent full/member propagation versus representative restoration; occupied projector, S-orthogonality, electron number and accepted/trial time layers |
+| DMK/EDMK/DMR | Direct WFC contractions versus matrix restoration; star weights exactly once; complex storage orientation; independent real-space import |
+| Polarization | Restored occupied WFC neighbor overlaps, determinant/Berry branch continuity and phase cancellation; compare polarization changes rather than arbitrary absolute branches |
+| Force | Total forces, including EDMK-dependent terms, with explicit component/frame ordering and independently propagated reference |
+| Current | Both supported current consumers; principal and weak transverse components, absolute and scale-aware errors; inspect any unrestored k-space dependency |
+| Cache | Time-dependent A/stage refresh separate from static geometry; trial/accepted isolation; lattice, positions, atom maps, star IDs and distributed layout invalidation |
+| MPI | Existing AO distribution/BLACS ownership; serial and 2/4-rank engineering tests without assuming MPI rank equals BLACS coordinates |
+
+Run the conservative regression path throughout. Add an explicit opt-in only once
+the new runtime path has engineering evidence; never default-enable the expansion
+based on planning tests. Scientific tolerances and long-time acceptance must be
+set from matched, authorized full/reduced cases, not inferred from a unit-test pass.
+
+## Evidence for this first slice
+
+WSL Ubuntu-22.04, GNU C++ 11.4, C++11-compatible source, Release CMake,
+MPI/LCAO enabled, ELPA/LibRI/LibXC disabled. The focused CMake target
+`MODULE_CELL_SYMMETRY_field` passes all 22 tests (17 existing, 5 added).
+This is a focused engineering build, not a complete ABACUS application build or
+an MPI/material/observable validation. Raw logs and dirty-source identity belong
+under `data/full-field-subgroup/`, with a replay/collection script under
+`analysis/full-field-subgroup-20261008/`.
+
+## Stage 2a evidence: finite-A phase and discrete limitation (2026-10-09)
+
+The explicit `shg_center_sewing_phase` component implements
+
+$$
+M_A(\kappa)_{\bar\mu\mu}=M_0(\kappa)_{\bar\mu\mu}
+\exp\{i A_{cart}\cdot[(\tau_{\bar\mu}-\tau_\mu)L]lat0\}.
+$$
+
+`A_cart` has the same Cartesian inverse-bohr convention as `TD_info::set_A_prop`;
+`L` contains the dimensionless lattice rows and `lat0` is in bohr. There is no
+extra $2\pi$ in this Cartesian formula. The existing ordinary Bloch matrix
+already contains $\exp(-i2\pi\kappa_d\cdot L_{g\mu})$. The equivalent affine
+expression contains the global fractional-translation phase as well as the
+$k+A$ return-lattice phase. The caller must establish preservation of A and
+consistent AO/image representatives before dressing M0.
+
+The independent real-space Gaussian Bloch probe uses two s orbitals, a half-cell
+translation and a nonorthogonal lattice. It evaluates active translation directly
+on $U_A\Phi^0(k+A)$, independently of the sewing matrix. Complete basis-action
+residual: `6.2063e-16`; overlap covariance: `2.2888e-16`; affine versus center
+sandwich: `2.2204e-16`. Keeping M0 or omitting the global translation factor gives
+roughly `.333` basis-action errors. The squared operation reproduces the proper
+ordinary lattice-translation Bloch phase. Evidence:
+`data/full-field-subgroup/finite-a-20261008T155300Z/verification.json`.
+
+The actual `cal_Ms_for_operations` constructor is now tested with the same
+fractional translation, nonzero k and skew lattice. Applying the component to
+its distributed AO matrix matches an independent affine/Bloch oracle. The cached
+ordinary matrix and geometry generation stay unchanged. All 26 field and 15
+rotation tests pass; the new production-matrix component test also passes on
+2 MPI ranks. This is not a complete finite-A restoration/evolution test.
+
+The synthetic time-dependent coefficient example confirms the exact continuous
+connection relation, but two independently constructed midpoint CN steps do not
+exactly satisfy endpoint transport. Halving dt yields local-error ratios
+`7.9887, 7.9972, 7.9993`, consistent with $O(dt^3)$. This diagnoses a limitation
+of a generic CN covariance claim, not a failure of an existing material run.
+The current main additionally folds old/new H/S at common `A_prop`, and uses
+`A_state` endpoint H/S for orthogonalization and energy. That actual chronology
+must be included before choosing a discrete complete-subgroup implementation.
+
+Next: finite-A operator snapshots with explicit stage/endpoint identities,
+noncommuting and reciprocal-wrap composition, then a test invoking the actual
+propagation solver with nonorthogonal S. Production activation remains gated by
+these tests and subsequent authorized observable comparisons.
+
+## Goal continuation: snapshots and actual solver (2026-10-09)
+
+The user reauthorized speed optimization after complete-subgroup correctness.
+Existing dirty performance candidates remain independently owned; no whole-branch
+intake is implied. Scientific material/remote authorization remains separate.
+
+`make_shg_sewing_snapshot` produces owning finite-A matrices using the static
+`cal_Ms_for_operations` cache, without overwriting that cache. It records A,
+electronic step, propagation/endpoint layer, geometry generation and the matrix
+layout descriptor. Collective checks reject nonfinite or rank-inconsistent field
+and chronology metadata. AO dressing follows BLACS local-to-global ownership.
+The API is currently consumed only by engineering tests. Consumers must still
+validate frame/layout identity when the full-state route is added.
+
+`test_solve_propagation.cpp` invokes actual distributed `solve_propagation` on a
+four-dimensional nonorthogonal metric and independently transformed generator.
+An explicit dense elimination oracle verifies both CN maps at `2e-13`; halving
+tests retain the $O(dt^3)$ discrepancy against endpoint sewing transport.
+The test uses reversed BLACS ranks and passes with 1, 2 and 4 MPI ranks. It checks
+the actual linear solver, units and distribution, but does not include real-space
+common-phase folding, self-consistent H construction or endpoint Lowdin.
+
+The first exploratory run reused `tddft_test_lib` and its missing MPI finalize
+caused nonzero exits despite passing assertions. The new test now owns an isolated
+entry point using project MPI wrappers; finalization and terminal exit are part
+of acceptance. Existing shared test runners were not modified.
+
+Governance check: no blocking findings. The added `<complex>` dependency in
+`field_symmetry.h` is required for its explicit `std::complex<double>` return
+type; no standard-library template is redeclared to avoid that include.
