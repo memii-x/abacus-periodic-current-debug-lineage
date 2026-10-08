@@ -401,3 +401,23 @@ before modifying them. Neither incident diagnoses a production material bug.
 Next extract the tested frame algebra as an explicit reusable kernel and test
 multi-occupied/noncommuting shells and accumulated propagation error before
 connecting opt-in runtime. Existing default propagation remains unchanged.
+
+### Reusable local fixed-frame kernels
+
+`module_rt/fixed_sewing_frame.{h,cpp}` now owns the operator and coefficient
+algebra above. Inputs are explicit local row/column AO phases, column connection
+energies in Ry, and column-major buffers. AO indexing remains with the caller's
+BLACS descriptor; the kernels introduce no communicator, collective, global
+INPUT dependency or runtime switch. They preserve padding and support empty
+tiles. Invalid phases, sizes, connections and aliased H/S buffers are rejected
+before mutation. Headers require complex/vector because these are the public
+value types, not new cross-layer dependencies.
+
+The existing native common-phase CN/endpoint Lowdin fixture calls these kernels
+for operator transforms and distributed initial/final WFC conversion, while its
+analytic sewing and independent Gram checks remain unchanged. Focused tests
+cover rectangular tiles, multiple local bands, round-trip coefficients, empty
+tiles, padding and rejected inputs. Multi-band *propagation*, noncommuting
+propagation and accumulated time-error validation are still required; a
+multi-band coefficient round trip alone does not close those gates. There is
+no new INPUT and no production dispatcher activation in this extraction.

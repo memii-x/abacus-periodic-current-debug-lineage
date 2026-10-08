@@ -6,6 +6,7 @@ if(ENABLE_LCAO)
         occupied_lowdin.cpp
         occupied_lowdin_parallel.cpp
         fixed_occupied_set.cpp
+        fixed_sewing_frame.cpp
         unitary_full_state.cpp
         unitary_dmr_workspace.cpp
         unitary_endpoint_hamilt.cpp

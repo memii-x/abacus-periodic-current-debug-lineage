@@ -10,6 +10,7 @@
 #include "source_lcao/module_rt/middle_hamilt.h"
 #include "source_lcao/module_rt/solve_propagation.h"
 #include "source_lcao/module_rt/occupied_lowdin_parallel.h"
+#include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_base/parallel_reduce.h"
 #include <gtest/gtest.h>
 #include <cmath>
@@ -223,19 +224,18 @@ void verify_native_common_phase_step(Parallel_Orbitals& layout,
                 // H_Y=D_A^dagger H D_A-S_Y E_Ry tau, with dot A=-E_Ha.
                 const auto dress = [&layout](std::vector<Complex>& h, std::vector<Complex>& s,
                                               const double a_y) {
+                    std::vector<Complex> row_phases(layout.nrow);
+                    std::vector<Complex> column_phases(layout.ncol);
+                    std::vector<double> connections(layout.ncol);
+                    for (int row = 0; row < layout.nrow; ++row)
+                    { row_phases[row] = std::polar(1.0,1.05*a_y*layout.local2global_row(row)); }
                     for (int col = 0; col < layout.ncol; ++col)
                     {
-                        for (int row = 0; row < layout.nrow; ++row)
-                        {
-                            const int i = layout.local2global_row(row);
-                            const int j = layout.local2global_col(col);
-                            const int index = row+col*layout.nrow;
-                            const Complex phase = std::polar(1.0,1.05*a_y*(j-i));
-                            const double connection = 0.08*1.05*j;
-                            s[index] *= phase;
-                            h[index] = h[index]*phase-s[index]*connection;
-                        }
+                        const int global = layout.local2global_col(col);
+                        column_phases[col] = std::polar(1.0,1.05*a_y*global);
+                        connections[col] = 0.08*1.05*global;
                     }
+                    module_rt::fixed_sewing_frame_operators(row_phases,column_phases,connections,h,s);
                 };
                 dress(begin_h,begin_s,initial_a);
                 dress(old_h,old_s,propagation_a);
@@ -249,8 +249,15 @@ void verify_native_common_phase_step(Parallel_Orbitals& layout,
                 {
                     const int global = layout.local2global_row(row);
                     input[row] = point == 0 ? initial_full[global] : c[global];
-                    if (symmetry_frame != 0) { input[row] *= std::polar(1.0,-1.05*initial_a*global); }
                 }
+            }
+            if (symmetry_frame != 0)
+            {
+                std::vector<Complex> phases(layout.nrow);
+                for (int row = 0; row < layout.nrow; ++row)
+                { phases[row] = std::polar(1.0,1.05*initial_a*layout.local2global_row(row)); }
+                module_rt::fixed_sewing_frame_coefficients(phases,layout.ncol_bands,
+                    module_rt::SewingFrameDirection::ToFixed,input);
             }
             module_rt::occupied_lowdin_parallel(layout,2,1,begin_s.data(),occupied,1e-12,input.data());
             std::ofstream silent;
@@ -264,8 +271,12 @@ void verify_native_common_phase_step(Parallel_Orbitals& layout,
             accepted[point] = gram_coefficients;
             if (symmetry_frame != 0)
             {
-                for (int row = 0; row < 2; ++row)
-                { accepted[point][row] *= std::polar(1.0,1.05*endpoint_a*row); }
+                std::vector<Complex> phases(layout.nrow);
+                for (int row = 0; row < layout.nrow; ++row)
+                { phases[row] = std::polar(1.0,1.05*endpoint_a*layout.local2global_row(row)); }
+                module_rt::fixed_sewing_frame_coefficients(phases,layout.ncol_bands,
+                    module_rt::SewingFrameDirection::ToPhysical,output);
+                accepted[point] = gather(output);
             }
             // Verify the actual distributed repair using an independent Gram.
             std::vector<Complex> send_s(4,0.0);

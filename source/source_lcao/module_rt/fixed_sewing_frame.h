@@ -1,0 +1,31 @@
+#ifndef MODULE_RT_FIXED_SEWING_FRAME_H
+#define MODULE_RT_FIXED_SEWING_FRAME_H
+
+#include <complex>
+#include <vector>
+
+namespace module_rt
+{
+// Local column-major tiles. The caller maps AO indices through its BLACS
+// descriptor, never through MPI ranks. D_j=exp(i A_cart dot tau_j_cart).
+// The connection is V_j=E_Ry dot tau_j_cart, with dot(A_Ha)=-E_Ha.
+// Padding beyond the logical tile is preserved. Validation precedes mutation.
+void fixed_sewing_frame_operators(
+    const std::vector<std::complex<double>>& row_phases,
+    const std::vector<std::complex<double>>& column_phases,
+    const std::vector<double>& column_connection_ry,
+    std::vector<std::complex<double>>& hamiltonian,
+    std::vector<std::complex<double>>& overlap);
+
+enum class SewingFrameDirection { ToFixed, ToPhysical };
+
+// Y=D^dagger C (ToFixed), C=D Y (ToPhysical). Only local coefficient
+// columns are touched; empty row/column tiles are valid.
+void fixed_sewing_frame_coefficients(
+    const std::vector<std::complex<double>>& row_phases,
+    int local_band_count,
+    SewingFrameDirection direction,
+    std::vector<std::complex<double>>& coefficients);
+}
+
+#endif
