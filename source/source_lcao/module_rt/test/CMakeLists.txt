@@ -3,6 +3,11 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_actual_map_defect_jet_test
+  LIBS parameter base device
+  SOURCES test_actual_map_defect_jet.cpp ../actual_map_defect_jet.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_actual_map_defect_step_test
   LIBS parameter base device
   SOURCES test_actual_map_defect_step.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
