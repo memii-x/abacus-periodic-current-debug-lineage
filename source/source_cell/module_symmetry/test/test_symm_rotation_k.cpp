@@ -8,6 +8,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "gtest/gtest.h"
 #include <limits>
+#include <iterator>
 
 namespace ModuleSymmetry
 {
@@ -1213,6 +1214,263 @@ TEST(SymmetryDensityCovariance, RejectsNormOverflowCollectively)
     const std::vector<Complex> density = {huge, 0.0, 0.0, huge};
     const auto local_density = covariance_local_block(density, pv);
     EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(local_density, 0, 0, 1, pv), std::invalid_argument);
+}
+
+TEST(SymmetryDensityRestoration, PhysicalNoncommutingSameMemberCoset)
+{
+    UnitCell cell;
+    Atom atom;
+    cell.atoms = &atom;
+    cell.lat0 = 1.0;
+    cell.latvec = ModuleBase::Matrix3();
+    cell.nat = 1;
+    cell.ntype = 1;
+    cell.lmax = 1;
+    cell.st.iat2it = new int[1]{0};
+    cell.st.iat2ia = new int[1]{0}; // Statistics owns these buffers.
+    atom.na = 1;
+    atom.nw = 3;
+    atom.stapos_wf = 0;
+    atom.iw2l = {1, 1, 1};
+    atom.iw2n = {0, 0, 0};
+    atom.iw2m = {0, 1, 2};
+    atom.l_nchi = {0, 1};
+    atom.Rcut = 6.0;
+    atom.taud = {{0, 0, 0}};
+    int counts[1] = {1};
+    int starts[1] = {0};
+    double positions[3] = {};
+    double rotated_positions[3] = {};
+    auto& symmetry = cell.symm;
+    symmetry.nat = 1;
+    symmetry.ntype = 1;
+    symmetry.na = counts;
+    symmetry.istart = starts;
+    symmetry.newpos = positions;
+    symmetry.rotpos = rotated_positions;
+    symmetry.nrotk = 8;
+    symmetry.nrotk_anti = 0;
+    symmetry.magnetic_nspin4 = false;
+    symmetry.epsilon = 1e-8;
+    const ModuleBase::Matrix3 rotation(0, 1, 0, -1, 0, 0, 0, 0, 1);
+    const ModuleBase::Matrix3 mirror(1, 0, 0, 0, -1, 0, 0, 0, 1);
+    std::vector<ModuleBase::Matrix3> operations(8);
+    operations[0] = ModuleBase::Matrix3();
+    for (int power = 1; power < 4; ++power) { operations[power] = operations[power - 1] * rotation; }
+    for (int power = 0; power < 4; ++power) { operations[power + 4] = operations[power] * mirror; }
+    for (int operation = 0; operation < 8; ++operation)
+    {
+        symmetry.gmatrix[operation] = operations[operation];
+        symmetry.kgmatrix[operation] = operations[operation];
+        symmetry.gtrans[operation] = {0, 0, 0};
+    }
+    const std::vector<int> allowed = {0, 1, 2, 3, 4, 5, 6, 7};
+    const std::vector<int> alternate_allowed = {0, 7, 1, 2, 3, 4, 5, 6};
+    ASSERT_TRUE(ModuleSymmetry::FieldSymmetry::valid_unitary_subgroup(operations, allowed, symmetry.epsilon));
+    ASSERT_TRUE(ModuleSymmetry::FieldSymmetry::valid_unitary_subgroup(operations, alternate_allowed, symmetry.epsilon));
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry, &atom);
+    for (int operation = 0; operation < 8; ++operation) { ASSERT_EQ(symmetry.get_rotated_atom(operation, 0), 0); }
+    Parallel_2D pv;
+    const int n = 3;
+    pv.init(n, n, 1, MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(), size, rank);
+    const ModuleBase::Vector3<double> representative(0.25, 0, 0);
+    const std::vector<ModuleBase::Vector3<double>> members = {
+        representative, {0, 0.25, 0}, {-0.25, 0, 0}, {0, -0.25, 0}};
+    const auto make_mapping = [&](const std::vector<int>& ordered_operations) {
+        K_Vectors::UnitaryStarMap mapping;
+        mapping.full_points = members;
+        mapping.full_weights = {0.25, 0.25, 0.25, 0.25};
+        mapping.representative_points = {representative};
+        mapping.representative_indices = {0, 0, 0, 0};
+        mapping.permitted_operations = ordered_operations;
+        const bool mapped = ModuleSymmetry::FieldSymmetry::build_static_star_map(members,
+            mapping.representative_points, operations, ordered_operations, mapping.representative_indices,
+            symmetry.epsilon, mapping.member_operations, mapping.star_sizes);
+        EXPECT_TRUE(mapped);
+        if (!mapped) { return mapping; }
+        std::map<int, ModuleBase::Vector3<double>> star;
+        for (std::size_t member = 0; member < members.size(); ++member)
+        { star[mapping.member_operations[member]] = members[member]; }
+        for (const int operation : mapping.member_operations)
+        {
+            const auto selected = star.find(operation);
+            const int packed_index = std::distance(star.begin(), selected);
+            mapping.restoration_indices.push_back(packed_index);
+        }
+        return mapping;
+    };
+    const auto mapping = make_mapping(allowed);
+    const auto alternate_mapping = make_mapping(alternate_allowed);
+    ASSERT_EQ(mapping.member_operations.size(), 4u);
+    ASSERT_EQ(alternate_mapping.member_operations.size(), 4u);
+    const int member = 1;
+    const int base_operation = mapping.member_operations[member];
+    const int alternate_operation = alternate_mapping.member_operations[member];
+    const int little_operation = 4;
+    ASSERT_EQ(base_operation, 3);
+    ASSERT_EQ(alternate_operation, 7);
+    const auto product = operations[base_operation] * operations[little_operation];
+    const auto wrong_product = operations[little_operation] * operations[base_operation];
+    EXPECT_TRUE(product == operations[alternate_operation]);
+    EXPECT_TRUE(wrong_product == operations[5]);
+    EXPECT_FALSE(product == wrong_product);
+    const auto base_arrival = members[member] * operations[base_operation];
+    const auto alternate_arrival = members[member] * operations[alternate_operation];
+    const auto wrong_arrival = members[member] * wrong_product;
+    EXPECT_NEAR((base_arrival - representative).norm(), 0.0, 1e-14);
+    EXPECT_NEAR((alternate_arrival - representative).norm(), 0.0, 1e-14);
+    EXPECT_GT((wrong_arrival - representative).norm(), 0.4);
+
+    const auto prepare_star = [&](K_Vectors& vectors, const K_Vectors::UnitaryStarMap& route) {
+        vectors.set_nkstot(1);
+        vectors.set_nks(1);
+        vectors.kvec_d = {representative};
+        vectors.ik2iktot = {0};
+        const int pools = 1;
+        const int pool = 0;
+        const int spin = 1;
+        vectors.para_k.kinfo(vectors.nkstot, pools, pool, rank, size, spin);
+        vectors.kstars.resize(1);
+        for (std::size_t index = 0; index < members.size(); ++index)
+        {
+            const int operation = route.member_operations[index];
+            const auto arrival = members[index] * operations[operation];
+            EXPECT_NEAR((arrival - representative).norm(), 0.0, 1e-14);
+            vectors.kstars[0][operation] = members[index];
+        }
+        EXPECT_EQ(vectors.para_k.nks_np, 1);
+    };
+    K_Vectors base_star;
+    K_Vectors alternate_star;
+    prepare_star(base_star, mapping);
+    prepare_star(alternate_star, alternate_mapping);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    ModuleSymmetry::Symmetry_rotation_k alternate_sewing;
+    const int spin = 1;
+    sewing.cal_Ms_for_operations(base_star, cell, pv, spin, allowed);
+    alternate_sewing.cal_Ms_for_operations(alternate_star, cell, pv, spin, alternate_allowed);
+    EXPECT_EQ(sewing.get_little_groups()[0], (std::vector<int>{0, 4}));
+    EXPECT_EQ(alternate_sewing.get_little_groups()[0], (std::vector<int>{0, 4}));
+    EXPECT_EQ(sewing.get_Ms()[0].count(alternate_operation), 0u);
+    EXPECT_EQ(alternate_sewing.get_Ms()[0].count(base_operation), 0u);
+    const auto cache = sewing.get_Ms();
+    const auto alternate_cache = alternate_sewing.get_Ms();
+    const auto generation = sewing.get_sewing_generation();
+    const auto alternate_generation = alternate_sewing.get_sewing_generation();
+
+    const auto gather = [&](const std::vector<Complex>& local) {
+        std::vector<Complex> sparse(n * n, 0.0);
+        std::vector<Complex> dense(n * n, 0.0);
+        for (int column = 0; column < pv.get_col_size(); ++column)
+        {
+            for (int row = 0; row < pv.get_row_size(); ++row)
+            {
+                const int global_row = pv.local2global_row(row);
+                const int global_column = pv.local2global_col(column);
+                sparse[global_row + n * global_column] = local[row + pv.get_row_size() * column];
+            }
+        }
+        const int count = n * n;
+        Parallel_Reduce::reduce_comm(sparse.data(), dense.data(), count, MPI_SUM, pv.comm());
+        return dense;
+    };
+    // Independent Cartesian p basis: a(d)=[z,-x,-y]^T=L*d_column.
+    // a(d_row*G)=L*G^T*L^T*a(d). At the origin M has no Bloch phase.
+    const double l[3][3] = {{0, 0, 1}, {-1, 0, 0}, {0, -1, 0}};
+    const auto cartesian_m = [&](const ModuleBase::Matrix3& operation) {
+        const double g[3][3] = {{operation.e11, operation.e12, operation.e13},
+            {operation.e21, operation.e22, operation.e23}, {operation.e31, operation.e32, operation.e33}};
+        std::vector<Complex> result(n * n, 0.0);
+        for (int row = 0; row < n; ++row)
+        {
+            for (int column = 0; column < n; ++column)
+            {
+                for (int a = 0; a < n; ++a)
+                { for (int b = 0; b < n; ++b) { result[row + n * column] += l[row][a] * g[b][a] * l[column][b]; } }
+            }
+        }
+        return result;
+    };
+    const auto check_geometry_m = [&](const ModuleSymmetry::Symmetry_rotation_k& owner) {
+        for (const auto& entry : owner.get_Ms()[0])
+        {
+            const auto actual = gather(entry.second);
+            const auto expected = cartesian_m(operations[entry.first]);
+            for (int element = 0; element < n * n; ++element)
+            { EXPECT_NEAR(std::abs(actual[element] - expected[element]), 0.0, 1e-12); }
+        }
+    };
+    check_geometry_m(sewing);
+    check_geometry_m(alternate_sewing);
+    const auto multiply = [n](const std::vector<Complex>& left, const std::vector<Complex>& right) {
+        std::vector<Complex> result(n * n, 0.0);
+        for (int row = 0; row < n; ++row)
+        { for (int column = 0; column < n; ++column)
+          { for (int inner = 0; inner < n; ++inner)
+            { result[row + n * column] += left[row + n * inner] * right[inner + n * column]; } } }
+        return result;
+    };
+    const auto m_a = gather(cache[0].at(base_operation));
+    const auto m_h = gather(cache[0].at(little_operation));
+    const auto m_b = gather(alternate_cache[0].at(alternate_operation));
+    const auto correct_order = multiply(m_h, m_a);
+    const auto wrong_order = multiply(m_a, m_h);
+    double wrong_matrix_difference = 0.0;
+    for (int element = 0; element < n * n; ++element)
+    {
+        EXPECT_NEAR(std::abs(m_b[element] - correct_order[element]), 0.0, 1e-12);
+        wrong_matrix_difference += std::norm(m_b[element] - wrong_order[element]);
+    }
+    EXPECT_GT(wrong_matrix_difference, 1.0);
+    std::vector<Complex> covariant = {1, Complex(0.2, 0.15), 0,
+        Complex(0.2, -0.15), 2, 0, 0, 0, 3};
+    std::vector<Complex> noncovariant = covariant;
+    noncovariant[1 + n * 2] = Complex(0.35, 0.21);
+    noncovariant[2 + n * 1] = std::conj(noncovariant[1 + n * 2]);
+    const auto invariant_check = rotate_stored_reference(covariant, m_h, n);
+    for (int element = 0; element < n * n; ++element)
+    { EXPECT_NEAR(std::abs(invariant_check[element] - covariant[element]), 0.0, 1e-12); }
+    for (int control = 0; control < 2; ++control)
+    {
+        const std::vector<Complex>& q = control == 0 ? covariant : noncovariant;
+        std::vector<Complex> local_q(pv.get_local_size());
+        for (int column = 0; column < pv.get_col_size(); ++column)
+        { for (int row = 0; row < pv.get_row_size(); ++row)
+          { local_q[row + pv.get_row_size() * column] = q[pv.local2global_row(row) + n * pv.local2global_col(column)]; } }
+        const std::vector<std::vector<Complex>> source = {local_q};
+        const auto preserved_source = source;
+        const auto base_result = sewing.restore_unitary_dm_full_order(base_star, mapping, source, pv);
+        const auto alternate_result = alternate_sewing.restore_unitary_dm_full_order(alternate_star, alternate_mapping, source, pv);
+        const auto actual_a = gather(base_result[member]);
+        const auto actual_b = gather(alternate_result[member]);
+        const auto cartesian_a = cartesian_m(operations[base_operation]);
+        const auto cartesian_b = cartesian_m(operations[alternate_operation]);
+        auto expected_a = rotate_stored_reference(q, cartesian_a, n);
+        auto expected_b = rotate_stored_reference(q, cartesian_b, n);
+        const auto wrong_density = rotate_stored_reference(q, wrong_order, n);
+        double difference = 0.0;
+        double wrong_difference = 0.0;
+        for (int element = 0; element < n * n; ++element)
+        {
+            expected_a[element] /= 4.0;
+            expected_b[element] /= 4.0;
+            EXPECT_NEAR(std::abs(actual_a[element] - expected_a[element]), 0.0, 1e-12);
+            EXPECT_NEAR(std::abs(actual_b[element] - expected_b[element]), 0.0, 1e-12);
+            difference += std::norm(actual_b[element] - actual_a[element]);
+            wrong_difference += std::norm(actual_b[element] - wrong_density[element] / 4.0);
+        }
+        if (control == 0) { EXPECT_NEAR(difference, 0.0, 1e-24); }
+        else { EXPECT_GT(difference, 1e-3); }
+        EXPECT_GT(wrong_difference, 1e-3);
+        EXPECT_EQ(source, preserved_source);
+        EXPECT_EQ(sewing.get_Ms(), cache);
+        EXPECT_EQ(alternate_sewing.get_Ms(), alternate_cache);
+        EXPECT_EQ(sewing.get_sewing_generation(), generation);
+        EXPECT_EQ(alternate_sewing.get_sewing_generation(), alternate_generation);
+    }
 }
 
 int main(int argc, char** argv)
