@@ -16,9 +16,22 @@
 
 章节文件在出现经过审计的稳定内容时创建，避免空文件和未经核实的教材式扩写。
 
-补充专题：
+补充专题按问题查找，文件日期保留为来源，不表示当前运行状态：
 
-9. [非正交基下的标量能量平移](2026-09-28-nonorthogonal-scalar-shift.md)；
-10. [shifted-erf 输入幅值单位与场零差分](2026-09-28-field-units-and-timestep-diagnostics.md)；
-11. [RT 补偿原型的接受态边界](2026-09-28-rt-accepted-state-boundary.md)。
-12. [RT 轨迹的快速阅读与诊断](09-rt-analysis-workflow.md)。
+| 问题 | 学习入口 |
+|---|---|
+| 非正交基的标量能量平移 | [表示与投影](2026-09-28-nonorthogonal-scalar-shift.md) |
+| shifted-erf 参数、场指标与传播时长 | [幅值单位与场零差分](2026-09-28-field-units-and-timestep-diagnostics.md)；[场指标与真实时长](field-metrics-and-run-horizon.md) |
+| 截断、时间步与激发底噪 | [验收边界](cutoff-vs-timestep-audit.md)；[MoS₂ 截断与投影噪声](mos2-shifted-erf-cutoff-and-projection-noise.md) |
+| 半程镜像与场尾 | [原始曲线门](2026-09-21-half-propagation-mirror-gate.md)；[选参与精确插值](2026-09-24-field-selection-and-mirror-interpolation.md)；[逐观测量场尾](per-observable-field-tail-and-symmetry-boundaries.md) |
+| sHG frame、时间层与投影 | [实时电场与 frame](rt-field-frame-and-validation-boundaries.md)；[中点、投影与运行边界](midpoint-projection-and-run-lifecycle-boundaries.md) |
+| 补偿原型与接受态 | [接受态边界](2026-09-28-rt-accepted-state-boundary.md)；系数/driver未决项查[AG-49/54](../research/AUDIT_GAPS.md) |
+| Berry 短窗、性能与匹配零场 | [诊断边界](berry-short-window-and-zero-control-boundaries.md) |
+| 对称性、多 MPI 与采样 | [MPI/观测量/布局](symmetry-mpi-observable-and-layout-boundaries.md)；[历史 opt-in 审计](2026-09-21-unified-audit-and-optin-boundaries.md) |
+| 快速阅读 RT 轨迹 | [分析流程](09-rt-analysis-workflow.md) |
+
+完整条件性推导查项目[共享理论库](../../../../studies/rt-tddft-dialogue-knowledge/README.md)和
+[sHG 中点相位](../../../../studies/shg-midpoint-phase-theory/README.md)。
+实现状态按[VERSION_LINEAGE](../research/VERSION_LINEAGE.md)核对；占据修复当前阶段
+查[10/8审计](../research/audits/2026-10-08-unified-project-memory-audit.md)及 C-088、AG-58/59，
+[占据章节](03-occupied-subspace.md)中的10/5链接保留为历史局部证据。
