@@ -85,3 +85,7 @@
 | berry-precision-stable-phase-source-identity-20260918.json | JSON | retain pending |
 
 审计期间并发新增：冻结hash复查发现static-cn已由255条增至256条，audit-diff仅定位新#256。该项在冻结范围之外，本轮不覆盖、不标merged、不清理；原1–255正文hash仍不变。此前86个其他输入/marker保持冻结hash。下轮先审核#256及相关开放依赖。
+
+实际发布/清理：内容提交`a3c6a758391c1a8bdcb3329ac08cc7e0b1d7537b`通过GitHub SSH22发布，ls-remote完整SHA一致；HTTPS443连接失败。再次核对设计delta冻结hash及归档body后，仅删除该外部delta。保留31个pending输入、55个marker；并发#256留待下轮。固定账本格式/diff通过，所有科学作业与源码分支保持原状态。完整回执见publication-receipt。
+
+学习正文同步：03-occupied-subspace.md 的旧候选every2改为当前main默认1/sHG仅1，加入Gram/density/Berry determinant phase分别验证条件；来源为冻结static #164/176/178和当前parser，旧数值/阶段仍在历史审计。

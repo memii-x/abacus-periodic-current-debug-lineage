@@ -1,8 +1,22 @@
 {
-  "status": "content publication pending; cleanup forbidden until remote SHA and frozen hashes verified",
-  "ledger_branch": "docs/research-dialogue-ledger-20260805",
-  "cleanup_candidates": [
-    "20261007-151044-checkpoint.md"
+  "status": "content published and verified; one complete unchanged delta cleaned",
+  "content_commit": "a3c6a758391c1a8bdcb3329ac08cc7e0b1d7537b",
+  "remote_content_sha": "a3c6a758391c1a8bdcb3329ac08cc7e0b1d7537b",
+  "publication_transport": "GitHub SSH22; HTTPS443 connection failed",
+  "cleaned_at": "2026-10-08T11:57:49+08:00",
+  "cleaned_pending": [
+    {
+      "name": "20261007-151044-checkpoint.md",
+      "absolute_path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261007-151044-checkpoint.md",
+      "frozen_sha256": "f88fe52c746ce6b1c11b60c9bd0ef66f3c08f6c61679d18c7bfbbaf3f49088ae",
+      "archived_original_body_equal": true
+    }
   ],
-  "markers_to_remove": []
+  "cleaned_markers": [],
+  "remaining_pending": 31,
+  "remaining_markers": 55,
+  "retained_concurrent_delta": "static-cn now item256; no cleanup",
+  "ledger_branch": "docs/research-dialogue-ledger-20260805",
+  "source_main_sha": "78b23de9a094ed51452ffdfe8eb376f93bf59d05",
+  "source_develop_sha": "c899c7919e6f1a4e4c47250ed220ee72aef8db5e"
 }

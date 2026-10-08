@@ -27,13 +27,18 @@ $$
 但electron-count诊断仍用实际$wg$。对极小正尾部，选择集合不等于数值方向精度已验证。
 不等权修复一般改变$D=QFQ^\dagger$，它必须进入随后density/H/SCF接受链，不能只验轨道混合。
 
-实现入口是候选`worktrees/official-rt-baseline-20261002/source/source_lcao/module_rt/`的
+当前实现入口是main78b的`worktrees/berry-integration-20261006/source/source_lcao/module_rt/`中的
 `occupied_lowdin.cpp`、`occupied_lowdin_parallel.cpp`和`fixed_occupied_set.cpp`。
 MPI当前用block-cyclic PZHEEVD/PZGESVD，dense/tensor-LAPACK用zheev/zgesvd；保留严格正权重且不改变density权重。
-`td_orthonormalize`默认关闭；开启后`td_orthonormalize_every=2`按电子物理步计数，
-跳过修复的步仍传播selected columns。默认关闭的diagnostics记录非空selected k点每SCF trial的raw Gram，
+`td_orthonormalize`默认关闭；当前main的`td_orthonormalize_every`默认1，sHG开启正交化时只允许1，每次传播trial在构造密度前用arrival overlap修复。10/5候选默认2及跳步行为是历史，已由f617安全修订取代；其他gauge的cadence须单独验证。默认关闭的diagnostics记录非空selected k点每SCF trial的raw Gram，
 实际修复时另记repaired；这些量不替代材料J/P/F和时间阶验收。
 
 公式是本项目目标函数的推导；不声称实现特定外部文献。
 10/4 stdin NumPy/MKL数值与计时没有当前可定位的独立原产物，不能接受为C++/端到端性能。
 本地实现证据、条件与下一门查[10/5审计](../research/audits/2026-10-05-unified-project-memory-audit.md)、C-088和AG-58。
+
+## Gram、密度与Berry相位分别验证
+
+等权修复$C_k\mapsto C_kG_k^{-1/2}$给出$D_k=fC_kG_k^{-1}C_k^\dagger$，一般改变修复前的$fC_kC_k^\dagger$。设link矩阵为$M_{kk\prime}$，修复后$M\mapsto G_k^{-1/2}MG_{k\prime}^{-1/2}$；两侧正定修复矩阵的行列式为正实数，故$rg\det M$保持不变（非奇异link）。因此smooth Berry相位不独立验证密度或力，必须查同帧SCF/Gram/观测量。
+
+每步every1的raw Gram是SCF trial修复前状态，不是完整无正交化轨迹。若$iS\dot C=GC$，连续metric条件为$\dot S+i(G^\dagger-G)=0$；sHG完整generator可能非Hermitian，不能只从固定Hermitian CN模型推断整个传播unitary。当前范围、原产物与后续材料门见[10/8审计](../research/audits/2026-10-08-unified-project-memory-audit.md)和AG-58/59。
