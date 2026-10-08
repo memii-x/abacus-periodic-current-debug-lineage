@@ -4,6 +4,9 @@
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/parallel_global.h"
+#include "source_lcao/module_rt/fixed_sewing_frame.h"
+#include "source_lcao/module_rt/occupied_lowdin.h"
+#include "source_lcao/module_rt/occupied_lowdin_parallel.h"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <array>
@@ -309,6 +312,237 @@ TEST(SolvePropagation, SmallColumnGridPivotContractAndBothSolveOverloads)
             }
         }
         std::cout << "SmallColumnGrid legacy_pivot_boundary_written=" << legacy_overrun_observed << std::endl;
+    }
+    Cblacs_gridexit(context);
+}
+
+TEST(SolvePropagation, MultioccupiedFixedFrameAccumulationAndSecondOrderConvergence)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank,&size);
+    if (size != 1 && size != 2 && size != 4) { GTEST_SKIP(); }
+    int context = 0;
+    Cblacs_get(-1,0,&context);
+    std::vector<int> ranks(size);
+    for (int i = 0; i < size; ++i) { ranks[i] = size-1-i; }
+    const int grid_rows = 1;
+    Cblacs_gridmap(&context,ranks.data(),grid_rows,grid_rows,size);
+    {
+        Parallel_Orbitals layout;
+        layout.set(4,4,1,context);
+        const int leading = std::max(1,layout.nrow);
+        layout.set_desc_wfc_Eij(4,2,leading);
+        Parallel_2D wfc_layout;
+        wfc_layout.set(4,2,1,context);
+        layout.nbands = 2;
+        layout.nrow_bands = wfc_layout.nrow;
+        layout.ncol_bands = wfc_layout.ncol;
+        layout.nloc_wfc = wfc_layout.nloc;
+        const std::size_t wfc_size = std::max<std::size_t>(1,wfc_layout.nloc);
+        const std::vector<int> occupied = {0,1};
+        Matrix metric = {};
+        for (int i = 0; i < 4; ++i) { metric[5*i] = 1.2+0.1*i; }
+        metric[2] = Complex(0.13,0.04);
+        metric[8] = std::conj(metric[2]);
+        metric[7] = Complex(-0.07,0.03);
+        metric[13] = std::conj(metric[7]);
+        Matrix initial = {};
+        initial[0] = Complex(0.7,0.1);
+        initial[4] = Complex(0.2,-0.3);
+        initial[8] = 0.1;
+        initial[1] = Complex(0.2,0.3);
+        initial[5] = 0.6;
+        initial[13] = Complex(-0.1,0.2);
+        Matrix identity = {};
+        Matrix rotation = {};
+        Matrix reflection = {};
+        for (int col = 0; col < 4; ++col)
+        {
+            identity[5*col] = 1.0;
+            rotation[4*((col+1)%4)+col] = 1.0;
+            reflection[4*((4-col)%4)+col] = 1.0;
+        }
+        const auto left_order = product(rotation,reflection);
+        const auto right_order = product(reflection,rotation);
+        EXPECT_GT(difference(left_order,right_order),0.5);
+        const std::vector<Matrix> routes = {identity,rotation,reflection};
+        const double centers[4] = {-0.3,0.2,0.7,1.1};
+        const auto gather_wfc = [&layout,&wfc_layout](const std::vector<Complex>& local) {
+            Matrix send = {};
+            Matrix result = {};
+            for (int col = 0; col < wfc_layout.ncol; ++col)
+            {
+                for (int row = 0; row < wfc_layout.nrow; ++row)
+                {
+                    const int i = wfc_layout.local2global_row(row);
+                    const int j = wfc_layout.local2global_col(col);
+                    send[4*i+j] = local[row+col*wfc_layout.nrow];
+                }
+            }
+            Parallel_Reduce::reduce_comm(send.data(),result.data(),16,MPI_SUM,layout.comm());
+            return result;
+        };
+        const auto local_wfc = [&wfc_layout,wfc_size](const Matrix& dense) {
+            std::vector<Complex> local(wfc_size,0.0);
+            for (int col = 0; col < wfc_layout.ncol; ++col)
+            {
+                for (int row = 0; row < wfc_layout.nrow; ++row)
+                {
+                    const int i = wfc_layout.local2global_row(row);
+                    const int j = wfc_layout.local2global_col(col);
+                    local[row+col*wfc_layout.nrow] = dense[4*i+j];
+                }
+            }
+            return local;
+        };
+        const auto dense_lowdin = [&occupied](const Matrix& s, const Matrix& c) {
+            std::vector<Complex> overlap(16);
+            std::vector<Complex> coefficients(8);
+            for (int row = 0; row < 4; ++row)
+            {
+                for (int col = 0; col < 4; ++col) { overlap[row+4*col] = s[4*row+col]; }
+                for (int band = 0; band < 2; ++band) { coefficients[row+4*band] = c[4*row+band]; }
+            }
+            module_rt::occupied_lowdin(4,2,overlap,occupied,1e-12,coefficients);
+            Matrix result = {};
+            for (int row = 0; row < 4; ++row)
+            { for (int band = 0; band < 2; ++band) { result[4*row+band] = coefficients[row+4*band]; } }
+            return result;
+        };
+        const Matrix normalized = dense_lowdin(metric,initial);
+        double previous_difference = 0.0;
+        for (const int step_count : {20,40,80})
+        {
+            const double dt_au = 0.8/step_count;
+            const double dt_fs = dt_au*ModuleBase::AU_to_FS;
+            Matrix representative = {};
+            std::vector<Matrix> representative_history(step_count);
+            double maximum_covariance = 0.0;
+            double maximum_gram = 0.0;
+            double maximum_oracle = 0.0;
+            for (std::size_t route = 0; route < routes.size(); ++route)
+            {
+                const Matrix map = routes[route];
+                const auto map_inverse = adjoint(map);
+                const auto transformed_metric = product(map,metric);
+                const Matrix sy = product(transformed_metric,map_inverse);
+                Matrix oracle = product(map,normalized);
+                auto coefficients = local_wfc(oracle);
+                auto physical_coefficients = coefficients;
+                std::vector<Complex> initial_phases(layout.nrow);
+                for (int row = 0; row < layout.nrow; ++row)
+                { initial_phases[row] = std::polar(1.0,0.17*centers[layout.local2global_row(row)]); }
+                module_rt::fixed_sewing_frame_coefficients(initial_phases,layout.ncol_bands,
+                    module_rt::SewingFrameDirection::ToPhysical,physical_coefficients);
+                for (int step = 0; step < step_count; ++step)
+                {
+                    const double midpoint = (step+0.5)*dt_au;
+                    const double endpoint = (step+1)*dt_au;
+                    const double a_mid = 0.17+0.06*std::sin(midpoint);
+                    const double a_end = 0.17+0.06*std::sin(endpoint);
+                    const double e_ry = -0.12*std::cos(midpoint);
+                    Matrix h = {};
+                    for (int i = 0; i < 4; ++i) { h[5*i] = 0.4-0.13*i+0.07*std::sin(midpoint+0.3*i); }
+                    h[1] = Complex(0.19,0.07);
+                    h[4] = std::conj(h[1]);
+                    h[6] = Complex(-0.09,0.05);
+                    h[9] = std::conj(h[6]);
+                    h[11] = 0.14;
+                    h[14] = 0.14;
+                    const auto transformed_h = product(map,h);
+                    const Matrix hy = product(transformed_h,map_inverse);
+                    Matrix physical_h = {};
+                    Matrix physical_s = {};
+                    Matrix endpoint_s = {};
+                    for (int row = 0; row < 4; ++row)
+                    {
+                        for (int col = 0; col < 4; ++col)
+                        {
+                            const int index = 4*row+col;
+                            const Complex phase = std::polar(1.0,a_mid*(centers[row]-centers[col]));
+                            physical_s[index] = sy[index]*phase;
+                            physical_h[index] = (hy[index]+sy[index]*e_ry*centers[col])*phase;
+                            endpoint_s[index] = sy[index]*std::polar(1.0,a_end*(centers[row]-centers[col]));
+                        }
+                    }
+                    auto local_h = distribute(physical_h,layout);
+                    auto local_s = distribute(physical_s,layout);
+                    const auto physical_local_h = local_h;
+                    const auto physical_local_s = local_s;
+                    std::vector<Complex> row_phases(layout.nrow);
+                    std::vector<Complex> column_phases(layout.ncol);
+                    std::vector<double> connections(layout.ncol);
+                    for (int row = 0; row < layout.nrow; ++row)
+                    { row_phases[row] = std::polar(1.0,a_mid*centers[layout.local2global_row(row)]); }
+                    for (int col = 0; col < layout.ncol; ++col)
+                    {
+                        const int global = layout.local2global_col(col);
+                        column_phases[col] = std::polar(1.0,a_mid*centers[global]);
+                        connections[col] = e_ry*centers[global];
+                    }
+                    module_rt::fixed_sewing_frame_operators(row_phases,column_phases,connections,local_h,local_s);
+                    std::vector<Complex> output(wfc_size,0.0);
+                    module_rt::solve_propagation(&layout,2,4,dt_fs,local_s.data(),local_h.data(),coefficients.data(),output.data());
+                    module_rt::occupied_lowdin_parallel(layout,4,2,local_s.data(),occupied,1e-12,output.data());
+                    coefficients = output;
+                    const auto dense_step = dense_cn(sy,hy,dt_au);
+                    const auto advanced_oracle = product(dense_step,oracle);
+                    oracle = dense_lowdin(sy,advanced_oracle);
+                    const Matrix actual = gather_wfc(coefficients);
+                    if (route == 0) { representative_history[step] = actual; }
+                    else
+                    {
+                        const auto restored_at_step = product(map,representative_history[step]);
+                        maximum_covariance = std::max(maximum_covariance,difference(actual,restored_at_step));
+                    }
+                    maximum_oracle = std::max(maximum_oracle,difference(actual,oracle));
+                    const auto metric_coefficients = product(sy,actual);
+                    const auto conjugate_coefficients = adjoint(actual);
+                    const auto gram = product(conjugate_coefficients,metric_coefficients);
+                    for (int row = 0; row < 2; ++row)
+                    { for (int col = 0; col < 2; ++col)
+                    { const Complex expected = row == col ? Complex(1) : Complex(0);
+                      maximum_gram = std::max(maximum_gram,std::abs(gram[4*row+col]-expected)); } }
+                    if (route == 0)
+                    {
+                        module_rt::solve_propagation(&layout,2,4,dt_fs,physical_local_s.data(),physical_local_h.data(),physical_coefficients.data(),output.data());
+                        const auto end_s = distribute(endpoint_s,layout);
+                        module_rt::occupied_lowdin_parallel(layout,4,2,end_s.data(),occupied,1e-12,output.data());
+                        physical_coefficients = output;
+                    }
+                }
+                const Matrix actual = gather_wfc(coefficients);
+                if (route == 0)
+                {
+                    representative = actual;
+                    auto physical_reference = coefficients;
+                    const double a_final = 0.17+0.06*std::sin(0.8);
+                    for (int row = 0; row < layout.nrow; ++row)
+                    { initial_phases[row] = std::polar(1.0,a_final*centers[layout.local2global_row(row)]); }
+                    module_rt::fixed_sewing_frame_coefficients(initial_phases,layout.ncol_bands,
+                        module_rt::SewingFrameDirection::ToPhysical,physical_reference);
+                    const auto frame_endpoint = gather_wfc(physical_reference);
+                    const auto physical_endpoint = gather_wfc(physical_coefficients);
+                    const double error = difference(frame_endpoint,physical_endpoint);
+                    EXPECT_GT(error,1e-10);
+                    if (previous_difference > 0.0)
+                    { const double ratio = previous_difference/error; EXPECT_GT(ratio,3.8); EXPECT_LT(ratio,4.2); }
+                    previous_difference = error;
+                    std::cout << "Multioccupied global_frame_difference=" << error << " steps=" << step_count << std::endl;
+                }
+                else
+                {
+                    const auto restored = product(map,representative);
+                    maximum_covariance = std::max(maximum_covariance,difference(actual,restored));
+                }
+            }
+            EXPECT_LT(maximum_covariance,2e-13);
+            EXPECT_LT(maximum_gram,2e-14);
+            EXPECT_LT(maximum_oracle,2e-13);
+            std::cout << "Multioccupied steps=" << step_count << " covariance=" << maximum_covariance
+                      << " gram=" << maximum_gram << " dense_oracle=" << maximum_oracle << std::endl;
+        }
     }
     Cblacs_gridexit(context);
 }

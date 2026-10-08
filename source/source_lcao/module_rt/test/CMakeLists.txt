@@ -35,6 +35,7 @@ if(ENABLE_MPI)
     TARGET MODULE_LCAO_solve_propagation_test
     LIBS parameter base device ${math_libs}
     SOURCES test_solve_propagation.cpp ../solve_propagation.cpp
+      ../fixed_sewing_frame.cpp ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
       ../../../source_basis/module_ao/parallel_orbitals.cpp
   )
 endif()

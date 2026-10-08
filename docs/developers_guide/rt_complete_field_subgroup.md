@@ -421,3 +421,30 @@ tiles, padding and rejected inputs. Multi-band *propagation*, noncommuting
 propagation and accumulated time-error validation are still required; a
 multi-band coefficient round trip alone does not close those gates. There is
 no new INPUT and no production dispatcher activation in this extraction.
+
+### Multioccupied accumulated discrete-step gate
+
+`SolvePropagation.MultioccupiedFixedFrameAccumulationAndSecondOrderConvergence`
+propagates two occupied columns in four AOs with a nondiagonal positive metric,
+complex offdiagonal Hamiltonian, a changing field and fixed total atomic time
+0.8. It runs 20/40/80 actual CN steps with distributed occupied Lowdin. Constant
+rotation/reflection sewing maps do not commute; each mapped full trajectory is
+propagated independently. At every accepted step, compare it with the rotated
+representative, measure the complete 2x2 occupied Gram (including offdiagonals),
+and compare with a separate scalar dense CN plus dense Lowdin oracle. Reversed
+1xN BLACS layouts exercise rectangular WFC distribution and empty coefficient
+columns when N=4. No MPI-rank-derived AO mapping is used.
+
+The physical-frame reference has the same total time and instantaneous physical
+generator but its own original CN/endpoint Lowdin steps. Its difference from
+fixed-frame CN decreases quadratically globally: in serial, 1.21792e-6,
+3.04468e-7, 7.61164e-8 for 20/40/80 steps. Accepted sewing, Gram and scalar-oracle
+residuals are about 1e-15 in this model. Atomic time is not fs and coefficient
+error is not a material response error.
+
+This gate uses explicitly constructed compatible matrix families, not generated
+orbital integrals, an actual noncommuting crystallographic mesh or self-consistent
+potential updates. Combined with the earlier geometric glide/history gate it
+supports runtime integration work, but does not prove multi-band material,
+Berry, force, current or complete-subgroup scientific acceptance. No runtime
+dispatcher/default is changed.
