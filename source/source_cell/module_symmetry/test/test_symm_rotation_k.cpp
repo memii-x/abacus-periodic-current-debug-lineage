@@ -1,11 +1,13 @@
 #include "../symm_rotation_k.h"
 #include "../field_symmetry.h"
 #include "source_base/parallel_global.h"
+#include "source_base/parallel_comm.h"
 #include "source_base/parallel_reduce.h"
 #include "source_lcao/module_rt/unitary_full_state.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "gtest/gtest.h"
+#include <limits>
 
 namespace ModuleSymmetry
 {
@@ -597,6 +599,14 @@ TEST(SymmetryDensityRestoration, ConstructsAndRefreshesGeometryReturnPhase)
     atom.Rcut = 8.0;
     sewing.cal_Ms_for_operations(kv, cell, pv, nspin, identity_only);
     EXPECT_GT(sewing.get_sewing_generation(), before_basis);
+    const auto probe = sewing.get_Ms()[0].at(0);
+    const auto probe_result = sewing.measure_unitary_stabilizer_residual(probe, 0, 0, 1, pv);
+    EXPECT_NEAR(probe_result.frobenius, 0.0, 1e-12);
+    sewing.set_abfs_Lmax(1);
+    EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(probe, 0, 0, 1, pv), std::invalid_argument);
+    sewing.set_abfs_Lmax(0);
+    sewing.cal_rotmat_Slm(symm.gmatrix, 0, 1);
+    EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(probe, 0, 0, 1, pv), std::invalid_argument);
     sewing.invalidate_unitary_sewing_cache();
     EXPECT_TRUE(sewing.get_Ms().empty());
     EXPECT_TRUE(sewing.get_little_groups().empty());
@@ -963,6 +973,247 @@ SepPot::SepPot() {}
 SepPot::~SepPot() {}
 Sep_Cell::Sep_Cell() noexcept {}
 Sep_Cell::~Sep_Cell() noexcept {}
+
+namespace
+{
+std::vector<Complex> covariance_local_block(const std::vector<Complex>& dense, const Parallel_2D& pv)
+{
+    const int n = pv.get_global_row_size();
+    std::vector<Complex> local(pv.get_local_size());
+    for (int column = 0; column < n; ++column)
+    {
+        for (int row = 0; row < n; ++row)
+        {
+            if (pv.in_this_processor(row, column))
+            {
+                const int index = pv.global2local_row(row) + pv.global2local_col(column) * pv.get_row_size();
+                local[index] = dense[row + column * n];
+            }
+        }
+    }
+    return local;
+}
+
+ModuleSymmetry::Symmetry_rotation_k::UnitaryDensityResidual covariance_dense_norms(
+    const std::vector<Complex>& first, const std::vector<Complex>& second,
+    const std::vector<Complex>& reference, const int star_size)
+{
+    ModuleSymmetry::Symmetry_rotation_k::UnitaryDensityResidual result;
+    double squares = 0.0;
+    double reference_squares = 0.0;
+    for (size_t i = 0; i < first.size(); ++i)
+    {
+        const double magnitude = std::abs(first[i] - second[i]) / star_size;
+        result.max_abs = std::max(result.max_abs, magnitude);
+        squares += magnitude * magnitude;
+        const double reference_magnitude = std::abs(reference[i]) / star_size;
+        reference_squares += reference_magnitude * reference_magnitude;
+    }
+    result.frobenius = std::sqrt(squares);
+    result.reference_frobenius = std::sqrt(reference_squares);
+    if (result.reference_frobenius > 0.0)
+    { result.relative_frobenius = result.frobenius / result.reference_frobenius; }
+    return result;
+}
+
+void expect_covariance_norms(const ModuleSymmetry::Symmetry_rotation_k::UnitaryDensityResidual& actual,
+    const ModuleSymmetry::Symmetry_rotation_k::UnitaryDensityResidual& expected)
+{
+    EXPECT_NEAR(actual.max_abs, expected.max_abs, 1e-12);
+    EXPECT_NEAR(actual.frobenius, expected.frobenius, 1e-12);
+    EXPECT_NEAR(actual.reference_frobenius, expected.reference_frobenius, 1e-12);
+    EXPECT_NEAR(actual.relative_frobenius, expected.relative_frobenius, 1e-12);
+}
+
+void check_covariance_norm_kernel(const int nspin)
+{
+    const int n = 2;
+    const int star_size = 3;
+    Parallel_2D pv;
+    pv.init(n, n, 1, MPI_COMM_WORLD);
+    const std::vector<Complex> identity = {1.0, 0.0, 0.0, 1.0};
+    const std::vector<Complex> little = {1.0, 0.0, 0.0, -1.0};
+    const std::vector<Complex> member = {0.0, Complex(0.0, 1.0), std::polar(1.0, 0.4), 0.0};
+    // Explicit synthetic M_alt=M_h*M_g, so T_alt=T_g composed with T_h.
+    // This algebraic fixture does not certify a physical same-member coset.
+    std::vector<Complex> alternate = member;
+    alternate[1] = -alternate[1];
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing({{{0, covariance_local_block(identity, pv)},
+        {1, covariance_local_block(little, pv)}, {2, covariance_local_block(member, pv)},
+        {3, covariance_local_block(alternate, pv)}}}, {{0, 1}}, 4, nspin);
+    const auto before_cache = sewing.get_Ms();
+    const auto before_little = sewing.get_little_groups();
+    const auto generation = sewing.get_sewing_generation();
+    const std::vector<Complex> covariant = {2.0, 0.0, 0.0, 1.0};
+    const std::vector<Complex> noncovariant = {2.0, Complex(0.3, 0.2), Complex(0.3, -0.2), 1.0};
+    const auto local_covariant = covariance_local_block(covariant, pv);
+    const auto local_noncovariant = covariance_local_block(noncovariant, pv);
+    const auto before_input = local_noncovariant;
+    const auto zero = sewing.measure_unitary_stabilizer_residual(local_covariant, 0, 1, star_size, pv);
+    EXPECT_NEAR(zero.frobenius, 0.0, 1e-12);
+    const auto rotated = rotate_stored_reference(noncovariant, little, n);
+    const auto expected = covariance_dense_norms(rotated, noncovariant, noncovariant, star_size);
+    const auto measured = sewing.measure_unitary_stabilizer_residual(local_noncovariant, 0, 1, star_size, pv);
+    expect_covariance_norms(measured, expected);
+    EXPECT_GT(measured.max_abs, 0.0);
+    const auto covariant_alternate = sewing.measure_unitary_operation_difference(local_covariant, 0, 2, 3, star_size, pv);
+    EXPECT_NEAR(covariant_alternate.frobenius, 0.0, 1e-12);
+    const auto first = rotate_stored_reference(noncovariant, member, n);
+    const auto second = rotate_stored_reference(noncovariant, alternate, n);
+    const auto alternate_expected = covariance_dense_norms(first, second, noncovariant, star_size);
+    const auto alternate_result = sewing.measure_unitary_operation_difference(local_noncovariant, 0, 2, 3, star_size, pv);
+    expect_covariance_norms(alternate_result, alternate_expected);
+    EXPECT_GT(alternate_result.frobenius, 0.0);
+    const auto unscaled = sewing.measure_unitary_stabilizer_residual(local_noncovariant, 0, 1, 1, pv);
+    EXPECT_NEAR(unscaled.frobenius, star_size * measured.frobenius, 1e-12);
+    EXPECT_NEAR(unscaled.reference_frobenius, star_size * measured.reference_frobenius, 1e-12);
+    EXPECT_NEAR(unscaled.relative_frobenius, measured.relative_frobenius, 1e-12);
+    if (nspin == 2)
+    {
+        auto down = local_noncovariant;
+        for (auto& value : down) { value *= 2.0; }
+        const auto down_result = sewing.measure_unitary_stabilizer_residual(down, 0, 1, star_size, pv);
+        EXPECT_NEAR(down_result.frobenius, 2.0 * measured.frobenius, 1e-12);
+        EXPECT_NEAR(down_result.relative_frobenius, measured.relative_frobenius, 1e-12);
+        EXPECT_EQ(local_noncovariant, before_input);
+    }
+    std::vector<Complex> empty_density(local_noncovariant.size(), 0.0);
+    const auto empty_result = sewing.measure_unitary_stabilizer_residual(empty_density, 0, 1, star_size, pv);
+    EXPECT_DOUBLE_EQ(empty_result.max_abs, 0.0);
+    EXPECT_DOUBLE_EQ(empty_result.frobenius, 0.0);
+    EXPECT_DOUBLE_EQ(empty_result.reference_frobenius, 0.0);
+    EXPECT_DOUBLE_EQ(empty_result.relative_frobenius, 0.0);
+    EXPECT_EQ(local_noncovariant, before_input);
+    EXPECT_EQ(sewing.get_Ms(), before_cache);
+    EXPECT_EQ(sewing.get_little_groups(), before_little);
+    EXPECT_EQ(sewing.get_sewing_generation(), generation);
+    EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(local_noncovariant, 0, 2, star_size, pv), std::invalid_argument);
+    EXPECT_THROW(sewing.measure_unitary_operation_difference(local_noncovariant, 0, 2, 4, star_size, pv), std::invalid_argument);
+}
+}
+
+TEST(SymmetryDensityCovariance, ComplexPhasesIndependentDenseReference)
+{
+    check_covariance_norm_kernel(1);
+}
+
+TEST(SymmetryDensityCovariance, SeparateSpinChannelsPreserveInputsAndCache)
+{
+    check_covariance_norm_kernel(2);
+}
+
+TEST(SymmetryDensityCovariance, RejectsRankLocalMalformedInputsBeforeGemm)
+{
+    const int n = 2;
+    Parallel_2D pv;
+    pv.init(n, n, 1, MPI_COMM_WORLD);
+    const std::vector<Complex> identity = {1.0, 0.0, 0.0, 1.0};
+    const auto local_identity = covariance_local_block(identity, pv);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing({{{0, local_identity}, {1, local_identity}}}, {{0, 1}}, 2, 1);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(), size, rank);
+    auto malformed = local_identity;
+    if (rank == 0) { malformed.push_back(0.0); }
+    EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(malformed, 0, 0, 1, pv), std::invalid_argument);
+    malformed = local_identity;
+    if (rank == 0 && !malformed.empty()) { malformed[0] = std::numeric_limits<double>::quiet_NaN(); }
+    EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(malformed, 0, 0, 1, pv), std::invalid_argument);
+    if (size > 1)
+    {
+        const int operation = rank == 0 ? 1 : 0;
+        EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(local_identity, 0, operation, 1, pv), std::invalid_argument);
+        if (rank == 0)
+        { sewing.set_density_rotations_for_testing({{{0, local_identity}, {1, local_identity}}}, {{0, 1}}, 2, 1); }
+        EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(local_identity, 0, 0, 1, pv), std::invalid_argument);
+    }
+    auto cache_matrix = local_identity;
+    if (rank == 0 && !cache_matrix.empty()) { cache_matrix[0] = std::numeric_limits<double>::infinity(); }
+    sewing.set_density_rotations_for_testing({{{0, cache_matrix}, {1, local_identity}}}, {{0, 1}}, 2, 1);
+    EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(local_identity, 0, 0, 1, pv), std::invalid_argument);
+    sewing.set_density_rotations_for_testing({{{0, local_identity}}}, {{0}}, 2, 1);
+    EXPECT_THROW(sewing.measure_unitary_operation_difference(local_identity, 0, 0, 1, 1, pv), std::invalid_argument);
+}
+
+TEST(SymmetryDensityCovariance, OneByOneAllowsEmptyLocalBlocks)
+{
+    const int n = 1;
+    Parallel_2D pv;
+    pv.init(n, n, 1, MPI_COMM_WORLD);
+    const std::vector<Complex> phase = {std::polar(1.0, 0.4)};
+    const std::vector<Complex> density = {2.0};
+    const auto local_phase = covariance_local_block(phase, pv);
+    const auto local_density = covariance_local_block(density, pv);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing({{{0, local_phase}}}, {{0}}, 1, 1);
+    const auto result = sewing.measure_unitary_stabilizer_residual(local_density, 0, 0, 2, pv);
+    EXPECT_NEAR(result.frobenius, 0.0, 1e-12);
+    EXPECT_NEAR(result.reference_frobenius, 1.0, 1e-12);
+}
+
+TEST(SymmetryDensityCovariance, ComplexNonorthogonalStabilizerUsesStoredTranspose)
+{
+    const int n = 2;
+    Parallel_2D pv;
+    pv.init(n, n, 1, MPI_COMM_WORLD);
+    // An involution in a complex, nonorthogonal AO basis, not Euclidean unitary.
+    const std::vector<Complex> matrix = {1.0, 0.0, Complex(0.0, 2.0), -1.0};
+    const std::vector<Complex> covariant = {1.0, Complex(0.0, 1.0), Complex(0.0, -1.0), 1.0};
+    const std::vector<Complex> density = {2.0, Complex(0.3, 0.2), Complex(0.3, -0.2), 1.0};
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing({{{0, covariance_local_block(matrix, pv)}}}, {{0}}, 1, 1);
+    const auto local_covariant = covariance_local_block(covariant, pv);
+    const auto zero = sewing.measure_unitary_stabilizer_residual(local_covariant, 0, 0, 3, pv);
+    EXPECT_NEAR(zero.frobenius, 0.0, 1e-12);
+    const auto transformed = rotate_stored_reference(density, matrix, n);
+    const auto expected = covariance_dense_norms(transformed, density, density, 3);
+    const auto local_density = covariance_local_block(density, pv);
+    const auto measured = sewing.measure_unitary_stabilizer_residual(local_density, 0, 0, 3, pv);
+    expect_covariance_norms(measured, expected);
+    EXPECT_GT(measured.frobenius, 0.0);
+}
+
+TEST(SymmetryDensityCovariance, NormReductionStaysInsideLayoutCommunicator)
+{
+    int world_size = 0;
+    int world_rank = 0;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, world_size, world_rank);
+    if (world_size < 2 || world_size % 2 != 0) { return; }
+    MPICommGroup group(MPI_COMM_WORLD);
+    const int groups = 2;
+    const bool even = true;
+    group.divide_group_comm(groups, even);
+    const int n = 2;
+    Parallel_2D pv;
+    pv.init(n, n, 1, group.group_comm);
+    const std::vector<Complex> matrix = {1.0, 0.0, 0.0, -1.0};
+    std::vector<Complex> density = {2.0, Complex(0.3, 0.2), Complex(0.3, -0.2), 1.0};
+    for (auto& value : density) { value *= group.my_group + 1; }
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing({{{0, covariance_local_block(matrix, pv)}}}, {{0}}, 1, 1);
+    const auto transformed = rotate_stored_reference(density, matrix, n);
+    const auto expected = covariance_dense_norms(transformed, density, density, 1);
+    const auto local_density = covariance_local_block(density, pv);
+    const auto measured = sewing.measure_unitary_stabilizer_residual(local_density, 0, 0, 1, pv);
+    expect_covariance_norms(measured, expected);
+}
+
+TEST(SymmetryDensityCovariance, RejectsNormOverflowCollectively)
+{
+    const int n = 2;
+    Parallel_2D pv;
+    pv.init(n, n, 1, MPI_COMM_WORLD);
+    const std::vector<Complex> identity = {1.0, 0.0, 0.0, 1.0};
+    const auto local_identity = covariance_local_block(identity, pv);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing({{{0, local_identity}}}, {{0}}, 1, 1);
+    const double huge = std::numeric_limits<double>::max();
+    const std::vector<Complex> density = {huge, 0.0, 0.0, huge};
+    const auto local_density = covariance_local_block(density, pv);
+    EXPECT_THROW(sewing.measure_unitary_stabilizer_residual(local_density, 0, 0, 1, pv), std::invalid_argument);
+}
 
 int main(int argc, char** argv)
 {

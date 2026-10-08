@@ -77,6 +77,27 @@ namespace ModuleSymmetry
         void invalidate_unitary_sewing_cache();
         std::size_t get_sewing_generation() const { return this->sewing_generation_; }
 
+        // Coefficient-space diagnostics in the existing stored Q convention.
+        // These norms depend on the AO basis and are not physical density norms.
+        struct UnitaryDensityResidual
+        {
+            double max_abs = 0.0;
+            double frobenius = 0.0;
+            double reference_frobenius = 0.0;
+            double relative_frobenius = 0.0;
+        };
+        // Q carries representative occupation weights. Both residual and
+        // reference are divided by explicit star_size to measure one member.
+        // Requires operation to belong to this representative's little group.
+        UnitaryDensityResidual measure_unitary_stabilizer_residual(
+            const std::vector<std::complex<double>>& density, int representative,
+            int operation, int star_size, const Parallel_2D& pv) const;
+        // Compares two cached operations only. Without a star mapping this
+        // method cannot certify that they represent the same member/coset.
+        UnitaryDensityResidual measure_unitary_operation_difference(
+            const std::vector<std::complex<double>>& density, int representative,
+            int operation_a, int operation_b, int star_size, const Parallel_2D& pv) const;
+
         /// Use calculated M matrix to recover D(k) from D(k_ibz): D(k) = M(R, k)^\dagger D(k_ibz) M(R, k)
         /// the link "ik_ibz-isym-ik" can be found in kstars: k_bz = gmat[isym](k)
         std::vector<std::vector<std::complex<double>>>restore_dm(const K_Vectors& kv,
@@ -159,6 +180,13 @@ namespace ModuleSymmetry
         static std::vector<TC> get_bvk_cells(const TC& period);
 
     private:
+        void validate_unitary_density_measurement(const std::vector<std::complex<double>>& density,
+            int representative, int operation_a, int operation_b, int star_size,
+            bool stabilizer, const Parallel_2D& pv) const;
+        UnitaryDensityResidual unitary_density_residual_norms(
+            const std::vector<std::complex<double>>& first,
+            const std::vector<std::complex<double>>& second,
+            const std::vector<std::complex<double>>& reference, const Parallel_2D& pv) const;
         std::vector<std::complex<double>> rotate_unitary_stored_dm(
             const std::vector<std::complex<double>>& density, const int representative,
             const int operation, const int star_size, const Parallel_2D& pv) const;

@@ -434,6 +434,208 @@ namespace ModuleSymmetry
         }
     }
 
+    namespace
+    {
+    void reject_density_measurement(int invalid, const Parallel_2D& pv)
+    {
+#ifdef __MPI
+        int collective = 0;
+        Parallel_Reduce::reduce_comm(&invalid, &collective, 1, MPI_MAX, pv.comm());
+        invalid = collective;
+#endif
+        if (invalid) { throw std::invalid_argument("Invalid or rank-inconsistent unitary density measurement"); }
+    }
+    double density_measurement_reduce(const double local, const bool maximum, const Parallel_2D& pv)
+    {
+        double result = local;
+#ifdef __MPI
+        const MPI_Op operation = maximum ? MPI_MAX : MPI_SUM;
+        Parallel_Reduce::reduce_comm(&local, &result, 1, operation, pv.comm());
+#endif
+        return result;
+    }
+    }
+
+    void Symmetry_rotation_k::validate_unitary_density_measurement(
+        const std::vector<std::complex<double>>& density, const int representative,
+        const int operation_a, const int operation_b, const int star_size,
+        const bool stabilizer, const Parallel_2D& pv) const
+    {
+        const int n = pv.get_global_row_size();
+        const int rows = pv.get_row_size();
+        const int columns = pv.get_col_size();
+        int invalid = n <= 0 || n != pv.get_global_col_size() || rows < 0 || columns < 0
+            || pv.get_local_size() != static_cast<int64_t>(rows) * columns
+            || density.size() != static_cast<size_t>(pv.get_local_size())
+            || pv.get_block_size() <= 0 || pv.get_dim0() <= 0 || pv.get_dim1() <= 0
+            || pv.get_coord_row() < 0 || pv.get_coord_row() >= pv.get_dim0()
+            || pv.get_coord_col() < 0 || pv.get_coord_col() >= pv.get_dim1()
+            || (this->nspin_ != 1 && this->nspin_ != 2) || this->nsym_ <= 0
+            || star_size <= 0 || representative < 0 || representative >= static_cast<int>(this->Ms_.size())
+            || this->little_groups_.size() != this->Ms_.size()
+            || operation_a < 0 || operation_a >= this->nsym_ || operation_b < 0 || operation_b >= this->nsym_;
+#ifdef __MPI
+        // A valid participating communicator is an entry requirement; there is
+        // no collective recovery possible using an invalid communicator itself.
+        if (pv.comm() == MPI_COMM_NULL) { throw std::invalid_argument("Density measurement needs a valid layout communicator"); }
+        int communicator_size = 0;
+        int communicator_rank = 0;
+        Parallel_Reduce::communicator_info(pv.comm(), communicator_size, communicator_rank);
+        invalid |= communicator_size != pv.get_dim0() * pv.get_dim1()
+            || pv.blacs_ctxt < 0 || pv.desc[0] != 1 || pv.desc[1] != pv.blacs_ctxt
+            || pv.desc[2] != n || pv.desc[3] != n
+            || pv.desc[4] != pv.get_block_size() || pv.desc[5] != pv.get_block_size()
+            || pv.desc[6] != 0 || pv.desc[7] != 0 || pv.desc[8] != std::max(1, rows);
+#endif
+        std::vector<int> routing;
+        if (!invalid)
+        {
+            const auto& matrices = this->Ms_[representative];
+            const auto& little = this->little_groups_[representative];
+            invalid |= little.empty() || matrices.find(operation_a) == matrices.end()
+                || matrices.find(operation_b) == matrices.end();
+            if (stabilizer) { invalid |= std::find(little.begin(), little.end(), operation_a) == little.end(); }
+            for (const int operation : little)
+            { invalid |= operation < 0 || operation >= this->nsym_ || matrices.find(operation) == matrices.end(); }
+            routing = little;
+            for (const auto& matrix : matrices)
+            {
+                routing.push_back(matrix.first);
+                invalid |= matrix.first < 0 || matrix.first >= this->nsym_ || matrix.second.size() != density.size();
+                for (const auto& value : matrix.second)
+                { invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag()); }
+            }
+            for (const auto& value : density)
+            { invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag()); }
+            // Production operation-cache keys retain the exact creation layout.
+            // The existing synthetic injection seam has no geometry key.
+            if (!this->unitary_sewing_key_.integers.empty())
+            {
+                const auto& key = this->unitary_sewing_key_;
+                const size_t tail = key.shared_integer_count;
+                invalid |= tail < 17 || key.integers.size() < tail + 5;
+                if (!invalid)
+                {
+                    invalid |= key.integers[0] != this->nspin_ || key.integers[4] != this->abfs_Lmax_
+                        || key.integers[8] != n || key.integers[9] != n
+                        || key.integers[10] != pv.get_block_size() || key.integers[11] != pv.get_dim0()
+                        || key.integers[12] != pv.get_dim1() || key.integers[tail] != rows
+                        || key.integers[tail + 1] != columns || key.integers[tail + 2] != pv.get_coord_row()
+                        || key.integers[tail + 3] != pv.get_coord_col()
+                        || key.integers[tail + 4] != this->rotmat_Slm_version_;
+#ifdef __MPI
+                    invalid |= key.integers.size() != tail + 14;
+                    if (!invalid)
+                    { for (int i = 0; i < 9; ++i) { invalid |= key.integers[tail + 5 + i] != pv.desc[i]; } }
+#endif
+                }
+            }
+        }
+        reject_density_measurement(invalid, pv);
+#ifdef __MPI
+        const int metadata[] = {representative, operation_a, operation_b, star_size, stabilizer,
+            this->nspin_, this->nsym_, static_cast<int>(this->Ms_.size()), n, pv.get_block_size(),
+            pv.get_dim0(), pv.get_dim1(), pv.desc[0], pv.desc[4], pv.desc[5],
+            pv.desc[6], pv.desc[7], static_cast<int>(routing.size()),
+            static_cast<int>(this->little_groups_[representative].size())};
+        const int metadata_count = sizeof(metadata) / sizeof(metadata[0]);
+        std::vector<int> minimum(metadata_count);
+        std::vector<int> maximum(metadata_count);
+        Parallel_Reduce::reduce_comm(metadata, minimum.data(), metadata_count, MPI_MIN, pv.comm());
+        Parallel_Reduce::reduce_comm(metadata, maximum.data(), metadata_count, MPI_MAX, pv.comm());
+        invalid = minimum != maximum;
+        reject_density_measurement(invalid, pv);
+        const unsigned long long generation = this->sewing_generation_;
+        unsigned long long generation_min = 0;
+        unsigned long long generation_max = 0;
+        Parallel_Reduce::reduce_comm(&generation, &generation_min, 1, MPI_MIN, pv.comm());
+        Parallel_Reduce::reduce_comm(&generation, &generation_max, 1, MPI_MAX, pv.comm());
+        const int routing_count = routing.size();
+        minimum.resize(routing_count);
+        maximum.resize(routing_count);
+        Parallel_Reduce::reduce_comm(routing.data(), minimum.data(), routing_count, MPI_MIN, pv.comm());
+        Parallel_Reduce::reduce_comm(routing.data(), maximum.data(), routing_count, MPI_MAX, pv.comm());
+        invalid = minimum != maximum || generation_min != generation_max;
+        reject_density_measurement(invalid, pv);
+#endif
+    }
+
+    Symmetry_rotation_k::UnitaryDensityResidual Symmetry_rotation_k::unitary_density_residual_norms(
+        const std::vector<std::complex<double>>& first, const std::vector<std::complex<double>>& second,
+        const std::vector<std::complex<double>>& reference, const Parallel_2D& pv) const
+    {
+        double local_max = 0.0;
+        double reference_max = 0.0;
+        int invalid = 0;
+        for (size_t i = 0; i < reference.size(); ++i)
+        {
+            const std::complex<double> difference = first[i] - second[i];
+            const double magnitude = std::hypot(difference.real(), difference.imag());
+            const double reference_magnitude = std::hypot(reference[i].real(), reference[i].imag());
+            invalid |= !std::isfinite(magnitude) || !std::isfinite(reference_magnitude);
+            local_max = std::max(local_max, magnitude);
+            reference_max = std::max(reference_max, reference_magnitude);
+        }
+        reject_density_measurement(invalid, pv);
+        const double maximum = density_measurement_reduce(local_max, true, pv);
+        const double reference_scale = density_measurement_reduce(reference_max, true, pv);
+        double squares = 0.0;
+        double reference_squares = 0.0;
+        for (size_t i = 0; i < reference.size(); ++i)
+        {
+            if (maximum > 0.0)
+            {
+                const auto difference = (first[i] - second[i]) / maximum;
+                squares += std::norm(difference);
+            }
+            if (reference_scale > 0.0)
+            { reference_squares += std::norm(reference[i] / reference_scale); }
+        }
+        invalid = !std::isfinite(squares) || !std::isfinite(reference_squares);
+        reject_density_measurement(invalid, pv);
+        squares = density_measurement_reduce(squares, false, pv);
+        reference_squares = density_measurement_reduce(reference_squares, false, pv);
+        UnitaryDensityResidual result;
+        result.max_abs = maximum;
+        result.frobenius = maximum * std::sqrt(squares);
+        result.reference_frobenius = reference_scale * std::sqrt(reference_squares);
+        invalid = !std::isfinite(result.frobenius) || !std::isfinite(result.reference_frobenius)
+            || (result.reference_frobenius == 0.0 && result.frobenius != 0.0);
+        reject_density_measurement(invalid, pv);
+        if (result.reference_frobenius > 0.0)
+        { result.relative_frobenius = result.frobenius / result.reference_frobenius; }
+        invalid = !std::isfinite(result.relative_frobenius);
+        reject_density_measurement(invalid, pv);
+        return result;
+    }
+
+    Symmetry_rotation_k::UnitaryDensityResidual Symmetry_rotation_k::measure_unitary_stabilizer_residual(
+        const std::vector<std::complex<double>>& density, const int representative,
+        const int operation, const int star_size, const Parallel_2D& pv) const
+    {
+        this->validate_unitary_density_measurement(density, representative, operation, operation, star_size, true, pv);
+        const auto transformed = this->rotate_unitary_stored_dm(density, representative, operation, star_size, pv);
+        std::vector<std::complex<double>> reference = density;
+        for (auto& value : reference) { value /= star_size; }
+        return this->unitary_density_residual_norms(transformed, reference, reference, pv);
+    }
+
+    Symmetry_rotation_k::UnitaryDensityResidual Symmetry_rotation_k::measure_unitary_operation_difference(
+        const std::vector<std::complex<double>>& density, const int representative,
+        const int operation_a, const int operation_b, const int star_size, const Parallel_2D& pv) const
+    {
+        this->validate_unitary_density_measurement(density, representative, operation_a, operation_b, star_size, false, pv);
+        const auto first = this->rotate_unitary_stored_dm(density, representative, operation_a, star_size, pv);
+        int invalid = 0;
+        for (const auto& value : first)
+        { invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag()); }
+        reject_density_measurement(invalid, pv);
+        const auto second = this->rotate_unitary_stored_dm(density, representative, operation_b, star_size, pv);
+        std::vector<std::complex<double>> reference = density;
+        for (auto& value : reference) { value /= star_size; }
+        return this->unitary_density_residual_norms(first, second, reference, pv);
+    }
+
     std::vector<std::complex<double>> Symmetry_rotation_k::rotate_unitary_stored_dm(
         const std::vector<std::complex<double>>& density, const int representative,
         const int operation, const int star_size, const Parallel_2D& pv) const
