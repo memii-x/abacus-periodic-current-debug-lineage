@@ -413,6 +413,123 @@ TEST(ReadInpTDDFT, EndpointPotentialDiagnosticsEnforcesRestrictedRtScope)
     EXPECT_TRUE(found);
 }
 
+TEST(ReadInpTDDFT, UnitaryCovarianceDiagnosticsDefaultsMetadataAndCadence)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    EXPECT_FALSE(parameters.inp.td_unitary_covariance_diagnostics);
+    EXPECT_EQ(parameters.inp.td_unitary_covariance_every, 80);
+    bool found_diagnostics = false;
+    bool found_every = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        auto item = entry.second;
+        if (entry.first == "td_unitary_covariance_diagnostics")
+        {
+            found_diagnostics = true;
+            EXPECT_EQ(item.type, "Boolean");
+            EXPECT_EQ(item.default_value, "False");
+            EXPECT_EQ(item.get_availability(), "basis_type==lcao and esolver_type==tddft");
+            EXPECT_NE(item.description.find("td_unitary_covariance.tsv"), std::string::npos);
+            EXPECT_NE(item.description.find("basis-dependent"), std::string::npos);
+            item.check_value(item, parameters);
+            item.str_values = {"true"};
+            item.read_value(item, parameters);
+            EXPECT_TRUE(parameters.inp.td_unitary_covariance_diagnostics);
+            item.str_values = {"0"};
+            item.read_value(item, parameters);
+            EXPECT_FALSE(parameters.inp.td_unitary_covariance_diagnostics);
+        }
+        else if (entry.first == "td_unitary_covariance_every")
+        {
+            found_every = true;
+            EXPECT_EQ(item.type, "Integer");
+            EXPECT_EQ(item.default_value, "80");
+            item.check_value(item, parameters);
+            item.str_values = {"1"};
+            item.read_value(item, parameters);
+            EXPECT_EQ(parameters.inp.td_unitary_covariance_every, 1);
+            item.check_value(item, parameters);
+            for (const std::string value : {"0", "-1"})
+            {
+                item.str_values = {value};
+                item.read_value(item, parameters);
+                EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            }
+            EXPECT_FALSE(parameters.inp.td_unitary_covariance_diagnostics);
+        }
+    }
+    EXPECT_TRUE(found_diagnostics);
+    EXPECT_TRUE(found_every);
+}
+
+TEST(ReadInpTDDFT, UnitaryCovarianceDiagnosticsRequiresRestrictedSubgroupScope)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    input.td_unitary_covariance_diagnostics = true;
+    input.td_kpoint_symmetry = true;
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.td_stype = 2;
+    input.device = "cpu";
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_unitary_covariance_diagnostics") { continue; }
+        found = true;
+        const auto& item = entry.second;
+        for (const int spin : {1, 2})
+        {
+            input.nspin = spin;
+            item.check_value(item, parameters);
+        }
+        input.td_kpoint_symmetry = false;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.td_kpoint_symmetry = true;
+        input.device = "gpu";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.device = "cpu";
+        input.nspin = 4;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.nspin = 1;
+        input.basis_type = "pw";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.basis_type = "lcao";
+        input.esolver_type = "ksdft";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.esolver_type = "tddft";
+        input.calculation = "scf";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.calculation = "md";
+        input.td_stype = 1;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.td_stype = 2;
+        input.kpar = 2;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.kpar = 1;
+        input.bndpar = 2;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.bndpar = 1;
+        input.mdp.md_restart = true;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.mdp.md_restart = false;
+        input.restart_load = true;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.restart_load = false;
+        input.init_wfc = "file";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.init_wfc = "atomic";
+        input.init_chg = "file";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.td_unitary_covariance_diagnostics = false;
+        item.check_value(item, parameters);
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, SHGOccupiedOrthonormalizationRejectsSkippedSteps)
 {
     ModuleIO::ReadInput reader(0);

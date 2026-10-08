@@ -35,6 +35,7 @@
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/endpoint_potential_diagnostics.h"
+#include "source_lcao/module_rt/unitary_covariance_diagnostics.h"
 #include "source_hamilt/module_gint/gint.h"
 #include "source_hamilt/module_gint/gint_interface.h"
 #include "source_hamilt/module_xc/xc_functional.h"
@@ -125,6 +126,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->occupied_orth_diagnostics_.clear();
     this->endpoint_potential_diagnostics_.close();
     this->endpoint_potential_diagnostics_.clear();
+    this->unitary_covariance_diagnostics_.close();
+    this->unitary_covariance_diagnostics_.clear();
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -208,7 +211,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     }
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 
-    if (inp.td_endpoint_potential_diagnostics)
+    if (inp.td_endpoint_potential_diagnostics || inp.td_unitary_covariance_diagnostics)
     {
         bool ultrasoft = false;
         bool fixed_ions = true;
@@ -227,8 +230,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         const bool supported = rejection == nullptr;
         ModuleRT::require_endpoint_potential_condition(supported,
             "Unsupported endpoint potential diagnostics configuration (explicit CPU fp64 fixed-ion PBE sHG only)");
-        const std::string path = output_dir + "td_endpoint_potential_diagnostics.tsv";
-        ModuleRT::prepare_endpoint_potential_output(this->endpoint_potential_diagnostics_, path, is_world_root);
+        if (inp.td_endpoint_potential_diagnostics)
+        {
+            const std::string path = output_dir + "td_endpoint_potential_diagnostics.tsv";
+            ModuleRT::prepare_endpoint_potential_output(this->endpoint_potential_diagnostics_, path, is_world_root);
+        }
+        if (inp.td_unitary_covariance_diagnostics)
+        {
+            ModuleRT::require_endpoint_potential_condition(inp.td_kpoint_symmetry
+                && inp.td_unitary_covariance_every > 0, "Covariance diagnostics require unitary subgroup and positive stride");
+            const std::string path = output_dir + "td_unitary_covariance.tsv";
+            ModuleRT::prepare_unitary_covariance_output(this->unitary_covariance_diagnostics_, path,
+                is_world_root, this->pv);
+        }
     }
 
     if (inp.td_orthonormalize_diagnostics && !inp.td_orthonormalize)
@@ -874,6 +888,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     current_density_frame_.source_A_ha = this->inp_->td_stype == 2
         ? this->td_field_manager_->A_state_ha() : this->td_field_manager_->A_prop_ha();
     current_density_frame_.electronic_step = istep;
+    if (this->inp_->td_unitary_covariance_diagnostics)
+    {
+        this->diagnose_unitary_covariance(ucell, istep, iter, ModuleRT::UnitaryStateLayer::Trial);
+    }
 
     // Symmetrize the charge density only for ground state
     if (istep <= 1 && !this->inp_->td_kpoint_symmetry)
@@ -1541,6 +1559,61 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     this->rt_full_psi_ = std::move(full_psi);
     this->rt_accepted_state_ = std::move(snapshot);
     this->rt_endpoint_hamilt_ = std::move(endpoint);
+    if (this->inp_->td_unitary_covariance_diagnostics)
+    {
+        this->diagnose_unitary_covariance(ucell, electronic_step, iteration, ModuleRT::UnitaryStateLayer::Accepted);
+    }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::diagnose_unitary_covariance(const UnitCell& ucell,
+    const int step, const int iteration, const ModuleRT::UnitaryStateLayer layer)
+{
+    const bool sampled = ModuleRT::sample_unitary_covariance(step, iteration, layer,
+        this->inp_->td_unitary_covariance_every);
+    // Even the early-return route is common to the single supported pool.
+    int minimum_sample = sampled;
+    int maximum_sample = sampled;
+    Parallel_Reduce::reduce_min(minimum_sample);
+    Parallel_Reduce::reduce_max(maximum_sample);
+    ModuleRT::require_endpoint_potential_condition(minimum_sample == maximum_sample,
+        "Covariance diagnostic sampling differs across ranks");
+    if (!sampled) { return; }
+    const bool trial = layer == ModuleRT::UnitaryStateLayer::Trial;
+    const ModuleRT::UnitaryStateIdentity* identity = nullptr;
+    unsigned long long owner_version = this->accepted_source_version_;
+    if (trial)
+    {
+        if (this->rt_trial_density_) { identity = &this->rt_trial_density_->identity(); }
+        owner_version = this->trial_source_version_;
+    }
+    else if (this->rt_accepted_state_) { identity = &this->rt_accepted_state_->identity(); }
+    const bool owners_ready = identity != nullptr && this->rt_sewing_ != nullptr
+        && this->td_field_manager_ != nullptr;
+    ModuleRT::require_endpoint_potential_condition(owners_ready, "Missing committed covariance density owner");
+    const int clock_step = this->td_field_manager_->current_step();
+    const double dt_ha = this->td_field_manager_->dt_ha();
+    const auto a_state = this->td_field_manager_->A_state_ha();
+    const auto owner_delta = identity->a_ha - a_state;
+    const auto source_delta = this->current_density_frame_.source_A_ha - a_state;
+    const bool valid = identity->layer == layer && identity->electronic_step == step
+        && identity->scf_iteration == iteration && identity->source_version == owner_version
+        && identity->sewing_generation == this->rt_sewing_->get_sewing_generation()
+        && clock_step == step && step == this->totstep && current_density_frame_.electronic_step == step
+        && std::isfinite(dt_ha) && dt_ha > 0.0
+        && owner_delta.x == 0.0 && owner_delta.y == 0.0 && owner_delta.z == 0.0
+        && source_delta.x == 0.0 && source_delta.y == 0.0 && source_delta.z == 0.0;
+    ModuleRT::require_endpoint_potential_condition(valid, "Covariance density source/clock identity mismatch");
+    // Both restoration paths validated geometry and refreshed the sewing cache
+    // before committing this owner. Diagnostics never regenerate that cache.
+    ModuleRT::UnitaryCovarianceFrame frame;
+    frame.source = *identity;
+    frame.time_fs = clock_step * dt_ha * ModuleBase::AU_to_FS;
+    const auto records = ModuleRT::collect_unitary_covariance(frame, this->dmat.dm->get_dmk_vec(),
+        this->inp_->nspin, this->rt_unitary_map_, ucell.symm, *this->rt_sewing_, this->pv);
+    std::ostream* output = nullptr;
+    if (this->unitary_covariance_diagnostics_.is_open()) { output = &this->unitary_covariance_diagnostics_; }
+    ModuleRT::write_unitary_covariance(output, frame, records, this->pv);
 }
 
 template <typename TR, typename Device>

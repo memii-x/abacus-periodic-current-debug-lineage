@@ -4,6 +4,14 @@ abacus_disable_feature_definitions(__ROCM)
 
 if(ENABLE_LCAO)
 AddTest(
+  TARGET MODULE_LCAO_unitary_covariance_diagnostics_test
+  LIBS base device symmetry parameter psi ${math_libs}
+  SOURCES ../module_rt/test/test_unitary_covariance_diagnostics.cpp
+    ../module_rt/unitary_covariance_diagnostics.cpp
+    ${ABACUS_SOURCE_DIR}/source_cell/parallel_kpoints.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_endpoint_potential_diagnostics_test
   LIBS parameter base device
   SOURCES ../module_rt/test/test_endpoint_potential_diagnostics.cpp

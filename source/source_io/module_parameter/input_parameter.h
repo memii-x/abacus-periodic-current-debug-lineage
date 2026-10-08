@@ -334,6 +334,8 @@ struct Input_para
     int td_orthonormalize_every = 1; ///< accepted electronic steps per orthonormalization
     bool td_orthonormalize_diagnostics = false; ///< log raw occupied Gram defects
     bool td_endpoint_potential_diagnostics = false; ///< accepted endpoint local-potential scratch diagnostic
+    bool td_unitary_covariance_diagnostics = false; ///< diagnostic-only cached unitary covariance probes
+    int td_unitary_covariance_every = 80; ///< electronic-step cadence for unitary covariance probes
     int td_stype = 0;                ///< type of space domain  0 : length gauge  1: velocity gauge
     std::vector<int> td_ttype = {0}; ///< type of time domain
     ///<  0  Gauss type function.

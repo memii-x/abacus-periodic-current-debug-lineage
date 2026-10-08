@@ -429,6 +429,53 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_unitary_covariance_diagnostics");
+        item.annotation = "Diagnose cached unitary covariance without correcting propagated states";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = R"(Default False. True writes diagnostic-only probes to OUT.<suffix>/td_unitary_covariance.tsv at electronic steps 0 and 1 and positive multiples of td_unitary_covariance_every, on the first self-consistency trial and accepted state only. Probe at most two representatives using cached legal subgroup operations; report no eligible operation or a cache miss explicitly. The coefficient norm is basis-dependent and uses each member's Q weights; spin channels and charge/magnetization diagnostics are separate. Requires td_kpoint_symmetry=True, fixed ions (all STRU movement flags zero), CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1 and no restart or file-initialized wavefunction. Runtime requires explicit dft_functional=PBE, actual PBE, norm-conserving pseudopotentials, CPU fp64 Gint, init_chg=atomic and init_vecpot_file=False; NPT, MSST, socket-driven MD and unsupported additional corrections are rejected. Does not repair covariance, modify density/propagation/history, certify scientific acceptance or establish a root cause.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_unitary_covariance_diagnostics);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.inp;
+            if (!inp.td_unitary_covariance_diagnostics)
+            {
+                return;
+            }
+            if (!inp.td_kpoint_symmetry || inp.basis_type != "lcao" || inp.esolver_type != "tddft"
+                || inp.calculation != "md" || inp.td_stype != 2 || inp.device != "cpu"
+                || (inp.nspin != 1 && inp.nspin != 2) || inp.kpar != 1 || inp.bndpar != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_unitary_covariance_diagnostics requires td_kpoint_symmetry, CPU LCAO RT-MD sHG, nspin=1/2 and kpar=bndpar=1.");
+            }
+            if (inp.mdp.md_restart || inp.restart_load || inp.init_wfc == "file" || inp.init_chg == "file")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_unitary_covariance_diagnostics does not support restart or file-initialized wavefunction/density.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_unitary_covariance_every");
+        item.annotation = "Electronic-step cadence for cached unitary covariance diagnostics";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Integer";
+        item.description = R"(Positive electronic-step cadence for td_unitary_covariance_diagnostics. Default 80. Steps 0 and 1 are sampled in addition to positive multiples of this value; self-consistency iterations do not advance the electronic-step count. Sampling covers only the first trial and accepted state, with at most two representatives. This parameter does not enable diagnostics by itself.)";
+        item.default_value = "80";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_int(input.td_unitary_covariance_every);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.inp.td_unitary_covariance_every <= 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_unitary_covariance_every must be positive.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_orthonormalize");
         item.annotation = "Lowdin orthonormalization of the fixed occupied block";
         item.category = "Real-Time TDDFT (LCAO)";

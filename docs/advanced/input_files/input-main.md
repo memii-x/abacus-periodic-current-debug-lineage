@@ -502,6 +502,8 @@
     - [td\_propagator](#td_propagator)
     - [td\_kpoint\_symmetry](#td_kpoint_symmetry)
     - [td\_endpoint\_potential\_diagnostics](#td_endpoint_potential_diagnostics)
+    - [td\_unitary\_covariance\_diagnostics](#td_unitary_covariance_diagnostics)
+    - [td\_unitary\_covariance\_every](#td_unitary_covariance_every)
     - [td\_orthonormalize](#td_orthonormalize)
     - [td\_orthonormalize\_every](#td_orthonormalize_every)
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
@@ -4701,6 +4703,20 @@
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
 - **Description**: Default False. True writes OUT.&lt;suffix&gt;/td_endpoint_potential_diagnostics.tsv once per accepted real-time electronic endpoint and spin channel, excluding the initial ground-state SCF and unaccepted trials. Integrate the accepted endpoint vnew correction into an independent zeroed scratch local scalar real-space matrix, and record world-maximum absolute potential and matrix corrections in Ry. Requires fixed ions (all STRU movement flags zero), CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1 and no restart or file-initialized wavefunction. Runtime requires explicit dft_functional=PBE (default is unsupported), actual PBE, CPU fp64 Gint, atomic density initialization (init_chg=atomic) and no sampled vector-potential file (init_vecpot_file=False); NPT, MSST, socket-driven MD, meta-GGA, EXX and unsupported additional corrections are rejected. Endpoint vector potential is metadata only; no phase folding is applied. Does not refresh the live Hamiltonian, modify propagation/history, reconstruct a fresh total Hamiltonian, provide a force-error bound or establish a root cause.
 - **Default**: False
+
+### td_unitary_covariance_diagnostics
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Default False. True writes diagnostic-only probes to OUT.&lt;suffix&gt;/td_unitary_covariance.tsv at electronic steps 0 and 1 and positive multiples of td_unitary_covariance_every, on the first self-consistency trial and accepted state only. Probe at most two representatives using cached legal subgroup operations; report no eligible operation or a cache miss explicitly. The coefficient norm is basis-dependent and uses each member's Q weights; spin channels and charge/magnetization diagnostics are separate. Requires td_kpoint_symmetry=True, fixed ions (all STRU movement flags zero), CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1 and no restart or file-initialized wavefunction. Runtime requires explicit dft_functional=PBE, actual PBE, norm-conserving pseudopotentials, CPU fp64 Gint, init_chg=atomic and init_vecpot_file=False; NPT, MSST, socket-driven MD and unsupported additional corrections are rejected. Does not repair covariance, modify density/propagation/history, certify scientific acceptance or establish a root cause.
+- **Default**: False
+
+### td_unitary_covariance_every
+
+- **Type**: Integer
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Positive electronic-step cadence for td_unitary_covariance_diagnostics. Default 80. Steps 0 and 1 are sampled in addition to positive multiples of this value; self-consistency iterations do not advance the electronic-step count. Sampling covers only the first trial and accepted state, with at most two representatives. This parameter does not enable diagnostics by itself.
+- **Default**: 80
 
 ### td_orthonormalize
 

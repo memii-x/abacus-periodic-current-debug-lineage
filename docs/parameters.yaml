@@ -2583,6 +2583,22 @@ parameters:
     default_value: "False"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
+  - name: td_unitary_covariance_diagnostics
+    category: Real-Time TDDFT (LCAO)
+    type: Boolean
+    description: |
+      Default False. True writes diagnostic-only probes to OUT.<suffix>/td_unitary_covariance.tsv at electronic steps 0 and 1 and positive multiples of td_unitary_covariance_every, on the first self-consistency trial and accepted state only. Probe at most two representatives using cached legal subgroup operations; report no eligible operation or a cache miss explicitly. The coefficient norm is basis-dependent and uses each member's Q weights; spin channels and charge/magnetization diagnostics are separate. Requires td_kpoint_symmetry=True, fixed ions (all STRU movement flags zero), CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1 and no restart or file-initialized wavefunction. Runtime requires explicit dft_functional=PBE, actual PBE, norm-conserving pseudopotentials, CPU fp64 Gint, init_chg=atomic and init_vecpot_file=False; NPT, MSST, socket-driven MD and unsupported additional corrections are rejected. Does not repair covariance, modify density/propagation/history, certify scientific acceptance or establish a root cause.
+    default_value: "False"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft
+  - name: td_unitary_covariance_every
+    category: Real-Time TDDFT (LCAO)
+    type: Integer
+    description: |
+      Positive electronic-step cadence for td_unitary_covariance_diagnostics. Default 80. Steps 0 and 1 are sampled in addition to positive multiples of this value; self-consistency iterations do not advance the electronic-step count. Sampling covers only the first trial and accepted state, with at most two representatives. This parameter does not enable diagnostics by itself.
+    default_value: "80"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft
   - name: td_orthonormalize
     category: Real-Time TDDFT (LCAO)
     type: Boolean
