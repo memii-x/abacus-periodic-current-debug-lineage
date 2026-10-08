@@ -1,0 +1,32 @@
+{
+  "run_rows": 297,
+  "run_columns": 14,
+  "old_201_rows_unchanged": true,
+  "run_keys_unique": true,
+  "canonical_ids_unique": true,
+  "inbox_ids_unique": true,
+  "new_items_classified": 124,
+  "unchanged_static_items": 141,
+  "unchanged_static_hash_map_verified": true,
+  "archive_body_exact": true,
+  "markdown_files_checked": 12,
+  "links_checked": 67,
+  "broken_links": [],
+  "frozen_inputs_changed_since_snapshot": [
+    "20260924-213354-multi-occupied-static-cn-test.md"
+  ],
+  "retrieval_checks": [
+    "53980 canonical+pending",
+    "rt_resources canonical+pending",
+    "official-first current successor+history"
+  ],
+  "science_tests_run": false,
+  "science_mutations": false,
+  "concurrent_change": {
+    "input": "20260924-213354-multi-occupied-static-cn-test.md",
+    "review_items": [
+      256
+    ],
+    "disposition": "outside frozen scope; retain queue; unchanged 1-255 classifications reusable"
+  }
+}

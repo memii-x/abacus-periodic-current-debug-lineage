@@ -54,5 +54,6 @@
 | I-050 | provisional-validation-open | Berry occupied-subspace link 的 order-2/order-3 与直接指数参考比较 | MoS₂ `10x10x1`、2 MPI×2 OMP 的首四条 x/y link 已发现相位、行列式幅值和方向门不一致；order-3 不构成统一精度改进。下一步加密直接求积并扩展方向、link、k 网格及同输入 P/J 容差；order-1 保持默认。 |
 | I-051 | provisional-performance-open | Berry order-2 q-contraction cache候选的正确性与净性能门 | clean候选branch `codex/berry-order2-qcache-candidate-20260927`，commit `7692afe4c286608b0fac9bf01ea40f9a9dbb859e`；600项矩阵等价对照通过，短小体系layout计时有改善候选。下一步在同一MPI/OMP绑定下对cache/no-cache做交错完整墙时A/B，并通过可分辨P/J门；不把layout差异等同cache净加速或生产精度。 |
 
-| I-052 | local-integration-complete-release-open | official-first隔离共同基线 | 稳定私有分支优先的早期提案已被official-first取代；ca5f及27个本地提交完成原范围的工程整合。阈值/smearing修复和完整重启扩展不在批准范围；最新weighted/cadence slice为dirty追加，不改变旧完成证据。正式发布/远端SHA/main晋升仍独立，见C-087、AG-57。 |
+| I-052 | published-material-validation-open | official-first共同基线 | 原ca5f本地阶段已被main78b发布后继取代；原工程事实保留历史。发布状态查VERSION_LINEAGE，材料精度、完整restart与后端范围仍open（AG-57/59）。 |
 | I-053 | exploratory-material-validation-open | 固定正权重的weighted polar和隔步occupied-block修复 | 不取逆occupation；等权快速路径、MPI分布式小矩阵和每trial的raw/repaired诊断已实现。下一门为实际接受SCF材料diagnostic及步长/观测量/成本检查，不能用临时NumPy微基准声称ABACUS净速度。见C-088、AG-58及占据子空间学习页；本审计不执行计算。 |
+| I-054 | selected-topic-open | 先在一个课题跑通科研闭环 | 用户已选择阶段一；Si EFISH 的符号/暗场/光幅只是未批准示例。先确认首课题与可检验假设，再估算参数与资源。正文保留项目根 studies/autonomous-rt-research/README.md。 |

@@ -65,8 +65,16 @@
 
 56. **五种历史 PBE/SG15 材料缺同家族零场。** AlP/GaP/AlAs/MoS₂/NaCl 的历史单场图仅作 field-only reference；当前匹配零场 Dojo/PBEsol 图集属另一计算家族，跨家族图像差异不能隔离赝势影响。NaCl 的 Dojo 匹配也仅有 +x。见 C-085 及相关 field-zero 清单。
 
-57. **Official-first候选仅有本地工程验收。** 候选分支 `codex/official-rt-baseline-20261002` 从official ebc799建立，27个本地提交至ca5f；GitHub同名ref当前不存在，main仍70f5df45。代码含common-frame EXX、owned per-spin HR/SR共同相位、arrival endpoint H/S和耦合换像；21个本地smoke保留20条完整短轨迹、1个启动失败，其中两条crossing-001没有sewing而不验收。成功002/多k调用路径不证明完整轨迹F/P/能量/步长或规范不变性；GPU、变晶格、file-stage-A、EXX对称约化跨界及完整restart仍未验收，不扩大重启实现范围。见C-087、I-052及[审计](audits/2026-10-05-unified-project-memory-audit.md)。
+57. **Official-first发布门已关闭，科学门仍open。** 本轮main78b/developc899均clean且远端完整SHA匹配；此前ca5f dirty/unpublished是10/5历史。C-087/088旧工程事实保留；正式发布不认证材料精度、完整restart、GPU、变晶格或file-stage-A。入口见 VERSION_LINEAGE。
 
-58. **不等占据修复、隔步正交化与诊断仍缺材料闭环。** dirty ca5f候选已实现weighted polar、默认开启选项内every=2、默认关闭TSV诊断与全分布式PZHEEVD/PZGESVD；当前4/4聚焦日志与两binary匹配（C-088）。未保留新材料接受SCF的diagnostic文件、多步长观测量或净速度基准；旧smoke是旧binary，不能重绑。10/4临时NumPy数值/计时原命令未由当前marker续段定位，不独立认证这些具体数字。保持方法条件、权重不变和极小尾部精度边界；文献算法归属未核不引入。见I-053、[占据子空间方法](../learning/03-occupied-subspace.md)。
+58. **占据、cadence与材料闭合。** f617把sHG正交频率限制为every1，78b修复manual ocp_set冻结/验证；不能把10/5候选every2当当前默认。PBE .04 matched field/zero结束并有局部J/P诊断，.01中断且原因未知；HSE未核当前结果。Gram pre-repair来自每次trial，smooth Berry不能证明密度/力不受正交化影响。完整SCF/步长/物理精度与净速度保持open；项目根 analysis/mos2-shg-metric-repair-20261006/README.md维护正文。
 
 任何新科学结论若命中仍开放的上述缺口，必须在 CLAIMS 中保持 `provisional` 或 `hypothesis`；源码缺项和调度事实可以明确限定为source-only或operational证据。
+
+59. **Berry与子群材料门。** main endpoint-A已接入；旧96a Berry结果保留diagnostic限制。原order1→2中心残差改善但积分比约0.958575，q-cache三对full-Berry减时不代表总程序净加速。c899 fixed23短测、current2/order2、resolved response与repeat/zero均为局部工程证据；raw J/P闭合残差、z-force漂移原因未解决，不认证HSE/长时/绝对精度。详见VERSION_LINEAGE和对应原报告。
+
+60. **53980–54049与53971/53972当前状态未核。** 本轮76作业只读查询125:22超时；70个Dojo提交身份、本地INPUT/KPT/STRU均匹配，但只能保留10/7提交时PENDING70。53965/66与53968/69历史取消有本地回执；恢复访问后核终态、远端输出、matched zero/共同时间和步长误差，不自动计算或猜补科学接受。
+
+61. **历史身份和本地重试。** 49120已有唯一RUNS行但旧orbital原始hash缺失；51937没有独立行，case metadata和批次回执来源/状态有歧义。不可倒填f617 replay source。DZP首次空间路径失败、pathfix中断、detached完成保留retry链；main78b同INPUT回归exit0但指标未分析。
+
+62. **本地资源预留与单课题设计未验收。** rt_resources.py实现未测试，原子并发/owner拒绝/停止后释放需验证。用户选择先一个课题闭环；EFISH假设/材料/预算未批准，I-054保留下一步。本轮无新测试/编译/科学作业。

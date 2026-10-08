@@ -136,3 +136,11 @@ HfO₂ 48743–46用独立de6正式binary，并非旧目录c94 exploratory产物
 | 补偿维护（另一工作树） | dirty747；curvature helper及binary`50c9ed30bd69515ea2ca1efed8cb6b070b54d254ffffc1a7abed57292e64ed36` | 已补构建与2/2局部测试，未迁入official候选。AG-49/54科学与driver门仍open |
 
 详尽source/设计正文继续保持候选原位置；项目整合页为导航，逐次过程和失败在其既有阶段回执。10/1旧31 branches/20 worktrees、remote snapshot与patch-equivalence盘点是历史，不用其数量描述现在。Stable-first计划已被official-first取代；保留旧main与科学运行source/binary/input身份，不做reset/强推/整支盲合。
+
+## 当前发布与实验子群边界
+
+2026-10-08只读核对：main=`78b23de9a094ed51452ffdfe8eb376f93bf59d05`，develop=`c899c7919e6f1a4e4c47250ed220ee72aef8db5e`，两处工作树clean、GitHub完整SHA一致。main正常保留旧历史，经96a41ec、2c543c、d9f6fc、f617至78b；develop为main后继实验支线，默认关闭子群。10/5未发布/dirty叙述是旧阶段，不描述今天。
+
+96a41ec最初缺Berry endpoint-A项；当前main的TD caller传入`A_state_ha()`，overlap按translation×lat0构造endpoint场相位。本轮只查代码，非零A协变/单位/P/J材料验收仍open。完整变更和负结果入口为项目根 `analysis/berry-integration-review-20261006/REPORT.md`、`analysis/symmetry-main-integration-20261007/README.md` 与 `analysis/mos2-unitary-short-audit-20261008/README.md`，逐项映射见本轮分类表。
+
+HSE-enabled c899完整构建/CLI只证明构建：binary `30f28215598df9e6c9c3f2ac3a56e8e099aa23836770dfadeda9644960ea7365`，没有HSE SCF/RT接受。局部32步全/子群、重复与零场证据不认证长时精度或普遍加速；Gaussian strict occupation失败、Fourier方向反例和quarterturn fixture纠正保留原报告。main78b本地DZP replay exit0，指标未分析；不与49120身份混写。

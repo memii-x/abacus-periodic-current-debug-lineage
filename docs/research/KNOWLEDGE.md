@@ -36,6 +36,12 @@ pseudopotential effect.
 - `tools/rt_run_monitor/status.py` 查询单作业；`tools/rt_run_monitor/batch_status.py` 按 SSH 目标合并 `squeue/sacct` 查询。只读结果默认紧凑，完整收据按需取。历史 53705 的真实调用验证了 FAILED 127:0 与日志提示；单次耗时不是通用性能保证。见项目根 `studies/rt-run-monitor/README.md` 和 `studies/rt-agent-skill/README.md`。
 - RT Studio 的 Project/Job/Run 记录只用于其自身管理的任务；直接 Slurm 作业号不会自动生成 Studio Run。Studio 曲线监测与查看器暂缓。见 [作业生命周期学习](../learning/08-reproducibility.md)。
 
+## 材料算例检索与共享资源
+
+历史检索按材料 → 案例 → 关键输入、源码、job/目录；后处理可选，源码不同不自动排除。唯一索引为项目根 `studies/systematic-rt-validation/case-index.md`，选例和资源规则为 `case-selection.md`。已知 bug 输出不作正确性参考，历史复现保持原参数。
+
+全部 Agent 的本地计算/编译共享12逻辑CPU，14需明确批准；普通材料可从2MPI×6OMP起步，并发按余量分配。`tools/rt_resources.py` 原子锁预留、owner/ID核对与确认进程停止后释放；实现尚未测试，不代表实际绑核验证。原最多6核/2任务默认已被用户接受的共享12核政策取代。
+
 ## J、P、力与场零对照
 
 - 分析先明确分量坐标、单位、采样时间和相同运行身份，再检查 $J$、$P$、力与场。$J=dP/dt$ 同时报波形相关、幅值比、最大残差与积分闭合；拟合缩放只比较形状，不能代替单位验证。
@@ -62,9 +68,9 @@ pseudopotential effect.
 
 - 修改入口：项目`studies/rt-code-maintenance/README.md`；official-first迁移路线：`studies/rt-code-maintenance/official-baseline-integration.md`。候选`docs/developers_guide/rt_private_baseline.md`维护源代码合同，旧分阶段“尚未接入”是历史回执；当前摘要查C-087/088与AG-57/58，不按日期段落推断状态。
 - 源密度的A、传播A_prop、arrival A_state和旧HR自己的E分别标记；common-phase历史refold不改端点平均为严格中点。纯换像同时作用C、conj-first DMK、HR/SR及accepted EXX；k-only相位不替代连接项。实际代码与支持边界以候选合同为准。
-- 固定正占据列、weighted polar（Procrustes）、fractional occupations、every=2、Gram TSV和分布式PZHEEVD/PZGESVD的条件统一查[占据子空间](../learning/03-occupied-subspace.md)，脚本/测试入口为候选`module_rt/test/test_{occupied_lowdin,occupied_lowdin_parallel,fixed_occupied_set,evolve_selected}.cpp`。不把smearing尾部当严格空带，不以小矩阵/局部微基准认证材料精度和净速度。
+- 固定正占据列、weighted polar（Procrustes）、fractional occupations、cadence、Gram TSV和分布式PZHEEVD/PZGESVD的条件统一查[占据子空间](../learning/03-occupied-subspace.md)，脚本/测试入口为候选`module_rt/test/test_{occupied_lowdin,occupied_lowdin_parallel,fixed_occupied_set,evolve_selected}.cpp`。不把smearing尾部当严格空带，不以小矩阵/局部微基准认证材料精度和净速度。
 - physical-time shifted-erf用`td_erf_rate/t0/amp`（fs^-1/fs/V/Å）；保留`td_error_k/t0/amp`兼容，混合别名同一量拒绝，输出canonical names。候选profile/parser来源与范围查VERSION_LINEAGE；旧c-input和电子步t0不能混为此实现。
-- 补偿history curvature提取入口为`build_rt_defect_fold_curvature_payload`，位于补偿工作树`rt_defect_fold_derivatives.{h,cpp}`；normal/lagged、common phase与Ry→Hartree合同查维护guide。构建/2个CTest不认证driver的schema/identity或材料稳定性（C-089、AG-54）。
+- 补偿history curvature提取入口为`build_rt_defect_fold_curvature_payload`，位于补偿工作树`rt_defect_fold_derivatives.{h,cpp}`；normal/lagged、common phase与Ry→Hartree合同查维护guide。现有构建/聚焦CTest不认证driver的schema/identity或材料稳定性（C-089、AG-54）。
 - Git审查区分ancestor、patch-equivalent和remote ref；无upstream不证明未发布，失败空ls-remote不证明远端删除。固定账本与runtime source是不同职责，不把ledger branch合入源码，不因clean删除工作树。
 
 ## 共享记忆写入

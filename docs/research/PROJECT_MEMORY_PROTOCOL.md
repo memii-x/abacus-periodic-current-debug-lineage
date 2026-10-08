@@ -40,7 +40,7 @@
 
 ## Delta 格式
 
-新文件还包含 `schema_version: 2` 和一次性的 `topic`；v1 历史文件保持原样。
+新文件还包含 `schema_version: 2` 和一次性的 `topic`；无版本号/v1/未标注历史条目继续兼容，不批量改写；v2 每条恰有一个归属提示。
 其余身份字段为 `id`、`project`、`created_at`、`base_ledger_commit`、`status`、
 `source_session` 和 `title`。正文只写实际存在的类型化条目及一个归属提示，例如：
 
@@ -51,7 +51,7 @@
 ```
 
 归属可选 `@current`（当前状态）、`@run`（作业）、`@method`（方法）、`@open`
-（未决）、`@history`（版本或被取代上下文）；它提示审计去向，不自动证明内容。
+（未决）、`@history`（版本或被取代上下文）；topic 和 route 都是归属提示，不是接受依据。@current 归入 CURRENT/CLAIMS/IDEAS；@run 归 RUNS；@method 归 KNOWLEDGE/learning；@open 归 AUDIT_GAPS；@history 归 VERSION_LINEAGE/既有 history。
 提交时作业只记 ID、目的、关键参数、运行目录，必要时链接既有回执。实际分析后
 再补结果、问题和后续；不复制完整 provenance，也不要求后台扫描。
 检索用 `project_memory.py lookup --start <项目根> --query <编号或关键词>`，

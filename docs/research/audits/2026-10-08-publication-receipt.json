@@ -1,0 +1,8 @@
+{
+  "status": "content publication pending; cleanup forbidden until remote SHA and frozen hashes verified",
+  "ledger_branch": "docs/research-dialogue-ledger-20260805",
+  "cleanup_candidates": [
+    "20261007-151044-checkpoint.md"
+  ],
+  "markers_to_remove": []
+}

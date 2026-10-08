@@ -1,0 +1,173 @@
+{
+  "frozen_at": "2026-10-08T11:25:59+08:00",
+  "source_main": {
+    "sha": "78b23de9a094ed51452ffdfe8eb376f93bf59d05",
+    "remote_verified": true,
+    "clean": true
+  },
+  "source_develop": {
+    "sha": "c899c7919e6f1a4e4c47250ed220ee72aef8db5e",
+    "remote_verified": true,
+    "clean": true
+  },
+  "scheduler_query": {
+    "host": "125",
+    "jobs": 76,
+    "result": "unverified; port22 timeout",
+    "mutation": false
+  },
+  "markers": [
+    {
+      "marker_file": "abacus-periodic-current-debug--01a10b1e-14d9-7423-9657-3385ce5e8acf.json",
+      "id": "01a10b1e-14d9-7423-9657-3385ce5e8acf",
+      "marker_sha256": "fce3902f6026633d837008dd961da8a8b9269cacf6950007e805d883414348b4",
+      "status": "pending-review",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a10b1e-14d9-7423-9657-3385ce5e8acf",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\10\\05\\rollout-2026-10-05T16-11-23-01a10b1e-14d9-7423-9657-3385ce5e8acf.jsonl",
+        "ended_at": "2026-10-05T21:36:14+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "transcript_sha256": "d3354580e9144d4bc5fe7283c7b447a64d1d738bbf75186d073f5715f201afad",
+      "disposition": "retain; associated input/coverage open"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a10f4c-77b2-7072-8ff5-d3d1cefb0779.json",
+      "id": "01a10f4c-77b2-7072-8ff5-d3d1cefb0779",
+      "marker_sha256": "1d71792bf232ffc8cf51b20cf6958bedcf7e6742266b3cb389fc08aad25aee8d",
+      "status": "pending-review",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a10f4c-77b2-7072-8ff5-d3d1cefb0779",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-06T11:42:00+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "transcript_sha256": null,
+      "disposition": "retain; associated input/coverage open"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a114b5-25e2-74d2-85c5-d4d8128b16c3.json",
+      "id": "01a114b5-25e2-74d2-85c5-d4d8128b16c3",
+      "marker_sha256": "6878494b5eac99a06026c24958ffd563f32239a3bee28e4a4ac15fb15e54f699",
+      "status": "pending-review",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a114b5-25e2-74d2-85c5-d4d8128b16c3",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-07T12:54:44+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "transcript_sha256": null,
+      "disposition": "retain; associated input/coverage open"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a11526-5f8d-7912-8b06-cb0fc556f396.json",
+      "id": "01a11526-5f8d-7912-8b06-cb0fc556f396",
+      "marker_sha256": "a2fc4d751078a2ca19e548bed87d1b36d022cafd506e5b4993c5e48f71105249",
+      "status": "pending-review",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a11526-5f8d-7912-8b06-cb0fc556f396",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\10\\07\\rollout-2026-10-07T14-56-38-01a11526-5f8d-7912-8b06-cb0fc556f396.jsonl",
+        "ended_at": "2026-10-07T15:06:33+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "transcript_sha256": null,
+      "disposition": "retain; associated input/coverage open"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a11548-ea42-7002-945e-c9e3624c696e.json",
+      "id": "01a11548-ea42-7002-945e-c9e3624c696e",
+      "marker_sha256": "a419dc1a412172934ec74d8a07de4c4d26edbc67708039af2f6b18aa465c940e",
+      "status": "pending-review",
+      "original": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a11548-ea42-7002-945e-c9e3624c696e",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\10\\07\\rollout-2026-10-07T15-34-22-01a11548-ea42-7002-945e-c9e3624c696e.jsonl",
+        "ended_at": "2026-10-07T15:35:34+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "transcript_sha256": null,
+      "disposition": "retain; associated input/coverage open"
+    }
+  ],
+  "artifact_hashes": [
+    {
+      "path": "analysis/berry-integration-review-20261006/REPORT.md",
+      "exists": true,
+      "sha256": "9395ea260b3c312b9db23f64adc92326cfb11ed33be786a076a6ec3ff7d557c1"
+    },
+    {
+      "path": "analysis/mos2-shg-metric-repair-20261006/README.md",
+      "exists": true,
+      "sha256": "2f6a74f4f9ec877a2532b1986a129d667cd29213c9941ad905d960a3b4be944d"
+    },
+    {
+      "path": "analysis/mos2-unitary-short-audit-20261008/README.md",
+      "exists": true,
+      "sha256": "5e6fd8bab40019696738f16137cf5cb63d6df0d3e1e9cf545e009d2178ddf321"
+    },
+    {
+      "path": "analysis/symmetry-main-integration-20261007/README.md",
+      "exists": true,
+      "sha256": "cc801e71aab16017c88c7bf56f37ebba0f99a7ed59d311af7bd946506fc68aeb"
+    },
+    {
+      "path": "studies/systematic-rt-validation/case-index.md",
+      "exists": true,
+      "sha256": "a391159dbf315eb1a0179848e609f1cbf45aa4e92fd791a7298d1ab6e26bf29c"
+    },
+    {
+      "path": "studies/systematic-rt-validation/case-selection.md",
+      "exists": true,
+      "sha256": "305b8a06f5bc7ad6522638702b88146190611e159b268865f8366b780cc78c6e"
+    },
+    {
+      "path": "tools/rt_resources.py",
+      "exists": true,
+      "sha256": "f5035077e1d3f2346df3a57c2419e1173533b105974c3eb5b62b2af75c76899d"
+    },
+    {
+      "path": "studies/autonomous-rt-research/README.md",
+      "exists": true,
+      "sha256": "983da4a1a8467b0fdc1307ea716050ac37ffed779d118f4d622bee6f075cea58"
+    },
+    {
+      "path": "submissions/dojo-linear-dt005-dt010-20261007/manifest.json",
+      "exists": true,
+      "sha256": "72ceef4f13d77aefd03bcdd529608b219920d00fab0c025013840bfb068b66c8"
+    },
+    {
+      "path": "submissions/dojo-linear-dt005-dt010-20261007/submitted_jobs.tsv",
+      "exists": true,
+      "sha256": "d80c14a379bc55008fdc604a7bf98c4b12b53240ccf3aab65a0c4288df8e461e"
+    },
+    {
+      "path": "submissions/dojo-linear-dt005-dt010-20261007/SUBMISSION_RECEIPT.md",
+      "exists": true,
+      "sha256": "f3411d3fd45d06fd551ef72d8cb2c55b594f96af2e5b69d2db83f94ce207c269"
+    },
+    {
+      "path": "submissions/dojo-linear-dt005-dt010-20261007/submission-status.json",
+      "exists": true,
+      "sha256": "01b16c1702b2f5ce04104da65169965d56b1795281cd06349ff1225ed66bea05"
+    }
+  ]
+}
