@@ -4,11 +4,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 extern "C" void zgesv_(const int* n, const int* nrhs, std::complex<double>* a,
                         const int* lda, int* ipiv, std::complex<double>* b,
                         const int* ldb, int* info);
+extern "C" void zgetrf_(const int* m, const int* n, std::complex<double>* a,
+                         const int* lda, int* ipiv, int* info);
+extern "C" void zgetrs_(const char* trans, const int* n, const int* nrhs,
+                         const std::complex<double>* a, const int* lda,
+                         const int* ipiv, std::complex<double>* b, const int* ldb, int* info);
 
 namespace module_rt
 {
@@ -16,6 +22,19 @@ namespace
 {
 using Complex = std::complex<double>;
 using Matrix = std::vector<Complex>;
+
+struct CorrectionFactors
+{
+    Matrix cs;
+    Matrix y;
+};
+
+struct PhysicalFactorization
+{
+    Matrix lu;
+    std::vector<int> pivots;
+    Matrix raw;
+};
 
 void check(const bool condition, const char* reason)
 {
@@ -112,7 +131,7 @@ Matrix cayley(const int n, const int m, const Matrix& exponent, const Matrix& c)
     return result;
 }
 
-Matrix correction(const int n, const int m, const Matrix& c, const Matrix& endpoint,
+CorrectionFactors correction(const int n, const int m, const Matrix& c, const Matrix& endpoint,
                   const Matrix& defect, const double floor)
 {
     Matrix stage(c.size());
@@ -133,14 +152,110 @@ Matrix correction(const int n, const int m, const Matrix& c, const Matrix& endpo
     {
         y[i] = occupied[i] - y[i];
     }
-    const Matrix y_h = adjoint(n, m, y);
-    Matrix x = multiply(n, n, m, y, cs_h);
-    const Matrix second = multiply(n, n, m, cs, y_h);
+    CorrectionFactors result;
+    result.cs = cs;
+    result.y = y;
+    return result;
+}
+
+Matrix dense_candidate(const int n, const int m, const Matrix& left, const Matrix& raw_exponent,
+                       const CorrectionFactors& factors, const double h_cubed)
+{
+    const Matrix cs_h = adjoint(n, m, factors.cs);
+    const Matrix y_h = adjoint(n, m, factors.y);
+    Matrix x = multiply(n, n, m, factors.y, cs_h);
+    const Matrix second = multiply(n, n, m, factors.cs, y_h);
     for (std::size_t i = 0; i < x.size(); ++i)
     {
         x[i] -= second[i];
     }
-    return x;
+    Matrix exponent(raw_exponent);
+    for (std::size_t i = 0; i < x.size(); ++i)
+    {
+        exponent[i] += h_cubed * x[i];
+    }
+    return cayley(n, m, exponent, left);
+}
+
+Matrix physical_solve(const int n, const int columns, const PhysicalFactorization& physical, Matrix rhs)
+{
+    const char trans = 'N';
+    int info = 0;
+    zgetrs_(&trans, &n, &columns, physical.lu.data(), &n, physical.pivots.data(), rhs.data(), &n, &info);
+    check(info == 0, "Physical CN triangular solve failed");
+    validate_matrix(rhs, rhs.size());
+    return rhs;
+}
+
+PhysicalFactorization factor_physical(const int n, const int m, const Matrix& exponent, const Matrix& left)
+{
+    validate_matrix(exponent, exponent.size());
+    PhysicalFactorization result;
+    result.lu = exponent;
+    result.pivots.resize(n);
+    Matrix right(exponent);
+    for (std::size_t i = 0; i < exponent.size(); ++i)
+    {
+        result.lu[i] *= -0.5;
+        right[i] *= 0.5;
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        result.lu[i + i * n] += 1.0;
+        right[i + i * n] += 1.0;
+    }
+    int info = 0;
+    zgetrf_(&n, &n, result.lu.data(), &n, result.pivots.data(), &info);
+    check(info == 0, "Physical CN factorization failed");
+    const Matrix rhs = multiply(n, m, n, right, left);
+    result.raw = physical_solve(n, m, result, rhs);
+    return result;
+}
+
+Matrix low_rank_candidate(const int n, const int m, const Matrix& left,
+                          const PhysicalFactorization& physical, const CorrectionFactors& factors,
+                          const double h_cubed)
+{
+    const int rank = 2 * m;
+    const double alpha = h_cubed / 2.0;
+    Matrix u(static_cast<std::size_t>(n) * rank);
+    Matrix vh(static_cast<std::size_t>(rank) * n);
+    for (int col = 0; col < m; ++col)
+    {
+        for (int row = 0; row < n; ++row)
+        {
+            const Complex cs = factors.cs[row + col * n];
+            const Complex y = factors.y[row + col * n];
+            u[row + col * n] = -alpha * y;
+            u[row + (col + m) * n] = alpha * cs;
+            vh[col + row * rank] = std::conj(cs);
+            vh[col + m + row * rank] = std::conj(y);
+        }
+    }
+    const Matrix w = physical_solve(n, rank, physical, u);
+    Matrix schur = multiply(rank, rank, n, vh, w);
+    for (int i = 0; i < rank; ++i)
+    {
+        schur[i + i * rank] += 1.0;
+    }
+    Matrix endpoint_sum(left);
+    for (std::size_t i = 0; i < left.size(); ++i)
+    {
+        endpoint_sum[i] += physical.raw[i];
+    }
+    Matrix rhs = multiply(rank, m, n, vh, endpoint_sum);
+    std::vector<int> pivots(rank);
+    int info = 0;
+    zgesv_(&rank, &m, schur.data(), &rank, pivots.data(), rhs.data(), &rank, &info);
+    check(info == 0, "Coupled defect Woodbury solve failed");
+    const Matrix change = multiply(n, m, rank, w, rhs);
+    Matrix result(physical.raw);
+    for (std::size_t i = 0; i < left.size(); ++i)
+    {
+        result[i] -= change[i];
+    }
+    validate_matrix(result, left.size());
+    return result;
 }
 }
 
@@ -148,15 +263,19 @@ CoupledDefectStep coupled_defect_step(const int n, const int m, const Matrix& le
                                     const Matrix& generator, const Matrix& defect,
                                     const double h, const CoupledDefectSettings& settings)
 {
-    check(n > 0 && m > 0 && m <= n, "Invalid coupled defect dimensions");
+    check(n > 0 && m > 0 && m <= n && m <= std::numeric_limits<int>::max() / 2,
+          "Invalid coupled defect dimensions");
     check(std::isfinite(h) && h != 0.0 && std::isfinite(h * h * h), "Invalid coupled defect timestep");
-    check(settings.max_iterations > 0 && std::isfinite(settings.relative_tolerance)
+    check(settings.max_iterations > 0 && settings.max_iterations < std::numeric_limits<int>::max()
+              && std::isfinite(settings.relative_tolerance)
               && settings.relative_tolerance > 0.0 && std::isfinite(settings.relaxation)
               && settings.relaxation > 0.0 && settings.relaxation <= 1.0
               && std::isfinite(settings.gram_floor) && settings.gram_floor > 0.0
               && std::isfinite(settings.gram_tolerance) && settings.gram_tolerance > 0.0
               && std::isfinite(settings.antihermitian_tolerance) && settings.antihermitian_tolerance > 0.0,
           "Invalid coupled defect controls");
+    check(settings.solver == CoupledDefectSolver::DenseReference || settings.solver == CoupledDefectSolver::LowRank,
+          "Invalid coupled defect solver");
     const std::size_t square = static_cast<std::size_t>(n) * n;
     const std::size_t packed = static_cast<std::size_t>(n) * m;
     validate_matrix(left, packed);
@@ -170,18 +289,36 @@ CoupledDefectStep coupled_defect_step(const int n, const int m, const Matrix& le
     {
         value *= h;
     }
-    Matrix endpoint = cayley(n, m, raw_exponent, left);
+    const bool low_rank = settings.solver == CoupledDefectSolver::LowRank;
+    PhysicalFactorization physical;
+    Matrix endpoint;
+    if (low_rank)
+    {
+        physical = factor_physical(n, m, raw_exponent, left);
+        endpoint = physical.raw;
+    }
+    else
+    {
+        endpoint = cayley(n, m, raw_exponent, left);
+    }
+    int full_factorizations = 1;
+    int small_factorizations = 0;
     const double tolerance = settings.relative_tolerance * std::max(1.0, norm(left));
     const double h_cubed = h * h * h;
     for (int iteration = 1; iteration <= settings.max_iterations; ++iteration)
     {
-        const Matrix x = correction(n, m, left, endpoint, defect, settings.gram_floor);
-        Matrix exponent(raw_exponent);
-        for (std::size_t i = 0; i < square; ++i)
+        const CorrectionFactors factors = correction(n, m, left, endpoint, defect, settings.gram_floor);
+        Matrix candidate;
+        if (low_rank)
         {
-            exponent[i] += h_cubed * x[i];
+            candidate = low_rank_candidate(n, m, left, physical, factors, h_cubed);
+            ++small_factorizations;
         }
-        Matrix candidate = cayley(n, m, exponent, left);
+        else
+        {
+            candidate = dense_candidate(n, m, left, raw_exponent, factors, h_cubed);
+            ++full_factorizations;
+        }
         Matrix difference(candidate.size());
         for (std::size_t i = 0; i < packed; ++i)
         {
@@ -192,13 +329,18 @@ CoupledDefectStep coupled_defect_step(const int n, const int m, const Matrix& le
         {
             // Acceptance is measured at the endpoint that will be returned,
             // not only at the preceding under-relaxed trial.
-            const Matrix accepted_x = correction(n, m, left, candidate, defect, settings.gram_floor);
-            Matrix accepted_exponent(raw_exponent);
-            for (std::size_t i = 0; i < square; ++i)
+            const CorrectionFactors accepted = correction(n, m, left, candidate, defect, settings.gram_floor);
+            Matrix independent;
+            if (low_rank)
             {
-                accepted_exponent[i] += h_cubed * accepted_x[i];
+                independent = low_rank_candidate(n, m, left, physical, accepted, h_cubed);
+                ++small_factorizations;
             }
-            const Matrix independent = cayley(n, m, accepted_exponent, left);
+            else
+            {
+                independent = dense_candidate(n, m, left, raw_exponent, accepted, h_cubed);
+                ++full_factorizations;
+            }
             for (std::size_t i = 0; i < packed; ++i)
             {
                 difference[i] = independent[i] - candidate[i];
@@ -214,6 +356,8 @@ CoupledDefectStep coupled_defect_step(const int n, const int m, const Matrix& le
             result.iterations = iteration;
             result.closure_residual = accepted_residual;
             result.endpoint_gram_error = gram_error(n, m, candidate);
+            result.full_factorizations = full_factorizations;
+            result.small_factorizations = small_factorizations;
             check(result.endpoint_gram_error <= settings.gram_tolerance, "Accepted endpoint Gram failed");
             return result;
         }

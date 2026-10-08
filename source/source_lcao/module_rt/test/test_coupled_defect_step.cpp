@@ -190,3 +190,218 @@ TEST(CoupledDefectStep, RejectsInvalidContracts)
     l[0] = Complex(0.0, std::numeric_limits<double>::quiet_NaN());
     EXPECT_THROW(module_rt::coupled_defect_step(2, 1, c, l, k, 0.1, settings), std::runtime_error);
 }
+
+TEST(CoupledDefectStep, LowRankMatchesDenseComplexSystem)
+{
+    const Matrix diagonal = diagonal_generator({0.0, 0.4, 1.1, 2.0});
+    const Matrix diagonal_k = diagonal_defect(diagonal, 4);
+    const Matrix seed = initial_pair();
+    Matrix unitary(16);
+    for (int col = 0; col < 4; ++col)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            const double angle = 2.0 * std::acos(-1.0) * row * col / 4.0;
+            unitary[row + col * 4] = std::polar(0.5, angle);
+        }
+    }
+    Matrix l(16);
+    Matrix k(16);
+    Matrix c(8);
+    for (int col = 0; col < 4; ++col)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            for (int mode = 0; mode < 4; ++mode)
+            {
+                const Complex outer = unitary[row + mode * 4] * std::conj(unitary[col + mode * 4]);
+                l[row + col * 4] += outer * diagonal[mode + mode * 4];
+                k[row + col * 4] += outer * diagonal_k[mode + mode * 4];
+            }
+        }
+    }
+    for (int band = 0; band < 2; ++band)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            for (int mode = 0; mode < 4; ++mode)
+            {
+                c[row + band * 4] += unitary[row + mode * 4] * seed[mode + band * 4];
+            }
+        }
+    }
+    const module_rt::CoupledDefectSettings dense;
+    module_rt::CoupledDefectSettings low;
+    low.solver = module_rt::CoupledDefectSolver::LowRank;
+    for (const double h : {0.05, 0.25, 1.0})
+    {
+        const auto first = module_rt::coupled_defect_step(4, 2, c, l, k, h, dense);
+        const auto second = module_rt::coupled_defect_step(4, 2, c, l, k, h, low);
+        EXPECT_LT(distance(first.endpoint, second.endpoint), 2.0e-12);
+        EXPECT_EQ(second.full_factorizations, 1);
+        EXPECT_GE(second.small_factorizations, second.iterations + 1);
+        EXPECT_GE(first.full_factorizations, first.iterations + 2);
+        EXPECT_LT(second.endpoint_gram_error, 1.0e-12);
+    }
+    low.max_iterations = 1;
+    const Matrix before(c);
+    EXPECT_THROW(module_rt::coupled_defect_step(4, 2, c, l, k, 0.5, low), std::runtime_error);
+    EXPECT_EQ(c, before);
+}
+
+TEST(CoupledDefectStep, LowRankTimeDependentEndpointCurvature)
+{
+    const std::vector<double> energies = {0.0, 0.4, 1.1, 2.0};
+    const Matrix base = diagonal_generator(energies);
+    const Matrix left = initial_pair();
+    Matrix exact(left);
+    for (int band = 0; band < 2; ++band)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            exact[row + band * 4] *= std::exp(Complex(0.0, -1.1 * energies[row]));
+        }
+    }
+    const Matrix target = density(exact, 4, 2);
+    module_rt::CoupledDefectSettings settings;
+    settings.solver = module_rt::CoupledDefectSolver::LowRank;
+    double previous = 0.0;
+    for (const int steps : {8, 16, 32, 64})
+    {
+        Matrix c(left);
+        const double h = 1.0 / steps;
+        for (int step = 0; step < steps; ++step)
+        {
+            const double t0 = step * h;
+            const double t1 = (step + 1) * h;
+            const double coefficient = 1.0 + 0.15 * (t0 * t0 + t1 * t1);
+            Matrix l(base);
+            for (Complex& value : l)
+            {
+                value *= coefficient;
+            }
+            Matrix k = diagonal_defect(l, 4);
+            for (std::size_t i = 0; i < k.size(); ++i)
+            {
+                k[i] += 0.6 * base[i] / 12.0;
+            }
+            const auto result = module_rt::coupled_defect_step(4, 2, c, l, k, h, settings);
+            EXPECT_EQ(result.full_factorizations, 1);
+            c = result.endpoint;
+        }
+        const Matrix actual = density(c, 4, 2);
+        const double error = distance(actual, target);
+        if (previous > 0.0)
+        {
+            const double order = std::log(previous / error) / std::log(2.0);
+            EXPECT_GT(order, 3.8);
+            EXPECT_LT(order, 4.2);
+        }
+        previous = error;
+    }
+}
+
+TEST(CoupledDefectStep, LowRankThinOccupiedSpaceAndReversal)
+{
+    const int n = 16;
+    std::vector<double> energies(n);
+    Matrix c(n);
+    const double amplitude = 1.0 / std::sqrt(static_cast<double>(n));
+    for (int i = 0; i < n; ++i)
+    {
+        energies[i] = 2.0 * i / (n - 1.0);
+        const double angle = 0.37 * i;
+        c[i] = std::polar(amplitude, angle);
+    }
+    const Matrix l = diagonal_generator(energies);
+    const Matrix k = diagonal_defect(l, n);
+    const module_rt::CoupledDefectSettings dense;
+    module_rt::CoupledDefectSettings low;
+    low.solver = module_rt::CoupledDefectSolver::LowRank;
+    const auto reference = module_rt::coupled_defect_step(n, 1, c, l, k, 0.5, dense);
+    const auto forward = module_rt::coupled_defect_step(n, 1, c, l, k, 0.5, low);
+    EXPECT_LT(distance(reference.endpoint, forward.endpoint), 2.0e-12);
+    EXPECT_EQ(forward.full_factorizations, 1);
+    const auto backward = module_rt::coupled_defect_step(n, 1, forward.endpoint, l, k, -0.5, low);
+    EXPECT_LT(distance(backward.endpoint, c), 2.0e-12);
+    EXPECT_EQ(backward.full_factorizations, 1);
+    EXPECT_LT(forward.endpoint_gram_error, 1.0e-12);
+}
+
+TEST(CoupledDefectStep, LowRankMovingFrameEndpointTransport)
+{
+    const std::vector<double> energies = {0.0, 0.4, 1.1, 2.0};
+    const std::vector<double> rates = {-0.4, -0.1, 0.2, 0.5};
+    const Matrix l = diagonal_generator(energies);
+    const Matrix k = diagonal_defect(l, 4);
+    const Matrix left = initial_pair();
+    Matrix exact(left);
+    for (int band = 0; band < 2; ++band)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            exact[row + band * 4] *= std::exp(Complex(0.0, -energies[row]));
+        }
+    }
+    const Matrix target = density(exact, 4, 2);
+    module_rt::CoupledDefectSettings settings;
+    settings.solver = module_rt::CoupledDefectSolver::LowRank;
+    double previous = 0.0;
+    for (const int steps : {8, 16, 32, 64})
+    {
+        Matrix c(left);
+        const double h = 1.0 / steps;
+        for (int step = 0; step < steps; ++step)
+        {
+            Matrix q(c);
+            const double t0 = step * h;
+            const double t1 = (step + 1) * h;
+            for (int band = 0; band < 2; ++band)
+            {
+                for (int row = 0; row < 4; ++row)
+                {
+                    q[row + band * 4] *= std::exp(rates[row] * t0);
+                }
+            }
+            const auto result = module_rt::coupled_defect_step(4, 2, q, l, k, h, settings);
+            c = result.endpoint;
+            for (int band = 0; band < 2; ++band)
+            {
+                for (int row = 0; row < 4; ++row)
+                {
+                    c[row + band * 4] *= std::exp(-rates[row] * t1);
+                }
+            }
+            for (int b0 = 0; b0 < 2; ++b0)
+            {
+                for (int b1 = 0; b1 < 2; ++b1)
+                {
+                    Complex gram(0.0, 0.0);
+                    for (int row = 0; row < 4; ++row)
+                    {
+                        gram += std::conj(c[row + b0 * 4]) * c[row + b1 * 4]
+                                * std::exp(2.0 * rates[row] * t1);
+                    }
+                    const double reference = b0 == b1 ? 1.0 : 0.0;
+                    EXPECT_LT(std::abs(gram - reference), 2.0e-12);
+                }
+            }
+        }
+        for (int band = 0; band < 2; ++band)
+        {
+            for (int row = 0; row < 4; ++row)
+            {
+                c[row + band * 4] *= std::exp(rates[row]);
+            }
+        }
+        const Matrix actual = density(c, 4, 2);
+        const double error = distance(actual, target);
+        if (previous > 0.0)
+        {
+            const double order = std::log(previous / error) / std::log(2.0);
+            EXPECT_GT(order, 3.85);
+            EXPECT_LT(order, 4.15);
+        }
+        previous = error;
+    }
+}

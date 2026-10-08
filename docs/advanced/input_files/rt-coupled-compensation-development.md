@@ -12,9 +12,9 @@ There is no material accuracy, production performance, or MPI compensation accep
 `coupled_defect_step` takes packed equal-occupation columns, anti-Hermitian L/K,
 the timestep, and explicit solve controls. It uses the existing BLAS/LAPACK and
 occupied-metric transform interfaces. The accepted endpoint is independently
-rechecked against its own reconstructed correction. It currently factors a
-full Cayley matrix on every inner iteration; this is a correctness reference,
-not an economical production method. No current propagation caller invokes it.
+rechecked against its own reconstructed correction. DenseReference factors a
+full Cayley matrix on every inner iteration; LowRank reuses a physical CN
+factorization as described below. Neither is wired to a propagation caller.
 
 ## First kernel contract
 
@@ -81,7 +81,7 @@ the function declarations expose the same standard types. Do not forward-declare
 standard-library templates. Diff whitespace checks pass. No new global dependency,
 INPUT behavior, or runtime caller is introduced.
 
-The next economical solver should preserve this full-system reference. Since
+The economical solver preserves this full-system reference. Since
 $X=YC_s^\dagger-C_sY^\dagger$, the correction has rank at most $2N_{occ}$.
 Factor $M=I-hL/2$ once. Let $a=h^3/2$, $U=[-aY,aC_s]$,
 $V^\dagger=[C_s^\dagger;Y^\dagger]$, and $W=M^{-1}U$. The corrected equation
@@ -90,6 +90,26 @@ has left matrix $M+UV^\dagger$ and can be solved as
 $$C_+=C_{raw}-W(I+V^\dagger W)^{-1}V^\dagger(C_{raw}+C_n).$$
 
 This follows from Woodbury with the correction also included in the right side;
-omitting that right-side change solves a different method. It needs independent
-dense-versus-low-rank checks, rejection guards and fresh time-dependent tests.
-No low-rank solver is implemented or benchmarked yet.
+omitting that right-side change solves a different method.
+
+The LowRank option is now implemented as an explicit local kernel setting, not
+an INPUT switch. DenseReference remains the default and independent numerical
+reference. LowRank factors M once with LAPACK, reuses triangular solves for the
+2*Nocc correction columns, and solves the small Schur system on each candidate.
+Returned diagnostics count full and small factorizations. It preserves the
+same inner closure and independent accepted-endpoint check. Rank can approach
+the full basis dimension, so fewer full factorizations alone is not a speed gate.
+No wall-time benchmark or material speed result is claimed.
+
+## Low-rank focused gate (2026-10-09)
+
+Ten GTests pass under the same focused C++11 build: the preceding six reference
+tests plus complex dense/low-rank agreement and rejected solve preservation,
+endpoint-average time-dependent curvature fourth order, moving-frame endpoint
+Gram/physical-density fourth order, and a 16-basis/one-occupied thin-space
+dense agreement with forward/reverse closure. Both the small-dimensional and
+thin-space cases assert one full factorization for LowRank. The moving-frame
+case supplies analytic diagonal R(t); it does not certify general sHG transport.
+The noncommuting timed case and physical SCF remain independent next gates.
+Focused binary SHA256:
+`ef13d62e41672298ee846709f302058357e966fcdfe4cfa35a4ddb251785a9a3`.

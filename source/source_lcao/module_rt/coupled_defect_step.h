@@ -6,8 +6,15 @@
 
 namespace module_rt
 {
+enum class CoupledDefectSolver
+{
+    DenseReference,
+    LowRank
+};
+
 struct CoupledDefectSettings
 {
+    CoupledDefectSolver solver = CoupledDefectSolver::DenseReference;
     int max_iterations = 200;
     double relative_tolerance = 2.0e-14;
     double relaxation = 0.5;
@@ -22,6 +29,8 @@ struct CoupledDefectStep
     int iterations = 0;
     double closure_residual = 0.0;
     double endpoint_gram_error = 0.0;
+    int full_factorizations = 0;
+    int small_factorizations = 0;
 };
 
 // Exploratory CPU/global-dense kernel. All matrices are column-major and in
