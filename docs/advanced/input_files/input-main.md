@@ -501,6 +501,7 @@
     - [td\_print\_eij](#td_print_eij)
     - [td\_propagator](#td_propagator)
     - [td\_kpoint\_symmetry](#td_kpoint_symmetry)
+    - [td\_endpoint\_potential\_diagnostics](#td_endpoint_potential_diagnostics)
     - [td\_orthonormalize](#td_orthonormalize)
     - [td\_orthonormalize\_every](#td_orthonormalize_every)
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
@@ -4692,6 +4693,13 @@
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
 - **Description**: Default False preserves the existing k-grid setup. True selects spatial unitary operations preserving every configured Cartesian field direction and static atom-center sewing, without time reversal. Requires CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1, symmetry=1 and an MP grid. The connected trial-density and accepted force/current/Berry paths are experimental and not scientifically accepted. Runtime rejects unadapted EXX, DFT+U, DeepKS, RDMFT, DeltaSpin, stress, restart/matrix initialization and optional physical-output paths. Berry requires fully occupied leading bands with exactly empty remaining bands; changing geometry/fields must retain the selected subgroup, and an unconverged SCF cannot advance. Do not use it for production results or speed claims before matched material validation.
+- **Default**: False
+
+### td_endpoint_potential_diagnostics
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Default False. True writes OUT.&lt;suffix&gt;/td_endpoint_potential_diagnostics.tsv once per accepted real-time electronic endpoint and spin channel, excluding the initial ground-state SCF and unaccepted trials. Integrate the accepted endpoint vnew correction into an independent zeroed scratch local scalar real-space matrix, and record world-maximum absolute potential and matrix corrections in Ry. Requires fixed ions (all STRU movement flags zero), CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1 and no restart or file-initialized wavefunction. Runtime requires explicit dft_functional=PBE (default is unsupported), actual PBE, CPU fp64 Gint, atomic density initialization (init_chg=atomic) and no sampled vector-potential file (init_vecpot_file=False); NPT, MSST, socket-driven MD, meta-GGA, EXX and unsupported additional corrections are rejected. Endpoint vector potential is metadata only; no phase folding is applied. Does not refresh the live Hamiltonian, modify propagation/history, reconstruct a fresh total Hamiltonian, provide a force-error bound or establish a root cause.
 - **Default**: False
 
 ### td_orthonormalize

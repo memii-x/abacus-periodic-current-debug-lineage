@@ -70,6 +70,27 @@ GintInfo::~GintInfo()
     ModuleBase::Memory::record("GintInfo::ijr_info_", -(long long)(sizeof(int) * ijr_info_.size()), true);
 }
 
+bool GintInfo::matches_potential_grid(const int nx, const int ny, const int nz,
+    const int nplane, const int startz) const
+{
+    if (!unitcell_info_ || !localcell_info_ || nx <= 0 || ny <= 0 || nz <= 0
+        || nplane < 0 || startz < 0 || startz > nz || nplane > nz - startz
+        || unitcell_info_->get_nmx() != nx || unitcell_info_->get_nmy() != ny
+        || unitcell_info_->get_nmz() != nz
+        || localcell_info_->get_mgrids_num() != nx * ny * nplane)
+    { return false; }
+    for (int index = 0; index < localcell_info_->get_mgrids_num(); ++index)
+    {
+        const int x = index / (ny * nplane);
+        const int y = (index / nplane) % ny;
+        const int z = index % nplane + startz;
+        const Vec3i local_index = localcell_info_->mgrid_idx_1Dto3D(index);
+        const Vec3i global_index = localcell_info_->get_mgrid_global_idx_3D(local_index);
+        if (global_index.x != x || global_index.y != y || global_index.z != z) { return false; }
+    }
+    return true;
+}
+
 void GintInfo::init_atoms_(int ntype, const Atom* atoms, const Numerical_Orbital* Phi)
 {
     ModuleBase::timer::start("GintInfo", "init_atoms");

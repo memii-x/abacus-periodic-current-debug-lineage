@@ -66,6 +66,9 @@ class GintInfo
     int get_nspin() const { return nspin_; }
     bool get_domag() const { return domag_; }
     bool use_gpu() const { return use_gpu_; }
+    // Verify the potential's z-fast PW slab against the owned grid mapping,
+    // including its global origin. Shape-only test instances return false.
+    bool matches_potential_grid(int nx, int ny, int nz, int nplane, int startz) const;
     void set_exec_precision(const GintPrecision precision) { exec_precision_ = precision; }
 
     //=========================================

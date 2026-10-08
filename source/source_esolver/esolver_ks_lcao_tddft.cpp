@@ -34,6 +34,10 @@
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
+#include "source_lcao/module_rt/endpoint_potential_diagnostics.h"
+#include "source_hamilt/module_gint/gint.h"
+#include "source_hamilt/module_gint/gint_interface.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
@@ -119,6 +123,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->current_density_frame_ = ExxDensityFrame();
     this->occupied_orth_diagnostics_.close();
     this->occupied_orth_diagnostics_.clear();
+    this->endpoint_potential_diagnostics_.close();
+    this->endpoint_potential_diagnostics_.clear();
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -201,6 +207,29 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         this->rt_accepted_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Accepted));
     }
     this->pelec->pot->set_td_field_manager(td_field_manager_);
+
+    if (inp.td_endpoint_potential_diagnostics)
+    {
+        bool ultrasoft = false;
+        bool fixed_ions = true;
+        for (int type = 0; type < ucell.ntype; ++type)
+        {
+            const auto& atom = ucell.atoms[type];
+            ultrasoft = ultrasoft || atom.ncpp.tvanp;
+            fixed_ions = fixed_ions && atom.mbl.size() == static_cast<size_t>(atom.na);
+            for (const auto& movement : atom.mbl)
+            { fixed_ions = fixed_ions && movement.x == 0 && movement.y == 0 && movement.z == 0; }
+        }
+        const int xc_type = XC_Functional::get_func_type();
+        const bool exact_exchange = this->exx_info_.info_global.cal_exx;
+        const char* rejection = ModuleRT::endpoint_potential_scope_rejection(
+            inp, xc_type, exact_exchange, ultrasoft, fixed_ions);
+        const bool supported = rejection == nullptr;
+        ModuleRT::require_endpoint_potential_condition(supported,
+            "Unsupported endpoint potential diagnostics configuration (explicit CPU fp64 fixed-ion PBE sHG only)");
+        const std::string path = output_dir + "td_endpoint_potential_diagnostics.tsv";
+        ModuleRT::prepare_endpoint_potential_output(this->endpoint_potential_diagnostics_, path, is_world_root);
+    }
 
     if (inp.td_orthonormalize_diagnostics && !inp.td_orthonormalize)
     {
@@ -954,6 +983,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         // a failed partial history allocation.
         this->accepted_source_version_ = next_source;
         if (this->inp_->td_kpoint_symmetry) { this->capture_accepted_state(ucell, istep, iter); }
+        if (this->inp_->td_endpoint_potential_diagnostics && this->totstep > 0)
+        { this->diagnose_endpoint_potential(ucell, iter, spin_hr); }
     }
 
     // Calculate energy-density matrix for RT-TDDFT
@@ -972,6 +1003,39 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             module_dm::edm_tddft(this->pv, this->dmat, this->kv, static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt));
         }
     }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::diagnose_endpoint_potential(const UnitCell& ucell, const int iteration,
+    const std::vector<hamilt::HContainer<TR>*>& spin_layouts)
+{
+    bool valid = this->gint_info_ && this->pw_rho && this->td_field_manager_;
+    ModuleRT::require_endpoint_potential_condition(valid, "Missing endpoint potential diagnostic dependencies");
+    const auto& grid = *this->pw_rho;
+    const auto& info = *this->gint_info_;
+    const auto& installed = ModuleGint::Gint::get_gint_info();
+    const int clock_step = this->td_field_manager_->current_step();
+    const double dt_ha = this->td_field_manager_->dt_ha();
+    valid = &installed == &info && !info.use_gpu() && info.get_exec_precision() == ModuleGint::GintPrecision::fp64
+        && this->pelec->pot->get_rho_basis() == this->pw_rho
+        && info.get_ucell() == &ucell && info.get_nspin() == this->inp_->nspin
+        && info.matches_potential_grid(grid.nx, grid.ny, grid.nz, grid.nplane, grid.startz_current)
+        && grid.nrxx == grid.nx * grid.ny * grid.nplane
+        && clock_step == this->totstep && clock_step > 0 && iteration > 0 && std::isfinite(dt_ha) && dt_ha > 0.0;
+    ModuleRT::require_endpoint_potential_condition(valid, "Incompatible endpoint potential grid, backend, or electronic clock");
+
+    ModuleRT::EndpointPotentialFrame frame;
+    frame.step = clock_step;
+    frame.iteration = iteration;
+    frame.time_fs = clock_step * dt_ha * ModuleBase::AU_to_FS;
+    frame.a_state_ha = this->td_field_manager_->A_state_ha();
+    const int local_grid = info.get_local_mgrid_num();
+    ModuleRT::EndpointPotentialProjector projector = ModuleGint::cal_gint_vl;
+    const auto values = ModuleRT::collect_endpoint_potential_delta(this->pelec->vnew,
+        this->pelec->vnew_exist, this->inp_->nspin, local_grid, spin_layouts, projector);
+    std::ostream* writer = nullptr;
+    if (this->endpoint_potential_diagnostics_.is_open()) { writer = &this->endpoint_potential_diagnostics_; }
+    ModuleRT::write_endpoint_potential_delta(writer, frame, values);
 }
 
 template <typename TR, typename Device>

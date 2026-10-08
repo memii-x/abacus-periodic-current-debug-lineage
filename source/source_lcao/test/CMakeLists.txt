@@ -3,6 +3,18 @@ abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
 
 if(ENABLE_LCAO)
+AddTest(
+  TARGET MODULE_LCAO_endpoint_potential_diagnostics_test
+  LIBS parameter base device
+  SOURCES ../module_rt/test/test_endpoint_potential_diagnostics.cpp
+    ../module_rt/endpoint_potential_diagnostics.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/base_matrix.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/hcontainer.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/atom_pair.cpp
+    ${ABACUS_SOURCE_DIR}/source_basis/module_ao/parallel_orbitals.cpp
+    ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+
 # Register here: module_operator_lcao/test is not traversed by the current
 # consolidated LCAO build. Link production OperatorLCAO, not its test mock.
 AddTest(

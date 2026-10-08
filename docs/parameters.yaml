@@ -2575,6 +2575,14 @@ parameters:
     default_value: "False"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
+  - name: td_endpoint_potential_diagnostics
+    category: Real-Time TDDFT (LCAO)
+    type: Boolean
+    description: |
+      Default False. True writes OUT.<suffix>/td_endpoint_potential_diagnostics.tsv once per accepted real-time electronic endpoint and spin channel, excluding the initial ground-state SCF and unaccepted trials. Integrate the accepted endpoint vnew correction into an independent zeroed scratch local scalar real-space matrix, and record world-maximum absolute potential and matrix corrections in Ry. Requires fixed ions (all STRU movement flags zero), CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1 and no restart or file-initialized wavefunction. Runtime requires explicit dft_functional=PBE (default is unsupported), actual PBE, CPU fp64 Gint, atomic density initialization (init_chg=atomic) and no sampled vector-potential file (init_vecpot_file=False); NPT, MSST, socket-driven MD, meta-GGA, EXX and unsupported additional corrections are rejected. Endpoint vector potential is metadata only; no phase folding is applied. Does not refresh the live Hamiltonian, modify propagation/history, reconstruct a fresh total Hamiltonian, provide a force-error bound or establish a root cause.
+    default_value: "False"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft
   - name: td_orthonormalize
     category: Real-Time TDDFT (LCAO)
     type: Boolean

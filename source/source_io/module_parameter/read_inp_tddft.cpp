@@ -400,6 +400,35 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_endpoint_potential_diagnostics");
+        item.annotation = "Diagnose accepted endpoint local-potential corrections in scratch storage";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = R"(Default False. True writes OUT.<suffix>/td_endpoint_potential_diagnostics.tsv once per accepted real-time electronic endpoint and spin channel, excluding the initial ground-state SCF and unaccepted trials. Integrate the accepted endpoint vnew correction into an independent zeroed scratch local scalar real-space matrix, and record world-maximum absolute potential and matrix corrections in Ry. Requires fixed ions (all STRU movement flags zero), CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1 and no restart or file-initialized wavefunction. Runtime requires explicit dft_functional=PBE (default is unsupported), actual PBE, CPU fp64 Gint, atomic density initialization (init_chg=atomic) and no sampled vector-potential file (init_vecpot_file=False); NPT, MSST, socket-driven MD, meta-GGA, EXX and unsupported additional corrections are rejected. Endpoint vector potential is metadata only; no phase folding is applied. Does not refresh the live Hamiltonian, modify propagation/history, reconstruct a fresh total Hamiltonian, provide a force-error bound or establish a root cause.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_endpoint_potential_diagnostics);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.inp;
+            if (!inp.td_endpoint_potential_diagnostics)
+            {
+                return;
+            }
+            if (inp.basis_type != "lcao" || inp.esolver_type != "tddft" || inp.calculation != "md"
+                || inp.td_stype != 2 || inp.device != "cpu" || (inp.nspin != 1 && inp.nspin != 2)
+                || inp.kpar != 1 || inp.bndpar != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_endpoint_potential_diagnostics requires CPU LCAO RT-MD sHG, nspin=1/2 and kpar=bndpar=1.");
+            }
+            if (inp.mdp.md_restart || inp.restart_load || inp.init_wfc == "file" || inp.init_chg == "file")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_endpoint_potential_diagnostics does not support restart or file-initialized wavefunction/density.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_orthonormalize");
         item.annotation = "Lowdin orthonormalization of the fixed occupied block";
         item.category = "Real-Time TDDFT (LCAO)";

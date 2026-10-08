@@ -309,6 +309,110 @@ TEST(ReadInpTDDFT, OccupiedOrthonormalizationCadenceAndDiagnostics)
     EXPECT_TRUE(found_diagnostics);
 }
 
+TEST(ReadInpTDDFT, EndpointPotentialDiagnosticsDefaultMetadataAndBooleanParser)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    EXPECT_FALSE(parameters.inp.td_endpoint_potential_diagnostics);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_endpoint_potential_diagnostics") { continue; }
+        found = true;
+        auto item = entry.second;
+        EXPECT_EQ(item.type, "Boolean");
+        EXPECT_EQ(item.default_value, "False");
+        EXPECT_EQ(item.get_availability(), "basis_type==lcao and esolver_type==tddft");
+        EXPECT_NE(item.description.find("td_endpoint_potential_diagnostics.tsv"), std::string::npos);
+        EXPECT_NE(item.description.find("metadata only; no phase folding"), std::string::npos);
+        item.check_value(item, parameters); // Default-off imposes no RT-specific restriction.
+        item.str_values = {"true"};
+        item.read_value(item, parameters);
+        EXPECT_TRUE(parameters.inp.td_endpoint_potential_diagnostics);
+        item.str_values = {"0"};
+        item.read_value(item, parameters);
+        EXPECT_FALSE(parameters.inp.td_endpoint_potential_diagnostics);
+        item.check_value(item, parameters);
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ReadInpTDDFT, EndpointPotentialDiagnosticsEnforcesRestrictedRtScope)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    input.td_endpoint_potential_diagnostics = true;
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.td_stype = 2;
+    input.device = "cpu";
+    input.kpar = 1;
+    input.bndpar = 1;
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_endpoint_potential_diagnostics") { continue; }
+        found = true;
+        const auto& item = entry.second;
+        for (const int spin : {1, 2})
+        {
+            input.nspin = spin;
+            item.check_value(item, parameters);
+        }
+        for (const int spin : {0, 4})
+        {
+            input.nspin = spin;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        }
+        input.nspin = 1;
+        for (const int gauge : {0, 1})
+        {
+            input.td_stype = gauge;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        }
+        input.td_stype = 2;
+        input.basis_type = "pw";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.basis_type = "lcao";
+        input.esolver_type = "ksdft";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.esolver_type = "tddft";
+        input.calculation = "scf";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.calculation = "md";
+        input.device = "gpu";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.device = "cpu";
+        input.kpar = 2;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.kpar = 1;
+        input.bndpar = 2;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.bndpar = 1;
+        input.mdp.md_restart = true;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.mdp.md_restart = false;
+        input.restart_load = true;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.restart_load = false;
+        input.init_wfc = "file";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.init_wfc = "atomic";
+        input.init_chg = "file";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.init_chg = "atomic";
+        item.check_value(item, parameters);
+        // An unsupported configuration must remain valid when diagnostics are disabled.
+        input.device = "gpu";
+        input.restart_load = true;
+        input.td_endpoint_potential_diagnostics = false;
+        item.check_value(item, parameters);
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, SHGOccupiedOrthonormalizationRejectsSkippedSteps)
 {
     ModuleIO::ReadInput reader(0);

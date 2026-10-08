@@ -97,6 +97,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     ExxDensityFrame current_density_frame_;
     module_rt::FixedOccupiedSet fixed_occupied_set_;
     std::ofstream occupied_orth_diagnostics_;
+    std::ofstream endpoint_potential_diagnostics_;
     // Reuse only while the explicit geometry, basis and layout checks pass.
     std::unique_ptr<berryphase> rt_berry_;
     std::ofstream rt_berry_output_;
@@ -121,6 +122,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
     void capture_accepted_state(const UnitCell& ucell, const int electronic_step, const int iteration);
     void validate_unitary_field_state(const UnitCell& ucell) const;
+    void diagnose_endpoint_potential(const UnitCell& ucell, int iteration,
+        const std::vector<hamilt::HContainer<TR>*>& spin_layouts);
 };
 
 } // namespace ModuleESolver
