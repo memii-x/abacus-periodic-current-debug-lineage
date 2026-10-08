@@ -327,3 +327,29 @@ Code inspection also flags `edm_tddft`'s legacy IPIV allocation by local matrix
 area for a separate ScaLAPACK buffer-contract audit; numerical MPI success alone
 does not establish memory safety for all layouts. No production behavior is
 changed by this stage.
+
+## Small-column ScaLAPACK buffer contract (2026-10-09)
+
+The [Netlib PZGETRF contract](https://www.netlib.org/scalapack/explore-html/d1/dcb/pzgetrf_8f_source.html)
+requires IPIV of size `LOCr(M_A)+MB_A`. PZGESV uses that factorization, and
+PZGETRI takes the same pivot layout. Local matrix area is not a safe bound:
+a 1-by-4 process grid for a two-dimensional operator has empty-column ranks
+with zero local matrix elements but nonzero pivot ownership/workspace.
+
+A safely padded probe records writes beyond the old local-area boundary,
+without ever passing an undersized allocation. Its guards beyond the proper
+row-plus-block boundary remain intact. Numerical success on the old allocation
+did not rule out the buffer violation.
+
+Both `solve_propagation` overloads and `edm_tddft` now allocate IPIV by local
+rows plus descriptor row-block size. Matrix/coefficient temporary buffers are
+padded to at least one element on empty blocks; logical dimensions and copy
+counts do not change. This is a scoped RT/EDMK correctness change that applies
+to full and reduced routes, not a new symmetry selection or speed claim.
+
+Tests invoke both actual CN solve overloads on the small column grid, and actual
+EDMK/endpoint restoration on the same distribution, with reversed BLACS ranks.
+One-, two-, and four-rank checks cover empty columns and independent scalar or
+dense contraction references. Existing finite-A folding/DMR, noncommuting sewing,
+and four-dimensional nonorthogonal CN tests remain regression gates. This stage
+does not audit all other repository ScaLAPACK call sites or all error statuses.

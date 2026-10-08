@@ -1,6 +1,7 @@
 #include "source_estate/module_dm/edm_tddft.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_lcao/module_rt/unitary_endpoint_hamilt.h"
+#include "source_base/module_external/blacs_connector.h"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <limits>
@@ -103,10 +104,29 @@ private:
     int active_ = 0;
 };
 
-void check_actual_energy_covariance(const int channels)
+struct ColumnGridOwner
 {
+    int context = -1;
+    ~ColumnGridOwner() { if (context >= 0) { Cblacs_gridexit(context); } }
+};
+
+void check_actual_energy_covariance(const int channels, const bool column_grid)
+{
+    ColumnGridOwner grid;
     Parallel_Orbitals pv;
-    pv.init(2, 2, 1, MPI_COMM_WORLD);
+    if (column_grid)
+    {
+        int rank = 0;
+        int size = 0;
+        Cblacs_pinfo(&rank,&size);
+        Cblacs_get(-1,0,&grid.context);
+        std::vector<int> ranks(size);
+        for (int i = 0; i < size; ++i) { ranks[i] = size-1-i; }
+        const int rows = 1;
+        Cblacs_gridmap(&grid.context,ranks.data(),rows,rows,size);
+        pv.set(2,2,1,grid.context);
+    }
+    else { pv.init(2, 2, 1, MPI_COMM_WORLD); }
     const Dense m = {0.0, Complex(0, 1), 1.0, 0.0};
     const Dense identity = {1.0, 0.0, 0.0, 1.0};
     ModuleSymmetry::Symmetry_rotation_k sewing;
@@ -295,5 +315,6 @@ void check_actual_energy_covariance(const int channels)
 }
 }
 
-TEST(EdmTddft, ActualEndpointProducerUnitaryCovariance) { check_actual_energy_covariance(1); }
-TEST(EdmTddft, ActualEndpointProducerIndependentSpinChannels) { check_actual_energy_covariance(2); }
+TEST(EdmTddft, ActualEndpointProducerUnitaryCovariance) { check_actual_energy_covariance(1,false); }
+TEST(EdmTddft, ActualEndpointProducerIndependentSpinChannels) { check_actual_energy_covariance(2,false); }
+TEST(EdmTddft, EmptyColumnBlocksAndReversedRanks) { check_actual_energy_covariance(2,true); }

@@ -9,6 +9,7 @@
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_lcao/module_rt/gather_mat.h"     // gatherMatrix and distributeMatrix
 #include "source_lcao/module_rt/propagator.h"     // Include header for create_identity_matrix
+#include <algorithm>
 
 namespace module_dm
 {
@@ -41,12 +42,13 @@ void edm_tddft(Parallel_Orbitals& pv,
         const int nrow = pv.nrow;
 
         tmp_edmk.create(ncol, nrow);
-        std::vector<std::complex<double>> Htmp_vec(nloc);
-        std::vector<std::complex<double>> Sinv_vec(nloc);
-        std::vector<std::complex<double>> tmp1_vec(nloc);
-        std::vector<std::complex<double>> tmp2_vec(nloc);
-        std::vector<std::complex<double>> tmp3_vec(nloc);
-        std::vector<std::complex<double>> tmp4_vec(nloc);
+        const std::size_t matrix_buffer = std::max<std::size_t>(1,nloc);
+        std::vector<std::complex<double>> Htmp_vec(matrix_buffer);
+        std::vector<std::complex<double>> Sinv_vec(matrix_buffer);
+        std::vector<std::complex<double>> tmp1_vec(matrix_buffer);
+        std::vector<std::complex<double>> tmp2_vec(matrix_buffer);
+        std::vector<std::complex<double>> tmp3_vec(matrix_buffer);
+        std::vector<std::complex<double>> tmp4_vec(matrix_buffer);
         std::complex<double>* Htmp = Htmp_vec.data();
         std::complex<double>* Sinv = Sinv_vec.data();
         std::complex<double>* tmp1 = tmp1_vec.data();
@@ -66,7 +68,9 @@ void edm_tddft(Parallel_Orbitals& pv,
         BlasConnector::copy(nloc, h_mat.p, inc, Htmp, inc);
         BlasConnector::copy(nloc, s_mat.p, inc, Sinv, inc);
 
-        std::vector<int> ipiv(nloc, 0);
+        // PZGETRF/PZGETRI require LOCr(M_A)+MB_A even on empty column blocks.
+        const std::size_t pivot_count = static_cast<std::size_t>(nrow)+pv.desc[4];
+        std::vector<int> ipiv(pivot_count, 0);
         int info = 0;
         const int one_int = 1;
 

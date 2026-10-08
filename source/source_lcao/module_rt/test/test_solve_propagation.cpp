@@ -1,6 +1,7 @@
 #include "source_lcao/module_rt/solve_propagation.h"
 #include "source_base/constants.h"
 #include "source_base/module_external/blacs_connector.h"
+#include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/parallel_global.h"
 #include <gtest/gtest.h>
@@ -222,6 +223,92 @@ TEST(SolvePropagation, FiniteASewingChecksActualCnWithNonorthogonalMetricAndReve
             }
             previous_error = error;
         }
+    }
+    Cblacs_gridexit(context);
+}
+
+TEST(SolvePropagation, SmallColumnGridPivotContractAndBothSolveOverloads)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank,&size);
+    int context = 0;
+    Cblacs_get(-1,0,&context);
+    std::vector<int> ranks(size);
+    for (int i = 0; i < size; ++i) { ranks[i] = size-1-i; }
+    const int grid_rows = 1;
+    Cblacs_gridmap(&context,ranks.data(),grid_rows,grid_rows,size);
+    {
+        Parallel_Orbitals layout;
+        layout.set(2,2,1,context);
+        const int leading = std::max(1,layout.nrow);
+        layout.set_desc_wfc_Eij(2,2,leading);
+        layout.nloc_wfc = layout.nloc;
+        const std::size_t buffer = std::max<std::size_t>(1,layout.nloc);
+        std::vector<Complex> s(buffer,0.0);
+        std::vector<Complex> h(buffer,0.0);
+        std::vector<Complex> p(buffer,0.0);
+        std::vector<Complex> input(buffer,0.0);
+        for (int col = 0; col < layout.ncol; ++col)
+        {
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                const int i = layout.local2global_row(row);
+                const int j = layout.local2global_col(col);
+                if (i != j) { continue; }
+                const int index = row+col*layout.nrow;
+                s[index] = i == 0 ? 1.1 : 1.3;
+                h[index] = i == 0 ? 0.4 : -0.6;
+                p[index] = i == 0 ? 0.12 : -0.08;
+                input[index] = 1.0;
+            }
+        }
+        // Safe probe: extra storage is allocated even when measuring where the
+        // old local-area boundary lies. There is no deliberately invalid call.
+        const std::size_t pivot_count = layout.nrow+layout.desc[4];
+        const int canary = -1234567;
+        std::vector<int> pivots(pivot_count+2,canary);
+        auto factored = s;
+        int info = 0;
+        const int first = 1;
+        ScalapackConnector::getrf(2,2,factored.data(),first,first,layout.desc,pivots.data(),&info);
+        EXPECT_EQ(info,0);
+        EXPECT_EQ(pivots[pivot_count],canary);
+        EXPECT_EQ(pivots[pivot_count+1],canary);
+        int legacy_overrun_observed = 0;
+        for (std::size_t index = layout.nloc; index < pivot_count; ++index)
+        { legacy_overrun_observed |= pivots[index] != canary; }
+        Parallel_Reduce::reduce_max(legacy_overrun_observed);
+        if (size > 2) { EXPECT_EQ(legacy_overrun_observed,1); }
+        const double dt_au = 0.1;
+        const double dt_fs = dt_au*ModuleBase::AU_to_FS;
+        std::vector<Complex> output(buffer,0.0);
+        for (int moving = 0; moving < 2; ++moving)
+        {
+            if (moving == 0)
+            { module_rt::solve_propagation(&layout,2,2,dt_fs,s.data(),h.data(),input.data(),output.data()); }
+            else
+            { module_rt::solve_propagation(&layout,2,2,dt_fs,s.data(),h.data(),p.data(),input.data(),output.data()); }
+            for (int col = 0; col < layout.ncol; ++col)
+            {
+                for (int row = 0; row < layout.nrow; ++row)
+                {
+                    const int i = layout.local2global_row(row);
+                    const int j = layout.local2global_col(col);
+                    Complex expected = 0;
+                    if (i == j)
+                    {
+                        const double metric = i == 0 ? 1.1 : 1.3;
+                        double generator = i == 0 ? 0.4 : -0.6;
+                        if (moving != 0) { generator += i == 0 ? 0.12 : -0.08; }
+                        const Complex alpha(0,0.25*dt_au*generator);
+                        expected = (metric-alpha)/(metric+alpha);
+                    }
+                    EXPECT_NEAR(std::abs(output[row+col*layout.nrow]-expected),0.0,1e-13);
+                }
+            }
+        }
+        std::cout << "SmallColumnGrid legacy_pivot_boundary_written=" << legacy_overrun_observed << std::endl;
     }
     Cblacs_gridexit(context);
 }
