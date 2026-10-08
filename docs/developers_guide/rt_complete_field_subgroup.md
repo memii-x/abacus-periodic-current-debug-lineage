@@ -274,3 +274,56 @@ give maximum errors `1.32262`, `1.99605`, and `1`, respectively. MPI verificatio
 is recorded with the source/binary receipt; this is still an engineering gate.
 Remaining scope is actual common-phase H/S propagation, physical EDMK and
 observable consumer chronology, then opt-in runtime and matched performance.
+
+## Native finite-A H/S and endpoint EDMK gate (2026-10-09)
+
+The glide fixture now builds an independent geometric s-AO shell (including
+nonzero off-diagonal overlap) and the electric position-integral model matching
+`TD_pot_hybrid::cal_HR_IJR`: $E_{Ry}\cdot(\langle r\rangle-RS)$.
+It exercises actual `RealSpaceHSHistory`, `fold_unitary_endpoint`,
+`folding_HR_td`, and `edm_tddft`, not a supplied pretransformed full H/S.
+This tests native folding and EDMK using model integrals; it does not instantiate
+the full orbital/integrator/operator-chain SCF or establish material accuracy.
+
+Let $B=M_A^\dagger$ and $\dot A_{Ha}=-E_{Ha}$. In current Ry Hamiltonian units,
+
+$$
+S_f=M_A^\dagger S_r M_A,\qquad
+K_{Ry}=2i\dot B B^\dagger,\qquad
+H_f=M_A^\dagger H_r M_A+S_f K_{Ry}.
+$$
+
+For this s-AO permutation, $K_{Ry,jj}=E_{Ry}\cdot(\tau_j-\tau_{g j})$,
+with centers in Cartesian bohr. H here is the hybrid coefficient generator,
+not a generic Hermitian static observable. The source's right-sided electric
+connection is essential. At three finite fields, overlap and full generator
+relations agree at approximately `1e-16`; omitting the connection yields
+`0.08646..0.08652` Ry error. Static M at finite A also fails the overlap check.
+
+For conjugate-first stored Q, define the native EDMK functional
+
+$$
+\mathcal F(H,S,Q)=\tfrac12[(HS^{-1})^TQ+Q(S^{-1}H)^T].
+$$
+
+The complete-subgroup endpoint contract is therefore
+
+$$
+E_f=\frac{M_A^T E_r\overline{M_A}}{n_{star}}
+ +\mathcal F(S_fK_{Ry},S_f,Q_f),
+\qquad Q_f=\frac{M_A^T Q_r\overline{M_A}}{n_{star}}.
+$$
+
+The functional is linear in H, so the additive term follows from generator
+covariance, not a new density projection. Native full-grid EDMK agrees with
+independent dense inversion/contractions within `1.2e-16`; the corrected EDMK
+relation is within `4e-16`, whereas naive DMK-style restoration misses
+`0.0335..0.0680`. The reference consumer path should continue to form EDMK from
+full endpoint H/S/Q; any optimized direct restoration must include this term.
+
+All three extended glide cases pass MPI1/2/4. This is instantaneous endpoint
+evidence, not common-A old/new propagation, endpoint Lowdin or force acceptance.
+Code inspection also flags `edm_tddft`'s legacy IPIV allocation by local matrix
+area for a separate ScaLAPACK buffer-contract audit; numerical MPI success alone
+does not establish memory safety for all layouts. No production behavior is
+changed by this stage.

@@ -4,6 +4,9 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_base/constants.h"
 #include "source_estate/module_dm/dm_from_psi.h"
+#include "source_estate/module_dm/edm_tddft.h"
+#include "source_lcao/module_rt/unitary_endpoint_hamilt.h"
+#include "source_lcao/module_rt/real_space_hs_history.h"
 #include "source_base/parallel_reduce.h"
 #include <gtest/gtest.h>
 #include <cmath>
@@ -129,6 +132,237 @@ template <typename TR> TR finite_a_dmr_value(const Complex value);
 template <> double finite_a_dmr_value<double>(const Complex value) { return value.real(); }
 template <> Complex finite_a_dmr_value<Complex>(const Complex value) { return value; }
 
+void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
+    const ModuleRT::UnitaryFullState& state, const ModuleSymmetry::ShgSewingSnapshot& snapshot,
+    const int channels)
+{
+    // Independent s-AO geometric shell. The hybrid generator's electric term
+    // follows TD_pot_hybrid: E_Ry dot (<r> - R S), not a Hermitian static H.
+    hamilt::HContainer<Complex> hr(&layout);
+    hamilt::HContainer<Complex> sr(&layout);
+    const double e_ry = 0.08;
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int j = 0; j < 2; ++j)
+        {
+            if (layout.is_invalid_atom_pair(i,j)) { continue; }
+            for (int x = -3; x <= 3; ++x)
+            {
+                for (int y = -3; y <= 3; ++y)
+                {
+                    for (int z = -3; z <= 3; ++z)
+                    {
+                        const ModuleBase::Vector3<double> r(x,y,z);
+                        const auto left = cell.atoms[0].taud[i];
+                        const auto right = cell.atoms[0].taud[j];
+                        const auto d = (r+right-left)*cell.latvec;
+                        if (d.norm2() > 9.0+1e-12) { continue; }
+                        const bool onsite = i == j && x == 0 && y == 0 && z == 0;
+                        const double s = onsite ? 1.0 : 0.04*std::exp(-d.norm2());
+                        const double h0 = onsite ? 0.7 : -0.12*std::exp(-d.norm2());
+                        const auto position = (left+right-r)*cell.latvec*0.5;
+                        const ModuleBase::Vector3<int> translation(x,y,z);
+                        hamilt::AtomPair<Complex> hpair(i,j,translation,&layout);
+                        hamilt::AtomPair<Complex> spair(i,j,translation,&layout);
+                        hpair.allocate(nullptr,true);
+                        spair.allocate(nullptr,true);
+                        hpair.get_pointer(0)[0] = h0+e_ry*position.y*s;
+                        spair.get_pointer(0)[0] = s;
+                        hr.insert_pair(hpair);
+                        sr.insert_pair(spair);
+                    }
+                }
+            }
+        }
+    }
+    std::vector<hamilt::HContainer<Complex>*> spin_h(channels,&hr);
+    module_rt::RealSpaceHSHistory<Complex> history;
+    const auto& identity = state.identity();
+    const ModuleBase::Vector3<double> field_ry(0,e_ry*2.1,0);
+    history.capture(spin_h,sr,identity.electronic_step,field_ry,identity.source_version);
+    K_Vectors full_grid;
+    full_grid.set_nks(2*channels);
+    full_grid.para_k.kpar = 1;
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        for (const auto& point : state.full_points())
+        {
+            full_grid.kvec_d.push_back(point);
+            full_grid.isk.push_back(spin);
+        }
+    }
+    const auto endpoint = ModuleRT::fold_unitary_endpoint(state,full_grid,layout,cell,history);
+    std::vector<std::vector<Complex>> h(2,std::vector<Complex>(4));
+    std::vector<std::vector<Complex>> s(2,std::vector<Complex>(4));
+    for (int point = 0; point < 2; ++point)
+    {
+        endpoint->updateHk(point);
+        hamilt::MatrixBlock<Complex> hb;
+        hamilt::MatrixBlock<Complex> sb;
+        endpoint->matrix(hb,sb);
+        std::vector<Complex> send_h(4,0.0);
+        std::vector<Complex> send_s(4,0.0);
+        for (int col = 0; col < layout.get_col_size(); ++col)
+        {
+            for (int row = 0; row < layout.get_row_size(); ++row)
+            {
+                const int global = layout.local2global_row(row)+2*layout.local2global_col(col);
+                const int local = row+col*layout.get_row_size();
+                send_h[global] = hb.p[local];
+                send_s[global] = sb.p[local];
+            }
+        }
+        Parallel_Reduce::reduce_comm(send_h.data(),h[point].data(),4,MPI_SUM,layout.comm());
+        Parallel_Reduce::reduce_comm(send_s.data(),s[point].data(),4,MPI_SUM,layout.comm());
+    }
+    const double a_y = identity.a_ha.y;
+    const double angle = 1.05*a_y;
+    const std::vector<Complex> m = {0,std::polar(1.0,angle),
+        std::polar(1.0,-2.0*ModuleBase::PI*0.34-angle),0};
+    double overlap_error = 0.0;
+    double generator_error = 0.0;
+    double missing_connection = 0.0;
+    double static_overlap_error = 0.0;
+    for (int col = 0; col < 2; ++col)
+    {
+        // K_Ry=2i dot(M^dagger) M; dot A_Ha=-E_Ha, E_Ry=2E_Ha.
+        const double k_connection = col == 0 ? -1.05*e_ry : 1.05*e_ry;
+        for (int row = 0; row < 2; ++row)
+        {
+            Complex transformed_h = 0;
+            Complex transformed_s = 0;
+            Complex static_s = 0;
+            for (int i = 0; i < 2; ++i)
+            {
+                for (int j = 0; j < 2; ++j)
+                {
+                    transformed_h += std::conj(m[i+2*row])*h[1][i+2*j]*m[j+2*col];
+                    transformed_s += std::conj(m[i+2*row])*s[1][i+2*j]*m[j+2*col];
+                    const auto ml = m[i+2*row]*std::polar(1.0,-1.05*a_y*(i-row));
+                    const auto mr = m[j+2*col]*std::polar(1.0,-1.05*a_y*(j-col));
+                    static_s += std::conj(ml)*s[1][i+2*j]*mr;
+                }
+            }
+            const int index = row+2*col;
+            overlap_error = std::max(overlap_error,std::abs(s[0][index]-transformed_s));
+            missing_connection = std::max(missing_connection,std::abs(h[0][index]-transformed_h));
+            static_overlap_error = std::max(static_overlap_error,std::abs(s[0][index]-static_s));
+            const Complex expected_h = transformed_h+s[0][index]*k_connection;
+            generator_error = std::max(generator_error,std::abs(h[0][index]-expected_h));
+            if (layout.in_this_processor(row,col))
+            {
+                const int local = layout.global2local_row(row)+layout.global2local_col(col)*layout.get_row_size();
+                EXPECT_NEAR(std::abs(snapshot.matrices[0].at(1)[local]-m[index]),0.0,1e-12);
+            }
+        }
+    }
+    EXPECT_LT(overlap_error,1e-12);
+    EXPECT_LT(generator_error,1e-12);
+    EXPECT_GT(missing_connection,0.05);
+    EXPECT_GT(static_overlap_error,1e-3);
+    const auto product = [](const std::vector<Complex>& left, const std::vector<Complex>& right) {
+        std::vector<Complex> result(4,0.0);
+        for (int col = 0; col < 2; ++col)
+        { for (int row = 0; row < 2; ++row)
+        { for (int mid = 0; mid < 2; ++mid) { result[row+2*col] += left[row+2*mid]*right[mid+2*col]; } } }
+        return result;
+    };
+    const auto energy = [&product](const std::vector<Complex>& h, const std::vector<Complex>& s,
+                                  const std::vector<Complex>& q) {
+        const Complex determinant = s[0]*s[3]-s[1]*s[2];
+        const std::vector<Complex> inverse = {s[3]/determinant,-s[1]/determinant,
+            -s[2]/determinant,s[0]/determinant};
+        const auto hs = product(h,inverse);
+        const auto sh = product(inverse,h);
+        const std::vector<Complex> ht = {hs[0],hs[2],hs[1],hs[3]};
+        const std::vector<Complex> st = {sh[0],sh[2],sh[1],sh[3]};
+        const auto left = product(ht,q);
+        const auto right = product(q,st);
+        std::vector<Complex> result(4);
+        for (int i = 0; i < 4; ++i) { result[i] = 0.5*(left[i]+right[i]); }
+        return result;
+    };
+    module_dm::Setup_DM<Complex> full_density;
+    full_density.dm = new module_dm::DensityMatrix<Complex,double>(
+        &layout,channels,state.full_points(),2,channels);
+    full_density.dm->get_dmk_vec() = state.dmk();
+    module_dm::edm_tddft(layout,full_density,full_grid,endpoint.get());
+    double native_edm_error = 0.0;
+    double edm_covariance_error = 0.0;
+    double missing_edm_connection = 0.0;
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        for (int point = 0; point < 2; ++point)
+        {
+            const int index = 2*spin+point;
+            std::vector<Complex> send_q(4,0.0);
+            std::vector<Complex> q(4);
+            for (int col = 0; col < layout.get_col_size(); ++col)
+            {
+                for (int row = 0; row < layout.get_row_size(); ++row)
+                {
+                    const int global = layout.local2global_row(row)+2*layout.local2global_col(col);
+                    send_q[global] = state.dmk()[index][row+col*layout.get_row_size()];
+                }
+            }
+            Parallel_Reduce::reduce_comm(send_q.data(),q.data(),4,MPI_SUM,layout.comm());
+            const auto expected = energy(h[point],s[point],q);
+            if (point == 0)
+            {
+                std::vector<Complex> rep_send(4,0.0);
+                std::vector<Complex> rep_q(4);
+                for (int col = 0; col < layout.get_col_size(); ++col)
+                {
+                    for (int row = 0; row < layout.get_row_size(); ++row)
+                    {
+                        const int global = layout.local2global_row(row)+2*layout.local2global_col(col);
+                        rep_send[global] = state.dmk()[2*spin+1][row+col*layout.get_row_size()];
+                    }
+                }
+                Parallel_Reduce::reduce_comm(rep_send.data(),rep_q.data(),4,MPI_SUM,layout.comm());
+                const auto rep_energy = energy(h[1],s[1],rep_q);
+                const std::vector<Complex> mt = {m[0],m[2],m[1],m[3]};
+                std::vector<Complex> mc(m);
+                for (auto& value : mc) { value = std::conj(value); }
+                const auto intermediate = product(mt,rep_energy);
+                const auto naive = product(intermediate,mc);
+                std::vector<Complex> delta_h(4);
+                for (int col = 0; col < 2; ++col)
+                {
+                    const double connection = col == 0 ? -1.05*e_ry : 1.05*e_ry;
+                    for (int row = 0; row < 2; ++row) { delta_h[row+2*col] = s[0][row+2*col]*connection; }
+                }
+                const auto correction = energy(delta_h,s[0],q);
+                for (int entry = 0; entry < 4; ++entry)
+                {
+                    edm_covariance_error = std::max(edm_covariance_error,
+                        std::abs(expected[entry]-naive[entry]-correction[entry]));
+                    missing_edm_connection = std::max(missing_edm_connection,std::abs(expected[entry]-naive[entry]));
+                }
+            }
+            for (int col = 0; col < layout.get_col_size(); ++col)
+            {
+                for (int row = 0; row < layout.get_row_size(); ++row)
+                {
+                    const int global = layout.local2global_row(row)+2*layout.local2global_col(col);
+                    const int local = row+col*layout.get_row_size();
+                    native_edm_error = std::max(native_edm_error,
+                        std::abs(full_density.dm->edmk[index].c[local]-expected[global]));
+                }
+            }
+        }
+    }
+    Parallel_Reduce::reduce_max(native_edm_error);
+    EXPECT_LT(native_edm_error,1e-12);
+    EXPECT_LT(edm_covariance_error,1e-12);
+    EXPECT_GT(missing_edm_connection,0.01);
+    std::cout << "FiniteANativeHS overlap=" << overlap_error << " generator=" << generator_error
+              << " missing_connection=" << missing_connection
+              << " static_overlap=" << static_overlap_error << " native_edm=" << native_edm_error
+              << " edm_covariance=" << edm_covariance_error
+              << " missing_edm_connection=" << missing_edm_connection << std::endl;
+}
+
 template <typename TR>
 void check_finite_a_glide_dmr(const int channels)
 {
@@ -137,6 +371,9 @@ void check_finite_a_glide_dmr(const int channels)
     cell.atoms = &atom;
     cell.lat0 = 1.0;
     cell.latvec = ModuleBase::Matrix3(2.7,0,0.4,0,2.1,0,0,0,1);
+    cell.a1 = {2.7,0,0.4};
+    cell.a2 = {0,2.1,0};
+    cell.a3 = {0,0,1};
     cell.nat = 2;
     cell.ntype = 1;
     cell.lmax = 0;
@@ -260,6 +497,7 @@ void check_finite_a_glide_dmr(const int channels)
         identity.a_ha = a;
         const auto state = ModuleRT::restore_shg_unitary_state(sewing,kv,mapping,weights,
             input_c,input_q,identity,layout,coefficients,snapshot);
+        verify_finite_a_native_hs(cell,layout,state,snapshot,channels);
         const auto full_psi = ModuleRT::make_unitary_psi(state,layout,coefficients);
         module_dm::DensityMatrix<Complex,TR> from_psi(&layout,channels,mapping.full_points,2,channels);
         module_dm::dm_from_psi(&layout,state.weights(),*full_psi,from_psi);
