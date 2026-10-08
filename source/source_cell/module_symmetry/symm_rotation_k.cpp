@@ -151,6 +151,11 @@ namespace ModuleSymmetry
         invalid |= ucell.symm.nrotk > 48 || ucell.symm.nrotk_anti < 0 || ucell.symm.nrotk_anti > 48
             || ucell.nat <= 0 || ucell.ntype <= 0 || ucell.atoms == nullptr
             || ucell.st.iat2it == nullptr || ucell.st.iat2ia == nullptr || kv.para_k.kpar != 1;
+        // Pool ownership counts spatial representatives, not spin-doubled k.
+        // The constructor gathers into a kstars-sized buffer.
+        invalid |= kv.para_k.nks_np < 0
+            || static_cast<std::size_t>(kv.para_k.nks_np) > kv.kstars.size()
+            || static_cast<std::size_t>(kv.para_k.nks_np) > kv.kvec_d.size();
         Parallel_Reduce::reduce_max(invalid);
         if (invalid)
         {
@@ -292,6 +297,9 @@ namespace ModuleSymmetry
         snapshot.matrices = this->Ms_;
         snapshot.a_cartesian_ha = a;
         snapshot.geometry_generation = this->sewing_generation_;
+        snapshot.geometry_integers = this->unitary_sewing_key_.integers;
+        snapshot.geometry_reals = this->unitary_sewing_key_.reals;
+        snapshot.k_routing_key = make_shg_k_routing_key(kv);
 #ifdef __MPI
         snapshot.layout_descriptor.assign(pv.desc, pv.desc + 9);
 #else
@@ -421,10 +429,111 @@ namespace ModuleSymmetry
         ModuleBase::timer::end("Symmetry_rotation_k", "cal_Ms_impl");
     }
 
+    std::vector<double> Symmetry_rotation_k::make_shg_k_routing_key(const K_Vectors& kv)
+    {
+        std::vector<double> key = {double(kv.get_nks()), double(kv.get_nkstot()),
+            double(kv.para_k.kpar), double(kv.kvec_d.size()), double(kv.kstars.size()), double(kv.ik2iktot.size())};
+        for (const auto& point : kv.kvec_d)
+        { key.insert(key.end(), {point.x, point.y, point.z}); }
+        for (const auto& star : kv.kstars)
+        {
+            key.push_back(star.size());
+            for (const auto& member : star)
+            { key.insert(key.end(), {double(member.first), member.second.x, member.second.y, member.second.z}); }
+        }
+        for (const int index : kv.ik2iktot) { key.push_back(index); }
+        return key;
+    }
+
+    void Symmetry_rotation_k::validate_shg_snapshot(const K_Vectors& kv, const ShgSewingSnapshot& snapshot,
+        const Parallel_2D& pv, const ModuleBase::Vector3<double>& a,
+        const int electronic_step, const SewingTimeLayer time_layer) const
+    {
+        std::vector<int> descriptor;
+        const auto routing = make_shg_k_routing_key(kv);
+#ifdef __MPI
+        descriptor.assign(pv.desc, pv.desc + 9);
+#else
+        descriptor = {pv.nrow, pv.ncol};
+#endif
+        int invalid = this->Ms_.empty() || snapshot.geometry_generation == 0
+            || snapshot.geometry_generation != this->sewing_generation_
+            || snapshot.geometry_integers != this->unitary_sewing_key_.integers
+            || snapshot.geometry_reals != this->unitary_sewing_key_.reals
+            || snapshot.k_routing_key != routing
+            || snapshot.layout_descriptor != descriptor || snapshot.matrices.size() != this->Ms_.size()
+            || electronic_step < 0 || snapshot.electronic_step != electronic_step
+            || (time_layer != SewingTimeLayer::Propagation && time_layer != SewingTimeLayer::Endpoint)
+            || snapshot.time_layer != time_layer
+            || !std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(a.z)
+            || snapshot.a_cartesian_ha.x != a.x || snapshot.a_cartesian_ha.y != a.y
+            || snapshot.a_cartesian_ha.z != a.z;
+        if (!invalid)
+        {
+            for (std::size_t rep = 0; rep < this->Ms_.size(); ++rep)
+            {
+                const auto& matrices = snapshot.matrices[rep];
+                invalid |= matrices.size() != this->Ms_[rep].size();
+                for (const auto& source : this->Ms_[rep])
+                {
+                    const auto entry = matrices.find(source.first);
+                    if (entry == matrices.end()) { invalid = 1; break; }
+                    invalid |= entry->second.size() != static_cast<std::size_t>(pv.get_local_size());
+                    for (const auto& value : entry->second)
+                    { invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag()); }
+                }
+            }
+        }
+        Parallel_Reduce::reduce_max(invalid);
+        if (invalid) { throw std::invalid_argument("Finite-A restoration has stale or incompatible snapshot"); }
+        const double fields[] = {a.x, a.y, a.z};
+        for (const double value : fields)
+        {
+            double minimum = value;
+            double maximum = value;
+            Parallel_Reduce::reduce_min(minimum);
+            Parallel_Reduce::reduce_max(maximum);
+            invalid |= minimum != maximum;
+        }
+        const int identities[] = {electronic_step, static_cast<int>(time_layer)};
+        for (const int value : identities)
+        {
+            int minimum = value;
+            int maximum = value;
+            Parallel_Reduce::reduce_min(minimum);
+            Parallel_Reduce::reduce_max(maximum);
+            invalid |= minimum != maximum;
+        }
+        if (invalid) { throw std::invalid_argument("Finite-A restoration has rank-inconsistent frame"); }
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_shg_dm_full_order(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& density,
+        const Parallel_2D& pv, const ShgSewingSnapshot& snapshot,
+        const ModuleBase::Vector3<double>& a, const int electronic_step,
+        const SewingTimeLayer time_layer) const
+    {
+        this->validate_shg_snapshot(kv, snapshot, pv, a, electronic_step, time_layer);
+        return this->restore_unitary_dm_full_order_impl(kv, mapping, density, pv, snapshot.matrices);
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_shg_wfc_full_order(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& coefficients,
+        const Parallel_2D& pv, const Parallel_2D& coefficient_layout,
+        const ShgSewingSnapshot& snapshot, const ModuleBase::Vector3<double>& a,
+        const int electronic_step, const SewingTimeLayer time_layer) const
+    {
+        this->validate_shg_snapshot(kv, snapshot, pv, a, electronic_step, time_layer);
+        return this->restore_unitary_wfc_full_order_impl(kv, mapping, coefficients, pv, coefficient_layout, snapshot.matrices);
+    }
+
     void Symmetry_rotation_k::validate_unitary_full_order(
         const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
         const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
-        const Parallel_2D& pv, const std::size_t local_block_size) const
+        const Parallel_2D& pv, const std::size_t local_block_size,
+        const SewingMatrices& matrices) const
     {
         const int channels = this->nspin_ == 2 ? 2 : 1;
         const std::size_t nk = kv.kstars.size();
@@ -432,7 +541,7 @@ namespace ModuleSymmetry
         int invalid = (this->nspin_ != 1 && this->nspin_ != 2)
             || pv.get_global_row_size() <= 0 || pv.get_global_row_size() != pv.get_global_col_size()
             || kv.para_k.kpar != 1 || nk == 0 || full_nk == 0
-            || this->Ms_.size() != nk || kv.get_nks() != channels * nk
+            || matrices.size() != nk || kv.get_nks() != channels * nk
             || kv.get_nkstot() != kv.get_nks() || kv.ik2iktot.size() != channels * nk
             || dm_k_ibz.size() != channels * nk || mapping.star_sizes.size() != nk
             || mapping.representative_points.size() != nk
@@ -471,9 +580,9 @@ namespace ModuleSymmetry
                 packed_seen[packed] = true;
                 ++counts[representative];
                 const auto star_member = kv.kstars[representative].find(operation);
-                const auto rotation = this->Ms_[representative].find(operation);
+                const auto rotation = matrices[representative].find(operation);
                 if (star_member == kv.kstars[representative].end()
-                    || rotation == this->Ms_[representative].end())
+                    || rotation == matrices[representative].end())
                 {
                     invalid = 1;
                     break;
@@ -533,13 +642,13 @@ namespace ModuleSymmetry
     }
 
     std::vector<std::complex<double>> Symmetry_rotation_k::rotate_unitary_stored_dm(
-        const std::vector<std::complex<double>>& density, const int representative,
-        const int operation, const int star_size, const Parallel_2D& pv) const
+        const std::vector<std::complex<double>>& density,
+        const std::vector<std::complex<double>>& rotation,
+        const int star_size, const Parallel_2D& pv) const
     {
         // Production DMK Q = conj(C) f C^T. The geometric/Fourier
         // convention gives C_full = M^dagger C_rep, hence
         // Q_full = M^T Q_rep conj(M) / star_size.
-        const auto& rotation = this->Ms_[representative].at(operation);
         const int n = pv.get_global_row_size();
         const std::size_t local_size = pv.get_local_size();
         const std::size_t buffer_size = std::max<std::size_t>(local_size,1);
@@ -577,8 +686,16 @@ namespace ModuleSymmetry
         const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
         const Parallel_2D& pv) const
     {
+        return this->restore_unitary_dm_full_order_impl(kv, mapping, dm_k_ibz, pv, this->Ms_);
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_dm_full_order_impl(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
+        const Parallel_2D& pv, const SewingMatrices& matrices) const
+    {
         const std::size_t local_size = pv.get_local_size();
-        this->validate_unitary_full_order(kv, mapping, dm_k_ibz, pv, local_size);
+        this->validate_unitary_full_order(kv, mapping, dm_k_ibz, pv, local_size, matrices);
         const int channels = this->nspin_ == 2 ? 2 : 1;
         const std::size_t nk = kv.kstars.size();
         const std::size_t full_nk = mapping.full_points.size();
@@ -592,8 +709,9 @@ namespace ModuleSymmetry
                 const int source = spin * nk + representative;
                 const int star_size = mapping.star_sizes[representative];
                 const int operation = mapping.member_operations[member];
-                result.push_back(this->rotate_unitary_stored_dm(dm_k_ibz[source], representative,
-                                                               operation, star_size, pv));
+                const auto& rotation = matrices[representative].at(operation);
+                auto restored = this->rotate_unitary_stored_dm(dm_k_ibz[source], rotation, star_size, pv);
+                result.push_back(std::move(restored));
             }
         }
         return result;
@@ -603,6 +721,15 @@ namespace ModuleSymmetry
         const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
         const std::vector<std::vector<std::complex<double>>>& coefficients,
         const Parallel_2D& pv, const Parallel_2D& coefficient_layout) const
+    {
+        return this->restore_unitary_wfc_full_order_impl(kv, mapping, coefficients, pv, coefficient_layout, this->Ms_);
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_wfc_full_order_impl(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& coefficients,
+        const Parallel_2D& pv, const Parallel_2D& coefficient_layout,
+        const SewingMatrices& matrices) const
     {
         const int nbasis = pv.get_global_row_size();
         const int nbands = coefficient_layout.get_global_col_size();
@@ -626,7 +753,7 @@ namespace ModuleSymmetry
             throw std::invalid_argument("RT WFC restoration: incompatible coefficient distribution");
         }
         const std::size_t local_size = coefficient_layout.get_local_size();
-        this->validate_unitary_full_order(kv, mapping, coefficients, pv, local_size);
+        this->validate_unitary_full_order(kv, mapping, coefficients, pv, local_size, matrices);
         const int channels = this->nspin_ == 2 ? 2 : 1;
         const int nk = kv.kstars.size();
         const char dagger = 'C';
@@ -643,7 +770,7 @@ namespace ModuleSymmetry
                 const int representative = mapping.representative_indices[member];
                 const int operation = mapping.member_operations[member];
                 const int source = spin * nk + representative;
-                const auto& rotation = this->Ms_[representative].at(operation);
+                const auto& rotation = matrices[representative].at(operation);
                 // ScaLAPACK can require a valid address even on an empty local
                 // coefficient block. Padding is temporary storage, not an AO.
                 std::vector<std::complex<double>> input = coefficients[source];

@@ -182,3 +182,39 @@ of acceptance. Existing shared test runners were not modified.
 Governance check: no blocking findings. The added `<complex>` dependency in
 `field_symmetry.h` is required for its explicit `std::complex<double>` return
 type; no standard-library template is redeclared to avoid that include.
+
+## Finite-A full-state restoration reference (2026-10-09)
+
+`restore_shg_dm_full_order` and `restore_shg_wfc_full_order` now validate the
+snapshot and delegate to the same matrix kernels as conservative restoration.
+`restore_shg_unitary_state` shares source/weight/chronology checks with the static
+full-state factory, producing endpoint Trial DMK or Accepted DMK plus WFC and
+ordinary owning Psi. Existing runtime/default dispatch still uses the conservative
+factory; these are explicit development entry points.
+
+Snapshots bind exact geometry construction metadata, k/spin routing, descriptor,
+generation, field, electronic step and time layer. A changed k-point list without
+a geometry-cache rebuild must reject restoration. Frame/layout/finite-matrix
+checks reject collectively before distributed GEMM, including one-rank damage.
+The corrected WFC header convention is $C_f=M^\dagger C_r$.
+
+The actual affine fixture now also includes a twofold spatial operation plus
+half-cell translation in a skew xz lattice. It preserves y-directed fields and
+maps two distinct k points, while swapping centers along y. The complete planner
+retains both operations; the conservative selector retains identity only.
+Independent affine phases predict restored WFC and weighted DMK in original full
+k order. Tests cover nspin=1/2, endpoint/trial isolation, weights divided once,
+owning Psi, mismatched field/layer/layout/k routing, nonfinite local matrices,
+inconsistent geometry records and invalidated generations. The rotation suite
+has 17 cases and the new two restoration cases pass MPI2/4.
+
+The first spin2 fixture incorrectly initialized pool ownership with spin-doubled
+k count. Pool metadata is spatial; that fixture caused an out-of-range gather.
+The fixture now follows the production spatial-then-spin convention, and the
+restricted constructor rejects a spatial count larger than kstars/kvec buffers
+collectively before constructing M. This is a malformed-metadata boundary check,
+not evidence of a production material defect.
+
+Remaining gates: noncommuting/wrapped finite-A composition, production DMR import,
+physical H/S and EDMK/force contracts, common-phase discrete propagation, full
+runtime opt-in, material/observable accuracy and matched performance validation.

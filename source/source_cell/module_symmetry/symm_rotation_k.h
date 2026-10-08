@@ -7,6 +7,20 @@
 
 namespace ModuleSymmetry
 {
+    enum class SewingTimeLayer { Propagation, Endpoint };
+    using SewingMatrices = std::vector<std::map<int, std::vector<std::complex<double>>>>;
+    struct ShgSewingSnapshot
+    {
+        SewingMatrices matrices;
+        ModuleBase::Vector3<double> a_cartesian_ha;
+        std::size_t geometry_generation = 0;
+        std::vector<int> layout_descriptor;
+        std::vector<int> geometry_integers;
+        std::vector<double> geometry_reals;
+        std::vector<double> k_routing_key;
+        int electronic_step = -1;
+        SewingTimeLayer time_layer = SewingTimeLayer::Propagation;
+    };
     /// @brief k-space AO-representation symmetry restoration: reconstructs D(k) at every
     /// k-star member from D(k_ibz), for crystal-symmetry-reduced BZ sampling.
     ///
@@ -67,16 +81,8 @@ namespace ModuleSymmetry
             const Parallel_2D& pv, const int nspin,
             const std::vector<int>& permitted_operations);
 
-        enum class SewingTimeLayer { Propagation, Endpoint };
-        struct ShgSewingSnapshot
-        {
-            std::vector<std::map<int, std::vector<std::complex<double>>>> matrices;
-            ModuleBase::Vector3<double> a_cartesian_ha;
-            std::size_t geometry_generation = 0;
-            std::vector<int> layout_descriptor;
-            int electronic_step = -1;
-            SewingTimeLayer time_layer = SewingTimeLayer::Propagation;
-        };
+        using SewingTimeLayer = ModuleSymmetry::SewingTimeLayer;
+        using ShgSewingSnapshot = ModuleSymmetry::ShgSewingSnapshot;
         // Explicit finite-A owning view over the static geometry cache. The
         // caller selects a subgroup preserving the entire field trajectory.
         // No existing runtime route consumes this development API yet.
@@ -112,11 +118,23 @@ namespace ModuleSymmetry
             const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
             const Parallel_2D& pv) const;
         // AO-row / band-column distributed coefficients, same BLACS grid.
-        // C_full = M^T C_rep, with no star-weight scaling of coefficients.
+        // C_full = M^dagger C_rep, with no star-weight scaling of coefficients.
         std::vector<std::vector<std::complex<double>>> restore_unitary_wfc_full_order(
             const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
             const std::vector<std::vector<std::complex<double>>>& coefficients,
             const Parallel_2D& pv, const Parallel_2D& coefficient_layout) const;
+        std::vector<std::vector<std::complex<double>>> restore_shg_dm_full_order(
+            const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& density,
+            const Parallel_2D& pv, const ShgSewingSnapshot& snapshot,
+            const ModuleBase::Vector3<double>& expected_a, int electronic_step,
+            SewingTimeLayer time_layer) const;
+        std::vector<std::vector<std::complex<double>>> restore_shg_wfc_full_order(
+            const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& coefficients,
+            const Parallel_2D& pv, const Parallel_2D& coefficient_layout,
+            const ShgSewingSnapshot& snapshot, const ModuleBase::Vector3<double>& expected_a,
+            int electronic_step, SewingTimeLayer time_layer) const;
         std::vector<std::complex<double>> rot_matrix_ao(const std::vector<std::complex<double>>& DMkibz,
             const int ik_ibz, const int kstar_size, const int isym, const Parallel_2D& pv, const bool TRS_conj = false) const;
 
@@ -178,8 +196,22 @@ namespace ModuleSymmetry
 
     private:
         std::vector<std::complex<double>> rotate_unitary_stored_dm(
-            const std::vector<std::complex<double>>& density, const int representative,
-            const int operation, const int star_size, const Parallel_2D& pv) const;
+            const std::vector<std::complex<double>>& density,
+            const std::vector<std::complex<double>>& rotation,
+            int star_size, const Parallel_2D& pv) const;
+        static std::vector<double> make_shg_k_routing_key(const K_Vectors& kv);
+        void validate_shg_snapshot(const K_Vectors& kv, const ShgSewingSnapshot& snapshot, const Parallel_2D& pv,
+            const ModuleBase::Vector3<double>& expected_a, int electronic_step,
+            SewingTimeLayer time_layer) const;
+        std::vector<std::vector<std::complex<double>>> restore_unitary_dm_full_order_impl(
+            const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& density,
+            const Parallel_2D& pv, const SewingMatrices& matrices) const;
+        std::vector<std::vector<std::complex<double>>> restore_unitary_wfc_full_order_impl(
+            const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& coefficients,
+            const Parallel_2D& pv, const Parallel_2D& coefficient_layout,
+            const SewingMatrices& matrices) const;
         struct UnitarySewingKey
         {
             std::vector<int> integers;
@@ -198,7 +230,8 @@ namespace ModuleSymmetry
         void validate_unitary_full_order(const K_Vectors& kv,
             const K_Vectors::UnitaryStarMap& mapping,
             const std::vector<std::vector<std::complex<double>>>& blocks,
-            const Parallel_2D& pv, const std::size_t local_block_size) const;
+            const Parallel_2D& pv, const std::size_t local_block_size,
+            const SewingMatrices& matrices) const;
         void cal_Ms_impl(const K_Vectors& kv, const UnitCell& ucell,
             const Parallel_2D& pv, const int nspin,
             const std::vector<int>* permitted_operations);

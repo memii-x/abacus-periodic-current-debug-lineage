@@ -950,12 +950,12 @@ TEST(SymmetryDensityRestoration, CartesianPDHoppingChecksGeometryAndAtomPermutat
 TEST(SymmetryDensityRestoration, CartesianPDQuarterTurnChecksProductionStarRouting)
 { check_cartesian_pd_covariance(true); }
 
-TEST(SymmetryDensityRestoration, FiniteACenterPhaseMatchesProductionFractionalTranslation)
+void check_finite_center_snapshot(const bool glide, const int spin)
 {
     UnitCell cell;
     Atom atom;
     cell.atoms = &atom;
-    cell.latvec = ModuleBase::Matrix3(2.7,0.4,0,0,2.1,0,0,0,1);
+    cell.latvec = ModuleBase::Matrix3(2.7,0,0.4,0,2.1,0,0,0,1);
     cell.lat0 = 1.0;
     cell.nat = 2;
     cell.ntype = 1;
@@ -981,9 +981,10 @@ TEST(SymmetryDensityRestoration, FiniteACenterPhaseMatchesProductionFractionalTr
     symmetry.nrotk = 2;
     symmetry.nrotk_anti = 0;
     symmetry.gmatrix[0] = ModuleBase::Matrix3();
-    symmetry.gmatrix[1] = ModuleBase::Matrix3();
+    const auto operation = glide ? ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,-1) : ModuleBase::Matrix3();
+    symmetry.gmatrix[1] = operation;
     symmetry.kgmatrix[0] = ModuleBase::Matrix3();
-    symmetry.kgmatrix[1] = ModuleBase::Matrix3();
+    symmetry.kgmatrix[1] = operation;
     symmetry.gtrans[0] = {0,0,0};
     symmetry.gtrans[1] = {0,0.5,0};
     ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry, &atom);
@@ -996,24 +997,36 @@ TEST(SymmetryDensityRestoration, FiniteACenterPhaseMatchesProductionFractionalTr
     Parallel_Reduce::communicator_info(layout.comm(), size, rank);
     K_Vectors kv;
     const ModuleBase::Vector3<double> k(0.21,0.34,0);
-    kv.set_nkstot(1);
-    kv.set_nks(1);
-    kv.kvec_d = {k};
+    const int channels = spin == 2 ? 2 : 1;
+    kv.set_nkstot(channels);
+    kv.set_nks(channels);
+    kv.kvec_d.assign(channels,k);
     kv.kstars = {{{0,k}}};
-    kv.ik2iktot = {0};
+    const ModuleBase::Vector3<double> target(-k.x,k.y,-k.z);
+    if (glide) { kv.kstars = {{{0,k},{1,target}}}; }
+    kv.ik2iktot.resize(channels);
+    for (int channel = 0; channel < channels; ++channel) { kv.ik2iktot[channel] = channel; }
     const int pools = 1;
     const int pool = 0;
-    const int spin = 1;
-    kv.para_k.kinfo(kv.nkstot, pools, pool, rank, size, spin);
+    int spatial_points = 1;
+    kv.para_k.kinfo(spatial_points, pools, pool, rank, size, spin);
     ModuleSymmetry::Symmetry_rotation_k sewing;
     const std::vector<int> permitted = {0,1};
+    if (glide)
+    {
+        const int spatial_count = kv.para_k.nks_np;
+        if (rank == 0) { kv.para_k.nks_np = 2; }
+        EXPECT_THROW(sewing.cal_Ms_for_operations(kv,cell,layout,spin,permitted), std::invalid_argument);
+        kv.para_k.nks_np = spatial_count;
+    }
     sewing.cal_Ms_for_operations(kv, cell, layout, spin, permitted);
     EXPECT_DOUBLE_EQ(sewing.get_return_lattice(0,1).y, 0.0);
     EXPECT_DOUBLE_EQ(sewing.get_return_lattice(1,1).y, 1.0);
     const auto& static_matrix = sewing.get_Ms().at(0).at(1);
     const auto frozen = static_matrix;
     const auto generation = sewing.get_sewing_generation();
-    const ModuleBase::Vector3<double> a(0.15,0.32,0);
+    const double ax = glide ? 0.0 : 0.15;
+    const ModuleBase::Vector3<double> a(ax,0.32,0);
     const double lat0 = 1.0;
     const double pi = std::acos(-1.0);
     using Layer = ModuleSymmetry::Symmetry_rotation_k::SewingTimeLayer;
@@ -1070,7 +1083,146 @@ TEST(SymmetryDensityRestoration, FiniteACenterPhaseMatchesProductionFractionalTr
                                                     a, inconsistent_step, Layer::Endpoint), std::invalid_argument);
     }
     EXPECT_EQ(sewing.get_sewing_generation(), generation);
+    if (glide)
+    {
+        const std::vector<ModuleBase::Matrix3> crystal_operations = {symmetry.gmatrix[0], symmetry.gmatrix[1]};
+        const std::vector<ModuleBase::Vector3<double>> translations = {symmetry.gtrans[0],symmetry.gtrans[1]};
+        const std::vector<int> types = {0,0};
+        const std::vector<std::vector<int>> maps = {{0,1},{1,0}};
+        const std::vector<ModuleBase::Vector3<double>> directions = {{0,1,0}};
+        const auto complete = ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+            crystal_operations,translations,cell.latvec,atom.taud,types,maps,directions,1e-12);
+        EXPECT_EQ(complete,permitted);
+        const auto conservative = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+            crystal_operations,cell.latvec,atom.taud,maps,directions,1e-12);
+        EXPECT_EQ(conservative,(std::vector<int>{0}));
+        K_Vectors::UnitaryStarMap map;
+        map.full_points = {target,k};
+        map.full_weights = {0.5,0.5};
+        map.representative_points = {k};
+        map.representative_indices = {0,0};
+        map.member_operations = {1,0};
+        map.restoration_indices = {1,0};
+        map.star_sizes = {2};
+        map.permitted_operations = permitted;
+        Parallel_2D coefficients;
+        coefficients.set(2,1,1,layout.blacs_ctxt);
+        const Complex c[2] = {Complex(0.7,0.1), Complex(0.2,-0.3)};
+        std::vector<Complex> local_c(coefficients.get_local_size());
+        for (int row = 0; row < 2; ++row)
+        {
+            if (coefficients.in_this_processor(row,0))
+            { local_c[coefficients.global2local_row(row)] = c[row]; }
+        }
+        std::vector<Complex> local_q(layout.get_local_size());
+        for (int col = 0; col < 2; ++col)
+        {
+            for (int row = 0; row < 2; ++row)
+            {
+                if (layout.in_this_processor(row,col))
+                {
+                    const int index = layout.global2local_row(row) + layout.global2local_col(col)*layout.nrow;
+                    local_q[index] = 1.6*std::conj(c[row])*c[col];
+                }
+            }
+        }
+        const std::vector<std::vector<Complex>> input_c(channels,local_c);
+        std::vector<std::vector<Complex>> input_q(channels,local_q);
+        ModuleBase::matrix weights(channels,1);
+        for (int channel = 0; channel < channels; ++channel)
+        {
+            weights(channel,0) = 1.6*(channel+1);
+            for (auto& value : input_q[channel]) { value *= channel+1; }
+        }
+        ModuleRT::UnitaryStateIdentity identity;
+        identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+        identity.electronic_step = 3;
+        identity.scf_iteration = 2;
+        identity.source_version = 12;
+        identity.sewing_generation = generation;
+        identity.time = 0.2;
+        identity.a_ha = endpoint_a;
+        const auto state = ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,
+            input_c,input_q,identity,layout,coefficients,endpoint);
+        const Complex reference[2] = {std::polar(1.0,-0.672)*c[1],
+                                      std::polar(1.0,2.0*pi*0.34+0.672)*c[0]};
+        for (int channel = 0; channel < channels; ++channel)
+        {
+            for (int row = 0; row < 2; ++row)
+            {
+                if (coefficients.in_this_processor(row,0))
+                {
+                    const int index = coefficients.global2local_row(row);
+                    EXPECT_NEAR(std::abs(state.coefficients()[2*channel][index]-reference[row]),0.0,1e-12);
+                    EXPECT_NEAR(std::abs(state.coefficients()[2*channel+1][index]-c[row]),0.0,1e-12);
+                }
+            }
+            for (int col = 0; col < 2; ++col)
+            {
+                for (int row = 0; row < 2; ++row)
+                {
+                    if (layout.in_this_processor(row,col))
+                    {
+                        const int index = layout.global2local_row(row) + layout.global2local_col(col)*layout.nrow;
+                        const Complex reference_q = 0.8*(channel+1)*std::conj(reference[row])*reference[col];
+                        EXPECT_NEAR(std::abs(state.dmk()[2*channel][index]-reference_q),0.0,1e-12);
+                    }
+                }
+            }
+            EXPECT_DOUBLE_EQ(state.weights()(2*channel,0),0.8*(channel+1));
+            EXPECT_DOUBLE_EQ(state.weights()(2*channel+1,0),0.8*(channel+1));
+        }
+        EXPECT_DOUBLE_EQ(state.weights()(0,0),0.8);
+        EXPECT_DOUBLE_EQ(state.weights()(1,0),0.8);
+        const auto full_psi = ModuleRT::make_unitary_psi(state,layout,coefficients);
+        EXPECT_EQ(full_psi->get_nk(),2*channels);
+        auto trial_identity = identity;
+        trial_identity.layer = ModuleRT::UnitaryStateLayer::Trial;
+        const std::vector<std::vector<Complex>> no_coefficients;
+        const auto trial = ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,
+            no_coefficients,input_q,trial_identity,layout,coefficients,endpoint);
+        EXPECT_EQ(trial.dmk(),state.dmk());
+        EXPECT_TRUE(trial.coefficients().empty());
+        EXPECT_THROW(ModuleRT::make_unitary_psi(trial,layout,coefficients), std::invalid_argument);
+        auto wrong_field = identity;
+        wrong_field.a_ha = a;
+        EXPECT_THROW(ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,input_c,input_q,
+            wrong_field,layout,coefficients,endpoint), std::invalid_argument);
+        EXPECT_THROW(ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,input_c,input_q,
+            wrong_field,layout,coefficients,snapshot), std::invalid_argument);
+        auto bad = endpoint;
+        if (rank == 0) { ++bad.layout_descriptor[4]; }
+        EXPECT_THROW(ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,input_c,input_q,
+            identity,layout,coefficients,bad), std::invalid_argument);
+        bad = endpoint;
+        if (rank == 0) { bad.matrices[0][1][0] = Complex(std::numeric_limits<double>::quiet_NaN(),0); }
+        EXPECT_THROW(ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,input_c,input_q,
+            identity,layout,coefficients,bad), std::invalid_argument);
+        bad = endpoint;
+        if (rank == 0) { ++bad.geometry_integers[0]; }
+        EXPECT_THROW(ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,input_c,input_q,
+            identity,layout,coefficients,bad), std::invalid_argument);
+        const auto saved_point = kv.kvec_d[0];
+        kv.kvec_d[0].x += 0.01;
+        EXPECT_THROW(ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,input_c,input_q,
+            identity,layout,coefficients,endpoint), std::invalid_argument);
+        kv.kvec_d[0] = saved_point;
+        sewing.invalidate_unitary_sewing_cache();
+        identity.sewing_generation = sewing.get_sewing_generation();
+        EXPECT_THROW(ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,input_c,input_q,
+            identity,layout,coefficients,endpoint), std::invalid_argument);
+        EXPECT_DOUBLE_EQ(state.weights()(0,0),0.8);
+    }
 }
+
+TEST(SymmetryDensityRestoration, FiniteACenterPhaseMatchesProductionFractionalTranslation)
+{ check_finite_center_snapshot(false,1); }
+
+TEST(SymmetryDensityRestoration, FiniteAGlideRestoresOwningWavefunctionsAndDensity)
+{ check_finite_center_snapshot(true,1); }
+
+TEST(SymmetryDensityRestoration, FiniteAGlideRestoresBothCollinearSpinChannels)
+{ check_finite_center_snapshot(true,2); }
 
 pseudo::pseudo() {}
 pseudo::~pseudo() {}

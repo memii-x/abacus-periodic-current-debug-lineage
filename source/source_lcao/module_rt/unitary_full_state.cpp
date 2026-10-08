@@ -135,13 +135,13 @@ std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
     return result;
 }
 
-UnitaryFullState restore_static_unitary_state(
+UnitaryFullState restore_unitary_state_impl(
     const ModuleSymmetry::Symmetry_rotation_k& sewing, const K_Vectors& representatives,
     const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& representative_weights,
     const std::vector<std::vector<std::complex<double>>>& representative_coefficients,
     const std::vector<std::vector<std::complex<double>>>& representative_dmk,
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
-    const Parallel_2D& coefficient_layout)
+    const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot* snapshot)
 {
     const int nk = representatives.kstars.size();
     const int nbands = coefficient_layout.get_global_col_size();
@@ -205,11 +205,26 @@ UnitaryFullState restore_static_unitary_state(
     result.coefficient_layout_key_ = coefficient_key(coefficient_layout);
     result.ao_layout_key_ = coefficient_key(ao_layout);
     // DM restoration validates mapping and divides its existing weights once.
-    result.dmk_ = sewing.restore_unitary_dm_full_order(representatives, mapping, representative_dmk, ao_layout);
-    if (identity.layer == UnitaryStateLayer::Accepted)
+    if (snapshot != nullptr)
     {
-        result.coefficients_ = sewing.restore_unitary_wfc_full_order(
-            representatives, mapping, representative_coefficients, ao_layout, coefficient_layout);
+        const auto layer = ModuleSymmetry::SewingTimeLayer::Endpoint;
+        result.dmk_ = sewing.restore_shg_dm_full_order(representatives, mapping, representative_dmk,
+            ao_layout, *snapshot, identity.a_ha, identity.electronic_step, layer);
+        if (identity.layer == UnitaryStateLayer::Accepted)
+        {
+            result.coefficients_ = sewing.restore_shg_wfc_full_order(representatives, mapping,
+                representative_coefficients, ao_layout, coefficient_layout, *snapshot,
+                identity.a_ha, identity.electronic_step, layer);
+        }
+    }
+    else
+    {
+        result.dmk_ = sewing.restore_unitary_dm_full_order(representatives, mapping, representative_dmk, ao_layout);
+        if (identity.layer == UnitaryStateLayer::Accepted)
+        {
+            result.coefficients_ = sewing.restore_unitary_wfc_full_order(
+                representatives, mapping, representative_coefficients, ao_layout, coefficient_layout);
+        }
     }
     const int full_nk = mapping.full_points.size();
     const int rows = channels * full_nk;
@@ -229,5 +244,31 @@ UnitaryFullState restore_static_unitary_state(
     }
     result.full_points_ = mapping.full_points;
     return result;
+}
+
+UnitaryFullState restore_static_unitary_state(
+    const ModuleSymmetry::Symmetry_rotation_k& sewing, const K_Vectors& representatives,
+    const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& weights,
+    const std::vector<std::vector<std::complex<double>>>& coefficients,
+    const std::vector<std::vector<std::complex<double>>>& density,
+    const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout)
+{
+    const ModuleSymmetry::ShgSewingSnapshot* snapshot = nullptr;
+    return restore_unitary_state_impl(sewing, representatives, mapping, weights,
+        coefficients, density, identity, ao_layout, coefficient_layout, snapshot);
+}
+
+UnitaryFullState restore_shg_unitary_state(
+    const ModuleSymmetry::Symmetry_rotation_k& sewing, const K_Vectors& representatives,
+    const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& weights,
+    const std::vector<std::vector<std::complex<double>>>& coefficients,
+    const std::vector<std::vector<std::complex<double>>>& density,
+    const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot& snapshot)
+{
+    const auto* view = &snapshot;
+    return restore_unitary_state_impl(sewing, representatives, mapping, weights,
+        coefficients, density, identity, ao_layout, coefficient_layout, view);
 }
 }

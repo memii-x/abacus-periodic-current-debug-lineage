@@ -10,7 +10,7 @@
 
 class Parallel_2D;
 struct Input_para;
-namespace ModuleSymmetry { class Symmetry_rotation_k; }
+namespace ModuleSymmetry { class Symmetry_rotation_k; struct ShgSewingSnapshot; }
 
 namespace ModuleRT
 {
@@ -61,12 +61,13 @@ private:
     std::vector<ModuleBase::Vector3<double>> full_points_;
     std::vector<int> coefficient_layout_key_;
     std::vector<int> ao_layout_key_;
-    friend UnitaryFullState restore_static_unitary_state(
+    friend UnitaryFullState restore_unitary_state_impl(
         const ModuleSymmetry::Symmetry_rotation_k&, const K_Vectors&,
         const K_Vectors::UnitaryStarMap&, const ModuleBase::matrix&,
         const std::vector<std::vector<std::complex<double>>>&,
         const std::vector<std::vector<std::complex<double>>>&,
-        const UnitaryStateIdentity&, const Parallel_2D&, const Parallel_2D&);
+        const UnitaryStateIdentity&, const Parallel_2D&, const Parallel_2D&,
+        const ModuleSymmetry::ShgSewingSnapshot*);
 };
 
 // Caller must have verified field/center conditions for static sewing and
@@ -79,6 +80,15 @@ UnitaryFullState restore_static_unitary_state(
     const std::vector<std::vector<std::complex<double>>>& representative_dmk,
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout);
+
+// Same owning state and consumers, with finite-A sewing in the endpoint frame.
+UnitaryFullState restore_shg_unitary_state(
+    const ModuleSymmetry::Symmetry_rotation_k& sewing, const K_Vectors& representatives,
+    const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& representative_weights,
+    const std::vector<std::vector<std::complex<double>>>& representative_coefficients,
+    const std::vector<std::vector<std::complex<double>>>& representative_dmk,
+    const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot& snapshot);
 
 // Owning CPU Psi in the existing AO-row / band-column LCAO convention.
 std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
