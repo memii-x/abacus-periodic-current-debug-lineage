@@ -405,3 +405,135 @@ TEST(CoupledDefectStep, LowRankMovingFrameEndpointTransport)
         previous = error;
     }
 }
+
+namespace
+{
+Matrix product2(const Matrix& a, const Matrix& b)
+{
+    Matrix result(4);
+    for (int col = 0; col < 2; ++col)
+    {
+        for (int row = 0; row < 2; ++row)
+        {
+            for (int inner = 0; inner < 2; ++inner)
+            {
+                result[row + col * 2] += a[row + inner * 2] * b[inner + col * 2];
+            }
+        }
+    }
+    return result;
+}
+
+Matrix commutator2(const Matrix& a, const Matrix& b)
+{
+    Matrix result = product2(a, b);
+    const Matrix second = product2(b, a);
+    for (int i = 0; i < 4; ++i)
+    {
+        result[i] -= second[i];
+    }
+    return result;
+}
+
+Matrix rotating_generator2(const Matrix& base, const double time)
+{
+    const double angle = 0.35 * time;
+    const double cosine = std::cos(angle);
+    const double sine = std::sin(angle);
+    const Matrix rotation = {cosine, sine, -sine, cosine};
+    const Matrix inverse = {cosine, -sine, sine, cosine};
+    const Matrix intermediate = product2(rotation, base);
+    return product2(intermediate, inverse);
+}
+
+Matrix exact_rotating_map2(const Matrix& base, const Matrix& g)
+{
+    Matrix a(base);
+    for (int i = 0; i < 4; ++i)
+    {
+        a[i] -= g[i];
+    }
+    const Complex trace_half = (a[0] + a[3]) / 2.0;
+    a[0] -= trace_half;
+    a[3] -= trace_half;
+    const Complex discriminant = std::sqrt(a[0] * a[0] + a[1] * a[2]);
+    const Complex factor = std::exp(trace_half);
+    const Complex scale = std::sinh(discriminant) / discriminant;
+    Matrix exponential(4);
+    for (int i = 0; i < 4; ++i)
+    {
+        exponential[i] = factor * scale * a[i];
+    }
+    exponential[0] += factor * std::cosh(discriminant);
+    exponential[3] += factor * std::cosh(discriminant);
+    const double cosine = std::cos(0.35);
+    const double sine = std::sin(0.35);
+    const Matrix rotation = {cosine, sine, -sine, cosine};
+    return product2(rotation, exponential);
+}
+}
+
+TEST(CoupledDefectStep, LowRankNoncommutingEndpointAverage)
+{
+    const Matrix base = diagonal_generator({0.0, 1.5});
+    const Matrix g = {0.0, 0.35, -0.35, 0.0};
+    const Matrix c0 = {std::cos(0.3), Complex(0.0, std::sin(0.3))};
+    const Matrix map = exact_rotating_map2(base, g);
+    Matrix exact(2);
+    for (int row = 0; row < 2; ++row)
+    {
+        exact[row] = map[row] * c0[0] + map[row + 2] * c0[1];
+    }
+    const Matrix target = density(exact, 2, 1);
+    module_rt::CoupledDefectSettings settings;
+    settings.solver = module_rt::CoupledDefectSolver::LowRank;
+    for (const bool complete : {false, true})
+    {
+        double previous = 0.0;
+        for (const int steps : {8, 16, 32, 64})
+        {
+            Matrix c(c0);
+            const double h = 1.0 / steps;
+            for (int step = 0; step < steps; ++step)
+            {
+                const double t0 = step * h;
+                const double t1 = (step + 1) * h;
+                const double tm = (step + 0.5) * h;
+                const Matrix left = rotating_generator2(base, t0);
+                const Matrix right = rotating_generator2(base, t1);
+                const Matrix mid = rotating_generator2(base, tm);
+                const Matrix first = commutator2(g, mid);
+                const Matrix second = commutator2(g, first);
+                const Matrix noncommuting = commutator2(mid, first);
+                Matrix l(4);
+                for (int i = 0; i < 4; ++i)
+                {
+                    l[i] = 0.5 * (left[i] + right[i]);
+                }
+                const Matrix square = product2(l, l);
+                Matrix k = product2(square, l);
+                for (int i = 0; i < 4; ++i)
+                {
+                    k[i] = (k[i] + second[i]) / 12.0;
+                    if (complete)
+                    {
+                        k[i] += noncommuting[i] / 12.0;
+                    }
+                }
+                const auto result = module_rt::coupled_defect_step(2, 1, c, l, k, h, settings);
+                c = result.endpoint;
+                EXPECT_LT(result.endpoint_gram_error, 1.0e-12);
+            }
+            const Matrix actual = density(c, 2, 1);
+            const double error = distance(actual, target);
+            if (previous > 0.0)
+            {
+                const double order = std::log(previous / error) / std::log(2.0);
+                const double expected = complete ? 4.0 : 2.0;
+                EXPECT_GT(order, expected - 0.15);
+                EXPECT_LT(order, expected + 0.15);
+            }
+            previous = error;
+        }
+    }
+}

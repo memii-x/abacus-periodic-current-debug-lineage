@@ -113,3 +113,11 @@ case supplies analytic diagonal R(t); it does not certify general sHG transport.
 The noncommuting timed case and physical SCF remain independent next gates.
 Focused binary SHA256:
 `ef13d62e41672298ee846709f302058357e966fcdfe4cfa35a4ddb251785a9a3`.
+
+The next focused run adds an independent two-level rotating-H exact exponential
+oracle and omission control: complete curvature plus commutator K gives fourth
+order, while omission of the commutator stays second order. Eleven tests pass;
+binary SHA256 `6c8c371c584cfae04c743b7c3ae976b488c24832904e355611ca1c4aa158c3f6`.
+Actual sHG mapping limitations and the necessary root derivative/connection
+bridge are recorded in `rt-coupled-compensation-shg-stage-audit.md`. No test
+here proves the original common-phase CN map equals the orthonormal oracle.
