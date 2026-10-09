@@ -101,8 +101,16 @@ root, and physical-generator bridge.  The order-2 compatibility residuals were
 0.048, 0.024, and 0.012, respectively, with finite anti-Hermitian and inverse
 jet diagnostics; the observed factor of two is the expected first-order
 signature of the cubic third-derivative stencil for this quartic synthetic
-provider, not a production accuracy claim.  This closes the interface chain
-while keeping the provider and runtime integration explicitly unimplemented.
+provider, not a production accuracy claim.  The same test now builds an
+analytic true midpoint jet and compares the raw zero-stage and gated
+corrected-endpoint defects against it: raw-to-exact errors are about
+0.0270, 0.0276, 0.0279, while corrected-to-exact errors are
+$1.46\times10^{-5}$, $3.76\times10^{-6}$, and $9.55\times10^{-7}$,
+with a factor above 3 on each halving.  Thus this synthetic case demonstrates
+that the nonzero common-phase stage can remove the dominant raw defect; it is
+not yet an ABACUS SCF/provider or production accuracy claim.  This closes the
+interface chain while keeping the provider and runtime integration explicitly
+unimplemented.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead

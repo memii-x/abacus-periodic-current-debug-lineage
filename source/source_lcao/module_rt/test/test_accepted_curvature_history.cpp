@@ -1,6 +1,7 @@
 #include "../accepted_curvature_history.h"
 #include "../accepted_curvature_stencil.h"
 #include "../accepted_curvature_time_folding.h"
+#include "../actual_map_defect_jet.h"
 #include "source_base/matrix3.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
@@ -63,6 +64,16 @@ double synthetic_overlap_dot(double time)
     return .12 + .16*time + .09*time*time + .04*time*time*time;
 }
 
+double synthetic_overlap_second_dot(double time)
+{
+    return .16 + .18*time + .12*time*time;
+}
+
+double synthetic_overlap_third_dot(double time)
+{
+    return .18 + .24*time;
+}
+
 Complex synthetic_hamiltonian(double time)
 {
     const double overlap = synthetic_overlap(time);
@@ -70,6 +81,13 @@ Complex synthetic_hamiltonian(double time)
     const double root_dot = synthetic_overlap_dot(time)/(2.0*root);
     // F=-0.4 i and B=i R F R-i Rdot R, for scalar R=sqrt(S).
     return Complex(.4*overlap,-root_dot*root);
+}
+
+Complex synthetic_hamiltonian_second_derivative(double time)
+{
+    // H(t)=0.4 S(t)-i Sdot(t)/2 is compatible with R=sqrt(S) and F=-0.4i.
+    return Complex(.4*synthetic_overlap_second_dot(time),
+                   -.5*synthetic_overlap_third_dot(time));
 }
 }
 
@@ -345,6 +363,7 @@ TEST(AcceptedCurvatureHistory, SyntheticTimeDependentProviderClosesBridge)
     const ModuleBase::Matrix3 identity;
     const std::vector<double> timesteps = {0.2,0.1,0.05};
     double previous = 0.0;
+    double previous_corrected_error = 0.0;
     for (const double timestep : timesteps)
     {
         module_rt::AcceptedCurvatureHistory history;
@@ -372,15 +391,73 @@ TEST(AcceptedCurvatureHistory, SyntheticTimeDependentProviderClosesBridge)
         ASSERT_TRUE(std::isfinite(residual));
         ASSERT_TRUE(std::isfinite(generator.antihermitian_residuals[2]));
         ASSERT_TRUE(std::isfinite(generator.inverse_derivative_residuals[2]));
+        const double midpoint_time = 1.0 - .5*timestep;
+        const std::vector<Complex> inverse_overlap = {
+            Complex(1.0/folded.overlap.total_derivatives[0][0].real(),0.0)};
+        const std::vector<Complex> fixed_phase_curvature = {
+            synthetic_hamiltonian_second_derivative(midpoint_time)};
+        module_rt::CurvatureStageErrorEvidence stage_evidence;
+        stage_evidence.derivative_provider_closed = true;
+        stage_evidence.l2_error_bound = 1e-12;
+        stage_evidence.l2_error_budget = 1e-6;
+        stage_evidence.noise_bound = 1e-12;
+        stage_evidence.noise_budget = 1e-6;
+        const auto corrected = module_rt::corrected_endpoint_with_error_gate(
+            folded,root,inverse_overlap,{Complex(0.0,0.0)},{Complex(0.0,0.0)},
+            fixed_phase_curvature,stage_evidence,1,0.9);
+        const auto raw = module_rt::actual_map_defect_from_accepted_curvature(
+            folded,root,{Complex(0.0,0.0)},1,0.9);
+        const double true_time = midpoint_time;
+        const double true_s0 = synthetic_overlap(true_time);
+        const double true_s1 = synthetic_overlap_dot(true_time);
+        const double true_s2 = synthetic_overlap_second_dot(true_time);
+        const double true_s3 = synthetic_overlap_third_dot(true_time);
+        module_rt::AcceptedCurvatureFoldedJets exact;
+        exact.overlap.total_derivatives[0] = {Complex(true_s0,0.0)};
+        exact.overlap.total_derivatives[1] = {Complex(true_s1,0.0)};
+        exact.overlap.total_derivatives[2] = {Complex(true_s2,0.0)};
+        exact.overlap_third.third_derivative = {Complex(true_s3,0.0)};
+        exact.hamiltonian.total_derivatives[0] = {synthetic_hamiltonian(true_time)};
+        exact.hamiltonian.total_derivatives[1] = {
+            Complex(.4*true_s1,-.5*true_s2)};
+        exact.hamiltonian.total_derivatives[2] = {
+            synthetic_hamiltonian_second_derivative(true_time)};
+        exact.hamiltonian_third.third_derivative = {
+            Complex(.4*true_s3,-.5*(.24))};
+        module_rt::MetricRootJetSettings exact_settings;
+        exact_settings.residual_tolerance = 1e-11;
+        const auto exact_root = module_rt::metric_root_from_accepted_curvature(
+            exact,1,exact_settings);
+        const auto exact_stage = module_rt::common_phase_stage_from_accepted_curvature(
+            exact,{Complex(1.0/true_s0,0.0)},{Complex(0.0,0.0)},
+            {Complex(0.0,0.0)},{synthetic_hamiltonian_second_derivative(true_time)},1,1e-11);
+        const auto reference = module_rt::actual_map_defect_from_accepted_curvature(
+            exact,exact_root,exact_stage.stage_quadratic_coefficient,1,1e-9);
+        const double raw_error = std::abs(raw.defect[0]-reference.defect[0]);
+        const double corrected_error = std::abs(corrected.defect[0]-reference.defect[0]);
+        ASSERT_TRUE(std::isfinite(corrected.defect[0].real()));
+        ASSERT_TRUE(std::isfinite(raw.defect[0].real()));
+        ASSERT_TRUE(std::isfinite(raw_error));
+        ASSERT_TRUE(std::isfinite(corrected_error));
+        EXPECT_LT(corrected_error,raw_error);
+        if (previous_corrected_error > 0.0)
+        {
+            EXPECT_GT(previous_corrected_error/corrected_error,3.0);
+        }
         std::cout << "synthetic accepted-history h=" << timestep
                   << " compatibility_o2=" << residual
                   << " antihermitian_o2=" << generator.antihermitian_residuals[2]
-                  << " inverse_o2=" << generator.inverse_derivative_residuals[2] << std::endl;
+                  << " inverse_o2=" << generator.inverse_derivative_residuals[2]
+                  << " raw_defect=" << std::abs(raw.defect[0])
+                  << " corrected_defect=" << std::abs(corrected.defect[0])
+                  << " raw_to_exact=" << raw_error
+                  << " corrected_to_exact=" << corrected_error << std::endl;
         if (previous > 0.0)
         {
             EXPECT_GT(previous/residual,1.05);
         }
         previous = residual;
+        previous_corrected_error = corrected_error;
     }
 }
 
