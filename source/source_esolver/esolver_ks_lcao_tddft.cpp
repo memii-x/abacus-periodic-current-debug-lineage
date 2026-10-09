@@ -1332,6 +1332,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
             }
             this->rt_accepted_state_->require_accepted();
             const auto& accepted_a = this->rt_accepted_state_->identity().a_ha;
+            if (accepted_a.x != TD_info::A_prop_ha.x || accepted_a.y != TD_info::A_prop_ha.y
+                || accepted_a.z != TD_info::A_prop_ha.z)
+            {
+                throw std::logic_error("Berry operator phase does not match the accepted endpoint");
+            }
             const double occupation_tolerance = 1e-12;
             int invalid_berry = !ModuleRT::valid_insulating_berry_weights(
                 this->rt_accepted_state_->weights(), this->rt_full_grid_->wk,
