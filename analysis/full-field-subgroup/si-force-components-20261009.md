@@ -1,0 +1,28 @@
+# Si fixed-frame force-component audit (engineering)
+
+Source commit: `f2c956ca7f36808bc9077d408283ebfeff4fc2ef`  
+Binary: `/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para`  
+Binary SHA-256: `18a3c3cbcfe8d096d82a78336337b8387e9b59bd85d59da4412ea7cc90988308`
+
+The same 2-MPI Si 2x2x2 fixed-frame controls were run locally with `test_force=1`.
+The reduced run reports a nonzero overlap-force contribution at the first accepted
+endpoint (approximately `+5.66e-5 Ry/Bohr` on each atom in z), while the full-BZ
+control reports zero overlap force at the displayed precision. The reduced local
+Pulay term is approximately `+1.4e-5/+1.5e-5 Ry/Bohr` and the local-potential
+term approximately `-1.58e-5` per atom; these are not the dominant discrepancy.
+
+The true-zero-field controls (`td_vext=0`, one step) still give reduced net drift
+`1.1088873759e-4 eV/Ang` versus full `3.8221462409e-8 eV/Ang`, so the issue is
+not finite-A alone. Both controls exit 0 under 2 MPI ranks. This is diagnostic
+evidence only: no force formula or default path was changed.
+
+Evidence hashes:
+
+- reduced component log: `856A63032F7A9C6E612C2D54C1269640CCCB48F9B668F81D6C84F8BB09ABC7FB`
+- full component log: `93F0A82742C4E7122AD87D522A37AA4AF05800A8A9ABA26D4E8B9E684EF51ACF`
+- true-zero reduced INPUT: `FD46DFD4463576F66533B6166C897BC158A2F4AD4B8B553B7B2E84EE16A49D51`
+- true-zero full INPUT: `A1913B88731138A2597CA06615C6C38D4FC7D4B6AD9BFBF86695F89F4EB65F2D`
+
+Next gate: compare the restored full-order DMK against a direct full-BZ DMK in the
+overlap-force contraction, then decide whether the mismatch is a restoration
+covariance issue or an initial reduced SCF/density path issue.
