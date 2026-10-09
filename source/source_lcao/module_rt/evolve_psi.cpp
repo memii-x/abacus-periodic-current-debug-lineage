@@ -428,7 +428,7 @@ void evolve_psi_tensor(const int nband,
     evolve_psi_tensor<Device>(nband, nlocal, pv, p_hamilt, psi_k, psi_k_laststep,
                               H_laststep, S_laststep, ekb, propagator, ofs_running,
                               print_matrix, use_lapack, cublas_res, orthonormalize,
-                              occupied_bands, endpoint, OccupiedOrthSettings{});
+                              occupied_bands, endpoint, OccupiedOrthSettings{}, nullptr);
 }
 
 template <typename Device>
@@ -449,10 +449,12 @@ void evolve_psi_tensor(const int nband,
                        const bool orthonormalize,
                        const std::vector<int>& occupied_bands,
                        const EndpointMatrices* endpoint,
-                       const OccupiedOrthSettings& orth_settings)
+                       const OccupiedOrthSettings& orth_settings,
+                       const MidpointMatrices* midpoint)
 {
 #ifdef __MPI
     validate_endpoint(*pv, endpoint);
+    validate_midpoint(*pv, midpoint);
     if (orthonormalize)
     {
         validate_selected_bands(nband, occupied_bands);
@@ -482,6 +484,10 @@ void evolve_psi_tensor(const int nband,
         }
         if (count != nband)
         {
+            if (midpoint != nullptr)
+            {
+                throw std::invalid_argument("Corrected midpoint propagation does not support packed occupied RHS yet");
+            }
             ofs_running << "RT_OCCUPIED_PROPAGATION rhs=" << count << " total=" << nband
                         << " backend=tensor" << std::endl;
             if (count == 0)
@@ -618,8 +624,11 @@ void evolve_psi_tensor(const int nband,
 
     std::complex<double>* h_src = nullptr;
     std::complex<double>* s_src = nullptr;
+    std::complex<double>* midpoint_h_src = nullptr;
+    std::complex<double>* midpoint_s_src = nullptr;
 
     module_rt::Matrix_g<std::complex<double>> h_mat_g, s_mat_g;
+    module_rt::Matrix_g<std::complex<double>> midpoint_h_mat_g, midpoint_s_mat_g;
 
     if (use_lapack)
     {
@@ -645,6 +654,22 @@ void evolve_psi_tensor(const int nband,
         s_src = s_mat.p;
     }
 
+    if (midpoint != nullptr)
+    {
+        if (use_lapack && num_procs > 1)
+        {
+            gatherMatrix(myid, root_proc, midpoint->h, midpoint_h_mat_g);
+            gatherMatrix(myid, root_proc, midpoint->s, midpoint_s_mat_g);
+            midpoint_h_src = myid == root_proc ? midpoint_h_mat_g.p.get() : nullptr;
+            midpoint_s_src = myid == root_proc ? midpoint_s_mat_g.p.get() : nullptr;
+        }
+        else
+        {
+            midpoint_h_src = midpoint->h.p;
+            midpoint_s_src = midpoint->s.p;
+        }
+    }
+
     std::complex<double>* post_h = h_src;
     std::complex<double>* post_s = s_src;
     module_rt::Matrix_g<std::complex<double>> endpoint_h_global, endpoint_s_global;
@@ -668,30 +693,33 @@ void evolve_psi_tensor(const int nband,
 
     ct::Tensor Stmp(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({len_HS}));
 
-    if (s_src != nullptr)
+    const auto* propagation_s_src = midpoint != nullptr ? midpoint_s_src : s_src;
+    const auto* propagation_h_src = midpoint != nullptr ? midpoint_h_src : h_src;
+
+    if (propagation_s_src != nullptr)
     {
         if (!use_lapack || myid == root_proc)
         {
             ModuleBase::timer::start("TD_Efficiency", "host_device_comm");
-            syncmem_complex_h2d_op()(Stmp.data<std::complex<double>>(), s_src, len_HS);
+            syncmem_complex_h2d_op()(Stmp.data<std::complex<double>>(), propagation_s_src, len_HS);
             ModuleBase::timer::end("TD_Efficiency", "host_device_comm");
         }
     }
 
     ct::Tensor Htmp(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({len_HS}));
 
-    if (h_src != nullptr)
+    if (propagation_h_src != nullptr)
     {
         if (!use_lapack || myid == root_proc)
         {
             ModuleBase::timer::start("TD_Efficiency", "host_device_comm");
-            syncmem_complex_h2d_op()(Htmp.data<std::complex<double>>(), h_src, len_HS);
+            syncmem_complex_h2d_op()(Htmp.data<std::complex<double>>(), propagation_h_src, len_HS);
             ModuleBase::timer::end("TD_Efficiency", "host_device_comm");
         }
     }
 
     // (1) Compute H(t+dt/2)
-    if (propagator != 2)
+    if (midpoint == nullptr && propagator != 2)
     {
         if (!use_lapack)
         {
@@ -910,7 +938,8 @@ template void evolve_psi_tensor<base_device::DEVICE_CPU>(const int nband,
                                                          const bool orthonormalize,
                                                          const std::vector<int>& occupied_bands,
                                                          const EndpointMatrices* endpoint,
-                                                         const OccupiedOrthSettings& orth_settings);
+                                                         const OccupiedOrthSettings& orth_settings,
+                                                         const MidpointMatrices* midpoint);
 
 #if ((defined __CUDA) /* || (defined __ROCM) */)
 template void evolve_psi_tensor<base_device::DEVICE_GPU>(const int nband,
@@ -948,7 +977,8 @@ template void evolve_psi_tensor<base_device::DEVICE_GPU>(const int nband,
                                                          const bool orthonormalize,
                                                          const std::vector<int>& occupied_bands,
                                                          const EndpointMatrices* endpoint,
-                                                         const OccupiedOrthSettings& orth_settings);
+                                                         const OccupiedOrthSettings& orth_settings,
+                                                         const MidpointMatrices* midpoint);
 #endif // __CUDA
 
 } // namespace module_rt

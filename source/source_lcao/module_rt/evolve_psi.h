@@ -125,7 +125,8 @@ void evolve_psi_tensor(const int nband,
                        const bool orthonormalize,
                        const std::vector<int>& occupied_bands,
                        const EndpointMatrices* endpoint,
-                       const OccupiedOrthSettings& orth_settings);
+                       const OccupiedOrthSettings& orth_settings,
+                       const MidpointMatrices* midpoint = nullptr);
 } // namespace module_rt
 
 #endif

@@ -97,16 +97,18 @@ all 40 tests (including the ten `ReadInpTDDFT` cases) on 2026-10-09. This only
 verifies input registration and validation; it is not a runtime or material
 acceptance result.
 
-The low-level CPU propagation API now has an explicit, nullable
+The low-level CPU and tensor propagation APIs now have an explicit, nullable
 `MidpointMatrices` injection point. When supplied, it validates the local
 BLACS layout collectively, uses the supplied H/S as an already-evaluated
 midpoint, and bypasses the legacy `half_Hmatrix` average; the existing
-`EndpointMatrices` path remains post-propagation only. No production caller
-passes this pointer yet, so the default path and tensor path are unchanged.
-The focused MPI evolve test built successfully and its eight tests passed; the
-test executable still reports the repository's existing MPI-finalization
-warning after all assertions pass, so that warning is not treated as a clean
-runtime acceptance receipt.
+`EndpointMatrices` path remains post-propagation only. Packed occupied-RHS
+tensor propagation rejects a midpoint provider until a matching packed-layout
+adapter exists, rather than silently using the raw average. No production
+caller passes this pointer yet, so default propagation is unchanged. The
+focused MPI evolve target built successfully and both ranks passed all 8 tests;
+the executable still reports the repository's existing MPI-finalization
+warning after assertions pass, so that warning is not treated as a clean
+runtime acceptance receipt. The MPI `esolver` target also rebuilt successfully.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.
