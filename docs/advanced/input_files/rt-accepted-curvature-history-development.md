@@ -40,7 +40,7 @@ owner pointers remain externally owned and must stay alive; the identity key
 must change if a mutable descriptor is rebuilt in place. MPI coordination and
 collective accept/reject are not implemented.
 
-Eleven C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+Twelve C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
 rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
 version/topology changes, multiple spins, nonfinite late-spin atomic failure,
 clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
@@ -81,6 +81,10 @@ The folded S[0..3] now feeds `metric_root_jet` through a dense bridge, retaining
 the existing positive-root, Hermitian, and reconstruction residual gates.
 The same folded result can now be passed to `physical_generator_jet`; its
 compatibility and anti-Hermitian residual gates remain authoritative.
+`actual_map_defect_from_accepted_curvature` then constructs the existing
+corrected-endpoint/X input and preserves its zeroth, first, and second closure
+residual checks. The stage quadratic coefficient is explicit caller input and
+is not inferred from H/S history.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead

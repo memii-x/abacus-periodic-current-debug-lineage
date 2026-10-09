@@ -63,6 +63,28 @@ PhysicalGeneratorJet physical_generator_from_accepted_curvature(
     return physical_generator_jet(basis_size,roots,root.inverse_root,hamiltonian,tolerance);
 }
 
+ActualMapJetDefect actual_map_defect_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    const MetricRootJet& root,
+    const std::vector<std::complex<double>>& stage_quadratic_coefficient,
+    int basis_size, double tolerance)
+{
+    const auto generator = physical_generator_from_accepted_curvature(
+        folded,root,basis_size,tolerance);
+    const std::size_t expected = static_cast<std::size_t>(basis_size)*basis_size;
+    if (stage_quadratic_coefficient.size() != expected)
+    {
+        throw std::invalid_argument("Accepted curvature X stage shape mismatch");
+    }
+    ActualMapJet jet;
+    jet.root_derivatives = root.derivatives;
+    jet.inverse_root = root.inverse_root;
+    jet.physical_derivatives = generator.physical_derivatives;
+    jet.coefficient_generator = generator.coefficient_generator;
+    jet.stage_quadratic_coefficient = stage_quadratic_coefficient;
+    return actual_map_defect_jet(basis_size,jet,tolerance);
+}
+
 AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<std::complex<double>>& current_hamiltonian,

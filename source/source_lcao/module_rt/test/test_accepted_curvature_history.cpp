@@ -252,6 +252,11 @@ TEST(AcceptedCurvatureHistory, SendsFoldedHamiltonianJetsToPhysicalGenerator)
     EXPECT_NEAR(generator.physical_derivatives[0][0].imag(),-.4,1e-12);
     EXPECT_LT(generator.compatibility_residuals[0],1e-12);
     EXPECT_LT(generator.antihermitian_residuals[0],1e-12);
+    const auto defect = module_rt::actual_map_defect_from_accepted_curvature(
+        folded,root,{Complex(0.0,0.0)},1,1e-12);
+    EXPECT_LT(defect.zeroth_residual,1e-12);
+    EXPECT_LT(defect.first_residual,1e-12);
+    EXPECT_LT(defect.second_residual,1e-12);
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)

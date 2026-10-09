@@ -6,6 +6,7 @@
 #include "time_dependent_folding_third.h"
 #include "metric_root_jet.h"
 #include "physical_generator_jet.h"
+#include "actual_map_defect_jet.h"
 
 namespace module_rt
 {
@@ -26,6 +27,12 @@ MetricRootJet metric_root_from_accepted_curvature(
 PhysicalGeneratorJet physical_generator_from_accepted_curvature(
     const AcceptedCurvatureFoldedJets& folded,
     const MetricRootJet& root, int basis_size, double tolerance);
+
+ActualMapJetDefect actual_map_defect_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    const MetricRootJet& root,
+    const std::vector<std::complex<double>>& stage_quadratic_coefficient,
+    int basis_size, double tolerance);
 
 // Validates one current H/S trial against the accepted history, forms the
 // causal H/S jets, then applies the existing A,E,E-dot,E-double-dot phase
