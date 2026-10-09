@@ -6,6 +6,7 @@ AddTest(
   TARGET MODULE_LCAO_fixed_ion_folding_jet_test
   LIBS parameter psi base device
   SOURCES test_fixed_ion_folding_jet.cpp ../fixed_ion_folding_jet.cpp ../fixed_ion_phase_jet.cpp ../td_folding.cpp
+    ../metric_root_jet.cpp ../actual_map_defect_jet.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
     ../../../source_hamilt/module_hcontainer/base_matrix.cpp
     ../../../source_hamilt/module_hcontainer/hcontainer.cpp
     ../../../source_hamilt/module_hcontainer/atom_pair.cpp

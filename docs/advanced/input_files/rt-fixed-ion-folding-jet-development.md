@@ -68,3 +68,35 @@ stability at useful time steps or a cost benefit.
 Header array/vector/complex includes supply complete owned result types;
 geometry and HContainer dependencies are forward declared. No INPUT behavior
 changed, so parameter metadata regeneration is not required.
+
+## Actual overlap/root/defect/endpoint reference pipeline
+
+A second fresh gate adds four atom pairs with nonzero local offsets, each with
+R=0,+R,-R, and Hermitian S_R(-R)=S_R(R)^dagger. Full native column-major folding
+feeds the production root-jet and actual-map defect extractor. Independent
+analytic S(A(t)) and the closed-form principal 2x2 root check the folded value
+and all root derivatives. The extracted K feeds both actual-map dense and
+low-rank corrected-endpoint solvers. The reference target is exact evolution
+under an explicitly prescribed constant physical F; the coefficient L0 is
+constructed with the moving-root connection.
+
+For h=0.16,0.08,0.04 in consistent synthetic time units, tests require each
+halving to reduce raw single-step density error by 7--9 and corrected error by
+25--40, respectively. This establishes local O(h^3)/O(h^5) behavior for this
+specified map, NOT global fourth-order material dynamics or a useful fs step.
+Dense/low-rank densities agree, returned closure/Gram/CN residual gates pass,
+the physical CN factorization count is one per fixed-generator call, and all
+source block values remain unchanged. A mismatched root first derivative is
+rejected by the actual-map leading-order gate. Broken conjugate translation
+is rejected by the root Hermitian gate without modifying the source.
+
+The test explicitly uses true-midpoint frozen coefficient L0 and L2=0. This
+is NOT production arithmetic endpoint-H/S averaging and does not verify its
+L2 coefficient, physical H response or self-consistency. No runtime API changed
+in this stage. The standalone gate now runs six actual GTests. The fresh
+receipt is `cpp-folding-jet-20261009/overlap-pipeline-final/verification.json`;
+raw output includes the measured errors at each h. Previous receipts remain.
+
+The next missing scientific interface is the physically sourced coefficient
+stage L2 and Hamiltonian response jets. MPI/local-layout and full-project build
+gates also remain open. Neither the old force helper nor stable main changed.
