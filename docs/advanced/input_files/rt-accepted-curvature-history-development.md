@@ -40,7 +40,7 @@ owner pointers remain externally owned and must stay alive; the identity key
 must change if a mutable descriptor is rebuilt in place. MPI coordination and
 collective accept/reject are not implemented.
 
-Fourteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+Fifteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
 rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
 version/topology changes, multiple spins, nonfinite late-spin atomic failure,
 clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
@@ -91,6 +91,8 @@ a nonzero scalar $L_2$.
 The stage gate additionally requires an explicitly closed derivative provider,
 separate L2 error and noise bounds, and positive budgets; failed evidence is
 rejected before corrected-endpoint construction.
+The corrected-endpoint entry point uses the same gate directly, so a caller
+cannot compute an accepted-looking X stage and bypass the error budget.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead

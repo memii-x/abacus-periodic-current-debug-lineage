@@ -306,6 +306,10 @@ TEST(AcceptedCurvatureHistory, ExplicitCommonPhaseL2FeedsCorrectedEndpoint)
         {Complex(.8,0.0)},1,1e-12);
     EXPECT_TRUE(std::isfinite(defect.zeroth_residual));
     EXPECT_TRUE(std::isfinite(defect.second_residual));
+    const auto gated_defect = module_rt::corrected_endpoint_with_error_gate(
+        folded,root,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
+        {Complex(.8,0.0)},evidence,1,1e-12);
+    EXPECT_TRUE(std::isfinite(gated_defect.second_residual));
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)

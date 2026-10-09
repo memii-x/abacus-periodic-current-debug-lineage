@@ -146,6 +146,23 @@ ActualMapJetDefect corrected_endpoint_from_accepted_curvature(
         folded,root,stage.stage_quadratic_coefficient,basis_size,tolerance);
 }
 
+ActualMapJetDefect corrected_endpoint_with_error_gate(
+    const AcceptedCurvatureFoldedJets& folded,
+    const MetricRootJet& root,
+    const std::vector<std::complex<double>>& inverse_overlap,
+    const std::vector<std::complex<double>>& overlap_phase_shift,
+    const std::vector<std::complex<double>>& hamiltonian_phase_shift,
+    const std::vector<std::complex<double>>& fixed_phase_hamiltonian_second_derivative,
+    const CurvatureStageErrorEvidence& evidence,
+    int basis_size, double tolerance)
+{
+    const auto gated = common_phase_stage_with_error_gate(
+        folded,inverse_overlap,overlap_phase_shift,hamiltonian_phase_shift,
+        fixed_phase_hamiltonian_second_derivative,evidence,basis_size,tolerance);
+    return actual_map_defect_from_accepted_curvature(
+        folded,root,gated.stage.stage_quadratic_coefficient,basis_size,tolerance);
+}
+
 AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<std::complex<double>>& current_hamiltonian,

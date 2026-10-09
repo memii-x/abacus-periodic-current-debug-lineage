@@ -77,6 +77,16 @@ ActualMapJetDefect corrected_endpoint_from_accepted_curvature(
     const std::vector<std::complex<double>>& fixed_phase_hamiltonian_second_derivative,
     int basis_size, double tolerance);
 
+ActualMapJetDefect corrected_endpoint_with_error_gate(
+    const AcceptedCurvatureFoldedJets& folded,
+    const MetricRootJet& root,
+    const std::vector<std::complex<double>>& inverse_overlap,
+    const std::vector<std::complex<double>>& overlap_phase_shift,
+    const std::vector<std::complex<double>>& hamiltonian_phase_shift,
+    const std::vector<std::complex<double>>& fixed_phase_hamiltonian_second_derivative,
+    const CurvatureStageErrorEvidence& evidence,
+    int basis_size, double tolerance);
+
 // Validates one current H/S trial against the accepted history, forms the
 // causal H/S jets, then applies the existing A,E,E-dot,E-double-dot phase
 // product rule in k-space. The current trial is never retained by the history owner.
