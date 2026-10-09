@@ -179,6 +179,14 @@ predictor decisions. This only defines the evidence contract: the existing
 midpoint builder still consumes strict `CurvatureAcceptance`, so no predictor
 can enter propagation accidentally until a separate trial-operator overload
 and SCF fixed-point policy are reviewed.
+The stencil layer now also has an explicit predictor overload: it consumes
+`CurvatureTrialEvidence` and builds H/S midpoint and derivative combinations
+without requiring the trial to claim physical SCF convergence. The same causal
+weights and history nodes are used, and the trial remains unpromoted. Focused
+and full native fixtures pass 2/2 and 23/23 respectively; this is an operator
+adapter only. It still must not be passed to production propagation until a
+fixed-point iteration policy, global MPI readiness reduction, and midpoint-S
+post-normalization consistency rule are supplied.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.

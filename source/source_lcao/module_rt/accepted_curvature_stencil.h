@@ -2,6 +2,7 @@
 #define MODULE_RT_ACCEPTED_CURVATURE_STENCIL_H
 
 #include "accepted_curvature_history.h"
+#include "accepted_curvature_gate.h"
 
 #include <array>
 #include <complex>
@@ -48,6 +49,11 @@ AcceptedCurvatureStencil prepare_accepted_curvature_stencil(
     const CurvatureHistoryStamp& current_stamp,
     const CurvatureAcceptance& current_acceptance);
 
+AcceptedCurvatureStencil prepare_accepted_curvature_stencil(
+    const AcceptedCurvatureHistory& history,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureTrialEvidence& current_evidence);
+
 // Apply the checked stencil to one spin's folded HR blocks.  The current trial
 // is a separate input and is never retained.  All inputs must have the same
 // sparse layout as the accepted latest node; mismatches fail before arithmetic.
@@ -56,6 +62,13 @@ AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
     const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
     const CurvatureHistoryStamp& current_stamp,
     const CurvatureAcceptance& current_acceptance,
+    std::size_t spin = 0);
+
+AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureTrialEvidence& current_evidence,
     std::size_t spin = 0);
 
 // The same causal combination for the overlap matrix.  It shares the history
@@ -67,11 +80,23 @@ std::unique_ptr<hamilt::HContainer<std::complex<double>>> combine_accepted_curva
     const CurvatureHistoryStamp& current_stamp,
     const CurvatureAcceptance& current_acceptance);
 
+std::unique_ptr<hamilt::HContainer<std::complex<double>>> combine_accepted_curvature_overlap(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureTrialEvidence& current_evidence);
+
 AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_overlap_jets(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<std::complex<double>>& current_overlap,
     const CurvatureHistoryStamp& current_stamp,
     const CurvatureAcceptance& current_acceptance);
+
+AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_overlap_jets(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureTrialEvidence& current_evidence);
 }
 
 #endif

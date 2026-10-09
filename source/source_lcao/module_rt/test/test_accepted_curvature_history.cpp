@@ -288,6 +288,19 @@ TEST(AcceptedCurvatureHistory, AppliesStencilToCurrentTrialWithoutMutatingInputs
     EXPECT_NEAR(combination.first_derivative->get_atom_pair(0).get_pointer(0)[0].real(),50.0,1e-12);
     EXPECT_NEAR(combination.second_derivative->get_atom_pair(0).get_pointer(0)[0].real(),0.0,1e-12);
     EXPECT_NEAR(combination.third_derivative->get_atom_pair(0).get_pointer(0)[0].real(),0.0,1e-9);
+    module_rt::CurvatureTrialEvidence predictor;
+    predictor.h_closure_measured = true;
+    predictor.h_closure_limit = 1e-8;
+    predictor.h_error_bound_measured = true;
+    predictor.h_error_budget = 1e-8;
+    const auto predictor_combination = module_rt::combine_accepted_curvature_hamiltonian(
+        history,current,stamp(3),predictor);
+    EXPECT_EQ(predictor_combination.midpoint->get_atom_pair(0).get_pointer(0)[0],
+              combination.midpoint->get_atom_pair(0).get_pointer(0)[0]);
+    auto predictor_current_overlap = matrix(4.0,0);
+    const auto predictor_overlap = module_rt::combine_accepted_curvature_overlap_jets(
+        history,predictor_current_overlap,stamp(3),predictor);
+    EXPECT_NEAR(predictor_overlap.midpoint->get_atom_pair(0).get_pointer(0)[0].real(),3.5,1e-12);
     EXPECT_EQ(current.get_atom_pair(0).get_pointer(0)[0],Complex(5.0,0.0));
     EXPECT_EQ(history.copy_hamiltonian(0,0)->get_atom_pair(0).get_pointer(0)[0],Complex(4.0,0.0));
     auto incompatible = matrix(5.0,2);
