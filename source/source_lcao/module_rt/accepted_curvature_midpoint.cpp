@@ -112,7 +112,9 @@ MidpointMatrices attach_accepted_curvature_midpoint(
              static_cast<std::size_t>(layout.ncol), layout.desc}};
 }
 
-void AcceptedCurvatureMidpointBatch::append(std::unique_ptr<AcceptedCurvatureMidpoint> midpoint)
+void AcceptedCurvatureMidpointBatch::append(std::unique_ptr<AcceptedCurvatureMidpoint> midpoint,
+                                            const std::size_t k_index,
+                                            const std::size_t spin)
 {
     if (finalized_)
     {
@@ -127,6 +129,7 @@ void AcceptedCurvatureMidpointBatch::append(std::unique_ptr<AcceptedCurvatureMid
         throw std::invalid_argument("Accepted-curvature midpoint batch exceeds expected k-point count");
     }
     owners_.push_back(std::move(midpoint));
+    slots_.push_back({k_index, spin});
 }
 
 void AcceptedCurvatureMidpointBatch::finalize(const Parallel_Orbitals& layout)
@@ -138,6 +141,13 @@ void AcceptedCurvatureMidpointBatch::finalize(const Parallel_Orbitals& layout)
     if (owners_.size() != expected_count_)
     {
         throw std::invalid_argument("Accepted-curvature midpoint batch has incomplete k-point coverage");
+    }
+    for (std::size_t index = 0; index < slots_.size(); ++index)
+    {
+        if (slots_[index].k_index != index)
+        {
+            throw std::invalid_argument("Accepted-curvature midpoint k-point order is not explicit");
+        }
     }
     views_.clear();
     views_.reserve(owners_.size());
@@ -155,6 +165,15 @@ const std::vector<MidpointMatrices>& AcceptedCurvatureMidpointBatch::views() con
         throw std::logic_error("Accepted-curvature midpoint batch must be finalized before views are read");
     }
     return views_;
+}
+
+const std::vector<AcceptedCurvatureMidpointSlot>& AcceptedCurvatureMidpointBatch::slots() const
+{
+    if (!finalized_)
+    {
+        throw std::logic_error("Accepted-curvature midpoint batch must be finalized before slots are read");
+    }
+    return slots_;
 }
 #endif
 }

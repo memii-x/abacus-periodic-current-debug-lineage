@@ -73,6 +73,12 @@ AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
     std::size_t spin = 0);
 
 #ifdef __MPI
+struct AcceptedCurvatureMidpointSlot
+{
+    std::size_t k_index = 0;
+    std::size_t spin = 0;
+};
+
 // Attach a borrowed BLACS descriptor to an owning midpoint buffer. The owner
 // must outlive every call that consumes the returned view; this function never
 // copies or reallocates the dense blocks.
@@ -91,18 +97,21 @@ class AcceptedCurvatureMidpointBatch
     AcceptedCurvatureMidpointBatch(const AcceptedCurvatureMidpointBatch&) = delete;
     AcceptedCurvatureMidpointBatch& operator=(const AcceptedCurvatureMidpointBatch&) = delete;
 
-    void append(std::unique_ptr<AcceptedCurvatureMidpoint> midpoint);
+    void append(std::unique_ptr<AcceptedCurvatureMidpoint> midpoint,
+                std::size_t k_index, std::size_t spin);
     void finalize(const Parallel_Orbitals& layout);
 
     bool finalized() const { return finalized_; }
     std::size_t size() const { return owners_.size(); }
     const std::vector<MidpointMatrices>& views() const;
+    const std::vector<AcceptedCurvatureMidpointSlot>& slots() const;
 
   private:
     std::size_t expected_count_ = 0;
     bool finalized_ = false;
     std::vector<std::unique_ptr<AcceptedCurvatureMidpoint>> owners_;
     std::vector<MidpointMatrices> views_;
+    std::vector<AcceptedCurvatureMidpointSlot> slots_;
 };
 #endif
 }

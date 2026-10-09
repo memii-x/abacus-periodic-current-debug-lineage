@@ -453,17 +453,27 @@ TEST(AcceptedCurvatureHistory, KeepsPerKOwnersAliveUntilBatchViewsAreConsumed)
     };
 
     module_rt::AcceptedCurvatureMidpointBatch batch(2);
-    batch.append(make_midpoint(1.0));
-    batch.append(make_midpoint(3.0));
+    batch.append(make_midpoint(1.0), 0, 1);
+    batch.append(make_midpoint(3.0), 1, 0);
     EXPECT_FALSE(batch.finalized());
     EXPECT_THROW(batch.views(), std::logic_error);
     batch.finalize(layout);
     ASSERT_EQ(batch.size(), 2u);
     const auto& views = batch.views();
+    const auto& slots = batch.slots();
     ASSERT_EQ(views.size(), 2u);
+    ASSERT_EQ(slots.size(), 2u);
+    EXPECT_EQ(slots[0].k_index, 0u);
+    EXPECT_EQ(slots[0].spin, 1u);
+    EXPECT_EQ(slots[1].k_index, 1u);
+    EXPECT_EQ(slots[1].spin, 0u);
     EXPECT_EQ(views[0].h.p[0], Complex(1.0, 0.0));
     EXPECT_EQ(views[1].h.p[0], Complex(3.0, 0.0));
-    EXPECT_THROW(batch.append(make_midpoint(5.0)), std::logic_error);
+    EXPECT_THROW(batch.append(make_midpoint(5.0), 2, 0), std::logic_error);
+    module_rt::AcceptedCurvatureMidpointBatch wrong_order(2);
+    wrong_order.append(make_midpoint(1.0), 1, 0);
+    wrong_order.append(make_midpoint(3.0), 0, 1);
+    EXPECT_THROW(wrong_order.finalize(layout), std::invalid_argument);
     Cblacs_gridexit(context);
 }
 #endif

@@ -156,7 +156,12 @@ collective readiness, packed/full-RHS policy, LAPACK root placement, and
 midpoint-versus-endpoint overlap semantics remain explicit integration gates.
 The history owner now exposes an explicit spin-count/availability check so a
 future provider can bind `kv.isk[ik]` before copying a channel; the midpoint
-batch itself still stores no implicit spin mapping.
+batch now stores `(k_index, spin)` slots and rejects non-explicit k ordering at
+finalize. A 22/22 fixture covers the metadata path. The production audit still
+finds no caller: `solve_psi` runs before the current SCF iteration is accepted,
+while closure budgets are currently diagnostic-only. Therefore no runtime
+provider is enabled until trial-versus-accepted chronology and collective
+readiness are represented explicitly.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.
