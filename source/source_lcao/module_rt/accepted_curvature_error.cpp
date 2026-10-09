@@ -94,7 +94,10 @@ HContainerL2Terms local_terms(const hamilt::HContainer<T>& reference,
     {
         throw std::runtime_error("H-closure residual overflow");
     }
-    return HContainerL2Terms{static_cast<double>(difference), static_cast<double>(scale)};
+    HContainerL2Terms result;
+    result.squared_difference = static_cast<double>(difference);
+    result.squared_reference = static_cast<double>(scale);
+    return result;
 }
 
 double normalized(const HContainerL2Terms& terms)

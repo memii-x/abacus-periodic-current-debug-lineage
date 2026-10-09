@@ -119,6 +119,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->current_density_frame_ = ExxDensityFrame();
     this->occupied_orth_diagnostics_.close();
     this->occupied_orth_diagnostics_.clear();
+    this->h_closure_diagnostics_.close();
+    this->h_closure_diagnostics_.clear();
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -135,6 +137,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->use_tensor = false;
     this->use_lapack = false;
     this->real_space_hs_history_ = module_rt::RealSpaceHSHistory<TR>();
+    this->scf_trial_h_.reset();
+    this->h_closure_iteration_version_ = 0;
     this->rt_trial_density_.reset();
     this->rt_sewing_.reset();
     this->rt_full_grid_.reset();
@@ -234,6 +238,29 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         if (open_failure)
         {
             throw std::runtime_error("Cannot open RT occupied-orthonormalization diagnostics file");
+        }
+    }
+
+    if (inp.td_h_closure_diagnostics)
+    {
+        int open_failure = 0;
+        if (is_world_root)
+        {
+            const std::string path = output_dir + "td_h_closure_diagnostics.tsv";
+            const auto mode = std::ios::out | (inp.mdp.md_restart ? std::ios::app : std::ios::trunc);
+            h_closure_diagnostics_.open(path, mode);
+            open_failure = !h_closure_diagnostics_;
+            if (!open_failure && (!inp.mdp.md_restart || h_closure_diagnostics_.tellp() == std::streampos(0)))
+            {
+                h_closure_diagnostics_ << "electronic_step\tscf_iteration\tconverged\titeration_version\tsquared_difference\tsquared_reference\tnormalized_residual\n";
+                h_closure_diagnostics_.flush();
+                open_failure = !h_closure_diagnostics_;
+            }
+        }
+        Parallel_Reduce::reduce_all(open_failure);
+        if (open_failure)
+        {
+            throw std::runtime_error("Failed to open td_h_closure_diagnostics.tsv");
         }
     }
 
@@ -890,6 +917,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
 
+    if (this->inp_->td_h_closure_diagnostics)
+    {
+        this->record_h_closure_diagnostic(istep, iter, conv_esolver);
+    }
+
     if (this->inp_->td_kpoint_symmetry)
     {
         // Reject before force_save overwrites last-step Psi/H/S and before
@@ -970,6 +1002,76 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         else
         {
             module_dm::edm_tddft(this->pv, this->dmat, this->kv, static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt));
+        }
+    }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::record_h_closure_diagnostic(
+    const int istep, const int iter, const bool conv_esolver)
+{
+    if (h_closure_iteration_version_ == std::numeric_limits<unsigned long long>::max())
+    {
+        throw std::overflow_error("RT H-closure diagnostic iteration version exhausted");
+    }
+    ++h_closure_iteration_version_;
+    int failed = 0;
+    int measured = 0;
+    module_rt::HContainerL2Terms measured_terms;
+    std::string error;
+    try
+    {
+        auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+        if (hamilt_lcao == nullptr)
+        {
+            throw std::runtime_error("H-closure diagnostics require an LCAO Hamiltonian");
+        }
+        const auto spin_hr = hamilt_lcao->getHR_vector();
+        std::vector<const hamilt::HContainer<TR>*> current;
+        current.reserve(spin_hr.size());
+        for (const auto* h : spin_hr) { current.push_back(h); }
+        if (conv_esolver && scf_trial_h_.ready()
+            && scf_trial_h_.electronic_step() == istep)
+        {
+            measured_terms = scf_trial_h_.compare(current, istep, h_closure_iteration_version_);
+            measured = 1;
+        }
+        scf_trial_h_.capture(current, istep, h_closure_iteration_version_);
+    }
+    catch (const std::exception& exception)
+    {
+        failed = 1;
+        error = exception.what();
+    }
+    Parallel_Reduce::reduce_max(failed);
+    if (failed != 0)
+    {
+        throw std::runtime_error(error.empty() ? "H-closure diagnostics failed on another rank" : error);
+    }
+    int measured_min = measured;
+    int measured_max = measured;
+    Parallel_Reduce::reduce_min(measured_min);
+    Parallel_Reduce::reduce_max(measured_max);
+    if (measured_min != measured_max)
+    {
+        throw std::runtime_error("H-closure diagnostic chronology differs across MPI ranks");
+    }
+    if (measured != 0)
+    {
+        Parallel_Reduce::reduce_all(measured_terms.squared_difference);
+        Parallel_Reduce::reduce_all(measured_terms.squared_reference);
+        const double residual = std::sqrt(measured_terms.squared_difference)
+            / std::max(1.0, std::sqrt(measured_terms.squared_reference));
+        if (!std::isfinite(residual))
+        {
+            throw std::runtime_error("Nonfinite global H-closure diagnostic");
+        }
+        if (GlobalV::MY_RANK == 0 && h_closure_diagnostics_.is_open())
+        {
+            h_closure_diagnostics_ << istep << '\t' << iter << '\t' << 1 << '\t'
+                << h_closure_iteration_version_ << '\t' << measured_terms.squared_difference << '\t'
+                << measured_terms.squared_reference << '\t' << residual << '\n';
+            h_closure_diagnostics_.flush();
         }
     }
 }

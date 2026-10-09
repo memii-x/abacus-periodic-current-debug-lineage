@@ -277,8 +277,10 @@ TEST(ReadInpTDDFT, OccupiedOrthonormalizationCadenceAndDiagnostics)
     Parameter parameters;
     EXPECT_EQ(parameters.inp.td_orthonormalize_every, 1);
     EXPECT_FALSE(parameters.inp.td_orthonormalize_diagnostics);
+    EXPECT_FALSE(parameters.inp.td_h_closure_diagnostics);
     bool found_cadence = false;
     bool found_diagnostics = false;
+    bool found_h_closure = false;
     for (const auto& entry : reader.get_input_lists())
     {
         auto item = entry.second;
@@ -304,9 +306,19 @@ TEST(ReadInpTDDFT, OccupiedOrthonormalizationCadenceAndDiagnostics)
             item.read_value(item, parameters);
             EXPECT_TRUE(parameters.inp.td_orthonormalize_diagnostics);
         }
+        else if (entry.first == "td_h_closure_diagnostics")
+        {
+            found_h_closure = true;
+            EXPECT_EQ(item.type, "Boolean");
+            EXPECT_EQ(item.default_value, "False");
+            item.str_values = {"true"};
+            item.read_value(item, parameters);
+            EXPECT_TRUE(parameters.inp.td_h_closure_diagnostics);
+        }
     }
     EXPECT_TRUE(found_cadence);
     EXPECT_TRUE(found_diagnostics);
+    EXPECT_TRUE(found_h_closure);
 }
 
 TEST(ReadInpTDDFT, SHGOccupiedOrthonormalizationRejectsSkippedSteps)

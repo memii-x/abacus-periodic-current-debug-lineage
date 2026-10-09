@@ -9,6 +9,7 @@
 #include "source_lcao/module_rt/velocity_op.h"
 #include "source_lcao/module_ri/exx_density_state.h"
 #include "source_lcao/module_rt/real_space_hs_history.h"
+#include "source_lcao/module_rt/accepted_curvature_trial.h"
 #include "source_lcao/module_rt/fixed_occupied_set.h"
 
 #include <fstream>
@@ -97,10 +98,13 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     ExxDensityFrame current_density_frame_;
     module_rt::FixedOccupiedSet fixed_occupied_set_;
     std::ofstream occupied_orth_diagnostics_;
+    std::ofstream h_closure_diagnostics_;
     // Reuse only while the explicit geometry, basis and layout checks pass.
     std::unique_ptr<berryphase> rt_berry_;
     std::ofstream rt_berry_output_;
     module_rt::RealSpaceHSHistory<TR> real_space_hs_history_;
+    module_rt::AcceptedCurvatureTrial<TR> scf_trial_h_;
+    unsigned long long h_closure_iteration_version_ = 0;
     // Instance-local provenance, not an electronic-step or workflow switch.
     // Advance only after successful accepted H/S capture; never per MD block.
     unsigned long long accepted_source_version_ = 0;
@@ -121,6 +125,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
     void capture_accepted_state(const UnitCell& ucell, const int electronic_step, const int iteration);
     void validate_unitary_field_state(const UnitCell& ucell) const;
+    void record_h_closure_diagnostic(const int istep, const int iter, const bool conv_esolver);
 };
 
 } // namespace ModuleESolver

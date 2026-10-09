@@ -71,6 +71,16 @@ compares an accepted vector at the same electronic step with a strictly later
 iteration version. It is deliberately not connected to `RealSpaceHSHistory` or
 the propagator; a future runtime caller must supply the iteration version and
 perform the global MPI reduction explicitly.
+
+The opt-in input `td_h_closure_diagnostics` now supplies that runtime caller in
+`ESolver_KS_LCAO_TDDFT::iter_finish`. It samples the current multi-spin HR
+vector after the base SCF iteration has updated H and before the existing
+accepted-H/psi save path. A same-electronic-step converged iteration emits the
+globally reduced squared difference, squared reference norm, and normalized
+residual to `td_h_closure_diagnostics.tsv`; a new electronic step starts a new
+trial chronology. The default is false, and the diagnostic cannot alter SCF
+acceptance, H/S history, propagation, force, current, or Berry output. MPI
+failure/chronology disagreement is fail-closed when the switch is enabled.
 The standalone test uses a 10% perturbation and a mismatched translation block;
 this utility measures supplied trial/accepted H data and does not infer an SCF
 closure bound from `drho` or any other existing convergence scalar.
