@@ -206,6 +206,34 @@ TEST(AcceptedCurvatureHistory, FoldsMatchedHistoryJetsThroughExistingPhaseRule)
         -result.overlap_third.third_derivative[0]-expected_third_difference*phase),0.0,1e-9);
 }
 
+TEST(AcceptedCurvatureHistory, SendsFoldedOverlapJetsToMetricRoot)
+{
+    auto h = matrix(2.0,0);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto evidence = accepted();
+    for (int step = 0; step < 3; ++step)
+    {
+        h.get_atom_pair(0).get_pointer(0)[0] = step+2.0;
+        s.get_atom_pair(0).get_pointer(0)[0] = step+1.0;
+        history.append(spins,s,stamp(step),evidence);
+    }
+    auto current_h = matrix(5.0,0);
+    auto current_s = matrix(4.0,0);
+    const ModuleBase::Vector3<double> zero(0.0,0.0,0.0);
+    const ModuleBase::Matrix3 identity;
+    const auto folded = module_rt::fold_accepted_curvature_jets(
+        history,current_h,current_s,stamp(3),evidence,zero,identity,1.0,
+        zero,zero,zero,zero,1,1,0);
+    module_rt::MetricRootJetSettings settings;
+    settings.residual_tolerance = 1e-8;
+    const auto root = module_rt::metric_root_from_accepted_curvature(folded,1,settings);
+    EXPECT_EQ(root.eigensolves,1);
+    EXPECT_NEAR(root.derivatives[0][0].real(),std::sqrt(3.5),1e-12);
+    EXPECT_NEAR(root.reconstruction_residuals[0],0.0,1e-12);
+}
+
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
 {
     auto h = matrix(2.0,1);

@@ -6,6 +6,30 @@
 
 namespace module_rt
 {
+MetricRootJet metric_root_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    int basis_size, const MetricRootJetSettings& settings)
+{
+    if (basis_size <= 0)
+    {
+        throw std::invalid_argument("Invalid accepted curvature dense basis size");
+    }
+    const std::size_t expected = static_cast<std::size_t>(basis_size)*basis_size;
+    std::array<std::vector<std::complex<double>>,4> overlap;
+    overlap[0] = folded.overlap.total_derivatives[0];
+    overlap[1] = folded.overlap.total_derivatives[1];
+    overlap[2] = folded.overlap.total_derivatives[2];
+    overlap[3] = folded.overlap_third.third_derivative;
+    for (const auto& derivative : overlap)
+    {
+        if (derivative.size() != expected)
+        {
+            throw std::invalid_argument("Accepted curvature folded S shape mismatch");
+        }
+    }
+    return metric_root_jet(basis_size,overlap,settings);
+}
+
 AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<std::complex<double>>& current_hamiltonian,

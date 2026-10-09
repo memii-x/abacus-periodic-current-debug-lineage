@@ -4,6 +4,7 @@
 #include "accepted_curvature_stencil.h"
 #include "time_dependent_folding_jet.h"
 #include "time_dependent_folding_third.h"
+#include "metric_root_jet.h"
 
 namespace module_rt
 {
@@ -14,6 +15,12 @@ struct AcceptedCurvatureFoldedJets
     ThirdTimeDependentFoldingJet hamiltonian_third;
     ThirdTimeDependentFoldingJet overlap_third;
 };
+
+// Dense bridge from folded S[0..3] to the existing positive-root jet. The
+// folded arrays must use the same global basis ordering and units.
+MetricRootJet metric_root_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    int basis_size, const MetricRootJetSettings& settings);
 
 // Validates one current H/S trial against the accepted history, forms the
 // causal H/S jets, then applies the existing A,E,E-dot,E-double-dot phase

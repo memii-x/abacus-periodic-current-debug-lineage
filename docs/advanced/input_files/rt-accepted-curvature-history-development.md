@@ -40,7 +40,7 @@ owner pointers remain externally owned and must stay alive; the identity key
 must change if a mutable descriptor is rebuilt in place. MPI coordination and
 collective accept/reject are not implemented.
 
-Nine C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+Ten C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
 rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
 version/topology changes, multiple spins, nonfinite late-spin atomic failure,
 clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
@@ -77,6 +77,8 @@ values and their shared phase derivative terms.
 `time_dependent_folding_third` adds the fourth block jet and the exact phase
 factor $(-3x\dot{x}+i(x^3-\ddot{x}))e^{iA\cdot R}$, so the third folded
 derivative is available without changing the established second-order API.
+The folded S[0..3] now feeds `metric_root_jet` through a dense bridge, retaining
+the existing positive-root, Hermitian, and reconstruction residual gates.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead
