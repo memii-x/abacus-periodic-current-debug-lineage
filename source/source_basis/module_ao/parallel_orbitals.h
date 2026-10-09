@@ -35,9 +35,9 @@ public:
     std::vector<int> nlocstart;
     
 #ifdef __MPI
-    int desc_wfc[9]; //for wfc, nlocal*nbands
-    int desc_Eij[9]; // for Eij in TDDFT, nbands*nbands
-    int desc_wfc1[9]; // for wfc^T in TDDFT, nbands*nlocal
+    int desc_wfc[9] = {}; //for wfc, nlocal*nbands
+    int desc_Eij[9] = {}; // for Eij in TDDFT, nbands*nbands
+    int desc_wfc1[9] = {}; // for wfc^T in TDDFT, nbands*nlocal
 
     /// set the local size of wavefunction and Eij
     int set_nloc_wfc_Eij(const int& N_A/**< global row size*/,

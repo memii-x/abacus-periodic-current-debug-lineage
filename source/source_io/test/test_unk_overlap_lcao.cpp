@@ -3,12 +3,24 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_reduce.h"
+#include "source_cell/module_symmetry/symm_rotation_k.h"
+#include "source_lcao/module_rt/unitary_full_state.h"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <new>
 #include <sstream>
+
+namespace ModuleSymmetry
+{
+class SymmetrySewingGeometryTestAccess
+{
+public:
+    static void prepare_atom_map(Symmetry& symmetry, const Atom* atoms) { symmetry.set_atom_map(atoms); }
+};
+}
 
 // Existing explicit test friendship of Parameter, no access-control macros.
 class TestParameters
@@ -16,6 +28,23 @@ class TestParameters
 public:
     static void set_dimension(int n) { PARAM.sys.nlocal = n; }
 };
+
+TEST(BerryDistributedLayout, UninitializedWavefunctionDescriptorsHaveExplicitZeroState)
+{
+    // Poison backing memory so this does not accidentally pass when the stack
+    // happens to contain zeros. The fallback must never inspect indeterminate
+    // descriptor bytes before set_desc_wfc_Eij has been called.
+    alignas(Parallel_Orbitals) unsigned char storage[sizeof(Parallel_Orbitals)];
+    std::fill(storage,storage+sizeof(storage),0x5a);
+    auto* layout = new (storage) Parallel_Orbitals();
+    for (int entry = 0; entry < 9; ++entry)
+    {
+        EXPECT_EQ(layout->desc_wfc[entry],0);
+        EXPECT_EQ(layout->desc_wfc1[entry],0);
+        EXPECT_EQ(layout->desc_Eij[entry],0);
+    }
+    layout->~Parallel_Orbitals();
+}
 
 class UnkOverlapLcaoTest : public ::testing::Test
 {
@@ -34,6 +63,7 @@ protected:
     void check_determinant_layout(const Parallel_Orbitals& layout);
     void check_lifecycle();
     void check_polarization_output();
+    void check_accepted_glide_link();
 
     void SetUp() override
     {
@@ -324,6 +354,154 @@ void UnkOverlapLcaoTest::check_lifecycle()
 TEST_F(UnkOverlapLcaoTest, FixedWavefunctionsGiveIndependentOccupiedLinkPhase)
 {
     check_determinant();
+}
+
+void UnkOverlapLcaoTest::check_accepted_glide_link()
+{
+    // Two equivalent s channels on each of two glide-related centers. Keep
+    // the integral fixture independent of the sewing implementation.
+    cell.latvec = ModuleBase::Matrix3(2.7,0,0.4,0,2.1,0,0,0,1);
+    cell.a1 = V(2.7,0,0.4);
+    cell.a2 = V(0,2.1,0);
+    cell.a3 = V(0,0,1);
+    auto& atom = cell.atoms[0];
+    atom.stapos_wf = 0;
+    atom.iw2l = {0,0};
+    atom.iw2n = {0,1};
+    atom.iw2m = {0,0};
+    atom.taud = {V(0,0,0),V(0,0.5,0)};
+    atom.tau = {V(0,0,0),V(0,1.05,0)};
+    cell.st.iat2it = new int[2]{0,0};
+    cell.st.iat2ia = new int[2]{0,1};
+    int counts[1] = {2};
+    int starts[1] = {0};
+    double positions[6] = {};
+    double rotated[6] = {};
+    auto& symmetry = cell.symm;
+    symmetry.nat = 2;
+    symmetry.ntype = 1;
+    symmetry.na = counts;
+    symmetry.istart = starts;
+    symmetry.newpos = positions;
+    symmetry.rotpos = rotated;
+    symmetry.nrotk = 2;
+    symmetry.nrotk_anti = 0;
+    symmetry.gmatrix[0] = ModuleBase::Matrix3();
+    symmetry.gmatrix[1] = ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,-1);
+    for (int op = 0; op < 2; ++op) { symmetry.kgmatrix[op] = symmetry.gmatrix[op]; }
+    symmetry.gtrans[0] = V(0,0,0);
+    symmetry.gtrans[1] = V(0,0.5,0);
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry,&atom);
+    Parallel_2D coefficients;
+    coefficients.set(n,1,1,pv.blacs_ctxt);
+    pv.nbands = 1;
+    pv.ncol_bands = coefficients.get_col_size();
+    pv.nrow_bands = pv.nrow;
+    pv.nloc_wfc = coefficients.get_local_size();
+    pv.set_desc_wfc_Eij(n,1,std::max(1,pv.nrow));
+    const V representative(.21,.34,0);
+    const V member(-.21,.34,0);
+    K_Vectors representatives;
+    representatives.set_nks(1);
+    representatives.set_nkstot(1);
+    representatives.kvec_d = {representative};
+    representatives.kstars = {{{0,representative},{1,member}}};
+    representatives.ik2iktot = {0};
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(),size,rank);
+    int spatial_count = 1;
+    representatives.para_k.kinfo(spatial_count,1,0,rank,size,1);
+    K_Vectors::UnitaryStarMap mapping;
+    mapping.full_points = {member,representative};
+    mapping.full_weights = {1.,1.};
+    mapping.representative_points = {representative};
+    mapping.representative_indices = {0,0};
+    mapping.member_operations = {1,0};
+    mapping.restoration_indices = {1,0};
+    mapping.star_sizes = {2};
+    mapping.permitted_operations = {0,1};
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.cal_Ms_for_operations(representatives,cell,pv,1,mapping.permitted_operations);
+    const C c[4] = {C(.7,.1),C(.12,-.08),C(.2,-.3),C(-.11,.16)};
+    std::vector<C> local_c(coefficients.get_local_size());
+    for (int row = 0; row < coefficients.get_row_size(); ++row)
+    {
+        if (coefficients.get_col_size() > 0) { local_c[row] = c[coefficients.local2global_row(row)]; }
+    }
+    std::vector<C> local_q(pv.nloc);
+    for (int col = 0; col < pv.ncol; ++col)
+    {
+        for (int row = 0; row < pv.nrow; ++row)
+        { local_q[row+pv.nrow*col] = 2.*std::conj(c[pv.local2global_row(row)])*c[pv.local2global_col(col)]; }
+    }
+    ModuleBase::matrix weights(1,1);
+    weights(0,0) = 2.;
+    kv.kvec_c = {V(-.03,.12,.02),V(.08,-.07,.04)};
+    const V dk(.01,-.02,.03);
+    link.capture_cell_geometry(cell);
+    link.link_order_ = 2;
+    double largest_wrong_phase = 0.;
+    double largest_error = 0.;
+    int empty_wfc_with_matrix = pv.nloc_wfc == 0 && pv.nloc > 0;
+    int empty_wfc_ranks = 0;
+    Parallel_Reduce::reduce_comm(&empty_wfc_with_matrix,&empty_wfc_ranks,1,MPI_SUM,pv.comm());
+    if (size == 4) { EXPECT_GT(empty_wfc_ranks,0); }
+    for (const double ay : {.13,.32,.59})
+    {
+        const V a(0,ay,0);
+        ModuleRT::UnitaryStateIdentity identity;
+        identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+        identity.source_version = 1;
+        identity.sewing_generation = sewing.get_sewing_generation();
+        identity.a_ha = a;
+        const auto snapshot = sewing.make_shg_sewing_snapshot(representatives,cell,pv,1,
+            mapping.permitted_operations,a,0,ModuleSymmetry::SewingTimeLayer::Endpoint);
+        const auto state = ModuleRT::restore_shg_unitary_state(sewing,representatives,mapping,weights,
+            {local_c},{local_q},identity,pv,coefficients,snapshot);
+        const auto states = ModuleRT::make_unitary_psi(state,pv,coefficients);
+        C full[4];
+        for (int radial = 0; radial < 2; ++radial)
+        {
+            full[radial] = std::polar(1.,-cell.lat0*1.05*ay)*c[2+radial];
+            full[2+radial] = std::polar(1.,2.*std::acos(-1.)*.34+cell.lat0*1.05*ay)*c[radial];
+        }
+        // Dense scalar oracle: independently assemble every Taylor link entry
+        // from raw moments, then contract analytic full/member coefficients.
+        C determinant(0,0);
+        const V q = dk*cell.tpiba;
+        for (int i = 0; i < n; ++i) for (int j = 0; j < n; ++j)
+        {
+            C entry(0,0);
+            for (std::size_t r = 0; r < link.orb1_orb2_R[i][j].size(); ++r)
+            {
+                const V translation = link.orb1_orb2_R[i][j][r];
+                const auto& tensor = link.psi_rr_psi[i][j][r];
+                const double quadratic = q.x*q.x*tensor[0]+2*q.x*q.y*tensor[1]+2*q.x*q.z*tensor[2]
+                    +q.y*q.y*tensor[3]+2*q.y*q.z*tensor[4]+q.z*q.z*tensor[5];
+                const double angle = 2.*std::acos(-1.)*(kv.kvec_c[1]*translation-dk*atom.tau[i/2])
+                    +cell.lat0*(a*translation);
+                entry += std::polar(1.,angle)*C(link.psi_psi[i][j][r]-.5*quadratic,-q*link.psi_r_psi[i][j][r]);
+            }
+            determinant += std::conj(full[i])*entry*c[j];
+        }
+        const C expected = determinant/std::abs(determinant);
+        link.set_endpoint_vector_potential(a);
+        const C actual = link.det_berryphase(cell,0,1,dk,1,pv,states.get(),kv);
+        largest_error = std::max(largest_error,std::abs(actual-expected));
+        EXPECT_LT(std::abs(actual-expected),2e-12);
+        link.set_endpoint_vector_potential(V(0,0,0));
+        const C wrong = link.det_berryphase(cell,0,1,dk,1,pv,states.get(),kv);
+        largest_wrong_phase = std::max(largest_wrong_phase,std::abs(wrong-expected));
+    }
+    EXPECT_GT(largest_wrong_phase,1e-3);
+    std::cout << "AcceptedFiniteABerry link_error=" << largest_error
+              << " missing_endpoint_A=" << largest_wrong_phase << std::endl;
+}
+
+TEST_F(UnkOverlapLcaoTest, AcceptedFiniteAGlideWavefunctionsFeedNativeBerryLink)
+{
+    check_accepted_glide_link();
 }
 
 TEST_F(UnkOverlapLcaoTest, IntegralReuseRequiresExactBasisGeometryAndLayout)
