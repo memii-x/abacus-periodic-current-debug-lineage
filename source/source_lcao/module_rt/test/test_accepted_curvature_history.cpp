@@ -7,12 +7,15 @@
 #include "../accepted_curvature_stencil.h"
 #include "../accepted_curvature_time_folding.h"
 #include "../actual_map_defect_jet.h"
+#include "../solve_propagation.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/matrix3.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -1114,6 +1117,30 @@ TEST(AcceptedCurvatureHistory, TrialOwnerComparesOnlyLaterAcceptedIteration)
 
 TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
 {
+#ifdef __MPI
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    if (size > 2)
+    {
+        GTEST_SKIP() << "Two-state production CN fixture supports one or two ranks";
+    }
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    char order[] = "R";
+    Cblacs_gridinit(&context, order, size, 1);
+    Parallel_Orbitals layout;
+    layout.set(2, 2, 1, context);
+    Parallel_2D wfc;
+    wfc.set(2, 1, 1, context);
+    layout.nbands = 1;
+    layout.ncol_bands = wfc.ncol;
+    layout.nrow_bands = layout.nrow;
+    layout.nloc_wfc = wfc.get_local_size();
+    layout.nloc_Eij = layout.nloc;
+    const int leading_dimension = std::max(1, layout.nrow);
+    layout.set_desc_wfc_Eij(2, 1, leading_dimension);
+#endif
     // Exploratory fixed-metric toy, not a Hartree/XC/EXX response model.
     // H(x)=[[x,g],[g,-x]], D_n=|0><0| and Phi(x)=drive+lambda*D_11.
     const double drive = .2;
@@ -1184,7 +1211,44 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
             const Complex psi0 = inverse[0] * rhs0 + inverse[1] * rhs1;
             const Complex psi1 = inverse[2] * rhs0 + inverse[3] * rhs1;
             EXPECT_NEAR(std::norm(psi0) + std::norm(psi1), 1.0, 1e-13);
-            const double next = drive + coupling * std::norm(psi1);
+            double next = drive + coupling * std::norm(psi1);
+#ifdef __MPI
+            std::vector<Complex> local_h(layout.nloc);
+            std::vector<Complex> local_s(layout.nloc);
+            for (int col = 0; col < layout.ncol; ++col)
+            {
+                for (int row = 0; row < layout.nrow; ++row)
+                {
+                    const int global = layout.local2global_col(col) * 2 + layout.local2global_row(row);
+                    const int local = col * layout.nrow + row;
+                    local_h[local] = b[global];
+                    local_s[local] = midpoint.overlap[global];
+                }
+            }
+            std::vector<Complex> incoming(layout.nloc_wfc, 0.0);
+            std::vector<Complex> propagated(layout.nloc_wfc, 0.0);
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                if (wfc.local2global_row(row) == 0) { incoming[row] = 1.0; }
+            }
+            // Production matrices use Ry, hence dt_au/4 = hstep/2.
+            const double dt_fs = 2.0 * hstep * ModuleBase::AU_to_FS;
+            module_rt::solve_propagation(&layout, 1, 2, dt_fs,
+                local_s.data(), local_h.data(), incoming.data(), propagated.data());
+            double population = 0.0;
+            double total_norm = 0.0;
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                const double contribution = std::norm(propagated[row]);
+                total_norm += contribution;
+                if (wfc.local2global_row(row) == 1) { population += contribution; }
+            }
+            Parallel_Reduce::reduce_all(population);
+            Parallel_Reduce::reduce_all(total_norm);
+            EXPECT_NEAR(total_norm, 1.0, 1e-13);
+            EXPECT_NEAR(population, std::norm(psi1), 1e-13);
+            next = drive + coupling * population;
+#endif
             EXPECT_NEAR(next, oracle(x), 1e-13);
             EXPECT_LE(std::abs(next - exact), q * bound + 2e-14);
             EXPECT_EQ(history.stamp(0).electronic_step, 2);
@@ -1196,6 +1260,9 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
         std::cout << "synthetic nonlinear midpoint h=" << hstep << " q_bound=" << q
                   << " iterations=" << iterations + 1 << " x=" << x << '\n';
     }
+#ifdef __MPI
+    Cblacs_gridexit(context);
+#endif
 }
 
 TEST(AcceptedCurvatureHistory, TrialCaptureRejectsInvalidDataAndChronologyAtomically)

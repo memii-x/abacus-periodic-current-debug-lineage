@@ -153,11 +153,23 @@ point, both current- and next-iteration error bounds, and frozen history.
 
 At dimensionless $h=0.2,0.1,0.05$, the bounds are $q=0.1,0.05,0.025$ and the
 loop takes 4,4,3 iterations respectively. Native coverage passes 28 assertions
-with one MPI-only skip; both ranks pass 28 non-death tests. This is neither
-the production CN call path nor corrected-X propagation, moving metric,
+with one MPI-only skip; both ranks pass 28 non-death tests. The initial receipt
+used test-local CN arithmetic only. It did not certify corrected-X propagation, moving metric,
 Hartree/XC/EXX response, multiple occupied states or a material-time benchmark.
 It verifies a nonlinear caller contract and an independently known error-bound
 layer; those broader precision/stability/cost gates remain open.
+
+The follow-up fixture now also links and calls production `solve_propagation`
+on a one- or two-rank BLACS row grid. Each iteration scatters the midpoint H/S,
+resets the incoming coefficients, invokes distributed CN, and reduces the
+density population/norm through the project wrappers. The response loop uses
+that production output, while retaining the separate dense and analytic
+oracles. Production's Ry convention gives the Cayley coefficient
+$dt_{\rm au}/4=h/2$, so the call supplies $dt_{\rm fs}=2h\,AU\_to\_FS$;
+the toy h labels are still not fs benchmark claims. Fresh native coverage is
+28 passed plus one MPI-only skip, and both ranks pass all 28 non-death tests.
+This closes the direct CN linear-solve boundary only: it is not a production
+SCF/provider caller, corrected X, general MPI layout, or moving-S test.
 
 This is ownership scaffolding, NOT a derivative provider, physical SCF closure,
 accurate startup, H noise estimator or restart serialization. Next combine
