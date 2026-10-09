@@ -40,7 +40,7 @@ owner pointers remain externally owned and must stay alive; the identity key
 must change if a mutable descriptor is rebuilt in place. MPI coordination and
 collective accept/reject are not implemented.
 
-Thirteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+Fourteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
 rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
 version/topology changes, multiple spins, nonfinite late-spin atomic failure,
 clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
@@ -111,6 +111,14 @@ that the nonzero common-phase stage can remove the dominant raw defect; it is
 not yet an ABACUS SCF/provider or production accuracy claim.  This closes the
 interface chain while keeping the provider and runtime integration explicitly
 unimplemented.
+
+A dense two-state version with a fixed non-diagonal basis rotation gives the
+same result without reducing the bridge to a scalar: compatibility residuals
+are 0.0549287, 0.0257905, and 0.0125156, while raw-to-exact errors are
+0.0299153, 0.0306080, 0.0309477 and corrected-to-exact errors are
+1.48106e-5, 3.8229e-6, 9.72618e-7.  This is a multi-state dense-kernel
+consistency check only; it does not represent fractional occupations or an
+SCF-generated H/S response.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead

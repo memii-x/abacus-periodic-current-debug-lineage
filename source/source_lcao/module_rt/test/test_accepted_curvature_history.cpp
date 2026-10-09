@@ -6,6 +6,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <gtest/gtest.h>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -23,6 +24,20 @@ Container matrix(Complex value,int rx)
     result.insert_pair(pair);
     result.allocate(nullptr,true);
     result.get_atom_pair(0).get_pointer(0)[0] = value;
+    return result;
+}
+Container matrix2(const std::array<Complex,4>& values,int rx)
+{
+    const int begins[] = {0,2};
+    Container result(1);
+    hamilt::AtomPair<Complex> pair(0,0,rx,0,0,begins,begins,2);
+    result.insert_pair(pair);
+    result.allocate(nullptr,true);
+    auto* destination = result.get_atom_pair(0).get_pointer(0);
+    for (int i = 0; i < 4; ++i)
+    {
+        destination[i] = values[i];
+    }
     return result;
 }
 module_rt::CurvatureHistoryStamp stamp(int step)
@@ -88,6 +103,68 @@ Complex synthetic_hamiltonian_second_derivative(double time)
     // H(t)=0.4 S(t)-i Sdot(t)/2 is compatible with R=sqrt(S) and F=-0.4i.
     return Complex(.4*synthetic_overlap_second_dot(time),
                    -.5*synthetic_overlap_third_dot(time));
+}
+
+double synthetic_overlap_channel(double time, int channel, int derivative)
+{
+    const double c0[] = {1.0,.12,.08,.03,.01};
+    const double c1[] = {1.45,.05,.04,.02,.006};
+    const double* c = channel == 0 ? c0 : c1;
+    double result = 0.0;
+    for (int degree = derivative; degree < 5; ++degree)
+    {
+        double factor = 1.0;
+        for (int j = 0; j < derivative; ++j)
+        {
+            factor *= degree-j;
+        }
+        result += c[degree]*factor*std::pow(time,degree-derivative);
+    }
+    return result;
+}
+
+std::array<Complex,4> rotate_diagonal(Complex first, Complex second)
+{
+    const double cosine = std::cos(.37);
+    const double sine = std::sin(.37);
+    const double cc = cosine*cosine;
+    const double ss = sine*sine;
+    const double cs = cosine*sine;
+    return {{cc*first+ss*second,cs*(first-second),
+             cs*(first-second),ss*first+cc*second}};
+}
+
+std::array<Complex,4> synthetic_two_state_overlap(double time, int derivative)
+{
+    return rotate_diagonal(
+        Complex(synthetic_overlap_channel(time,0,derivative),0.0),
+        Complex(synthetic_overlap_channel(time,1,derivative),0.0));
+}
+
+std::array<Complex,4> synthetic_two_state_hamiltonian(double time, int derivative)
+{
+    return rotate_diagonal(
+        Complex(.4*synthetic_overlap_channel(time,0,derivative),
+                -.5*synthetic_overlap_channel(time,0,derivative+1)),
+        Complex(.4*synthetic_overlap_channel(time,1,derivative),
+                -.5*synthetic_overlap_channel(time,1,derivative+1)));
+}
+
+std::vector<Complex> inverse_dense2(const std::vector<Complex>& matrix)
+{
+    const Complex determinant = matrix[0]*matrix[3]-matrix[1]*matrix[2];
+    return {matrix[3]/determinant,-matrix[1]/determinant,
+            -matrix[2]/determinant,matrix[0]/determinant};
+}
+
+double distance(const std::vector<Complex>& first, const std::vector<Complex>& second)
+{
+    double result = 0.0;
+    for (std::size_t i = 0; i < first.size(); ++i)
+    {
+        result = std::hypot(result,std::abs(first[i]-second[i]));
+    }
+    return result;
 }
 }
 
@@ -458,6 +535,95 @@ TEST(AcceptedCurvatureHistory, SyntheticTimeDependentProviderClosesBridge)
         }
         previous = residual;
         previous_corrected_error = corrected_error;
+    }
+}
+
+TEST(AcceptedCurvatureHistory, DenseTwoStateHistoryImprovesCorrectedEndpoint)
+{
+    const ModuleBase::Vector3<double> zero(0.0,0.0,0.0);
+    const ModuleBase::Matrix3 identity;
+    const std::vector<double> timesteps = {0.2,0.1,0.05};
+    double previous_corrected_error = 0.0;
+    for (const double timestep : timesteps)
+    {
+        module_rt::AcceptedCurvatureHistory history;
+        const auto evidence = accepted();
+        for (int step = 0; step < 3; ++step)
+        {
+            const double time = stamp_at(step,timestep).time;
+            auto h = matrix2(synthetic_two_state_hamiltonian(time,0),0);
+            auto s = matrix2(synthetic_two_state_overlap(time,0),0);
+            const std::vector<const Container*> spins = {&h};
+            history.append(spins,s,stamp_at(step,timestep),evidence);
+        }
+        const double current_time = stamp_at(3,timestep).time;
+        auto current_h = matrix2(synthetic_two_state_hamiltonian(current_time,0),0);
+        auto current_s = matrix2(synthetic_two_state_overlap(current_time,0),0);
+        const auto folded = module_rt::fold_accepted_curvature_jets(
+            history,current_h,current_s,stamp_at(3,timestep),evidence,zero,identity,1.0,
+            zero,zero,zero,zero,2,2,0);
+        module_rt::MetricRootJetSettings settings;
+        settings.residual_tolerance = 1e-5;
+        const auto root = module_rt::metric_root_from_accepted_curvature(folded,2,settings);
+        const auto generator = module_rt::physical_generator_from_accepted_curvature(
+            folded,root,2,0.9);
+        ASSERT_TRUE(std::isfinite(generator.compatibility_residuals[2]));
+        const double midpoint_time = 1.0 - .5*timestep;
+        const auto fixed_phase_curvature = synthetic_two_state_hamiltonian(midpoint_time,2);
+        const std::vector<Complex> fixed_phase_curvature_vector(
+            fixed_phase_curvature.begin(),fixed_phase_curvature.end());
+        module_rt::CurvatureStageErrorEvidence stage_evidence;
+        stage_evidence.derivative_provider_closed = true;
+        stage_evidence.l2_error_bound = 1e-12;
+        stage_evidence.l2_error_budget = 1e-6;
+        stage_evidence.noise_bound = 1e-12;
+        stage_evidence.noise_budget = 1e-6;
+        const auto corrected = module_rt::corrected_endpoint_with_error_gate(
+            folded,root,inverse_dense2(folded.overlap.total_derivatives[0]),
+            std::vector<Complex>(4),std::vector<Complex>(4),fixed_phase_curvature_vector,
+            stage_evidence,2,0.9);
+        const auto raw = module_rt::actual_map_defect_from_accepted_curvature(
+            folded,root,std::vector<Complex>(4),2,0.9);
+
+        module_rt::AcceptedCurvatureFoldedJets exact;
+        const auto exact_s0 = synthetic_two_state_overlap(midpoint_time,0);
+        const auto exact_s1 = synthetic_two_state_overlap(midpoint_time,1);
+        const auto exact_s2 = synthetic_two_state_overlap(midpoint_time,2);
+        const auto exact_s3 = synthetic_two_state_overlap(midpoint_time,3);
+        exact.overlap.total_derivatives[0].assign(exact_s0.begin(),exact_s0.end());
+        exact.overlap.total_derivatives[1].assign(exact_s1.begin(),exact_s1.end());
+        exact.overlap.total_derivatives[2].assign(exact_s2.begin(),exact_s2.end());
+        exact.overlap_third.third_derivative.assign(exact_s3.begin(),exact_s3.end());
+        const auto exact_h0 = synthetic_two_state_hamiltonian(midpoint_time,0);
+        const auto exact_h1 = synthetic_two_state_hamiltonian(midpoint_time,1);
+        const auto exact_h2 = synthetic_two_state_hamiltonian(midpoint_time,2);
+        exact.hamiltonian.total_derivatives[0].assign(exact_h0.begin(),exact_h0.end());
+        exact.hamiltonian.total_derivatives[1].assign(exact_h1.begin(),exact_h1.end());
+        exact.hamiltonian.total_derivatives[2].assign(exact_h2.begin(),exact_h2.end());
+        module_rt::MetricRootJetSettings exact_settings;
+        exact_settings.residual_tolerance = 1e-10;
+        const auto exact_root = module_rt::metric_root_from_accepted_curvature(
+            exact,2,exact_settings);
+        const auto exact_inverse = inverse_dense2(exact.overlap.total_derivatives[0]);
+        const auto exact_stage = module_rt::common_phase_stage_from_accepted_curvature(
+            exact,exact_inverse,std::vector<Complex>(4),std::vector<Complex>(4),
+            std::vector<Complex>(exact_h2.begin(),exact_h2.end()),2,1e-9);
+        const auto reference = module_rt::actual_map_defect_from_accepted_curvature(
+            exact,exact_root,exact_stage.stage_quadratic_coefficient,2,1e-8);
+        const double raw_error = distance(raw.defect,reference.defect);
+        const double corrected_error = distance(corrected.defect,reference.defect);
+        ASSERT_TRUE(std::isfinite(raw_error));
+        ASSERT_TRUE(std::isfinite(corrected_error));
+        EXPECT_LT(corrected_error,raw_error);
+        if (previous_corrected_error > 0.0)
+        {
+            EXPECT_GT(previous_corrected_error/corrected_error,2.5);
+        }
+        previous_corrected_error = corrected_error;
+        std::cout << "dense two-state h=" << timestep
+                  << " compatibility_o2=" << generator.compatibility_residuals[2]
+                  << " raw_to_exact=" << raw_error
+                  << " corrected_to_exact=" << corrected_error << std::endl;
     }
 }
 
