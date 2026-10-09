@@ -1,0 +1,66 @@
+#include "accepted_curvature_midpoint.h"
+
+#include "source_hamilt/module_hcontainer/hcontainer.h"
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+namespace module_rt
+{
+AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    const double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
+    const int local_rows,
+    const int local_columns,
+    const int hk_type,
+    const std::size_t spin)
+{
+    if (local_rows <= 0 || local_columns <= 0
+        || local_rows > std::numeric_limits<int>::max() / local_columns)
+    {
+        throw std::invalid_argument("Invalid accepted-curvature midpoint dimensions");
+    }
+    if (history.size() != 3)
+    {
+        throw std::invalid_argument("Accepted-curvature midpoint requires three accepted snapshots");
+    }
+    const auto folded = fold_accepted_curvature_jets(
+        history, current_hamiltonian, current_overlap, current_stamp, current_acceptance,
+        k_direct, lattice, lattice_scale, vector_potential, electric_field,
+        field_derivative, field_second_derivative, local_rows, local_columns, hk_type, spin);
+    const std::size_t expected = static_cast<std::size_t>(local_rows) * local_columns;
+    if (folded.hamiltonian.total_derivatives[0].size() != expected
+        || folded.overlap.total_derivatives[0].size() != expected)
+    {
+        throw std::invalid_argument("Accepted-curvature midpoint layout does not match requested local block");
+    }
+    for (const auto* blocks : {&folded.hamiltonian.total_derivatives[0],
+                               &folded.overlap.total_derivatives[0]})
+    {
+        for (const auto& value : *blocks)
+        {
+            if (!std::isfinite(value.real()) || !std::isfinite(value.imag()))
+            {
+                throw std::invalid_argument("Nonfinite accepted-curvature midpoint block");
+            }
+        }
+    }
+    AcceptedCurvatureMidpoint result;
+    result.hamiltonian = folded.hamiltonian.total_derivatives[0];
+    result.overlap = folded.overlap.total_derivatives[0];
+    result.rows = local_rows;
+    result.columns = local_columns;
+    return result;
+}
+}

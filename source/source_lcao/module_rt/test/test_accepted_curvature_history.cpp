@@ -2,6 +2,7 @@
 #include "../accepted_curvature_capture.h"
 #include "../accepted_curvature_error.h"
 #include "../accepted_curvature_trial.h"
+#include "../accepted_curvature_midpoint.h"
 #include "../accepted_curvature_stencil.h"
 #include "../accepted_curvature_time_folding.h"
 #include "../actual_map_defect_jet.h"
@@ -341,6 +342,36 @@ TEST(AcceptedCurvatureHistory, FoldsMatchedHistoryJetsThroughExistingPhaseRule)
         .02*.02*.02-.004);
     EXPECT_NEAR(std::abs(result.hamiltonian_third.third_derivative[0]
         -result.overlap_third.third_derivative[0]-expected_third_difference*phase),0.0,1e-9);
+}
+
+TEST(AcceptedCurvatureHistory, BuildsOwnedMidpointBlocksFromAcceptedHistory)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,1);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto evidence = accepted();
+    for (int step = 0; step < 3; ++step)
+    {
+        h.get_atom_pair(0).get_pointer(0)[0] = step+2.0;
+        s.get_atom_pair(0).get_pointer(0)[0] = step+1.0;
+        history.append(spins,s,stamp(step),evidence);
+    }
+    auto current_h = matrix(5.0,1);
+    auto current_s = matrix(4.0,1);
+    const ModuleBase::Vector3<double> zero(0.0,0.0,0.0);
+    const ModuleBase::Matrix3 identity;
+    const auto result = module_rt::build_accepted_curvature_midpoint(
+        history,current_h,current_s,stamp(3),evidence,
+        ModuleBase::Vector3<double>(.13,0.0,0.0),identity,1.0,
+        zero,zero,zero,zero,1,1,0);
+    ASSERT_EQ(result.rows,1);
+    ASSERT_EQ(result.columns,1);
+    ASSERT_EQ(result.hamiltonian.size(),1u);
+    ASSERT_EQ(result.overlap.size(),1u);
+    const Complex phase(std::cos(2.0*ModuleBase::PI*.13),std::sin(2.0*ModuleBase::PI*.13));
+    EXPECT_NEAR(std::abs(result.hamiltonian[0]-Complex(4.5,0.0)*phase),0.0,1e-12);
+    EXPECT_NEAR(std::abs(result.overlap[0]-Complex(3.5,0.0)*phase),0.0,1e-12);
 }
 
 TEST(AcceptedCurvatureHistory, SendsFoldedOverlapJetsToMetricRoot)
