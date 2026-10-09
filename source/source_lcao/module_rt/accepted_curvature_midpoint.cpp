@@ -2,6 +2,10 @@
 
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
+#ifdef __MPI
+#include "source_lcao/module_rt/evolve_psi.h"
+#endif
+
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -63,4 +67,22 @@ AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
     result.columns = local_columns;
     return result;
 }
+
+#ifdef __MPI
+MidpointMatrices attach_accepted_curvature_midpoint(
+    AcceptedCurvatureMidpoint& midpoint, const Parallel_Orbitals& layout)
+{
+    if (midpoint.rows != layout.nrow || midpoint.columns != layout.ncol
+        || midpoint.hamiltonian.size() != static_cast<std::size_t>(layout.nloc)
+        || midpoint.overlap.size() != static_cast<std::size_t>(layout.nloc)
+        || layout.desc == nullptr)
+    {
+        throw std::invalid_argument("Accepted-curvature midpoint does not match BLACS layout");
+    }
+    return {{midpoint.hamiltonian.data(), static_cast<std::size_t>(layout.nrow),
+             static_cast<std::size_t>(layout.ncol), layout.desc},
+            {midpoint.overlap.data(), static_cast<std::size_t>(layout.nrow),
+             static_cast<std::size_t>(layout.ncol), layout.desc}};
+}
+#endif
 }

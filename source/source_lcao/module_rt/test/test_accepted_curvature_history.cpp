@@ -7,6 +7,8 @@
 #include "../accepted_curvature_time_folding.h"
 #include "../actual_map_defect_jet.h"
 #include "source_base/matrix3.h"
+#include "source_base/module_external/blacs_connector.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <gtest/gtest.h>
@@ -373,6 +375,33 @@ TEST(AcceptedCurvatureHistory, BuildsOwnedMidpointBlocksFromAcceptedHistory)
     EXPECT_NEAR(std::abs(result.hamiltonian[0]-Complex(4.5,0.0)*phase),0.0,1e-12);
     EXPECT_NEAR(std::abs(result.overlap[0]-Complex(3.5,0.0)*phase),0.0,1e-12);
 }
+
+#ifdef __MPI
+TEST(AcceptedCurvatureHistory, AttachesMidpointBuffersToMatchingBlacsLayout)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    char order[] = "R";
+    Cblacs_gridinit(&context, order, 1, size);
+    Parallel_Orbitals layout;
+    layout.set(1, 1, 1, context);
+    module_rt::AcceptedCurvatureMidpoint midpoint;
+    midpoint.rows = layout.nrow;
+    midpoint.columns = layout.ncol;
+    midpoint.hamiltonian.assign(static_cast<std::size_t>(layout.nloc), Complex(1.0, 0.0));
+    midpoint.overlap.assign(static_cast<std::size_t>(layout.nloc), Complex(2.0, 0.0));
+    const auto view = module_rt::attach_accepted_curvature_midpoint(midpoint, layout);
+    EXPECT_EQ(view.h.p, midpoint.hamiltonian.data());
+    EXPECT_EQ(view.s.p, midpoint.overlap.data());
+    EXPECT_EQ(view.h.desc, layout.desc);
+    midpoint.rows = 2;
+    EXPECT_THROW(module_rt::attach_accepted_curvature_midpoint(midpoint, layout), std::invalid_argument);
+    Cblacs_gridexit(context);
+}
+#endif
 
 TEST(AcceptedCurvatureHistory, SendsFoldedOverlapJetsToMetricRoot)
 {

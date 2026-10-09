@@ -7,6 +7,11 @@
 #include <cstddef>
 #include <vector>
 
+#ifdef __MPI
+#include "source_lcao/module_rt/evolve_psi.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
+#endif
+
 namespace hamilt
 {
 template <typename T> class HContainer;
@@ -43,6 +48,14 @@ AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
     int local_columns,
     int hk_type,
     std::size_t spin = 0);
+
+#ifdef __MPI
+// Attach a borrowed BLACS descriptor to an owning midpoint buffer. The owner
+// must outlive every call that consumes the returned view; this function never
+// copies or reallocates the dense blocks.
+MidpointMatrices attach_accepted_curvature_midpoint(
+    AcceptedCurvatureMidpoint& midpoint, const Parallel_Orbitals& layout);
+#endif
 }
 
 #endif
