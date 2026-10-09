@@ -123,6 +123,36 @@ TEST(AcceptedCurvatureHistory, StencilRejectsWarmupGridAndTrialEvidence)
     EXPECT_THROW(module_rt::prepare_accepted_curvature_stencil(warmup,trial,evidence),std::invalid_argument);
 }
 
+TEST(AcceptedCurvatureHistory, AppliesStencilToCurrentTrialWithoutMutatingInputs)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto evidence = accepted();
+    for (int step = 0; step < 3; ++step)
+    {
+        h.get_atom_pair(0).get_pointer(0)[0] = step+2.0;
+        history.append(spins,s,stamp(step),evidence);
+    }
+    auto current = matrix(5.0,1);
+    auto combination = module_rt::combine_accepted_curvature_hamiltonian(
+        history,current,stamp(3),evidence);
+    ASSERT_NE(combination.midpoint,nullptr);
+    EXPECT_EQ(combination.midpoint->get_atom_pair(0).get_pointer(0)[0],Complex(4.5,0.0));
+    EXPECT_NEAR(combination.first_derivative->get_atom_pair(0).get_pointer(0)[0].real(),50.0,1e-12);
+    EXPECT_NEAR(combination.second_derivative->get_atom_pair(0).get_pointer(0)[0].real(),0.0,1e-12);
+    EXPECT_EQ(current.get_atom_pair(0).get_pointer(0)[0],Complex(5.0,0.0));
+    EXPECT_EQ(history.copy_hamiltonian(0,0)->get_atom_pair(0).get_pointer(0)[0],Complex(4.0,0.0));
+    auto incompatible = matrix(5.0,2);
+    EXPECT_THROW(module_rt::combine_accepted_curvature_hamiltonian(
+        history,incompatible,stamp(3),evidence),std::invalid_argument);
+    auto nonfinite = matrix(5.0,1);
+    nonfinite.get_atom_pair(0).get_pointer(0)[0] = Complex(std::numeric_limits<double>::quiet_NaN(),0.0);
+    EXPECT_THROW(module_rt::combine_accepted_curvature_hamiltonian(
+        history,nonfinite,stamp(3),evidence),std::invalid_argument);
+}
+
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
 {
     auto h = matrix(2.0,1);

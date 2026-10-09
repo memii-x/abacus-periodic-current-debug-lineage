@@ -1,4 +1,5 @@
 #include "accepted_curvature_stencil.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,6 +10,85 @@ namespace module_rt
 {
 namespace
 {
+using Container = hamilt::HContainer<std::complex<double>>;
+
+void validate_values(const Container& matrix)
+{
+    for (int ip = 0; ip < matrix.size_atom_pairs(); ++ip)
+    {
+        const auto& pair = matrix.get_atom_pair(ip);
+        const std::size_t count = static_cast<std::size_t>(pair.get_row_size())*pair.get_col_size();
+        for (int ir = 0; ir < pair.get_R_size(); ++ir)
+        {
+            const auto* values = pair.get_pointer(ir);
+            if (count > 0 && values == nullptr)
+            {
+                throw std::invalid_argument("Unallocated current curvature block");
+            }
+            for (std::size_t j = 0; j < count; ++j)
+            {
+                if (!std::isfinite(values[j].real()) || !std::isfinite(values[j].imag()))
+                {
+                    throw std::invalid_argument("Nonfinite current curvature block");
+                }
+            }
+        }
+    }
+}
+
+void same_layout(const Container& expected, const Container& actual)
+{
+    if (expected.get_paraV() != actual.get_paraV()
+        || expected.size_atom_pairs() != actual.size_atom_pairs()
+        || expected.is_gamma_only() != actual.is_gamma_only())
+    {
+        throw std::invalid_argument("Curvature arithmetic layout changed");
+    }
+    for (int ip = 0; ip < expected.size_atom_pairs(); ++ip)
+    {
+        const auto& old = expected.get_atom_pair(ip);
+        const hamilt::AtomPair<std::complex<double>>* fresh = nullptr;
+        for (int jp = 0; jp < actual.size_atom_pairs(); ++jp)
+        {
+            const auto& candidate = actual.get_atom_pair(jp);
+            if (candidate.get_atom_i() == old.get_atom_i() && candidate.get_atom_j() == old.get_atom_j())
+            {
+                fresh = &candidate;
+                break;
+            }
+        }
+        if (fresh == nullptr || fresh->get_R_size() != old.get_R_size()
+            || fresh->get_row_size() != old.get_row_size() || fresh->get_col_size() != old.get_col_size()
+            || fresh->get_begin_row() != old.get_begin_row() || fresh->get_begin_col() != old.get_begin_col())
+        {
+            throw std::invalid_argument("Curvature arithmetic atom-pair layout changed");
+        }
+        for (int ir = 0; ir < old.get_R_size(); ++ir)
+        {
+            if (fresh->find_R(old.get_R_index(ir)) < 0)
+            {
+                throw std::invalid_argument("Curvature arithmetic translations changed");
+            }
+        }
+    }
+}
+
+std::unique_ptr<Container> zero_like(const Container& source)
+{
+    std::unique_ptr<Container> result(new Container(source));
+    result->set_zero();
+    return result;
+}
+
+void add_scaled(Container& result, const Container& source, double coefficient)
+{
+    if (!std::isfinite(coefficient))
+    {
+        throw std::invalid_argument("Nonfinite curvature stencil coefficient");
+    }
+    result.add_value_union(source, std::complex<double>(coefficient,0.0));
+}
+
 void validate_acceptance(const CurvatureAcceptance& a)
 {
     if (!a.physical_scf_converged || !std::isfinite(a.h_closure_residual)
@@ -113,6 +193,39 @@ AcceptedCurvatureStencil prepare_accepted_curvature_stencil(
         result.first_derivative_error_bound += abs_first[i]*errors[i]/h;
         result.second_derivative_error_bound += abs_second[i]*errors[i]/(h*h);
     }
+    return result;
+}
+
+AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
+    const AcceptedCurvatureHistory& history,
+    const Container& current_hamiltonian,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    std::size_t spin)
+{
+    const auto stencil = prepare_accepted_curvature_stencil(history,current_stamp,current_acceptance);
+    auto latest = history.copy_hamiltonian(0,spin);
+    same_layout(*latest,current_hamiltonian);
+    validate_values(current_hamiltonian);
+    auto midpoint = zero_like(*latest);
+    auto first = zero_like(*latest);
+    auto second = zero_like(*latest);
+    add_scaled(*midpoint,current_hamiltonian,stencil.midpoint_weights[0]);
+    add_scaled(*first,current_hamiltonian,stencil.first_derivative_weights[0]/stencil.timestep);
+    add_scaled(*second,current_hamiltonian,stencil.second_derivative_weights[0]/(stencil.timestep*stencil.timestep));
+    for (std::size_t age = 0; age < 3; ++age)
+    {
+        auto node = history.copy_hamiltonian(age,spin);
+        same_layout(*latest,*node);
+        add_scaled(*midpoint,*node,stencil.midpoint_weights[age+1]);
+        add_scaled(*first,*node,stencil.first_derivative_weights[age+1]/stencil.timestep);
+        add_scaled(*second,*node,stencil.second_derivative_weights[age+1]
+            /(stencil.timestep*stencil.timestep));
+    }
+    AcceptedCurvatureHamiltonianCombination result;
+    result.midpoint = std::move(midpoint);
+    result.first_derivative = std::move(first);
+    result.second_derivative = std::move(second);
     return result;
 }
 }

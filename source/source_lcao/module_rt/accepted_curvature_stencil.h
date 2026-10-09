@@ -4,6 +4,8 @@
 #include "accepted_curvature_history.h"
 
 #include <array>
+#include <complex>
+#include <memory>
 
 namespace module_rt
 {
@@ -21,6 +23,13 @@ struct AcceptedCurvatureStencil
     double second_derivative_error_bound = 0.0;
 };
 
+struct AcceptedCurvatureHamiltonianCombination
+{
+    std::unique_ptr<hamilt::HContainer<std::complex<double>>> midpoint;
+    std::unique_ptr<hamilt::HContainer<std::complex<double>>> first_derivative;
+    std::unique_ptr<hamilt::HContainer<std::complex<double>>> second_derivative;
+};
+
 // Build a fixed-phase causal stencil from three accepted snapshots and one
 // separate current trial.  The trial is checked but is never inserted into
 // AcceptedCurvatureHistory.  The caller still owns all H arithmetic and must
@@ -29,6 +38,16 @@ AcceptedCurvatureStencil prepare_accepted_curvature_stencil(
     const AcceptedCurvatureHistory& history,
     const CurvatureHistoryStamp& current_stamp,
     const CurvatureAcceptance& current_acceptance);
+
+// Apply the checked stencil to one spin's folded HR blocks.  The current trial
+// is a separate input and is never retained.  All inputs must have the same
+// sparse layout as the accepted latest node; mismatches fail before arithmetic.
+AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    std::size_t spin = 0);
 }
 
 #endif
