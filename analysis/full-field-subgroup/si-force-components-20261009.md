@@ -64,7 +64,7 @@ drift changed from `3.82e-8` to `5.4e-12 eV/Ang`; reduced remained
 `1.1089e-4 eV/Ang`. The change is semantically required but does not close the
 reduced force mismatch. The focused 8/8 regression passes after the change.
 
-## Little-group diagnostic (zero-field snapshot check)
+## Little-group diagnostic (zero-field initial-SCF snapshot check)
 
 The first measurement used static `Ms_` matrices and was therefore not a
 general finite-`A` covariance test. It was repeated through the actual
@@ -73,13 +73,18 @@ that case the snapshot is exactly the static sewing frame, and the reduced
 representative residual still grows from zero to `5.7446e-5`, while the fixed
 full-BZ control remains at machine precision. The largest entries are the
 little-group operations `27, 33, 38, 43` at representative points `ik=0,2,3`.
-This is evidence of a real loss of little-group covariance during reduced
-discrete propagation, not merely a wrong diagnostic frame. A nonzero-`A`
-snapshot run remains a separate gate.
+These samples are from the initial SCF of the one-stage control, not a proven
+RT propagation interval. They establish a reduced initial-state/SCF covariance
+defect, not its cause and not a propagation defect. Moreover the full-BZ
+reference uses an identity-only subgroup, so its machine-precision residual is
+trivial and is not an independent full-crystal covariance check. A nonzero-`A`
+snapshot run and separate initial-accepted/first-propagated endpoint checks
+remain open gates.
 
 A temporary environment-gated projection of each representative DMK onto its
 little group was tested. It left the force drift at `1.11203e-4 eV/Ang` and
 was fully reverted; the projection is not a coupled WFC/DMK solution and must
-not be enabled. The next implementation target is the propagation-stage
-symmetry defect (or a coupled occupied-subspace propagation constraint),
-followed by a finite-`A` snapshot covariance check.
+not be enabled. The next diagnostic target is representative initial-SCF
+H/S and occupied-density covariance, separately from the first actual
+propagation endpoint; a coupled occupied-subspace constraint is only a
+candidate until the source of that defect is established.
