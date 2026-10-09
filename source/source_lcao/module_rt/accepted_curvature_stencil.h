@@ -25,6 +25,12 @@ struct AcceptedCurvatureStencil
 
 struct AcceptedCurvatureHamiltonianCombination
 {
+    AcceptedCurvatureHamiltonianCombination();
+    ~AcceptedCurvatureHamiltonianCombination();
+    AcceptedCurvatureHamiltonianCombination(AcceptedCurvatureHamiltonianCombination&&) noexcept;
+    AcceptedCurvatureHamiltonianCombination& operator=(AcceptedCurvatureHamiltonianCombination&&) noexcept;
+    AcceptedCurvatureHamiltonianCombination(const AcceptedCurvatureHamiltonianCombination&) = delete;
+    AcceptedCurvatureHamiltonianCombination& operator=(const AcceptedCurvatureHamiltonianCombination&) = delete;
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> midpoint;
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> first_derivative;
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> second_derivative;

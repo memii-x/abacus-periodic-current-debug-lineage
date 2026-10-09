@@ -8,6 +8,13 @@
 
 namespace module_rt
 {
+AcceptedCurvatureHamiltonianCombination::AcceptedCurvatureHamiltonianCombination() = default;
+AcceptedCurvatureHamiltonianCombination::~AcceptedCurvatureHamiltonianCombination() = default;
+AcceptedCurvatureHamiltonianCombination::AcceptedCurvatureHamiltonianCombination(
+    AcceptedCurvatureHamiltonianCombination&&) noexcept = default;
+AcceptedCurvatureHamiltonianCombination& AcceptedCurvatureHamiltonianCombination::operator=(
+    AcceptedCurvatureHamiltonianCombination&&) noexcept = default;
+
 namespace
 {
 using Container = hamilt::HContainer<std::complex<double>>;
