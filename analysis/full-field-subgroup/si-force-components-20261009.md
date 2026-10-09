@@ -88,3 +88,19 @@ not be enabled. The next diagnostic target is representative initial-SCF
 H/S and occupied-density covariance, separately from the first actual
 propagation endpoint; a coupled occupied-subspace constraint is only a
 candidate until the source of that defect is established.
+
+## Initial representative H/S covariance
+
+An environment-gated serial diagnostic was run on the same one-step true-zero
+Si control. At the first post-hsolver matrix stage, `S` is covariant under the
+little-group operations to `~1e-14`, whereas `H` has residuals
+`3.59e-5--4.82e-5` for the same operations (`27,33,38,43`). The values track
+the DMK residual. This localizes the first defect to the representative
+SCF/Hamiltonian-density path rather than the AO sewing or overlap matrix.
+
+A temporary k-space H average was also tested, but it only modified the local
+k-space view after the SCF solve and did not change the force drift. It was
+reverted; a valid fix must act on the SCF density/H(R) source or on a coupled
+occupied subspace before the hsolver result is consumed. The diagnostic source
+was rebuilt clean afterward (binary SHA-256
+`1224c9967810974139da725fef44824e1f1c16b9376c548c9ab26bc59af3ebec`).
