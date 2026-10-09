@@ -493,6 +493,52 @@ TEST(AcceptedCurvatureHistory, SeparatesAcceptedHistoryFromCurrentTrialEligibili
 }
 
 #ifdef __MPI
+#include <mpi.h>
+
+namespace
+{
+struct MpiTestInitializer
+{
+    bool owns_mpi = false;
+
+    MpiTestInitializer()
+    {
+        // The ordinary native fixture is also compiled with the MPI feature
+        // definitions, but is intentionally run without an MPI launcher.
+        // Initialise MPI only for an actual multi-process launcher so that
+        // death tests remain safe in the native run.
+        const bool launched = std::getenv("OMPI_COMM_WORLD_SIZE") != nullptr
+            || std::getenv("PMI_SIZE") != nullptr;
+        if (!launched)
+        {
+            return;
+        }
+        int initialized = 0;
+        MPI_Initialized(&initialized);
+        if (!initialized)
+        {
+            MPI_Init(nullptr, nullptr);
+            owns_mpi = true;
+        }
+    }
+
+    ~MpiTestInitializer()
+    {
+        int finalized = 0;
+        if (owns_mpi)
+        {
+            MPI_Finalized(&finalized);
+            if (!finalized)
+            {
+                MPI_Finalize();
+            }
+        }
+    }
+};
+
+const MpiTestInitializer mpi_test_initializer{};
+}
+
 TEST(AcceptedCurvatureHistory, AttachesMidpointBuffersToMatchingBlacsLayout)
 {
     int rank = 0;
@@ -563,6 +609,68 @@ TEST(AcceptedCurvatureHistory, KeepsPerKOwnersAliveUntilBatchViewsAreConsumed)
     wrong_order.append(make_midpoint(3.0), 0, 1);
     EXPECT_THROW(wrong_order.finalize(layout), std::invalid_argument);
     Cblacs_gridexit(context);
+}
+
+TEST(AcceptedCurvatureHistory, CollectiveReadinessRejectsRankDisagreement)
+{
+    int initialized = 0;
+    MPI_Initialized(&initialized);
+    if (!initialized)
+    {
+        GTEST_SKIP() << "Requires MPI launcher";
+    }
+    int rank = 0;
+    int size = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    if (size < 2)
+    {
+        GTEST_SKIP() << "Requires at least two MPI ranks";
+    }
+    module_rt::AcceptedCurvatureGateResult local{
+        rank == 0,
+        rank == 0 ? module_rt::AcceptedCurvatureGateReason::eligible
+                  : module_rt::AcceptedCurvatureGateReason::warmup};
+    local.operator_kind = rank == 0 ? module_rt::CurvatureOperatorKind::accepted
+                                    : module_rt::CurvatureOperatorKind::none;
+    const auto reduced = module_rt::collective_curvature_readiness(local);
+    EXPECT_FALSE(reduced.eligible);
+    EXPECT_EQ(reduced.reason, module_rt::AcceptedCurvatureGateReason::rank_disagreement);
+    EXPECT_EQ(reduced.operator_kind, module_rt::CurvatureOperatorKind::none);
+}
+
+TEST(AcceptedCurvatureHistory, CollectiveReadinessAcceptsUniformPredictor)
+{
+    int initialized = 0;
+    MPI_Initialized(&initialized);
+    if (!initialized)
+    {
+        GTEST_SKIP() << "Requires MPI launcher";
+    }
+    module_rt::AcceptedCurvatureGateResult local{
+        true, module_rt::AcceptedCurvatureGateReason::eligible};
+    local.operator_kind = module_rt::CurvatureOperatorKind::predictor;
+    const auto reduced = module_rt::collective_curvature_readiness(local);
+    EXPECT_TRUE(reduced.eligible);
+    EXPECT_EQ(reduced.reason, module_rt::AcceptedCurvatureGateReason::eligible);
+    EXPECT_EQ(reduced.operator_kind, module_rt::CurvatureOperatorKind::predictor);
+}
+
+TEST(AcceptedCurvatureHistory, CollectiveReadinessRejectsEligibleNoneKind)
+{
+    int initialized = 0;
+    MPI_Initialized(&initialized);
+    if (!initialized)
+    {
+        GTEST_SKIP() << "Requires MPI launcher";
+    }
+    module_rt::AcceptedCurvatureGateResult local{
+        true, module_rt::AcceptedCurvatureGateReason::eligible};
+    local.operator_kind = module_rt::CurvatureOperatorKind::none;
+    const auto reduced = module_rt::collective_curvature_readiness(local);
+    EXPECT_FALSE(reduced.eligible);
+    EXPECT_EQ(reduced.reason, module_rt::AcceptedCurvatureGateReason::rank_disagreement);
+    EXPECT_EQ(reduced.operator_kind, module_rt::CurvatureOperatorKind::none);
 }
 #endif
 

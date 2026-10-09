@@ -5,6 +5,10 @@
 
 #include <cstddef>
 
+#ifdef __MPI
+#include <mpi.h>
+#endif
+
 namespace module_rt
 {
 enum class AcceptedCurvatureGateReason
@@ -15,7 +19,8 @@ enum class AcceptedCurvatureGateReason
     spin_coverage,
     invalid_current_stamp,
     chronology,
-    acceptance_evidence
+    acceptance_evidence,
+    rank_disagreement
 };
 
 enum class CurvatureOperatorKind
@@ -76,6 +81,15 @@ AcceptedCurvatureGateResult select_curvature_operator(
     const CurvatureTrialEvidence* predictor_evidence,
     bool predictor_enabled,
     std::size_t expected_spin_count);
+
+#ifdef __MPI
+// Reduce a local decision before any midpoint validation that may call MPI
+// collectives. All ranks must be eligible and select the same operator kind;
+// otherwise the result is a uniform disabled decision.
+AcceptedCurvatureGateResult collective_curvature_readiness(
+    const AcceptedCurvatureGateResult& local,
+    MPI_Comm communicator = MPI_COMM_WORLD);
+#endif
 }
 
 #endif

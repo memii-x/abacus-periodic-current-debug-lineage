@@ -4,6 +4,10 @@
 #include <cmath>
 #include <limits>
 
+#ifdef __MPI
+#include <mpi.h>
+#endif
+
 namespace module_rt
 {
 namespace
@@ -155,4 +159,52 @@ AcceptedCurvatureGateResult select_curvature_operator(
     }
     return {false, AcceptedCurvatureGateReason::acceptance_evidence};
 }
+
+#ifdef __MPI
+AcceptedCurvatureGateResult collective_curvature_readiness(
+    const AcceptedCurvatureGateResult& local,
+    MPI_Comm communicator)
+{
+    // This reduction must happen before any midpoint validation that may enter
+    // a BLACS/MPI collective.  Every rank therefore calls it, including ranks
+    // whose local gate has already rejected the trial.
+    const int local_eligible = local.eligible ? 1 : 0;
+    int all_eligible = 0;
+    MPI_Allreduce(&local_eligible, &all_eligible, 1, MPI_INT, MPI_MIN, communicator);
+
+    const int local_kind = static_cast<int>(local.operator_kind);
+    int kind_min = 0;
+    int kind_max = 0;
+    MPI_Allreduce(&local_kind, &kind_min, 1, MPI_INT, MPI_MIN, communicator);
+    MPI_Allreduce(&local_kind, &kind_max, 1, MPI_INT, MPI_MAX, communicator);
+
+    if (all_eligible != 0 && kind_min == kind_max
+        && kind_min != static_cast<int>(CurvatureOperatorKind::none))
+    {
+        AcceptedCurvatureGateResult result{true, AcceptedCurvatureGateReason::eligible};
+        result.operator_kind = static_cast<CurvatureOperatorKind>(kind_min);
+        return result;
+    }
+
+    // A mixed eligible/ineligible result or a mixed operator kind is a rank
+    // disagreement.  Return the same deterministic disabled result everywhere.
+    int eligible_min = 0;
+    int eligible_max = 0;
+    MPI_Allreduce(&local_eligible, &eligible_min, 1, MPI_INT, MPI_MIN, communicator);
+    MPI_Allreduce(&local_eligible, &eligible_max, 1, MPI_INT, MPI_MAX, communicator);
+    if (eligible_min != eligible_max || kind_min != kind_max
+        || (all_eligible != 0
+            && kind_min == static_cast<int>(CurvatureOperatorKind::none)))
+    {
+        return {false, AcceptedCurvatureGateReason::rank_disagreement};
+    }
+
+    // If every rank rejected locally, preserve a deterministic diagnostic
+    // reason rather than hiding the useful local failure behind the reduction.
+    const int local_reason = static_cast<int>(local.reason);
+    int reason = 0;
+    MPI_Allreduce(&local_reason, &reason, 1, MPI_INT, MPI_MAX, communicator);
+    return {false, static_cast<AcceptedCurvatureGateReason>(reason)};
+}
+#endif
 }

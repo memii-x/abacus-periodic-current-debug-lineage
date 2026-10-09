@@ -190,9 +190,15 @@ post-normalization consistency rule are supplied. The gate also has an
 explicit operator selector: strict accepted evidence has priority after
 physical convergence; an unconverged predictor is selected only when its flag
 is explicitly enabled and its independent trial evidence passes; otherwise
-the result is `none`. The 23/23 fixture covers all three decisions. This
-selector is still pure policy—no history promotion, MPI reduction, or
-production `solve_psi` call is attached.
+the result is `none`. The 23/23 fixture covers all three decisions. A separate
+`collective_curvature_readiness` reduction now requires every rank to be
+eligible and to select the same accepted/predictor kind before any later
+midpoint collective; mixed rank eligibility or operator kinds return a uniform
+disabled `rank_disagreement`, while all-rank rejection preserves a deterministic
+diagnostic reason. The native fixture passes 25/25 non-MPI assertions (with
+the rank-disagreement case skipped), and the two-rank MPI readiness filter
+passes 3/3. This remains pure
+policy—no history promotion or production `solve_psi` call is attached.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.
