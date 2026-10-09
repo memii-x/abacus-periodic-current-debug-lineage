@@ -113,6 +113,9 @@ runtime acceptance receipt. The MPI `esolver` target also rebuilt successfully.
 both CPU and tensor backends, with an explicit size check. Existing callers
 omit it and therefore retain the historical behavior; this is only the
 plumbing boundary for a future accepted-history provider.
+The evolve regression additionally executes a valid supplied midpoint on the
+CPU CN-linear-solve path and checks finite output, while retaining the packed
+RHS rejection case.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.
