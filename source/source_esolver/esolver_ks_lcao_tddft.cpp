@@ -204,7 +204,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         Parallel_Reduce::reduce_max(invalid);
         if (invalid) { throw std::invalid_argument("Fixed sewing frame requires all STRU atom mobility flags zero"); }
     }
-    if (inp.td_kpoint_symmetry)
+    if (inp.td_kpoint_symmetry || inp.td_fixed_sewing_frame)
     {
         this->rt_sewing_.reset(new ModuleSymmetry::Symmetry_rotation_k());
         this->rt_trial_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Trial));
@@ -454,11 +454,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     else { this->before_scf(ucell, istep); }
     if (this->inp_->berry_phase)
     {
-        if (this->inp_->td_kpoint_symmetry && !this->rt_full_grid_)
+        if ((this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame) && !this->rt_full_grid_)
         {
             throw std::logic_error("Restricted Berry grid was not initialized");
         }
-        const K_Vectors& berry_grid = this->inp_->td_kpoint_symmetry ? *this->rt_full_grid_ : this->kv;
+        const K_Vectors& berry_grid = (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
+            ? *this->rt_full_grid_ : this->kv;
         const bool reuse_berry = this->rt_berry_
                                   && this->rt_berry_->lcao_method.can_reuse_integrals(
                                       ucell, this->orb_, this->pv, berry_grid.get_nkstot());
@@ -544,7 +545,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
                 td_field_manager_->prepare_interval(this->totstep, this->totstep);
             }
             elecstate::H_TDDFT_pw::set_field_state(*td_field_manager_);
-            if (this->inp_->td_kpoint_symmetry) { this->validate_unitary_field_state(ucell); }
+            if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
+            { this->validate_unitary_field_state(ucell); }
             td_p->set_A_prop(this->totstep, td_field_manager_->A_prop_ha());
             if (this->inp_->out_vecpot && GlobalV::MY_RANK == 0)
             {
@@ -631,7 +633,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         //----------------------------------------------------------------
         // 7) after_scf
         //----------------------------------------------------------------
-        if (this->inp_->td_kpoint_symmetry)
+        if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
         {
             // Also cover a loop that produced no accepted iteration.
             ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
@@ -915,7 +917,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
 
-    if (this->inp_->td_kpoint_symmetry)
+    if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
     {
         // Reject before force_save overwrites last-step Psi/H/S and before
         // accepted history capture or the runner's observable/restart output.
@@ -978,7 +980,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         // Commit provenance only after capture succeeds, not on force-save or
         // a failed partial history allocation.
         this->accepted_source_version_ = next_source;
-        if (this->inp_->td_kpoint_symmetry) { this->capture_accepted_state(ucell, istep, iter); }
+        if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
+        {
+            this->capture_accepted_state(ucell, istep, iter);
+        }
     }
 
     // Calculate energy-density matrix for RT-TDDFT
@@ -1077,7 +1082,54 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
     this->rt_unitary_map_ = K_Vectors::UnitaryStarMap();
     if (!inp.td_kpoint_symmetry)
     {
+        // The fixed-frame full-BZ reference keeps the analyzed crystal
+        // operations available for the identity sewing map, but must not use
+        // the ordinary IBZ reduction when constructing its reference grid.
+        const int saved_symmetry_flag = ModuleSymmetry::Symmetry::symm_flag;
+        if (inp.td_fixed_sewing_frame)
+        {
+            ModuleSymmetry::Symmetry::symm_flag = -1;
+        }
         ESolver_FP::setup_k_points(ucell, inp, global_out_dir);
+        ModuleSymmetry::Symmetry::symm_flag = saved_symmetry_flag;
+        if (inp.td_fixed_sewing_frame)
+        {
+            if (ucell.symm.nrotk <= 0)
+            {
+                throw std::invalid_argument("Fixed sewing full-BZ reference requires symmetry=1 so the identity operation is available");
+            }
+            const int channels = inp.nspin == 2 ? 2 : 1;
+            const int full_count = this->kv.get_nkstot_nospin();
+            if (full_count <= 0 || this->kv.get_nks() != channels * full_count
+                || this->kv.kvec_d.size() < static_cast<std::size_t>(full_count)
+                || this->kv.wk.size() < static_cast<std::size_t>(full_count))
+            {
+                throw std::invalid_argument("Invalid full-BZ k-grid for fixed sewing reference");
+            }
+            this->rt_unitary_map_.full_points.assign(this->kv.kvec_d.begin(),
+                this->kv.kvec_d.begin() + full_count);
+            this->rt_unitary_map_.full_weights.assign(this->kv.wk.begin(),
+                this->kv.wk.begin() + full_count);
+            this->rt_unitary_map_.representative_points = this->rt_unitary_map_.full_points;
+            this->rt_unitary_map_.representative_indices.resize(full_count);
+            this->rt_unitary_map_.member_operations.assign(full_count, 0);
+            this->rt_unitary_map_.restoration_indices.resize(full_count);
+            this->rt_unitary_map_.star_sizes.assign(full_count, 1);
+            this->rt_unitary_map_.permitted_operations = {0};
+            // The ordinary full-BZ setup does not populate kstars because it
+            // normally follows the legacy (non-sewing) consumer path.  The
+            // identity sewing reference still needs one explicit identity
+            // member per full point for the sewing cache validators.
+            this->kv.kstars.resize(full_count);
+            for (int point = 0; point < full_count; ++point)
+            {
+                this->rt_unitary_map_.representative_indices[point] = point;
+                this->rt_unitary_map_.restoration_indices[point] = point;
+                this->kv.kstars[point] = {{0, this->kv.kvec_d[point]}};
+            }
+            this->rt_full_grid_.reset(new K_Vectors());
+            this->rt_full_grid_->set_full_unitary_view(this->kv, this->rt_unitary_map_, inp.nspin, ucell.G);
+        }
         return;
     }
     std::vector<int> operations;
@@ -1209,7 +1261,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 
     // Output dipole, current, etc.
     auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
-    if (this->inp_->td_kpoint_symmetry)
+    if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
     {
         if (conv_esolver && TD_info::out_current != 0)
         {
@@ -1322,7 +1374,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
             berry_a_ha = td_field_manager_->A_state_ha();
         }
         this->rt_berry_->lcao_method.set_endpoint_vector_potential(berry_a_ha);
-        if (this->inp_->td_kpoint_symmetry)
+        if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
         {
             if (!this->rt_accepted_state_ || !this->rt_full_psi_ || !this->rt_full_grid_
                 || this->rt_accepted_state_->identity().electronic_step != istep
@@ -1598,7 +1650,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::validate_unitary_field_state(const UnitC
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase::matrix& force)
 {
-    if (!this->inp_->td_kpoint_symmetry)
+    if (!this->inp_->td_kpoint_symmetry && !this->inp_->td_fixed_sewing_frame)
     {
         ESolver_KS_LCAO<std::complex<double>, TR>::cal_force(basecell, force);
         return;

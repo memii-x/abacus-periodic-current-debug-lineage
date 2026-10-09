@@ -288,7 +288,8 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.default_value = "default";
         read_sync_string(input.symmetry);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            const bool restricted_rt = para.input.td_kpoint_symmetry && para.input.basis_type == "lcao"
+            const bool restricted_rt = (para.input.td_kpoint_symmetry || para.input.td_fixed_sewing_frame)
+                                       && para.input.basis_type == "lcao"
                                        && para.input.esolver_type == "tddft" && para.input.calculation == "md";
             if (para.input.symmetry == "default")
             {

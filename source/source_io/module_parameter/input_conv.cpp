@@ -267,7 +267,8 @@ void Input_Conv::Convert()
     //----------------------------------------------------------
     // In these case, symmetry should be reset to 0
     // efield does not support symmetry=1
-    if (PARAM.inp.efield_flag && ModuleSymmetry::Symmetry::symm_flag == 1)
+    if (PARAM.inp.efield_flag && ModuleSymmetry::Symmetry::symm_flag == 1
+        && !PARAM.inp.td_fixed_sewing_frame)
     {
         ModuleSymmetry::Symmetry::symm_flag = 0;
     }
