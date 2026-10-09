@@ -171,6 +171,20 @@ the toy h labels are still not fs benchmark claims. Fresh native coverage is
 This closes the direct CN linear-solve boundary only: it is not a production
 SCF/provider caller, corrected X, general MPI layout, or moving-S test.
 
+The next fixture extension propagates both identity RHS columns and uses
+$D_n=\operatorname{diag}(1,f)$ with $f=0$ and $f=0.35$. Feedback is
+$\Phi_h(x)=d+\lambda(D_{11}-f)$, so the independent oracle above acquires
+the factor $(1-f)$ in its response term. The invariant interval becomes
+$[d,d+\lambda(1-f)]$; the same conservative contraction bound remains valid
+because $\|D_n\|_2=1$. All six occupation/timestep cases match the independent
+fixed point and converge in 4,4,3 iterations for each occupation. Production
+CN preserves each column norm, the cross-column Gram element and the weighted
+electron count $1+f$ to the fixture tolerance $10^{-13}$. Native coverage is
+28 passed with one MPI-only skip; both ranks pass 28 non-death tests.
+This tests weighted-density feedback with two RHS columns, not occupied-band
+selection or fractional-occupation Lowdin behavior: no orthonormalization is
+called, S is fixed, and corrected X and physical Hartree/XC/EXX remain absent.
+
 This is ownership scaffolding, NOT a derivative provider, physical SCF closure,
 accurate startup, H noise estimator or restart serialization. Next combine
 owned snapshots plus separate trial into fixed-phase derivative stencils with

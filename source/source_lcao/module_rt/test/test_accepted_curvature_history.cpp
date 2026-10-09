@@ -1132,25 +1132,35 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
     Parallel_Orbitals layout;
     layout.set(2, 2, 1, context);
     Parallel_2D wfc;
-    wfc.set(2, 1, 1, context);
-    layout.nbands = 1;
+    wfc.set(2, 2, 1, context);
+    layout.nbands = 2;
     layout.ncol_bands = wfc.ncol;
     layout.nrow_bands = layout.nrow;
     layout.nloc_wfc = wfc.get_local_size();
     layout.nloc_Eij = layout.nloc;
     const int leading_dimension = std::max(1, layout.nrow);
-    layout.set_desc_wfc_Eij(2, 1, leading_dimension);
+    layout.set_desc_wfc_Eij(2, 2, leading_dimension);
 #endif
     // Exploratory fixed-metric toy, not a Hartree/XC/EXX response model.
-    // H(x)=[[x,g],[g,-x]], D_n=|0><0| and Phi(x)=drive+lambda*D_11.
+    // H(x)=[[x,g],[g,-x]], D_n=diag(1,f) and
+    // Phi(x)=drive+lambda*(D_11-f); keep both RHS columns in the fixture.
     const double drive = .2;
     const double coupling = .8;
     const double g = .7;
     const double current_weight = 5.0 / 16.0;
     const ModuleBase::Vector3<double> zero(0.0, 0.0, 0.0);
     const ModuleBase::Matrix3 lattice;
-    for (const double hstep : {.2, .1, .05})
+    struct ResponseCase
     {
+        double second_occupation;
+        double timestep;
+    };
+    const ResponseCase cases[] = {
+        {0.0, .2}, {0.0, .1}, {0.0, .05}, {.35, .2}, {.35, .1}, {.35, .05}};
+    for (const auto& response_case : cases)
+    {
+        const double second_occupation = response_case.second_occupation;
+        const double hstep = response_case.timestep;
         auto previous_h = matrix2({{drive, g, g, -drive}}, 0);
         auto overlap = matrix2({{1.0, 0.0, 0.0, 1.0}}, 0);
         const std::vector<const Container*> spins = {&previous_h};
@@ -1170,11 +1180,11 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
             const double mid_x = current_weight * x + (1.0 - current_weight) * drive;
             const double denominator = 1.0 + .25 * hstep * hstep * (mid_x * mid_x + g * g);
             const double population = hstep * hstep * g * g / (denominator * denominator);
-            return drive + coupling * population;
+            return drive + coupling * (1.0 - second_occupation) * population;
         };
         // Independent bracketed fixed-point reference, not another SCF loop.
         double lower = drive;
-        double upper = drive + coupling;
+        double upper = drive + coupling * (1.0 - second_occupation);
         for (int iteration = 0; iteration < 70; ++iteration)
         {
             const double middle = .5 * (lower + upper);
@@ -1182,7 +1192,7 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
             else { upper = middle; }
         }
         const double exact = .5 * (lower + upper);
-        double x = drive + coupling;
+        double x = drive + coupling * (1.0 - second_occupation);
         int iterations = 0;
         for (; iterations < 50; ++iterations)
         {
@@ -1211,7 +1221,7 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
             const Complex psi0 = inverse[0] * rhs0 + inverse[1] * rhs1;
             const Complex psi1 = inverse[2] * rhs0 + inverse[3] * rhs1;
             EXPECT_NEAR(std::norm(psi0) + std::norm(psi1), 1.0, 1e-13);
-            double next = drive + coupling * std::norm(psi1);
+            double next = drive + coupling * (1.0 - second_occupation) * std::norm(psi1);
 #ifdef __MPI
             std::vector<Complex> local_h(layout.nloc);
             std::vector<Complex> local_s(layout.nloc);
@@ -1229,25 +1239,42 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
             std::vector<Complex> propagated(layout.nloc_wfc, 0.0);
             for (int row = 0; row < wfc.nrow; ++row)
             {
-                if (wfc.local2global_row(row) == 0) { incoming[row] = 1.0; }
+                const int global_row = wfc.local2global_row(row);
+                // The row-grid owns both columns; use the same identity input
+                // on every trial rather than propagating the previous iterate.
+                incoming[global_row * wfc.nrow + row] = 1.0;
             }
             // Production matrices use Ry, hence dt_au/4 = hstep/2.
             const double dt_fs = 2.0 * hstep * ModuleBase::AU_to_FS;
-            module_rt::solve_propagation(&layout, 1, 2, dt_fs,
+            module_rt::solve_propagation(&layout, 2, 2, dt_fs,
                 local_s.data(), local_h.data(), incoming.data(), propagated.data());
             double population = 0.0;
-            double total_norm = 0.0;
+            std::array<double, 2> column_norms{{0.0, 0.0}};
+            Complex cross_gram = 0.0;
             for (int row = 0; row < wfc.nrow; ++row)
             {
-                const double contribution = std::norm(propagated[row]);
-                total_norm += contribution;
-                if (wfc.local2global_row(row) == 1) { population += contribution; }
+                const double first = std::norm(propagated[row]);
+                const double second = std::norm(propagated[wfc.nrow + row]);
+                column_norms[0] += first;
+                column_norms[1] += second;
+                cross_gram += std::conj(propagated[row]) * propagated[wfc.nrow + row];
+                if (wfc.local2global_row(row) == 1)
+                {
+                    population += first + second_occupation * second;
+                }
             }
             Parallel_Reduce::reduce_all(population);
-            Parallel_Reduce::reduce_all(total_norm);
-            EXPECT_NEAR(total_norm, 1.0, 1e-13);
-            EXPECT_NEAR(population, std::norm(psi1), 1e-13);
-            next = drive + coupling * population;
+            Parallel_Reduce::reduce_all(column_norms.data(), 2);
+            Parallel_Reduce::reduce_all(cross_gram);
+            EXPECT_NEAR(column_norms[0], 1.0, 1e-13);
+            EXPECT_NEAR(column_norms[1], 1.0, 1e-13);
+            EXPECT_NEAR(std::abs(cross_gram), 0.0, 1e-13);
+            const double expected_population = second_occupation
+                + (1.0 - second_occupation) * std::norm(psi1);
+            EXPECT_NEAR(population, expected_population, 1e-13);
+            EXPECT_NEAR(column_norms[0] + second_occupation * column_norms[1],
+                        1.0 + second_occupation, 1e-13);
+            next = drive + coupling * (population - second_occupation);
 #endif
             EXPECT_NEAR(next, oracle(x), 1e-13);
             EXPECT_LE(std::abs(next - exact), q * bound + 2e-14);
@@ -1257,7 +1284,8 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
         }
         ASSERT_LT(iterations, 50);
         EXPECT_NEAR(x, exact, 1e-12);
-        std::cout << "synthetic nonlinear midpoint h=" << hstep << " q_bound=" << q
+        std::cout << "synthetic nonlinear midpoint f1=" << second_occupation
+                  << " h=" << hstep << " q_bound=" << q
                   << " iterations=" << iterations + 1 << " x=" << x << '\n';
     }
 #ifdef __MPI
