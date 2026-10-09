@@ -40,7 +40,7 @@ owner pointers remain externally owned and must stay alive; the identity key
 must change if a mutable descriptor is rebuilt in place. MPI coordination and
 collective accept/reject are not implemented.
 
-Fifteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+Sixteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
 rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
 version/topology changes, multiple spins, nonfinite late-spin atomic failure,
 clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
@@ -50,6 +50,20 @@ Native test/build registration exists; full-project build/MPI acceptance is not
 verified. This version supports complex HContainer only; real-TR PBE production
 support still needs an explicit adapter/instantiation and tests, not a silent
 conversion or unsafe reinterpretation.
+
+The real-HContainer capture adapter now performs an explicit, topology-preserving
+copy into the complex owner used by the exploratory bridge. It accepts either a
+real or already-complex production snapshot and rejects layout, translation, or
+allocation mismatches; it does not claim that the production SCF has supplied a
+closed endpoint.
+
+`accepted_curvature_error` adds an explicit normalized local L2 H(R) closure
+residual for matching real or complex HContainer pairs, with finite-value,
+allocation, and topology checks. The caller must reduce the local numerator and
+scale over its MPI layout before applying a global CurvatureAcceptance budget.
+The standalone test uses a 10% perturbation and a mismatched translation block;
+this utility measures supplied trial/accepted H data and does not infer an SCF
+closure bound from `drho` or any other existing convergence scalar.
 
 This is ownership scaffolding, NOT a derivative provider, physical SCF closure,
 accurate startup, H noise estimator or restart serialization. Next combine

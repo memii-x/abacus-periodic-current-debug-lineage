@@ -1,5 +1,6 @@
 #include "../accepted_curvature_history.h"
 #include "../accepted_curvature_capture.h"
+#include "../accepted_curvature_error.h"
 #include "../accepted_curvature_stencil.h"
 #include "../accepted_curvature_time_folding.h"
 #include "../actual_map_defect_jet.h"
@@ -666,6 +667,18 @@ TEST(AcceptedCurvatureHistory, RealProductionSnapshotConvertsToComplexOwner)
     const auto s = history.copy_overlap(0);
     EXPECT_EQ(h->get_atom_pair(0).get_pointer(0)[0],Complex(4.0,0.0));
     EXPECT_EQ(s->get_atom_pair(0).get_pointer(0)[0],Complex(1.2,0.0));
+}
+
+TEST(AcceptedCurvatureHistory, HClosureResidualIsExplicitAndTopologyGated)
+{
+    const auto reference = matrix(2.0,0);
+    const auto candidate = matrix(2.2,0);
+    EXPECT_NEAR(module_rt::local_hcontainer_l2_residual(reference,candidate),.1,1e-14);
+    const auto real_reference = real_matrix(2.0,0);
+    const auto real_candidate = real_matrix(2.2,0);
+    EXPECT_NEAR(module_rt::local_hcontainer_l2_residual(real_reference,real_candidate),.1,1e-14);
+    const auto mismatched = matrix(2.2,1);
+    EXPECT_THROW(module_rt::local_hcontainer_l2_residual(reference,mismatched),std::invalid_argument);
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
