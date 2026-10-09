@@ -148,8 +148,10 @@ uses complex H/S containers, while ordinary PBE LCAO commonly stores real
 `HContainer<double>` blocks; a real-to-complex history/promotion layer is still
 required before a production PBE caller can be considered. Commit-local
 promotion now exists for both standalone real containers and the midpoint
-builder overload, with finite-value checks and a 21/21 non-MPI fixture pass;
-it is an explicit copy and does not claim production PBE wiring. SCF chronology,
+builder overload, with finite-value checks and a 22/22 non-MPI fixture pass.
+The converter preserves AtomPair begin offsets and translations; a temporary
+nonzero-R test had exposed this metadata loss before the fix. It is an explicit
+copy and does not claim production PBE wiring. SCF chronology,
 collective readiness, packed/full-RHS policy, LAPACK root placement, and
 midpoint-versus-endpoint overlap semantics remain explicit integration gates.
 Header includes provide complete owned vectors/shared-pointer/complex types;

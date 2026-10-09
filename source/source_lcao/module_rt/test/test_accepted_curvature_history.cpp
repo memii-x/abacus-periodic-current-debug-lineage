@@ -377,6 +377,33 @@ TEST(AcceptedCurvatureHistory, BuildsOwnedMidpointBlocksFromAcceptedHistory)
     EXPECT_NEAR(std::abs(result.overlap[0]-Complex(3.5,0.0)*phase),0.0,1e-12);
 }
 
+TEST(AcceptedCurvatureHistory, BuildsMidpointFromRealCurrentBlocksByExplicitPromotion)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,1);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto evidence = accepted();
+    for (int step = 0; step < 3; ++step)
+    {
+        h.get_atom_pair(0).get_pointer(0)[0] = step+2.0;
+        s.get_atom_pair(0).get_pointer(0)[0] = step+1.0;
+        history.append(spins,s,stamp(step),evidence);
+    }
+    const auto current_h = real_matrix(5.0,1);
+    const auto current_s = real_matrix(4.0,1);
+    const ModuleBase::Vector3<double> zero(0.0,0.0,0.0);
+    const ModuleBase::Matrix3 identity;
+    const auto result = module_rt::build_accepted_curvature_midpoint(
+        history,current_h,current_s,stamp(3),evidence,
+        ModuleBase::Vector3<double>(.13,0.0,0.0),identity,1.0,
+        zero,zero,zero,zero,1,1,0);
+    const Complex phase(std::cos(2.0*ModuleBase::PI*.13),std::sin(2.0*ModuleBase::PI*.13));
+    ASSERT_EQ(result.hamiltonian.size(),1u);
+    EXPECT_NEAR(std::abs(result.hamiltonian[0]-Complex(4.5,0.0)*phase),0.0,1e-12);
+    EXPECT_NEAR(std::abs(result.overlap[0]-Complex(3.5,0.0)*phase),0.0,1e-12);
+}
+
 #ifdef __MPI
 TEST(AcceptedCurvatureHistory, AttachesMidpointBuffersToMatchingBlacsLayout)
 {
@@ -770,9 +797,11 @@ TEST(AcceptedCurvatureHistory, RealProductionSnapshotConvertsToComplexOwner)
 
 TEST(AcceptedCurvatureHistory, PromotesCurrentRealBlockWithFiniteChecks)
 {
-    const auto source = real_matrix(2.5,0);
+    const auto source = real_matrix(2.5,1);
     const auto promoted = module_rt::promote_real_curvature_container(source);
     ASSERT_NE(promoted, nullptr);
+    EXPECT_EQ(promoted->get_atom_pair(0).get_begin_row(), source.get_atom_pair(0).get_begin_row());
+    EXPECT_EQ(promoted->get_atom_pair(0).get_begin_col(), source.get_atom_pair(0).get_begin_col());
     EXPECT_EQ(promoted->get_atom_pair(0).get_pointer(0)[0], Complex(2.5,0.0));
     auto invalid = real_matrix(2.5,0);
     invalid.get_atom_pair(0).get_pointer(0)[0] = std::numeric_limits<double>::quiet_NaN();
