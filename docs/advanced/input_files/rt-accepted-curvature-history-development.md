@@ -203,6 +203,14 @@ Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.
 
+The two-rank history fixture now guards local element reads when a BLACS rank
+owns zero entries (the global 1x1 matrix does not populate every rank). All
+25 non-death tests pass on both ranks with a clean launcher exit. The existing
+`SmallerAtomInventoryRejectsWithoutProcessExit` fork-based death test is run
+separately without the MPI launcher and passes 1/1; putting it inside an
+MPI-initialized run hangs. Thus this is split native/MPI coverage, not a claim
+that the unfiltered two-rank suite passes. The assertions are unchanged.
+
 The separate `accepted_curvature_stencil` helper now implements the first
 metadata gate without touching H blocks: it requires exactly three accepted
 nodes and one independently supplied current trial, verifies the causal
