@@ -63,3 +63,15 @@ restored-density semantics. In the true-zero 2-MPI control the full reference
 drift changed from `3.82e-8` to `5.4e-12 eV/Ang`; reduced remained
 `1.1089e-4 eV/Ang`. The change is semantically required but does not close the
 reduced force mismatch. The focused 8/8 regression passes after the change.
+
+## Little-group diagnostic
+
+At the representative-DMK stage, the reduced Si control has a maximum
+little-group sewing residual of `5.74e-5`, while the fixed full-BZ reference is
+`2.8e-17`. This is the same scale as the native overlap-force excess. A
+temporary environment-gated DMK little-group projection was tested, but it did
+not remove the force drift (`1.1120e-4 eV/Ang`) and was fully reverted. The
+projection cannot be accepted in isolation because it would break the proven
+WFC-to-DMK closure unless the occupied WFC subspace is projected consistently.
+The next implementation target is therefore a coupled occupied-subspace
+little-group constraint, not a DMK-only patch.
