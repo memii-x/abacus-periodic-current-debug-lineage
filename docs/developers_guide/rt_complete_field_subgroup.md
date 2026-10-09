@@ -477,3 +477,26 @@ tests cover nonzero-generator accumulation. The evolution test now supplies its
 own project MPI init/finalize wrapper so a passing test also exits cleanly.
 ESolver/Evolve_elec context creation and complete-subgroup consumers remain
 unconnected and must be verified separately before opt-in runtime acceptance.
+
+### AO-center construction and upper-layer transport
+
+`make_fixed_sewing_step` derives global AO phases from the real UnitCell atom
+ordering and fractional coordinates multiplied by `latvec*lat0`. Cartesian A
+is inverse bohr (no extra 2pi); Cartesian field is Hartree and the connection
+uses `2 E_Ha dot tau` in Ry. nspin1/2 share spatial AO centers; SOC/nspin4 is
+not silently treated as a scalar basis. Incomplete/overlapping AO ownership,
+nonfinite geometry/fields, invalid counts and invalid spin are rejected.
+
+The geometric glide fixture tests three time layers and the Ry factor, then
+changes its skew-cell position to (.2,.5,.3), lat0 to2 and orbitals per atom to2.
+The independent center oracle is (1.08,2.1,.76) bohr. The missing factory first
+failed all three glide tests (empty phase vector), then the implementation
+passed. This covers actual UnitCell AO mapping, not a material run.
+
+Evolve_elec now takes an explicit borrowed fixed-frame pointer and passes it to
+CPU evolve_psi. Tensor/LAPACK/GPU/non-CN/moving-gauge or missing occupied endpoint
+contexts are rejected, rather than silently falling back. Existing ESolver call
+sites pass null, keeping conservative behavior. Production tddft object target
+compiles; upper runtime dispatch and source time-layer identity checks remain
+to be connected and exercised. These interfaces alone do not establish an
+enabled complete-subgroup workflow or its physical-quantity/performance gates.

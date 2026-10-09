@@ -1,6 +1,7 @@
 #include "evolve_elec.h"
 
 #include "evolve_psi.h"
+#include "fixed_sewing_frame.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include <stdexcept>
@@ -43,13 +44,20 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                     const bool orthonormalization_diagnostics,
                                     const int scf_iteration,
                                     std::ostream* diagnostic_output,
-                                    const std::vector<EndpointMatrices>* endpoints)
+                                    const std::vector<EndpointMatrices>* endpoints,
+                                    const FixedSewingStep* fixed_frame)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
 
     // Control the print of matrix to running_md.log
     const int print_matrix = 0;
+    int invalid_frame_backend = fixed_frame != nullptr
+        && (use_tensor || use_lapack || ct_device_type != ct::DeviceType::CpuDevice
+            || propagator != 3 || use_td_moving_gauge || !orthonormalize || endpoints == nullptr);
+    Parallel_Reduce::reduce_all(invalid_frame_backend);
+    if (invalid_frame_backend)
+    { throw std::invalid_argument("Fixed sewing frame requires CPU distributed CN and occupied endpoint matrices"); }
     if (orthonormalize && (occupied_bands.size() != static_cast<std::size_t>(nks)
                           || occupied_weights.size() != static_cast<std::size_t>(nks)))
     {
@@ -126,7 +134,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                        orthonormalize,
                        selected,
                        endpoint,
-                       orth_settings);
+                       orth_settings,
+                       fixed_frame);
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }

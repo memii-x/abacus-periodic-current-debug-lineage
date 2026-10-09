@@ -777,7 +777,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       this->inp_->td_orthonormalize_diagnostics,
                                                       iter,
                                                       diagnostics_output,
-                                                      common_phase ? &endpoints : nullptr);
+                                                      common_phase ? &endpoints : nullptr,
+                                                      nullptr);
         }
         this->weight_dm_rho(ucell, istep, iter);
     }
@@ -809,7 +810,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   this->inp_->td_orthonormalize_diagnostics,
                                                   iter,
                                                   diagnostics_output,
-                                                  common_phase ? &endpoints : nullptr);
+                                                  common_phase ? &endpoints : nullptr,
+                                                  nullptr);
         this->weight_dm_rho(ucell, istep, iter);
     }
     else
