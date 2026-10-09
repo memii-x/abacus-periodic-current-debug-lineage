@@ -493,6 +493,53 @@ void UnkOverlapLcaoTest::check_accepted_glide_link()
         link.set_endpoint_vector_potential(V(0,0,0));
         const C wrong = link.det_berryphase(cell,0,1,dk,1,pv,states.get(),kv);
         largest_wrong_phase = std::max(largest_wrong_phase,std::abs(wrong-expected));
+
+        // Exercise the complete three-direction polarization consumer with
+        // this restored full-grid WFC, not a separately fabricated Psi.
+        auto& input = const_cast<Input_para&>(PARAM.inp);
+        const Input_para saved_input = input;
+        input.basis_type = "lcao";
+        input.nspin = 1;
+        input.nelec = 2.0;
+        input.nbands = 1;
+        cell.omega = 12.0;
+        cell.G = ModuleBase::Matrix3(1.,0.,0.,0.,1.,0.,0.,0.,1.);
+        atom.ncpp.zv = 1.0;
+        kv.nmp[0] = 2;
+        kv.nmp[1] = 1;
+        kv.nmp[2] = 1;
+        kv.set_nkstot(2);
+        kv.set_nks(2);
+        berryphase polarization(&pv);
+        auto& berry_link = polarization.lcao_method;
+        berry_link.orbital_info_ = link.orbital_info_;
+        berry_link.orb1_orb2_R = link.orb1_orb2_R;
+        berry_link.psi_psi = link.psi_psi;
+        berry_link.psi_r_psi = link.psi_r_psi;
+        berry_link.psi_rr_psi = link.psi_rr_psi;
+        berry_link.capture_cell_geometry(cell);
+        berry_link.capture_integral_layout(pv);
+        berry_link.link_order_ = 2;
+        berry_link.set_endpoint_vector_potential(a);
+        polarization.GDIR = 0;
+        std::ostringstream all_polarization;
+        polarization.Macroscopic_polarization(cell,0,states.get(),nullptr,nullptr,kv,all_polarization);
+        const auto all_text = all_polarization.str();
+        EXPECT_NE(all_text.find("TOTAL CARTESIAN POLARIZATION"),std::string::npos);
+        EXPECT_EQ(all_text.find("nan"),std::string::npos);
+        std::ostringstream repeat_polarization;
+        polarization.Macroscopic_polarization(cell,0,states.get(),nullptr,nullptr,kv,repeat_polarization);
+        EXPECT_EQ(repeat_polarization.str(),all_text);
+        for (int direction = 1; direction <= 3; ++direction)
+        {
+            polarization.GDIR = direction;
+            std::ostringstream one_polarization;
+            polarization.Macroscopic_polarization(cell,0,states.get(),nullptr,nullptr,kv,one_polarization);
+            const auto one_text = one_polarization.str();
+            EXPECT_NE(one_text.find("VALUES OF POLARIZATION"),std::string::npos);
+            EXPECT_EQ(one_text.find("nan"),std::string::npos);
+        }
+        input = saved_input;
     }
     EXPECT_GT(largest_wrong_phase,1e-3);
     std::cout << "AcceptedFiniteABerry link_error=" << largest_error
