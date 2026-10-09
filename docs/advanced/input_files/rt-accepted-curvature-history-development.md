@@ -162,6 +162,16 @@ finds no caller: `solve_psi` runs before the current SCF iteration is accepted,
 while closure budgets are currently diagnostic-only. Therefore no runtime
 provider is enabled until trial-versus-accepted chronology and collective
 readiness are represented explicitly.
+
+`accepted_curvature_gate` adds a pure eligibility diagnostic for the current
+endpoint and three accepted nodes, including spin coverage, stamp validity,
+consecutive step/source/frame identity, resolvable physical clock and explicit
+closure/error evidence. The native fixture passes 23/23. This is not yet a
+trial/accepted state machine or an MPI readiness reduction: its current
+acceptance requirement still excludes unconverged SCF trials. Connecting it
+before `solve_psi` would not resolve the implicit iteration, and setting
+`physical_scf_converged=true` speculatively is explicitly forbidden. A separate
+iteration-local derivative policy and final acceptance gate remain necessary.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.

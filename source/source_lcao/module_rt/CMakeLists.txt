@@ -18,6 +18,7 @@ if(ENABLE_LCAO)
         accepted_curvature_capture.cpp
         accepted_curvature_error.cpp
         accepted_curvature_midpoint.cpp
+        accepted_curvature_gate.cpp
         occupied_lowdin_parallel.cpp
         fixed_occupied_set.cpp
         unitary_full_state.cpp

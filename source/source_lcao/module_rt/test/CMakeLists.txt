@@ -5,7 +5,7 @@ set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
   TARGET MODULE_LCAO_accepted_curvature_history_test
   LIBS parameter psi base device
-  SOURCES test_accepted_curvature_history.cpp ../accepted_curvature_history.cpp ../accepted_curvature_capture.cpp ../accepted_curvature_error.cpp ../accepted_curvature_midpoint.cpp ../accepted_curvature_stencil.cpp
+  SOURCES test_accepted_curvature_history.cpp ../accepted_curvature_history.cpp ../accepted_curvature_capture.cpp ../accepted_curvature_error.cpp ../accepted_curvature_midpoint.cpp ../accepted_curvature_gate.cpp ../accepted_curvature_stencil.cpp
     ../accepted_curvature_time_folding.cpp ../time_dependent_folding_jet.cpp ../time_dependent_folding_third.cpp ../metric_root_jet.cpp ../physical_generator_jet.cpp ../actual_map_defect_jet.cpp ../common_phase_stage_jet.cpp ../td_folding.cpp
     ../../../source_hamilt/module_hcontainer/base_matrix.cpp
     ../../../source_hamilt/module_hcontainer/hcontainer.cpp

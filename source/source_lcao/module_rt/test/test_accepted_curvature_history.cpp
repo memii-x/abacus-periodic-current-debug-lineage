@@ -3,6 +3,7 @@
 #include "../accepted_curvature_error.h"
 #include "../accepted_curvature_trial.h"
 #include "../accepted_curvature_midpoint.h"
+#include "../accepted_curvature_gate.h"
 #include "../accepted_curvature_stencil.h"
 #include "../accepted_curvature_time_folding.h"
 #include "../actual_map_defect_jet.h"
@@ -402,6 +403,53 @@ TEST(AcceptedCurvatureHistory, BuildsMidpointFromRealCurrentBlocksByExplicitProm
     ASSERT_EQ(result.hamiltonian.size(),1u);
     EXPECT_NEAR(std::abs(result.hamiltonian[0]-Complex(4.5,0.0)*phase),0.0,1e-12);
     EXPECT_NEAR(std::abs(result.overlap[0]-Complex(3.5,0.0)*phase),0.0,1e-12);
+}
+
+TEST(AcceptedCurvatureHistory, SeparatesAcceptedHistoryFromCurrentTrialEligibility)
+{
+    auto h = matrix(2.0,0);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto evidence = accepted();
+    EXPECT_EQ(module_rt::evaluate_accepted_curvature_trial(
+                  history, stamp(0), evidence, 1).reason,
+              module_rt::AcceptedCurvatureGateReason::warmup);
+    for (int step = 0; step < 3; ++step)
+    {
+        h.get_atom_pair(0).get_pointer(0)[0] = step + 2.0;
+        history.append(spins, s, stamp(step), evidence);
+    }
+    const auto ready = module_rt::evaluate_accepted_curvature_trial(
+        history, stamp(3), evidence, 1);
+    EXPECT_TRUE(ready.eligible);
+    EXPECT_EQ(ready.reason, module_rt::AcceptedCurvatureGateReason::eligible);
+    EXPECT_EQ(history.size(), 3u);
+    EXPECT_EQ(module_rt::evaluate_accepted_curvature_trial(
+                  history, stamp(3), evidence, 2).reason,
+              module_rt::AcceptedCurvatureGateReason::spin_coverage);
+    auto wrong_step = stamp(4);
+    EXPECT_EQ(module_rt::evaluate_accepted_curvature_trial(
+                  history, wrong_step, evidence, 1).reason,
+              module_rt::AcceptedCurvatureGateReason::chronology);
+    auto unresolved_clock = stamp(3);
+    unresolved_clock.time = history.stamp(0).time;
+    EXPECT_EQ(module_rt::evaluate_accepted_curvature_trial(
+                  history, unresolved_clock, evidence, 1).reason,
+              module_rt::AcceptedCurvatureGateReason::chronology);
+    auto invalid_stamp = stamp(3);
+    invalid_stamp.time = std::numeric_limits<double>::infinity();
+    EXPECT_EQ(module_rt::evaluate_accepted_curvature_trial(
+                  history, invalid_stamp, evidence, 1).reason,
+              module_rt::AcceptedCurvatureGateReason::invalid_current_stamp);
+    EXPECT_EQ(module_rt::evaluate_accepted_curvature_trial(
+                  history, stamp(3), evidence, 0).reason,
+              module_rt::AcceptedCurvatureGateReason::invalid_spin_count);
+    auto rejected = evidence;
+    rejected.physical_scf_converged = false;
+    EXPECT_EQ(module_rt::evaluate_accepted_curvature_trial(
+                  history, stamp(3), rejected, 1).reason,
+              module_rt::AcceptedCurvatureGateReason::acceptance_evidence);
 }
 
 #ifdef __MPI
