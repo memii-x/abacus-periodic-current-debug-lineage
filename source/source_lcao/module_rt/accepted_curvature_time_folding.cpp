@@ -2,6 +2,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 
 namespace module_rt
@@ -28,6 +29,38 @@ MetricRootJet metric_root_from_accepted_curvature(
         }
     }
     return metric_root_jet(basis_size,overlap,settings);
+}
+
+PhysicalGeneratorJet physical_generator_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    const MetricRootJet& root, int basis_size, double tolerance)
+{
+    if (basis_size <= 0 || root.inverse_root.size() != static_cast<std::size_t>(basis_size)*basis_size
+        || !std::isfinite(tolerance) || tolerance <= 0.0)
+    {
+        throw std::invalid_argument("Invalid accepted curvature generator bridge input");
+    }
+    const std::size_t expected = static_cast<std::size_t>(basis_size)*basis_size;
+    for (const auto& derivative : folded.hamiltonian.total_derivatives)
+    {
+        if (derivative.size() != expected)
+        {
+            throw std::invalid_argument("Accepted curvature folded H shape mismatch");
+        }
+    }
+    std::array<std::vector<std::complex<double>>,3> hamiltonian;
+    hamiltonian[0] = folded.hamiltonian.total_derivatives[0];
+    hamiltonian[1] = folded.hamiltonian.total_derivatives[1];
+    hamiltonian[2] = folded.hamiltonian.total_derivatives[2];
+    std::array<std::vector<std::complex<double>>,4> roots = root.derivatives;
+    for (const auto& derivative : roots)
+    {
+        if (derivative.size() != expected)
+        {
+            throw std::invalid_argument("Accepted curvature root shape mismatch");
+        }
+    }
+    return physical_generator_jet(basis_size,roots,root.inverse_root,hamiltonian,tolerance);
 }
 
 AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(

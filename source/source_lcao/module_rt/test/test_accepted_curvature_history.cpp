@@ -234,6 +234,26 @@ TEST(AcceptedCurvatureHistory, SendsFoldedOverlapJetsToMetricRoot)
     EXPECT_NEAR(root.reconstruction_residuals[0],0.0,1e-12);
 }
 
+TEST(AcceptedCurvatureHistory, SendsFoldedHamiltonianJetsToPhysicalGenerator)
+{
+    module_rt::AcceptedCurvatureFoldedJets folded;
+    folded.hamiltonian.total_derivatives[0] = {Complex(.4,0.0)};
+    folded.hamiltonian.total_derivatives[1] = {Complex(0.0,0.0)};
+    folded.hamiltonian.total_derivatives[2] = {Complex(0.0,0.0)};
+    module_rt::MetricRootJet root;
+    root.derivatives[0] = {Complex(1.0,0.0)};
+    root.derivatives[1] = {Complex(0.0,0.0)};
+    root.derivatives[2] = {Complex(0.0,0.0)};
+    root.derivatives[3] = {Complex(0.0,0.0)};
+    root.inverse_root = {Complex(1.0,0.0)};
+    const auto generator = module_rt::physical_generator_from_accepted_curvature(
+        folded,root,1,1e-12);
+    EXPECT_NEAR(generator.physical_derivatives[0][0].real(),0.0,1e-12);
+    EXPECT_NEAR(generator.physical_derivatives[0][0].imag(),-.4,1e-12);
+    EXPECT_LT(generator.compatibility_residuals[0],1e-12);
+    EXPECT_LT(generator.antihermitian_residuals[0],1e-12);
+}
+
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
 {
     auto h = matrix(2.0,1);

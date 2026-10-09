@@ -5,6 +5,7 @@
 #include "time_dependent_folding_jet.h"
 #include "time_dependent_folding_third.h"
 #include "metric_root_jet.h"
+#include "physical_generator_jet.h"
 
 namespace module_rt
 {
@@ -21,6 +22,10 @@ struct AcceptedCurvatureFoldedJets
 MetricRootJet metric_root_from_accepted_curvature(
     const AcceptedCurvatureFoldedJets& folded,
     int basis_size, const MetricRootJetSettings& settings);
+
+PhysicalGeneratorJet physical_generator_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    const MetricRootJet& root, int basis_size, double tolerance);
 
 // Validates one current H/S trial against the accepted history, forms the
 // causal H/S jets, then applies the existing A,E,E-dot,E-double-dot phase
