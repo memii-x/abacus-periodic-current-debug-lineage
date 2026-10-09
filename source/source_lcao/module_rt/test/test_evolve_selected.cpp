@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -240,6 +241,16 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
                      module_rt::OccupiedOrthSettings{}, &invalid_midpoint),
                      std::invalid_argument);
         EXPECT_EQ(c, after);
+        auto midpoint_current = after;
+        auto midpoint_previous = after;
+        auto midpoint_energies = std::vector<double>(energies, energies + bands);
+        auto valid_midpoint = module_rt::MidpointMatrices{
+            {endpoint_h.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc},
+            {endpoint_s.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc}};
+        module_rt::evolve_psi(bands, basis, &layout, &hamilt, midpoint_current.data(), midpoint_previous.data(),
+                              h.data(), old_s.data(), nullptr, false, midpoint_energies.data(), 3, log, 0, false, {}, nullptr,
+                              module_rt::OccupiedOrthSettings{}, &valid_midpoint);
+        for (const auto& value : midpoint_current) { EXPECT_TRUE(std::isfinite(value.real()) && std::isfinite(value.imag())); }
         if (use_endpoint && size == 1)
         {
             previous = dense_c;
