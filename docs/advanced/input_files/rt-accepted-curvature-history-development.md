@@ -172,6 +172,13 @@ acceptance requirement still excludes unconverged SCF trials. Connecting it
 before `solve_psi` would not resolve the implicit iteration, and setting
 `physical_scf_converged=true` speculatively is explicitly forbidden. A separate
 iteration-local derivative policy and final acceptance gate remain necessary.
+The gate now also exposes `CurvatureTrialEvidence` for an unconverged
+iteration-local predictor. It checks measured closure/error bounds without
+claiming physical SCF convergence; its 23/23 fixture covers both accepted and
+predictor decisions. This only defines the evidence contract: the existing
+midpoint builder still consumes strict `CurvatureAcceptance`, so no predictor
+can enter propagation accidentally until a separate trial-operator overload
+and SCF fixed-point policy are reviewed.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.

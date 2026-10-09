@@ -30,12 +30,10 @@ bool valid_acceptance(const CurvatureAcceptance& acceptance)
         && acceptance.h_error_budget > 0.0
         && acceptance.h_error_bound <= acceptance.h_error_budget;
 }
-}
 
-AcceptedCurvatureGateResult evaluate_accepted_curvature_trial(
+AcceptedCurvatureGateResult check_history_boundary(
     const AcceptedCurvatureHistory& history,
     const CurvatureHistoryStamp& current_stamp,
-    const CurvatureAcceptance& current_acceptance,
     const std::size_t expected_spin_count)
 {
     if (history.size() != 3)
@@ -75,7 +73,50 @@ AcceptedCurvatureGateResult evaluate_accepted_curvature_trial(
     {
         return {false, AcceptedCurvatureGateReason::chronology};
     }
+    return {true, AcceptedCurvatureGateReason::eligible};
+}
+
+bool valid_trial_evidence(const CurvatureTrialEvidence& evidence)
+{
+    return evidence.h_closure_measured
+        && std::isfinite(evidence.h_closure_residual)
+        && evidence.h_closure_residual >= 0.0
+        && std::isfinite(evidence.h_closure_limit)
+        && evidence.h_closure_limit > 0.0
+        && evidence.h_closure_residual <= evidence.h_closure_limit
+        && evidence.h_error_bound_measured
+        && std::isfinite(evidence.h_error_bound)
+        && evidence.h_error_bound >= 0.0
+        && std::isfinite(evidence.h_error_budget)
+        && evidence.h_error_budget > 0.0
+        && evidence.h_error_bound <= evidence.h_error_budget;
+}
+}
+
+AcceptedCurvatureGateResult evaluate_accepted_curvature_trial(
+    const AcceptedCurvatureHistory& history,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    const std::size_t expected_spin_count)
+{
+    const auto boundary = check_history_boundary(history, current_stamp, expected_spin_count);
+    if (!boundary.eligible) { return boundary; }
     if (!valid_acceptance(current_acceptance))
+    {
+        return {false, AcceptedCurvatureGateReason::acceptance_evidence};
+    }
+    return {true, AcceptedCurvatureGateReason::eligible};
+}
+
+AcceptedCurvatureGateResult evaluate_accepted_curvature_predictor(
+    const AcceptedCurvatureHistory& history,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureTrialEvidence& trial_evidence,
+    const std::size_t expected_spin_count)
+{
+    const auto boundary = check_history_boundary(history, current_stamp, expected_spin_count);
+    if (!boundary.eligible) { return boundary; }
+    if (!valid_trial_evidence(trial_evidence))
     {
         return {false, AcceptedCurvatureGateReason::acceptance_evidence};
     }
