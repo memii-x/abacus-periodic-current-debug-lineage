@@ -84,5 +84,50 @@ MidpointMatrices attach_accepted_curvature_midpoint(
             {midpoint.overlap.data(), static_cast<std::size_t>(layout.nrow),
              static_cast<std::size_t>(layout.ncol), layout.desc}};
 }
+
+void AcceptedCurvatureMidpointBatch::append(std::unique_ptr<AcceptedCurvatureMidpoint> midpoint)
+{
+    if (finalized_)
+    {
+        throw std::logic_error("Cannot append to a finalized accepted-curvature midpoint batch");
+    }
+    if (!midpoint)
+    {
+        throw std::invalid_argument("Accepted-curvature midpoint batch cannot own a null entry");
+    }
+    if (owners_.size() >= expected_count_)
+    {
+        throw std::invalid_argument("Accepted-curvature midpoint batch exceeds expected k-point count");
+    }
+    owners_.push_back(std::move(midpoint));
+}
+
+void AcceptedCurvatureMidpointBatch::finalize(const Parallel_Orbitals& layout)
+{
+    if (finalized_)
+    {
+        throw std::logic_error("Accepted-curvature midpoint batch is already finalized");
+    }
+    if (owners_.size() != expected_count_)
+    {
+        throw std::invalid_argument("Accepted-curvature midpoint batch has incomplete k-point coverage");
+    }
+    views_.clear();
+    views_.reserve(owners_.size());
+    for (auto& owner : owners_)
+    {
+        views_.push_back(attach_accepted_curvature_midpoint(*owner, layout));
+    }
+    finalized_ = true;
+}
+
+const std::vector<MidpointMatrices>& AcceptedCurvatureMidpointBatch::views() const
+{
+    if (!finalized_)
+    {
+        throw std::logic_error("Accepted-curvature midpoint batch must be finalized before views are read");
+    }
+    return views_;
+}
 #endif
 }

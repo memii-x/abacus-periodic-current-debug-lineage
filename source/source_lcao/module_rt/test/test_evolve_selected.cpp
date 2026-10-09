@@ -247,6 +247,9 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
         auto valid_midpoint = module_rt::MidpointMatrices{
             {endpoint_h.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc},
             {endpoint_s.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc}};
+        EXPECT_THROW(module_rt::evolve_psi(bands, basis, &layout, &hamilt, midpoint_current.data(), midpoint_previous.data(),
+                     h.data(), old_s.data(), nullptr, false, midpoint_energies.data(), 3, log, 0, true, selected, nullptr,
+                     module_rt::OccupiedOrthSettings{}, &valid_midpoint), std::invalid_argument);
         module_rt::evolve_psi(bands, basis, &layout, &hamilt, midpoint_current.data(), midpoint_previous.data(),
                               h.data(), old_s.data(), nullptr, false, midpoint_energies.data(), 3, log, 0, false, {}, nullptr,
                               module_rt::OccupiedOrthSettings{}, &valid_midpoint);

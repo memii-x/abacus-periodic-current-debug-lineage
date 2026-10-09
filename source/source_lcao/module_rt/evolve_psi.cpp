@@ -255,6 +255,11 @@ void evolve_psi(const int nband,
         const int count = static_cast<int>(occupied_bands.size());
         if (count != nband)
         {
+            if (midpoint != nullptr)
+            {
+                throw std::invalid_argument(
+                    "Corrected midpoint propagation does not support CPU packed occupied RHS yet");
+            }
             ofs_running << "RT_OCCUPIED_PROPAGATION rhs=" << count << " total=" << nband
                         << " backend=CPU" << std::endl;
             if (count == 0)

@@ -5,6 +5,8 @@
 
 #include <complex>
 #include <cstddef>
+#include <memory>
+#include <stdexcept>
 #include <vector>
 
 #ifdef __MPI
@@ -55,6 +57,32 @@ AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
 // copies or reallocates the dense blocks.
 MidpointMatrices attach_accepted_curvature_midpoint(
     AcceptedCurvatureMidpoint& midpoint, const Parallel_Orbitals& layout);
+
+// Own a stable per-k sequence of midpoint buffers and expose borrowed views
+// only after all owners have been attached to one BLACS layout.  The batch does
+// not infer k/spin mapping and does not update H(k); the caller remains
+// responsible for building each owner with the matching history and spin.
+class AcceptedCurvatureMidpointBatch
+{
+  public:
+    explicit AcceptedCurvatureMidpointBatch(std::size_t expected_count) : expected_count_(expected_count) {}
+
+    AcceptedCurvatureMidpointBatch(const AcceptedCurvatureMidpointBatch&) = delete;
+    AcceptedCurvatureMidpointBatch& operator=(const AcceptedCurvatureMidpointBatch&) = delete;
+
+    void append(std::unique_ptr<AcceptedCurvatureMidpoint> midpoint);
+    void finalize(const Parallel_Orbitals& layout);
+
+    bool finalized() const { return finalized_; }
+    std::size_t size() const { return owners_.size(); }
+    const std::vector<MidpointMatrices>& views() const;
+
+  private:
+    std::size_t expected_count_ = 0;
+    bool finalized_ = false;
+    std::vector<std::unique_ptr<AcceptedCurvatureMidpoint>> owners_;
+    std::vector<MidpointMatrices> views_;
+};
 #endif
 }
 

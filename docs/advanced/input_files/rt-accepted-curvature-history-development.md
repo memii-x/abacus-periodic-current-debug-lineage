@@ -130,6 +130,25 @@ local rows/columns, local storage length, and a non-null descriptor before
 returning borrowed `MidpointMatrices`; a two-rank fixture passes 19/19,
 including a mismatched-layout rejection. The owner lifetime remains an
 explicit caller obligation.
+
+The next adapter boundary is `AcceptedCurvatureMidpointBatch`. It owns one
+stable midpoint per propagation k-point, finalizes all borrowed views against
+one `Parallel_Orbitals` descriptor, and forbids append/read-before-finalize or
+post-finalize mutation. It deliberately does not infer `k`/spin mapping,
+update `H(k)`, or survive beyond the `solve_psi` call; the caller must supply
+`kv.isk[ik]`, keep all ranks in the same ready state, and retain the batch
+through propagation. A CPU packed occupied-RHS midpoint is now rejected
+explicitly instead of being silently dropped, matching the tensor fail-closed
+behavior. Focused MPI fixtures pass their assertions (20/20 history and 8/8
+evolve assertions per rank); the repository's existing missing-MPI-finalize
+launcher warning remains and is not treated as a clean runtime receipt.
+
+This remains an adapter-only boundary. The current accepted-history builder
+uses complex H/S containers, while ordinary PBE LCAO commonly stores real
+`HContainer<double>` blocks; a real-to-complex history/promotion layer is still
+required before a production PBE caller can be considered. SCF chronology,
+collective readiness, packed/full-RHS policy, LAPACK root placement, and
+midpoint-versus-endpoint overlap semantics remain explicit integration gates.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.

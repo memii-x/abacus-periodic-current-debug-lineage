@@ -17,6 +17,7 @@
 #include <iostream>
 #include <limits>
 #include <cstdlib>
+#include <memory>
 
 namespace
 {
@@ -399,6 +400,43 @@ TEST(AcceptedCurvatureHistory, AttachesMidpointBuffersToMatchingBlacsLayout)
     EXPECT_EQ(view.h.desc, layout.desc);
     midpoint.rows = 2;
     EXPECT_THROW(module_rt::attach_accepted_curvature_midpoint(midpoint, layout), std::invalid_argument);
+    Cblacs_gridexit(context);
+}
+
+TEST(AcceptedCurvatureHistory, KeepsPerKOwnersAliveUntilBatchViewsAreConsumed)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    char order[] = "R";
+    Cblacs_gridinit(&context, order, 1, size);
+    Parallel_Orbitals layout;
+    layout.set(1, 1, 1, context);
+
+    auto make_midpoint = [&layout](double value) {
+        auto midpoint = std::unique_ptr<module_rt::AcceptedCurvatureMidpoint>(
+            new module_rt::AcceptedCurvatureMidpoint);
+        midpoint->rows = layout.nrow;
+        midpoint->columns = layout.ncol;
+        midpoint->hamiltonian.assign(static_cast<std::size_t>(layout.nloc), Complex(value, 0.0));
+        midpoint->overlap.assign(static_cast<std::size_t>(layout.nloc), Complex(value + 1.0, 0.0));
+        return midpoint;
+    };
+
+    module_rt::AcceptedCurvatureMidpointBatch batch(2);
+    batch.append(make_midpoint(1.0));
+    batch.append(make_midpoint(3.0));
+    EXPECT_FALSE(batch.finalized());
+    EXPECT_THROW(batch.views(), std::logic_error);
+    batch.finalize(layout);
+    ASSERT_EQ(batch.size(), 2u);
+    const auto& views = batch.views();
+    ASSERT_EQ(views.size(), 2u);
+    EXPECT_EQ(views[0].h.p[0], Complex(1.0, 0.0));
+    EXPECT_EQ(views[1].h.p[0], Complex(3.0, 0.0));
+    EXPECT_THROW(batch.append(make_midpoint(5.0)), std::logic_error);
     Cblacs_gridexit(context);
 }
 #endif
