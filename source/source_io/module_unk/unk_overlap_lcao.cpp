@@ -19,13 +19,29 @@
 
 namespace
 {
+bool descriptor_is_initialized(const int* descriptor)
+{
+    return descriptor != nullptr && (descriptor[0] == 1 || descriptor[0] == 2) && descriptor[1] >= 0
+           && descriptor[2] > 0 && descriptor[3] > 0 && descriptor[8] > 0;
+}
+
 // A distributed rank with no local coefficients must still enter collectives,
 // but must not form a reference to a nonexistent Psi element.
 const std::complex<double>* berry_wavefunction_data(
     const psi::Psi<std::complex<double>>* states, const int ik,
     const Parallel_Orbitals& pv, const std::complex<double>& empty)
 {
-    if (pv.nloc == 0)
+    // WFC storage follows the band distribution, not the square H/S matrix
+    // distribution. A rank may own AO rows while owning no WFC columns;
+    // dereferencing Psi in that case is invalid even though the matrix nloc
+    // is nonzero. The scalar is still passed to the collectives.
+#ifdef __MPI
+    const bool has_wfc_layout = descriptor_is_initialized(pv.desc_wfc);
+    const bool no_local_wfc = has_wfc_layout ? (pv.nloc_wfc == 0) : (pv.nloc == 0);
+#else
+    const bool no_local_wfc = pv.nloc == 0;
+#endif
+    if (states == nullptr || no_local_wfc)
     {
         return &empty;
     }
@@ -1384,7 +1400,12 @@ void unkOverlap_lcao::compare_determinant_orders(
 {
 #ifdef __MPI
     const std::size_t local_size = para_orb.nloc > 0 ? static_cast<std::size_t>(para_orb.nloc) : 0;
-    const std::size_t allocated_size = std::max(std::size_t(1), local_size);
+    const std::size_t wfc_size = para_orb.nloc_wfc > 0 ? static_cast<std::size_t>(para_orb.nloc_wfc) : local_size;
+    const std::size_t eij_size = para_orb.nloc_Eij > 0 ? static_cast<std::size_t>(para_orb.nloc_Eij) : local_size;
+    const std::size_t allocated_size = std::max(std::size_t(1), std::max(local_size, std::max(wfc_size, eij_size)));
+    const int* wfc_desc = descriptor_is_initialized(para_orb.desc_wfc) ? para_orb.desc_wfc : para_orb.desc;
+    const int* wfc_transposed_desc = descriptor_is_initialized(para_orb.desc_wfc1) ? para_orb.desc_wfc1 : para_orb.desc;
+    const int* eij_desc = descriptor_is_initialized(para_orb.desc_Eij) ? para_orb.desc_Eij : para_orb.desc;
     const std::complex<double> empty(0.0, 0.0);
     const auto* left_wfc = berry_wavefunction_data(psi_in, ik_L, para_orb, empty);
     const auto* right_wfc = berry_wavefunction_data(psi_in, ik_R, para_orb, empty);
@@ -1416,7 +1437,7 @@ void unkOverlap_lcao::compare_determinant_orders(
                              left_wfc,
                              one,
                              one,
-                             para_orb.desc,
+                             wfc_desc,
                              first_order_midmatrix.data(),
                              one,
                              one,
@@ -1425,7 +1446,7 @@ void unkOverlap_lcao::compare_determinant_orders(
                              first_order_c.data(),
                              one,
                              one,
-                             para_orb.desc);
+                             wfc_transposed_desc);
     ScalapackConnector::gemm('N',
                              'N',
                              occBands,
@@ -1435,18 +1456,18 @@ void unkOverlap_lcao::compare_determinant_orders(
                              first_order_c.data(),
                              one,
                              one,
-                             para_orb.desc,
+                             wfc_transposed_desc,
                              right_wfc,
                              one,
                              one,
-                             para_orb.desc,
+                             wfc_desc,
                              beta,
                              first_order_out.data(),
                              one,
                              one,
-                             para_orb.desc);
+                             eij_desc);
     ScalapackConnector::getrf(
-        occBands, occBands, first_order_out.data(), one, one, para_orb.desc, first_order_ipiv.data(), &first_order_info);
+        occBands, occBands, first_order_out.data(), one, one, eij_desc, first_order_ipiv.data(), &first_order_info);
 
     berryphase_lcao::DeterminantPhase first_order_local_phase
         = berryphase_lcao::determinant_phase_from_local_lu(occBands, para_orb, first_order_out.data(), first_order_ipiv.data());
@@ -1644,7 +1665,10 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     }
 #endif
     const std::size_t local_size = para_orb.nloc > 0 ? static_cast<std::size_t>(para_orb.nloc) : 0;
-    workspace_.resize(local_size, para_orb.nrow, para_orb.get_block_size());
+    const std::size_t wfc_size = para_orb.nloc_wfc > 0 ? static_cast<std::size_t>(para_orb.nloc_wfc) : local_size;
+    const std::size_t eij_size = para_orb.nloc_Eij > 0 ? static_cast<std::size_t>(para_orb.nloc_Eij) : local_size;
+    const std::size_t workspace_size = std::max(local_size, std::max(wfc_size, eij_size));
+    workspace_.resize(workspace_size, para_orb.nrow, para_orb.get_block_size());
     std::fill(workspace_.c_matrix.begin(), workspace_.c_matrix.end(), std::complex<double>(0.0, 0.0));
     std::fill(workspace_.out_matrix.begin(), workspace_.out_matrix.end(), std::complex<double>(0.0, 0.0));
     std::fill(workspace_.ipiv.begin(), workspace_.ipiv.end(), 0);
@@ -1672,6 +1696,9 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     std::complex<double> alpha = {1.0, 0.0}, beta = {0.0, 0.0};
     int one = 1;
 #ifdef __MPI
+    const int* wfc_desc = descriptor_is_initialized(para_orb.desc_wfc) ? para_orb.desc_wfc : para_orb.desc;
+    const int* wfc_transposed_desc = descriptor_is_initialized(para_orb.desc_wfc1) ? para_orb.desc_wfc1 : para_orb.desc;
+    const int* eij_desc = descriptor_is_initialized(para_orb.desc_Eij) ? para_orb.desc_Eij : para_orb.desc;
     const std::complex<double> empty(0.0, 0.0);
     const auto* left_wfc = berry_wavefunction_data(psi_in, ik_L, para_orb, empty);
     const auto* right_wfc = berry_wavefunction_data(psi_in, ik_R, para_orb, empty);
@@ -1690,7 +1717,7 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
             left_wfc,
             one,
             one,
-            para_orb.desc,
+                             wfc_desc,
             midmatrix,
             one,
             one,
@@ -1699,7 +1726,7 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
             C_matrix,
             one,
             one,
-            para_orb.desc);
+            wfc_transposed_desc);
 #ifdef ABACUS_BERRY_DIAGNOSTICS
     if (diagnostics_ != nullptr)
     {
@@ -1717,16 +1744,16 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
             C_matrix,
             one,
             one,
-            para_orb.desc,
+            wfc_transposed_desc,
             right_wfc,
             one,
             one,
-            para_orb.desc,
+            wfc_desc,
             beta,
             out_matrix,
             one,
             one,
-            para_orb.desc);
+            eij_desc);
 #ifdef ABACUS_BERRY_DIAGNOSTICS
     if (diagnostics_ != nullptr)
     {
@@ -1741,7 +1768,7 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
         diagnostics_->start_stage(BerryPhaseDiagnostics::Stage::Lu);
     }
 #endif
-    ScalapackConnector::getrf(occBands, occBands, out_matrix, one, one, para_orb.desc, ipiv, &info);
+    ScalapackConnector::getrf(occBands, occBands, out_matrix, one, one, eij_desc, ipiv, &info);
 #ifdef ABACUS_BERRY_DIAGNOSTICS
     if (diagnostics_ != nullptr)
     {

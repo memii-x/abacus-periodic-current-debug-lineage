@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <limits>
 #include <sstream>
 
@@ -209,6 +210,16 @@ TEST_F(UnkOverlapLcaoTest, ChangesInvalidateLayoutGeometryAndMomentGenerations)
 void UnkOverlapLcaoTest::check_determinant()
 {
     check_determinant_layout(pv);
+    // Exercise the production WFC descriptors with nbands != nlocal. The
+    // square test layout above intentionally remains as a compatibility
+    // fallback for lightweight fixtures.
+    Parallel_Orbitals wfc_layout;
+    ASSERT_EQ(wfc_layout.init(n, n, 1, DIAG_WORLD), 0);
+    std::ofstream unused_running;
+    std::ofstream unused_warning;
+    ASSERT_EQ(wfc_layout.set_nloc_wfc_Eij(2, unused_running, unused_warning), 0);
+    wfc_layout.set_desc_wfc_Eij(n, 2, std::max(1, wfc_layout.nrow));
+    check_determinant_layout(wfc_layout);
     Parallel_Orbitals sparse;
     const int sparse_empty=sparse.init(n,n,4,DIAG_WORLD);
     const int expected_sparse_empty=sparse.nrow==0 || sparse.ncol==0;
@@ -226,8 +237,9 @@ void UnkOverlapLcaoTest::check_determinant_layout(const Parallel_Orbitals& layou
     link.set_endpoint_vector_potential(field);
     psi::Psi<C> states;
     const int local_basis=std::max(1,layout.nrow);
-    states.resize(2,layout.ncol,local_basis);
-    for(int k=0;k<2;++k) for(int col=0;col<layout.ncol;++col) for(int row=0;row<layout.nrow;++row)
+    const int local_columns = layout.ncol_bands > 0 ? layout.ncol_bands : layout.ncol;
+    states.resize(2,local_columns,local_basis);
+    for(int k=0;k<2;++k) for(int col=0;col<local_columns;++col) for(int row=0;row<layout.nrow;++row)
     {
         const int band=layout.local2global_col(col);
         const int basis=layout.local2global_row(row);
