@@ -471,6 +471,13 @@ void check_tensor_endpoint(const bool use_endpoint)
                 std::invalid_argument);
             EXPECT_EQ(std::vector<Complex>(current.data<Complex>(), current.data<Complex>() + 12), after);
         }
+        module_rt::MidpointMatrices midpoint = {
+            {local_endpoint_h.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc},
+            {local_endpoint_s.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc}};
+        EXPECT_THROW(module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
+            current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, selected, nullptr,
+            module_rt::OccupiedOrthSettings{}, &midpoint), std::invalid_argument);
+        EXPECT_EQ(std::vector<Complex>(current.data<Complex>(), current.data<Complex>() + 12), after);
         std::copy(initial.begin(), initial.begin() + 4, previous.data<Complex>() + 8);
         EXPECT_THROW(module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
             current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, selected, pair),
