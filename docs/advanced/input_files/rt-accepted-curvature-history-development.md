@@ -64,7 +64,7 @@ The separate `accepted_curvature_stencil` helper now implements the first
 metadata gate without touching H blocks: it requires exactly three accepted
 nodes and one independently supplied current trial, verifies the causal
 midpoint grid and evidence, and returns cubic-interpolation weights for the
-midpoint value, first derivative, and curvature. It also returns conservative
+midpoint value, first derivative, curvature, and third time derivative. It also returns conservative
 weighted bounds from the caller's H-error estimates. The current trial is not
 promoted into history. These weights are an interface contract for a later
 fixed-phase folded-H arithmetic adapter, not yet a production correction.

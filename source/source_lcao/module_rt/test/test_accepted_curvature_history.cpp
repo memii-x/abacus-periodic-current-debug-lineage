@@ -133,6 +133,7 @@ TEST(AcceptedCurvatureHistory, AppliesStencilToCurrentTrialWithoutMutatingInputs
     for (int step = 0; step < 3; ++step)
     {
         h.get_atom_pair(0).get_pointer(0)[0] = step+2.0;
+        s.get_atom_pair(0).get_pointer(0)[0] = step+1.0;
         history.append(spins,s,stamp(step),evidence);
     }
     auto current = matrix(5.0,1);
@@ -142,6 +143,7 @@ TEST(AcceptedCurvatureHistory, AppliesStencilToCurrentTrialWithoutMutatingInputs
     EXPECT_EQ(combination.midpoint->get_atom_pair(0).get_pointer(0)[0],Complex(4.5,0.0));
     EXPECT_NEAR(combination.first_derivative->get_atom_pair(0).get_pointer(0)[0].real(),50.0,1e-12);
     EXPECT_NEAR(combination.second_derivative->get_atom_pair(0).get_pointer(0)[0].real(),0.0,1e-12);
+    EXPECT_NEAR(combination.third_derivative->get_atom_pair(0).get_pointer(0)[0].real(),0.0,1e-9);
     EXPECT_EQ(current.get_atom_pair(0).get_pointer(0)[0],Complex(5.0,0.0));
     EXPECT_EQ(history.copy_hamiltonian(0,0)->get_atom_pair(0).get_pointer(0)[0],Complex(4.0,0.0));
     auto incompatible = matrix(5.0,2);
@@ -151,11 +153,16 @@ TEST(AcceptedCurvatureHistory, AppliesStencilToCurrentTrialWithoutMutatingInputs
     nonfinite.get_atom_pair(0).get_pointer(0)[0] = Complex(std::numeric_limits<double>::quiet_NaN(),0.0);
     EXPECT_THROW(module_rt::combine_accepted_curvature_hamiltonian(
         history,nonfinite,stamp(3),evidence),std::invalid_argument);
-    auto current_overlap = matrix(2.0,0);
+    auto current_overlap = matrix(4.0,0);
     auto midpoint_overlap = module_rt::combine_accepted_curvature_overlap(
         history,current_overlap,stamp(3),evidence);
-    EXPECT_EQ(midpoint_overlap->get_atom_pair(0).get_pointer(0)[0],Complex(1.3125,0.0));
-    EXPECT_EQ(current_overlap.get_atom_pair(0).get_pointer(0)[0],Complex(2.0,0.0));
+    EXPECT_EQ(midpoint_overlap->get_atom_pair(0).get_pointer(0)[0],Complex(3.5,0.0));
+    auto overlap_jets = module_rt::combine_accepted_curvature_overlap_jets(
+        history,current_overlap,stamp(3),evidence);
+    EXPECT_NEAR(overlap_jets.first_derivative->get_atom_pair(0).get_pointer(0)[0].real(),50.0,1e-12);
+    EXPECT_NEAR(overlap_jets.second_derivative->get_atom_pair(0).get_pointer(0)[0].real(),0.0,1e-12);
+    EXPECT_NEAR(overlap_jets.third_derivative->get_atom_pair(0).get_pointer(0)[0].real(),0.0,1e-9);
+    EXPECT_EQ(current_overlap.get_atom_pair(0).get_pointer(0)[0],Complex(4.0,0.0));
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)

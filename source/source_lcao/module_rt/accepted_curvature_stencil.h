@@ -17,10 +17,12 @@ struct AcceptedCurvatureStencil
     std::array<double, 4> midpoint_weights;
     std::array<double, 4> first_derivative_weights;
     std::array<double, 4> second_derivative_weights;
+    std::array<double, 4> third_derivative_weights;
     double timestep = 0.0;
     double midpoint_error_bound = 0.0;
     double first_derivative_error_bound = 0.0;
     double second_derivative_error_bound = 0.0;
+    double third_derivative_error_bound = 0.0;
 };
 
 struct AcceptedCurvatureHamiltonianCombination
@@ -34,6 +36,7 @@ struct AcceptedCurvatureHamiltonianCombination
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> midpoint;
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> first_derivative;
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> second_derivative;
+    std::unique_ptr<hamilt::HContainer<std::complex<double>>> third_derivative;
 };
 
 // Build a fixed-phase causal stencil from three accepted snapshots and one
@@ -59,6 +62,12 @@ AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
 // clock/evidence gate and is kept separate so callers cannot accidentally use
 // an H spin as the metric.
 std::unique_ptr<hamilt::HContainer<std::complex<double>>> combine_accepted_curvature_overlap(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance);
+
+AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_overlap_jets(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<std::complex<double>>& current_overlap,
     const CurvatureHistoryStamp& current_stamp,
