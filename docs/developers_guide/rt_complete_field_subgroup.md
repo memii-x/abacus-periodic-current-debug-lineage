@@ -593,3 +593,21 @@ workspace query). A singular physical endpoint S previously continued through
 the failed inverse and wrote a plausible nonzero force; the explicit rank-safe
 regression now requires a runtime error and untouched output. This is failure
 handling, not an eigenvalue cutoff or conditioning/physical acceptance rule.
+
+### Restored WFC into native weighted-current contraction
+
+The finite-A glide fixture now feeds `make_unitary_psi` output directly into
+the native distributed `cal_velocity_matrix` and `contract_current_comm_weights`
+functions. The oracle uses explicit analytic full coefficients and complex
+noncommuting velocity probes, including three A endpoints, all Cartesian
+components and one/two spin channels. It verifies the star-divided occupation
+is consumed exactly once. A static-center wrong-frame counterexample must differ
+by more than 1e-3, so this test cannot pass because the response vanishes.
+
+The focused DMR target links the actual current implementation with function
+sections/garbage collection as the existing native-current target does, avoiding
+unrelated orbital integral and writer dependencies. The production source is
+not replaced by a mock. This verifies restored-WFC consumption, not construction
+of a physical velocity from real orbital integrals. Existing separate native
+current tests exercise phase-dependent H/S/position folding and weighted output;
+neither test alone proves the combined SCF/material current trajectory.

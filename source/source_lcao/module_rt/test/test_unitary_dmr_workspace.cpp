@@ -12,6 +12,7 @@
 #include "source_lcao/module_rt/occupied_lowdin_parallel.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_base/parallel_reduce.h"
+#include "source_io/module_current/td_current_io.h"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <stdexcept>
@@ -748,6 +749,67 @@ void check_finite_a_glide_dmr(const int channels)
             input_c,input_q,identity,layout,coefficients,snapshot);
         verify_finite_a_native_hs(cell,layout,state,snapshot,channels);
         const auto full_psi = ModuleRT::make_unitary_psi(state,layout,coefficients);
+        // Actual distributed WFC -> band velocity -> weighted current with
+        // independent finite-A full coefficients (no sewing in the oracle).
+        K_Vectors current_points;
+        const int current_count = 2*channels;
+        current_points.set_nks(current_count);
+        std::vector<std::array<std::vector<Complex>,3>> velocity_storage(current_count);
+        std::vector<ModuleBase::Vector3<Complex*>> velocity_pointers(current_count);
+        std::vector<std::array<ModuleBase::ComplexMatrix,3>> band_velocity(current_count);
+        std::vector<ModuleBase::Vector3<double>> current(current_count);
+        for (int point = 0; point < current_count; ++point)
+        {
+            for (int direction = 0; direction < 3; ++direction)
+            {
+                // Noncommuting complex velocity probe, including A dependence.
+                const double scale = (direction+1)*(1.0+0.2*point);
+                const std::vector<Complex> velocity = {0.4*scale,
+                    Complex(0.13,0.27+0.1*a_y)*scale,
+                    Complex(0.13,-0.27-0.1*a_y)*scale,-0.2*scale};
+                auto local_velocity = local_matrix(velocity,layout);
+                local_velocity.resize(std::max<std::size_t>(1,local_velocity.size()),0.0);
+                velocity_storage[point][direction] = local_velocity;
+                velocity_pointers[point][direction] = velocity_storage[point][direction].data();
+                band_velocity[point][direction].create(1,1);
+            }
+        }
+        ModuleIO::cal_velocity_matrix(full_psi.get(),&layout,current_points,velocity_pointers,band_velocity);
+        ModuleIO::contract_current_comm_weights(state.weights(),band_velocity,current);
+        double current_error = 0.0;
+        double missing_current_dressing = 0.0;
+        for (int point = 0; point < current_count; ++point)
+        {
+            const int spin = point/2;
+            const int member = point%2;
+            const double occupation = 0.8*(spin+1); // original weight/star_size
+            for (int direction = 0; direction < 3; ++direction)
+            {
+                const double scale = (direction+1)*(1.0+0.2*point);
+                const Complex probe[4] = {0.4*scale,Complex(0.13,0.27+0.1*a_y)*scale,
+                    Complex(0.13,-0.27-0.1*a_y)*scale,-0.2*scale};
+                Complex expected = 0;
+                for (int col = 0; col < 2; ++col)
+                { for (int row = 0; row < 2; ++row)
+                { expected += std::conj(full_c[member][row])*probe[row+2*col]*full_c[member][col]; } }
+                EXPECT_NEAR(current[point][direction],-occupation*expected.real()/2.0,2e-13);
+                current_error = std::max(current_error,
+                    std::abs(current[point][direction]+occupation*expected.real()/2.0));
+                if (member == 0)
+                {
+                    const Complex static_c[2] = {c[1],std::polar(1.0,2.0*ModuleBase::PI*0.34)*c[0]};
+                    Complex wrong = 0;
+                    for (int col = 0; col < 2; ++col)
+                    { for (int row = 0; row < 2; ++row)
+                    { wrong += std::conj(static_c[row])*probe[row+2*col]*static_c[col]; } }
+                    missing_current_dressing = std::max(missing_current_dressing,
+                        std::abs(occupation*(wrong-expected).real()/2.0));
+                }
+            }
+        }
+        EXPECT_GT(missing_current_dressing,1e-3);
+        std::cout << "FiniteARestoredCurrent error=" << current_error
+                  << " missing_center_dressing=" << missing_current_dressing << std::endl;
         module_dm::DensityMatrix<Complex,TR> from_psi(&layout,channels,mapping.full_points,2,channels);
         module_dm::dm_from_psi(&layout,state.weights(),*full_psi,from_psi);
         for (std::size_t point = 0; point < state.dmk().size(); ++point)

@@ -41,6 +41,7 @@ AddTest(
   test_edm.cpp ${ABACUS_SOURCE_DIR}/source_lcao/edm.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/test/test_force_rt_overlap_kernel.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/force_rt_overlap_kernel.cpp
+  ${ABACUS_SOURCE_DIR}/source_io/module_current/td_current_io_comm.cpp
   test_unitary_endpoint_hamilt.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/td_folding.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/middle_hamilt.cpp
@@ -60,6 +61,13 @@ AddTest(
   ${ABACUS_SOURCE_DIR}/source_cell/parallel_kpoints.cpp
   ${ABACUS_SOURCE_DIR}/source_cell/reciprocal_grid.cpp
 )
+
+# Keep actual current contractions; discard unrelated orbital setup/writers,
+# matching the existing focused current test target's native-kernel linkage.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND UNIX AND NOT APPLE)
+  target_compile_options(MODULE_ESTATE_dm_cal_DMR_test PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(MODULE_ESTATE_dm_cal_DMR_test PRIVATE -Wl,--gc-sections)
+endif()
 
 AddTest(
   TARGET MODULE_ESTATE_dm_soc_magnetization_roundtrip_test
