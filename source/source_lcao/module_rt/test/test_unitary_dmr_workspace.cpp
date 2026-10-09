@@ -460,6 +460,103 @@ void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
         { for (int mid = 0; mid < 2; ++mid) { result[row+2*col] += left[row+2*mid]*right[mid+2*col]; } } }
         return result;
     };
+    // Native phase-dependent velocity builder and restored WFC in one chain.
+    // Zero position probes isolate dH-H S^-1 dS; the independent oracle
+    // explicitly sums geometric H(R)/S(R) and signed Cartesian R derivatives.
+    hamilt::HContainer<double> rx(&layout);
+    hamilt::HContainer<double> ry(&layout);
+    hamilt::HContainer<double> rz(&layout);
+    const ModuleBase::Vector3<hamilt::HContainer<double>*> position_probes(&rx,&ry,&rz);
+    std::vector<const hamilt::HContainer<Complex>*> current_hr(channels,&hr);
+    const auto current_phase = history.phase_map({0,2.1*a_y,0});
+    const int current_count = 2*channels;
+    std::vector<std::array<std::vector<Complex>,3>> velocity_storage(current_count);
+    std::vector<ModuleBase::Vector3<Complex*>> velocity_pointers(current_count);
+    std::vector<std::array<ModuleBase::ComplexMatrix,3>> band_velocity(current_count);
+    for (int point = 0; point < current_count; ++point)
+    {
+        for (int direction = 0; direction < 3; ++direction)
+        {
+            velocity_storage[point][direction].resize(std::max<std::size_t>(1,layout.get_local_size()),0.0);
+            velocity_pointers[point][direction] = velocity_storage[point][direction].data();
+            band_velocity[point][direction].create(1,1);
+        }
+    }
+    const bool hybrid_current = true;
+    ModuleIO::cal_velocity_basis_k_with_phase(cell,&layout,full_grid,position_probes,sr,
+        current_hr,hybrid_current,identity.a_ha,current_phase,velocity_pointers);
+    Parallel_2D coefficient_layout;
+    coefficient_layout.set(2,1,1,layout.blacs_ctxt);
+    const auto physical_states = ModuleRT::make_unitary_psi(state,layout,coefficient_layout);
+    ModuleIO::cal_velocity_matrix(physical_states.get(),&layout,full_grid,velocity_pointers,band_velocity);
+    std::vector<ModuleBase::Vector3<double>> current(current_count);
+    ModuleIO::contract_current_comm_weights(state.weights(),band_velocity,current);
+    double current_error = 0.0;
+    double basis_error = 0.0;
+    double current_signal = 0.0;
+    for (int point = 0; point < current_count; ++point)
+    {
+        const int member = point%2;
+        const int spin = point/2;
+        const auto& k = state.full_points()[member];
+        const auto& metric = s[member];
+        const Complex determinant = metric[0]*metric[3]-metric[1]*metric[2];
+        const std::vector<Complex> inverse = {metric[3]/determinant,-metric[1]/determinant,
+            -metric[2]/determinant,metric[0]/determinant};
+        const auto h_inverse = product(h[member],inverse);
+        const Complex rep_c[2] = {Complex(0.7,0.1),Complex(0.2,-0.3)};
+        const Complex full_c[2] = {std::polar(1.0,-1.05*a_y)*rep_c[1],
+            std::polar(1.0,2.0*ModuleBase::PI*0.34+1.05*a_y)*rep_c[0]};
+        const Complex* c = member == 0 ? full_c : rep_c;
+        for (int direction = 0; direction < 3; ++direction)
+        {
+            std::vector<Complex> dh(4,0.0);
+            std::vector<Complex> ds(4,0.0);
+            for (int row = 0; row < 2; ++row)
+            { for (int col = 0; col < 2; ++col)
+            { for (int x = -3; x <= 3; ++x)
+            { for (int y = -3; y <= 3; ++y)
+            { for (int z = -3; z <= 3; ++z)
+            {
+                const ModuleBase::Vector3<double> r(x,y,z);
+                const auto left = cell.atoms[0].taud[row];
+                const auto right = cell.atoms[0].taud[col]+r;
+                const auto displacement = (right-left)*cell.latvec;
+                if (displacement.norm2() > 9.0+1e-12) { continue; }
+                const bool onsite = row == col && x == 0 && y == 0 && z == 0;
+                const double sv = onsite ? 1.0 : 0.04*std::exp(-displacement.norm2());
+                const double hv = onsite ? 0.7 : -0.12*std::exp(-displacement.norm2());
+                const auto center = (left+cell.atoms[0].taud[col]-r)*cell.latvec*0.5;
+                const auto cart_r = r*cell.latvec;
+                const double phase_angle = ModuleBase::TWO_PI*(k*r)+2.1*a_y*y;
+                const Complex derivative = std::polar(1.0,phase_angle)*Complex(0,cart_r[direction]);
+                ds[row+2*col] += derivative*sv;
+                dh[row+2*col] += derivative*(hv+e_ry*center.y*sv);
+            } } } } }
+            const auto correction = product(h_inverse,ds);
+            Complex expected = 0.0;
+            for (int col = 0; col < 2; ++col)
+            { for (int row = 0; row < 2; ++row)
+            {
+                const Complex velocity = dh[row+2*col]-correction[row+2*col];
+                expected += std::conj(c[row])*velocity*c[col];
+                if (layout.in_this_processor(row,col))
+                {
+                    const int local = layout.global2local_row(row)+layout.global2local_col(col)*layout.get_row_size();
+                    basis_error = std::max(basis_error,std::abs(velocity_storage[point][direction][local]-velocity));
+                }
+            } }
+            const double occupation = 0.8*(spin+1);
+            current_error = std::max(current_error,std::abs(current[point][direction]+occupation*expected.real()/2.0));
+            current_signal = std::max(current_signal,std::abs(occupation*expected.real()/2.0));
+        }
+    }
+    Parallel_Reduce::reduce_max(basis_error);
+    EXPECT_LT(basis_error,2e-13);
+    EXPECT_LT(current_error,2e-13);
+    EXPECT_GT(current_signal,1e-6);
+    std::cout << "FiniteANativeVelocity basis=" << basis_error << " current=" << current_error
+              << " signal=" << current_signal << std::endl;
     const auto energy = [&product](const std::vector<Complex>& h, const std::vector<Complex>& s,
                                   const std::vector<Complex>& q) {
         const Complex determinant = s[0]*s[3]-s[1]*s[2];

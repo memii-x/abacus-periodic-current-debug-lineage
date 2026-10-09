@@ -611,3 +611,20 @@ not replaced by a mock. This verifies restored-WFC consumption, not construction
 of a physical velocity from real orbital integrals. Existing separate native
 current tests exercise phase-dependent H/S/position folding and weighted output;
 neither test alone proves the combined SCF/material current trajectory.
+
+The native geometric glide now also invokes the actual phase-dependent
+velocity builder and feeds it the restored physical WFC. Independent signed-R
+geometric sums compute dH and dS, then the dense oracle forms
+`V=dH-H*inverse(S)*dS` and its weighted expectation. Zero position probes isolate
+this derivative term; actual position-integral covariance is still separate.
+The hybrid model's position law uses `(tau_i+tau_j-R)/2`, not a right atom
+already displaced by R. An initial mistaken oracle canceled this R and failed
+the complex velocity test by .00415 even while real current nearly matched;
+the corrected explicit geometric sum is required for matrix-level verification.
+
+Current-basis LU shared the same local-area pivot defect as earlier consumers.
+It now uses local rows plus descriptor MB, owning vector scratch, nonempty
+empty-tile buffers and collective failure checks after LU/inverse query/inverse.
+The native singular-S test failed with no exception before the checks. Band
+velocity scratch is also padded for empty occupied blocks. These are correctness
+changes, not current caching or performance claims.

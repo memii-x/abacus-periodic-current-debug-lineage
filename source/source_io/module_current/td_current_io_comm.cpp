@@ -16,12 +16,26 @@
 #include <stdexcept>
 #include <cmath>
 #include <memory>
+#include <algorithm>
 #ifdef __EXX
 #include "source_lcao/module_operator_lcao/op_exx_lcao.h"
 #include "source_lcao/module_ri/exx_lri.h"
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #endif
 #ifdef __LCAO
+namespace
+{
+void require_current_overlap_inverse(const int info, const Parallel_Orbitals& layout)
+{
+    const int invalid = info != 0;
+    int rejected = invalid;
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm(&invalid,&rejected,1,MPI_MAX,layout.comm());
+#endif
+    if (rejected) { throw std::runtime_error("Current velocity requires an invertible endpoint overlap"); }
+}
+}
+
 template <typename TR, typename TA>
 void ModuleIO::init_from_hR(const hamilt::HContainer<TR>* hR, hamilt::HContainer<TA>* aimR)
 {
@@ -310,6 +324,8 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
         ModuleBase::timer::end("ModuleIO", "cal_velocity_basis_k_with_phase");
         throw std::invalid_argument("Velocity basis requires matching spin Hamiltonians and grid");
     }
+    try
+    {
 #ifdef __MPI
     const int nlocal = pv->get_global_row_size();
     const char N_char = 'N';
@@ -319,16 +335,27 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
     const std::complex<double> neg_one_real = ModuleBase::NEG_ONE;
     const std::complex<double> zero_complex = ModuleBase::ZERO;
 
-    std::complex<double>* hk = new std::complex<double>[pv->nloc];
-    std::complex<double>* sk = new std::complex<double>[pv->nloc];
-    std::complex<double>* partial_hk = new std::complex<double>[pv->nloc];
-    std::complex<double>* partial_sk = new std::complex<double>[pv->nloc];
-    std::complex<double>* rk = new std::complex<double>[pv->nloc];
-    std::complex<double>* h_is = new std::complex<double>[pv->nloc];
-    std::complex<double>* h_is_r = new std::complex<double>[pv->nloc];
-    std::complex<double>* r_is = new std::complex<double>[pv->nloc];
-    std::complex<double>* r_is_h = new std::complex<double>[pv->nloc];
-    std::complex<double>* h_is_ps = new std::complex<double>[pv->nloc];
+    const std::size_t local_buffer_size = std::max<std::size_t>(1,pv->nloc);
+    std::vector<std::complex<double>> hk_storage(local_buffer_size);
+    auto* hk = hk_storage.data();
+    std::vector<std::complex<double>> sk_storage(local_buffer_size);
+    auto* sk = sk_storage.data();
+    std::vector<std::complex<double>> partial_hk_storage(local_buffer_size);
+    auto* partial_hk = partial_hk_storage.data();
+    std::vector<std::complex<double>> partial_sk_storage(local_buffer_size);
+    auto* partial_sk = partial_sk_storage.data();
+    std::vector<std::complex<double>> rk_storage(local_buffer_size);
+    auto* rk = rk_storage.data();
+    std::vector<std::complex<double>> h_is_storage(local_buffer_size);
+    auto* h_is = h_is_storage.data();
+    std::vector<std::complex<double>> h_is_r_storage(local_buffer_size);
+    auto* h_is_r = h_is_r_storage.data();
+    std::vector<std::complex<double>> r_is_storage(local_buffer_size);
+    auto* r_is = r_is_storage.data();
+    std::vector<std::complex<double>> r_is_h_storage(local_buffer_size);
+    auto* r_is_h = r_is_h_storage.data();
+    std::vector<std::complex<double>> h_is_ps_storage(local_buffer_size);
+    auto* h_is_ps = h_is_ps_storage.data();
 
     for (size_t ik = 0; ik != kv.get_nks(); ++ik)
     {
@@ -337,7 +364,7 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
         // set H(k), S(k)
         // 1.1 set H(k)
         ModuleBase::GlobalFunc::ZEROS(hk, pv->nloc);
-        const int nrow = pv->get_row_size();
+        const int nrow = std::max(1,pv->get_row_size());
         if (hybrid)
         {
             module_rt::folding_HR_td(hR, hk, kv.kvec_d[ik], a_ha, phase, nrow, 1);
@@ -357,34 +384,36 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
             hamilt::folding_HR(sR, sk, kv.kvec_d[ik], nrow, 1);
         }
         // 2. set inverse S(k) -> sk will be changed to sk_inv
-        int* ipiv = new int[pv->nloc];
+        const std::size_t pivot_count = static_cast<std::size_t>(pv->get_row_size())+pv->desc[4];
+        std::vector<int> ipiv(pivot_count,0);
         int info = 0;
         // 2.1 compute ipiv
-        ScalapackConnector::getrf(nlocal, nlocal, sk, 1, 1, pv->desc, ipiv, &info);
+        ScalapackConnector::getrf(nlocal, nlocal, sk, 1, 1, pv->desc, ipiv.data(), &info);
+        require_current_overlap_inverse(info,*pv);
         int lwork = -1;
         int liwotk = -1;
         std::vector<std::complex<double>> work(1, 0);
         std::vector<int> iwork(1, 0);
         // 2.2 compute work
-        ScalapackConnector::getri(nlocal, sk, 1, 1, pv->desc, ipiv, work.data(), &lwork, iwork.data(), &liwotk, &info);
+        ScalapackConnector::getri(nlocal, sk, 1, 1, pv->desc, ipiv.data(), work.data(), &lwork, iwork.data(), &liwotk, &info);
+        require_current_overlap_inverse(info,*pv);
         lwork = work[0].real();
-        work.resize(lwork, 0);
+        work.resize(std::max(lwork,1), 0);
         liwotk = iwork[0];
-        iwork.resize(liwotk, 0);
+        iwork.resize(std::max(liwotk,1), 0);
         // 2.3 compute inverse matrix of Sk
         ScalapackConnector::getri(nlocal,
                                   sk, // return sk^-1
                                   1,
                                   1,
                                   pv->desc,
-                                  ipiv,
+                                  ipiv.data(),
                                   work.data(),
                                   &lwork,
                                   iwork.data(),
                                   &liwotk,
                                   &info);
-        delete[] ipiv;
-        assert(0 == info);
+        require_current_overlap_inverse(info,*pv);
         for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
         {
             // 3. set partial_H(k), partial_S(k) and r(k)
@@ -553,17 +582,13 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
         }
     }
 
-    delete[] hk;
-    delete[] sk;
-    delete[] partial_hk;
-    delete[] partial_sk;
-    delete[] rk;
-    delete[] h_is;
-    delete[] h_is_r;
-    delete[] r_is;
-    delete[] r_is_h;
-    delete[] h_is_ps;
 #endif //__MPI
+    }
+    catch (...)
+    {
+        ModuleBase::timer::end("ModuleIO", "cal_velocity_basis_k_with_phase");
+        throw;
+    }
     ModuleBase::timer::end("ModuleIO", "cal_velocity_basis_k_with_phase");
 }
 
@@ -582,8 +607,8 @@ void ModuleIO::cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
     const std::complex<double> zero_complex = ModuleBase::ZERO;
     const int nlocal = pv->get_wfc_global_nbasis();
     const int nbands = pv->get_wfc_global_nbands();
-    std::complex<double>* vk_c = new std::complex<double>[pv->ncol_bands * pv->nrow_bands]; // local one
-    std::complex<double>* v_c = new std::complex<double>[pv->nloc_wfc];
+    std::complex<double>* vk_c = new std::complex<double>[std::max(1,pv->ncol_bands * pv->nrow_bands)]; // local one
+    std::complex<double>* v_c = new std::complex<double>[std::max<long>(1,pv->nloc_wfc)];
 
     for (int ik = 0; ik < kv.get_nks(); ik++)
     {

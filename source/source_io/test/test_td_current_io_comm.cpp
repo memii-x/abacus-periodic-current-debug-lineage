@@ -106,6 +106,10 @@ TEST(CurrentCommutator, AcceptedPhaseAndDistinctSpinHamiltonians)
     if (pv.get_coord_row() == 0 && pv.get_coord_col() == 0) { kv.isk[3] = 2; }
     EXPECT_THROW(ModuleIO::cal_velocity_basis_k_with_phase(cell, &pv, kv, positions,
         overlap, spins, hybrid, a, phase, velocity), std::invalid_argument);
+    kv.isk[3] = 1;
+    overlap.set_zero();
+    EXPECT_THROW(ModuleIO::cal_velocity_basis_k_with_phase(cell,&pv,kv,positions,
+        overlap,spins,hybrid,a,phase,velocity),std::runtime_error);
 }
 
 TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
