@@ -5,6 +5,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <gtest/gtest.h>
+#include <cmath>
 #include <limits>
 #include <cstdlib>
 
@@ -257,6 +258,33 @@ TEST(AcceptedCurvatureHistory, SendsFoldedHamiltonianJetsToPhysicalGenerator)
     EXPECT_LT(defect.zeroth_residual,1e-12);
     EXPECT_LT(defect.first_residual,1e-12);
     EXPECT_LT(defect.second_residual,1e-12);
+}
+
+TEST(AcceptedCurvatureHistory, ExplicitCommonPhaseL2FeedsCorrectedEndpoint)
+{
+    module_rt::AcceptedCurvatureFoldedJets folded;
+    folded.overlap.total_derivatives[0] = {Complex(1.0,0.0)};
+    folded.overlap.total_derivatives[1] = {Complex(0.0,0.0)};
+    folded.overlap.total_derivatives[2] = {Complex(0.0,0.0)};
+    folded.hamiltonian.total_derivatives[0] = {Complex(.4,0.0)};
+    folded.hamiltonian.total_derivatives[1] = {Complex(0.0,0.0)};
+    folded.hamiltonian.total_derivatives[2] = {Complex(0.0,0.0)};
+    module_rt::MetricRootJet root;
+    root.derivatives[0] = {Complex(1.0,0.0)};
+    root.derivatives[1] = {Complex(0.0,0.0)};
+    root.derivatives[2] = {Complex(0.0,0.0)};
+    root.derivatives[3] = {Complex(0.0,0.0)};
+    root.inverse_root = {Complex(1.0,0.0)};
+    const auto stage = module_rt::common_phase_stage_from_accepted_curvature(
+        folded,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
+        {Complex(.8,0.0)},1,1e-12);
+    EXPECT_NEAR(stage.stage_quadratic_coefficient[0].real(),0.0,1e-12);
+    EXPECT_NEAR(stage.stage_quadratic_coefficient[0].imag(),-.1,1e-12);
+    const auto defect = module_rt::corrected_endpoint_from_accepted_curvature(
+        folded,root,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
+        {Complex(.8,0.0)},1,1e-12);
+    EXPECT_TRUE(std::isfinite(defect.zeroth_residual));
+    EXPECT_TRUE(std::isfinite(defect.second_residual));
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)

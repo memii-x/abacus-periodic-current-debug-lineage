@@ -85,6 +85,40 @@ ActualMapJetDefect actual_map_defect_from_accepted_curvature(
     return actual_map_defect_jet(basis_size,jet,tolerance);
 }
 
+CommonPhaseStageJet common_phase_stage_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    const std::vector<std::complex<double>>& inverse_overlap,
+    const std::vector<std::complex<double>>& overlap_phase_shift,
+    const std::vector<std::complex<double>>& hamiltonian_phase_shift,
+    const std::vector<std::complex<double>>& fixed_phase_hamiltonian_second_derivative,
+    int basis_size, double tolerance)
+{
+    CommonPhaseStageInput input;
+    input.overlap = folded.overlap.total_derivatives[0];
+    input.inverse_overlap = inverse_overlap;
+    input.hamiltonian_ha = folded.hamiltonian.total_derivatives[0];
+    input.overlap_phase_shift = overlap_phase_shift;
+    input.hamiltonian_phase_shift = hamiltonian_phase_shift;
+    input.fixed_phase_hamiltonian_second_derivative = fixed_phase_hamiltonian_second_derivative;
+    return common_phase_stage_jet(basis_size,input,tolerance);
+}
+
+ActualMapJetDefect corrected_endpoint_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    const MetricRootJet& root,
+    const std::vector<std::complex<double>>& inverse_overlap,
+    const std::vector<std::complex<double>>& overlap_phase_shift,
+    const std::vector<std::complex<double>>& hamiltonian_phase_shift,
+    const std::vector<std::complex<double>>& fixed_phase_hamiltonian_second_derivative,
+    int basis_size, double tolerance)
+{
+    const auto stage = common_phase_stage_from_accepted_curvature(
+        folded,inverse_overlap,overlap_phase_shift,hamiltonian_phase_shift,
+        fixed_phase_hamiltonian_second_derivative,basis_size,tolerance);
+    return actual_map_defect_from_accepted_curvature(
+        folded,root,stage.stage_quadratic_coefficient,basis_size,tolerance);
+}
+
 AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<std::complex<double>>& current_hamiltonian,

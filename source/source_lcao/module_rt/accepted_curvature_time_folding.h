@@ -7,6 +7,7 @@
 #include "metric_root_jet.h"
 #include "physical_generator_jet.h"
 #include "actual_map_defect_jet.h"
+#include "common_phase_stage_jet.h"
 
 namespace module_rt
 {
@@ -32,6 +33,23 @@ ActualMapJetDefect actual_map_defect_from_accepted_curvature(
     const AcceptedCurvatureFoldedJets& folded,
     const MetricRootJet& root,
     const std::vector<std::complex<double>>& stage_quadratic_coefficient,
+    int basis_size, double tolerance);
+
+CommonPhaseStageJet common_phase_stage_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    const std::vector<std::complex<double>>& inverse_overlap,
+    const std::vector<std::complex<double>>& overlap_phase_shift,
+    const std::vector<std::complex<double>>& hamiltonian_phase_shift,
+    const std::vector<std::complex<double>>& fixed_phase_hamiltonian_second_derivative,
+    int basis_size, double tolerance);
+
+ActualMapJetDefect corrected_endpoint_from_accepted_curvature(
+    const AcceptedCurvatureFoldedJets& folded,
+    const MetricRootJet& root,
+    const std::vector<std::complex<double>>& inverse_overlap,
+    const std::vector<std::complex<double>>& overlap_phase_shift,
+    const std::vector<std::complex<double>>& hamiltonian_phase_shift,
+    const std::vector<std::complex<double>>& fixed_phase_hamiltonian_second_derivative,
     int basis_size, double tolerance);
 
 // Validates one current H/S trial against the accepted history, forms the
