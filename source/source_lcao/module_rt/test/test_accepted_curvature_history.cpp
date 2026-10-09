@@ -418,6 +418,56 @@ TEST(AcceptedCurvatureHistory, BuildsMidpointFromRealCurrentBlocksByExplicitProm
     EXPECT_NEAR(std::abs(result.overlap[0]-Complex(3.5,0.0)*phase),0.0,1e-12);
 }
 
+TEST(AcceptedCurvatureHistory, BuildsPredictorMidpointWithoutAcceptingTrial)
+{
+    auto h = matrix(2.0, 1);
+    auto s = matrix(1.0, 1);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto evidence = accepted();
+    for (int step = 0; step < 3; ++step)
+    {
+        h.get_atom_pair(0).get_pointer(0)[0] = step + 2.0;
+        s.get_atom_pair(0).get_pointer(0)[0] = step + 1.0;
+        history.append(spins, s, stamp(step), evidence);
+    }
+    const auto current_h = real_matrix(5.0, 1);
+    const auto current_s = real_matrix(4.0, 1);
+    const auto promoted_h = module_rt::promote_real_curvature_container(current_h);
+    const auto promoted_s = module_rt::promote_real_curvature_container(current_s);
+    module_rt::CurvatureTrialEvidence trial;
+    trial.h_closure_measured = true;
+    trial.h_closure_residual = 1e-10;
+    trial.h_closure_limit = 1e-8;
+    trial.h_error_bound_measured = true;
+    trial.h_error_bound = 1e-10;
+    trial.h_error_budget = 1e-8;
+    const ModuleBase::Vector3<double> zero(0.0, 0.0, 0.0);
+    const ModuleBase::Vector3<double> k(.13, 0.0, 0.0);
+    const ModuleBase::Matrix3 lattice;
+    const auto current_stamp = stamp(3);
+    const auto real_result = module_rt::build_accepted_curvature_midpoint(
+        history, current_h, current_s, current_stamp, trial,
+        k, lattice, 1.0, zero, zero, zero, zero, 1, 1, 0, 0);
+    const auto complex_result = module_rt::build_accepted_curvature_midpoint(
+        history, *promoted_h, *promoted_s, current_stamp, trial,
+        k, lattice, 1.0, zero, zero, zero, zero, 1, 1, 0, 0);
+    EXPECT_EQ(real_result.hamiltonian, complex_result.hamiltonian);
+    EXPECT_EQ(real_result.overlap, complex_result.overlap);
+    const Complex phase(std::cos(2.0 * ModuleBase::PI * .13),
+                        std::sin(2.0 * ModuleBase::PI * .13));
+    EXPECT_NEAR(std::abs(real_result.hamiltonian[0] - 4.5 * phase), 0.0, 1e-12);
+    EXPECT_NEAR(std::abs(real_result.overlap[0] - 3.5 * phase), 0.0, 1e-12);
+    EXPECT_EQ(history.size(), 3u);
+    EXPECT_EQ(history.stamp(0).electronic_step, 2);
+    EXPECT_EQ(current_h.get_atom_pair(0).get_pointer(0)[0], 5.0);
+    trial.h_error_bound_measured = false;
+    EXPECT_THROW(module_rt::build_accepted_curvature_midpoint(
+        history, current_h, current_s, current_stamp, trial,
+        k, lattice, 1.0, zero, zero, zero, zero, 1, 1, 0, 0), std::invalid_argument);
+    EXPECT_EQ(history.stamp(0).electronic_step, 2);
+}
+
 TEST(AcceptedCurvatureHistory, SeparatesAcceptedHistoryFromCurrentTrialEligibility)
 {
     auto h = matrix(2.0,0);

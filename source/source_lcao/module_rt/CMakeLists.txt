@@ -19,6 +19,9 @@ if(ENABLE_LCAO)
         accepted_curvature_error.cpp
         accepted_curvature_midpoint.cpp
         accepted_curvature_gate.cpp
+        accepted_curvature_stencil.cpp
+        accepted_curvature_time_folding.cpp
+        time_dependent_folding_third.cpp
         occupied_lowdin_parallel.cpp
         fixed_occupied_set.cpp
         unitary_full_state.cpp

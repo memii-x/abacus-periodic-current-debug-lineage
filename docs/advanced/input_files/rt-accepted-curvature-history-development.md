@@ -211,6 +211,20 @@ separately without the MPI launcher and passes 1/1; putting it inside an
 MPI-initialized run hangs. Thus this is split native/MPI coverage, not a claim
 that the unfiltered two-rank suite passes. The assertions are unchanged.
 
+The predictor overload now reaches both `fold_accepted_curvature_jets` and
+`build_accepted_curvature_midpoint`, including explicit real-to-complex
+promotion for PBE. Accepted and trial overloads share implementation helpers
+but retain their distinct evidence types and validation. The predictor test
+checks matching real/complex midpoint H/S at nonzero lattice translation,
+missing-error-evidence rejection, unchanged input H, and unchanged accepted
+history after both success and rejection. Fresh native coverage passes 26
+assertions with one MPI-only case skipped; two ranks pass all 26 non-death
+tests. This closes an adapter gap, not the SCF fixed-point policy: no production
+caller, inferred H-error bound, endpoint metric rule or scientific run is added.
+Production CMake now also registers the stencil, accepted time-folding and
+third-phase-folding sources used by the midpoint adapter. Their previous
+test-only registration did not establish the final executable link closure.
+
 The separate `accepted_curvature_stencil` helper now implements the first
 metadata gate without touching H blocks: it requires exactly three accepted
 nodes and one independently supplied current trial, verifies the causal

@@ -163,12 +163,15 @@ ActualMapJetDefect corrected_endpoint_with_error_gate(
         folded,root,gated.stage.stage_quadratic_coefficient,basis_size,tolerance);
 }
 
-AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
+namespace
+{
+template <typename Evidence>
+AcceptedCurvatureFoldedJets fold_curvature_jets_impl(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
     const hamilt::HContainer<std::complex<double>>& current_overlap,
     const CurvatureHistoryStamp& current_stamp,
-    const CurvatureAcceptance& current_acceptance,
+    const Evidence& current_acceptance,
     const ModuleBase::Vector3<double>& k_direct,
     const ModuleBase::Matrix3& lattice,
     double lattice_scale,
@@ -205,4 +208,47 @@ AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
         field_derivative,field_second_derivative,local_rows,local_columns,hk_type);
     return result;
 }
+}
+AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
+    int local_rows, int local_columns, int hk_type, std::size_t spin)
+{
+    return fold_curvature_jets_impl(
+        history, current_hamiltonian, current_overlap, current_stamp, current_acceptance,
+        k_direct, lattice, lattice_scale, vector_potential, electric_field,
+        field_derivative, field_second_derivative, local_rows, local_columns, hk_type, spin);
+}
+
+AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureTrialEvidence& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
+    int local_rows, int local_columns, int hk_type, std::size_t spin)
+{
+    return fold_curvature_jets_impl(
+        history, current_hamiltonian, current_overlap, current_stamp, current_acceptance,
+        k_direct, lattice, lattice_scale, vector_potential, electric_field,
+        field_derivative, field_second_derivative, local_rows, local_columns, hk_type, spin);
+}
+
 }

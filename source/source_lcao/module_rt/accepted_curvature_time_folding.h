@@ -104,6 +104,22 @@ AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
     const ModuleBase::Vector3<double>& field_derivative,
     const ModuleBase::Vector3<double>& field_second_derivative,
     int local_rows, int local_columns, int hk_type, std::size_t spin = 0);
+// Iteration-local variant: uses measured trial evidence without claiming
+// physical SCF acceptance or inserting the trial into accepted history.
+AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureTrialEvidence& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
+    int local_rows, int local_columns, int hk_type, std::size_t spin);
 }
 
 #endif

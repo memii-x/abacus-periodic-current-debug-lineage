@@ -12,12 +12,15 @@
 
 namespace module_rt
 {
-AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
+namespace
+{
+template <typename Evidence>
+AcceptedCurvatureMidpoint build_curvature_midpoint_impl(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
     const hamilt::HContainer<std::complex<double>>& current_overlap,
     const CurvatureHistoryStamp& current_stamp,
-    const CurvatureAcceptance& current_acceptance,
+    const Evidence& current_acceptance,
     const ModuleBase::Vector3<double>& k_direct,
     const ModuleBase::Matrix3& lattice,
     const double lattice_scale,
@@ -69,12 +72,13 @@ AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
     return result;
 }
 
-AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
+template <typename Evidence>
+AcceptedCurvatureMidpoint build_curvature_midpoint_impl(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<double>& current_hamiltonian,
     const hamilt::HContainer<double>& current_overlap,
     const CurvatureHistoryStamp& current_stamp,
-    const CurvatureAcceptance& current_acceptance,
+    const Evidence& current_acceptance,
     const ModuleBase::Vector3<double>& k_direct,
     const ModuleBase::Matrix3& lattice,
     const double lattice_scale,
@@ -89,10 +93,107 @@ AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
 {
     const auto promoted_hamiltonian = promote_real_curvature_container(current_hamiltonian);
     const auto promoted_overlap = promote_real_curvature_container(current_overlap);
-    return build_accepted_curvature_midpoint(
+    return build_curvature_midpoint_impl(
         history, *promoted_hamiltonian, *promoted_overlap, current_stamp, current_acceptance,
         k_direct, lattice, lattice_scale, vector_potential, electric_field, field_derivative,
         field_second_derivative, local_rows, local_columns, hk_type, spin);
+}
+
+}
+AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
+    int local_rows,
+    int local_columns,
+    int hk_type,
+    std::size_t spin)
+{
+    return build_curvature_midpoint_impl(
+        history, current_hamiltonian, current_overlap, current_stamp, current_acceptance,
+        k_direct, lattice, lattice_scale, vector_potential, electric_field,
+        field_derivative, field_second_derivative, local_rows, local_columns, hk_type, spin);
+}
+
+AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<double>& current_hamiltonian,
+    const hamilt::HContainer<double>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
+    int local_rows,
+    int local_columns,
+    int hk_type,
+    std::size_t spin)
+{
+    return build_curvature_midpoint_impl(
+        history, current_hamiltonian, current_overlap, current_stamp, current_acceptance,
+        k_direct, lattice, lattice_scale, vector_potential, electric_field,
+        field_derivative, field_second_derivative, local_rows, local_columns, hk_type, spin);
+}
+
+AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureTrialEvidence& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
+    int local_rows,
+    int local_columns,
+    int hk_type,
+    std::size_t spin)
+{
+    return build_curvature_midpoint_impl(
+        history, current_hamiltonian, current_overlap, current_stamp, current_acceptance,
+        k_direct, lattice, lattice_scale, vector_potential, electric_field,
+        field_derivative, field_second_derivative, local_rows, local_columns, hk_type, spin);
+}
+
+AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<double>& current_hamiltonian,
+    const hamilt::HContainer<double>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureTrialEvidence& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
+    int local_rows,
+    int local_columns,
+    int hk_type,
+    std::size_t spin)
+{
+    return build_curvature_midpoint_impl(
+        history, current_hamiltonian, current_overlap, current_stamp, current_acceptance,
+        k_direct, lattice, lattice_scale, vector_potential, electric_field,
+        field_derivative, field_second_derivative, local_rows, local_columns, hk_type, spin);
 }
 
 #ifdef __MPI
