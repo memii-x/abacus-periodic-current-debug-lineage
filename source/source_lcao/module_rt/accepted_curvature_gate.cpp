@@ -105,7 +105,9 @@ AcceptedCurvatureGateResult evaluate_accepted_curvature_trial(
     {
         return {false, AcceptedCurvatureGateReason::acceptance_evidence};
     }
-    return {true, AcceptedCurvatureGateReason::eligible};
+    AcceptedCurvatureGateResult result{true, AcceptedCurvatureGateReason::eligible};
+    result.operator_kind = CurvatureOperatorKind::accepted;
+    return result;
 }
 
 AcceptedCurvatureGateResult evaluate_accepted_curvature_predictor(
@@ -120,6 +122,37 @@ AcceptedCurvatureGateResult evaluate_accepted_curvature_predictor(
     {
         return {false, AcceptedCurvatureGateReason::acceptance_evidence};
     }
-    return {true, AcceptedCurvatureGateReason::eligible};
+    AcceptedCurvatureGateResult result{true, AcceptedCurvatureGateReason::eligible};
+    result.operator_kind = CurvatureOperatorKind::predictor;
+    return result;
+}
+
+AcceptedCurvatureGateResult select_curvature_operator(
+    const AcceptedCurvatureHistory& history,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance* accepted_evidence,
+    const CurvatureTrialEvidence* predictor_evidence,
+    const bool predictor_enabled,
+    const std::size_t expected_spin_count)
+{
+    if (accepted_evidence != nullptr)
+    {
+        const auto accepted = evaluate_accepted_curvature_trial(
+            history, current_stamp, *accepted_evidence, expected_spin_count);
+        if (accepted.eligible) { return accepted; }
+    }
+    if (predictor_enabled && predictor_evidence != nullptr)
+    {
+        const auto predictor = evaluate_accepted_curvature_predictor(
+            history, current_stamp, *predictor_evidence, expected_spin_count);
+        if (predictor.eligible) { return predictor; }
+        return predictor;
+    }
+    if (accepted_evidence != nullptr)
+    {
+        return evaluate_accepted_curvature_trial(
+            history, current_stamp, *accepted_evidence, expected_spin_count);
+    }
+    return {false, AcceptedCurvatureGateReason::acceptance_evidence};
 }
 }

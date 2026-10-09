@@ -478,6 +478,18 @@ TEST(AcceptedCurvatureHistory, SeparatesAcceptedHistoryFromCurrentTrialEligibili
     EXPECT_EQ(module_rt::evaluate_accepted_curvature_predictor(
                   history, stamp(3), predictor, 1).reason,
               module_rt::AcceptedCurvatureGateReason::acceptance_evidence);
+    predictor.h_error_bound = 1e-10;
+    const auto selected_predictor = module_rt::select_curvature_operator(
+        history, stamp(3), &rejected, &predictor, true, 1);
+    EXPECT_TRUE(selected_predictor.eligible);
+    EXPECT_EQ(selected_predictor.operator_kind, module_rt::CurvatureOperatorKind::predictor);
+    const auto selected_accepted = module_rt::select_curvature_operator(
+        history, stamp(3), &evidence, &predictor, true, 1);
+    EXPECT_TRUE(selected_accepted.eligible);
+    EXPECT_EQ(selected_accepted.operator_kind, module_rt::CurvatureOperatorKind::accepted);
+    const auto disabled_predictor = module_rt::select_curvature_operator(
+        history, stamp(3), &rejected, &predictor, false, 1);
+    EXPECT_FALSE(disabled_predictor.eligible);
 }
 
 #ifdef __MPI

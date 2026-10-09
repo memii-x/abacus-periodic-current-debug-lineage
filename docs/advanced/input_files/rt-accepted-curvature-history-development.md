@@ -186,7 +186,13 @@ weights and history nodes are used, and the trial remains unpromoted. Focused
 and full native fixtures pass 2/2 and 23/23 respectively; this is an operator
 adapter only. It still must not be passed to production propagation until a
 fixed-point iteration policy, global MPI readiness reduction, and midpoint-S
-post-normalization consistency rule are supplied.
+post-normalization consistency rule are supplied. The gate also has an
+explicit operator selector: strict accepted evidence has priority after
+physical convergence; an unconverged predictor is selected only when its flag
+is explicitly enabled and its independent trial evidence passes; otherwise
+the result is `none`. The 23/23 fixture covers all three decisions. This
+selector is still pure policy—no history promotion, MPI reduction, or
+production `solve_psi` call is attached.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.

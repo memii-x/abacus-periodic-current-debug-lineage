@@ -18,6 +18,13 @@ enum class AcceptedCurvatureGateReason
     acceptance_evidence
 };
 
+enum class CurvatureOperatorKind
+{
+    none,
+    accepted,
+    predictor
+};
+
 struct AcceptedCurvatureGateResult
 {
     AcceptedCurvatureGateResult(bool ready = false,
@@ -25,6 +32,7 @@ struct AcceptedCurvatureGateResult
         : eligible(ready), reason(why) {}
     bool eligible = false;
     AcceptedCurvatureGateReason reason = AcceptedCurvatureGateReason::warmup;
+    CurvatureOperatorKind operator_kind = CurvatureOperatorKind::none;
 };
 
 // Evidence for an SCF iteration-local predictor. It is intentionally not a
@@ -55,6 +63,18 @@ AcceptedCurvatureGateResult evaluate_accepted_curvature_predictor(
     const AcceptedCurvatureHistory& history,
     const CurvatureHistoryStamp& current_stamp,
     const CurvatureTrialEvidence& trial_evidence,
+    std::size_t expected_spin_count);
+
+// Select exactly one operator for the current SCF iteration. Accepted
+// evidence has priority once physical convergence is established. Predictor
+// evidence is considered only when explicitly enabled and the accepted path
+// is unavailable; otherwise compensation is disabled for this iteration.
+AcceptedCurvatureGateResult select_curvature_operator(
+    const AcceptedCurvatureHistory& history,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance* accepted_evidence,
+    const CurvatureTrialEvidence* predictor_evidence,
+    bool predictor_enabled,
     std::size_t expected_spin_count);
 }
 
