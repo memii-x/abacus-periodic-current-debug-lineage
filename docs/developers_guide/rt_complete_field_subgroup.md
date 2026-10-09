@@ -555,3 +555,35 @@ require independent acceptance. Scientific runs remain separately authorized.
 Input docs are generated through native ParameterHelp registrations and the
 repository Markdown generator; the temporary metadata dumper is not an ABACUS
 CLI or a complete application build.
+
+### Native sHG overlap-force consumer gate
+
+The connected restricted force path recomputes EDMK from restored full DMK and
+full accepted physical endpoint H/S. Its sHG overlap term does **not** consume
+the ordinary real-space EDMR made by CalEDM: `td_stype=2` instead invokes
+`cal_foverlap_rt` with the full density, grid and endpoint provider. Ordinary
+EDMR Fourier transformation therefore must not be mistaken for this gate.
+
+That native overlap-force implementation retained a local-area IPIV allocation
+after the propagation/EDMK fixes. It is now extracted into
+`force_rt_overlap_kernel` with explicit density, endpoint, derivatives, A/E and
+phase inputs. The old entry still supplies the existing TD_info/H_TDDFT_pw values;
+no new global reads or changed force formula are introduced. PZGETRF pivot size
+is local rows plus descriptor row block; empty local matrix buffers have one
+scratch element. The final sum uses the AO communicator, not MPI rank order.
+
+For column-major stored Q=conj(C) f C^T, its per-atom derivative contraction is
+
+$$
+F_{i,d}=\operatorname{Re}\sum_k\sum_{\mu\in i}
+\left[2Q_k^T H_k^\dagger S_k^{-1}G_{k,d}-Q_k^T P_{k,d}\right]_{\mu\mu},
+$$
+
+where G folds dS(R) with exp[i(2pi k.R+A.R_cart)] and P folds it with the
+additional E_Ry.R_cart factor. The numerical test oracle uses independent
+scalar 2x2 multiplication/inversion and explicit signed-R Fourier sums, skew
+lattice and lat0=2, three finite A endpoints, nonzero E, noncommuting complex
+H/S, weighted Q and one/two spin channels. Reversed 1xN BLACS layouts include
+empty AO column blocks. Invalid-field and mismatched-phase regressions verify
+collective rejection before output mutation. This proves this contraction,
+not total material force, operator-integral derivatives or SCF acceptance.

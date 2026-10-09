@@ -39,6 +39,8 @@ AddTest(
   ../dm_from_psi.cpp
   test_edm_tddft.cpp ../edm_tddft.cpp
   test_edm.cpp ${ABACUS_SOURCE_DIR}/source_lcao/edm.cpp
+  ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/test/test_force_rt_overlap_kernel.cpp
+  ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/force_rt_overlap_kernel.cpp
   test_unitary_endpoint_hamilt.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/td_folding.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/middle_hamilt.cpp
