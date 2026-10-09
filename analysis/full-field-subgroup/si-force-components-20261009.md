@@ -64,19 +64,22 @@ drift changed from `3.82e-8` to `5.4e-12 eV/Ang`; reduced remained
 `1.1089e-4 eV/Ang`. The change is semantically required but does not close the
 reduced force mismatch. The focused 8/8 regression passes after the change.
 
-## Little-group diagnostic (measurement scope corrected)
+## Little-group diagnostic (zero-field snapshot check)
 
-A temporary diagnostic compared the reduced representative DMK with the
-**static** `Ms_` little-group matrices and reported `5.74e-5` (the fixed
-full-BZ control reported `2.8e-17`). This comparison is not yet a valid
-finite-field covariance test: the fixed-sewing RT path restores and consumes
-the field-dependent propagation/endpoint snapshot matrices, not the static
-zero-`A` matrices. Consequently the number must not be interpreted as proof
-that the occupied subspace lost little-group invariance.
+The first measurement used static `Ms_` matrices and was therefore not a
+general finite-`A` covariance test. It was repeated through the actual
+snapshot restore path on the true-zero control (`td_vext=0`, hence `A=0`). In
+that case the snapshot is exactly the static sewing frame, and the reduced
+representative residual still grows from zero to `5.7446e-5`, while the fixed
+full-BZ control remains at machine precision. The largest entries are the
+little-group operations `27, 33, 38, 43` at representative points `ik=0,2,3`.
+This is evidence of a real loss of little-group covariance during reduced
+discrete propagation, not merely a wrong diagnostic frame. A nonzero-`A`
+snapshot run remains a separate gate.
 
-A temporary environment-gated DMK-only projection was nevertheless tested; it
-did not remove the force drift (`1.1120e-4 eV/Ang`) and was fully reverted. It
-would also break the proven WFC-to-DMK closure unless the occupied WFC
-subspace were projected consistently. The next diagnostic gate is therefore a
-matched finite-`A` snapshot covariance check (and only after that, if a real
-residual remains, a coupled occupied-subspace treatment), not a DMK-only patch.
+A temporary environment-gated projection of each representative DMK onto its
+little group was tested. It left the force drift at `1.11203e-4 eV/Ang` and
+was fully reverted; the projection is not a coupled WFC/DMK solution and must
+not be enabled. The next implementation target is the propagation-stage
+symmetry defect (or a coupled occupied-subspace propagation constraint),
+followed by a finite-`A` snapshot covariance check.
