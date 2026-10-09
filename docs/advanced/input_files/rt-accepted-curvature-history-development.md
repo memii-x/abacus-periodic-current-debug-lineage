@@ -40,7 +40,7 @@ owner pointers remain externally owned and must stay alive; the identity key
 must change if a mutable descriptor is rebuilt in place. MPI coordination and
 collective accept/reject are not implemented.
 
-Fourteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+Fifteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
 rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
 version/topology changes, multiple spins, nonfinite late-spin atomic failure,
 clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
@@ -119,6 +119,14 @@ are 0.0549287, 0.0257905, and 0.0125156, while raw-to-exact errors are
 1.48106e-5, 3.8229e-6, 9.72618e-7.  This is a multi-state dense-kernel
 consistency check only; it does not represent fractional occupations or an
 SCF-generated H/S response.
+
+`accepted_curvature_capture` now closes the real-TR type boundary needed by
+ordinary Gamma/real HContainer paths: finite `HContainer<double>` spin and
+overlap snapshots are converted to the complex history owner while preserving
+atom-pair topology and layout ownership; the complex overload forwards directly
+to the owner.  A three-node real snapshot test passes.  This is a type/layout
+adapter only; it does not estimate SCF closure/noise and is not yet called by
+the production propagator.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead

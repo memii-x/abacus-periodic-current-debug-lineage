@@ -1,0 +1,111 @@
+#include "accepted_curvature_capture.h"
+
+#include <cmath>
+#include <memory>
+#include <stdexcept>
+
+namespace module_rt
+{
+namespace
+{
+using Complex = std::complex<double>;
+using ComplexContainer = hamilt::HContainer<Complex>;
+
+std::unique_ptr<ComplexContainer> copy_real_container(const hamilt::HContainer<double>& source)
+{
+    std::unique_ptr<ComplexContainer> result;
+    if (source.get_paraV() != nullptr)
+    {
+        const auto ijr = source.get_ijr_info();
+        result.reset(new ComplexContainer(source.get_paraV(),nullptr,&ijr));
+        const double* input = source.get_wrapper();
+        Complex* output = result->get_wrapper();
+        if (input == nullptr || output == nullptr)
+        {
+            throw std::invalid_argument("Real accepted curvature source has no allocated wrapper");
+        }
+        for (std::size_t i = 0; i < source.get_nnr(); ++i)
+        {
+            if (!std::isfinite(input[i]))
+            {
+                throw std::invalid_argument("Nonfinite real accepted curvature source");
+            }
+            output[i] = Complex(input[i],0.0);
+        }
+        return result;
+    }
+
+    result.reset(new ComplexContainer(static_cast<int>(source.get_sparse_ap().size())));
+    if (source.is_gamma_only()) { result->fix_gamma(); }
+    for (int iap = 0; iap < source.size_atom_pairs(); ++iap)
+    {
+        const auto& source_pair = source.get_atom_pair(iap);
+        hamilt::AtomPair<Complex> target_pair(source_pair.get_atom_i(),source_pair.get_atom_j());
+        target_pair.set_size(source_pair.get_col_size(),source_pair.get_row_size());
+        for (int ir = 0; ir < source_pair.get_R_size(); ++ir)
+        {
+            const auto r = source_pair.get_R_index(ir);
+            target_pair.get_HR_values(r.x,r.y,r.z);
+        }
+        result->insert_pair(target_pair);
+    }
+    result->allocate(nullptr,false);
+    for (int iap = 0; iap < source.size_atom_pairs(); ++iap)
+    {
+        const auto& source_pair = source.get_atom_pair(iap);
+        auto& target_pair = result->get_atom_pair(iap);
+        for (int ir = 0; ir < source_pair.get_R_size(); ++ir)
+        {
+            const auto r = source_pair.get_R_index(ir);
+            const auto* input = source_pair.get_HR_values(ir).get_pointer();
+            auto* output = target_pair.get_HR_values(ir).get_pointer();
+            const int count = source_pair.get_row_size()*source_pair.get_col_size();
+            if (count > 0 && (input == nullptr || output == nullptr))
+            {
+                throw std::invalid_argument("Unallocated real accepted curvature block");
+            }
+            for (int j = 0; j < count; ++j)
+            {
+                if (!std::isfinite(input[j]))
+                {
+                    throw std::invalid_argument("Nonfinite real accepted curvature block");
+                }
+                output[j] = Complex(input[j],0.0);
+            }
+        }
+    }
+    return result;
+}
+}
+
+void append_accepted_curvature_snapshot(
+    AcceptedCurvatureHistory& history,
+    const std::vector<const hamilt::HContainer<double>*>& hamiltonians,
+    const hamilt::HContainer<double>& overlap,
+    const CurvatureHistoryStamp& stamp,
+    const CurvatureAcceptance& acceptance)
+{
+    std::vector<std::unique_ptr<ComplexContainer>> converted;
+    std::vector<const ComplexContainer*> pointers;
+    converted.reserve(hamiltonians.size());
+    pointers.reserve(hamiltonians.size());
+    for (const auto* hamiltonian : hamiltonians)
+    {
+        if (hamiltonian == nullptr) { throw std::invalid_argument("Missing real accepted curvature spin"); }
+        converted.push_back(copy_real_container(*hamiltonian));
+        pointers.push_back(converted.back().get());
+    }
+    auto converted_overlap = copy_real_container(overlap);
+    history.append(pointers,*converted_overlap,stamp,acceptance);
+}
+
+void append_accepted_curvature_snapshot(
+    AcceptedCurvatureHistory& history,
+    const std::vector<const hamilt::HContainer<Complex>*>& hamiltonians,
+    const hamilt::HContainer<Complex>& overlap,
+    const CurvatureHistoryStamp& stamp,
+    const CurvatureAcceptance& acceptance)
+{
+    history.append(hamiltonians,overlap,stamp,acceptance);
+}
+}

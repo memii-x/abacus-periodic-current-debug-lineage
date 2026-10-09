@@ -1,4 +1,5 @@
 #include "../accepted_curvature_history.h"
+#include "../accepted_curvature_capture.h"
 #include "../accepted_curvature_stencil.h"
 #include "../accepted_curvature_time_folding.h"
 #include "../actual_map_defect_jet.h"
@@ -16,6 +17,7 @@ namespace
 {
 using Complex = std::complex<double>;
 using Container = hamilt::HContainer<Complex>;
+using RealContainer = hamilt::HContainer<double>;
 Container matrix(Complex value,int rx)
 {
     const int begins[] = {0,1};
@@ -38,6 +40,16 @@ Container matrix2(const std::array<Complex,4>& values,int rx)
     {
         destination[i] = values[i];
     }
+    return result;
+}
+RealContainer real_matrix(double value,int rx)
+{
+    const int begins[] = {0,1};
+    RealContainer result(1);
+    hamilt::AtomPair<double> pair(0,0,rx,0,0,begins,begins,1);
+    result.insert_pair(pair);
+    result.allocate(nullptr,true);
+    result.get_atom_pair(0).get_pointer(0)[0] = value;
     return result;
 }
 module_rt::CurvatureHistoryStamp stamp(int step)
@@ -635,6 +647,25 @@ TEST(AcceptedCurvatureHistory, DenseTwoStateHistoryImprovesCorrectedEndpoint)
                   << " raw_to_exact=" << raw_error
                   << " corrected_to_exact=" << corrected_error << std::endl;
     }
+}
+
+TEST(AcceptedCurvatureHistory, RealProductionSnapshotConvertsToComplexOwner)
+{
+    module_rt::AcceptedCurvatureHistory history;
+    auto evidence = accepted();
+    for (int step = 0; step < 3; ++step)
+    {
+        auto h = real_matrix(2.0+step,0);
+        auto s = real_matrix(1.0+.1*step,0);
+        const std::vector<const RealContainer*> spins = {&h};
+        module_rt::append_accepted_curvature_snapshot(
+            history,spins,s,stamp(step),evidence);
+    }
+    ASSERT_EQ(history.size(),3u);
+    const auto h = history.copy_hamiltonian(0,0);
+    const auto s = history.copy_overlap(0);
+    EXPECT_EQ(h->get_atom_pair(0).get_pointer(0)[0],Complex(4.0,0.0));
+    EXPECT_EQ(s->get_atom_pair(0).get_pointer(0)[0],Complex(1.2,0.0));
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
