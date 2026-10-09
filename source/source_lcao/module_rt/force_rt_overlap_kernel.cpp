@@ -13,6 +13,19 @@
 
 namespace module_rt
 {
+namespace
+{
+void require_force_factorization(const int info, const Parallel_Orbitals& layout)
+{
+    const int invalid = info != 0;
+    int rejected = invalid;
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm(&invalid,&rejected,1,MPI_MAX,layout.comm());
+#endif
+    if (rejected) { throw std::runtime_error("sHG overlap-force endpoint overlap factorization failed"); }
+}
+}
+
 void force_rt_overlap_kernel(ModuleBase::matrix& force,
     const module_dm::Setup_DM<std::complex<double>>& density,
     hamilt::Hamilt<std::complex<double>,base_device::DEVICE_CPU>& endpoint, const K_Vectors& points,
@@ -115,6 +128,7 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
         const std::complex<double> zero_complex = {0.0, 0.0};
 
         ScalapackConnector::getrf(nlocal, nlocal, Sinv.data(), one_int, one_int, layout.desc, ipiv.data(), &info);
+        require_force_factorization(info,layout);
 
         int lwork = -1;
         int liwork = -1;
@@ -126,6 +140,7 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
         std::vector<int> iwork(1, 0);
 
         ScalapackConnector::getri(nlocal, Sinv.data(), one_int, one_int, layout.desc, ipiv.data(), work.data(), &lwork, iwork.data(), &liwork, &info);
+        require_force_factorization(info,layout);
 
         lwork = work[0].real();
         work.resize(std::max(lwork,1), 0);
@@ -133,6 +148,7 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
         iwork.resize(std::max(liwork,1), 0);
 
         ScalapackConnector::getri(nlocal, Sinv.data(), one_int, one_int, layout.desc, ipiv.data(), work.data(), &lwork, iwork.data(), &liwork, &info);
+        require_force_factorization(info,layout);
 
         const char N_char = 'N';
         const char T_char = 'T';

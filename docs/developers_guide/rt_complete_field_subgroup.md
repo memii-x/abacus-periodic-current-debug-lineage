@@ -587,3 +587,9 @@ H/S, weighted Q and one/two spin channels. Reversed 1xN BLACS layouts include
 empty AO column blocks. Invalid-field and mismatched-phase regressions verify
 collective rejection before output mutation. This proves this contraction,
 not total material force, operator-integral derivatives or SCF acceptance.
+
+The kernel now checks each PZGETRF/PZGETRI status collectively (including the
+workspace query). A singular physical endpoint S previously continued through
+the failed inverse and wrote a plausible nonzero force; the explicit rank-safe
+regression now requires a runtime error and untouched output. This is failure
+handling, not an eigenvalue cutoff or conditioning/physical acceptance rule.

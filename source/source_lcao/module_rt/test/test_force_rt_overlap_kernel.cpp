@@ -193,6 +193,13 @@ void check_overlap_force(const int channels)
                 EXPECT_THROW(module_rt::force_rt_overlap_kernel(untouched,density,endpoint,points,
                     layout,cell,derivatives,phase,a,invalid_e),std::invalid_argument);
                 for (int dir = 0; dir < 3; ++dir) { EXPECT_DOUBLE_EQ(untouched(0,dir),0.0); }
+                Endpoint singular(layout);
+                const Dense singular_s = {1.0,0.0,0.0,0.0};
+                const Dense simple_h = {0.8,0.0,0.0,1.6};
+                for (int k = 0; k < points.get_nks(); ++k) { singular.append(simple_h,singular_s); }
+                EXPECT_THROW(module_rt::force_rt_overlap_kernel(untouched,density,singular,points,
+                    layout,cell,derivatives,phase,a,electric_ry),std::runtime_error);
+                for (int dir = 0; dir < 3; ++dir) { EXPECT_DOUBLE_EQ(untouched(0,dir),0.0); }
                 auto wrong_phase = phase;
                 if (layout.get_coord_col() == 0) { wrong_phase[{1,0,0}] *= Complex(0,1); }
                 EXPECT_THROW(module_rt::force_rt_overlap_kernel(untouched,density,endpoint,points,
