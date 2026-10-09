@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <cmath>
+#include <iostream>
 #include <limits>
 #include <cstdlib>
 
@@ -34,6 +35,13 @@ module_rt::CurvatureHistoryStamp stamp(int step)
     result.identity = {1,2,3};
     return result;
 }
+module_rt::CurvatureHistoryStamp stamp_at(int step, double timestep)
+{
+    auto result = stamp(step);
+    result.timestep = timestep;
+    result.time = 1.0 + (step-3)*timestep;
+    return result;
+}
 module_rt::CurvatureAcceptance accepted()
 {
     module_rt::CurvatureAcceptance result;
@@ -43,6 +51,25 @@ module_rt::CurvatureAcceptance accepted()
     result.h_error_bound = 1e-12;
     result.h_error_budget = 1e-10;
     return result;
+}
+
+double synthetic_overlap(double time)
+{
+    return 1.0 + .12*time + .08*time*time + .03*time*time*time + .01*time*time*time*time;
+}
+
+double synthetic_overlap_dot(double time)
+{
+    return .12 + .16*time + .09*time*time + .04*time*time*time;
+}
+
+Complex synthetic_hamiltonian(double time)
+{
+    const double overlap = synthetic_overlap(time);
+    const double root = std::sqrt(overlap);
+    const double root_dot = synthetic_overlap_dot(time)/(2.0*root);
+    // F=-0.4 i and B=i R F R-i Rdot R, for scalar R=sqrt(S).
+    return Complex(.4*overlap,-root_dot*root);
 }
 }
 
@@ -310,6 +337,51 @@ TEST(AcceptedCurvatureHistory, ExplicitCommonPhaseL2FeedsCorrectedEndpoint)
         folded,root,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
         {Complex(.8,0.0)},evidence,1,1e-12);
     EXPECT_TRUE(std::isfinite(gated_defect.second_residual));
+}
+
+TEST(AcceptedCurvatureHistory, SyntheticTimeDependentProviderClosesBridge)
+{
+    const ModuleBase::Vector3<double> zero(0.0,0.0,0.0);
+    const ModuleBase::Matrix3 identity;
+    const std::vector<double> timesteps = {0.2,0.1,0.05};
+    double previous = 0.0;
+    for (const double timestep : timesteps)
+    {
+        module_rt::AcceptedCurvatureHistory history;
+        const auto evidence = accepted();
+        for (int step = 0; step < 3; ++step)
+        {
+            const double time = stamp_at(step,timestep).time;
+            auto h = matrix(synthetic_hamiltonian(time),0);
+            auto s = matrix(Complex(synthetic_overlap(time),0.0),0);
+            const std::vector<const Container*> spins = {&h};
+            history.append(spins,s,stamp_at(step,timestep),evidence);
+        }
+        const double current_time = stamp_at(3,timestep).time;
+        auto current_h = matrix(synthetic_hamiltonian(current_time),0);
+        auto current_s = matrix(Complex(synthetic_overlap(current_time),0.0),0);
+        const auto folded = module_rt::fold_accepted_curvature_jets(
+            history,current_h,current_s,stamp_at(3,timestep),evidence,zero,identity,1.0,
+            zero,zero,zero,zero,1,1,0);
+        module_rt::MetricRootJetSettings settings;
+        settings.residual_tolerance = 1.0e-5;
+        const auto root = module_rt::metric_root_from_accepted_curvature(folded,1,settings);
+        const auto generator = module_rt::physical_generator_from_accepted_curvature(
+            folded,root,1,0.9);
+        const double residual = generator.compatibility_residuals[2];
+        ASSERT_TRUE(std::isfinite(residual));
+        ASSERT_TRUE(std::isfinite(generator.antihermitian_residuals[2]));
+        ASSERT_TRUE(std::isfinite(generator.inverse_derivative_residuals[2]));
+        std::cout << "synthetic accepted-history h=" << timestep
+                  << " compatibility_o2=" << residual
+                  << " antihermitian_o2=" << generator.antihermitian_residuals[2]
+                  << " inverse_o2=" << generator.inverse_derivative_residuals[2] << std::endl;
+        if (previous > 0.0)
+        {
+            EXPECT_GT(previous/residual,1.05);
+        }
+        previous = residual;
+    }
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)

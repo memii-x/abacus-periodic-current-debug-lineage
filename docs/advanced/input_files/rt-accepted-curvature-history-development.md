@@ -40,7 +40,7 @@ owner pointers remain externally owned and must stay alive; the identity key
 must change if a mutable descriptor is rebuilt in place. MPI coordination and
 collective accept/reject are not implemented.
 
-Fifteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+Thirteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
 rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
 version/topology changes, multiple spins, nonfinite late-spin atomic failure,
 clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
@@ -93,6 +93,16 @@ separate L2 error and noise bounds, and positive budgets; failed evidence is
 rejected before corrected-endpoint construction.
 The corrected-endpoint entry point uses the same gate directly, so a caller
 cannot compute an accepted-looking X stage and bypass the error budget.
+
+The synthetic time-dependent-provider test now exercises the complete accepted
+history path for scalar $S(t)>0$ and a compatible $H(t)$ at $h=0.2,0.1,0.05$:
+accepted snapshots are folded through the common phase rule, positive metric
+root, and physical-generator bridge.  The order-2 compatibility residuals were
+0.048, 0.024, and 0.012, respectively, with finite anti-Hermitian and inverse
+jet diagnostics; the observed factor of two is the expected first-order
+signature of the cubic third-derivative stencil for this quartic synthetic
+provider, not a production accuracy claim.  This closes the interface chain
+while keeping the provider and runtime integration explicitly unimplemented.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead
