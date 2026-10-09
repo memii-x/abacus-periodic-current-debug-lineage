@@ -55,8 +55,8 @@ void require_same_topology(const hamilt::HContainer<T>& reference,
 }
 
 template <typename T>
-double local_residual(const hamilt::HContainer<T>& reference,
-                      const hamilt::HContainer<T>& candidate)
+HContainerL2Terms local_terms(const hamilt::HContainer<T>& reference,
+                              const hamilt::HContainer<T>& candidate)
 {
     require_same_topology(reference,candidate);
     long double difference = 0.0L;
@@ -89,8 +89,18 @@ double local_residual(const hamilt::HContainer<T>& reference,
             }
         }
     }
-    const long double denominator = std::max(1.0L,std::sqrt(scale));
-    const long double result = std::sqrt(difference)/denominator;
+    if (!std::isfinite(static_cast<double>(difference))
+        || !std::isfinite(static_cast<double>(scale)))
+    {
+        throw std::runtime_error("H-closure residual overflow");
+    }
+    return HContainerL2Terms{static_cast<double>(difference), static_cast<double>(scale)};
+}
+
+double normalized(const HContainerL2Terms& terms)
+{
+    const long double denominator = std::max(1.0L, std::sqrt(static_cast<long double>(terms.squared_reference)));
+    const long double result = std::sqrt(static_cast<long double>(terms.squared_difference)) / denominator;
     if (!std::isfinite(static_cast<double>(result)))
     {
         throw std::runtime_error("H-closure residual overflow");
@@ -99,16 +109,29 @@ double local_residual(const hamilt::HContainer<T>& reference,
 }
 }
 
+HContainerL2Terms local_hcontainer_l2_terms(const hamilt::HContainer<double>& reference,
+                                             const hamilt::HContainer<double>& candidate)
+{
+    return local_terms(reference,candidate);
+}
+
+HContainerL2Terms local_hcontainer_l2_terms(
+    const hamilt::HContainer<std::complex<double>>& reference,
+    const hamilt::HContainer<std::complex<double>>& candidate)
+{
+    return local_terms(reference,candidate);
+}
+
 double local_hcontainer_l2_residual(const hamilt::HContainer<double>& reference,
                                     const hamilt::HContainer<double>& candidate)
 {
-    return local_residual(reference,candidate);
+    return normalized(local_hcontainer_l2_terms(reference,candidate));
 }
 
 double local_hcontainer_l2_residual(
     const hamilt::HContainer<std::complex<double>>& reference,
     const hamilt::HContainer<std::complex<double>>& candidate)
 {
-    return local_residual(reference,candidate);
+    return normalized(local_hcontainer_l2_terms(reference,candidate));
 }
 }

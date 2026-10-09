@@ -7,9 +7,23 @@
 
 namespace module_rt
 {
+struct HContainerL2Terms
+{
+    double squared_difference = 0.0;
+    double squared_reference = 0.0;
+};
+
+HContainerL2Terms local_hcontainer_l2_terms(
+    const hamilt::HContainer<double>& reference,
+    const hamilt::HContainer<double>& candidate);
+
+HContainerL2Terms local_hcontainer_l2_terms(
+    const hamilt::HContainer<std::complex<double>>& reference,
+    const hamilt::HContainer<std::complex<double>>& candidate);
+
 // Compute a finite, normalized local L2 difference between two H(R) owners.
-// The caller must perform the appropriate MPI reduction over its layout before
-// using the result as a global CurvatureAcceptance bound.
+// For a global MPI value, reduce HContainerL2Terms::squared_difference and
+// squared_reference separately, then apply sqrt(sum(diff))/max(1,sqrt(sum(ref))).
 double local_hcontainer_l2_residual(
     const hamilt::HContainer<double>& reference,
     const hamilt::HContainer<double>& candidate);

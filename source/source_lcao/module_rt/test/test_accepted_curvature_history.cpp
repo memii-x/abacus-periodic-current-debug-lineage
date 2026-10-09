@@ -673,6 +673,9 @@ TEST(AcceptedCurvatureHistory, HClosureResidualIsExplicitAndTopologyGated)
 {
     const auto reference = matrix(2.0,0);
     const auto candidate = matrix(2.2,0);
+    const auto terms = module_rt::local_hcontainer_l2_terms(reference,candidate);
+    EXPECT_NEAR(terms.squared_difference,.04,1e-14);
+    EXPECT_NEAR(terms.squared_reference,4.0,1e-14);
     EXPECT_NEAR(module_rt::local_hcontainer_l2_residual(reference,candidate),.1,1e-14);
     const auto real_reference = real_matrix(2.0,0);
     const auto real_candidate = real_matrix(2.2,0);

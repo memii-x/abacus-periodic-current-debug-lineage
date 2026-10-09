@@ -57,10 +57,11 @@ real or already-complex production snapshot and rejects layout, translation, or
 allocation mismatches; it does not claim that the production SCF has supplied a
 closed endpoint.
 
-`accepted_curvature_error` adds an explicit normalized local L2 H(R) closure
-residual for matching real or complex HContainer pairs, with finite-value,
-allocation, and topology checks. The caller must reduce the local numerator and
-scale over its MPI layout before applying a global CurvatureAcceptance budget.
+`accepted_curvature_error` adds explicit squared numerator/denominator terms and
+a normalized local L2 H(R) closure residual for matching real or complex
+HContainer pairs, with finite-value, allocation, and topology checks. The caller
+must reduce the two squared terms separately over its MPI layout before applying
+a global CurvatureAcceptance budget; reducing per-rank ratios would be wrong.
 The standalone test uses a 10% perturbation and a mismatched translation block;
 this utility measures supplied trial/accepted H data and does not infer an SCF
 closure bound from `drho` or any other existing convergence scalar.
