@@ -1,4 +1,5 @@
 #include "../accepted_curvature_history.h"
+#include "../accepted_curvature_stencil.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <gtest/gtest.h>
@@ -70,6 +71,56 @@ TEST(AcceptedCurvatureHistory, OwnsThreeConsecutiveSnapshotsAndCopies)
     EXPECT_EQ(overlap->get_atom_pair(0).get_pointer(0)[0],Complex(1.0,0.0));
     history.reset();
     EXPECT_EQ(history.size(),0u);
+}
+
+TEST(AcceptedCurvatureHistory, BuildsFixedMidpointStencilWithoutPromotingTrial)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    auto evidence = accepted();
+    evidence.h_error_bound = 2e-12;
+    for (int step = 0; step < 3; ++step)
+    {
+        auto node = stamp(step);
+        history.append(spins,s,node,evidence);
+    }
+    auto trial = stamp(3);
+    auto result = module_rt::prepare_accepted_curvature_stencil(history,trial,evidence);
+    EXPECT_NEAR(result.midpoint_weights[0],5.0/16.0,1e-14);
+    EXPECT_NEAR(result.midpoint_weights[1],15.0/16.0,1e-14);
+    EXPECT_NEAR(result.midpoint_weights[2],-5.0/16.0,1e-14);
+    EXPECT_NEAR(result.midpoint_weights[3],1.0/16.0,1e-14);
+    EXPECT_NEAR(result.first_derivative_weights[0],23.0/24.0,1e-14);
+    EXPECT_NEAR(result.second_derivative_weights[2],5.0/2.0,1e-14);
+    EXPECT_NEAR(result.timestep,.02,1e-14);
+    EXPECT_NEAR(result.midpoint_error_bound,2e-12*(5.0+15.0+5.0+1.0)/16.0,1e-14);
+    EXPECT_NEAR(result.first_derivative_error_bound,2e-12*(23.0/24.0+7.0/8.0+1.0/8.0+1.0/24.0)/.02,1e-14);
+    EXPECT_EQ(history.size(),3u);
+}
+
+TEST(AcceptedCurvatureHistory, StencilRejectsWarmupGridAndTrialEvidence)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    auto evidence = accepted();
+    for (int step = 0; step < 3; ++step)
+    {
+        history.append(spins,s,stamp(step),evidence);
+    }
+    auto trial = stamp(3);
+    trial.time += .001;
+    EXPECT_THROW(module_rt::prepare_accepted_curvature_stencil(history,trial,evidence),std::invalid_argument);
+    trial = stamp(3);
+    auto bad = evidence;
+    bad.physical_scf_converged = false;
+    EXPECT_THROW(module_rt::prepare_accepted_curvature_stencil(history,trial,bad),std::invalid_argument);
+    module_rt::AcceptedCurvatureHistory warmup;
+    warmup.append(spins,s,stamp(0),evidence);
+    EXPECT_THROW(module_rt::prepare_accepted_curvature_stencil(warmup,trial,evidence),std::invalid_argument);
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
