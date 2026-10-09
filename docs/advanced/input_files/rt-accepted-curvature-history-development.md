@@ -225,6 +225,17 @@ Production CMake now also registers the stencil, accepted time-folding and
 third-phase-folding sources used by the midpoint adapter. Their previous
 test-only registration did not establish the final executable link closure.
 
+Trial capture now rejects zero iteration versions, repeated/backward versions,
+backward electronic steps without explicit reset, and unallocated/nonfinite
+H blocks before replacing any snapshot. The residual validator is reused for
+each source's self-comparison to establish a finite, representable norm.
+The new atomicity regression fails on the preceding implementation and passes
+after the fix: rejection retains the original two-spin snapshot and its stamp;
+forward steps remain legal, and reset permits a new chronology. Native coverage
+passes 27 assertions with one MPI-only skip; two ranks pass 27 non-death tests.
+This secures the diagnostic input contract; it does not turn a successive-H
+difference into a certified distance to the self-consistent fixed point.
+
 The separate `accepted_curvature_stencil` helper now implements the first
 metadata gate without touching H blocks: it requires exactly three accepted
 nodes and one independently supplied current trial, verifies the causal

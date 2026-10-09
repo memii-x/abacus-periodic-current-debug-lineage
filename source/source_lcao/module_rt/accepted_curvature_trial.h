@@ -24,9 +24,13 @@ class AcceptedCurvatureTrial
                  const int electronic_step,
                  const std::uint64_t iteration_version)
     {
-        if (trial.empty() || electronic_step < 0)
+        if (trial.empty() || electronic_step < 0 || iteration_version == 0)
         {
             throw std::invalid_argument("Invalid accepted-curvature trial stamp");
+        }
+        if (ready() && (electronic_step < step_ || iteration_version <= iteration_version_))
+        {
+            throw std::invalid_argument("Trial capture chronology must advance or reset explicitly");
         }
         std::vector<std::unique_ptr<Container>> replacement;
         replacement.reserve(trial.size());
@@ -37,6 +41,10 @@ class AcceptedCurvatureTrial
             {
                 throw std::invalid_argument("Trial H(R) spin layout mismatch");
             }
+            // Reuse the residual validator before copying: even a first trial
+            // must have allocated, finite blocks and a representable norm.
+            // Failure leaves the previously captured multi-spin state intact.
+            local_hcontainer_l2_terms(*source, *source);
             std::unique_ptr<Container> copy(new Container(*source));
             copy->add(*source);
             replacement.push_back(std::move(copy));

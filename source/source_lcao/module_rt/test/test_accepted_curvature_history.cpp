@@ -1112,6 +1112,33 @@ TEST(AcceptedCurvatureHistory, TrialOwnerComparesOnlyLaterAcceptedIteration)
     EXPECT_FALSE(trial.ready());
 }
 
+TEST(AcceptedCurvatureHistory, TrialCaptureRejectsInvalidDataAndChronologyAtomically)
+{
+    auto up = matrix(2.0, 0);
+    auto down = matrix(3.0, 0);
+    const std::vector<const Container*> spins = {&up, &down};
+    module_rt::AcceptedCurvatureTrial<Complex> trial;
+    EXPECT_THROW(trial.capture(spins, 7, 0), std::invalid_argument);
+    EXPECT_FALSE(trial.ready());
+    trial.capture(spins, 7, 11);
+    EXPECT_THROW(trial.capture(spins, 7, 11), std::invalid_argument);
+    EXPECT_THROW(trial.capture(spins, 8, 10), std::invalid_argument);
+    EXPECT_THROW(trial.capture(spins, 6, 12), std::invalid_argument);
+    down.get_atom_pair(0).get_pointer(0)[0] = Complex(
+        std::numeric_limits<double>::quiet_NaN(), 0.0);
+    EXPECT_THROW(trial.capture(spins, 7, 12), std::invalid_argument);
+    EXPECT_EQ(trial.electronic_step(), 7);
+    EXPECT_EQ(trial.iteration_version(), 11u);
+    EXPECT_EQ(trial.spin_count(), 2u);
+    down.get_atom_pair(0).get_pointer(0)[0] = 3.0;
+    const auto unchanged = trial.compare(spins, 7, 12);
+    EXPECT_EQ(unchanged.squared_difference, 0.0);
+    EXPECT_NO_THROW(trial.capture(spins, 8, 12));
+    EXPECT_EQ(trial.electronic_step(), 8);
+    trial.reset();
+    EXPECT_NO_THROW(trial.capture(spins, 0, 1));
+}
+
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
 {
     auto h = matrix(2.0,1);
