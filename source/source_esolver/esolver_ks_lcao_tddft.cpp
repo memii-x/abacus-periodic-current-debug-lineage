@@ -35,6 +35,7 @@
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
@@ -186,7 +187,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 
     // Run before_all_runners in ESolver_KS_LCAO
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
-    if (inp.td_kpoint_symmetry)
+    if (inp.td_kpoint_symmetry || inp.td_fixed_sewing_frame)
     {
         const char* rejection = ModuleRT::unitary_consumer_rejection(inp, this->exx_info_.info_global.cal_exx);
         int rejected = rejection != nullptr;
@@ -196,6 +197,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             const char* reason = rejection ? rejection : "Restricted consumer support differs across ranks";
             throw std::invalid_argument(reason);
         }
+    }
+    if (inp.td_fixed_sewing_frame)
+    {
+        int invalid = !module_rt::fixed_sewing_atoms_are_frozen(ucell);
+        Parallel_Reduce::reduce_max(invalid);
+        if (invalid) { throw std::invalid_argument("Fixed sewing frame requires all STRU atom mobility flags zero"); }
+    }
+    if (inp.td_kpoint_symmetry)
+    {
         this->rt_sewing_.reset(new ModuleSymmetry::Symmetry_rotation_k());
         this->rt_trial_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Trial));
         this->rt_accepted_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Accepted));
@@ -740,6 +750,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         }
     }
     // Update the moving spatial gauge
+    module_rt::FixedSewingStep fixed_step;
+    const module_rt::FixedSewingStep* fixed_frame = nullptr;
+    if (propagate && this->inp_->td_fixed_sewing_frame)
+    {
+        if (!common_phase || use_tensor || use_lapack || use_td_moving_gauge)
+        { throw std::invalid_argument("Fixed sewing frame requires CPU common-phase fixed-basis propagation"); }
+        const auto& old_lattice_field = this->real_space_hs_history_.lattice_field_ry();
+        const auto historical_e = (ucell.latvec.Inverse()*old_lattice_field)/(2.0*ucell.lat0);
+        fixed_step = module_rt::make_fixed_sewing_step(ucell,this->pv.get_global_row_size(),
+            this->inp_->nspin,this->td_field_manager_->A_left_ha(),this->td_field_manager_->A_prop_ha(),
+            this->td_field_manager_->A_state_ha(),this->td_field_manager_->efield_ha(),historical_e);
+        fixed_frame = &fixed_step;
+    }
     if (use_td_moving_gauge)
     {
         auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
@@ -778,7 +801,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       iter,
                                                       diagnostics_output,
                                                       common_phase ? &endpoints : nullptr,
-                                                      nullptr);
+                                                      fixed_frame);
         }
         this->weight_dm_rho(ucell, istep, iter);
     }
@@ -811,7 +834,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   iter,
                                                   diagnostics_output,
                                                   common_phase ? &endpoints : nullptr,
-                                                  nullptr);
+                                                  fixed_frame);
         this->weight_dm_rho(ucell, istep, iter);
     }
     else
@@ -1065,11 +1088,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
         try
         {
             std::vector<ModuleBase::Vector3<double>> positions;
+            std::vector<int> atom_types;
             for (int type = 0; type < ucell.ntype; ++type)
             {
                 for (int atom = 0; atom < ucell.atoms[type].na; ++atom)
                 {
                     positions.push_back(ucell.atoms[type].taud[atom]);
+                    atom_types.push_back(type);
                 }
             }
             if (positions.size() != static_cast<std::size_t>(ucell.nat))
@@ -1095,8 +1120,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
                 field[direction - 1] = 1.0;
                 fields.push_back(field);
             }
-            operations = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
-                direct, ucell.latvec, positions, atom_maps, fields, inp.symmetry_prec);
+            if (inp.td_fixed_sewing_frame)
+            {
+                const std::vector<ModuleBase::Vector3<double>> translations(
+                    ucell.symm.gtrans,ucell.symm.gtrans+ucell.symm.nrotk);
+                operations = ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+                    direct,translations,ucell.latvec,positions,atom_types,atom_maps,fields,inp.symmetry_prec);
+            }
+            else
+            {
+                operations = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+                    direct, ucell.latvec, positions, atom_maps, fields, inp.symmetry_prec);
+            }
         }
         catch (const std::exception&) { invalid = 1; }
     }
@@ -1398,9 +1433,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     identity.time = electronic_step * this->inp_->td_dt;
     identity.a_ha = this->td_field_manager_->A_state_ha();
     const std::vector<std::vector<std::complex<double>>> no_coefficients;
-    const auto state = ModuleRT::restore_static_unitary_state(
-        *this->rt_sewing_, this->kv, this->rt_unitary_map_, this->pelec->wg,
-        no_coefficients, this->dmat.dm->get_dmk_vec(), identity, this->pv, coefficients);
+    const auto restore = [&]() {
+        if (this->inp_->td_fixed_sewing_frame)
+        {
+            const auto snapshot = this->rt_sewing_->make_shg_sewing_snapshot(this->kv,ucell,this->pv,
+                this->inp_->nspin,this->rt_unitary_map_.permitted_operations,identity.a_ha,
+                electronic_step,ModuleSymmetry::SewingTimeLayer::Endpoint);
+            return ModuleRT::restore_shg_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
+                this->pelec->wg,no_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients,snapshot);
+        }
+        return ModuleRT::restore_static_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
+            this->pelec->wg,no_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
+    };
+    const auto state = restore();
     const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
     const auto& restored = this->rt_trial_density_->refresh(state, this->pv, shape, state_phase);
     this->dmat.dm->import_dmr_values(restored, this->pv);
@@ -1462,9 +1507,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     identity.sewing_generation = this->rt_sewing_->get_sewing_generation();
     identity.time = electronic_step * this->inp_->td_dt;
     identity.a_ha = this->td_field_manager_->A_state_ha();
-    auto state = ModuleRT::restore_static_unitary_state(
-        *this->rt_sewing_, this->kv, this->rt_unitary_map_, this->pelec->wg,
-        representative_coefficients, this->dmat.dm->get_dmk_vec(), identity, this->pv, coefficients);
+    const auto restore = [&]() {
+        if (this->inp_->td_fixed_sewing_frame)
+        {
+            const auto snapshot = this->rt_sewing_->make_shg_sewing_snapshot(this->kv,ucell,this->pv,
+                this->inp_->nspin,this->rt_unitary_map_.permitted_operations,identity.a_ha,
+                electronic_step,ModuleSymmetry::SewingTimeLayer::Endpoint);
+            return ModuleRT::restore_shg_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
+                this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients,snapshot);
+        }
+        return ModuleRT::restore_static_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
+            this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
+    };
+    auto state = restore();
     auto full_psi = ModuleRT::make_unitary_psi(state, this->pv, coefficients);
     std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
     for (const auto* matrix : this->dmat.dm->get_dmr_vec())
@@ -1506,15 +1561,33 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::validate_unitary_field_state(const UnitC
         ucell.symm.gtrans, ucell.symm.gtrans + ucell.symm.nrotk);
     const std::vector<ModuleBase::Vector3<double>> fields = {this->td_field_manager_->A_state_ha(),
         this->td_field_manager_->A_prop_ha(), this->td_field_manager_->efield_ha()};
+    bool fields_valid = true;
+    if (this->inp_->td_fixed_sewing_frame)
+    {
+        for (const int operation : this->rt_unitary_map_.permitted_operations)
+        {
+            if (operation < 0 || operation >= static_cast<int>(operations.size()))
+            {
+                fields_valid = false;
+                continue;
+            }
+            const auto rotation = ModuleSymmetry::FieldSymmetry::cartesian_rotation(operations[operation],ucell.latvec);
+            for (const auto& field : fields)
+            { fields_valid &= ModuleSymmetry::FieldSymmetry::preserves_field(rotation,field,this->inp_->symmetry_prec); }
+        }
+    }
+    else
+    {
+        fields_valid = ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(operations,
+            this->rt_unitary_map_.permitted_operations,ucell.latvec,positions,atom_maps,fields,this->inp_->symmetry_prec);
+    }
     int invalid = positions.size() != static_cast<std::size_t>(ucell.nat)
         || !ModuleSymmetry::FieldSymmetry::valid_unitary_geometry(operations, translations,
             this->rt_unitary_map_.permitted_operations, ucell.latvec, positions,
             atom_types, atom_maps, this->inp_->symmetry_prec)
-        || !ModuleSymmetry::FieldSymmetry::valid_static_unitary_fields(operations,
-            this->rt_unitary_map_.permitted_operations, ucell.latvec, positions, atom_maps,
-            fields, this->inp_->symmetry_prec);
+        || !fields_valid;
     Parallel_Reduce::reduce_max(invalid);
-    if (invalid) { throw std::invalid_argument("Actual RT geometry or A/E is incompatible with the selected static unitary subgroup"); }
+    if (invalid) { throw std::invalid_argument("Actual RT geometry or A/E is incompatible with the selected unitary subgroup"); }
 }
 
 template <typename TR, typename Device>

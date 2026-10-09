@@ -529,3 +529,29 @@ earlier tests did not cover this gap. This is a development-interface bug, not
 evidence that conservative production materials were affected. The endpoint H
 used for physical band energy remains untouched. Runtime creation must read
 the field tagged to preceding H(R), not resample it from current TDFieldManager.
+
+### Explicit experimental runtime dispatch
+
+`td_fixed_sewing_frame` defaults to false. With it disabled, the previous
+conservative subgroup and physical-coefficient propagation remain selected.
+With it enabled and `td_kpoint_symmetry=false`, full BZ uses the same fixed-frame
+CN discretization; with both enabled, the complete field-preserving affine
+planner and finite-A endpoint snapshots restore trial DMK and accepted WFC/DMK.
+Do not compare a new-frame reduced run only against legacy-frame full BZ and
+attribute the discretization difference to symmetry error.
+
+The preceding accepted H(R) carries a source-tagged lattice field in Ry.
+Runtime recovers Cartesian Hartree E by `inverse(latvec)*lattice_field/(2*lat0)`;
+the current connection uses the arrival TDFieldManager E. Initial/common/endpoint
+phases use its distinct A_left/A_prop/A_state. Untagged history and file-A are
+rejected, not guessed. All atom mobility flags must be zero; cell-changing
+NPT/MSST and restart are unsupported. Both fixed-frame full/reduced retain the
+existing experimental consumer gate (including EXX/stress rejection).
+
+This is source dispatch, not material acceptance. Existing kernels have native
+engineering tests; actual SCF trajectories, Berry/force/current accuracy, cache
+invalidation under the connected workflow and matched-accuracy speed still
+require independent acceptance. Scientific runs remain separately authorized.
+Input docs are generated through native ParameterHelp registrations and the
+repository Markdown generator; the temporary metadata dumper is not an ABACUS
+CLI or a complete application build.

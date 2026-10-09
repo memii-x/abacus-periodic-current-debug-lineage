@@ -22,6 +22,23 @@ void validate_phases(const std::vector<std::complex<double>>& phases)
 
 namespace module_rt
 {
+bool fixed_sewing_atoms_are_frozen(const UnitCell& cell)
+{
+    if (cell.ntype <= 0 || cell.nat <= 0 || cell.atoms == nullptr) { return false; }
+    int atoms = 0;
+    for (int type = 0; type < cell.ntype; ++type)
+    {
+        const auto& atom = cell.atoms[type];
+        if (atom.na < 0 || atom.mbl.size() != static_cast<std::size_t>(atom.na)) { return false; }
+        atoms += atom.na;
+        for (const auto& mobility : atom.mbl)
+        {
+            if (mobility.x != 0 || mobility.y != 0 || mobility.z != 0) { return false; }
+        }
+    }
+    return atoms == cell.nat;
+}
+
 FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, const int basis_size,
     const int nspin, const ModuleBase::Vector3<double>& initial_a_ha,
     const ModuleBase::Vector3<double>& propagation_a_ha,

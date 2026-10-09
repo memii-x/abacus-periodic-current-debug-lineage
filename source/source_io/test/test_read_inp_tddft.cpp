@@ -187,6 +187,54 @@ TEST(ReadInpTDDFT, ConservativeKGridDefaultParserAndEligibility)
     EXPECT_TRUE(found);
 }
 
+TEST(ReadInpTDDFT, FixedSewingFrameIsExplicitExperimentalOptIn)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_FALSE(input.td_fixed_sewing_frame);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_fixed_sewing_frame") { continue; }
+        found = true;
+        EXPECT_EQ(entry.second.type,"Boolean");
+        EXPECT_EQ(entry.second.default_value,"False");
+        EXPECT_NE(entry.second.description.find("experimental"),std::string::npos);
+        auto item = entry.second;
+        item.str_values = {"true"};
+        item.read_value(item,parameters);
+        EXPECT_TRUE(input.td_fixed_sewing_frame);
+        input.basis_type = "lcao";
+        input.esolver_type = "tddft";
+        input.calculation = "md";
+        input.td_stype = 2;
+        input.device = "cpu";
+        input.propagator = 3;
+        input.td_orthonormalize = true;
+        item.check_value(item,parameters);
+        input.nspin = 2;
+        item.check_value(item,parameters);
+        input.mdp.md_type = "npt";
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.mdp.md_type = "msst";
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.mdp.md_type = "nvt";
+        input.init_vecpot_file = true;
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.init_vecpot_file = false;
+        input.propagator = 0;
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.propagator = 3;
+        input.td_orthonormalize = false;
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        item.str_values = {"false"};
+        item.read_value(item,parameters);
+        item.check_value(item,parameters);
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, BerryRestrictedRtConfigurationDoesNotRelaxStaticRule)
 {
     ModuleIO::ReadInput reader(0);

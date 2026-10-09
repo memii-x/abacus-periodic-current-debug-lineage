@@ -69,8 +69,9 @@ bool valid_unitary_geometry(const std::vector<ModuleBase::Matrix3>& direct_opera
     const std::vector<int>& atom_types, const std::vector<std::vector<int>>& atom_maps,
     double tolerance);
 
-// Development planner only: preserving the field does not certify finite-A
-// sewing or propagation. No production caller uses this expanded selection.
+// Experimental planner: preserving the field alone does not certify finite-A
+// propagation. ESolver only uses this selection with the explicit fixed-frame
+// opt-in; conservative default selection remains separate.
 std::vector<int> complete_unitary_operation_indices(
     const std::vector<ModuleBase::Matrix3>& direct_operations,
     const std::vector<ModuleBase::Vector3<double>>& translations,

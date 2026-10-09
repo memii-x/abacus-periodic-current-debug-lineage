@@ -118,8 +118,12 @@ void check_real_space_endpoint(const int channels)
     cell.a2 = {0, 1, 0};
     cell.a3 = {0, 0, 1};
     module_rt::RealSpaceHSHistory<TR> history;
+    EXPECT_THROW(history.lattice_field_ry(), std::logic_error);
     const ModuleBase::Vector3<double> field;
     history.capture(hr, overlap, 3, field, 11);
+    EXPECT_DOUBLE_EQ(history.lattice_field_ry().x,field.x);
+    EXPECT_DOUBLE_EQ(history.lattice_field_ry().y,field.y);
+    EXPECT_DOUBLE_EQ(history.lattice_field_ry().z,field.z);
     const auto captured_key = history.source_layout_key();
     const int original_column = pv.desc[4];
     if (pv.get_coord_row() == 0 && pv.get_coord_col() == 0) { ++pv.desc[4]; }
@@ -164,6 +168,7 @@ void check_real_space_endpoint(const int channels)
     EXPECT_THROW(ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history), std::invalid_argument);
     history.capture(hr, overlap, 3, field); // legacy untagged history is not eligible
     EXPECT_EQ(history.source_version(), 0U);
+    EXPECT_THROW(history.lattice_field_ry(), std::logic_error);
     EXPECT_THROW(ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history), std::invalid_argument);
     history.capture(hr, overlap, 3, field, 11);
     const int processes = pv.get_dim0() * pv.get_dim1();

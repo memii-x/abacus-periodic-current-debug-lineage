@@ -580,6 +580,12 @@ void check_finite_a_glide_dmr(const int channels)
     atom.iw2m = {0};
     atom.l_nchi = {1};
     atom.taud = {{0,0,0},{0,0.5,0}};
+    EXPECT_FALSE(module_rt::fixed_sewing_atoms_are_frozen(cell));
+    atom.mbl = {{0,0,0},{0,0,0}};
+    EXPECT_TRUE(module_rt::fixed_sewing_atoms_are_frozen(cell));
+    atom.mbl[1].z = 1;
+    EXPECT_FALSE(module_rt::fixed_sewing_atoms_are_frozen(cell));
+    atom.mbl[1].z = 0;
     const ModuleBase::Vector3<double> initial_a(0.17,0.23,-0.11);
     const ModuleBase::Vector3<double> midpoint_a(-0.12,0.34,0.09);
     const ModuleBase::Vector3<double> endpoint_a(0.03,0.51,0.08);

@@ -88,6 +88,12 @@ class RealSpaceHSHistory
     const std::vector<int>& source_layout_key() const { return source_layout_key_; }
     const Parallel_Orbitals* layout_owner() const { return ready() ? sr_->get_paraV() : nullptr; }
     std::size_t spin_count() const { return hr_.size(); }
+    const ModuleBase::Vector3<double>& lattice_field_ry() const
+    {
+        if (!ready() || source_version_ == 0)
+        { throw std::logic_error("Fixed sewing frame requires tagged chronological field history"); }
+        return lattice_field_ry_;
+    }
 
     // Observable consumers receive owning copies of accepted values, never
     // mutable aliases of propagation history. Phase folding remains separate.

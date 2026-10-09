@@ -9,6 +9,9 @@ namespace ModuleBase { template <typename T> class Vector3; }
 
 namespace module_rt
 {
+// Runtime support gate, separate from the mathematical phase constructor.
+bool fixed_sewing_atoms_are_frozen(const UnitCell& cell);
+
 // Global AO-indexed values for one immutable electronic step. Both old/new
 // physical H/S must already be folded at propagation_phases' common A.
 struct FixedSewingStep

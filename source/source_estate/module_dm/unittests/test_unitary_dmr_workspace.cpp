@@ -452,4 +452,10 @@ TEST(UnitaryStoredDm, RestrictedBasicConsumersDoNotAdmitUnadaptedBackends)
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
     input.td_kpoint_symmetry = false;
     EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input,true), nullptr); // legacy choices untouched
+    input.td_fixed_sewing_frame = true;
+    input.out_current = 1;
+    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,true), nullptr);
+    input.cal_stress = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
 }

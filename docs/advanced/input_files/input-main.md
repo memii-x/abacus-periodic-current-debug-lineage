@@ -501,6 +501,7 @@
     - [td\_print\_eij](#td_print_eij)
     - [td\_propagator](#td_propagator)
     - [td\_kpoint\_symmetry](#td_kpoint_symmetry)
+    - [td\_fixed\_sewing\_frame](#td_fixed_sewing_frame)
     - [td\_orthonormalize](#td_orthonormalize)
     - [td\_orthonormalize\_every](#td_orthonormalize_every)
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
@@ -4692,6 +4693,13 @@
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
 - **Description**: Default False preserves the existing k-grid setup. True selects spatial unitary operations preserving every configured Cartesian field direction and static atom-center sewing, without time reversal. Requires CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2, kpar=bndpar=1, symmetry=1 and an MP grid. The connected trial-density and accepted force/current/Berry paths are experimental and not scientifically accepted. Runtime rejects unadapted EXX, DFT+U, DeepKS, RDMFT, DeltaSpin, stress, restart/matrix initialization and optional physical-output paths. Berry requires fully occupied leading bands with exactly empty remaining bands; changing geometry/fields must retain the selected subgroup, and an unconverged SCF cannot advance. Do not use it for production results or speed claims before matched material validation.
+- **Default**: False
+
+### td_fixed_sewing_frame
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Default False leaves conservative td_kpoint_symmetry and legacy propagation unchanged. True is an experimental fixed-sewing-frame CPU CN discretization, with physical endpoint wavefunctions returned to density, Berry, force and current consumers. With td_kpoint_symmetry True it selects the complete spatial unitary subgroup preserving all configured field directions and uses finite-A sewing; without symmetry it provides the same-frame full-BZ reference. Requires CPU LCAO RT-MD sHG, propagator=3, nspin=1/2, kpar=bndpar=1, td_orthonormalize=True and td_orthonormalize_every=1. All STRU atom mobility flags must be zero; NPT/MSST, file vector-potential samples and restart are unsupported. Both full/reduced fixed-frame paths retain the restricted consumer support gate, including rejection of EXX and stress. Not scientifically accepted; full/reduced comparisons must both enable this frame, and timestep convergence against legacy propagation remains mandatory.
 - **Default**: False
 
 ### td_orthonormalize

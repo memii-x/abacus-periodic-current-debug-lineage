@@ -23,7 +23,7 @@ std::vector<int> coefficient_key(const Parallel_2D& layout)
 }
 const char* unitary_consumer_rejection(const Input_para& input, const bool exact_exchange)
 {
-    if (!input.td_kpoint_symmetry) { return nullptr; }
+    if (!input.td_kpoint_symmetry && !input.td_fixed_sewing_frame) { return nullptr; }
     if (exact_exchange) { return "EXX density and real-space symmetry adapters are not connected"; }
     if (input.dft_plus_u) { return "DFT+U full-grid trial projection is not connected"; }
     if (input.deepks_scf || input.deepks_out_labels || input.deepks_out_unittest
