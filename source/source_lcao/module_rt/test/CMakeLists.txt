@@ -3,6 +3,11 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_physical_generator_jet_test
+  LIBS parameter base device
+  SOURCES test_physical_generator_jet.cpp ../physical_generator_jet.cpp ../metric_connection.cpp ../actual_map_defect_jet.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_common_phase_stage_jet_test
   LIBS parameter base device
   SOURCES test_common_phase_stage_jet.cpp ../common_phase_stage_jet.cpp
