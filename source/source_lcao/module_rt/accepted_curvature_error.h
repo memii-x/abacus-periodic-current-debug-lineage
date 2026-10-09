@@ -2,6 +2,7 @@
 #define MODULE_RT_ACCEPTED_CURVATURE_ERROR_H
 
 #include <complex>
+#include <vector>
 
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
@@ -20,6 +21,14 @@ HContainerL2Terms local_hcontainer_l2_terms(
 HContainerL2Terms local_hcontainer_l2_terms(
     const hamilt::HContainer<std::complex<double>>& reference,
     const hamilt::HContainer<std::complex<double>>& candidate);
+
+HContainerL2Terms local_hcontainer_l2_terms(
+    const std::vector<const hamilt::HContainer<double>*>& reference,
+    const std::vector<const hamilt::HContainer<double>*>& candidate);
+
+HContainerL2Terms local_hcontainer_l2_terms(
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& reference,
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& candidate);
 
 // Compute a finite, normalized local L2 difference between two H(R) owners.
 // For a global MPI value, reduce HContainerL2Terms::squared_difference and

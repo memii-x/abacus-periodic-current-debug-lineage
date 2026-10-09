@@ -62,6 +62,8 @@ a normalized local L2 H(R) closure residual for matching real or complex
 HContainer pairs, with finite-value, allocation, and topology checks. The caller
 must reduce the two squared terms separately over its MPI layout before applying
 a global CurvatureAcceptance budget; reducing per-rank ratios would be wrong.
+The same terms API accepts vectors of spin-channel HContainer owners, rejects
+null or mismatched spin counts, and accumulates channels before MPI reduction.
 The standalone test uses a 10% perturbation and a mismatched translation block;
 this utility measures supplied trial/accepted H data and does not infer an SCF
 closure bound from `drho` or any other existing convergence scalar.

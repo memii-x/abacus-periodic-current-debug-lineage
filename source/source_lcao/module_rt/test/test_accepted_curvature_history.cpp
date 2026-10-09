@@ -682,6 +682,16 @@ TEST(AcceptedCurvatureHistory, HClosureResidualIsExplicitAndTopologyGated)
     EXPECT_NEAR(module_rt::local_hcontainer_l2_residual(real_reference,real_candidate),.1,1e-14);
     const auto mismatched = matrix(2.2,1);
     EXPECT_THROW(module_rt::local_hcontainer_l2_residual(reference,mismatched),std::invalid_argument);
+
+    const auto reference_2 = matrix(3.0,0);
+    const auto candidate_2 = matrix(3.1,0);
+    const std::vector<const Container*> references = {&reference,&reference_2};
+    const std::vector<const Container*> candidates = {&candidate,&candidate_2};
+    const auto spin_terms = module_rt::local_hcontainer_l2_terms(references,candidates);
+    EXPECT_NEAR(spin_terms.squared_difference,.05,1e-14);
+    EXPECT_NEAR(spin_terms.squared_reference,13.0,1e-14);
+    EXPECT_THROW(module_rt::local_hcontainer_l2_terms(
+        references,std::vector<const Container*>{&candidate}),std::invalid_argument);
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)

@@ -122,6 +122,48 @@ HContainerL2Terms local_hcontainer_l2_terms(
     return local_terms(reference,candidate);
 }
 
+template <typename T>
+HContainerL2Terms local_vector_terms(
+    const std::vector<const hamilt::HContainer<T>*>& reference,
+    const std::vector<const hamilt::HContainer<T>*>& candidate)
+{
+    if (reference.size() != candidate.size())
+    {
+        throw std::invalid_argument("H-closure residual spin-count mismatch");
+    }
+    HContainerL2Terms result;
+    for (std::size_t spin = 0; spin < reference.size(); ++spin)
+    {
+        if (reference[spin] == nullptr || candidate[spin] == nullptr)
+        {
+            throw std::invalid_argument("H-closure residual contains a missing spin");
+        }
+        const auto terms = local_terms(*reference[spin],*candidate[spin]);
+        result.squared_difference += terms.squared_difference;
+        result.squared_reference += terms.squared_reference;
+        if (!std::isfinite(result.squared_difference)
+            || !std::isfinite(result.squared_reference))
+        {
+            throw std::runtime_error("H-closure residual spin sum overflow");
+        }
+    }
+    return result;
+}
+
+HContainerL2Terms local_hcontainer_l2_terms(
+    const std::vector<const hamilt::HContainer<double>*>& reference,
+    const std::vector<const hamilt::HContainer<double>*>& candidate)
+{
+    return local_vector_terms(reference,candidate);
+}
+
+HContainerL2Terms local_hcontainer_l2_terms(
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& reference,
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& candidate)
+{
+    return local_vector_terms(reference,candidate);
+}
+
 double local_hcontainer_l2_residual(const hamilt::HContainer<double>& reference,
                                     const hamilt::HContainer<double>& candidate)
 {
