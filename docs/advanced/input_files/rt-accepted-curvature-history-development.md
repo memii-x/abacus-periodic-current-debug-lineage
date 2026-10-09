@@ -124,6 +124,12 @@ BLACS descriptor attachment to the caller. Its 18-test standalone fixture
 passes; the MPI `esolver` target also rebuilds. It is an adapter-only result:
 no SCF caller, X correction, automatic error estimate, or production input is
 connected yet.
+
+Commit `936541949` adds the explicit descriptor attachment helper. It checks
+local rows/columns, local storage length, and a non-null descriptor before
+returning borrowed `MidpointMatrices`; a two-rank fixture passes 19/19,
+including a mismatched-layout rejection. The owner lifetime remains an
+explicit caller obligation.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.
