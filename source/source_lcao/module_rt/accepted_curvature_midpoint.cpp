@@ -68,6 +68,32 @@ AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
     return result;
 }
 
+AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<double>& current_hamiltonian,
+    const hamilt::HContainer<double>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    const double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
+    const int local_rows,
+    const int local_columns,
+    const int hk_type,
+    const std::size_t spin)
+{
+    const auto promoted_hamiltonian = promote_real_curvature_container(current_hamiltonian);
+    const auto promoted_overlap = promote_real_curvature_container(current_overlap);
+    return build_accepted_curvature_midpoint(
+        history, *promoted_hamiltonian, *promoted_overlap, current_stamp, current_acceptance,
+        k_direct, lattice, lattice_scale, vector_potential, electric_field, field_derivative,
+        field_second_derivative, local_rows, local_columns, hk_type, spin);
+}
+
 #ifdef __MPI
 MidpointMatrices attach_accepted_curvature_midpoint(
     AcceptedCurvatureMidpoint& midpoint, const Parallel_Orbitals& layout)

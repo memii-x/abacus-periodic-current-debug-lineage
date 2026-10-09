@@ -10,8 +10,10 @@ namespace
 {
 using Complex = std::complex<double>;
 using ComplexContainer = hamilt::HContainer<Complex>;
+}
 
-std::unique_ptr<ComplexContainer> copy_real_container(const hamilt::HContainer<double>& source)
+std::unique_ptr<hamilt::HContainer<std::complex<double>>> promote_real_curvature_container(
+    const hamilt::HContainer<double>& source)
 {
     std::unique_ptr<ComplexContainer> result;
     if (source.get_paraV() != nullptr)
@@ -76,7 +78,6 @@ std::unique_ptr<ComplexContainer> copy_real_container(const hamilt::HContainer<d
     }
     return result;
 }
-}
 
 void append_accepted_curvature_snapshot(
     AcceptedCurvatureHistory& history,
@@ -92,10 +93,10 @@ void append_accepted_curvature_snapshot(
     for (const auto* hamiltonian : hamiltonians)
     {
         if (hamiltonian == nullptr) { throw std::invalid_argument("Missing real accepted curvature spin"); }
-        converted.push_back(copy_real_container(*hamiltonian));
+        converted.push_back(promote_real_curvature_container(*hamiltonian));
         pointers.push_back(converted.back().get());
     }
-    auto converted_overlap = copy_real_container(overlap);
+    auto converted_overlap = promote_real_curvature_container(overlap);
     history.append(pointers,*converted_overlap,stamp,acceptance);
 }
 

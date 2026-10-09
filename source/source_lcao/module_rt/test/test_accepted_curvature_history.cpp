@@ -768,6 +768,17 @@ TEST(AcceptedCurvatureHistory, RealProductionSnapshotConvertsToComplexOwner)
     EXPECT_EQ(s->get_atom_pair(0).get_pointer(0)[0],Complex(1.2,0.0));
 }
 
+TEST(AcceptedCurvatureHistory, PromotesCurrentRealBlockWithFiniteChecks)
+{
+    const auto source = real_matrix(2.5,0);
+    const auto promoted = module_rt::promote_real_curvature_container(source);
+    ASSERT_NE(promoted, nullptr);
+    EXPECT_EQ(promoted->get_atom_pair(0).get_pointer(0)[0], Complex(2.5,0.0));
+    auto invalid = real_matrix(2.5,0);
+    invalid.get_atom_pair(0).get_pointer(0)[0] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(module_rt::promote_real_curvature_container(invalid), std::invalid_argument);
+}
+
 TEST(AcceptedCurvatureHistory, HClosureResidualIsExplicitAndTopologyGated)
 {
     const auto reference = matrix(2.0,0);
