@@ -52,3 +52,14 @@ reduced and full 2-MPI true-zero controls returned
 is clean. Thus the WFC/DMK restoration and weight mapping are closed at runtime;
 the remaining full/reduced force difference is a trajectory/consumer covariance
 issue, not an internal WFC-to-DMK reconstruction defect.
+
+## Fixed-BZ density-trajectory alignment
+
+The fixed full-BZ reference previously still applied legacy `symmetrize_rho`
+because `td_kpoint_symmetry=0`, while the reduced path used explicit restored
+density and skipped that branch. Commit `e00b84daa` gates legacy symmetrization
+off whenever `td_fixed_sewing_frame=1`, so both fixed-frame paths use the same
+restored-density semantics. In the true-zero 2-MPI control the full reference
+drift changed from `3.82e-8` to `5.4e-12 eV/Ang`; reduced remained
+`1.1089e-4 eV/Ang`. The change is semantically required but does not close the
+reduced force mismatch. The focused 8/8 regression passes after the change.
