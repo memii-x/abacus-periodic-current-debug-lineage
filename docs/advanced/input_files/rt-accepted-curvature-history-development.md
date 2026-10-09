@@ -68,6 +68,9 @@ midpoint value, first derivative, and curvature. It also returns conservative
 weighted bounds from the caller's H-error estimates. The current trial is not
 promoted into history. These weights are an interface contract for a later
 fixed-phase folded-H arithmetic adapter, not yet a production correction.
+The same gate now supplies a separate midpoint-S combination, so later metric
+terms can consume H and S from matching accepted/current nodes without treating
+an H spin as the overlap matrix.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead

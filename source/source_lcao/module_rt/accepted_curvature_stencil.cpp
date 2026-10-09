@@ -228,4 +228,25 @@ AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
     result.second_derivative = std::move(second);
     return result;
 }
+
+std::unique_ptr<Container> combine_accepted_curvature_overlap(
+    const AcceptedCurvatureHistory& history,
+    const Container& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance)
+{
+    const auto stencil = prepare_accepted_curvature_stencil(history,current_stamp,current_acceptance);
+    auto latest = history.copy_overlap(0);
+    same_layout(*latest,current_overlap);
+    validate_values(current_overlap);
+    auto result = zero_like(*latest);
+    add_scaled(*result,current_overlap,stencil.midpoint_weights[0]);
+    for (std::size_t age = 0; age < 3; ++age)
+    {
+        auto node = history.copy_overlap(age);
+        same_layout(*latest,*node);
+        add_scaled(*result,*node,stencil.midpoint_weights[age+1]);
+    }
+    return result;
+}
 }

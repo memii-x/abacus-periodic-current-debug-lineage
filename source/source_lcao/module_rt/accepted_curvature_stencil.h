@@ -48,6 +48,15 @@ AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
     const CurvatureHistoryStamp& current_stamp,
     const CurvatureAcceptance& current_acceptance,
     std::size_t spin = 0);
+
+// The same causal combination for the overlap matrix.  It shares the history
+// clock/evidence gate and is kept separate so callers cannot accidentally use
+// an H spin as the metric.
+std::unique_ptr<hamilt::HContainer<std::complex<double>>> combine_accepted_curvature_overlap(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance);
 }
 
 #endif

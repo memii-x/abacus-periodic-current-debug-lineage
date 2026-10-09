@@ -151,6 +151,11 @@ TEST(AcceptedCurvatureHistory, AppliesStencilToCurrentTrialWithoutMutatingInputs
     nonfinite.get_atom_pair(0).get_pointer(0)[0] = Complex(std::numeric_limits<double>::quiet_NaN(),0.0);
     EXPECT_THROW(module_rt::combine_accepted_curvature_hamiltonian(
         history,nonfinite,stamp(3),evidence),std::invalid_argument);
+    auto current_overlap = matrix(2.0,0);
+    auto midpoint_overlap = module_rt::combine_accepted_curvature_overlap(
+        history,current_overlap,stamp(3),evidence);
+    EXPECT_EQ(midpoint_overlap->get_atom_pair(0).get_pointer(0)[0],Complex(1.3125,0.0));
+    EXPECT_EQ(current_overlap.get_atom_pair(0).get_pointer(0)[0],Complex(2.0,0.0));
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
