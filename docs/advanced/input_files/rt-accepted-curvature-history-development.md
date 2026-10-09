@@ -40,7 +40,7 @@ owner pointers remain externally owned and must stay alive; the identity key
 must change if a mutable descriptor is rebuilt in place. MPI coordination and
 collective accept/reject are not implemented.
 
-Sixteen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+Seventeen C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
 rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
 version/topology changes, multiple spins, nonfinite late-spin atomic failure,
 clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
