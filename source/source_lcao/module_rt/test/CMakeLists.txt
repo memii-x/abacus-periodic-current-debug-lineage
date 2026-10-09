@@ -3,6 +3,16 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_accepted_curvature_history_test
+  LIBS parameter psi base device
+  SOURCES test_accepted_curvature_history.cpp ../accepted_curvature_history.cpp
+    ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+    ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+    ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_time_dependent_folding_jet_test
   LIBS parameter psi base device
   SOURCES test_time_dependent_folding_jet.cpp ../time_dependent_folding_jet.cpp ../td_folding.cpp

@@ -1,0 +1,200 @@
+#include "../accepted_curvature_history.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
+
+#include <gtest/gtest.h>
+#include <limits>
+#include <cstdlib>
+
+namespace
+{
+using Complex = std::complex<double>;
+using Container = hamilt::HContainer<Complex>;
+Container matrix(Complex value,int rx)
+{
+    const int begins[] = {0,1};
+    Container result(1);
+    hamilt::AtomPair<Complex> pair(0,0,rx,0,0,begins,begins,1);
+    result.insert_pair(pair);
+    result.allocate(nullptr,true);
+    result.get_atom_pair(0).get_pointer(0)[0] = value;
+    return result;
+}
+module_rt::CurvatureHistoryStamp stamp(int step)
+{
+    module_rt::CurvatureHistoryStamp result;
+    result.electronic_step = step;
+    result.source_version = step+1;
+    result.frame_epoch = 1;
+    result.time = step*.02;
+    result.timestep = .02;
+    result.identity = {1,2,3};
+    return result;
+}
+module_rt::CurvatureAcceptance accepted()
+{
+    module_rt::CurvatureAcceptance result;
+    result.physical_scf_converged = true;
+    result.h_closure_residual = 1e-12;
+    result.h_closure_limit = 1e-10;
+    result.h_error_bound = 1e-12;
+    result.h_error_budget = 1e-10;
+    return result;
+}
+}
+
+TEST(AcceptedCurvatureHistory, OwnsThreeConsecutiveSnapshotsAndCopies)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto acceptance = accepted();
+    for (int step = 0; step < 4; ++step)
+    {
+        h.get_atom_pair(0).get_pointer(0)[0] = step+2.0;
+        const auto identity = stamp(step);
+        history.append(spins,s,identity,acceptance);
+    }
+    ASSERT_EQ(history.size(),3u);
+    EXPECT_EQ(history.stamp(0).electronic_step,3);
+    EXPECT_EQ(history.stamp(2).electronic_step,1);
+    EXPECT_EQ(history.acceptance(0).h_error_bound,acceptance.h_error_bound);
+    h.set_zero();
+    auto latest = history.copy_hamiltonian(0,0);
+    ASSERT_NE(latest,nullptr);
+    EXPECT_EQ(latest->get_atom_pair(0).get_pointer(0)[0],Complex(5.0,0.0));
+    latest->set_zero();
+    auto unchanged = history.copy_hamiltonian(0,0);
+    EXPECT_EQ(unchanged->get_atom_pair(0).get_pointer(0)[0],Complex(5.0,0.0));
+    auto overlap = history.copy_overlap(0);
+    EXPECT_EQ(overlap->get_atom_pair(0).get_pointer(0)[0],Complex(1.0,0.0));
+    history.reset();
+    EXPECT_EQ(history.size(),0u);
+}
+
+TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto start = stamp(0);
+    const auto good = accepted();
+    history.append(spins,s,start,good);
+    auto next = stamp(1);
+    auto bad = good;
+    bad.physical_scf_converged = false;
+    EXPECT_THROW(history.append(spins,s,next,bad),std::invalid_argument);
+    bad = good;
+    bad.h_closure_residual = 1e-8;
+    EXPECT_THROW(history.append(spins,s,next,bad),std::invalid_argument);
+    bad = good;
+    bad.h_error_bound = 1e-8;
+    EXPECT_THROW(history.append(spins,s,next,bad),std::invalid_argument);
+    EXPECT_THROW(history.append(spins,s,start,good),std::invalid_argument);
+    next = stamp(2);
+    EXPECT_THROW(history.append(spins,s,next,good),std::invalid_argument);
+    next = stamp(1);
+    next.timestep = .01;
+    EXPECT_THROW(history.append(spins,s,next,good),std::invalid_argument);
+    next = stamp(1);
+    next.frame_epoch = 2;
+    EXPECT_THROW(history.append(spins,s,next,good),std::invalid_argument);
+    next = stamp(1);
+    next.identity = {3,2,1};
+    EXPECT_THROW(history.append(spins,s,next,good),std::invalid_argument);
+    next = stamp(1);
+    next.source_version = start.source_version;
+    EXPECT_THROW(history.append(spins,s,next,good),std::invalid_argument);
+    next = stamp(1);
+    auto changed = matrix(3.0,2);
+    const std::vector<const Container*> wrong = {&changed};
+    EXPECT_THROW(history.append(wrong,s,next,good),std::invalid_argument);
+    ASSERT_EQ(history.size(),1u);
+    EXPECT_EQ(history.stamp(0).electronic_step,0);
+}
+
+TEST(AcceptedCurvatureHistory, MultiSpinFiniteAtomicityAndExplicitRestartReset)
+{
+    auto up = matrix(Complex(2.0,.1),1);
+    auto down = matrix(Complex(3.0,-.2),-1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&up,&down};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto good = accepted();
+    auto start = stamp(7);
+    history.append(spins,s,start,good);
+    auto next = stamp(8);
+    const double infinity = std::numeric_limits<double>::infinity();
+    down.get_atom_pair(0).get_pointer(0)[0] = Complex(infinity,0.0);
+    EXPECT_THROW(history.append(spins,s,next,good),std::invalid_argument);
+    ASSERT_EQ(history.size(),1u);
+    auto previous = history.copy_hamiltonian(0,1);
+    EXPECT_EQ(previous->get_atom_pair(0).get_pointer(0)[0],Complex(3.0,-.2));
+    down.get_atom_pair(0).get_pointer(0)[0] = Complex(3.0,-.2);
+    next.time += .003;
+    EXPECT_THROW(history.append(spins,s,next,good),std::invalid_argument);
+    next = stamp(8);
+    const std::vector<const Container*> missing = {&up,nullptr};
+    EXPECT_THROW(history.append(missing,s,next,good),std::invalid_argument);
+    EXPECT_THROW(history.stamp(1),std::out_of_range);
+    EXPECT_THROW(history.acceptance(1),std::out_of_range);
+    EXPECT_THROW(history.copy_hamiltonian(0,2),std::out_of_range);
+    EXPECT_THROW(history.copy_overlap(2),std::out_of_range);
+    history.reset();
+    EXPECT_EQ(history.size(),0u);
+    next.frame_epoch = 2;
+    next.timestep = .01;
+    history.append(spins,s,next,good);
+    EXPECT_EQ(history.size(),1u);
+    EXPECT_EQ(history.stamp(0).frame_epoch,2u);
+}
+
+TEST(AcceptedCurvatureHistory, SmallerAtomInventoryRejectsWithoutProcessExit)
+{
+    const auto attempt = []() {
+        const int begins[] = {0,1,2};
+        Container old(2);
+        hamilt::AtomPair<Complex> pair(1,1,1,0,0,begins,begins,2);
+        old.insert_pair(pair);
+        old.allocate(nullptr,true);
+        auto fresh = matrix(2.0,1);
+        auto s = matrix(1.0,0);
+        const std::vector<const Container*> prior = {&old};
+        const std::vector<const Container*> current = {&fresh};
+        module_rt::AcceptedCurvatureHistory history;
+        const auto initial = stamp(0);
+        const auto next = stamp(1);
+        const auto good = accepted();
+        history.append(prior,s,initial,good);
+        try
+        {
+            history.append(current,s,next,good);
+        }
+        catch (const std::invalid_argument&)
+        {
+            std::exit(0);
+        }
+        std::exit(2);
+    };
+    EXPECT_EXIT(attempt(),::testing::ExitedWithCode(0),"");
+}
+
+TEST(AcceptedCurvatureHistory, UnresolvedAbsoluteClockRejectsWholeStepSlip)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    auto initial = stamp(0);
+    initial.time = 1e12;
+    initial.timestep = .001;
+    const auto good = accepted();
+    history.append(spins,s,initial,good);
+    auto next = initial;
+    next.electronic_step = 1;
+    next.source_version = 2;
+    next.time += .002;
+    EXPECT_THROW(history.append(spins,s,next,good),std::invalid_argument);
+    EXPECT_EQ(history.size(),1u);
+}

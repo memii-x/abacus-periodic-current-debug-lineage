@@ -14,6 +14,7 @@ if(ENABLE_LCAO)
         common_phase_stage_jet.cpp
         physical_generator_jet.cpp
         time_dependent_folding_jet.cpp
+        accepted_curvature_history.cpp
         occupied_lowdin_parallel.cpp
         fixed_occupied_set.cpp
         unitary_full_state.cpp

@@ -1,0 +1,70 @@
+# Transactional accepted curvature history
+
+2026-10-09. Exploratory complex-HR owner, no runtime caller. Existing single
+RealSpaceHSHistory, propagation, restart outputs and stable main are unchanged.
+
+The new owner stores at most three accepted snapshots, independently owning
+each spin HR and S through deep copied HContainer values. A current SCF trial
+is not stored by this class. Append requires caller-supplied physical acceptance,
+finite measured H closure within its positive limit and an H error bound within
+its positive budget. Source version, frame epoch, electronic step/time/dt and
+a nonempty caller identity (including units/geometry/basis/layout/spin) are
+explicit. These values are obligations on the caller, not measurements by the
+owner; false physical evidence cannot be detected by this metadata API.
+Acceptance residuals, limits, per-snapshot error bounds and budgets are retained
+with each snapshot and returned by value for later stencil error accounting.
+
+Consecutive appends require electronic step+1, strictly increasing source
+version, equal frame epoch/identity/dt and time increment equal to dt within
+64 machine-epsilon relative clock tolerance.
+The absolute-clock tolerance must additionally be at most 1e-8 of dt;
+unresolvable large-offset clocks reject rather than permitting a whole-step
+slip. The caller can use a consistently rebased clock after explicit reset.
+Duplicate same-step SCF commits, skips, timestep/frame/layout/topology changes
+are rejected. No automatic reset,
+averaging or correction accumulation is performed. Reset explicitly discards
+history and permits a new first snapshot at an arbitrary nonnegative step,
+supporting later restart bootstrap; it does NOT restore derivative readiness.
+There is no MD-block stamp: consecutive electronic steps may cross an MD block
+only when fixed-ion geometry/frame identities actually remain unchanged.
+
+Snapshots check unrestricted-R inputs, finite allocated block values, spin/layout
+owner identity, and unchanged atom-pair offsets/shapes/translation topology per
+spin/S. HR spin topologies may differ from each other. All validation and deep
+copies, then replacement-vector allocation, complete before swap. Failure leaves
+old snapshots unchanged. Returned HR/S are owning copies; no mutable history
+buffer is exposed. Retained shared internal snapshots avoid recopying old values
+on transaction preparation; evicted values release when temporary replacement
+goes out of scope. Returned copies can outlive reset intentionally. Raw layout
+owner pointers remain externally owned and must stay alive; the identity key
+must change if a mutable descriptor is rebuilt in place. MPI coordination and
+collective accept/reject are not implemented.
+
+Five C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
+version/topology changes, multiple spins, nonfinite late-spin atomic failure,
+clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
+Initial append scaffold failed the expected assertions before implementation.
+Fresh standalone receipt: analysis/quasistatic-defect-theory/cpp-accepted-history-20261009/final/verification.json.
+Native test/build registration exists; full-project build/MPI acceptance is not
+verified. This version supports complex HContainer only; real-TR PBE production
+support still needs an explicit adapter/instantiation and tests, not a silent
+conversion or unsafe reinterpretation.
+
+This is ownership scaffolding, NOT a derivative provider, physical SCF closure,
+accurate startup, H noise estimator or restart serialization. Next combine
+owned snapshots plus separate trial into fixed-phase derivative stencils with
+explicit readiness/noise bounds; wire real physical H closure and accurate
+bootstrap before production use. No scientific jobs or INPUT changes were made.
+Header includes provide complete owned vectors/shared-pointer/complex types;
+HContainer itself is forward declared. Scientific precision/stability/cost gates
+remain open.
+
+Independent read-only review found two important edge cases; both were reproduced
+by failing tests and fixed. Topology matching now safely scans atom pairs instead
+of calling find_pair with an index outside a smaller inventory (which exits the
+process). The absolute-clock precision guard rejects old time1e12/dt.001 with a
+.002 whole-step slip. Review-red log preserves both failures. Latest fresh
+receipt: cpp-accepted-history-20261009/review-fixed/verification.json. Safe pair
+matching is quadratic in pair count in this reference and needs profiling before
+production use; no speed claim is made.
