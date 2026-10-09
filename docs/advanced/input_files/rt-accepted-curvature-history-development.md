@@ -130,6 +130,35 @@ acceptance. WSL cannot resolve this Windows worktree's Git administrative
 path during CMake configuration; executable version output alone therefore
 does not establish source-commit identity.
 
+### Synthetic nonlinear midpoint fixed-point receipt
+
+`PredictorMidpointClosesKnownNonlinearEndpointMap` exercises the production
+predictor midpoint adapter inside a fixed-metric two-state response loop.
+It uses $H(x)=\begin{pmatrix}x&g\\g&-x\end{pmatrix}$, $S=I$,
+$D_n=|0\rangle\langle0|$, and $\Phi_h(x)=d+\lambda D_{11}$, with
+$d=0.2$, $\lambda=0.8$, $g=0.7$ and three fixed history nodes $x=d$.
+The midpoint diagonal is $m=(5x+11d)/16$. An independent closed-form oracle is
+$$
+\Phi_h(x)=d+\lambda\frac{h^2g^2}
+{[1+h^2(m^2+g^2)/4]^2}.
+$$
+The map preserves $[d,d+\lambda]$. The Cayley/projector estimate above gives
+the proved toy bound $q=2h\lambda(5/16)<1$. The test supplies the conservative
+Frobenius H bound $\sqrt{2}|\Phi_h(x)-x|/(1-q)$ as trial evidence; it is not
+estimated from residual ratios. Each iteration builds midpoint H/S using the
+complex-HContainer adapter, evaluates the Cayley inverse in test-local dense arithmetic,
+and returns to the same incoming state before evaluating the next density.
+It checks norm preservation, the analytic map, independently bracketed fixed
+point, both current- and next-iteration error bounds, and frozen history.
+
+At dimensionless $h=0.2,0.1,0.05$, the bounds are $q=0.1,0.05,0.025$ and the
+loop takes 4,4,3 iterations respectively. Native coverage passes 28 assertions
+with one MPI-only skip; both ranks pass 28 non-death tests. This is neither
+the production CN call path nor corrected-X propagation, moving metric,
+Hartree/XC/EXX response, multiple occupied states or a material-time benchmark.
+It verifies a nonlinear caller contract and an independently known error-bound
+layer; those broader precision/stability/cost gates remain open.
+
 This is ownership scaffolding, NOT a derivative provider, physical SCF closure,
 accurate startup, H noise estimator or restart serialization. Next combine
 owned snapshots plus separate trial into fixed-phase derivative stencils with

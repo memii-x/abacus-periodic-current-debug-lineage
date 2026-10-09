@@ -1112,6 +1112,92 @@ TEST(AcceptedCurvatureHistory, TrialOwnerComparesOnlyLaterAcceptedIteration)
     EXPECT_FALSE(trial.ready());
 }
 
+TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
+{
+    // Exploratory fixed-metric toy, not a Hartree/XC/EXX response model.
+    // H(x)=[[x,g],[g,-x]], D_n=|0><0| and Phi(x)=drive+lambda*D_11.
+    const double drive = .2;
+    const double coupling = .8;
+    const double g = .7;
+    const double current_weight = 5.0 / 16.0;
+    const ModuleBase::Vector3<double> zero(0.0, 0.0, 0.0);
+    const ModuleBase::Matrix3 lattice;
+    for (const double hstep : {.2, .1, .05})
+    {
+        auto previous_h = matrix2({{drive, g, g, -drive}}, 0);
+        auto overlap = matrix2({{1.0, 0.0, 0.0, 1.0}}, 0);
+        const std::vector<const Container*> spins = {&previous_h};
+        module_rt::AcceptedCurvatureHistory history;
+        const auto previous_evidence = accepted();
+        for (int step = 0; step < 3; ++step)
+        {
+            const auto node = stamp_at(step, hstep);
+            history.append(spins, overlap, node, previous_evidence);
+        }
+        const auto node = stamp_at(3, hstep);
+        // Resolvent/projector bounds prove q <= 2*h*lambda*(5/16).
+        // Phi maps [drive,drive+lambda] into itself since 0<=D_11<=1.
+        const double q = 2.0 * hstep * coupling * current_weight;
+        ASSERT_LT(q, 1.0);
+        const auto oracle = [&](double x) {
+            const double mid_x = current_weight * x + (1.0 - current_weight) * drive;
+            const double denominator = 1.0 + .25 * hstep * hstep * (mid_x * mid_x + g * g);
+            const double population = hstep * hstep * g * g / (denominator * denominator);
+            return drive + coupling * population;
+        };
+        // Independent bracketed fixed-point reference, not another SCF loop.
+        double lower = drive;
+        double upper = drive + coupling;
+        for (int iteration = 0; iteration < 70; ++iteration)
+        {
+            const double middle = .5 * (lower + upper);
+            if (oracle(middle) > middle) { lower = middle; }
+            else { upper = middle; }
+        }
+        const double exact = .5 * (lower + upper);
+        double x = drive + coupling;
+        int iterations = 0;
+        for (; iterations < 50; ++iterations)
+        {
+            const double residual = std::abs(oracle(x) - x);
+            const double bound = residual / (1.0 - q);
+            EXPECT_LE(std::abs(x - exact), bound + 2e-14);
+            module_rt::CurvatureTrialEvidence trial;
+            trial.h_closure_measured = true;
+            trial.h_closure_residual = std::sqrt(2.0) * residual;
+            trial.h_closure_limit = 2.0;
+            trial.h_error_bound_measured = true;
+            trial.h_error_bound = std::sqrt(2.0) * bound;
+            trial.h_error_budget = 2.0;
+            auto current_h = matrix2({{x, g, g, -x}}, 0);
+            const auto midpoint = module_rt::build_accepted_curvature_midpoint(
+                history, current_h, overlap, node, trial,
+                zero, lattice, 1.0, zero, zero, zero, zero, 2, 2, 0, 0);
+            const Complex ia(0.0, .5 * hstep);
+            const auto& b = midpoint.hamiltonian;
+            const std::vector<Complex> left = {
+                1.0 + ia * b[0], ia * b[1], ia * b[2], 1.0 + ia * b[3]};
+            const auto inverse = inverse_dense2(left);
+            const Complex rhs0 = 1.0 - ia * b[0];
+            const Complex rhs1 = -ia * b[2];
+            // Always propagate the same incoming state, never the last SCF trial.
+            const Complex psi0 = inverse[0] * rhs0 + inverse[1] * rhs1;
+            const Complex psi1 = inverse[2] * rhs0 + inverse[3] * rhs1;
+            EXPECT_NEAR(std::norm(psi0) + std::norm(psi1), 1.0, 1e-13);
+            const double next = drive + coupling * std::norm(psi1);
+            EXPECT_NEAR(next, oracle(x), 1e-13);
+            EXPECT_LE(std::abs(next - exact), q * bound + 2e-14);
+            EXPECT_EQ(history.stamp(0).electronic_step, 2);
+            x = next;
+            if (residual < 1e-12) { break; }
+        }
+        ASSERT_LT(iterations, 50);
+        EXPECT_NEAR(x, exact, 1e-12);
+        std::cout << "synthetic nonlinear midpoint h=" << hstep << " q_bound=" << q
+                  << " iterations=" << iterations + 1 << " x=" << x << '\n';
+    }
+}
+
 TEST(AcceptedCurvatureHistory, TrialCaptureRejectsInvalidDataAndChronologyAtomically)
 {
     auto up = matrix(2.0, 0);
