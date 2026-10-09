@@ -29,6 +29,16 @@ struct EndpointMatrices
     hamilt::MatrixBlock<std::complex<double>> s;
 };
 
+// Borrowed midpoint matrices for an opt-in corrected propagation step.  Unlike
+// EndpointMatrices, these matrices replace the internally averaged H/S in the
+// propagator itself; they are already evaluated at the intended midpoint and
+// therefore bypass half_Hmatrix.  A null pointer keeps the historical path.
+struct MidpointMatrices
+{
+    hamilt::MatrixBlock<std::complex<double>> h;
+    hamilt::MatrixBlock<std::complex<double>> s;
+};
+
 struct OccupiedOrthSettings
 {
     bool apply = true;
@@ -75,7 +85,8 @@ void evolve_psi(const int nband,
                 const bool orthonormalize,
                 const std::vector<int>& occupied_bands,
                 const EndpointMatrices* endpoint,
-                const OccupiedOrthSettings& orth_settings);
+                const OccupiedOrthSettings& orth_settings,
+                const MidpointMatrices* midpoint = nullptr);
 
 template <typename Device>
 void evolve_psi_tensor(const int nband,

@@ -96,6 +96,17 @@ The parser/help regression test was rebuilt from the MPI+LCAO tree and passed
 all 40 tests (including the ten `ReadInpTDDFT` cases) on 2026-10-09. This only
 verifies input registration and validation; it is not a runtime or material
 acceptance result.
+
+The low-level CPU propagation API now has an explicit, nullable
+`MidpointMatrices` injection point. When supplied, it validates the local
+BLACS layout collectively, uses the supplied H/S as an already-evaluated
+midpoint, and bypasses the legacy `half_Hmatrix` average; the existing
+`EndpointMatrices` path remains post-propagation only. No production caller
+passes this pointer yet, so the default path and tensor path are unchanged.
+The focused MPI evolve test built successfully and its eight tests passed; the
+test executable still reports the repository's existing MPI-finalization
+warning after all assertions pass, so that warning is not treated as a clean
+runtime acceptance receipt.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.

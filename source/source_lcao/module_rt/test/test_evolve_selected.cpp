@@ -231,6 +231,15 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
                      h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, selected, &invalid_endpoint),
                      std::invalid_argument);
         EXPECT_EQ(c, after);
+        auto invalid_midpoint = module_rt::MidpointMatrices{
+            {endpoint_h.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc},
+            {endpoint_s.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc}};
+        invalid_midpoint.s.p = nullptr;
+        EXPECT_THROW(module_rt::evolve_psi(bands, basis, &layout, &hamilt, c.data(), previous.data(),
+                     h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, false, {}, nullptr,
+                     module_rt::OccupiedOrthSettings{}, &invalid_midpoint),
+                     std::invalid_argument);
+        EXPECT_EQ(c, after);
         if (use_endpoint && size == 1)
         {
             previous = dense_c;

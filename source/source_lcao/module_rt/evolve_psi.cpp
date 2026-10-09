@@ -81,6 +81,37 @@ void validate_endpoint(const Parallel_Orbitals& layout, const EndpointMatrices* 
     }
 }
 
+void validate_midpoint(const Parallel_Orbitals& layout, const MidpointMatrices* midpoint)
+{
+    // Keep the historical path free of an extra collective.  An enabled
+    // midpoint provider is required to pass the same non-null pointer state
+    // on every rank; its blocks are then validated collectively below.
+    if (midpoint == nullptr)
+    {
+        return;
+    }
+    int invalid = layout.nloc <= 0 || layout.nrow <= 0 || layout.ncol <= 0;
+    for (const auto* block : {&midpoint->h, &midpoint->s})
+    {
+        if (block->p == nullptr || block->desc == nullptr
+            || block->row != static_cast<std::size_t>(layout.nrow)
+            || block->col != static_cast<std::size_t>(layout.ncol)
+            || !std::equal(block->desc, block->desc + 9, layout.desc))
+        {
+            invalid = 1;
+        }
+    }
+    char scope[] = "All";
+    char topology[] = " ";
+    int rows = 0;
+    int cols = 0;
+    Cigamx2d(layout.desc[1], scope, topology, 1, 1, &invalid, 1, &rows, &cols, -1, -1, -1);
+    if (invalid != 0)
+    {
+        throw std::invalid_argument("Corrected midpoint H/S must match the local propagation basis layout on every BLACS rank");
+    }
+}
+
 void validate_selected_bands(const int nband, const std::vector<int>& bands)
 {
     if (nband < 0)
@@ -192,7 +223,7 @@ void evolve_psi(const int nband,
 {
     evolve_psi(nband, nlocal, pv, p_hamilt, psi_k, psi_k_laststep, H_laststep, S_laststep,
                P_k, use_td_moving_gauge, ekb, propagator, ofs_running, print_matrix,
-               orthonormalize, occupied_bands, endpoint, OccupiedOrthSettings{});
+               orthonormalize, occupied_bands, endpoint, OccupiedOrthSettings{}, nullptr);
 }
 
 void evolve_psi(const int nband,
@@ -212,10 +243,12 @@ void evolve_psi(const int nband,
                 const bool orthonormalize,
                 const std::vector<int>& occupied_bands,
                 const EndpointMatrices* endpoint,
-                const OccupiedOrthSettings& orth_settings)
+                const OccupiedOrthSettings& orth_settings,
+                const MidpointMatrices* midpoint)
 {
 #ifdef __MPI
     validate_endpoint(*pv, endpoint);
+    validate_midpoint(*pv, midpoint);
     if (orthonormalize)
     {
         validate_selected_bands(nband, occupied_bands);
@@ -286,9 +319,14 @@ void evolve_psi(const int nband,
     /// @brief compute H(t+dt/2)
     /// @input H_laststep, Htmp, print_matrix
     /// @output Htmp
-    if (propagator != 2)
+    if (midpoint == nullptr && propagator != 2)
     {
         half_Hmatrix(pv, nband, nlocal, Htmp, Stmp, H_laststep, S_laststep, ofs_running, print_matrix);
+    }
+    else if (midpoint != nullptr)
+    {
+        BlasConnector::copy(pv->nloc, midpoint->h.p, 1, Htmp, 1);
+        BlasConnector::copy(pv->nloc, midpoint->s.p, 1, Stmp, 1);
     }
 
     // (2)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
