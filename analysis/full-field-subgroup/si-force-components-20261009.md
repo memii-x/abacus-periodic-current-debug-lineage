@@ -26,3 +26,18 @@ Evidence hashes:
 Next gate: compare the restored full-order DMK against a direct full-BZ DMK in the
 overlap-force contraction, then decide whether the mismatch is a restoration
 covariance issue or an initial reduced SCF/density path issue.
+
+## Follow-up diagnostic
+
+An uncommitted, temporary branch-only comparison routed fixed-frame force through
+the existing ordinary EDM overlap contraction and skipped `cal_foverlap_rt`.
+The true-zero 2-MPI reduced drift changed from `1.1089e-4` to `2.2858e-6 eV/Ang`,
+while the full control stayed `3.8222e-8 eV/Ang`. The temporary source change was
+fully reverted and the production binary was rebuilt; no default behavior changed.
+
+The restored-DMK dump also shows that reduced and direct-full DMK blocks differ by
+roughly `5e-6` in representative off-diagonal entries even after tightening the
+SCF threshold to `1e-10`; this explains why a force contraction can amplify a small
+DMK mismatch, but does not by itself prove the restoration formula is wrong.
+The remaining investigation must compare the restored DMK and direct full DMK at
+matched k-star members and inspect the finite-A overlap-force covariance term.
