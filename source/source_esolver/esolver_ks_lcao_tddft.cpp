@@ -846,7 +846,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         this->pelec->f_en.demet = 0.0;
         if (this->psi != nullptr)
         {
-            const bool skip_charge = this->inp_->calculation == "nscf" || this->inp_->td_kpoint_symmetry;
+            const bool skip_charge = this->inp_->calculation == "nscf"
+                || this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame;
             hsolver::HSolverLCAO<std::complex<double>> hsolver_lcao_obj(&this->pv,
                                                                         this->inp_->ks_solver,
                                                                         PARAM.globalv.kpar_lcao,
@@ -858,7 +859,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                                         GlobalV::MY_RANK);
             hamilt::HamiltHSMatrix<std::complex<double>> hs(static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt));
             hsolver_lcao_obj.solve(hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega, skip_charge);
-            if (this->inp_->td_kpoint_symmetry)
+            if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
             {
                 this->restore_trial_density(ucell, istep, iter);
                 LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr,
