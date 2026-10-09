@@ -11,6 +11,7 @@ if(ENABLE_LCAO)
         metric_root_jet.cpp
         fixed_ion_phase_jet.cpp
         fixed_ion_folding_jet.cpp
+        common_phase_stage_jet.cpp
         occupied_lowdin_parallel.cpp
         fixed_occupied_set.cpp
         unitary_full_state.cpp

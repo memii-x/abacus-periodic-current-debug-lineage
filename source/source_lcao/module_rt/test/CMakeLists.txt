@@ -3,6 +3,11 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_common_phase_stage_jet_test
+  LIBS parameter base device
+  SOURCES test_common_phase_stage_jet.cpp ../common_phase_stage_jet.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_fixed_ion_folding_jet_test
   LIBS parameter psi base device
   SOURCES test_fixed_ion_folding_jet.cpp ../fixed_ion_folding_jet.cpp ../fixed_ion_phase_jet.cpp ../td_folding.cpp
