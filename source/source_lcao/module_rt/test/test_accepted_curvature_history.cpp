@@ -1,6 +1,7 @@
 #include "../accepted_curvature_history.h"
 #include "../accepted_curvature_capture.h"
 #include "../accepted_curvature_error.h"
+#include "../accepted_curvature_trial.h"
 #include "../accepted_curvature_stencil.h"
 #include "../accepted_curvature_time_folding.h"
 #include "../actual_map_defect_jet.h"
@@ -692,6 +693,23 @@ TEST(AcceptedCurvatureHistory, HClosureResidualIsExplicitAndTopologyGated)
     EXPECT_NEAR(spin_terms.squared_reference,13.0,1e-14);
     EXPECT_THROW(module_rt::local_hcontainer_l2_terms(
         references,std::vector<const Container*>{&candidate}),std::invalid_argument);
+}
+
+TEST(AcceptedCurvatureHistory, TrialOwnerComparesOnlyLaterAcceptedIteration)
+{
+    const auto trial_h = matrix(2.0,0);
+    const auto accepted_h = matrix(2.2,0);
+    module_rt::AcceptedCurvatureTrial<Complex> trial;
+    trial.capture(std::vector<const Container*>{&trial_h},7,11);
+    const auto terms = trial.compare(std::vector<const Container*>{&accepted_h},7,12);
+    EXPECT_NEAR(terms.squared_difference,.04,1e-14);
+    EXPECT_THROW(trial.compare(std::vector<const Container*>{&accepted_h},7,11),std::invalid_argument);
+    EXPECT_THROW(trial.compare(std::vector<const Container*>{&accepted_h},8,12),std::invalid_argument);
+    EXPECT_THROW(trial.compare(std::vector<const Container*>{},7,12),std::invalid_argument);
+    EXPECT_EQ(trial.electronic_step(),7);
+    EXPECT_EQ(trial.iteration_version(),11u);
+    trial.reset();
+    EXPECT_FALSE(trial.ready());
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)
