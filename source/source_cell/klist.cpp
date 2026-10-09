@@ -224,7 +224,11 @@ void K_Vectors::set_full_unitary_view(const K_Vectors& representatives,
     int invalid = this == &representatives || (nspin != 1 && nspin != 2)
         || representatives.para_k.kpar != 1 || !representatives.is_mp
         || full_count <= 0 || rep_count <= 0 || mapping.full_weights.size() != mapping.full_points.size()
-        || representatives.get_nks() != channels * rep_count;
+        // In MPI, get_nks() is pool-local while the unitary map is a global
+        // spin-free star map.  Validate the global representative count;
+        // requiring the local count rejects a valid full-BZ identity view when
+        // the points are distributed across ranks.
+        || representatives.get_nkstot() != channels * rep_count;
     for (const double weight : mapping.full_weights)
     {
         invalid |= !std::isfinite(weight) || weight <= 0.0;

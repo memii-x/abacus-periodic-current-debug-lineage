@@ -1101,16 +1101,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
             }
             const int channels = inp.nspin == 2 ? 2 : 1;
             const int full_count = this->kv.get_nkstot_nospin();
-            if (full_count <= 0 || this->kv.get_nks() != channels * full_count
-                || this->kv.kvec_d.size() < static_cast<std::size_t>(full_count)
-                || this->kv.wk.size() < static_cast<std::size_t>(full_count))
+            if (full_count <= 0 || this->kv.get_nkstot() != channels * full_count
+                || this->kv.kvec_c_full.size() < static_cast<std::size_t>(full_count)
+                || this->kv.wk.empty())
             {
                 throw std::invalid_argument("Invalid full-BZ k-grid for fixed sewing reference");
             }
-            this->rt_unitary_map_.full_points.assign(this->kv.kvec_d.begin(),
-                this->kv.kvec_d.begin() + full_count);
-            this->rt_unitary_map_.full_weights.assign(this->kv.wk.begin(),
-                this->kv.wk.begin() + full_count);
+            // After MPI k distribution, kvec_d/wk are pool-local while
+            // kvec_c_full remains the broadcast spin-free mesh. Reconstruct
+            // direct coordinates from the global Cartesian list and use the
+            // uniform MP weight carried by every local point.
+            const auto reciprocal_inverse = ucell.G.Inverse();
+            this->rt_unitary_map_.full_points.resize(full_count);
+            for (int point = 0; point < full_count; ++point)
+            {
+                this->rt_unitary_map_.full_points[point] = this->kv.kvec_c_full[point] * reciprocal_inverse;
+            }
+            this->rt_unitary_map_.full_weights.assign(full_count, this->kv.wk.front());
             this->rt_unitary_map_.representative_points = this->rt_unitary_map_.full_points;
             this->rt_unitary_map_.representative_indices.resize(full_count);
             this->rt_unitary_map_.member_operations.assign(full_count, 0);
@@ -1122,11 +1129,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
             // identity sewing reference still needs one explicit identity
             // member per full point for the sewing cache validators.
             this->kv.kstars.resize(full_count);
+            this->kv.is_mp = true;
             for (int point = 0; point < full_count; ++point)
             {
                 this->rt_unitary_map_.representative_indices[point] = point;
                 this->rt_unitary_map_.restoration_indices[point] = point;
-                this->kv.kstars[point] = {{0, this->kv.kvec_d[point]}};
+                this->kv.kstars[point] = {{0, this->rt_unitary_map_.full_points[point]}};
             }
             this->rt_full_grid_.reset(new K_Vectors());
             this->rt_full_grid_->set_full_unitary_view(this->kv, this->rt_unitary_map_, inp.nspin, ucell.G);
