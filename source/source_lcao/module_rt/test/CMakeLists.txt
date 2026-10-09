@@ -16,6 +16,7 @@ AddTest(
   TARGET MODULE_LCAO_physical_generator_jet_test
   LIBS parameter base device
   SOURCES test_physical_generator_jet.cpp ../physical_generator_jet.cpp ../metric_connection.cpp ../actual_map_defect_jet.cpp
+    ../common_phase_stage_jet.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
 )
 AddTest(
   TARGET MODULE_LCAO_common_phase_stage_jet_test

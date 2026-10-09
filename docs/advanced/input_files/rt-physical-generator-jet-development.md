@@ -90,3 +90,27 @@ through common-phase L2, physical F jets, actual-map K and corrected endpoint
 without using a true-midpoint L2=0 surrogate. Accepted chronological derivative
 ownership, startup, physical SCF closure and noise cannot be inferred from
 this synthetic algebra chain and still need explicit implementation/validation.
+
+## Nonzero endpoint-average L2 combined gate
+
+An additional test combines common_phase_stage_jet, physical_generator_jet,
+actual_map_defect_jet and both corrected endpoint solvers with nonzero L2.
+The independent stage is built from actual left/right synthetic snapshots at
+their common phase, not a Taylor stage or frozen-L0 substitution. The model
+has diagonal exponential positive roots R(alpha), noncommuting constant
+F=-i omega sigma_x, cubic A(t), nonzero E/Edot/Eddot and the compatible
+B(alpha,t)=i R F R+i E(t) R R_alpha. Root/total-B jets use independent forward
+identities, whereas fixed-phase curvature and directional shifts use the
+explicit bivariate model. Thus the two derivative contracts are separate.
+
+At h=.16/.08/.04, raw one-step projector error halves with ratios7--9;
+full-L2 corrected error ratios25--40; deliberately replacing L2 by zero
+restores ratios7--9. Dense/low-rank endpoints agree and residual/Gram gates pass.
+This verifies local3/5 behavior for the specified endpoint-average raw map,
+not global fourth-order material dynamics, a useful fs step or SCF acceptance.
+The model uses one occupied state and is not the full HContainer product-rule
+chain; earlier independent tests cover multiple occupied states and folding.
+Fresh eight-target regression contains 46 actual GTests. Receipt:
+`analysis/quasistatic-defect-theory/cpp-common-phase-combined-20261009/verification.json`.
+Next connect compatible HContainer block derivatives and chronological physical
+response data; full-project/MPI/startup/noise/cost/stability gates remain open.

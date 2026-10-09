@@ -1,6 +1,8 @@
 #include "../physical_generator_jet.h"
 #include "../metric_connection.h"
 #include "../actual_map_defect_jet.h"
+#include "../common_phase_stage_jet.h"
+#include "../actual_map_defect_step.h"
 
 #include <gtest/gtest.h>
 #include <cmath>
@@ -269,4 +271,163 @@ TEST(PhysicalGeneratorJet, RejectsMissingConnectionAndMistimedJets)
     EXPECT_THROW(module_rt::physical_generator_jet(2,r,ir,bad,1e-11),std::runtime_error);
     EXPECT_THROW(module_rt::physical_generator_jet(0,r,ir,b,1e-11),std::runtime_error);
     EXPECT_THROW(module_rt::physical_generator_jet(2,r,ir,b,0.0),std::runtime_error);
+}
+
+TEST(PhysicalGeneratorJet, ArithmeticCommonPhaseStageFeedsCorrectedEndpoint)
+{
+    // R(alpha)=diag(r0 exp(beta alpha)); F=-i omega sigma_x.
+    // Smooth A(t)=a0-E0 t-Edot t^2/2-Eddot t^3/6.
+    // Saved-block model B(alpha,t)=i R(alpha) F R(alpha)
+    //                           +i E(t) R(alpha) R_alpha(alpha).
+    // This explicitly uses endpoint averaged B at common alpha, not L2=0.
+    const double a0 = .31;
+    const double e0 = .4;
+    const double ed = .27;
+    const double edd = -.19;
+    const double beta[] = {.25,-.35};
+    const double radii[] = {1.3,1.7};
+    const double omega = .7;
+    const Matrix f = {0.0,Complex(0.0,-omega),Complex(0.0,-omega),0.0};
+    const Matrix zero(4);
+    const auto root_at = [&](double a) {
+        Matrix root(4);
+        for (int j = 0; j < 2; ++j)
+        {
+            root[j+2*j] = radii[j]*std::exp(beta[j]*a);
+        }
+        return root;
+    };
+    const auto a_at = [&](double time) {
+        return a0-e0*time-ed*time*time/2.0-edd*time*time*time/6.0;
+    };
+    const auto e_at = [&](double time) {
+        return e0+ed*time+edd*time*time/2.0;
+    };
+    const auto b_at = [&](double a,double time) {
+        const Matrix root = root_at(a);
+        const Matrix left = multiply(root,f);
+        Matrix b = multiply(left,root);
+        const double field = e_at(time);
+        for (auto& value : b)
+        {
+            value *= Complex(0.0,1.0);
+        }
+        for (int j = 0; j < 2; ++j)
+        {
+            const int index = j+2*j;
+            b[index] += Complex(0.0,field*beta[j])*root[index]*root[index];
+        }
+        return b;
+    };
+    RootJets r;
+    for (auto& matrix : r)
+    {
+        matrix = Matrix(4);
+    }
+    r[0] = root_at(a0);
+    for (int j = 0; j < 2; ++j)
+    {
+        const int index = j+2*j;
+        const double first = -e0*beta[j];
+        r[1][index] = r[0][index]*first;
+        r[2][index] = r[0][index]*(first*first-ed*beta[j]);
+        r[3][index] = r[0][index]*(first*first*first-3.0*first*ed*beta[j]-edd*beta[j]);
+    }
+    const HamiltonianJets specified = {{f,zero,zero}};
+    const auto total_b = coefficient_hamiltonians(r,specified);
+    const Matrix ir = inverse(r[0]);
+    const auto generator = module_rt::physical_generator_jet(2,r,ir,total_b,1e-11);
+    module_rt::CommonPhaseStageInput input;
+    input.overlap = multiply(r[0],r[0]);
+    input.inverse_overlap = multiply(ir,ir);
+    input.hamiltonian_ha = b_at(a0,0.0);
+    input.overlap_phase_shift = zero;
+    input.hamiltonian_phase_shift = zero;
+    input.fixed_phase_hamiltonian_second_derivative = zero;
+    for (int column = 0; column < 2; ++column)
+    {
+        for (int row = 0; row < 2; ++row)
+        {
+            const int index = row+2*column;
+            input.hamiltonian_phase_shift[index] = ed*(beta[row]+beta[column])*input.hamiltonian_ha[index];
+        }
+        const int index = column+2*column;
+        input.overlap_phase_shift[index] = 2.0*ed*beta[column]*input.overlap[index];
+        input.fixed_phase_hamiltonian_second_derivative[index] = Complex(0.0,edd*beta[column])*input.overlap[index];
+    }
+    const auto stage = module_rt::common_phase_stage_jet(2,input,1e-11);
+    EXPECT_LT(distance(stage.coefficient_generator,generator.coefficient_generator),2e-14);
+    EXPECT_GT(distance(stage.stage_quadratic_coefficient,zero),.001);
+    module_rt::ActualMapJet map;
+    map.root_derivatives = r;
+    map.inverse_root = ir;
+    map.physical_derivatives = generator.physical_derivatives;
+    map.coefficient_generator = stage.coefficient_generator;
+    map.stage_quadratic_coefficient = stage.stage_quadratic_coefficient;
+    const auto defect = module_rt::actual_map_defect_jet(2,map,1e-11);
+    map.stage_quadratic_coefficient = zero;
+    const auto omitted = module_rt::actual_map_defect_jet(2,map,1e-11);
+    std::array<double,3> raw_error;
+    std::array<double,3> fixed_error;
+    std::array<double,3> omitted_error;
+    const auto density = [](const Matrix& q) {
+        return Matrix{q[0]*std::conj(q[0]),q[1]*std::conj(q[0]),
+            q[0]*std::conj(q[1]),q[1]*std::conj(q[1])};
+    };
+    int counter = 0;
+    for (double h : {.16,.08,.04})
+    {
+        const double tl = -h/2.0;
+        const double tr = h/2.0;
+        const double al = a_at(tl);
+        const double ar = a_at(tr);
+        const double as = (al+ar)/2.0;
+        module_rt::ActualMapFrames frames;
+        frames.left_root = root_at(al);
+        frames.left_inverse_root = inverse(frames.left_root);
+        frames.right_root = root_at(ar);
+        frames.right_inverse_root = inverse(frames.right_root);
+        frames.stage_root = root_at(as);
+        frames.stage_inverse_root = inverse(frames.stage_root);
+        Matrix bs = b_at(as,tl);
+        const Matrix br = b_at(as,tr);
+        for (int j = 0; j < 4; ++j)
+        {
+            bs[j] = (bs[j]+br[j])/2.0;
+        }
+        const Matrix sinv = multiply(frames.stage_inverse_root,frames.stage_inverse_root);
+        Matrix lc = multiply(sinv,bs);
+        for (auto& value : lc)
+        {
+            value *= Complex(0.0,-1.0);
+        }
+        const Matrix qleft = {std::cos(omega*tl),Complex(0.0,-std::sin(omega*tl))};
+        const Matrix qexact = {std::cos(omega*tr),Complex(0.0,-std::sin(omega*tr))};
+        module_rt::ActualMapDefectSettings settings;
+        const auto raw = module_rt::actual_map_defect_step(2,1,qleft,lc,zero,frames,h,settings);
+        const auto corrected = module_rt::actual_map_defect_step(2,1,qleft,lc,defect.defect,frames,h,settings);
+        const auto wrong = module_rt::actual_map_defect_step(2,1,qleft,lc,omitted.defect,frames,h,settings);
+        settings.solver = module_rt::ActualMapDefectSolver::LowRank;
+        const auto thin = module_rt::actual_map_defect_step(2,1,qleft,lc,defect.defect,frames,h,settings);
+        const Matrix target = density(qexact);
+        const Matrix raw_density = density(raw.endpoint);
+        const Matrix fixed_density = density(corrected.endpoint);
+        const Matrix wrong_density = density(wrong.endpoint);
+        raw_error[counter] = distance(raw_density,target);
+        fixed_error[counter] = distance(fixed_density,target);
+        omitted_error[counter] = distance(wrong_density,target);
+        EXPECT_LT(distance(thin.endpoint,corrected.endpoint),4e-14);
+        EXPECT_LT(corrected.max_cn_backward_error,1e-12);
+        EXPECT_LT(corrected.endpoint_gram_error,1e-12);
+        ++counter;
+    }
+    for (int j = 0; j < 2; ++j)
+    {
+        EXPECT_GT(raw_error[j]/raw_error[j+1],7.0);
+        EXPECT_LT(raw_error[j]/raw_error[j+1],9.0);
+        EXPECT_GT(fixed_error[j]/fixed_error[j+1],25.0);
+        EXPECT_LT(fixed_error[j]/fixed_error[j+1],40.0);
+        EXPECT_GT(omitted_error[j]/omitted_error[j+1],7.0);
+        EXPECT_LT(omitted_error[j]/omitted_error[j+1],9.0);
+    }
 }
