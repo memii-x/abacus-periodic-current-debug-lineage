@@ -1,13 +1,16 @@
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/occupied_lowdin.h"
+#include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_2d.h"
+#include "source_base/parallel_global.h"
 
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
+#include <limits>
 
 namespace
 {
@@ -163,6 +166,90 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
         EXPECT_NEAR(energies[0], expected_energy, 5e-13);
         EXPECT_DOUBLE_EQ(energies[1], 8.0);
         EXPECT_NEAR(energies[2], expected_energy, 5e-13);
+        if (use_endpoint)
+        {
+            module_rt::FixedSewingStep frame;
+            for (int i = 0; i < basis; ++i)
+            {
+                frame.initial_phases.push_back(std::polar(1.0,0.17*i));
+                frame.propagation_phases.push_back(std::polar(1.0,0.3*i));
+                frame.endpoint_phases.push_back(std::polar(1.0,0.45*i));
+                frame.connection_ry.push_back(0.08*i);
+            }
+            auto frame_s = s;
+            auto frame_h = h;
+            auto arriving_s = s;
+            auto arriving_h = s;
+            for (int col = 0; col < layout.ncol; ++col)
+            {
+                for (int row = 0; row < layout.nrow; ++row)
+                {
+                    const int i = layout.local2global_row(row);
+                    const int j = layout.local2global_col(col);
+                    const int index = row+col*layout.nrow;
+                    frame_s[index] = s[index]*frame.propagation_phases[i]*std::conj(frame.propagation_phases[j]);
+                    frame_h[index] = frame_s[index]*frame.connection_ry[j];
+                    arriving_s[index] = s[index]*frame.endpoint_phases[i]*std::conj(frame.endpoint_phases[j]);
+                    arriving_h[index] = 2.0*arriving_s[index];
+                }
+            }
+            auto frame_previous = previous;
+            for (int col = 0; col < wfc.ncol; ++col)
+            { for (int row = 0; row < wfc.nrow; ++row)
+            { frame_previous[row+col*wfc.nrow] *= frame.initial_phases[wfc.local2global_row(row)]; } }
+            auto frame_current = frame_previous;
+            const auto saved_previous = frame_previous;
+            const auto saved_s = frame_s;
+            const auto saved_h = frame_h;
+            const auto saved_arriving_s = arriving_s;
+            const auto saved_arriving_h = arriving_h;
+            double frame_energies[] = {7.0,8.0,9.0};
+            MatrixHamiltonian frame_hamiltonian(layout,frame_h,frame_s);
+            module_rt::EndpointMatrices arriving = {
+                {arriving_h.data(),static_cast<std::size_t>(layout.nrow),static_cast<std::size_t>(layout.ncol),layout.desc},
+                {arriving_s.data(),static_cast<std::size_t>(layout.nrow),static_cast<std::size_t>(layout.ncol),layout.desc}};
+            module_rt::OccupiedOrthSettings settings;
+            settings.weights = {1.0,1.0};
+            module_rt::evolve_psi(bands,basis,&layout,&frame_hamiltonian,frame_current.data(),frame_previous.data(),
+                frame_h.data(),frame_s.data(),nullptr,false,frame_energies,3,log,0,true,selected,&arriving,settings,&frame);
+            auto fixed_expected = dense_c;
+            module_rt::occupied_lowdin(basis,bands,dense_s,selected,1e-12,fixed_expected);
+            for (int col = 0; col < wfc.ncol; ++col)
+            {
+                for (int row = 0; row < wfc.nrow; ++row)
+                {
+                    const int i = wfc.local2global_row(row);
+                    const int j = wfc.local2global_col(col);
+                    const int index = row+col*wfc.nrow;
+                    if (j == 1) { EXPECT_EQ(frame_current[index],saved_previous[index]); }
+                    else
+                    { const Complex expected_value = frame.endpoint_phases[i]*fixed_expected[i+j*basis];
+                      EXPECT_LT(std::abs(frame_current[index]-expected_value),5e-13); }
+                }
+            }
+            EXPECT_NEAR(frame_energies[0],2.0,5e-13);
+            EXPECT_EQ(frame_energies[1],8.0);
+            EXPECT_NEAR(frame_energies[2],2.0,5e-13);
+            EXPECT_EQ(frame_previous,saved_previous);
+            EXPECT_EQ(frame_s,saved_s);
+            EXPECT_EQ(frame_h,saved_h);
+            EXPECT_EQ(arriving_s,saved_arriving_s);
+            EXPECT_EQ(arriving_h,saved_arriving_h);
+            const auto saved_current = frame_current;
+            auto bad_frame = frame;
+            if (rank == 0) { bad_frame.initial_phases[0] = std::numeric_limits<double>::quiet_NaN(); }
+            EXPECT_THROW(module_rt::evolve_psi(bands,basis,&layout,&frame_hamiltonian,frame_current.data(),frame_previous.data(),
+                frame_h.data(),frame_s.data(),nullptr,false,frame_energies,3,log,0,true,selected,&arriving,settings,&bad_frame),std::invalid_argument);
+            EXPECT_EQ(frame_current,saved_current);
+            if (size > 1)
+            {
+                bad_frame = frame;
+                if (rank == 0) { bad_frame.endpoint_phases[0] = std::polar(1.0,0.1); }
+                EXPECT_THROW(module_rt::evolve_psi(bands,basis,&layout,&frame_hamiltonian,frame_current.data(),frame_previous.data(),
+                    frame_h.data(),frame_s.data(),nullptr,false,frame_energies,3,log,0,true,selected,&arriving,settings,&bad_frame),std::invalid_argument);
+                EXPECT_EQ(frame_current,saved_current);
+            }
+        }
         // An intervening electronic step still propagates only the selected
         // columns, but leaves their raw Gram uncorrected when apply=false.
         auto skipped = previous;
@@ -499,4 +586,22 @@ TEST(EvolveSelected, TensorLapackPreservesExcludedColumnsAndEnergies)
 TEST(EvolveSelected, TensorLapackUsesSeparateEndpointMatrices)
 {
     check_tensor_endpoint(true);
+}
+
+int main(int argc, char** argv)
+{
+    int process_count = 0;
+    int threads_per_process = 0;
+    int rank = 0;
+    Parallel_Global::read_pal_param(argc,argv,process_count,threads_per_process,rank);
+    POOL_WORLD = MPI_COMM_NULL;
+    KP_WORLD = MPI_COMM_NULL;
+    INT_BGROUP = MPI_COMM_NULL;
+    BP_WORLD = MPI_COMM_NULL;
+    GRID_WORLD = MPI_COMM_NULL;
+    DIAG_WORLD = MPI_COMM_NULL;
+    testing::InitGoogleTest(&argc,argv);
+    const int result = RUN_ALL_TESTS();
+    Parallel_Global::finalize_mpi();
+    return result;
 }

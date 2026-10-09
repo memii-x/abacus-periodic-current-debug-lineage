@@ -448,3 +448,32 @@ potential updates. Combined with the earlier geometric glide/history gate it
 supports runtime integration work, but does not prove multi-band material,
 Berry, force, current or complete-subgroup scientific acceptance. No runtime
 dispatcher/default is changed.
+
+### Explicit CPU evolution interface
+
+The CPU `evolve_psi` extension accepts an immutable `FixedSewingStep` containing
+global AO-indexed initial/common-propagation/endpoint unit phases and Ry
+connection energies. Legacy overloads delegate with null. No new INPUT or
+ESolver activation is introduced in this stage. CPU CN, occupied
+orthogonalization and explicit physical endpoint matrices are required; moving
+ions/gauge and other propagators are rejected. Presence, validity and identical
+global frame values are checked collectively before mutation.
+
+Both chronological H/S pairs must arrive folded at the same propagation A.
+Private copies are transformed before existing midpoint averaging and CN.
+Initial coefficients use the initial phase; occupied Gram repair uses the
+fixed-frame endpoint metric, and final coefficients are converted back to the
+physical endpoint phase before energies are computed from physical endpoint H.
+Selected-column packing passes the context explicitly, preserving excluded
+bands and energies. H/S inputs, endpoint matrices and previous WFC are not
+modified. The existing PARAM timestep read is retained, not a new dependency.
+
+Endpoint tests on reversed row/column BLACS layouts exercise non-prefix occupied
+selection `{2,0}`, empty local selected RHS, three distinct phases, physical
+endpoint energy, unchanged borrowed inputs and one-rank invalid/inconsistent
+frame rejection. Their zero fixed-frame generator checks conversions/packing,
+not nonzero-generator material evolution. Earlier separate multioccupied CN
+tests cover nonzero-generator accumulation. The evolution test now supplies its
+own project MPI init/finalize wrapper so a passing test also exits cleanly.
+ESolver/Evolve_elec context creation and complete-subgroup consumers remain
+unconnected and must be verified separately before opt-in runtime acceptance.

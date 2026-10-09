@@ -17,6 +17,8 @@
 #include "source_io/module_parameter/parameter.h"
 #include "gather_mat.h"
 #include "upsi.h"
+#include "fixed_sewing_frame.h"
+#include "source_base/parallel_reduce.h"
 
 #include <algorithm>
 #include <complex>
@@ -43,12 +45,14 @@ void validate_propagation_basis(const Parallel_Orbitals& layout)
 
 namespace
 {
-void validate_endpoint(const Parallel_Orbitals& layout, const EndpointMatrices* endpoint)
+void validate_endpoint(const Parallel_Orbitals& layout, const EndpointMatrices* endpoint,
+                       const FixedSewingStep* fixed_frame)
 {
     // Check optional endpoint presence collectively as well: a rank-local
     // early return here would leave other ranks waiting in the reduction.
     int flags[] = {layout.nloc <= 0 || layout.nrow <= 0 || layout.ncol <= 0,
-                   endpoint != nullptr, endpoint == nullptr, 0};
+                   endpoint != nullptr, endpoint == nullptr, 0,
+                   fixed_frame != nullptr, fixed_frame == nullptr};
     if (endpoint != nullptr)
     {
         for (const auto* block : {&endpoint->h, &endpoint->s})
@@ -64,9 +68,11 @@ void validate_endpoint(const Parallel_Orbitals& layout, const EndpointMatrices* 
     }
     char scope[] = "All";
     char topology[] = " ";
-    int rows[4] = {};
-    int cols[4] = {};
-    Cigamx2d(layout.desc[1], scope, topology, 1, 4, flags, 1, rows, cols, -1, -1, -1);
+    int rows[6] = {};
+    int cols[6] = {};
+    Cigamx2d(layout.desc[1], scope, topology, 1, 6, flags, 1, rows, cols, -1, -1, -1);
+    if (flags[4] && flags[5])
+    { throw std::invalid_argument("Fixed frame presence must agree on every AO rank"); }
     if (flags[0] != 0)
     {
         throw std::invalid_argument("RT propagation requires nonempty full H/S basis blocks on every BLACS rank; reduce the grid or block size");
@@ -169,6 +175,42 @@ void report_orth_gram(const OccupiedOrthSettings& settings,
          << '\t' << metrics.electron_count_error;
     *settings.diagnostic_output << line.str() << '\n';
 }
+
+void validate_fixed_frame(const Parallel_Orbitals& layout, const int basis,
+                          const FixedSewingStep* frame, const int propagator,
+                          const bool orthonormalize, const bool moving,
+                          const EndpointMatrices* endpoint)
+{
+    int flags[3] = {frame != nullptr,frame == nullptr,0};
+    if (frame != nullptr)
+    {
+        flags[2] = propagator != 3 || !orthonormalize || moving || endpoint == nullptr
+                   || frame->connection_ry.size() != static_cast<std::size_t>(basis);
+        for (const auto* phases : {&frame->initial_phases,&frame->propagation_phases,&frame->endpoint_phases})
+        {
+            flags[2] |= phases->size() != static_cast<std::size_t>(basis);
+            for (const auto phase : *phases)
+            { flags[2] |= !std::isfinite(phase.real()) || !std::isfinite(phase.imag())
+                          || std::abs(std::norm(phase)-1.0) > 1e-12; }
+        }
+        for (const double value : frame->connection_ry) { flags[2] |= !std::isfinite(value); }
+    }
+    int combined[3] = {};
+    Parallel_Reduce::reduce_comm(flags,combined,3,MPI_MAX,layout.comm());
+    if ((combined[0] && combined[1]) || combined[2])
+    { throw std::invalid_argument("Fixed frame requires consistent finite AO phases, CPU CN, occupied orthogonalization and endpoint matrices"); }
+    if (frame == nullptr) { return; }
+    std::vector<double> values;
+    for (const auto* phases : {&frame->initial_phases,&frame->propagation_phases,&frame->endpoint_phases})
+    { for (const auto phase : *phases) { values.push_back(phase.real()); values.push_back(phase.imag()); } }
+    values.insert(values.end(),frame->connection_ry.begin(),frame->connection_ry.end());
+    std::vector<double> maximum(values.size());
+    std::vector<double> minimum(values.size());
+    const int count = static_cast<int>(values.size());
+    Parallel_Reduce::reduce_comm(values.data(),maximum.data(),count,MPI_MAX,layout.comm());
+    Parallel_Reduce::reduce_comm(values.data(),minimum.data(),count,MPI_MIN,layout.comm());
+    if (maximum != minimum) { throw std::invalid_argument("Fixed frame differs across AO ranks"); }
+}
 }
 #endif
 
@@ -214,8 +256,25 @@ void evolve_psi(const int nband,
                 const EndpointMatrices* endpoint,
                 const OccupiedOrthSettings& orth_settings)
 {
+    evolve_psi(nband,nlocal,pv,p_hamilt,psi_k,psi_k_laststep,H_laststep,S_laststep,
+               P_k,use_td_moving_gauge,ekb,propagator,ofs_running,print_matrix,
+               orthonormalize,occupied_bands,endpoint,orth_settings,nullptr);
+}
+
+void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
+                hamilt::Hamilt<std::complex<double>>* p_hamilt,
+                std::complex<double>* psi_k, std::complex<double>* psi_k_laststep,
+                std::complex<double>* H_laststep, std::complex<double>* S_laststep,
+                std::complex<double>* P_k, const bool use_td_moving_gauge,
+                double* ekb, int propagator, std::ofstream& ofs_running,
+                const int print_matrix, const bool orthonormalize,
+                const std::vector<int>& occupied_bands, const EndpointMatrices* endpoint,
+                const OccupiedOrthSettings& orth_settings, const FixedSewingStep* fixed_frame)
+{
 #ifdef __MPI
-    validate_endpoint(*pv, endpoint);
+    validate_endpoint(*pv, endpoint, fixed_frame);
+    if (fixed_frame != nullptr)
+    { validate_fixed_frame(*pv,nlocal,fixed_frame,propagator,orthonormalize,use_td_moving_gauge,endpoint); }
     if (orthonormalize)
     {
         validate_selected_bands(nband, occupied_bands);
@@ -243,7 +302,7 @@ void evolve_psi(const int nband,
             }
             evolve_psi(count, nlocal, &packed, p_hamilt, current.data(), previous.data(),
                         H_laststep, S_laststep, P_k, use_td_moving_gauge, energies.data(),
-                        propagator, ofs_running, print_matrix, true, all_columns, endpoint, orth_settings);
+                        propagator, ofs_running, print_matrix, true, all_columns, endpoint, orth_settings,fixed_frame);
             transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), false, false);
             for (int i = 0; i < count; ++i)
             {
@@ -277,6 +336,55 @@ void evolve_psi(const int nband,
     ModuleBase::GlobalFunc::ZEROS(Hold, pv->nloc);
     BlasConnector::copy(pv->nloc, h_mat.p, 1, Hold, 1);
 
+    std::vector<std::complex<double>> old_h;
+    std::vector<std::complex<double>> old_s;
+    std::vector<std::complex<double>> fixed_endpoint_h;
+    std::vector<std::complex<double>> fixed_endpoint_s;
+    std::vector<std::complex<double>> previous_coefficients;
+    std::vector<std::complex<double>> endpoint_row_phases;
+    const std::complex<double>* previous_pointer = psi_k_laststep;
+    const std::complex<double>* old_h_pointer = H_laststep;
+    const std::complex<double>* old_s_pointer = S_laststep;
+    const std::complex<double>* orthogonalization_overlap = endpoint ? endpoint->s.p : s_mat.p;
+    if (fixed_frame != nullptr)
+    {
+        std::vector<std::complex<double>> row_phases(pv->nrow);
+        std::vector<std::complex<double>> column_phases(pv->ncol);
+        std::vector<double> connection(pv->ncol);
+        std::vector<std::complex<double>> initial_row_phases(pv->nrow);
+        endpoint_row_phases.resize(pv->nrow);
+        for (int row = 0; row < pv->nrow; ++row)
+        {
+            const int global = pv->local2global_row(row);
+            row_phases[row] = fixed_frame->propagation_phases[global];
+            initial_row_phases[row] = fixed_frame->initial_phases[global];
+            endpoint_row_phases[row] = fixed_frame->endpoint_phases[global];
+        }
+        for (int col = 0; col < pv->ncol; ++col)
+        {
+            const int global = pv->local2global_col(col);
+            column_phases[col] = fixed_frame->propagation_phases[global];
+            connection[col] = fixed_frame->connection_ry[global];
+        }
+        old_h.assign(H_laststep,H_laststep+pv->nloc);
+        old_s.assign(S_laststep,S_laststep+pv->nloc);
+        fixed_sewing_frame_operators(row_phases,column_phases,connection,hamiltonian_storage,overlap_storage);
+        fixed_sewing_frame_operators(row_phases,column_phases,connection,old_h,old_s);
+        old_h_pointer = old_h.data();
+        old_s_pointer = old_s.data();
+        fixed_endpoint_h.assign(endpoint->h.p,endpoint->h.p+pv->nloc);
+        fixed_endpoint_s.assign(endpoint->s.p,endpoint->s.p+pv->nloc);
+        for (int col = 0; col < pv->ncol; ++col)
+        { column_phases[col] = fixed_frame->endpoint_phases[pv->local2global_col(col)]; }
+        fixed_sewing_frame_operators(endpoint_row_phases,column_phases,connection,fixed_endpoint_h,fixed_endpoint_s);
+        orthogonalization_overlap = fixed_endpoint_s.data();
+        const std::size_t coefficient_size = std::max<std::size_t>(1,pv->nloc_wfc);
+        previous_coefficients.resize(coefficient_size);
+        std::copy(psi_k_laststep,psi_k_laststep+pv->nloc_wfc,previous_coefficients.begin());
+        fixed_sewing_frame_coefficients(initial_row_phases,pv->ncol_bands,SewingFrameDirection::ToFixed,previous_coefficients);
+        previous_pointer = previous_coefficients.data();
+    }
+
     std::vector<std::complex<double>> propagator_storage(pv->nloc);
     std::complex<double>* U_operator = propagator_storage.data();
     ModuleBase::GlobalFunc::ZEROS(U_operator, pv->nloc);
@@ -288,7 +396,7 @@ void evolve_psi(const int nband,
     /// @output Htmp
     if (propagator != 2)
     {
-        half_Hmatrix(pv, nband, nlocal, Htmp, Stmp, H_laststep, S_laststep, ofs_running, print_matrix);
+        half_Hmatrix(pv, nband, nlocal, Htmp, Stmp, old_h_pointer, old_s_pointer, ofs_running, print_matrix);
     }
 
     // (2)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -320,7 +428,7 @@ void evolve_psi(const int nband,
         }
         else
         {
-        solve_propagation(pv, nband, nlocal, PARAM.inp.td_dt, Stmp, Htmp, psi_k_laststep, psi_k);
+        solve_propagation(pv, nband, nlocal, PARAM.inp.td_dt, Stmp, Htmp, previous_pointer, psi_k);
         }
     }
 
@@ -334,14 +442,14 @@ void evolve_psi(const int nband,
         if (orth_settings.apply || orth_settings.diagnostics)
         {
             OccupiedGramDiagnostics raw;
-            occupied_orthonormalize_parallel(*pv, nlocal, nband, endpoint ? endpoint->s.p : s_mat.p,
+            occupied_orthonormalize_parallel(*pv, nlocal, nband, orthogonalization_overlap,
                                              occupied_bands, orth_settings.weights, 1e-12,
                                              orth_settings.apply, orth_settings.diagnostics ? &raw : nullptr, psi_k);
             report_orth_gram(orth_settings, nband, false, raw);
             if (orth_settings.apply && orth_settings.diagnostics)
             {
                 OccupiedGramDiagnostics repaired;
-                occupied_orthonormalize_parallel(*pv, nlocal, nband, endpoint ? endpoint->s.p : s_mat.p,
+                occupied_orthonormalize_parallel(*pv, nlocal, nband, orthogonalization_overlap,
                                                  occupied_bands, orth_settings.weights, 1e-12,
                                                  false, &repaired, psi_k);
                 report_orth_gram(orth_settings, nband, true, repaired);
@@ -354,6 +462,15 @@ void evolve_psi(const int nband,
     }
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+    if (fixed_frame != nullptr)
+    {
+        const std::size_t coefficient_size = std::max<std::size_t>(1,pv->nloc_wfc);
+        std::vector<std::complex<double>> physical_coefficients(coefficient_size);
+        std::copy(psi_k,psi_k+pv->nloc_wfc,physical_coefficients.begin());
+        fixed_sewing_frame_coefficients(endpoint_row_phases,pv->ncol_bands,SewingFrameDirection::ToPhysical,physical_coefficients);
+        std::copy(physical_coefficients.begin(),physical_coefficients.begin()+pv->nloc_wfc,psi_k);
+    }
 
     /// @brief compute ekb
     /// @input Htmp, psi_k
@@ -414,7 +531,7 @@ void evolve_psi_tensor(const int nband,
                        const OccupiedOrthSettings& orth_settings)
 {
 #ifdef __MPI
-    validate_endpoint(*pv, endpoint);
+    validate_endpoint(*pv, endpoint, nullptr);
     if (orthonormalize)
     {
         validate_selected_bands(nband, occupied_bands);

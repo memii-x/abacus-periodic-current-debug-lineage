@@ -6,6 +6,16 @@
 
 namespace module_rt
 {
+// Global AO-indexed values for one immutable electronic step. Both old/new
+// physical H/S must already be folded at propagation_phases' common A.
+struct FixedSewingStep
+{
+    std::vector<std::complex<double>> initial_phases;
+    std::vector<std::complex<double>> propagation_phases;
+    std::vector<std::complex<double>> endpoint_phases;
+    std::vector<double> connection_ry;
+};
+
 // Local column-major tiles. The caller maps AO indices through its BLACS
 // descriptor, never through MPI ranks. D_j=exp(i A_cart dot tau_j_cart).
 // The connection is V_j=E_Ry dot tau_j_cart, with dot(A_Ha)=-E_Ha.
