@@ -116,6 +116,14 @@ plumbing boundary for a future accepted-history provider.
 The evolve regression additionally executes a valid supplied midpoint on the
 CPU CN-linear-solve path and checks finite output, while retaining the packed
 RHS rejection case.
+`accepted_curvature_midpoint` now provides the first owning adapter from the
+three-node accepted-history/four-node causal stencil to local dense midpoint
+H/S buffers. It calls the existing time-dependent phase-folding path, requires
+exactly three accepted nodes, checks dimensions and finite values, and leaves
+BLACS descriptor attachment to the caller. Its 18-test standalone fixture
+passes; the MPI `esolver` target also rebuilds. It is an adapter-only result:
+no SCF caller, X correction, automatic error estimate, or production input is
+connected yet.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.
