@@ -64,14 +64,19 @@ drift changed from `3.82e-8` to `5.4e-12 eV/Ang`; reduced remained
 `1.1089e-4 eV/Ang`. The change is semantically required but does not close the
 reduced force mismatch. The focused 8/8 regression passes after the change.
 
-## Little-group diagnostic
+## Little-group diagnostic (measurement scope corrected)
 
-At the representative-DMK stage, the reduced Si control has a maximum
-little-group sewing residual of `5.74e-5`, while the fixed full-BZ reference is
-`2.8e-17`. This is the same scale as the native overlap-force excess. A
-temporary environment-gated DMK little-group projection was tested, but it did
-not remove the force drift (`1.1120e-4 eV/Ang`) and was fully reverted. The
-projection cannot be accepted in isolation because it would break the proven
-WFC-to-DMK closure unless the occupied WFC subspace is projected consistently.
-The next implementation target is therefore a coupled occupied-subspace
-little-group constraint, not a DMK-only patch.
+A temporary diagnostic compared the reduced representative DMK with the
+**static** `Ms_` little-group matrices and reported `5.74e-5` (the fixed
+full-BZ control reported `2.8e-17`). This comparison is not yet a valid
+finite-field covariance test: the fixed-sewing RT path restores and consumes
+the field-dependent propagation/endpoint snapshot matrices, not the static
+zero-`A` matrices. Consequently the number must not be interpreted as proof
+that the occupied subspace lost little-group invariance.
+
+A temporary environment-gated DMK-only projection was nevertheless tested; it
+did not remove the force drift (`1.1120e-4 eV/Ang`) and was fully reverted. It
+would also break the proven WFC-to-DMK closure unless the occupied WFC
+subspace were projected consistently. The next diagnostic gate is therefore a
+matched finite-`A` snapshot covariance check (and only after that, if a real
+residual remains, a coupled occupied-subspace treatment), not a DMK-only patch.
