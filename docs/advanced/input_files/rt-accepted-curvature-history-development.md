@@ -120,6 +120,54 @@ not the Lipschitz constant of the full corrected endpoint map. Until these
 bounds and a freshly evaluated map residual are available, the new per-iteration
 diagnostic is evidence for investigation, not `h_error_bound` certification.
 
+### Production chronology and the next residual boundary
+
+The source audit establishes the following order, rather than assuming that
+`iter_finish` produces a fresh output-density H:
+
+1. `ESolver_KS_LCAO::iter_init` prepares EXX (when enabled) and marks HR for
+   refresh. `HamiltLCAO::updateHk` initializes the operators while assembling
+   the H used for this trial.
+2. `ESolver_KS_LCAO_TDDFT::hamilt2rho_single` propagates from `psi_laststep`,
+   then builds the trial density. `ESolver_KS::hamilt2rho` computes `drho`
+   before charge mixing. Its norm depends on `scf_thr_type`; it is not a
+   universally interchangeable H or density operator norm.
+3. `ESolver_KS::iter_finish` calls `chgmixing_ks` (except the explicit predictor
+   density stage), then `update_pot`. On an unconverged ordinary iteration,
+   the new potential therefore generally belongs to the mixed density.
+   On convergence, `update_pot` calls `cal_converged` instead of
+   `update_from_charge`: it does not build a fresh output-density potential.
+   The energy-threshold branch also calls `update_pot` with its current
+   convergence flag and must be accounted for in a future probe.
+4. The TD diagnostic samples existing HR. Later `store_h_s_psi` calls
+   `updateHk`, but this is not an explicit independent refresh of H on the
+   unmixed output density. Its `force_save` also includes exhausted iterations;
+   a compensation acceptance path must not treat that case as convergence.
+
+Consequently, adding an `updateHk` call after the base `iter_finish`, or
+dividing successive-H differences by an observed convergence ratio, does not
+close the missing residual boundary. The regression
+`MixedUpdateIsNotUnmixedClosureEvidence` makes this explicit using
+$\Phi(x)=x/2+1$: the fixed point is 2 and the current error is 2 at $x=0$,
+whereas a mixed update with $\beta=10^{-6}$ is only $10^{-6}$. Applying
+the unmixed $1/(1-q)$ bound to that mixed difference underestimates the error
+by $10^6$. Known scalar mixing permits recovery by dividing by $\beta$;
+no such scalar conversion is established for the production Pulay map.
+
+The next runtime probe must retain the trial-input H and evaluate a separate
+H from the *unmixed* arriving density before any mixing. The first supported
+scope should be fixed-ion PBE without EXX/DFT+U/DeePKS, not an accidental
+partial HSE evaluation. A shadow evaluation must have explicit ownership of
+potential/operator caches; it must not overwrite production HR, input density,
+`psi_laststep`, accepted histories, or mixer state. Both spins must be rebuilt
+before the global residual reduction. A later physical contraction/error-bound
+provider must remain separate from this measured residual: a measured residual
+alone is not a proved distance to the self-consistent solution. Reusing a
+production H object by temporarily swapping density/potential and restoring
+only HR is insufficient because refresh flags and spin/operator caches also
+change. Runtime probe implementation and its non-interference test remain
+open; no such probe or compensation caller is enabled by this audit.
+
 The every-iteration diagnostic change has a full exploratory CPU/MPI executable
 link receipt (GNU 11.4, OpenMPI, OMP=1, LibRI/LibXC disabled), plus 40/40
 parser/help tests and CLI help showing its unchanged default `False` and new

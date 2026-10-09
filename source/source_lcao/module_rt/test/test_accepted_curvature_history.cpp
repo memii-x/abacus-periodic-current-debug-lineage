@@ -1115,6 +1115,33 @@ TEST(AcceptedCurvatureHistory, TrialOwnerComparesOnlyLaterAcceptedIteration)
     EXPECT_FALSE(trial.ready());
 }
 
+TEST(AcceptedCurvatureHistory, MixedUpdateIsNotUnmixedClosureEvidence)
+{
+    // Phi(x)=q*x+b has exact fixed point b/(1-q). A small mixing
+    // coefficient makes the update small without making the trial accurate.
+    const double q = 0.5;
+    const double b = 1.0;
+    const double x = 0.0;
+    const double exact = b / (1.0 - q);
+    const double successor = q * x + b;
+    const double residual = std::abs(successor - x);
+    const double certified_current_bound = residual / (1.0 - q);
+    EXPECT_NEAR(certified_current_bound, std::abs(exact - x), 1e-14);
+    EXPECT_NEAR(q * certified_current_bound, std::abs(exact - successor), 1e-14);
+    for (const double beta : {0.5, 1e-3, 1e-6})
+    {
+        const double mixed_successor = x + beta * (successor - x);
+        const double mixed_difference = std::abs(mixed_successor - x);
+        const double invalid_current_bound = mixed_difference / (1.0 - q);
+        EXPECT_LT(invalid_current_bound, std::abs(exact - x));
+        EXPECT_NEAR(mixed_difference, beta * residual, 1e-14);
+        // Plain scalar mixing can be corrected only with its known beta;
+        // this identity does not extend to an unknown Pulay/preconditioner map.
+        const double recovered_bound = mixed_difference / (beta * (1.0 - q));
+        EXPECT_NEAR(recovered_bound, std::abs(exact - x), 1e-14);
+    }
+}
+
 TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
 {
 #ifdef __MPI
