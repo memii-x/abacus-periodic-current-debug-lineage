@@ -26,12 +26,13 @@ FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, const int basis_siz
     const int nspin, const ModuleBase::Vector3<double>& initial_a_ha,
     const ModuleBase::Vector3<double>& propagation_a_ha,
     const ModuleBase::Vector3<double>& endpoint_a_ha,
-    const ModuleBase::Vector3<double>& propagation_e_ha)
+    const ModuleBase::Vector3<double>& propagation_e_ha,
+    const ModuleBase::Vector3<double>& historical_e_ha)
 {
     if (basis_size <= 0 || (nspin != 1 && nspin != 2) || cell.ntype <= 0
         || cell.atoms == nullptr || !std::isfinite(cell.lat0) || cell.lat0 <= 0.0)
     { throw std::invalid_argument("Invalid fixed sewing AO geometry or spin"); }
-    for (const auto* field : {&initial_a_ha,&propagation_a_ha,&endpoint_a_ha,&propagation_e_ha})
+    for (const auto* field : {&initial_a_ha,&propagation_a_ha,&endpoint_a_ha,&propagation_e_ha,&historical_e_ha})
     {
         if (!std::isfinite(field->x) || !std::isfinite(field->y) || !std::isfinite(field->z))
         { throw std::invalid_argument("Nonfinite fixed sewing field"); }
@@ -41,6 +42,7 @@ FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, const int basis_siz
     result.propagation_phases.resize(basis_size);
     result.endpoint_phases.resize(basis_size);
     result.connection_ry.resize(basis_size);
+    result.history_connection_ry.resize(basis_size);
     std::vector<bool> assigned(basis_size,false);
     int atom_count = 0;
     for (int type = 0; type < cell.ntype; ++type)
@@ -57,8 +59,9 @@ FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, const int basis_siz
             const double propagation_phase = propagation_a_ha.x*position.x+propagation_a_ha.y*position.y+propagation_a_ha.z*position.z;
             const double endpoint_phase = endpoint_a_ha.x*position.x+endpoint_a_ha.y*position.y+endpoint_a_ha.z*position.z;
             const double connection = 2.0*(propagation_e_ha.x*position.x+propagation_e_ha.y*position.y+propagation_e_ha.z*position.z);
+            const double history_connection = 2.0*(historical_e_ha.x*position.x+historical_e_ha.y*position.y+historical_e_ha.z*position.z);
             if (!std::isfinite(initial_phase) || !std::isfinite(propagation_phase)
-                || !std::isfinite(endpoint_phase) || !std::isfinite(connection))
+                || !std::isfinite(endpoint_phase) || !std::isfinite(connection) || !std::isfinite(history_connection))
             { throw std::invalid_argument("Nonfinite fixed sewing AO position"); }
             for (int orbital = 0; orbital < atom.nw; ++orbital)
             {
@@ -70,6 +73,7 @@ FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, const int basis_siz
                 result.propagation_phases[index] = std::polar(1.0,propagation_phase);
                 result.endpoint_phases[index] = std::polar(1.0,endpoint_phase);
                 result.connection_ry[index] = connection;
+                result.history_connection_ry[index] = history_connection;
             }
         }
     }

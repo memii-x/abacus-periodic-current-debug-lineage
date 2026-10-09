@@ -17,6 +17,7 @@ struct FixedSewingStep
     std::vector<std::complex<double>> propagation_phases;
     std::vector<std::complex<double>> endpoint_phases;
     std::vector<double> connection_ry;
+    std::vector<double> history_connection_ry;
 };
 
 // AO ordering is atom.stapos_wf + center*nw + orbital (nspin 1/2).
@@ -25,7 +26,8 @@ FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, int basis_size,
     int nspin, const ModuleBase::Vector3<double>& initial_a_ha,
     const ModuleBase::Vector3<double>& propagation_a_ha,
     const ModuleBase::Vector3<double>& endpoint_a_ha,
-    const ModuleBase::Vector3<double>& propagation_e_ha);
+    const ModuleBase::Vector3<double>& propagation_e_ha,
+    const ModuleBase::Vector3<double>& historical_e_ha);
 
 // Local column-major tiles. The caller maps AO indices through its BLACS
 // descriptor, never through MPI ranks. D_j=exp(i A_cart dot tau_j_cart).

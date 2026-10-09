@@ -175,6 +175,7 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
                 frame.propagation_phases.push_back(std::polar(1.0,0.3*i));
                 frame.endpoint_phases.push_back(std::polar(1.0,0.45*i));
                 frame.connection_ry.push_back(0.08*i);
+                frame.history_connection_ry.push_back(0.02*i);
             }
             auto frame_s = s;
             auto frame_h = h;
@@ -203,6 +204,16 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
             const auto saved_h = frame_h;
             const auto saved_arriving_s = arriving_s;
             const auto saved_arriving_h = arriving_h;
+            auto chronological_h = frame_h;
+            for (int col = 0; col < layout.ncol; ++col)
+            {
+                const int global = layout.local2global_col(col);
+                for (int row = 0; row < layout.nrow; ++row)
+                {
+                    const int index = row+col*layout.nrow;
+                    chronological_h[index] -= frame_s[index]*(0.06*global);
+                }
+            }
             double frame_energies[] = {7.0,8.0,9.0};
             MatrixHamiltonian frame_hamiltonian(layout,frame_h,frame_s);
             module_rt::EndpointMatrices arriving = {
@@ -211,7 +222,7 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
             module_rt::OccupiedOrthSettings settings;
             settings.weights = {1.0,1.0};
             module_rt::evolve_psi(bands,basis,&layout,&frame_hamiltonian,frame_current.data(),frame_previous.data(),
-                frame_h.data(),frame_s.data(),nullptr,false,frame_energies,3,log,0,true,selected,&arriving,settings,&frame);
+                chronological_h.data(),frame_s.data(),nullptr,false,frame_energies,3,log,0,true,selected,&arriving,settings,&frame);
             auto fixed_expected = dense_c;
             module_rt::occupied_lowdin(basis,bands,dense_s,selected,1e-12,fixed_expected);
             for (int col = 0; col < wfc.ncol; ++col)

@@ -185,7 +185,8 @@ void validate_fixed_frame(const Parallel_Orbitals& layout, const int basis,
     if (frame != nullptr)
     {
         flags[2] = propagator != 3 || !orthonormalize || moving || endpoint == nullptr
-                   || frame->connection_ry.size() != static_cast<std::size_t>(basis);
+                   || frame->connection_ry.size() != static_cast<std::size_t>(basis)
+                   || frame->history_connection_ry.size() != static_cast<std::size_t>(basis);
         for (const auto* phases : {&frame->initial_phases,&frame->propagation_phases,&frame->endpoint_phases})
         {
             flags[2] |= phases->size() != static_cast<std::size_t>(basis);
@@ -194,6 +195,7 @@ void validate_fixed_frame(const Parallel_Orbitals& layout, const int basis,
                           || std::abs(std::norm(phase)-1.0) > 1e-12; }
         }
         for (const double value : frame->connection_ry) { flags[2] |= !std::isfinite(value); }
+        for (const double value : frame->history_connection_ry) { flags[2] |= !std::isfinite(value); }
     }
     int combined[3] = {};
     Parallel_Reduce::reduce_comm(flags,combined,3,MPI_MAX,layout.comm());
@@ -204,6 +206,7 @@ void validate_fixed_frame(const Parallel_Orbitals& layout, const int basis,
     for (const auto* phases : {&frame->initial_phases,&frame->propagation_phases,&frame->endpoint_phases})
     { for (const auto phase : *phases) { values.push_back(phase.real()); values.push_back(phase.imag()); } }
     values.insert(values.end(),frame->connection_ry.begin(),frame->connection_ry.end());
+    values.insert(values.end(),frame->history_connection_ry.begin(),frame->history_connection_ry.end());
     std::vector<double> maximum(values.size());
     std::vector<double> minimum(values.size());
     const int count = static_cast<int>(values.size());
@@ -351,6 +354,7 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
         std::vector<std::complex<double>> row_phases(pv->nrow);
         std::vector<std::complex<double>> column_phases(pv->ncol);
         std::vector<double> connection(pv->ncol);
+        std::vector<double> history_connection(pv->ncol);
         std::vector<std::complex<double>> initial_row_phases(pv->nrow);
         endpoint_row_phases.resize(pv->nrow);
         for (int row = 0; row < pv->nrow; ++row)
@@ -365,11 +369,12 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
             const int global = pv->local2global_col(col);
             column_phases[col] = fixed_frame->propagation_phases[global];
             connection[col] = fixed_frame->connection_ry[global];
+            history_connection[col] = fixed_frame->history_connection_ry[global];
         }
         old_h.assign(H_laststep,H_laststep+pv->nloc);
         old_s.assign(S_laststep,S_laststep+pv->nloc);
         fixed_sewing_frame_operators(row_phases,column_phases,connection,hamiltonian_storage,overlap_storage);
-        fixed_sewing_frame_operators(row_phases,column_phases,connection,old_h,old_s);
+        fixed_sewing_frame_operators(row_phases,column_phases,history_connection,old_h,old_s);
         old_h_pointer = old_h.data();
         old_s_pointer = old_s.data();
         fixed_endpoint_h.assign(endpoint->h.p,endpoint->h.p+pv->nloc);

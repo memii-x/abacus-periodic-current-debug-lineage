@@ -585,7 +585,7 @@ void check_finite_a_glide_dmr(const int channels)
     const ModuleBase::Vector3<double> endpoint_a(0.03,0.51,0.08);
     const ModuleBase::Vector3<double> midpoint_e(0.02,-0.04,0.07);
     const auto field_frame = module_rt::make_fixed_sewing_step(cell,2,channels,
-        initial_a,midpoint_a,endpoint_a,midpoint_e);
+        initial_a,midpoint_a,endpoint_a,midpoint_e,midpoint_e);
     ASSERT_EQ(field_frame.initial_phases.size(),2u);
     ASSERT_EQ(field_frame.propagation_phases.size(),2u);
     ASSERT_EQ(field_frame.endpoint_phases.size(),2u);
@@ -598,21 +598,22 @@ void check_finite_a_glide_dmr(const int channels)
     const int original_start = atom.stapos_wf;
     atom.stapos_wf = 1;
     EXPECT_THROW(module_rt::make_fixed_sewing_step(cell,2,channels,
-        initial_a,midpoint_a,endpoint_a,midpoint_e),std::invalid_argument);
+        initial_a,midpoint_a,endpoint_a,midpoint_e,midpoint_e),std::invalid_argument);
     atom.stapos_wf = original_start;
     EXPECT_THROW(module_rt::make_fixed_sewing_step(cell,2,4,
-        initial_a,midpoint_a,endpoint_a,midpoint_e),std::invalid_argument);
+        initial_a,midpoint_a,endpoint_a,midpoint_e,midpoint_e),std::invalid_argument);
     const auto original_position = atom.taud[1];
     atom.taud[1] = {0.2,0.5,0.3};
     cell.lat0 = 2.0;
     atom.nw = 2;
     const auto skew_frame = module_rt::make_fixed_sewing_step(cell,4,channels,
-        initial_a,midpoint_a,endpoint_a,midpoint_e);
+        initial_a,midpoint_a,endpoint_a,midpoint_e,initial_a);
     // Independent Cartesian center: (.2,.5,.3)*skew lattice*2.
     const double skew_initial = 0.17*1.08+0.23*2.1-0.11*0.76;
     const double skew_midpoint = -0.12*1.08+0.34*2.1+0.09*0.76;
     const double skew_endpoint = 0.03*1.08+0.51*2.1+0.08*0.76;
     const double skew_connection = 2.0*(0.02*1.08-0.04*2.1+0.07*0.76);
+    const double skew_history_connection = 2.0*(0.17*1.08+0.23*2.1-0.11*0.76);
     ASSERT_EQ(skew_frame.initial_phases.size(),4u);
     for (int orbital = 2; orbital < 4; ++orbital)
     {
@@ -620,6 +621,7 @@ void check_finite_a_glide_dmr(const int channels)
         EXPECT_LT(std::abs(skew_frame.propagation_phases[orbital]-std::polar(1.0,skew_midpoint)),1e-15);
         EXPECT_LT(std::abs(skew_frame.endpoint_phases[orbital]-std::polar(1.0,skew_endpoint)),1e-15);
         EXPECT_NEAR(skew_frame.connection_ry[orbital],skew_connection,1e-15);
+        EXPECT_NEAR(skew_frame.history_connection_ry[orbital],skew_history_connection,1e-15);
     }
     atom.nw = 1;
     cell.lat0 = 1.0;

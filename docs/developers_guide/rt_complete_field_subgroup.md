@@ -500,3 +500,32 @@ sites pass null, keeping conservative behavior. Production tddft object target
 compiles; upper runtime dispatch and source time-layer identity checks remain
 to be connected and exercised. These interfaces alone do not establish an
 enabled complete-subgroup workflow or its physical-quantity/performance gates.
+
+### Chronological electric connections must be distinct
+
+The real TDFieldManager samples E at the arrival index, while the saved H(R)
+retains the preceding accepted field. Folding both histories at a common A does
+not make these electric connections equal. Each physical H/S pair must be
+transformed with its own field before averaging:
+
+$$
+H_{Y,old}=D_{prop}^\dagger H_{old}D_{prop}-S_{Y,old}V_{old},\qquad
+H_{Y,new}=D_{prop}^\dagger H_{new}D_{prop}-S_{Y,new}V_{new}.
+$$
+
+FixedSewingStep therefore requires both `history_connection_ry` and
+`connection_ry`, including collective size/finite/rank agreement checks. The
+factory explicitly accepts both Cartesian Hartree fields. Neither connection
+may be inferred from just a single endpoint field or replaced by a common
+scalar field unless the chronological sources certify that equivalence.
+When overlap changes, subtracting an averaged field after averaging H/S also
+misses cross terms; transform each pair first.
+
+The actual evolve_psi fixture now has chronological connection0.02*j and
+current connection0.08*j with a zero fixed-frame generator. Its expected
+physical output first failed by0.0059 to0.4675 with the old shared connection;
+the separate connections restore the independent endpoint oracle. Constant-field
+earlier tests did not cover this gap. This is a development-interface bug, not
+evidence that conservative production materials were affected. The endpoint H
+used for physical band energy remains untouched. Runtime creation must read
+the field tagged to preceding H(R), not resample it from current TDFieldManager.
