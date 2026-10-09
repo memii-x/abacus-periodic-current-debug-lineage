@@ -44,6 +44,10 @@ class AcceptedCurvatureHistory
         const CurvatureHistoryStamp& stamp, const CurvatureAcceptance& acceptance);
     void reset();
     std::size_t size() const;
+    // Number of spin-channel H blocks in the accepted snapshots. All nodes
+    // are required to carry the same count by append().
+    std::size_t hamiltonian_count() const;
+    void validate_spin(std::size_t spin) const;
     CurvatureHistoryStamp stamp(std::size_t age) const;
     CurvatureAcceptance acceptance(std::size_t age) const;
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> copy_hamiltonian(

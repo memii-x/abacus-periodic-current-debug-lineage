@@ -154,6 +154,9 @@ nonzero-R test had exposed this metadata loss before the fix. It is an explicit
 copy and does not claim production PBE wiring. SCF chronology,
 collective readiness, packed/full-RHS policy, LAPACK root placement, and
 midpoint-versus-endpoint overlap semantics remain explicit integration gates.
+The history owner now exposes an explicit spin-count/availability check so a
+future provider can bind `kv.isk[ik]` before copying a channel; the midpoint
+batch itself still stores no implicit spin mapping.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.

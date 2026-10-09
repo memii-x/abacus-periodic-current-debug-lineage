@@ -902,6 +902,9 @@ TEST(AcceptedCurvatureHistory, MultiSpinFiniteAtomicityAndExplicitRestartReset)
     const auto good = accepted();
     auto start = stamp(7);
     history.append(spins,s,start,good);
+    EXPECT_EQ(history.hamiltonian_count(),2u);
+    EXPECT_NO_THROW(history.validate_spin(1));
+    EXPECT_THROW(history.validate_spin(2),std::invalid_argument);
     auto next = stamp(8);
     const double infinity = std::numeric_limits<double>::infinity();
     down.get_atom_pair(0).get_pointer(0)[0] = Complex(infinity,0.0);
@@ -921,6 +924,8 @@ TEST(AcceptedCurvatureHistory, MultiSpinFiniteAtomicityAndExplicitRestartReset)
     EXPECT_THROW(history.copy_overlap(2),std::out_of_range);
     history.reset();
     EXPECT_EQ(history.size(),0u);
+    EXPECT_EQ(history.hamiltonian_count(),0u);
+    EXPECT_THROW(history.validate_spin(0),std::invalid_argument);
     next.frame_epoch = 2;
     next.timestep = .01;
     history.append(spins,s,next,good);

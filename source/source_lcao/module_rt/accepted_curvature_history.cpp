@@ -163,6 +163,17 @@ void AcceptedCurvatureHistory::append(
 }
 void AcceptedCurvatureHistory::reset() { accepted_.clear(); }
 std::size_t AcceptedCurvatureHistory::size() const { return accepted_.size(); }
+std::size_t AcceptedCurvatureHistory::hamiltonian_count() const
+{
+    return accepted_.empty() ? 0 : accepted_.back().hamiltonians.size();
+}
+void AcceptedCurvatureHistory::validate_spin(std::size_t spin) const
+{
+    if (accepted_.empty() || spin >= hamiltonian_count())
+    {
+        throw std::invalid_argument("Curvature history spin channel is unavailable");
+    }
+}
 CurvatureHistoryStamp AcceptedCurvatureHistory::stamp(std::size_t age) const
 {
     if (age >= accepted_.size())

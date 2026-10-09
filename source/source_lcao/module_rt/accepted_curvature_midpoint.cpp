@@ -39,6 +39,7 @@ AcceptedCurvatureMidpoint build_accepted_curvature_midpoint(
     {
         throw std::invalid_argument("Accepted-curvature midpoint requires three accepted snapshots");
     }
+    history.validate_spin(spin);
     const auto folded = fold_accepted_curvature_jets(
         history, current_hamiltonian, current_overlap, current_stamp, current_acceptance,
         k_direct, lattice, lattice_scale, vector_potential, electric_field,
