@@ -432,6 +432,16 @@ TEST(AcceptedCurvatureHistory, ExplicitCommonPhaseL2FeedsCorrectedEndpoint)
         folded,root,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
         {Complex(.8,0.0)},evidence,1,1e-12);
     EXPECT_TRUE(std::isfinite(gated_defect.second_residual));
+    rejected = evidence;
+    rejected.derivative_provider_closed = false;
+    EXPECT_THROW(module_rt::corrected_endpoint_with_error_gate(
+        folded,root,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
+        {Complex(.8,0.0)},rejected,1,1e-12),std::invalid_argument);
+    rejected = evidence;
+    rejected.noise_bound = 2e-8;
+    EXPECT_THROW(module_rt::corrected_endpoint_with_error_gate(
+        folded,root,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
+        {Complex(.8,0.0)},rejected,1,1e-12),std::invalid_argument);
 }
 
 TEST(AcceptedCurvatureHistory, SyntheticTimeDependentProviderClosesBridge)
