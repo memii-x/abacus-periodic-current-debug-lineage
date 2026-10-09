@@ -1,7 +1,8 @@
 # Transactional accepted curvature history
 
-2026-10-09. Exploratory complex-HR owner, no runtime caller. Existing single
-RealSpaceHSHistory, propagation, restart outputs and stable main are unchanged.
+2026-10-09. Exploratory complex-HR owner with an opt-in SCF H-closure
+diagnostic caller. Existing single RealSpaceHSHistory, propagation, restart
+outputs and stable main are unchanged.
 
 The new owner stores at most three accepted snapshots, independently owning
 each spin HR and S through deep copied HContainer values. A current SCF trial
@@ -90,6 +91,11 @@ accurate startup, H noise estimator or restart serialization. Next combine
 owned snapshots plus separate trial into fixed-phase derivative stencils with
 explicit readiness/noise bounds; wire real physical H closure and accurate
 bootstrap before production use. No scientific jobs or INPUT changes were made.
+
+The parser/help regression test was rebuilt from the MPI+LCAO tree and passed
+all 40 tests (including the ten `ReadInpTDDFT` cases) on 2026-10-09. This only
+verifies input registration and validation; it is not a runtime or material
+acceptance result.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.
