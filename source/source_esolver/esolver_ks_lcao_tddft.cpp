@@ -874,8 +874,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         ? this->td_field_manager_->A_state_ha() : this->td_field_manager_->A_prop_ha();
     current_density_frame_.electronic_step = istep;
 
-    // Symmetrize the charge density only for ground state
-    if (istep <= 1 && !this->inp_->td_kpoint_symmetry)
+    // A fixed-sewing full-BZ reference must follow the same restored-density
+    // trajectory as the reduced path.  Traditional crystal averaging is only
+    // valid for the legacy ground-state branch; applying it here would make
+    // the full reference and the symmetry-restored path start from different
+    // charge densities.
+    if (istep <= 1 && !this->inp_->td_kpoint_symmetry
+        && !this->inp_->td_fixed_sewing_frame)
     {
         module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
     }
