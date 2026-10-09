@@ -6,6 +6,7 @@ AddTest(
   TARGET MODULE_LCAO_accepted_curvature_history_test
   LIBS parameter psi base device
   SOURCES test_accepted_curvature_history.cpp ../accepted_curvature_history.cpp ../accepted_curvature_stencil.cpp
+    ../accepted_curvature_time_folding.cpp ../time_dependent_folding_jet.cpp ../td_folding.cpp
     ../../../source_hamilt/module_hcontainer/base_matrix.cpp
     ../../../source_hamilt/module_hcontainer/hcontainer.cpp
     ../../../source_hamilt/module_hcontainer/atom_pair.cpp

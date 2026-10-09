@@ -1,5 +1,7 @@
 #include "../accepted_curvature_history.h"
 #include "../accepted_curvature_stencil.h"
+#include "../accepted_curvature_time_folding.h"
+#include "source_base/matrix3.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <gtest/gtest.h>
@@ -163,6 +165,38 @@ TEST(AcceptedCurvatureHistory, AppliesStencilToCurrentTrialWithoutMutatingInputs
     EXPECT_NEAR(overlap_jets.second_derivative->get_atom_pair(0).get_pointer(0)[0].real(),0.0,1e-12);
     EXPECT_NEAR(overlap_jets.third_derivative->get_atom_pair(0).get_pointer(0)[0].real(),0.0,1e-9);
     EXPECT_EQ(current_overlap.get_atom_pair(0).get_pointer(0)[0],Complex(4.0,0.0));
+}
+
+TEST(AcceptedCurvatureHistory, FoldsMatchedHistoryJetsThroughExistingPhaseRule)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,1);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    const auto evidence = accepted();
+    for (int step = 0; step < 3; ++step)
+    {
+        h.get_atom_pair(0).get_pointer(0)[0] = step+2.0;
+        s.get_atom_pair(0).get_pointer(0)[0] = step+1.0;
+        history.append(spins,s,stamp(step),evidence);
+    }
+    auto current_h = matrix(5.0,1);
+    auto current_s = matrix(4.0,1);
+    const ModuleBase::Vector3<double> k(.13,0.0,0.0);
+    const ModuleBase::Matrix3 lattice(1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0);
+    const ModuleBase::Vector3<double> a(.07,0.0,0.0);
+    const ModuleBase::Vector3<double> e(.02,0.0,0.0);
+    const ModuleBase::Vector3<double> edot(.003,0.0,0.0);
+    const auto result = module_rt::fold_accepted_curvature_jets(
+        history,current_h,current_s,stamp(3),evidence,k,lattice,1.0,a,e,edot,1,1,0);
+    ASSERT_EQ(result.hamiltonian.total_derivatives[0].size(),1u);
+    const double phase_angle = 2.0*ModuleBase::PI*k.x+a.x;
+    const Complex phase(std::cos(phase_angle),std::sin(phase_angle));
+    EXPECT_NEAR(std::abs(result.hamiltonian.total_derivatives[0][0]-Complex(4.5,0.0)*phase),0.0,1e-12);
+    EXPECT_NEAR(std::abs(result.overlap.total_derivatives[0][0]-Complex(3.5,0.0)*phase),0.0,1e-12);
+    const Complex expected_first_difference(0.0,-0.02);
+    EXPECT_NEAR(std::abs(result.hamiltonian.total_derivatives[1][0]
+        -result.overlap.total_derivatives[1][0]-expected_first_difference*phase),0.0,1e-10);
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)

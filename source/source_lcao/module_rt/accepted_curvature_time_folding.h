@@ -1,0 +1,33 @@
+#ifndef MODULE_RT_ACCEPTED_CURVATURE_TIME_FOLDING_H
+#define MODULE_RT_ACCEPTED_CURVATURE_TIME_FOLDING_H
+
+#include "accepted_curvature_stencil.h"
+#include "time_dependent_folding_jet.h"
+
+namespace module_rt
+{
+struct AcceptedCurvatureFoldedJets
+{
+    TimeDependentFoldingJet hamiltonian;
+    TimeDependentFoldingJet overlap;
+};
+
+// Validates one current H/S trial against the accepted history, forms the
+// causal H/S jets, then applies the existing A,E,E-dot phase product rule in
+// k-space. The current trial is never retained by the history owner.
+AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    double lattice_scale,
+    const ModuleBase::Vector3<double>& vector_potential,
+    const ModuleBase::Vector3<double>& electric_field,
+    const ModuleBase::Vector3<double>& field_derivative,
+    int local_rows, int local_columns, int hk_type, std::size_t spin = 0);
+}
+
+#endif

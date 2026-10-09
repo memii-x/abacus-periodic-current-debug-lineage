@@ -40,7 +40,7 @@ owner pointers remain externally owned and must stay alive; the identity key
 must change if a mutable descriptor is rebuilt in place. MPI coordination and
 collective accept/reject are not implemented.
 
-Eight C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
+Nine C++11 GTests cover bounded three-snapshot retention and deep-copy isolation,
 rejected SCF/closure/noise evidence, duplicate/skipped steps, timestep/frame/key/
 version/topology changes, multiple spins, nonfinite late-spin atomic failure,
 clock mismatch, missing pointers, age/spin bounds and explicit reset/restart.
@@ -71,6 +71,9 @@ fixed-phase folded-H arithmetic adapter, not yet a production correction.
 The same gate now supplies a separate midpoint-S combination, so later metric
 terms can consume H and S from matching accepted/current nodes without treating
 an H spin as the overlap matrix.
+`accepted_curvature_time_folding` now passes the H/S jets through the existing
+time-dependent k-space phase product rule, preserving the distinct H/S endpoint
+values and their shared phase derivative terms.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead
