@@ -41,3 +41,14 @@ SCF threshold to `1e-10`; this explains why a force contraction can amplify a sm
 DMK mismatch, but does not by itself prove the restoration formula is wrong.
 The remaining investigation must compare the restored DMK and direct full DMK at
 matched k-star members and inspect the finite-A overlap-force covariance term.
+
+## WFC-to-DMK closure check
+
+At the actual `cal_force` entry, a temporary `ABACUS_RT_DMK_RECHECK` path rebuilt
+the full DMK from the restored full WFC and the restored full weights. Both the
+reduced and full 2-MPI true-zero controls returned
+`max_abs(restored_dmk - dm_from_psi(restored_wfc)) = 2.8e-17` (reference max about
+`8.56e-2`). The diagnostic was removed immediately afterward and the source tree
+is clean. Thus the WFC/DMK restoration and weight mapping are closed at runtime;
+the remaining full/reduced force difference is a trajectory/consumer covariance
+issue, not an internal WFC-to-DMK reconstruction defect.
