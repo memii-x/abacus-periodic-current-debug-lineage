@@ -109,6 +109,10 @@ focused MPI evolve target built successfully and both ranks passed all 8 tests;
 the executable still reports the repository's existing MPI-finalization
 warning after assertions pass, so that warning is not treated as a clean
 runtime acceptance receipt. The MPI `esolver` target also rebuilt successfully.
+`Evolve_elec::solve_psi` now carries an optional per-k midpoint vector down to
+both CPU and tensor backends, with an explicit size check. Existing callers
+omit it and therefore retain the historical behavior; this is only the
+plumbing boundary for a future accepted-history provider.
 Header includes provide complete owned vectors/shared-pointer/complex types;
 HContainer itself is forward declared. Scientific precision/stability/cost gates
 remain open.

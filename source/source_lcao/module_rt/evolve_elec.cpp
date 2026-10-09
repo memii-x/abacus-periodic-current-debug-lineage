@@ -43,7 +43,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                     const bool orthonormalization_diagnostics,
                                     const int scf_iteration,
                                     std::ostream* diagnostic_output,
-                                    const std::vector<EndpointMatrices>* endpoints)
+                                    const std::vector<EndpointMatrices>* endpoints,
+                                    const std::vector<MidpointMatrices>* midpoints)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
@@ -59,6 +60,10 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     if (endpoints != nullptr && endpoints->size() != static_cast<std::size_t>(nks))
     {
         throw std::invalid_argument("Missing per-k endpoint RT matrix pairs");
+    }
+    if (midpoints != nullptr && midpoints->size() != static_cast<std::size_t>(nks))
+    {
+        throw std::invalid_argument("Missing per-k corrected midpoint RT matrix pairs");
     }
 
     // Multi-GPU support
@@ -91,6 +96,7 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
             }
         }
         const EndpointMatrices* endpoint = endpoints == nullptr ? nullptr : &(*endpoints)[ik];
+        const MidpointMatrices* midpoint = midpoints == nullptr ? nullptr : &(*midpoints)[ik];
         if (orthonormalize)
         {
             ofs_running << "RT_OCCUPIED_LOWDIN step=" << istep << " k=" << ik
@@ -126,7 +132,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                        orthonormalize,
                        selected,
                        endpoint,
-                       orth_settings);
+                       orth_settings,
+                       midpoint);
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }
@@ -239,7 +246,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                       orthonormalize,
                                       selected,
                                       endpoint,
-                                      orth_settings);
+                                      orth_settings,
+                                      midpoint);
 
             ModuleBase::timer::start("TD_Efficiency", "host_device_comm");
             // Need to distribute global psi back to all processes
