@@ -103,6 +103,33 @@ CommonPhaseStageJet common_phase_stage_from_accepted_curvature(
     return common_phase_stage_jet(basis_size,input,tolerance);
 }
 
+CurvatureStageGateResult common_phase_stage_with_error_gate(
+    const AcceptedCurvatureFoldedJets& folded,
+    const std::vector<std::complex<double>>& inverse_overlap,
+    const std::vector<std::complex<double>>& overlap_phase_shift,
+    const std::vector<std::complex<double>>& hamiltonian_phase_shift,
+    const std::vector<std::complex<double>>& fixed_phase_hamiltonian_second_derivative,
+    const CurvatureStageErrorEvidence& evidence,
+    int basis_size, double tolerance)
+{
+    if (!evidence.derivative_provider_closed || !std::isfinite(evidence.l2_error_bound)
+        || evidence.l2_error_bound < 0.0 || !std::isfinite(evidence.l2_error_budget)
+        || evidence.l2_error_budget <= 0.0 || evidence.l2_error_bound > evidence.l2_error_budget
+        || !std::isfinite(evidence.noise_bound) || evidence.noise_bound < 0.0
+        || !std::isfinite(evidence.noise_budget) || evidence.noise_budget <= 0.0
+        || evidence.noise_bound > evidence.noise_budget)
+    {
+        throw std::invalid_argument("Rejected common-phase L2 error or noise evidence");
+    }
+    CurvatureStageGateResult result;
+    result.stage = common_phase_stage_from_accepted_curvature(
+        folded,inverse_overlap,overlap_phase_shift,hamiltonian_phase_shift,
+        fixed_phase_hamiltonian_second_derivative,basis_size,tolerance);
+    result.l2_error_bound = evidence.l2_error_bound;
+    result.noise_bound = evidence.noise_bound;
+    return result;
+}
+
 ActualMapJetDefect corrected_endpoint_from_accepted_curvature(
     const AcceptedCurvatureFoldedJets& folded,
     const MetricRootJet& root,

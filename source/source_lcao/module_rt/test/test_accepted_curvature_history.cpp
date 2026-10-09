@@ -280,6 +280,27 @@ TEST(AcceptedCurvatureHistory, ExplicitCommonPhaseL2FeedsCorrectedEndpoint)
         {Complex(.8,0.0)},1,1e-12);
     EXPECT_NEAR(stage.stage_quadratic_coefficient[0].real(),0.0,1e-12);
     EXPECT_NEAR(stage.stage_quadratic_coefficient[0].imag(),-.1,1e-12);
+    module_rt::CurvatureStageErrorEvidence evidence;
+    evidence.derivative_provider_closed = true;
+    evidence.l2_error_bound = 1e-8;
+    evidence.l2_error_budget = 1e-7;
+    evidence.noise_bound = 2e-9;
+    evidence.noise_budget = 1e-8;
+    const auto gated = module_rt::common_phase_stage_with_error_gate(
+        folded,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
+        {Complex(.8,0.0)},evidence,1,1e-12);
+    EXPECT_NEAR(gated.stage.stage_quadratic_coefficient[0].imag(),-.1,1e-12);
+    EXPECT_EQ(gated.l2_error_bound,evidence.l2_error_bound);
+    auto rejected = evidence;
+    rejected.derivative_provider_closed = false;
+    EXPECT_THROW(module_rt::common_phase_stage_with_error_gate(
+        folded,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
+        {Complex(.8,0.0)},rejected,1,1e-12),std::invalid_argument);
+    rejected = evidence;
+    rejected.noise_bound = 2e-8;
+    EXPECT_THROW(module_rt::common_phase_stage_with_error_gate(
+        folded,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
+        {Complex(.8,0.0)},rejected,1,1e-12),std::invalid_argument);
     const auto defect = module_rt::corrected_endpoint_from_accepted_curvature(
         folded,root,{Complex(1.0,0.0)},{Complex(0.0,0.0)},{Complex(0.0,0.0)},
         {Complex(.8,0.0)},1,1e-12);
