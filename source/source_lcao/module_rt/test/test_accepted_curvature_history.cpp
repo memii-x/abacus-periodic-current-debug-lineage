@@ -187,8 +187,9 @@ TEST(AcceptedCurvatureHistory, FoldsMatchedHistoryJetsThroughExistingPhaseRule)
     const ModuleBase::Vector3<double> a(.07,0.0,0.0);
     const ModuleBase::Vector3<double> e(.02,0.0,0.0);
     const ModuleBase::Vector3<double> edot(.003,0.0,0.0);
+    const ModuleBase::Vector3<double> eddot(.004,0.0,0.0);
     const auto result = module_rt::fold_accepted_curvature_jets(
-        history,current_h,current_s,stamp(3),evidence,k,lattice,1.0,a,e,edot,1,1,0);
+        history,current_h,current_s,stamp(3),evidence,k,lattice,1.0,a,e,edot,eddot,1,1,0);
     ASSERT_EQ(result.hamiltonian.total_derivatives[0].size(),1u);
     const double phase_angle = 2.0*ModuleBase::PI*k.x+a.x;
     const Complex phase(std::cos(phase_angle),std::sin(phase_angle));
@@ -197,6 +198,12 @@ TEST(AcceptedCurvatureHistory, FoldsMatchedHistoryJetsThroughExistingPhaseRule)
     const Complex expected_first_difference(0.0,-0.02);
     EXPECT_NEAR(std::abs(result.hamiltonian.total_derivatives[1][0]
         -result.overlap.total_derivatives[1][0]-expected_first_difference*phase),0.0,1e-10);
+    ASSERT_EQ(result.hamiltonian_third.third_derivative.size(),1u);
+    ASSERT_EQ(result.overlap_third.third_derivative.size(),1u);
+    const Complex expected_third_difference(-3.0*.02*.003,
+        .02*.02*.02-.004);
+    EXPECT_NEAR(std::abs(result.hamiltonian_third.third_derivative[0]
+        -result.overlap_third.third_derivative[0]-expected_third_difference*phase),0.0,1e-9);
 }
 
 TEST(AcceptedCurvatureHistory, RejectedTrialAndIdentityLeaveAcceptedState)

@@ -74,6 +74,9 @@ an H spin as the overlap matrix.
 `accepted_curvature_time_folding` now passes the H/S jets through the existing
 time-dependent k-space phase product rule, preserving the distinct H/S endpoint
 values and their shared phase derivative terms.
+`time_dependent_folding_third` adds the fourth block jet and the exact phase
+factor $(-3x\dot{x}+i(x^3-\ddot{x}))e^{iA\cdot R}$, so the third folded
+derivative is available without changing the established second-order API.
 
 Independent read-only review found two important edge cases; both were reproduced
 by failing tests and fixed. Topology matching now safely scans atom pairs instead

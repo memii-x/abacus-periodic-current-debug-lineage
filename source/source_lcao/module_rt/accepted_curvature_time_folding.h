@@ -3,6 +3,7 @@
 
 #include "accepted_curvature_stencil.h"
 #include "time_dependent_folding_jet.h"
+#include "time_dependent_folding_third.h"
 
 namespace module_rt
 {
@@ -10,11 +11,13 @@ struct AcceptedCurvatureFoldedJets
 {
     TimeDependentFoldingJet hamiltonian;
     TimeDependentFoldingJet overlap;
+    ThirdTimeDependentFoldingJet hamiltonian_third;
+    ThirdTimeDependentFoldingJet overlap_third;
 };
 
 // Validates one current H/S trial against the accepted history, forms the
-// causal H/S jets, then applies the existing A,E,E-dot phase product rule in
-// k-space. The current trial is never retained by the history owner.
+// causal H/S jets, then applies the existing A,E,E-dot,E-double-dot phase
+// product rule in k-space. The current trial is never retained by the history owner.
 AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
     const AcceptedCurvatureHistory& history,
     const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
@@ -27,6 +30,7 @@ AcceptedCurvatureFoldedJets fold_accepted_curvature_jets(
     const ModuleBase::Vector3<double>& vector_potential,
     const ModuleBase::Vector3<double>& electric_field,
     const ModuleBase::Vector3<double>& field_derivative,
+    const ModuleBase::Vector3<double>& field_second_derivative,
     int local_rows, int local_columns, int hk_type, std::size_t spin = 0);
 }
 
