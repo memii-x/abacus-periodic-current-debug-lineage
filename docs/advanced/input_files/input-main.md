@@ -504,6 +504,7 @@
     - [td\_orthonormalize](#td_orthonormalize)
     - [td\_orthonormalize\_every](#td_orthonormalize_every)
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
+    - [td\_h\_closure\_diagnostics](#td_h_closure_diagnostics)
     - [init\_vecpot\_file](#init_vecpot_file)
     - [out\_vecpot](#out_vecpot)
   - [Real-Time TDDFT (PW)](#real-time-tddft-pw)
@@ -4713,6 +4714,13 @@
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
 - **Description**: Opt-in test diagnostics written only to OUT.&lt;suffix&gt;/td_orthonormalization_diagnostics.tsv, not to running_md.log. On every electronic self-consistency trial and every k point with selected occupied columns, construct the selected-band Gram matrix in the arrival-endpoint overlap (sHG) or current Hamiltonian-frame overlap. Record raw pre-repair diagonal, off-diagonal, full and occupation-weighted Frobenius defects plus the k-weighted electron-count defect, including steps where orthonormalization is skipped. Applied steps also record repaired defects. Extra Gram construction and communication can be significant.
+- **Default**: False
+
+### td_h_closure_diagnostics
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Opt-in diagnostics written only to OUT.&lt;suffix&gt;/td_h_closure_diagnostics.tsv. At each SCF iteration the current real-space H(R) spin vector is copied as the trial snapshot. Every later iteration at the same electronic step records the globally MPI-reduced squared H(R) difference, reference norm and normalized residual, together with its converged flag. The first iteration of a new electronic step starts a new trial chronology and has no preceding same-step comparison. Successive differences are diagnostics, not certified fixed-point error bounds. This does not change SCF acceptance, propagation, accepted H/S history, forces, current or Berry polarization.
 - **Default**: False
 
 ### init_vecpot_file

@@ -68,23 +68,67 @@ null or mismatched spin counts, and accumulates channels before MPI reduction.
 
 `AcceptedCurvatureTrial<T>` is a separate one-snapshot owner for SCF diagnostics:
 it deep-copies the latest trial vector, replaces it transactionally, and only
-compares an accepted vector at the same electronic step with a strictly later
+compares a later trial or accepted vector at the same electronic step with a strictly later
 iteration version. It is deliberately not connected to `RealSpaceHSHistory` or
 the propagator; a future runtime caller must supply the iteration version and
 perform the global MPI reduction explicitly.
 
 The opt-in input `td_h_closure_diagnostics` now supplies that runtime caller in
 `ESolver_KS_LCAO_TDDFT::iter_finish`. It samples the current multi-spin HR
-vector after the base SCF iteration has updated H and before the existing
-accepted-H/psi save path. A same-electronic-step converged iteration emits the
+vector after the base SCF iteration and before the existing accepted-H/psi save
+path. This samples the currently assembled HR, not a separately rebuilt
+Hamiltonian evaluated on the new output density. Every later same-step iteration emits the
 globally reduced squared difference, squared reference norm, and normalized
-residual to `td_h_closure_diagnostics.tsv`; a new electronic step starts a new
+residual and the actual convergence flag to `td_h_closure_diagnostics.tsv`;
+a new electronic step starts a new
 trial chronology. The default is false, and the diagnostic cannot alter SCF
 acceptance, H/S history, propagation, force, current, or Berry output. MPI
 failure/chronology disagreement is fail-closed when the switch is enabled.
 The standalone test uses a 10% perturbation and a mismatched translation block;
 this utility measures supplied trial/accepted H data and does not infer an SCF
 closure bound from `drho` or any other existing convergence scalar.
+
+### What a certified self-consistent H bound would require
+
+Fix the electronic step, accepted history and metric. Write the *unmixed*
+endpoint map as $H^{j+1}=\Phi_h(H^j)$, including propagation and the subsequent
+H evaluation from its output density. A proved contraction constant
+$0\le q<1$ in one specified norm yields the a posteriori estimate
+$$
+\|H^{j+1}-H_*\|\le\frac{q}{1-q}\|H^{j+1}-H^j\|.
+$$
+For the current trial instead of its freshly evaluated successor, the bound is
+$\|H^j-H_*\|\le\|\Phi_h(H^j)-H^j\|/(1-q)$. These are different bounds and
+their iteration layer must not be interchanged. Ratios of observed successive
+differences are not a proved global or local-ball contraction bound; a
+mixed/Pulay update difference is not automatically the unmixed map residual.
+
+A restricted fixed-metric route explains why small $h$ may help without
+certifying the production method. For Hermitian $B$, the Cayley propagator
+$U_h(B)=(I+ihB/2)^{-1}(I-ihB/2)$ obeys
+$\|U_h(B_1)-U_h(B_2)\|_2\le h\|B_1-B_2\|_2$ by the resolvent identity.
+Consequently, for a fixed initial density $D_n$,
+$\|U_1D_nU_1^\dagger-U_2D_nU_2^\dagger\|_2
+\le2h\|D_n\|_2\|B_1-B_2\|_2$.
+If the density-to-H map has a proved Lipschitz bound $L_H$ and the stage
+construction has bound $L_B$, their composition gives
+$q\le2h\|D_n\|_2L_HL_B$ in the same representation and norm. This is only a
+conditional route: Hartree/XC/EXX response, corrected-X construction, changing
+metric, occupied projection and actual mixing all need their own bounds.
+In particular, the causal midpoint's current-node coefficient $5/16$ alone is
+not the Lipschitz constant of the full corrected endpoint map. Until these
+bounds and a freshly evaluated map residual are available, the new per-iteration
+diagnostic is evidence for investigation, not `h_error_bound` certification.
+
+The every-iteration diagnostic change has a full exploratory CPU/MPI executable
+link receipt (GNU 11.4, OpenMPI, OMP=1, LibRI/LibXC disabled), plus 40/40
+parser/help tests and CLI help showing its unchanged default `False` and new
+iteration/convergence semantics. YAML and INPUT Markdown were regenerated
+from that executable. No INPUT case or material trajectory was executed, so
+the emitted TSV rows and observable non-interference still lack runtime
+acceptance. WSL cannot resolve this Windows worktree's Git administrative
+path during CMake configuration; executable version output alone therefore
+does not establish source-commit identity.
 
 This is ownership scaffolding, NOT a derivative provider, physical SCF closure,
 accurate startup, H noise estimator or restart serialization. Next combine

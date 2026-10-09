@@ -2599,6 +2599,14 @@ parameters:
     default_value: "False"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
+  - name: td_h_closure_diagnostics
+    category: Real-Time TDDFT (LCAO)
+    type: Boolean
+    description: |
+      Opt-in diagnostics written only to OUT.<suffix>/td_h_closure_diagnostics.tsv. At each SCF iteration the current real-space H(R) spin vector is copied as the trial snapshot. Every later iteration at the same electronic step records the globally MPI-reduced squared H(R) difference, reference norm and normalized residual, together with its converged flag. The first iteration of a new electronic step starts a new trial chronology and has no preceding same-step comparison. Successive differences are diagnostics, not certified fixed-point error bounds. This does not change SCF acceptance, propagation, accepted H/S history, forces, current or Berry polarization.
+    default_value: "False"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft
   - name: td_vext
     category: Real-Time TDDFT (Common)
     type: Boolean

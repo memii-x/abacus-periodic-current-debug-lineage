@@ -448,10 +448,10 @@ Both methods check the final residual explicitly.)";
     }
     {
         Input_Item item("td_h_closure_diagnostics");
-        item.annotation = "Log SCF trial-to-accepted H(R) closure residuals";
+        item.annotation = "Log successive SCF H(R) differences and convergence status";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = R"(Opt-in diagnostics written only to OUT.<suffix>/td_h_closure_diagnostics.tsv. At each SCF iteration the current real-space H(R) spin vector is copied as the trial snapshot; when a later iteration at the same electronic step converges, the squared H(R) difference and reference norm are globally reduced over MPI and one normalized residual is recorded. A new electronic step starts a new trial chronology. This is diagnostic only: it does not change SCF acceptance, propagation, H/S history, forces, current or Berry polarization.)";
+        item.description = R"(Opt-in diagnostics written only to OUT.<suffix>/td_h_closure_diagnostics.tsv. At each SCF iteration the current real-space H(R) spin vector is copied as the trial snapshot. Every later iteration at the same electronic step records the globally MPI-reduced squared H(R) difference, reference norm and normalized residual, together with its converged flag. The first iteration of a new electronic step starts a new trial chronology and has no preceding same-step comparison. Successive differences are diagnostics, not certified fixed-point error bounds. This does not change SCF acceptance, propagation, accepted H/S history, forces, current or Berry polarization.)";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft");

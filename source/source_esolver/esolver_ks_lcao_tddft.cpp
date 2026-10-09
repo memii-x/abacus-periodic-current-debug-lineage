@@ -1030,7 +1030,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::record_h_closure_diagnostic(
         std::vector<const hamilt::HContainer<TR>*> current;
         current.reserve(spin_hr.size());
         for (const auto* h : spin_hr) { current.push_back(h); }
-        if (conv_esolver && scf_trial_h_.ready()
+        if (scf_trial_h_.ready()
             && scf_trial_h_.electronic_step() == istep)
         {
             measured_terms = scf_trial_h_.compare(current, istep, h_closure_iteration_version_);
@@ -1068,7 +1068,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::record_h_closure_diagnostic(
         }
         if (GlobalV::MY_RANK == 0 && h_closure_diagnostics_.is_open())
         {
-            h_closure_diagnostics_ << istep << '\t' << iter << '\t' << 1 << '\t'
+            h_closure_diagnostics_ << istep << '\t' << iter << '\t' << conv_esolver << '\t'
                 << h_closure_iteration_version_ << '\t' << measured_terms.squared_difference << '\t'
                 << measured_terms.squared_reference << '\t' << residual << '\n';
             h_closure_diagnostics_.flush();
