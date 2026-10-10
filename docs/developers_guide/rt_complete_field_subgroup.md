@@ -773,6 +773,32 @@ build and native CLI help confirm the default-off INPUT metadata. These checks
 do not execute a real SCF endpoint with this new runtime hook; material TSV,
 force and evolution acceptance are pending separate authorized runs.
 
+### C3 native propagation and consumer-chain regression (2026-10-10)
+
+The three-site fractional-translation test now propagates an arbitrary
+two-occupied-band state and its independently constructed symmetry image with
+native distributed CN and endpoint Lowdin. Physical H/S are independently
+summed from the same geometric shell at initial, common and endpoint A; old/new
+potentials differ while both are folded at the common propagation phase. The
+fixed-frame operators and coefficient conversions are production functions.
+This is a little-group image at the same k, not an artificial three-member
+physical star, and no little-group projection is assumed.
+
+At three timestep values and different endpoint A/source versions, the test
+checks the physical S-Gram, analytic endpoint image, production finite-A WFC
+and stored-DMK restoration, native WFC-to-DMK closure, full-endpoint EDMK,
+DMR workspace versus independently propagated density, and native current
+contraction with explicit complex probes and unequal band weights. Static
+sewing matrices/generation and DMR allocation generation remain unchanged;
+the owning state and workspace source version follow each new endpoint.
+
+The fixture passes at MPI1/2/4 and the eight-target regression passes in 2.10 s.
+Errors remain at floating-point scale. Runtime behavior, defaults and INPUT
+metadata are unchanged in this test-only extension. The current probes are
+not physical velocity operators, the geometric sums are not a real SCF run,
+and the fixture does not prove material polarization, force, evolution or
+speed acceptance. Those gates remain pending separate evidence.
+
 Parser/default/guard and native connection/operator engineering checks accompany
 the hook. A compiled hook and passing synthetic tests do not prove real SCF TSV
 output or force/evolution acceptance; an actual material run remains separately
