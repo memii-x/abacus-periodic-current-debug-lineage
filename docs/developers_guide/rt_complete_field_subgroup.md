@@ -682,8 +682,16 @@ It copies the full view through its supported copy assignment, enriches only
 the copy's kstars and uses a separate sewing constructor. Neither the original
 identity-only full propagation map nor a reduced restoration cache is changed.
 The output stores spatial source/target indices, original operation IDs and
-integer reciprocal shifts satisfying $k_{source}R=k_{target}+G$. Spin blocks
+integer reciprocal shifts satisfying $k_{source}R^{-1}=k_{target}+G$. Spin blocks
 reuse the spatial routing with an explicit block offset.
+
+The inverse is required by the production convention: the stored operation
+maps member k to representative k, while the coefficient map restores
+$C_{member}=M^\dagger C_{rep}$. Using forward routing in the independent audit
+can falsely report large operator residuals for rotations of order greater
+than two. The wrapped C3 routing regression uses an independent coordinate
+permutation oracle; involutive rotations alone cannot distinguish this bug.
+This correction only changes diagnostic routing, not propagation or restoration.
 
 Operations sharing a target are not deduplicated: all little-group checks must
 survive even at a fixed k point. Missing members, periodically duplicate targets,

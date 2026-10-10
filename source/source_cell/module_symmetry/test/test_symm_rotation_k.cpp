@@ -1309,6 +1309,86 @@ TEST(SymmetryDensityRestoration, FiniteAGlideRestoresOwningWavefunctionsAndDensi
 TEST(SymmetryDensityRestoration, FiniteAGlideRestoresBothCollinearSpinChannels)
 { check_finite_center_snapshot(true,2); }
 
+TEST(SymmetryDensityRestoration, FullAuditC3RoutingUsesProductionMemberToRepresentativeConvention)
+{
+    UnitCell cell;
+    Atom atom;
+    cell.atoms=&atom;
+    cell.ntype=1;
+    cell.nat=1;
+    cell.lmax=0;
+    cell.lat0=1.0;
+    cell.latvec=ModuleBase::Matrix3();
+    cell.st.iat2it=new int[1]{0};
+    cell.st.iat2ia=new int[1]{0};
+    atom.na=1;
+    atom.nw=1;
+    atom.stapos_wf=0;
+    atom.iw2l={0};
+    atom.taud={{0,0,0}};
+    int counts[1]={1};
+    int starts[1]={0};
+    double positions[3]={};
+    double rotated[3]={};
+    auto& symmetry=cell.symm;
+    symmetry.nat=1;
+    symmetry.ntype=1;
+    symmetry.na=counts;
+    symmetry.istart=starts;
+    symmetry.newpos=positions;
+    symmetry.rotpos=rotated;
+    symmetry.nrotk=3;
+    symmetry.nrotk_anti=0;
+    symmetry.gmatrix[0]=ModuleBase::Matrix3();
+    symmetry.gmatrix[1]=ModuleBase::Matrix3(0,1,0,0,0,1,1,0,0);
+    symmetry.gmatrix[2]=symmetry.gmatrix[1]*symmetry.gmatrix[1];
+    for (int op=0; op<3; ++op)
+    {
+        symmetry.kgmatrix[op]=symmetry.gmatrix[op];
+        symmetry.gtrans[op]={0,0,0};
+    }
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry,&atom);
+    Parallel_2D layout;
+    layout.init(1,1,1,MPI_COMM_WORLD);
+    int ranks=0;
+    int rank=0;
+    Parallel_Reduce::communicator_info(layout.comm(),ranks,rank);
+    K_Vectors full;
+    int spatial=3;
+    const int pools=1;
+    const int pool=0;
+    const int spin=1;
+    full.para_k.kinfo(spatial,pools,pool,rank,ranks,spin);
+    full.set_nks(3);
+    full.set_nkstot(3);
+    full.nkstot_nospin=3;
+    full.kvec_d={{0.13,0.27,0.41},{1.41,0.13,0.27},{0.27,0.41,0.13}};
+    full.isk={0,0,0};
+    full.ik2iktot={0,1,2};
+    const std::vector<int> permitted={0,1,2};
+    const ModuleBase::Vector3<double> a(0.12,0.12,0.12);
+    const auto layer=ModuleSymmetry::SewingTimeLayer::Endpoint;
+    const auto audit=ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+        full,cell,layout,spin,permitted,a,1,layer);
+    ASSERT_EQ(audit.pairs.size(),9u);
+    for (const auto& pair : audit.pairs)
+    {
+        // Independent coordinate permutation oracle, without matrix inverse.
+        const int expected=(pair.source+3-pair.operation)%3;
+        EXPECT_EQ(pair.target,expected);
+        const auto source=full.kvec_d[pair.source];
+        const auto target=full.kvec_d[pair.target];
+        const auto member_to_rep=target*symmetry.kgmatrix[pair.operation]-source;
+        EXPECT_NEAR(member_to_rep.x,std::round(member_to_rep.x),1e-14);
+        EXPECT_NEAR(member_to_rep.y,std::round(member_to_rep.y),1e-14);
+        EXPECT_NEAR(member_to_rep.z,std::round(member_to_rep.z),1e-14);
+        if (pair.source==0 && pair.operation==2)
+        { EXPECT_EQ(pair.reciprocal_shift.x,-1); }
+        if (pair.source==0 && pair.operation==1)
+        { EXPECT_EQ(pair.target,2); } // Forward rotation would incorrectly pick 1.
+    }
+}
+
 TEST(SymmetryDensityRestoration, FiniteANoncommutingAffineCompositionWithReciprocalWraps)
 {
     // D4 rotations/reflections in xy, times a half-z translation. This is

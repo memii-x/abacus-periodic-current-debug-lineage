@@ -23,6 +23,8 @@ namespace ModuleSymmetry
     };
     struct FullGridAuditPair
     {
+        // Source is representative; target is member. The stored shift obeys
+        // k_source*inverse(kgmatrix[operation])=k_target+reciprocal_shift.
         int source = -1;
         int target = -1;
         int operation = -1;

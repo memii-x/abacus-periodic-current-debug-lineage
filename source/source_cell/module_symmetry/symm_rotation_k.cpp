@@ -483,7 +483,11 @@ namespace ModuleSymmetry
         {
             for (const int operation : permitted)
             {
-                const auto rotated = result.full_points[source]*ucell.symm.kgmatrix[operation];
+                // Stored M(k_rep,g) restores C_member=M^dagger C_rep. The
+                // production star map selects g with k_member*g=k_rep, not
+                // k_rep*g=k_member. These differ for non-involutive rotations.
+                const auto inverse_operation = ucell.symm.kgmatrix[operation].Inverse();
+                const auto rotated = result.full_points[source]*inverse_operation;
                 int target = -1;
                 ModuleBase::Vector3<int> shift;
                 for (int candidate = 0; candidate < count; ++candidate)
