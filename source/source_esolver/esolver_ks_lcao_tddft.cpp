@@ -445,10 +445,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     {
         this->transport_image_state(ucell);
     }
-    if (this->inp_->td_kpoint_symmetry)
+    const bool restored_density = module_rt::uses_restored_rt_density(
+        this->inp_->td_kpoint_symmetry, this->inp_->td_fixed_sewing_frame);
+    if (restored_density)
     {
         // Full-crystal averaging would remove the field response at every MD
-        // block. The restored subgroup density is already the physical source.
+        // block. Fixed-full must use the same preparation as restored reduced;
+        // the complete crystal group need not preserve the field trajectory.
         this->before_scf_with_density_symmetry(ucell, istep, nullptr);
     }
     else { this->before_scf(ucell, istep); }
@@ -879,8 +882,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     // valid for the legacy ground-state branch; applying it here would make
     // the full reference and the symmetry-restored path start from different
     // charge densities.
-    if (istep <= 1 && !this->inp_->td_kpoint_symmetry
-        && !this->inp_->td_fixed_sewing_frame)
+    const bool restored_density = module_rt::uses_restored_rt_density(
+        this->inp_->td_kpoint_symmetry, this->inp_->td_fixed_sewing_frame);
+    if (istep <= 1 && !restored_density)
     {
         module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
     }

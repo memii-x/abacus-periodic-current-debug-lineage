@@ -9,6 +9,10 @@ namespace ModuleBase { template <typename T> class Vector3; }
 
 namespace module_rt
 {
+// Both reduced and fixed-full RT paths own an explicitly restored density.
+// Full-crystal density averaging is reserved for the legacy (false,false) path.
+bool uses_restored_rt_density(bool kpoint_symmetry, bool fixed_sewing_frame);
+
 // Runtime support gate, separate from the mathematical phase constructor.
 bool fixed_sewing_atoms_are_frozen(const UnitCell& cell);
 

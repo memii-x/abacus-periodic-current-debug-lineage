@@ -22,6 +22,11 @@ void validate_phases(const std::vector<std::complex<double>>& phases)
 
 namespace module_rt
 {
+bool uses_restored_rt_density(const bool kpoint_symmetry, const bool fixed_sewing_frame)
+{
+    return kpoint_symmetry || fixed_sewing_frame;
+}
+
 bool fixed_sewing_atoms_are_frozen(const UnitCell& cell)
 {
     if (cell.ntype <= 0 || cell.nat <= 0 || cell.atoms == nullptr) { return false; }

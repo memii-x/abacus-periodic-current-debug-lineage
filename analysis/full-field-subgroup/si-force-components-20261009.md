@@ -107,8 +107,8 @@ need independent checks under the same nontrivial operations.
 
 A temporary k-space H average was also tested, but it only modified the local
 k-space view after the SCF solve and did not change the force drift. It was
-reverted; a valid fix must act on the SCF density/H(R) source or on a coupled
-occupied subspace before the hsolver result is consumed. The diagnostic source
+reverted. SCF density/H(R) source and coupled occupied-subspace consistency are
+candidate investigation points, not proven root causes. The diagnostic source
 was rebuilt clean afterward (binary SHA-256
 `1224c9967810974139da725fef44824e1f1c16b9376c548c9ab26bc59af3ebec`).
 
@@ -141,3 +141,25 @@ weighted Q, zero A/E, reversed BLACS rank ordering and empty columns under MPI4.
 These are synthetic engineering checks, not a new Si run or proof of its cause.
 The derivative counterexample specifically prevents treating X-X^dagger alone
 as sufficient for a physical-gradient/force pass.
+
+## Initial density preparation alignment (2026-10-10)
+
+Local call-site review confirms another fixed-full/reduced difference: `runner`
+formerly bypassed full-crystal density averaging only for `td_kpoint_symmetry`,
+whereas the post-hsolver site already bypassed it for either that flag or
+`td_fixed_sewing_frame`. Both sites now use `uses_restored_rt_density` with the
+same four-case policy. Legacy `(false,false)` retains crystal averaging;
+conservative reduced `(true,false)` is unchanged. Fixed-full `(false,true)` now
+uses the same initial density preparation as reduced. No default or new INPUT
+parameter was introduced, and no H/DMK projection was enabled.
+
+The policy regression passes at 1/2/4 MPI. The esolver/tddft targets compile,
+and the focused symmetry/DMR/propagation/current/Berry/INPUT CTest suite passes
+8/8 (2.69 s). These checks establish source-policy consistency, not material
+trajectory equivalence. The older Si force values above have not been rerun
+with this change and must not be attributed to the updated source.
+
+Next gate: use a common frozen density/potential and nontrivial full-BZ
+operations to compare H/S covariance, occupied-state stationarity and folded
+overlap-gradient antisymmetry, then compare the first actual propagation
+endpoint. A further scientific/material run requires separate authorization.

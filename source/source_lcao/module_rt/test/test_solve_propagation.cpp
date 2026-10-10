@@ -13,6 +13,14 @@
 #include <cmath>
 #include <vector>
 
+TEST(FixedSewingDensityPolicy, LegacyOnlyUsesCrystalAveraging)
+{
+    EXPECT_FALSE(module_rt::uses_restored_rt_density(false,false));
+    EXPECT_TRUE(module_rt::uses_restored_rt_density(true,false));
+    EXPECT_TRUE(module_rt::uses_restored_rt_density(false,true));
+    EXPECT_TRUE(module_rt::uses_restored_rt_density(true,true));
+}
+
 namespace
 {
 using Complex = std::complex<double>;
