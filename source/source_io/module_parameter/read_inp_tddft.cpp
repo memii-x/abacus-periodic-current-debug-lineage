@@ -400,6 +400,22 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_sewing_diagnostics");
+        item.annotation = "Read-only accepted full-grid sewing operator diagnostics";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.default_value = "False";
+        item.unit = "";
+        item.description = R"(Default False performs no audit. True requires td_fixed_sewing_frame=True and writes td_sewing_operator_diagnostics.tsv at accepted endpoints, including the converged initial SCF state. It checks every full-k/permitted-operation pair of the complete configured field-preserving subgroup against independently folded H/S from the same accepted real-space source, recording source version, spin, k routing, reciprocal shifts, A/E and operator/connection/unitarity residuals. Identity checks are labeled separately from nontrivial operations. This read-only diagnostic never projects H or density or defines a scientific acceptance threshold; output and distributed matrix products may be expensive. It inherits fixed-frame CPU sHG nspin1/2, KPAR1, frozen-ion and no-restart restrictions. Synthetic tests do not establish material force or evolution acceptance.)";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_sewing_diagnostics);
+        item.check_value = [](const Input_Item&,const Parameter& para) {
+            if (para.inp.td_sewing_diagnostics && !para.inp.td_fixed_sewing_frame)
+            { ModuleBase::WARNING_QUIT("ReadInput","td_sewing_diagnostics requires td_fixed_sewing_frame=True."); }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_fixed_sewing_frame");
         item.annotation = "Experimental fixed spatial sewing frame for sHG CN";
         item.category = "Real-Time TDDFT (LCAO)";

@@ -494,13 +494,31 @@ void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
         const auto target_h = local_matrix(h[pair.target],layout);
         const auto target_s = local_matrix(s[pair.target],layout);
         const auto& pair_m = audit.snapshot.matrices[pair.source].at(pair.operation);
-        const auto& pair_k = pair.operation == 0 ? local_zero : local_k;
+        const auto& expected_k = pair.operation == 0 ? local_zero : local_k;
+        const auto e_cartesian = (cell.latvec.Inverse()*field_ry)/(2.0*cell.lat0);
+        const auto pair_k = module_rt::make_center_sewing_connection(cell,layout,audit_spin,pair.operation,e_cartesian);
+        ASSERT_EQ(pair_k.size(),expected_k.size());
+        for (std::size_t i=0; i<pair_k.size(); ++i)
+        { EXPECT_NEAR(std::abs(pair_k[i]-expected_k[i]),0.0,1e-14); }
         const auto residual = module_rt::measure_sewing_operator_covariance(
             source_h,source_s,target_h,target_s,pair_m,pair_k,layout);
         EXPECT_LT(residual.overlap_max,1e-12);
         EXPECT_LT(residual.generator_max,1e-12);
         EXPECT_LT(residual.unitary_max,1e-12);
         full_audit_error = std::max(full_audit_error,residual.generator_max);
+    }
+    const auto e_cartesian = (cell.latvec.Inverse()*field_ry)/(2.0*cell.lat0);
+    int connection_rank = 0;
+    int connection_size = 0;
+    Parallel_Reduce::communicator_info(layout.comm(),connection_size,connection_rank);
+    const int bad_operation = connection_rank == 0 ? -1 : 1;
+    EXPECT_THROW(module_rt::make_center_sewing_connection(cell,layout,audit_spin,bad_operation,e_cartesian),
+        std::invalid_argument);
+    if (connection_size>1)
+    {
+        const auto inconsistent_field = connection_rank == 0 ? e_cartesian*1.1 : e_cartesian;
+        EXPECT_THROW(module_rt::make_center_sewing_connection(cell,layout,audit_spin,1,inconsistent_field),
+            std::invalid_argument);
     }
     const auto product = [](const std::vector<Complex>& left, const std::vector<Complex>& right) {
         std::vector<Complex> result(4,0.0);
@@ -1011,6 +1029,124 @@ void check_finite_a_glide_dmr(const int channels)
         EXPECT_EQ(sewing.get_sewing_generation(),geometry_generation);
     }
 }
+}
+
+TEST(UnitaryCacheChain, FiniteAThirdTranslationAuditsCoefficientAnchoredOperatorDirection)
+{
+    UnitCell cell;
+    Atom atom;
+    cell.atoms=&atom;
+    cell.ntype=1;
+    cell.nat=3;
+    cell.lmax=0;
+    cell.lat0=1.0;
+    cell.latvec=ModuleBase::Matrix3(1,0,0,0,2.1,0,0,0,1);
+    cell.st.iat2it=new int[3]{0,0,0};
+    cell.st.iat2ia=new int[3]{0,1,2};
+    atom.na=3;
+    atom.nw=1;
+    atom.stapos_wf=0;
+    atom.iw2l={0};
+    atom.taud={{0,0,0},{0,1.0/3.0,0},{0,2.0/3.0,0}};
+    int counts[1]={3};
+    int starts[1]={0};
+    double positions[9]={};
+    double rotated[9]={};
+    auto& symmetry=cell.symm;
+    symmetry.nat=3;
+    symmetry.ntype=1;
+    symmetry.na=counts;
+    symmetry.istart=starts;
+    symmetry.newpos=positions;
+    symmetry.rotpos=rotated;
+    symmetry.nrotk=3;
+    symmetry.nrotk_anti=0;
+    for (int op=0; op<3; ++op)
+    {
+        symmetry.gmatrix[op]=ModuleBase::Matrix3();
+        symmetry.kgmatrix[op]=ModuleBase::Matrix3();
+        symmetry.gtrans[op]={0,op/3.0,0};
+    }
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry,&atom);
+    ASSERT_EQ(symmetry.get_rotated_atom(1,0),1);
+    ASSERT_EQ(symmetry.get_rotated_atom(1,2),0);
+    Parallel_Orbitals layout;
+    layout.init(3,3,1,MPI_COMM_WORLD);
+    const int trace[4]={0,1,2,3};
+    layout.set_atomic_trace(trace,3,3);
+    int ranks=0;
+    int rank=0;
+    Parallel_Reduce::communicator_info(layout.comm(),ranks,rank);
+    K_Vectors full;
+    int spatial=1;
+    const int pools=1;
+    const int pool=0;
+    const int spin=1;
+    full.para_k.kinfo(spatial,pools,pool,rank,ranks,spin);
+    full.set_nks(1);
+    full.set_nkstot(1);
+    full.nkstot_nospin=1;
+    full.kvec_d={{0,0.34,0}};
+    full.isk={0};
+    full.ik2iktot={0};
+    const std::vector<int> operations={0,1,2};
+    const ModuleBase::Vector3<double> a(0,0.32,0);
+    const ModuleBase::Vector3<double> e(0,0.04,0);
+    const auto layer=ModuleSymmetry::SewingTimeLayer::Endpoint;
+    const auto audit=ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+        full,cell,layout,spin,operations,a,0,layer);
+    const auto connection=module_rt::make_center_sewing_connection(cell,layout,spin,1,e);
+    const double expected_k[3]={-0.112,0.056,0.056};
+    const auto tile=[&layout](const std::vector<Complex>& dense) {
+        std::vector<Complex> result(layout.get_local_size());
+        for (int col=0; col<layout.get_col_size(); ++col)
+        { for (int row=0; row<layout.get_row_size(); ++row)
+        { result[row+col*layout.get_row_size()]=dense[layout.local2global_row(row)+3*layout.local2global_col(col)]; } }
+        return result;
+    };
+    for (int col=0; col<layout.get_col_size(); ++col)
+    { for (int row=0; row<layout.get_row_size(); ++row)
+    {
+        const int gr=layout.local2global_row(row);
+        const int gc=layout.local2global_col(col);
+        const double expected=gr==gc ? expected_k[gr] : 0.0;
+        EXPECT_NEAR(std::abs(connection[row+col*layout.get_row_size()]-expected),0.0,1e-14);
+    } }
+    // Independent physical geometric Fourier sums, not operators generated by M.
+    std::vector<Complex> h(9,0.0);
+    std::vector<Complex> s(9,0.0);
+    for (int col=0; col<3; ++col)
+    { for (int row=0; row<3; ++row)
+    { for (int r=-5; r<=5; ++r)
+    {
+        const double left=row/3.0;
+        const double right=col/3.0;
+        const double distance=2.1*(r+right-left);
+        const bool onsite=row==col && r==0;
+        const double overlap=onsite ? 1.0 : 0.04*std::exp(-distance*distance);
+        const double h0=onsite ? 0.7 : -0.12*std::exp(-distance*distance);
+        const double position=2.1*(left+right-r)*0.5;
+        const auto phase=std::polar(1.0,2.0*ModuleBase::PI*0.34*r+a.y*2.1*r);
+        s[row+3*col]+=overlap*phase;
+        h[row+3*col]+=(h0+2.0*e.y*position*overlap)*phase;
+    } } }
+    const auto lh=tile(h);
+    const auto ls=tile(s);
+    const auto& m=audit.snapshot.matrices[0].at(1);
+    const auto residual=module_rt::measure_sewing_operator_covariance(lh,ls,lh,ls,m,connection,layout);
+    EXPECT_LT(residual.overlap_max,1e-12);
+    EXPECT_LT(residual.generator_max,1e-12);
+    auto wrong_k=connection;
+    const double forward_k[3]={-0.056,-0.056,0.112};
+    for (int ao=0; ao<3; ++ao)
+    {
+        if (layout.in_this_processor(ao,ao))
+        { wrong_k[layout.global2local_row(ao)+layout.global2local_col(ao)*layout.get_row_size()]=forward_k[ao]; }
+    }
+    const auto wrong=module_rt::measure_sewing_operator_covariance(lh,ls,lh,ls,m,wrong_k,layout);
+    EXPECT_GT(wrong.generator_max,0.1);
+    std::cout << "ThirdTranslation covariance=" << residual.generator_max
+              << " wrong_connection=" << wrong.generator_max << std::endl;
 }
 
 TEST(UnitaryCacheChain, FiniteAGlideComplexDmrMatchesWavefunctionsAndIndependentFourier)

@@ -636,9 +636,9 @@ in `fixed_sewing_frame`. For the coefficient convention
 $C_{member}=M^\dagger C_{rep}$, it reports residuals of
 
 $$
-\Delta S=M^\dagger S_{member}M-S_{rep},\qquad
-\Delta H=M^\dagger H_{member}M+S_{rep}K_{Ry}-H_{rep},
-\qquad K_{Ry}=2i\dot M^\dagger M.
+\Delta S=M S_{member}M^\dagger-S_{rep},\qquad
+\Delta H=M H_{member}M^\dagger+S_{rep}K_{rep,Ry}-H_{rep},
+\qquad K_{rep,Ry}=2i\dot M M^\dagger.
 $$
 
 The caller supplies independently constructed H/S at the same field/time layer,
@@ -706,3 +706,80 @@ then diagnose all returned pairs without constructing member operators from M.
 No production diagnostic flag, propagation default or scientific rerun has
 been added at this stage. Nontrivial pairs must be reported separately from
 identity checks; identity-only output cannot establish subgroup covariance.
+
+### Accepted-source runtime audit opt-in (2026-10-10)
+
+`td_sewing_diagnostics` defaults to False and requires
+`td_fixed_sewing_frame=True`. It opens `td_sewing_operator_diagnostics.tsv` in
+the normal output directory. The hook runs only after actual SCF convergence,
+tagged accepted H(R)/S(R) capture and construction of the same-source physical
+endpoint provider. It includes the initial converged SCF state and subsequent
+accepted electronic endpoints; max-iteration force-save and intermediate SCF
+iterations are not labeled accepted or audited by this hook.
+
+Both full and reduced fixed-frame paths use the same complete trajectory-field
+selector, including for an identity-only full propagation map. The diagnostic
+creates a separate full-grid snapshot and reads endpoint matrices independently
+folded from accepted real-space source values. It never reconstructs member H/S
+by sewing, changes the propagation map, projects a matrix or averages a density.
+The endpoint cursor is reset to its newly constructed initial k=0. The original
+restoration geometry/generation is not used as an audit-only cache.
+
+The electric connection is built from the accepted history's tagged lattice
+field, not a new TDFieldManager sample:
+
+$$
+E_{Ha}=L^{-1}E_{lattice,Ry}/(2lat0),\qquad
+V_\mu=2E_{Ha}\cdot\tau_{\mu,cart},\qquad
+K_{rep,Ry}=V-MVM^\dagger.
+$$
+
+For the center-phase sewing, angular rotations act within same-center AO blocks,
+so $K_{rep,Ry,\mu\mu}=V_\mu-V_{g^{-1}\mu}$ and other entries vanish. The explicit
+`make_center_sewing_connection` function uses UnitCell AO/atom maps and BLACS
+ownership; independent finite-A glide tests check its sign and Ry factor under
+nspin1/2 and MPI1/2/4. Invalid one-owner operation metadata is rejected collectively.
+
+TSV fields bind step, SCF iteration, accepted source version, spin, spatial
+source/target k indices, operation ID, reciprocal shift and nontrivial flag,
+Cartesian A (inverse bohr) and E (Hartree). S/H maximum-entry and absolute/relative
+Frobenius residuals and $\max|M^\dagger M-I|$ follow. H absolute residuals are
+in Ry; relative residuals are dimensionless. Identity rows do not establish
+nontrivial covariance. A zero reference norm may give infinite relative error.
+
+The audit has no tolerance-triggered scientific pass/fail, fallback or projection.
+Malformed metadata, nonfinite arithmetic and file failures raise errors; all
+residuals from finite valid data are reported without changing the physical state.
+Full distributed matrix products can be expensive: disable this flag for timing.
+False leaves the previous default/conservative behavior unchanged.
+
+The coefficient convention fixes the sandwich direction, independently of the
+Hamiltonian fixture. The initial diagnostic in commit `c6921177d8` used the
+opposite sandwich and member-frame connection. Its C2 glide oracle did not
+expose this because inverse sewing differs only by a scalar phase. The corrected
+representative-frame diagnostic additionally checks the coefficient metric norm
+and an independent three-site fractional translation of order three. This is a
+correction to diagnostic infrastructure, not evidence that propagation or the
+Si force discrepancy has the same cause. The forward/member-frame relation
+earlier in this document remains unchanged.
+
+Fresh engineering verification: the independent C3 geometric Fourier fixture
+has H residual $1.12575\times10^{-16}$; deliberately using the forward/member
+connection gives $0.111897$. Together with the coefficient-norm oracle and three
+native glide cases, all five focused cases pass at MPI1/2/4, including reversed
+BLACS layouts and empty columns. The eight-target symmetry, DMR, evolution,
+current, Berry-overlap and INPUT regression passes in 2.55 s. The application
+build and native CLI help confirm the default-off INPUT metadata. These checks
+do not execute a real SCF endpoint with this new runtime hook; material TSV,
+force and evolution acceptance are pending separate authorized runs.
+
+Parser/default/guard and native connection/operator engineering checks accompany
+the hook. A compiled hook and passing synthetic tests do not prove real SCF TSV
+output or force/evolution acceptance; an actual material run remains separately
+authorized. Example diagnostic flags (not a submission authorization):
+
+```text
+td_fixed_sewing_frame 1
+td_sewing_diagnostics 1
+# td_kpoint_symmetry 0 for fixed-full; 1 for complete reduced
+```

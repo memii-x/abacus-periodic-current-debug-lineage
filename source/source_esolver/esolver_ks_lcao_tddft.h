@@ -97,6 +97,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     ExxDensityFrame current_density_frame_;
     module_rt::FixedOccupiedSet fixed_occupied_set_;
     std::ofstream occupied_orth_diagnostics_;
+    std::ofstream sewing_operator_diagnostics_;
     // Reuse only while the explicit geometry, basis and layout checks pass.
     std::unique_ptr<berryphase> rt_berry_;
     std::ofstream rt_berry_output_;
@@ -120,6 +121,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void weight_dm_rho(const UnitCell& ucell, const int electronic_step, const int iteration);
     void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
     void capture_accepted_state(const UnitCell& ucell, const int electronic_step, const int iteration);
+    void audit_accepted_sewing_operators(const UnitCell& ucell);
     void validate_unitary_field_state(const UnitCell& ucell) const;
 };
 

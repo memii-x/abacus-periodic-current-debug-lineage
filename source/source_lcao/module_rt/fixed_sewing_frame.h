@@ -27,8 +27,8 @@ struct SewingOperatorResidual
 
 // Read-only diagnostic, not a projector or a runtime acceptance threshold.
 // All inputs are independently supplied column-major AO tiles on one layout.
-// C_rep=M C_member; check S_rep=M^dagger S_member M and
-// H_rep=M^dagger H_member M+S_rep K_Ry, K_Ry=2i dot(M^dagger) M.
+// C_member=M^dagger C_rep; check S_rep=M S_member M^dagger and
+// H_rep=M H_member M^dagger+S_rep K_Ry, K_Ry=2i dot(M) M^dagger.
 // K may be a full, noncommuting matrix. No occupation/star scaling is applied.
 // Call collectively on layout.comm(); every rank rejects any invalid tile.
 SewingOperatorResidual measure_sewing_operator_covariance(
@@ -42,6 +42,13 @@ SewingOperatorResidual measure_sewing_operator_covariance(
 
 // Runtime support gate, separate from the mathematical phase constructor.
 bool fixed_sewing_atoms_are_frozen(const UnitCell& cell);
+
+// Center-phase sewing has K_Ry=V-M V M^dagger, V=2 E_Ha dot tau.
+// This is diagonal even when the AO angular rotation is not diagonal.
+// Returns an owning local column-major tile; no global state or field sampling.
+std::vector<std::complex<double>> make_center_sewing_connection(
+    const UnitCell& cell, const Parallel_2D& layout, int nspin, int operation,
+    const ModuleBase::Vector3<double>& e_cartesian_ha);
 
 // Global AO-indexed values for one immutable electronic step. Both old/new
 // physical H/S must already be folded at propagation_phases' common A.

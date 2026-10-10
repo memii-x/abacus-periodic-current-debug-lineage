@@ -187,6 +187,35 @@ TEST(ReadInpTDDFT, ConservativeKGridDefaultParserAndEligibility)
     EXPECT_TRUE(found);
 }
 
+TEST(ReadInpTDDFT, SewingDiagnosticsIsReadOnlyExplicitOptIn)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_FALSE(input.td_sewing_diagnostics);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first!="td_sewing_diagnostics") { continue; }
+        found=true;
+        auto item=entry.second;
+        EXPECT_EQ(item.type,"Boolean");
+        EXPECT_EQ(item.default_value,"False");
+        EXPECT_NE(item.description.find("read-only"),std::string::npos);
+        item.check_value(item,parameters);
+        item.str_values={"true"};
+        item.read_value(item,parameters);
+        EXPECT_TRUE(input.td_sewing_diagnostics);
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.td_fixed_sewing_frame=true;
+        item.check_value(item,parameters);
+        item.str_values={"false"};
+        item.read_value(item,parameters);
+        EXPECT_FALSE(input.td_sewing_diagnostics);
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, FixedSewingFrameIsExplicitExperimentalOptIn)
 {
     ModuleIO::ReadInput reader(0);

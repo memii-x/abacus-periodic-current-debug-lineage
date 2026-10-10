@@ -52,6 +52,46 @@ namespace ModuleESolver
 {
 namespace
 {
+std::vector<int> select_rt_field_operations(const UnitCell& cell,const Input_para& input)
+{
+    std::vector<ModuleBase::Vector3<double>> positions;
+    std::vector<int> types;
+    for (int type=0; type<cell.ntype; ++type)
+    {
+        for (int atom=0; atom<cell.atoms[type].na; ++atom)
+        {
+            positions.push_back(cell.atoms[type].taud[atom]);
+            types.push_back(type);
+        }
+    }
+    if (positions.size()!=static_cast<std::size_t>(cell.nat))
+    { throw std::invalid_argument("Invalid RT atom-position count"); }
+    std::vector<std::vector<int>> atom_maps;
+    for (int operation=0; operation<cell.symm.nrotk; ++operation)
+    {
+        std::vector<int> map(cell.nat);
+        for (int atom=0; atom<cell.nat; ++atom) { map[atom]=cell.symm.get_rotated_atom(operation,atom); }
+        atom_maps.push_back(map);
+    }
+    const std::vector<ModuleBase::Matrix3> direct(cell.symm.gmatrix,cell.symm.gmatrix+cell.symm.nrotk);
+    std::vector<ModuleBase::Vector3<double>> fields;
+    for (const int direction : input.td_vext_dire)
+    {
+        if (direction<1 || direction>3) { throw std::invalid_argument("Invalid RT field direction"); }
+        ModuleBase::Vector3<double> field;
+        field[direction-1]=1.0;
+        fields.push_back(field);
+    }
+    if (input.td_fixed_sewing_frame)
+    {
+        const std::vector<ModuleBase::Vector3<double>> translations(cell.symm.gtrans,cell.symm.gtrans+cell.symm.nrotk);
+        return ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+            direct,translations,cell.latvec,positions,types,atom_maps,fields,input.symmetry_prec);
+    }
+    return ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+        direct,cell.latvec,positions,atom_maps,fields,input.symmetry_prec);
+}
+
 template <typename TR>
 void append_state_phase(const hamilt::HContainer<TR>& matrix, const UnitCell& cell,
                         const ModuleBase::Vector3<double>& a,
@@ -215,6 +255,22 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     if (inp.td_orthonormalize_diagnostics && !inp.td_orthonormalize)
     {
         throw std::invalid_argument("td_orthonormalize_diagnostics requires td_orthonormalize");
+    }
+    if (inp.td_sewing_diagnostics)
+    {
+        if (!inp.td_fixed_sewing_frame)
+        { throw std::invalid_argument("td_sewing_diagnostics requires td_fixed_sewing_frame"); }
+        int failure = 0;
+        if (is_world_root)
+        {
+            sewing_operator_diagnostics_.open(output_dir+"td_sewing_operator_diagnostics.tsv",std::ios::out);
+            sewing_operator_diagnostics_ << "# accepted H/S from one captured real-space source; no projection or acceptance threshold\n"
+                << "step\titer\tsource_version\tspin\tsource_k\ttarget_k\top\tGx\tGy\tGz\tnontrivial\tAx\tAy\tAz\tEx\tEy\tEz\tS_max\tS_fro\tS_rel\tH_max\tH_fro\tH_rel\tM_unitary_max\n";
+            sewing_operator_diagnostics_.flush();
+            failure = !sewing_operator_diagnostics_;
+        }
+        Parallel_Reduce::reduce_max(failure);
+        if (failure) { throw std::runtime_error("Cannot open sewing operator diagnostics file"); }
     }
     if (inp.td_orthonormalize_diagnostics)
     {
@@ -1157,51 +1213,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
     {
         try
         {
-            std::vector<ModuleBase::Vector3<double>> positions;
-            std::vector<int> atom_types;
-            for (int type = 0; type < ucell.ntype; ++type)
-            {
-                for (int atom = 0; atom < ucell.atoms[type].na; ++atom)
-                {
-                    positions.push_back(ucell.atoms[type].taud[atom]);
-                    atom_types.push_back(type);
-                }
-            }
-            if (positions.size() != static_cast<std::size_t>(ucell.nat))
-            {
-                throw std::invalid_argument("Invalid RT atom-position count");
-            }
-            std::vector<std::vector<int>> atom_maps;
-            for (int operation = 0; operation < ucell.symm.nrotk; ++operation)
-            {
-                std::vector<int> rotated(positions.size());
-                for (int atom = 0; atom < ucell.nat; ++atom)
-                {
-                    rotated[atom] = ucell.symm.get_rotated_atom(operation, atom);
-                }
-                atom_maps.push_back(rotated);
-            }
-            const std::vector<ModuleBase::Matrix3> direct(ucell.symm.gmatrix, ucell.symm.gmatrix + ucell.symm.nrotk);
-            std::vector<ModuleBase::Vector3<double>> fields;
-            for (const int direction : inp.td_vext_dire)
-            {
-                if (direction < 1 || direction > 3) { throw std::invalid_argument("Invalid RT field direction"); }
-                ModuleBase::Vector3<double> field;
-                field[direction - 1] = 1.0;
-                fields.push_back(field);
-            }
-            if (inp.td_fixed_sewing_frame)
-            {
-                const std::vector<ModuleBase::Vector3<double>> translations(
-                    ucell.symm.gtrans,ucell.symm.gtrans+ucell.symm.nrotk);
-                operations = ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
-                    direct,translations,ucell.latvec,positions,atom_types,atom_maps,fields,inp.symmetry_prec);
-            }
-            else
-            {
-                operations = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
-                    direct, ucell.latvec, positions, atom_maps, fields, inp.symmetry_prec);
-            }
+            operations = select_rt_field_operations(ucell,inp);
         }
         catch (const std::exception&) { invalid = 1; }
     }
@@ -1609,6 +1621,84 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     this->rt_full_psi_ = std::move(full_psi);
     this->rt_accepted_state_ = std::move(snapshot);
     this->rt_endpoint_hamilt_ = std::move(endpoint);
+    if (this->inp_->td_sewing_diagnostics) { this->audit_accepted_sewing_operators(ucell); }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::audit_accepted_sewing_operators(const UnitCell& ucell)
+{
+    const auto& state = *this->rt_accepted_state_;
+    const auto& identity = state.identity();
+    this->rt_endpoint_hamilt_->require_source(state);
+    std::vector<int> operations;
+    int invalid = 0;
+    try { operations=select_rt_field_operations(ucell,*this->inp_); }
+    catch (const std::exception&) { invalid=1; }
+    Parallel_Reduce::reduce_max(invalid);
+    if (invalid) { throw std::invalid_argument("Cannot select accepted sewing audit subgroup"); }
+    const auto audit = ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+        *this->rt_full_grid_,ucell,this->pv,this->inp_->nspin,operations,identity.a_ha,
+        identity.electronic_step,ModuleSymmetry::SewingTimeLayer::Endpoint);
+    const auto& lattice_field = this->real_space_hs_history_.lattice_field_ry();
+    const auto e = (ucell.latvec.Inverse()*lattice_field)/(2.0*ucell.lat0);
+    const int count = audit.full_points.size();
+    const int channels = this->inp_->nspin == 2 ? 2 : 1;
+    const std::size_t local_size = this->pv.get_local_size();
+    std::vector<std::vector<std::complex<double>>> h(count*channels);
+    std::vector<std::vector<std::complex<double>>> s(count*channels);
+    // Newly constructed endpoint has active k=0. Restore that cursor even on
+    // diagnostic failure; matrix values and propagation H/S are never changed.
+    struct ResetEndpoint
+    {
+        ModuleRT::UnitaryEndpointHamilt* endpoint;
+        ~ResetEndpoint() { endpoint->updateHk(0); }
+    } reset_endpoint = {this->rt_endpoint_hamilt_.get()};
+    for (int point=0; point<count*channels; ++point)
+    {
+        this->rt_endpoint_hamilt_->updateHk(point);
+        hamilt::MatrixBlock<std::complex<double>> hb;
+        hamilt::MatrixBlock<std::complex<double>> sb;
+        this->rt_endpoint_hamilt_->matrix(hb,sb);
+        if (local_size>0)
+        {
+            h[point].assign(hb.p,hb.p+local_size);
+            s[point].assign(sb.p,sb.p+local_size);
+        }
+    }
+    for (int spin=0; spin<channels; ++spin)
+    {
+        for (const auto& pair : audit.pairs)
+        {
+            const auto connection = module_rt::make_center_sewing_connection(
+                ucell,this->pv,this->inp_->nspin,pair.operation,e);
+            const int source = spin*count+pair.source;
+            const int target = spin*count+pair.target;
+            const auto& m = audit.snapshot.matrices[pair.source].at(pair.operation);
+            const auto residual = module_rt::measure_sewing_operator_covariance(
+                h[source],s[source],h[target],s[target],m,connection,this->pv);
+            if (sewing_operator_diagnostics_.is_open())
+            {
+                const int nontrivial = pair.operation != 0;
+                sewing_operator_diagnostics_ << std::setprecision(17)
+                    << identity.electronic_step << '\t' << identity.scf_iteration << '\t' << identity.source_version
+                    << '\t' << spin << '\t' << pair.source << '\t' << pair.target << '\t' << pair.operation
+                    << '\t' << pair.reciprocal_shift.x << '\t' << pair.reciprocal_shift.y << '\t' << pair.reciprocal_shift.z
+                    << '\t' << nontrivial << '\t' << identity.a_ha.x << '\t' << identity.a_ha.y << '\t' << identity.a_ha.z
+                    << '\t' << e.x << '\t' << e.y << '\t' << e.z
+                    << '\t' << residual.overlap_max << '\t' << residual.overlap_frobenius << '\t' << residual.overlap_relative
+                    << '\t' << residual.generator_max << '\t' << residual.generator_frobenius << '\t' << residual.generator_relative
+                    << '\t' << residual.unitary_max << '\n';
+            }
+        }
+    }
+    int write_failure = 0;
+    if (sewing_operator_diagnostics_.is_open())
+    {
+        sewing_operator_diagnostics_.flush();
+        write_failure = !sewing_operator_diagnostics_;
+    }
+    Parallel_Reduce::reduce_max(write_failure);
+    if (write_failure) { throw std::runtime_error("Cannot write sewing operator diagnostics"); }
 }
 
 template <typename TR, typename Device>
