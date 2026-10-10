@@ -91,6 +91,25 @@ private:
         const ModuleSymmetry::ShgSewingSnapshot*);
 };
 
+// Read-only view shared by Berry and future k-string consumers. The owner of
+// the state, grid, and Psi remains the ESolver accepted-endpoint cache.
+struct AcceptedFullStateView
+{
+    const UnitaryFullState* state = nullptr;
+    const K_Vectors* grid = nullptr;
+    const psi::Psi<std::complex<double>>* psi = nullptr;
+    BerryOccupationDescriptor occupation;
+
+    bool valid() const
+    {
+        return state != nullptr && grid != nullptr && psi != nullptr && occupation.supported();
+    }
+};
+
+AcceptedFullStateView make_accepted_full_state_view(const UnitaryFullState& state,
+    const K_Vectors& grid, const psi::Psi<std::complex<double>>& psi,
+    double electrons, int nspin, double tolerance);
+
 // Caller must have verified field/center conditions for static sewing and
 // provide DMK from the same frozen occupations and propagated source as WFC.
 // A/time are state identity, not a replacement for time-dependent sewing.

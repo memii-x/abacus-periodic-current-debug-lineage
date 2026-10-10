@@ -1420,17 +1420,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                 throw std::logic_error("Berry operator phase does not match the accepted endpoint");
             }
             const double occupation_tolerance = 1e-12;
-            int invalid_berry = !ModuleRT::valid_insulating_berry_weights(
-                this->rt_accepted_state_->weights(), this->rt_full_grid_->wk,
+            const auto berry_view = ModuleRT::make_accepted_full_state_view(
+                *this->rt_accepted_state_, *this->rt_full_grid_, *this->rt_full_psi_,
                 this->inp_->nelec, this->inp_->nspin, occupation_tolerance);
+            int invalid_berry = !berry_view.valid();
             Parallel_Reduce::reduce_max(invalid_berry);
             if (invalid_berry)
             {
-                throw std::invalid_argument("Restricted insulating Berry output requires identical fully occupied leading bands and exactly empty remaining bands at every k/spin");
+                throw std::invalid_argument(berry_view.occupation.reason);
             }
             this->rt_berry_->lcao_method.set_endpoint_vector_potential(accepted_a);
             this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
-                this->rt_full_psi_.get(), this->pw_rho, this->pw_wfc, *this->rt_full_grid_, rt_berry_output_);
+                berry_view.psi, this->pw_rho, this->pw_wfc, *berry_view.grid, rt_berry_output_);
         }
         else
         {

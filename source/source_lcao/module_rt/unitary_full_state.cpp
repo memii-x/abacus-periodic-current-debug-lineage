@@ -136,6 +136,26 @@ BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& w
     return result;
 }
 
+AcceptedFullStateView make_accepted_full_state_view(const UnitaryFullState& state,
+    const K_Vectors& grid, const psi::Psi<std::complex<double>>& psi,
+    const double electrons, const int nspin, const double tolerance)
+{
+    state.require_accepted();
+    if (state.full_points().size() != static_cast<std::size_t>(grid.get_nkstot())
+        || psi.get_nk() != grid.get_nkstot()
+        || state.weights().nr != nspin * grid.get_nkstot())
+    {
+        throw std::invalid_argument("Accepted Berry view has incompatible full-grid dimensions");
+    }
+    AcceptedFullStateView view;
+    view.state = &state;
+    view.grid = &grid;
+    view.psi = &psi;
+    view.occupation = classify_berry_occupations(state.weights(), grid.wk,
+        electrons, nspin, tolerance);
+    return view;
+}
+
 std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
     const UnitaryFullState& state, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout)
