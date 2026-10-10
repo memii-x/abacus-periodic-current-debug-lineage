@@ -1085,6 +1085,91 @@ void check_finite_center_snapshot(const bool glide, const int spin)
     EXPECT_EQ(sewing.get_sewing_generation(), generation);
     if (glide)
     {
+        // Independent full view, not the identity-only propagation star map.
+        // Third point is fixed by both operations; never deduplicate its ops.
+        K_Vectors full_grid;
+        int full_spatial_count = 3;
+        full_grid.para_k.kinfo(full_spatial_count,pools,pool,rank,size,spin);
+        full_grid.set_nkstot(3*channels);
+        full_grid.set_nks(3*channels);
+        full_grid.nkstot_nospin = 3;
+        full_grid.kstars = {{{0,target}},{{0,k}},{{0,{0,k.y,0}}}};
+        for (int channel=0; channel<channels; ++channel)
+        {
+            full_grid.kvec_d.push_back(target);
+            full_grid.kvec_d.push_back(k);
+            full_grid.kvec_d.push_back({0,k.y,0});
+            for (int point=0; point<3; ++point)
+            {
+                full_grid.isk.push_back(channel);
+                full_grid.ik2iktot.push_back(3*channel+point);
+            }
+        }
+        const auto original_stars = full_grid.kstars;
+        const auto original_points = full_grid.kvec_d;
+        const auto full_audit = ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+            full_grid,cell,layout,spin,permitted,a,3,Layer::Propagation);
+        ASSERT_EQ(full_audit.pairs.size(),6u);
+        ASSERT_EQ(full_audit.snapshot.matrices.size(),3u);
+        for (const auto& pair : full_audit.pairs)
+        {
+            const int expected_target = pair.operation == 0 || pair.source == 2 ? pair.source : 1-pair.source;
+            EXPECT_EQ(pair.target,expected_target);
+            EXPECT_DOUBLE_EQ(pair.reciprocal_shift.norm2(),0.0);
+            EXPECT_EQ(full_audit.snapshot.matrices[pair.source].count(pair.operation),1u);
+        }
+        EXPECT_EQ(full_audit.snapshot.matrices[1].at(1),snapshot.matrices[0].at(1));
+        EXPECT_EQ(full_grid.kstars,original_stars);
+        EXPECT_EQ(full_grid.kvec_d,original_points);
+        EXPECT_EQ(sewing.get_sewing_generation(),generation);
+        EXPECT_EQ(sewing.get_Ms()[0].at(1),frozen);
+
+        K_Vectors wrapped_grid;
+        wrapped_grid = full_grid;
+        for (int channel=0; channel<channels; ++channel) { wrapped_grid.kvec_d[3*channel].x+=1.0; }
+        const auto wrapped_audit = ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+            wrapped_grid,cell,layout,spin,permitted,a,3,Layer::Propagation);
+        for (const auto& pair : wrapped_audit.pairs)
+        {
+            const int expected_shift = pair.operation == 1 && pair.source != 2 ? -1 : 0;
+            EXPECT_EQ(pair.reciprocal_shift.x,expected_shift);
+            EXPECT_EQ(pair.reciprocal_shift.y,0);
+            EXPECT_EQ(pair.reciprocal_shift.z,0);
+        }
+        K_Vectors duplicate_grid;
+        duplicate_grid = full_grid;
+        for (int channel=0; channel<channels; ++channel)
+        { duplicate_grid.kvec_d[3*channel+2]=duplicate_grid.kvec_d[3*channel]; }
+        EXPECT_THROW(ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+            duplicate_grid,cell,layout,spin,permitted,a,3,Layer::Propagation),std::invalid_argument);
+        K_Vectors missing_grid;
+        missing_grid = full_grid;
+        for (int channel=0; channel<channels; ++channel) { missing_grid.kvec_d[3*channel].x+=0.01; }
+        EXPECT_THROW(ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+            missing_grid,cell,layout,spin,permitted,a,3,Layer::Propagation),std::invalid_argument);
+        if (size > 1)
+        {
+            K_Vectors reordered_grid;
+            reordered_grid = full_grid;
+            if (rank == 0)
+            {
+                for (int channel=0; channel<channels; ++channel)
+                { std::swap(reordered_grid.kvec_d[3*channel],reordered_grid.kvec_d[3*channel+1]); }
+            }
+            EXPECT_THROW(ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+                reordered_grid,cell,layout,spin,permitted,a,3,Layer::Propagation),std::invalid_argument);
+            const std::vector<int> inconsistent_operations = rank == 0 ? std::vector<int>{0} : permitted;
+            EXPECT_THROW(ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+                full_grid,cell,layout,spin,inconsistent_operations,a,3,Layer::Propagation),std::invalid_argument);
+        }
+        if (channels == 2)
+        {
+            K_Vectors wrong_spin_grid;
+            wrong_spin_grid = full_grid;
+            if (rank == 0) { std::swap(wrong_spin_grid.kvec_d[3],wrong_spin_grid.kvec_d[4]); }
+            EXPECT_THROW(ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+                wrong_spin_grid,cell,layout,spin,permitted,a,3,Layer::Propagation),std::invalid_argument);
+        }
         const std::vector<ModuleBase::Matrix3> crystal_operations = {symmetry.gmatrix[0], symmetry.gmatrix[1]};
         const std::vector<ModuleBase::Vector3<double>> translations = {symmetry.gtrans[0],symmetry.gtrans[1]};
         const std::vector<int> types = {0,0};

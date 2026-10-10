@@ -673,3 +673,36 @@ not automatically called in production. Initial-SCF Si H covariance, occupied
 state stationarity, folded derivative antisymmetry and first actual propagation
 remain separate scientific gates; the old material outputs are not reattributed
 to this source. Scientific reruns require separate authorization.
+
+### Complete full-grid audit routing (2026-10-10)
+
+`Symmetry_rotation_k::make_full_grid_sewing_audit` builds an independent owning
+diagnostic snapshot for **every full k point and every permitted operation**.
+It copies the full view through its supported copy assignment, enriches only
+the copy's kstars and uses a separate sewing constructor. Neither the original
+identity-only full propagation map nor a reduced restoration cache is changed.
+The output stores spatial source/target indices, original operation IDs and
+integer reciprocal shifts satisfying $k_{source}R=k_{target}+G$. Spin blocks
+reuse the spatial routing with an explicit block offset.
+
+Operations sharing a target are not deduplicated: all little-group checks must
+survive even at a fixed k point. Missing members, periodically duplicate targets,
+invalid/antiunitary operation IDs, inconsistent spin order, rank-inconsistent
+sizes/order and nonfinite input fail collectively. Supported scope remains
+nspin1/2 and KPAR1; the caller must supply the already-selected whole-trajectory
+subgroup. Snapshot A preservation alone is not a replacement for that planner.
+
+The native glide fixture now covers three full points, including a point fixed
+by both operations, six distinct audit pairs, an explicit reciprocal shift and
+one/two spin channels. Negative routing/cache-isolation checks pass MPI1/2/4.
+The independent frozen geometric H/S fixture then feeds both directions and
+identity pairs from this factory to the read-only covariance diagnostic. All
+three finite fields and spin modes pass MPI1/2/4; eight-target CTest passes.
+
+This completes routing-to-native-frozen-operator engineering coverage, **not**
+SCF runtime output hookup or real-material verification. The next integration
+must fold actual captured full H(R)/S(R) at one explicit A/E/source/time layer,
+then diagnose all returned pairs without constructing member operators from M.
+No production diagnostic flag, propagation default or scientific rerun has
+been added at this stage. Nontrivial pairs must be reported separately from
+identity checks; identity-only output cannot establish subgroup covariance.

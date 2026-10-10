@@ -429,6 +429,98 @@ namespace ModuleSymmetry
         ModuleBase::timer::end("Symmetry_rotation_k", "cal_Ms_impl");
     }
 
+    FullGridSewingAudit Symmetry_rotation_k::make_full_grid_sewing_audit(
+        const K_Vectors& full_grid, const UnitCell& ucell, const Parallel_2D& pv,
+        const int nspin, const std::vector<int>& permitted,
+        const ModuleBase::Vector3<double>& a, const int electronic_step,
+        const SewingTimeLayer time_layer)
+    {
+        const int channels = nspin == 2 ? 2 : 1;
+        const int count = full_grid.get_nkstot_nospin();
+        const double tolerance = ucell.symm.epsilon;
+        int invalid = (nspin != 1 && nspin != 2) || count <= 0
+            || count > std::numeric_limits<int>::max()/channels
+            || ucell.symm.nrotk <= 0 || ucell.symm.nrotk > 48
+            || full_grid.para_k.kpar != 1 || full_grid.para_k.nks_np != count
+            || full_grid.get_nks() != channels*count || full_grid.get_nkstot() != channels*count
+            || full_grid.kvec_d.size() != static_cast<std::size_t>(channels*count)
+            || !std::isfinite(tolerance) || tolerance <= 0.0 || tolerance >= 0.5;
+        const std::vector<int> no_star_operations;
+        invalid |= !FieldSymmetry::valid_unitary_star_operations(
+            ucell.symm.nrotk,nspin,permitted,no_star_operations);
+        for (const auto& point : full_grid.kvec_d)
+        { invalid |= !std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z); }
+        Parallel_Reduce::reduce_max(invalid);
+        if (invalid) { throw std::invalid_argument("Invalid full-grid sewing audit input"); }
+        const int sizes[] = {count,channels,static_cast<int>(permitted.size())};
+        for (const int value : sizes)
+        {
+            int minimum = value;
+            int maximum = value;
+            Parallel_Reduce::reduce_min(minimum);
+            Parallel_Reduce::reduce_max(maximum);
+            invalid |= minimum != maximum;
+        }
+        if (invalid) { throw std::invalid_argument("Rank-inconsistent full-grid sewing audit sizes"); }
+
+        // Copy the full consumer view, then enrich only this diagnostic copy.
+        // No star reduction or operation-per-target deduplication is allowed.
+        K_Vectors audit_grid;
+        audit_grid = full_grid;
+        audit_grid.kstars.assign(count,{});
+        FullGridSewingAudit result;
+        result.operations = permitted;
+        result.full_points.assign(full_grid.kvec_d.begin(),full_grid.kvec_d.begin()+count);
+        for (int spin = 1; spin < channels; ++spin)
+        {
+            for (int point = 0; point < count; ++point)
+            {
+                const auto delta = full_grid.kvec_d[spin*count+point]-result.full_points[point];
+                invalid |= delta.norm2() != 0.0;
+            }
+        }
+        for (int source = 0; source < count; ++source)
+        {
+            for (const int operation : permitted)
+            {
+                const auto rotated = result.full_points[source]*ucell.symm.kgmatrix[operation];
+                int target = -1;
+                ModuleBase::Vector3<int> shift;
+                for (int candidate = 0; candidate < count; ++candidate)
+                {
+                    const auto delta = rotated-result.full_points[candidate];
+                    const double x = std::round(delta.x);
+                    const double y = std::round(delta.y);
+                    const double z = std::round(delta.z);
+                    const bool matches = std::abs(delta.x-x) < tolerance
+                        && std::abs(delta.y-y) < tolerance && std::abs(delta.z-z) < tolerance;
+                    if (!matches) { continue; }
+                    if (target >= 0) { invalid = 1; }
+                    target = candidate;
+                    const double limit = std::numeric_limits<int>::max();
+                    if (std::abs(x)>limit || std::abs(y)>limit || std::abs(z)>limit)
+                    { invalid = 1; continue; }
+                    shift = {static_cast<int>(x),static_cast<int>(y),static_cast<int>(z)};
+                }
+                if (target < 0) { invalid = 1; continue; }
+                audit_grid.kstars[source][operation] = result.full_points[target];
+                FullGridAuditPair pair;
+                pair.source = source;
+                pair.target = target;
+                pair.operation = operation;
+                pair.reciprocal_shift = shift;
+                result.pairs.push_back(pair);
+            }
+        }
+        Parallel_Reduce::reduce_max(invalid);
+        if (invalid)
+        { throw std::invalid_argument("Full sewing audit has missing/ambiguous members or spin routing"); }
+        Symmetry_rotation_k independent_sewing;
+        result.snapshot = independent_sewing.make_shg_sewing_snapshot(
+            audit_grid,ucell,pv,nspin,permitted,a,electronic_step,time_layer);
+        return result;
+    }
+
     std::vector<double> Symmetry_rotation_k::make_shg_k_routing_key(const K_Vectors& kv)
     {
         std::vector<double> key = {double(kv.get_nks()), double(kv.get_nkstot()),

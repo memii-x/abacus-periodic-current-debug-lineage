@@ -21,6 +21,20 @@ namespace ModuleSymmetry
         int electronic_step = -1;
         SewingTimeLayer time_layer = SewingTimeLayer::Propagation;
     };
+    struct FullGridAuditPair
+    {
+        int source = -1;
+        int target = -1;
+        int operation = -1;
+        ModuleBase::Vector3<int> reciprocal_shift;
+    };
+    struct FullGridSewingAudit
+    {
+        std::vector<ModuleBase::Vector3<double>> full_points;
+        std::vector<int> operations;
+        std::vector<FullGridAuditPair> pairs;
+        ShgSewingSnapshot snapshot;
+    };
     /// @brief k-space AO-representation symmetry restoration: reconstructs D(k) at every
     /// k-star member from D(k_ibz), for crystal-symmetry-reduced BZ sampling.
     ///
@@ -88,6 +102,15 @@ namespace ModuleSymmetry
         // No existing runtime route consumes this development API yet.
         ShgSewingSnapshot make_shg_sewing_snapshot(const K_Vectors& kv, const UnitCell& ucell,
             const Parallel_2D& pv, int nspin, const std::vector<int>& permitted_operations,
+            const ModuleBase::Vector3<double>& a_cartesian_ha, int electronic_step,
+            SewingTimeLayer time_layer);
+        // Independent diagnostic geometry; never rewrites propagation kstars
+        // or this object's restoration cache. All full-k/operation pairs are
+        // retained, including distinct operations fixing the same k point.
+        // The caller supplies the already-selected whole-trajectory subgroup.
+        static FullGridSewingAudit make_full_grid_sewing_audit(
+            const K_Vectors& full_grid, const UnitCell& ucell, const Parallel_2D& pv,
+            int nspin, const std::vector<int>& permitted_operations,
             const ModuleBase::Vector3<double>& a_cartesian_ha, int electronic_step,
             SewingTimeLayer time_layer);
         const std::vector<std::map<int, std::vector<std::complex<double>>>>& get_Ms() const

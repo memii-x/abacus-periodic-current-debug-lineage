@@ -375,7 +375,17 @@ void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
     history.capture(spin_h,sr,identity.electronic_step,field_ry,identity.source_version);
     K_Vectors full_grid;
     full_grid.set_nks(2*channels);
+    full_grid.set_nkstot(2*channels);
+    full_grid.nkstot_nospin = 2;
     full_grid.para_k.kpar = 1;
+    int audit_rank = 0;
+    int audit_size = 0;
+    Parallel_Reduce::communicator_info(layout.comm(),audit_size,audit_rank);
+    int audit_count = 2;
+    const int one_pool = 1;
+    const int first_pool = 0;
+    const int audit_spin = channels == 2 ? 2 : 1;
+    full_grid.para_k.kinfo(audit_count,one_pool,first_pool,audit_rank,audit_size,audit_spin);
     for (int spin = 0; spin < channels; ++spin)
     {
         for (const auto& point : state.full_points())
@@ -469,6 +479,29 @@ void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
     EXPECT_LT(measured.unitary_max,1e-12);
     EXPECT_NEAR(measured.overlap_max,overlap_error,1e-12);
     EXPECT_NEAR(measured.generator_max,generator_error,1e-12);
+    const std::vector<int> audit_operations = {0,1};
+    const auto audit = ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+        full_grid,cell,layout,audit_spin,audit_operations,identity.a_ha,
+        identity.electronic_step,ModuleSymmetry::SewingTimeLayer::Endpoint);
+    ASSERT_EQ(audit.pairs.size(),4u);
+    const std::vector<Complex> no_connection(4,Complex(0));
+    const auto local_zero = local_matrix(no_connection,layout);
+    double full_audit_error = 0.0;
+    for (const auto& pair : audit.pairs)
+    {
+        const auto source_h = local_matrix(h[pair.source],layout);
+        const auto source_s = local_matrix(s[pair.source],layout);
+        const auto target_h = local_matrix(h[pair.target],layout);
+        const auto target_s = local_matrix(s[pair.target],layout);
+        const auto& pair_m = audit.snapshot.matrices[pair.source].at(pair.operation);
+        const auto& pair_k = pair.operation == 0 ? local_zero : local_k;
+        const auto residual = module_rt::measure_sewing_operator_covariance(
+            source_h,source_s,target_h,target_s,pair_m,pair_k,layout);
+        EXPECT_LT(residual.overlap_max,1e-12);
+        EXPECT_LT(residual.generator_max,1e-12);
+        EXPECT_LT(residual.unitary_max,1e-12);
+        full_audit_error = std::max(full_audit_error,residual.generator_max);
+    }
     const auto product = [](const std::vector<Complex>& left, const std::vector<Complex>& right) {
         std::vector<Complex> result(4,0.0);
         for (int col = 0; col < 2; ++col)
@@ -667,6 +700,7 @@ void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
               << " measured_overlap=" << measured.overlap_max
               << " measured_generator=" << measured.generator_max
               << " measured_unitary=" << measured.unitary_max
+              << " full_audit=" << full_audit_error
               << " missing_connection=" << missing_connection
               << " static_overlap=" << static_overlap_error << " native_edm=" << native_edm_error
               << " edm_covariance=" << edm_covariance_error
