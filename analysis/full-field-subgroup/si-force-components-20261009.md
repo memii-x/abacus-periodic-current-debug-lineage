@@ -6,9 +6,9 @@ Binary SHA-256: `18a3c3cbcfe8d096d82a78336337b8387e9b59bd85d59da4412ea7cc9098830
 
 The same 2-MPI Si 2x2x2 fixed-frame controls were run locally with `test_force=1`.
 The reduced run reports a nonzero overlap-force contribution at the first accepted
-endpoint (approximately `+5.66e-5 Ry/Bohr` on each atom in z), while the full-BZ
+endpoint (approximately `+5.66e-5 eV/Ang` on each atom in z), while the full-BZ
 control reports zero overlap force at the displayed precision. The reduced local
-Pulay term is approximately `+1.4e-5/+1.5e-5 Ry/Bohr` and the local-potential
+Pulay term is approximately `+1.4e-5/+1.5e-5 eV/Ang` and the local-potential
 term approximately `-1.58e-5` per atom; these are not the dominant discrepancy.
 
 The true-zero-field controls (`td_vext=0`, one step) still give reduced net drift
@@ -59,7 +59,11 @@ The fixed full-BZ reference previously still applied legacy `symmetrize_rho`
 because `td_kpoint_symmetry=0`, while the reduced path used explicit restored
 density and skipped that branch. Commit `e00b84daa` gates legacy symmetrization
 off whenever `td_fixed_sewing_frame=1`, so both fixed-frame paths use the same
-restored-density semantics. In the true-zero 2-MPI control the full reference
+post-hsolver restored-density semantics. The initial `before_scf` preparation
+still differs: fixed-full calls the base entry with `&ucell.symm`, whereas reduced
+passes `nullptr`. This difference was verified on 2026-10-10; the earlier statement
+does not establish equality of the complete initialization path.
+In the true-zero 2-MPI control the full reference
 drift changed from `3.82e-8` to `5.4e-12 eV/Ang`; reduced remained
 `1.1089e-4 eV/Ang`. The change is semantically required but does not close the
 reduced force mismatch. The focused 8/8 regression passes after the change.
@@ -95,8 +99,11 @@ An environment-gated serial diagnostic was run on the same one-step true-zero
 Si control. At the first post-hsolver matrix stage, `S` is covariant under the
 little-group operations to `~1e-14`, whereas `H` has residuals
 `3.59e-5--4.82e-5` for the same operations (`27,33,38,43`). The values track
-the DMK residual. This localizes the first defect to the representative
-SCF/Hamiltonian-density path rather than the AO sewing or overlap matrix.
+the DMK residual. This establishes an initial H/Q covariance defect, but does
+not uniquely localize its cause. S covariance alone does not certify the actual
+AO sewing, inverse routing or wrapping phases. The discrete full Hamiltonian,
+potential/grid integrals and the removed diagnostic's time-layer sampling still
+need independent checks under the same nontrivial operations.
 
 A temporary k-space H average was also tested, but it only modified the local
 k-space view after the SCF solve and did not change the force drift. It was
@@ -104,3 +111,33 @@ reverted; a valid fix must act on the SCF density/H(R) source or on a coupled
 occupied subspace before the hsolver result is consumed. The diagnostic source
 was rebuilt clean afterward (binary SHA-256
 `1224c9967810974139da725fef44824e1f1c16b9376c548c9ab26bc59af3ebec`).
+
+## Log units and stationarity gate (2026-10-10)
+
+The component values above are from the standard `#OVERLAP FORCE#` and local
+force tables, not a raw Ry/Bohr array. `print_force_parts` calls
+`ModuleIO::print_force(..., false)`, which multiplies by `Ry_to_eV/BOHR_TO_A`.
+The recorded reduced zero-field component log has z values `0.0000565886` and
+`0.0000565859`; their unit is eV/Ang. Earlier Ry/Bohr labels were incorrect.
+Displayed zero is also subject to an internal `1e-8 Ry/Bohr` formatting cutoff.
+The reported net drift is evaluated before uniform-force removal, whereas
+`TOTAL-FORCE` is normally printed afterward. Do not interchange these outputs.
+
+For weighted physical density D=Q^T, Hermitian zero-field H and overlap S, define
+
+$$X=DHS^{-1},\qquad X-X^\dagger=DHS^{-1}-S^{-1}HD.$$
+
+If the production folded single-sided derivative B is anti-Hermitian, the native
+kernel's raw net overlap contraction obeys
+
+$$F_{\mathrm{net}}^{\mathrm{overlap}}
+=2\operatorname{Re}\operatorname{Tr}(XB)
+=\operatorname{Re}\operatorname{Tr}[(X-X^\dagger)B].$$
+
+New native-kernel regressions independently test a rank-one S-normalized stationary
+state, a Hermitian-H perturbation that makes the same density nonstationary, and
+a derivative with a Hermitian defect. They use complex nonorthogonal S, explicit
+weighted Q, zero A/E, reversed BLACS rank ordering and empty columns under MPI4.
+These are synthetic engineering checks, not a new Si run or proof of its cause.
+The derivative counterexample specifically prevents treating X-X^dagger alone
+as sufficient for a physical-gradient/force pass.

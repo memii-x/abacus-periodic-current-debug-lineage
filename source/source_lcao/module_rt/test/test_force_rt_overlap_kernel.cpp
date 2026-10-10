@@ -210,7 +210,143 @@ void check_overlap_force(const int channels)
     }
     Cblacs_gridexit(context);
 }
+
+// At E=0 the native kernel uses X=D H S^-1, not its Hermitian part.
+// Only when B is anti-Hermitian does the net contraction reduce to
+// Re Tr[(X-X^dagger) B]. Test both premises independently.
+void check_zero_field_stationarity(const bool stationary, const bool antisymmetric_gradient)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank,&size);
+    ASSERT_TRUE(size == 1 || size == 2 || size == 4);
+    int context = 0;
+    Cblacs_get(-1,0,&context);
+    std::vector<int> ranks(size);
+    for (int i = 0; i < size; ++i) { ranks[i] = size-1-i; }
+    const int grid_rows = 1;
+    Cblacs_gridmap(&context,ranks.data(),grid_rows,grid_rows,size);
+    {
+        Parallel_Orbitals layout;
+        layout.set(2,2,1,context);
+        const int trace[1] = {0};
+        layout.set_atomic_trace(trace,1,2);
+        UnitCell cell;
+        Atom atom;
+        cell.atoms = &atom;
+        cell.ntype = 1;
+        cell.nat = 1;
+        cell.lat0 = 1.0;
+        cell.latvec = ModuleBase::Matrix3(1,0,0,0,1,0,0,0,1);
+        cell.a1 = {1,0,0};
+        cell.a2 = {0,1,0};
+        cell.a3 = {0,0,1};
+        cell.st.iat2it = new int[1]{0};
+        cell.st.iat2ia = new int[1]{0};
+        atom.na = 1;
+        atom.nw = 2;
+        atom.tau = {{0,0,0}};
+        const Dense s = {1.4,Complex(0.2,0.1),Complex(0.2,-0.1),1.1};
+        const Complex determinant = s[0]*s[3]-s[1]*s[2];
+        const Dense inverse = {s[3]/determinant,-s[1]/determinant,-s[2]/determinant,s[0]/determinant};
+        const double energy = 0.8;
+        // C=(1/sqrt(S00),0), with a full-k occupation weight of 0.37.
+        // This is a rank-one S-normalized occupied state, not D=identity.
+        const double weight = 0.37;
+        const Dense d = {weight/s[0],0.0,0.0,0.0};
+        const Dense q = {d[0],d[2],d[1],d[3]};
+        Dense h = {energy*s[0],energy*s[1],energy*s[2],1.7};
+        if (!stationary)
+        {
+            const Complex defect(0.11,0.07);
+            h[1] += defect;
+            h[2] += std::conj(defect);
+        }
+        const Dense dh = multiply(d,h);
+        const Dense x = multiply(dh,inverse);
+        const Dense xd = {std::conj(x[0]),std::conj(x[2]),std::conj(x[1]),std::conj(x[3])};
+        Dense anti_x = {};
+        double stationarity_residual = 0.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            anti_x[i] = x[i]-xd[i];
+            stationarity_residual = std::max(stationarity_residual,std::abs(anti_x[i]));
+        }
+        if (stationary) { EXPECT_LT(stationarity_residual,1e-14); }
+        else { EXPECT_GT(stationarity_residual,1e-2); }
+        K_Vectors points;
+        points.set_nks(1);
+        points.para_k.kpar = 1;
+        points.kvec_d.push_back({0.23,0.07,0.0});
+        module_dm::Setup_DM<Complex> density;
+        density.dm = new module_dm::DensityMatrix<Complex,double>(&layout,1,points.kvec_d,1,1);
+        auto local = local_block(q,layout);
+        local.resize(layout.get_local_size());
+        density.dm->get_dmk_vec()[0] = local;
+        Endpoint endpoint(layout);
+        endpoint.append(h,s);
+        std::vector<std::unique_ptr<hamilt::HContainer<double>>> owners;
+        std::vector<hamilt::HContainer<double>*> derivatives;
+        double expected[3] = {};
+        for (int dir = 0; dir < 3; ++dir)
+        {
+            const double b = 0.07*(dir+1);
+            Dense gradient = {0.0,-b,b,0.0};
+            if (!antisymmetric_gradient) { gradient[0] = 0.03*(dir+1); }
+            const Dense contraction = multiply(x,gradient);
+            const Dense diagnostic = multiply(anti_x,gradient);
+            expected[dir] = 2.0*(contraction[0]+contraction[3]).real();
+            const double anti_prediction = (diagnostic[0]+diagnostic[3]).real();
+            if (antisymmetric_gradient) { EXPECT_NEAR(expected[dir],anti_prediction,1e-14); }
+            else { EXPECT_GT(std::abs(expected[dir]-anti_prediction),1e-3); }
+            std::unique_ptr<hamilt::HContainer<double>> block(new hamilt::HContainer<double>(&layout));
+            if (!layout.is_invalid_atom_pair(0,0))
+            {
+                hamilt::AtomPair<double> pair(0,0,0,0,0,&layout);
+                pair.allocate(nullptr,true);
+                for (int row = 0; row < layout.get_row_size(); ++row)
+                {
+                    for (int col = 0; col < layout.get_col_size(); ++col)
+                    {
+                        const int gr = layout.local2global_row(row);
+                        const int gc = layout.local2global_col(col);
+                        pair.get_pointer(0)[row*layout.get_col_size()+col] = gradient[gr+2*gc].real();
+                    }
+                }
+                block->insert_pair(pair);
+            }
+            derivatives.push_back(block.get());
+            owners.push_back(std::move(block));
+        }
+        const ModuleBase::Vector3<double> zero(0,0,0);
+        std::map<ModuleBase::Vector3<int>,Complex> phase;
+        phase[{0,0,0}] = 1.0;
+        const auto before = density.dm->get_dmk_vec();
+        ModuleBase::matrix force(1,3);
+        module_rt::force_rt_overlap_kernel(force,density,endpoint,points,layout,cell,derivatives,phase,zero,zero);
+        for (int dir = 0; dir < 3; ++dir)
+        {
+            EXPECT_NEAR(force(0,dir),expected[dir],2e-13);
+            if (stationary && antisymmetric_gradient) { EXPECT_NEAR(force(0,dir),0.0,2e-13); }
+            else { EXPECT_GT(std::abs(force(0,dir)),1e-3); }
+        }
+        EXPECT_EQ(density.dm->get_dmk_vec(),before);
+    }
+    Cblacs_gridexit(context);
+}
 }
 
+TEST(ForceRtOverlapKernel, ZeroFieldStationaryStateHasZeroNetOverlap)
+{
+    check_zero_field_stationarity(true,true);
+}
+TEST(ForceRtOverlapKernel, ZeroFieldNonstationaryStateMatchesAntiHermitianContraction)
+{
+    check_zero_field_stationarity(false,true);
+}
+TEST(ForceRtOverlapKernel, ZeroFieldGradientDefectIsNotAStationarityDefect)
+{
+    check_zero_field_stationarity(true,false);
+}
 TEST(ForceRtOverlapKernel, FiniteEndpointDenseOracleAndEmptyColumns) { check_overlap_force(1); }
 TEST(ForceRtOverlapKernel, SpinChannelsSummedExactlyOnce) { check_overlap_force(2); }
