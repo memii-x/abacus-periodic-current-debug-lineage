@@ -280,7 +280,7 @@ void ReadInput::item_postprocess()
         item.category = "Berry phase and wannier90 interface";
         item.type = "Boolean";
         item.description = R"(Controls the calculation of Berry phase
-* true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged. Requires symmetry=-1, except the experimental td_kpoint_symmetry LCAO RT configuration accepts symmetry=1 with restored full-grid accepted states and runtime occupation checks; that mode is not scientifically accepted.
+* true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged. Requires symmetry=-1, except the experimental fixed-sewing LCAO RT configuration accepts symmetry=1 with restored full-grid accepted states and runtime occupation checks; that mode is not scientifically accepted.
 * false: Do not calculate Berry phase.)";
         item.default_value = "false";
         item.unit = "";
@@ -305,7 +305,9 @@ void ReadInput::item_postprocess()
                 {
                     ModuleBase::WARNING_QUIT("ReadInput", "calculate berry phase, please set gdir = 0, 1, 2 or 3");
                 }
-                const bool restricted_rt = lcao_rt && para.input.td_kpoint_symmetry
+                const bool restricted_rt = lcao_rt
+                                           && (para.input.td_kpoint_symmetry
+                                               || para.input.td_fixed_sewing_frame)
                                            && para.input.symmetry == "1";
                 if (para.input.symmetry != "-1" && !restricted_rt)
                 {
