@@ -16,6 +16,21 @@ namespace ModuleRT
 {
 enum class UnitaryStateLayer { Trial, Accepted };
 
+enum class BerryOccupationKind
+{
+    ExactInsulator,
+    UnsupportedInput
+};
+
+struct BerryOccupationDescriptor
+{
+    BerryOccupationKind kind = BerryOccupationKind::UnsupportedInput;
+    int occupied_bands = 0;
+    const char* reason = "invalid Berry occupation metadata";
+
+    bool supported() const { return kind == BerryOccupationKind::ExactInsulator; }
+};
+
 // Null means the connected basic consumer chain can be exercised. This is
 // an implementation support check, not material accuracy/speed acceptance.
 const char* unitary_consumer_rejection(const Input_para& input, bool exact_exchange);
@@ -23,6 +38,12 @@ const char* unitary_consumer_rejection(const Input_para& input, bool exact_excha
 // Existing insulating Berry determinant consumes the same leading occupied
 // bands at every k/spin. K weights already include ABACUS spin degeneracy.
 bool valid_insulating_berry_weights(const ModuleBase::matrix& weights,
+    const std::vector<double>& k_weights, double electrons, int nspin, double tolerance);
+
+// Classify the occupation metadata needed by a determinant Berry consumer.
+// Fractional/smeared occupations remain explicitly unsupported; callers must
+// not silently discard their tails.
+BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& weights,
     const std::vector<double>& k_weights, double electrons, int nspin, double tolerance);
 
 // Reject a terminal unaccepted trial before updating chronological history.

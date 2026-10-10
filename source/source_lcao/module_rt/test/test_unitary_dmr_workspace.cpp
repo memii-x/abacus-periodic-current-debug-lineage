@@ -11,6 +11,7 @@
 #include "source_lcao/module_rt/solve_propagation.h"
 #include "source_lcao/module_rt/occupied_lowdin_parallel.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
+#include "source_lcao/module_rt/unitary_full_state.h"
 #include "source_base/parallel_reduce.h"
 #include "source_io/module_current/td_current_io.h"
 #include <gtest/gtest.h>
@@ -35,6 +36,29 @@ namespace
 {
 using Complex = std::complex<double>;
 using Density = module_dm::DensityMatrix<Complex, Complex>;
+
+TEST(UnitaryFullStateBerry, ClassifiesExactAndSmearedOccupations)
+{
+    ModuleBase::matrix weights;
+    weights.create(2, 3);
+    for (int point = 0; point < 2; ++point)
+    {
+        weights(point, 0) = 0.5;
+        weights(point, 1) = 0.5;
+        weights(point, 2) = 0.0;
+    }
+    const std::vector<double> k_weights = {0.5, 0.5};
+    const auto exact = ModuleRT::classify_berry_occupations(weights, k_weights, 4.0, 1, 1e-12);
+    EXPECT_TRUE(exact.supported());
+    EXPECT_EQ(exact.occupied_bands, 2);
+    EXPECT_STREQ(exact.reason, "exact insulating occupation");
+
+    weights(1, 2) = 1e-8;
+    const auto smeared = ModuleRT::classify_berry_occupations(weights, k_weights, 4.0, 1, 1e-12);
+    EXPECT_FALSE(smeared.supported());
+    EXPECT_EQ(smeared.occupied_bands, 0);
+    EXPECT_STREQ(smeared.reason, "unoccupied bands carry a smearing tail");
+}
 
 std::vector<Complex> local_matrix(const std::vector<Complex>& dense, const Parallel_Orbitals& layout)
 {

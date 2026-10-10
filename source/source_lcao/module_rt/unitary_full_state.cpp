@@ -71,30 +71,69 @@ bool valid_insulating_berry_weights(const ModuleBase::matrix& weights,
     const std::vector<double>& k_weights, const double electrons,
     const int nspin, const double tolerance)
 {
+    return classify_berry_occupations(weights, k_weights, electrons, nspin, tolerance).supported();
+}
+
+BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& weights,
+    const std::vector<double>& k_weights, const double electrons,
+    const int nspin, const double tolerance)
+{
+    BerryOccupationDescriptor result;
     if ((nspin != 1 && nspin != 2) || weights.nr <= 0 || weights.nc <= 0
         || weights.c == nullptr || k_weights.size() != static_cast<std::size_t>(weights.nr)
         || !std::isfinite(electrons) || electrons <= 0.0
-        || !std::isfinite(tolerance) || tolerance <= 0.0) { return false; }
+        || !std::isfinite(tolerance) || tolerance <= 0.0)
+    {
+        result.reason = "invalid Berry occupation metadata";
+        return result;
+    }
     // berryphase::get_occupation_bands uses nelec/2 for both supported spins.
     // Do not round fractional electron counts into a fictitious full band.
     const double occupied = electrons / 2.0;
-    if (occupied != std::floor(occupied) || occupied > weights.nc) { return false; }
+    if (occupied != std::floor(occupied) || occupied > weights.nc)
+    {
+        result.reason = "electron count does not define an integer occupied manifold";
+        return result;
+    }
+    result.occupied_bands = static_cast<int>(occupied);
     for (int point = 0; point < weights.nr; ++point)
     {
         const double full = k_weights[point];
-        if (!std::isfinite(full) || full <= 0.0) { return false; }
+        if (!std::isfinite(full) || full <= 0.0)
+        {
+            result.reason = "full-grid k weight is invalid";
+            result.occupied_bands = 0;
+            return result;
+        }
         for (int band = 0; band < weights.nc; ++band)
         {
             const double weight = weights(point,band);
-            if (!std::isfinite(weight) || weight < 0.0) { return false; }
+            if (!std::isfinite(weight) || weight < 0.0)
+            {
+                result.reason = "occupation weight is invalid";
+                result.occupied_bands = 0;
+                return result;
+            }
             if (band < occupied)
             {
-                if (std::abs(weight / full - 1.0) > tolerance) { return false; }
+                if (std::abs(weight / full - 1.0) > tolerance)
+                {
+                    result.reason = "occupied bands are not fully occupied at every k point";
+                    result.occupied_bands = 0;
+                    return result;
+                }
             }
-            else if (weight != 0.0) { return false; } // no silently discarded smearing tails
+            else if (weight != 0.0)
+            {
+                result.reason = "unoccupied bands carry a smearing tail";
+                result.occupied_bands = 0;
+                return result;
+            } // no silently discarded smearing tails
         }
     }
-    return true;
+    result.kind = BerryOccupationKind::ExactInsulator;
+    result.reason = "exact insulating occupation";
+    return result;
 }
 
 std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
