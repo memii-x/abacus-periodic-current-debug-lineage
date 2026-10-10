@@ -5,6 +5,7 @@
 #include <vector>
 
 class UnitCell;
+class Parallel_2D;
 namespace ModuleBase { template <typename T> class Vector3; }
 
 namespace module_rt
@@ -12,6 +13,32 @@ namespace module_rt
 // Both reduced and fixed-full RT paths own an explicitly restored density.
 // Full-crystal density averaging is reserved for the legacy (false,false) path.
 bool uses_restored_rt_density(bool kpoint_symmetry, bool fixed_sewing_frame);
+
+struct SewingOperatorResidual
+{
+    double overlap_max = 0.0;
+    double overlap_frobenius = 0.0;
+    double overlap_relative = 0.0;
+    double generator_max = 0.0;
+    double generator_frobenius = 0.0;
+    double generator_relative = 0.0;
+    double unitary_max = 0.0;
+};
+
+// Read-only diagnostic, not a projector or a runtime acceptance threshold.
+// All inputs are independently supplied column-major AO tiles on one layout.
+// C_rep=M C_member; check S_rep=M^dagger S_member M and
+// H_rep=M^dagger H_member M+S_rep K_Ry, K_Ry=2i dot(M^dagger) M.
+// K may be a full, noncommuting matrix. No occupation/star scaling is applied.
+// Call collectively on layout.comm(); every rank rejects any invalid tile.
+SewingOperatorResidual measure_sewing_operator_covariance(
+    const std::vector<std::complex<double>>& representative_h,
+    const std::vector<std::complex<double>>& representative_s,
+    const std::vector<std::complex<double>>& member_h,
+    const std::vector<std::complex<double>>& member_s,
+    const std::vector<std::complex<double>>& sewing,
+    const std::vector<std::complex<double>>& connection_ry,
+    const Parallel_2D& layout);
 
 // Runtime support gate, separate from the mathematical phase constructor.
 bool fixed_sewing_atoms_are_frozen(const UnitCell& cell);

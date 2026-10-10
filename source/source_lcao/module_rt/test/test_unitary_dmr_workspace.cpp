@@ -453,6 +453,22 @@ void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
     EXPECT_LT(generator_error,1e-12);
     EXPECT_GT(missing_connection,0.05);
     EXPECT_GT(static_overlap_error,1e-3);
+    // Read-only collective diagnostic consumes H/S independently folded from
+    // the same frozen real-space source, not operators reconstructed by M.
+    const std::vector<Complex> connection = {-1.05*e_ry,0,0,1.05*e_ry};
+    const auto representative_h = local_matrix(h[0],layout);
+    const auto representative_s = local_matrix(s[0],layout);
+    const auto member_h = local_matrix(h[1],layout);
+    const auto member_s = local_matrix(s[1],layout);
+    const auto local_m = local_matrix(m,layout);
+    const auto local_k = local_matrix(connection,layout);
+    const auto measured = module_rt::measure_sewing_operator_covariance(
+        representative_h,representative_s,member_h,member_s,local_m,local_k,layout);
+    EXPECT_LT(measured.overlap_max,1e-12);
+    EXPECT_LT(measured.generator_max,1e-12);
+    EXPECT_LT(measured.unitary_max,1e-12);
+    EXPECT_NEAR(measured.overlap_max,overlap_error,1e-12);
+    EXPECT_NEAR(measured.generator_max,generator_error,1e-12);
     const auto product = [](const std::vector<Complex>& left, const std::vector<Complex>& right) {
         std::vector<Complex> result(4,0.0);
         for (int col = 0; col < 2; ++col)
@@ -648,6 +664,9 @@ void verify_finite_a_native_hs(const UnitCell& cell, Parallel_Orbitals& layout,
     EXPECT_GT(missing_edm_connection,0.01);
     verify_native_common_phase_step(layout,history,hr,sr,state);
     std::cout << "FiniteANativeHS overlap=" << overlap_error << " generator=" << generator_error
+              << " measured_overlap=" << measured.overlap_max
+              << " measured_generator=" << measured.generator_max
+              << " measured_unitary=" << measured.unitary_max
               << " missing_connection=" << missing_connection
               << " static_overlap=" << static_overlap_error << " native_edm=" << native_edm_error
               << " edm_covariance=" << edm_covariance_error

@@ -628,3 +628,48 @@ empty-tile buffers and collective failure checks after LU/inverse query/inverse.
 The native singular-S test failed with no exception before the checks. Band
 velocity scratch is also padded for empty occupied blocks. These are correctness
 changes, not current caching or performance claims.
+
+### Independent frozen-source operator diagnostic (2026-10-10)
+
+`measure_sewing_operator_covariance` is an explicit, collective, read-only API
+in `fixed_sewing_frame`. For the coefficient convention
+$C_{member}=M^\dagger C_{rep}$, it reports residuals of
+
+$$
+\Delta S=M^\dagger S_{member}M-S_{rep},\qquad
+\Delta H=M^\dagger H_{member}M+S_{rep}K_{Ry}-H_{rep},
+\qquad K_{Ry}=2i\dot M^\dagger M.
+$$
+
+The caller supplies independently constructed H/S at the same field/time layer,
+M and the full connection matrix. A full, noncommuting K is supported; substituting
+$KS$ for $SK$ is not permitted. The API does not assume that a hybrid-gauge
+Hamiltonian is Hermitian, apply occupation/star weights, construct a projected
+reference, change inputs or choose a physical acceptance threshold. It reports
+maximum-entry and absolute/relative Frobenius H/S residuals plus
+$\max|M^\dagger M-I|$. A zero reference norm yields zero for zero residual and
+infinity otherwise; it is not regularized into an artificial pass.
+
+AO tiles share an initialized, consistent BLACS layout. Distributed products
+use its descriptors and reductions use its communicator. No global AO gather or
+MPI-rank-to-BLACS assumption is introduced. Every rank rejects a short/nonfinite
+logical tile or nonfinite product before reporting a result; empty tiles have
+scratch padding and input padding is ignored and preserved.
+
+The existing geometric glide fixture folds both full-k H/S from one frozen
+real-space shell using native folding before calling this diagnostic. It does
+not generate member H/S by sewing. Three finite fields, real/complex DMR and
+one/two spin channels retain measured S/H residuals around $10^{-16}$.
+An independent nonorthogonal two-AO oracle adds a full noncommuting connection
+and non-Hermitian H. Negative controls detect omitted connection, wrong but
+still-unitary M, a member-H-only perturbation and a nonunitary M. One-owner
+invalid data fails collectively; reversed 1xN and 2x2 grids cover MPI1/2/4 and
+empty columns. The four focused cases pass at each rank count; the eight-target
+symmetry/DMR/evolution/current/Berry/INPUT regression passes (2.07 s).
+
+This is diagnostic infrastructure and synthetic frozen-source evidence, not a
+new material run. Normal runtime dispatch/defaults are unchanged and the API is
+not automatically called in production. Initial-SCF Si H covariance, occupied
+state stationarity, folded derivative antisymmetry and first actual propagation
+remain separate scientific gates; the old material outputs are not reattributed
+to this source. Scientific reruns require separate authorization.

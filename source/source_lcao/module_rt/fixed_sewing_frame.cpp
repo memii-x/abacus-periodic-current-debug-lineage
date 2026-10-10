@@ -1,9 +1,14 @@
 #include "fixed_sewing_frame.h"
 #include "source_cell/unitcell.h"
+#include "source_base/parallel_2d.h"
+#include "source_base/parallel_reduce.h"
+#include "source_base/module_external/blas_connector.h"
+#include "source_base/module_external/scalapack_connector.h"
 
 #include <cmath>
 #include <algorithm>
 #include <stdexcept>
+#include <limits>
 
 namespace
 {
@@ -25,6 +30,140 @@ namespace module_rt
 bool uses_restored_rt_density(const bool kpoint_symmetry, const bool fixed_sewing_frame)
 {
     return kpoint_symmetry || fixed_sewing_frame;
+}
+
+SewingOperatorResidual measure_sewing_operator_covariance(
+    const std::vector<std::complex<double>>& representative_h,
+    const std::vector<std::complex<double>>& representative_s,
+    const std::vector<std::complex<double>>& member_h,
+    const std::vector<std::complex<double>>& member_s,
+    const std::vector<std::complex<double>>& sewing,
+    const std::vector<std::complex<double>>& connection_ry,
+    const Parallel_2D& layout)
+{
+    using Complex = std::complex<double>;
+    const int n = layout.get_global_row_size();
+    const std::size_t count = layout.get_local_size();
+    const std::vector<Complex>* inputs[] = {&representative_h,&representative_s,
+        &member_h,&member_s,&sewing,&connection_ry};
+    int invalid = n <= 0 || n != layout.get_global_col_size();
+    for (const auto* input : inputs)
+    {
+        if (input->size() < count) { invalid = 1; continue; }
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (!std::isfinite((*input)[i].real()) || !std::isfinite((*input)[i].imag()))
+            { invalid = 1; }
+        }
+    }
+#ifdef __MPI
+    int any_invalid = 0;
+    Parallel_Reduce::reduce_comm(&invalid,&any_invalid,1,MPI_MAX,layout.comm());
+    invalid = any_invalid;
+#endif
+    if (invalid) { throw std::invalid_argument("Invalid sewing covariance operator tile"); }
+
+    // Padding permits a valid ScaLAPACK address on empty AO tiles; no input
+    // storage is changed, and no global AO gather or MPI-rank indexing is used.
+    const std::size_t storage = std::max<std::size_t>(count,1);
+    const auto padded = [count,storage](const std::vector<Complex>& input) {
+        std::vector<Complex> result(storage,Complex(0));
+        std::copy_n(input.begin(),count,result.begin());
+        return result;
+    };
+    const auto m = padded(sewing);
+    const auto product = [&layout,n,storage](const char left_operation,
+        const std::vector<Complex>& left, const std::vector<Complex>& right) {
+        std::vector<Complex> result(storage,Complex(0));
+        const Complex one(1.0,0.0);
+        const Complex zero(0.0,0.0);
+        const char notrans = 'N';
+#ifdef __MPI
+        const int first = 1;
+        ScalapackConnector::gemm(left_operation,notrans,n,n,n,one,
+            left.data(),first,first,layout.desc,right.data(),first,first,layout.desc,
+            zero,result.data(),first,first,layout.desc);
+#else
+        BlasConnector::gemm_cm(left_operation,notrans,n,n,n,one,
+            left.data(),n,right.data(),n,zero,result.data(),n);
+#endif
+        return result;
+    };
+    const auto h_member = padded(member_h);
+    const auto s_member = padded(member_s);
+    const auto s_rep = padded(representative_s);
+    const auto k = padded(connection_ry);
+    const auto hm = product('N',h_member,m);
+    const auto sm = product('N',s_member,m);
+    const auto transformed_h = product('C',m,hm);
+    const auto transformed_s = product('C',m,sm);
+    const auto sk = product('N',s_rep,k);
+    const auto gram = product('C',m,m);
+    int nonfinite = 0;
+    const std::vector<Complex>* products[] = {&transformed_h,&transformed_s,&sk,&gram};
+    for (const auto* matrix : products)
+    {
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (!std::isfinite((*matrix)[i].real()) || !std::isfinite((*matrix)[i].imag()))
+            { nonfinite = 1; }
+        }
+    }
+#ifdef __MPI
+    int any_nonfinite = 0;
+    Parallel_Reduce::reduce_comm(&nonfinite,&any_nonfinite,1,MPI_MAX,layout.comm());
+    nonfinite = any_nonfinite;
+#endif
+    if (nonfinite) { throw std::invalid_argument("Nonfinite sewing covariance product"); }
+    double maxima[3] = {};
+    double norms[4] = {};
+    for (int column = 0; column < layout.get_col_size(); ++column)
+    {
+        for (int row = 0; row < layout.get_row_size(); ++row)
+        {
+            const int index = row+column*layout.get_row_size();
+            const Complex ds = transformed_s[index]-representative_s[index];
+            const Complex dh = transformed_h[index]+sk[index]-representative_h[index];
+            const bool diagonal = layout.local2global_row(row)==layout.local2global_col(column);
+            const Complex identity = diagonal ? Complex(1) : Complex(0);
+            maxima[0] = std::max(maxima[0],std::abs(ds));
+            maxima[1] = std::max(maxima[1],std::abs(dh));
+            maxima[2] = std::max(maxima[2],std::abs(gram[index]-identity));
+            norms[0] += std::norm(ds);
+            norms[1] += std::norm(representative_s[index]);
+            norms[2] += std::norm(dh);
+            norms[3] += std::norm(representative_h[index]);
+        }
+    }
+#ifdef __MPI
+    double global_maxima[3] = {};
+    double global_norms[4] = {};
+    Parallel_Reduce::reduce_comm(maxima,global_maxima,3,MPI_MAX,layout.comm());
+    Parallel_Reduce::reduce_comm(norms,global_norms,4,MPI_SUM,layout.comm());
+    std::copy_n(global_maxima,3,maxima);
+    std::copy_n(global_norms,4,norms);
+#endif
+    for (const double value : maxima)
+    {
+        if (!std::isfinite(value)) { throw std::invalid_argument("Nonfinite sewing covariance residual"); }
+    }
+    for (const double value : norms)
+    {
+        if (!std::isfinite(value)) { throw std::invalid_argument("Nonfinite sewing covariance norm"); }
+    }
+    const auto relative = [](const double error, const double reference) {
+        if (reference > 0.0) { return std::sqrt(error/reference); }
+        return error == 0.0 ? 0.0 : std::numeric_limits<double>::infinity();
+    };
+    SewingOperatorResidual result;
+    result.overlap_max = maxima[0];
+    result.overlap_frobenius = std::sqrt(norms[0]);
+    result.overlap_relative = relative(norms[0],norms[1]);
+    result.generator_max = maxima[1];
+    result.generator_frobenius = std::sqrt(norms[2]);
+    result.generator_relative = relative(norms[2],norms[3]);
+    result.unitary_max = maxima[2];
+    return result;
 }
 
 bool fixed_sewing_atoms_are_frozen(const UnitCell& cell)
