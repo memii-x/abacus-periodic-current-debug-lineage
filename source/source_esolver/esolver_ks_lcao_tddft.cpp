@@ -39,6 +39,7 @@
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
+#include "source_cell/module_symmetry/grid_compatibility.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_lcao/module_rt/unitary_dmr_workspace.h"
 #include "source_lcao/module_rt/unitary_endpoint_hamilt.h"
@@ -266,6 +267,36 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             sewing_operator_diagnostics_.open(output_dir+"td_sewing_operator_diagnostics.tsv",std::ios::out);
             sewing_operator_diagnostics_ << "# accepted H/S from one captured real-space source; no projection or acceptance threshold\n"
                 << "step\titer\tsource_version\tspin\tsource_k\ttarget_k\top\tGx\tGy\tGz\tnontrivial\tAx\tAy\tAz\tEx\tEy\tEz\tS_max\tS_fro\tS_rel\tH_max\tH_fro\tH_rel\tM_unitary_max\n";
+            // Gint uses this global zero-origin mesh; slab offsets describe
+            // ownership, not a different physical mesh origin. Advisory only:
+            // do not change the grid or remove operations after k reduction.
+            const std::array<int, 3> grid = {{this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz}};
+            const ModuleBase::Vector3<double> origin;
+            const double grid_tolerance = 1e-10;
+            sewing_operator_diagnostics_ << "# grid_geometry_only\t" << grid[0] << '\t' << grid[1] << '\t' << grid[2]
+                << "\torigin=0,0,0\ttolerance=" << grid_tolerance << "\tno_filter_no_grid_change\n"
+                << "# grid_operation\top\tinput_valid\trotation_compatible\ttranslation_compatible\trotation_residual\ttranslation_residual\n";
+            try
+            {
+                // The full-BZ reference has an identity restoration map, but
+                // must audit the same candidate field operations as reduced.
+                const auto grid_operations = select_rt_field_operations(ucell, inp);
+                for (const int operation : grid_operations)
+                {
+                    const auto result = ModuleSymmetry::check_uniform_grid_operation(grid, origin,
+                        ucell.symm.gmatrix[operation], ucell.symm.gtrans[operation], grid_tolerance);
+                    sewing_operator_diagnostics_ << "# grid_operation\t" << operation << '\t'
+                        << result.input_valid << '\t' << result.rotation_compatible << '\t'
+                        << result.translation_compatible << '\t' << result.rotation_residual << '\t'
+                        << result.translation_residual << '\n';
+                }
+            }
+            catch (const std::exception& error)
+            {
+                // A diagnostic selection failure is recorded, never treated as
+                // compatibility or silently used to alter the production map.
+                sewing_operator_diagnostics_ << "# grid_audit_unavailable\t" << error.what() << '\n';
+            }
             sewing_operator_diagnostics_.flush();
             failure = !sewing_operator_diagnostics_;
         }

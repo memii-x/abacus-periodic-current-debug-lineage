@@ -52,8 +52,14 @@ in `UnitCellInfo`, `BigGridInfo`, and `MeshGridInfo`; the global mesh origin
 is zero. MPI big-grid offsets select ownership, not a different physical
 grid origin.
 
-Initial integration is advisory output under the existing explicit
-`td_sewing_diagnostics` opt-in only. Preserve original operation IDs. Audit
+Integration adds comment-prefixed records to
+`td_sewing_operator_diagnostics.tsv` under the existing explicit
+`td_sewing_diagnostics` opt-in only. Existing data columns are unchanged;
+readers that skip `#` comments remain compatible. Records contain actual
+global dimensions, zero origin, explicit $10^{-10}$ grid-index tolerance,
+and original operation IDs with input/rotation/translation status and
+maximum residuals. Failure to select operations reports
+`grid_audit_unavailable`, never a passing certificate. Preserve original operation IDs. Audit
 all selected field-preserving operations, even in the full-BZ fixed-frame
 reference whose restoration map uses identity only. Never use this report
 to prune an already constructed star map.
@@ -65,5 +71,10 @@ effective reciprocal coverage merely because a smaller grid is compatible.
 Consistent group-invariant quadrature remains a separate research direction;
 post-hoc projection of H alone is not a substitute.
 
-No INPUT parameter is added or parsed differently by this geometric API;
-generated parameter documentation therefore needs no update in this phase.
+No INPUT parameter, parser, default, or availability changes. This adds
+advisory comments to an existing opt-in diagnostic; generated parameter
+metadata is unchanged. This document specifies the output extension.
+
+Header dependency rationale: `<array>` is required to declare the fixed
+three-axis dimension argument; project Matrix3/Vector3 types are forward
+declared rather than importing their implementation dependencies.
