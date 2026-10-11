@@ -1,0 +1,166 @@
+#include "../grid_compatibility.h"
+#include "source_base/matrix3.h"
+#include "source_base/vector3.h"
+#include <gtest/gtest.h>
+#include <cmath>
+#include <limits>
+#include <set>
+
+namespace
+{
+using ModuleBase::Matrix3;
+using ModuleBase::Vector3;
+using ModuleSymmetry::check_uniform_grid_operation;
+
+// Independent finite-node oracle: map every node and require a permutation.
+bool node_permutation(const std::array<int, 3>& n, const Vector3<double>& origin,
+                      const Matrix3& r, const Vector3<double>& t)
+{
+    std::set<std::array<int, 3>> images;
+    for (int i = 0; i < n[0]; ++i)
+    {
+        for (int j = 0; j < n[1]; ++j)
+        {
+            for (int k = 0; k < n[2]; ++k)
+            {
+                const Vector3<double> offset(double(i) / n[0], double(j) / n[1], double(k) / n[2]);
+                const Vector3<double> x = origin + offset;
+                const Vector3<double> shifted = x * r + t - origin;
+                std::array<int, 3> image;
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    const double value = shifted[axis] * n[axis];
+                    if (std::abs(value - std::round(value)) > 1e-10)
+                    {
+                        return false;
+                    }
+                    const int index = static_cast<int>(std::round(value));
+                    image[axis] = ((index % n[axis]) + n[axis]) % n[axis];
+                }
+                images.insert(image);
+            }
+        }
+    }
+    const std::size_t count = static_cast<std::size_t>(n[0]) * n[1] * n[2];
+    return images.size() == count;
+}
+}
+
+TEST(GridCompatibility, FractionalTranslationScan)
+{
+    const Matrix3 identity;
+    const Vector3<double> origin;
+    const Vector3<double> quarter(0.25, -0.25, 0.0);
+    for (const int size : {24, 25, 28, 32})
+    {
+        const std::array<int, 3> n = {{size, size, size}};
+        const auto result = check_uniform_grid_operation(n, origin, identity, quarter, 1e-10);
+        EXPECT_TRUE(result.input_valid);
+        EXPECT_TRUE(result.rotation_compatible);
+        EXPECT_EQ(result.compatible(), size != 25);
+        const double expected = size == 25 ? 0.25 : 0.0;
+        EXPECT_DOUBLE_EQ(result.translation_residual, expected);
+    }
+}
+
+TEST(GridCompatibility, RowVectorUnequalAxesAgainstNodeOracle)
+{
+    const Matrix3 shear(1, 1, 0, 0, 1, 0, 0, 0, 1);
+    const Vector3<double> zero;
+    const std::array<int, 3> n = {{2, 4, 3}};
+    const auto result = check_uniform_grid_operation(n, zero, shear, zero, 1e-10);
+    EXPECT_TRUE(result.compatible());
+    EXPECT_TRUE(node_permutation(n, zero, shear, zero));
+    const std::array<int, 3> reversed = {{4, 2, 3}};
+    const auto rejected = check_uniform_grid_operation(reversed, zero, shear, zero, 1e-10);
+    EXPECT_FALSE(rejected.rotation_compatible);
+    EXPECT_FALSE(node_permutation(reversed, zero, shear, zero));
+    EXPECT_DOUBLE_EQ(rejected.rotation_residual, 0.5);
+}
+
+TEST(GridCompatibility, NonSelfInverseHexagonalOperation)
+{
+    const Matrix3 c3(-1, -1, 0, 1, 0, 0, 0, 0, 1);
+    const Matrix3 inversion(-1, 0, 0, 0, -1, 0, 0, 0, -1);
+    const Vector3<double> zero;
+    for (int nx = 2; nx <= 5; ++nx)
+    {
+        for (int ny = 2; ny <= 5; ++ny)
+        {
+            const std::array<int, 3> n = {{nx, ny, 2}};
+            for (const Matrix3& r : {c3, inversion})
+            {
+                for (const Vector3<double>& t : {zero, Vector3<double>(0.5, 0.0, 0.5)})
+                {
+                    const auto result = check_uniform_grid_operation(n, zero, r, t, 1e-10);
+                    EXPECT_EQ(result.compatible(), node_permutation(n, zero, r, t));
+                }
+            }
+        }
+    }
+}
+
+TEST(GridCompatibility, OriginAndCoordinateRelabeling)
+{
+    const Matrix3 inversion(-1, 0, 0, 0, -1, 0, 0, 0, -1);
+    const std::array<int, 3> n = {{4, 6, 2}};
+    const Vector3<double> origin(0.125, 0.0, 0.0);
+    const Vector3<double> zero;
+    const auto compatible = check_uniform_grid_operation(n, origin, inversion, zero, 1e-10);
+    EXPECT_TRUE(compatible.compatible());
+    EXPECT_TRUE(node_permutation(n, origin, inversion, zero));
+    const Vector3<double> incompatible_origin(0.1, 0.0, 0.0);
+    const auto incompatible = check_uniform_grid_operation(n, incompatible_origin, inversion, zero, 1e-10);
+    EXPECT_FALSE(incompatible.compatible());
+    EXPECT_FALSE(node_permutation(n, incompatible_origin, inversion, zero));
+    const Vector3<double> shift(0.173, -0.093, 0.021);
+    const Vector3<double> new_origin = origin - shift;
+    const Vector3<double> new_translation = zero + shift * inversion - shift;
+    const auto relabeled = check_uniform_grid_operation(n, new_origin, inversion, new_translation, 1e-10);
+    EXPECT_TRUE(relabeled.compatible());
+    EXPECT_NEAR(relabeled.translation_residual, compatible.translation_residual, 1e-14);
+}
+
+TEST(GridCompatibility, WrappedTranslationsAndStructuralRoundoff)
+{
+    const Matrix3 identity;
+    const Vector3<double> zero;
+    const std::array<int, 3> n = {{4, 8, 2}};
+    const Vector3<double> wrapped(-1.75, 3.125, -2.5);
+    const auto result = check_uniform_grid_operation(n, zero, identity, wrapped, 1e-10);
+    EXPECT_TRUE(result.compatible());
+    EXPECT_TRUE(node_permutation(n, zero, identity, wrapped));
+    const Vector3<double> near(0.25 + 1e-8, 0, 0);
+    const auto accepted = check_uniform_grid_operation(n, zero, identity, near, 1e-6);
+    const auto rejected = check_uniform_grid_operation(n, zero, identity, near, 1e-10);
+    EXPECT_TRUE(accepted.compatible());
+    EXPECT_FALSE(rejected.compatible());
+    EXPECT_GT(accepted.translation_residual, 0.0);
+    EXPECT_DOUBLE_EQ(near.x, 0.25 + 1e-8);
+}
+
+TEST(GridCompatibility, InvalidMetadataFailsClosed)
+{
+    const Matrix3 identity;
+    const Vector3<double> zero;
+    const std::array<int, 3> n = {{4, 4, 4}};
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const double tolerance : {0.0, -1.0, 0.5, nan})
+    {
+        const auto result = check_uniform_grid_operation(n, zero, identity, zero, tolerance);
+        EXPECT_FALSE(result.input_valid);
+        EXPECT_FALSE(result.compatible());
+    }
+    const std::array<int, 3> empty = {{4, 0, 4}};
+    EXPECT_FALSE(check_uniform_grid_operation(empty, zero, identity, zero, 1e-10).input_valid);
+    const Vector3<double> nonfinite(nan, 0, 0);
+    EXPECT_FALSE(check_uniform_grid_operation(n, nonfinite, identity, zero, 1e-10).input_valid);
+    EXPECT_FALSE(check_uniform_grid_operation(n, zero, identity, nonfinite, 1e-10).input_valid);
+    for (const Matrix3& r : {Matrix3(2, 0, 0, 0, 1, 0, 0, 0, 1),
+                            Matrix3(1, 0.25, 0, 0, 1, 0, 0, 0, 1),
+                            Matrix3(nan, 0, 0, 0, 1, 0, 0, 0, 1),
+                            Matrix3(1, 65537, 0, 0, 1, 0, 0, 0, 1)})
+    {
+        EXPECT_FALSE(check_uniform_grid_operation(n, zero, r, zero, 1e-10).input_valid);
+    }
+}

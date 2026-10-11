@@ -3,6 +3,11 @@ abacus_disable_feature_definitions(__MLALGO)
 abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
 AddTest(
+  TARGET MODULE_CELL_SYMMETRY_grid_compatibility
+  LIBS base device
+  SOURCES test_grid_compatibility.cpp ../grid_compatibility.cpp
+)
+AddTest(
   TARGET MODULE_CELL_SYMMETRY_field
   LIBS base device
   SOURCES test_field_symmetry.cpp ../field_symmetry.cpp
