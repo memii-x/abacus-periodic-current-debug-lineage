@@ -58,6 +58,7 @@ GridOperationCompatibility check_uniform_grid_operation(
     for (int j = 0; j < 3; ++j)
     {
         double shift = t[j] - o[j];
+        double node_bound = 0.0;
         for (int i = 0; i < 3; ++i)
         {
             const double entry = r[i][j] * dimensions[j] / dimensions[i];
@@ -67,6 +68,7 @@ GridOperationCompatibility check_uniform_grid_operation(
             }
             const double residual = std::abs(entry - std::round(entry));
             result.rotation_residual = std::max(result.rotation_residual, residual);
+            node_bound += static_cast<double>(dimensions[i] - 1) * residual;
             shift += o[i] * r[i][j];
         }
         const double index_shift = shift * dimensions[j];
@@ -76,6 +78,7 @@ GridOperationCompatibility check_uniform_grid_operation(
         }
         const double residual = std::abs(index_shift - std::round(index_shift));
         result.translation_residual = std::max(result.translation_residual, residual);
+        result.node_residual_bounds[j] = residual + node_bound;
     }
     result.input_valid = true;
     result.rotation_compatible = result.rotation_residual <= tolerance;

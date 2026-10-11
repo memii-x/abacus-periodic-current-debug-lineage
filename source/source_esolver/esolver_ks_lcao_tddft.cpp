@@ -275,7 +275,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             const double grid_tolerance = 1e-10;
             sewing_operator_diagnostics_ << "# grid_geometry_only\t" << grid[0] << '\t' << grid[1] << '\t' << grid[2]
                 << "\torigin=0,0,0\ttolerance=" << grid_tolerance << "\tno_filter_no_grid_change\n"
-                << "# grid_operation\top\tinput_valid\trotation_compatible\ttranslation_compatible\trotation_residual\ttranslation_residual\n";
+                << "# grid_operation\top\tinput_valid\trotation_compatible\ttranslation_compatible\trotation_residual\ttranslation_residual\tnode_bound_x\tnode_bound_y\tnode_bound_z\tnode_bound_max\n";
             try
             {
                 // The full-BZ reference has an identity restoration map, but
@@ -288,7 +288,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
                     sewing_operator_diagnostics_ << "# grid_operation\t" << operation << '\t'
                         << result.input_valid << '\t' << result.rotation_compatible << '\t'
                         << result.translation_compatible << '\t' << result.rotation_residual << '\t'
-                        << result.translation_residual << '\n';
+                        << result.translation_residual << '\t' << result.node_residual_bounds[0] << '\t'
+                        << result.node_residual_bounds[1] << '\t' << result.node_residual_bounds[2] << '\t'
+                        << result.max_node_residual_bound() << '\n';
                 }
             }
             catch (const std::exception& error)

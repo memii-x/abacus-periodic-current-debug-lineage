@@ -18,6 +18,14 @@ struct GridOperationCompatibility
     bool translation_compatible = false;
     double rotation_residual = 0.0;
     double translation_residual = 0.0;
+    std::array<double, 3> node_residual_bounds = {{0.0, 0.0, 0.0}};
+
+    double max_node_residual_bound() const
+    {
+        const double xy_max = node_residual_bounds[0] > node_residual_bounds[1]
+            ? node_residual_bounds[0] : node_residual_bounds[1];
+        return xy_max > node_residual_bounds[2] ? xy_max : node_residual_bounds[2];
+    }
 
     bool compatible() const
     {

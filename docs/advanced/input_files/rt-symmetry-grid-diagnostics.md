@@ -16,7 +16,11 @@ $$
 `check_uniform_grid_operation` checks integer proximity of both terms, for
 an integer unimodular lattice operation. The result distinguishes invalid
 metadata, rotation incompatibility, and translation incompatibility, and
-retains the maximum residual of each in grid-index units. Caller geometry
+retains the maximum residual of each in grid-index units. It also reports a
+per-axis node-index bound
+$|\Delta b_j|+\sum_i(N_i-1)|\Delta A_{ij}|$ and its maximum. This bound is
+an affine node-coordinate bound, not a physical observable or a time-accumulated
+error estimate. Caller geometry
 is not modified or silently rounded. Tolerance is explicit, finite, positive,
 and less than half a grid index. Its finite tolerance is numerical screening,
 not a proof of exact compatibility for approximate structures.
@@ -59,7 +63,8 @@ readers that skip `#` comments remain compatible. Records contain actual
 global dimensions, zero origin, explicit $10^{-10}$ grid-index tolerance,
 and original operation IDs with input/rotation/translation status and
 maximum residuals. Failure to select operations reports
-`grid_audit_unavailable`, never a passing certificate. Preserve original operation IDs. Audit
+`grid_audit_unavailable`, never a passing certificate. Operation records also
+include the three node-index bounds and their maximum. Preserve original operation IDs. Audit
 all selected field-preserving operations, even in the full-BZ fixed-frame
 reference whose restoration map uses identity only. Never use this report
 to prune an already constructed star map.

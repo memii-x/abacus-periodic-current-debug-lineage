@@ -139,6 +139,19 @@ TEST(GridCompatibility, WrappedTranslationsAndStructuralRoundoff)
     EXPECT_DOUBLE_EQ(near.x, 0.25 + 1e-8);
 }
 
+TEST(GridCompatibility, NodeResidualBoundExposesIndexAmplification)
+{
+    const Matrix3 near_identity(1, 5e-11, 0, 0, 1, 0, 0, 0, 1);
+    const Vector3<double> zero;
+    const std::array<int, 3> n = {{32, 32, 32}};
+    const auto result = check_uniform_grid_operation(n, zero, near_identity, zero, 1e-10);
+    EXPECT_TRUE(result.compatible());
+    EXPECT_DOUBLE_EQ(result.rotation_residual, 5e-11);
+    EXPECT_DOUBLE_EQ(result.translation_residual, 0.0);
+    EXPECT_DOUBLE_EQ(result.node_residual_bounds[1], 31.0 * 5e-11);
+    EXPECT_DOUBLE_EQ(result.max_node_residual_bound(), 31.0 * 5e-11);
+}
+
 TEST(GridCompatibility, InvalidMetadataFailsClosed)
 {
     const Matrix3 identity;
