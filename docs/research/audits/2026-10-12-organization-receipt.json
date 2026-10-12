@@ -10,7 +10,9 @@
   "added_run_rows": 19,
   "archive_candidate": "20261008-164408-shared-theory-navigation-and-implementation-boun.md",
   "archive_original_sha256": "c9ba1cc31b93368db8f81869e9a72495b0121599105a88d544f073c562c03bab",
-  "queue_cleanup": "not yet authorized by publication gate",
+  "queue_cleanup": "one navigation delta only, content remote SHA verified and own frozen hash unchanged",
   "root_topic_changed": "E:\\agent projects\\codex\\abacus代码检查\\studies\\shg-kpoint-symmetry\\README.md",
-  "root_other_dirty_topics_preserved": true
+  "root_other_dirty_topics_preserved": true,
+  "remaining_inputs": 33,
+  "remaining_markers": 110
 }

@@ -1,8 +1,609 @@
 {
-  "state": "awaiting-validation-and-publish",
+  "state": "content-published-verified-and-single-delta-cleaned",
   "branch": "docs/research-dialogue-ledger-20260805",
   "initial_sha": "1f717b247e113c52d466db53b857582de1d3fe2a",
   "cleanup_candidate": "20261008-164408-shared-theory-navigation-and-implementation-boun.md",
   "cleanup_sha256": "c9ba1cc31b93368db8f81869e9a72495b0121599105a88d544f073c562c03bab",
-  "markers_to_clear": []
+  "markers_to_clear": [],
+  "content_commit": "fd6f7b12cf20a01251165d9ee8221ae9f8cad71c",
+  "remote_content_sha": "fd6f7b12cf20a01251165d9ee8221ae9f8cad71c",
+  "transport": "GitHub SSH22",
+  "verification_command": "git ls-remote git@github.com:memii-x/abacus-periodic-current-debug-lineage.git refs/heads/docs/research-dialogue-ledger-20260805",
+  "checked_at": "2026-10-12T11:36:30.342449+08:00",
+  "precleanup_hash_recheck": [
+    {
+      "name": "20260918-010454-berry-precision-stable-phase-20260918.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260918-181217-berry-phase-current-hse-smoke-boundary.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260920-001205-berry-current-source-hse-third-order-validation.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260921-201654-linbo3-active-mask-rerun-package.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260922-164034-prepare-dojo-input-bundle-for-systematic-rt-exam.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260922-225434-alas-linear-tensor-raw-plots-and-preliminary-fit.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-002702-submit-linbo3-pbesol-dojo-relax-scf-pyatb-workfl.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-010354-prepare-alp-cross-second-order-multi-field-revie.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-124500-hfo2-final-dojo-direction-follow-up.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-162818-consolidate-rt-system-test-analysis-catalog.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-191512-berry-phase2-matched-build-and-r3-reference.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-000555-linbo3-k12-xyz-submission.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-002817-quasistatic-compensation-validation-20260924.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-182502-scalar-energy-shift-covariance-test.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-184023-submit-alp-alas-k16-cross-field-rt.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-211508-alp-yz-vector-observable-figure-set.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-213354-multi-occupied-static-cn-test.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260925-133057-alp-alas-k16-occupation-threshold-failure.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260928-161034-memory-audit-organization-and-lightweight-run-re.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260928-163245-rt-studio-monitor-extraction-phase-one.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260928-190327-abacus-rt-agent-skill-routing-and-authorization.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260928-rt-analysis-skill-upgrade.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260929-132432-dojo-atlas-response-extraction-preview.md",
+      "unchanged": true
+    },
+    {
+      "name": "20261006-230420-material-case-retrieval-and-test-resource-policy.md",
+      "unchanged": true
+    },
+    {
+      "name": "20261007-011040-dojo-linear-dt005-dt010-and-linbo3-k12-submissio.md",
+      "unchanged": true
+    },
+    {
+      "name": "20261008-164408-shared-theory-navigation-and-implementation-boun.md",
+      "unchanged": true
+    },
+    {
+      "name": "20261008-233102-full-field-subgroup-main-baseline.md",
+      "unchanged": false
+    },
+    {
+      "name": "20261009-235725-chatgpt.md",
+      "unchanged": true
+    },
+    {
+      "name": "berry-precision-order2-ao-reference-source-identity-20260918.json",
+      "unchanged": true
+    },
+    {
+      "name": "berry-precision-order2-source-identity-20260918.json",
+      "unchanged": true
+    },
+    {
+      "name": "berry-precision-stable-phase-source-identity-20260918.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--019fb336-4e89-7662-b57f-7886439246ed.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--019ff511-371e-70f2-ad60-16132d6d96b2.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a004fc-81fc-7e43-83e5-e6e208d0326c.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a00afd-22b5-70c0-99f6-174950ea3086.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a055cd-8725-7593-abbe-0a58a19d5790.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a057c0-814b-7131-850c-89db98603ad5.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a057c6-b197-7db3-822d-1ccef5dab545.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a05855-bea9-71a0-b70e-09f6585b74fe.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a05d80-957b-7040-a782-64f5202e01d0.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a05dd1-bb50-7840-884d-79c8bf737f88.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a062ab-e485-7f41-a014-9811f1ce6a6f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a06546-019f-74b1-b035-85e60924924a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0720c-80ea-7973-b662-e3078bf4febd.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a074c1-916a-78b1-b30a-9cdef1c82124.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a07a26-66af-7813-bca4-ae70a02f0a02.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a07a27-2824-75b0-96e9-2965236e1517.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0802b-259f-79d1-8fe0-9f248b29fcfe.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a08566-df7f-7bf2-a114-00a45f153054.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a085d2-8523-7b82-87de-210c3e4b52f8.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a085d8-e048-75e0-87c7-69bcdd0eb960.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0867c-4548-7d13-aa9b-215b15422af0.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a08a90-f416-7840-a282-c162223cf0d6.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a08f06-78bb-7431-b783-87d5e7da40d3.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a09e9f-ae62-7950-a99a-8da702e8a89a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a401-e25f-78a0-abd9-f5c04fd22253.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a45f-14e5-7192-a988-d9504c326da4.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a524-2ea4-7ce2-9044-17b8a41ea0ab.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a52d-de9f-7e01-8c25-25788e691a90.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a8f1-e215-7932-a2fc-70f5aaedd847.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0ae1b-f1b4-7c01-b354-3b8b5af408c0.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0b347-afd8-7b83-ab21-68405d0ecacb.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0b91d-bb7d-7531-94b9-da6c0f490001.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0bdbf-aaeb-7f93-82fe-771ef0f75008.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0c225-264c-7951-8844-f014a2dfa690.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0c2fd-6814-7592-9074-91fa3c3728b2.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0c825-2d3a-7e52-ac77-e1bb4f83b171.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0c837-5a57-7823-901d-d453fdfb587f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0cd4f-401e-7400-b151-f85612ebe260.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0d277-474e-7a50-af15-bfcf4b3fd374.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0d7af-5d2d-7a40-a3ad-2b833d82aa05.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0dcf0-2efc-7ff0-925a-18d686fc4a02.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0e223-9992-7153-b4c0-ede200de4997.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0e648-54f8-7ba3-a90e-38dafb95e851.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0e64a-ab5a-7381-a1db-19915b7e95db.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0e74b-b01f-7320-ab1e-0c802e531a13.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0ecee-303c-7d53-9751-14ffc360c13d.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0f3cc-4317-7350-9767-afc3bdc0a49d.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0f7e1-956c-7e03-9f4e-d609f493b385.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1025b-c350-74d0-9084-02a066e6456c.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a10793-6f98-7491-9376-65238b914db5.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a10b1e-14d9-7423-9657-3385ce5e8acf.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a10f4c-77b2-7072-8ff5-d3d1cefb0779.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a114b5-25e2-74d2-85c5-d4d8128b16c3.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a11526-5f8d-7912-8b06-cb0fc556f396.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1152f-6f9f-7c91-be20-44a211bc94b8.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a11548-ea42-7002-945e-c9e3624c696e.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a119ea-ab26-7cf3-b842-4672c8fb6b50.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a11f12-9bac-7582-9a11-0388fe4bfb8a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1243b-4dec-79c3-9d86-dc9fd3828fcb.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12497-8505-7243-94aa-f0bebf0f86b6.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12498-660d-7fe3-996d-7d0619513353.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a124f1-0242-7093-862d-ba9a79c1305e.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a124f1-e9f5-7dd1-a4e8-b5bec82b84fc.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a124f3-99f8-7591-9a78-084b0936cd89.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a124f4-2b2d-7650-aea3-dfbb7adb8bf9.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1251b-babf-7632-912b-520582e95adf.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1251f-5a5b-7fd1-8332-1df8296e8018.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12520-8480-7082-80f1-e9e1c3082b8f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12521-5281-74b3-a305-d54e0a739d0a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12526-3956-7ef3-9cc5-4242534bf59f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253a-e887-7301-bd2e-4b2366ecd59f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253b-412e-7432-8fb2-8687438f848d.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253d-8037-7db2-b1a6-732c4b48f980.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253e-b688-7291-a96a-daab8afc1104.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253f-60df-78d0-830e-9e8fb8f67a41.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1254b-bc23-7b41-81a0-6dc315de3865.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12577-fa0f-7bb2-b1d3-85185258d71c.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12586-48e1-72f0-a8b5-2f9a179b79bd.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1266c-95aa-7b30-931f-4c22c8dbf73d.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1267d-0b2a-7643-bead-8564217e9774.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a126aa-e5fb-7372-b3ae-23178aae8c7a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a126af-866a-76f3-a620-26aa66ddd6d1.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a126b6-a1c2-7592-a356-215185fd2662.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12917-1bf7-7e23-aee0-b9889ef195d0.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1298a-89c6-7253-8138-a068a4208970.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12a17-0b3d-7db2-a824-eed1f312fc5a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12a1d-b3e8-7a33-a046-5f1be11d6212.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12afb-47fd-7363-b100-b7070a5c8f79.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12afc-b292-7292-badf-ec1b42771980.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12afe-669c-7003-9438-bd1318c17c51.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12b91-f72a-7c63-806d-a74dd867a85a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bb8-ae12-7c60-a7f4-588d8cb36629.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bb9-ce86-7f33-8fcc-d204edcc6645.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bba-ca80-73a1-b48d-dee02008e763.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bbc-78b1-7f40-8f9d-ed758d41316f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bc1-4cf3-7581-b575-5611b0618a36.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bc1-cafa-7bd2-95f1-16a9eb5914bc.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bc8-7399-73c1-8f30-6a84e8b4bbbb.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bc9-06b3-77d0-8fad-4a3d1ed9ff09.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bf2-49d4-7e90-b9aa-7920effdeb06.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bf3-f455-74b3-995c-58d8b7ce5a65.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bf5-ae77-76b2-af8b-2dd843030f46.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c03-3a8e-76c3-af98-31199730fd56.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c03-e40c-76c2-9816-14462199daab.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c0b-ec60-7f62-b42f-2fd3b4b0a0b4.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c0d-e775-7b61-85ed-82395850572f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c12-a0f7-7b60-bb52-0b646a9c507c.json",
+      "unchanged": true
+    }
+  ],
+  "cleanup_candidate_unchanged": true,
+  "archive_exact_status_only": true,
+  "covered_items": 3,
+  "notes": "Full-session coverage not inferred from merged delta; all109 markers retained.",
+  "cleaned_inputs": [
+    "20261008-164408-shared-theory-navigation-and-implementation-boun.md"
+  ],
+  "cleaned_markers": [],
+  "remaining_pending_inputs": 33,
+  "remaining_markers": 110,
+  "postfreeze_change": {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "appended_items": [
+      136,
+      137,
+      138
+    ],
+    "frozen_first_135_unchanged": true,
+    "new_marker_id": "01a1198b-07c0-73b3-9c0e-d751e1c2056c",
+    "disposition": "outside frozen scope; retain all"
+  },
+  "cleanup_completed_at": "2026-10-12T11:37:33.420594+08:00"
 }

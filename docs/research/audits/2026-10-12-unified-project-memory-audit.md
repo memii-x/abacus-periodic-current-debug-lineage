@@ -46,3 +46,7 @@
 [验证记录](2026-10-12-validation.json)包含31delta schema、316行14列/旧行、稳定ID、受影响Markdown链接/围栏/表格、原文byte-equivalence、299分类+730映射、143个冻结对象hash、检索路径与git diff。旧history引用失效如有，区分原先已失效和本次引入；不虚报整个库链接都通过。
 
 [发布/清理回执](2026-10-12-publication-receipt.json)将保存实际commit/push/remote SHA和唯一可清理对象。发布失败或hash漂移时外部输入和marker保留。未接受的科学内容仍是明确下一步，不自动补算。
+
+## 实际发布、清理与并发追加
+
+内容commit `fd6f7b12cf20a01251165d9ee8221ae9f8cad71c` 已通过GitHub SSH22推送；ls-remote完整SHA同本地。清理前重查143个冻结对象：142不变，完整子群delta追加136–138（前135正文hash不变），另有新增marker `01a1198b-07c0-73b3-9c0e-d751e1c2056c`。新内容不在冻结范围，原位保留，不补猜分类。共享导航delta自身hash仍为冻结值且归档byte-equivalence通过，仅删除该external文件；所有marker保留。最终队列33输入、110marker；没有把其他对象的漂移豁免为可清理。发布回执记录content SHA和本次清理门，随后提交该回执并再次核对远端。
