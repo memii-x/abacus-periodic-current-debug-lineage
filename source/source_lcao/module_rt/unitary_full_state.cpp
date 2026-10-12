@@ -1,6 +1,7 @@
 #include "unitary_full_state.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/timer.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include <cmath>
 #include <stdexcept>
@@ -160,6 +161,11 @@ std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
     const UnitaryFullState& state, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout)
 {
+    ModuleBase::timer::start("RTFullState", "make_unitary_psi");
+    struct FinishTimer
+    {
+        ~FinishTimer() { ModuleBase::timer::end("RTFullState", "make_unitary_psi"); }
+    } finish_timer;
     const int nk = state.coefficients().size();
     const int local_rows = coefficient_layout.get_row_size();
     const int local_bands = coefficient_layout.get_col_size();
@@ -202,6 +208,11 @@ UnitaryFullState restore_unitary_state_impl(
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot* snapshot)
 {
+    ModuleBase::timer::start("RTFullState", "restore_unitary_state_impl");
+    struct FinishTimer
+    {
+        ~FinishTimer() { ModuleBase::timer::end("RTFullState", "restore_unitary_state_impl"); }
+    } finish_timer;
     const int nk = representatives.kstars.size();
     const int nbands = coefficient_layout.get_global_col_size();
     const int channels = representative_weights.nr == 2 * nk ? 2 : 1;

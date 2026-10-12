@@ -1,6 +1,7 @@
 #include "unitary_endpoint_hamilt.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/timer.h"
 #include "source_cell/unitcell.h"
 #include "real_space_hs_history.h"
 #include <algorithm>
@@ -150,6 +151,11 @@ std::unique_ptr<UnitaryEndpointHamilt> fold_unitary_endpoint(
     const Parallel_Orbitals& layout, const UnitCell& cell,
     const module_rt::RealSpaceHSHistory<TR>& history)
 {
+    ModuleBase::timer::start("RTEndpoint", "fold_unitary_endpoint");
+    struct FinishTimer
+    {
+        ~FinishTimer() { ModuleBase::timer::end("RTEndpoint", "fold_unitary_endpoint"); }
+    } finish_timer;
     const auto& source = state.identity();
     const std::size_t nk = state.full_points().size();
     const std::size_t count = state.dmk().size();

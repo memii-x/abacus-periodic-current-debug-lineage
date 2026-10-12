@@ -2,6 +2,7 @@
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/timer.h"
 #include <stdexcept>
 #include <cmath>
 #include <utility>
@@ -38,6 +39,11 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     const hamilt::HContainer<TR>& shape,
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase)
 {
+    ModuleBase::timer::start("RTDmrWorkspace", "refresh");
+    struct FinishTimer
+    {
+        ~FinishTimer() { ModuleBase::timer::end("RTDmrWorkspace", "refresh"); }
+    } finish_timer;
     const int nk = state.full_points().size();
     const int channels = nk > 0 ? state.dmk().size() / nk : 0;
     std::vector<int> ao_key = {layout.get_global_row_size(), layout.get_global_col_size(),

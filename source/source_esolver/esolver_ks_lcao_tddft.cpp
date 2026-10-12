@@ -1576,6 +1576,11 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& ucell,
                                                          const int electronic_step, const int iteration)
 {
+    ModuleBase::timer::start("RTRestore", "restore_trial_density");
+    struct FinishTimer
+    {
+        ~FinishTimer() { ModuleBase::timer::end("RTRestore", "restore_trial_density"); }
+    } finish_timer;
     if (!this->rt_sewing_ || !this->rt_trial_density_ || this->inp_->td_stype != 2)
     {
         throw std::logic_error("Restricted RT density owners/gauge were not initialized");
@@ -1635,6 +1640,11 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& ucell,
                                                           const int electronic_step, const int iteration)
 {
+    ModuleBase::timer::start("RTRestore", "capture_accepted_state");
+    struct FinishTimer
+    {
+        ~FinishTimer() { ModuleBase::timer::end("RTRestore", "capture_accepted_state"); }
+    } finish_timer;
     if (!this->rt_sewing_ || !this->rt_full_grid_ || !this->psi || !this->rt_accepted_density_)
     {
         throw std::logic_error("Restricted accepted-state owners were not initialized");
