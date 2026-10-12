@@ -52,3 +52,8 @@
 | TF-MOS2-SHG-METRIC | sHG cadence/Gram与J/P检查 | MoS2固定离子PBE/HSE、K12 | every1/2、dt、场/零 | 同binary/source/INPUT与接受态；分别验收积分/差分 | .04 PBE完成局部诊断，.01中断；53965/66/68/69历史取消，53971/72当前未核 |
 | TF-MOS2-UNITARY-SHORT | 保场子群短窗工程接口 | c899 DZP/K12/fixed23/dt.01/32步 | full/subgroup/current2/order2/repeat/zero | occupation gate、同帧P/J/F、相同INPUT身份；不认证长时或HSE精度 | 初始smearing子群exit134/noRT；修正fixed23及后续对exit0；原报告保留负结果 |
 | TF-MOS2-DZP-REPLAY | 49120历史force/BEC窄回归 | DZP53/K12/dt.01/Ey.001/15.04fs | f617与78b、路径重试 | 原输入/旧轨道身份缺口、匹配窗口；不认证全部P/J | failed→pathfix interrupted→detached complete；main78b exit0待分析；RUNS保留retry |
+| TF-FULL-FIELD-SUBGROUP | 完整 finite-A 子群与固定frame调用链 | isolated develop3f99 / 同source/binary | fractional glide、noncommuting/wrap、1/2/4MPI、两占据、WFC/DMR/EDMK/J/P/force | exact-occupation和短Si工程门；smearing/HSE/长期/生产仍open | `analysis/full-field-subgroup/`；C-090/091、AG-63 |
+| TF-SEWING-GRID | 实际LCAO网格的协变与独立grid error | Si100Ry同binary45/48、同Gaussian场/固定占据 | full/reduced，40样本与10全方向Berry | 分开初始P、DeltaP、logged净力/MD_dump；只读复算通过，无dt/长零场门 | `analyze_observable_grid_20261011.py`；C-091 |
+| TF-CAUSAL-CURVATURE | accepted-history到folding/root/L2/X/midpoint工程链 | isolated local补偿36741，三accepted加trial | startup/noise/chronology/spin/layout/real-complex/两列toy | 模型阶数/错误拒绝与生产SCF/响应界分开，无补偿caller | source `rt-accepted-curvature-history-development.md`；C-092 |
+| TF-H-CLOSURE | 区分连续H差分和未混合output-H残差 | default-off diagnostic98b2，binaryba36 | trial顺序/混合反例/独立shadow owner | drho及mixed H差分不认证fixed-point误差；Hartree probe未验证 | AG-64；[学习页](../learning/sewing-grid-and-scf-closure.md) |
+| TF-ATOM-SYMMETRY | 位点/平移一致性与响应分解 | LiNbO3 +/-Ez/zero、AlP/AlAs positive yz | atomwise parity/FCC translation/幅值/真实钟 | 均值/时间SD不替代对称性与收敛；AlAs partial保留 | C-093/094、AG-65/66 |

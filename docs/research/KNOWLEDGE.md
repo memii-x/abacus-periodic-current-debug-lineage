@@ -76,3 +76,17 @@ pseudopotential effect.
 ## 共享记忆写入
 
 使用固定 `.project-memory.yaml`。任务只写稀疏 pending delta；topic 写一次、每条选一个 `@current/@run/@method/@open/@history`，已有 v1 无需改写。统一审计按 `new/refinement/duplicate/conflict/supersession` 分类、核证后立即按主题整理；证据不足保持 provisional/open。细节见 [协议](PROJECT_MEMORY_PROTOCOL.md)，旧记录在 [知识快照](history/KNOWLEDGE-through-2026-09-28.md) 和历次 [审计](audits/) 中可追溯。
+
+## 完整子群、网格、H 闭合和原子残差
+
+共用解释只维护在 [学习页](../learning/sewing-grid-and-scf-closure.md)。可复用入口与条件：
+
+| 查询 | 正文/脚本（相对项目根） | 范围 |
+|---|---|---|
+| full-field-subgroup / fixed_sewing_frame / grid45/48 | `analysis/full-field-subgroup/analyze_observable_grid_20261011.py`；`studies/shg-kpoint-symmetry/README.md` | 实际网格、共同钟、same-grid symmetry 与 full-grid error 分开；Si 短窗，非长期收敛 |
+| causal-curvature / H closure / unmixed / shadow-H | `worktrees/develop-compensation-coupled-20261009/docs/advanced/input_files/rt-accepted-curvature-history-development.md` | current trial 不早晋升；连续 H 差分不认证 unmixed fixed-point error；独立 provider 仍 open |
+| LiNbO3 even force / oxygen transverse | `analysis/linbo3-li-even-force-20261009/{analyze_li.py,analyze_other_atoms.py,extract_force_comparison.py}` | +/-Ez 和零场；单幅值/原子对应及收敛未闭合 |
+| AlP / AlAs kappa / FCC translation | `analysis/alp-alas-cross-force-coefficients-20261009/{analyze.py,plot_raw_fx.py,translation_spread.json}` | 正号 yz secant，保留异常原子；AlAs 未到平台 |
+| ChatGPT research bridge / followup | `C:/Users/15425/.agents/skills/chatgpt-research-bridge/SKILL.md`；项目 `tools/chatgpt_bridge/bridge.py` 仅转发 | 全局正文一处，明确 Project URL；补发新消息/新回执；不停止生成；受限 CLI 拒绝不算成功 |
+
+共享理论导航的 8 份历史同步文档本次 SHA 全匹配；U+0007 arg 排版已修，AG-49/54 不因导航同步关闭。个人 bridge 不作为本项目已发布代码；本次未发送网页消息。

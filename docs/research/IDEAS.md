@@ -57,3 +57,5 @@
 | I-052 | published-material-validation-open | official-first共同基线 | 原ca5f本地阶段已被main78b发布后继取代；原工程事实保留历史。发布状态查VERSION_LINEAGE，材料精度、完整restart与后端范围仍open（AG-57/59）。 |
 | I-053 | exploratory-material-validation-open | 固定正权重的weighted polar和隔步occupied-block修复 | 不取逆occupation；等权快速路径、MPI分布式小矩阵和每trial的raw/repaired诊断已实现。下一门为实际接受SCF材料diagnostic及步长/观测量/成本检查，不能用临时NumPy微基准声称ABACUS净速度。见C-088、AG-58及占据子空间学习页；本审计不执行计算。 |
 | I-054 | selected-topic-open | 先在一个课题跑通科研闭环 | 用户已选择阶段一；Si EFISH 的符号/暗场/光幅只是未批准示例。先确认首课题与可检验假设，再估算参数与资源。正文保留项目根 studies/autonomous-rt-research/README.md。 |
+| I-055 | engineering-validation-open | 完整fixed-frame子群与实际grid候选 | 先真实LCAO Gint/H/S及消费者，同网格/同精度再比较性能；24/48候选和外部15例几何咨询不是通用规则。见AG-63、源码分支3f99与本地selector spec。 |
+| I-056 | provider-evidence-open | 独立未混合输出密度的shadow-H | 首门固定离子PBE、独立potential/operator/spin缓存，再建立响应/收缩误差界；现有succ-H TSV不替代。见C-092/AG-64；dirty Hartree probe不由审计修改或复跑。 |

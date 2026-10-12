@@ -144,3 +144,13 @@ HfO₂ 48743–46用独立de6正式binary，并非旧目录c94 exploratory产物
 96a41ec最初缺Berry endpoint-A项；当前main的TD caller传入`A_state_ha()`，overlap按translation×lat0构造endpoint场相位。本轮只查代码，非零A协变/单位/P/J材料验收仍open。完整变更和负结果入口为项目根 `analysis/berry-integration-review-20261006/REPORT.md`、`analysis/symmetry-main-integration-20261007/README.md` 与 `analysis/mos2-unitary-short-audit-20261008/README.md`，逐项映射见本轮分类表。
 
 HSE-enabled c899完整构建/CLI只证明构建：binary `30f28215598df9e6c9c3f2ac3a56e8e099aa23836770dfadeda9644960ea7365`，没有HSE SCF/RT接受。局部32步全/子群、重复与零场证据不认证长时精度或普遍加速；Gaussian strict occupation失败、Fourier方向反例和quarterturn fixture纠正保留原报告。main78b本地DZP replay exit0，指标未分析；不与49120身份混写。
+
+## 当前 main、完整子群与补偿隔离分支
+
+2026-10-12只读 GitHub refs 核对：main `06e679f01ca1727939663c2da08d580c960c60b4` 与 `worktrees/berry-integration-20261006` clean checkout相同，取代此前main78b的当前读法。原78b/c899运行、binary身份不改写；新main来源是接线/测试入账，不能倒填旧实验源码。
+
+完整子群：`codex/develop-full-field-subgroup-20261008` / `worktrees/develop-full-field-subgroup-20261008`，HEAD `3f99cfc723c6f589cd1078ad6937b9b0aa417c8a` 与GitHub完整ref一致；tracked clean，原data/tmp untracked保持。阶段实现从planner/finite-A snapshot/fixed-frame到物理消费者及只读grid诊断，原记录的uncommitted/unpushed是当时阶段，详细逐条后继见[分类](audits/2026-10-12-item-classification.md)。当前application SHA `6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862` 实查匹配；Si本地运行INPUT与binary hash见RUNS及原run-hashes。默认/一般生产精度未授予。
+
+补偿：`codex/develop-compensation-coupled-20261009` / 同名worktree，HEAD `36741edbfcc52b840d6bb2b8e70b7a2e3635c369`；本轮GitHub没有同名ref，不宣称发布。四个Hartree probe源码/测试文件dirty，由其他任务持有。已链接H诊断binary `ba36ae982c9211805216b42b4e8d85c5a6fb99eded7fd0c8fa258174a3a6b764` 实查匹配，但构建来自98b2阶段，不能归因给当前dirty Hartree probe。最新native29+1skip/MPI每rank29 non-death日志存在，未重跑；新provider/误差界/生产caller均open。旧747补偿树/AG49/54仍保留独立谱系。
+
+共享导航发布 `1f717b247e113c52d466db53b857582de1d3fe2a` 仅含学习索引与同步报告；项目studies正文仍为本地存放。本次修arg排版和更新受影响索引，不把导航等同科学认证。

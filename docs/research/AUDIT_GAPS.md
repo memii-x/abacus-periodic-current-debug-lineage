@@ -78,3 +78,13 @@
 61. **历史身份和本地重试。** 49120已有唯一RUNS行但旧orbital原始hash缺失；51937没有独立行，case metadata和批次回执来源/状态有歧义。不可倒填f617 replay source。DZP首次空间路径失败、pathfix中断、detached完成保留retry链；main78b同INPUT回归exit0但指标未分析。
 
 62. **本地资源预留与单课题设计未验收。** rt_resources.py实现未测试，原子并发/owner拒绝/停止后释放需验证。用户选择先一个课题闭环；EFISH假设/材料/预算未批准，I-054保留下一步。本轮无新测试/编译/科学作业。
+
+63. **完整子群与网格的生产/精度门。** 独立 develop3f99 已发布，有限-A/DMR/current/force/Berry 短工程证据存在；Si 45/48 原始配对本次复算一致。几何兼容不证明 Gint/物理收敛；smearing、一般材料、长零场、dt/网格及稳定性能保持 open。MoS2 10/12 临时目录计时是单对历史观测，shell `True` exit marker 不单独证明成功。TF-FULL-FIELD-SUBGROUP/TF-SEWING-GRID。
+
+64. **未混合 H provider 与新补偿链。** develop36741 局部未发布，Hartree probe 四文件 dirty 原位保留。连续 SCF H 差分及 drho 不能充作 $H[\rho_{out}^{unmixed}]$ 残差/误差证据；独立 potential/operator/spin cache 与响应界尚缺。新三节点队列和 nullable midpoint 无生产 caller；MPI 断言过而 launcher 非零或 death-test hang 的记录不升级。AG-49/54 的旧树问题保留；新 toy/C++ 门不替代 fresh-driver/材料科学验收。
+
+65. **LiNbO3 原子/位点及有限差分对应。** Li 偶次 z 半差是对称性残差，不是统计误差；氧允许 transverse-even，odd 含线性 Born。完整10原子弱/强及外部FD site/settings/geometry/MoS2 vacuum 对应仍需核实；表格美化/立方NaCl补全不制造实测方向。
+
+66. **AlP/AlAs 逐原子平移一致性。** 正号 yz E/2E/3E 存在稳定阴离子偏差，根因未定，物种平均不验收。AlAs 部分轨迹与匹配零场、符号/幅值/步长门未闭合，保留源文件和全部原子。
+
+67. **网页桥接验证边界。** 全局个人 skill/转发和两个历史测试回执存在，CLI 策略拒绝如实保留；Pro 生成中补发未实测。本次不发送消息，不假定 Chat 自述 source review 等于本地复跑或科学验收。109 SessionEnd marker 中93缺可读取transcript，16存在亦未独立完整覆盖；全部保留。

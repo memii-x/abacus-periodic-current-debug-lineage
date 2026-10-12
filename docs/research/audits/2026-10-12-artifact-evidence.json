@@ -1,0 +1,4248 @@
+{
+  "checked_at": "2026-10-12T11:23:42.272260+08:00",
+  "sources": {
+    "worktrees/berry-integration-20261006": {
+      "head": {
+        "rc": 0,
+        "output": "06e679f01ca1727939663c2da08d580c960c60b4",
+        "error": ""
+      },
+      "status": {
+        "rc": 0,
+        "output": "",
+        "error": ""
+      }
+    },
+    "worktrees/develop-full-field-subgroup-20261008": {
+      "head": {
+        "rc": 0,
+        "output": "3f99cfc723c6f589cd1078ad6937b9b0aa417c8a",
+        "error": ""
+      },
+      "status": {
+        "rc": 0,
+        "output": "?? data/\n?? tmp/",
+        "error": ""
+      }
+    },
+    "worktrees/develop-compensation-coupled-20261009": {
+      "head": {
+        "rc": 0,
+        "output": "36741edbfcc52b840d6bb2b8e70b7a2e3635c369",
+        "error": ""
+      },
+      "status": {
+        "rc": 0,
+        "output": "M source/source_estate/module_pot/h_hartree_pw.cpp\n M source/source_estate/module_pot/h_hartree_pw.h\n M source/source_estate/test/CMakeLists.txt\n?? source/source_estate/test/test_h_hartree_pw.cpp",
+        "error": ""
+      }
+    }
+  },
+  "artifacts": [
+    {
+      "path": "analysis/full-field-subgroup/si-observable-grid45-48-20261011.md",
+      "exists": true,
+      "sha256": "d63ac7acdd9e177404123f2b6b95852f680bad9e9f970970d014286e03ab6464",
+      "bytes": 8127
+    },
+    {
+      "path": "analysis/full-field-subgroup/si-observable-grid45-48-20261011/metrics.json",
+      "exists": true,
+      "sha256": "e2e14e67b4c91d2775461f5e420931ccd92bd6174ee0b3ce81d1960c149135ef",
+      "bytes": 5712
+    },
+    {
+      "path": "analysis/full-field-subgroup/si-observable-allpol-20261011/metrics.json",
+      "exists": true,
+      "sha256": "a821cef980b242ea91ddc28e309ceeabf29ef7f8a700d0b0fc7b1d972022f4b9",
+      "bytes": 7351
+    },
+    {
+      "path": "analysis/full-field-subgroup/analyze_observable_grid_20261011.py",
+      "exists": true,
+      "sha256": "f96e14e72b4c30b4fe8b3360afb982716fa1e5664a9a3c0f0e9b41f4a1363ba2",
+      "bytes": 5863
+    },
+    {
+      "path": "analysis/full-field-subgroup/si-cutoff-reference-20261011.md",
+      "exists": true,
+      "sha256": "330f42efd09d3e547389c585489db72581e5272892e8cda3f97694b653077709",
+      "bytes": 4187
+    },
+    {
+      "path": "analysis/full-field-subgroup/si-cutoff100-grid48-20261011.md",
+      "exists": true,
+      "sha256": "4d6ab227fb538b87ea7026d65ae2bd6ee55cbccc75a18184459cec1afc622e9b",
+      "bytes": 2293
+    },
+    {
+      "path": "analysis/full-field-subgroup/mos2-full-reduced-same-grid-20261012.md",
+      "exists": true,
+      "sha256": "52f6c8e4728568735064454ce3d768084a67425a5dc44c9901d6e5cca21aa510",
+      "bytes": 2199
+    },
+    {
+      "path": "analysis/full-field-subgroup/mos2-grid-diagnostic-timing-20261012.md",
+      "exists": true,
+      "sha256": "8b7128bbd51c68d9da741056c2626d96748a624543459bd1469148c1fe7d9a0d",
+      "bytes": 1595
+    },
+    {
+      "path": "analysis/full-field-subgroup/routefix-si-zero-regression-20261010.md",
+      "exists": true,
+      "sha256": "0d8dbddffcc4a17e30db346ab7b6df1047863fb8c44469fc6497a300e75c1d23",
+      "bytes": 5140
+    },
+    {
+      "path": "analysis/full-field-subgroup/grid-compatibility-scan-20261010.md",
+      "exists": true,
+      "sha256": "27af6500d1e3cdd874bc5a0a85fd0eae18dfca83251a28dc3781dcc945eec71b",
+      "bytes": 914
+    },
+    {
+      "path": "analysis/full-field-subgroup/finite-field-long-20261010.md",
+      "exists": true,
+      "sha256": "bf9e793effb95ff0b5a670d28a02f990640cb804613892dd37b8955dce9d9b0c",
+      "bytes": 826
+    },
+    {
+      "path": "analysis/full-field-subgroup/berry-exact-occupation-20261011.md",
+      "exists": true,
+      "sha256": "860fb07b28bc51990d265d25ad3f773076431be49d5a27d44f72f25876e33475",
+      "bytes": 1953
+    },
+    {
+      "path": "analysis/full-field-subgroup/berry-exact-field-20261011.md",
+      "exists": true,
+      "sha256": "bdaabbd997f0360d83f49d96ce3265c3a377004bd9483b46280a713353ba7e70",
+      "bytes": 1457
+    },
+    {
+      "path": "analysis/full-field-subgroup/grid-diagnostics-engineering-20261011.md",
+      "exists": true,
+      "sha256": "74c0661e100f83853eabd9b9a46db763cb762c358c96a5ee0310cd02d6dd0186",
+      "bytes": 4735
+    },
+    {
+      "path": "analysis/full-field-subgroup/covariance-engineering-verification-20261010.md",
+      "exists": true,
+      "sha256": "eab90f70e057a75da4fd82fe5a1463575888370b7ddddf9a4e4c6c7ab0daeb16",
+      "bytes": 3040
+    },
+    {
+      "path": "analysis/full-field-subgroup/stationarity-policy-verification-20261010.md",
+      "exists": true,
+      "sha256": "9aae97d09851b1fb6ef27ed04eed3f136463eeef340c1ad18cb82137f1d7acfb",
+      "bytes": 3455
+    },
+    {
+      "path": "analysis/full-field-subgroup/static-scf-grid-audit-20261011.md",
+      "exists": true,
+      "sha256": "5df125fd073f31fdf6930b3d3b5e91cfeacf0983d8716a3528851a9ba80e3366",
+      "bytes": 2386
+    },
+    {
+      "path": "analysis/full-field-subgroup/chatgpt-consult-grid-scf-20261011/message-04/response.md",
+      "exists": true,
+      "sha256": "5b870f2c616eff3a3abb8928687e28d1218a6de2d1ab2f065041f33fdcac5ae6",
+      "bytes": 26614
+    },
+    {
+      "path": "analysis/full-field-subgroup/chatgpt-consult-grid-scf-20261011/message-05b/response.md",
+      "exists": true,
+      "sha256": "0bdc4f993c7c4f8043a3cc59055942fda85bdb797f572f613fedec51e12e48ab",
+      "bytes": 20889
+    },
+    {
+      "path": "analysis/full-field-subgroup/chatgpt-consult-grid-scf-20261011/message-06/response.md",
+      "exists": true,
+      "sha256": "d6bc7564461a700b93dc9c8b4652a53819bffecd9e8bd31c36f90babff39ecc1",
+      "bytes": 19686
+    },
+    {
+      "path": "analysis/alp-alas-cross-force-coefficients-20261009/summary.json",
+      "exists": true,
+      "sha256": "07321ccca00facd3284e049a0b620072ff164f18461a8457c62b6a34e45e4eb6",
+      "bytes": 13439
+    },
+    {
+      "path": "analysis/alp-alas-cross-force-coefficients-20261009/translation_spread.json",
+      "exists": true,
+      "sha256": "f9e9e9f59995f8c288c21c2b7c68e39ddfbd0840f1bfa8de144a0cfa364c6f18",
+      "bytes": 15525
+    },
+    {
+      "path": "analysis/alp-alas-cross-force-coefficients-20261009/raw_Fx_sources.json",
+      "exists": true,
+      "sha256": "0d0b41b3709ce77914e47a8944a47cc6a419be7c9d0174183217ecf8726d60f1",
+      "bytes": 2495
+    },
+    {
+      "path": "analysis/alp-alas-cross-force-coefficients-20261009/analyze.py",
+      "exists": true,
+      "sha256": "056938d244f3c1efffd973c771f46e82ff945c152761d124198e9d995185b3ee",
+      "bytes": 8373
+    },
+    {
+      "path": "analysis/linbo3-li-even-force-20261009/summary.json",
+      "exists": true,
+      "sha256": "38224d8e531506dd01b104bf66014a5dfd4bb7c263b7b91367e90856d1720388",
+      "bytes": 11630
+    },
+    {
+      "path": "analysis/linbo3-li-even-force-20261009/other_atoms_summary.json",
+      "exists": true,
+      "sha256": "bd3ea19746228ebfcd7fa848e0ee70d8e596628be5ce2335ea1990eea2fd4e97",
+      "bytes": 8066
+    },
+    {
+      "path": "analysis/linbo3-li-even-force-20261009/force_comparison_xyz.json",
+      "exists": true,
+      "sha256": "9fd3615376edc1528c0b2c6faec620183edafcbb89bf21e37283b3373a758113",
+      "bytes": 15566
+    },
+    {
+      "path": "analysis/zstar-finite-difference-20261008/finite_difference_inputs.json",
+      "exists": true,
+      "sha256": "f32151a1398fdc92022cdde06693789e6552acfa655034442360d8c0e251218c",
+      "bytes": 18906
+    },
+    {
+      "path": "analysis/zstar-finite-difference-20261008/import_verification.json",
+      "exists": true,
+      "sha256": "2b355e41ea47cae3c32f9a37ce4fe3b294feca039967c5edebb321cc68530f23",
+      "bytes": 2027
+    },
+    {
+      "path": "analysis/mos2-unitary-covariance-long-20261008/verification.json",
+      "exists": true,
+      "sha256": "78aa52a723712b3b66dbd816ac57913bdb0584976c5a685fa84cc4fe7842c7be",
+      "bytes": 689130
+    },
+    {
+      "path": "analysis/mos2-unitary-nspin2-long-20261008/summary.json",
+      "exists": false
+    },
+    {
+      "path": "analysis/mos2-endpoint-potential-onoff-20261008/verification.json",
+      "exists": true,
+      "sha256": "5347c62f3120f2c6e77d9898592708a991ba6c03214798dba699f152f6f9e922",
+      "bytes": 35825
+    },
+    {
+      "path": "analysis/chatgpt-bridge/integration-20261009/message-001/transport.json",
+      "exists": true,
+      "sha256": "d56f34343761078e2c3887978394a96e2416e24634eef93ac62fbd0995255d89",
+      "bytes": 235
+    },
+    {
+      "path": "analysis/chatgpt-bridge/integration-20261009/message-002/response.md",
+      "exists": true,
+      "sha256": "e979fa34fef6041999f322f5c0c531cf7f8c47be202e1f8653df99a6ffd1c675",
+      "bytes": 24
+    },
+    {
+      "path": "analysis/chatgpt-bridge/integration-20261009/agent-discovery-python.txt",
+      "exists": true,
+      "sha256": "a76c3b5c0cbdb22d39d93ea9cfa5688e0a00f786d9f04f6316411ec1b0f573d0",
+      "bytes": 1390
+    },
+    {
+      "path": "studies/chatgpt-bridge/README.md",
+      "exists": true,
+      "sha256": "7c587d56b1b47c87be68d294acb47e52c9cda922daa109a1ebc0b3dfa42360f6",
+      "bytes": 5479
+    },
+    {
+      "path": "tools/chatgpt_bridge/bridge.py",
+      "exists": true,
+      "sha256": "2a84ff4d30a0e77cd494205c624ce9f01dda8ddd1677a8bdcdfccf0e5a3bf9d6",
+      "bytes": 648
+    },
+    {
+      "path": "tools/chatgpt_bridge/test_bridge.py",
+      "exists": true,
+      "sha256": "896256e94bd9ec14b0f0944551829943fe7deab43bbbfff89208d6cb910d9b00",
+      "bytes": 8369
+    },
+    {
+      "path": "studies/systematic-rt-validation/case-selection.md",
+      "exists": true,
+      "sha256": "7380b001c4b3d8bcce04b09c8e9ec1c236ab68f327dcdaef30d05a2bd316be98",
+      "bytes": 2679
+    },
+    {
+      "path": "tools/rt_resources.py",
+      "exists": true,
+      "sha256": "f5035077e1d3f2346df3a57c2419e1173533b105974c3eb5b62b2af75c76899d",
+      "bytes": 5396
+    },
+    {
+      "path": "studies/shg-kpoint-symmetry/grid-compatibility-selector-spec.md",
+      "exists": true,
+      "sha256": "1c49f843960c719f1f2f09015b0bc314f5cd90928baf5a7f02358d6a76aee20c",
+      "bytes": 3133
+    },
+    {
+      "path": "studies/project-memory-schema/README.md",
+      "exists": true,
+      "sha256": "239e6422547db7b3b748ac149e84f2c033e9e8671ef0c5815fe2f4d07760be8c",
+      "bytes": 6255
+    },
+    {
+      "path": "work/research-ledger/docs/research/audits/2026-10-08-shared-theory-navigation-sync.md",
+      "exists": true,
+      "sha256": "fa8a5afdd97d87cdf11448e7adccea75b862bc3622cddc0540826104dff146ae",
+      "bytes": 3036
+    },
+    {
+      "path": "worktrees/develop-compensation-coupled-20261009/docs/advanced/input_files/rt-accepted-curvature-runtime-integration-audit.md",
+      "exists": true,
+      "sha256": "a8f6fd8e4bf7cacbca497ef094bfaaa8110fbb1e365826308e635e683487bf91",
+      "bytes": 2851
+    },
+    {
+      "path": "worktrees/develop-compensation-coupled-20261009/docs/advanced/input_files/rt-accepted-curvature-history-development.md",
+      "exists": true,
+      "sha256": "bba0a3ae1c79c9f1523535af6ef1a799b639757ad52d898f84efe78ca2216829",
+      "bytes": 30385
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/cpp-kernel-20261009-accepted-recheck/verification.json",
+      "exists": true,
+      "sha256": "bca01323a73cf6add91049eee750bc428ef82313f7935d53b64c57b62421cb55",
+      "bytes": 6261
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/cpp-kernel-20261009-lowrank/verification.json",
+      "exists": false
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/cpp-kernel-20261009-noncommuting/verification.json",
+      "exists": true,
+      "sha256": "e4960267c324b359dd102a5d623425bbf6b065c04bff1fe9a435b7ce105830d8",
+      "bytes": 6467
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/cpp-kernel-20261009-metric-connection/verification.json",
+      "exists": true,
+      "sha256": "dbff01ea310a46e3bf907a6bf2c719d04c4ae1f19f83fec13c95cd6a3b6b53d0",
+      "bytes": 8708
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/cpp-common-phase-combined-20261009/verification.json",
+      "exists": true,
+      "sha256": "12c9ea929b66f50203643e9c403814a9884435b0566ffde09a9f6373e23c20e3",
+      "bytes": 19428
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/causal-curvature-startup-20261009.json",
+      "exists": true,
+      "sha256": "2ff6e8b987051daf0b95751a3f1b8da69e2d6535fa60ad3548a957575e459782",
+      "bytes": 4603
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/raw-coupled-stability-20261008.md",
+      "exists": true,
+      "sha256": "f588248116f329f67bc4f91af7b898ce43ce8ddc942aff6df1135a67a4a70449",
+      "bytes": 6378
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/moving-metric-coupled-20261009.md",
+      "exists": true,
+      "sha256": "b5b2a84dd95656c3dc2369f96b9df916ac5e691c516e853d3a967096d7a1db90",
+      "bytes": 2528
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/multioccupied-coupled-20261009.md",
+      "exists": true,
+      "sha256": "02b239f4137d66b15b195e8c6baa263a4fb4ea30b09979dc256295776c6a7e20",
+      "bytes": 5252
+    },
+    {
+      "path": "analysis/quasistatic-defect-theory/verify_causal_curvature_startup_20261009.py",
+      "exists": true,
+      "sha256": "976f0bfe5ad78b67d8d243c810d34fccc0afcfd062f6e337220d4f14edc2671a",
+      "bytes": 5148
+    },
+    {
+      "path": "submissions/hfo2-ez-scf1e10-20261008/SUBMISSION_RECEIPT.md",
+      "exists": true,
+      "sha256": "dfb8b5922fe12416153a40ae29a57d827e73a9be0c1cc508dab24906d148edc1",
+      "bytes": 2430
+    },
+    {
+      "path": "submissions/hfo2-ez-scf1e10-20261008/HfO2_E1e5_z_scf1e10/INPUT",
+      "exists": true,
+      "sha256": "41d579404a76a359e26d64b0fca8b1e2a0a1d0f5081eb4b02145752e57ae27a6",
+      "bytes": 1730
+    },
+    {
+      "path": "submissions/hfo2-ez-scf1e10-20261008/HfO2_zero_scf1e10/INPUT",
+      "exists": true,
+      "sha256": "47b1a5cd13bebe6e5bbc3c8a7b6219d2a005453c6665ee13d03e5927c7d0351b",
+      "bytes": 1562
+    }
+  ],
+  "run_hash_checks": [
+    {
+      "dir": "data\\full-field-subgroup\\si-observable-grid45-48-20261011\\grid48\\full",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "f040a6623bf044386429c0a63f8db7af20dbf17503a59c2cbfb250eb3e0ccb61",
+          "actual": "f040a6623bf044386429c0a63f8db7af20dbf17503a59c2cbfb250eb3e0ccb61",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-observable-grid45-48-20261011\\grid48\\reduced",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "1b45b1e8efa18d33edcb5d19b4266371ee96961d871b547122ee79cefa2b5091",
+          "actual": "1b45b1e8efa18d33edcb5d19b4266371ee96961d871b547122ee79cefa2b5091",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-observable-grid45-48-20261011\\grid45\\full",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "06f255ec82e4f9c72f2e3fab659eb3e258a233a929ea3c4ce7d7bda292da1acd",
+          "actual": "06f255ec82e4f9c72f2e3fab659eb3e258a233a929ea3c4ce7d7bda292da1acd",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-observable-grid45-48-20261011\\grid45\\reduced",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "797fdce78db6466ec8a7728ce83997f86f6144ed845ba818d3a4d8d57e7e465a",
+          "actual": "797fdce78db6466ec8a7728ce83997f86f6144ed845ba818d3a4d8d57e7e465a",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-observable-allpol-20261011\\grid48\\full",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "5920be9a1709bf4d5bd5d498298e6199a5b9d57a45d2a0c7f1dd6dbd26da559a",
+          "actual": "5920be9a1709bf4d5bd5d498298e6199a5b9d57a45d2a0c7f1dd6dbd26da559a",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-observable-allpol-20261011\\grid48\\reduced",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "baeace9f041365958252c152e4f538794f7a874de0a036655f700a5f8998f196",
+          "actual": "baeace9f041365958252c152e4f538794f7a874de0a036655f700a5f8998f196",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-observable-allpol-20261011\\grid45\\full",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "1a3e64133434ecaa2ee09ab0fab10a8925b4c1181d786c092423d2c4e4666871",
+          "actual": "1a3e64133434ecaa2ee09ab0fab10a8925b4c1181d786c092423d2c4e4666871",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-observable-allpol-20261011\\grid45\\reduced",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "38be1049e31c965f5e8eea64cecdcdcfec4a4a960255c5dc555977d550ce736e",
+          "actual": "38be1049e31c965f5e8eea64cecdcdcfec4a4a960255c5dc555977d550ce736e",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-cutoff100-grid48-20261011\\full",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "24cd3cf55f3f6bcfcd04f39ce735e447a589b27fd330ad120a14e4344c754c7c",
+          "actual": "24cd3cf55f3f6bcfcd04f39ce735e447a589b27fd330ad120a14e4344c754c7c",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-cutoff100-grid48-20261011\\reduced",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "14756b9b8c46a2b3dc9919580f7cd8766b0f166ee79e6cc37aaad16d8d4fae5b",
+          "actual": "14756b9b8c46a2b3dc9919580f7cd8766b0f166ee79e6cc37aaad16d8d4fae5b",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-cutoff-reference-20261011-ready\\ecut80\\full",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "7413798390334d07f8afe3b55dd1726d816b598fc2f76e4e79cdad1cafddb112",
+          "actual": "7413798390334d07f8afe3b55dd1726d816b598fc2f76e4e79cdad1cafddb112",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-cutoff-reference-20261011-ready\\ecut80\\reduced",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "3bed6999046730e7820d30d880eb64d2d6b90de7af4de2126134a3be17b6cb80",
+          "actual": "3bed6999046730e7820d30d880eb64d2d6b90de7af4de2126134a3be17b6cb80",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-cutoff-reference-20261011-ready\\ecut60\\full",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "2ee39461a007e30614fb1431bd7a54636a301ca45f06e496162e3a2a7e6d6ef9",
+          "actual": "2ee39461a007e30614fb1431bd7a54636a301ca45f06e496162e3a2a7e6d6ef9",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-cutoff-reference-20261011-ready\\ecut60\\reduced",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "b556fef154e3f9b443748162938b2dcad86572b3f74628e09861afa1f4b7c677",
+          "actual": "b556fef154e3f9b443748162938b2dcad86572b3f74628e09861afa1f4b7c677",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-cutoff-reference-20261011-ready\\ecut100\\full",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "4ff0a80a18c9f626648fe4340c4cd036473aa134bb1ef02c681da1f7bd0fba65",
+          "actual": "4ff0a80a18c9f626648fe4340c4cd036473aa134bb1ef02c681da1f7bd0fba65",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-cutoff-reference-20261011-ready\\ecut100\\reduced",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "2cfda58aa10f4fe958f11ffa7dc4593d698c20d809870e8a7813542589675d7c",
+          "actual": "2cfda58aa10f4fe958f11ffa7dc4593d698c20d809870e8a7813542589675d7c",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=0"
+    },
+    {
+      "dir": "data\\full-field-subgroup\\si-cutoff-reference-20261011\\ecut60\\full",
+      "checks": [
+        {
+          "file": "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para",
+          "expected": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+          "disposition": "binary historical path; current /tmp SHA checked separately"
+        },
+        {
+          "file": "INPUT",
+          "expected": "2ee39461a007e30614fb1431bd7a54636a301ca45f06e496162e3a2a7e6d6ef9",
+          "actual": "2ee39461a007e30614fb1431bd7a54636a301ca45f06e496162e3a2a7e6d6ef9",
+          "match": true
+        },
+        {
+          "file": "STRU",
+          "expected": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "actual": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+          "match": true
+        },
+        {
+          "file": "KPT",
+          "expected": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "actual": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+          "match": true
+        }
+      ],
+      "exit_record": "ABACUS_RUN_EXIT=1"
+    }
+  ],
+  "markers": [
+    {
+      "marker_file": "abacus-periodic-current-debug--019fb336-4e89-7662-b57f-7886439246ed.json",
+      "id": "019fb336-4e89-7662-b57f-7886439246ed",
+      "marker_sha256": "b5c3924d580151f68a92d34aa57983e4f4f2f1b020da80f9e0ec57baa5da7a6d",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "019fb336-4e89-7662-b57f-7886439246ed",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\07\\30\\rollout-2026-07-30T21-28-28-019fb336-4e89-7662-b57f-7886439246ed.jsonl",
+        "ended_at": "2026-09-18T01:21:32+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 36608074
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--019ff511-371e-70f2-ad60-16132d6d96b2.json",
+      "id": "019ff511-371e-70f2-ad60-16132d6d96b2",
+      "marker_sha256": "c68529fc77d21d16695d36d53a56c2031c2560304d452bb39f5ee7ec630178a4",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "019ff511-371e-70f2-ad60-16132d6d96b2",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\12\\rollout-2026-08-12T16-22-53-019ff511-371e-70f2-ad60-16132d6d96b2.jsonl",
+        "ended_at": "2026-09-01T23:46:39+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 36757075
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a004fc-81fc-7e43-83e5-e6e208d0326c.json",
+      "id": "01a004fc-81fc-7e43-83e5-e6e208d0326c",
+      "marker_sha256": "ee88e3fd048c5f6320003f95b134372e78ba4f88c7d766498158b28df044cdb7",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a004fc-81fc-7e43-83e5-e6e208d0326c",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\10\\03\\rollout-2026-10-03T00-27-47-01a004fc-81fc-7e43-83e5-e6e208d0326c_01a0fd71-7995-7f63-891d-de7921ac2bd8.jsonl",
+        "ended_at": "2026-10-03T00:38:44+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 156439
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a00afd-22b5-70c0-99f6-174950ea3086.json",
+      "id": "01a00afd-22b5-70c0-99f6-174950ea3086",
+      "marker_sha256": "e5f891d7fb08f839f4ac119b58f986c04043009c28d267294996904ffa21bf19",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a00afd-22b5-70c0-99f6-174950ea3086",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\16\\rollout-2026-08-16T22-32-36-01a00afd-22b5-70c0-99f6-174950ea3086.jsonl",
+        "ended_at": "2026-09-09T16:13:59+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 51600724
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a055cd-8725-7593-abbe-0a58a19d5790.json",
+      "id": "01a055cd-8725-7593-abbe-0a58a19d5790",
+      "marker_sha256": "afe04046cbe66311a917af17b7ddf7ec3907bd4208b2be6cafae8fab157403c7",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a055cd-8725-7593-abbe-0a58a19d5790",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T14-26-23-01a055cd-8725-7593-abbe-0a58a19d5790_01a0567f-613c-7053-8169-474fd3ae5911.jsonl",
+        "ended_at": "2026-08-31T21:45:43+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 8665258
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a057c0-814b-7131-850c-89db98603ad5.json",
+      "id": "01a057c0-814b-7131-850c-89db98603ad5",
+      "marker_sha256": "07e10250a57499e4d9e083a0c3c92902b83d5f4becb8460befbd5308fbdc308b",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a057c0-814b-7131-850c-89db98603ad5",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T20-17-08-01a057c0-814b-7131-850c-89db98603ad5.jsonl",
+        "ended_at": "2026-08-31T20:17:16+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a057c6-b197-7db3-822d-1ccef5dab545.json",
+      "id": "01a057c6-b197-7db3-822d-1ccef5dab545",
+      "marker_sha256": "72ed766304ffa0d9c9814972a3e8f03ec5158c9367a6e1de20a4cab32baa6b96",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a057c6-b197-7db3-822d-1ccef5dab545",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\08\\31\\rollout-2026-08-31T20-23-54-01a057c6-b197-7db3-822d-1ccef5dab545.jsonl",
+        "ended_at": "2026-08-31T20:25:57+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a05855-bea9-71a0-b70e-09f6585b74fe.json",
+      "id": "01a05855-bea9-71a0-b70e-09f6585b74fe",
+      "marker_sha256": "0fac701ba6fa335ac6b93a59a78d3ef257ff723d0c5d39368e0c8634e3f2db67",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a05855-bea9-71a0-b70e-09f6585b74fe",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-08-31T23:30:59+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a05d80-957b-7040-a782-64f5202e01d0.json",
+      "id": "01a05d80-957b-7040-a782-64f5202e01d0",
+      "marker_sha256": "ba3ab9326694a032033d9b65485c36eb86e10bd370c0dc3ef4e5c1e136740ab8",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a05d80-957b-7040-a782-64f5202e01d0",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-01T23:35:52+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a05dd1-bb50-7840-884d-79c8bf737f88.json",
+      "id": "01a05dd1-bb50-7840-884d-79c8bf737f88",
+      "marker_sha256": "be49a6a8f856a882afbee78552721727e01f33ef47658fe49da0c64aaa995c6a",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a05dd1-bb50-7840-884d-79c8bf737f88",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\08\\rollout-2026-09-08T18-36-53-01a05dd1-bb50-7840-884d-79c8bf737f88_01a08097-987a-7050-ba75-93755d290399.jsonl",
+        "ended_at": "2026-10-11T21:24:53+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 187929688
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a062ab-e485-7f41-a014-9811f1ce6a6f.json",
+      "id": "01a062ab-e485-7f41-a014-9811f1ce6a6f",
+      "marker_sha256": "3c3324fdf9577ba6b6e9277ab3b3110e8192f88a52c979e030d99cdd511a5721",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a062ab-e485-7f41-a014-9811f1ce6a6f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-02T23:41:19+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a06546-019f-74b1-b035-85e60924924a.json",
+      "id": "01a06546-019f-74b1-b035-85e60924924a",
+      "marker_sha256": "b109d8941588370a614ec0e1f352cb7b03c9b51e46d8265f78f2ee5c6f209fe8",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a06546-019f-74b1-b035-85e60924924a",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\03\\rollout-2026-09-03T11-18-01-01a06546-019f-74b1-b035-85e60924924a.jsonl",
+        "ended_at": "2026-09-07T14:08:12+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 74605191
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0720c-80ea-7973-b662-e3078bf4febd.json",
+      "id": "01a0720c-80ea-7973-b662-e3078bf4febd",
+      "marker_sha256": "37da9b56a8eb651d9f2a55a2bb3e0568efda16b7f4618423b6b19a3ee2d9ef80",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0720c-80ea-7973-b662-e3078bf4febd",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\05\\rollout-2026-09-05T22-50-17-01a0720c-80ea-7973-b662-e3078bf4febd.jsonl",
+        "ended_at": "2026-09-08T22:05:12+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 11947114
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a074c1-916a-78b1-b30a-9cdef1c82124.json",
+      "id": "01a074c1-916a-78b1-b30a-9cdef1c82124",
+      "marker_sha256": "d02218029fefd4151c64b36e1fbfa5399a9f12dcf583497f180bd4a914f371ea",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a074c1-916a-78b1-b30a-9cdef1c82124",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-06T11:57:59+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a07a26-66af-7813-bca4-ae70a02f0a02.json",
+      "id": "01a07a26-66af-7813-bca4-ae70a02f0a02",
+      "marker_sha256": "f499a6a83ad27945a3e3a14986acabb04cd9a3eb1f0fd012027b27abcdf5f794",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a07a26-66af-7813-bca4-ae70a02f0a02",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\07\\rollout-2026-09-07T12-35-32-01a07a26-66af-7813-bca4-ae70a02f0a02.jsonl",
+        "ended_at": "2026-09-07T14:49:06+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 6479682
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a07a27-2824-75b0-96e9-2965236e1517.json",
+      "id": "01a07a27-2824-75b0-96e9-2965236e1517",
+      "marker_sha256": "d2327909b07b8c72ce57798e235d39e6e26d8f805ee2b8b050a9de60d2aaa2ac",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a07a27-2824-75b0-96e9-2965236e1517",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-07T13:07:16+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0802b-259f-79d1-8fe0-9f248b29fcfe.json",
+      "id": "01a0802b-259f-79d1-8fe0-9f248b29fcfe",
+      "marker_sha256": "13c61c1854b7eee7a51d5fcd9effc7346ebe3cee8b8f75eedb14fde2789fe9ba",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0802b-259f-79d1-8fe0-9f248b29fcfe",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-08T17:09:30+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a08566-df7f-7bf2-a114-00a45f153054.json",
+      "id": "01a08566-df7f-7bf2-a114-00a45f153054",
+      "marker_sha256": "24e31ab626e2cb1f13988120648bb8d5cb46b863cae5be0fcdad5e925bf30116",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a08566-df7f-7bf2-a114-00a45f153054",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-09T17:33:39+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a085d2-8523-7b82-87de-210c3e4b52f8.json",
+      "id": "01a085d2-8523-7b82-87de-210c3e4b52f8",
+      "marker_sha256": "c4b96deff1c89e5b9bd4f4a963f1d7cc25984ff76475a39e8fac1990eabeb109",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a085d2-8523-7b82-87de-210c3e4b52f8",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\09\\rollout-2026-09-09T18-59-21-01a085d2-8523-7b82-87de-210c3e4b52f8.jsonl",
+        "ended_at": "2026-09-09T19:06:18+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a085d8-e048-75e0-87c7-69bcdd0eb960.json",
+      "id": "01a085d8-e048-75e0-87c7-69bcdd0eb960",
+      "marker_sha256": "3b78b6423a9f5c98ff9549cef28120af458dff8a13e02b3453594c4cd79e09d0",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a085d8-e048-75e0-87c7-69bcdd0eb960",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\09\\rollout-2026-09-09T19-06-18-01a085d8-e048-75e0-87c7-69bcdd0eb960.jsonl",
+        "ended_at": "2026-09-09T19:16:18+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0867c-4548-7d13-aa9b-215b15422af0.json",
+      "id": "01a0867c-4548-7d13-aa9b-215b15422af0",
+      "marker_sha256": "e041a21cf937c43f805aa26eebb1fb17dc26d539a007ef11b172ab9b8fc1f120",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0867c-4548-7d13-aa9b-215b15422af0",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-09T22:53:40+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a08a90-f416-7840-a282-c162223cf0d6.json",
+      "id": "01a08a90-f416-7840-a282-c162223cf0d6",
+      "marker_sha256": "d0accbcd58438376be9ec29c9f0dd5094e6a8c7eb56baf45b4f2c21a437a8b25",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a08a90-f416-7840-a282-c162223cf0d6",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-10T17:36:40+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a08f06-78bb-7431-b783-87d5e7da40d3.json",
+      "id": "01a08f06-78bb-7431-b783-87d5e7da40d3",
+      "marker_sha256": "969e0c6107ee4a01b63e232bcbb317e839657bd083a9bf9efbf4ebc6633d5ca6",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a08f06-78bb-7431-b783-87d5e7da40d3",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-11T21:11:22+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a09e9f-ae62-7950-a99a-8da702e8a89a.json",
+      "id": "01a09e9f-ae62-7950-a99a-8da702e8a89a",
+      "marker_sha256": "6278b7f579bba9b24ed26fbfa3e0110598ba9fdcc2e22ce6a1a2f65e883c1393",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a09e9f-ae62-7950-a99a-8da702e8a89a",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-14T14:36:29+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd.json",
+      "id": "01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd",
+      "marker_sha256": "eab1ca94cdeda76be818ae92da725d52a7f7e6b49b1a3b5b398a1964c1c1c42b",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\15\\rollout-2026-09-15T14-05-54-01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd.jsonl",
+        "ended_at": "2026-09-15T14:06:01+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3.json",
+      "id": "01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3",
+      "marker_sha256": "da402bfa349a6d853eff46a5e0415f9367bc7799b262f675a6a027f675b3b584",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-15T14:38:17+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0a401-e25f-78a0-abd9-f5c04fd22253.json",
+      "id": "01a0a401-e25f-78a0-abd9-f5c04fd22253",
+      "marker_sha256": "e18f9f09b39fae4b6f9fc3fe65ff9704cdb3fa01191e53454e2686e03dce0641",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0a401-e25f-78a0-abd9-f5c04fd22253",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\15\\rollout-2026-09-15T15-39-42-01a0a401-e25f-78a0-abd9-f5c04fd22253.jsonl",
+        "ended_at": "2026-09-15T15:49:42+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0a45f-14e5-7192-a988-d9504c326da4.json",
+      "id": "01a0a45f-14e5-7192-a988-d9504c326da4",
+      "marker_sha256": "cb691816f8a75de388702744987fed02bbe066416694311a2e618ed612b971f4",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0a45f-14e5-7192-a988-d9504c326da4",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\15\\rollout-2026-09-15T17-21-29-01a0a45f-14e5-7192-a988-d9504c326da4.jsonl",
+        "ended_at": "2026-09-15T17:31:30+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0a524-2ea4-7ce2-9044-17b8a41ea0ab.json",
+      "id": "01a0a524-2ea4-7ce2-9044-17b8a41ea0ab",
+      "marker_sha256": "e2c8175a8979d0ee7e2729656f727c8c6a0a807f562c5a1aead16de24bc4e5bb",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0a524-2ea4-7ce2-9044-17b8a41ea0ab",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\15\\rollout-2026-09-15T20-56-47-01a0a524-2ea4-7ce2-9044-17b8a41ea0ab.jsonl",
+        "ended_at": "2026-09-15T20:56:51+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0a52d-de9f-7e01-8c25-25788e691a90.json",
+      "id": "01a0a52d-de9f-7e01-8c25-25788e691a90",
+      "marker_sha256": "f9e44374ac8a39f3a2c0bf8132b0b30d3a2f0d93b030a8df069e1c281a949590",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0a52d-de9f-7e01-8c25-25788e691a90",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\18\\rollout-2026-09-18T16-26-53-01a0a52d-de9f-7e01-8c25-25788e691a90_01a0b3a0-2b00-7df2-a382-540955e00020.jsonl",
+        "ended_at": "2026-09-22T00:24:18+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 88837350
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0a8f1-e215-7932-a2fc-70f5aaedd847.json",
+      "id": "01a0a8f1-e215-7932-a2fc-70f5aaedd847",
+      "marker_sha256": "0e65d3e497dd92b3fb34293ad64d6eb4b84c934ef9ad78a0200061682af8d997",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0a8f1-e215-7932-a2fc-70f5aaedd847",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-16T14:41:59+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0ae1b-f1b4-7c01-b354-3b8b5af408c0.json",
+      "id": "01a0ae1b-f1b4-7c01-b354-3b8b5af408c0",
+      "marker_sha256": "fb4535e26e33d13d0ed3156476f802b50e92d5a92b18a3fb7a0ba566c0804a8c",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0ae1b-f1b4-7c01-b354-3b8b5af408c0",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-17T14:46:49+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0b347-afd8-7b83-ab21-68405d0ecacb.json",
+      "id": "01a0b347-afd8-7b83-ab21-68405d0ecacb",
+      "marker_sha256": "9287bb223db890acce37637bb803c13cfaf2fc0ea2b0014e0be25668acbaadec",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0b347-afd8-7b83-ab21-68405d0ecacb",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-18T14:52:26+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0b91d-bb7d-7531-94b9-da6c0f490001.json",
+      "id": "01a0b91d-bb7d-7531-94b9-da6c0f490001",
+      "marker_sha256": "02f7bcc7e692ff2455f78c0647bb63eebbe95f2a2c8e078cd359328276d6dec9",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0b91d-bb7d-7531-94b9-da6c0f490001",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-19T18:23:50+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0bdbf-aaeb-7f93-82fe-771ef0f75008.json",
+      "id": "01a0bdbf-aaeb-7f93-82fe-771ef0f75008",
+      "marker_sha256": "55f1bc5d8d67e50a45cfe1c090d08703632545434666591449f5a2b1828b66ca",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0bdbf-aaeb-7f93-82fe-771ef0f75008",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-20T15:39:33+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0c225-264c-7951-8844-f014a2dfa690.json",
+      "id": "01a0c225-264c-7951-8844-f014a2dfa690",
+      "marker_sha256": "8ccb1632331db5656e3e599c1ef9b1c6dc710d798191c99052603e9e991ccf61",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0c225-264c-7951-8844-f014a2dfa690",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\21\\rollout-2026-09-21T12-06-49-01a0c225-264c-7951-8844-f014a2dfa690.jsonl",
+        "ended_at": "2026-09-23T21:26:27+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 54457031
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0c2fd-6814-7592-9074-91fa3c3728b2.json",
+      "id": "01a0c2fd-6814-7592-9074-91fa3c3728b2",
+      "marker_sha256": "15228f21e00ea11ef7c13e2349e1d300d79308bdca2a20b1853ad11e4e462408",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0c2fd-6814-7592-9074-91fa3c3728b2",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-21T16:05:04+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0c825-2d3a-7e52-ac77-e1bb4f83b171.json",
+      "id": "01a0c825-2d3a-7e52-ac77-e1bb4f83b171",
+      "marker_sha256": "09dffbac27b8cc0be1ab4ad3e3a33c8c38d523ac78e08e25291964038fcd5e46",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0c825-2d3a-7e52-ac77-e1bb4f83b171",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-22T16:06:36+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0c837-5a57-7823-901d-d453fdfb587f.json",
+      "id": "01a0c837-5a57-7823-901d-d453fdfb587f",
+      "marker_sha256": "040768e2f14e08bab51f0eac54d768387017d622cac288c3e13a100b7ec4fbfc",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0c837-5a57-7823-901d-d453fdfb587f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\27\\rollout-2026-09-27T15-57-48-01a0c837-5a57-7823-901d-d453fdfb587f_01a0e1de-c836-7bc3-b55f-deb552a5ebbb.jsonl",
+        "ended_at": "2026-09-28T22:17:55+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 46012527
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0cd4f-401e-7400-b151-f85612ebe260.json",
+      "id": "01a0cd4f-401e-7400-b151-f85612ebe260",
+      "marker_sha256": "fd02e3f96de3661fa3da426d7698ceaf6b812458a4bacb1f2625e5df0ae47d8b",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0cd4f-401e-7400-b151-f85612ebe260",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-23T16:10:28+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0d277-474e-7a50-af15-bfcf4b3fd374.json",
+      "id": "01a0d277-474e-7a50-af15-bfcf4b3fd374",
+      "marker_sha256": "82767c36766c0a28b2a032b25f9e13077c13c2842fd69d70f035141dca10df0a",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0d277-474e-7a50-af15-bfcf4b3fd374",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-24T16:11:48+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0d7af-5d2d-7a40-a3ad-2b833d82aa05.json",
+      "id": "01a0d7af-5d2d-7a40-a3ad-2b833d82aa05",
+      "marker_sha256": "cf1b06beccc03aa6d6f58ef85639178dea6e149d7723007caaa7093158088279",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0d7af-5d2d-7a40-a3ad-2b833d82aa05",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-25T16:30:53+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0dcf0-2efc-7ff0-925a-18d686fc4a02.json",
+      "id": "01a0dcf0-2efc-7ff0-925a-18d686fc4a02",
+      "marker_sha256": "d2c881c0d581f78d4d0618507630c5f51e0cc091d514193ef0415ef22c5c6e38",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0dcf0-2efc-7ff0-925a-18d686fc4a02",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-26T17:00:41+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0e223-9992-7153-b4c0-ede200de4997.json",
+      "id": "01a0e223-9992-7153-b4c0-ede200de4997",
+      "marker_sha256": "cda4397a4554b48b2115664e549ed3e10f934ea916124eb8a2e5650df50017e7",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0e223-9992-7153-b4c0-ede200de4997",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-27T17:14:32+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0e648-54f8-7ba3-a90e-38dafb95e851.json",
+      "id": "01a0e648-54f8-7ba3-a90e-38dafb95e851",
+      "marker_sha256": "ba302a057b3f23ae0ee59669d0919cf54731b53d049694168d06022442562732",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0e648-54f8-7ba3-a90e-38dafb95e851",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\09\\28\\rollout-2026-09-28T19-12-36-01a0e648-54f8-7ba3-a90e-38dafb95e851_01a0e7b7-7c75-7370-bfc7-177c7f7d02fd.jsonl",
+        "ended_at": "2026-10-02T02:43:51+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 58210913
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0e64a-ab5a-7381-a1db-19915b7e95db.json",
+      "id": "01a0e64a-ab5a-7381-a1db-19915b7e95db",
+      "marker_sha256": "08f6b1e1302905bc4b553435cda239bdcc0d860a53296ddd67d18e95d1d9d65d",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0e64a-ab5a-7381-a1db-19915b7e95db",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\09\\28\\rollout-2026-09-28T12-34-08-01a0e64a-ab5a-7381-a1db-19915b7e95db.jsonl",
+        "ended_at": "2026-09-28T12:44:08+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0e74b-b01f-7320-ab1e-0c802e531a13.json",
+      "id": "01a0e74b-b01f-7320-ab1e-0c802e531a13",
+      "marker_sha256": "7ebffa83971048d32c2f5080f27e77b97e66e2247856326143589070ee06ce5e",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0e74b-b01f-7320-ab1e-0c802e531a13",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-28T17:16:54+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0ecee-303c-7d53-9751-14ffc360c13d.json",
+      "id": "01a0ecee-303c-7d53-9751-14ffc360c13d",
+      "marker_sha256": "fdac16f866cb70196449ee349295427da41daf9a29c50627d5e6645d18bc0f0e",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0ecee-303c-7d53-9751-14ffc360c13d",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-09-29T19:32:23+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0f3cc-4317-7350-9767-afc3bdc0a49d.json",
+      "id": "01a0f3cc-4317-7350-9767-afc3bdc0a49d",
+      "marker_sha256": "6f364f95659c4acdff1d5e626a6b7301324b91d3c4c9f65f06de4d0fd2b20a77",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0f3cc-4317-7350-9767-afc3bdc0a49d",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\10\\01\\rollout-2026-10-01T03-30-45-01a0f3cc-4317-7350-9767-afc3bdc0a49d.jsonl",
+        "ended_at": "2026-10-08T21:20:45+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 6205995
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a0f7e1-956c-7e03-9f4e-d609f493b385.json",
+      "id": "01a0f7e1-956c-7e03-9f4e-d609f493b385",
+      "marker_sha256": "38c2a37369598afc056b62936eb1c9afaeb4b699ed1e6672720fc0f23fc91856",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a0f7e1-956c-7e03-9f4e-d609f493b385",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-01T22:34:02+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1025b-c350-74d0-9084-02a066e6456c.json",
+      "id": "01a1025b-c350-74d0-9084-02a066e6456c",
+      "marker_sha256": "fa2d88f0ee0997061fb3c4711e5d016a136d893e914022d33771b7dc78b71ee1",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1025b-c350-74d0-9084-02a066e6456c",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-03T23:23:57+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a10793-6f98-7491-9376-65238b914db5.json",
+      "id": "01a10793-6f98-7491-9376-65238b914db5",
+      "marker_sha256": "1cf178a3d3c16fdf8cefad4e99fd8a224121cf9f3aa2ad93cd2f7c060d9df1f3",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a10793-6f98-7491-9376-65238b914db5",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-04T23:42:39+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a10b1e-14d9-7423-9657-3385ce5e8acf.json",
+      "id": "01a10b1e-14d9-7423-9657-3385ce5e8acf",
+      "marker_sha256": "7a585e59dbc4d4738a6f4e9db9a0f911c82e84385355ec1fce00252d27981192",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a10b1e-14d9-7423-9657-3385ce5e8acf",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\10\\05\\rollout-2026-10-05T16-11-23-01a10b1e-14d9-7423-9657-3385ce5e8acf.jsonl",
+        "ended_at": "2026-10-08T20:11:53+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 5380066
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a10f4c-77b2-7072-8ff5-d3d1cefb0779.json",
+      "id": "01a10f4c-77b2-7072-8ff5-d3d1cefb0779",
+      "marker_sha256": "1d71792bf232ffc8cf51b20cf6958bedcf7e6742266b3cb389fc08aad25aee8d",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a10f4c-77b2-7072-8ff5-d3d1cefb0779",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-06T11:42:00+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a114b5-25e2-74d2-85c5-d4d8128b16c3.json",
+      "id": "01a114b5-25e2-74d2-85c5-d4d8128b16c3",
+      "marker_sha256": "6878494b5eac99a06026c24958ffd563f32239a3bee28e4a4ac15fb15e54f699",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a114b5-25e2-74d2-85c5-d4d8128b16c3",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-07T12:54:44+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a11526-5f8d-7912-8b06-cb0fc556f396.json",
+      "id": "01a11526-5f8d-7912-8b06-cb0fc556f396",
+      "marker_sha256": "a2fc4d751078a2ca19e548bed87d1b36d022cafd506e5b4993c5e48f71105249",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a11526-5f8d-7912-8b06-cb0fc556f396",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\10\\07\\rollout-2026-10-07T14-56-38-01a11526-5f8d-7912-8b06-cb0fc556f396.jsonl",
+        "ended_at": "2026-10-07T15:06:33+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1152f-6f9f-7c91-be20-44a211bc94b8.json",
+      "id": "01a1152f-6f9f-7c91-be20-44a211bc94b8",
+      "marker_sha256": "d5c632616fba9bd3c33ec916d5e847b3d6d2f920c16a615631114f9091e6615e",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1152f-6f9f-7c91-be20-44a211bc94b8",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "\\\\?\\E:\\CodexData\\.codex\\sessions\\2026\\10\\07\\rollout-2026-10-07T15-06-32-01a1152f-6f9f-7c91-be20-44a211bc94b8.jsonl",
+        "ended_at": "2026-10-08T19:35:32+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": true,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report",
+      "transcript_bytes": 861949
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a11548-ea42-7002-945e-c9e3624c696e.json",
+      "id": "01a11548-ea42-7002-945e-c9e3624c696e",
+      "marker_sha256": "a419dc1a412172934ec74d8a07de4c4d26edbc67708039af2f6b18aa465c940e",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a11548-ea42-7002-945e-c9e3624c696e",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": "C:\\Users\\15425\\.codex\\sessions\\2026\\10\\07\\rollout-2026-10-07T15-34-22-01a11548-ea42-7002-945e-c9e3624c696e.jsonl",
+        "ended_at": "2026-10-07T15:35:34+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": false,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a119ea-ab26-7cf3-b842-4672c8fb6b50.json",
+      "id": "01a119ea-ab26-7cf3-b842-4672c8fb6b50",
+      "marker_sha256": "a594179377a4c68c76bb7fe2bf3fe1740eb3bb46cbee9d4c8deda00634837b0a",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a119ea-ab26-7cf3-b842-4672c8fb6b50",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-08T13:11:00+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a11f12-9bac-7582-9a11-0388fe4bfb8a.json",
+      "id": "01a11f12-9bac-7582-9a11-0388fe4bfb8a",
+      "marker_sha256": "374b3c61f7e7990f284677dfcd23b600475f728610b05b1f00703a7db6a11a61",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a11f12-9bac-7582-9a11-0388fe4bfb8a",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-09T13:12:36+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1243b-4dec-79c3-9d86-dc9fd3828fcb.json",
+      "id": "01a1243b-4dec-79c3-9d86-dc9fd3828fcb",
+      "marker_sha256": "dfb86107445783085677c3e149a09d608df467f2cd83968b191a72408eb22b4e",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1243b-4dec-79c3-9d86-dc9fd3828fcb",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T13:15:13+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12497-8505-7243-94aa-f0bebf0f86b6.json",
+      "id": "01a12497-8505-7243-94aa-f0bebf0f86b6",
+      "marker_sha256": "1186e18a55e227c7f89d35438576abb5061d3d8b30b869f6e6cb1685cbf575c8",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12497-8505-7243-94aa-f0bebf0f86b6",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T14:55:39+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12498-660d-7fe3-996d-7d0619513353.json",
+      "id": "01a12498-660d-7fe3-996d-7d0619513353",
+      "marker_sha256": "527fc6d59593abf2fe0820c36c8fe9bdbc778b29104040741cc96ecdc082dff2",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12498-660d-7fe3-996d-7d0619513353",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T14:56:32+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a124f1-0242-7093-862d-ba9a79c1305e.json",
+      "id": "01a124f1-0242-7093-862d-ba9a79c1305e",
+      "marker_sha256": "eb1c481cc6d8b06bd4dae6d9ec7d6b9e5427f168655cc7940e88c4552900aae6",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a124f1-0242-7093-862d-ba9a79c1305e",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T16:33:36+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a124f1-e9f5-7dd1-a4e8-b5bec82b84fc.json",
+      "id": "01a124f1-e9f5-7dd1-a4e8-b5bec82b84fc",
+      "marker_sha256": "2cb64983dca62ca16b43bba005e0278a4399e13a0d6d5f5584590352de3838b1",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a124f1-e9f5-7dd1-a4e8-b5bec82b84fc",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T16:34:36+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a124f3-99f8-7591-9a78-084b0936cd89.json",
+      "id": "01a124f3-99f8-7591-9a78-084b0936cd89",
+      "marker_sha256": "338b81e5c4e22daad32fc9400e8caea6cd2c3d0a4f57c386430171b981a9b987",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a124f3-99f8-7591-9a78-084b0936cd89",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T16:36:37+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a124f4-2b2d-7650-aea3-dfbb7adb8bf9.json",
+      "id": "01a124f4-2b2d-7650-aea3-dfbb7adb8bf9",
+      "marker_sha256": "c0b87d4805a62caff93357462d23d21449889c4fd3aa01c195f727040eb4cb84",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a124f4-2b2d-7650-aea3-dfbb7adb8bf9",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T16:37:14+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1251b-babf-7632-912b-520582e95adf.json",
+      "id": "01a1251b-babf-7632-912b-520582e95adf",
+      "marker_sha256": "73ae797bf047d07723edd17964a2ede9b45f73734430167a6bbf2590bebcf84c",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1251b-babf-7632-912b-520582e95adf",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:20:27+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1251f-5a5b-7fd1-8332-1df8296e8018.json",
+      "id": "01a1251f-5a5b-7fd1-8332-1df8296e8018",
+      "marker_sha256": "49b79839d093d4c327536980a45465b2e72285996b3bb6b1b7e6e80ce342932f",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1251f-5a5b-7fd1-8332-1df8296e8018",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:24:24+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12520-8480-7082-80f1-e9e1c3082b8f.json",
+      "id": "01a12520-8480-7082-80f1-e9e1c3082b8f",
+      "marker_sha256": "a2c6b14bed61ca9393e3bc49cf56960b0c5250bed31030a4fac4dcb67b8e81d3",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12520-8480-7082-80f1-e9e1c3082b8f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:25:40+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12521-5281-74b3-a305-d54e0a739d0a.json",
+      "id": "01a12521-5281-74b3-a305-d54e0a739d0a",
+      "marker_sha256": "db3ea5b9dcc637d5c8c7272a5e8aac45ebbf4066ea40a8fc434dbd8b843649f0",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12521-5281-74b3-a305-d54e0a739d0a",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:26:33+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12526-3956-7ef3-9cc5-4242534bf59f.json",
+      "id": "01a12526-3956-7ef3-9cc5-4242534bf59f",
+      "marker_sha256": "7fe727520cd2383799ff98ead747928d8e727467d4043f148dbe405faec5b992",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12526-3956-7ef3-9cc5-4242534bf59f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:31:54+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1253a-e887-7301-bd2e-4b2366ecd59f.json",
+      "id": "01a1253a-e887-7301-bd2e-4b2366ecd59f",
+      "marker_sha256": "a70f6a4be41cacdac8e06f91939077b0da3d8f9eed430f7cb10118c06bab454c",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1253a-e887-7301-bd2e-4b2366ecd59f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:54:17+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1253b-412e-7432-8fb2-8687438f848d.json",
+      "id": "01a1253b-412e-7432-8fb2-8687438f848d",
+      "marker_sha256": "4ae4a0381f41928355cbb845d9400eac6b62e07140d79597f1da0e758effc7c2",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1253b-412e-7432-8fb2-8687438f848d",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:54:41+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1253d-8037-7db2-b1a6-732c4b48f980.json",
+      "id": "01a1253d-8037-7db2-b1a6-732c4b48f980",
+      "marker_sha256": "596dad540669ad0ba4a14fe7fe7e786d86d73471f34404d2e6962fa0a1c33b5a",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1253d-8037-7db2-b1a6-732c4b48f980",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:57:08+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1253e-b688-7291-a96a-daab8afc1104.json",
+      "id": "01a1253e-b688-7291-a96a-daab8afc1104",
+      "marker_sha256": "042c3fa6e59b0ee114479599105db0844f959c113ecd6e4bc8f476656377a849",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1253e-b688-7291-a96a-daab8afc1104",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:58:27+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1253f-60df-78d0-830e-9e8fb8f67a41.json",
+      "id": "01a1253f-60df-78d0-830e-9e8fb8f67a41",
+      "marker_sha256": "979d163768fe63d9f82b119ac91e0d4a4ec652d2bb50bfc7d07e8c98c2695862",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1253f-60df-78d0-830e-9e8fb8f67a41",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T17:59:11+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1254b-bc23-7b41-81a0-6dc315de3865.json",
+      "id": "01a1254b-bc23-7b41-81a0-6dc315de3865",
+      "marker_sha256": "875ca07bebeaf049a767517ad80b4c8cecbe60e962b64d0afea1460e7eaea2d8",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1254b-bc23-7b41-81a0-6dc315de3865",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T18:12:44+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12577-fa0f-7bb2-b1d3-85185258d71c.json",
+      "id": "01a12577-fa0f-7bb2-b1d3-85185258d71c",
+      "marker_sha256": "9254ded4792bd6edb6d0c662a626ef97b00b3d8ec72294b6236ecfc838f09eec",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12577-fa0f-7bb2-b1d3-85185258d71c",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T19:00:51+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12586-48e1-72f0-a8b5-2f9a179b79bd.json",
+      "id": "01a12586-48e1-72f0-a8b5-2f9a179b79bd",
+      "marker_sha256": "56940d4563eb112cfdc1e24c698b50a1f90e64cd5e8c10a1122b4ad4a4f288a1",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12586-48e1-72f0-a8b5-2f9a179b79bd",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T19:16:50+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1266c-95aa-7b30-931f-4c22c8dbf73d.json",
+      "id": "01a1266c-95aa-7b30-931f-4c22c8dbf73d",
+      "marker_sha256": "113e54740522fda2b7ddf1854f517d5567d9150ddaa19840f5dfe06353115c4c",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1266c-95aa-7b30-931f-4c22c8dbf73d",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T23:28:18+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1267d-0b2a-7643-bead-8564217e9774.json",
+      "id": "01a1267d-0b2a-7643-bead-8564217e9774",
+      "marker_sha256": "a1b84a8a477080bde8e47c6d9fe418be7b9b9334d0514bd8c44cb18dc63e6a07",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1267d-0b2a-7643-bead-8564217e9774",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-10T23:46:16+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a126aa-e5fb-7372-b3ae-23178aae8c7a.json",
+      "id": "01a126aa-e5fb-7372-b3ae-23178aae8c7a",
+      "marker_sha256": "6b7b4ded1fb55941fdafbf4374cf2bd5b37c0d4ab90ebebc34448d43a4b2a46f",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a126aa-e5fb-7372-b3ae-23178aae8c7a",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T00:36:20+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a126af-866a-76f3-a620-26aa66ddd6d1.json",
+      "id": "01a126af-866a-76f3-a620-26aa66ddd6d1",
+      "marker_sha256": "3e838d0411e1ca01bc92a730932808cba5c3c991db63bec0215050fe58103352",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a126af-866a-76f3-a620-26aa66ddd6d1",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T00:41:16+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a126b6-a1c2-7592-a356-215185fd2662.json",
+      "id": "01a126b6-a1c2-7592-a356-215185fd2662",
+      "marker_sha256": "6a050f0e5478f68fb867c460ca9ab3a6723b7754691e9a77b18f02305a078f51",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a126b6-a1c2-7592-a356-215185fd2662",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T00:49:07+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12917-1bf7-7e23-aee0-b9889ef195d0.json",
+      "id": "01a12917-1bf7-7e23-aee0-b9889ef195d0",
+      "marker_sha256": "d857a7c618ffc80a67c81ebb00992309f031f777eb907a3c92d147cf476fcd39",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12917-1bf7-7e23-aee0-b9889ef195d0",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T11:53:52+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a1298a-89c6-7253-8138-a068a4208970.json",
+      "id": "01a1298a-89c6-7253-8138-a068a4208970",
+      "marker_sha256": "760e5a1dea3106d631c282a676ed7d2efd441f1327726c4e4ef8886969692160",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a1298a-89c6-7253-8138-a068a4208970",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T13:59:59+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12a17-0b3d-7db2-a824-eed1f312fc5a.json",
+      "id": "01a12a17-0b3d-7db2-a824-eed1f312fc5a",
+      "marker_sha256": "bfab0d9c702b972c20908f99a3b9fd03b15c962fe2ed66c0b6c740c2db4944bb",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12a17-0b3d-7db2-a824-eed1f312fc5a",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T16:33:00+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12a1d-b3e8-7a33-a046-5f1be11d6212.json",
+      "id": "01a12a1d-b3e8-7a33-a046-5f1be11d6212",
+      "marker_sha256": "7d84ef97d218a135f25ce762d3808608cbb101350024cdd0875fe266f47f2e01",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12a1d-b3e8-7a33-a046-5f1be11d6212",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T16:40:34+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12afb-47fd-7363-b100-b7070a5c8f79.json",
+      "id": "01a12afb-47fd-7363-b100-b7070a5c8f79",
+      "marker_sha256": "abe901c64ab30328e20c14f70e7ec36b167979c6e4c22ce7ae3557d515ce2684",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12afb-47fd-7363-b100-b7070a5c8f79",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T20:42:43+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12afc-b292-7292-badf-ec1b42771980.json",
+      "id": "01a12afc-b292-7292-badf-ec1b42771980",
+      "marker_sha256": "6efc0f4576dbea3c66b2ea01c410aabb4c152a494fdee3137a39f3c7ccd9660a",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12afc-b292-7292-badf-ec1b42771980",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T20:44:14+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12afe-669c-7003-9438-bd1318c17c51.json",
+      "id": "01a12afe-669c-7003-9438-bd1318c17c51",
+      "marker_sha256": "e2123e9323c9fb81ff4f1cad47a34aae226fcfb246ca83ba11d10bfc13aefe70",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12afe-669c-7003-9438-bd1318c17c51",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T20:46:08+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12b91-f72a-7c63-806d-a74dd867a85a.json",
+      "id": "01a12b91-f72a-7c63-806d-a74dd867a85a",
+      "marker_sha256": "12737676d201fc234e4a5b56784096f3dad38b7bf190587bbc20ce2fe0d86d3d",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12b91-f72a-7c63-806d-a74dd867a85a",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-11T23:27:19+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bb8-ae12-7c60-a7f4-588d8cb36629.json",
+      "id": "01a12bb8-ae12-7c60-a7f4-588d8cb36629",
+      "marker_sha256": "a3347ae5faa0c3e84e39d5a2ba3bc5575d7cbbce032091d3a32443d77cba6901",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bb8-ae12-7c60-a7f4-588d8cb36629",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T00:09:36+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bb9-ce86-7f33-8fcc-d204edcc6645.json",
+      "id": "01a12bb9-ce86-7f33-8fcc-d204edcc6645",
+      "marker_sha256": "45226729d12b19400603313108f4460db777cf7db5b809ed88700a2dc3f3e692",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bb9-ce86-7f33-8fcc-d204edcc6645",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T00:10:50+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bba-ca80-73a1-b48d-dee02008e763.json",
+      "id": "01a12bba-ca80-73a1-b48d-dee02008e763",
+      "marker_sha256": "c9191599e02fba7e1df01b92ef2c4c38911bef4197b65783eb85f9f94b06f477",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bba-ca80-73a1-b48d-dee02008e763",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T00:11:48+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bbc-78b1-7f40-8f9d-ed758d41316f.json",
+      "id": "01a12bbc-78b1-7f40-8f9d-ed758d41316f",
+      "marker_sha256": "be61640a3e0eaf861692eb154f525607d0349685717761ac188ac05c12ef2f15",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bbc-78b1-7f40-8f9d-ed758d41316f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T00:13:44+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bc1-4cf3-7581-b575-5611b0618a36.json",
+      "id": "01a12bc1-4cf3-7581-b575-5611b0618a36",
+      "marker_sha256": "75a4595fa0a280db795460d98129f32947a282163dfd8bc051fe633fc311a426",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bc1-4cf3-7581-b575-5611b0618a36",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T00:18:31+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bc1-cafa-7bd2-95f1-16a9eb5914bc.json",
+      "id": "01a12bc1-cafa-7bd2-95f1-16a9eb5914bc",
+      "marker_sha256": "594d7addda73ec48bc6dc85e9a68a35c4aabc4b9df28cd3720748f119d9019a0",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bc1-cafa-7bd2-95f1-16a9eb5914bc",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T00:19:33+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bc8-7399-73c1-8f30-6a84e8b4bbbb.json",
+      "id": "01a12bc8-7399-73c1-8f30-6a84e8b4bbbb",
+      "marker_sha256": "45949ad2fa830ab035458625f90ec0960bf724ae675a88c23374a368fa27c767",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bc8-7399-73c1-8f30-6a84e8b4bbbb",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T00:26:49+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bc9-06b3-77d0-8fad-4a3d1ed9ff09.json",
+      "id": "01a12bc9-06b3-77d0-8fad-4a3d1ed9ff09",
+      "marker_sha256": "a9939e7a166e1ecb6c52bcb4ee58a233f413e8dea7679bd25cbc0e9776e534e0",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bc9-06b3-77d0-8fad-4a3d1ed9ff09",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T00:27:21+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bf2-49d4-7e90-b9aa-7920effdeb06.json",
+      "id": "01a12bf2-49d4-7e90-b9aa-7920effdeb06",
+      "marker_sha256": "5881929962993100683bf2dde56587e22f62f16080d231131fc9a9dbfce95ec1",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bf2-49d4-7e90-b9aa-7920effdeb06",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T01:12:19+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bf3-f455-74b3-995c-58d8b7ce5a65.json",
+      "id": "01a12bf3-f455-74b3-995c-58d8b7ce5a65",
+      "marker_sha256": "68667be3733b30084d0359d68da35507dd106c1e68548f70040bb34cb16a2cc3",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bf3-f455-74b3-995c-58d8b7ce5a65",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T01:14:03+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12bf5-ae77-76b2-af8b-2dd843030f46.json",
+      "id": "01a12bf5-ae77-76b2-af8b-2dd843030f46",
+      "marker_sha256": "2e94ccbdb6f79f94c3c2c68c8705b683cae6470251f9f5c2f1926eed2733ae47",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12bf5-ae77-76b2-af8b-2dd843030f46",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T01:16:08+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12c03-3a8e-76c3-af98-31199730fd56.json",
+      "id": "01a12c03-3a8e-76c3-af98-31199730fd56",
+      "marker_sha256": "5fb79a5986a24bd3cecc38a6483bd268c0becdabc44eef2c94f3ad0ef87faf1a",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12c03-3a8e-76c3-af98-31199730fd56",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T01:31:01+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12c03-e40c-76c2-9816-14462199daab.json",
+      "id": "01a12c03-e40c-76c2-9816-14462199daab",
+      "marker_sha256": "b946ef4aa029c55bcb2a29282c629a2b311a6e0755ea7b5a45b3a219014163ce",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12c03-e40c-76c2-9816-14462199daab",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T01:31:43+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12c0b-ec60-7f62-b42f-2fd3b4b0a0b4.json",
+      "id": "01a12c0b-ec60-7f62-b42f-2fd3b4b0a0b4",
+      "marker_sha256": "67032a410cdad0851fe4ee42be534c7d41afbce64cfb06cb9dfc2af17d3a3868",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12c0b-ec60-7f62-b42f-2fd3b4b0a0b4",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T01:40:25+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12c0d-e775-7b61-85ed-82395850572f.json",
+      "id": "01a12c0d-e775-7b61-85ed-82395850572f",
+      "marker_sha256": "8d31d832e09d18bb4284cb8d5f3d4722636c0c2654bde58d28126202cfd11d45",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12c0d-e775-7b61-85ed-82395850572f",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T01:42:33+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    },
+    {
+      "marker_file": "abacus-periodic-current-debug--01a12c12-a0f7-7b60-bb52-0b646a9c507c.json",
+      "id": "01a12c12-a0f7-7b60-bb52-0b646a9c507c",
+      "marker_sha256": "d4ab01f6655e3d2bf5a569de960852873fd7f7a2722e19d87ad487f977d5cfc0",
+      "status": "pending-review",
+      "marker_object": {
+        "project_id": "abacus-periodic-current-debug",
+        "session_id": "01a12c12-a0f7-7b60-bb52-0b646a9c507c",
+        "cwd": "E:\\agent projects\\codex\\abacus代码检查",
+        "config_path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\.project-memory.yaml",
+        "transcript_path": null,
+        "ended_at": "2026-10-12T01:47:39+08:00",
+        "status": "pending-review"
+      },
+      "transcript_exists": false,
+      "changed_since_prior": true,
+      "disposition": "retain: no independent full-session coverage; unchanged historical coverage by prior report"
+    }
+  ],
+  "commit_checks": {
+    "worktrees/develop-compensation-coupled-20261009:2af0689abad8f073f621b27da894917d7497f310": {
+      "rc": 0,
+      "output": "2af0689abad8f073f621b27da894917d7497f310",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:100dd47aee054619733a82bf82109bd8220553a8": {
+      "rc": 0,
+      "output": "100dd47aee054619733a82bf82109bd8220553a8",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:9ef1e4004a7ab7eea60d7cce64d5f132c89b04c1": {
+      "rc": 0,
+      "output": "9ef1e4004a7ab7eea60d7cce64d5f132c89b04c1",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:431541355666e": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:4fb4cfe86e4cc8a86eabc488a5ac16657e2cb4c0": {
+      "rc": 0,
+      "output": "4fb4cfe86e4cc8a86eabc488a5ac16657e2cb4c0",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:049379387509e": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:866244906888e": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:218162061621e": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:119930649597e": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:901228228936e": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:46ba29855bf99b21ceedd412fbc7f5f46dfb27c1": {
+      "rc": 0,
+      "output": "46ba29855bf99b21ceedd412fbc7f5f46dfb27c1",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:0000000001": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:8c71fcf544e1": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:496511306cdf": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:434a68b841aeae3dfaeea83b429e7e8bbbdb9e79": {
+      "rc": 0,
+      "output": "434a68b841aeae3dfaeea83b429e7e8bbbdb9e79",
+      "error": "",
+      "ancestor_of_current": false
+    },
+    "worktrees/develop-compensation-coupled-20261009:0e6aa5739243": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:f2cb3929eba9dc5e8e3668a0f9f5b99b3e80d14a": {
+      "rc": 0,
+      "output": "f2cb3929eba9dc5e8e3668a0f9f5b99b3e80d14a",
+      "error": "",
+      "ancestor_of_current": false
+    },
+    "worktrees/develop-compensation-coupled-20261009:f664ea9566cb": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:9a3afb7055cc": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:d53445bb1030": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:f128c2a7a27d0118c5562292580d7a41c5210a3e": {
+      "rc": 0,
+      "output": "f128c2a7a27d0118c5562292580d7a41c5210a3e",
+      "error": "",
+      "ancestor_of_current": false
+    },
+    "worktrees/develop-compensation-coupled-20261009:b3afbe91b422": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:f8684d1b4db1": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:71002039cdb0": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:7e1a5f9508f0": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:a1fcb09ff0b1": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:ffa75b31f36e": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:e076885542f43d8264ed58797628d7d76449386e": {
+      "rc": 0,
+      "output": "e076885542f43d8264ed58797628d7d76449386e",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:7aba862aa": {
+      "rc": 0,
+      "output": "7aba862aa12c1cfc8ec88f8df5c003bd5d5bdc75",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:fb04ec947a98": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:f451e31cc700": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:ffc242235": {
+      "rc": 0,
+      "output": "ffc2422356521dd890ce3bb5236010135feddfb0",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:4531c44cf": {
+      "rc": 0,
+      "output": "4531c44cfca83b6201bde82effd8125b069e3f9d",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:c67c00923c73": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:58669eb71": {
+      "rc": 0,
+      "output": "58669eb71cec2cee442113ef9de6d63ba92ca84c",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:2cb6c2c0b": {
+      "rc": 0,
+      "output": "2cb6c2c0b160f93283eafa5601ebb1d598a7e935",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:3d8406dc4f57": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:ba87b3256": {
+      "rc": 0,
+      "output": "ba87b32567d61f62deed6e52780a0d25ff30755a",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:75aa31db2": {
+      "rc": 0,
+      "output": "75aa31db20c4818e9f9dc39b87b8e9ce71fc8bf4",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:3021d3695": {
+      "rc": 0,
+      "output": "3021d3695b7ffa238f5e7918ca23c44be872b0f3",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:d4e635996": {
+      "rc": 0,
+      "output": "d4e63599679a563c66a4e247718714f324ff7f2c",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:1347e043c": {
+      "rc": 0,
+      "output": "1347e043cb299b0953747552997f4ecbe8302c9e",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:bbde52986": {
+      "rc": 0,
+      "output": "bbde52986abdaf7c9642df61376ad9f76a87f419",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:e53844d87": {
+      "rc": 0,
+      "output": "e53844d87fbb791d63753acbddec20cface297c7",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:2758a530e": {
+      "rc": 0,
+      "output": "2758a530e1b23efd898f050ea4b45e677c146f1b",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:971765d1c": {
+      "rc": 0,
+      "output": "971765d1c021852d660337c8da65b20c8bd4b989",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:461b34595": {
+      "rc": 0,
+      "output": "461b34595f8a0aa08759e4c0af515ab2b576fa9f",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:2ee8e06e3": {
+      "rc": 0,
+      "output": "2ee8e06e3708a85228b2da91aee34588dc367a29",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:1b69864b3": {
+      "rc": 0,
+      "output": "1b69864b3dc811c45feccaaeed266c967b4a3852",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:ac0fc47d5": {
+      "rc": 0,
+      "output": "ac0fc47d5cad6a142df6e49a32daf01a44b987ea",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:fef79a803": {
+      "rc": 0,
+      "output": "fef79a803d560002065338294355d3417ef80d6a",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:0f5fd5639": {
+      "rc": 0,
+      "output": "0f5fd56396d2f1e1cfec6a94d1f6ddcb605226c8",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:5d9694a7b": {
+      "rc": 0,
+      "output": "5d9694a7bd607d13c72c00cb474e553512a7fbbd",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:6875f4df7": {
+      "rc": 0,
+      "output": "6875f4df7797747a7ffe157828b9a0abc4cdd14d",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:936541949": {
+      "rc": 0,
+      "output": "936541949e032e3c13f615a7c96c9916024af4cf",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:741b242b5": {
+      "rc": 0,
+      "output": "741b242b583e49e2ed1ebecc15f22e7540566207",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:9462ae196": {
+      "rc": 0,
+      "output": "9462ae196b9656621387d0c82a7f2a1c40d9c194",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:8cc43d348": {
+      "rc": 0,
+      "output": "8cc43d3485d4c3578a17958afb277685c6c46e52",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:34280267d": {
+      "rc": 0,
+      "output": "34280267d5fd1229aa736d7d15ea99edc414713b",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:4fea91c71": {
+      "rc": 0,
+      "output": "4fea91c7114e8b878cda885f0220ca90a9db5520",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:bf47b2de5": {
+      "rc": 0,
+      "output": "bf47b2de5f1c025ec49bbfc8d02412f5ee61e4f4",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:fe7221eb26f1": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:be23716c2": {
+      "rc": 0,
+      "output": "be23716c2b979b69d06fb3ffb1f6db5fc74a7aca",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:f93b5fcb9": {
+      "rc": 0,
+      "output": "f93b5fcb9860bb8ae83dc073cd63a48d2e66b43a",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:a4e022f92": {
+      "rc": 0,
+      "output": "a4e022f92d243721e5b34be169a379587900e99a",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:5f79fc58a": {
+      "rc": 0,
+      "output": "5f79fc58a6950aa3c52de687889784415f501052",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:fdab481759392a1b9e139879fb65a24208256cb2": {
+      "rc": 0,
+      "output": "fdab481759392a1b9e139879fb65a24208256cb2",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:ace5904ea93732be03c4da16333737f2a603a1b1": {
+      "rc": 0,
+      "output": "ace5904ea93732be03c4da16333737f2a603a1b1",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:46fd4577ccb59420478b80a958fa43a91f76de45": {
+      "rc": 0,
+      "output": "46fd4577ccb59420478b80a958fa43a91f76de45",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:fb8d97ec32a9": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-compensation-coupled-20261009:98b2e5a1cf1a61f6c8df603cbd4f20ed083d671e": {
+      "rc": 0,
+      "output": "98b2e5a1cf1a61f6c8df603cbd4f20ed083d671e",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:12eaae0fb4d7bd45b4f920c886b926530ac8ba78": {
+      "rc": 0,
+      "output": "12eaae0fb4d7bd45b4f920c886b926530ac8ba78",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:1a6f9d7659af4e146586f762f29ca632eeb8fef2": {
+      "rc": 0,
+      "output": "1a6f9d7659af4e146586f762f29ca632eeb8fef2",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:36741edbfcc52b840d6bb2b8e70b7a2e3635c369": {
+      "rc": 0,
+      "output": "36741edbfcc52b840d6bb2b8e70b7a2e3635c369",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-compensation-coupled-20261009:44011643aa6b2f9880c4d23fa873f5d07cee3564": {
+      "rc": 0,
+      "output": "44011643aa6b2f9880c4d23fa873f5d07cee3564",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:0360201772": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:0229789389": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:0099377005": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:0130412384": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:1f717b247e113c52d466db53b857582de1d3fe2a": {
+      "rc": 0,
+      "output": "1f717b247e113c52d466db53b857582de1d3fe2a",
+      "error": "",
+      "ancestor_of_current": false
+    },
+    "worktrees/develop-full-field-subgroup-20261008:06e679f01ca1727939663c2da08d580c960c60b4": {
+      "rc": 0,
+      "output": "06e679f01ca1727939663c2da08d580c960c60b4",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:dd7cddd7312c": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:67ca90619aab": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:507bd2337d8629b60de8289116720c5367df0720": {
+      "rc": 0,
+      "output": "507bd2337d8629b60de8289116720c5367df0720",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:69167f9cbcca": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:b71ecf6f5884fbe81101394debaacede11b118aa": {
+      "rc": 0,
+      "output": "b71ecf6f5884fbe81101394debaacede11b118aa",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:b3e5e1a98d76e6ff527354ab8dd029737fba35d6": {
+      "rc": 0,
+      "output": "b3e5e1a98d76e6ff527354ab8dd029737fba35d6",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:a65486effb4437d74511af483581dedb3c0c9f62": {
+      "rc": 0,
+      "output": "a65486effb4437d74511af483581dedb3c0c9f62",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:dfcb999fd8b7": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:a77ba71c3": {
+      "rc": 0,
+      "output": "a77ba71c30cabe6e6d2f5433c44ca0bceaefc2f5",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:69f14476efa2": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:f49da36717c4": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:02069eb70": {
+      "rc": 0,
+      "output": "02069eb70ecdf579fdc5e2d70add3bf4d130ee9b",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:80f66f47d87e5ffcfd8a14b28f1c4361e463d911": {
+      "rc": 0,
+      "output": "80f66f47d87e5ffcfd8a14b28f1c4361e463d911",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:bfaa6405e": {
+      "rc": 0,
+      "output": "bfaa6405ec208703589fc606def5544259dd3cbd",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:0a9a525a0350e699ba4967299b0b4f47283388de": {
+      "rc": 0,
+      "output": "0a9a525a0350e699ba4967299b0b4f47283388de",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:0077133794392": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:0078242682399": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:0076793550685": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:f2c956ca7c9f4047c5ca7a738f8fbecb07b2cdd0": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: remote error: upload-pack: not our ref f2c956ca7c9f4047c5ca7a738f8fbecb07b2cdd0\nfatal: remote error: upload-pack: not our ref f2c956ca7c9f4047c5ca7a738f8fbecb07b2cdd0\nfatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:1206b898d": {
+      "rc": 0,
+      "output": "1206b898d339d4a1ac6ec014b7d3e8fbe5349f58",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:9ed89cb17": {
+      "rc": 0,
+      "output": "9ed89cb17d2d59a9bf4d58e9acfa9fade9dfd381",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:5e032e324": {
+      "rc": 0,
+      "output": "5e032e324474bf4550b661c5745d48a4863d4839",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:7709631db": {
+      "rc": 0,
+      "output": "7709631db87a762629aff91814ac406019318015",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:e00b84daa": {
+      "rc": 0,
+      "output": "e00b84daa52be9382fc1112773e3f0d6dd9f17b3",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:a4a068800": {
+      "rc": 0,
+      "output": "a4a068800a11e64dbe4edbdd481d02084132433e",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:f0b0fd2d6": {
+      "rc": 0,
+      "output": "f0b0fd2d6d5bd2a4cb2dff2d610f9951446588b2",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:1fe3c0147": {
+      "rc": 0,
+      "output": "1fe3c014714b73151ec7ef8ae438c28d90c679b8",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:d0470a81a": {
+      "rc": 0,
+      "output": "d0470a81a08bb50b17fd2be3566d7e0a61ab700f",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:3a3e82d01e36": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:6a3d1b5e194881918cc577b6026853f6": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:d0470a81a08bb50b17fd2be3566d7e0a61ab700f": {
+      "rc": 0,
+      "output": "d0470a81a08bb50b17fd2be3566d7e0a61ab700f",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:de5a51a45b65daec6c351b7fa04f3015eba14ce7": {
+      "rc": 0,
+      "output": "de5a51a45b65daec6c351b7fa04f3015eba14ce7",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:2dc16c3f2e60a1808400a44eb8a61a320ca8acce": {
+      "rc": 0,
+      "output": "2dc16c3f2e60a1808400a44eb8a61a320ca8acce",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:6f0a33f1ad2b": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:212760a25719539970b8408029813cfd20d5e75e": {
+      "rc": 0,
+      "output": "212760a25719539970b8408029813cfd20d5e75e",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:4b66030b6": {
+      "rc": 0,
+      "output": "4b66030b61526fcbe73f49674344fddf94561995",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:0b77b688152e0ace29959e47b7c275615f9683ef": {
+      "rc": 0,
+      "output": "0b77b688152e0ace29959e47b7c275615f9683ef",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:c6921177d8d04048b6df9272e8d9f04436d0f1ba": {
+      "rc": 0,
+      "output": "c6921177d8d04048b6df9272e8d9f04436d0f1ba",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:8afcf0bd83b3043c12797f5e787f069f539300a8": {
+      "rc": 0,
+      "output": "8afcf0bd83b3043c12797f5e787f069f539300a8",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:aee3432339236be71b6d67b94f137d5a451c7d48": {
+      "rc": 0,
+      "output": "aee3432339236be71b6d67b94f137d5a451c7d48",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:20261011b": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:bb9a7fc13d6d911ee76be7bcb62860d046736eef": {
+      "rc": 0,
+      "output": "bb9a7fc13d6d911ee76be7bcb62860d046736eef",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:b668a22be88926527beb": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:c3517fc5ffa2855ceee933633410bf9952e733eb": {
+      "rc": 0,
+      "output": "c3517fc5ffa2855ceee933633410bf9952e733eb",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:975958e0d34e034aaf841061160f5cde158d736c": {
+      "rc": 0,
+      "output": "975958e0d34e034aaf841061160f5cde158d736c",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:3f99cfc723c6f589cd1078ad6937b9b0aa417c8a": {
+      "rc": 0,
+      "output": "3f99cfc723c6f589cd1078ad6937b9b0aa417c8a",
+      "error": "",
+      "ancestor_of_current": true
+    },
+    "worktrees/develop-full-field-subgroup-20261008:ab11f2d705fc": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    },
+    "worktrees/develop-full-field-subgroup-20261008:91033696e": {
+      "rc": 128,
+      "output": "",
+      "error": "fatal: Needed a single revision"
+    }
+  },
+  "boundary": "Hash/commit existence establishes identity; archived tests and models remain bounded; no scientific execution.",
+  "navigation_hashes": [
+    {
+      "path": "studies/rt-tddft-dialogue-knowledge/README.md",
+      "expected": "d1cd32f671de543da4342fe0069ff24773ac3a170c06e195028a0e84ca6ef5f8",
+      "actual": "d1cd32f671de543da4342fe0069ff24773ac3a170c06e195028a0e84ca6ef5f8",
+      "match": true
+    },
+    {
+      "path": "studies/rt-tddft-dialogue-knowledge/03-error-analysis.md",
+      "expected": "21b4444e134347d408d8737c2842a71583dff8cb2b461fd5d790228c06b0ce63",
+      "actual": "21b4444e134347d408d8737c2842a71583dff8cb2b461fd5d790228c06b0ce63",
+      "match": true
+    },
+    {
+      "path": "studies/rt-tddft-dialogue-knowledge/06-quasistatic-defect-compensation.md",
+      "expected": "a9474a163cdb95e422ba96421594e1551c807b1f06cc05f2f1f8f351dbf94f4f",
+      "actual": "a9474a163cdb95e422ba96421594e1551c807b1f06cc05f2f1f8f351dbf94f4f",
+      "match": true
+    },
+    {
+      "path": "studies/rt-tddft-dialogue-knowledge/07-quasistatic-platform-and-secant.md",
+      "expected": "e6756eb8ae9155f9a66ab0f459d7b962129e2f353eb21a193f46845ac257da92",
+      "actual": "e6756eb8ae9155f9a66ab0f459d7b962129e2f353eb21a193f46845ac257da92",
+      "match": true
+    },
+    {
+      "path": "studies/rt-tddft-dialogue-knowledge/08-selfconsistent-compensation-closure.md",
+      "expected": "8ee154ddb6399ec4bbb80537d7cb6934042f5fd5043c9761cffcd1e4688479b9",
+      "actual": "8ee154ddb6399ec4bbb80537d7cb6934042f5fd5043c9761cffcd1e4688479b9",
+      "match": true
+    },
+    {
+      "path": "studies/rt-tddft-dialogue-knowledge/09-directional-curvature-and-history.md",
+      "expected": "a1674e2a312f434545d76c8e5c8c1e327307983ec8a6105e46605816aff44c10",
+      "actual": "a1674e2a312f434545d76c8e5c8c1e327307983ec8a6105e46605816aff44c10",
+      "match": true
+    },
+    {
+      "path": "studies/shg-midpoint-phase-theory/README.md",
+      "expected": "664580bf3041c0a839119e1dd9a9e39a8c62643df06a3f4b273ca632a0b5a2b7",
+      "actual": "664580bf3041c0a839119e1dd9a9e39a8c62643df06a3f4b273ca632a0b5a2b7",
+      "match": true
+    },
+    {
+      "path": "work/research-ledger/docs/learning/README.md",
+      "expected": "35b3527a9a4b1e435451b4ea90a351b2225ea40d923685e144638b3010ea21b0",
+      "actual": "35b3527a9a4b1e435451b4ea90a351b2225ea40d923685e144638b3010ea21b0",
+      "match": true
+    }
+  ],
+  "learning_control_characters": [
+    {
+      "position": 2078,
+      "code": 7
+    }
+  ],
+  "frozen_recheck": [
+    {
+      "name": "20260918-010454-berry-precision-stable-phase-20260918.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260918-181217-berry-phase-current-hse-smoke-boundary.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260920-001205-berry-current-source-hse-third-order-validation.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260921-201654-linbo3-active-mask-rerun-package.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260922-164034-prepare-dojo-input-bundle-for-systematic-rt-exam.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260922-225434-alas-linear-tensor-raw-plots-and-preliminary-fit.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-002702-submit-linbo3-pbesol-dojo-relax-scf-pyatb-workfl.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-010354-prepare-alp-cross-second-order-multi-field-revie.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-124500-hfo2-final-dojo-direction-follow-up.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-162818-consolidate-rt-system-test-analysis-catalog.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260923-191512-berry-phase2-matched-build-and-r3-reference.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-000555-linbo3-k12-xyz-submission.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-002817-quasistatic-compensation-validation-20260924.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-182502-scalar-energy-shift-covariance-test.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-184023-submit-alp-alas-k16-cross-field-rt.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-211508-alp-yz-vector-observable-figure-set.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260924-213354-multi-occupied-static-cn-test.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260925-133057-alp-alas-k16-occupation-threshold-failure.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260928-161034-memory-audit-organization-and-lightweight-run-re.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260928-163245-rt-studio-monitor-extraction-phase-one.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260928-190327-abacus-rt-agent-skill-routing-and-authorization.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260928-rt-analysis-skill-upgrade.md",
+      "unchanged": true
+    },
+    {
+      "name": "20260929-132432-dojo-atlas-response-extraction-preview.md",
+      "unchanged": true
+    },
+    {
+      "name": "20261006-230420-material-case-retrieval-and-test-resource-policy.md",
+      "unchanged": true
+    },
+    {
+      "name": "20261007-011040-dojo-linear-dt005-dt010-and-linbo3-k12-submissio.md",
+      "unchanged": true
+    },
+    {
+      "name": "20261008-164408-shared-theory-navigation-and-implementation-boun.md",
+      "unchanged": true
+    },
+    {
+      "name": "20261008-233102-full-field-subgroup-main-baseline.md",
+      "unchanged": true
+    },
+    {
+      "name": "20261009-235725-chatgpt.md",
+      "unchanged": true
+    },
+    {
+      "name": "berry-precision-order2-ao-reference-source-identity-20260918.json",
+      "unchanged": true
+    },
+    {
+      "name": "berry-precision-order2-source-identity-20260918.json",
+      "unchanged": true
+    },
+    {
+      "name": "berry-precision-stable-phase-source-identity-20260918.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--019fb336-4e89-7662-b57f-7886439246ed.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--019ff511-371e-70f2-ad60-16132d6d96b2.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a004fc-81fc-7e43-83e5-e6e208d0326c.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a00afd-22b5-70c0-99f6-174950ea3086.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a055cd-8725-7593-abbe-0a58a19d5790.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a057c0-814b-7131-850c-89db98603ad5.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a057c6-b197-7db3-822d-1ccef5dab545.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a05855-bea9-71a0-b70e-09f6585b74fe.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a05d80-957b-7040-a782-64f5202e01d0.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a05dd1-bb50-7840-884d-79c8bf737f88.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a062ab-e485-7f41-a014-9811f1ce6a6f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a06546-019f-74b1-b035-85e60924924a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0720c-80ea-7973-b662-e3078bf4febd.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a074c1-916a-78b1-b30a-9cdef1c82124.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a07a26-66af-7813-bca4-ae70a02f0a02.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a07a27-2824-75b0-96e9-2965236e1517.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0802b-259f-79d1-8fe0-9f248b29fcfe.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a08566-df7f-7bf2-a114-00a45f153054.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a085d2-8523-7b82-87de-210c3e4b52f8.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a085d8-e048-75e0-87c7-69bcdd0eb960.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0867c-4548-7d13-aa9b-215b15422af0.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a08a90-f416-7840-a282-c162223cf0d6.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a08f06-78bb-7431-b783-87d5e7da40d3.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a09e9f-ae62-7950-a99a-8da702e8a89a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a401-e25f-78a0-abd9-f5c04fd22253.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a45f-14e5-7192-a988-d9504c326da4.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a524-2ea4-7ce2-9044-17b8a41ea0ab.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a52d-de9f-7e01-8c25-25788e691a90.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0a8f1-e215-7932-a2fc-70f5aaedd847.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0ae1b-f1b4-7c01-b354-3b8b5af408c0.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0b347-afd8-7b83-ab21-68405d0ecacb.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0b91d-bb7d-7531-94b9-da6c0f490001.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0bdbf-aaeb-7f93-82fe-771ef0f75008.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0c225-264c-7951-8844-f014a2dfa690.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0c2fd-6814-7592-9074-91fa3c3728b2.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0c825-2d3a-7e52-ac77-e1bb4f83b171.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0c837-5a57-7823-901d-d453fdfb587f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0cd4f-401e-7400-b151-f85612ebe260.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0d277-474e-7a50-af15-bfcf4b3fd374.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0d7af-5d2d-7a40-a3ad-2b833d82aa05.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0dcf0-2efc-7ff0-925a-18d686fc4a02.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0e223-9992-7153-b4c0-ede200de4997.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0e648-54f8-7ba3-a90e-38dafb95e851.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0e64a-ab5a-7381-a1db-19915b7e95db.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0e74b-b01f-7320-ab1e-0c802e531a13.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0ecee-303c-7d53-9751-14ffc360c13d.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0f3cc-4317-7350-9767-afc3bdc0a49d.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a0f7e1-956c-7e03-9f4e-d609f493b385.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1025b-c350-74d0-9084-02a066e6456c.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a10793-6f98-7491-9376-65238b914db5.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a10b1e-14d9-7423-9657-3385ce5e8acf.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a10f4c-77b2-7072-8ff5-d3d1cefb0779.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a114b5-25e2-74d2-85c5-d4d8128b16c3.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a11526-5f8d-7912-8b06-cb0fc556f396.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1152f-6f9f-7c91-be20-44a211bc94b8.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a11548-ea42-7002-945e-c9e3624c696e.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a119ea-ab26-7cf3-b842-4672c8fb6b50.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a11f12-9bac-7582-9a11-0388fe4bfb8a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1243b-4dec-79c3-9d86-dc9fd3828fcb.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12497-8505-7243-94aa-f0bebf0f86b6.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12498-660d-7fe3-996d-7d0619513353.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a124f1-0242-7093-862d-ba9a79c1305e.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a124f1-e9f5-7dd1-a4e8-b5bec82b84fc.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a124f3-99f8-7591-9a78-084b0936cd89.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a124f4-2b2d-7650-aea3-dfbb7adb8bf9.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1251b-babf-7632-912b-520582e95adf.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1251f-5a5b-7fd1-8332-1df8296e8018.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12520-8480-7082-80f1-e9e1c3082b8f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12521-5281-74b3-a305-d54e0a739d0a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12526-3956-7ef3-9cc5-4242534bf59f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253a-e887-7301-bd2e-4b2366ecd59f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253b-412e-7432-8fb2-8687438f848d.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253d-8037-7db2-b1a6-732c4b48f980.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253e-b688-7291-a96a-daab8afc1104.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1253f-60df-78d0-830e-9e8fb8f67a41.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1254b-bc23-7b41-81a0-6dc315de3865.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12577-fa0f-7bb2-b1d3-85185258d71c.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12586-48e1-72f0-a8b5-2f9a179b79bd.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1266c-95aa-7b30-931f-4c22c8dbf73d.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1267d-0b2a-7643-bead-8564217e9774.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a126aa-e5fb-7372-b3ae-23178aae8c7a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a126af-866a-76f3-a620-26aa66ddd6d1.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a126b6-a1c2-7592-a356-215185fd2662.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12917-1bf7-7e23-aee0-b9889ef195d0.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a1298a-89c6-7253-8138-a068a4208970.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12a17-0b3d-7db2-a824-eed1f312fc5a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12a1d-b3e8-7a33-a046-5f1be11d6212.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12afb-47fd-7363-b100-b7070a5c8f79.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12afc-b292-7292-badf-ec1b42771980.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12afe-669c-7003-9438-bd1318c17c51.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12b91-f72a-7c63-806d-a74dd867a85a.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bb8-ae12-7c60-a7f4-588d8cb36629.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bb9-ce86-7f33-8fcc-d204edcc6645.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bba-ca80-73a1-b48d-dee02008e763.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bbc-78b1-7f40-8f9d-ed758d41316f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bc1-4cf3-7581-b575-5611b0618a36.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bc1-cafa-7bd2-95f1-16a9eb5914bc.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bc8-7399-73c1-8f30-6a84e8b4bbbb.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bc9-06b3-77d0-8fad-4a3d1ed9ff09.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bf2-49d4-7e90-b9aa-7920effdeb06.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bf3-f455-74b3-995c-58d8b7ce5a65.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12bf5-ae77-76b2-af8b-2dd843030f46.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c03-3a8e-76c3-af98-31199730fd56.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c03-e40c-76c2-9816-14462199daab.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c0b-ec60-7f62-b42f-2fd3b4b0a0b4.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c0d-e775-7b61-85ed-82395850572f.json",
+      "unchanged": true
+    },
+    {
+      "name": "abacus-periodic-current-debug--01a12c12-a0f7-7b60-bb52-0b646a9c507c.json",
+      "unchanged": true
+    }
+  ],
+  "live_remote_source_refs": {
+    "checked_at": "2026-10-12T11:21+08:00",
+    "transport": "GitHub SSH22, batch/read-only",
+    "main": "06e679f01ca1727939663c2da08d580c960c60b4",
+    "codex/develop-full-field-subgroup-20261008": "3f99cfc723c6f589cd1078ad6937b9b0aa417c8a",
+    "docs/research-dialogue-ledger-20260805": "1f717b247e113c52d466db53b857582de1d3fe2a",
+    "codex/develop-compensation-coupled-20261009": null
+  },
+  "current_binary_checks": {
+    "/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para": "6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862",
+    "/tmp/abacus-hclosure-mpi-20261009/abacus_basic_para": "ba36ae982c9211805216b42b4e8d85c5a6fb99eded7fd0c8fa258174a3a6b764",
+    "method": "read-only WSL sha256sum; matched expected identities; no build/test execution"
+  },
+  "historical_test_logs": {
+    "/tmp/mixed-closure-native-20261010.log": "30 cases,29 passed/1 MPI-only skip",
+    "/tmp/mixed-closure-mpi-20261010.log": "29 non-death passed/rank; audit read bounded tails, did not rerun or certify unfiltered MPI death test"
+  },
+  "scheduler": {
+    "command": "python -X utf8 tools/rt_run_monitor/batch_status.py --ssh-target 125 --jobs 54053,54054,53971,53972,53980,54049 --timeout 12 --format detail",
+    "checked_at": "2026-10-12T03:21:05.941645Z",
+    "rc": 1,
+    "state": "all 6 unverified",
+    "reason": "ssh connect 222.195.68.125 port22 timed out",
+    "scope": "one merged read-only connection; no remote writes; not a query of all70jobs, no inference for unqueried rows"
+  }
+}

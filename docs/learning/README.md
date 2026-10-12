@@ -35,3 +35,5 @@
 实现状态按[VERSION_LINEAGE](../research/VERSION_LINEAGE.md)核对；占据修复当前阶段
 查[10/8审计](../research/audits/2026-10-08-unified-project-memory-audit.md)及 C-088、AG-58/59，
 [占据章节](03-occupied-subspace.md)中的10/5链接保留为历史局部证据。
+
+- [固定 sewing frame、实际网格与未混合 SCF 闭合](sewing-grid-and-scf-closure.md)：完整子群/消费者、same-grid 对照、H 残差和原子对称性边界。

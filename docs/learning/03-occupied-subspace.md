@@ -39,6 +39,6 @@ MPI当前用block-cyclic PZHEEVD/PZGESVD，dense/tensor-LAPACK用zheev/zgesvd；
 
 ## Gram、密度与Berry相位分别验证
 
-等权修复$C_k\mapsto C_kG_k^{-1/2}$给出$D_k=fC_kG_k^{-1}C_k^\dagger$，一般改变修复前的$fC_kC_k^\dagger$。设link矩阵为$M_{kk\prime}$，修复后$M\mapsto G_k^{-1/2}MG_{k\prime}^{-1/2}$；两侧正定修复矩阵的行列式为正实数，故$rg\det M$保持不变（非奇异link）。因此smooth Berry相位不独立验证密度或力，必须查同帧SCF/Gram/观测量。
+等权修复$C_k\mapsto C_kG_k^{-1/2}$给出$D_k=fC_kG_k^{-1}C_k^\dagger$，一般改变修复前的$fC_kC_k^\dagger$。设link矩阵为$M_{kk\prime}$，修复后$M\mapsto G_k^{-1/2}MG_{k\prime}^{-1/2}$；两侧正定修复矩阵的行列式为正实数，故$\arg\det M$保持不变（非奇异link）。因此smooth Berry相位不独立验证密度或力，必须查同帧SCF/Gram/观测量。
 
 每步every1的raw Gram是SCF trial修复前状态，不是完整无正交化轨迹。若$iS\dot C=GC$，连续metric条件为$\dot S+i(G^\dagger-G)=0$；sHG完整generator可能非Hermitian，不能只从固定Hermitian CN模型推断整个传播unitary。当前范围、原产物与后续材料门见[10/8审计](../research/audits/2026-10-08-unified-project-memory-audit.md)和AG-58/59。

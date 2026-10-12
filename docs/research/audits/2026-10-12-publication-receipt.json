@@ -1,0 +1,8 @@
+{
+  "state": "awaiting-validation-and-publish",
+  "branch": "docs/research-dialogue-ledger-20260805",
+  "initial_sha": "1f717b247e113c52d466db53b857582de1d3fe2a",
+  "cleanup_candidate": "20261008-164408-shared-theory-navigation-and-implementation-boun.md",
+  "cleanup_sha256": "c9ba1cc31b93368db8f81869e9a72495b0121599105a88d544f073c562c03bab",
+  "markers_to_clear": []
+}

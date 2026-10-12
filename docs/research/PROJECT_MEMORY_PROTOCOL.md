@@ -93,3 +93,7 @@
 ## Hook 边界
 
 Hook 只计数、提醒和登记会话结束状态，不解析 transcript 生成科学结论，也不自动修改中央账本。运行状态和未审计 delta 保存在 `.project-memory.yaml` 配置的 `E:/CodexData/project-memory-state/`，不进入源码仓库。
+
+## 字节冻结与会话覆盖
+
+冻结manifest按路径/文件SHA/正文SHA和marker ID建立覆盖；前插或追加条目按正文hash映射，不按序号误判。旧版无route条目保持原文。会话marker必须独立确认完整覆盖，关联delta merged不足以清理；无transcript或仍有未覆盖内容保留。仅覆盖完整、发布成功、远端完整SHA相等及原字节hash不变的对象可清理，安全部分进展不能标整份merged。

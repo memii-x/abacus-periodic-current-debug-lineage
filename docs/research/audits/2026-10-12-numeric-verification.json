@@ -1,0 +1,612 @@
+{
+  "script_sha256": "f96e14e72b4c30b4fe8b3360afb982716fa1e5664a9a3c0f0e9b41f4a1363ba2",
+  "method": "AST-selected load/compare only, no output writes/plots/ABACUS execution",
+  "comparisons": [
+    {
+      "case": "si-observable-grid45-48-20261011",
+      "raw_reproduction_matches": true,
+      "samples": {
+        "45_full": 40,
+        "45_reduced": 40,
+        "48_full": 40,
+        "48_reduced": 40
+      },
+      "results": {
+        "sym45": {
+          "j": {
+            "max_abs": 1.3465681979717565e-13,
+            "final": [
+              -2.8012848903339254e-17,
+              3.5836825247091455e-17,
+              -2.3544152789352476e-14
+            ],
+            "peak_reference": 1.2150859894036132e-06,
+            "max_abs_xyz": [
+              3.07871667375838e-17,
+              3.5836825247091455e-17,
+              1.3465681979717565e-13
+            ],
+            "peak_to_peak_xyz": [
+              3.2489728026782465e-17,
+              3.8595382889313057e-17,
+              1.3465115120135836e-13
+            ]
+          },
+          "p": {
+            "max_abs": 8.279967822488743e-10,
+            "final": 4.6178905144245164e-10,
+            "peak_reference": 9.628759512692042e-05,
+            "initial_raw_difference": 3.6031673711356405e-07
+          },
+          "f": {
+            "max_abs": 6.280000000000003e-10,
+            "final": [
+              [
+                0.0,
+                0.0,
+                3.599999999999996e-10
+              ],
+              [
+                0.0,
+                0.0,
+                -3.599999999999996e-10
+              ]
+            ],
+            "peak_reference": 7.58e-09
+          },
+          "n": {
+            "max_abs": 6.459008397410115e-06,
+            "final": [
+              -2.6132272385e-13,
+              -7.861959506000003e-14,
+              6.456414312999999e-06
+            ],
+            "peak_reference": 0.0081913754333,
+            "max_abs_xyz": [
+              1.21356225577e-12,
+              9.76175255417e-13,
+              6.459008397410115e-06
+            ],
+            "peak_to_peak_xyz": [
+              2.08307376605e-12,
+              1.6900785905869999e-12,
+              4.10369741081591e-09
+            ]
+          }
+        },
+        "sym48": {
+          "j": {
+            "max_abs": 1.1568174070811091e-15,
+            "final": [
+              6.886720787779819e-18,
+              -8.161153030365787e-18,
+              -6.406493462492906e-16
+            ],
+            "peak_reference": 1.2150871152469971e-06,
+            "max_abs_xyz": [
+              9.529417651610838e-18,
+              1.2068414594161577e-17,
+              1.1568174070811091e-15
+            ],
+            "peak_to_peak_xyz": [
+              9.102941598956769e-18,
+              1.1005727878953855e-17,
+              1.6562355501996515e-15
+            ]
+          },
+          "p": {
+            "max_abs": 5.0963677722393186e-12,
+            "final": 7.30526750203353e-14,
+            "peak_reference": 9.628723969101749e-05,
+            "initial_raw_difference": 1.1102230246251565e-14
+          },
+          "f": {
+            "max_abs": 0.0,
+            "final": [
+              [
+                0.0,
+                -0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0
+              ]
+            ],
+            "peak_reference": 0.0
+          },
+          "n": {
+            "max_abs": 4.9500000452729065e-11,
+            "final": [
+              7.1271789292e-13,
+              -3.61288321984e-13,
+              -3.3430000033387447e-12
+            ],
+            "peak_reference": 0.0081915465162,
+            "max_abs_xyz": [
+              7.55410738091e-13,
+              6.748011981100001e-13,
+              4.9500000452729065e-11
+            ],
+            "peak_to_peak_xyz": [
+              1.468128631011e-12,
+              1.1779164207700001e-12,
+              9.460000057609497e-11
+            ]
+          }
+        },
+        "grid_full": {
+          "j": {
+            "max_abs": 1.170725882257328e-12,
+            "final": [
+              -9.250164575390685e-18,
+              4.928820984700496e-17,
+              -1.1258433838809624e-12
+            ],
+            "peak_reference": 1.2150859894036132e-06,
+            "max_abs_xyz": [
+              1.4601823034573562e-17,
+              4.928820984700496e-17,
+              1.170725882257328e-12
+            ],
+            "peak_to_peak_xyz": [
+              1.469784327210419e-17,
+              5.059176765503251e-17,
+              1.170725869735548e-12
+            ]
+          },
+          "p": {
+            "max_abs": 8.808613838340307e-10,
+            "final": 3.86723320033866e-10,
+            "peak_reference": 9.628759512692042e-05,
+            "initial_raw_difference": -1.0543262218831728e-07
+          },
+          "f": {
+            "max_abs": 7.58e-09,
+            "final": [
+              [
+                0.0,
+                0.0,
+                -3.738e-09
+              ],
+              [
+                0.0,
+                0.0,
+                3.738e-09
+              ]
+            ],
+            "peak_reference": 7.58e-09
+          },
+          "n": {
+            "max_abs": 1.741418000009154e-07,
+            "final": [
+              -6.907780394e-13,
+              -7.590955930000003e-14,
+              -2.6218634999999792e-08
+            ],
+            "peak_reference": 0.0081913754333,
+            "max_abs_xyz": [
+              1.53224128648e-12,
+              1.47504357531e-12,
+              1.741418000009154e-07
+            ],
+            "peak_to_peak_xyz": [
+              2.83781704585e-12,
+              2.61145500527e-12,
+              1.9259140000057323e-07
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case": "si-observable-allpol-20261011",
+      "raw_reproduction_matches": true,
+      "samples": {
+        "45_full": 10,
+        "45_reduced": 10,
+        "48_full": 10,
+        "48_reduced": 10
+      },
+      "results": {
+        "sym45": {
+          "j": {
+            "max_abs": 1.1996982615710273e-13,
+            "final": [
+              -8.186692979264121e-18,
+              1.4279332985373056e-18,
+              -1.1996982615710273e-13
+            ],
+            "peak_reference": 7.209187877994269e-07,
+            "max_abs_xyz": [
+              8.186692979264121e-18,
+              2.7585576422215987e-18,
+              1.1996982615710273e-13
+            ],
+            "peak_to_peak_xyz": [
+              9.889254268462789e-18,
+              4.622043445503452e-18,
+              1.1996415756128544e-13
+            ]
+          },
+          "p": {
+            "max_abs": 1.0974092745641428e-09,
+            "final": [
+              9.943001977319454e-10,
+              9.942704437548855e-10,
+              1.0974092745641428e-09
+            ],
+            "peak_reference": 4.148354232569318e-05,
+            "max_abs_xyz": [
+              9.943001977319454e-10,
+              9.942704437548855e-10,
+              1.0974092745641428e-09
+            ],
+            "peak_to_peak_xyz": [
+              9.943001977319454e-10,
+              9.942704437548855e-10,
+              1.0974092745641428e-09
+            ],
+            "initial_raw_difference": [
+              2.489419470563803e-08,
+              2.48941933733704e-08,
+              -4.597764275970917e-07
+            ]
+          },
+          "f": {
+            "max_abs": 6.280000000000003e-10,
+            "final": [
+              [
+                0.0,
+                -0.0,
+                -5.869999999999999e-10
+              ],
+              [
+                -0.0,
+                0.0,
+                5.869999999999999e-10
+              ]
+            ],
+            "peak_reference": 4.297e-09
+          },
+          "n": {
+            "max_abs": 6.459008397410115e-06,
+            "final": [
+              2.5738563597e-13,
+              -3.937031582e-14,
+              6.455889999999742e-06
+            ],
+            "peak_reference": 0.0077141484368,
+            "max_abs_xyz": [
+              2.94035064311e-13,
+              5.1069304756e-13,
+              6.459008397410115e-06
+            ],
+            "peak_to_peak_xyz": [
+              5.70534543251e-13,
+              8.985371103740001e-13,
+              4.10369741081591e-09
+            ]
+          }
+        },
+        "sym48": {
+          "j": {
+            "max_abs": 4.994181431185424e-16,
+            "final": [
+              3.3187093935058943e-18,
+              -3.0007184650434262e-18,
+              -1.2156193342520091e-16
+            ],
+            "peak_reference": 7.209187004361027e-07,
+            "max_abs_xyz": [
+              3.665793430611237e-18,
+              3.81647285512743e-18,
+              4.994181431185424e-16
+            ],
+            "peak_to_peak_xyz": [
+              1.96979963282281e-18,
+              2.753786139919708e-18,
+              6.209800765437433e-16
+            ]
+          },
+          "p": {
+            "max_abs": 2.616573624436569e-12,
+            "final": [
+              2.219113781620763e-12,
+              2.220890138460163e-12,
+              2.2115642650533118e-13
+            ],
+            "peak_reference": 4.148442461904267e-05,
+            "max_abs_xyz": [
+              2.219113781620763e-12,
+              2.220890138460163e-12,
+              2.616573624436569e-12
+            ],
+            "peak_to_peak_xyz": [
+              2.6569857425329246e-12,
+              2.6711965972481266e-12,
+              3.199662756969701e-12
+            ],
+            "initial_raw_difference": [
+              3.552713678800501e-15,
+              7.105427357601002e-15,
+              -5.329070518200751e-15
+            ]
+          },
+          "f": {
+            "max_abs": 0.0,
+            "final": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0
+              ]
+            ],
+            "peak_reference": 0.0
+          },
+          "n": {
+            "max_abs": 4.9500000452729065e-11,
+            "final": [
+              -2.9169981628999985e-14,
+              -4.1439888225000005e-14,
+              2.6999999458432455e-12
+            ],
+            "peak_reference": 0.0077141507775,
+            "max_abs_xyz": [
+              4.44424937838e-13,
+              2.7368411088e-13,
+              4.9500000452729065e-11
+            ],
+            "peak_to_peak_xyz": [
+              7.05092769768e-13,
+              4.215911764e-13,
+              6.050000040877523e-11
+            ]
+          }
+        },
+        "grid_full": {
+          "j": {
+            "max_abs": 2.0614427768234944e-13,
+            "final": [
+              -3.946185149399169e-18,
+              5.383815783876011e-18,
+              -8.736332419276749e-14
+            ],
+            "peak_reference": 7.209187877994269e-07,
+            "max_abs_xyz": [
+              4.70347101719912e-18,
+              6.999363878300888e-18,
+              2.0614427768234944e-13
+            ],
+            "peak_to_peak_xyz": [
+              4.763901478257591e-18,
+              8.30292168632844e-18,
+              2.0614426516056945e-13
+            ]
+          },
+          "p": {
+            "max_abs": 9.37766309050403e-10,
+            "final": [
+              9.37766309050403e-10,
+              9.377476573035892e-10,
+              8.822933494911922e-10
+            ],
+            "peak_reference": 4.148354232569318e-05,
+            "max_abs_xyz": [
+              9.37766309050403e-10,
+              9.377476573035892e-10,
+              8.822933494911922e-10
+            ],
+            "peak_to_peak_xyz": [
+              9.37766309050403e-10,
+              9.377476573035892e-10,
+              8.822933494911922e-10
+            ],
+            "initial_raw_difference": [
+              -1.4910423429270736e-07,
+              -1.4910424628311603e-07,
+              -1.49104235624975e-07
+            ]
+          },
+          "f": {
+            "max_abs": 4.297e-09,
+            "final": [
+              [
+                0.0,
+                0.0,
+                -1.936e-09
+              ],
+              [
+                0.0,
+                0.0,
+                1.936e-09
+              ]
+            ],
+            "peak_reference": 4.297e-09
+          },
+          "n": {
+            "max_abs": 2.9136800000061774e-08,
+            "final": [
+              2.8372196385900004e-13,
+              4.3239727558000003e-14,
+              -2.9136800000061774e-08
+            ],
+            "peak_reference": 0.0077141484368,
+            "max_abs_xyz": [
+              5.140992614800001e-13,
+              5.5201546383e-13,
+              2.9136800000061774e-08
+            ],
+            "peak_to_peak_xyz": [
+              7.978212253390001e-13,
+              9.668656270500001e-13,
+              4.7586399999719614e-08
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "postprocessing_sources": [
+    {
+      "manifest": "analysis/alp-alas-cross-force-coefficients-20261009/summary.json",
+      "checks": [
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_E\\OUT.AlP_yz_E\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_E\\OUT.AlP_yz_E\\efield_0.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_E\\OUT.AlP_yz_E\\efield_1.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_2E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_2E\\OUT.AlP_yz_2E\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_2E\\OUT.AlP_yz_2E\\efield_0.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_2E\\OUT.AlP_yz_2E\\efield_1.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_3E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_3E\\OUT.AlP_yz_3E\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_3E\\OUT.AlP_yz_3E\\efield_0.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_3E\\OUT.AlP_yz_3E\\efield_1.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_E\\OUT\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_E\\OUT\\efield_0.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_E\\OUT\\efield_1.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_2E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_2E\\OUT\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_2E\\OUT\\efield_0.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_2E\\OUT\\efield_1.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_3E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_3E\\OUT\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_3E\\OUT\\efield_0.txt",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_3E\\OUT\\efield_1.txt",
+          "match": true
+        }
+      ]
+    },
+    {
+      "manifest": "analysis/alp-alas-cross-force-coefficients-20261009/raw_Fx_sources.json",
+      "checks": [
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_E\\OUT.AlP_yz_E\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_2E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_2E\\OUT.AlP_yz_2E\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_3E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-cross2-pbesol-dojo-20260923\\AlP_yz_3E\\OUT.AlP_yz_3E\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_E\\OUT\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_2E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_2E\\OUT\\MD_dump",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_3E\\INPUT",
+          "match": true
+        },
+        {
+          "path": "data\\alp-alas-yz-cross-pbesol-dojo-k16-20260924\\partial-53705-53707\\AlAs_yz_3E\\OUT\\MD_dump",
+          "match": true
+        }
+      ]
+    }
+  ]
+}
