@@ -83,6 +83,48 @@ TEST_F(PWTEST,test_big)
 #endif
 }
 
+// Independent backend oracle for the RT recommender's explicit-size contract.
+// These expected dimensions come from actual initgrids, not the recommender.
+TEST_F(PWTEST, ExplicitGridRecommendationContract)
+{
+    const ModuleBase::Matrix3 lattice;
+    struct Case
+    {
+        int nx;
+        int ny;
+        int nz;
+        int bx;
+        int by;
+        int bz;
+        int final_x;
+        int final_y;
+        int final_z;
+    };
+    const Case cases[] = {
+        {45,45,45,0,0,0,45,45,45},
+        {47,47,47,0,0,0,48,48,48},
+        {48,48,48,0,0,0,48,48,48},
+        {48,48,48,5,0,4,50,48,48},
+        {40,40,480,0,0,0,40,40,480},
+        {40,40,482,0,0,0,40,40,482}};
+    for (const auto& c : cases)
+    {
+        ModulePW::PW_Basis_Big grid(device_flag, precision_flag);
+#ifdef __MPI
+        grid.initmpi(nproc_in_pool,rank_in_pool,POOL_WORLD);
+#endif
+        grid.setbxyz(c.bx,c.by,c.bz);
+        grid.initgrids(3.0,lattice,c.nx,c.ny,c.nz);
+        EXPECT_EQ(grid.nx,c.final_x);
+        EXPECT_EQ(grid.ny,c.final_y);
+        EXPECT_EQ(grid.nz,c.final_z);
+        EXPECT_EQ(grid.nx%grid.bx,0);
+        EXPECT_EQ(grid.ny%grid.by,0);
+        EXPECT_EQ(grid.nz%grid.bz,0);
+        EXPECT_GT(grid.gridecut_lat,0.0);
+    }
+}
+
 class TestPW_Basis_Big : public ::testing::Test
 {
     public:

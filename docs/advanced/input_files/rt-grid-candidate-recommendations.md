@@ -38,3 +38,13 @@ mesh or cache. New header dependencies `<vector>` and `<functional>` provide
 the returned candidate container and explicitly supplied backend callback.
 No INPUT registration/default/type changes are made, so generated parameter
 metadata need not change.
+
+Backend contract regression (`PWTEST.ExplicitGridRecommendationContract`)
+executes real `PW_Basis_Big::initgrids` for automatic45/47/48 cubes,
+mixed explicit/automatic blocks, and40x40x480/482. It independently confirms
+47 rounds to48 while the selected48 and anisotropic candidates initialize
+unchanged; explicitly forcing bx5 makes requested48 become50 in that axis.
+The recommender rejects such a requested48 before recommending it because
+48 is not divisible by the actual selected5 block. This invariant follows
+from the explicit path's sole final-size operation (rounding to block multiples)
+after the same block policy. Cutoff/physical convergence remains separate.
