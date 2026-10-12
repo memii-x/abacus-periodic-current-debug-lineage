@@ -238,7 +238,8 @@ void assemble_print_force(const UnitCell& ucell,
                           const std::string& dpks_out_type,
                           const LCAOForceParts& parts,
                           const double force_threshold,
-                          ModuleBase::matrix& fcs)
+                          ModuleBase::matrix& fcs,
+                          const LCAOForceObserver& observer)
 {
     const int nat = ucell.nat;
     //---------------------------------
@@ -252,6 +253,8 @@ void assemble_print_force(const UnitCell& ucell,
             sum_force_terms(iat, i, vdw_result, exx_info, parts, fcs);
         }
     }
+
+    if (observer) { observer(parts, fcs); }
 
     if (PARAM.inp.gate_flag || PARAM.inp.efield_flag)
     {

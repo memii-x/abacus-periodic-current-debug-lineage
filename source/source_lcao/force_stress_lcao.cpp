@@ -205,7 +205,7 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     if (isforce)
     {
         LCAO_domain::assemble_print_force(ucell, istestf, vdw_result, exx_info, symm, deepks.dpks_out_type, parts,
-                                          force_invalid_threshold_ev, fcs);
+                                          force_invalid_threshold_ev, fcs, cfg.force_observer);
     } // end of force calculation
     //---------------------------------
     // begin calculate and output stress

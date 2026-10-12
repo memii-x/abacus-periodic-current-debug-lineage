@@ -2,6 +2,7 @@
 #define FORCE_STRESS_LCAO_H
 
 #include <string>
+#include <functional>
 
 #include "edm.h"
 #include "source_base/global_function.h"
@@ -32,6 +33,9 @@ class TwoCenterBundle;
 // INPUT scalars that steer the force/stress kernels. Bundling them into one
 // aggregate keeps getForceStress and its helpers from each re-reading the
 // global PARAM object, and collapses five arguments into a single reference.
+struct LCAOForceParts;
+using LCAOForceObserver = std::function<void(const LCAOForceParts&, const ModuleBase::matrix&)>;
+
 struct FSCalcConfig
 {
     int nspin;
@@ -43,6 +47,8 @@ struct FSCalcConfig
     bool domag_z;
     int gga_grad;
     bool gamma_only_pw;
+    // Optional readonly observer of assembled raw force, before corrections.
+    LCAOForceObserver force_observer;
 };
 
 // Force/stress component matrices assembled by getForceStress. Grouping them

@@ -1,4 +1,5 @@
 #include "esolver_ks_lcao_tddft.h"
+#include "source_lcao/force_stress_lcao.h"
 
 #include <cmath>
 #include <algorithm>
@@ -182,6 +183,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->occupied_orth_diagnostics_.clear();
     this->accepted_snapshot_diagnostics_.close();
     this->accepted_snapshot_diagnostics_.clear();
+    this->accepted_force_diagnostics_.close();
+    this->accepted_force_diagnostics_.clear();
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -288,6 +291,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             + std::to_string(this->pv.get_coord_col()) + ".bin";
         accepted_snapshot_diagnostics_.open(snapshot_path, std::ios::out | std::ios::binary);
         failure = !accepted_snapshot_diagnostics_;
+        const std::string force_path = output_dir + "td_raw_force_r"
+            + std::to_string(this->pv.get_coord_row()) + "_c"
+            + std::to_string(this->pv.get_coord_col()) + ".tsv";
+        accepted_force_diagnostics_.open(force_path,std::ios::out);
+        accepted_force_diagnostics_ << "# pre-symmetry pre-net-removal pre-test-clipping; values in Ry/bohr\n"
+            << "step\titer\tsource_version\tsewing_generation\ttime_fs\tAx\tAy\tAz\tterm\tatom\tFx\tFy\tFz\n";
+        failure = failure || !accepted_force_diagnostics_;
         if (is_world_root)
         {
             sewing_operator_diagnostics_.open(output_dir+"td_sewing_operator_diagnostics.tsv",std::ios::out);
@@ -1953,8 +1963,50 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase
         if (snapshot_failure) { throw std::runtime_error("Cannot write consumer EDMK diagnostics"); }
     }
     ModuleSymmetry::Symmetry* no_crystal_averaging = nullptr;
+    LCAOForceObserver observer;
+    int force_audit_failure = 0;
+    if (this->inp_->td_sewing_diagnostics)
+    {
+        observer = [&](const LCAOForceParts& parts, const ModuleBase::matrix& raw) {
+            try
+            {
+                const auto& id = this->rt_accepted_state_->identity();
+                const std::pair<const char*,const ModuleBase::matrix*> terms[] = {
+                    {"overlap",&parts.foverlap}, {"tvnl_dphi",&parts.ftvnl_dphi},
+                    {"vnl_dbeta",&parts.fvnl_dbeta}, {"vl_dphi",&parts.fvl_dphi},
+                    {"vl_dvl",&parts.fvl_dvl}, {"ewald",&parts.fewalds},
+                    {"nlcc",&parts.fcc}, {"scc",&parts.fscc}, {"hybrid_pulay",&parts.fpothybrid},
+                    {"deepks",&parts.fvnl_dalpha}, {"u",&parts.force_u},
+                    {"dspin",&parts.force_dspin}, {"exx",&parts.force_exx},
+                    {"vdw",&parts.force_vdw}, {"efield",&parts.fefield},
+                    {"efield_tddft",&parts.fefield_tddft}, {"gate",&parts.fgate},
+                    {"solvent",&parts.fsol}, {"raw_total",&raw}};
+                for (const auto& term : terms)
+                {
+                    const auto& values = *term.second;
+                    if (values.nr == 0 && values.nc == 0) { continue; }
+                    if (values.nr != ucell.nat || values.nc != 3)
+                    { throw std::invalid_argument("Raw force audit term shape mismatch"); }
+                    for (int atom = 0; atom < values.nr; ++atom)
+                    {
+                        accepted_force_diagnostics_ << std::scientific << std::setprecision(17)
+                            << id.electronic_step << '\t' << id.scf_iteration << '\t' << id.source_version
+                            << '\t' << id.sewing_generation << '\t' << id.time
+                            << '\t' << id.a_ha.x << '\t' << id.a_ha.y << '\t' << id.a_ha.z
+                            << '\t' << term.first << '\t' << atom
+                            << '\t' << values(atom,0) << '\t' << values(atom,1) << '\t' << values(atom,2) << '\n';
+                    }
+                }
+                accepted_force_diagnostics_.flush();
+                if (!accepted_force_diagnostics_) { force_audit_failure = 1; }
+            }
+            catch (const std::exception&) { force_audit_failure = 1; }
+        };
+    }
     this->cal_force_with_views(basecell, force, full_density, this->rt_full_psi_.get(),
-        *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging);
+        *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging, observer);
+    Parallel_Reduce::reduce_max(force_audit_failure);
+    if (force_audit_failure) { throw std::runtime_error("Cannot write raw RT force diagnostics"); }
 }
 
 template class ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>;

@@ -270,14 +270,16 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell& basecell, ModuleBase::matrix& 
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
     auto* hamiltonian = static_cast<hamilt::Hamilt<TK>*>(this->p_hamilt);
-    this->cal_force_with_views(basecell, force, this->dmat, this->psi, this->kv, hamiltonian, &ucell.symm);
+    const LCAOForceObserver no_observer;
+    this->cal_force_with_views(basecell, force, this->dmat, this->psi, this->kv, hamiltonian, &ucell.symm, no_observer);
 }
 
 template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBase::matrix& force,
     module_dm::Setup_DM<TK>& density, const psi::Psi<TK>* states,
     const K_Vectors& points, hamilt::Hamilt<TK>* hamiltonian,
-    ModuleSymmetry::Symmetry* force_symmetry)
+    ModuleSymmetry::Symmetry* force_symmetry,
+    const std::function<void(const LCAOForceParts&, const ModuleBase::matrix&)>& force_observer)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
@@ -292,7 +294,7 @@ void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBas
     const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h,
                         this->inp_->sc_mag_switch, this->inp_->device,
                         PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
-                        PARAM.globalv.gamma_only_pw};
+                        PARAM.globalv.gamma_only_pw, force_observer};
 
     fsl.getForceStress(ucell, this->get_vdw_result(), this->inp_->cal_force, this->inp_->cal_stress,
                        this->inp_->test_force, this->inp_->test_stress,

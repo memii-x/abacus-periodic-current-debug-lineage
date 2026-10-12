@@ -14,8 +14,10 @@
 
 #include <memory>
 #include <complex>
+#include <functional>
 
 struct ExxDensityFrame;
+struct LCAOForceParts;
 
 //-----------------------------------
 // ESolver for LCAO
@@ -47,7 +49,8 @@ class ESolver_KS_LCAO : public ESolver_KS
     void cal_force_with_views(BaseCell& basecell, ModuleBase::matrix& force,
         module_dm::Setup_DM<TK>& density, const psi::Psi<TK>* states,
         const K_Vectors& points, hamilt::Hamilt<TK>* hamiltonian,
-        ModuleSymmetry::Symmetry* force_symmetry);
+        ModuleSymmetry::Symmetry* force_symmetry,
+        const std::function<void(const LCAOForceParts&, const ModuleBase::matrix&)>& force_observer);
     virtual ExxDensityFrame exx_density_frame() const;
     virtual void before_scf(UnitCell& ucell, const int istep) override;
     void before_scf_with_density_symmetry(UnitCell& ucell, const int istep,
