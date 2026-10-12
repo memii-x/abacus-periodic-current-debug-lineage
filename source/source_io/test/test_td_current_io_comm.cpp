@@ -175,6 +175,8 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
             down.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? 2*h2[index] : 0;
             overlap.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? s2[index] : 0;
             rx.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? r2[index] : 0;
+            ry.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? -0.5*r2[index] : 0;
+            rz.find_matrix(0,0,0,0,0)->get_value(row,col) = same_block ? 2.0*r2[index] : 0;
         }
     }
     UnitCell cell;
@@ -210,6 +212,8 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
                 const int j = pv.local2global_col(col);
                 const int index = row+col*pv.get_row_size();
                 EXPECT_NEAR(std::abs(buffers[k][0][index] - (k+1.0)*oracle[i*n+j]),0,2e-13);
+                EXPECT_NEAR(std::abs(buffers[k][1][index] + 0.5*(k+1.0)*oracle[i*n+j]),0,2e-13);
+                EXPECT_NEAR(std::abs(buffers[k][2][index] - 2.0*(k+1.0)*oracle[i*n+j]),0,2e-13);
             }
         }
     }
@@ -263,8 +267,8 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
     for (int k = 0; k < 2; ++k)
     {
         EXPECT_NEAR(current[k].x,expected[k],2e-13);
-        EXPECT_NEAR(current[k].y,0,2e-13);
-        EXPECT_NEAR(current[k].z,0,2e-13);
+        EXPECT_NEAR(current[k].y,-0.5*expected[k],2e-13);
+        EXPECT_NEAR(current[k].z,2.0*expected[k],2e-13);
     }
 }
 
