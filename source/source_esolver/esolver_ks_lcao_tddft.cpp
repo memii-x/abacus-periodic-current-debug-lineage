@@ -53,6 +53,25 @@ namespace ModuleESolver
 {
 namespace
 {
+std::array<int, 3> rt_candidate_grid_blocks(const std::array<int, 3>& dimensions,
+    const std::array<int, 3>& configured_blocks, const int pool_processes)
+{
+    // Reuse precisely the explicit-grid backend's automatic block selection.
+    // No initgrids call: that would allocate/collectively change the live mesh.
+    ModulePW::PW_Basis_Big policy;
+    std::array<int, 3> blocks = configured_blocks;
+    if (blocks[2] == 0) { policy.autoset_big_cell_size(blocks[2], dimensions[2], pool_processes); }
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        if (blocks[axis] == 0)
+        {
+            if (dimensions[axis] == dimensions[2]) { blocks[axis] = blocks[2]; }
+            else { policy.autoset_big_cell_size(blocks[axis], dimensions[axis]); }
+        }
+    }
+    return blocks;
+}
+
 std::vector<int> select_rt_field_operations(const UnitCell& cell,const Input_para& input)
 {
     std::vector<ModuleBase::Vector3<double>> positions;
@@ -281,8 +300,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
                 // The full-BZ reference has an identity restoration map, but
                 // must audit the same candidate field operations as reduced.
                 const auto grid_operations = select_rt_field_operations(ucell, inp);
+                std::vector<ModuleBase::Matrix3> grid_rotations;
+                std::vector<ModuleBase::Vector3<double>> grid_translations;
                 for (const int operation : grid_operations)
                 {
+                    grid_rotations.push_back(ucell.symm.gmatrix[operation]);
+                    grid_translations.push_back(ucell.symm.gtrans[operation]);
                     const auto result = ModuleSymmetry::check_uniform_grid_operation(grid, origin,
                         ucell.symm.gmatrix[operation], ucell.symm.gtrans[operation], grid_tolerance);
                     sewing_operator_diagnostics_ << "# grid_operation\t" << operation << '\t'
@@ -291,6 +314,41 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
                         << result.translation_residual << '\t' << result.node_residual_bounds[0] << '\t'
                         << result.node_residual_bounds[1] << '\t' << result.node_residual_bounds[2] << '\t'
                         << result.max_node_residual_bound() << '\n';
+                }
+                if (this->pw_big == nullptr)
+                {
+                    sewing_operator_diagnostics_ << "# grid_recommendation_unavailable\tmissing Gint blocks\n";
+                }
+                else
+                {
+                    const std::array<int, 3> configured_blocks = {{inp.bx, inp.by, inp.bz}};
+                    const int pool_processes = this->pw_rho->poolnproc;
+                    const auto block_policy = [configured_blocks, pool_processes](const std::array<int,3>& dimensions)
+                    {
+                        return rt_candidate_grid_blocks(dimensions, configured_blocks, pool_processes);
+                    };
+                    const auto recommendations = ModuleSymmetry::recommend_uniform_grids(
+                        grid, block_policy, origin, grid_rotations, grid_translations, 8, 1.25, grid_tolerance);
+                    sewing_operator_diagnostics_ << "# grid_search\tmax_increment=8\tmax_volume_ratio=1.25\t"
+                        << "actual_backend_blocks\t"
+                        << "\tinput_valid=" << recommendations.input_valid
+                        << "\tcandidates=" << recommendations.candidates.size()
+                        << "\tgeometry_only_no_grid_change\n";
+                    const std::size_t report_count = std::min<std::size_t>(3, recommendations.candidates.size());
+                    for (std::size_t candidate = 0; candidate < report_count; ++candidate)
+                    {
+                        const auto& recommendation = recommendations.candidates[candidate];
+                        const auto& n = recommendation.dimensions;
+                        const auto& blocks = recommendation.block_dimensions;
+                        sewing_operator_diagnostics_ << "# grid_candidate\t" << n[0] << '\t' << n[1] << '\t' << n[2]
+                            << '\t' << recommendation.volume_ratio << '\t' << recommendation.node_residual_bound
+                            << '\t' << blocks[0] << '\t' << blocks[1] << '\t' << blocks[2]
+                            << "\texplicit_grid_candidate_unvalidated\n";
+                    }
+                    if (!recommendations.input_valid || recommendations.candidates.empty())
+                    {
+                        sewing_operator_diagnostics_ << "# grid_recommendation_unavailable\tinvalid_metadata_or_no_candidate_within_budget\n";
+                    }
                 }
             }
             catch (const std::exception& error)

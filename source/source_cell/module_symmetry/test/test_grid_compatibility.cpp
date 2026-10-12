@@ -177,3 +177,60 @@ TEST(GridCompatibility, InvalidMetadataFailsClosed)
         EXPECT_FALSE(check_uniform_grid_operation(n, zero, r, zero, 1e-10).input_valid);
     }
 }
+
+TEST(GridCompatibility, RecommendationSiQuarterAndFrozenBlocks)
+{
+    const std::array<int, 3> base = {{45,45,45}};
+    const std::array<int, 3> blocks = {{4,4,4}};
+    const auto block_policy = [blocks](const std::array<int,3>&) { return blocks; };
+    const Vector3<double> zero;
+    const std::vector<Matrix3> rotations = {Matrix3(), Matrix3(0,1,0,0,0,1,1,0,0)};
+    const std::vector<Vector3<double>> translations = {Vector3<double>(0.25,0.25,0.25), zero};
+    const auto search = ModuleSymmetry::recommend_uniform_grids(base,block_policy,zero,rotations,translations,8,1.25,1e-10);
+    ASSERT_TRUE(search.input_valid);
+    ASSERT_FALSE(search.candidates.empty());
+    const std::array<int,3> expected = {{48,48,48}};
+    EXPECT_EQ(search.candidates.front().dimensions,expected);
+    EXPECT_TRUE(node_permutation(expected,zero,rotations[0],translations[0]));
+    EXPECT_TRUE(node_permutation(expected,zero,rotations[1],translations[1]));
+    EXPECT_TRUE(ModuleSymmetry::recommend_uniform_grids(base,block_policy,zero,rotations,translations,8,1.1,1e-10).candidates.empty());
+}
+
+TEST(GridCompatibility, RecommendationAnisotropicAndBound)
+{
+    const std::array<int,3> base = {{40,40,480}};
+    const std::array<int,3> blocks = {{5,5,4}};
+    const auto block_policy = [blocks](const std::array<int,3>&) { return blocks; };
+    const Vector3<double> zero;
+    const std::vector<Matrix3> operations = {Matrix3(-1,-1,0,1,0,0,0,0,1)};
+    const std::vector<Vector3<double>> translations = {zero};
+    const auto search = ModuleSymmetry::recommend_uniform_grids(base,block_policy,zero,operations,translations,8,1.25,1e-10);
+    ASSERT_TRUE(search.input_valid);
+    ASSERT_FALSE(search.candidates.empty());
+    EXPECT_EQ(search.candidates.front().dimensions,base);
+    EXPECT_DOUBLE_EQ(search.candidates.front().volume_ratio,1.0);
+    const std::vector<Matrix3> near = {Matrix3(1,5e-11,0,0,1,0,0,0,1)};
+    const auto amplified = ModuleSymmetry::recommend_uniform_grids(base,block_policy,zero,near,translations,0,1.0,1e-10);
+    EXPECT_TRUE(amplified.input_valid);
+    EXPECT_TRUE(amplified.candidates.empty());
+}
+
+TEST(GridCompatibility, RecommendationInvalidAndCombinedFractionalTranslations)
+{
+    const std::array<int,3> base = {{25,25,25}};
+    const std::array<int,3> blocks = {{1,1,1}};
+    const auto block_policy = [blocks](const std::array<int,3>&) { return blocks; };
+    const Vector3<double> zero;
+    const std::vector<Matrix3> operations = {Matrix3(),Matrix3()};
+    const std::vector<Vector3<double>> translations = {Vector3<double>(1.0/3,0,0),Vector3<double>(0.25,0,0)};
+    const auto search = ModuleSymmetry::recommend_uniform_grids(base,block_policy,zero,operations,translations,12,2.0,1e-10);
+    ASSERT_FALSE(search.candidates.empty());
+    const std::array<int,3> expected = {{36,25,25}};
+    EXPECT_EQ(search.candidates.front().dimensions,expected);
+    EXPECT_TRUE(node_permutation(expected,zero,operations[0],translations[0]));
+    EXPECT_TRUE(node_permutation(expected,zero,operations[1],translations[1]));
+    EXPECT_FALSE(ModuleSymmetry::recommend_uniform_grids(base,block_policy,zero,operations,{},8,1.25,1e-10).input_valid);
+    EXPECT_FALSE(ModuleSymmetry::recommend_uniform_grids(base,block_policy,zero,operations,translations,65,1.25,1e-10).input_valid);
+    const std::array<int,3> huge = {{std::numeric_limits<int>::max(),2,2}};
+    EXPECT_FALSE(ModuleSymmetry::recommend_uniform_grids(huge,block_policy,zero,operations,translations,8,1.25,1e-10).input_valid);
+}

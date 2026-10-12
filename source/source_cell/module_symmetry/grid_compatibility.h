@@ -2,6 +2,8 @@
 #define MODULE_SYMMETRY_GRID_COMPATIBILITY_H
 
 #include <array>
+#include <vector>
+#include <functional>
 
 namespace ModuleBase
 {
@@ -45,6 +47,34 @@ GridOperationCompatibility check_uniform_grid_operation(
     const ModuleBase::Vector3<double>& origin,
     const ModuleBase::Matrix3& direct_rotation,
     const ModuleBase::Vector3<double>& translation,
+    double tolerance);
+
+struct GridCandidate
+{
+    std::array<int, 3> dimensions;
+    std::array<int, 3> block_dimensions;
+    double volume_ratio = 0.0;
+    double node_residual_bound = 0.0;
+};
+
+struct GridCandidateSearch
+{
+    bool input_valid = false;
+    std::vector<GridCandidate> candidates;
+};
+
+// Advisory search: nondecreasing dimensions, at most 64 increments per axis.
+// The caller supplies its real backend block policy (no MPI or grid mutation).
+// Search all operations, including node-scale residual bounds; empty/invalid
+// operation metadata fails closed. No production mutation or filtering.
+GridCandidateSearch recommend_uniform_grids(
+    const std::array<int, 3>& base_dimensions,
+    const std::function<std::array<int, 3>(const std::array<int, 3>&)>& block_policy,
+    const ModuleBase::Vector3<double>& origin,
+    const std::vector<ModuleBase::Matrix3>& rotations,
+    const std::vector<ModuleBase::Vector3<double>>& translations,
+    int max_increment,
+    double max_volume_ratio,
     double tolerance);
 }
 

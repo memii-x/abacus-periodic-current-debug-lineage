@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace ModuleSymmetry
 {
@@ -84,5 +85,109 @@ GridOperationCompatibility check_uniform_grid_operation(
     result.rotation_compatible = result.rotation_residual <= tolerance;
     result.translation_compatible = result.translation_residual <= tolerance;
     return result;
+}
+
+GridCandidateSearch recommend_uniform_grids(
+    const std::array<int, 3>& base_dimensions,
+    const std::function<std::array<int, 3>(const std::array<int, 3>&)>& block_policy,
+    const ModuleBase::Vector3<double>& origin,
+    const std::vector<ModuleBase::Matrix3>& rotations,
+    const std::vector<ModuleBase::Vector3<double>>& translations,
+    const int max_increment,
+    const double max_volume_ratio,
+    const double tolerance)
+{
+    GridCandidateSearch search;
+    if (!block_policy || rotations.empty() || rotations.size() != translations.size()
+        || max_increment < 0 || max_increment > 64
+        || !std::isfinite(max_volume_ratio) || max_volume_ratio < 1.0)
+    {
+        return search;
+    }
+    long double base_volume = 1.0L;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (base_dimensions[axis] <= 0
+            || base_dimensions[axis] > std::numeric_limits<int>::max() - max_increment)
+        {
+            return search;
+        }
+        base_volume *= base_dimensions[axis];
+    }
+    if (base_volume > std::numeric_limits<int>::max()) { return search; }
+    for (std::size_t op = 0; op < rotations.size(); ++op)
+    {
+        const auto initial = check_uniform_grid_operation(
+            base_dimensions, origin, rotations[op], translations[op], tolerance);
+        if (!initial.input_valid) { return search; }
+    }
+    search.input_valid = true;
+    for (int dx = 0; dx <= max_increment; ++dx)
+    {
+        for (int dy = 0; dy <= max_increment; ++dy)
+        {
+            for (int dz = 0; dz <= max_increment; ++dz)
+            {
+                const std::array<int, 3> n = {{base_dimensions[0] + dx,
+                    base_dimensions[1] + dy, base_dimensions[2] + dz}};
+                const long double volume = static_cast<long double>(n[0]) * n[1] * n[2];
+                if (volume > std::numeric_limits<int>::max()) { continue; }
+                const long double ratio = volume / base_volume;
+                if (ratio > max_volume_ratio) { continue; }
+                const auto block_dimensions = block_policy(n);
+                if (block_dimensions[0] <= 0 || block_dimensions[1] <= 0 || block_dimensions[2] <= 0)
+                {
+                    search.input_valid = false;
+                    search.candidates.clear();
+                    return search;
+                }
+                if (n[0] % block_dimensions[0] != 0 || n[1] % block_dimensions[1] != 0
+                    || n[2] % block_dimensions[2] != 0) { continue; }
+                double bound = 0.0;
+                bool valid = true;
+                for (std::size_t op = 0; op < rotations.size(); ++op)
+                {
+                    const auto result = check_uniform_grid_operation(
+                        n, origin, rotations[op], translations[op], tolerance);
+                    bound = std::max(bound, result.max_node_residual_bound());
+                    if (!result.compatible() || bound > tolerance)
+                    {
+                        valid = false;
+                        break;
+                    }
+                }
+                if (valid)
+                {
+                    GridCandidate candidate;
+                    candidate.dimensions = n;
+                    candidate.block_dimensions = block_dimensions;
+                    candidate.volume_ratio = static_cast<double>(ratio);
+                    candidate.node_residual_bound = bound;
+                    search.candidates.push_back(candidate);
+                }
+            }
+        }
+    }
+    // Deterministic order: exact integer-volume ordering in long double,
+    // then distance from base, then lexicographic dimensions.
+    std::sort(search.candidates.begin(), search.candidates.end(),
+        [&base_dimensions](const GridCandidate& left, const GridCandidate& right)
+        {
+            const auto& a = left.dimensions;
+            const auto& b = right.dimensions;
+            const long double va = static_cast<long double>(a[0]) * a[1] * a[2];
+            const long double vb = static_cast<long double>(b[0]) * b[1] * b[2];
+            if (va != vb) { return va < vb; }
+            long long da = 0;
+            long long db = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+                da += a[i] - base_dimensions[i];
+                db += b[i] - base_dimensions[i];
+            }
+            if (da != db) { return da < db; }
+            return a < b;
+        });
+    return search;
 }
 }
