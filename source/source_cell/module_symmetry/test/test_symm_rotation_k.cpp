@@ -7,6 +7,8 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "gtest/gtest.h"
 #include <limits>
+#include <sstream>
+#include <cstdint>
 
 namespace ModuleSymmetry
 {
@@ -950,6 +952,108 @@ TEST(SymmetryDensityRestoration, CartesianPDHoppingChecksGeometryAndAtomPermutat
 TEST(SymmetryDensityRestoration, CartesianPDQuarterTurnChecksProductionStarRouting)
 { check_cartesian_pd_covariance(true); }
 
+template <typename T>
+T read_snapshot_scalar(std::istream& input)
+{
+    T value = T();
+    input.read(reinterpret_cast<char*>(&value), sizeof(T));
+    EXPECT_TRUE(input.good());
+    return value;
+}
+
+void check_snapshot_identity(std::istream& input, const ModuleRT::UnitaryStateIdentity& identity,
+                             const std::string& magic)
+{
+    char bytes[8];
+    input.read(bytes, 8);
+    EXPECT_EQ(std::string(bytes,8),magic);
+    EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),UINT64_C(0x0102030405060708));
+    EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),identity.electronic_step);
+    EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),identity.scf_iteration);
+    EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),identity.source_version);
+    EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),identity.sewing_generation);
+    EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(input),identity.time);
+    EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(input),identity.a_ha.x);
+    EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(input),identity.a_ha.y);
+    EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(input),identity.a_ha.z);
+}
+
+void check_snapshot_layout(std::istream& input, const Parallel_2D& layout)
+{
+    const std::vector<int> expected = {layout.get_global_row_size(),layout.get_global_col_size(),
+        layout.get_row_size(),layout.get_col_size(),layout.get_block_size(),
+        layout.get_dim0(),layout.get_dim1(),layout.get_coord_row(),layout.get_coord_col()};
+    for (const auto value : expected) { EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),value); }
+    for (int row = 0; row < layout.get_row_size(); ++row)
+    { EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),layout.local2global_row(row)); }
+    for (int col = 0; col < layout.get_col_size(); ++col)
+    { EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),layout.local2global_col(col)); }
+}
+
+void check_snapshot_blocks(std::istream& input,
+                           const std::vector<std::vector<std::complex<double>>>& expected)
+{
+    EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),expected.size());
+    for (const auto& block : expected)
+    {
+        EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(input),block.size());
+        for (const auto& value : block)
+        {
+            EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(input),value.real());
+            EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(input),value.imag());
+        }
+    }
+}
+
+void check_snapshot_roundtrip(const ModuleRT::UnitaryFullState& state,
+                              const Parallel_2D& layout, const Parallel_2D& coefficients)
+{
+    const auto saved_c = state.coefficients();
+    const auto saved_q = state.dmk();
+    std::stringstream stream;
+    ModuleRT::write_unitary_state_snapshot(stream,state,layout,coefficients,saved_q,saved_q);
+    check_snapshot_identity(stream,state.identity(),"RTFS0001");
+    check_snapshot_layout(stream,layout);
+    check_snapshot_layout(stream,coefficients);
+    EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(stream),state.full_points().size());
+    for (const auto& point : state.full_points())
+    {
+        EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(stream),point.x);
+        EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(stream),point.y);
+        EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(stream),point.z);
+    }
+    EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(stream),state.weights().nr);
+    EXPECT_EQ(read_snapshot_scalar<std::uint64_t>(stream),state.weights().nc);
+    for (int k = 0; k < state.weights().nr; ++k)
+    {
+        for (int band = 0; band < state.weights().nc; ++band)
+        { EXPECT_DOUBLE_EQ(read_snapshot_scalar<double>(stream),state.weights()(k,band)); }
+    }
+    check_snapshot_blocks(stream,saved_c);
+    check_snapshot_blocks(stream,saved_q);
+    check_snapshot_blocks(stream,saved_q);
+    check_snapshot_blocks(stream,saved_q);
+    EXPECT_EQ(stream.peek(),std::char_traits<char>::eof());
+    std::stringstream edm;
+    std::vector<const std::complex<double>*> blocks;
+    for (const auto& block : saved_q) { blocks.push_back(block.data()); }
+    ModuleRT::write_unitary_edmk_snapshot(edm,state,layout,blocks);
+    check_snapshot_identity(edm,state.identity(),"RTED0001");
+    check_snapshot_layout(edm,layout);
+    check_snapshot_blocks(edm,saved_q);
+    EXPECT_EQ(edm.peek(),std::char_traits<char>::eof());
+    EXPECT_EQ(state.coefficients(),saved_c);
+    EXPECT_EQ(state.dmk(),saved_q);
+    std::stringstream rejected;
+    const std::vector<std::vector<std::complex<double>>> empty;
+    EXPECT_THROW(ModuleRT::write_unitary_state_snapshot(rejected,state,layout,coefficients,empty,saved_q),std::invalid_argument);
+    EXPECT_TRUE(rejected.str().empty());
+    const std::vector<const std::complex<double>*> absent;
+    EXPECT_THROW(ModuleRT::write_unitary_edmk_snapshot(rejected,state,layout,absent),std::invalid_argument);
+    rejected.setstate(std::ios::badbit);
+    EXPECT_THROW(ModuleRT::write_unitary_state_snapshot(rejected,state,layout,coefficients,saved_q,saved_q),std::runtime_error);
+}
+
 void check_finite_center_snapshot(const bool glide, const int spin)
 {
     UnitCell cell;
@@ -1229,6 +1333,7 @@ void check_finite_center_snapshot(const bool glide, const int spin)
         identity.a_ha = endpoint_a;
         const auto state = ModuleRT::restore_shg_unitary_state(sewing,kv,map,weights,
             input_c,input_q,identity,layout,coefficients,endpoint);
+        check_snapshot_roundtrip(state,layout,coefficients);
         const Complex reference[2] = {std::polar(1.0,-0.672)*c[1],
                                       std::polar(1.0,2.0*pi*0.34+0.672)*c[0]};
         for (int channel = 0; channel < channels; ++channel)
@@ -1268,6 +1373,8 @@ void check_finite_center_snapshot(const bool glide, const int spin)
             no_coefficients,input_q,trial_identity,layout,coefficients,endpoint);
         EXPECT_EQ(trial.dmk(),state.dmk());
         EXPECT_TRUE(trial.coefficients().empty());
+        std::stringstream rejected_snapshot;
+        EXPECT_THROW(ModuleRT::write_unitary_state_snapshot(rejected_snapshot,trial,layout,coefficients,input_q,input_q),std::logic_error);
         EXPECT_THROW(ModuleRT::make_unitary_psi(trial,layout,coefficients), std::invalid_argument);
         auto wrong_field = identity;
         wrong_field.a_ha = a;

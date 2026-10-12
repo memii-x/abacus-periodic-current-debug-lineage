@@ -7,6 +7,7 @@
 #include <memory>
 #include <complex>
 #include <vector>
+#include <iosfwd>
 
 class Parallel_2D;
 struct Input_para;
@@ -134,5 +135,14 @@ UnitaryFullState restore_shg_unitary_state(
 std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
     const UnitaryFullState& state, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout);
+
+// Rank-local binary audit: explicit global index maps, no MPI gather and no
+// mutation of owners/cursors. Reassemble off-line, never assume BLACS rank order.
+void write_unitary_state_snapshot(std::ostream& output, const UnitaryFullState& state,
+    const Parallel_2D& ao_layout, const Parallel_2D& coefficient_layout,
+    const std::vector<std::vector<std::complex<double>>>& hamiltonian,
+    const std::vector<std::vector<std::complex<double>>>& overlap);
+void write_unitary_edmk_snapshot(std::ostream& output, const UnitaryFullState& state,
+    const Parallel_2D& ao_layout, const std::vector<const std::complex<double>*>& energy_density);
 }
 #endif

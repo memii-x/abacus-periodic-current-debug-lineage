@@ -180,6 +180,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->current_density_frame_ = ExxDensityFrame();
     this->occupied_orth_diagnostics_.close();
     this->occupied_orth_diagnostics_.clear();
+    this->accepted_snapshot_diagnostics_.close();
+    this->accepted_snapshot_diagnostics_.clear();
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -281,6 +283,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         if (!inp.td_fixed_sewing_frame)
         { throw std::invalid_argument("td_sewing_diagnostics requires td_fixed_sewing_frame"); }
         int failure = 0;
+        const std::string snapshot_path = output_dir + "td_full_state_r"
+            + std::to_string(this->pv.get_coord_row()) + "_c"
+            + std::to_string(this->pv.get_coord_col()) + ".bin";
+        accepted_snapshot_diagnostics_.open(snapshot_path, std::ios::out | std::ios::binary);
+        failure = !accepted_snapshot_diagnostics_;
         if (is_world_root)
         {
             sewing_operator_diagnostics_.open(output_dir+"td_sewing_operator_diagnostics.tsv",std::ios::out);
@@ -358,7 +365,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
                 sewing_operator_diagnostics_ << "# grid_audit_unavailable\t" << error.what() << '\n';
             }
             sewing_operator_diagnostics_.flush();
-            failure = !sewing_operator_diagnostics_;
+            failure = failure || !sewing_operator_diagnostics_;
         }
         Parallel_Reduce::reduce_max(failure);
         if (failure) { throw std::runtime_error("Cannot open sewing operator diagnostics file"); }
@@ -1801,6 +1808,24 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::audit_accepted_sewing_operators(const Un
     }
     Parallel_Reduce::reduce_max(write_failure);
     if (write_failure) { throw std::runtime_error("Cannot write sewing operator diagnostics"); }
+    Parallel_2D coefficients;
+    const int rows = this->pv.get_global_row_size();
+    const int bands = this->inp_->nbands;
+#ifdef __MPI
+    const int block = this->pv.get_block_size();
+    coefficients.set(rows, bands, block, this->pv.blacs_ctxt);
+#else
+    coefficients.set_serial(rows, bands);
+#endif
+    int snapshot_failure = 0;
+    try
+    {
+        ModuleRT::write_unitary_state_snapshot(accepted_snapshot_diagnostics_, state,
+            this->pv, coefficients, h, s);
+    }
+    catch (const std::exception&) { snapshot_failure = 1; }
+    Parallel_Reduce::reduce_max(snapshot_failure);
+    if (snapshot_failure) { throw std::runtime_error("Cannot write accepted full-state diagnostics"); }
 }
 
 template <typename TR, typename Device>
@@ -1905,6 +1930,28 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase
         *this->rt_accepted_state_, this->pv, shape, phase);
     full_density.dm->import_dmr_values(accepted_density, this->pv);
     module_dm::edm_tddft(this->pv, full_density, *this->rt_full_grid_, this->rt_endpoint_hamilt_.get());
+    if (this->inp_->td_sewing_diagnostics)
+    {
+        std::vector<const std::complex<double>*> energy_density;
+        int snapshot_failure = 0;
+        const std::size_t local_size = this->pv.get_local_size();
+        for (const auto& matrix : full_density.dm->edmk)
+        {
+            const std::size_t size = static_cast<std::size_t>(matrix.nr)*matrix.nc;
+            if (size != local_size) { snapshot_failure = 1; }
+            energy_density.push_back(matrix.c);
+        }
+        Parallel_Reduce::reduce_max(snapshot_failure);
+        if (snapshot_failure) { throw std::runtime_error("Consumer EDMK diagnostic shape mismatch"); }
+        try
+        {
+            ModuleRT::write_unitary_edmk_snapshot(accepted_snapshot_diagnostics_,
+                *this->rt_accepted_state_, this->pv, energy_density);
+        }
+        catch (const std::exception&) { snapshot_failure = 1; }
+        Parallel_Reduce::reduce_max(snapshot_failure);
+        if (snapshot_failure) { throw std::runtime_error("Cannot write consumer EDMK diagnostics"); }
+    }
     ModuleSymmetry::Symmetry* no_crystal_averaging = nullptr;
     this->cal_force_with_views(basecell, force, full_density, this->rt_full_psi_.get(),
         *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging);

@@ -6,6 +6,9 @@
 #include <cmath>
 #include <stdexcept>
 #include <algorithm>
+#include <ostream>
+#include <cstdint>
+#include <limits>
 
 namespace ModuleRT
 {
@@ -340,5 +343,132 @@ UnitaryFullState restore_shg_unitary_state(
     const auto* view = &snapshot;
     return restore_unitary_state_impl(sewing, representatives, mapping, weights,
         coefficients, density, identity, ao_layout, coefficient_layout, view);
+}
+
+namespace
+{
+template <typename T>
+void snapshot_scalar(std::ostream& output, const T value)
+{
+    output.write(reinterpret_cast<const char*>(&value), sizeof(T));
+}
+
+void snapshot_identity(std::ostream& output, const UnitaryStateIdentity& identity)
+{
+    snapshot_scalar<std::uint64_t>(output, identity.electronic_step);
+    snapshot_scalar<std::uint64_t>(output, identity.scf_iteration);
+    snapshot_scalar<std::uint64_t>(output, identity.source_version);
+    snapshot_scalar<std::uint64_t>(output, identity.sewing_generation);
+    snapshot_scalar(output, identity.time);
+    snapshot_scalar(output, identity.a_ha.x);
+    snapshot_scalar(output, identity.a_ha.y);
+    snapshot_scalar(output, identity.a_ha.z);
+}
+
+void snapshot_layout(std::ostream& output, const Parallel_2D& layout)
+{
+    const auto key = coefficient_key(layout);
+    for (std::size_t i = 0; i < 9; ++i) { snapshot_scalar<std::uint64_t>(output, key[i]); }
+    for (int i = 0; i < layout.get_row_size(); ++i)
+    { snapshot_scalar<std::uint64_t>(output, layout.local2global_row(i)); }
+    for (int i = 0; i < layout.get_col_size(); ++i)
+    { snapshot_scalar<std::uint64_t>(output, layout.local2global_col(i)); }
+}
+
+void snapshot_block(std::ostream& output, const std::complex<double>* values, const std::size_t size)
+{
+    static_assert(sizeof(std::complex<double>) == 2*sizeof(double), "Snapshot requires complex double pair representation");
+    static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559, "Snapshot requires IEEE binary64");
+    const auto maximum = static_cast<std::size_t>(std::numeric_limits<std::streamsize>::max());
+    if (size > maximum/sizeof(std::complex<double>))
+    { throw std::overflow_error("Snapshot block exceeds stream capacity"); }
+    snapshot_scalar<std::uint64_t>(output, size);
+    if (size > 0)
+    {
+        const auto bytes = static_cast<std::streamsize>(size*sizeof(std::complex<double>));
+        output.write(reinterpret_cast<const char*>(values), bytes);
+    }
+}
+
+void snapshot_blocks(std::ostream& output, const std::vector<std::vector<std::complex<double>>>& blocks)
+{
+    snapshot_scalar<std::uint64_t>(output, blocks.size());
+    for (const auto& block : blocks) { snapshot_block(output, block.data(), block.size()); }
+}
+
+void require_snapshot_blocks(const std::vector<std::vector<std::complex<double>>>& blocks,
+                             const std::size_t count, const std::size_t size)
+{
+    if (blocks.size() != count) { throw std::invalid_argument("Snapshot k/spin count mismatch"); }
+    for (const auto& block : blocks)
+    {
+        if (block.size() != size) { throw std::invalid_argument("Snapshot local block size mismatch"); }
+    }
+}
+}
+
+void write_unitary_state_snapshot(std::ostream& output, const UnitaryFullState& state,
+    const Parallel_2D& ao_layout, const Parallel_2D& coefficient_layout,
+    const std::vector<std::vector<std::complex<double>>>& hamiltonian,
+    const std::vector<std::vector<std::complex<double>>>& overlap)
+{
+    state.require_accepted();
+    if (coefficient_key(ao_layout) != state.ao_layout_key()
+        || coefficient_key(coefficient_layout) != state.coefficient_layout_key())
+    { throw std::invalid_argument("Snapshot layout does not own the accepted state"); }
+    const std::size_t count = state.weights().nr;
+    const std::size_t ao_size = ao_layout.get_local_size();
+    const std::size_t coefficient_size = coefficient_layout.get_local_size();
+    require_snapshot_blocks(state.coefficients(), count, coefficient_size);
+    require_snapshot_blocks(state.dmk(), count, ao_size);
+    require_snapshot_blocks(hamiltonian, count, ao_size);
+    require_snapshot_blocks(overlap, count, ao_size);
+    output.write("RTFS0001", 8);
+    snapshot_scalar<std::uint64_t>(output, UINT64_C(0x0102030405060708));
+    snapshot_identity(output, state.identity());
+    snapshot_layout(output, ao_layout);
+    snapshot_layout(output, coefficient_layout);
+    snapshot_scalar<std::uint64_t>(output, state.full_points().size());
+    for (const auto& point : state.full_points())
+    {
+        snapshot_scalar(output, point.x);
+        snapshot_scalar(output, point.y);
+        snapshot_scalar(output, point.z);
+    }
+    snapshot_scalar<std::uint64_t>(output, state.weights().nr);
+    snapshot_scalar<std::uint64_t>(output, state.weights().nc);
+    for (int k = 0; k < state.weights().nr; ++k)
+    {
+        for (int band = 0; band < state.weights().nc; ++band)
+        { snapshot_scalar(output, state.weights()(k, band)); }
+    }
+    snapshot_blocks(output, state.coefficients());
+    snapshot_blocks(output, state.dmk());
+    snapshot_blocks(output, hamiltonian);
+    snapshot_blocks(output, overlap);
+    output.flush();
+    if (!output) { throw std::runtime_error("Cannot write accepted state snapshot"); }
+}
+
+void write_unitary_edmk_snapshot(std::ostream& output, const UnitaryFullState& state,
+    const Parallel_2D& ao_layout, const std::vector<const std::complex<double>*>& energy_density)
+{
+    state.require_accepted();
+    if (coefficient_key(ao_layout) != state.ao_layout_key()
+        || energy_density.size() != static_cast<std::size_t>(state.weights().nr))
+    { throw std::invalid_argument("EDMK snapshot layout or k/spin count mismatch"); }
+    const std::size_t size = ao_layout.get_local_size();
+    for (const auto* block : energy_density)
+    {
+        if (size > 0 && block == nullptr) { throw std::invalid_argument("Missing EDMK snapshot block"); }
+    }
+    output.write("RTED0001", 8);
+    snapshot_scalar<std::uint64_t>(output, UINT64_C(0x0102030405060708));
+    snapshot_identity(output, state.identity());
+    snapshot_layout(output, ao_layout);
+    snapshot_scalar<std::uint64_t>(output, energy_density.size());
+    for (const auto* block : energy_density) { snapshot_block(output, block, size); }
+    output.flush();
+    if (!output) { throw std::runtime_error("Cannot write consumer EDMK snapshot"); }
 }
 }
