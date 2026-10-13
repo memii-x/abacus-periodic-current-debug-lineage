@@ -107,6 +107,30 @@ Inactive holes inside the occupied-band range remain frozen and are excluded fro
         this->add_item(item);
     }
     {
+        Input_Item item("td_scf_thr");
+        item.annotation = "SCF threshold used after the initial RT ground-state step";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Real";
+        item.description = R"(Optional propagation SCF density threshold. The initial ground-state SCF uses scf_thr; subsequent RT electronic steps use td_scf_thr. A non-positive value reuses scf_thr.)";
+        item.default_value = "-1.0";
+        item.unit = "same as scf_thr";
+        item.availability = "LCAO RT-TDDFT";
+        read_sync_double(input.td_scf_thr);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_force_components");
+        item.annotation = "write raw RT force components";
+        item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";
+        item.type = "Boolean";
+        item.description = "Writes rank-0 raw force components to td_force_components.tsv before net-force removal, symmetry projection, or invalid-force clipping.";
+        item.default_value = "False";
+        item.unit = "";
+        item.availability = "LCAO RT-TDDFT";
+        read_sync_bool(input.td_force_components);
+        this->add_item(item);
+    }
+    {
         Input_Item item("out_td_projection_data");
         item.annotation = "output data for same-A occupied-subspace projection";
         item.category = "RT-TDDFT: Real-Time Time-Dependent Density Functional Theory";

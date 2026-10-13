@@ -1114,6 +1114,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(UnitCell& ucell, const int istep)
         //----------------------------------------------------------------
         // 2) SCF iterations
         //----------------------------------------------------------------
+        // Keep the initial ground-state threshold separate from the threshold
+        // used by later RT electronic endpoints.  A file-restarted trajectory
+        // has no initial SCF here, so it uses the propagation threshold from
+        // its first endpoint.
+        const bool initial_ground_state = (istep == 0 && estep == 0
+                                           && PARAM.inp.init_wfc != "file");
+        this->scf_thr = initial_ground_state || PARAM.inp.td_scf_thr <= 0.0
+                            ? PARAM.inp.scf_thr
+                            : PARAM.inp.td_scf_thr;
+        GlobalV::ofs_running << "RT SCF threshold = " << std::scientific
+                             << std::setprecision(16) << this->scf_thr
+                             << (initial_ground_state ? " (initial)" : " (propagation)")
+                             << std::endl;
         bool conv_esolver = false;
         this->niter = this->maxniter;
         this->diag_ethr = PARAM.inp.pw_diag_thr;

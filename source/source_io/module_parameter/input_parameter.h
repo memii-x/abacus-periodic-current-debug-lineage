@@ -309,6 +309,8 @@ struct Input_para
     int td_edm = 0;                ///< 0: new edm method   1: old edm method
     int propagator = 0;            ///< method of propagator
     double td_occupation_threshold = 1.0e-3; ///< minimum active RT occupation
+    double td_scf_thr = -1.0;      ///< RT propagation SCF threshold; <=0 reuses scf_thr
+    bool td_force_components = false; ///< output raw RT force components before correction
     bool out_td_projection_data = false; ///< output ground reference and TD endpoint snapshots
     int out_td_projection_freq = 1; ///< electronic-step interval for projection snapshots
     int out_td_projection_start = 0; ///< first electronic step for projection snapshots

@@ -27,6 +27,11 @@
 #include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
 #include "source_lcao/pulay_fs.h"
 #include "source_lcao/module_rt/force_rt_overlap.h"
+#include "source_lcao/module_rt/td_info.h"
+
+#include <fstream>
+#include <iomanip>
+#include <utility>
 
 
 // mohan add 2025-11-04
@@ -519,6 +524,93 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     //--------------------------------
     if (isforce)
     {
+        // Machine-readable force decomposition.  This is intentionally placed
+        // before net-force removal, crystal-symmetry projection, and invalid
+        // force clipping.  The existing test_force text report remains
+        // unchanged; this opt-in stream is for paired full/reduced and grid
+        // diagnostics.
+        if (PARAM.inp.td_force_components && GlobalV::MY_RANK == 0)
+        {
+            static int force_component_call = 0;
+            const int td_step = TD_info::td_vel_op == nullptr ? -1 : TD_info::td_vel_op->get_istep();
+            const std::string filename = PARAM.globalv.global_out_dir + "td_force_components.tsv";
+            std::ofstream out(filename, force_component_call == 0 ? std::ios::out : std::ios::app);
+            if (!out)
+            {
+                ModuleBase::WARNING_QUIT("Force_Stress_LCAO::getForceStress",
+                                         "cannot open td_force_components.tsv");
+            }
+            if (force_component_call == 0)
+            {
+                out << "# native force units: Ry/Bohr; values are before net-force removal, "
+                       "symmetry projection, and invalid-force clipping\n";
+                out << "call\tstep\tatom\tterm\tFx\tFy\tFz\n";
+            }
+            std::vector<std::pair<const char*, const ModuleBase::matrix*>> terms = {
+                {"overlap", &foverlap},
+                {"kinetic_pulay", &ftvnl_dphi},
+                {"nonlocal", &fvnl_dbeta},
+                {"local_pulay", &fvl_dphi},
+                {"local_potential", &fvl_dvl},
+                {"ewald", &fewalds},
+                {"nlcc", &fcc},
+                {"scc", &fscc},
+                {"hybrid_field", &fpothybrid},
+                {"external_field", &fefield},
+                {"td_external_field", &fefield_tddft},
+                {"gate_field", &fgate},
+                {"implicit_solvent", &fsol},
+                {"vdw", &force_vdw},
+                {"dft_u", &force_u},
+                {"delta_spin", &force_dspin},
+            };
+#ifdef __MLALGO
+            terms.emplace_back("deepks", &fvnl_dalpha);
+#endif
+#ifdef __EXX
+            if (GlobalC::exx_info.info_global.cal_exx)
+            {
+                terms.emplace_back("exx", &force_exx);
+            }
+#endif
+            auto value = [&](const ModuleBase::matrix& matrix, const int iat, const int idir)
+            {
+                return (matrix.nr > iat && matrix.nc > idir) ? matrix(iat, idir) : 0.0;
+            };
+            auto write_term = [&](const char* term, const ModuleBase::matrix& matrix)
+            {
+                for (int iat = 0; iat < nat; ++iat)
+                {
+                    out << force_component_call << '\t' << td_step << '\t' << iat << '\t' << term;
+                    for (int idir = 0; idir < 3; ++idir)
+                    {
+                        out << '\t' << std::scientific << std::setprecision(17)
+                            << value(matrix, iat, idir);
+                    }
+                    out << '\n';
+                }
+            };
+            for (const auto& term : terms)
+            {
+                write_term(term.first, *term.second);
+            }
+            for (int iat = 0; iat < nat; ++iat)
+            {
+                out << force_component_call << '\t' << td_step << '\t' << iat << "\traw_total";
+                for (int idir = 0; idir < 3; ++idir)
+                {
+                    double total = 0.0;
+                    for (const auto& term : terms)
+                    {
+                        total += value(*term.second, iat, idir);
+                    }
+                    out << '\t' << std::scientific << std::setprecision(17) << total;
+                }
+                out << '\n';
+            }
+            ++force_component_call;
+        }
+
         //---------------------------------
         // sum all parts of force!
         //---------------------------------
