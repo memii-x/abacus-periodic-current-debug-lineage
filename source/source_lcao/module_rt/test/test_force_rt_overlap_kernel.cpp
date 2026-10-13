@@ -64,7 +64,7 @@ private:
     int active_ = 0;
 };
 
-void check_overlap_force(const int channels)
+void check_overlap_force(const int channels, const bool distribute_rows)
 {
     int rank = 0;
     int size = 0;
@@ -74,11 +74,27 @@ void check_overlap_force(const int channels)
     Cblacs_get(-1,0,&context);
     std::vector<int> ranks(size);
     for (int i = 0; i < size; ++i) { ranks[i] = size-1-i; }
-    const int grid_rows = 1;
-    Cblacs_gridmap(&context,ranks.data(),grid_rows,grid_rows,size);
+    const int grid_rows = distribute_rows ? size : 1;
+    const int grid_cols = size/grid_rows;
+    Cblacs_gridmap(&context,ranks.data(),grid_rows,grid_rows,grid_cols);
     {
         Parallel_Orbitals layout;
         layout.set(2,2,1,context);
+        EXPECT_EQ(layout.get_coord_row(), (size-1-rank)%grid_rows);
+        EXPECT_EQ(layout.get_coord_col(), (size-1-rank)/grid_rows);
+        if (size == 4)
+        {
+            if (distribute_rows)
+            {
+                EXPECT_EQ(layout.nrow, rank < 2 ? 0 : 1);
+                EXPECT_EQ(layout.ncol, 2);
+            }
+            else
+            {
+                EXPECT_EQ(layout.nrow, 2);
+                EXPECT_EQ(layout.ncol, rank < 2 ? 0 : 1);
+            }
+        }
         const int trace[1] = {0};
         layout.set_atomic_trace(trace,1,2);
         UnitCell cell;
@@ -396,5 +412,7 @@ TEST(ForceRtOverlapKernel, ZeroFieldGradientDefectIsNotAStationarityDefect)
 {
     check_zero_field_stationarity(true,false);
 }
-TEST(ForceRtOverlapKernel, FiniteEndpointDenseOracleAndEmptyColumns) { check_overlap_force(1); }
-TEST(ForceRtOverlapKernel, SpinChannelsSummedExactlyOnce) { check_overlap_force(2); }
+TEST(ForceRtOverlapKernel, FiniteEndpointDenseOracleAndEmptyColumns) { check_overlap_force(1,false); }
+TEST(ForceRtOverlapKernel, SpinChannelsSummedExactlyOnce) { check_overlap_force(2,false); }
+TEST(ForceRtOverlapKernel, FiniteEndpointDenseOracleAndEmptyRows) { check_overlap_force(1,true); }
+TEST(ForceRtOverlapKernel, SpinChannelsWithEmptyRows) { check_overlap_force(2,true); }

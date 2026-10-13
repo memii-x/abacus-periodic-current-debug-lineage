@@ -817,3 +817,18 @@ td_fixed_sewing_frame 1
 td_sewing_diagnostics 1
 # td_kpoint_symmetry 0 for fixed-full; 1 for complete reduced
 ```
+
+### Overlap-force empty-row coverage (2026-10-13)
+
+The overlap kernel and actual-input snapshot tests now exercise both reversed
+1-by-P and P-by-1 BLACS maps. A 2-by-2 global matrix with block size one and
+four ranks explicitly verifies zero local columns or zero local rows on two
+ranks, rather than inferring empty-rank coverage from the MPI process count.
+The finite-field dense force oracle, two spin channels, observer on/off equality,
+collective rejection and snapshot identity/payload checks cover both layouts.
+
+The nine focused `ForceRtOverlapKernel.*:OverlapForceSnapshot.*` tests pass with
+OMP/OpenBLAS threads set to one at MPI1/2/4. This is a test-only extension: no
+production formulas, INPUT behavior or defaults changed. The earlier six-test
+MPI4 run covered empty columns only. These engineering checks do not establish
+material force convergence, general cache correctness or clean timing gains.

@@ -22,9 +22,7 @@ template <typename T> T take(const std::string& data, std::size_t& offset)
     offset += sizeof(T);
     return value;
 }
-}
-
-TEST(OverlapForceSnapshot, ActualLayoutIdentityPayloadAndRejection)
+void check_snapshot(const bool distribute_rows)
 {
     int rank = 0;
     int size = 0;
@@ -34,10 +32,27 @@ TEST(OverlapForceSnapshot, ActualLayoutIdentityPayloadAndRejection)
     Cblacs_get(-1, 0, &context);
     std::vector<int> ranks(size);
     for (int i = 0; i < size; ++i) { ranks[i] = size-1-i; }
-    Cblacs_gridmap(&context, ranks.data(), 1, 1, size);
+    const int grid_rows = distribute_rows ? size : 1;
+    const int grid_cols = size/grid_rows;
+    Cblacs_gridmap(&context, ranks.data(), grid_rows, grid_rows, grid_cols);
     {
         Parallel_Orbitals layout;
         layout.set(2, 2, 1, context);
+        EXPECT_EQ(layout.get_coord_row(), (size-1-rank)%grid_rows);
+        EXPECT_EQ(layout.get_coord_col(), (size-1-rank)/grid_rows);
+        if (size == 4)
+        {
+            if (distribute_rows)
+            {
+                EXPECT_EQ(layout.nrow, rank < 2 ? 0 : 1);
+                EXPECT_EQ(layout.ncol, 2);
+            }
+            else
+            {
+                EXPECT_EQ(layout.nrow, 2);
+                EXPECT_EQ(layout.ncol, rank < 2 ? 0 : 1);
+            }
+        }
         const int trace[2] = {0,1};
         layout.set_atomic_trace(trace, 2, 2);
         const std::size_t count = layout.get_local_size();
@@ -70,7 +85,8 @@ TEST(OverlapForceSnapshot, ActualLayoutIdentityPayloadAndRejection)
         for (const std::int64_t value : {1,3,0,2})
         { EXPECT_EQ(take<std::int64_t>(data,offset),value); }
         for (int d=0; d<3; ++d) { EXPECT_DOUBLE_EQ(take<double>(data,offset),k[d]); }
-        for (const int value : {2,2,layout.nrow,layout.ncol,layout.desc[8],1,size,0,layout.get_coord_col(),0,1})
+        for (const int value : {2,2,layout.nrow,layout.ncol,layout.desc[8],grid_rows,grid_cols,
+                               layout.get_coord_row(),layout.get_coord_col(),0,1})
         { EXPECT_EQ(take<std::int64_t>(data,offset),value); }
         for (int row=0; row<layout.nrow; ++row)
         { EXPECT_EQ(take<std::int64_t>(data,offset),layout.local2global_row(row)); }
@@ -109,3 +125,7 @@ TEST(OverlapForceSnapshot, ActualLayoutIdentityPayloadAndRejection)
     }
     Cblacs_gridexit(context);
 }
+}
+
+TEST(OverlapForceSnapshot, ActualLayoutIdentityPayloadAndRejection) { check_snapshot(false); }
+TEST(OverlapForceSnapshot, EmptyRowsIdentityPayloadAndRejection) { check_snapshot(true); }
