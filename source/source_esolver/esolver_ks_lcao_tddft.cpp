@@ -4,6 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include <complex>
+#include <iomanip>
 #include <map>
 #include <limits>
 #include <stdexcept>
@@ -787,6 +788,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         //----------------------------------------------------------------
         // 2) SCF iterations
         //----------------------------------------------------------------
+        const bool initial_ground_state = (istep == 0 && estep == 0 && this->inp_->init_wfc != "file");
+        this->scf_thr = initial_ground_state || this->inp_->td_scf_thr <= 0.0
+                            ? this->inp_->scf_thr
+                            : this->inp_->td_scf_thr;
+        GlobalV::ofs_running << "RT SCF threshold = " << std::scientific << std::setprecision(16)
+                             << this->scf_thr << (initial_ground_state ? " (initial)" : " (propagation)")
+                             << std::endl;
         bool conv_esolver = false;
         this->niter = this->maxniter;
         this->diag_ethr = this->inp_->pw_diag_thr;

@@ -332,6 +332,24 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_scf_thr");
+        item.annotation = "SCF threshold for RT propagation endpoints";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Real";
+        item.description = R"(SCF convergence threshold used after the initial ground-state endpoint. A non-positive value reuses scf_thr. This separates the initial ground-state threshold from later RT electronic endpoints.)";
+        item.default_value = "-1";
+        item.unit = "Ry";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_double(input.td_scf_thr);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (!std::isfinite(para.inp.td_scf_thr))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_scf_thr must be finite.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_edm");
         item.annotation = "the method to calculate the energy density matrix";
         item.category = "Real-Time TDDFT (LCAO)";

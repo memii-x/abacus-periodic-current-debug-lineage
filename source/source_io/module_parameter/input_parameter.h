@@ -315,6 +315,7 @@ struct Input_para
 
     // ==============   #Parameters (9.rt-tddft) ===========================
     double td_dt = -1.0;       ///< time step for propagation
+    double td_scf_thr = -1.0;   ///< RT propagation SCF threshold; <=0 reuses scf_thr
     int estep_per_md = 1;      ///< number of electronic steps per MD step
     std::string lin_solver = "bicgstab"; ///< linear solver for real-time propagation
     std::string lin_precond = "kinetic"; ///< right preconditioner for PW propagation
