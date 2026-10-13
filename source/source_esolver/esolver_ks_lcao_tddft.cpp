@@ -37,6 +37,7 @@
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
+#include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
@@ -185,6 +186,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->accepted_snapshot_diagnostics_.clear();
     this->accepted_force_diagnostics_.close();
     this->accepted_force_diagnostics_.clear();
+    this->scc_vnew_diagnostics_.close();
+    this->scc_vnew_diagnostics_.clear();
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -298,6 +301,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         accepted_force_diagnostics_ << "# pre-symmetry pre-net-removal pre-test-clipping; values in Ry/bohr\n"
             << "step\titer\tsource_version\tsewing_generation\ttime_fs\tAx\tAy\tAz\tterm\tatom\tFx\tFy\tFz\n";
         failure = failure || !accepted_force_diagnostics_;
+        const std::string scc_path = output_dir + "td_scc_vnew_r"
+            + std::to_string(this->pv.get_coord_row()) + "_c"
+            + std::to_string(this->pv.get_coord_col()) + ".bin";
+        scc_vnew_diagnostics_.open(scc_path, std::ios::out | std::ios::binary);
+        failure = failure || !scc_vnew_diagnostics_;
+        try { this->write_scc_grid_metadata(ucell); }
+        catch (const std::exception&) { failure = 1; }
         if (is_world_root)
         {
             sewing_operator_diagnostics_.open(output_dir+"td_sewing_operator_diagnostics.tsv",std::ios::out);
@@ -1089,6 +1099,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         GlobalV::ofs_running << std::endl;
     }
 
+    ModuleBase::matrix potential_before;
+    ModuleBase::matrix charge_before;
+    if (this->inp_->td_sewing_diagnostics)
+    {
+        potential_before = this->pelec->pot->get_eff_v();
+        charge_before.create(this->inp_->nspin, this->chr.nrxx);
+        for (int spin=0; spin<this->inp_->nspin; ++spin)
+        {
+            std::copy(this->chr.rho[spin], this->chr.rho[spin]+this->chr.nrxx,
+                      charge_before.c+spin*this->chr.nrxx);
+        }
+    }
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
 
     if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
@@ -1158,6 +1180,32 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         {
             this->capture_accepted_state(ucell, istep, iter);
         }
+    }
+
+    // cal_converged() has already produced the natural vnew = V(new)-V(old)
+    // used by force_scc().  Capture that exact buffer after the accepted
+    // source identity is committed; do not call get_vnew() again here.
+    if (conv_esolver && this->inp_->td_sewing_diagnostics)
+    {
+        int snapshot_failure = 0;
+        try
+        {
+            if (!this->rt_accepted_state_ || !this->pelec->vnew_exist
+                || this->pelec->vnew.nc!=this->pw_rho->nrxx)
+            { throw std::logic_error("Missing accepted SCC source or mismatched force grid"); }
+            ModuleBase::matrix charge_after(this->inp_->nspin, this->chr.nrxx);
+            for (int spin=0; spin<this->inp_->nspin; ++spin)
+            {
+                std::copy(this->chr.rho[spin], this->chr.rho[spin]+this->chr.nrxx,
+                          charge_after.c+spin*this->chr.nrxx);
+            }
+            ModuleRT::write_scc_natural_snapshot(scc_vnew_diagnostics_,
+                this->rt_accepted_state_->identity(), potential_before,
+                this->pelec->pot->get_eff_v(), this->pelec->vnew, charge_before, charge_after);
+        }
+        catch (const std::exception&) { snapshot_failure = 1; }
+        Parallel_Reduce::reduce_max(snapshot_failure);
+        if (snapshot_failure) { throw std::runtime_error("Cannot write natural SCC vnew diagnostics"); }
     }
 
     // Calculate energy-density matrix for RT-TDDFT
@@ -1839,6 +1887,49 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::audit_accepted_sewing_operators(const Un
 }
 
 template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::write_scc_grid_metadata(const UnitCell& ucell)
+{
+    // cal_force_with_views passes pw_rho to the SCC kernel. Reject a diagnostic
+    // layout ambiguity rather than silently treating a dense/smooth mesh as it.
+    const auto& pw = *this->pw_rho;
+    if (this->pelec->pot->get_rho_basis()!=this->pw_rho)
+    { throw std::logic_error("SCC diagnostics require the actual potential/force mesh"); }
+    ModuleRT::SccGridSnapshot grid;
+    grid.dimensions = {{pw.nx,pw.ny,pw.nz}};
+    grid.startz = pw.startz_current;
+    grid.nplane = pw.nplane;
+    grid.poolrank = pw.poolrank;
+    grid.poolsize = pw.poolnproc;
+    grid.nspin = this->inp_->nspin;
+    grid.total_g = pw.npwtot;
+    grid.ig0 = pw.ig_gge0;
+    grid.gamma_only = pw.gamma_only;
+    grid.tpiba = ucell.tpiba;
+    for (int ig=0; ig<pw.npw; ++ig)
+    {
+        grid.gdirect.push_back({{pw.gdirect[ig].x,pw.gdirect[ig].y,pw.gdirect[ig].z}});
+        grid.gcar.push_back({{pw.gcar[ig].x,pw.gcar[ig].y,pw.gcar[ig].z}});
+        grid.gsquared.push_back(pw.gg_uniq[pw.ig2igg[ig]]);
+    }
+    for (int type=0; type<ucell.ntype; ++type)
+    {
+        const auto& atoms = ucell.atoms[type];
+        const auto& pp = atoms.ncpp;
+        ModuleRT::SccRadialSnapshot radial;
+        radial.r.assign(pp.r.begin(),pp.r.begin()+pp.msh);
+        radial.rab.assign(pp.rab.begin(),pp.rab.begin()+pp.msh);
+        radial.rho_at.assign(pp.rho_at.begin(),pp.rho_at.begin()+pp.msh);
+        grid.species.push_back(std::move(radial));
+        for (int atom=0; atom<atoms.na; ++atom)
+        {
+            grid.atom_types.push_back(type);
+            grid.tau.push_back({{atoms.tau[atom].x,atoms.tau[atom].y,atoms.tau[atom].z}});
+        }
+    }
+    ModuleRT::write_scc_grid_snapshot(scc_vnew_diagnostics_,grid);
+}
+
+template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::validate_unitary_field_state(const UnitCell& ucell) const
 {
     std::vector<ModuleBase::Vector3<double>> positions;
@@ -1967,6 +2058,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase
     int force_audit_failure = 0;
     if (this->inp_->td_sewing_diagnostics)
     {
+        try
+        {
+            if (!this->pelec->vnew_exist || this->pelec->vnew.nc!=this->pw_rho->nrxx)
+            { throw std::logic_error("Missing consumer SCC increment or mismatched force grid"); }
+            ModuleRT::write_scc_consumer_snapshot(scc_vnew_diagnostics_,
+                this->rt_accepted_state_->identity(),this->pelec->vnew);
+        }
+        catch (const std::exception&) { force_audit_failure=1; }
+        Parallel_Reduce::reduce_max(force_audit_failure);
+        if (force_audit_failure) { throw std::runtime_error("Cannot write consumer SCC diagnostics"); }
         observer = [&](const LCAOForceParts& parts, const ModuleBase::matrix& raw) {
             try
             {

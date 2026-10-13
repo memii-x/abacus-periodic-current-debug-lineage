@@ -100,6 +100,11 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::ofstream sewing_operator_diagnostics_;
     std::ofstream accepted_snapshot_diagnostics_;
     std::ofstream accepted_force_diagnostics_;
+    // Diagnostics-only capture of the naturally generated SCF potential
+    // increment consumed later by the SCC force term.  This stream is opened
+    // only when td_sewing_diagnostics is enabled and never changes the
+    // production path.
+    std::ofstream scc_vnew_diagnostics_;
     // Reuse only while the explicit geometry, basis and layout checks pass.
     std::unique_ptr<berryphase> rt_berry_;
     std::ofstream rt_berry_output_;
@@ -124,6 +129,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
     void capture_accepted_state(const UnitCell& ucell, const int electronic_step, const int iteration);
     void audit_accepted_sewing_operators(const UnitCell& ucell);
+    void write_scc_grid_metadata(const UnitCell& ucell);
     void validate_unitary_field_state(const UnitCell& ucell) const;
 };
 
