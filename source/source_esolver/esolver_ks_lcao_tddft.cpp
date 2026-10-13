@@ -38,6 +38,7 @@
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
+#include "source_lcao/module_rt/overlap_force_snapshot.h"
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
@@ -188,6 +189,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->accepted_force_diagnostics_.clear();
     this->scc_vnew_diagnostics_.close();
     this->scc_vnew_diagnostics_.clear();
+    this->overlap_force_diagnostics_.close();
+    this->overlap_force_diagnostics_.clear();
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -306,6 +309,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             + std::to_string(this->pv.get_coord_col()) + ".bin";
         scc_vnew_diagnostics_.open(scc_path, std::ios::out | std::ios::binary);
         failure = failure || !scc_vnew_diagnostics_;
+        const std::string overlap_path = output_dir + "td_overlap_kernel_r"
+            + std::to_string(this->pv.get_coord_row()) + "_c"
+            + std::to_string(this->pv.get_coord_col()) + ".bin";
+        overlap_force_diagnostics_.open(overlap_path, std::ios::out | std::ios::binary);
+        failure = failure || !overlap_force_diagnostics_;
         try { this->write_scc_grid_metadata(ucell); }
         catch (const std::exception&) { failure = 1; }
         if (is_world_root)
@@ -2055,6 +2063,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase
     }
     ModuleSymmetry::Symmetry* no_crystal_averaging = nullptr;
     LCAOForceObserver observer;
+    module_rt::OverlapForceObserver overlap_observer;
     int force_audit_failure = 0;
     if (this->inp_->td_sewing_diagnostics)
     {
@@ -2068,6 +2077,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase
         catch (const std::exception&) { force_audit_failure=1; }
         Parallel_Reduce::reduce_max(force_audit_failure);
         if (force_audit_failure) { throw std::runtime_error("Cannot write consumer SCC diagnostics"); }
+        const auto force_identity = this->rt_accepted_state_->identity();
+        overlap_observer = [this, force_identity, &ucell](const module_rt::OverlapForceView& view) {
+            if (view.direction != 2) { return; }
+            module_rt::write_overlap_force_snapshot(overlap_force_diagnostics_, force_identity, ucell.nat, view);
+            if (view.ik+1 == view.nks)
+            {
+                overlap_force_diagnostics_.flush();
+                if (!overlap_force_diagnostics_)
+                { throw std::runtime_error("Cannot flush overlap-force diagnostics"); }
+            }
+        };
         observer = [&](const LCAOForceParts& parts, const ModuleBase::matrix& raw) {
             try
             {
@@ -2105,7 +2125,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase
         };
     }
     this->cal_force_with_views(basecell, force, full_density, this->rt_full_psi_.get(),
-        *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging, observer);
+        *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging, observer, overlap_observer);
     Parallel_Reduce::reduce_max(force_audit_failure);
     if (force_audit_failure) { throw std::runtime_error("Cannot write raw RT force diagnostics"); }
 }

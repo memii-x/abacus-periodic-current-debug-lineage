@@ -137,17 +137,28 @@ void check_overlap_force(const int channels)
             points.set_nks(2*channels);
             points.para_k.kpar = 1;
             for (int spin = 0; spin < channels; ++spin)
-            { points.kvec_d.push_back({0.13,0.07,0}); points.kvec_d.push_back({-0.13,0.07,0}); }
+            {
+                points.kvec_d.push_back({0.13,0.07,0});
+                points.kvec_d.push_back({-0.13,0.07,0});
+                points.isk.push_back(spin);
+                points.isk.push_back(spin);
+            }
             module_dm::Setup_DM<Complex> density;
             density.dm = new module_dm::DensityMatrix<Complex,double>(&layout,channels,points.kvec_d,2,channels);
             Endpoint endpoint(layout);
             double expected[3] = {};
+            std::vector<Dense> expected_h;
+            std::vector<Dense> expected_q;
+            std::vector<Dense> expected_b;
+            std::vector<Dense> expected_y;
             for (int k = 0; k < points.get_nks(); ++k)
             {
                 const double scale = 1.0+0.2*k+0.1*frame;
                 Dense h = {0.8,Complex(0.13,0.07),Complex(0.11,-0.09),1.6};
                 Dense q = {0.6,Complex(0.07,0.04),Complex(0.07,-0.04),0.25};
                 for (int i = 0; i < 4; ++i) { h[i] *= scale; q[i] *= 0.5*scale; }
+                expected_h.push_back(h);
+                expected_q.push_back(q);
                 endpoint.append(h,s);
                 auto local = local_block(q,layout);
                 local.resize(layout.get_local_size());
@@ -173,16 +184,46 @@ void check_overlap_force(const int channels)
                     }
                     const auto first = multiply(qhs,d);
                     const auto second = multiply(qt,dot);
+                    expected_b.push_back(d);
+                    expected_y.push_back(dot);
                     expected[dir] += (2.0*(first[0]+first[3])-second[0]-second[3]).real();
                 }
             }
             const auto before = density.dm->get_dmk_vec();
             ModuleBase::matrix force(1,3);
-            module_rt::force_rt_overlap_kernel(force,density,endpoint,points,layout,cell,derivatives,phase,a,electric_ry);
+            const module_rt::OverlapForceObserver no_observer;
+            int observed = 0;
+            const module_rt::OverlapForceObserver observer = [&](const module_rt::OverlapForceView& v) {
+                EXPECT_EQ(v.ik*3+v.direction, observed++);
+                EXPECT_EQ(v.nks, points.get_nks());
+                EXPECT_EQ(v.spin, points.isk[v.ik]);
+                EXPECT_EQ(v.local_size, static_cast<std::size_t>(layout.get_local_size()));
+                EXPECT_EQ(&v.layout, &layout);
+                for (int d = 0; d < 3; ++d)
+                {
+                    EXPECT_DOUBLE_EQ(v.a_ha[d], a[d]);
+                    EXPECT_DOUBLE_EQ(v.electric_field_ry[d], electric_ry[d]);
+                    EXPECT_DOUBLE_EQ(v.kvec_d[d], points.kvec_d[v.ik][d]);
+                }
+                const Dense* dense[] = {&expected_h[v.ik], &s, &expected_q[v.ik],
+                    &expected_b[v.ik*3+v.direction], &expected_y[v.ik*3+v.direction]};
+                const Complex* actual[] = {v.h, v.s, v.dmk, v.b, v.y};
+                for (int m = 0; m < 5; ++m)
+                {
+                    const auto wanted = local_block(*dense[m], layout);
+                    for (std::size_t i = 0; i < v.local_size; ++i)
+                    { EXPECT_NEAR(std::abs(actual[m][i]-wanted[i]), 0.0, 1e-14); }
+                }
+            };
+            module_rt::force_rt_overlap_kernel(force,density,endpoint,points,layout,cell,derivatives,phase,a,electric_ry,observer);
+            EXPECT_EQ(observed, 3*points.get_nks());
+            ModuleBase::matrix unobserved(1,3);
+            module_rt::force_rt_overlap_kernel(unobserved,density,endpoint,points,layout,cell,derivatives,phase,a,electric_ry,no_observer);
             for (int dir = 0; dir < 3; ++dir)
             {
                 EXPECT_GT(std::abs(expected[dir]),0.01);
                 EXPECT_NEAR(force(0,dir),expected[dir],2e-13);
+                EXPECT_DOUBLE_EQ(force(0,dir),unobserved(0,dir));
             }
             EXPECT_EQ(density.dm->get_dmk_vec(),before);
             if (frame == 0)
@@ -191,19 +232,25 @@ void check_overlap_force(const int channels)
                 if (rank == 0) { invalid_e.y = std::numeric_limits<double>::quiet_NaN(); }
                 ModuleBase::matrix untouched(1,3);
                 EXPECT_THROW(module_rt::force_rt_overlap_kernel(untouched,density,endpoint,points,
-                    layout,cell,derivatives,phase,a,invalid_e),std::invalid_argument);
+                    layout,cell,derivatives,phase,a,invalid_e,no_observer),std::invalid_argument);
                 for (int dir = 0; dir < 3; ++dir) { EXPECT_DOUBLE_EQ(untouched(0,dir),0.0); }
                 Endpoint singular(layout);
                 const Dense singular_s = {1.0,0.0,0.0,0.0};
                 const Dense simple_h = {0.8,0.0,0.0,1.6};
                 for (int k = 0; k < points.get_nks(); ++k) { singular.append(simple_h,singular_s); }
                 EXPECT_THROW(module_rt::force_rt_overlap_kernel(untouched,density,singular,points,
-                    layout,cell,derivatives,phase,a,electric_ry),std::runtime_error);
+                    layout,cell,derivatives,phase,a,electric_ry,no_observer),std::runtime_error);
                 for (int dir = 0; dir < 3; ++dir) { EXPECT_DOUBLE_EQ(untouched(0,dir),0.0); }
                 auto wrong_phase = phase;
                 if (layout.get_coord_col() == 0) { wrong_phase[{1,0,0}] *= Complex(0,1); }
                 EXPECT_THROW(module_rt::force_rt_overlap_kernel(untouched,density,endpoint,points,
-                    layout,cell,derivatives,wrong_phase,a,electric_ry),std::invalid_argument);
+                    layout,cell,derivatives,wrong_phase,a,electric_ry,no_observer),std::invalid_argument);
+                for (int dir = 0; dir < 3; ++dir) { EXPECT_DOUBLE_EQ(untouched(0,dir),0.0); }
+                const module_rt::OverlapForceObserver failing = [&](const module_rt::OverlapForceView&) {
+                    if (rank == 0) { throw std::runtime_error("one rank writer failed"); }
+                };
+                EXPECT_THROW(module_rt::force_rt_overlap_kernel(untouched,density,endpoint,points,
+                    layout,cell,derivatives,phase,a,electric_ry,failing),std::runtime_error);
                 for (int dir = 0; dir < 3; ++dir) { EXPECT_DOUBLE_EQ(untouched(0,dir),0.0); }
             }
         }
@@ -323,7 +370,8 @@ void check_zero_field_stationarity(const bool stationary, const bool antisymmetr
         phase[{0,0,0}] = 1.0;
         const auto before = density.dm->get_dmk_vec();
         ModuleBase::matrix force(1,3);
-        module_rt::force_rt_overlap_kernel(force,density,endpoint,points,layout,cell,derivatives,phase,zero,zero);
+        const module_rt::OverlapForceObserver no_observer;
+        module_rt::force_rt_overlap_kernel(force,density,endpoint,points,layout,cell,derivatives,phase,zero,zero,no_observer);
         for (int dir = 0; dir < 3; ++dir)
         {
             EXPECT_NEAR(force(0,dir),expected[dir],2e-13);

@@ -9,6 +9,7 @@ if(ENABLE_LCAO)
         fixed_sewing_frame.cpp
         unitary_full_state.cpp
         scc_snapshot.cpp
+        overlap_force_snapshot.cpp
         unitary_dmr_workspace.cpp
         unitary_endpoint_hamilt.cpp
         image_transport.cpp

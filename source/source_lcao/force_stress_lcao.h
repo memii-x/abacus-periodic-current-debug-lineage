@@ -3,6 +3,7 @@
 
 #include <string>
 #include <functional>
+#include "module_rt/overlap_force_view.h"
 
 #include "edm.h"
 #include "source_base/global_function.h"
@@ -49,6 +50,7 @@ struct FSCalcConfig
     bool gamma_only_pw;
     // Optional readonly observer of assembled raw force, before corrections.
     LCAOForceObserver force_observer;
+    module_rt::OverlapForceObserver overlap_observer;
 };
 
 // Force/stress component matrices assembled by getForceStress. Grouping them

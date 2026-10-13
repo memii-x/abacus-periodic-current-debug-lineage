@@ -4,6 +4,7 @@
 #include <complex>
 #include <map>
 #include <vector>
+#include "overlap_force_view.h"
 
 class UnitCell;
 class K_Vectors;
@@ -25,6 +26,7 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
     const std::vector<hamilt::HContainer<double>*>& derivatives,
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
     const ModuleBase::Vector3<double>& a_ha,
-    const ModuleBase::Vector3<double>& electric_field_ry);
+    const ModuleBase::Vector3<double>& electric_field_ry,
+    const OverlapForceObserver& observer);
 }
 #endif

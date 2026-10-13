@@ -33,7 +33,8 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
     const std::vector<hamilt::HContainer<double>*>& derivatives,
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
     const ModuleBase::Vector3<double>& a_ha,
-    const ModuleBase::Vector3<double>& electric_field_ry)
+    const ModuleBase::Vector3<double>& electric_field_ry,
+    const OverlapForceObserver& observer)
 {
 #ifdef __MPI
     int invalid = density.dm == nullptr || derivatives.size() != 3
@@ -42,6 +43,7 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
     if (!invalid)
     {
         invalid = density.dm->get_dmk_vec().size() != static_cast<std::size_t>(points.get_nks());
+        if (observer) { invalid |= points.isk.size() != static_cast<std::size_t>(points.get_nks()); }
         for (const auto* derivative : derivatives) { invalid |= derivative == nullptr; }
     }
     for (int direction = 0; direction < 3; ++direction)
@@ -208,6 +210,20 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
                                            phase,
                                            a_ha,
                                            electric_field_ry);
+            if (observer)
+            {
+                const OverlapForceView view{ik, points.get_nks(), points.isk[ik], dir,
+                    layout, points.kvec_d[ik], a_ha, electric_field_ry,
+                    static_cast<std::size_t>(nloc), Htmp.data(), s_mat.p, tmp_dmk,
+                    dsxk.data(), pdsxk.data()};
+                int callback_failed = 0;
+                try { observer(view); }
+                catch (...) { callback_failed = 1; }
+                int any_callback_failed = 0;
+                Parallel_Reduce::reduce_comm(&callback_failed, &any_callback_failed, 1, MPI_MAX, layout.comm());
+                if (any_callback_failed)
+                { throw std::runtime_error("Cannot capture actual overlap-force inputs"); }
+            }
             ScalapackConnector::gemm(N_char,
                                      N_char,
                                      nlocal,

@@ -290,7 +290,7 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
                 nullptr, &kv, nullptr, nullptr, orb, &ucell, orb.cutoffs(), &gd, nullptr);
             tmp_hybrid.cal_force_stress(isforce, dmR, parts.fpothybrid);
 
-            cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, pv, ucell);
+            cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, cfg.overlap_observer);
         }
 
         // Switch back to spin channel 0

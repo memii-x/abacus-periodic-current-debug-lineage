@@ -83,6 +83,40 @@ ownership, endian conversion, missing ranks, truncated input and stale force
 input. A material on/off check and full/reduced replay remain necessary after
 compilation; test fixtures alone do not establish material acceptance.
 
+## Actual overlap-force input snapshots: RTOVL001
+
+With the same diagnostic switch, the finite-field overlap consumer writes
+`td_overlap_kernel_r<BLACS-row>_c<BLACS-col>.bin`. Only the actual `direction=2`
+kernel inputs are captured, for every k point and accepted force endpoint. The
+callback is synchronous and borrows the matrices only while the kernel is
+paused; when the switch is off it is an empty callback and adds no copy or
+collective operation.
+
+Each record carries the accepted state identity, the actual A/E/k vector and
+spin index, global and local matrix dimensions, BLACS coordinates, local-to-
+global row/column maps, atom orbital starts, and the five matrices consumed by
+the kernel: stored DMK, H, the original S before inversion, folded overlap
+gradient B, and folded partial-dot matrix Y. The record is local and must be
+reconstructed with the stored maps; neither MPI rank nor BLACS coordinates are
+assumed to identify ScaLAPACK ownership. A callback exception is reduced over
+the force communicator before any rank proceeds, so a rank-local writer error
+cannot leave other ranks entering the next GEMM.
+
+The relevant native contraction is
+
+$$
+F_{I,z}=\operatorname{Re}\operatorname{Tr}_{I}
+\left[D^T\left(2H^\dagger S^{-1}B_z-Y_z\right)\right].
+$$
+
+The snapshot stores `D` as the actual DMK; it does not store an EDMK substitute
+or an already inverted overlap. The writer checks that the accepted A agrees
+with the A supplied to the kernel and that all stored values are finite.
+Offline four-way cross-contractions (full state/full operator, reduced state/
+reduced operator, and the two cross combinations) are the next finite-field
+force diagnostic. These records are engineering evidence only and are not a
+force-convergence or physical-accuracy guarantee.
+
 Header dependencies are std::array/std::vector for owned metadata and iosfwd
 for stream declarations. Matrix, cell and reciprocal-basis implementation
 headers are kept out of the diagnostic header; there is no global control.
