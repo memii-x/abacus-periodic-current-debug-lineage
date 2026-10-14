@@ -75,7 +75,8 @@ bool valid_insulating_berry_weights(const ModuleBase::matrix& weights,
     const std::vector<double>& k_weights, const double electrons,
     const int nspin, const double tolerance)
 {
-    return classify_berry_occupations(weights, k_weights, electrons, nspin, tolerance).supported();
+    const auto occupation = classify_berry_occupations(weights, k_weights, electrons, nspin, tolerance);
+    return occupation.kind == BerryOccupationKind::ExactInsulator;
 }
 
 BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& weights,
@@ -100,6 +101,7 @@ BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& w
         return result;
     }
     result.occupied_bands = static_cast<int>(occupied);
+    bool exact_insulator = true;
     for (int point = 0; point < weights.nr; ++point)
     {
         const double full = k_weights[point];
@@ -122,21 +124,22 @@ BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& w
             {
                 if (std::abs(weight / full - 1.0) > tolerance)
                 {
-                    result.reason = "occupied bands are not fully occupied at every k point";
-                    result.occupied_bands = 0;
-                    return result;
+                    exact_insulator = false;
                 }
             }
             else if (weight != 0.0)
             {
-                result.reason = "unoccupied bands carry a smearing tail";
-                result.occupied_bands = 0;
-                return result;
-            } // no silently discarded smearing tails
+                exact_insulator = false;
+            } // Preserve every density weight; only classify the Berry view.
         }
     }
     result.kind = BerryOccupationKind::ExactInsulator;
     result.reason = "exact insulating occupation";
+    if (!exact_insulator)
+    {
+        result.kind = BerryOccupationKind::LeadingBandManifold;
+        result.reason = "leading-band Berry manifold; fractional density weights retained";
+    }
     return result;
 }
 

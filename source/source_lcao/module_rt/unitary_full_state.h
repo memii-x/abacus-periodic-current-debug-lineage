@@ -20,6 +20,7 @@ enum class UnitaryStateLayer { Trial, Accepted };
 enum class BerryOccupationKind
 {
     ExactInsulator,
+    LeadingBandManifold,
     UnsupportedInput
 };
 
@@ -29,7 +30,7 @@ struct BerryOccupationDescriptor
     int occupied_bands = 0;
     const char* reason = "invalid Berry occupation metadata";
 
-    bool supported() const { return kind == BerryOccupationKind::ExactInsulator; }
+    bool supported() const { return kind != BerryOccupationKind::UnsupportedInput; }
 };
 
 // Null means the connected basic consumer chain can be exercised. This is
@@ -42,8 +43,8 @@ bool valid_insulating_berry_weights(const ModuleBase::matrix& weights,
     const std::vector<double>& k_weights, double electrons, int nspin, double tolerance);
 
 // Classify the occupation metadata needed by a determinant Berry consumer.
-// Fractional/smeared occupations remain explicitly unsupported; callers must
-// not silently discard their tails.
+// Smearing is diagnostic only for the leading-band Berry determinant.
+// This descriptor never changes the weights used for propagation or density.
 BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& weights,
     const std::vector<double>& k_weights, double electrons, int nspin, double tolerance);
 

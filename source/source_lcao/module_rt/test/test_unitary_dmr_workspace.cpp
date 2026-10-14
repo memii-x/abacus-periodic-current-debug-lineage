@@ -55,9 +55,18 @@ TEST(UnitaryFullStateBerry, ClassifiesExactAndSmearedOccupations)
 
     weights(1, 2) = 1e-8;
     const auto smeared = ModuleRT::classify_berry_occupations(weights, k_weights, 4.0, 1, 1e-12);
-    EXPECT_FALSE(smeared.supported());
-    EXPECT_EQ(smeared.occupied_bands, 0);
-    EXPECT_STREQ(smeared.reason, "unoccupied bands carry a smearing tail");
+    EXPECT_TRUE(smeared.supported());
+    EXPECT_EQ(smeared.occupied_bands, 2);
+    EXPECT_EQ(smeared.kind, ModuleRT::BerryOccupationKind::LeadingBandManifold);
+    EXPECT_DOUBLE_EQ(weights(1, 2), 1e-8);
+    weights(0, 1) -= 1e-7;
+    const auto deficit = ModuleRT::classify_berry_occupations(weights, k_weights, 4.0, 1, 1e-12);
+    EXPECT_TRUE(deficit.supported());
+    EXPECT_EQ(deficit.occupied_bands, 2);
+    EXPECT_DOUBLE_EQ(weights(0, 1), 0.5 - 1e-7);
+    weights(0, 1) = -1e-8;
+    const auto invalid = ModuleRT::classify_berry_occupations(weights, k_weights, 4.0, 1, 1e-12);
+    EXPECT_FALSE(invalid.supported());
 }
 
 std::vector<Complex> local_matrix(const std::vector<Complex>& dense, const Parallel_Orbitals& layout)

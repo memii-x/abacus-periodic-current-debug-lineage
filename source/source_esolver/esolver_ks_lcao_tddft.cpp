@@ -1602,6 +1602,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
                 throw std::invalid_argument(berry_view.occupation.reason);
             }
             this->rt_berry_->lcao_method.set_endpoint_vector_potential(accepted_a);
+            if (istep == 0 && berry_view.occupation.kind == ModuleRT::BerryOccupationKind::LeadingBandManifold)
+            {
+                GlobalV::ofs_running << "RT_BERRY_OCCUPATION: " << berry_view.occupation.reason
+                                     << "; occupied_bands=" << berry_view.occupation.occupied_bands << std::endl;
+            }
             this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
                 berry_view.psi, this->pw_rho, this->pw_wfc, *berry_view.grid, rt_berry_output_);
         }
