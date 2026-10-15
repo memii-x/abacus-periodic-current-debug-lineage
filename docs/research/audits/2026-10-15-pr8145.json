@@ -1,0 +1,6 @@
+{
+  "checked_at": "2026-10-15T11:49:27.956786+08:00",
+  "remote_branch_sha_verified": "11ee6f9a8904c85b7d4be52cb1f5f0e9ea56596e",
+  "latest_head_ci": "unverified",
+  "reason": "gh not on PATH; public API browser open unavailable; historical logs retained separately"
+}

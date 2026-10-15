@@ -1,0 +1,1592 @@
+{
+  "checked_at": "2026-10-15T11:54:32.217751+08:00",
+  "schemas": [
+    {
+      "input": "20260918-010454-berry-precision-stable-phase-20260918.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260918-010454-berry-precision-stable-phase-20260918.md"
+    },
+    {
+      "input": "20260918-181217-berry-phase-current-hse-smoke-boundary.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260918-181217-berry-phase-current-hse-smoke-boundary.md"
+    },
+    {
+      "input": "20260920-001205-berry-current-source-hse-third-order-validation.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260920-001205-berry-current-source-hse-third-order-validation.md"
+    },
+    {
+      "input": "20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md"
+    },
+    {
+      "input": "20260921-201654-linbo3-active-mask-rerun-package.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260921-201654-linbo3-active-mask-rerun-package.md"
+    },
+    {
+      "input": "20260922-164034-prepare-dojo-input-bundle-for-systematic-rt-exam.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260922-164034-prepare-dojo-input-bundle-for-systematic-rt-exam.md"
+    },
+    {
+      "input": "20260922-225434-alas-linear-tensor-raw-plots-and-preliminary-fit.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260922-225434-alas-linear-tensor-raw-plots-and-preliminary-fit.md"
+    },
+    {
+      "input": "20260923-002702-submit-linbo3-pbesol-dojo-relax-scf-pyatb-workfl.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-002702-submit-linbo3-pbesol-dojo-relax-scf-pyatb-workfl.md"
+    },
+    {
+      "input": "20260923-010354-prepare-alp-cross-second-order-multi-field-revie.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-010354-prepare-alp-cross-second-order-multi-field-revie.md"
+    },
+    {
+      "input": "20260923-124500-hfo2-final-dojo-direction-follow-up.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-124500-hfo2-final-dojo-direction-follow-up.md"
+    },
+    {
+      "input": "20260923-162818-consolidate-rt-system-test-analysis-catalog.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-162818-consolidate-rt-system-test-analysis-catalog.md"
+    },
+    {
+      "input": "20260923-191512-berry-phase2-matched-build-and-r3-reference.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-191512-berry-phase2-matched-build-and-r3-reference.md"
+    },
+    {
+      "input": "20260924-000555-linbo3-k12-xyz-submission.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-000555-linbo3-k12-xyz-submission.md"
+    },
+    {
+      "input": "20260924-002817-quasistatic-compensation-validation-20260924.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-002817-quasistatic-compensation-validation-20260924.md"
+    },
+    {
+      "input": "20260924-182502-scalar-energy-shift-covariance-test.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-182502-scalar-energy-shift-covariance-test.md"
+    },
+    {
+      "input": "20260924-184023-submit-alp-alas-k16-cross-field-rt.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-184023-submit-alp-alas-k16-cross-field-rt.md"
+    },
+    {
+      "input": "20260924-211508-alp-yz-vector-observable-figure-set.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-211508-alp-yz-vector-observable-figure-set.md"
+    },
+    {
+      "input": "20260924-213354-multi-occupied-static-cn-test.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-213354-multi-occupied-static-cn-test.md"
+    },
+    {
+      "input": "20260925-133057-alp-alas-k16-occupation-threshold-failure.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260925-133057-alp-alas-k16-occupation-threshold-failure.md"
+    },
+    {
+      "input": "20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md"
+    },
+    {
+      "input": "20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md"
+    },
+    {
+      "input": "20260928-161034-memory-audit-organization-and-lightweight-run-re.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-161034-memory-audit-organization-and-lightweight-run-re.md"
+    },
+    {
+      "input": "20260928-163245-rt-studio-monitor-extraction-phase-one.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-163245-rt-studio-monitor-extraction-phase-one.md"
+    },
+    {
+      "input": "20260928-190327-abacus-rt-agent-skill-routing-and-authorization.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-190327-abacus-rt-agent-skill-routing-and-authorization.md"
+    },
+    {
+      "input": "20260928-rt-analysis-skill-upgrade.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-rt-analysis-skill-upgrade.md"
+    },
+    {
+      "input": "20260929-132432-dojo-atlas-response-extraction-preview.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260929-132432-dojo-atlas-response-extraction-preview.md"
+    },
+    {
+      "input": "20261006-230420-material-case-retrieval-and-test-resource-policy.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261006-230420-material-case-retrieval-and-test-resource-policy.md"
+    },
+    {
+      "input": "20261007-011040-dojo-linear-dt005-dt010-and-linbo3-k12-submissio.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261007-011040-dojo-linear-dt005-dt010-and-linbo3-k12-submissio.md"
+    },
+    {
+      "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261008-233102-full-field-subgroup-main-baseline.md"
+    },
+    {
+      "input": "20261009-235725-chatgpt.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261009-235725-chatgpt.md"
+    },
+    {
+      "input": "20261013-143513-ws2-shift-current.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261013-143513-ws2-shift-current.md"
+    },
+    {
+      "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261013-232126-rt-scf-threshold-and-raw-force-components.md"
+    },
+    {
+      "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261014-150608-two-upstream-pr-patches-awaiting-user-review.md"
+    },
+    {
+      "input": "20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+      "ok": true,
+      "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md"
+    }
+  ],
+  "runs": {
+    "rows": 408,
+    "columns": 14,
+    "old_identity_rows_unchanged": 316,
+    "unique_run_keys": true
+  },
+  "definition_ids": {
+    "CLAIMS.md": 103,
+    "IDEAS.md": 58,
+    "TEST_FAMILIES.md": 60
+  },
+  "unique_inbox_ids": 93,
+  "item_coverage": {
+    "changed": 130,
+    "reused": 1026,
+    "total": 1156,
+    "frozen_body_hashes_match": true
+  },
+  "markdown": {
+    "pages": 16,
+    "tables": 24,
+    "relative_links": 146,
+    "new_broken": [],
+    "preexisting_unresolved": []
+  },
+  "archive_byte_equivalence": true,
+  "frozen_recheck": [
+    {
+      "type": "input",
+      "name": "20260918-010454-berry-precision-stable-phase-20260918.md",
+      "unchanged": true,
+      "actual_sha256": "6ec47be7b5bb7e39bbc667decae20d4ee268569a1fd202683ca3ebdd0430d4e7"
+    },
+    {
+      "type": "input",
+      "name": "20260918-181217-berry-phase-current-hse-smoke-boundary.md",
+      "unchanged": true,
+      "actual_sha256": "95fc550f45f5c945986a69e2570977502b1d9adffe25d28bbdfbb3d2fa44476d"
+    },
+    {
+      "type": "input",
+      "name": "20260920-001205-berry-current-source-hse-third-order-validation.md",
+      "unchanged": true,
+      "actual_sha256": "202dc10bf44043bca5cda5e52da56979b6d87903df279b38b7a60eb10ab21cc9"
+    },
+    {
+      "type": "input",
+      "name": "20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md",
+      "unchanged": true,
+      "actual_sha256": "64e6eb4726d36cd002edcba2d4df29659bab86c087166367e748bc6105502bcc"
+    },
+    {
+      "type": "input",
+      "name": "20260921-201654-linbo3-active-mask-rerun-package.md",
+      "unchanged": true,
+      "actual_sha256": "404d989a46e2f0efd091bf6cdb8251ed18bb8e3360fb6c9d2cd2d7ab64ad81c6"
+    },
+    {
+      "type": "input",
+      "name": "20260922-164034-prepare-dojo-input-bundle-for-systematic-rt-exam.md",
+      "unchanged": true,
+      "actual_sha256": "66bb93297a2cead1aad76a602424b1cb24982e16d09b2f40e8e9bd244617b67f"
+    },
+    {
+      "type": "input",
+      "name": "20260922-225434-alas-linear-tensor-raw-plots-and-preliminary-fit.md",
+      "unchanged": true,
+      "actual_sha256": "179fe854e35202e6949b7d7a462d0a9a4d177b1ade69763f4ebeefcf57b5ad82"
+    },
+    {
+      "type": "input",
+      "name": "20260923-002702-submit-linbo3-pbesol-dojo-relax-scf-pyatb-workfl.md",
+      "unchanged": true,
+      "actual_sha256": "eefbbdf14a7a91a2ba77c90657c50c53b6b7d5aac99407485a2614bf98fc7f2d"
+    },
+    {
+      "type": "input",
+      "name": "20260923-010354-prepare-alp-cross-second-order-multi-field-revie.md",
+      "unchanged": true,
+      "actual_sha256": "971235280f9b7ae6e97077cdbf38b3df29cc2f035da19cfc8551e7a3b1e1415f"
+    },
+    {
+      "type": "input",
+      "name": "20260923-124500-hfo2-final-dojo-direction-follow-up.md",
+      "unchanged": true,
+      "actual_sha256": "3672eae0cc542bd4d9d67ac90281c70542be642b39ad05caaab31e23b98d16ef"
+    },
+    {
+      "type": "input",
+      "name": "20260923-162818-consolidate-rt-system-test-analysis-catalog.md",
+      "unchanged": true,
+      "actual_sha256": "9bb6d27c55371c6f6364befbdd07f0ed9c45e9a70fe71a70a158267bdb7dd200"
+    },
+    {
+      "type": "input",
+      "name": "20260923-191512-berry-phase2-matched-build-and-r3-reference.md",
+      "unchanged": true,
+      "actual_sha256": "79853ee623f29810548f0d2ab9a6b3aef20481774440aa8ef16be52f2a562027"
+    },
+    {
+      "type": "input",
+      "name": "20260924-000555-linbo3-k12-xyz-submission.md",
+      "unchanged": true,
+      "actual_sha256": "2a0407a647cfdb704b0ecf45b6d8bc676bc455620b938429c4ad26ff999ad974"
+    },
+    {
+      "type": "input",
+      "name": "20260924-002817-quasistatic-compensation-validation-20260924.md",
+      "unchanged": true,
+      "actual_sha256": "33ba9297623cf660db822caa2d032938dea0d2996e8ad4420c9e514032feb5d6"
+    },
+    {
+      "type": "input",
+      "name": "20260924-182502-scalar-energy-shift-covariance-test.md",
+      "unchanged": true,
+      "actual_sha256": "364830f41b2d34a6fc2c9f07c1d63b1bbfce1293860963ef4a64438c23c7bf8c"
+    },
+    {
+      "type": "input",
+      "name": "20260924-184023-submit-alp-alas-k16-cross-field-rt.md",
+      "unchanged": true,
+      "actual_sha256": "a15fa2dfc7e521846689e06b8fd86757fa846553738d43ab8da94c45744a26a1"
+    },
+    {
+      "type": "input",
+      "name": "20260924-211508-alp-yz-vector-observable-figure-set.md",
+      "unchanged": true,
+      "actual_sha256": "481a6dab23f3ba0e2bb2c7db64e28c6e59bde8cdb09fd9aae30db6a28a57f842"
+    },
+    {
+      "type": "input",
+      "name": "20260924-213354-multi-occupied-static-cn-test.md",
+      "unchanged": true,
+      "actual_sha256": "6f7cac58fa329cffc93ab15bafa1cff5ea0ac6ac03d6789888811513a714180d"
+    },
+    {
+      "type": "input",
+      "name": "20260925-133057-alp-alas-k16-occupation-threshold-failure.md",
+      "unchanged": true,
+      "actual_sha256": "e6fb31c4e8368158299b3c3e006767b788f644a8d37ad4e79b498d8e4732a6a2"
+    },
+    {
+      "type": "input",
+      "name": "20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md",
+      "unchanged": true,
+      "actual_sha256": "35b3f5e228918d4b2a7cbcd93c42c89ba35f5ea772342af9b411c1fcffc96009"
+    },
+    {
+      "type": "input",
+      "name": "20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md",
+      "unchanged": true,
+      "actual_sha256": "c4b97240ee10d60e28bf585f23d646deabd5ef4f809404e6abbe127394f94658"
+    },
+    {
+      "type": "input",
+      "name": "20260928-161034-memory-audit-organization-and-lightweight-run-re.md",
+      "unchanged": true,
+      "actual_sha256": "453cd412c37323a023d2a53b38c0e9500ec432fc6dbf0632d1b76d0cc6d20f33"
+    },
+    {
+      "type": "input",
+      "name": "20260928-163245-rt-studio-monitor-extraction-phase-one.md",
+      "unchanged": true,
+      "actual_sha256": "30bff360574aea6fa0db1c4163bb2127cf4431a7bfdd0f41579903aa317325de"
+    },
+    {
+      "type": "input",
+      "name": "20260928-190327-abacus-rt-agent-skill-routing-and-authorization.md",
+      "unchanged": true,
+      "actual_sha256": "b5cc6f15796e5b8bdec73672267abd8d79f6b36e11835916463ea0769fe7caaf"
+    },
+    {
+      "type": "input",
+      "name": "20260928-rt-analysis-skill-upgrade.md",
+      "unchanged": true,
+      "actual_sha256": "a77c699bc902b10a5d4c6ced2a17a06bebcccd37c1f625e5295ca1b02499a5e6"
+    },
+    {
+      "type": "input",
+      "name": "20260929-132432-dojo-atlas-response-extraction-preview.md",
+      "unchanged": true,
+      "actual_sha256": "70cbf5979e3b0757cf01fca701f52c80899c706efbf8548f59ec65e832270f83"
+    },
+    {
+      "type": "input",
+      "name": "20261006-230420-material-case-retrieval-and-test-resource-policy.md",
+      "unchanged": true,
+      "actual_sha256": "4671e2793489e829c6bfd1f300725122f38baa5b35d08ae3e5877499eacf2f92"
+    },
+    {
+      "type": "input",
+      "name": "20261007-011040-dojo-linear-dt005-dt010-and-linbo3-k12-submissio.md",
+      "unchanged": true,
+      "actual_sha256": "2bd64ab6db098bfe6a2e65a432e6fae0078bf5db4cb7eebc1f687313fcbe7368"
+    },
+    {
+      "type": "input",
+      "name": "20261008-233102-full-field-subgroup-main-baseline.md",
+      "unchanged": true,
+      "actual_sha256": "a568aad31d8865776d12b8f0466857392f441861369eda30c2096af9b767913d"
+    },
+    {
+      "type": "input",
+      "name": "20261009-235725-chatgpt.md",
+      "unchanged": true,
+      "actual_sha256": "974acd063039627e5ba49d647f479f2da71d7f727a1a7d7b518a5b8ac7926851"
+    },
+    {
+      "type": "input",
+      "name": "20261013-143513-ws2-shift-current.md",
+      "unchanged": true,
+      "actual_sha256": "39243e10e95669629944f15c411e9ac55f85d1e179aecb2b13e0a740833af55d"
+    },
+    {
+      "type": "input",
+      "name": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+      "unchanged": true,
+      "actual_sha256": "149c60925bae9d4ff240d55e13684f9f583d31e902605e5bf7efa5ae82844b28"
+    },
+    {
+      "type": "input",
+      "name": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+      "unchanged": true,
+      "actual_sha256": "0b9a081cdaf76e4bad5e6194671b8bb31d1586aca87a63f86b727bdfd778fad4"
+    },
+    {
+      "type": "input",
+      "name": "20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+      "unchanged": true,
+      "actual_sha256": "694014350d034a060c47560e69133a64341c2faa1274112efa244bb30bd0c797"
+    },
+    {
+      "type": "input",
+      "name": "berry-precision-order2-ao-reference-source-identity-20260918.json",
+      "unchanged": true,
+      "actual_sha256": "59a05de0389880b3ed41c64907ac5297098c2f642906608c43fe1f2133eb7fe3"
+    },
+    {
+      "type": "input",
+      "name": "berry-precision-order2-source-identity-20260918.json",
+      "unchanged": true,
+      "actual_sha256": "96f698bf6e83ca028dccd20354279cf1d9e6f0aaa0f74a4071ab24a2d9187385"
+    },
+    {
+      "type": "input",
+      "name": "berry-precision-stable-phase-source-identity-20260918.json",
+      "unchanged": true,
+      "actual_sha256": "7871be96e6bc30279cd25bd91d9377f6e9abe102ce5883d030275bc1e76dd0d9"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019f7b55-c74a-74d3-87c9-20c2b4466077.json",
+      "unchanged": true,
+      "actual_sha256": "b6a7829f34dab918fa26a0ecbeb87585b6940a12665bc15511a0f65abcbceccf"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019f9973-6c7b-70e3-bba0-bafc2ba97b40.json",
+      "unchanged": true,
+      "actual_sha256": "c933eec00167123b2252b486b515a22b123341738cebd7b5233ba3bffa0b2e2c"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019fac00-86d0-76d3-a6d7-f6bcac28ac19.json",
+      "unchanged": true,
+      "actual_sha256": "88e4160d5091bc069d3a6a42d282e6e27f1298eae9ed0e9a976e863e398ccf39"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019fadc9-d69a-7731-ad23-f3e356d4691a.json",
+      "unchanged": true,
+      "actual_sha256": "e83215bc28c79b8afa224c174b53c7fba53dcee9e7af1e4f22b000cc88f220c9"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019fb336-4e89-7662-b57f-7886439246ed.json",
+      "unchanged": true,
+      "actual_sha256": "a7834b2365bf75d8ede3d1eb7b89766cd7605430fc2e78f75bc1eb0d9d965450"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019fb638-4107-77c3-b7d5-f837ee0fff25.json",
+      "unchanged": true,
+      "actual_sha256": "096f3aa4d1e175e6ab7480a4e2e0c6c36d6a909db46dcacb4efce929a065c980"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019fb7ec-c7d9-78e1-9db3-171b4222d046.json",
+      "unchanged": true,
+      "actual_sha256": "9ec3009575808038e8cc16f9f23e32e26471bc6d8bc1e0ab5f69e7397587e2e8"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019fc15c-b7fa-79f0-b4dc-23fc98140058.json",
+      "unchanged": true,
+      "actual_sha256": "42bfd623385becff02f38f116ff16a40a33c54a29659985f8982849a367f1bca"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019fc845-f3b9-7a60-82fa-ddbbe6a7a14f.json",
+      "unchanged": true,
+      "actual_sha256": "7b950b9ba09d109f0cef56829c5e6136df83f9d60aaafab56c2dbea966d5fcf2"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019fdc86-42b6-7df3-9dd0-7a0e2e786356.json",
+      "unchanged": true,
+      "actual_sha256": "8f371fda0a104e115abbb8a2925a79a32d763d0bc1a3bc5faf789561ad954373"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--019ff511-371e-70f2-ad60-16132d6d96b2.json",
+      "unchanged": true,
+      "actual_sha256": "86702daae9a5a37c8cb3c8dfb07dc26dd4f636cb028136c8fdae2dda317c500d"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a004fc-81fc-7e43-83e5-e6e208d0326c.json",
+      "unchanged": true,
+      "actual_sha256": "ee88e3fd048c5f6320003f95b134372e78ba4f88c7d766498158b28df044cdb7"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a00afd-22b5-70c0-99f6-174950ea3086.json",
+      "unchanged": true,
+      "actual_sha256": "e5f891d7fb08f839f4ac119b58f986c04043009c28d267294996904ffa21bf19"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a055cd-8725-7593-abbe-0a58a19d5790.json",
+      "unchanged": true,
+      "actual_sha256": "332115550602738176ead3110325767e0b612ebeea6eef08b6e5fd30a0d5ff2e"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a057c0-814b-7131-850c-89db98603ad5.json",
+      "unchanged": true,
+      "actual_sha256": "07e10250a57499e4d9e083a0c3c92902b83d5f4becb8460befbd5308fbdc308b"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a057c6-b197-7db3-822d-1ccef5dab545.json",
+      "unchanged": true,
+      "actual_sha256": "72ed766304ffa0d9c9814972a3e8f03ec5158c9367a6e1de20a4cab32baa6b96"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a05855-bea9-71a0-b70e-09f6585b74fe.json",
+      "unchanged": true,
+      "actual_sha256": "0fac701ba6fa335ac6b93a59a78d3ef257ff723d0c5d39368e0c8634e3f2db67"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a05d80-957b-7040-a782-64f5202e01d0.json",
+      "unchanged": true,
+      "actual_sha256": "ba3ab9326694a032033d9b65485c36eb86e10bd370c0dc3ef4e5c1e136740ab8"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a05dd1-bb50-7840-884d-79c8bf737f88.json",
+      "unchanged": true,
+      "actual_sha256": "6406450ba59b947ca0f92d21341866348b2798d56c33d98b187db5bba81aace3"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a062ab-e485-7f41-a014-9811f1ce6a6f.json",
+      "unchanged": true,
+      "actual_sha256": "3c3324fdf9577ba6b6e9277ab3b3110e8192f88a52c979e030d99cdd511a5721"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a06546-019f-74b1-b035-85e60924924a.json",
+      "unchanged": true,
+      "actual_sha256": "b109d8941588370a614ec0e1f352cb7b03c9b51e46d8265f78f2ee5c6f209fe8"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a071c2-f30a-7192-8e0e-11979c77fd4e.json",
+      "unchanged": true,
+      "actual_sha256": "9929c8efd41548d80664cb4affcede2ad64315b59b4b80ab5d921ea346762809"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0720c-80ea-7973-b662-e3078bf4febd.json",
+      "unchanged": true,
+      "actual_sha256": "6d94f8d1194cc69a28a3bbed7e53d0e015bdd50199e67030310212e2ae17c22b"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a074c1-916a-78b1-b30a-9cdef1c82124.json",
+      "unchanged": true,
+      "actual_sha256": "d02218029fefd4151c64b36e1fbfa5399a9f12dcf583497f180bd4a914f371ea"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a07a26-66af-7813-bca4-ae70a02f0a02.json",
+      "unchanged": true,
+      "actual_sha256": "f499a6a83ad27945a3e3a14986acabb04cd9a3eb1f0fd012027b27abcdf5f794"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a07a27-2824-75b0-96e9-2965236e1517.json",
+      "unchanged": true,
+      "actual_sha256": "d2327909b07b8c72ce57798e235d39e6e26d8f805ee2b8b050a9de60d2aaa2ac"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0802b-259f-79d1-8fe0-9f248b29fcfe.json",
+      "unchanged": true,
+      "actual_sha256": "13c61c1854b7eee7a51d5fcd9effc7346ebe3cee8b8f75eedb14fde2789fe9ba"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a08566-df7f-7bf2-a114-00a45f153054.json",
+      "unchanged": true,
+      "actual_sha256": "24e31ab626e2cb1f13988120648bb8d5cb46b863cae5be0fcdad5e925bf30116"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a085d2-8523-7b82-87de-210c3e4b52f8.json",
+      "unchanged": true,
+      "actual_sha256": "c4b96deff1c89e5b9bd4f4a963f1d7cc25984ff76475a39e8fac1990eabeb109"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a085d8-e048-75e0-87c7-69bcdd0eb960.json",
+      "unchanged": true,
+      "actual_sha256": "3b78b6423a9f5c98ff9549cef28120af458dff8a13e02b3453594c4cd79e09d0"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0867c-4548-7d13-aa9b-215b15422af0.json",
+      "unchanged": true,
+      "actual_sha256": "e041a21cf937c43f805aa26eebb1fb17dc26d539a007ef11b172ab9b8fc1f120"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a08a90-f416-7840-a282-c162223cf0d6.json",
+      "unchanged": true,
+      "actual_sha256": "d0accbcd58438376be9ec29c9f0dd5094e6a8c7eb56baf45b4f2c21a437a8b25"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a08f06-78bb-7431-b783-87d5e7da40d3.json",
+      "unchanged": true,
+      "actual_sha256": "969e0c6107ee4a01b63e232bcbb317e839657bd083a9bf9efbf4ebc6633d5ca6"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a09e9f-ae62-7950-a99a-8da702e8a89a.json",
+      "unchanged": true,
+      "actual_sha256": "6278b7f579bba9b24ed26fbfa3e0110598ba9fdcc2e22ce6a1a2f65e883c1393"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd.json",
+      "unchanged": true,
+      "actual_sha256": "eab1ca94cdeda76be818ae92da725d52a7f7e6b49b1a3b5b398a1964c1c1c42b"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3.json",
+      "unchanged": true,
+      "actual_sha256": "da402bfa349a6d853eff46a5e0415f9367bc7799b262f675a6a027f675b3b584"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0a401-e25f-78a0-abd9-f5c04fd22253.json",
+      "unchanged": true,
+      "actual_sha256": "e18f9f09b39fae4b6f9fc3fe65ff9704cdb3fa01191e53454e2686e03dce0641"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0a45f-14e5-7192-a988-d9504c326da4.json",
+      "unchanged": true,
+      "actual_sha256": "cb691816f8a75de388702744987fed02bbe066416694311a2e618ed612b971f4"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0a524-2ea4-7ce2-9044-17b8a41ea0ab.json",
+      "unchanged": true,
+      "actual_sha256": "e2c8175a8979d0ee7e2729656f727c8c6a0a807f562c5a1aead16de24bc4e5bb"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0a52d-de9f-7e01-8c25-25788e691a90.json",
+      "unchanged": true,
+      "actual_sha256": "f9e44374ac8a39f3a2c0bf8132b0b30d3a2f0d93b030a8df069e1c281a949590"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0a8f1-e215-7932-a2fc-70f5aaedd847.json",
+      "unchanged": true,
+      "actual_sha256": "0e65d3e497dd92b3fb34293ad64d6eb4b84c934ef9ad78a0200061682af8d997"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0ae1b-f1b4-7c01-b354-3b8b5af408c0.json",
+      "unchanged": true,
+      "actual_sha256": "fb4535e26e33d13d0ed3156476f802b50e92d5a92b18a3fb7a0ba566c0804a8c"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0b347-afd8-7b83-ab21-68405d0ecacb.json",
+      "unchanged": true,
+      "actual_sha256": "9287bb223db890acce37637bb803c13cfaf2fc0ea2b0014e0be25668acbaadec"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0b91d-bb7d-7531-94b9-da6c0f490001.json",
+      "unchanged": true,
+      "actual_sha256": "02f7bcc7e692ff2455f78c0647bb63eebbe95f2a2c8e078cd359328276d6dec9"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0bdbf-aaeb-7f93-82fe-771ef0f75008.json",
+      "unchanged": true,
+      "actual_sha256": "55f1bc5d8d67e50a45cfe1c090d08703632545434666591449f5a2b1828b66ca"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0c225-264c-7951-8844-f014a2dfa690.json",
+      "unchanged": true,
+      "actual_sha256": "8ccb1632331db5656e3e599c1ef9b1c6dc710d798191c99052603e9e991ccf61"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0c2fd-6814-7592-9074-91fa3c3728b2.json",
+      "unchanged": true,
+      "actual_sha256": "15228f21e00ea11ef7c13e2349e1d300d79308bdca2a20b1853ad11e4e462408"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0c825-2d3a-7e52-ac77-e1bb4f83b171.json",
+      "unchanged": true,
+      "actual_sha256": "09dffbac27b8cc0be1ab4ad3e3a33c8c38d523ac78e08e25291964038fcd5e46"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0c837-5a57-7823-901d-d453fdfb587f.json",
+      "unchanged": true,
+      "actual_sha256": "b606f1edbf1b79c4e46ac1adece66e8f4ee16f3eb45a0cb3258f66cb3b843757"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0cd4f-401e-7400-b151-f85612ebe260.json",
+      "unchanged": true,
+      "actual_sha256": "fd02e3f96de3661fa3da426d7698ceaf6b812458a4bacb1f2625e5df0ae47d8b"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0d277-474e-7a50-af15-bfcf4b3fd374.json",
+      "unchanged": true,
+      "actual_sha256": "82767c36766c0a28b2a032b25f9e13077c13c2842fd69d70f035141dca10df0a"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0d7af-5d2d-7a40-a3ad-2b833d82aa05.json",
+      "unchanged": true,
+      "actual_sha256": "cf1b06beccc03aa6d6f58ef85639178dea6e149d7723007caaa7093158088279"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0dcf0-2efc-7ff0-925a-18d686fc4a02.json",
+      "unchanged": true,
+      "actual_sha256": "d2c881c0d581f78d4d0618507630c5f51e0cc091d514193ef0415ef22c5c6e38"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0e223-9992-7153-b4c0-ede200de4997.json",
+      "unchanged": true,
+      "actual_sha256": "cda4397a4554b48b2115664e549ed3e10f934ea916124eb8a2e5650df50017e7"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0e648-54f8-7ba3-a90e-38dafb95e851.json",
+      "unchanged": true,
+      "actual_sha256": "9361e8352b37785b1e72fe4969d3dbfe236aeb10f398aa02ca91a104bf8a9732"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0e64a-ab5a-7381-a1db-19915b7e95db.json",
+      "unchanged": true,
+      "actual_sha256": "08f6b1e1302905bc4b553435cda239bdcc0d860a53296ddd67d18e95d1d9d65d"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0e74b-b01f-7320-ab1e-0c802e531a13.json",
+      "unchanged": true,
+      "actual_sha256": "7ebffa83971048d32c2f5080f27e77b97e66e2247856326143589070ee06ce5e"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0ecee-303c-7d53-9751-14ffc360c13d.json",
+      "unchanged": true,
+      "actual_sha256": "fdac16f866cb70196449ee349295427da41daf9a29c50627d5e6645d18bc0f0e"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0f3cc-4317-7350-9767-afc3bdc0a49d.json",
+      "unchanged": true,
+      "actual_sha256": "6f364f95659c4acdff1d5e626a6b7301324b91d3c4c9f65f06de4d0fd2b20a77"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a0f7e1-956c-7e03-9f4e-d609f493b385.json",
+      "unchanged": true,
+      "actual_sha256": "38c2a37369598afc056b62936eb1c9afaeb4b699ed1e6672720fc0f23fc91856"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1025b-c350-74d0-9084-02a066e6456c.json",
+      "unchanged": true,
+      "actual_sha256": "fa2d88f0ee0997061fb3c4711e5d016a136d893e914022d33771b7dc78b71ee1"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a10793-6f98-7491-9376-65238b914db5.json",
+      "unchanged": true,
+      "actual_sha256": "1cf178a3d3c16fdf8cefad4e99fd8a224121cf9f3aa2ad93cd2f7c060d9df1f3"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a10b1e-14d9-7423-9657-3385ce5e8acf.json",
+      "unchanged": true,
+      "actual_sha256": "7a585e59dbc4d4738a6f4e9db9a0f911c82e84385355ec1fce00252d27981192"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a10f4c-77b2-7072-8ff5-d3d1cefb0779.json",
+      "unchanged": true,
+      "actual_sha256": "1d71792bf232ffc8cf51b20cf6958bedcf7e6742266b3cb389fc08aad25aee8d"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a114b5-25e2-74d2-85c5-d4d8128b16c3.json",
+      "unchanged": true,
+      "actual_sha256": "6878494b5eac99a06026c24958ffd563f32239a3bee28e4a4ac15fb15e54f699"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a11526-5f8d-7912-8b06-cb0fc556f396.json",
+      "unchanged": true,
+      "actual_sha256": "a2fc4d751078a2ca19e548bed87d1b36d022cafd506e5b4993c5e48f71105249"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1152f-6f9f-7c91-be20-44a211bc94b8.json",
+      "unchanged": true,
+      "actual_sha256": "ea9310602acd1e97279c5a55504a2a70468a15e1027130c55eba226032956115"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a11548-ea42-7002-945e-c9e3624c696e.json",
+      "unchanged": true,
+      "actual_sha256": "a419dc1a412172934ec74d8a07de4c4d26edbc67708039af2f6b18aa465c940e"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1198b-07c0-73b3-9c0e-d751e1c2056c.json",
+      "unchanged": true,
+      "actual_sha256": "b3958ff4eb9b7d6f60fb5b9955af6649298326ead50f075892a76cb55700fbe5"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a119ea-ab26-7cf3-b842-4672c8fb6b50.json",
+      "unchanged": true,
+      "actual_sha256": "a594179377a4c68c76bb7fe2bf3fe1740eb3bb46cbee9d4c8deda00634837b0a"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a11f12-9bac-7582-9a11-0388fe4bfb8a.json",
+      "unchanged": true,
+      "actual_sha256": "374b3c61f7e7990f284677dfcd23b600475f728610b05b1f00703a7db6a11a61"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1243b-4dec-79c3-9d86-dc9fd3828fcb.json",
+      "unchanged": true,
+      "actual_sha256": "dfb86107445783085677c3e149a09d608df467f2cd83968b191a72408eb22b4e"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12497-8505-7243-94aa-f0bebf0f86b6.json",
+      "unchanged": true,
+      "actual_sha256": "1186e18a55e227c7f89d35438576abb5061d3d8b30b869f6e6cb1685cbf575c8"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12498-660d-7fe3-996d-7d0619513353.json",
+      "unchanged": true,
+      "actual_sha256": "527fc6d59593abf2fe0820c36c8fe9bdbc778b29104040741cc96ecdc082dff2"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a124f1-0242-7093-862d-ba9a79c1305e.json",
+      "unchanged": true,
+      "actual_sha256": "eb1c481cc6d8b06bd4dae6d9ec7d6b9e5427f168655cc7940e88c4552900aae6"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a124f1-e9f5-7dd1-a4e8-b5bec82b84fc.json",
+      "unchanged": true,
+      "actual_sha256": "2cb64983dca62ca16b43bba005e0278a4399e13a0d6d5f5584590352de3838b1"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a124f3-99f8-7591-9a78-084b0936cd89.json",
+      "unchanged": true,
+      "actual_sha256": "338b81e5c4e22daad32fc9400e8caea6cd2c3d0a4f57c386430171b981a9b987"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a124f4-2b2d-7650-aea3-dfbb7adb8bf9.json",
+      "unchanged": true,
+      "actual_sha256": "c0b87d4805a62caff93357462d23d21449889c4fd3aa01c195f727040eb4cb84"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1251b-babf-7632-912b-520582e95adf.json",
+      "unchanged": true,
+      "actual_sha256": "73ae797bf047d07723edd17964a2ede9b45f73734430167a6bbf2590bebcf84c"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1251f-5a5b-7fd1-8332-1df8296e8018.json",
+      "unchanged": true,
+      "actual_sha256": "49b79839d093d4c327536980a45465b2e72285996b3bb6b1b7e6e80ce342932f"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12520-8480-7082-80f1-e9e1c3082b8f.json",
+      "unchanged": true,
+      "actual_sha256": "a2c6b14bed61ca9393e3bc49cf56960b0c5250bed31030a4fac4dcb67b8e81d3"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12521-5281-74b3-a305-d54e0a739d0a.json",
+      "unchanged": true,
+      "actual_sha256": "db3ea5b9dcc637d5c8c7272a5e8aac45ebbf4066ea40a8fc434dbd8b843649f0"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12526-3956-7ef3-9cc5-4242534bf59f.json",
+      "unchanged": true,
+      "actual_sha256": "7fe727520cd2383799ff98ead747928d8e727467d4043f148dbe405faec5b992"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1253a-e887-7301-bd2e-4b2366ecd59f.json",
+      "unchanged": true,
+      "actual_sha256": "a70f6a4be41cacdac8e06f91939077b0da3d8f9eed430f7cb10118c06bab454c"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1253b-412e-7432-8fb2-8687438f848d.json",
+      "unchanged": true,
+      "actual_sha256": "4ae4a0381f41928355cbb845d9400eac6b62e07140d79597f1da0e758effc7c2"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1253d-8037-7db2-b1a6-732c4b48f980.json",
+      "unchanged": true,
+      "actual_sha256": "596dad540669ad0ba4a14fe7fe7e786d86d73471f34404d2e6962fa0a1c33b5a"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1253e-b688-7291-a96a-daab8afc1104.json",
+      "unchanged": true,
+      "actual_sha256": "042c3fa6e59b0ee114479599105db0844f959c113ecd6e4bc8f476656377a849"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1253f-60df-78d0-830e-9e8fb8f67a41.json",
+      "unchanged": true,
+      "actual_sha256": "979d163768fe63d9f82b119ac91e0d4a4ec652d2bb50bfc7d07e8c98c2695862"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1254b-bc23-7b41-81a0-6dc315de3865.json",
+      "unchanged": true,
+      "actual_sha256": "875ca07bebeaf049a767517ad80b4c8cecbe60e962b64d0afea1460e7eaea2d8"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12577-fa0f-7bb2-b1d3-85185258d71c.json",
+      "unchanged": true,
+      "actual_sha256": "9254ded4792bd6edb6d0c662a626ef97b00b3d8ec72294b6236ecfc838f09eec"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12586-48e1-72f0-a8b5-2f9a179b79bd.json",
+      "unchanged": true,
+      "actual_sha256": "56940d4563eb112cfdc1e24c698b50a1f90e64cd5e8c10a1122b4ad4a4f288a1"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1266c-95aa-7b30-931f-4c22c8dbf73d.json",
+      "unchanged": true,
+      "actual_sha256": "113e54740522fda2b7ddf1854f517d5567d9150ddaa19840f5dfe06353115c4c"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1267d-0b2a-7643-bead-8564217e9774.json",
+      "unchanged": true,
+      "actual_sha256": "a1b84a8a477080bde8e47c6d9fe418be7b9b9334d0514bd8c44cb18dc63e6a07"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a126aa-e5fb-7372-b3ae-23178aae8c7a.json",
+      "unchanged": true,
+      "actual_sha256": "6b7b4ded1fb55941fdafbf4374cf2bd5b37c0d4ab90ebebc34448d43a4b2a46f"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a126af-866a-76f3-a620-26aa66ddd6d1.json",
+      "unchanged": true,
+      "actual_sha256": "3e838d0411e1ca01bc92a730932808cba5c3c991db63bec0215050fe58103352"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a126b6-a1c2-7592-a356-215185fd2662.json",
+      "unchanged": true,
+      "actual_sha256": "6a050f0e5478f68fb867c460ca9ab3a6723b7754691e9a77b18f02305a078f51"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12917-1bf7-7e23-aee0-b9889ef195d0.json",
+      "unchanged": true,
+      "actual_sha256": "d857a7c618ffc80a67c81ebb00992309f031f777eb907a3c92d147cf476fcd39"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1298a-89c6-7253-8138-a068a4208970.json",
+      "unchanged": true,
+      "actual_sha256": "760e5a1dea3106d631c282a676ed7d2efd441f1327726c4e4ef8886969692160"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12a17-0b3d-7db2-a824-eed1f312fc5a.json",
+      "unchanged": true,
+      "actual_sha256": "bfab0d9c702b972c20908f99a3b9fd03b15c962fe2ed66c0b6c740c2db4944bb"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12a1d-b3e8-7a33-a046-5f1be11d6212.json",
+      "unchanged": true,
+      "actual_sha256": "7d84ef97d218a135f25ce762d3808608cbb101350024cdd0875fe266f47f2e01"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12afb-47fd-7363-b100-b7070a5c8f79.json",
+      "unchanged": true,
+      "actual_sha256": "abe901c64ab30328e20c14f70e7ec36b167979c6e4c22ce7ae3557d515ce2684"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12afc-b292-7292-badf-ec1b42771980.json",
+      "unchanged": true,
+      "actual_sha256": "6efc0f4576dbea3c66b2ea01c410aabb4c152a494fdee3137a39f3c7ccd9660a"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12afe-669c-7003-9438-bd1318c17c51.json",
+      "unchanged": true,
+      "actual_sha256": "e2123e9323c9fb81ff4f1cad47a34aae226fcfb246ca83ba11d10bfc13aefe70"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12b91-f72a-7c63-806d-a74dd867a85a.json",
+      "unchanged": true,
+      "actual_sha256": "12737676d201fc234e4a5b56784096f3dad38b7bf190587bbc20ce2fe0d86d3d"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bb8-ae12-7c60-a7f4-588d8cb36629.json",
+      "unchanged": true,
+      "actual_sha256": "a3347ae5faa0c3e84e39d5a2ba3bc5575d7cbbce032091d3a32443d77cba6901"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bb9-ce86-7f33-8fcc-d204edcc6645.json",
+      "unchanged": true,
+      "actual_sha256": "45226729d12b19400603313108f4460db777cf7db5b809ed88700a2dc3f3e692"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bba-ca80-73a1-b48d-dee02008e763.json",
+      "unchanged": true,
+      "actual_sha256": "c9191599e02fba7e1df01b92ef2c4c38911bef4197b65783eb85f9f94b06f477"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bbc-78b1-7f40-8f9d-ed758d41316f.json",
+      "unchanged": true,
+      "actual_sha256": "be61640a3e0eaf861692eb154f525607d0349685717761ac188ac05c12ef2f15"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bc1-4cf3-7581-b575-5611b0618a36.json",
+      "unchanged": true,
+      "actual_sha256": "75a4595fa0a280db795460d98129f32947a282163dfd8bc051fe633fc311a426"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bc1-cafa-7bd2-95f1-16a9eb5914bc.json",
+      "unchanged": true,
+      "actual_sha256": "594d7addda73ec48bc6dc85e9a68a35c4aabc4b9df28cd3720748f119d9019a0"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bc8-7399-73c1-8f30-6a84e8b4bbbb.json",
+      "unchanged": true,
+      "actual_sha256": "45949ad2fa830ab035458625f90ec0960bf724ae675a88c23374a368fa27c767"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bc9-06b3-77d0-8fad-4a3d1ed9ff09.json",
+      "unchanged": true,
+      "actual_sha256": "a9939e7a166e1ecb6c52bcb4ee58a233f413e8dea7679bd25cbc0e9776e534e0"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bf2-49d4-7e90-b9aa-7920effdeb06.json",
+      "unchanged": true,
+      "actual_sha256": "5881929962993100683bf2dde56587e22f62f16080d231131fc9a9dbfce95ec1"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bf3-f455-74b3-995c-58d8b7ce5a65.json",
+      "unchanged": true,
+      "actual_sha256": "68667be3733b30084d0359d68da35507dd106c1e68548f70040bb34cb16a2cc3"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12bf5-ae77-76b2-af8b-2dd843030f46.json",
+      "unchanged": true,
+      "actual_sha256": "2e94ccbdb6f79f94c3c2c68c8705b683cae6470251f9f5c2f1926eed2733ae47"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12c03-3a8e-76c3-af98-31199730fd56.json",
+      "unchanged": true,
+      "actual_sha256": "5fb79a5986a24bd3cecc38a6483bd268c0becdabc44eef2c94f3ad0ef87faf1a"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12c03-e40c-76c2-9816-14462199daab.json",
+      "unchanged": true,
+      "actual_sha256": "b946ef4aa029c55bcb2a29282c629a2b311a6e0755ea7b5a45b3a219014163ce"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12c0b-ec60-7f62-b42f-2fd3b4b0a0b4.json",
+      "unchanged": true,
+      "actual_sha256": "67032a410cdad0851fe4ee42be534c7d41afbce64cfb06cb9dfc2af17d3a3868"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12c0d-e775-7b61-85ed-82395850572f.json",
+      "unchanged": true,
+      "actual_sha256": "8d31d832e09d18bb4284cb8d5f3d4722636c0c2654bde58d28126202cfd11d45"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12c12-a0f7-7b60-bb52-0b646a9c507c.json",
+      "unchanged": true,
+      "actual_sha256": "d4ab01f6655e3d2bf5a569de960852873fd7f7a2722e19d87ad487f977d5cfc0"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12e1d-97be-7861-99bc-f8b8e80aa1bf.json",
+      "unchanged": true,
+      "actual_sha256": "41893ba96e98b32963e6d178c5c0987ec0d026870e514356d160ff4252e9ad9c"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12eb1-db2f-7b01-97d4-8223f6150024.json",
+      "unchanged": true,
+      "actual_sha256": "f42eec4d382691c45e0ab9a4968bc6ec47fee1e7e8bcc957f9de47a38fc0989f"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12eed-8c29-7970-b836-74427688f962.json",
+      "unchanged": true,
+      "actual_sha256": "091a0be8746c1cfb1710525b814ce493342914d5865639f56ad2a573672b08f2"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12ef8-777a-7523-8502-29b00723ff55.json",
+      "unchanged": true,
+      "actual_sha256": "b76f23225b7912d050c595c1564e2c3b2b645cbb04ffdabda22d1832216df998"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a12efc-d25e-7183-afe0-3a9a2b86fda4.json",
+      "unchanged": true,
+      "actual_sha256": "68f30d0331ad7a9f5d2081c29b7b147a634488273979f6d662312d80beb3dd57"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1302c-7a64-7aa3-b180-4bb8328006f8.json",
+      "unchanged": true,
+      "actual_sha256": "c061df7bb968f2a7ad6d7f2aee8912d6295d767dca6f8b015f9abc53fb140bfd"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13038-1d81-7192-abcc-8ae4687933c7.json",
+      "unchanged": true,
+      "actual_sha256": "c64a67da09a5ea923fbcf32b251fd7884dbb782d6cf50177fca63b4dcf25a0ca"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13038-49f8-7b82-96bc-6a1b61375ab8.json",
+      "unchanged": true,
+      "actual_sha256": "91e2ef049d71a7536275afb56527f412e7ee50e08669be71b6bdee59144d810b"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13038-e06e-75f1-8430-b97217b17cfc.json",
+      "unchanged": true,
+      "actual_sha256": "e2c089b734d53daf492af86519c4fa3a60322616dc536ae33407c3b822e596bf"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13039-f8f0-7063-ab93-baf6881b17b5.json",
+      "unchanged": true,
+      "actual_sha256": "7a86d6e86144b819c7778a46de3b3f6aa793bfcfcb972752e68cd70cfc70811d"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1303b-0618-7c70-a784-df0375ac3d2e.json",
+      "unchanged": true,
+      "actual_sha256": "48231cbcad5360b52cc5cffe32198a2e0fd4fcd87a2c35c8f3369bcc27028f77"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1303e-5c93-7f92-97fe-abe187e9d31a.json",
+      "unchanged": true,
+      "actual_sha256": "0774d6f3803cb7cf93474d0b1075b039132e88592f36c55bb4f3e26eaa96f99c"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13043-f61e-7dc0-a71b-db4ef40f2835.json",
+      "unchanged": true,
+      "actual_sha256": "1a5c02c2af2def3501a4043e2ddf1e8647b98a3fd841dc4c27889683097d99d8"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13047-0e0e-7341-967d-271616c17b53.json",
+      "unchanged": true,
+      "actual_sha256": "06013261fcb7b5810e1539f1f5b28597d110293a3c1def7794201ee104093dd1"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13049-f111-7bc3-b40e-bf2315a83f73.json",
+      "unchanged": true,
+      "actual_sha256": "0ee967fcbb5c5e95e783881dea47152704f66fa854fa55a8b18aae5a67fd1cea"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13065-0fce-7b51-bd10-1c40c9e054ab.json",
+      "unchanged": true,
+      "actual_sha256": "d1921295f4f71beff91ac27b0712fc929f10a97956d646ed866052c6f8c7f69a"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13351-c066-74a1-a280-082f51ff4c4f.json",
+      "unchanged": true,
+      "actual_sha256": "573988f38146bd1a8c4d8de0f8099a893f65bed6fe27b401f899e3111df407ab"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13357-22c7-7ae2-ad27-aad51d37666f.json",
+      "unchanged": true,
+      "actual_sha256": "579b9f4e1ce68a9a137203d306fe6c3a2e3c763d35c80f013c1b2e7995ba6f47"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13359-378f-7643-bce9-26d19fa8bdb2.json",
+      "unchanged": true,
+      "actual_sha256": "b559bf3a467ccefdaa13d8c5ccdf4a6a79979f50a3f430a669104887c325541e"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1335d-70e0-7fa2-b10e-170839d9dceb.json",
+      "unchanged": true,
+      "actual_sha256": "a27a1f0c820bd32a32c58c2659fd71c97f1c4a3c93fa703e76dd01a0ae3848c0"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1335f-c787-7211-90f1-49bcee25d496.json",
+      "unchanged": true,
+      "actual_sha256": "1b717421aef7f6430d2caed4544da46984b007dee46ce24f545928a104205a99"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13393-ae52-7872-b51a-4993ad937f23.json",
+      "unchanged": true,
+      "actual_sha256": "23be2b1b0acfef62b87fa645bd102f55dbb55662a3467ec361b664d1fbaa1a4f"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a133a3-8cb6-7082-80f8-e8acf54624e2.json",
+      "unchanged": true,
+      "actual_sha256": "0ff04e051b74c1df34a5d2185ea7eb6477707de1fe0be3d1b4ac9a61c2f01c54"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a133be-c790-76c2-8c33-366ccc1e85fe.json",
+      "unchanged": true,
+      "actual_sha256": "807517e56ad226ed961f081164292a67d40e095c95f6a0b8346915b54c13f688"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a133ee-7e52-7990-9beb-91680fffebd2.json",
+      "unchanged": true,
+      "actual_sha256": "63433c27b7082cddc6ad43d5ba7f38373f3375a206fa0d38806500cb51748427"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1341e-9f81-7e42-ba6c-7178e8eba041.json",
+      "unchanged": true,
+      "actual_sha256": "d3cf0b3621339ec571b8619bff28c198c08d523f4987e42729bf760a2acbde93"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13420-98f0-7082-bbec-6d1cd0f5886f.json",
+      "unchanged": true,
+      "actual_sha256": "471d0a365ae344e18e152b696d612bc6a6d213dc95a420f71c6bfb3bf4f2b097"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13421-6945-7612-92a5-44a127124bcc.json",
+      "unchanged": true,
+      "actual_sha256": "9d958fb0ea7c27ac384c4782181bd1150bcb8f39b9b7c1047ef6dd072c685e75"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a134c7-b0bc-7040-a832-4fb04b72741e.json",
+      "unchanged": true,
+      "actual_sha256": "51c281a48fef0e711ac5afe5a8e4af2026319d3a4fc97d5ab5e67aded4a2cd44"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13534-9554-78f2-9b7e-101383d2154b.json",
+      "unchanged": true,
+      "actual_sha256": "215806c2ae474829899b73e7b15c07d6a7237c668a521e5f7cb73c70b75c5c7e"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13539-4020-7f52-942b-c8432d3b97cd.json",
+      "unchanged": true,
+      "actual_sha256": "e9c7345c3d94aad814ebc09c92835fb784d4a71869b7a34b1c71e0673185f154"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13539-b4c2-7790-8a14-5a946b60a075.json",
+      "unchanged": true,
+      "actual_sha256": "8a5a914616ce948d1379d0c91018df60708c55506578df1168597a10ec86b493"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1353a-d260-7fe3-a867-99218dddad4b.json",
+      "unchanged": true,
+      "actual_sha256": "b606e836d8a37b150c85759e139f0f7006472a89b95aaaa3880ed4c67f829f13"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13544-59de-7de3-bfe6-f42bd3e3135a.json",
+      "unchanged": true,
+      "actual_sha256": "482677598bbb1f52d83ad7072372b7e0aa8bf6e0f6103d6cb1f48d387a5ba5f1"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13566-266b-74e2-b560-2be402779869.json",
+      "unchanged": true,
+      "actual_sha256": "2dd4d6d3f53d5b377a955445a8b5e81d30f3a50d7475f6e09f373d1c928afbae"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1356c-1650-7442-addb-4230aea2871c.json",
+      "unchanged": true,
+      "actual_sha256": "1fe2266f3eccc0bc285b9815e652047f9fb7094c75cce3b7072fdb48cb430de5"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a135a4-9fa7-75f0-b501-d34b64b2bd45.json",
+      "unchanged": true,
+      "actual_sha256": "7a59c4d45a0e54a58a8c2bc8761651bdc494c3dcb490fc64f64be55548d51abd"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a135fb-1502-73e2-a591-dbdcfa24da5f.json",
+      "unchanged": true,
+      "actual_sha256": "61ebf40c85bc6329440379d225d36d0aa451b99c98c431b6e57ecf7d8c2191c2"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1361f-2bc8-78d2-853f-fead211d1711.json",
+      "unchanged": true,
+      "actual_sha256": "9e577da2c8dc71a7e92ca5573e6070cdb5283ead66bb3a3e634f9ffa1c4dea59"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13631-9504-7301-a6f3-3d29a6e43da5.json",
+      "unchanged": true,
+      "actual_sha256": "5c2b7608c7c49b44fb9fc563c676f1a3255d0002b10ed5c54d6f2d5dc45a79c3"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13636-e20e-7363-883d-f27eb2077035.json",
+      "unchanged": true,
+      "actual_sha256": "b1bf5db9df29bd321b0439bfb971d90a43cc3e23e1cf84cc532bdf87b94c290d"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a138a7-232e-7c42-90ce-2268c9608c4a.json",
+      "unchanged": true,
+      "actual_sha256": "951dc563c337f46f85baa40faf1677e4c20bc43b986ce3e5e0f1c6d9fe4fb287"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a1392d-f6a8-7723-859d-29ff392f3e08.json",
+      "unchanged": true,
+      "actual_sha256": "1b927f160057d6ce196e91de8fd939f843708609c6a4acd029102b07c3c5a814"
+    },
+    {
+      "type": "marker",
+      "name": "abacus-periodic-current-debug--01a13a09-78ee-73e2-ba35-b0bfe8ae9cb6.json",
+      "unchanged": true,
+      "actual_sha256": "fd87e316998c2fb49bbce034142ef921568aa52efde725a7f71d39dfda92c21f"
+    }
+  ],
+  "retrieval": [
+    {
+      "query": "54139",
+      "result": {
+        "query": "54139",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\RUNS.tsv",
+            "line": 334,
+            "run": {
+              "job": "54139",
+              "purpose": "AlAs gdir0/time0 replacement",
+              "parameters": "system=AlAs; variant=alas_full_scf1e10_td1e10; dt_fs=0.02; parameters: dt=0.02, k=see KPT, scf_thr=1e-10, td_scf_thr=1e-10, gdir=0, ecut=100",
+              "dir": "/public/home/hlx/zya/work/alas_gdir0_20261015/alas_full_scf1e10_td1e10",
+              "recorded_state": "submitted/historical-snapshot/current-unverified",
+              "observed_dates": [
+                "2026-10-14"
+              ],
+              "result_or_issue": "observed 2026-10-14/15; science unassessed; retry-of:54108",
+              "evidence_level": "submission-identity/local-historical"
+            },
+            "relationship": "retry-of:54108"
+          },
+          {
+            "origin": "pending-unreviewed",
+            "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+            "line": 15,
+            "file_created_at": "2026-10-13T23:21:26+08:00",
+            "relationship": "Supersedes:54108-54111 current scheduling state; old input/submission identities retained.",
+            "topic": "rt-code-maintenance",
+            "excerpt": "- [repro] @run 2026-10-15CST user authorized AlAs gdir0 replacements and removed8h walltime. Cancelled54108-54111, confirmed terminal; user-authorized old generated output deletion affected54108 only(~286kB), no trash recovery. Fresh125 jobs54139/54140/54141/54142 preserve four variants4MPIx16OMP; only scientific INPUT change gdir1->0, script --time0 verified Slurm UNLIMITED. Source65d85b78a and binary unchanged/reverified. Root /public/home/hlx/zya/work/alas_gdir0_20261015; receipt submissions/alas-gdir0-20261015/RECEIPT.md, hashes manifest.json. At01:30CST all four queued; no science accepta",
+            "truncated": true
+          }
+        ],
+        "remaining": 0,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "separate-dt",
+      "result": {
+        "query": "separate-dt",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\KNOWLEDGE.md",
+            "line": 98,
+            "excerpt": "| raw-first / separate-dt / force per atom | [原始图集](../learning/raw-atlas-and-signed-response.md)；项目 `analysis/dojo-linear-raw-by-dt-20261014/build_raw_atlas.py` | native初值与逐原子；旧mean-force外推仅历史 |",
+            "truncated": false
+          }
+        ],
+        "remaining": 0,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "natural vnew",
+      "result": {
+        "query": "natural vnew",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\KNOWLEDGE.md",
+            "line": 99,
+            "excerpt": "| natural vnew / actual overlap / clean timing / empty-row | [接受态与力来源](../learning/accepted-state-force-and-clean-timing.md)；`analysis/full-field-subgroup/audit_scc_pair.py`、`compare_clean_timing.py` | accepted身份、on/off、BLACS、打印界、短长窗分开 |",
+            "truncated": false
+          }
+        ],
+        "remaining": 0,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "step501",
+      "result": {
+        "query": "step501",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\KNOWLEDGE.md",
+            "line": 100,
+            "excerpt": "| WS2 shift current / centered T / restart step501 | [WS₂方法](../learning/ws2-signed-current-and-restart.md)；`analysis/ws2_shift_current_summary_20261013/plot_intent_groups.py`、`smooth_rise_2p80.py` | odd/even、窗口/2D单位、正常退出不等于完成 |",
+            "truncated": false
+          }
+        ],
+        "remaining": 0,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "Cholesky",
+      "result": {
+        "query": "Cholesky",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\IDEAS.md",
+            "line": 21,
+            "excerpt": "| I-017 | candidate | 等占据块的 occupation-aware Cholesky-QR2 | 等占据时与 symmetric Löwdin 密度等价；分数占据必须分块或保持 occupation-aware。 |",
+            "truncated": false
+          },
+          {
+            "origin": "pending-unreviewed",
+            "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261008-233102-full-field-subgroup-main-baseline.md",
+            "line": 167,
+            "file_created_at": "2026-10-08T23:31:02+08:00",
+            "topic": "shg-kpoint-symmetry",
+            "excerpt": "- [evidence] @current Newbinaryxyz3endpointmaterialpairexit0,canonicaldata/full-field-subgroup/mos2-state-snapshot-20261012/,full65.84/red48.52s(diagnosticnotbenchmark). Directglobalcoverage1each/C/Q/H/S/ED/sourceversion1,2,3/generation1verified. WFC-Qmax4.35e-18,EDindependentoraclemax8.2e-15. Sfull/redmax2.22e-15,occupiedobliqueprojectorrel1.74-1.86e-10,restoredmemberGramoffdiag2.35e-12vsfullprop~1.9e-15. InitialHfull/redmax2.253e-8Ry;EDdiff5.668e-11,usingfullH/SforredQdifference5.734e-13(operator-sourcecontributiondominant,notexactpercent). ConstantdeltaH~muSfitrejects:unexplainednormfractio",
+            "truncated": true
+          },
+          {
+            "origin": "pending-unreviewed",
+            "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-213354-multi-occupied-static-cn-test.md",
+            "line": 371,
+            "file_created_at": "2026-09-24T21:33:54+08:00",
+            "excerpt": "- [evidence] @current 2026-10-09 actual_map_defect_step C++ pureadapter added preserving normalize(Rright Cayley(hLc+h3RsinvXR_s) RleftinvQleft), correctedcandidate-midpoint/X and independentreturnedendpointclosure, nonantiLc/K allowedwithoutrepair, explicitSPD/inverseframes, nohistory/inputmutation. DenseReference default andexplicitLowRank coefficientWoodbury bothsides useonefixedphysicalCN LU/call;3rootCholesky/Gram/products/residualcost extra, noactualwallbenefitclaim. Stage-root CN backwardresidual gate added; intentionally1e-30 unresolvedtolerance rejects bothsolvers. FreshC++11 focused2",
+            "truncated": true
+          }
+        ],
+        "remaining": 2,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    },
+    {
+      "query": "53971",
+      "result": {
+        "query": "53971",
+        "hits": [
+          {
+            "origin": "canonical",
+            "path": "E:\\agent projects\\codex\\abacus代码检查\\work\\research-ledger\\docs\\research\\RUNS.tsv",
+            "line": 277,
+            "run": {
+              "job": "53971",
+              "purpose": "sHG cadence/Gram与J/P检查",
+              "parameters": "system=MoS2; variant=cadence repair hse_field_dt004; dt_fs=0.04",
+              "dir": "/public/home/hlx/zya/work/mos2_shg_metric_repair_20261006/hse_field_dt004/run_001",
+              "recorded_state": "reported-complete/local-artifacts/current-scheduler-unverified",
+              "observed_dates": [
+                "2026-10-15"
+              ],
+              "result_or_issue": "HSE P/J/SCF/Gram validation; dt=0.04 fs; every1; 15.04 fs; 4MPIx16OMP; current status/results not inferred.; 2026-10-15: local HSE377-sample or HfO2 SCF report now available; C-102/103; current SSH query unavailable, sci",
+              "result_or_issue_truncated": true,
+              "evidence_level": "verified-submission-identity"
+            }
+          },
+          {
+            "origin": "pending-unreviewed",
+            "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-213354-multi-occupied-static-cn-test.md",
+            "line": 430,
+            "file_created_at": "2026-09-24T21:33:54+08:00",
+            "excerpt": "- [evidence] @run HSE repair jobs 53971/53972 were rechecked read-only on 2026-10-13: both Slurm `COMPLETED 0:0`, strict ABACUS completion, 377 current/Berry samples through 15.04 fs, 377/377 SCF-converged records. Job 53971 field and 53972 zero use source f617067fd0c898c04342003a0deaba8d9959ee71, binary SHA d92f0206afa27878083a6903f3ed438dbfa44bd14d04e3a44c9aa1a91d48abd3, HSE/TZDP, K12x12x1, dt=.04 fs, y-erf amp .016/0, every-step orthonormalization. Read-only remote paths are in submissions/mos2-shg-metric-repair-20261006/hse-submission-receipt.json. Derived plot/summary: analysis/mos2-shg-m",
+            "truncated": true
+          },
+          {
+            "origin": "pending-unreviewed",
+            "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-213354-multi-occupied-static-cn-test.md",
+            "line": 239,
+            "file_created_at": "2026-09-24T21:33:54+08:00",
+            "excerpt": "- [repro] @run User-authorized latest-main DZP regression launched 2026-10-07 13:36+08, local/no scheduler ID, source main 78b23de9a094ed51452ffdfe8eb376f93bf59d05 remote verified and clean; same INPUT/STRU/KPT as completed f617 detached replay, DZP53/K12/dt.01fs/Ey.001V/A/15.04fs. Single 2MPIx3OMP, BLAS1, six explicit logical CPUs; independent Windows owner6692 outside WindowsJob, controller started and native output confirms 144k/53basis/2MPI/3OMP. Dir=data/mos2-main-dzp-regression-20261007/pbe_dzp_y_dt001_k12/run_001. Evidence: submissions/mos2-main-dzp-regression-20261007/{README.md,matrix",
+            "truncated": true
+          }
+        ],
+        "remaining": 1,
+        "history_searched": false,
+        "scope": "core ledgers + pending; configured history on request or no hits",
+        "verification": "dated search evidence; not live state or scientific acceptance"
+      }
+    }
+  ],
+  "errors": [],
+  "diff_check": "passed"
+}

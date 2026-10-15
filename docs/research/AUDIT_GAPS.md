@@ -73,13 +73,13 @@
 
 59. **Berry与子群材料门。** main endpoint-A已接入；旧96a Berry结果保留diagnostic限制。原order1→2中心残差改善但积分比约0.958575，q-cache三对full-Berry减时不代表总程序净加速。c899 fixed23短测、current2/order2、resolved response与repeat/zero均为局部工程证据；raw J/P闭合残差、z-force漂移原因未解决，不认证HSE/长时/绝对精度。详见VERSION_LINEAGE和对应原报告。
 
-60. **53980–54049与53971/53972当前状态未核。** 本轮76作业只读查询125:22超时；70个Dojo提交身份、本地INPUT/KPT/STRU均匹配，但只能保留10/7提交时PENDING70。53965/66与53968/69历史取消有本地回执；恢复访问后核终态、远端输出、matched zero/共同时间和步长误差，不自动计算或猜补科学接受。
+60. **Dojo/HSE本地产物已补，当前远端状态仍未核。** 70个Dojo raw输入/exit0/完成/current已核，图集完整；53971/72已有377样本summary（C-103）。这取代10/8–10/12完全缺产物状态，旧SSH超时见相应审计。10/15的27项125查询被SSH关闭，不能把历史scheduler报告改成当前查询；科学dt/力/响应门仍open（C-095/102）。
 
 61. **历史身份和本地重试。** 49120已有唯一RUNS行但旧orbital原始hash缺失；51937没有独立行，case metadata和批次回执来源/状态有歧义。不可倒填f617 replay source。DZP首次空间路径失败、pathfix中断、detached完成保留retry链；main78b同INPUT回归exit0但指标未分析。
 
 62. **本地资源预留与单课题设计未验收。** rt_resources.py实现未测试，原子并发/owner拒绝/停止后释放需验证。用户选择先一个课题闭环；EFISH假设/材料/预算未批准，I-054保留下一步。本轮无新测试/编译/科学作业。
 
-63. **完整子群与网格的生产/精度门。** 独立 develop3f99 已发布，有限-A/DMR/current/force/Berry 短工程证据存在；Si 45/48 原始配对本次复算一致。几何兼容不证明 Gint/物理收敛；smearing、一般材料、长零场、dt/网格及稳定性能保持 open。MoS2 10/12 临时目录计时是单对历史观测，shell `True` exit marker 不单独证明成功。TF-FULL-FIELD-SUBGROUP/TF-SEWING-GRID。
+63. **完整子群当前门。** develop已到9c8f，空行/列工程测试与四次干净短窗计时闭合（C-096/097），取代先前prepared-only/空行缺口。物理网格、一般材料、长零场、dt、total-force及15fs共同z振荡仍open（AG-68）；原Si45/48/C-091证据保留。
 
 64. **未混合 H provider 与新补偿链。** develop36741 局部未发布，Hartree probe 四文件 dirty 原位保留。连续 SCF H 差分及 drho 不能充作 $H[\rho_{out}^{unmixed}]$ 残差/误差证据；独立 potential/operator/spin cache 与响应界尚缺。新三节点队列和 nullable midpoint 无生产 caller；MPI 断言过而 launcher 非零或 death-test hang 的记录不升级。AG-49/54 的旧树问题保留；新 toy/C++ 门不替代 fresh-driver/材料科学验收。
 
@@ -87,4 +87,11 @@
 
 66. **AlP/AlAs 逐原子平移一致性。** 正号 yz E/2E/3E 存在稳定阴离子偏差，根因未定，物种平均不验收。AlAs 部分轨迹与匹配零场、符号/幅值/步长门未闭合，保留源文件和全部原子。
 
-67. **网页桥接验证边界。** 全局个人 skill/转发和两个历史测试回执存在，CLI 策略拒绝如实保留；Pro 生成中补发未实测。本次不发送消息，不假定 Chat 自述 source review 等于本地复跑或科学验收。冻结109 SessionEnd marker中93缺可读取transcript，16存在亦未独立完整覆盖；另一个post-freeze新增marker也保留，见本次发布回执。
+67. **网页与会话覆盖边界。** 不把Chat自述source review当独立复算；本审不发送消息。冻结164marker中152无可读transcript、12可读。只针对前次统一审计session01a12e1d读取用户请求及final并核报告/发布身份；其余无独立完整覆盖，保留。详见本审marker-review/session-coverage。
+
+68. **MoS2力来源和15fs共同振荡。** 短窗SCC/overlap source-bound回放与OMP/坐标/SCF控制缩小故障范围，但15fs双方Jz/Fz振荡与4.33e-4eV/A力差仍open；不单归因fractional grid。旧矩阵只保留选定8/5端点，其余已永久删除。见C-097/098及[方法](../learning/accepted-state-force-and-clean-timing.md)。
+69. **WS2时间/符号/续跑门。** 54071–54073报告exit0只有step501单行，不是50fs；54089–54091/54067当前未核。缺SG15匹配符号/zero、2D单位与足够长窗；不补猜或自动重跑。见[维护正文](../learning/ws2-signed-current-and-restart.md)。
+70. **Upstream发布与验证谱系。** PR8145现11ee6f9完整remote匹配；保留旧abaf CPU/CUDA通过及abacuslite初始SCF负结果，不推断CPU型号因果，也不宣称最新CI全绿。HSE upstream仍dirty/staged待54115/54117检查；private f617与upstream beta10 candidate不同。私有fallback norm、DMcopy和late real-RI问题保留用户defer，不擅改源码。
+71. **HfO2 SCF对照边界。** C-102支持受控现象的已记录局部结果，dt.01 Ex不能代替dt.02 Ez；是否普遍收紧阈值与最终力精度均open。原C-079横向dt诊断不因新Ez结果关闭。
+72. **AlAs替换链与Berry占据兼容。** 54082–85 guard失败→54100–03→54108–11取消→54139–42 gdir0/time0；每次identity单列。65d leading-band视图保留density权重，不认证材料收敛。原54108生成输出已按用户授权删除、不可恢复；本审不删除任何科学数据。
+73. **非线性符号/取向/归一化。** PRL89,117602 exact坐标未核、chi定义factor4差和瞬时J/P残差仍open。54126–33八例dt.01先行，未经批准的大符号/双步长矩阵不得启动；见C-099及[方法](../learning/raw-atlas-and-signed-response.md)。

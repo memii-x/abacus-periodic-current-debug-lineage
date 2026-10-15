@@ -1,0 +1,87 @@
+[
+  {
+    "sha": "06e679f01ca1727939663c2da08d580c960c60b4",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "11ee6f9a8904c85b7d4be52cb1f5f0e9ea56596e",
+    "repo": "worktrees/upstream-rt-endpoint-metric-20261014",
+    "type": "commit"
+  },
+  {
+    "sha": "40e7ce8c575abb2ae7fc0df1bd6ec4b48a695d2d",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "4cfcb4f81479530da10d5e8dde3b6b5814e4ecf2",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "65d85b78a2a5c107778bf9edec8a31bc6623bc19",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "747e9d26e4a3768180dc8b9a0ddb24c883d4f25e",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "7ae45cb4523e7d28ee360a12520e6b304bbb9a61",
+    "repo": "worktrees/upstream-rt-endpoint-metric-20261014",
+    "type": "commit"
+  },
+  {
+    "sha": "9c8f7a5419dfca8d1dcf1eb1a3019a9da19ac791",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "aaa902a6cb222e3ccb489b99344c2350128ca9d0",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "abaf094f384589866ce8404f3052526c16167ccd",
+    "repo": "worktrees/upstream-rt-endpoint-metric-20261014",
+    "type": "commit"
+  },
+  {
+    "sha": "b4c475df418e98d2dafecd8ee661882fe5622bf9",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "c546c4c9cf1dea1cea8e7c973dae77f150271102",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "d19e8101950936993932a7cdb6aefa4081e688f7",
+    "repo": "worktrees/upstream-rt-endpoint-metric-20261014",
+    "type": "commit"
+  },
+  {
+    "sha": "d7a13c1434d38e95734135d2102b168512080d0e",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "df7868c1fb374904f08c8117408f19b9e76c2f57",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  },
+  {
+    "sha": "f264b4022fd477734de0f3ace723f6da9e306943",
+    "repo": "worktrees/upstream-rt-endpoint-metric-20261014",
+    "type": "commit"
+  },
+  {
+    "sha": "f617067fd0c898c04342003a0deaba8d9959ee71",
+    "repo": "work/abacus-periodic-current-debug-lineage",
+    "type": "commit"
+  }
+]

@@ -59,3 +59,6 @@
 | I-054 | selected-topic-open | 先在一个课题跑通科研闭环 | 用户已选择阶段一；Si EFISH 的符号/暗场/光幅只是未批准示例。先确认首课题与可检验假设，再估算参数与资源。正文保留项目根 studies/autonomous-rt-research/README.md。 |
 | I-055 | engineering-validation-open | 完整fixed-frame子群与实际grid候选 | 先真实LCAO Gint/H/S及消费者，同网格/同精度再比较性能；24/48候选和外部15例几何咨询不是通用规则。见AG-63、源码分支3f99与本地selector spec。 |
 | I-056 | provider-evidence-open | 独立未混合输出密度的shadow-H | 首门固定离子PBE、独立potential/operator/spin缓存，再建立响应/收缩误差界；现有succ-H TSV不替代。见C-092/AG-64；dirty Hartree probe不由审计修改或复跑。 |
+
+| I-057 | validation-open | 先以full路径诊断共同z振荡，再归因子群误差 | 复用已有accepted-state、natural SCC、actual overlap和保留矩阵端点；长窗/SCF/dt/物理网格门各自独立。不得把source闭合或短窗净速度当total-force验收；任何新算例需另行授权（AG-68）。 |
+| I-058 | submitted-bounded-scope | 八例dt.01非线性先行与WS2续跑完整性检查 | 先只读验54126–33、54089–91/54067真实进度/输入/算法/zero；纸面坐标/定义另审，不自动扩张20/30-case计划或重提（AG-69/73）。 |

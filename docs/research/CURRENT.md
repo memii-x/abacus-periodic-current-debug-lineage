@@ -1,6 +1,6 @@
 # 当前研究状态
 
-更新：2026-10-12。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
+更新：2026-10-15。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
 
 ## 科学主线
 
@@ -11,7 +11,7 @@
 - LiNbO₃ Dojo order-2 jobs 53756–53758 已核实 exit 0、436 个电子步与 88 个力帧，运行日志报告 `BERRY_LINK_ORDER active=2`；单幅值奇偶分解和 E²+E⁴ ramp fit 仍是探索性诊断，不验收静态张量（C-082；AG-51）。
 - Berry order-2/3 与 q-cache 保持 opt-in 候选；局部 link 精度或矩阵等价不等于完整 P/J 精度、端到端净加速或生产放行。见 C-078、[缺口](AUDIT_GAPS.md)和[谱系](VERSION_LINEAGE.md)。
 
-- 正式main当前为`06e679f01ca1727939663c2da08d580c960c60b4`，clean checkout与GitHub完整ref匹配。完整finite-A fixed-frame子群在独立develop3f99发布，短Si网格/消费者已有工程证据；新补偿develop36741仅本地，Hartree probe四文件dirty保留。详见 [谱系](VERSION_LINEAGE.md)、C-090/091/092；发布和局部工程门不代表材料精度。
+- 正式main当前为`06e679f01ca1727939663c2da08d580c960c60b4`，clean checkout与GitHub完整ref匹配。完整finite-A fixed-frame子群在独立develop9c8f发布，source-bound消费者、空行/列与MoS2干净短窗计时已有工程证据；新补偿develop36741仅本地，Hartree probe四文件dirty保留。详见 [谱系](VERSION_LINEAGE.md)、C-090/091/092；发布和局部工程门不代表材料精度。
 
 ## 共享工作状态
 
@@ -20,7 +20,7 @@
 - 科学后处理入口为 `abacus-rt-analysis` skill；J/P/F、零场差分、力/Born 稳定性、频谱和多例图集是模块，真实材料/频谱适用边界按 [知识索引](KNOWLEDGE.md) 和 [审计缺口](AUDIT_GAPS.md) 查询。
 - Pending delta 使用 topic 与单条 `@route` 提示归属；统一审计逐条核证后立即按主题整理。运行提交的轻量记录为作业号、目的、关键参数、运行目录，分析后再补结果与问题。见 [协议](PROJECT_MEMORY_PROTOCOL.md)。
 - 检索已支持紧凑作业事实、待审补充、问题到脚本索引及配置历史页回查；后续审计可用正文哈希定位变化。六项真实查询已验证，跨聊天自主复用率尚未评估。见 [检索改进](audits/2026-09-29-retrieval-improvement.md)。
-- 旧 Berry 身份/精度冲突、部分会话 transcript 缺失、AlAs 零场匹配分析及新工具的广泛真实算例验证仍未闭合；对应外部队列保持待审。见 [本轮审计](audits/2026-10-12-unified-project-memory-audit.md)。
+- 旧 Berry 身份/精度冲突、部分会话 transcript 缺失、AlAs 零场匹配分析及新工具的广泛真实算例验证仍未闭合；对应外部队列保持待审。见 [本轮审计](audits/2026-10-15-unified-project-memory-audit.md)。
 
 ## 按需查找
 
@@ -33,4 +33,9 @@
 | 查测试矩阵 | [TEST_FAMILIES.md](TEST_FAMILIES.md) |
 | 查方法、脚本与学习资料 | [KNOWLEDGE.md](KNOWLEDGE.md)、[docs/learning](../learning/README.md) |
 
-下一步按主题查 [方法与脚本](KNOWLEDGE.md) 和 [新学习页](../learning/sewing-grid-and-scf-closure.md)：完整子群优先实际LCAO Gint/同网格观测量，补偿优先独立未混合output-H provider；LiNbO3/AlP/AlAs原子对称性残差保持open。125仍SSH超时，53980–54049/HSE及54053/54054当前结果未核，不把提交PENDING当今日状态。51937/49120身份、AG49/54和Berry科学门保留，不自动重跑。I-054单课题EFISH仍未批准。
+下一步按主题查：
+
+- [接受态/力来源和干净计时](../learning/accepted-state-force-and-clean-timing.md)：短窗净耗时比1.18449已核，15fs双方Jz/Fz共同振荡及逐原子力差仍open，不能套短窗通过（C-096–098）。
+- [原始曲线与有符号响应](../learning/raw-atlas-and-signed-response.md)：72组/648图保留初值与逐原子；旧mean-force不验收收敛。54126–33八例dt.01已提交待只读核验，取向/factor4与瞬时闭合仍open。
+- [WS2窗与续跑](../learning/ws2-signed-current-and-restart.md)：54071–73正常退出仅一行，不是50fs；54089–91/fresh54067当前未核。PR8145最新11ee远端一致，HSE upstream仍staged，与private f617服务器验证分开（AG-70）。
+- 125本审27项查询被SSH关闭；Dojo70已有本地exit0/完成/input链，HSE377样本和HfO2 SCF已有本地报告，分别保留范围。51937/49120身份、AG49/54/64、Berry/原子残差仍open；I-054 EFISH未批准。不自动重跑、重提或取消。

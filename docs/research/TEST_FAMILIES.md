@@ -57,3 +57,9 @@
 | TF-CAUSAL-CURVATURE | accepted-history到folding/root/L2/X/midpoint工程链 | isolated local补偿36741，三accepted加trial | startup/noise/chronology/spin/layout/real-complex/两列toy | 模型阶数/错误拒绝与生产SCF/响应界分开，无补偿caller | source `rt-accepted-curvature-history-development.md`；C-092 |
 | TF-H-CLOSURE | 区分连续H差分和未混合output-H残差 | default-off diagnostic98b2，binaryba36 | trial顺序/混合反例/独立shadow owner | drho及mixed H差分不认证fixed-point误差；Hartree probe未验证 | AG-64；[学习页](../learning/sewing-grid-and-scf-closure.md) |
 | TF-ATOM-SYMMETRY | 位点/平移一致性与响应分解 | LiNbO3 +/-Ez/zero、AlP/AlAs positive yz | atomwise parity/FCC translation/幅值/真实钟 | 均值/时间SD不替代对称性与收敛；AlAs partial保留 | C-093/094、AG-65/66 |
+
+| TF-FORCE-SOURCE-CLOSURE | accepted-state到逐原子SCC/overlap来源闭合 | develop c546/b4c与同INPUT3端点MoS2 | on/off、MPI/空行列、OMP/坐标/SCF/kz/grid | native identity/完整payload与FFT/actual-kernel oracle；不得以闭合代替绝对精度 | C-097/098；AG-68；[方法](../learning/accepted-state-force-and-clean-timing.md) |
+| TF-SUBGROUP-CLEAN-TIMING | 同物理功能/关额外诊断的端到端计时 | c546 K18/17端点/2MPI1OMP/scf1e-10 | full→red、red→full，两次各模式 | binary/input/绑定/SCF及可观测量共同钟；计时器嵌套不加和 | 四次exit0；1.184489限定本短窗；C-096 |
+| TF-WS2-WINDOW-RESTART | shift-current窗敏感性与50fs续跑完整性 | 25fs历史/50fs新任务、native相位 | centered展示窗/晚窗标量、±E/zero、restart路径/循环计数 | 单行exit0不接受完整时域；clock/checkpoint/WFC/缝检查 | 54064–66→54071–73→54089–91；fresh54067；AG-69 |
+| TF-UPSTREAM-ENDPOINT-NORM | endpoint-S传播归一化及参考更新 | official f264 + PR8145 | changing-S/frozen-S、CPU2/4MPI、历史CUDA/ASE日志 | norm与full-discretization分开；原INPUT/阈值不放宽 | 两布局28例/115检查日志与输入hash核对，最新headCI未核；C-101 |
+| TF-SIGNED-NONLINEAR | AlP/AlAs有符号J/P与晶体取向 | 旧2693557原轨迹，新65d order2/dt.01八例 | ++/zero、mirror-x、full/reduced | instantaneous/integral分别、符号/幅值/单位/真实钟 | 54126–54133当前未核；四符号/多dt未整体批准；C-099 |

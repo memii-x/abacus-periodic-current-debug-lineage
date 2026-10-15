@@ -90,3 +90,13 @@ pseudopotential effect.
 | ChatGPT research bridge / followup | `C:/Users/15425/.agents/skills/chatgpt-research-bridge/SKILL.md`；项目 `tools/chatgpt_bridge/bridge.py` 仅转发 | 全局正文一处，明确 Project URL；补发新消息/新回执；不停止生成；受限 CLI 拒绝不算成功 |
 
 共享理论导航的 8 份历史同步文档本次 SHA 全匹配；U+0007 arg 排版已修，AG-49/54 不因导航同步关闭。个人 bridge 不作为本项目已发布代码；本次未发送网页消息。
+
+## 当前原始图集、力来源与WS₂后处理
+
+| 查找关键词 | 维护正文 / 脚本入口 | 当前适用门 |
+|---|---|---|
+| raw-first / separate-dt / force per atom | [原始图集](../learning/raw-atlas-and-signed-response.md)；项目 `analysis/dojo-linear-raw-by-dt-20261014/build_raw_atlas.py` | native初值与逐原子；旧mean-force外推仅历史 |
+| natural vnew / actual overlap / clean timing / empty-row | [接受态与力来源](../learning/accepted-state-force-and-clean-timing.md)；`analysis/full-field-subgroup/audit_scc_pair.py`、`compare_clean_timing.py` | accepted身份、on/off、BLACS、打印界、短长窗分开 |
+| WS2 shift current / centered T / restart step501 | [WS₂方法](../learning/ws2-signed-current-and-restart.md)；`analysis/ws2_shift_current_summary_20261013/plot_intent_groups.py`、`smooth_rise_2p80.py` | odd/even、窗口/2D单位、正常退出不等于完成 |
+| signed J/P / chi_xyz / mirror-x / PRL89 | [符号与约定](../learning/raw-atlas-and-signed-response.md)；`analysis/alp-alas-nonlinear-sign-audit-20261014/audit_sign.py` | 真时钟/取向/factor4仍open |
+| endpoint metric / PR8145 / LibRI ordinary NAO | 项目 `analysis/upstream-pr-review-20261014/ci-audit/README.md`、`hse-phase-pr-draft.md` | endpoint非平均S；LibRI需要ordinary-NAO密度表示，Fourier本身不是换基；private f617不能认证upstream staged HSE |

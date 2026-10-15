@@ -1,0 +1,1245 @@
+{
+  "old_rows": 316,
+  "new_rows": 92,
+  "updated_jobs": [
+    "53980",
+    "53981",
+    "53982",
+    "53983",
+    "53984",
+    "53985",
+    "53986",
+    "53987",
+    "53988",
+    "53989",
+    "53990",
+    "53991",
+    "53992",
+    "53993",
+    "53994",
+    "53995",
+    "53996",
+    "53997",
+    "53998",
+    "53999",
+    "54000",
+    "54001",
+    "54002",
+    "54003",
+    "54004",
+    "54005",
+    "54006",
+    "54007",
+    "54008",
+    "54009",
+    "54010",
+    "54011",
+    "54012",
+    "54013",
+    "54014",
+    "54015",
+    "54016",
+    "54017",
+    "54018",
+    "54019",
+    "54020",
+    "54021",
+    "54022",
+    "54023",
+    "54024",
+    "54025",
+    "54026",
+    "54027",
+    "54028",
+    "54029",
+    "54030",
+    "54031",
+    "54032",
+    "54033",
+    "54034",
+    "54035",
+    "54036",
+    "54037",
+    "54038",
+    "54039",
+    "54040",
+    "54041",
+    "54042",
+    "54043",
+    "54044",
+    "54045",
+    "54046",
+    "54047",
+    "54048",
+    "54049",
+    "53971",
+    "53972",
+    "54053",
+    "54054"
+  ],
+  "new_run_keys": [
+    "J-54098-MOS2",
+    "J-54076-MOS2",
+    "J-54099-MOS2",
+    "J-54077-MOS2",
+    "J-54100-ALAS",
+    "J-54082-ALAS",
+    "J-54101-ALAS",
+    "J-54083-ALAS",
+    "J-54102-ALAS",
+    "J-54084-ALAS",
+    "J-54103-ALAS",
+    "J-54085-ALAS",
+    "J-54108-ALAS",
+    "J-54109-ALAS",
+    "J-54110-ALAS",
+    "J-54111-ALAS",
+    "J-54139-ALAS",
+    "J-54140-ALAS",
+    "J-54141-ALAS",
+    "J-54142-ALAS",
+    "J-54126-ALP",
+    "J-54127-ALP",
+    "J-54128-ALAS",
+    "J-54129-ALAS",
+    "J-54130-ALP",
+    "J-54131-ALP",
+    "J-54132-ALP",
+    "J-54133-ALP",
+    "J-54064-WS2",
+    "J-54065-WS2",
+    "J-54066-WS2",
+    "J-54067-WS2",
+    "J-54071-WS2",
+    "J-54072-WS2",
+    "J-54073-WS2",
+    "J-54089-WS2",
+    "J-54090-WS2",
+    "J-54091-WS2",
+    "J-54115-MOS2-HSE",
+    "J-54117-MOS2-HSE",
+    "LOCAL-mos2-finite-k18-20261012-full",
+    "LOCAL-mos2-finite-k18-20261012-reduced",
+    "LOCAL-grid-candidates-20261012-mos2",
+    "LOCAL-grid-candidates-20261012-si45",
+    "LOCAL-grid-candidates-20261012-si48",
+    "LOCAL-mos2-restoration-profile-20261012-full",
+    "LOCAL-mos2-restoration-profile-20261012-reduced",
+    "LOCAL-mos2-force-trajectory-20261012-full",
+    "LOCAL-mos2-force-trajectory-20261012-reduced",
+    "LOCAL-mos2-current-product-ab-20261012-full",
+    "LOCAL-mos2-current-product-ab-20261012-reduced",
+    "LOCAL-mos2-subgroup-long-20261012-full",
+    "LOCAL-mos2-subgroup-long-20261012-reduced",
+    "LOCAL-mos2-layout-mpi1omp6-20261012-full",
+    "LOCAL-mos2-layout-mpi1omp6-20261012-reduced",
+    "LOCAL-mos2-subgroup-controls-20261012-exact-full",
+    "LOCAL-mos2-subgroup-controls-20261012-exact-reduced",
+    "LOCAL-mos2-subgroup-controls-20261012-exact-reduced-retry1",
+    "LOCAL-mos2-subgroup-controls-20261012-repeat-full",
+    "LOCAL-mos2-subgroup-controls-20261012-repeat-reduced",
+    "LOCAL-mos2-subgroup-scf-control-20261012-full",
+    "LOCAL-mos2-subgroup-scf-control-20261012-reduced",
+    "LOCAL-mos2-z-initial-audit-20261012-xy-full",
+    "LOCAL-mos2-z-initial-audit-20261012-xy-reduced",
+    "LOCAL-mos2-z-initial-audit-20261012-xyz-full",
+    "LOCAL-mos2-z-initial-audit-20261012-xyz-reduced",
+    "LOCAL-mos2-state-snapshot-20261012-full",
+    "LOCAL-mos2-state-snapshot-20261012-full-repeat1",
+    "LOCAL-mos2-state-snapshot-20261012-reduced",
+    "LOCAL-mos2-state-singleomp-20261012-full",
+    "LOCAL-mos2-state-singleomp-20261012-full-repeat1",
+    "LOCAL-mos2-state-singleomp-20261012-reduced",
+    "LOCAL-mos2-force-observer-exploratory-20261012-full-off",
+    "LOCAL-mos2-force-observer-exploratory-20261012-full-on",
+    "LOCAL-mos2-force-observer-exploratory-20261012-reduced-on",
+    "LOCAL-mos2-force-observer-verified-20261012-full-on",
+    "LOCAL-mos2-force-scf1e10-20261012-full",
+    "LOCAL-mos2-force-scf1e10-20261012-reduced",
+    "LOCAL-mos2-force-kz-grid-20261012-grid48-full",
+    "LOCAL-mos2-force-kz-grid-20261012-grid48-reduced",
+    "LOCAL-mos2-force-kz-grid-20261012-kz2-full",
+    "LOCAL-mos2-force-kz-grid-20261012-kz2-reduced",
+    "LOCAL-mos2-scc-source-20261013-full-off",
+    "LOCAL-mos2-scc-source-20261013-full-on",
+    "LOCAL-mos2-scc-source-20261013-reduced-on",
+    "LOCAL-mos2-overlap-source-20261013-full-off",
+    "LOCAL-mos2-overlap-source-20261013-full-on",
+    "LOCAL-mos2-overlap-source-20261013-reduced-on",
+    "LOCAL-mos2-clean-timing-20261013-full-after-reduced",
+    "LOCAL-mos2-clean-timing-20261013-full-first",
+    "LOCAL-mos2-clean-timing-20261013-reduced-after-full",
+    "LOCAL-mos2-clean-timing-20261013-reduced-first"
+  ],
+  "new_remote_jobs": [
+    "54098",
+    "54076",
+    "54099",
+    "54077",
+    "54100",
+    "54082",
+    "54101",
+    "54083",
+    "54102",
+    "54084",
+    "54103",
+    "54085",
+    "54108",
+    "54109",
+    "54110",
+    "54111",
+    "54139",
+    "54140",
+    "54141",
+    "54142",
+    "54126",
+    "54127",
+    "54128",
+    "54129",
+    "54130",
+    "54131",
+    "54132",
+    "54133",
+    "54064",
+    "54065",
+    "54066",
+    "54067",
+    "54071",
+    "54072",
+    "54073",
+    "54089",
+    "54090",
+    "54091",
+    "54115",
+    "54117"
+  ],
+  "input_checks": [
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\mos2_full\\INPUT",
+      "sha256": "e6576c8c9eb6f6f39717c9b122a56175b0436d13d2c92bb29dce4137735fa8b0",
+      "expected": "e6576c8c9eb6f6f39717c9b122a56175b0436d13d2c92bb29dce4137735fa8b0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\mos2_full\\STRU",
+      "sha256": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "expected": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\mos2_full\\KPT",
+      "sha256": "05a733a9c1d13b4fe7c347c8db5c6d5b72ed5dbf37a24302e53d451562c01c1b",
+      "expected": "05a733a9c1d13b4fe7c347c8db5c6d5b72ed5dbf37a24302e53d451562c01c1b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\mos2_reduced\\INPUT",
+      "sha256": "10bfc1868731ff16a89508d11810fb61d711c77301011b12479c653c943f17eb",
+      "expected": "10bfc1868731ff16a89508d11810fb61d711c77301011b12479c653c943f17eb",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\mos2_reduced\\STRU",
+      "sha256": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "expected": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\mos2_reduced\\KPT",
+      "sha256": "05a733a9c1d13b4fe7c347c8db5c6d5b72ed5dbf37a24302e53d451562c01c1b",
+      "expected": "05a733a9c1d13b4fe7c347c8db5c6d5b72ed5dbf37a24302e53d451562c01c1b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_full_scf1e10_td1e10\\INPUT",
+      "sha256": "a6cc40855f786f90f2579b8d7201a0222891a3ba8ee03b41d73d3074d81c509e",
+      "expected": "a6cc40855f786f90f2579b8d7201a0222891a3ba8ee03b41d73d3074d81c509e",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_full_scf1e10_td1e10\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_full_scf1e10_td1e10\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_reduced_scf1e10_td1e10\\INPUT",
+      "sha256": "dce327ba879404376d0e996227975cf70d91f4349002eacaf97e1e9f2eb24014",
+      "expected": "dce327ba879404376d0e996227975cf70d91f4349002eacaf97e1e9f2eb24014",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_reduced_scf1e10_td1e10\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_reduced_scf1e10_td1e10\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_full_scf1e10_td1e7\\INPUT",
+      "sha256": "a49a1a9ccd69d7c95f3bd534c9539974ab7ff2e2b01a1795320dc17130ab969b",
+      "expected": "a49a1a9ccd69d7c95f3bd534c9539974ab7ff2e2b01a1795320dc17130ab969b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_full_scf1e10_td1e7\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_full_scf1e10_td1e7\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_reduced_scf1e10_td1e10_grid64\\INPUT",
+      "sha256": "56f08314d16ab9046eecfac1d6c5e69652aad363dfd7035f80fa3b7b1132cc9a",
+      "expected": "56f08314d16ab9046eecfac1d6c5e69652aad363dfd7035f80fa3b7b1132cc9a",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_reduced_scf1e10_td1e10_grid64\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\berry-occupation-retry-20261014\\alas_reduced_scf1e10_td1e10_grid64\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_full_scf1e10_td1e10\\INPUT",
+      "sha256": "a6cc40855f786f90f2579b8d7201a0222891a3ba8ee03b41d73d3074d81c509e",
+      "expected": "a6cc40855f786f90f2579b8d7201a0222891a3ba8ee03b41d73d3074d81c509e",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_full_scf1e10_td1e10\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_full_scf1e10_td1e10\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_reduced_scf1e10_td1e10\\INPUT",
+      "sha256": "dce327ba879404376d0e996227975cf70d91f4349002eacaf97e1e9f2eb24014",
+      "expected": "dce327ba879404376d0e996227975cf70d91f4349002eacaf97e1e9f2eb24014",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_reduced_scf1e10_td1e10\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_reduced_scf1e10_td1e10\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_full_scf1e10_td1e7\\INPUT",
+      "sha256": "a49a1a9ccd69d7c95f3bd534c9539974ab7ff2e2b01a1795320dc17130ab969b",
+      "expected": "a49a1a9ccd69d7c95f3bd534c9539974ab7ff2e2b01a1795320dc17130ab969b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_full_scf1e10_td1e7\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_full_scf1e10_td1e7\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_reduced_scf1e10_td1e10_grid64\\INPUT",
+      "sha256": "56f08314d16ab9046eecfac1d6c5e69652aad363dfd7035f80fa3b7b1132cc9a",
+      "expected": "56f08314d16ab9046eecfac1d6c5e69652aad363dfd7035f80fa3b7b1132cc9a",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_reduced_scf1e10_td1e10_grid64\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-layout4x16-20261014\\alas_reduced_scf1e10_td1e10_grid64\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_full_scf1e10_td1e10\\INPUT",
+      "sha256": "03d9d3644fcb43318e3180fc97c65bbb8ca1d5ec3a9aafac97569940ca6d36a0",
+      "expected": "03d9d3644fcb43318e3180fc97c65bbb8ca1d5ec3a9aafac97569940ca6d36a0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_full_scf1e10_td1e10\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_full_scf1e10_td1e10\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_full_scf1e10_td1e10\\run.sbatch",
+      "sha256": "4e9297358c7620c0093bbfa94316ea02ca61eca82c3aecace3fe9c96fab0548e",
+      "expected": "4e9297358c7620c0093bbfa94316ea02ca61eca82c3aecace3fe9c96fab0548e",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_reduced_scf1e10_td1e10\\INPUT",
+      "sha256": "47fce0af3aa06864381f076e3f191b903f8b66cf7c140ecfd71434c15b48c06a",
+      "expected": "47fce0af3aa06864381f076e3f191b903f8b66cf7c140ecfd71434c15b48c06a",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_reduced_scf1e10_td1e10\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_reduced_scf1e10_td1e10\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_reduced_scf1e10_td1e10\\run.sbatch",
+      "sha256": "b44ce1ca1294f70ea8c9e1eafa20fa0b6ca511ba1de2566072c8d4f945e90760",
+      "expected": "b44ce1ca1294f70ea8c9e1eafa20fa0b6ca511ba1de2566072c8d4f945e90760",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_full_scf1e10_td1e7\\INPUT",
+      "sha256": "321772f655b8534552283fccb95650b1f45c481712f5cdf3fa233a4137585d37",
+      "expected": "321772f655b8534552283fccb95650b1f45c481712f5cdf3fa233a4137585d37",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_full_scf1e10_td1e7\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_full_scf1e10_td1e7\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_full_scf1e10_td1e7\\run.sbatch",
+      "sha256": "4ec01974de16f87518914c3804dd7066d486508a79655c44e7282421467090ac",
+      "expected": "4ec01974de16f87518914c3804dd7066d486508a79655c44e7282421467090ac",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_reduced_scf1e10_td1e10_grid64\\INPUT",
+      "sha256": "cd9c44d60329be3ac2a60fcce20c519f07489c8ee10e7cddf67c3cfa4ccf0a76",
+      "expected": "cd9c44d60329be3ac2a60fcce20c519f07489c8ee10e7cddf67c3cfa4ccf0a76",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_reduced_scf1e10_td1e10_grid64\\STRU",
+      "sha256": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "expected": "28fa4af261dc4dd7f2b688fa93fdc237bd084c784aefa4a02edff294ad9b219b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_reduced_scf1e10_td1e10_grid64\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\alas-gdir0-20261015\\alas_reduced_scf1e10_td1e10_grid64\\run.sbatch",
+      "sha256": "22bade21774fe30f693d665570d764874078c0769b768ef1b841acb4834baf0d",
+      "expected": "22bade21774fe30f693d665570d764874078c0769b768ef1b841acb4834baf0d",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\grid-candidates-20261012\\mos2\\INPUT",
+      "sha256": "5fb627f148037aba9ad16aaa56db1ce62dd15805c2fe98bc240a79db44ad6593",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\grid-candidates-20261012\\mos2\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\grid-candidates-20261012\\mos2\\KPT",
+      "sha256": "6e27e54bc67d444e5a650ccfcea09c6ef7e7d4277c408dcb463354c8f69b1646",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\grid-candidates-20261012\\si45\\INPUT",
+      "sha256": "4ff0a80a18c9f626648fe4340c4cd036473aa134bb1ef02c681da1f7bd0fba65",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\grid-candidates-20261012\\si45\\STRU",
+      "sha256": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\grid-candidates-20261012\\si45\\KPT",
+      "sha256": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\grid-candidates-20261012\\si48\\INPUT",
+      "sha256": "274e27932849dc72a9631ca32d02b9c117a34f2ce695b1eddb2aa01f204f1b13",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\grid-candidates-20261012\\si48\\STRU",
+      "sha256": "f88c1ce728cf3bbab85d2ca33397f81a60a1bc117be172e142b6a2d04888d453",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\grid-candidates-20261012\\si48\\KPT",
+      "sha256": "2230260496f8bf0cf462bb243ddd1a28aaca09cfbbe6ddd51a908e72df36b405",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-restoration-profile-20261012\\full\\INPUT",
+      "sha256": "a22c31ecab4e9d52db0f0d1dea42fad6dd3a8bc3a72d7a11a328b670ea96a421",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-restoration-profile-20261012\\full\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-restoration-profile-20261012\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-restoration-profile-20261012\\reduced\\INPUT",
+      "sha256": "928a8182799cd25bd8d211166b6267175acea01d1e9655c2070d07acbeb5d1bb",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-restoration-profile-20261012\\reduced\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-restoration-profile-20261012\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-trajectory-20261012\\full\\INPUT",
+      "sha256": "31fe993748a8235d3f694391da1d84dc1d845ad71ab8cd96ef908ac0963744ad",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-trajectory-20261012\\full\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-trajectory-20261012\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-trajectory-20261012\\reduced\\INPUT",
+      "sha256": "c756b005ec8b642466501044d1042467e8caf45af58b2895e4cacebea2044298",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-trajectory-20261012\\reduced\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-trajectory-20261012\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-current-product-ab-20261012\\full\\INPUT",
+      "sha256": "a22c31ecab4e9d52db0f0d1dea42fad6dd3a8bc3a72d7a11a328b670ea96a421",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-current-product-ab-20261012\\full\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-current-product-ab-20261012\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-current-product-ab-20261012\\reduced\\INPUT",
+      "sha256": "928a8182799cd25bd8d211166b6267175acea01d1e9655c2070d07acbeb5d1bb",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-current-product-ab-20261012\\reduced\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-current-product-ab-20261012\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-long-20261012\\full\\INPUT",
+      "sha256": "56b56e60829b06c9312566f1e414374dafd458be88fa25dac19d905119c6c64d",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-long-20261012\\full\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-long-20261012\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-long-20261012\\reduced\\INPUT",
+      "sha256": "2137294b59055b9fe27aa9155771e1eef2a0a0bad73d59a2bf7724033166cff5",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-long-20261012\\reduced\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-long-20261012\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-layout-mpi1omp6-20261012\\full\\INPUT",
+      "sha256": "a22c31ecab4e9d52db0f0d1dea42fad6dd3a8bc3a72d7a11a328b670ea96a421",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-layout-mpi1omp6-20261012\\full\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-layout-mpi1omp6-20261012\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-layout-mpi1omp6-20261012\\reduced\\INPUT",
+      "sha256": "928a8182799cd25bd8d211166b6267175acea01d1e9655c2070d07acbeb5d1bb",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-layout-mpi1omp6-20261012\\reduced\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-layout-mpi1omp6-20261012\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\exact-full\\INPUT",
+      "sha256": "56b56e60829b06c9312566f1e414374dafd458be88fa25dac19d905119c6c64d",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\exact-full\\STRU",
+      "sha256": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\exact-full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\exact-reduced\\INPUT",
+      "sha256": "2137294b59055b9fe27aa9155771e1eef2a0a0bad73d59a2bf7724033166cff5",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\exact-reduced\\STRU",
+      "sha256": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\exact-reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\exact-reduced-retry1\\INPUT",
+      "sha256": "2137294b59055b9fe27aa9155771e1eef2a0a0bad73d59a2bf7724033166cff5",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\exact-reduced-retry1\\STRU",
+      "sha256": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\exact-reduced-retry1\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\repeat-full\\INPUT",
+      "sha256": "a22c31ecab4e9d52db0f0d1dea42fad6dd3a8bc3a72d7a11a328b670ea96a421",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\repeat-full\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\repeat-full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\repeat-reduced\\INPUT",
+      "sha256": "928a8182799cd25bd8d211166b6267175acea01d1e9655c2070d07acbeb5d1bb",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\repeat-reduced\\STRU",
+      "sha256": "da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-controls-20261012\\repeat-reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-scf-control-20261012\\full\\INPUT",
+      "sha256": "5c76872d486f245bca11f8f0f4c15c58cae69ec205f1d936d180e69a42867e9c",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-scf-control-20261012\\full\\STRU",
+      "sha256": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-scf-control-20261012\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-scf-control-20261012\\reduced\\INPUT",
+      "sha256": "77a4f61e8fab35951b0547a1faddb3ca4214bf35e94e57a15a9806d39c10a1c3",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-scf-control-20261012\\reduced\\STRU",
+      "sha256": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-subgroup-scf-control-20261012\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xy-full\\INPUT",
+      "sha256": "11f26a8f61ddba934a995624556df4944167614dfd0cb8d90a265a0de2829264",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xy-full\\STRU",
+      "sha256": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xy-full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xy-reduced\\INPUT",
+      "sha256": "03b1b0f71cf36f1f0016a9accfee2fa31112ae29efbda8b128f8841baa1b0d13",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xy-reduced\\STRU",
+      "sha256": "557038d0642df5a29a87a1e21515bf32da88316810153f795b0c712afb7f02a7",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xy-reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xyz-full\\INPUT",
+      "sha256": "11f26a8f61ddba934a995624556df4944167614dfd0cb8d90a265a0de2829264",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xyz-full\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xyz-full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xyz-reduced\\INPUT",
+      "sha256": "03b1b0f71cf36f1f0016a9accfee2fa31112ae29efbda8b128f8841baa1b0d13",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xyz-reduced\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-z-initial-audit-20261012\\xyz-reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-snapshot-20261012\\full\\INPUT",
+      "sha256": "11f26a8f61ddba934a995624556df4944167614dfd0cb8d90a265a0de2829264",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-snapshot-20261012\\full\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-snapshot-20261012\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-snapshot-20261012\\full-repeat1\\INPUT",
+      "sha256": "11f26a8f61ddba934a995624556df4944167614dfd0cb8d90a265a0de2829264",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-snapshot-20261012\\full-repeat1\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-snapshot-20261012\\full-repeat1\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-snapshot-20261012\\reduced\\INPUT",
+      "sha256": "03b1b0f71cf36f1f0016a9accfee2fa31112ae29efbda8b128f8841baa1b0d13",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-snapshot-20261012\\reduced\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-snapshot-20261012\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-singleomp-20261012\\full\\INPUT",
+      "sha256": "11f26a8f61ddba934a995624556df4944167614dfd0cb8d90a265a0de2829264",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-singleomp-20261012\\full\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-singleomp-20261012\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-singleomp-20261012\\full-repeat1\\INPUT",
+      "sha256": "11f26a8f61ddba934a995624556df4944167614dfd0cb8d90a265a0de2829264",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-singleomp-20261012\\full-repeat1\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-singleomp-20261012\\full-repeat1\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-singleomp-20261012\\reduced\\INPUT",
+      "sha256": "03b1b0f71cf36f1f0016a9accfee2fa31112ae29efbda8b128f8841baa1b0d13",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-singleomp-20261012\\reduced\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-state-singleomp-20261012\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-exploratory-20261012\\full-off\\INPUT",
+      "sha256": "063205bb5c8807265e5618f586299b025095b6b12e4f1cd318692d14d5c40e16",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-exploratory-20261012\\full-off\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-exploratory-20261012\\full-off\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-exploratory-20261012\\full-on\\INPUT",
+      "sha256": "11f26a8f61ddba934a995624556df4944167614dfd0cb8d90a265a0de2829264",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-exploratory-20261012\\full-on\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-exploratory-20261012\\full-on\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-exploratory-20261012\\reduced-on\\INPUT",
+      "sha256": "03b1b0f71cf36f1f0016a9accfee2fa31112ae29efbda8b128f8841baa1b0d13",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-exploratory-20261012\\reduced-on\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-exploratory-20261012\\reduced-on\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-verified-20261012\\full-on\\INPUT",
+      "sha256": "11f26a8f61ddba934a995624556df4944167614dfd0cb8d90a265a0de2829264",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-verified-20261012\\full-on\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-observer-verified-20261012\\full-on\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-scf1e10-20261012\\full\\INPUT",
+      "sha256": "c3b15325dcba2f43358226a6e03628c1c3a17e210c60ecbd29b0744d46ad08fa",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-scf1e10-20261012\\full\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-scf1e10-20261012\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-scf1e10-20261012\\reduced\\INPUT",
+      "sha256": "9649e273b96ed4f6276599a9fbaf5a943ea3e3df353162ca666d2b46335405c6",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-scf1e10-20261012\\reduced\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-scf1e10-20261012\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\grid48\\full\\INPUT",
+      "sha256": "06718dc22598b471e62edb67a3a6bb69a96c45e56412801ab81eb8847cad5d0c",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\grid48\\full\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\grid48\\full\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\grid48\\reduced\\INPUT",
+      "sha256": "2de3572c24d042c7f7c43345fc4991fb4a2c3f5511e53e119b95bb224d705427",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\grid48\\reduced\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\grid48\\reduced\\KPT",
+      "sha256": "730b23021448077d39e0680a4d861359cb452010818145995609a790b18c319f",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\kz2\\full\\INPUT",
+      "sha256": "c3b15325dcba2f43358226a6e03628c1c3a17e210c60ecbd29b0744d46ad08fa",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\kz2\\full\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\kz2\\full\\KPT",
+      "sha256": "4b37012c3221517f2e45ca1d9d04b4950e3eb8c22590a0ea50ec430f95c16052",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\kz2\\reduced\\INPUT",
+      "sha256": "9649e273b96ed4f6276599a9fbaf5a943ea3e3df353162ca666d2b46335405c6",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\kz2\\reduced\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-force-kz-grid-20261012\\kz2\\reduced\\KPT",
+      "sha256": "4b37012c3221517f2e45ca1d9d04b4950e3eb8c22590a0ea50ec430f95c16052",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-scc-source-20261013\\full-off\\INPUT",
+      "sha256": "f9e2a5797f7b0546712de330cbe13d0160f17e1a9280be7336f87e18ba56e96b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-scc-source-20261013\\full-off\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-scc-source-20261013\\full-off\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-scc-source-20261013\\full-on\\INPUT",
+      "sha256": "c3b15325dcba2f43358226a6e03628c1c3a17e210c60ecbd29b0744d46ad08fa",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-scc-source-20261013\\full-on\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-scc-source-20261013\\full-on\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-scc-source-20261013\\reduced-on\\INPUT",
+      "sha256": "9649e273b96ed4f6276599a9fbaf5a943ea3e3df353162ca666d2b46335405c6",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-scc-source-20261013\\reduced-on\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-scc-source-20261013\\reduced-on\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-overlap-source-20261013\\full-off\\INPUT",
+      "sha256": "f9e2a5797f7b0546712de330cbe13d0160f17e1a9280be7336f87e18ba56e96b",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-overlap-source-20261013\\full-off\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-overlap-source-20261013\\full-off\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-overlap-source-20261013\\full-on\\INPUT",
+      "sha256": "c3b15325dcba2f43358226a6e03628c1c3a17e210c60ecbd29b0744d46ad08fa",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-overlap-source-20261013\\full-on\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-overlap-source-20261013\\full-on\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-overlap-source-20261013\\reduced-on\\INPUT",
+      "sha256": "9649e273b96ed4f6276599a9fbaf5a943ea3e3df353162ca666d2b46335405c6",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-overlap-source-20261013\\reduced-on\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-overlap-source-20261013\\reduced-on\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\full-after-reduced\\INPUT",
+      "sha256": "abec2a57daf657fc16052398b947e53e81d818009806c556547167a442acfcf6",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\full-after-reduced\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\full-after-reduced\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\full-first\\INPUT",
+      "sha256": "abec2a57daf657fc16052398b947e53e81d818009806c556547167a442acfcf6",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\full-first\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\full-first\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\reduced-after-full\\INPUT",
+      "sha256": "a3d296f266cc40624a53d48d170bed562fcafa6ff3867b97162734cab9d6e697",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\reduced-after-full\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\reduced-after-full\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\reduced-first\\INPUT",
+      "sha256": "a3d296f266cc40624a53d48d170bed562fcafa6ff3867b97162734cab9d6e697",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\reduced-first\\STRU",
+      "sha256": "213b207c3fd0e614b62b324ac220613892f9ce6a9899f0ea3da677b7cadc6b74",
+      "ok": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\full-field-subgroup\\mos2-clean-timing-20261013\\reduced-first\\KPT",
+      "sha256": "1a338a85b5d80a9166ccbef7f04abc313107a26d26b06d2c12b3d1409e99ed58",
+      "ok": true
+    }
+  ],
+  "limits": "New HSE54115/54117 local receipt not found; author facts remain unverified. No source/binary identity invented for local stages missing receipts."
+}

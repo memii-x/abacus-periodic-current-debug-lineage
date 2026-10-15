@@ -1,0 +1,1980 @@
+[
+  {
+    "input": "20260924-213354-multi-occupied-static-cn-test.md",
+    "item": 398,
+    "sha256": "1dea930632874c40a0e2308c2dbee5439b72bb7f7571625bdc636b9854411142",
+    "text": "- [handoff] @open 2026-10-10 exploratory Hartree shadow-evaluation interface remains dirty and uncommitted: `H_Hartree_pw::evaluate_hartree` returns potential/energy without publishing the global `hartree_energy`; legacy `v_hartree` preserves behavior. New FFT isolation test could not run natively because the MPI-linked test calls `Parallel_Reduce` before MPI initialization and aborts; no source commit or production caller was made. Files are `source/source_estate/module_pot/h_hartree_pw.{h,cpp}`, `source/source_estate/test/CMakeLists.txt`, and `test_h_hartree_pw.cpp` in the isolated develop worktree. Next add the repository's MPI test initializer or run under launcher, then verify legacy/new equivalence before considering use for an unmixed shadow H probe. Main untouched; no scientific run.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "AUDIT_GAPS.md#64",
+    "record_ids": [
+      "AG-64"
+    ]
+  },
+  {
+    "input": "20260924-213354-multi-occupied-static-cn-test.md",
+    "item": 399,
+    "sha256": "d3d863a72bc88870a03e6af3a023b55d9346f7492940909f80d7041c8238a86d",
+    "text": "- [evidence] @run HSE repair jobs 53971/53972 were rechecked read-only on 2026-10-13: both Slurm `COMPLETED 0:0`, strict ABACUS completion, 377 current/Berry samples through 15.04 fs, 377/377 SCF-converged records. Job 53971 field and 53972 zero use source f617067fd0c898c04342003a0deaba8d9959ee71, binary SHA d92f0206afa27878083a6903f3ed438dbfa44bd14d04e3a44c9aa1a91d48abd3, HSE/TZDP, K12x12x1, dt=.04 fs, y-erf amp .016/0, every-step orthonormalization. Read-only remote paths are in submissions/mos2-shg-metric-repair-20261006/hse-submission-receipt.json. Derived plot/summary: analysis/mos2-shg-metric-repair-20261006/hse53971_53972_py_jy.png and hse53971_53972_curve_summary.json. Field-zero final DeltaPy=2.986824461e-3 C/m2, DeltaJy stored column3 max=3.340528369e-7; zero controls are near numerical floor. Pz raw Berry branches jump and is not used as a physical acceptance metric. Repeated warning is negative/imaginary starting charge; no fatal/error/NaN marker. Scientific acceptance remains unassessed.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-103",
+    "record_ids": [
+      "C-103",
+      "TF-MOS2-SHG-METRIC"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20260924-213354-multi-occupied-static-cn-test.md",
+    "item": 400,
+    "sha256": "91b9ba8574cfca0aab69f4d50cb446a6d87a9662b516dae94d42f988123cd2a5",
+    "text": "- [learning] @current HSE comparison: closest matched functional/current2 historical DVP-like file is data/mos2_hse_current2_amp0016_dt0010 (dt=.01, K12, y field, amp=.0016, t0=1756.484 legacy units) but it differs in ecut/orbitals, field timing and horizon, and has no zero control; its Jy max=1.357685e-8 and Py final=5.700874e-4 C/m2, so it is contextual only. HSE+TZDP 20x20 dt=.04 historical/current comparison in analysis/mos2_hse_tzdp_rt_20260918 has a closer same-basis shape: new Px plateau=3.01286e-3 C/m2 and max Jx=3.66990e-7, close in scale to 53971 Py plateau=2.98682e-3 and max stored Jy=3.34053e-7 after swapping in-plane field direction; however k grid, direction, source/binary and horizon differ, so this is not regression acceptance. Main unchanged.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-103",
+    "record_ids": [
+      "C-103",
+      "TF-MOS2-SHG-METRIC"
+    ]
+  },
+  {
+    "input": "20260929-132432-dojo-atlas-response-extraction-preview.md",
+    "item": 41,
+    "sha256": "762a97fb5c2f17f6a1fd17c91d809e178fee8e4a00c43a06609216e3c05a6f19",
+    "text": "- [evidence] @current 2026-10-14 HfO2 Dojo Ez SCF control completed: new jobs54053/54054 and baseline53597/53569 all COMPLETED exit0; only scf_thr changed1e-7→1e-10, other INPUT identity preserved. Read-only output collection and common native51 frames0-5fs show matched field-zero Fz late4-5fs SD ratios new/base: Hf1 .00787,Hf2 .00572,O1 .00257,O2 .00146,O3 .00133,O4 .00149; rise2.8-4.5 ratios .116,.136,.475,.067,.202,.086. New field/zero logs: SCF iteration sums615/589, max14; baseline504/502,max11. Tight threshold strongly suppresses residual force oscillation at extra electronic cost; this single Ez dt.02 control supports SCF precision as major cause but does not establish universal settings or full convergence. Evidence: data/hfo2-ez-scf1e10-20261014/{new_field,new_zero,base_field,base_zero}; analysis/hfo2-ez-scf1e10-20261014/{README.md,comparison.json,comparison_Fz.png}.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-102",
+    "record_ids": [
+      "C-102",
+      "AG-71"
+    ]
+  },
+  {
+    "input": "20260929-132432-dojo-atlas-response-extraction-preview.md",
+    "item": 42,
+    "sha256": "8e6580ae0f712a8dcdbd9d9f20d374a675bcae807daf262a710371fd4ef07d46",
+    "text": "- [evidence] @current 2026-10-14 recalled HfO2 Dojo dt=.01 control jobs53587/53588: Ex field/zero, scf_thr=1e-7, estep_per_md=10, 51 force frames0-5fs. Matched field-zero Fx SD in late4-5fs=1.06e-7,1.06e-7,6.55e-8,6.55e-8,4.05e-8,4.05e-8 eV/A; rise2.8-4.5fs=4.74e-6,4.74e-6,2.88e-6,2.88e-6,1.86e-6,1.86e-6. This dt=.01 Ex pair is smooth/stable in its driven component despite looser SCF, but direction differs from new Ez SCF control and cannot isolate dt vs field-direction effects. Evidence: data/systematic-rt-p1-20260917/HfO2_DoJo_dt001/{field_53587,zero_53588}; no new jobs.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-102",
+    "record_ids": [
+      "C-102",
+      "AG-71"
+    ]
+  },
+  {
+    "input": "20261007-011040-dojo-linear-dt005-dt010-and-linbo3-k12-submissio.md",
+    "item": 1,
+    "sha256": "03476d0708bdf23e2af8fbdd2175edc256abf45aec38b6bf80cac6ce083fca8b",
+    "text": "- [learning] @method User-requested raw-first timestep atlas is rendered: 72 material/direction/dt pairs, 648 PNGs, eight families (AlP, GaP, AlAs, MoS2, NaCl, HfO2_auto, HfO2_k1, LiNbO3 K12), each dt .02/.05/.10 displayed separately. Top panels show native field and matched-zero curves; bottom panels their direct difference. J/P initial values are preserved; P uses logged C/m2 directional vectors with validated lattice directions (all96 runs require zero branch adjustments); forces are individual atoms with no cell mean, smoothing, or extrapolation. All pairs have verified identical observable clocks and matching structural inputs; historical provenance gaps are explicitly labeled, not silently replaced. Evidence: analysis/dojo-linear-raw-by-dt-20261014/{build_raw_atlas.py,manifest.json,figure_manifest.json,index.html,README.md}. Updates: earlier raw labels on initial-subtracted J/P and mean-force timestep presentation; old products retained for traceability, not atomwise force-convergence acceptance.",
+    "classification": "supersession",
+    "support": "supported",
+    "verification": "648 figure + 96 normalized + 288 input + 288 raw hashes matched; 70 staged/raw input chains, exit=0 records, completion and current files checked. No physical accuracy acceptance.",
+    "destination": "CLAIMS.md#C-095",
+    "record_ids": [
+      "C-095",
+      "TF-DOJO-LINEAR-DT"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261007-011040-dojo-linear-dt005-dt010-and-linbo3-k12-submissio.md",
+    "item": 2,
+    "sha256": "0012496b9ff5b7f47e67a70358181eacdbc939f0a3d2fcb9dbf3743afc9ea516",
+    "text": "- [evidence] @method AlAs Ey/Fy raw atom-resolved follow-up: generated four unaveraged figures directly from six canonical MD_dump files, validating INPUT/KPT/STRU hashes and identical169 native force frames (0–16.8fs, cadence.10fs). Raw field/zero show large As oscillations at dt.05/.10, including zero-field maxima2.356e-4/3.126e-4eV/Angstrom; Al at these dts is much quieter (Al1 late delta SD about1e-8eV/Angstrom). At dt.02 the small oscillation instead appears on Al (zero max4.840e-6), while As is quiet. All-atom force mean/extrapolation statistics hide atomwise differences and do not support convergence; cause remains unassigned. Evidence: analysis/dojo-linear-timestep-20261014/AlAs-y-atom-resolved-20261014/{plot_raw_atoms.py,summary.json,Fy_field_8_atoms.png,Fy_zero_8_atoms.png,Fy_difference_8_atoms.png}. Updates: previous mean-force timestep presentation.",
+    "classification": "refinement",
+    "support": "supported",
+    "verification": "648 figure + 96 normalized + 288 input + 288 raw hashes matched; 70 staged/raw input chains, exit=0 records, completion and current files checked. No physical accuracy acceptance.",
+    "destination": "CLAIMS.md#C-095",
+    "record_ids": [
+      "C-095",
+      "TF-DOJO-LINEAR-DT"
+    ]
+  },
+  {
+    "input": "20261007-011040-dojo-linear-dt005-dt010-and-linbo3-k12-submissio.md",
+    "item": 4,
+    "sha256": "d82e7e92d3230d138d48546ae89baa8406d1294656c66ac785e39e50c93ddfe2",
+    "text": "- [evidence] @run Read-only completion audit on2026-10-14: host125 scheduler reports all70 jobs53980–54049 COMPLETED0:0; all70 remote RT_PROCESS_COMPLETE markers, ABACUS exit_code=0 markers, and current_tot.txt files are present. Retrieved finished outputs with archive SHA256 `34372c5c1da74645d4a2f3c76521e81bad984fbaee62d7331a1ab4aedf34ed93` for69 initial cases and LiNbO3 K12 zero job54041 separately (archive SHA256 `89905a3e31bd02fdfd74c9ea106e61001732b9c8ccb43c0d3cebbaead1c70ed2`). Created canonical raw collection `data/dojo-linear-dt005-dt010-20261007/raw/` and matched plot/extrapolation products under `analysis/dojo-linear-timestep-20261014/`: 216 field-zero timestep overlay PNGs for72 matched material-direction-dt pairs, no missing pairs; 216 h2 extrapolation PNGs plus72 normalized NPZs. Extrapolation uses physical common .10fs grid and `D0=(4D.05-D.10)/3` / `(25D.02-4D.05)/21`; outputs are diagnostics, not scientific acceptance. LiNbO3 K12 `.02/.05/.10` is now complete and included; no job resubmission/cancellation.",
+    "classification": "supersession",
+    "support": "supported",
+    "verification": "648 figure + 96 normalized + 288 input + 288 raw hashes matched; 70 staged/raw input chains, exit=0 records, completion and current files checked. No physical accuracy acceptance.",
+    "destination": "CLAIMS.md#C-095",
+    "record_ids": [
+      "C-095",
+      "TF-DOJO-LINEAR-DT"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 136,
+    "sha256": "78dab6005998bc3261d1250c1a8a25b80afbf2359cd648bfb3f7d41ceb87c807",
+    "text": "- [conflict] @current Input review corrects recent MoS2 claims: td_vext=0 in all preceding k12/k18 benchmark inputs, so current/P data are zero-field leakage rather than driven response. K12 has 78 representatives, confirmed running_md.log and 1248/16 evolve calls; previous 72 claim incorrect. MD_dump contains one net-force-corrected frame, not a force trajectory. Corrected report: analysis/full-field-subgroup/mos2-full-reduced-same-grid-20261012.md. Supersedes recent claims of field response and 72 representatives.",
+    "classification": "conflict",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 137,
+    "sha256": "cacbb13aedffdba7466f0e41e8e146b2e085a399c1cc1a521d37aee8ee4adc56",
+    "text": "- [evidence] @current Goal explicitly activated to complete grid compatibility, speed and full/reduced validation jointly with Chat. Chat message07 confirmed sends=1 at Extra High, readonly scope, existing rt-tddft conversation; asks candidate grid backend constraints, performance attribution and finite-field verification. Transport: analysis/full-field-subgroup/chatgpt-consult-grid-scf-20261011/message-07/transport.json. K18 zero full88.30s/reduced retry66.59s with324/171 kpoints, retry exit0; cross-interruption timing preliminary. Finite-field K18 paired sequential tests launched from submissions/full-field-mos2-finite-k18-20261012/run.sh, output data/full-field-subgroup/mos2-finite-k18-20261012/. Resource dca9a582-1a35-49eb-b0ab-d49325b5b204 remains reserved6CPU plus peer4=10; no remote or compensation modifications.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 138,
+    "sha256": "1af8e8fecacebf6dab3004aa6b77ddfd1e0c54c8745d233e0a2a74070666b322",
+    "text": "- [evidence] @current Finite-erf-field MoS2K18 pair completed exit0,324/171k,40x40x480,2MPIx3OMP,100Ry: wall93.98/72.31s=1.300x.17samples0..0.16fs,Jmaxdiff(1.24e-16,5.63e-15,4.11e-16),Jy peak3.20e-7;DeltaPmaxdiff(1.20e-14,5.69e-15,4.27e-14)C/m2;finalrhoG relative8.00e-11,max2.75e-13. One corrected force frame diff4.237e-8eV/Ang is not time-force acceptance. Our6CPU reservation released. Verified source/remote3f99cfc723c6f589cd1078ad6937b9b0aa417c8a and binary6a7ecbb13820e96a14a073ec590fb58232ba0aa0f126dd4c5faf69dd563b3862. Chatmessage07 captured, readonly tools could not read source; consultation not source review. Evidence analysis/full-field-subgroup/goal-closeout-progress-20261012.md and JSON/script; next actual backend-aware readonly candidate selector, restore timing,force/cache gates. Goal remainsactive.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 139,
+    "sha256": "c3123cd1a5c8aeb84b975179a4be5dc4284be25b8aee1aba9df6588ddbbef7db",
+    "text": "- [evidence] @current Backend-aware bounded readonly candidate recommender published d7a13c1434d38e95734135d2102b168512080d0e with exact remote SHA.10gridGTests/4focusedCTests pass;esolver/app builds; binary7e14ac3457cde939742ca77ff6b4c26690b6d1d89033de022b30f501570273e6. Three local100Ry diagnostic runs exit0: Si45 recommends48(+21.36%)blocks4; explicitSi48 initializes48 and recommendsitself;MoS2recommends40x40x480itself,blocks5,5,4. No default/grid/operation mutation;our2CPU reservationreleased,peer4untouched. Evidence analysis/full-field-subgroup/grid-candidate-verification-20261012.md;canonicaldata/full-field-subgroup/grid-candidates-20261012/ and per-run hashes. Chat08/08b stoppedbefore-send(sends0) due exactcomposer newline mismatch aroundURL,08b remainsunsentdraft;do not claim followupreview or automatically resend without checking. Next restore/consumer timing,review,force/cachegates;goalactive.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 140,
+    "sha256": "d8afe604645071e1cc1f5fd1f1cc6a4f31cb4224e549169a966fa830e32b9c9a",
+    "text": "- [learning] @method Chat08c confirmed sends1 after verifying/clearing own whitespace-equivalent unsent08b draft and removingURL fromnewprompt. Complete response captured; Chat could not accessGitHub source orread_file, so onlydesignreview. Discussesbackend/cutoff,restoretimers,force/cachegates. Evidence analysis/full-field-subgroup/chatgpt-consult-grid-scf-20261011/message-08c/{transport.json,response.md}. Updates08bunsentdraft nowcleared.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/accepted-state-force-and-clean-timing.md",
+    "record_ids": [
+      "AG-63",
+      "AG-67"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 141,
+    "sha256": "72189d93ed3e1d133f2769a5f55183c7789898ddd17d52556de93d11a3a650af",
+    "text": "- [evidence] @current Exception-safe restoration phase timers published864595c9af76acee5799e2abc27d079c870f6332(remoteexact),binarybca4123aa15489f6526c40ade8a659ecd7b0dec2a2a72c23066828544e31cd27. Initialstart/end-onlytimer instrumentation broke expectednegative tests;scopecleanupfixed,5focusedCTests pass. MatchedK18finitefieldprofile full95.18/reduced68.67s=1.386x;reducedtrialrestore1.37s,acceptedcapture1.22s,restoreimpl1.55s(nested);evolvefull15.29/reduced7.75s,currentfull9.12/reduced8.48s. RestorenotdominantforMoS2. Evidence data/full-field-subgroup/mos2-restoration-profile-20261012/ and analysis/full-field-subgroup/mos2-restoration-profile-20261012.json.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 142,
+    "sha256": "1058cd02bbe386d3e6ac3499b1eac1811a64e8892ce6f171dc03ee2a835d2fb3",
+    "text": "- [evidence] @current Sameversionforcecadencepair(md_nstep17,estep_per_md1,frozenions) completedexit0,17frames0..0.16fs,full105.74/reduced86.84s. Correctedforcecomponentdiff4.2372e-8eV/Ang;rawreconstructedfromnetvector6.3952e-8;netdiffx6.474e-8 withpeakpeak1.109e-11,dominantstaticbias;forcezvariation~8e-10. Current/DeltaP/rho remainclose. Evidence analysis/full-field-subgroup/mos2-force-trajectory-20261012.{json,png,plot.json},canonicaldata/full-field-subgroup/mos2-force-trajectory-20261012/. Shortwindowdoesnotprove longtimeforceconvergence.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 143,
+    "sha256": "8203eed9f825f32acfb8f1554d567471ec0e1ade62e83b4a4594508c94ba1894",
+    "text": "- [repro] @run CurrentH(k)Sinv(k)producthoistedonceperk/spin(sample) from3axiscomputations,originalassociationpreserved,noendpointcache;published05f6695d0358f95c44c3cac9bb49a9a4ec1a6d06(remoteexact),binary60538105f31e33169cc1c5fa985c41afd035f149a416bbd03a7259e29d57988c. NativecurrentMPI1/2pass;denseoraclefixtureextended3nonzeroaxes. Independentedit,nohistoricalbranchmerge. A/Bsameinputsprofilepairrunningin data/full-field-subgroup/mos2-current-product-ab-20261012/,fullfinished91.00s/reducedlivePTY57161. Resource5e7f3bf9-a568-468d-8a51-38a24722482b6CPUstillreservedpluspeer4;compile2CPU89f97e1c released. No stablegainclaimuntilpairedresults.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 144,
+    "sha256": "dbf5875f454db95b51c3fba57d8c3dd13bda2ba6c099187576e40a14fde3c233",
+    "text": "- [evidence] @current ProductA/Bbothcompletedexit0:fullbefore95.18/after91.00s,reduced68.67/69.41s;velocitybasisfull8.09/7.52s,reduced7.47/7.46s. RedundantGEMMsremoved,butno demonstratedendtoendreducedspeedupinthissinglepair. Afterfull/reduced1.311x;acrossversionsJmax3.68e-16,Pmax2.60e-14C/m2,Fmax9.12e-10eV/Ang,rhorel1.06e-12. Runtime6CPUreservationreleased;allourtasksstopped. Force17frames plotviewed;largestxerrorstatic,netdiffpeakpeak1.109e-11. NativeMDnstep1specialcaseforceclockisfinalelectronendpoint(0.16fs),notMDdump0timestamp;parsercorrected. Evidence analysis/full-field-subgroup/restoration-force-performance-20261012.md withJSON/plotandcanonicalrawroots. Goalactive,remaininglongertrajectory/cachematerialchecks,repeatableconsumerperformancegain,completionaudit.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 145,
+    "sha256": "ec5d737cf07385a79f0f92e95a16ab512d657277e778d8b6df5a9431b0bd11ed",
+    "text": "- [evidence] @current Nativebackendexplicit-gridtestpublishedace751a317f6f77a452625f4c9b06057b80fff6c(remoteexact,test/docs-only),passesMPI1/2/4;47rounds48,48stays48,explicitbx5makesx50. At4MPI14cache/endpoint/EDMK/DMRtestsand3nativecurrenttestspass. Chatmessage09sends1/sourceexcerptreviewcaptured;itultimatelyconfirmsrowindex/nodebound,backendconcernaddressedbynativetest. Evidence analysis/full-field-subgroup/extended-trajectory-layout-20261012.md andmessage09response.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 146,
+    "sha256": "fb0ffec43c9f76846d320c0370d7042d6d548aefb4e9a8ef3b34bda4a581a2b1",
+    "text": "- [evidence] @current Production05f6695/binary60538105 finiteMoS2K18extended51frames0..0.5fsfull/reducedexit0,wall230.28/197.50s(reducedoverlapped2CPUbuild,norisolatedspeedclaim).Jymaxdiff6.332e-15,Deltapmax2.589e-13C/m2,rhorel7.995e-11,rawFreconstructedmax6.3965e-8eV/Ang;netxbias6.4745e-8peakpeak2.353e-11;weakzvariation~8e-9notroundoff. Sources/json/plotcanonicaldata/full-field-subgroup/mos2-subgroup-long-20261012/. Testbuild2CPU704eac76 andruntime6CPU65ea630c releasedafterexit.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 147,
+    "sha256": "28a26dee7eb4636aa1aff0abb4311d0bc562a61bc76c7d7c6ddf42569f2b3b25",
+    "text": "- [evidence] @current Same6CPUbudgetlayoutpair1MPIx6OMPexit0,identicalinputs/grid/field/binaryto2x3:full/reduced71.53/57.61s=1.242x versus2x3 91.00/69.41s. Currentconsumer5.62/5.74s versus8.54/8.51s supports small53AOcommunicationoverhead;absoluteelapsedimproves21.4%/17.0%inonepair,no general/productiondefaultchange. J/P/rhoclose. Canonicaldata/full-field-subgroup/mos2-layout-mpi1omp6-20261012/. Runtime6CPU0b134540released,peer4untouched. Goalactive;nextrepeat timing/weakforce/time-step/matrixevidenceaudit. Evidence analysis/full-field-subgroup/extended-trajectory-layout-20261012.md.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 148,
+    "sha256": "05604f78b6200b449cd3d5f8c7936ae97aa70455b1e663d190e49e116cfaad35",
+    "text": "- [repro] @run Local controls launched sequentially from submissions/mos2-subgroup-controls-20261012/run.sh with production05f6695/binary60538105: reverse-order repeat1MPIx6OMP and exact-fractional-coordinate51frame2MPIx3OMP pair. Canonical data/full-field-subgroup/mos2-subgroup-controls-20261012/. Resource b8f8e6cb-0123-44dd-8c00-995d3c16f10e reserves6CPU plus peer4. Repeat exits0 at58.77/72.60s(reduced/full);exact-full exits0 at232.03s,exact-reduced last observedstep50 without completion receipt. After compaction PTY4561 unavailable; inspect live processes before any retry. Proposed closeout-audit document was not created; do not cite it as evidence.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 149,
+    "sha256": "18f7a78c638c329594a07adcde9092816313d26208b52192ab0ed948f59d2a5b",
+    "text": "- [evidence] @current Reverse1MPIx6OMPfiniteK18repeatexits0,full72.60/reduced58.77s=1.235x versusprevious1.242x. Exactxy51framespaircompletedafterretaininginterruptedredandnewretry1:full232.03/reduced194.62s=1.192x. Netxmaxdiff6.4745e-8to1.3313e-10eV/Ang;Jymaxdiff3.308e-17,rhorel7.762e-13. Weakzrawforcediff6.65e-9maximuminitialframe,postinitial~1.26e-9;notallcoordinateerror. Canonicaldata/full-field-subgroup/mos2-subgroup-controls-20261012/,analysis/coordinate-control-and-repeat-20261012.md,structureJSON/plot.6CPUcontrolsreservationreleasedafterexit;sourceHEADace751a trackedclean,remotequeryfailednetworkthisturn;no new formal-source claim. Closeoutauditcreatedstudies/shg-kpoint-symmetry/closeout-audit-20261012.md.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 150,
+    "sha256": "5e1b8b4f04db17e3ffec911d691242a849221ce017e8942d8e53394766b9e6de",
+    "text": "- [repro] @run Chatmessage10sends1captured:readonlyconsult,MCP502couldnotreadrepo,notindependentsourceaudit. Suggestsinglescfthresholdcontrol;restore timersalreadyimplemented so norepeatedinstrumentation. LocalexplicitlyauthorizedsinglefactorSCFpairlaunchedwithbaselineexactxyINPUTonlyscf_thr1e-7to1e-9,2MPIx3OMP,51frames0..0.5fs. Canonicaldata/full-field-subgroup/mos2-subgroup-scf-control-20261012/. PTY93418active,resourceec18c8f4-174c-4d49-b7d3-1625a13aab0f6CPUpluspeer4=10. Preflightonlybash_unavailable;WSLbash-npassed. Parserstrengthenedfinish/exit/binary/onlyswitch/duplicate/timegates;6negativeidentitytestspass. Goalactive;pendingtightSCFforcecomparison,materialmatrix/timeaccuracygates.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 151,
+    "sha256": "f92fcebfe9f1eae577c157c58af48c9867906fe4cbe8b557eaf8fce6b3079ee5",
+    "text": "- [evidence] @current TightSCFpaircompletedexit0,51frames0..0.5fs,full361.03/reduced275.79s=1.309x. Negativecontrol:scf_thr1e-7to1e-9doesnotreduceweakzrawforcedifference;max6.65e-9to3.28e-8(initialS),postinitial1.26e-9to7.05e-9eV/Ang. Jymaxdiff6.32e-17,DeltaPy6.20e-14C/m2,DeltaPz1.53e-12,rhorel5.22e-12. FullitselfthresholdchangeFymax2.18e-4/SFz2.66e-6;sharedaccuracyerrorandsymmetryerrorseparate. RepairedGrammaxoffdiagfull2.294e-15/red2.627e-15. Canonicaldata/full-field-subgroup/mos2-subgroup-scf-control-20261012/;analysis/scf-control-negative-result-20261012.md+JSON/plot. Resourceec18c8f4releasedafterexit,peer4untouched. Chatmessage11confirmedone send/generating,asksremainingzsum1.0000000001andinitialmatrix/forcecontrol;notyetreviewedreply. Goalactive,noconclusionofsewingbug,noblindSCFtightening,nosource/compensationedits. Workspaceinventoryreportslegacyrootviolations;leftuntouched.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 152,
+    "sha256": "fd22f911dc7dee29b3881bccfbab447be1ae5a4601f9ebbe3e6433096c5b2af7",
+    "text": "- [learning] @current Chatmessage11capturedreadonlyconsult;successfullylistworkspace/skillbutnoreporead. ItsGaussianoccupationhypothesisisoldbackground;currentfixedoccupation13bandsmustnotuseit. Suggestszcontrolandinitialmatrix/forceparts;nosourcechanges. Fourlocal3endpointcontrolslaunchedxy-full/redandxyz-full/red,onlylowerSz0.4589136832to0.4589136831differencebetweencoordinates;samethr1e-9,dt/grid/field/3steps. Allfourtd_sewing_diagnostics1/test_force1forcovarianceandforceparts(notperformancebenchmark). Canonicaldata/full-field-subgroup/mos2-z-initial-audit-20261012/,inputs/scripthashesretained. PTY29845running;6CPUreservation5bc1ba0b-8afe-4c4e-ac46-6ab747f895abpluspeer4=10;preflightonlybash_unavailable/WSLbash-npass. Goalactive;nextinspectmatrixTSV/forcepartsandzcontrolbeforefurtherparameterchanges.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/accepted-state-force-and-clean-timing.md",
+    "record_ids": [
+      "AG-63",
+      "AG-67"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 153,
+    "sha256": "660d4472fc92ac99e0cb0845a2b512ed8e1372a64a1b37255f44166475f8ea62",
+    "text": "- [evidence] @current Four3endpointzcontrolscompleteexit0:xyfull66.33/red47.45s,xyzfull63.68/red46.68s(diagnostictimingsnotbenchmark). Correctzsum1takesop3Smax5.325e-9to1.332e-15;Hmax5.351e-9to3.809e-12Ry(full)/1.578e-12(red);op6remainingS5.495e-12,H6.15e-12. Rawforcepairmaxxy1.905e-8/xyz9.001e-9eV/Ang,sonotfullyexplainedbyzgeometry. acceptedsourceversions1/2/3verified. Native test_forcecanmutatefcs,butallinvalidflags0confirmedthese4runs;printedpartsclipbelow1e-8Ry/bohr/round10decimalsso notexactpartclosure. data/full-field-subgroup/mos2-z-initial-audit-20261012/,analysis/mos2-z-initial-audit-20261012.json/audit_mos2_initial.py. Resource5bc1released. GitHubconnectivityrestoredper-commandwithsystemproxy127.0.0.1:12000;ls-remoteexactace751aagain,no globalconfigedit. Next default-offreadonlyacceptedC/DMK/H/SandconsumerEDMKsnapshotonexistingdiagnosticpath,toreplaceguessingwithinitialprojector/matrixevidence. Build2CPUa8f2eeb1reservedpluspeer4=6;no sourceedit yetatthischeckpoint.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 154,
+    "sha256": "ca304e5d1d4af515a2ff1441108a2ab89415e52d4f6f5058622b2e99fe841ea2",
+    "text": "- [repro] @current Readonlyrank-localsnapshotwriterpublished92f270ee8eee6d75203480a24ed2dfc5bbd11fc8,remoteSHAexactviaunchangedrepositoryandper-commandproxy;trackedclean/preexistingdata/tmpretained. Newbinary4d48ce096ba347fe9d6ee351684d9585e9ab4063bf72156beea43338e8cbc4a0;old60538105copypreserved /tmp/full-field-subgroup-cmake-20261008/abacus_basic_para-05f6695. Existingtd_sewing_diagnosticsflagexportsacceptedC/DMK/H/SandactualconsumerEDMKwithglobalindexmaps/endian/identity;no newflags/defaults/globalcontrols/gather/formulachanges. NativeMPI2/4finitefixturebinaryroundtrip(trial/count/streamnegative,reversed/empty/spin2)and3MPI1CTests pass;esolver/app-j2buildpass. Headeriosfwdgovernancewarningnecessaryostreamdeclaration,noerrors. Source docs/advanced/input_files/rt-accepted-state-snapshots.md.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 155,
+    "sha256": "c89e54e63ce3c0103d80b1f1a2d341a0df611e0eb9c8e4e8c1465441ba4435cf",
+    "text": "- [evidence] @current Newbinaryxyz3endpointmaterialpairexit0,canonicaldata/full-field-subgroup/mos2-state-snapshot-20261012/,full65.84/red48.52s(diagnosticnotbenchmark). Directglobalcoverage1each/C/Q/H/S/ED/sourceversion1,2,3/generation1verified. WFC-Qmax4.35e-18,EDindependentoraclemax8.2e-15. Sfull/redmax2.22e-15,occupiedobliqueprojectorrel1.74-1.86e-10,restoredmemberGramoffdiag2.35e-12vsfullprop~1.9e-15. InitialHfull/redmax2.253e-8Ry;EDdiff5.668e-11,usingfullH/SforredQdifference5.734e-13(operator-sourcecontributiondominant,notexactpercent). ConstantdeltaH~muSfitrejects:unexplainednormfraction99.9917%,notEDshare. InitialCholeskygamma/hcommutatornormalizedmaxfull6.16e-16/red1.535e-13;finitecommutatornonzeroexpectedresponse. AnalysisJSON/scriptcompare_full_state_snapshots.py;weight3ULP/point3.33e-16preservedallowrepresentationalgatesonly.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 156,
+    "sha256": "f8bf2c0390c8e34988a07993fbd92e9ee5c53cf97d8b66896ef0e228ba849671",
+    "text": "- [learning] @current ExactzstructureexposesBerryinitialbranchsplit:fullzphase~+1/red~-1(mod2);nativePzoffset-3.6468566547567C/m2isonequantum. ParsernowretainsnativeP,usesactualSTRU/sourceSIconstantsforexplicitintegerbranchtracking/alignment;alignedinitialbiasz9.73e-13,DeltaPmaxz2.45e-13,mainy2.62e-14.5branchtests+6identitytestspass. Native test_force1netlogfixed8decimalslimitsrawreconstructedforcepairuncertainty3.33e-9eV/Ang;newpairforce~9e-8cannotcallprecise1e-9rawagreement. No physicalcorrection/rewrittenrawfiles. Chatmessage12captured(readonlydatareview,nosourceaccess);its99.99%EDstatementmixesgaugefitfractionwithEDdecomposition,donotadopt. Alloursbuild/material/analysisreservationsreleased;peer4untouched. Goalactive,nextDMR/preciseforceconsumergateandboundedtrajectory/performancecompletionaudit.",
+    "classification": "conflict",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 157,
+    "sha256": "a9d83215b66b45a9ad57897f49d10a279005630b111efdd753f70340b388f70d",
+    "text": "- [evidence] @current Samebinary/inputfull-repeat1exit0,66.36s;initialHmax2.594e-8Ry,EDmax6.543e-11,projectorrel1.873e-10,Sbitwiseidentical;rawforcepairmax1.102e-7eV/Ang,mainJy3.07e-18,DeltaPy2.45e-14. Thissame-pathvariationmatches/exceedsfull/reducedinitialdifferences;cannotattributeallto k reduction. Evidenceanalysis/mos2-full-snapshot-repeat-20261012.json,accepted-state-forensics-20261012.md;canonicaldata/mos2-state-snapshot-20261012/full-repeat1. Runtimeefc35andanalysis09e5reservationsreleased;peer4untouched. NextsingleOMPisolatesparallelreductionbeforeconsumerchanges;randominitializercause notverified.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 158,
+    "sha256": "07bdfd0fd76f3883495cffd0a5784ba58fa73f91d8bd7ff210d4ad6a481b7444",
+    "text": "- [repro] @run SingleOMPcontroltriple(full/full-repeat1/reduced)launchedsame92f270ee8binaryandINPUT/STRU/KPT,onlylauncherOMP3to1,2MPIx1OMP;canonicaldata/full-field-subgroup/mos2-state-singleomp-20261012/. Script submissions/mos2-state-snapshot-20261012/single-omp-control.sh,preflightonlybash_unavailable/WSLbash-npass. PTY42639live,resource16253d65-f1af-40c9-9b06-fc30e27213dd2CPUpluspeer4=6. Purposeisolatefullrepeatabilitynondeterminism,notadjustphysicsorperformanceclaim. CurrentbridgeSKILLupdatedrequiresrelayforcontinuouscoordination;relaystartcommandrejectedexecutionpolicy,notbypassed,no relayregistered/no message13sent. Existingordinarybridgecapturedmessage12 remainslatestconsult. Goalactive.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/accepted-state-force-and-clean-timing.md",
+    "record_ids": [
+      "AG-63",
+      "AG-67"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 159,
+    "sha256": "d6e88221fc5b70bd91ee0388ec1b7da810198a37fabaa840729f09685c2408a6",
+    "text": "- [evidence] @current SingleOMPtriplecompletedexit0,full85.13/fullrepeat84.62/red69.39s(diagnosticnotbenchmark). Fullrepeat3endpointsH/S/Q/ED/projectorbitwiseidentical,J/P/Foutputszerodifference:strongthread-layoutrepeatabilitycontrol. BUTfull/reducedrawFmax1.69414e-7eV/Ang,Hinitialstill1e-8Ry/projectorrel1e-10;OMPnoisealonecannotexplainremainingpairdifference. MainJymax1.536e-17,DeltaPmax2.227e-14C/m2,rhorel4.173e-11;internalC-Q/EDoracleclosurecontinues. Evidenceanalysis/singleomp-repeatability-control-20261012.mdandJSONs,canonicaldata/full-field-subgroup/mos2-state-singleomp-20261012/. Gintdynamic/sharedadd_array_ts candidate,norace/rootcauseproven,nocodechange. Runtime16253/analysis10c0released;peer4only. NextsameinitialH/Soccupiedspectralprojectoroff-lineoracle thenDMR/forcegate. Goalactive,notcomplete.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 160,
+    "sha256": "17953c3fc846bbb5d0d235601cbcb6efc67420354e2ee0d30a1de54094dd929d",
+    "text": "- [evidence] @current InitialspectraloraclecompletedonsingleOMP0endpoint:independentscipygeneralizedeighminoccgap0.1284165Ry,oracleresidual<=9.33e-15Ry. Nativefull-ownprojectormax3.458e-14/red-own3.867e-12;red-to-fullspectral3.5340908e-10,twooperator-spectralPdiff3.5340891e-10,occupiedrotationinvariance1.13e-15. Nativeoccupiedresidualfullown6.60e-15/redown1.63e-12/redatfull2.48e-10Ry. ConfirmsinitialoccupieddifferencefollowsH-sourcevariation;notforceacceptanceor productionprojection.3nonorthogonal/degenerate/wrongsubspacetests pass. analysis/initial-spectral-oracle-20261012.md+JSON/script/tests. Gintsharedadd_array_tsmutexprotected:potentialorder-roundoffnotunlockedraceproven. Chatmessage14onesend/capturedreadonlydatascrutiny;no codeaccess/relayregistration,ordinarybridgewindowrestored. Adoptforceparts>DMRnext,notitsoverstrongclaims excludingtimecompensationorallthreadproblems. No newsourceedit/push. Resource44455803releasedafterofflineexit;peer4untouched. Goalactive.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 161,
+    "sha256": "065d8b7ca509711e53fb2d64c69956ae5347f3ee651d3f335f4579671087f116",
+    "text": "- [repro] @current Rawforceobserverimplementedbutnotcommitted/published:9stagedfilesinown92f270ee8worktree. ExplicitconstLCAOForceObserverpassedcal_force_with_views->FSCalcConfig->assemble_print_force;captureactualparts/rawtotalbeforecrystal/net/testcorrections,17digitsnativeRy/bohr,rankBLACScoordinateTSVunderexistingtd_sewing_diagnostics,acceptedstep/source/time/A/generation. No defaults/formulas/globalbudgetincrease/compensationchanges. Initiallyesolvercompilefailedmissingcompleteforcepartstype,fixedcppinclude;esolver/hamilt_lcaobuild-j2pass,rotation_kCTestpass. Governancewarningsfunctionalheadersrequired/globalnet0migrationline/testevidencepending. Build811457releasedafterexit;peer4only. SOURCEEXPLORATORY material/onoff/parts-sum/rankidentity tests stillneededbeforepublish. docs/advanced/input_files/rt-raw-force-diagnostics.md. Goalactive,nextfocusedobservertestthenversionpublish/buildandfinite3endpointsourceboundforceconsumercheck.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 162,
+    "sha256": "ac498ae1563f346f6b220e3d4fc88ab8a8d9e463a459de85dd9bad476d2ddc17",
+    "text": "- [evidence] @current Exploratoryrawobserver3runscompleteexit0,binarye9f8dc502d551531af05456e6d7aa22b5a5f27880ba59a35cac294b156a472c4. Fullon/offJ/P/MDforce/finalrhoGbitwiseidentical,2rankvaluesexact/sourceboundacceptedEDidentity1/2/3. Partsrawsummax8.013e-15Ry/bohrwithin2gamma_nabsolutetermroundoffbound4.44e-13;5parserprecision/negative tests pass. Rawfull/redinitialmax1.69389e-7eV/Ang;largestinitialtermSCC4.2866e-9Ry/bohr,overlap2.1377e-9;laterSCCdrops~1e-11,overlap/localremaindifferent. Preserve signedatomwise termsnotmaxima-sum. Canonicaldata/full-field-subgroup/mos2-force-observer-exploratory-20261012/,JSONaudit. Resourcec2facreleased.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 163,
+    "sha256": "898b395014a444e8b5ba49a117b080ee852bfbe3b336faeded133f83a5405afe",
+    "text": "- [repro] @current Observerpublished df7868c1fb374904f08c8117408f19b9e76c2f57 toexistingdevelopbranch,remoteexact;trackedclean,data/tmpuntrackedpreserved. Postpushapp-j2buildpass,binaryunchanged e9f8dc50 verified. Formalidentityengineeringtriplelaunchunderdata/full-field-subgroup/mos2-force-observer-verified-20261012/ fromsameINPUT/STRUKPT/newreceiptSOURCE_COMMIT;2MPI1OMP,a04573d8-6772-42f6-abf6-86c025a3ec5e2CPUpluspeer4=6. InitialsetupfailedbeforecalculationbecauseLinuxgitcannotreadWindowsgitdir;fixedrunnerusespreverifiedWindowsGitsourceidentityplusbinaryhashguard,norawoutputoverwritten. ActivePTY recordednexttool;no formal resultyet;no compensation/defaultchanges. Goalactive,nextcompletedformal observergate then DMR/finitewindowperformanceaudit.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 164,
+    "sha256": "ee02415c0b7292cc96858ef3911f0dadf7f8e9db4e2fc1d1a9333aa7865211b9",
+    "text": "- [handoff] @open Formal observer run was interrupted after full-on initial SCF reached GV18; no exit_code.txt or full-off/reduced-on outputs, so no formal source-bound material result. On 2026-10-12 21:13 +08, prior PTY 51944 was absent, Ubuntu WSL distro showed Stopped, and no ABACUS/mpirun process was live. The interrupted full-on output is retained at data/full-field-subgroup/mos2-force-observer-verified-20261012/full-on/. Our 2CPU reservation a04573d8-6772-42f6-abf6-86c025a3ec5e was released with confirmed-stopped; peer4CPU untouched. Next: recheck WSL and resource state, use new destination for any authorized local rerun; do not overwrite incomplete output. Goal remains active.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 165,
+    "sha256": "4060e29f308f458c5b10f6f10c097641cd1fc3103be11fefc2449e82c6a6d76e",
+    "text": "- [evidence] @current User-authorized scf_thr1e-10 MoS2 same3endpoint pair completed exit0; df7868c1 remote exact/clean tracked source, binarye9f8dc50 unchanged from exploratory1e-9 baseline. INPUT only threshold changes across runs; same STRU/KPT/2MPI1OMP. Raw per-atom maxz differences1e-9→1e-10:1.69389e-7→1.78338e-8(initial),5.13036e-8→7.88176e-9(.01fs),4.52138e-8→6.73275e-9(.02fs)eV/Ang;xy~1e-10/1e-11 unchanged. InitialSCCdominates tighter pair, lateroverlapdominates; supports SCF sensitivity, not monotonic convergence/all force acceptance. Raw parts/rank/source closure checked. CurrentHinitialmax2.4873e-10Ry,Qmax2.96e-13,EDmax6.44e-13;DeltaPmaxz4.31e-14C/m2,rhorel6.53e-12. Nativeforce terms large and cancel;mirror permits oppositeS Fz(~8.54e-6),notindividualzero. Canonicaldata/full-field-subgroup/mos2-force-scf1e10-20261012/;analysis/mos2-force-scf1e10-20261012.md plus JSON/state/observables;full95.70/red76.43s diagnostic singlepair notspeedoptimizationclaim. Reservation11ca7069 released after exit/analysis,peer4untouched. Chatmessage15 Pro5 verified/one sendconfirmed/captured;complete response archived. No source edits/compensation changes;goalactive.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 166,
+    "sha256": "84ec4c635622f5dc8471ce49522519ff0611038f034b8341cbb34f6f7606686b",
+    "text": "- [learning] @method Pro15 supports SCF-sensitive mirror-allowed S breathing pattern, initialSCC/lateroverlap channels; not entire SCF attribution or force certification. Actual RT overlap source directly contracts Q-transpose/Hdag/Sinverse with folded gradient and partial-dot, not saved EDMK input. Next natural-vnew SCC oracle, then z-overlap actual operator/state cross-contraction at .01fs; never extra get_vnew on live object. Initial-subtracted upperS response error remains~2.54e-8/.01fs and2.43e-8/.02fs eV/Ang; not matched zero-field response. Evidence analysis/mos2-force-scf1e10-20261012.md and chatgpt-consult-grid-scf-20261011/message-15/response.md. Pro reports GitHub source access; no independent raw-data recomputation. No immediate1e-11 expansion.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/accepted-state-force-and-clean-timing.md",
+    "record_ids": [
+      "AG-63",
+      "AG-67"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 167,
+    "sha256": "9daecfee45db120738736290b9db77aea5911480fbea58336b1996c2b31f6a4b",
+    "text": "- [repro] @run User requests actual kz/grid controls instead of inference. Four local3endpoint jobs launched serially, df7868c1 remote exact/e9f8dc50 unchanged,scf_thr1e-10/2MPI1OMP: kz2 changes only KPT18x18x1→18x18x2; grid48 keepsK18x18x1 and explicitlynx/ny/nz48/48/576 (20percent eachaxis,1.728volume), preservingecutwfc100 and allotherphysics. Baseline data/mos2-force-scf1e10-20261012 reused. Canonicalnewdata/full-field-subgroup/mos2-force-kz-grid-20261012/{kz2,grid48}/{full,reduced};scripts/manifest/preflightfinal in submissions/mos2-force-kz-grid-20261012. Preflightonlybash_unavailable,WSLbash-npassed. PTY10838 active;reservation33d6fff4-029a-4d48-b92d-8feb7fd9ebd7=2CPUpluspeer4=6. No output overwrite/source edits/remotejobs. Next verifyactualinitializedgrid/subgroup andcompareabsoluteperatomforceplusmatchedfull/redrawdifferences before conclusions.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 168,
+    "sha256": "d4a0e1e41535c9fec9ab895fb9a13d9c9814882d91db90aab08c9941f7a8034b",
+    "text": "- [evidence] @current Four kz/grid controls exit0. kz2 pair maxz1.307e-8/3.914e-9/3.451e-9 vs baseline1.783e-8/7.882e-9/6.733e-9 eV/Ang. Same-full-source324kx/ky pairs across kz0/.5 have H/S/Q/ED exactly equal at all3endpoints; doublingz layers has no added electronic dispersion in this control, but changes force/SCF numerics. Full baseline→kz2 zchange<=2.48e-9. grid48 pair maxz3.228e-8/1.511e-8/1.322e-8,notimproved; full andred common zforce shifts~2.83e-5. Both actual grids compatible ops0/3/6/9 with zero geometricresidual. Geometrycompatibility doesnot prove integralconvergence. Actual-input/G/source/force rankclosures verified. Explicitgrid log cutoff628.088 vsdefault400 is gridcapacity print_info; setup_pwrho uses4*ecutwfc400 in both, PW counts305133/unique|G|13975/wfc65663same; Gmembers notdumped. Evidence analysis/mos2-force-kz-grid-20261012.md+JSON/script, canonicaldata samecase. Times kz2full146.55/red116.42s,grid48full120.39/red104.59s diagnostic notnewoptbenchmark. All ours33d6 releasedafterprocess/analysisexit,peer4untouched. Source unchangedtrackedclean,goalactive. ChatPro16verifiedone sendconfirmed/generating with this evidence;no interruption or relay bypass.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 169,
+    "sha256": "f537713996dafb979e30477b740cf893cd90c8d9590a851a0698504f532c4abf",
+    "text": "- [learning] @current Pro16 complete/captured,report/JSON/script read and fixedGitHubsource checked according to reply;no recomputation. Adopt bounds: equalkz0/.5 notcontinuouskzproof or allforceinputs; no furthergeneric kscan. Sharedgrid forceoffset notSCCdominated(fullupperSvl_dphi/vl_dvl~-1.37e-5/-1.49e-5 vsSCC+7.42e-9). Initial-subtracted fullupperS gridincrementerror-.010fs1.01071e-8/.02fs9.61082e-9 eV/Ang,notexactstaticoffset/notmatchedzeroresponse. Newgridpair Mo=-2.643e-8 comparabletoS;cannotreusepureSbreathingdescription. Source/drho/consumerpriority remains naturalvnew SCC and z-overlapstate/operatorclosure; sharedphysicalgridconvergence boundary independent of symmetryacceptance. Evidence analysis/mos2-force-kz-grid-20261012.md updated and chatgpt-consult-grid-scf-20261011/message-16/response.md. Goalactive,no new scientific run/source changes this status turn.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/accepted-state-force-and-clean-timing.md",
+    "record_ids": [
+      "AG-63",
+      "AG-67"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 170,
+    "sha256": "d9ea77aff05710edf3344fae70ec430fbdfacfba140e0efd15e72439e32d5abe",
+    "text": "- [repro] @current SCC source diagnostics published b4c475df418e98d2dafecd8ee661882fe5622bf9 on existing develop branch; GitHub ref exact, tracked clean/preexisting data/tmp retained. Natural Vbefore/Vafter/vnew plus acceptance-stage charges, actual force-grid/slab/G/radial metadata and consumer vnew captured under existing default-off diagnostics. Offline independent normalized FFT/Simpson atomwise SCC oracle added; 3 C++ and 3 Python tests pass (analytic sine, spin2, endian/reverse slabs, stale/truncated/missing input). esolver/tddft/app-j2 build pass; binary4e9c431c4b792bf71f2c0056167e3cb3a39bf8a0c6823555ae0ce38a04dda4e9. Natural charge_before is current hamilt2rho output, not original density behind Vbefore; no repeat get_vnew or physical formula/default change. Header dependency warnings documented. Local authorized MoS2 3endpoint scf1e-10 full-on/full-off/reduced-on launched serial2MPI1OMP at data/full-field-subgroup/mos2-scc-source-20261013, script/preflight in submissions samecase; PTY78970 live. Preflight only bash_unavailable; WSL bash-n passes. Runtime2CPU eb26b25a-862d-4444-8b50-52b9a18a0988 plus peer4; build988b8007 released. Pending material on/off and native SCC closure; goal active, no physical acceptance yet.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 171,
+    "sha256": "e6f40c01b4bccb5920da4baa99f4a8e8bf0678c3fab779767d8a300e4c053dda",
+    "text": "- [evidence] @current SCC triple now exits 0 for full-on/full-off/reduced-on (PTY78970 completed). Full-on independent FFT/radial replay at 0/.01/.02 fs agrees with native atomwise SCC within 4.343e-23/7.238e-24/1.603e-24 Ry/bohr; natural potential increment and force-consumer vnew exact, accepted ids 1/2/3 verified. Evidence: analysis/full-field-subgroup/mos2-scc-full-oracle-20261013.json and canonical run receipts. This establishes full SCC input-to-consumer closure only; reduced replay, pair attribution and diagnostic on/off comparison still pending, no overall force acceptance or timing speed claim. Source unchanged b4c475df4; goal active.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 172,
+    "sha256": "a99fbe44a687bd41561897d097495cf604eaf6dd8cba64440e29114241ab8375",
+    "text": "- [evidence] @current SCC pair closure completed: independent replay of actual reduced-minus-full natural vnew matches native SCC difference to 3.216e-23/3.427e-24/7.635e-25 Ry/bohr at 0/.01/.02fs. Each run separately closes; exact common grid/G/radial/atom metadata and run INPUT/STRU/KPT/binary receipts checked. Initial SCF iterations full31/reduced30 are run-local identities, not forced equal. On/off current, Berry, MD force and final rhog all bitwise identical; raw force parts and rank/source closures pass. Evidence analysis/full-field-subgroup/mos2-scc-pair-oracle-20261013.json and mos2-scc-source-audit-20261013.json, script audit_scc_pair.py. Removed obsolete hardcoded dirty-source label from own raw-force analysis helper; scientific acceptance remains unassessed. Timings94.77/89.39/75.75s include diagnostics, not a new speed claim. Analysis09107 and build885dd released after exits; total-force/finite-overlap attribution still open.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 173,
+    "sha256": "0721e8bd34f3cae92fff392724e9c4cc64dbc69661d6961b65624cff93f75f44",
+    "text": "- [repro] @current Actual z-overlap input capture published c546c4c9cf1dea1cea8e7c973dae77f150271102 on codex/develop-full-field-subgroup-20261008, GitHub full ref exact; tracked clean, preexisting data/tmp retained. Explicit const observer carries actual H/originalS/Q/B/Y, A/E/k/spin, accepted identity, AO ownership maps; callback errors collective before GEMM, default-off no work. esolver/hamilt_lcao/tddft/app build and CTest MODULE_ESTATE_dm_cal_DMR_test pass; explicit2MPI1OMP six ForceRtOverlapKernel/OverlapForceSnapshot tests pass with reversed BLACS, on/off equality and one-rank writer failure. Four-MPI empty-column run not yet executed. Correct-workdir governance has9 warnings (2 migration-neutral globals net0,7 header dependencies for callback aliases/value types/iosfwd), no errors; earlier parent-cwd no-findings was not a valid source-tree governance result. Subagent followup review hit quota, no independent review verdict. Postpush app build hash2a13f27b04732c058a0d21225044601c61a12d0cc83356de86006c61f8f0288f, versionv3.11.0-beta10. Same three-endpoint MoS2 INPUT/STRU/KPT hashes unchanged; full-on/off/reduced-on serial2MPI1OMP launched PTY90831 at data/full-field-subgroup/mos2-overlap-source-20261013, preflight/scripts in submissions samecase; onlyWindows bash_unavailable, WSLbash-npassed. Reservation1dbe184a-2d17-4e9a-a6f7-538a3f8ffb23=2CPU pluspeer4; no remotejobs/compensation edits. Earlier attempted copy-and-clean command blocked before execution; no raw output copied or deleted, fresh destinations used. Next verify material on/off and reconstruct actual overlap state/operator cross-contractions; goal active.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 174,
+    "sha256": "ce02a121ad39b6dd10fd9a312df078354840cc13f316bfd48345888dbf4c4ae9",
+    "text": "- [evidence] @current c546 overlap triple completed exit0 (full-on/off/reduced-on 96.08/89.82/77.71s, diagnostic timing only); runtime reservation1dbe released. Full diagnostic on/off J/Berry/MD force/final rhog exactly equal. Independent actual z-kernel H/S/Q/B/Y replay across 324k x3endpoints matches native full/reduced to <=4.996e-15 Ry/bohr; SCC delta-vnew replay remains <=3.216e-23. Finite .01/.02fs overlap difference decomposes state max8.062e-11/7.145e-11 and operator max2.445e-10/2.116e-10 Ry/bohr; operator larger, not yet separated into H/S/B/Y or proven root cause. Total raw pair max1.783e-8/7.882e-9/6.733e-9 eV/Ang retained; no total-force acceptance. Two independent read-only agents verified source/BLACS/identity/on-off chain and current reader data completeness; supersedes prior quota-no-verdict note. Evidence analysis/full-field-subgroup/mos2-overlap-force-audit-20261013.json, mos2-overlap-source-audit-20261013.json, mos2-overlap-scc-pair-oracle-20261013.json. Reader completeness hardening in progress, no production formula changes. Goal active; next split actual operator contribution offline and retain separate physical grid convergence boundary.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 175,
+    "sha256": "3bf08335b5c942559d4c3426ebee1c61282ebd356442ce2f6f068f91f270ce92",
+    "text": "- [evidence] @current Offline H/S/B/Y operator split added to overlap reader and rerun: at fixed Q_reduced, H replacement accounts for 9.54e-11/2.45e-10/2.12e-10 Ry/bohr z overlap contribution at 0/.01/.02fs; direct isolated S/B/Y terms each <=3e-15, and direct four-term sum residual <=1.60e-15. This is an ordered/isolated numerical attribution, not a unique causal decomposition or total-force acceptance. Reader now checks cross-rank accepted identity and exact ik=0..nks-1 coverage; report analysis/full-field-subgroup/mos2-overlap-force-audit-20261013.md/json updated. Next compare accepted full/reduced H and its SCC/history source before modifying any S/derivative formula.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 176,
+    "sha256": "f1c5ec944ca6b79b980c4cd2fa978cc7d515f18956461e0e9487308570902003",
+    "text": "- [evidence] @current Same-run accepted-state bridge confirms force-kernel H/S/Q equals accepted full-state H/S/Q exactly (max abs 0.0) at all 3 endpoints and 324 k points in both full-on and reduced-on; therefore no observed overlap time-layer/cache misread. Stable solve(Sf,Bf) direct-DeltaH oracle agrees with sequential H replacement within 1.36e-15 Ry/bohr. H dominates fixed-Qr operator attribution, but upstream SCC/density/grid cause remains open. Existing performance evidence 1.235--1.242x used td_orthonormalize_diagnostics=true and is not a clean production-net benchmark; c546 diagnostic run lacks reduced-off. Chat bridge Pro update blocked by fixed browser ownership/relay policy, no bypass. Evidence analysis/full-field-subgroup/mos2-overlap-accepted-state-20261013.md/json, mos2-overlap-force-audit-20261013.md/json.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-097",
+    "record_ids": [
+      "C-097",
+      "AG-63",
+      "AG-68"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 177,
+    "sha256": "8ea7fa39f1e5473c6bd72a0c5406b447f91c204c8596ac966181deb5cefe8707",
+    "text": "- [repro] @current Clean timing benchmark prepared only, no scientific execution: submissions/mos2-clean-timing-20261013/ has four fresh input variants (full/reduced, two serial orders), md_nstep17, td_sewing_diagnostics0, td_orthonormalize_diagnostics=false, test_force0, while preserving td_orthonormalize/every1, Berry/current/force, field/grid/basis. Runner pins c546/binary2a13..., requires resource ID plus rank-file CPU bind, 2MPI1OMP; WSL bash-n passed, latest preflight-final-v3 review only due Windows bash_unavailable. Reservation2170 released without launch. Existing 1.235--1.242x timing is diagnostic-contaminated and not clean-net; explicit run authorization still required by project rules.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-096",
+    "record_ids": [
+      "C-096",
+      "TF-SUBGROUP-CLEAN-TIMING"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 178,
+    "sha256": "44ff14721b2cef431447477200462fb372099e8a26cffba132bb21dca64ebe38",
+    "text": "- [evidence] @current c546 MPI4 unit test completed exit0 with 6/6 passing (ForceRtOverlapKernel and OverlapForceSnapshot), including actual empty-column distributed layouts, reversed BLACS map, finite endpoint dense oracle, spin summation and snapshot identity/rejection. Reservation279a released; no source change or scientific run. This closes the prior empty-row/column engineering test gap for the current snapshot/kernel contract; material full/reduced physical acceptance and clean timing remain open.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 179,
+    "sha256": "1b29949c65c02d51623158d82abcf1d3e0f8137dde7875ff33313882f71d290f",
+    "text": "- [conflict] @open MPI coverage correction: the preceding MPI4 result covers empty columns only. All three BLACS constructors use a 1-by-size process grid and a 2-by-2 matrix, so every rank retains two local rows. Empty-row coverage remains unverified. Evidence: source/source_lcao/module_rt/test/test_force_rt_overlap_kernel.cpp and test_overlap_force_snapshot.cpp at c546c4c9cf1dea1cea8e7c973dae77f150271102. Supersedes: preceding claim that both empty-row/column gaps were closed. No material result changes.",
+    "classification": "conflict",
+    "support": "supported",
+    "verification": "Inspected explicit BLACS empty-row/column source and 9-test MPI1/2/4 logs, or independently recomputed four native WALL_SECONDS and verified run input hashes/exit0/17 endpoint counts. Scope engineering only.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ]
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 180,
+    "sha256": "edab32074ce35e41bba0517e7c1e4334c21ab50028d00cae7bbc5f65069dbcae",
+    "text": "- [evidence] @current Empty-row regression now genuinely covered by test-only commit 9c8f7a5419dfca8d1dcf1eb1a3019a9da19ac791, pushed to codex/develop-full-field-subgroup-20261008 with exact remote SHA match; tracked clean, data/tmp retained. Nine focused overlap kernel/snapshot tests pass at MPI1/2/4; explicit 4-by-1 and 1-by-4 reversed BLACS maps assert zero local rows/columns. Build2CPU, test4CPU; reservation90675 released. Governance UTF8 no findings, diff check passed. Test binary8ebde75f..., logs and complete provenance in analysis/full-field-subgroup/empty-row-engineering-20261013.md. App c546/hash2a13 unchanged; no material run, clean timing still awaiting authorization. Updates: empty-row gap in preceding correction; not a general physical/cache acceptance claim.",
+    "classification": "supersession",
+    "support": "supported",
+    "verification": "Inspected explicit BLACS empty-row/column source and 9-test MPI1/2/4 logs, or independently recomputed four native WALL_SECONDS and verified run input hashes/exit0/17 endpoint counts. Scope engineering only.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-097",
+      "TF-FORCE-SOURCE-CLOSURE"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 181,
+    "sha256": "27794ac9d2f7e53870f161b1ff203948db25d5eed7831fe36a610f002eaf72d4",
+    "text": "- [repro] @run User explicitly authorized the four prepared local clean timing cases. Launched serial full-first/reduced-after-full/reduced-first/full-after-reduced via PTY54086, WSL Ubuntu-22.04, 2MPI1OMP bound socket0 cores4,5, reservation c7574845-1f3c-4ffd-9291-06a8d9dfff97 (peer4 retained, total6). Canonical output data/full-field-subgroup/mos2-clean-timing-20261013; per-case run-hashes/source-identity/exit_code receipts. c546 app hash2a13 and unchanged final INPUT/script preflight hashes verified; current remote9c8f verified, c546 ancestor. 17 endpoints, scf_thr1e-10, MoS2 K18x18x1 ecut100, same field; diagnostics disabled but physical repair/current/Berry/force retained. No remote jobs. Supersedes: prepared-only authorization blocker for these four cases.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-096",
+    "record_ids": [
+      "C-096",
+      "TF-SUBGROUP-CLEAN-TIMING"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "item": 182,
+    "sha256": "4a3c315a073bc1e5a05c55a0488abd57d53a72f3b1bfd6e144272dc021b7d8b7",
+    "text": "- [evidence] @current Authorized clean four-run benchmark completed exit0, no reruns; reservationc757 released after PTY54086 exited. Full-first/full-after-reduced each229.40s; reduced-after-full193.90s/reduced-first193.44s; mean ratio1.18449, time reduction15.575%. Same-mode parsed J/P/force/net/finalrho repeats exactly equal. Full/reduced Jy max2.293e-17 native, deltaP xyz max2.434e-13 C/m2, reconstructed atom-force max1.783e-8 eV/Ang (z), finalrho relative5.774e-12. All17 endpoints meet scf_thr1e-10; initial SCF31 vs30, propagated iterations79 each. Mean evolve_k33.62/17.91s while Gint vl40.47/40.14, rho28.19/28.10, force20.19/20.17 remain common; restoration3.50s nested, not dominant. Existing diagnostic-on3endpoint vs clean-prefix J/P/MDforces exactly equal; net log apparent3.896e-9 difference fits old fixed8decimal printing bound, no net-state-change claim. Full report analysis/full-field-subgroup/mos2-clean-timing-20261013.md with JSON/run hashes/branch checks; source c546 unchanged. Not long-time, all-cache, DMR or generic physical convergence acceptance; no extra science authorized by this result.",
+    "classification": "supersession",
+    "support": "supported",
+    "verification": "Inspected explicit BLACS empty-row/column source and 9-test MPI1/2/4 logs, or independently recomputed four native WALL_SECONDS and verified run input hashes/exit0/17 endpoint counts. Scope engineering only.",
+    "destination": "CLAIMS.md#C-096",
+    "record_ids": [
+      "C-096",
+      "TF-SUBGROUP-CLEAN-TIMING"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 1,
+    "sha256": "8e03adb5248f8d46fc56f8ac94ce953c845abb0ae3e50a6de9d2c0020d24b3d4",
+    "text": "- [repro] @method Generated and visually checked six intent-grouped WS2 figures and HTML gallery with completed/partial/missing controls separated. Recomputed centered full-window 1T/2T/3T smoothing without padding, retained raw current, and recorded 38 source hashes; PyATB stays in raw 3D units rather than an unclosed cross-method overlay. Low-field snapshots are explicitly partial despite recorded job completion. Plot script rerun passed after font fallback and console encoding fixes. Evidence: `analysis/ws2_shift_current_summary_20261013/plot_intent_groups.py`, `intent_figures/index.html`, `intent_figures/STATUS.md`, `intent_figures/provenance.json`. No remote actions.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 2,
+    "sha256": "36692585639ff0637e8439a297f017882970ad7c27a7dc2d70e811a5656b9171",
+    "text": "- [repro] @method Organized existing WS2 tests by six scientific intents: sign/background identification, field-amplitude order, frequency localization, dt/time-window convergence, PP/orbital model, and PyATB/broadening cross-check; engineering retries kept separate. Same-frequency positive proxies are SG15 174.35 versus Dojo 166.00 at 2.76 eV, not an isolated PP convergence test. Prioritize existing 48284-48288, 48283, 49028 outputs before inferring missing-data needs. Evidence: `analysis/ws2_shift_current_summary_20261013/TEST_INTENTS.md`. No new run or canonical write.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 3,
+    "sha256": "a7084fb2d7838e3fc4f5048ff7e6a39cc38a47d4596c1b07f4ef5fea87f8f2d2",
+    "text": "- [repro] @method WS2 parameter inventory distinguishes 19 main RT jobs, failed first-frequency submissions, early unresolved 48198 and multiple PyATB tracks. Old 48284/48285 2.80 eV pair and zero 48286 use 80 Ry/W9-S7 au; plotted 48332/48422 use 100 Ry/W10-S10 au, so old zero is not a matched new-series control. 48283 is PyATB eta-only control, not a sixth RT job in 48283-48288. Evidence: `analysis/ws2_shift_current_summary_20261013/RUN_INVENTORY.md` with input/receipt pointers. No remote state refresh or new submission.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 4,
+    "sha256": "b9655efe0304f59fb0f3c7937777d539c60c13b6955909a680c73205320c0f5d",
+    "text": "- [evidence] @method Clarification of 48332/48422 even-current oscillations: descriptive 20-25 fs DC+drift+omega+2omega fit gives 2omega amplitude 2.51e-7 au versus omega 1.19e-9 au; the signed-field projection removes odd response, not even AC. Centered 2T means still rise in 14-16/17-19 fs; only 20-23.5 fs has about 0.29% fitted drift excursion. This is a short flattening, not time-converged shift conductivity. Evidence: `analysis/ws2_shift_current_summary_20261013/RISE_SMOOTHING.md`, `check_even_oscillation.py`, `even_oscillation_diagnostics.json`. Updates: earlier broad stable/late-uptrend wording.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 5,
+    "sha256": "aa2b8d869bc265b35c9b1713d7c30e1c25ede8b71cdbd6de4a0bc338553e91db",
+    "text": "- [learning] @method User clarified the requested window optimization is time-resolved rise smoothing, not late-window scalar extraction. Existing Dojo 48332/48422 even current was recomputed with centered 1T/2T/3T integrals (T=1.477023 fs), no zero padding or monotonic fit; recommend 2T=2.954046 fs for display while retaining 1T/3T sensitivity and raw even trace. The 7-12 fs shallow decrease remains; late current is about 2.1 microA under the recorded cell-width convention. Evidence: `analysis/ws2_shift_current_summary_20261013/RISE_SMOOTHING.md`, `rise_2p80_smoothing.png`, `smooth_rise_2p80.py`. Updates: the earlier last-N-cycle recommendation addresses a different observable (late scalar mean).",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 6,
+    "sha256": "6548a99edfa59d716994e70ce540a43c932c063dc9f4cf20fb54e6fa3faa18ae",
+    "text": "- [evidence] @run Job 49451; WS2 SG15 + user-provided W orbital, 2.76 eV, +y field, E0=0.0274492 V/Angstrom, dt=0.05 fs, 25 fs, 500 matched samples. Phase-locked last-five-cycle mean gives Jy=2.7568875e-7 a.u. and 174.35 microA Angstrom/V^2 using the existing Lz conversion. Evidence: `analysis/ws2_shift_current_summary_20261013/REPORT.md`, `.../window_sensitivity.tsv`.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 7,
+    "sha256": "4fb31d074e8b5d8356dbdd7539f1a0abe52bccaadde52f9e81f26909a1d686c9",
+    "text": "- [learning] @method For this field, one complete-cycle average is noisy; last 2-6 complete cycles per rising/falling field-zero phase give 173-181 microA Angstrom/V^2, while 8-10 cycles mix earlier transient/drift and fall to 158/143. Use phase-locked complete cycles and report 2/3/5-cycle sensitivity; current working range is last 3-5 cycles per phase. Evidence: `analysis/ws2_shift_current_summary_20261013/window_sensitivity.tsv`.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 8,
+    "sha256": "c05b0884a4cfaba6739de54d49a2c5fd3c2928ae54425613437dc20f23e9e49c",
+    "text": "- [evidence] @run Existing Dojo 2.80 eV matched +/-E result gives 209.41 microA Angstrom/V^2 with the last-five-cycle even component; its last 1-5-cycle window scan is 216.91, 216.15, 216.72, 214.72, 209.41, showing a late upward trend and no strict time convergence. Evidence: `analysis/ws2_shift_current_summary_20261013/pm_even_window_sensitivity.tsv`, `results/ws2_2p80_dt_and_pm_20260828/tables/summary.json`.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 9,
+    "sha256": "551b606b643ed89d87b91047778d888b114d03d5f14b07fa08613276303009ea",
+    "text": "- [handoff] @open SG15/user-W 2.76 eV still has only +E; matched -E and preferably zero-field are required before treating 174.35 as a final even shift-current conductivity. PyATB raw units and RT paper units also require a declared 2D normalization before a strict cross-method claim.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 10,
+    "sha256": "3cd378cb7f79cf9ba1f24ed37bf0e0b5909c4f2afa65ce2b6a8025b516baba4e",
+    "text": "- [evidence] @run Job 49451 completed without alloc/memory/ERROR matches, but `warning.log` contains 1002 negative/imaginary starting-charge warnings and about 6440 charge-normalization pairs; retain as run-quality evidence rather than silently discarding.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 11,
+    "sha256": "a6771bc3eae598f550c546a50ef73467d89d9ed12efc6638074b9eb9961af39e",
+    "text": "- [learning] @method Added complete-period window scans for the 2.75 eV strong-field triplet and Dojo 2.72-2.88 eV frequency sweep. Strong-field N=2-5 cycles are less sensitive than N=1 and N=8-10 mix drift; use 2T/3T as primary display with 5T sensitivity, without treating the strong-field slope as perturbative. Frequency peak remains 2.80 eV for N=1/2/3/5 (234.15/218.62/211.67/205.64 proxy), so window length changes amplitude but not peak location. Evidence: `analysis/ws2_shift_current_summary_20261013/GROUP_WINDOW_SCAN.md`, `group_window_scans/group_window_scan.png`, `strong_field_window_scan.tsv`, `frequency_window_scan.tsv`. No remote action.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 12,
+    "sha256": "6f848181aa415ff25abb62622ae6b68974185b1de4115ce85e751185f2486a53",
+    "text": "- [evidence] @open A dedicated 1.49/1.50/1.51 fs centered-window scan now shows Dojo 2.80 eV +/-E even current is window-stable while SG15/user-W 2.76 eV +E retains large residual oscillation and changes shape for a 0.01 fs width shift. Thus the two models cannot be called trend-consistent at T from the current data; earlier 2T/3T SG15 rise is a wider-window diagnostic only. Evidence: `analysis/ws2_shift_current_summary_20261013/peak_rise_window_149_151/peak_rise_window_149_151.png`, `window_149_151.tsv`, `README.md`. Next: matched SG15 -E (preferably zero field) before an even-component T scan. Updates: `GROUP_WINDOW_SCAN.md`.",
+    "classification": "conflict",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 13,
+    "sha256": "74426e21175519063ae62eb24da0ba9cfb57cfc199c09722041bb1950774e9a1",
+    "text": "- [evidence] @method Repeated the comparison around each measured field period: Dojo T=1.47702 fs (1.46702/1.47702/1.48702 fs) and SG15 T=1.49843 fs (1.48843/1.49843/1.50843 fs). Dojo remains stable across its own T±0.01 fs; SG15 remains oscillatory. Evidence: `analysis/ws2_shift_current_summary_20261013/peak_rise_window_149_151/peak_rise_ownT_pm001.png`, `window_ownT_pm001.tsv`.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 14,
+    "sha256": "fec2996a87144d1f78fc4cc43cac37033dbfb6f635b2496fb887ebedc6988d06",
+    "text": "- [evidence] @method Descriptive harmonic fits on the SG15 single-field trace show the residual is dominated by the fundamental: over 5-12, 12-20, and 15-24 fs, omega amplitude is about 3.5-3.9e-5 a.u. while 2omega is about 0.9-3.0e-7 a.u.; Dojo +/-E even projection has omega about 0.4-7.0e-9 and 2omega about 2.1-2.4e-7 a.u. Therefore single-field processing needs phase-locked fundamental rejection or matched +/-E even projection before interpreting a DC shift current; removing 2omega alone is not the correct first step. Evidence: `analysis/ws2_shift_current_summary_20261013/single_field_harmonics.tsv`, `single_field_harmonics.py`.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 15,
+    "sha256": "ce8b7815ac660231987c7e44ac5fcbf209e5c9c3941daa179b8c15a45bff89a2",
+    "text": "- [evidence] @method Applied the requested sequential SG15 single-field averaging: first a centered T=1.49843 fs window, then a centered T/2=0.74922 fs window for 2omega. The 5-24 fs standard deviation fell from 2.64e-5 raw to 1.40e-7 after T and 9.13e-8 after T then T/2, but residual oscillation remains; second pass is extra smoothing, not a substitute for matched +/-E even projection. Evidence: `analysis/ws2_shift_current_summary_20261013/sg15_sequential_w_2w/sequential_w_2w.png`, `sequential.tsv`, `README.md`.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 16,
+    "sha256": "967d4fc9a0425111e4a6ed670d54a3d2b37c85e3b92bdb853b21f2bbb77e1a78",
+    "text": "- [repro] @run Submitted 50 fs continuation/fresh batch on host 125: jobs 54064 (SG15/user-W +E continuation), 54065 (Dojo 2.80 eV +E continuation), 54066 (Dojo 2.80 eV -E continuation), and 54067 (SG15/user-W -E fresh). Continuations read verified step-500 `Restart_td.txt`/WFC sources; all use `td_dt=0.05 fs`, total `td_tend=1000`, `out_freq_td=500`, `out_wfc_lcao=1`, `out_app_flag=0`; SG15 negative is a fresh 1000-step run. Initial queue state for all four was PENDING. Evidence: `submissions/ws2_shift_current_50fs_20261013/SUBMISSION_RECEIPT.md`. No original 25 fs directory modified.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 17,
+    "sha256": "f39cbf36de53e3d4a8ca1a154cdaab03256f14d1d4f4980e81fdd132268f17b7",
+    "text": "- [evidence] @method Remote host 125 contains the earlier WS2 layout test under `WS2_monolayer_shift_current`: directory `mp2op32` is actually 64 MPI x 1 OMP (log reports 576 kpoints, 64 processes, 1 thread/proc), while `mp32op2` is 32 MPI x 2 OMP (576 kpoints, 32 processes, 2 threads/proc). The labels are reversed/misleading. In the partial comparable logs, 64x1 job 48205 reaches about 64 s per later electronic SCF iteration, whereas 32x2 job 48206 takes about 168 s for each of its first two iterations and is cancelled before convergence. This supports 64x1 as faster in the observed test, but the runs were cancelled and are not a clean full production benchmark. Evidence: remote `.../mp2op32/omp_sub.sh`, `job.48205.out`; `.../mp32op2/omp_sub.sh`, `job.48206.out`; no remote writes.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 18,
+    "sha256": "c739628b14d9d5238bca554dcd747fbbf8a98bf62e7dd77d326e3fea33438b30",
+    "text": "- [handoff] @open Continuation feasibility is unresolved from local snapshots: SG15 49451 has `Restart_td.txt` with step 500 but no WFC/propagation directory in the canonical snapshot; Dojo 48332/48422 and frequency-scan snapshots have no local `Restart_td`. A true continuation requires the original remote run directory and complete restart wavefunctions plus compatible INPUT/STRU/KPT/binary; otherwise restart from SCF. Evidence: local `OUT.ABACUS` listings and `analysis/ws2_shift_current_summary_20261013/RUN_INVENTORY.md`.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ]
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 19,
+    "sha256": "891d3994e25a3fab795063109a0a872ac40d63232b5330dd136e9f78479a45b3",
+    "text": "- [evidence] @run Read-only remote check on host `125` found continuation artifacts for SG15 49451 (`/public/home/hlx/zya/work/WS2/ws2_sg15_4x4_w2p76_E0p027449_pos_dt005_25fs_r1`), Dojo 48332 (`.../sc_dojofr10_w2p80_E0p027449_pos_r2`) and Dojo 48422 (`.../w2p80_E0p027449_neg_dt005_r1`): each has `Restart_td.txt` first line 500 and 1152 `WFC/wfk*` files. The five frequency runs 48330-48334 also each have step-500 restart and 1152 WFC files. `batch_status.py` read-only query reports all three checked jobs `COMPLETED`, exit `0:0`; no submission or remote write. Continuation is technically possible after preparing a compatible continuation INPUT/script, but remains unsubmitted.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 20,
+    "sha256": "929569bbc425c00950db3a56c487669891c50e236159ab2a00de13ec69f512e3",
+    "text": "- [evidence] @run Jobs 54064--54066 failed in about three seconds with scheduler exit `127:0` because the continuation `read_file_dir` pointed at `.../OUT.ABACUS/`, while ABACUS expects `STRU_MD_0` at that path for an explicit restart and the actual file was under `OUT.ABACUS/STRU/STRU_MD_0`. `sacct` showed `MaxRSS=0`; this was a restart-layout error, not memory or MPI failure. Evidence: remote `job.54064.out`, `job.54065.out`, `job.54066.out`, `sacct` query.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 21,
+    "sha256": "f782c1ff6a41be97434ed0e75d7c80b87a3a3e901097e61e7157bcecf2585ea7",
+    "text": "- [repro] @run Repaired continuation staging with private `restart/` directories containing copied `STRU_MD_0`, `Restart_md.txt`, `Restart_td.txt` and read-only links to source `WFC/` (original outputs untouched). Local preflight, remote `bash -n`, and `sbatch --test-only` passed; resubmitted as jobs 54071 (SG15 +E), 54072 (Dojo +E), and 54073 (Dojo -E). Job 54067 SG15 -E fresh run remains running. Evidence: `submissions/ws2_shift_current_50fs_retry_20261014/SUBMISSION_RECEIPT.md`.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 22,
+    "sha256": "aefc04058fea8c8fd3eee161e9d2a82c9f8ea3d27dbb31f34ac1034bab7821a4",
+    "text": "- [evidence] @run On 2026-10-14 12:25 Asia/Shanghai, 54071--54073 were scheduler COMPLETED exit 0:0 with explicit ABACUS_RUN_EXIT code=0, but each contains only electron step 501, one current/field row at 25 fs, Restart_td still 500, and no g1001 WFC. These are normal-exit but incomplete continuations, not 50 fs results. At commit da4918481, ESolver_KS_LCAO_TDDFT::runner adds estep_shift % estep_per_md on the first restart iteration and breaks when it is zero; 500 % 500 = 0, and md_nstep=1 leaves no following MD cycle. Previous startup-only running assessment did not validate continued progress. 54067 remains RUNNING near step 145 / field timestamp 7.2 fs. Evidence: host 125 job.54071--54073.out, current_tot.txt, efield_0.txt, Restart_td.txt, sacct; git show da4918481:source/source_esolver/esolver_ks_lcao_tddft.cpp and source/source_md/run_md.cpp. No new submission or remote mutation in this check.",
+    "classification": "conflict",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-143513-ws2-shift-current.md",
+    "item": 23,
+    "sha256": "d94e593990d6fd7c2c587e6c7aac19ac1774e57d2bf790296a8f06a2d4285763",
+    "text": "- [repro] @run With user approval, submitted host 125 jobs 54089 (SG15/user-W 2.76 eV +E), 54090 (Dojo 2.80 eV +E), 54091 (Dojo 2.80 eV -E) to continue original step-500 checkpoints to 50 fs. Corrected only estep_per_md=1000; md_nstep=1, dt=0.05 fs, td_tend=1000, out_freq_td=500 and 64 MPI x 1 OMP unchanged. Dirs: /public/home/hlx/zya/work/WS2/ws2_sg15_4x4_w2p76_E0p027449_pos_50fs_loopfix_20261014; .../sc_dojofr10_w2p80_E0p027449_pos_50fs_loopfix_20261014; .../w2p80_E0p027449_neg_50fs_loopfix_20261014. Initial status RUNNING/PENDING/PENDING; 54067 remains RUNNING and unchanged. Preflight, upload hashes and remote syntax/test-only passed. Beyond-step-501 progress and endpoint checkpoint still require live verification. Evidence: submissions/ws2_shift_current_50fs_loopfix_20261014/SUBMISSION_RECEIPT.md.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "../learning/ws2-signed-current-and-restart.md",
+    "record_ids": [
+      "C-100",
+      "AG-69",
+      "TF-WS2-WINDOW-RESTART"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 1,
+    "sha256": "a323e84fcb94f1b3f9fd80e287b87d20f5e0612bfe042e2d5be3785f941b5a64",
+    "text": "- [repro] @run User requested AlAs original template layout 4MPI x16OMP (64 cores/node). Cancelled 54100-54103 and replaced by 54108-54111 in matching order; INPUT/STRU/KPT and binary unchanged. Root /public/home/hlx/zya/work/alas_layout4x16_20261014 on 125. MoS2 54098/54099 untouched. Receipt: submissions/alas-layout4x16-20261014/RECEIPT.md; hashes in manifest.json. Prior partial outputs retained.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 2,
+    "sha256": "7ea45e467600f52886e04d970dbec63d7c3faed0bae979332e734d4811fd4b2e",
+    "text": "- [repro] @run 2026-10-15CST user authorized AlAs gdir0 replacements and removed8h walltime. Cancelled54108-54111, confirmed terminal; user-authorized old generated output deletion affected54108 only(~286kB), no trash recovery. Fresh125 jobs54139/54140/54141/54142 preserve four variants4MPIx16OMP; only scientific INPUT change gdir1->0, script --time0 verified Slurm UNLIMITED. Source65d85b78a and binary unchanged/reverified. Root /public/home/hlx/zya/work/alas_gdir0_20261015; receipt submissions/alas-gdir0-20261015/RECEIPT.md, hashes manifest.json. At01:30CST all four queued; no science acceptance. Supersedes:54108-54111 current scheduling state; old input/submission identities retained.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 3,
+    "sha256": "8b92ca37616b385f2dcbda095e3c370f2456b6b392d3a516cf89a15063f430f6",
+    "text": "- [evidence] @method User-authorized MoS2 cleanup completed after native selected-endpoint preservation and full local archive validation. Each54098/54099 archive retains8state/overlap endpoints and5SCC endpoints+metadata, payload hashes match earlier independent audit; archives total898844528bytes at data/mos2-eg175-eta1e3-15fs-20261014/{full,reduced}/diagnostic_samples.tar.gz. Deleted ONLY six original remote giant .bin after finished/stat checks, freeing294586750592bytes. Small raw forces/covariance/J/P/MD/field/log/density remain. Unsampled matrices permanently deleted. Evidence: analysis/mos2-eg175-eta1e3-15fs-20261015/diagnostic-cleanup-receipt.json and *-archive-verification.json. Supersedes:earlier giant-bin retention state; use local archives for future matrix replay.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "CLAIMS.md#C-098",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 4,
+    "sha256": "a2d8cb356dec2d6a0aa5bb501427cd36d426d181e75aed7ef819ef8819580f1f",
+    "text": "- [learning] @open Existing49120/f617 replay S1-Fy plateau centeredRMS1.120e-5/1.088e-5eV/A vs currentfull1.238e-5: y-S fluctuations already present, unlike a claim of first occurrence. Legacy force cadence.16fs vs current.01fs; sameTDdt.01/scf1e-7/DZP53/K12/100Ry/field amplitude, but first->second-order extrapolation,symmetry−1->1,erf history,fixed-frame path,coordinate precision differ. Different plateau windows and unresolved original orbital hashes prevent causal/equal-accuracy claim. Evidence: analysis/mos2-eg175-eta1e3-15fs-20261015/historical_force_y.json/png and REPORT.md.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "CLAIMS.md#C-098",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ]
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 5,
+    "sha256": "f2dd62c623b02bd51218904f152c76724e602acbef09eb7328c7abd88e5c5476",
+    "text": "- [evidence] @run At 2026-10-15 CST verified MoS2 54098/54099 COMPLETED 0:0 plus ABACUS_RUN_EXIT code=0, 1501 endpoints through15fs, same binary rehashed. Actual144->78 k, grid40x40x480,1MPIx12OMP; wall7801/5852s (1.333x), diagnostic-heavy shared-node timing. Main Jy max pair difference7.78e-12 native (0.0348% of peak); R2-only DeltaP_y difference3.15e-10C/m2. Raw atomwise force max difference4.33e-4eV/A; both trajectories show growing Jz/MoFz oscillation (~0.0748fs), Mo plateauFz p2p0.01645eV/A. Both initial/TD SCF1e-7; gdir2 prevents full Cartesian P/J closure. Evidence: analysis/mos2-eg175-eta1e3-15fs-20261015/REPORT.md and metrics.json; raw canonical data/mos2-eg175-eta1e3-15fs-20261014/{full,reduced}.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "CLAIMS.md#C-098",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 6,
+    "sha256": "26c5deba991e844605f52ba007797683f0643dbb786148c2c14fa3a92631fe74",
+    "text": "- [learning] @open Eight-endpoint actual matrix audit closes WFC->DMK~1e-16 relative, EDMK~1e-14, kernel H/S/Q exactly accepted source; overlap replay~1e-15Ry/bohr. Five-endpoint SCC natural/consumer vnew exact, direct delta replay<=2.54e-18Ry/bohr. Nonetheless DMK full/reduced relative diff grows1.58e-11->7.33e-7, geometry-compatible four operations exhibit finite-field generator covariance~5e-5Ry in BOTH full/reduced. Prioritize common full-path propagation/SCF/dt controls, not attributing this case solely to incompatible fractional grid translation. Large remote .bin (~294.59GB total across pair including SCC) retained pending further diagnostic preservation; no deletion or reruns. Evidence: matrix_audit.json, scc_audit.json and REPORT.md in analysis/mos2-eg175-eta1e3-15fs-20261015/.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "CLAIMS.md#C-098",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ]
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 7,
+    "sha256": "df76237143244713120aa22b4f948716f48abfdf1eafa0c597643943079c9691",
+    "text": "- [repro] @run Authorized Berry-guard retries submitted on 125: MoS2 full/reduced 54098/54099 replace 54076/54077; AlAs variants 54100-54103 replace 54082-54085 in matching order. INPUT/STRU/KPT unchanged. Root /public/home/hlx/zya/work/berry_occupation_retry_20261014; source 65d85b78a2a5c107778bf9edec8a31bc6623bc19 pushed/ref verified; Release build and six input checks passed. Receipt: submissions/berry-occupation-retry-20261014/RECEIPT.md and manifest.json. At 2026-10-14 13:05 CST first four running, last two queued; no scientific acceptance yet.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 8,
+    "sha256": "6b6cee8d2dfe1029305386c15012a6c5c3a1bf4ad78981e843f3efd13b745fb5",
+    "text": "- [evidence] @method In isolated worktree `work/abacus-periodic-current-debug-lineage/worktrees/td-scf-threshold-force-components-20261013` from `747e9d26e4a3768180dc8b9a0ddb24c883d4f25e`, added `td_scf_thr`: initial RT ground-state SCF uses `scf_thr`, later RT endpoints use positive `td_scf_thr`; non-positive falls back to `scf_thr`. Evidence: `source/source_esolver/esolver_ks_lcao_tddft.cpp`, `source/source_io/module_parameter/*`.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ]
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 9,
+    "sha256": "e300ce4f743060013a959aebc8ad0107ee3a33faaf40c26b69a69322b5a891e7",
+    "text": "- [evidence] @method Added opt-in `td_force_components`; rank 0 writes `OUT.ABACUS/td_force_components.tsv` before net-force removal, symmetry projection and invalid-force clipping, with native Ry/Bohr component rows and a `raw_total` row for offline closure. Evidence: `source/source_lcao/FORCE_STRESS.cpp`.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ]
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 10,
+    "sha256": "7233c806d8cd6edaa150dc35fc255f8a9a5b3640550ac8cf2669234247e8d39a",
+    "text": "- [repro] @run Source commit `aaa902a6cb222e3ccb489b99344c2350128ca9d0` is pushed to `origin/codex/td-scf-threshold-force-components-20261013`. MPI/LCAO/LibRI build, `BUILD_TESTING=OFF`, `-j2`; binary SHA-256 `E47A4D27FCC81B737ED75343A25267F93C8DC4D973B8F8A2C8AF3F7417779A0E`. Both generated MoS2 full/reduced `td_error_k=0.6`, `td_scf_thr=1e-7` inputs passed `--check-input`; no scientific run submitted.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 11,
+    "sha256": "b511378a7e4ad47e5eb611b0607b673a35137cea8aa2b7438d60658ca757e2d3",
+    "text": "- [handoff] @open Production branch still has unrelated uncommitted symmetry changes in the original worktree; this implementation remains isolated and uncommitted. Next: review the API names and run an authorized short full/reduced MoS2 smoke to verify threshold phase logs and TSV closure.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 12,
+    "sha256": "4918a7018c8b4f3a38ff462f4fdb3f4b018887933aa9711d18b7f2f04994cf0d",
+    "text": "- [repro] @method Generated the normalized shifted-erf field card and plot with the project-owned `tools/rt_field_builder.py`, using `gap_ev=1.75`, `eta=1e-3`, `h1_fs=h2_fs=0.02`, unit plateau amplitude, and direction 1. Selected `k=0.5121165910328984 fs^-1`, `c=1.258925411794165e-3`, `t0=4.171515761830314 fs`, platform window `[8.438881418934976, 9.038881418934976] fs`, `lambda_max=9.415252320105689e-4`, production end `9.04 fs`. Evidence: `analysis/field-design/eg1p75_eta1e3/field-card.json` and `e_field_shape.png`; plotting script: `analysis/field-design/plot_eg1p75_eta1e3.py`. This is a normalized shape diagnostic, not a production field-amplitude choice.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ]
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 13,
+    "sha256": "5a02e8304205f1751a8ab6125b597c640c8af247cddfd5f1c22180cad18b99b5",
+    "text": "- [repro] @run Submitted matched 15 fs MoS2 DZP full/reduced runs from latest complete-subgroup develop `9c8f7a5419dfca8d1dcf1eb1a3019a9da19ac791`; jobs `54076` (full) and `54077` (reduced), 1 MPI x 12 OMP, run root `/public/home/hlx/zya/work/mos2_fieldgen_eg175_eta1e3_15fs_20261014_develop`. Field parameters: `Eg=1.75 eV`, `eta=1e-3`, physical amplitude `0.001 V/Angstrom`, `dt=0.01 fs`, 1500 electronic steps. Binary SHA-256 `9af4005a2c5a7ed42a3c44f8bb352b6c977776f6be6a55cf6fc6c67761a5eaa2`; both inputs passed `--check-input`. Evidence: submission package `submissions/mos2-fieldgen-eg175-eta1e3-15fs-20261014-develop/` and RT monitor receipts.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 14,
+    "sha256": "e3c8a7213bae7c62998dc8d4de1b609cc1526095791a70d2091356dc751926f5",
+    "text": "- [evidence] @method Added `td_scf_thr` to latest complete-subgroup develop source, selecting `scf_thr` for the initial ground-state endpoint and positive `td_scf_thr` for later RT endpoints; committed/pushed as `4cfcb4f81479530da10d5e8dde3b6b5814e4ecf2` on `codex/fieldgen-15fs-develop-20261014`. Binary SHA-256 `1f3a2dfb92885ec94eaa9b3eecab9bc23d9bfbdae5c9ffa9e880b7704384142b`.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ]
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 15,
+    "sha256": "cc21375faa85504889805e251a91819d13322ddc9a7f77a378d7870a8e8366db",
+    "text": "- [repro] @run Submitted four additional AlAs PBEsol+Dojo 10x10x10 tasks from the updated develop binary: `54082` full `scf_thr=td_scf_thr=1e-10`, `54083` reduced same thresholds, `54084` full `scf_thr=1e-10`/`td_scf_thr=1e-7`, and `54085` reduced same 1e-10 thresholds with `ecutwfc=80` (expected 64^3 grid, lower than template 72^3 and divisible by 4). Run root `/public/home/hlx/zya/work/alas_threshold_grid_develop_20261014`; all four were running at submission receipt and passed `--check-input`.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "item": 16,
+    "sha256": "dc949bad0020b7ec48b1575fa232231b35c577e1d2082dab92d7bf3ad4842abc",
+    "text": "- [evidence] @open Jobs 54076/54077 and 54082-54085 all failed after initial SCF at the fixed-frame Berry exact-occupation guard; remote eig_occ.txt shows Gaussian smearing deficits/tails, not a demonstrated propagation error. On 4cfcb4f81479530da10d5e8dde3b6b5814e4ecf2, local uncommitted compatibility changes accept the leading-band Berry view without changing density weights. Two standalone production-C++ regression tests pass (recorded MoS2/AlAs occupations, invalid metadata); full executable and material validation remain pending. Evidence: docs/developers_guide/rt_berry_occupation_compatibility.md in the threshold develop worktree. No resubmission.",
+    "classification": "conflict",
+    "support": "provisional/open",
+    "verification": "Source branch65d remote SHA matched; local run/report/cleanup receipts inspected. Current scheduler query unavailable; unsampled deleted data cannot be replayed.",
+    "destination": "VERSION_LINEAGE.md",
+    "record_ids": [
+      "C-098",
+      "AG-68",
+      "AG-72"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 1,
+    "sha256": "2207e9bdb18473f8e505323b9ed74e0aa25fa13c6a1c34a626fbeeb08d16c530",
+    "text": "- [decision] @current User first authorized two upstream ABACUS PRs, then explicitly requested review before submission. No push, commit, or PR creation. Personal fork memii-x/abacus-develop was created before this hold. Evidence: analysis/upstream-pr-review-20261014/README.md.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 2,
+    "sha256": "61195b99fce339eec098557e0267d97a9ad374b14a3937a73929cc44cd373749",
+    "text": "- [evidence] @current Both isolated worktrees start from official develop f264b4022fd477734de0f3ace723f6da9e306943, verified by fetch/ls-remote. Latest published beta tag is v3.11.0-beta10 at 40e7ce8c575abb2ae7fc0df1bd6ec4b48a695d2d; no beta11 tag observed. Staged patches and PR descriptions: analysis/upstream-pr-review-20261014/.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 3,
+    "sha256": "ad32b89b74ee3309a1b0186042e8c894e5698563fcb5364579b66e05d6a9cdac",
+    "text": "- [handoff] @open Endpoint normalization: 2/2 GTests and evolve_psi syntax pass. HSE ordinary-frame phase/mixing: 6/6 GTests, 1/1 CTest, esolver/ctrl EXX syntax pass; governance has only review warnings. Full executable/GPU/material/TD+MD validation not run. CPU reservation eceed6b9 released after process exit. Next: user reviews two patches before any publication.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 4,
+    "sha256": "102b2b5d22f7d7a681ad470847fd15017a201214699e7320deda5ef6c7e0cd52",
+    "text": "- [evidence] @current Additional engineering verification: HSE candidate esolver and ri targets compiled successfully in /tmp/upstream-hse-pr-20261014. This is not a full executable build or material trajectory validation. Updates: earlier entry reporting syntax checks only.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 5,
+    "sha256": "605597444ac7319de1bfa12285642361e98301d151c6dec152909fdbad78bd94",
+    "text": "- [handoff] @open Final self-review blocks publication: HSE maps any mixing restart to left-density phase although dm_last_step aliases mutable current DM; iter>1 restart can therefore use A_left for endpoint DM. Normalization test bypasses changed evolve_psi call sites and would pass before the fix. HSE also adds an avoidable full DM copy in ordinary paths and lacks early real-RI compatibility validation. Shared charge mixer pointer alone was ruled out as a defect because need_calcoef=false. Evidence: analysis/upstream-pr-review-20261014/README.md final-review section. Next: fix source-frame selection, strengthen regression tests, then review again; no source changes or publication in this review.",
+    "classification": "conflict",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 6,
+    "sha256": "541223d3cf2bb52ef330798cc8f2bc0f086ca13d1323a389144808a673e8ae18",
+    "text": "- [evidence] @current User authorized review fixes. Both candidates now staged with revised patches and English drafts, still no commit/push/PR. HSE separates time-layer selection from mixing reset, removes unconditional DM copying, validates real-RI incompatibility during init_exx_info, and cleans field argument/comment structure. Normalization adds actual CPU and tensor-LAPACK propagation regression calls. Evidence: analysis/upstream-pr-review-20261014/README.md repair section and review-validation-manifest.json. Updates: prior final-self-review blockers.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 7,
+    "sha256": "b6646306770bd7bb1f47a0289b61577df4a649f65d8af8d5faf4c1ac6147a750",
+    "text": "- [repro] @method Engineering verification: normalization 2/2 CTests and 4/4 GTests; HSE 2/2 CTests and 12/12 GTests, with esolver/ri/xc_/io_input module builds passing. Negative temporary copies reject old normalization in both propagation entries (endpoint norm 1.1935483870967742) and wrong HSE source frame in three tests. Governance: normalization clean; HSE warnings only for explained header dependencies and zero-net global references. Logs and reproducible verification scripts are in analysis/upstream-pr-review-20261014/. No new material runs, full executable linking, GPU/cuBLASMp, multi-rank, TD+MD/restart/symmetry acceptance. CPU reservation d9e4c6e1 released after process exit.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 8,
+    "sha256": "9c46e0bcf8b16c8e27ebf065bd89dad99bd1fd71412124e2346bc98b1a682ffa",
+    "text": "- [evidence] @current Read-only private audit: remote main 06e679f01ca1727939663c2da08d580c960c60b4, develop-full-field 9c8f7a5419dfca8d1dcf1eb1a3019a9da19ac791, fieldgen-develop 65d85b78a2a5c107778bf9edec8a31bc6623bc19 verified with ls-remote. These versions already separate hybrid first-iteration accepted snapshots from in-step mixing restart; no matching HSE left-frame bug found. Root 747e9d26 dirty exploration tree is not remote main. Evidence: analysis/upstream-pr-review-20261014/private-repo-audit.md.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 9,
+    "sha256": "3eb4d47d9ff8af3f8439d6bec954d1fe724e8f20693c486604107d2639d40541",
+    "text": "- [handoff] @open Private main/develop retain conditional normalization defect when endpoint is absent, orthonormalize=false, propagator averages S, and S changes; standard sHG solver supplies endpoints and avoids it. Also retain unconditional DMK copy and late real-RI incompatibility diagnostic. Existing private propagation/snapshot tests were inspected, not rerun. No private source edits. Next: if authorized, fix these narrowly with fallback-path regression; do not remove necessary accepted-snapshot deep copy. Evidence: analysis/upstream-pr-review-20261014/private-repo-audit.md.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 10,
+    "sha256": "923b23fbf5a6eb3678b509c0703f1803fc42088535811260ba030daef33f0d7f",
+    "text": "- [decision] @open User defers the private-main unconditional density copy and late real-RI compatibility check until a later task; retain both findings without private-source changes now. For fixed-ion/fixed-cell VG the overlap is constant, so endpoint-versus-averaged S does not change normalization. User requests the final two upstream PR previews and concrete explanations; publication remains on hold. Updates: private-audit next-step suggestion. Evidence: analysis/upstream-pr-review-20261014/private-repo-audit.md.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 11,
+    "sha256": "28400da2c3e7318694af5225c38cb91473791931c07df4eb48e290e0d9ce5729",
+    "text": "- [evidence] @current User asked whether to publish now or first run longer local validation. HSE full abacus_std_para CPU/MPI executable built and linked successfully; --version v3.11.0-beta10 and exx_real_number help passed. Binary SHA256 3119c87845dc59d047ba82453f278c25f1d264a6953f7acc48cf4f871fcda579, source base f264b402 plus staged source patch in full-executable-validation.json. Updated HSE draft/patch and manifest. No material runs or publication. Updates: prior HSE full-link-not-run limitation.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 12,
+    "sha256": "3d4dc4cc2524efdcccd43b1b54346b5804b1d3d55628875c43a20516abe306f2",
+    "text": "- [handoff] @open Recommend Si2 fixed-cell/ions HSE 200 steps at dt0.01fs with official same-base before/after field and zero controls, then targeted MPI comparison if needed. Existing short case/resources inspected; plan at analysis/upstream-pr-review-20261014/extended-test-plan.md. User must explicitly authorize material execution; question whether to run is not treated as launch approval. CPU reservation bac623f3 released after full build exit.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 13,
+    "sha256": "65853c725f4a33d4e4abc66ed21ec48fddf618595c51925043cc2cccba65cd56",
+    "text": "- [decision] @current User chooses independent logic review by two agents, one per upstream PR, instead of longer material tests. HSE review must inspect sHG density/source-A timing with the erf-triggered defect in mind; ordinary-field success is not accepted as reproduction evidence. No material runs or publication authorized. Candidate staged patches and file hashes rechecked against review-validation-manifest.json before dispatch.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 14,
+    "sha256": "5155e796d081161c14b239de2b3d328d69e0ab4ca7d5b86eedb6a2210bff1add",
+    "text": "- [evidence] @current Two independent read-only agents completed final logical audits. HSE reviewer found no new P1/P2 defect after tracing sHG phase convention, actual source-A timing (including erf-relevant left/right differences), common-frame mixing and storage. Normalization reviewer passed metric/data lifetime logic and found a new-target P2 cuBLASMp link-closure gap; parent added only if(NOT ENABLE_CUBLASMP) guard, original reviewer rereviewed and accepted. Controlled CPU rebuild and 2/2 CTests (4/4 GTests) rerun passed; no governance findings. Reports/draft/patch/manifest refreshed. Evidence: analysis/upstream-pr-review-20261014/independent-reviews.md. CPU reservation d083d71e released after exit.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 15,
+    "sha256": "6f47c5ac50cfbda16e67789e5a221ccb2f8a64022de2478c892c731e852a8f61",
+    "text": "- [decision] @current Both reviewers recommend submitting for official review with existing GPU/restart/TD+MD limits accurately stated. Longer material-test plan is not executed and is no longer a prerequisite at user request. User still has not authorized publication after review hold: no commits, pushes or PR creation. Updates: extended-test-plan recommendation.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 16,
+    "sha256": "9f7e4a253d8607dae30817a53434be1c481bbbb685c088ad0b91e89d2fd8493f",
+    "text": "- [learning] @method User clarified HSE explanation must lead with the density-operator basis transformation and LibRI assembly contract: ordinary-NAO integrals require D in the ordinary-NAO representation. Fourier conversion alone is not a gauge/basis conversion, and output Fock folding does not repair an inconsistent input contraction. Mixing history is a subsequent consequence of this same representation contract, not the primary defect description. Updated HSE PR title/body/docs/patch manifest only; source hashes unchanged, prior tests/review remain applicable. Evidence: analysis/upstream-pr-review-20261014/hse-phase-pr-draft.md.\n\n## 2026-10-14 server validation and normalization PR",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 17,
+    "sha256": "ed6e8c0addf6cd709f0a9cf46d572fca8721466ea95076052be9f43db59b1a1b",
+    "text": "- [evidence] @run job=54115; purpose=MoS2 HSE sHG erf propagation to the 14 fs restart point; parameters=td_dt 0.04 fs, td_ttype 5, td_erf_rate 0.4575 fs^-1, td_erf_t0 7.5236 fs, td_erf_amp 0.016 V/Angstrom, 4 MPI x 16 OMP; dir=/public/home/hlx/zya/work/mos2_hse_erf_restart_validation_20261014/run. Evidence: preflight ready; remote sbatch --test-only accepted; inputs.sha256.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 18,
+    "sha256": "b5d9cffa3169b0c7af9f5e045d87325d192415294a9d2ca40a601feca6f98a33",
+    "text": "- [evidence] @run job=54117; purpose=dependent restart from the 14 fs state for a 1 fs continuation; parameters=md_restart true, estep_per_md 25, td_tend 376, same suffix and output directory; dir=/public/home/hlx/zya/work/mos2_hse_erf_restart_validation_20261014/run. Evidence: dependency afterok:54115; remote sbatch --test-only accepted; inputs.restart.sha256.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified"
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 19,
+    "sha256": "ec985c8e5d76486dc250516ce56609fe75731859729efd5bdadf2c985d7e5601",
+    "text": "- [evidence] @current Normalization PR commit=7ae45cb4523e7d28ee360a12520e6b304bbb9a61; branch=memii-x:codex/upstream-rt-endpoint-metric-20261014; PR=https://github.com/deepmodeling/abacus-develop/pull/8145. Tests and independent reviews passed before push.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 20,
+    "sha256": "2a2b7363b665a037e35df3b1f7e041a8609bd8dbc3043662287815baaa8e2656",
+    "text": "- [handoff] @open HSE PR remains intentionally unsubmitted until jobs 54115 and 54117 finish and their logs/restart evidence are inspected. The server lineage is private source f617067fd0c898c04342003a0deaba8d9959ee71 with binary d92f0206afa27878083a6903f3ed438dbfa44bd14d04e3a44c9aa1a91d48abd3; this is separate from the official beta10 candidate build.\n\n\n## 2026-10-14 PR 8145 CI audit",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 21,
+    "sha256": "175d53c9208c1c0792d0c5bf5eb6578d66b36859ceeac188cf0d8cf65938ca68",
+    "text": "- [evidence] @current PR8145 original head 7ae45cb4 has four failing checks: two RTD builds and CPU/CUDA 05_rtTDDFT integration comparisons. RTD v2 command logs confirm three H1-to-H3 header warnings and missing toctree inclusion in the new normalization note. Official CPU CI passes both evolve_psi and norm_psi unit targets. Evidence: data/pr8145-ci-audit-20261014/ci/.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 22,
+    "sha256": "2334540001dfdb15046d2e7ce2f09fa22249b72a03fa8c0952fd7f034a7cb0f2",
+    "text": "- [evidence] @method Paired exploratory executables sharing all objects except evolve_psi reproduce all 13 failed CPU cases with exit 0; old energies match old references within 8.55e-8 eV and corrected energies match displayed CI values. Independent saved-WFC/endpoint-S evaluation of moving-ion 05_NO_cur finds max per-band endpoint norm defect 1.8658e-3 old versus 2.5313e-14 fixed; electron-count defect 5.5706e-4 versus roundoff. Frozen-ion same-case energies are identical; fixed-ion 18_NO_hyb agrees within about 5e-13 eV. Common local objects include inactive HSE candidate and erf port; this is an isolation experiment, not exact full-PR scientific acceptance. Evidence: analysis/upstream-pr-review-20261014/ci-audit/README.md and comparison.json; data/pr8145-ci-audit-20261014/norm_diagnostics.json.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 23,
+    "sha256": "985329afceb9ceb333c77f7b88074b0d265f6ea4805f31ba429f5185c948d72d",
+    "text": "- [evidence] @current Documentation correction committed and pushed to PR8145 as d19e8101950936993932a7cdb6aefa4081e688f7; remote full SHA verified and worktree clean. Complete local strict Sphinx LaTeX generation passed; governance and diff checks passed. PR title/body now disclose moving-ion LG/VG impact and remaining reference differences. Evidence: PR8145; analysis/upstream-pr-review-20261014/ci-audit/sphinx-latex.log.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 24,
+    "sha256": "0642d179324dbd9a4d98adf7c2ea124ba20c4e9fc5d375248af4502eec493ea7",
+    "text": "- [handoff] @open Affected scalar, WFC, and current references remain unchanged pending reviewed update; CPU/CUDA integration CI is still not green. Do not label these failures infrastructure issues or claim the full moving-ion RT discretization is scientifically accepted. Local run CPU reservation released after all processes exited. Server jobs54115/54117 use private f617/d92f lineage and cannot certify the official HSE PR candidate.\n\n\n## 2026-10-14 reference update and verification",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 25,
+    "sha256": "da6771843cdd8cf75acd271b436869459eefe5aaa137499b490dfe1214c2173d",
+    "text": "- [evidence] @current PR8145 reference update committed/pushed as abaf094f384589866ce8404f3052526c16167ccd on memii-x/abacus-develop branch codex/upstream-rt-endpoint-metric-20261014; remote full SHA matched, worktree clean. Updates 50 energy/force/stress values in 13 cases plus WFC/current comparison files; no INPUT/STRU/KPT, thresholds/scripts or timing-reference changes. Supersedes: initial CI audit reference-update outstanding status. Evidence: PR8145 and analysis/upstream-pr-review-20261014/ci-audit/reference_updates.json.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 26,
+    "sha256": "73bfd3006d1d6842bbacbd65cb3fdb6074aa9fb005463e32e1727f08f2d072e5",
+    "text": "- [evidence] @method Complete CPU executable built directly from PR source with ENABLE_FLOAT_FFTW=ON, MPI/LCAO/Libxc, LibRI off; binary SHA256=0391015b42c024ec8ca4ef3a0d56d38c02fe3a3ccd125d7be16dc800ccdb7a50. Full CASES_CPU.txt passed 28 cases/115 property checks at 4MPI x1OMP and again at 2MPI x1OMP using identical references. Rebuilt focused tests passed 2 CTests/4 GTests; strict Sphinx LaTeX, governance and whitespace checks passed. Every original INPUT/STRU/KPT hash was verified unchanged in both suites. Evidence: data/pr8145-ref-update-20261014/identity.json and run logs; analysis/upstream-pr-review-20261014/ci-audit/README.md. Supersedes: dependence on the initial HSE/erf shared-object diagnostic binary for integration evidence.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 27,
+    "sha256": "d73ae3328f7563ab0a0dc75d1e59c76e2b206b0917feb8bfd7c2df731d521a12",
+    "text": "- [handoff] @open New CPU/CUDA/build CI runs started for abaf094f; governance passed at initial check, other results pending. Both RTD checks passed for d19e8101; one older-head GNU build failed downloading nlohmann-json (certificate/download), not compiling code. Local GPU runtime remains untested. Initial local missing single-precision FFTW configuration was corrected, and both PW cases subsequently passed without any reference edits. Local CPU reservations released after all runs/builds exited.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 28,
+    "sha256": "e3a6d773c49477243b8a922df88c824b21c15268415b2d7ed350de6832654235",
+    "text": "- [evidence] @current PR8145 head abaf094f384589866ce8404f3052526c16167ccd: latest CPU Test, CUDA Test, build checks and both RTD builds passed. Remaining abacuslite job 115924576874 failed 2/22 unit tests (test_calculator_results, test_restart); both are Si gamma-only LCAO SCF, not RT propagation. Runtime reports negative integrated density (-17.6846) and \"Can't find even an electron!\". Root cause not established; no blanket CI acceptance. Evidence: data/pr8145-ref-update-20261014/abacuslite-job-115924576874.log; https://github.com/deepmodeling/abacus-develop/actions/runs/38585023941/job/115924576874 . Updates: prior latest-CI pending state.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 29,
+    "sha256": "4202715fd61fae437efb4c459af094d62435511f8c93e9f372bcfc4718b9fd40",
+    "text": "- [evidence] @current ASE failure closely matches upstream open issue7794 (2026-08-09), including all first-three SCF energies. Prior head d19e passed job115912617995; current head differs only in documentation and RT reference data, with identical container digest/compiler/library paths. Success AMD EPYC7763 vs failure Intel Xeon6973P-C is a correlation, not established root cause. Both failing unit cases die during initial SCF; restart logic never executes. No rerun or PR edits in this inspection. Evidence: analysis/upstream-pr-review-20261014/ci-audit/README.md, ASE failure attribution section and linked raw logs. Updates: prior ASE cause unestablished note.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ]
+  },
+  {
+    "input": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "item": 30,
+    "sha256": "3a5dfb569c37f731342f7b0b4f13a13e44a77f3c58741b717e495f7cbab2c9b6",
+    "text": "- [evidence] @current User authorized removal of PR-specific documentation after reviewer feedback. Deleted docs/developers_guide/rt_normalization_fix.md and removed its index.rst entry, leaving rationale/validation in existing PR body. Committed/pushed 11ee6f9a8904c85b7d4be52cb1f5f0e9ea56596e to memii-x/abacus-develop codex/upstream-rt-endpoint-metric-20261014; remote ls-remote full SHA matches, worktree clean. git diff --check and staged governance check passed. No computational tests rerun for docs-only removal; no reviewer reply posted. Evidence: PR8145 and commit11ee6f9a. Updates: prior PR head abaf094f.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Current PR branch11ee6 full SHA matched; preserved 2/4MPI suite logs each exit0/115 properties and all168 input hashes verified; latest-head CI not independently refreshed. Private HSE f617 cannot certify upstream candidate.",
+    "destination": "CLAIMS.md#C-101",
+    "record_ids": [
+      "C-101",
+      "AG-70",
+      "TF-UPSTREAM-ENDPOINT-NORM"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+    "item": 1,
+    "sha256": "cfcd8c282a56ebd91b7a7aa755f22f6ae1f01766c92b668060ee55b116c1e3ad",
+    "text": "- [repro] @run Userauthorized eightcases submitted125:54126/54127 AlP original++/zero full;54128/54129 AlAs original++/zero full;54130/54131 AlP mirrorx++/zero full;54132/54133 AlP original++/zero reduced. All dt.01,Gamma16cubed,1Etotal.016,order2,gdir0,new65d85b78a2a5c107778bf9edec8a31bc6623bc19; horizons33.1/34.8fs. Root/public/home/hlx/zya/work/alp_alas_nonlinear_develop_order2_20261015, exactdirs in submitted_jobs.tsv. Eightlocalpreflight/remotehash/bash-n/binarycheckinput/slurmtestonly pass, binary3e07db55hashmatchespriorrelease; firstbatch_status8PENDING, no runtime/order/scienceacceptance. Evidence: submissions/alp-alas-nonlinear-develop-order2-20261015/SUBMISSION_RECEIPT.md,file_hashes.json,submitted_jobs.tsv. Updates: previousprepared-onlyrecord.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-099",
+    "record_ids": [
+      "C-099",
+      "AG-73",
+      "TF-SIGNED-NONLINEAR"
+    ],
+    "run_index": "RUNS.tsv; rows linked by exact job or local directory; missing identity explicitly unverified",
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+    "item": 2,
+    "sha256": "6cd4f4159e4ba184958c701669aa7fc29d016137fcba4ebdfa39e6cdf58f30e3",
+    "text": "- [repro] @current User-approved first8 cases prepared locally under submissions/alp-alas-nonlinear-develop-order2-20261015, not submitted: AlP/AlAs original ++/zero, AlP mirror-x ++/zero, AlP reduced ++/zero. Fixed65d85b78a2a5c107778bf9edec8a31bc6623bc19 GitHub ref rechecked; berry_link_order2, dt.01, Gamma16cubed,1Etotal.016, oldrate/t0 mapped td_erf, horizons33.1/34.8fs(+10), estep10. Removed nonexistenttd_occupation_threshold; source leading-band Berry view retainsfractionaldensityweights. Newfixed-frame allpairs require symmetry1, mobility0, td_orthonormalize every1; full/reduced differonly td_kpoint_symmetry. gdir0 getsallCartesian reconstructionchannels; scf/td_scf1e-7. Eight localengineeringpreflights ready; resources referencedviajunctions, hashesfile andscript binary guard bound to prior65d Release3e07db5567b69c8825c0e5a3f89ca410f21ba1307b1ebf356dd531b1307c00fc. Remote binary/input/grid/material gates unperformed; no transfer/build/sbatch. AlAs long-memoryrisk remainsopen. Evidence: batch README.md,manifest.json,file_hashes.json,preflight.json. Updates: obsolete proposed occupationthreshold andopen firstbatch scope.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-099",
+    "record_ids": [
+      "C-099",
+      "AG-73",
+      "TF-SIGNED-NONLINEAR"
+    ]
+  },
+  {
+    "input": "20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+    "item": 3,
+    "sha256": "27cf65f5790c79686001e972975868a32b2f4d9f94fb698b0117482cfe5a391e",
+    "text": "- [decision] @current User requests new symmetry-develop runtime for forthcoming nonlinear tests and an additional symmetry-enabled comparison; supersedes keepingold2693557. Read-only GitHub ls-remote confirms full-field branch9c8f7a5419dfca8d1dcf1eb1a3019a9da19ac791, develop-symmetry9b0af296413df73eabb034074e2d557e2440acea, latestfieldgen15fs develop65d85b78a2a5c107778bf9edec8a31bc6623bc19. Local ancestry verifies65d contains9c full-field implementation. Recommend65d pending exact scope/runtime gates; no compilation/submission performed. New Berry switch is INPUT berry_link_order2 (default1); oldenvironment variable no longer selectsalgorithm. OldAlP/AlAs submit scripts executable2693557 containnoorder2; LiNbO3 candidate7692 script explicitlyexportedorder2. New-version full/reduced pairs and own dt.02baseline needed to separateversion/order/dt/symmetry; exactamplitude andhorizon stillopen. Evidence: originalsubmit.sbatch;65d Gitobject docs/developers_guide/berry_input_output.md; read-onlyremote refs andancestry check in source_session.",
+    "classification": "supersession",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-099",
+    "record_ids": [
+      "C-099",
+      "AG-73",
+      "TF-SIGNED-NONLINEAR"
+    ],
+    "historical_disposition": "Intermediate state retained here with source item/hash; follow latest topic summary, not item order, for current status."
+  },
+  {
+    "input": "20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+    "item": 4,
+    "sha256": "df16a8e0abc5cf3485ce0b76e1227826bd42737e47bb868c20d6f68f33c5e058",
+    "text": "- [decision] @current User on2026-10-15 rejects blanket20-case two-dt/four-sign matrix; wants0.01fs positive-sign runs first, discusses adding missing signs separately, and requests mirror-structure control. Amplitude scope (1E only versusE/2E/3E), mirror material scope and exact extended horizon need final selection before submission. Live local K16 INPUTs confirm both alreadyeta1e-5/occupation1e-8, Gamma16cubed, dt.02/estep5; neither threshold norfield-shape needs changing. A dt.01 variant can useestep10 to retain.10fs force cadence; physical horizon/step indices adjusted explicitly. No jobs submitted; full30-case proposal not approved. Updates: preceding proposed matrix. Evidence: submissions/alp-alas-yz-cross-pbesol-dojo-k16-20260924/{AlP_yz_E,AlAs_yz_E}/{INPUT,KPT}; user request in source_session.",
+    "classification": "refinement",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-099",
+    "record_ids": [
+      "C-099",
+      "AG-73",
+      "TF-SIGNED-NONLINEAR"
+    ]
+  },
+  {
+    "input": "20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+    "item": 5,
+    "sha256": "53e9d1b61fda26b728dca1182bb0d74885d56116a40626c173861770e186e6bd",
+    "text": "- [evidence] @method Audited six local ++ cross trajectories using native TD_OBSERVABLE_SAMPLE clocks (current index=istep+1, not index*dt), printed Cartesian C/m2 P, raw J unit2.3653370109433897e18, midpoint forward derivatives and trapezoidal integration; no smoothing/rescaling/zero substitution. AlP K10 full jobs53631/53632/53630 and AlAs K16 partial53705/53706/53707 have negative DeltaPx AND negative integralJx, all10–90% ramp Jx samples negative; endpoint amplitude mismatch+1.36–1.93%. AlP1E instantaneous derivative residual remains27.55% of ramp peak (corr.553), so sign/integral agreement is not full closure. Both STRUs are inversion/x-reflection of Al-FCC plus-quarter anion orientation, which flips chi_xyz; PRL89,117602 has no explicit coordinates, so its exact orientation remains unverified. Evidence: analysis/alp-alas-nonlinear-sign-audit-20261014/{audit_sign.py,summary.json,README.md,AlP_J_P_signed_closure.png,AlAs_J_P_signed_closure.png}; source2693557 read as Git object, old artifacts/raw retained.",
+    "classification": "new",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-099",
+    "record_ids": [
+      "C-099",
+      "AG-73",
+      "TF-SIGNED-NONLINEAR"
+    ]
+  },
+  {
+    "input": "20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+    "item": 6,
+    "sha256": "1dea7579dc3fa296fbe0002442995bd76828699def8720eed4beedc903df211f",
+    "text": "- [handoff] @open PRL89,117602 final PDF p3 visually prints chi2=(2/epsilon0)*mixed derivative, differing byfactor4 from project's P_x=2epsilon0*chi_xyz*EyEz convention; not silently a corrected typo or matching table normalization. Paper-coordinate/definition reconciliation and local matching nonlinear zero/K16 AlP output gaps remain open. Proposed only: fixed-version/link-order ++,+-,-+,--,0 atdt.02/.01, then.005 (20+10 total cases for two materials before verified reuse); preserve physical ramps/threshold1e-8 and lengthen plateau10–15fs, then separate amplitude/k/ramp tests. No submission/rerun/remote mutation authorized or performed. Evidence: analysis/alp-alas-nonlinear-sign-audit-20261014/README.md.",
+    "classification": "conflict",
+    "support": "provisional/open",
+    "verification": "Recorded bounded evidence; numerical/source/test receipt is not independent physical acceptance. See artifact-evidence limits.",
+    "destination": "CLAIMS.md#C-099",
+    "record_ids": [
+      "C-099",
+      "AG-73",
+      "TF-SIGNED-NONLINEAR"
+    ]
+  }
+]

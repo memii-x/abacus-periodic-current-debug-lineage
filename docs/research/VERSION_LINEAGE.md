@@ -154,3 +154,14 @@ HSE-enabled c899完整构建/CLI只证明构建：binary `30f28215598df9e6c9c3f2
 补偿：`codex/develop-compensation-coupled-20261009` / 同名worktree，HEAD `36741edbfcc52b840d6bb2b8e70b7a2e3635c369`；本轮GitHub没有同名ref，不宣称发布。四个Hartree probe源码/测试文件dirty，由其他任务持有。已链接H诊断binary `ba36ae982c9211805216b42b4e8d85c5a6fb99eded7fd0c8fa258174a3a6b764` 实查匹配，但构建来自98b2阶段，不能归因给当前dirty Hartree probe。最新native29+1skip/MPI每rank29 non-death日志存在，未重跑；新provider/误差界/生产caller均open。旧747补偿树/AG49/54仍保留独立谱系。
 
 共享导航发布 `1f717b247e113c52d466db53b857582de1d3fe2a` 仅含学习索引与同步报告；项目studies正文仍为本地存放。本次修arg排版和更新受影响索引，不把导航等同科学认证。
+
+## 当前完整子群、阈值与upstream候选（2026-10-15核验）
+
+- private main仍 `06e679f01ca1727939663c2da08d580c960c60b4`，main checkout clean，remote同SHA。
+- `codex/develop-full-field-subgroup-20261008` 已到 `9c8f7a5419dfca8d1dcf1eb1a3019a9da19ac791`，tracked clean；开发链含d7a13 recommender、864595 timers、05f669 product hoist、92f270 snapshots、df786 raw-force、b4c475 SCC、c546 overlap、9c8f空行测试。每个阶段binary/run不能换成最终HEAD；当前干净计时app仍c546/2a13f27b04732c058a0d21225044601c61a12d0cc83356de86006c61f8f0288f。
+- `codex/fieldgen-15fs-develop-20261014` 为 `65d85b78a2a5c107778bf9edec8a31bc6623bc19`，remote精确匹配；继承9c8f，加入td_scf_thr和leading-band Berry兼容。binary3e07db5567b69c8825c0e5a3f89ca410f21ba1307b1ebf356dd531b1307c00fc为运行回执身份，本审未live重hash。旧aaa902独立支线与4cfcb阶段不合并归因；根747 dirty探索树仍非main。
+- upstream `memii-x/abacus-develop:codex/upstream-rt-endpoint-metric-20261014` 当前 `11ee6f9a8904c85b7d4be52cb1f5f0e9ea56596e`，remote精确匹配且checkout clean，PR8145。7ae45→d19e→abaf→11ee的文档/参考/删除链见逐条原文；直接PR CPU binary0391015b42c024ec8ca4ef3a0d56d38c02fe3a3ccd125d7be16dc800ccdb7a50与早期HSE/erf共对象实验分开。最新CI本审未刷新，不继承旧head的全绿。
+- upstream HSE candidate仍f264b4022fd477734de0f3ace723f6da9e306943 + staged patch，未提交/未发布；私有服务器54115/54117用f617/d92f链，只验证该私有链。normalization endpoint条件缺陷、DMcopy与real-RI诊断的私有修复按用户决定defer，未改动。
+- 新补偿36741及Hartree shadow四文件仍按AG-64探索性/dirty边界保留；无新生产补偿caller或unmixed-H物理验收。
+
+中间版本的来源、负结果、用户hold/defer和测试边界完整保存在 [130条原文及hash](audits/2026-10-15-item-classification.json)；不把旧prepared-only、temporary running或uncommitted标签当作当前状态。
