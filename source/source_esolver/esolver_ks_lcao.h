@@ -46,6 +46,9 @@ class ESolver_KS_LCAO : public ESolver_KS
     /** @brief Optional solver-owned RT state passed to LCAO consumers. */
     virtual TD_info* get_td_info() const { return nullptr; }
 
+    /** @brief A saved RT endpoint is rebuilt without a new propagation interval. */
+    virtual bool replaying_td_restart() const { return false; }
+
     virtual void before_scf(UnitCell& ucell, const int istep) override;
 
     virtual void iter_init(UnitCell& ucell, const int istep, const int iter) override;

@@ -180,6 +180,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     {
         this->dmat.dm->cal_dmr(-1);
     }
+    if (this->replaying_td_restart())
+    {
+        // read_wfc_nao restores coefficients and occupations, but not DMK/rho.
+        // Build the saved endpoint density before the first EXX contraction.
+        this->weight_dm_rho(ucell);
+        this->chr.save_rho_before_sum_band();
+        this->pelec->pot->update_from_charge(&this->chr, &ucell);
+        this->pelec->f_en.descf = 0.0;
+    }
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "INIT SCF");
 
     // Initialize velocity operator for current calculation

@@ -36,7 +36,7 @@ void check_borrowed_charge_mixer(Base_Mixing::Mixing& charge_mixer)
             charge_mixer.reset();
             charge_mixer.init_mixing_data(charge_history, 2, sizeof(double));
         }
-        const auto time = RI_2D_Comm::hybrid_density_time(2, iteration);
+        const auto time = RI_2D_Comm::hybrid_density_time(2, iteration, false);
         const double left_value = 0.1;
         const double right_value = 0.2 * iteration;
         const double source_value = time == RI_2D_Comm::HybridDensityTime::Left ? left_value : right_value;
@@ -81,10 +81,31 @@ TEST(HybridGaugePhase, NegativeRIConventionAndRoundTrip)
 TEST(HybridGaugePhase, SelectsExplicitDensityTimeLayer)
 {
     using RI_2D_Comm::HybridDensityTime;
-    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(0, 1), HybridDensityTime::Right);
-    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(1, 1), HybridDensityTime::Left);
-    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(1, 2), HybridDensityTime::Right);
-    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(2, 5), HybridDensityTime::Right);
+    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(0, 1, false), HybridDensityTime::Right);
+    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(1, 1, false), HybridDensityTime::Left);
+    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(1, 2, false), HybridDensityTime::Right);
+    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(2, 5, false), HybridDensityTime::Right);
+}
+
+TEST(HybridGaugePhase, RestartReplayUsesSavedEndpointBeforeAndAfterOuterLoopReset)
+{
+    using RI_2D_Comm::HybridDensityTime;
+    const ModuleBase::Vector3<double> translation(1.0, 0.0, 0.0);
+    const ModuleBase::Vector3<double> left_A(0.1, 0.0, 0.0);
+    const ModuleBase::Vector3<double> saved_A(0.4, 0.0, 0.0);
+    const std::complex<double> physical(0.7, -0.2);
+    const auto saved_phase = RI_2D_Comm::hybrid_input_phase(saved_A, translation);
+    const auto raw_saved_density = physical / saved_phase;
+    const int iterations[] = {1, 2, 1}; // last entry restarts an outer EXX loop
+    for (const int iteration : iterations)
+    {
+        const auto time = RI_2D_Comm::hybrid_density_time(350, iteration, true);
+        const auto& source_A = time == HybridDensityTime::Left ? left_A : saved_A;
+        const auto input_phase = RI_2D_Comm::hybrid_input_phase(source_A, translation);
+        EXPECT_NEAR(std::abs(raw_saved_density * input_phase - physical), 0.0, 1e-14);
+    }
+    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(351, 1, false), HybridDensityTime::Left);
+    EXPECT_EQ(RI_2D_Comm::hybrid_density_time(351, 2, false), HybridDensityTime::Right);
 }
 
 TEST(HybridGaugePhase, ExplicitSourceFrameAndUnchangedCache)

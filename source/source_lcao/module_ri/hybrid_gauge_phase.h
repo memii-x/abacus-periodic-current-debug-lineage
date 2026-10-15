@@ -33,9 +33,10 @@ inline std::complex<double> hybrid_input_phase(
 enum class HybridDensityTime { Left, Right };
 
 // Restarting SCF mixing does not change the time layer of the current density.
-inline HybridDensityTime hybrid_density_time(const int step, const int iteration)
+inline HybridDensityTime hybrid_density_time(const int step, const int iteration, const bool replay_endpoint)
 {
-    return step > 0 && iteration == 1 ? HybridDensityTime::Left : HybridDensityTime::Right;
+    // WFC_N belongs to A_N even in the first iteration of an outer EXX loop.
+    return step > 0 && iteration == 1 && !replay_endpoint ? HybridDensityTime::Left : HybridDensityTime::Right;
 }
 
 using HybridGaugeComplexDensity = std::vector<

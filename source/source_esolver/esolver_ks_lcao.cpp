@@ -433,15 +433,16 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell& ucell, const int istep, const 
     {
         const auto* td_info = this->get_td_info();
         const auto* field = td_info != nullptr ? &td_info->field() : nullptr;
+        const bool replay_endpoint = this->replaying_td_restart();
         if (exx_info_.info_ri.real_number)
         {
             this->exx_nao.exd->exx_eachiterinit(istep, ucell, *this->dmat.dm, this->kv, this->pv, iter,
-                field);
+                field, replay_endpoint);
         }
         else
         {
             this->exx_nao.exc->exx_eachiterinit(istep, ucell, *this->dmat.dm, this->kv, this->pv, iter,
-                field);
+                field, replay_endpoint);
         }
     }
 #endif

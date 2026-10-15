@@ -31,6 +31,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
   protected:
     TD_info* get_td_info() const override { return td_p; }
 
+    bool replaying_td_restart() const override { return this->inp_->mdp.md_restart && !restart_done; }
+
     virtual void runner(BaseCell& basecell, const int istep) override;
 
     virtual void hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr) override;

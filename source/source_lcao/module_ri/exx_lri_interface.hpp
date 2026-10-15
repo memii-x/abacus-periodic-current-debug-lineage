@@ -245,7 +245,8 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                                                    const K_Vectors& kv,
                                                    const Parallel_Orbitals& pv,
                                                    const int& iter,
-    const elecstate::TDFieldManager* field)
+    const elecstate::TDFieldManager* field,
+    const bool replay_endpoint)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","exx_eachiterinit");
     if (this->info_global.cal_exx)
@@ -277,8 +278,12 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                 this->mix_common_density_.set_mixing(this->p_chgmix_->get_mixing());
             }
 
-            const auto density_time = RI_2D_Comm::hybrid_density_time(istep, iter);
+            const auto density_time = RI_2D_Comm::hybrid_density_time(istep, iter, replay_endpoint);
             const bool use_left_density = density_time == RI_2D_Comm::HybridDensityTime::Left;
+            if (use_left_density && this->dm_last_step == nullptr)
+            {
+                throw std::runtime_error("Missing previous density before EXX propagation");
+            }
             const auto& source_density = use_left_density ? *this->dm_last_step : dm;
             const ModuleBase::Vector3<double>* source_A = nullptr;
             if (field != nullptr && field->gauge() == 2)
