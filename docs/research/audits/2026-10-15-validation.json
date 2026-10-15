@@ -1588,5 +1588,6 @@
     }
   ],
   "errors": [],
-  "diff_check": "passed"
+  "diff_check": "passed",
+  "staged_review": "Initial staging caught one trailing blank line in new verifier; removed before publication. Recheck complete audit diff from base436fcbc and staged diff."
 }
