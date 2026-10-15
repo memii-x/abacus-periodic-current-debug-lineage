@@ -44,3 +44,7 @@
 ## 验证、发布和实际清理
 
 格式/Markdown/TSV/duplicate ID/链接/coverage/hash、lookup检索、archive byte-equivalence和git diff见[验证](2026-10-15-validation.json)。原文附录是来源层，方法正文维护一处。发布使用固定账本分支，不推源码/其他工作区；失败保留外部全部输入。实际commit/push/remote SHA与冻结hash重查和清理结果将在[publication receipt](2026-10-15-publication-receipt.json)记录，随后单独提交回执并再次核远端tip。
+
+## 实际发布与清理结果
+
+内容发布tip `5bfad89cc47ee2836096fae7488f77cbed09f36c` 已通过SSH22推送并与GitHub完整ref匹配；随后清理前201个冻结队列对象hash全部相同，独立审计transcript hash与archive byte-equivalence也通过。只删除上述1份external Dojo delta及1个前审marker；其原文、marker对象/会话覆盖证据已随内容提交。实际剩余 **36个pending输入、163个SessionEnd marker**。未解决项均保留，没有科学数据/作业/源码清理。此回执另提交并再次核远端最终tip；不通过改写科学记录消除冲突。
