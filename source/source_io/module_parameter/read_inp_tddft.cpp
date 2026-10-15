@@ -90,17 +90,17 @@ void check_td_efield_parameters(const Input_para& input)
         }
     }
 
-    std::array<std::size_t, 5> field_counts = {{0, 0, 0, 0, 0}};
+    std::array<std::size_t, 6> field_counts = {{0, 0, 0, 0, 0, 0}};
     for (const int field_type: input.td_ttype)
     {
-        if (field_type < 0 || field_type > 4)
+        if (field_type < 0 || field_type > 5)
         {
-            ModuleBase::WARNING_QUIT("ReadInput", "td_ttype must contain values from 0 to 4.");
+            ModuleBase::WARNING_QUIT("ReadInput", "td_ttype must contain values from 0 to 5.");
         }
         ++field_counts[field_type];
     }
 
-    const std::array<FieldParameterRule, 24> rules = {{
+    const std::array<FieldParameterRule, 27> rules = {{
         {"td_gauss_freq", 0, input.td_gauss_freq.size()},
         {"td_gauss_phase", 0, input.td_gauss_phase.size()},
         {"td_gauss_sigma", 0, input.td_gauss_sigma.size()},
@@ -119,6 +119,9 @@ void check_td_efield_parameters(const Input_para& input)
         {"td_trigo_amp", 2, input.td_trigo_amp.size()},
         {"td_heavi_t0", 3, input.td_heavi_t0.size()},
         {"td_heavi_amp", 3, input.td_heavi_amp.size()},
+        {"td_erf_rate", 5, input.td_erf_rate.size()},
+        {"td_erf_t0", 5, input.td_erf_t0.size()},
+        {"td_erf_amp", 5, input.td_erf_amp.size()},
         {"td_supsine_amp", 4, input.td_supsine_amp.size()},
         {"td_supsine_freq", 4, input.td_supsine_freq.size()},
         {"td_supsine_phase", 4, input.td_supsine_phase.size()},
@@ -135,6 +138,16 @@ void check_td_efield_parameters(const Input_para& input)
                                      std::string(rule.name)
                                          + " must contain exactly one value for each td_ttype "
                                          + std::to_string(rule.field_type) + " occurrence.");
+        }
+    }
+
+    for (std::size_t index = 0; index < field_counts[5]; ++index)
+    {
+        if (!std::isfinite(input.td_erf_rate[index]) || input.td_erf_rate[index] <= 0.0
+            || !std::isfinite(input.td_erf_t0[index]) || input.td_erf_t0[index] < 0.0
+            || !std::isfinite(input.td_erf_amp[index]))
+        {
+            ModuleBase::WARNING_QUIT("ReadInput", "erf fields require finite rate > 0, t0 >= 0, and finite amp.");
         }
     }
 
@@ -544,6 +557,8 @@ The formulas below use Hartree atomic units. For every ordinary input frequency 
 * `3`: Heaviside pulse defined on electronic steps. With $n_0=\mathtt{td\_heavi\_t0}$, $E(n)=E_0$ for $n\lt n_0$ and $E(n)=0$ for $n\geqslant n_0$.
 * `4`: Finite-support supersine pulse. For $t_{\mathrm{s}}\lt t\lt t_{\mathrm{e}}$, the envelope is $f(t)=\left\{\sin\left[\pi\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}\right]\right\}^{\frac{\pi}{\sigma}\left|\frac{t-t_{\mathrm{s}}}{t_{\mathrm{e}}-t_{\mathrm{s}}}-\frac{1}{2}\right|}$ and the electric field is $E(t)=E_0\left\{f(t)\cos\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]+\frac{\dot{f}(t)}{\omega}\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\right\}$. The corresponding analytic vector potential is $\boldsymbol{A}(t)=-\frac{E_0}{\omega}f(t)\sin\left[\omega\left(t-\frac{t_{\mathrm{s}}+t_{\mathrm{e}}}{2}\right)+\varphi\right]\hat{\boldsymbol{e}}$, with $\boldsymbol{E}(t)=-\partial\boldsymbol{A}(t)/\partial t$. The envelope, electric field, and vector potential are zero at the pulse boundaries and outside the interval.
 
+* `5`: Normalized shifted-erf ramp, $E(t)=E_0[F(t)-F(0)]/[1-F(0)]$, where $F(t)=\tfrac12\operatorname{erfc}[r(t_0-t)]$. The input `td_erf_rate` is in inverse femtoseconds, `td_erf_t0` is in femtoseconds, and `td_erf_amp` is in V/Angstrom.
+
 In the velocity and hybrid gauges, ABACUS obtains the vector potential actually used in propagation by Simpson integration of the selected electric fields, including the supersine field, so a residual at the numerical-quadrature accuracy scale may remain.)";
         item.default_value = "0";
         item.unit = "";
@@ -866,6 +881,51 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
             parse_expression(item.str_values, para.input.td_heavi_amp);
         };
         sync_doublevec(input.td_heavi_amp, para.input.td_heavi_amp.size(), 0.0);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_erf_rate");
+        item.annotation = "rate of shifted-erf electric field";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Vector of Real";
+        item.description = R"(Positive ramp rate $r$ in the normalized shifted-erf field. The unit is inverse femtoseconds and the physical-time center is supplied separately by `td_erf_t0`.)";
+        item.default_value = "0.3";
+        item.unit = "1/fs";
+        item.set_availability("td_ttype contains 5");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            parse_expression(item.str_values, para.input.td_erf_rate);
+        };
+        sync_doublevec(input.td_erf_rate, para.input.td_erf_rate.size(), 0.0);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_erf_t0");
+        item.annotation = "physical-time center of shifted-erf electric field";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Vector of Real";
+        item.description = R"(Nonnegative physical-time center $t_0$ of the normalized shifted-erf field, in femtoseconds.)";
+        item.default_value = "5.0";
+        item.unit = "fs";
+        item.set_availability("td_ttype contains 5");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            parse_expression(item.str_values, para.input.td_erf_t0);
+        };
+        sync_doublevec(input.td_erf_t0, para.input.td_erf_t0.size(), 0.0);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_erf_amp");
+        item.annotation = "asymptotic amplitude of shifted-erf electric field";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Vector of Real";
+        item.description = R"(Asymptotic plateau amplitude $E_0$ of the normalized shifted-erf field. The unit is V/Angstrom.)";
+        item.default_value = "0.5";
+        item.unit = "V/Angstrom";
+        item.set_availability("td_ttype contains 5");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            parse_expression(item.str_values, para.input.td_erf_amp);
+        };
+        sync_doublevec(input.td_erf_amp, para.input.td_erf_amp.size(), 0.0);
         this->add_item(item);
     }
     {

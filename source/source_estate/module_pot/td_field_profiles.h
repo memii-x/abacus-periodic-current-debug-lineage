@@ -6,6 +6,21 @@
 namespace elecstate
 {
 
+/** @brief Normalized shifted-erf ramp, zero at time zero and tending to amplitude. */
+class TDErfProfile : public TDFieldProfile
+{
+  public:
+    /** @param rate Positive inverse atomic time; @param center Nonnegative atomic time. */
+    TDErfProfile(double rate, double center, double amplitude);
+    double electric_field(const TDFieldSample& sample) const override;
+
+  private:
+    double rate_;
+    double center_;
+    double amplitude_;
+    double left_tail_;
+};
+
 /** @brief Carrier cosine multiplied by a Gaussian envelope. */
 class TDGaussianProfile : public TDFieldProfile
 {

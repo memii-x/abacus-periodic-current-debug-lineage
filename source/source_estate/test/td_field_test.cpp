@@ -4,12 +4,87 @@
 #include "source_io/module_parameter/input_parameter.h"
 
 #include "gtest/gtest.h"
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <string>
 
 namespace
 {
+
+TEST(TDFieldProfileTest, ShiftedErfHasZeroOriginAndSignedPlateau)
+{
+    const double rate = 0.4575;
+    const double center = 7.5236;
+    const double amplitude = -0.016;
+    elecstate::TDErfProfile profile(rate, center, amplitude);
+    const elecstate::TDFieldSample origin(0, 0, 1, 0.0);
+    const elecstate::TDFieldSample plateau(0, 0, 1, 40.0);
+    EXPECT_DOUBLE_EQ(profile.electric_field(origin), 0.0);
+    EXPECT_NEAR(profile.electric_field(plateau), amplitude, 1.0e-15);
+}
+
+TEST(TDFieldManagerTest, ShiftedErfPhysicalUnitsAndIntegratedVectorPotential)
+{
+    Input_para input;
+    input.td_vext = true;
+    input.td_stype = 2;
+    input.td_tstart = 0;
+    input.td_tend = 400;
+    input.td_dt = 0.04;
+    input.td_ttype = {5};
+    input.td_vext_dire = {2};
+    input.td_erf_rate = {0.4575};
+    input.td_erf_t0 = {7.5236};
+    input.td_erf_amp = {0.016};
+    auto manager = elecstate::create_td_field_manager(input);
+    manager->prepare_sample(0);
+    for (int step = 1; step <= 350; ++step)
+    {
+        const int left_step = step - 1;
+        manager->prepare_interval(left_step, step);
+    }
+
+    // Independent antiderivative of 0.5*(1+erf(rate*(t-center))).
+    const double rate = input.td_erf_rate[0];
+    const double center = input.td_erf_t0[0];
+    const double left_tail = 0.5 * std::erfc(rate * center);
+    auto integral = [rate, center](const double time) {
+        const double x = rate * (time - center);
+        return 0.5 * ((time - center) * (1.0 + std::erf(x))
+                      + std::exp(-x * x) / (rate * std::sqrt(ModuleBase::PI)));
+    };
+    const double duration = 14.0;
+    const double field_conversion = ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
+    const double amplitude_ha = input.td_erf_amp[0] * field_conversion;
+    const double integrated_fs = (integral(duration) - integral(0.0) - left_tail * duration)
+                                 / (1.0 - left_tail);
+    const double expected_A = -amplitude_ha * integrated_fs / ModuleBase::AU_to_FS;
+    const double endpoint_profile = 0.5 * std::erfc(rate * (center - duration));
+    const double expected_E = amplitude_ha * (endpoint_profile - left_tail) / (1.0 - left_tail);
+    EXPECT_NEAR(manager->A_right_ha()[1], expected_A, 5.0e-10);
+    EXPECT_NEAR(manager->efield_ha()[1], expected_E, 1.0e-14);
+    EXPECT_DOUBLE_EQ(manager->A_right_ha()[0], 0.0);
+    EXPECT_DOUBLE_EQ(manager->A_right_ha()[2], 0.0);
+
+    const std::string restart_prefix = testing::TempDir() + "hse_pr_erf_validation_";
+    manager->write_restart(restart_prefix);
+    auto resumed = elecstate::create_td_field_manager(input);
+    resumed->read_restart(restart_prefix);
+    ASSERT_EQ(resumed->current_step(), 350);
+    EXPECT_DOUBLE_EQ(resumed->A_right_ha()[1], manager->A_right_ha()[1]);
+    for (int step = 351; step <= 375; ++step)
+    {
+        const int left_step = step - 1;
+        manager->prepare_interval(left_step, step);
+        resumed->prepare_interval(left_step, step);
+    }
+    EXPECT_DOUBLE_EQ(resumed->A_left_ha()[1], manager->A_left_ha()[1]);
+    EXPECT_DOUBLE_EQ(resumed->A_right_ha()[1], manager->A_right_ha()[1]);
+    EXPECT_DOUBLE_EQ(resumed->efield_ha()[1], manager->efield_ha()[1]);
+    const std::string restart_path = restart_prefix + "Restart_td.txt";
+    std::remove(restart_path.c_str());
+}
 
 TEST(TDFieldProfileTest, RepresentativeSamples)
 {
