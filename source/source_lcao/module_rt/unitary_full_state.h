@@ -91,7 +91,18 @@ private:
         const std::vector<std::vector<std::complex<double>>>&,
         const UnitaryStateIdentity&, const Parallel_2D&, const Parallel_2D&,
         const ModuleSymmetry::ShgSewingSnapshot*);
+    friend UnitaryFullState restore_identity_full_state(
+        const K_Vectors&, const K_Vectors::UnitaryStarMap&, const ModuleBase::matrix&,
+        const std::vector<std::vector<std::complex<double>>>&,
+        const std::vector<std::vector<std::complex<double>>>&,
+        const UnitaryStateIdentity&, const Parallel_2D&, const Parallel_2D&);
 };
+
+// True only for a full-BZ map whose every point is its own representative and
+// whose sewing operation is the identity.  This is the safe fast-path
+// predicate for full-k fixed-frame references; reduced stars must not use it.
+bool is_identity_full_bz_map(const K_Vectors& representatives,
+    const K_Vectors::UnitaryStarMap& mapping);
 
 // Read-only view shared by Berry and future k-string consumers. The owner of
 // the state, grid, and Psi remains the ESolver accepted-endpoint cache.
@@ -131,6 +142,16 @@ UnitaryFullState restore_shg_unitary_state(
     const std::vector<std::vector<std::complex<double>>>& representative_dmk,
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot& snapshot);
+
+// Build the same owning state for an identity full-BZ map without constructing
+// per-k AO sewing matrices or issuing dense restoration GEMMs.
+UnitaryFullState restore_identity_full_state(
+    const K_Vectors& representatives, const K_Vectors::UnitaryStarMap& mapping,
+    const ModuleBase::matrix& full_weights,
+    const std::vector<std::vector<std::complex<double>>>& full_coefficients,
+    const std::vector<std::vector<std::complex<double>>>& full_dmk,
+    const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout);
 
 // Owning CPU Psi in the existing AO-row / band-column LCAO convention.
 std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(

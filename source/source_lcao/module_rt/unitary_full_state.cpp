@@ -24,7 +24,54 @@ std::vector<int> coefficient_key(const Parallel_2D& layout)
 #endif
     return key;
 }
+
+bool same_k_point(const ModuleBase::Vector3<double>& left,
+    const ModuleBase::Vector3<double>& right)
+{
+    constexpr double tolerance = 1e-12;
+    return std::abs(left.x - right.x) <= tolerance
+        && std::abs(left.y - right.y) <= tolerance
+        && std::abs(left.z - right.z) <= tolerance;
 }
+}
+
+bool is_identity_full_bz_map(const K_Vectors& representatives,
+    const K_Vectors::UnitaryStarMap& mapping)
+{
+    const std::size_t full = mapping.full_points.size();
+    if (full == 0 || representatives.kstars.size() != full
+        || mapping.full_weights.size() != full
+        || mapping.representative_points.size() != full
+        || mapping.representative_indices.size() != full
+        || mapping.member_operations.size() != full
+        || mapping.restoration_indices.size() != full
+        || mapping.star_sizes.size() != full
+        || mapping.permitted_operations.size() != 1
+        || mapping.permitted_operations.front() != 0)
+    {
+        return false;
+    }
+    for (std::size_t point = 0; point < full; ++point)
+    {
+        if (!std::isfinite(mapping.full_weights[point]) || mapping.full_weights[point] <= 0.0
+            || mapping.representative_indices[point] != static_cast<int>(point)
+            || mapping.member_operations[point] != 0
+            || mapping.restoration_indices[point] != static_cast<int>(point)
+            || mapping.star_sizes[point] != 1
+            || !same_k_point(mapping.full_points[point], mapping.representative_points[point]))
+        {
+            return false;
+        }
+        const auto& star = representatives.kstars[point];
+        if (star.size() != 1 || star.begin()->first != 0
+            || !same_k_point(star.begin()->second, mapping.full_points[point]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 const char* unitary_consumer_rejection(const Input_para& input, const bool exact_exchange)
 {
     if (!input.td_kpoint_symmetry && !input.td_fixed_sewing_frame) { return nullptr; }
@@ -346,6 +393,81 @@ UnitaryFullState restore_shg_unitary_state(
     const auto* view = &snapshot;
     return restore_unitary_state_impl(sewing, representatives, mapping, weights,
         coefficients, density, identity, ao_layout, coefficient_layout, view);
+}
+
+UnitaryFullState restore_identity_full_state(
+    const K_Vectors& representatives, const K_Vectors::UnitaryStarMap& mapping,
+    const ModuleBase::matrix& full_weights,
+    const std::vector<std::vector<std::complex<double>>>& full_coefficients,
+    const std::vector<std::vector<std::complex<double>>>& full_dmk,
+    const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout)
+{
+    const int full_nk = static_cast<int>(mapping.full_points.size());
+    const int channels = full_weights.nr == full_nk ? 1
+        : (full_weights.nr == 2 * full_nk ? 2 : 0);
+    const std::size_t ao_size = ao_layout.get_local_size();
+    const std::size_t coefficient_size = coefficient_layout.get_local_size();
+    int invalid = !is_identity_full_bz_map(representatives, mapping)
+        || channels == 0 || full_weights.nc != coefficient_layout.get_global_col_size()
+        || coefficient_layout.get_global_row_size() != ao_layout.get_global_row_size()
+        || full_dmk.size() != static_cast<std::size_t>(full_weights.nr)
+        || (identity.layer == UnitaryStateLayer::Accepted
+            && full_coefficients.size() != static_cast<std::size_t>(full_weights.nr))
+        || (identity.layer != UnitaryStateLayer::Trial
+            && identity.layer != UnitaryStateLayer::Accepted)
+        || identity.electronic_step < 0 || identity.scf_iteration < 0
+        || !std::isfinite(identity.time) || identity.time < 0.0
+        || !std::isfinite(identity.a_ha.x) || !std::isfinite(identity.a_ha.y)
+        || !std::isfinite(identity.a_ha.z) || full_weights.c == nullptr;
+    if (!invalid)
+    {
+        for (int row = 0; row < full_weights.nr; ++row)
+        {
+            for (int band = 0; band < full_weights.nc; ++band)
+            {
+                invalid |= !std::isfinite(full_weights(row, band)) || full_weights(row, band) < 0.0;
+            }
+        }
+        for (const auto& block : full_dmk) { invalid |= block.size() != ao_size; }
+        if (identity.layer == UnitaryStateLayer::Accepted)
+        {
+            for (const auto& block : full_coefficients) { invalid |= block.size() != coefficient_size; }
+        }
+    }
+#ifdef __MPI
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, ao_layout.comm());
+    invalid = rejected;
+    if (!invalid)
+    {
+        const int metadata[5] = {identity.electronic_step, identity.scf_iteration,
+            static_cast<int>(identity.layer), full_nk, channels};
+        int minimum[5];
+        int maximum[5];
+        Parallel_Reduce::reduce_comm(metadata, minimum, 5, MPI_MIN, ao_layout.comm());
+        Parallel_Reduce::reduce_comm(metadata, maximum, 5, MPI_MAX, ao_layout.comm());
+        for (int i = 0; i < 5; ++i) { invalid |= minimum[i] != maximum[i]; }
+        const int count = full_weights.nr * full_weights.nc;
+        std::vector<double> weights_min(count);
+        std::vector<double> weights_max(count);
+        Parallel_Reduce::reduce_comm(full_weights.c, weights_min.data(), count, MPI_MIN, ao_layout.comm());
+        Parallel_Reduce::reduce_comm(full_weights.c, weights_max.data(), count, MPI_MAX, ao_layout.comm());
+        invalid |= weights_min != weights_max;
+    }
+#endif
+    if (invalid) { throw std::invalid_argument("RT identity full-state source is invalid"); }
+
+    UnitaryFullState result;
+    result.identity_ = identity;
+    result.coefficient_layout_key_ = coefficient_key(coefficient_layout);
+    result.ao_layout_key_ = coefficient_key(ao_layout);
+    result.dmk_ = full_dmk;
+    if (identity.layer == UnitaryStateLayer::Accepted) { result.coefficients_ = full_coefficients; }
+    result.weights_.create(full_weights.nr, full_weights.nc);
+    std::copy(full_weights.c, full_weights.c + full_weights.nr * full_weights.nc, result.weights_.c);
+    result.full_points_ = mapping.full_points;
+    return result;
 }
 
 namespace

@@ -44,3 +44,30 @@ TEST(BerryOccupationCompatibility, InvalidMetadataStillRejected)
     weights(0, 1) = std::numeric_limits<double>::quiet_NaN();
     EXPECT_FALSE(ModuleRT::classify_berry_occupations(weights, wk, 2.0, 1, 1e-12).supported());
 }
+
+TEST(UnitaryFullState, IdentityFullBzMapIsStrictlyRecognized)
+{
+    K_Vectors representatives;
+    const ModuleBase::Vector3<double> first(0.0, 0.0, 0.0);
+    const ModuleBase::Vector3<double> second(0.25, 0.0, 0.0);
+    representatives.kstars.resize(2);
+    representatives.kstars[0].emplace(0, first);
+    representatives.kstars[1].emplace(0, second);
+
+    K_Vectors::UnitaryStarMap mapping;
+    mapping.full_points = {first, second};
+    mapping.full_weights = {0.5, 0.5};
+    mapping.representative_points = mapping.full_points;
+    mapping.representative_indices = {0, 1};
+    mapping.member_operations = {0, 0};
+    mapping.restoration_indices = {0, 1};
+    mapping.star_sizes = {1, 1};
+    mapping.permitted_operations = {0};
+    EXPECT_TRUE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
+
+    mapping.member_operations[1] = 1;
+    EXPECT_FALSE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
+    mapping.member_operations[1] = 0;
+    mapping.permitted_operations = {0, 1};
+    EXPECT_FALSE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
+}

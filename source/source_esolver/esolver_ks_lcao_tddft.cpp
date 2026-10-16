@@ -1318,6 +1318,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
                                                     const std::string& global_out_dir)
 {
     this->rt_unitary_map_ = K_Vectors::UnitaryStarMap();
+    this->rt_identity_full_bz_ = false;
     if (!inp.td_kpoint_symmetry)
     {
         // The fixed-frame full-BZ reference keeps the analyzed crystal
@@ -1375,6 +1376,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
             }
             this->rt_full_grid_.reset(new K_Vectors());
             this->rt_full_grid_->set_full_unitary_view(this->kv, this->rt_unitary_map_, inp.nspin, ucell.G);
+            this->rt_identity_full_bz_ = ModuleRT::is_identity_full_bz_map(this->kv, this->rt_unitary_map_);
         }
         return;
     }
@@ -1679,8 +1681,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     {
         append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
     }
-    this->rt_sewing_->cal_Ms_for_operations(this->kv, ucell, this->pv, this->inp_->nspin,
-                                          this->rt_unitary_map_.permitted_operations);
+    if (!this->rt_identity_full_bz_)
+    {
+        this->rt_sewing_->cal_Ms_for_operations(this->kv, ucell, this->pv, this->inp_->nspin,
+                                              this->rt_unitary_map_.permitted_operations);
+    }
     Parallel_2D coefficients;
     const int rows = this->pv.get_global_row_size();
     const int bands = this->inp_->nbands;
@@ -1704,6 +1709,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     identity.a_ha = this->td_field_manager_->A_state_ha();
     const std::vector<std::vector<std::complex<double>>> no_coefficients;
     const auto restore = [&]() {
+        if (this->rt_identity_full_bz_)
+        {
+            return ModuleRT::restore_identity_full_state(this->kv,this->rt_unitary_map_,
+                this->pelec->wg,no_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
+        }
         if (this->inp_->td_fixed_sewing_frame)
         {
             const auto snapshot = this->rt_sewing_->make_shg_sewing_snapshot(this->kv,ucell,this->pv,
@@ -1736,8 +1746,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
         throw std::logic_error("Restricted accepted-state owners were not initialized");
     }
     this->validate_unitary_field_state(ucell);
-    this->rt_sewing_->cal_Ms_for_operations(this->kv, ucell, this->pv, this->inp_->nspin,
-                                          this->rt_unitary_map_.permitted_operations);
+    if (!this->rt_identity_full_bz_)
+    {
+        this->rt_sewing_->cal_Ms_for_operations(this->kv, ucell, this->pv, this->inp_->nspin,
+                                              this->rt_unitary_map_.permitted_operations);
+    }
     Parallel_2D coefficients;
     const int rows = this->pv.get_global_row_size();
     const int bands = this->inp_->nbands;
@@ -1783,6 +1796,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     identity.time = electronic_step * this->inp_->td_dt;
     identity.a_ha = this->td_field_manager_->A_state_ha();
     const auto restore = [&]() {
+        if (this->rt_identity_full_bz_)
+        {
+            return ModuleRT::restore_identity_full_state(this->kv,this->rt_unitary_map_,
+                this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
+        }
         if (this->inp_->td_fixed_sewing_frame)
         {
             const auto snapshot = this->rt_sewing_->make_shg_sewing_snapshot(this->kv,ucell,this->pv,

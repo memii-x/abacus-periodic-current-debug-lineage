@@ -114,6 +114,9 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     // Advance only after successful accepted H/S capture; never per MD block.
     unsigned long long accepted_source_version_ = 0;
     K_Vectors::UnitaryStarMap rt_unitary_map_;
+    // Full-k fixed-frame references use an identity map.  Keep this explicit
+    // so they bypass reduced-k sewing matrix construction and restoration.
+    bool rt_identity_full_bz_ = false;
     std::unique_ptr<ModuleSymmetry::Symmetry_rotation_k> rt_sewing_;
     std::unique_ptr<ModuleRT::UnitaryDmrWorkspace<double>> rt_trial_density_;
     unsigned long long trial_source_version_ = 0;
