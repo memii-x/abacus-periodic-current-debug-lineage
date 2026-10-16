@@ -39,6 +39,8 @@ The same bypass applies when `td_kpoint_symmetry=true` selects only the identity
 and the resulting map is exactly the full ordered mesh. Recognition validates
 the operation, point coordinates, member/representative/restoration indices,
 singleton stars and positive weights; `nrep == nfull` alone is insufficient.
+The identity-only reducer preserves the original mesh order explicitly, so a
+generic representative reorder cannot disable this safe bypass.
 The symmetry switch remains enabled: field/geometry validation, supported
 consumer guards and accepted-state source/version contracts are retained.
 This is not a fallback to the legacy propagation frame. A nonidentity or
