@@ -35,6 +35,20 @@ Accepted full-k identities use `identity_state_copy`, followed by the same full
 Psi, DMR and endpoint consumer preparation. This still costs memory and time.
 The profiler does not remove those owners or change their source-version gates.
 
+The same bypass applies when `td_kpoint_symmetry=true` selects only the identity
+and the resulting map is exactly the full ordered mesh. Recognition validates
+the operation, point coordinates, member/representative/restoration indices,
+singleton stars and positive weights; `nrep == nfull` alone is insufficient.
+The symmetry switch remains enabled: field/geometry validation, supported
+consumer guards and accepted-state source/version contracts are retained.
+This is not a fallback to the legacy propagation frame. A nonidentity or
+reordered map continues through the existing restoration path.
+
+Field selection currently preserves each configured Cartesian field-card axis
+independently. Equal time profiles on different axes are not yet combined into
+one weighted trajectory direction; this can conservatively suppress a valid
+reduction. An identity-only case measures bypass overhead, not k-point speedup.
+
 `nrep`/`nfull` are spin-free counts; `channels` gives the collinear spin channels.
 `source_version` and `sewing_generation` identify trial/accepted restoration
 sources. The enclosing solver/density scopes leave these fields zero because

@@ -4348,7 +4348,7 @@
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
 - **Description**: SCF convergence threshold used after the initial ground-state endpoint. A non-positive value reuses scf_thr. This separates the initial ground-state threshold from later RT electronic endpoints.
 - **Default**: -1
-- **Unit**: Ry
+- **Unit**: Ry if scf_thr_type=1, dimensionless if scf_thr_type=2
 
 ### td_vext
 

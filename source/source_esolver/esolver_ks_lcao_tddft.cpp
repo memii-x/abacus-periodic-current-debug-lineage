@@ -1444,6 +1444,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
     this->configure_k_points(ucell, inp, global_out_dir, &operations, &this->rt_unitary_map_);
     this->rt_full_grid_.reset(new K_Vectors());
     this->rt_full_grid_->set_full_unitary_view(this->kv, this->rt_unitary_map_, inp.nspin, ucell.G);
+    // A field-selected subgroup can contain only the identity. Reuse the
+    // full-BZ bypass only after validating the complete point/order map;
+    // equal representative/full counts alone do not imply an identity map.
+    this->rt_identity_full_bz_ = ModuleRT::is_identity_full_bz_map(this->kv, this->rt_unitary_map_);
 }
 
 template <typename TR, typename Device>

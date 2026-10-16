@@ -338,7 +338,7 @@ Both methods check the final residual explicitly.)";
         item.type = "Real";
         item.description = R"(SCF convergence threshold used after the initial ground-state endpoint. A non-positive value reuses scf_thr. This separates the initial ground-state threshold from later RT electronic endpoints.)";
         item.default_value = "-1";
-        item.unit = "Ry";
+        item.unit = "Ry if scf_thr_type=1, dimensionless if scf_thr_type=2";
         item.set_availability("basis_type==lcao and esolver_type==tddft");
         read_sync_double(input.td_scf_thr);
         item.check_value = [](const Input_Item&, const Parameter& para) {

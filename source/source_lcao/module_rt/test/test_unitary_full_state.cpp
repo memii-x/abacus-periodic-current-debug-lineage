@@ -70,4 +70,20 @@ TEST(UnitaryFullState, IdentityFullBzMapIsStrictlyRecognized)
     mapping.member_operations[1] = 0;
     mapping.permitted_operations = {0, 1};
     EXPECT_FALSE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
+
+    // An unreduced point count is not sufficient for the full-BZ bypass.
+    mapping.permitted_operations = {0};
+    mapping.restoration_indices = {1, 0};
+    EXPECT_FALSE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
+    mapping.restoration_indices = {0, 1};
+    mapping.representative_indices = {1, 0};
+    EXPECT_FALSE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
+    mapping.representative_indices = {0, 1};
+    representatives.kstars[1][0] = first;
+    EXPECT_FALSE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
+    representatives.kstars[1][0] = second;
+    mapping.full_weights[1] = -0.5;
+    EXPECT_FALSE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
+    mapping.full_weights[1] = 0.5;
+    EXPECT_TRUE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
 }

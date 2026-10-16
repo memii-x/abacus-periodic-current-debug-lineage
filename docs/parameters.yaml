@@ -2539,7 +2539,7 @@ parameters:
     description: |
       SCF convergence threshold used after the initial ground-state endpoint. A non-positive value reuses scf_thr. This separates the initial ground-state threshold from later RT electronic endpoints.
     default_value: "-1"
-    unit: Ry
+    unit: "Ry if scf_thr_type=1, dimensionless if scf_thr_type=2"
     availability: basis_type==lcao and esolver_type==tddft
   - name: td_edm
     category: Real-Time TDDFT (LCAO)
