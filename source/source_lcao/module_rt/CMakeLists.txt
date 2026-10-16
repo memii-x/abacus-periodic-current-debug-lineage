@@ -8,6 +8,7 @@ if(ENABLE_LCAO)
         fixed_occupied_set.cpp
         fixed_sewing_frame.cpp
         unitary_full_state.cpp
+        sewing_timing.cpp
         scc_snapshot.cpp
         overlap_force_snapshot.cpp
         unitary_dmr_workspace.cpp

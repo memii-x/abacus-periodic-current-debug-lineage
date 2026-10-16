@@ -334,6 +334,7 @@ struct Input_para
     bool td_kpoint_symmetry = false; ///< experimental conservative static-unitary RT grid
     bool td_fixed_sewing_frame = false; ///< experimental same-frame full/complete-subgroup CN
     bool td_sewing_diagnostics = false; ///< read-only accepted full-grid operator audit
+    bool td_sewing_timing = false; ///< opt-in lightweight phase timing for fixed-frame RT restoration
     int td_orthonormalize_every = 1; ///< accepted electronic steps per orthonormalization
     bool td_orthonormalize_diagnostics = false; ///< log raw occupied Gram defects
     int td_stype = 0;                ///< type of space domain  0 : length gauge  1: velocity gauge

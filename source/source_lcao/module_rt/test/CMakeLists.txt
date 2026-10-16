@@ -3,6 +3,15 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_sewing_timing_test
+  LIBS parameter base device
+  SOURCES test_sewing_timing.cpp ../sewing_timing.cpp
+)
+add_test(NAME MODULE_LCAO_sewing_timing_test_parallel
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+    $<TARGET_FILE:MODULE_LCAO_sewing_timing_test>)
+set_tests_properties(MODULE_LCAO_sewing_timing_test_parallel PROPERTIES PROCESSORS 2 TIMEOUT 60)
+AddTest(
   TARGET MODULE_LCAO_scc_snapshot_test
   LIBS parameter base device
   SOURCES test_scc_snapshot.cpp ../scc_snapshot.cpp

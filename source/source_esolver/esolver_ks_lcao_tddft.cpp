@@ -40,6 +40,7 @@
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
+#include "source_lcao/module_rt/sewing_timing.h"
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
@@ -190,6 +191,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->accepted_force_diagnostics_.clear();
     this->scc_vnew_diagnostics_.close();
     this->scc_vnew_diagnostics_.clear();
+    this->sewing_timing_diagnostics_.close();
+    this->sewing_timing_diagnostics_.clear();
     this->overlap_force_diagnostics_.close();
     this->overlap_force_diagnostics_.clear();
     delete this->psi_laststep;
@@ -398,6 +401,27 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         }
         Parallel_Reduce::reduce_max(failure);
         if (failure) { throw std::runtime_error("Cannot open sewing operator diagnostics file"); }
+    }
+    if (inp.td_sewing_timing)
+    {
+        if (!inp.td_kpoint_symmetry && !inp.td_fixed_sewing_frame)
+        { throw std::invalid_argument("td_sewing_timing requires a restricted RT path"); }
+        int failure = 0;
+        if (is_world_root)
+        {
+            sewing_timing_diagnostics_.open(output_dir + "td_sewing_timing.tsv", std::ios::out);
+            if (!sewing_timing_diagnostics_)
+            {
+                failure = 1;
+            }
+            else
+            {
+                ModuleRT::SewingTiming::write_header(sewing_timing_diagnostics_);
+                failure = !sewing_timing_diagnostics_;
+            }
+        }
+        Parallel_Reduce::reduce_max(failure);
+        if (failure) { throw std::runtime_error("Cannot open RT sewing timing diagnostics file"); }
     }
     if (inp.td_orthonormalize_diagnostics)
     {
@@ -874,6 +898,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::print_step()
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
+    const bool timing_writer = sewing_timing_diagnostics_.is_open();
+    ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
+                                 timing_writer, "hamilt2rho", istep, iter);
+    const int spin_channels = this->inp_->nspin == 2 ? 2 : 1;
+    timing.set_workload(this->kv.kstars.size(), this->rt_unitary_map_.full_points.size(), spin_channels,
+                        this->rt_unitary_map_.permitted_operations.size(), this->rt_identity_full_bz_);
+    timing.phase("propagation_setup");
     const bool propagate = this->inp_->init_wfc == "file" ? istep >= TD_info::estep_shift + 1 : istep >= 1;
 #ifdef __MPI
     if (propagate)
@@ -969,6 +1000,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     {
         if (istep >= TD_info::estep_shift + 1)
         {
+            timing.phase("propagate_psi");
             module_rt::Evolve_elec<Device>::solve_psi(istep,
                                                       this->inp_->nbands,
                                                       PARAM.globalv.nlocal,
@@ -998,10 +1030,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       common_phase ? &endpoints : nullptr,
                                                       fixed_frame);
         }
+        timing.phase("density_pipeline");
         this->weight_dm_rho(ucell, istep, iter);
     }
     else if (istep >= 1)
     {
+        timing.phase("propagate_psi");
         module_rt::Evolve_elec<Device>::solve_psi(istep,
                                                   this->inp_->nbands,
                                                   PARAM.globalv.nlocal,
@@ -1030,6 +1064,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   diagnostics_output,
                                                   common_phase ? &endpoints : nullptr,
                                                   fixed_frame);
+        timing.phase("density_pipeline");
         this->weight_dm_rho(ucell, istep, iter);
     }
     else
@@ -1051,16 +1086,20 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                                         GlobalV::NPROC,
                                                                         GlobalV::MY_RANK);
             hamilt::HamiltHSMatrix<std::complex<double>> hs(static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt));
+            timing.phase("initial_eigensolve");
             hsolver_lcao_obj.solve(hs, this->psi[0], this->pelec, *this->dmat.dm, this->chr, this->inp_->nspin, ucell.omega, skip_charge);
+            timing.phase("density_pipeline");
             if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
             {
                 this->restore_trial_density(ucell, istep, iter);
+                timing.phase("initial_dm2rho");
                 LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr,
                                    this->inp_->nelec, ucell.omega, false);
             }
         }
     }
 
+    timing.phase("density_postprocess_and_energy");
     // The stage-evaluated moving-basis ODE returns arriving coefficients.
     // Their density source frame is the endpoint, not the generator stage.
     current_density_frame_.source_A_ha = this->inp_->td_stype == 2
@@ -1087,6 +1126,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
 
     // Calculate delta energy
     this->pelec->f_en.deband = this->pelec->cal_delta_eband(ucell);
+    timing.finish();
 }
 
 template <typename TR, typename Device>
@@ -1127,7 +1167,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                       charge_before.c+spin*this->chr.nrxx);
         }
     }
+    const bool timing_writer = sewing_timing_diagnostics_.is_open();
+    ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
+                                 timing_writer, "scf_finish", istep, iter);
+    const int spin_channels = this->inp_->nspin == 2 ? 2 : 1;
+    timing.set_workload(this->kv.kstars.size(), this->rt_unitary_map_.full_points.size(), spin_channels,
+                        this->rt_unitary_map_.permitted_operations.size(), this->rt_identity_full_bz_);
+    timing.phase("mixing_potential_output");
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
+    timing.finish();
 
     if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
     {
@@ -1634,10 +1682,18 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
                                                 const int electronic_step, const int iteration)
 {
+    const bool timing_writer = sewing_timing_diagnostics_.is_open();
+    ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
+                                 timing_writer, "density", electronic_step, iteration);
+    const int spin_channels = this->inp_->nspin == 2 ? 2 : 1;
+    timing.set_workload(this->kv.kstars.size(), this->rt_unitary_map_.full_points.size(), spin_channels,
+                        this->rt_unitary_map_.permitted_operations.size(), this->rt_identity_full_bz_);
+    timing.phase("dmk_from_psi");
     // Calculate Eband energy
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
     module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+    timing.phase("dmr_pipeline");
     if (this->inp_->td_kpoint_symmetry)
     {
         this->restore_trial_density(ucell, electronic_step, iteration);
@@ -1657,7 +1713,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
     }
 
     // get the real-space charge density, mohan add 2025-10-24
+    timing.phase("dm2rho");
     LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
+    timing.finish();
 }
 
 template <typename TR, typename Device>
@@ -1674,6 +1732,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     {
         throw std::logic_error("Restricted RT density owners/gauge were not initialized");
     }
+    const bool timing_writer = sewing_timing_diagnostics_.is_open();
+    ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
+                                 timing_writer, "trial", electronic_step, iteration);
+    const std::size_t full_points = this->rt_unitary_map_.full_points.size();
+    const int channels = this->inp_->nspin == 2 ? 2 : 1;
+    const std::size_t dm_gemm_calls = this->rt_identity_full_bz_ ? 0 : 2 * channels * full_points;
+    const std::size_t no_wfc_gemm = 0;
+    timing.set_workload(this->kv.kstars.size(), full_points, channels,
+                        this->rt_unitary_map_.permitted_operations.size(), this->rt_identity_full_bz_);
+    timing.set_source(this->trial_source_version_, this->rt_sewing_->get_sewing_generation());
+    timing.phase("geometry_and_phase");
     // MD-block preparation restores density before the first interval is prepared.
     // Check the current crystal map before any return-lattice rounding/cache rebuild.
     this->validate_unitary_field_state(ucell);
@@ -1692,15 +1761,21 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
         {
             throw std::overflow_error("RT trial density source version exhausted");
         }
+        const unsigned long long next_source_version = this->trial_source_version_ + 1;
+        timing.set_source(next_source_version, this->rt_sewing_->get_sewing_generation());
+        timing.phase("identity_dmr_direct");
         this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
-        ++this->trial_source_version_;
+        this->trial_source_version_ = next_source_version;
+        timing.finish();
         return;
     }
+    timing.phase("sewing_cache");
     if (!this->rt_identity_full_bz_)
     {
         this->rt_sewing_->cal_Ms_for_operations(this->kv, ucell, this->pv, this->inp_->nspin,
                                               this->rt_unitary_map_.permitted_operations);
     }
+    timing.phase("layout_and_metadata");
     Parallel_2D coefficients;
     const int rows = this->pv.get_global_row_size();
     const int bands = this->inp_->nbands;
@@ -1723,6 +1798,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     identity.time = electronic_step * this->inp_->td_dt;
     identity.a_ha = this->td_field_manager_->A_state_ha();
     const std::vector<std::vector<std::complex<double>>> no_coefficients;
+    timing.set_source(identity.source_version, identity.sewing_generation);
     const auto restore = [&]() {
         if (this->rt_identity_full_bz_)
         {
@@ -1731,20 +1807,25 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
         }
         if (this->inp_->td_fixed_sewing_frame)
         {
+            timing.phase("finite_a_snapshot");
             const auto snapshot = this->rt_sewing_->make_shg_sewing_snapshot(this->kv,ucell,this->pv,
                 this->inp_->nspin,this->rt_unitary_map_.permitted_operations,identity.a_ha,
                 electronic_step,ModuleSymmetry::SewingTimeLayer::Endpoint);
+            timing.phase("restore_dm", dm_gemm_calls, no_wfc_gemm);
             return ModuleRT::restore_shg_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
                 this->pelec->wg,no_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients,snapshot);
         }
+        timing.phase("restore_dm", dm_gemm_calls, no_wfc_gemm);
         return ModuleRT::restore_static_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
             this->pelec->wg,no_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
     };
     const auto state = restore();
     const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
+    timing.phase("dmr_refresh_import");
     const auto& restored = this->rt_trial_density_->refresh(state, this->pv, shape, state_phase);
     this->dmat.dm->import_dmr_values(restored, this->pv);
     this->trial_source_version_ = identity.source_version;
+    timing.finish();
 }
 
 template <typename TR, typename Device>
@@ -1760,12 +1841,26 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     {
         throw std::logic_error("Restricted accepted-state owners were not initialized");
     }
+    const bool timing_writer = sewing_timing_diagnostics_.is_open();
+    ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
+                                 timing_writer, "accepted", electronic_step, iteration);
+    const std::size_t full_points = this->rt_unitary_map_.full_points.size();
+    const int channels = this->inp_->nspin == 2 ? 2 : 1;
+    const std::size_t restored_blocks = static_cast<std::size_t>(channels) * full_points;
+    const std::size_t dm_gemm_calls = this->rt_identity_full_bz_ ? 0 : 2 * restored_blocks;
+    const std::size_t wfc_gemm_calls = this->rt_identity_full_bz_ ? 0 : restored_blocks;
+    timing.set_workload(this->kv.kstars.size(), full_points, channels,
+                        this->rt_unitary_map_.permitted_operations.size(), this->rt_identity_full_bz_);
+    timing.set_source(this->accepted_source_version_, this->rt_sewing_->get_sewing_generation());
+    timing.phase("geometry");
     this->validate_unitary_field_state(ucell);
+    timing.phase("sewing_cache");
     if (!this->rt_identity_full_bz_)
     {
         this->rt_sewing_->cal_Ms_for_operations(this->kv, ucell, this->pv, this->inp_->nspin,
                                               this->rt_unitary_map_.permitted_operations);
     }
+    timing.phase("layout_and_coefficient_pack");
     Parallel_2D coefficients;
     const int rows = this->pv.get_global_row_size();
     const int bands = this->inp_->nbands;
@@ -1810,39 +1905,54 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     identity.sewing_generation = this->rt_sewing_->get_sewing_generation();
     identity.time = electronic_step * this->inp_->td_dt;
     identity.a_ha = this->td_field_manager_->A_state_ha();
+    timing.set_source(identity.source_version, identity.sewing_generation);
     const auto restore = [&]() {
         if (this->rt_identity_full_bz_)
         {
+            timing.phase("identity_state_copy");
             return ModuleRT::restore_identity_full_state(this->kv,this->rt_unitary_map_,
                 this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
         }
         if (this->inp_->td_fixed_sewing_frame)
         {
+            timing.phase("finite_a_snapshot");
             const auto snapshot = this->rt_sewing_->make_shg_sewing_snapshot(this->kv,ucell,this->pv,
                 this->inp_->nspin,this->rt_unitary_map_.permitted_operations,identity.a_ha,
                 electronic_step,ModuleSymmetry::SewingTimeLayer::Endpoint);
+            timing.phase("restore_dm_wfc", dm_gemm_calls, wfc_gemm_calls);
             return ModuleRT::restore_shg_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
                 this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients,snapshot);
         }
+        timing.phase("restore_dm_wfc", dm_gemm_calls, wfc_gemm_calls);
         return ModuleRT::restore_static_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
             this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
     };
     auto state = restore();
+    timing.phase("make_full_psi");
     auto full_psi = ModuleRT::make_unitary_psi(state, this->pv, coefficients);
+    timing.phase("phase_map");
     std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
     for (const auto* matrix : this->dmat.dm->get_dmr_vec())
     {
         append_state_phase(*matrix, ucell, identity.a_ha, phase);
     }
     const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
+    timing.phase("dmr_refresh");
     this->rt_accepted_density_->refresh(state, this->pv, shape, phase);
+    timing.phase("endpoint_fold");
     auto endpoint = ModuleRT::fold_unitary_endpoint(state, *this->rt_full_grid_, this->pv,
                                                    ucell, this->real_space_hs_history_);
+    timing.phase("publish_and_retire");
     std::unique_ptr<ModuleRT::UnitaryFullState> snapshot(new ModuleRT::UnitaryFullState(std::move(state)));
     this->rt_full_psi_ = std::move(full_psi);
     this->rt_accepted_state_ = std::move(snapshot);
     this->rt_endpoint_hamilt_ = std::move(endpoint);
-    if (this->inp_->td_sewing_diagnostics) { this->audit_accepted_sewing_operators(ucell); }
+    if (this->inp_->td_sewing_diagnostics)
+    {
+        timing.phase("operator_audit_and_snapshots");
+        this->audit_accepted_sewing_operators(ucell);
+    }
+    timing.finish();
 }
 
 template <typename TR, typename Device>

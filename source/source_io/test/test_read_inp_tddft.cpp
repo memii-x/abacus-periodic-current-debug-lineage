@@ -216,6 +216,39 @@ TEST(ReadInpTDDFT, SewingDiagnosticsIsReadOnlyExplicitOptIn)
     EXPECT_TRUE(found);
 }
 
+TEST(ReadInpTDDFT, SewingTimingIsLightweightExplicitOptIn)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_FALSE(input.td_sewing_timing);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_sewing_timing") { continue; }
+        found = true;
+        EXPECT_EQ(entry.second.type, "Boolean");
+        EXPECT_EQ(entry.second.default_value, "False");
+        EXPECT_NE(entry.second.description.find("small"), std::string::npos);
+        auto item = entry.second;
+        item.check_value(item, parameters);
+        item.str_values = {"true"};
+        item.read_value(item, parameters);
+        EXPECT_TRUE(input.td_sewing_timing);
+        EXPECT_FALSE(input.td_sewing_diagnostics);
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.td_fixed_sewing_frame = true;
+        item.check_value(item, parameters);
+        input.td_fixed_sewing_frame = false;
+        input.td_kpoint_symmetry = true;
+        item.check_value(item, parameters);
+        item.str_values = {"false"};
+        item.read_value(item, parameters);
+        EXPECT_FALSE(input.td_sewing_timing);
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, FixedSewingFrameIsExplicitExperimentalOptIn)
 {
     ModuleIO::ReadInput reader(0);

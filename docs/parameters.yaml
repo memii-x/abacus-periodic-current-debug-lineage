@@ -2533,6 +2533,14 @@ parameters:
     default_value: md_dt / estep_per_md
     unit: fs
     availability: ""
+  - name: td_scf_thr
+    category: Real-Time TDDFT (Common)
+    type: Real
+    description: |
+      SCF convergence threshold used after the initial ground-state endpoint. A non-positive value reuses scf_thr. This separates the initial ground-state threshold from later RT electronic endpoints.
+    default_value: "-1"
+    unit: Ry
+    availability: basis_type==lcao and esolver_type==tddft
   - name: td_edm
     category: Real-Time TDDFT (LCAO)
     type: Integer
@@ -2588,6 +2596,14 @@ parameters:
     type: Boolean
     description: |
       Default False leaves conservative td_kpoint_symmetry and legacy propagation unchanged. True is an experimental fixed-sewing-frame CPU CN discretization, with physical endpoint wavefunctions returned to density, Berry, force and current consumers. With td_kpoint_symmetry True it selects the complete spatial unitary subgroup preserving all configured field directions and uses finite-A sewing; with td_kpoint_symmetry False it provides a same-frame full-BZ reference using the identity subgroup. Requires CPU LCAO RT-MD sHG, propagator=3, nspin=1/2, kpar=bndpar=1, symmetry=1, td_orthonormalize=True and td_orthonormalize_every=1. All STRU atom mobility flags must be zero; NPT/MSST, file vector-potential samples and restart are unsupported. Both full/reduced fixed-frame paths retain the restricted consumer support gate, including rejection of EXX and stress. Not scientifically accepted; full/reduced comparisons must both enable this frame, and timestep convergence against legacy propagation remains mandatory.
+    default_value: "False"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft
+  - name: td_sewing_timing
+    category: Real-Time TDDFT (LCAO)
+    type: Boolean
+    description: |
+      Default False performs no extra timing output. True writes the small OUT.<suffix>/td_sewing_timing.tsv stream for fixed-frame or reduced-k RT paths. Root begin rows are flushed before each phase, including the initial eigensolve. End rows report componentwise MPI-maximum wall milliseconds on the AO communicator for eigensolve/propagation, density assembly, SCF mixing/potential/output and trial/accepted state restoration. Restoration phases separate sewing-cache setup, finite-A snapshots, full-order DMK/WFC restoration, DMR refresh, accepted-Psi materialization, endpoint folding and optional audit. Records include representative/full k counts and estimated dense GEMM counts on restoration phases only. Parent scopes include their children; phase maxima need not sum to the maximum total. Timing is independent of td_sewing_diagnostics and does not activate binary or force snapshots. It requires td_kpoint_symmetry=True or td_fixed_sewing_frame=True. It adds clocks, small flushed progress records and batched timing reductions, without modifying propagation or SCF acceptance; use it for diagnosis, not clean speedup acceptance.
     default_value: "False"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
@@ -4185,7 +4201,7 @@ parameters:
     type: Boolean
     description: |
       Controls the calculation of Berry phase
-      * true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged. Requires symmetry=-1, except the experimental td_kpoint_symmetry LCAO RT configuration accepts symmetry=1 with restored full-grid accepted states and runtime occupation checks; that mode is not scientifically accepted.
+      * true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged. Requires symmetry=-1, except the experimental fixed-sewing LCAO RT configuration accepts symmetry=1 with restored full-grid accepted states and runtime occupation checks; that mode is not scientifically accepted.
       * false: Do not calculate Berry phase.
     default_value: "false"
     unit: ""

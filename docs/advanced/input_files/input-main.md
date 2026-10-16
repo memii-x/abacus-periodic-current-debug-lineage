@@ -457,6 +457,7 @@
   - [Real-Time TDDFT (Common)](#real-time-tddft-common)
     - [estep\_per\_md](#estep_per_md)
     - [td\_dt](#td_dt)
+    - [td\_scf\_thr](#td_scf_thr)
     - [td\_vext](#td_vext)
     - [td\_vext\_dire](#td_vext_dire)
     - [td\_stype](#td_stype)
@@ -503,6 +504,7 @@
     - [td\_kpoint\_symmetry](#td_kpoint_symmetry)
     - [td\_sewing\_diagnostics](#td_sewing_diagnostics)
     - [td\_fixed\_sewing\_frame](#td_fixed_sewing_frame)
+    - [td\_sewing\_timing](#td_sewing_timing)
     - [td\_orthonormalize](#td_orthonormalize)
     - [td\_orthonormalize\_every](#td_orthonormalize_every)
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
@@ -4229,7 +4231,7 @@
 
 - **Type**: Boolean
 - **Description**: Controls the calculation of Berry phase
-  - true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged. Requires symmetry=-1, except the experimental td_kpoint_symmetry LCAO RT configuration accepts symmetry=1 with restored full-grid accepted states and runtime occupation checks; that mode is not scientifically accepted.
+  - true: Calculate Berry phase in static NSCF, or at each accepted electronic step in LCAO RT-TDDFT with calculation=md. Polarization output is written to berry_pol.log using the current wavefunctions; the insulating occupied-band Berry algorithm is unchanged. Requires symmetry=-1, except the experimental fixed-sewing LCAO RT configuration accepts symmetry=1 with restored full-grid accepted states and runtime occupation checks; that mode is not scientifically accepted.
   - false: Do not calculate Berry phase.
 - **Default**: false
 
@@ -4339,6 +4341,14 @@
 - **Description**: The time step used for electronic propagation. If td_dt is not specified, it is set to md_dt / estep_per_md. If td_dt is specified explicitly, md_dt is reset to td_dt * estep_per_md.
 - **Default**: md_dt / estep_per_md
 - **Unit**: fs
+
+### td_scf_thr
+
+- **Type**: Real
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: SCF convergence threshold used after the initial ground-state endpoint. A non-positive value reuses scf_thr. This separates the initial ground-state threshold from later RT electronic endpoints.
+- **Default**: -1
+- **Unit**: Ry
 
 ### td_vext
 
@@ -4708,6 +4718,13 @@
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
 - **Description**: Default False leaves conservative td_kpoint_symmetry and legacy propagation unchanged. True is an experimental fixed-sewing-frame CPU CN discretization, with physical endpoint wavefunctions returned to density, Berry, force and current consumers. With td_kpoint_symmetry True it selects the complete spatial unitary subgroup preserving all configured field directions and uses finite-A sewing; with td_kpoint_symmetry False it provides a same-frame full-BZ reference using the identity subgroup. Requires CPU LCAO RT-MD sHG, propagator=3, nspin=1/2, kpar=bndpar=1, symmetry=1, td_orthonormalize=True and td_orthonormalize_every=1. All STRU atom mobility flags must be zero; NPT/MSST, file vector-potential samples and restart are unsupported. Both full/reduced fixed-frame paths retain the restricted consumer support gate, including rejection of EXX and stress. Not scientifically accepted; full/reduced comparisons must both enable this frame, and timestep convergence against legacy propagation remains mandatory.
+- **Default**: False
+
+### td_sewing_timing
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Default False performs no extra timing output. True writes the small OUT.&lt;suffix&gt;/td_sewing_timing.tsv stream for fixed-frame or reduced-k RT paths. Root begin rows are flushed before each phase, including the initial eigensolve. End rows report componentwise MPI-maximum wall milliseconds on the AO communicator for eigensolve/propagation, density assembly, SCF mixing/potential/output and trial/accepted state restoration. Restoration phases separate sewing-cache setup, finite-A snapshots, full-order DMK/WFC restoration, DMR refresh, accepted-Psi materialization, endpoint folding and optional audit. Records include representative/full k counts and estimated dense GEMM counts on restoration phases only. Parent scopes include their children; phase maxima need not sum to the maximum total. Timing is independent of td_sewing_diagnostics and does not activate binary or force snapshots. It requires td_kpoint_symmetry=True or td_fixed_sewing_frame=True. It adds clocks, small flushed progress records and batched timing reductions, without modifying propagation or SCF acceptance; use it for diagnosis, not clean speedup acceptance.
 - **Default**: False
 
 ### td_orthonormalize

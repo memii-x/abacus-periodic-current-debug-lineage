@@ -105,6 +105,10 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     // only when td_sewing_diagnostics is enabled and never changes the
     // production path.
     std::ofstream scc_vnew_diagnostics_;
+    // Lightweight per-phase wall-clock records.  Unlike the snapshot streams,
+    // this is opt-in independently of td_sewing_diagnostics and remains small
+    // enough for queue-constrained profiling runs.
+    std::ofstream sewing_timing_diagnostics_;
     std::ofstream overlap_force_diagnostics_;
     // Reuse only while the explicit geometry, basis and layout checks pass.
     std::unique_ptr<berryphase> rt_berry_;

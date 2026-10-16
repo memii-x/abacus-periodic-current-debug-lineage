@@ -456,6 +456,23 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_sewing_timing");
+        item.annotation = "Lightweight fixed-frame RT sewing phase timing";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.default_value = "False";
+        item.unit = "";
+        item.description = R"(Default False performs no extra timing output. True writes the small OUT.<suffix>/td_sewing_timing.tsv stream for fixed-frame or reduced-k RT paths. Root begin rows are flushed before each phase, including the initial eigensolve. End rows report componentwise MPI-maximum wall milliseconds on the AO communicator for eigensolve/propagation, density assembly, SCF mixing/potential/output and trial/accepted state restoration. Restoration phases separate sewing-cache setup, finite-A snapshots, full-order DMK/WFC restoration, DMR refresh, accepted-Psi materialization, endpoint folding and optional audit. Records include representative/full k counts and estimated dense GEMM counts on restoration phases only. Parent scopes include their children; phase maxima need not sum to the maximum total. Timing is independent of td_sewing_diagnostics and does not activate binary or force snapshots. It requires td_kpoint_symmetry=True or td_fixed_sewing_frame=True. It adds clocks, small flushed progress records and batched timing reductions, without modifying propagation or SCF acceptance; use it for diagnosis, not clean speedup acceptance.)";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_sewing_timing);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.inp.td_sewing_timing
+                && !para.inp.td_kpoint_symmetry && !para.inp.td_fixed_sewing_frame)
+            { ModuleBase::WARNING_QUIT("ReadInput", "td_sewing_timing requires td_kpoint_symmetry=True or td_fixed_sewing_frame=True."); }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_orthonormalize");
         item.annotation = "Lowdin orthonormalization of the fixed occupied block";
         item.category = "Real-Time TDDFT (LCAO)";
