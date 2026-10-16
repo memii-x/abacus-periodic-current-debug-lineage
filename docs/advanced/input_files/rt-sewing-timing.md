@@ -48,9 +48,13 @@ This is not a fallback to the legacy propagation frame. A nonidentity or
 reordered map continues through the existing restoration path.
 
 Field selection currently preserves each configured Cartesian field-card axis
-independently. Equal time profiles on different axes are not yet combined into
-one weighted trajectory direction; this can conservatively suppress a valid
-reduction. An identity-only case measures bypass overhead, not k-point speedup.
+by grouping cards with the same waveform type and exact shape parameters. Cards
+in one group may have different amplitudes; their amplitude-weighted Cartesian
+vector becomes one synthetic direction. Different shape parameters remain
+separate constraints, and zero-amplitude groups are ignored. This avoids
+constraining a trajectory with independent axes when the actual time-dependent
+field is a single fixed direction. An identity-only case measures bypass
+overhead, not k-point speedup.
 
 `nrep`/`nfull` are spin-free counts; `channels` gives the collinear spin channels.
 `source_version` and `sewing_generation` identify trial/accepted restoration
