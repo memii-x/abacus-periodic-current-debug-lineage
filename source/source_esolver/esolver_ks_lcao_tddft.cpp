@@ -1669,7 +1669,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     {
         ~FinishTimer() { ModuleBase::timer::end("RTRestore", "restore_trial_density"); }
     } finish_timer;
-    if (!this->rt_sewing_ || !this->rt_trial_density_ || this->inp_->td_stype != 2)
+    if (!this->rt_sewing_ || this->inp_->td_stype != 2
+        || (!this->rt_identity_full_bz_ && !this->rt_trial_density_))
     {
         throw std::logic_error("Restricted RT density owners/gauge were not initialized");
     }
@@ -1680,6 +1681,20 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     for (const auto* matrix : this->dmat.dm->get_dmr_vec())
     {
         append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
+    }
+    if (this->rt_identity_full_bz_)
+    {
+        // The hsolver already owns the complete full-BZ DMK for an identity
+        // map.  Apply the endpoint hybrid-gauge fold directly to that owner;
+        // routing it through UnitaryFullState would copy the same 4096-point
+        // DMK into a second owner and immediately fold/import it back.
+        if (this->trial_source_version_ == std::numeric_limits<unsigned long long>::max())
+        {
+            throw std::overflow_error("RT trial density source version exhausted");
+        }
+        this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
+        ++this->trial_source_version_;
+        return;
     }
     if (!this->rt_identity_full_bz_)
     {

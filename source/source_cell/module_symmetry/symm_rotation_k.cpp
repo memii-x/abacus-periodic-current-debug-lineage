@@ -661,6 +661,14 @@ namespace ModuleSymmetry
                     invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag());
                 }
             }
+            // A rotation matrix is shared by every full-grid member that
+            // references the same (representative, operation) pair.  The
+            // member loop below checks each referenced block once; cached
+            // little-group matrices that are not part of this map remain
+            // outside this consumer's validation contract.
+            const std::size_t operation_count = std::max<std::size_t>(
+                static_cast<std::size_t>(this->nsym_ + this->nanti_), 1);
+            std::vector<unsigned char> checked_rotations(nk * operation_count, 0);
             for (std::size_t member = 0; member < full_nk; ++member)
             {
                 const int representative = mapping.representative_indices[member];
@@ -683,10 +691,18 @@ namespace ModuleSymmetry
                     invalid = 1;
                     break;
                 }
-                invalid |= rotation->second.size() != static_cast<std::size_t>(pv.get_local_size());
-                for (const auto& value : rotation->second)
+                const bool operation_in_range = operation >= 0
+                    && static_cast<std::size_t>(operation) < operation_count;
+                const std::size_t checked_index = operation_in_range
+                    ? representative * operation_count + static_cast<std::size_t>(operation) : 0;
+                if (operation_in_range && !checked_rotations[checked_index])
                 {
-                    invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag());
+                    checked_rotations[checked_index] = 1;
+                    invalid |= rotation->second.size() != static_cast<std::size_t>(pv.get_local_size());
+                    for (const auto& value : rotation->second)
+                    {
+                        invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag());
+                    }
                 }
                 const double displacement = (star_member->second - mapping.full_points[member]).norm();
                 invalid |= !std::isfinite(displacement) || displacement > this->eps_;
@@ -742,14 +758,30 @@ namespace ModuleSymmetry
         const std::vector<std::complex<double>>& rotation,
         const int star_size, const Parallel_2D& pv) const
     {
+        std::vector<std::complex<double>> temporary;
+        std::vector<std::complex<double>> conjugate_rotation;
+        std::vector<std::complex<double>> output;
+        this->rotate_unitary_stored_dm_into(density, rotation, star_size, pv,
+            temporary, conjugate_rotation, output);
+        return output;
+    }
+
+    void Symmetry_rotation_k::rotate_unitary_stored_dm_into(
+        const std::vector<std::complex<double>>& density,
+        const std::vector<std::complex<double>>& rotation,
+        const int star_size, const Parallel_2D& pv,
+        std::vector<std::complex<double>>& temporary,
+        std::vector<std::complex<double>>& conjugate_rotation,
+        std::vector<std::complex<double>>& output) const
+    {
         // Production DMK Q = conj(C) f C^T. The geometric/Fourier
         // convention gives C_full = M^dagger C_rep, hence
         // Q_full = M^T Q_rep conj(M) / star_size.
         const int n = pv.get_global_row_size();
         const std::size_t local_size = pv.get_local_size();
         const std::size_t buffer_size = std::max<std::size_t>(local_size,1);
-        std::vector<std::complex<double>> temporary(buffer_size,0.0);
-        std::vector<std::complex<double>> output(buffer_size,0.0);
+        temporary.resize(buffer_size);
+        output.resize(buffer_size);
         const std::complex<double> dummy(0.0,0.0);
         const auto* m = rotation.empty() ? &dummy : rotation.data();
         const auto* q = density.empty() ? &dummy : density.data();
@@ -760,7 +792,7 @@ namespace ModuleSymmetry
         const double inverse_star = 1.0 / star_size;
         const std::complex<double> scale(inverse_star,0.0);
         const int first = 1;
-        std::vector<std::complex<double>> conjugate_rotation(rotation.size());
+        conjugate_rotation.resize(rotation.size());
         for (std::size_t i = 0; i < rotation.size(); ++i)
         { conjugate_rotation[i] = std::conj(rotation[i]); }
         const auto* mc = conjugate_rotation.empty() ? &dummy : conjugate_rotation.data();
@@ -774,7 +806,6 @@ namespace ModuleSymmetry
         BlasConnector::gemm_cm(notrans,notrans,n,n,n,scale,temporary.data(),n,mc,n,zero,output.data(),n);
 #endif
         output.resize(local_size);
-        return output;
     }
 
     std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_dm_full_order(
@@ -797,6 +828,8 @@ namespace ModuleSymmetry
         const std::size_t full_nk = mapping.full_points.size();
         std::vector<std::vector<std::complex<double>>> result;
         result.reserve(channels * full_nk);
+        std::vector<std::complex<double>> temporary;
+        std::vector<std::complex<double>> conjugate_rotation;
         for (int spin = 0; spin < channels; ++spin)
         {
             for (std::size_t member = 0; member < full_nk; ++member)
@@ -806,8 +839,9 @@ namespace ModuleSymmetry
                 const int star_size = mapping.star_sizes[representative];
                 const int operation = mapping.member_operations[member];
                 const auto& rotation = matrices[representative].at(operation);
-                auto restored = this->rotate_unitary_stored_dm(dm_k_ibz[source], rotation, star_size, pv);
-                result.push_back(std::move(restored));
+                result.emplace_back();
+                this->rotate_unitary_stored_dm_into(dm_k_ibz[source], rotation, star_size, pv,
+                    temporary, conjugate_rotation, result.back());
             }
         }
         return result;
@@ -857,6 +891,8 @@ namespace ModuleSymmetry
         const std::complex<double> one(1.0, 0.0);
         const std::complex<double> zero(0.0, 0.0);
         const int first = 1;
+        const std::size_t buffer_size = std::max<std::size_t>(local_size, 1);
+        std::vector<std::complex<double>> input(buffer_size, zero);
         std::vector<std::vector<std::complex<double>>> result;
         result.reserve(channels * mapping.full_points.size());
         for (int spin = 0; spin < channels; ++spin)
@@ -869,21 +905,21 @@ namespace ModuleSymmetry
                 const auto& rotation = matrices[representative].at(operation);
                 // ScaLAPACK can require a valid address even on an empty local
                 // coefficient block. Padding is temporary storage, not an AO.
-                std::vector<std::complex<double>> input = coefficients[source];
-                const std::size_t buffer_size = std::max<std::size_t>(local_size, 1);
                 input.resize(buffer_size, zero);
-                std::vector<std::complex<double>> output(input.size(), zero);
+                std::copy(coefficients[source].begin(), coefficients[source].end(), input.begin());
+                if (local_size == 0) { input[0] = zero; }
+                result.emplace_back(buffer_size, zero);
 #ifdef __MPI
                 ScalapackConnector::gemm(dagger, notrans, nbasis, nbands, nbasis,
                     one, rotation.data(), first, first, pv.desc,
                     input.data(), first, first, coefficient_layout.desc,
-                    zero, output.data(), first, first, coefficient_layout.desc);
+                    zero, result.back().data(), first, first, coefficient_layout.desc);
 #else
                 BlasConnector::gemm_cm(dagger, notrans, nbasis, nbands, nbasis,
-                    one, rotation.data(), nbasis, input.data(), nbasis, zero, output.data(), nbasis);
+                    one, rotation.data(), nbasis, input.data(), nbasis, zero,
+                    result.back().data(), nbasis);
 #endif
-                output.resize(local_size);
-                result.push_back(std::move(output));
+                result.back().resize(local_size);
             }
         }
         return result;

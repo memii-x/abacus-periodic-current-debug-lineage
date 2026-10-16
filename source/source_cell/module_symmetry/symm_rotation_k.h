@@ -224,6 +224,13 @@ namespace ModuleSymmetry
             const std::vector<std::complex<double>>& density,
             const std::vector<std::complex<double>>& rotation,
             int star_size, const Parallel_2D& pv) const;
+        void rotate_unitary_stored_dm_into(
+            const std::vector<std::complex<double>>& density,
+            const std::vector<std::complex<double>>& rotation,
+            int star_size, const Parallel_2D& pv,
+            std::vector<std::complex<double>>& temporary,
+            std::vector<std::complex<double>>& conjugate_rotation,
+            std::vector<std::complex<double>>& output) const;
         static std::vector<double> make_shg_k_routing_key(const K_Vectors& kv);
         void validate_shg_snapshot(const K_Vectors& kv, const ShgSewingSnapshot& snapshot, const Parallel_2D& pv,
             const ModuleBase::Vector3<double>& expected_a, int electronic_step,
