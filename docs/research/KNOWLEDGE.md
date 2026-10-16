@@ -77,6 +77,8 @@ pseudopotential effect.
 
 使用固定 `.project-memory.yaml`。任务只写稀疏 pending delta；topic 写一次、每条选一个 `@current/@run/@method/@open/@history`，已有 v1 无需改写。统一审计按 `new/refinement/duplicate/conflict/supersession` 分类、核证后立即按主题整理；证据不足保持 provisional/open。细节见 [协议](PROJECT_MEMORY_PROTOCOL.md)，旧记录在 [知识快照](history/KNOWLEDGE-through-2026-09-28.md) 和历次 [审计](audits/) 中可追溯。
 
+任务意图、作业实例和分析产物现在通过 [科研任务与产物治理](../../../../studies/research-ops/README.md) 的旁挂索引关联；方法门集中在项目工具的 [`method-rules.md`](../../../../tools/research_ops/method-rules.md)，不把旧 `RUNS.tsv` 的混合 `state` 当作实时状态。电场协议、全局带隙/k 点和“先结构/参数收敛、再静态带边、再 RT”的经验必须在任务卡中引用对应规则后才能进入正式计算。
+
 ## 完整子群、网格、H 闭合和原子残差
 
 共用解释只维护在 [学习页](../learning/sewing-grid-and-scf-closure.md)。可复用入口与条件：

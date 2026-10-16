@@ -39,3 +39,5 @@
 - [原始曲线与有符号响应](../learning/raw-atlas-and-signed-response.md)：72组/648图保留初值与逐原子；旧mean-force不验收收敛。54126–33八例dt.01已提交待只读核验，取向/factor4与瞬时闭合仍open。
 - [WS2窗与续跑](../learning/ws2-signed-current-and-restart.md)：54071–73正常退出仅一行，不是50fs；54089–91/fresh54067当前未核。PR8145最新11ee远端一致，HSE upstream仍staged，与private f617服务器验证分开（AG-70）。
 - 125本审27项查询被SSH关闭；Dojo70已有本地exit0/完成/input链，HSE377样本和HfO2 SCF已有本地报告，分别保留范围。51937/49120身份、AG49/54/64、Berry/原子残差仍open；I-054 EFISH未批准。不自动重跑、重提或取消。
+
+- 任务、作业和分析的关联入口为 [科研任务与产物治理](../../../../studies/research-ops/README.md)：`TASKS.tsv` 记录科研意图，`JOB_INDEX.tsv` 分开记录调度器/分析/科学状态，`ANALYSIS_INDEX.tsv` 导航历史分析目录。旧 `RUNS.tsv` 维持 14 列，不从缺失的历史记录猜测对话来源或实时状态。
