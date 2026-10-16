@@ -127,6 +127,27 @@ bool K_Vectors::reduce_by_unitary_operations(const ModuleSymmetry::Symmetry& sym
             }
         }
     }
+    if (permitted_operations.size() == 1 && permitted_operations.front() == 0)
+    {
+        // Do not send an identity-only map through reduce_ibz. Its generic
+        // listed-grid reducer is allowed to reorder representatives, which
+        // would make an unreduced map look non-identity to RT consumers and
+        // unnecessarily trigger full-grid restoration GEMMs.
+        mapping.full_points.assign(this->kvec_d.begin(), this->kvec_d.begin() + this->nkstot);
+        mapping.full_weights.assign(this->wk.begin(), this->wk.begin() + this->nkstot);
+        mapping.representative_points = mapping.full_points;
+        mapping.representative_indices.resize(this->nkstot);
+        mapping.member_operations.assign(this->nkstot, 0);
+        mapping.restoration_indices.resize(this->nkstot);
+        mapping.star_sizes.assign(this->nkstot, 1);
+        mapping.permitted_operations = permitted_operations;
+        for (int member = 0; member < this->nkstot; ++member)
+        {
+            mapping.representative_indices[member] = member;
+            mapping.restoration_indices[member] = member;
+        }
+        return true;
+    }
     // Work on a copy: reduce_ibz folds points and may replace representatives.
     // All mappings must be built after that final replacement, not during it.
     K_Vectors trial;

@@ -89,6 +89,13 @@ TEST(KlistUnitary, IdentityDoesNotImplicitlyAddTimeReversal)
     EXPECT_EQ(kv.get_nkstot(), 4);
     EXPECT_EQ(mapping.member_operations, (std::vector<int>{0,0,0,0}));
     EXPECT_EQ(mapping.star_sizes, (std::vector<int>{1,1,1,1}));
+    EXPECT_EQ(mapping.representative_indices, (std::vector<int>{0,1,2,3}));
+    EXPECT_EQ(mapping.restoration_indices, (std::vector<int>{0,1,2,3}));
+    ASSERT_EQ(mapping.representative_points.size(), kv.kvec_d.size());
+    for (std::size_t index = 0; index < mapping.representative_points.size(); ++index)
+    {
+        EXPECT_DOUBLE_EQ(mapping.representative_points[index].x, kv.kvec_d[index].x);
+    }
 }
 
 TEST(KlistUnitary, RejectsIncompatibleOffsetWithoutChangingGridOrMap)
