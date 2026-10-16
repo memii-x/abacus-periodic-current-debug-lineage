@@ -141,10 +141,13 @@ bool K_Vectors::reduce_by_unitary_operations(const ModuleSymmetry::Symmetry& sym
         mapping.restoration_indices.resize(this->nkstot);
         mapping.star_sizes.assign(this->nkstot, 1);
         mapping.permitted_operations = permitted_operations;
+        this->kstars.clear();
+        this->kstars.resize(this->nkstot);
         for (int member = 0; member < this->nkstot; ++member)
         {
             mapping.representative_indices[member] = member;
             mapping.restoration_indices[member] = member;
+            this->kstars[member].emplace(0, this->kvec_d[member]);
         }
         return true;
     }

@@ -92,9 +92,13 @@ TEST(KlistUnitary, IdentityDoesNotImplicitlyAddTimeReversal)
     EXPECT_EQ(mapping.representative_indices, (std::vector<int>{0,1,2,3}));
     EXPECT_EQ(mapping.restoration_indices, (std::vector<int>{0,1,2,3}));
     ASSERT_EQ(mapping.representative_points.size(), kv.kvec_d.size());
+    ASSERT_EQ(kv.kstars.size(), kv.kvec_d.size());
     for (std::size_t index = 0; index < mapping.representative_points.size(); ++index)
     {
         EXPECT_DOUBLE_EQ(mapping.representative_points[index].x, kv.kvec_d[index].x);
+        ASSERT_EQ(kv.kstars[index].size(), 1u);
+        EXPECT_EQ(kv.kstars[index].begin()->first, 0);
+        EXPECT_DOUBLE_EQ(kv.kstars[index].begin()->second.x, kv.kvec_d[index].x);
     }
 }
 
