@@ -1,6 +1,7 @@
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
+#include "source_lcao/module_rt/sewing_timing.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_2d.h"
 #include "source_base/parallel_global.h"
@@ -223,6 +224,27 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
             settings.weights = {1.0,1.0};
             module_rt::evolve_psi(bands,basis,&layout,&frame_hamiltonian,frame_current.data(),frame_previous.data(),
                 chronological_h.data(),frame_s.data(),nullptr,false,frame_energies,3,log,0,true,selected,&arriving,settings,&frame);
+            std::ostringstream timing_output;
+            const bool writer = rank == 0;
+            ModuleRT::SewingTiming timing(true, timing_output, layout, writer, "hamilt2rho", 1, 1);
+            auto profiled_current = frame_previous;
+            double profiled_energies[] = {7.0, 8.0, 9.0};
+            settings.timing = &timing;
+            timing.phase("propagate_psi");
+            module_rt::evolve_psi(bands,basis,&layout,&frame_hamiltonian,profiled_current.data(),frame_previous.data(),
+                chronological_h.data(),frame_s.data(),nullptr,false,profiled_energies,3,log,0,true,selected,&arriving,settings,&frame);
+            timing.finish();
+            settings.timing = nullptr;
+            EXPECT_EQ(profiled_current, frame_current);
+            for (int band = 0; band < bands; ++band)
+            {
+                EXPECT_DOUBLE_EQ(profiled_energies[band], frame_energies[band]);
+            }
+            if (writer)
+            {
+                EXPECT_NE(timing_output.str().find("end\thamilt2rho\tpropagation.solve\t"), std::string::npos);
+                EXPECT_NE(timing_output.str().find("end\thamilt2rho\tpropagation.frame_transform\t"), std::string::npos);
+            }
             auto fixed_expected = dense_c;
             module_rt::occupied_lowdin(basis,bands,dense_s,selected,1e-12,fixed_expected);
             for (int col = 0; col < wfc.ncol; ++col)

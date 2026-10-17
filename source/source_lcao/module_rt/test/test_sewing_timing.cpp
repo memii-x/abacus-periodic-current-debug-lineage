@@ -28,6 +28,10 @@ TEST(SewingTiming, DisabledNeedsNeitherLayoutNorWritableStream)
     std::ostringstream output;
     output.setstate(std::ios::badbit);
     ModuleRT::SewingTiming timing(false, output, layout, true, "disabled", 0, 0);
+    const auto detail_phase = ModuleRT::SewingTiming::PropagationPhase::Solve;
+    ModuleRT::SewingTiming::PropagationScope detail(&timing, detail_phase);
+    detail.stop();
+    detail.stop();
     timing.phase("unused");
     EXPECT_NO_THROW(timing.finish());
     EXPECT_TRUE(output.str().empty());
@@ -96,6 +100,78 @@ TEST(SewingTiming, WriteFailureIsRejectedOnEveryRank)
     timing.phase("copy");
     if (writer) { output.setstate(std::ios::badbit); }
     EXPECT_THROW(timing.finish(), std::runtime_error);
+}
+
+TEST(SewingTiming, FixedDetailSuffixAllowsScopesOnOnlyOneRank)
+{
+    Parallel_2D layout;
+    layout.init(8, 8, 2, MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(), size, rank);
+    const bool writer = rank == size - 1;
+    std::ostringstream output;
+    ModuleRT::SewingTiming timing(true, output, layout, writer, "hamilt2rho", 1, 1);
+    timing.phase("propagate_psi");
+    if (rank == 0)
+    {
+        const auto solve = ModuleRT::SewingTiming::PropagationPhase::Solve;
+        ModuleRT::SewingTiming::PropagationScope solve_scope(&timing, solve);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        solve_scope.stop();
+        solve_scope.stop();
+        const auto gram = ModuleRT::SewingTiming::PropagationPhase::Gram;
+        ModuleRT::SewingTiming::PropagationScope gram_scope(&timing, gram);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    timing.phase("density");
+    timing.finish();
+    if (!writer)
+    {
+        EXPECT_TRUE(output.str().empty());
+        return;
+    }
+    std::istringstream rows(output.str());
+    std::string row;
+    int detail_rows = 0;
+    while (std::getline(rows, row))
+    {
+        const auto columns = fields(row);
+        ASSERT_EQ(columns.size(), 15U);
+        if (columns[0] != "end" || columns[2].find("propagation.") != 0)
+        {
+            continue;
+        }
+        ++detail_rows;
+        const double elapsed = std::stod(columns[12]);
+        if (columns[2] == "propagation.solve")
+        {
+            EXPECT_GE(elapsed, 8.0);
+        }
+        else if (columns[2] == "propagation.gram")
+        {
+            EXPECT_GE(elapsed, 1.0);
+        }
+        else
+        {
+            EXPECT_DOUBLE_EQ(elapsed, 0.0);
+        }
+    }
+    const int expected = static_cast<int>(ModuleRT::SewingTiming::PropagationPhase::Count);
+    EXPECT_EQ(detail_rows, expected);
+}
+
+TEST(SewingTiming, InvalidOrFinishedDetailScopeIsRejected)
+{
+    Parallel_2D layout;
+    layout.init(8, 8, 2, MPI_COMM_WORLD);
+    std::ostringstream output;
+    ModuleRT::SewingTiming timing(true, output, layout, false, "hamilt2rho", 0, 0);
+    const auto invalid = ModuleRT::SewingTiming::PropagationPhase::Count;
+    EXPECT_THROW(ModuleRT::SewingTiming::PropagationScope scope(&timing, invalid), std::logic_error);
+    timing.finish();
+    const auto valid = ModuleRT::SewingTiming::PropagationPhase::Solve;
+    EXPECT_THROW(ModuleRT::SewingTiming::PropagationScope scope(&timing, valid), std::logic_error);
 }
 
 int main(int argc, char** argv)

@@ -47,6 +47,7 @@ AddTest(
     ../band_energy.cpp ../solve_propagation.cpp
     ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
     ../selected_band_transfer.cpp
+    ../sewing_timing.cpp
     ../../../source_basis/module_ao/parallel_orbitals.cpp
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )
@@ -58,6 +59,7 @@ if(ENABLE_MPI)
     SOURCES test_solve_propagation.cpp ../solve_propagation.cpp
       ../fixed_sewing_frame.cpp ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
       ../selected_band_transfer.cpp
+      ../sewing_timing.cpp
       ../../../source_basis/module_ao/parallel_orbitals.cpp
   )
 endif()
@@ -79,6 +81,7 @@ AddTest(
   LIBS parameter psi base device tddft_test_lib
   SOURCES test_occupied_lowdin_parallel.cpp ../occupied_lowdin_parallel.cpp ../occupied_lowdin.cpp
     ../selected_band_transfer.cpp
+    ../sewing_timing.cpp
     ../../../source_basis/module_ao/parallel_orbitals.cpp
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )

@@ -12,6 +12,11 @@
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_psi/psi.h"
 
+namespace ModuleRT
+{
+class SewingTiming;
+}
+
 namespace ModuleESolver
 {
 template <typename TK, typename TR>
@@ -178,7 +183,8 @@ class Evolve_elec
                           const int scf_iteration,
                           std::ostream* diagnostic_output,
                           const std::vector<EndpointMatrices>* endpoints,
-                          const FixedSewingStep* fixed_frame);
+                          const FixedSewingStep* fixed_frame,
+                          ModuleRT::SewingTiming* timing);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     static ct::DeviceType ct_device_type;

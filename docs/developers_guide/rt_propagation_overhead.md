@@ -49,3 +49,23 @@ Configure-only regression fixtures:
 `python3 toolchain/tests/test_elpa_math_compatibility.py`.
 Native WSL ELPA configuration exercises real discovery; it does not certify the
 125 Intel-MPI/MKL environment. No server binary or existing job is modified.
+
+## Opt-in propagation detail timing
+
+The existing `td_sewing_timing` stream gains ten completed local-accumulation
+rows in each `hamilt2rho` scope: validation, selected-column transfer, k-folding,
+fixed-frame transforms, propagation solve, Gram, eigensystem, weighted SVD,
+orthogonalization application and band energy. All rank-local samples are
+reduced together in the existing `finish()` reduction; no per-k synchronization
+or output is introduced. Disabled scopes do not read the clock or communicate.
+
+Every rank contributes the same fixed-length detail suffix, even when only one
+rank enters a measured block. Zero means no measured work in that category
+(including initial SCF); it is not a claim that all backend work was timed.
+The current fine scopes cover the CPU distributed propagation path, not tensor
+or GPU internals. Phase maxima need not add to the coarse propagation maximum,
+and these detail rows must not be added to their enclosing coarse row.
+
+Weighted SVD and eigensystem scopes retain all numerical calls and their order.
+Tests compare fixed-frame propagation with profiling enabled/disabled exactly,
+and verify aggregation when the writer is not the slow or measuring rank.

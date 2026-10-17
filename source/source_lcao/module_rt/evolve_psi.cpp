@@ -6,6 +6,7 @@
 #include "occupied_lowdin.h"
 #include "occupied_lowdin_parallel.h"
 #include "selected_band_transfer.h"
+#include "sewing_timing.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "propagator.h"
 #include "solve_propagation.h"
@@ -29,6 +30,8 @@
 
 namespace module_rt
 {
+using ProfileScope = ModuleRT::SewingTiming::PropagationScope;
+using ProfilePhase = ModuleRT::SewingTiming::PropagationPhase;
 #ifdef __MPI
 void validate_propagation_basis(const Parallel_Orbitals& layout)
 {
@@ -270,9 +273,11 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
                 const OccupiedOrthSettings& orth_settings, const FixedSewingStep* fixed_frame)
 {
 #ifdef __MPI
+    ProfileScope validation_scope(orth_settings.timing, ProfilePhase::Validation);
     validate_endpoint(*pv, endpoint, fixed_frame);
     if (fixed_frame != nullptr)
     { validate_fixed_frame(*pv,nlocal,fixed_frame,propagator,orthonormalize,use_td_moving_gauge,endpoint); }
+    validation_scope.stop();
     if (orthonormalize)
     {
         validate_selected_bands(nband, occupied_bands);
@@ -290,8 +295,11 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
             const std::size_t storage_size = std::max<std::size_t>(1, packed.nloc_wfc);
             std::vector<std::complex<double>> current(storage_size);
             std::vector<std::complex<double>> previous(storage_size);
-            transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), true, false);
-            transfer_selected(*pv, packed, occupied_bands, psi_k_laststep, previous.data(), true, false);
+            {
+                ProfileScope transfer_scope(orth_settings.timing, ProfilePhase::SelectedTransfer);
+                transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), true, false);
+                transfer_selected(*pv, packed, occupied_bands, psi_k_laststep, previous.data(), true, false);
+            }
             std::vector<double> energies(count);
             std::vector<int> all_columns(count);
             for (int i = 0; i < count; ++i)
@@ -301,7 +309,10 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
             evolve_psi(count, nlocal, &packed, p_hamilt, current.data(), previous.data(),
                         H_laststep, S_laststep, P_k, use_td_moving_gauge, energies.data(),
                         propagator, ofs_running, print_matrix, true, all_columns, endpoint, orth_settings,fixed_frame);
-            transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), false, false);
+            {
+                ProfileScope transfer_scope(orth_settings.timing, ProfilePhase::SelectedTransfer);
+                transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), false, false);
+            }
             for (int i = 0; i < count; ++i)
             {
                 ekb[occupied_bands[i]] = energies[i];
@@ -346,6 +357,7 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
     const std::complex<double>* orthogonalization_overlap = endpoint ? endpoint->s.p : s_mat.p;
     if (fixed_frame != nullptr)
     {
+        ProfileScope frame_scope(orth_settings.timing, ProfilePhase::FrameTransform);
         std::vector<std::complex<double>> row_phases(pv->nrow);
         std::vector<std::complex<double>> column_phases(pv->ncol);
         std::vector<double> connection(pv->ncol);
@@ -394,6 +406,7 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
     /// @brief compute H(t+dt/2)
     /// @input H_laststep, Htmp, print_matrix
     /// @output Htmp
+    ProfileScope solve_scope(orth_settings.timing, ProfilePhase::Solve);
     if (propagator != 2)
     {
         half_Hmatrix(pv, nband, nlocal, Htmp, Stmp, old_h_pointer, old_s_pointer, ofs_running, print_matrix);
@@ -431,6 +444,7 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
         solve_propagation(pv, nband, nlocal, PARAM.inp.td_dt, Stmp, Htmp, previous_pointer, psi_k);
         }
     }
+    solve_scope.stop();
 
     // (4)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
@@ -444,14 +458,15 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
             OccupiedGramDiagnostics raw;
             occupied_orthonormalize_parallel(*pv, nlocal, nband, orthogonalization_overlap,
                                              occupied_bands, orth_settings.weights, 1e-12,
-                                             orth_settings.apply, orth_settings.diagnostics ? &raw : nullptr, psi_k);
+                                             orth_settings.apply, orth_settings.diagnostics ? &raw : nullptr,
+                                             psi_k, orth_settings.timing);
             report_orth_gram(orth_settings, nband, false, raw);
             if (orth_settings.apply && orth_settings.diagnostics)
             {
                 OccupiedGramDiagnostics repaired;
                 occupied_orthonormalize_parallel(*pv, nlocal, nband, orthogonalization_overlap,
                                                  occupied_bands, orth_settings.weights, 1e-12,
-                                                 false, &repaired, psi_k);
+                                                 false, &repaired, psi_k, orth_settings.timing);
                 report_orth_gram(orth_settings, nband, true, repaired);
             }
         }
@@ -465,6 +480,7 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
 
     if (fixed_frame != nullptr)
     {
+        ProfileScope frame_scope(orth_settings.timing, ProfilePhase::FrameTransform);
         const std::size_t coefficient_size = std::max<std::size_t>(1,pv->nloc_wfc);
         std::vector<std::complex<double>> physical_coefficients(coefficient_size);
         std::copy(psi_k,psi_k+pv->nloc_wfc,physical_coefficients.begin());
@@ -475,7 +491,10 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
     /// @brief compute ekb
     /// @input Htmp, psi_k
     /// @output ekb
-    compute_ekb(pv, nband, nlocal, endpoint ? endpoint->h.p : Hold, psi_k, ekb, ofs_running);
+    {
+        ProfileScope energy_scope(orth_settings.timing, ProfilePhase::BandEnergy);
+        compute_ekb(pv, nband, nlocal, endpoint ? endpoint->h.p : Hold, psi_k, ekb, ofs_running);
+    }
 
 #endif // __MPI
 

@@ -2,6 +2,7 @@
 
 #include "occupied_lowdin.h"
 #include "selected_band_transfer.h"
+#include "sewing_timing.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_2d.h"
@@ -19,6 +20,8 @@ namespace module_rt
 namespace
 {
 using Complex = std::complex<double>;
+using ProfileScope = ModuleRT::SewingTiming::PropagationScope;
+using ProfilePhase = ModuleRT::SewingTiming::PropagationPhase;
 
 int grid_max(const int context, int value)
 {
@@ -103,8 +106,10 @@ std::vector<Complex> distributed_transform(const Parallel_2D& layout,
                                            const std::vector<double>& weights,
                                            const double largest_weight,
                                            const double smallest_weight,
-                                           const double eigenvalue_floor)
+                                           const double eigenvalue_floor,
+                                           ModuleRT::SewingTiming* timing)
 {
+    ProfileScope eigensystem_scope(timing, ProfilePhase::Eigensystem);
     const int count = static_cast<int>(weights.size());
     const int context = layout.blacs_ctxt;
     const int* desc = layout.desc;
@@ -169,10 +174,12 @@ std::vector<Complex> distributed_transform(const Parallel_2D& layout,
                              0.0, inverse_half.data(), 1, 1, desc);
     const bool equal_weights = largest_weight - smallest_weight
                                <= 16.0 * std::numeric_limits<double>::epsilon() * largest_weight;
+    eigensystem_scope.stop();
     if (equal_weights)
     {
         return inverse_half;
     }
+    ProfileScope svd_scope(timing, ProfilePhase::WeightedSvd);
     for (int col = 0; col < layout.ncol; ++col)
     {
         const int eigen = layout.local2global_col(col);
@@ -241,6 +248,23 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
                                       OccupiedGramDiagnostics* diagnostics,
                                       std::complex<double>* coefficients)
 {
+    occupied_orthonormalize_parallel(orbitals, basis_size, band_count, overlap, selected_bands,
+                                      weights, eigenvalue_floor, apply, diagnostics, coefficients, nullptr);
+}
+
+void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
+                                      const int basis_size,
+                                      const int band_count,
+                                      const std::complex<double>* overlap,
+                                      const std::vector<int>& selected_bands,
+                                      const std::vector<double>& weights,
+                                      const double eigenvalue_floor,
+                                      const bool apply,
+                                      OccupiedGramDiagnostics* diagnostics,
+                                      std::complex<double>* coefficients,
+                                      ModuleRT::SewingTiming* timing)
+{
+    ProfileScope preparation_scope(timing, ProfilePhase::Validation);
     using Complex = std::complex<double>;
     const int context = orbitals.desc[1];
     if (basis_size <= 0 || band_count <= 0 || orbitals.nb <= 0 || !overlap || !coefficients
@@ -312,14 +336,17 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
     std::vector<Complex> gram(gram_size);
     const Complex* occupied_data = coefficients;
     const int* occupied_descriptor = orbitals.desc_wfc;
+    preparation_scope.stop();
     if (!all_columns)
     {
+        ProfileScope transfer_scope(timing, ProfilePhase::SelectedTransfer);
         occupied.resize(occupied_size);
         transfer_selected_band_columns(basis_size, selected_bands, coefficients,
                                          orbitals.desc_wfc, occupied.data(), occupied_layout.desc, true);
         occupied_data = occupied.data();
         occupied_descriptor = occupied_layout.desc;
     }
+    ProfileScope gram_scope(timing, ProfilePhase::Gram);
     ScalapackConnector::gemm('N', 'N', basis_size, count, basis_size, 1.0,
                              overlap, 1, 1, orbitals.desc,
                              occupied_data, 1, 1, occupied_descriptor, 0.0,
@@ -329,16 +356,20 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
                              sc.data(), 1, 1, occupied_layout.desc, 0.0,
                              gram.data(), 1, 1, gram_layout.desc);
     measure_gram(gram_layout, gram, occupations, largest_weight, diagnostics);
+    gram_scope.stop();
     if (!apply)
     {
         return;
     }
     const std::vector<Complex> transform = distributed_transform(
-        gram_layout, gram, occupations, largest_weight, smallest_weight, eigenvalue_floor);
+        gram_layout, gram, occupations, largest_weight, smallest_weight, eigenvalue_floor, timing);
+    ProfileScope apply_scope(timing, ProfilePhase::Orthogonalize);
     ScalapackConnector::gemm('N', 'N', basis_size, count, count, 1.0,
                              occupied_data, 1, 1, occupied_descriptor,
                              transform.data(), 1, 1, gram_layout.desc, 0.0,
                              corrected.data(), 1, 1, occupied_layout.desc);
+    apply_scope.stop();
+    ProfileScope transfer_scope(timing, ProfilePhase::SelectedTransfer);
     transfer_selected_band_columns(basis_size, selected_bands, coefficients,
                                      orbitals.desc_wfc, corrected.data(), occupied_layout.desc, false);
 }

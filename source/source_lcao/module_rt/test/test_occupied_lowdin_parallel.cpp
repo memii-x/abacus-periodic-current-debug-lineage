@@ -1,5 +1,6 @@
 #include "source_lcao/module_rt/occupied_lowdin_parallel.h"
 #include "source_lcao/module_rt/occupied_lowdin.h"
+#include "source_lcao/module_rt/sewing_timing.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_2d.h"
 #include "source_base/parallel_global.h"
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -130,6 +132,39 @@ void check_grid(const int requested_rows, const int block_size)
                                      - weighted_expected[wfc_layout.local2global_col(col) * 2
                                                          + wfc_layout.local2global_row(row)]), 0.0, 2e-14);
             }
+        }
+        const auto weighted_unprofiled = c;
+        auto weighted_profiled = before_skip;
+        std::ostringstream profile_output;
+        const bool writer = rank == 0;
+        ModuleRT::SewingTiming timing(true, profile_output, orbitals, writer, "hamilt2rho", 1, 1);
+        timing.phase("propagate_psi");
+        module_rt::occupied_orthonormalize_parallel(orbitals, 2, 3, s.data(), selection,
+                                                    weights, 1e-12, true, nullptr,
+                                                    weighted_profiled.data(), &timing);
+        timing.finish();
+        EXPECT_EQ(weighted_profiled, weighted_unprofiled);
+        if (writer)
+        {
+            bool measured_svd = false;
+            std::istringstream rows(profile_output.str());
+            std::string line;
+            while (std::getline(rows, line))
+            {
+                if (line.find("end\thamilt2rho\tpropagation.weighted_svd\t") != 0)
+                {
+                    continue;
+                }
+                std::istringstream fields(line);
+                std::string value;
+                for (int field = 0; field <= 12; ++field)
+                {
+                    std::getline(fields, value, '\t');
+                }
+                EXPECT_GT(std::stod(value), 0.0);
+                measured_svd = true;
+            }
+            EXPECT_TRUE(measured_svd);
         }
         // An arbitrarily small positive tail stays in the weighted polar
         // problem. Compare the distributed SVD with the independent LAPACK path.

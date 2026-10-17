@@ -1138,7 +1138,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       iter,
                                                       diagnostics_output,
                                                       common_phase ? &endpoints : nullptr,
-                                                      fixed_frame);
+                                                      fixed_frame,
+                                                      &timing);
         }
         timing.phase("density_pipeline");
         this->weight_dm_rho(ucell, istep, iter);
@@ -1173,7 +1174,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   iter,
                                                   diagnostics_output,
                                                   common_phase ? &endpoints : nullptr,
-                                                  fixed_frame);
+                                                  fixed_frame,
+                                                  &timing);
         timing.phase("density_pipeline");
         this->weight_dm_rho(ucell, istep, iter);
     }

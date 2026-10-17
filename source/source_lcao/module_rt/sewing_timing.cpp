@@ -7,6 +7,39 @@
 
 namespace ModuleRT
 {
+SewingTiming::PropagationScope::PropagationScope(SewingTiming* timing, const PropagationPhase phase)
+    : phase_(phase)
+{
+    if (timing != nullptr && timing->enabled_ && timing->scope_ == "hamilt2rho")
+    {
+        const std::size_t index = static_cast<std::size_t>(phase);
+        if (index >= timing->propagation_ms_.size() || timing->finished_)
+        {
+            throw std::logic_error("Invalid RT propagation profiling scope");
+        }
+        timing_ = timing;
+        start_ = Clock::now();
+    }
+}
+
+SewingTiming::PropagationScope::~PropagationScope()
+{
+    stop();
+}
+
+void SewingTiming::PropagationScope::stop()
+{
+    if (timing_ == nullptr)
+    {
+        return;
+    }
+    const auto elapsed = Clock::now() - start_;
+    const double milliseconds = std::chrono::duration<double, std::milli>(elapsed).count();
+    const std::size_t index = static_cast<std::size_t>(phase_);
+    timing_->propagation_ms_[index] += milliseconds;
+    timing_ = nullptr;
+}
+
 SewingTiming::SewingTiming(const bool enabled, std::ostream& output, const Parallel_2D& layout,
                          const bool writer, const char* scope, const int step, const int iteration)
     : enabled_(enabled), output_(output), layout_(layout), writer_(writer)
@@ -88,6 +121,23 @@ void SewingTiming::finish()
     if (!enabled_) { return; }
     if (finished_) { throw std::logic_error("RT timing already finished"); }
     stop_phase();
+    if (scope_ == "hamilt2rho")
+    {
+        static const char* names[] = {
+            "propagation.validation", "propagation.selected_transfer", "propagation.hamiltonian_fold",
+            "propagation.frame_transform", "propagation.solve", "propagation.gram",
+            "propagation.eigensystem", "propagation.weighted_svd", "propagation.orthogonalize",
+            "propagation.band_energy"};
+        static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(PropagationPhase::Count),
+                      "Propagation phase names must match the fixed profile length");
+        for (std::size_t index = 0; index < propagation_ms_.size(); ++index)
+        {
+            Sample sample;
+            sample.name = names[index];
+            sample.milliseconds = propagation_ms_[index];
+            samples_.push_back(sample);
+        }
+    }
     Sample total;
     total.name = "total";
     total.milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - total_start_).count();

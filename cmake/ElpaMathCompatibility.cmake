@@ -58,8 +58,9 @@ function(abacus_configure_elpa_math target library mkl_libraries)
     return()
   endif()
   set(_runtime_evidence "${_elpa_dependencies}")
-  # Inspect the library without executing it, including indirect OpenMP
-  # dependencies absent from its .pc file. Other platforms retain their
+  # Inspect ELPA's direct ELF dependencies without executing it. These are
+  # indirect dependencies of ABACUS and can be absent from the .pc file.
+  # This is not a recursive audit of every third-party DSO. Other platforms retain their
   # existing package behavior; do not assume their library format is ELF.
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     if(CMAKE_READELF AND EXISTS "${library}")

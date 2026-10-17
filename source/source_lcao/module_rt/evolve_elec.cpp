@@ -2,6 +2,7 @@
 
 #include "evolve_psi.h"
 #include "fixed_sewing_frame.h"
+#include "sewing_timing.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include <stdexcept>
@@ -45,7 +46,8 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                     const int scf_iteration,
                                     std::ostream* diagnostic_output,
                                     const std::vector<EndpointMatrices>* endpoints,
-                                    const FixedSewingStep* fixed_frame)
+                                    const FixedSewingStep* fixed_frame,
+                                    ModuleRT::SewingTiming* timing)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
@@ -77,7 +79,11 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 
     for (int ik = 0; ik < nks; ik++)
     {
-        phm->updateHk(ik);
+        {
+            const auto phase = ModuleRT::SewingTiming::PropagationPhase::HamiltonianFold;
+            ModuleRT::SewingTiming::PropagationScope fold_scope(timing, phase);
+            phm->updateHk(ik);
+        }
 
         ModuleBase::timer::start("TD_Efficiency", "evolve_k");
         psi->fix_k(ik);
@@ -90,6 +96,7 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
         orth_settings.scf_iteration = scf_iteration;
         orth_settings.k_index = ik;
         orth_settings.diagnostic_output = diagnostic_output;
+        orth_settings.timing = timing;
         if (orthonormalize)
         {
             orth_settings.weights = occupied_weights[ik];

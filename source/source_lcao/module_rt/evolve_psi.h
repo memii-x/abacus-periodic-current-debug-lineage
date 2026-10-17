@@ -13,6 +13,11 @@
 #include <iosfwd>
 #include <vector>
 
+namespace ModuleRT
+{
+class SewingTiming;
+}
+
 namespace module_rt
 {
 struct FixedSewingStep;
@@ -39,6 +44,7 @@ struct OccupiedOrthSettings
     int k_index = 0;
     std::vector<double> weights;
     std::ostream* diagnostic_output = nullptr;
+    ModuleRT::SewingTiming* timing = nullptr;
 };
 
 void evolve_psi(const int nband,
