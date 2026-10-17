@@ -90,15 +90,21 @@ if(ELPA_FOUND)
   list(GET ELPA_LINK_LIBRARIES 0 ELPA_LIBRARY)
   set(ELPA_INCLUDE_DIR ${ELPA_INCLUDE_DIRS})
   if(NOT TARGET ELPA::ELPA)
-    # TODO: Remove the manual target fallback with the deprecated ELPA inputs.
+    # Own a narrow adapter rather than aliasing/mutating the provider's target.
+    # Once the main numerical backend is selected, its MKL closure replaces
+    # conflicting transitive MKL flags supplied by ELPA pkg-config.
+    add_library(ELPA::ELPA INTERFACE IMPORTED GLOBAL)
+    set_target_properties(ELPA::ELPA PROPERTIES
+      INTERFACE_LINK_LIBRARIES "${ELPA_LINK_LIBRARIES}"
+      INTERFACE_INCLUDE_DIRECTORIES "${ELPA_INCLUDE_DIRS}")
     if(TARGET PkgConfig::ELPA_PKG)
-      add_library(ELPA::ELPA ALIAS PkgConfig::ELPA_PKG)
-    else()
-      add_library(ELPA::ELPA UNKNOWN IMPORTED)
-      set_target_properties(ELPA::ELPA PROPERTIES
-        IMPORTED_LINK_INTERFACE_LANGUAGES "C"
-        IMPORTED_LOCATION "${ELPA_LIBRARY}"
-        INTERFACE_INCLUDE_DIRECTORIES "${ELPA_INCLUDE_DIR}")
+      foreach(_property IN ITEMS INTERFACE_COMPILE_OPTIONS INTERFACE_LINK_OPTIONS
+                                 INTERFACE_LINK_DIRECTORIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES)
+        get_target_property(_value PkgConfig::ELPA_PKG ${_property})
+        if(_value)
+          set_property(TARGET ELPA::ELPA PROPERTY ${_property} "${_value}")
+        endif()
+      endforeach()
     endif()
   endif()
 endif()
