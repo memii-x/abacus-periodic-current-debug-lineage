@@ -19,6 +19,8 @@ Berry string averaging. It adds the endpoint spatial-gauge factor
 $\exp(i\mathbf A_q\cdot\mathbf R)$, as in private baseline
 `06e679f01ca1727939663c2da08d580c960c60b4`, without importing its higher-order
 moments, symmetry reconstruction, normalization or propagation changes.
+It also retains that donor's one-point-string closure by a reciprocal lattice
+vector, necessary for observing the slab's single k point along z.
 
 For fractional electronic/ionic lattice phases $p_i$, the observer writes raw
 $P_i=p_i|\mathbf a_i|$ in e bohr and Cartesian polarization

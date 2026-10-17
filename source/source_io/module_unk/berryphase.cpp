@@ -231,6 +231,15 @@ double berryphase::stringPhase(const UnitCell& ucell,
     int ik_2 = 0;
     ModuleBase::Vector3<double> G(0.0, 0.0, 0.0);
     ModuleBase::Vector3<double> dk = kv.kvec_c[k_index[index_str][1]] - kv.kvec_c[k_index[index_str][0]];
+    // A one-point string still winds by one reciprocal vector (e.g. slab z).
+    if (nppstr == 2)
+    {
+        const ModuleBase::Vector3<double> reciprocal_vectors[3] = {
+            {ucell.G.e11, ucell.G.e12, ucell.G.e13},
+            {ucell.G.e21, ucell.G.e22, ucell.G.e23},
+            {ucell.G.e31, ucell.G.e32, ucell.G.e33}};
+        dk = reciprocal_vectors[direction - 1];
+    }
 
     for (int k_start = 0; k_start < (nppstr - 1); k_start++)
     {
