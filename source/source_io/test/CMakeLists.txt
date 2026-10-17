@@ -4,6 +4,11 @@ abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
 AddTest(
+  TARGET MODULE_IO_rt_berry_math
+  SOURCES test_rt_berry_math.cpp
+)
+
+AddTest(
   TARGET MODULE_IO_write_bands
   LIBS parameter base device symmetry
   SOURCES write_bands_test.cpp ../module_energy/write_bands.cpp

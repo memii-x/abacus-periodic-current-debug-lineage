@@ -11,6 +11,7 @@
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/module_wf/read_wfc_nao.h"
+#include "source_io/module_unk/rt_berry_observer.h"
 //------LCAO HSolver ElecState-------
 #include "source_estate/elecstate_tools.h"
 #include "source_estate/module_charge/chg_atomic.h"
@@ -68,6 +69,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
     const std::string& output_dir = PARAM.globalv.global_out_dir;
+    const bool output_writer = GlobalV::MY_RANK == 0;
 
     // If the device is GPU, we must open use_tensor and use_lapack
     ct::DeviceType ct_device_type = ct::DeviceTypeToEnum<Device>::value;
@@ -94,11 +96,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     {
         td_field_manager_->read_restart(PARAM.globalv.global_readin_dir);
     }
-    if (inp.out_efield && GlobalV::MY_RANK == 0)
+    if (inp.out_efield && output_writer)
     {
         ModuleIO::prepare_td_field_output(output_dir, *td_field_manager_, inp.mdp.md_restart);
     }
-    if (inp.out_vecpot && GlobalV::MY_RANK == 0)
+    if (inp.out_vecpot && output_writer)
     {
         if (inp.init_vecpot)
         {
@@ -110,6 +112,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     // Run before_all_runners in ESolver_KS_LCAO
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
     this->pelec->pot->set_td_field_manager(td_field_manager_);
+    if (inp.berry_phase)
+    {
+        rt_berry_.reset(new ModuleIO::RTBerryObserver(output_dir, &this->pv, output_writer, GlobalV::ofs_running));
+    }
 
     restart_step_ = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
     td_p = new TD_info(&ucell, this->pv, this->orb_, *td_field_manager_);
@@ -635,6 +641,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
     ModuleBase::timer::start(this->classname, "after_scf");
 
     ESolver_KS_LCAO<std::complex<double>, TR>::after_scf(ucell, istep, conv_esolver);
+
+    if (rt_berry_ && conv_esolver)
+    {
+        const double time_fs = istep * this->inp_->td_dt;
+        const ModuleBase::Vector3<double>& endpoint_a = td_p->endpoint_A();
+        rt_berry_->observe(ucell, this->gd, this->kv, this->orb_, istep, time_fs,
+                           endpoint_a, this->psi, this->pw_rho, this->pw_wfc);
+    }
 
     // Output energy for sub-loop (electronic step)
     std::cout << " Potential (Ry): " << std::setprecision(15) << this->pelec->f_en.etot << std::endl;

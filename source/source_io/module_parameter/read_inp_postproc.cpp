@@ -281,7 +281,10 @@ void ReadInput::item_postprocess()
         item.type = "Boolean";
         item.description = R"(Controls the calculation of Berry phase
 * true: Calculate Berry phase.
-* false: Do not calculate Berry phase.)";
+* false: Do not calculate Berry phase.
+This validation branch also supports fixed-ion, nspin=1 LCAO RT observation with
+calculation=md, esolver_type=tddft, symmetry=-1, kpar=1 and gdir=0. It writes all
+three lattice phases and their Cartesian polarization to berry_pol.csv.)";
         item.default_value = "false";
         item.unit = "";
         read_sync_bool(input.berry_phase);
@@ -294,11 +297,17 @@ void ReadInput::item_postprocess()
                                              "calculate berry phase, please "
                                              "set basis_type = pw or lcao");
                 }
-                if (para.input.calculation != "nscf")
+                const bool rt_observer = para.input.calculation == "md" && para.input.esolver_type == "tddft";
+                if (para.input.calculation != "nscf" && !rt_observer)
                 {
                     ModuleBase::WARNING_QUIT("ReadInput", "calculate berry phase, please set calculation = nscf");
                 }
-                if (!(para.input.gdir == 1 || para.input.gdir == 2 || para.input.gdir == 3))
+                if (rt_observer && (para.input.basis_type != "lcao" || para.input.nspin != 1
+                    || !para.input.fixed_atoms || para.input.kpar != 1 || para.input.gdir != 0))
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "RT Berry validation requires fixed-ion LCAO, nspin=1, kpar=1, gdir=0");
+                }
+                if (!rt_observer && !(para.input.gdir == 1 || para.input.gdir == 2 || para.input.gdir == 3))
                 {
                     ModuleBase::WARNING_QUIT("ReadInput", "calculate berry phase, please set gdir = 1 or 2 or 3");
                 }
@@ -317,6 +326,7 @@ void ReadInput::item_postprocess()
         item.category = "Berry phase and wannier90 interface";
         item.type = "Integer";
         item.description = R"(The direction of the polarization in the lattice vector for Berry phase calculation
+* 0: All three directions and Cartesian output, restricted to the fixed-ion RT validation observer.
 * 1: Calculate the polarization in the direction of the lattice vector a_1 defined in the STRU file.
 * 2: Calculate the polarization in the direction of the lattice vector a_2 defined in the STRU file.
 * 3: Calculate the polarization in the direction of the lattice vector a_3 defined in the STRU file.)";

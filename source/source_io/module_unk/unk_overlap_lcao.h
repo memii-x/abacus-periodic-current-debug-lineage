@@ -49,6 +49,8 @@ class unkOverlap_lcao
     unkOverlap_lcao();
     ~unkOverlap_lcao();
 
+    void set_endpoint_vector_potential(const ModuleBase::Vector3<double>& a_ha);
+
     void init(const UnitCell& ucell, const int nkstot, const LCAO_Orbitals& orb);
     int iw2it(const UnitCell& ucell, int iw);
     int iw2ia(const UnitCell& ucell, int iw);
@@ -72,6 +74,8 @@ class unkOverlap_lcao
                                         const Parallel_Orbitals& para_orb,
                                         const psi::Psi<std::complex<double>>* psi_in,
                                         const K_Vectors& kv);
+  private:
+    ModuleBase::Vector3<double> endpoint_a_ha_;
 };
 
 #endif

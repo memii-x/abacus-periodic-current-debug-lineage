@@ -15,6 +15,8 @@ namespace elecstate
 class TDFieldManager;
 }
 
+namespace ModuleIO { class RTBerryObserver; }
+
 namespace ModuleESolver
 {
 
@@ -83,6 +85,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
   private:
     /** @brief Fixed electronic-step origin loaded at restart, independent of field advancement. */
     int restart_step_ = 0;
+
+    std::unique_ptr<ModuleIO::RTBerryObserver> rt_berry_;
 
     void weight_dm_rho(const UnitCell& ucell);
 };

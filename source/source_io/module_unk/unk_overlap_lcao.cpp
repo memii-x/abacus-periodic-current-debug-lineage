@@ -1,4 +1,5 @@
 #include "unk_overlap_lcao.h"
+#include "rt_berry_math.h"
 #include "source_base/parallel_comm.h" // use POOL_WORLD, etc.
 #include "source_io/module_parameter/parameter.h"
 #include "ctime"
@@ -500,6 +501,11 @@ void unkOverlap_lcao::cal_orb_overlap(const UnitCell& ucell)
     return;
 }
 
+void unkOverlap_lcao::set_endpoint_vector_potential(const ModuleBase::Vector3<double>& a_ha)
+{
+    endpoint_a_ha_ = a_ha;
+}
+
 void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
                                               const int ik_L,
                                               const int ik_R,
@@ -526,7 +532,9 @@ void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
                 for (int iR = 0; iR < orb1_orb2_R[iw_row][iw_col].size(); iR++)
                 {
                     double kRn = (kv.kvec_c[ik_R] * orb1_orb2_R[iw_row][iw_col][iR] - dk * tau1) * ModuleBase::TWO_PI;
-                    std::complex<double> kRn_phase(cos(kRn), sin(kRn));
+                    // The saved/arriving coefficients belong to the endpoint spatial gauge.
+                    const double field_angle = endpoint_a_ha_ * orb1_orb2_R[iw_row][iw_col][iR] * ucell.lat0;
+                    const std::complex<double> kRn_phase = ModuleIO::rt_berry_link_phase(kRn, field_angle);
                     std::complex<double> orb_overlap(psi_psi[iw_row][iw_col][iR],
                                                      (-dk * ucell.tpiba * psi_r_psi[iw_row][iw_col][iR]));
                     midmatrix[index] = midmatrix[index] + kRn_phase * orb_overlap;
