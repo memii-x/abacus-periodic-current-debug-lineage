@@ -249,6 +249,62 @@ TEST(OccupiedLowdinParallel, BlockLargerThanSelectedSet)
     check_grid(0, 3);
 }
 
+TEST(OccupiedLowdinParallel, AllSelectedWithDifferentCoefficientBlocking)
+{
+    using Complex = std::complex<double>;
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    std::vector<int> mapping(size);
+    for (int index = 0; index < size; ++index)
+    {
+        mapping[index] = size - index - 1;
+    }
+    Cblacs_gridmap(&context, mapping.data(), 1, 1, size);
+    {
+        Parallel_Orbitals orbitals;
+        orbitals.set(2, 2, 1, context);
+        Parallel_2D wfc;
+        wfc.set(2, 2, 3, context);
+        std::copy(wfc.desc, wfc.desc + 9, orbitals.desc_wfc);
+        const std::vector<Complex> dense_s = {2.0, 0.1, 0.1, 1.5};
+        const std::vector<Complex> dense_c = {1.0, 0.2, 0.3, 0.9};
+        std::vector<Complex> s(std::max<long>(1, orbitals.get_local_size()));
+        std::vector<Complex> c(std::max<long>(1, wfc.get_local_size()));
+        for (int col = 0; col < orbitals.ncol; ++col)
+        {
+            for (int row = 0; row < orbitals.nrow; ++row)
+            {
+                const int index = orbitals.local2global_col(col) * 2 + orbitals.local2global_row(row);
+                s[col * orbitals.desc[8] + row] = dense_s[index];
+            }
+        }
+        for (int col = 0; col < wfc.ncol; ++col)
+        {
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                const int index = wfc.local2global_col(col) * 2 + wfc.local2global_row(row);
+                c[col * wfc.desc[8] + row] = dense_c[index];
+            }
+        }
+        const std::vector<int> selected = {0, 1};
+        auto expected = dense_c;
+        module_rt::occupied_lowdin(2, 2, dense_s, selected, 1e-12, expected);
+        module_rt::occupied_lowdin_parallel(orbitals, 2, 2, s.data(), selected, 1e-12, c.data());
+        for (int col = 0; col < wfc.ncol; ++col)
+        {
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                const int index = wfc.local2global_col(col) * 2 + wfc.local2global_row(row);
+                EXPECT_NEAR(std::abs(c[col * wfc.desc[8] + row] - expected[index]), 0.0, 2e-14);
+            }
+        }
+    }
+    Cblacs_gridexit(context);
+}
+
 // The shared historical test main omits MPI finalization. Use the normal
 // guarded lifecycle so a passing multi-rank test also exits cleanly.
 int main(int argc, char** argv)

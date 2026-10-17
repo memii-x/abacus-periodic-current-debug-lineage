@@ -330,6 +330,10 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
     {
         all_columns = all_columns && selected_bands[col] == col;
     }
+    for (const int field : {0, 1, 2, 3, 4, 5, 6, 7})
+    {
+        all_columns = all_columns && orbitals.desc_wfc[field] == occupied_layout.desc[field];
+    }
     std::vector<Complex> occupied;
     std::vector<Complex> sc(occupied_size);
     std::vector<Complex> corrected(occupied_size);
