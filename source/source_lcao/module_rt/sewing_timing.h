@@ -31,6 +31,9 @@ public:
         WeightedSvd,
         Orthogonalize,
         BandEnergy,
+        HistoryFold,
+        EndpointPhaseTable,
+        EndpointFold,
         Count
     };
 

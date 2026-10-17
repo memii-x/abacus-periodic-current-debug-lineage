@@ -127,7 +127,8 @@ void SewingTiming::finish()
             "propagation.validation", "propagation.selected_transfer", "propagation.hamiltonian_fold",
             "propagation.frame_transform", "propagation.solve", "propagation.gram",
             "propagation.eigensystem", "propagation.weighted_svd", "propagation.orthogonalize",
-            "propagation.band_energy"};
+            "propagation.band_energy", "propagation.history_fold",
+            "propagation.endpoint_phase_table", "propagation.endpoint_fold"};
         static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(PropagationPhase::Count),
                       "Propagation phase names must match the fixed profile length");
         for (std::size_t index = 0; index < propagation_ms_.size(); ++index)

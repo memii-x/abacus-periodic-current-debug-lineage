@@ -45,7 +45,7 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                     const bool orthonormalization_diagnostics,
                                     const int scf_iteration,
                                     std::ostream* diagnostic_output,
-                                    const std::vector<EndpointMatrices>* endpoints,
+                                    EndpointMatrixProvider* endpoint_provider,
                                     const FixedSewingStep* fixed_frame,
                                     ModuleRT::SewingTiming* timing)
 {
@@ -56,7 +56,7 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     const int print_matrix = 0;
     int invalid_frame_backend = fixed_frame != nullptr
         && (use_tensor || use_lapack || ct_device_type != ct::DeviceType::CpuDevice
-            || propagator != 3 || use_td_moving_gauge || !orthonormalize || endpoints == nullptr);
+            || propagator != 3 || use_td_moving_gauge || !orthonormalize || endpoint_provider == nullptr);
     Parallel_Reduce::reduce_all(invalid_frame_backend);
     if (invalid_frame_backend)
     { throw std::invalid_argument("Fixed sewing frame requires CPU distributed CN and occupied endpoint matrices"); }
@@ -66,10 +66,6 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
         throw std::invalid_argument("Missing fixed per-k RT occupied sets");
     }
     const std::vector<int> disabled_selection;
-    if (endpoints != nullptr && endpoints->size() != static_cast<std::size_t>(nks))
-    {
-        throw std::invalid_argument("Missing per-k endpoint RT matrix pairs");
-    }
 
     // Multi-GPU support
     CublasMpResources cublas_res;
@@ -79,10 +75,11 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 
     for (int ik = 0; ik < nks; ik++)
     {
+        EndpointMatrices endpoint_matrices = prepare_propagation_endpoint(*phm, ik, endpoint_provider, timing);
+        const EndpointMatrices* endpoint = nullptr;
+        if (endpoint_provider != nullptr)
         {
-            const auto phase = ModuleRT::SewingTiming::PropagationPhase::HamiltonianFold;
-            ModuleRT::SewingTiming::PropagationScope fold_scope(timing, phase);
-            phm->updateHk(ik);
+            endpoint = &endpoint_matrices;
         }
 
         ModuleBase::timer::start("TD_Efficiency", "evolve_k");
@@ -105,7 +102,6 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                 throw std::invalid_argument("Missing frozen per-band RT occupation weights");
             }
         }
-        const EndpointMatrices* endpoint = endpoints == nullptr ? nullptr : &(*endpoints)[ik];
         if (orthonormalize)
         {
             ofs_running << "RT_OCCUPIED_LOWDIN step=" << istep << " k=" << ik

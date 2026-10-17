@@ -37,6 +37,7 @@
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/propagation_endpoint.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
@@ -1052,37 +1053,26 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     const bool common_phase = this->inp_->td_stype == 2 && propagate;
     if (common_phase && iter == 1)
     {
+        const auto phase = ModuleRT::SewingTiming::PropagationPhase::HistoryFold;
+        ModuleRT::SewingTiming::PropagationScope history_scope(&timing, phase);
         this->prepare_common_phase_history(ucell, istep);
     }
     ct::Tensor& previous_h = common_phase ? this->common_phase_h_history_ : this->Hk_laststep;
     ct::Tensor& previous_s = common_phase ? this->common_phase_s_history_ : this->Sk_laststep;
-    std::vector<std::vector<std::complex<double>>> endpoint_h;
-    std::vector<std::vector<std::complex<double>>> endpoint_s;
-    std::vector<module_rt::EndpointMatrices> endpoints;
+    std::unique_ptr<module_rt::EndpointMatrixProvider> endpoint_provider;
     if (common_phase)
     {
         auto* hamilt_lcao = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
-        const int nks = this->kv.get_nks();
-        endpoint_h.resize(nks, std::vector<std::complex<double>>(this->pv.nloc, 0.0));
-        endpoint_s.resize(nks, std::vector<std::complex<double>>(this->pv.nloc, 0.0));
-        endpoints.resize(nks);
         const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
-        const int leading = column_major ? this->pv.nrow : this->pv.ncol;
         const auto& state_a = td_field_manager_->A_state_ha();
-        for (int ik = 0; ik < nks; ++ik)
+        endpoint_provider.reset(new module_rt::RealSpaceEndpointMatrices<TR>(
+            *hamilt_lcao->getHR(), *hamilt_lcao->getSR(), ucell, this->pv,
+            this->kv.kvec_d, state_a, column_major, &timing));
+        if (use_tensor || use_td_moving_gauge)
         {
-            this->p_hamilt->updateHk(ik);
-            std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
-            append_state_phase(*hamilt_lcao->getHR(), ucell, state_a, phase);
-            append_state_phase(*hamilt_lcao->getSR(), ucell, state_a, phase);
-            module_rt::folding_HR_td(*hamilt_lcao->getHR(), endpoint_h[ik].data(), this->kv.kvec_d[ik],
-                                     state_a, phase, leading, column_major ? 1 : 0);
-            module_rt::folding_HR_td(*hamilt_lcao->getSR(), endpoint_s[ik].data(), this->kv.kvec_d[ik],
-                                     state_a, phase, leading, column_major ? 1 : 0);
-            endpoints[ik] = {{endpoint_h[ik].data(), static_cast<std::size_t>(this->pv.nrow),
-                              static_cast<std::size_t>(this->pv.ncol), this->pv.desc},
-                             {endpoint_s[ik].data(), static_cast<std::size_t>(this->pv.nrow),
-                              static_cast<std::size_t>(this->pv.ncol), this->pv.desc}};
+            auto* stored = new module_rt::StoredEndpointMatrices(*this->p_hamilt,
+                *endpoint_provider, this->kv.get_nks(), &timing);
+            endpoint_provider.reset(stored);
         }
     }
     // Update the moving spatial gauge
@@ -1137,7 +1127,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       this->inp_->td_orthonormalize_diagnostics,
                                                       iter,
                                                       diagnostics_output,
-                                                      common_phase ? &endpoints : nullptr,
+                                                      endpoint_provider.get(),
                                                       fixed_frame,
                                                       &timing);
         }
@@ -1173,7 +1163,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   this->inp_->td_orthonormalize_diagnostics,
                                                   iter,
                                                   diagnostics_output,
-                                                  common_phase ? &endpoints : nullptr,
+                                                  endpoint_provider.get(),
                                                   fixed_frame,
                                                   &timing);
         timing.phase("density_pipeline");

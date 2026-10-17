@@ -141,6 +141,7 @@ inline void print_tensor_data<std::complex<double>>(const ct::Tensor& tensor, co
 namespace module_rt
 {
 struct EndpointMatrices;
+class EndpointMatrixProvider;
 struct FixedSewingStep;
 template <typename Device = base_device::DEVICE_CPU>
 class Evolve_elec
@@ -182,7 +183,7 @@ class Evolve_elec
                           const bool orthonormalization_diagnostics,
                           const int scf_iteration,
                           std::ostream* diagnostic_output,
-                          const std::vector<EndpointMatrices>* endpoints,
+                          EndpointMatrixProvider* endpoint_provider,
                           const FixedSewingStep* fixed_frame,
                           ModuleRT::SewingTiming* timing);
 

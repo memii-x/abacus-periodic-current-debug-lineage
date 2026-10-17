@@ -10,6 +10,7 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/kernels/cublasmp_context.h"
+#include "propagation_endpoint.h"
 #include <iosfwd>
 #include <vector>
 
@@ -26,14 +27,6 @@ struct FixedSewingStep;
 // Empty selected RHS blocks remain supported by the CPU packing path.
 void validate_propagation_basis(const Parallel_Orbitals& layout);
 #endif
-
-// Borrowed, local block-cyclic endpoint matrices on the propagation basis grid.
-// This pair is used only after propagation; it does not change its generator.
-struct EndpointMatrices
-{
-    hamilt::MatrixBlock<std::complex<double>> h;
-    hamilt::MatrixBlock<std::complex<double>> s;
-};
 
 struct OccupiedOrthSettings
 {

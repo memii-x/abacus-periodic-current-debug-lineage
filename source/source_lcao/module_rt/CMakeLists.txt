@@ -1,6 +1,7 @@
 if(ENABLE_LCAO)
     list(APPEND objects
         evolve_elec.cpp
+        propagation_endpoint.cpp
         evolve_psi.cpp
         store_hs_matrix.cpp
         occupied_lowdin.cpp
