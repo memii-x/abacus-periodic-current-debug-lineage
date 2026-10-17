@@ -5,6 +5,7 @@ if(ENABLE_LCAO)
         store_hs_matrix.cpp
         occupied_lowdin.cpp
         occupied_lowdin_parallel.cpp
+        selected_band_transfer.cpp
         fixed_occupied_set.cpp
         fixed_sewing_frame.cpp
         unitary_full_state.cpp

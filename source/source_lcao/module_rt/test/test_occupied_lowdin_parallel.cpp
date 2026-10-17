@@ -2,6 +2,7 @@
 #include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_2d.h"
+#include "source_base/parallel_global.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
 #include <gtest/gtest.h>
@@ -211,4 +212,24 @@ TEST(OccupiedLowdinParallel, BlockLargerThanSelectedSet)
 {
     check_grid(1, 3);
     check_grid(0, 3);
+}
+
+// The shared historical test main omits MPI finalization. Use the normal
+// guarded lifecycle so a passing multi-rank test also exits cleanly.
+int main(int argc, char** argv)
+{
+    int size = 0;
+    int threads = 0;
+    int rank = 0;
+    Parallel_Global::read_pal_param(argc, argv, size, threads, rank);
+    POOL_WORLD = MPI_COMM_NULL;
+    KP_WORLD = MPI_COMM_NULL;
+    INT_BGROUP = MPI_COMM_NULL;
+    BP_WORLD = MPI_COMM_NULL;
+    GRID_WORLD = MPI_COMM_NULL;
+    DIAG_WORLD = MPI_COMM_NULL;
+    testing::InitGoogleTest(&argc, argv);
+    const int result = RUN_ALL_TESTS();
+    Parallel_Global::finalize_mpi();
+    return result;
 }

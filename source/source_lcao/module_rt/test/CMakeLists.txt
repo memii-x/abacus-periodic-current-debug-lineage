@@ -3,6 +3,11 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_selected_band_transfer_test
+  LIBS parameter base device
+  SOURCES test_selected_band_transfer.cpp ../selected_band_transfer.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_sewing_timing_test
   LIBS parameter base device
   SOURCES test_sewing_timing.cpp ../sewing_timing.cpp
@@ -41,6 +46,7 @@ AddTest(
     ../propagator_taylor.cpp ../propagator_etrs.cpp ../upsi.cpp
     ../band_energy.cpp ../solve_propagation.cpp
     ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
+    ../selected_band_transfer.cpp
     ../../../source_basis/module_ao/parallel_orbitals.cpp
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )
@@ -51,6 +57,7 @@ if(ENABLE_MPI)
     LIBS parameter base device ${math_libs}
     SOURCES test_solve_propagation.cpp ../solve_propagation.cpp
       ../fixed_sewing_frame.cpp ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
+      ../selected_band_transfer.cpp
       ../../../source_basis/module_ao/parallel_orbitals.cpp
   )
 endif()
@@ -71,6 +78,7 @@ AddTest(
   TARGET MODULE_LCAO_occupied_lowdin_parallel_test
   LIBS parameter psi base device tddft_test_lib
   SOURCES test_occupied_lowdin_parallel.cpp ../occupied_lowdin_parallel.cpp ../occupied_lowdin.cpp
+    ../selected_band_transfer.cpp
     ../../../source_basis/module_ao/parallel_orbitals.cpp
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )

@@ -1,6 +1,7 @@
 #include "occupied_lowdin_parallel.h"
 
 #include "occupied_lowdin.h"
+#include "selected_band_transfer.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_2d.h"
@@ -300,24 +301,31 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
                                        * std::max(1, occupied_layout.ncol);
     const std::size_t gram_size = static_cast<std::size_t>(gram_layout.desc[8])
                                    * std::max(1, gram_layout.ncol);
-    std::vector<Complex> occupied(occupied_size);
+    bool all_columns = count == band_count;
+    for (int col = 0; col < count; ++col)
+    {
+        all_columns = all_columns && selected_bands[col] == col;
+    }
+    std::vector<Complex> occupied;
     std::vector<Complex> sc(occupied_size);
     std::vector<Complex> corrected(occupied_size);
     std::vector<Complex> gram(gram_size);
-    for (int col = 0; col < count; ++col)
+    const Complex* occupied_data = coefficients;
+    const int* occupied_descriptor = orbitals.desc_wfc;
+    if (!all_columns)
     {
-        const int source_col = selected_bands[col] + 1;
-        const int target_col = col + 1;
-        Cpxgemr2d(basis_size, 1, coefficients, 1, source_col,
-                  const_cast<int*>(orbitals.desc_wfc), occupied.data(), 1, target_col,
-                  occupied_layout.desc, context);
+        occupied.resize(occupied_size);
+        transfer_selected_band_columns(basis_size, selected_bands, coefficients,
+                                         orbitals.desc_wfc, occupied.data(), occupied_layout.desc, true);
+        occupied_data = occupied.data();
+        occupied_descriptor = occupied_layout.desc;
     }
     ScalapackConnector::gemm('N', 'N', basis_size, count, basis_size, 1.0,
                              overlap, 1, 1, orbitals.desc,
-                             occupied.data(), 1, 1, occupied_layout.desc, 0.0,
+                             occupied_data, 1, 1, occupied_descriptor, 0.0,
                              sc.data(), 1, 1, occupied_layout.desc);
     ScalapackConnector::gemm('C', 'N', count, count, basis_size, 1.0,
-                             occupied.data(), 1, 1, occupied_layout.desc,
+                             occupied_data, 1, 1, occupied_descriptor,
                              sc.data(), 1, 1, occupied_layout.desc, 0.0,
                              gram.data(), 1, 1, gram_layout.desc);
     measure_gram(gram_layout, gram, occupations, largest_weight, diagnostics);
@@ -328,17 +336,11 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
     const std::vector<Complex> transform = distributed_transform(
         gram_layout, gram, occupations, largest_weight, smallest_weight, eigenvalue_floor);
     ScalapackConnector::gemm('N', 'N', basis_size, count, count, 1.0,
-                             occupied.data(), 1, 1, occupied_layout.desc,
+                             occupied_data, 1, 1, occupied_descriptor,
                              transform.data(), 1, 1, gram_layout.desc, 0.0,
                              corrected.data(), 1, 1, occupied_layout.desc);
-    for (int col = 0; col < count; ++col)
-    {
-        const int source_col = col + 1;
-        const int target_col = selected_bands[col] + 1;
-        Cpxgemr2d(basis_size, 1, corrected.data(), 1, source_col,
-                  occupied_layout.desc, coefficients, 1, target_col,
-                  const_cast<int*>(orbitals.desc_wfc), context);
-    }
+    transfer_selected_band_columns(basis_size, selected_bands, coefficients,
+                                     orbitals.desc_wfc, corrected.data(), occupied_layout.desc, false);
 }
 
 void occupied_lowdin_parallel(const Parallel_Orbitals& orbitals,

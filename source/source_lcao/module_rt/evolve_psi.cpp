@@ -5,6 +5,7 @@
 #include "norm_psi.h"
 #include "occupied_lowdin.h"
 #include "occupied_lowdin_parallel.h"
+#include "selected_band_transfer.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "propagator.h"
 #include "solve_propagation.h"
@@ -130,26 +131,20 @@ void transfer_selected(const Parallel_Orbitals& full,
                        const bool dense)
 {
     const int nlocal = full.desc_wfc[2];
+    if (!dense)
+    {
+        transfer_selected_band_columns(nlocal, bands, full_coefficients, full.desc_wfc,
+                                         packed_coefficients, packed.desc_wfc, pack);
+        return;
+    }
     for (std::size_t i = 0; i < bands.size(); ++i)
     {
         auto* source = pack ? full_coefficients : packed_coefficients;
         auto* target = pack ? packed_coefficients : full_coefficients;
         const int source_col = pack ? bands[i] : static_cast<int>(i);
         const int target_col = pack ? static_cast<int>(i) : bands[i];
-        if (dense)
-        {
-            std::copy(source + source_col * nlocal, source + (source_col + 1) * nlocal,
-                       target + target_col * nlocal);
-        }
-        else
-        {
-            const int* source_desc = pack ? full.desc_wfc : packed.desc_wfc;
-            const int* target_desc = pack ? packed.desc_wfc : full.desc_wfc;
-            const int source_start = source_col + 1;
-            const int target_start = target_col + 1;
-            Cpxgemr2d(nlocal, 1, source, 1, source_start, const_cast<int*>(source_desc),
-                       target, 1, target_start, const_cast<int*>(target_desc), full.desc[1]);
-        }
+        std::copy(source + source_col * nlocal, source + (source_col + 1) * nlocal,
+                   target + target_col * nlocal);
     }
 }
 
