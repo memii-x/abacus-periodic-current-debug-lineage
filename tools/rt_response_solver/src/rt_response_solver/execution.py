@@ -27,6 +27,8 @@ CAPABILITY_SCHEMA = 'abacus.rt-response.capabilities.v2'
 READY_SCHEMA = 'abacus.rt-response.ready.v2'
 LAYOUT_SCHEMA = 'abacus.rt-response.native-layout.v2'
 PROJECTION = 'full_to_representatives_same_mpi_ao_fft_bands'
+KPOINT_EQUIVALENCE = 'modulo_integer_reciprocal'
+RECIPROCAL_SHIFT_CONVENTION = 'target_k_equals_source_k_plus_G'
 KPOINT_MODES = ('full_bz', 'field_subgroup')
 
 
@@ -217,6 +219,8 @@ def probe_backend(command, *, timeout_seconds=15):
                 'native_k_evidence_schema': LAYOUT_SCHEMA, 'cleanup': True}
     if not isinstance(capability, dict) or any(capability.get(k) != v for k, v in required.items()):
         raise BackendNotSupported('backend does not support native_memory worker.v2 with audited full-to-representative projection')
+    if capability.get('kpoint_equivalence') != KPOINT_EQUIVALENCE:
+        raise BackendNotSupported('backend must declare kpoint_equivalence=modulo_integer_reciprocal for this client')
     modes = capability.get('branch_layout_modes')
     if (not isinstance(modes, list) or len(modes) != len(KPOINT_MODES)
             or any(not isinstance(mode, str) for mode in modes) or set(modes) != set(KPOINT_MODES)):
@@ -641,6 +645,17 @@ def _verify_native_layout(path, manifest, branch, state):
 
     to_rep = indices('full_to_representative', full, count)
     representatives = indices('representative_full_indices', count, full, unique=True)
+    if mapping.get('reciprocal_shift_convention') != RECIPROCAL_SHIFT_CONVENTION:
+        raise ExecutionError('native reciprocal shift convention must be target_k_equals_source_k_plus_G')
+    shifts = mapping.get('representative_reciprocal_shifts')
+    if (not isinstance(shifts, list) or len(shifts) != count
+            or any(not isinstance(row, list) or len(row) != 3
+                   or any(type(value) is not int or not -(2**63) <= value < 2**63 for value in row)
+                   for row in shifts)):
+        raise ExecutionError('native representative_reciprocal_shifts must be Nrep by 3 signed int64 integers')
+    zero_shifts = all(value == 0 for row in shifts for value in row)
+    if (branch['kpoint_mode'] == 'full_bz' or layout.get('identity_map') is True) and not zero_shifts:
+        raise ExecutionError('full-BZ and identity maps require zero representative reciprocal shifts')
     restoration = indices('restoration_indices', full, full, unique=True)
     stars = mapping.get('star_sizes')
     frequencies = [0] * count
@@ -663,7 +678,7 @@ def _verify_native_layout(path, manifest, branch, state):
         raise ExecutionError('native k-map representative members must use identity operation 0')
     identity = (count == full and to_rep == list(range(full))
                 and representatives == list(range(full)) and restoration == list(range(full))
-                and stars == [1] * full and operations == [0] and members == [0] * full)
+                and stars == [1] * full and operations == [0] and members == [0] * full and zero_shifts)
     if layout.get('identity_map') is not identity or layout.get('reduction_active') is not (count < full):
         raise ExecutionError('native k reduction flags do not match the actual map')
     if count < full and branch_layout_id == state['snapshot']['layout_id']:

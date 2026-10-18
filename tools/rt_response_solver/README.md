@@ -37,9 +37,11 @@ full-BZ SCF; independent branches import that exact mother state using either
 the full mesh or the field-preserving unitary subgroup. MPI/AO/FFT/band layout
 must remain identical. Native code derives representative k storage from the
 full state and checks density, weights, overlap and generator consistency. There is no
-time-reversal reduction, extra SCF or disk restart. The current native slice
-requires the same direct k convention; an unsupported reciprocal folding
-phase is rejected. A geometric prediction alone does not establish reduction.
+time-reversal reduction, extra SCF or disk restart. The native periodic LCAO
+convention permits a target representative coordinate to differ from its
+source full-k coordinate by an integer reciprocal vector. Native code retains
+that mapping evidence and verifies the numerical import in its existing
+periodic convention. A geometric prediction alone does not establish reduction.
 
 Prepare a compatible existing INPUT template and review the generated files:
 
@@ -108,8 +110,12 @@ rt-response analyze /absolute/path/new-run/analysis.json --output /absolute/path
 exact native-memory worker protocol, backend ID and explicit source commit.
 It requires capability schema `abacus.rt-response.capabilities.v2`, worker
 protocol `abacus.rt-response.worker.v2`, full-BZ snapshots and explicit
-`full_to_representatives_same_mpi_ao_fft_bands` support. Version-1 capabilities
-cannot enable this client.
+`full_to_representatives_same_mpi_ao_fft_bands` support, together with
+`kpoint_equivalence=modulo_integer_reciprocal`. Package version 0.3.0.dev0 keeps
+the v2 worker request and native image contract. Earlier development binaries,
+including the unpublished 0.2 slice without this explicit equivalence
+capability, are refused before producer launch. Existing v1 observation bundles
+remain readable by the unchanged analysis and comparison interfaces.
 The input-chain hash is recorded separately from the reported source commit.
 It rejects unsupported or changed
 capabilities and modified staged inputs/assets before starting a producer.
@@ -130,6 +136,16 @@ corrected-force audit stream and, for dielectric targets, the nonempty native
 gdir=0 Berry log are retained with hashes. Each native layout report must
 identify its source snapshot and branch, actual full/representative k counts,
 representative and restoration mappings, star sizes and permitted operations.
+The native map also declares
+`reciprocal_shift_convention=target_k_equals_source_k_plus_G` and
+`representative_reciprocal_shifts`, an Nrep by 3 array of signed int64 integer
+vectors. Its sign means `target_k = source_full_k + G`. Missing, malformed,
+noninteger, boolean or overflowing values stop execution. Full-BZ and strict
+identity maps must report only zero vectors. Subgroup imports may report
+nonzero vectors while retaining the same native consistency checks; the
+vectors themselves establish neither additional reduction nor physical
+acceptance. Every native-map hash includes this evidence, and each same-mode
+two-timestep pair must agree on the entire map, including its reciprocal shifts.
 Counts must agree with the producer and the geometric plan; discrepancies stop
 execution. Reduced imports require all five native relative consistency errors
 at most `1e-8`; full imports report `checked=false` without invented residuals.

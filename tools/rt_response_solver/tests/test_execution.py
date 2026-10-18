@@ -111,16 +111,22 @@ def prepared_case(tmp_path, monkeypatch):
         import time
         mode = sys.argv[1]
         if sys.argv[2] == '--rt-response-capabilities':
-            print(json.dumps({'schema': 'abacus.rt-response.capabilities.v1' if mode == 'legacy-capability' else 'abacus.rt-response.capabilities.v2',
+            capability = {'schema': 'abacus.rt-response.capabilities.v1' if mode == 'legacy-capability' else 'abacus.rt-response.capabilities.v2',
                 'native_memory': mode != 'unsupported',
                 'worker_protocol': 'abacus.rt-response.worker.v2',
                 'transport': 'posix_shm', 'snapshot_layout': 'full_bz',
                 'branch_layout_modes': ['full_bz', 'field_subgroup'],
                 'projection': 'full_to_representatives_same_mpi_ao_fft_bands',
+                'kpoint_equivalence': 'modulo_integer_reciprocal',
                 'native_k_evidence_schema': 'abacus.rt-response.native-layout.v2',
                 'backend_id': 'mock-process-only-not-ABACUS', 'cleanup': True,
                 'source_commit': 'synthetic-no-source-commit',
-                'evidence_kind': 'synthetic'}))
+                'evidence_kind': 'synthetic'}
+            if mode == 'missing-kpoint-equivalence':
+                del capability['kpoint_equivalence']
+            if mode == 'wrong-kpoint-equivalence':
+                capability['kpoint_equivalence'] = 'same_direct_coordinates'
+            print(json.dumps(capability))
             raise SystemExit(0)
         request = dict(line.split('=', 1) for line in pathlib.Path(sys.argv[3]).read_text().splitlines())
         assert request['schema'] == 'abacus.rt-response.worker.v2'
@@ -161,7 +167,8 @@ def prepared_case(tmp_path, monkeypatch):
             if mode == 'branch-fail':
                 raise SystemExit(9)
             time.sleep(0.15)
-            reduced = request['kpoint_mode'] == 'field_subgroup' and mode not in ('identity-subgroup', 'fixed-point-subgroup')
+            reduced = request['kpoint_mode'] == 'field_subgroup' and mode not in (
+                'identity-subgroup', 'fixed-point-subgroup', 'shift-only-subgroup', 'identity-subgroup-nonzero-g')
             count = 4 if reduced else 8
             source_layout = 'mock-source-full-layout'
             target_layout = 'mock-branch-reduced-layout' if reduced else source_layout
@@ -175,6 +182,8 @@ def prepared_case(tmp_path, monkeypatch):
                 'time_reversal': False, 'reduction_active': reduced,
                 'native_map': {'full_to_representative': [i // 2 for i in range(8)] if reduced else list(range(8)),
                     'representative_full_indices': [0, 2, 4, 6] if reduced else list(range(8)),
+                    'representative_reciprocal_shifts': [[0, 0, 0] for _ in range(count)],
+                    'reciprocal_shift_convention': 'target_k_equals_source_k_plus_G',
                     'star_sizes': [2]*4 if reduced else [1]*8,
                     'member_operations': [0, 1]*4 if reduced else [0]*8,
                     'restoration_indices': list(range(8)), 'permitted_operations': [0, 1] if reduced else [0]},
@@ -183,6 +192,33 @@ def prepared_case(tmp_path, monkeypatch):
                 layout['import_validation'].update({'tolerance': 1e-8, 'dmk_relative': 1e-12,
                     'dmr_relative': 1e-12, 'weight_relative': 0., 'overlap_relative': 1e-12,
                     'generator_relative': 1e-12})
+            if ('nonzero-g' in mode or mode == 'shift-only-subgroup') and request['kpoint_mode'] == 'field_subgroup':
+                layout['native_map']['representative_reciprocal_shifts'][0] = [-1, 0, 1]
+            if mode == 'shift-only-subgroup':
+                layout['branch_layout_id'] = 'mock-full-count-shifted-layout'
+                layout['identity_map'] = False
+            if mode == 'shift-missing':
+                del layout['native_map']['representative_reciprocal_shifts']
+            if mode == 'shift-count':
+                layout['native_map']['representative_reciprocal_shifts'].pop()
+            if mode == 'shift-shape':
+                layout['native_map']['representative_reciprocal_shifts'][0] = [0, 0]
+            if mode == 'shift-not-array':
+                layout['native_map']['representative_reciprocal_shifts'] = {'0': [0, 0, 0]}
+            if mode == 'shift-int64-limits':
+                layout['native_map']['representative_reciprocal_shifts'][0] = [-(2**63), 0, 2**63-1]
+            for kind, value in [('fractional', .5), ('integral-float', 1.), ('bool', True),
+                                ('string', '1'), ('overflow', 2**63), ('underflow', -(2**63)-1)]:
+                if mode == 'shift-' + kind:
+                    layout['native_map']['representative_reciprocal_shifts'][0][0] = value
+            if mode == 'shift-full-nonzero':
+                layout['native_map']['representative_reciprocal_shifts'][0][0] = 1
+            if mode == 'shift-convention-missing':
+                del layout['native_map']['reciprocal_shift_convention']
+            if mode == 'shift-convention-reversed':
+                layout['native_map']['reciprocal_shift_convention'] = 'source_k_equals_target_k_plus_G'
+            if mode == 'shift-timestep-mismatch' and request['kpoint_mode'] == 'field_subgroup':
+                layout['native_map']['representative_reciprocal_shifts'][0][0] = int(request['branch_id'][-2:])
             if mode == 'fixed-point-subgroup':
                 # Nontrivial operations can fix every sampled k. Native
                 # identity_map names its stricter identity-bypass contract.
@@ -223,7 +259,7 @@ def prepared_case(tmp_path, monkeypatch):
                 layout['branch_layout_id'] += request['branch_id'][-3:]
             if mode != 'missing-layout':
                 pathlib.Path(request['output_path'] + '.layout.json').write_text(json.dumps(layout))
-            if mode == 'native-fixture':
+            if mode in ('native-fixture', 'native-fixture-nonzero-g'):
                 # Analytic observations for integration testing. This is not an
                 # ABACUS propagation or a native ground-state reuse test.
                 values = {}
@@ -461,7 +497,8 @@ def test_cli_execute_failure_is_nonzero_and_keeps_reviewable_result(prepared_cas
 
 
 @pytest.mark.parametrize('kpoint_mode', ['full_bz', 'field_subgroup', 'both'])
-def test_synthetic_native_process_to_real_parser_and_tensor_cli(prepared_case, monkeypatch, capsys, kpoint_mode):
+@pytest.mark.parametrize('nonzero_g', [False, True])
+def test_synthetic_native_process_to_real_parser_and_tensor_cli(prepared_case, monkeypatch, capsys, kpoint_mode, nonzero_g):
     """Connect actual adapters and analysis, with explicitly synthetic worker data."""
     import numpy as np
     from rt_response_solver.cli import main
@@ -477,7 +514,7 @@ def test_synthetic_native_process_to_real_parser_and_tensor_cli(prepared_case, m
     planned['targets'] = ['bec', 'epsilon']
     planned['plan_id'] = digest({key: value for key, value in planned.items() if key != 'plan_id'})
     plan_path.write_text(json.dumps(planned))
-    root, manifest, command = create('native-fixture', kpoint_mode=kpoint_mode)
+    root, manifest, command = create('native-fixture-nonzero-g' if nonzero_g else 'native-fixture', kpoint_mode=kpoint_mode)
     # Analysis must use the hashed staged geometry; provenance may still name
     # the original location even when that temporary source no longer exists.
     (template / 'STRU').unlink()
@@ -492,6 +529,10 @@ def test_synthetic_native_process_to_real_parser_and_tensor_cli(prepared_case, m
         assert bundle.metadata['identity']['layout'] == branch['native_layout']['branch_layout_id']
         assert branch['native_layout_sha256']
         assert branch['native_map_sha256']
+        native_map = branch['native_layout']['native_map']
+        expected_g = [-1, 0, 1] if nonzero_g and branch['kpoint_mode'] == 'field_subgroup' else [0, 0, 0]
+        assert native_map['representative_reciprocal_shifts'][0] == expected_g
+        assert native_map['reciprocal_shift_convention'] == 'target_k_equals_source_k_plus_G'
     expected_modes = {'full_bz', 'field_subgroup'} if kpoint_mode == 'both' else {kpoint_mode}
     assert set(result['analysis_manifests']) == expected_modes
     for mode, analysis_path in result['analysis_manifests'].items():
@@ -554,6 +595,14 @@ def test_legacy_capability_cannot_be_used_by_v2_client(prepared_case):
     assert not (template.parent / 'run').exists()
 
 
+@pytest.mark.parametrize('mode', ['missing-kpoint-equivalence', 'wrong-kpoint-equivalence'])
+def test_backend_requires_explicit_modulo_reciprocal_equivalence(prepared_case, mode):
+    template, create = prepared_case
+    with pytest.raises(BackendNotSupported, match='kpoint_equivalence=modulo_integer_reciprocal'):
+        create(mode)
+    assert not (template.parent / 'run').exists()
+
+
 @pytest.mark.parametrize('mode,reason', [
     ('missing-layout', 'k-map evidence'),
     ('layout-wrong-source', 'layout identity'),
@@ -592,6 +641,86 @@ def test_full_reference_layout_must_equal_producer_layout(prepared_case, kpoint_
                for error in result['errors']), result['errors']
     assert result['cleanup'] == 'complete'
     assert 'analysis_manifest' not in result
+
+
+@pytest.mark.parametrize('mode', ['shift-missing', 'shift-count', 'shift-shape', 'shift-not-array', 'shift-fractional',
+                                 'shift-integral-float', 'shift-bool', 'shift-string',
+                                 'shift-overflow', 'shift-underflow'])
+def test_representative_reciprocal_shift_evidence_is_strict_int64(prepared_case, mode):
+    _, create = prepared_case
+    root, _, command = create(mode)
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('representative_reciprocal_shifts must be Nrep by 3 signed int64 integers' in error
+               for error in result['errors']), result['errors']
+    assert result['cleanup'] == 'complete'
+    assert 'analysis_manifest' not in result
+
+
+def test_signed_int64_shift_wire_boundaries_are_not_rounded(prepared_case):
+    _, create = prepared_case
+    root, _, command = create('shift-int64-limits')
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    for branch in result['branches']:
+        shifts = branch['native_layout']['native_map']['representative_reciprocal_shifts']
+        assert shifts[0] == [-(2**63), 0, 2**63-1]
+    assert result['capabilities']['evidence_kind'] == 'synthetic'
+    assert result['scientific_acceptance'] == 'unassessed'
+
+
+@pytest.mark.parametrize('mode', ['shift-convention-missing', 'shift-convention-reversed'])
+def test_reciprocal_shift_sign_convention_is_explicit(prepared_case, mode):
+    _, create = prepared_case
+    root, _, command = create(mode)
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('reciprocal shift convention' in error for error in result['errors'])
+    assert result['cleanup'] == 'complete'
+
+
+def test_full_reference_cannot_claim_nonzero_reciprocal_shift(prepared_case):
+    _, create = prepared_case
+    root, _, command = create('shift-full-nonzero', kpoint_mode='full_bz')
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('require zero representative reciprocal shifts' in error for error in result['errors'])
+    assert result['cleanup'] == 'complete'
+
+
+@pytest.mark.parametrize('kpoint_mode', ['field_subgroup', 'both'])
+def test_same_mode_extrapolation_rejects_different_reciprocal_shift_maps(prepared_case, kpoint_mode):
+    _, create = prepared_case
+    root, _, command = create('shift-timestep-mismatch', kpoint_mode=kpoint_mode)
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('cannot mix different native k maps' in error for error in result['errors'])
+    assert result['cleanup'] == 'complete'
+    assert 'analysis_manifest' not in result
+
+
+@pytest.mark.parametrize('mode', ['identity-subgroup-nonzero-g', 'shift-only-subgroup'])
+def test_shift_evidence_does_not_establish_extra_reduction(prepared_case, mode):
+    template, create = prepared_case
+    path = template.parent / 'plan.json'
+    planned = json.loads(path.read_text())
+    planned['direction_candidates'][0]['k_grid']['representatives_spin_free'] = 8
+    planned['plan_id'] = digest({key: value for key, value in planned.items() if key != 'plan_id'})
+    path.write_text(json.dumps(planned))
+    root, _, command = create(mode)
+    result = execute(root, backend=command)
+    if mode == 'identity-subgroup-nonzero-g':
+        assert result['state'] == 'failed'
+        assert any('require zero representative reciprocal shifts' in error for error in result['errors'])
+    else:
+        assert result['state'] == 'completed_unassessed', result['errors']
+        assert result['native_k_reduction_status'] == 'verified_without_k_reduction'
+        assert result['native_reduction_active_branch_count'] == 0
+        for branch in result['branches']:
+            assert branch['native_layout']['identity_map'] is False
+            assert branch['native_layout']['reduction_active'] is False
+            assert branch['native_layout']['native_map']['representative_reciprocal_shifts'][0] == [-1, 0, 1]
+    assert result['cleanup'] == 'complete'
 
 
 @pytest.mark.parametrize('mode', ['identity-subgroup', 'fixed-point-subgroup'])
