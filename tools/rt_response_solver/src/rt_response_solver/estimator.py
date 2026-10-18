@@ -57,6 +57,15 @@ def _validate_pair(fine, coarse):
     for key in ('force_eV_A', 'polarization_C_m2'):
         if (key in fine.arrays) != (key in coarse.arrays):
             raise ValueError('h^2 pair must contain the same observables')
+    if 'native_berry' in first or 'native_berry' in second:
+        for key in ('format', 'link_order', 'unit_conversion'):
+            if first.get('native_berry', {}).get(key) != second.get('native_berry', {}).get(key):
+                raise ValueError('incompatible native Berry convention: ' + key)
+    quantum_key = 'polarization_quantum_C_m2'
+    if quantum_key in fine.arrays or quantum_key in coarse.arrays:
+        if (quantum_key not in fine.arrays or quantum_key not in coarse.arrays
+                or not np.allclose(fine.arrays[quantum_key], coarse.arrays[quantum_key], rtol=1e-10, atol=1e-14)):
+            raise ValueError('h^2 pair requires the same native polarization lattice quanta')
     if np.linalg.norm(first['identity']['field_profile']['amplitude_V_A']) <= 0:
         raise ValueError('a driven pair requires a nonzero Cartesian field vector')
 
@@ -368,6 +377,8 @@ def analyze_manifest(path):
             raise ValueError('each analysis pair requires fine and coarse observation bundles')
         estimates.append(estimate_pair(**bundles, baseline=manifest.get('baseline', 'initial'),
                                        window_fs=manifest.get('window_fs')))
+    for estimate in estimates[1:]:
+        _require_same(estimates[0], estimate, COMMON_IDENTITIES)
     result = {'schema': 'abacus.rt-response.report.v1', 'analysis_manifest': str(path),
               'pair_estimates': estimates, 'scientific_acceptance': 'unassessed',
               'evidence_kind': estimates[0]['acceptance']['evidence_kind'],

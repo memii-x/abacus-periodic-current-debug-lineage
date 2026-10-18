@@ -6,10 +6,12 @@ accepted-state identities.  Loading a bundle never certifies those declarations.
 """
 from dataclasses import dataclass
 import copy
+import csv
 import hashlib
 import json
 import math
 from pathlib import Path
+import re
 
 import numpy as np
 
@@ -21,6 +23,9 @@ UNITS = {
     'polarization_time_fs': 'fs', 'polarization_C_m2': 'C/m^2',
     'initial_force_eV_A': 'eV/angstrom',
     'initial_polarization_C_m2': 'C/m^2',
+    'polarization_native_C_m2': 'C/m^2',
+    'polarization_branch_shift': 'integer_lattice_quanta',
+    'polarization_quantum_C_m2': 'C/m^2',
 }
 IDENTITIES = ('source', 'backend', 'binary', 'material', 'snapshot', 'branch',
               'field_profile', 'layout', 'physics')
@@ -33,6 +38,8 @@ class ObservationBundle:
 
     def __post_init__(self):
         object.__setattr__(self, 'metadata', copy.deepcopy(self.metadata))
+        if any(np.iscomplexobj(value) for value in self.arrays.values()):
+            raise ValueError('observation arrays must be real, not complex')
         arrays = {name: np.array(value, dtype=float, copy=True)
                   for name, value in self.arrays.items()}
         for value in arrays.values():
@@ -149,6 +156,23 @@ def validate_bundle(bundle):
             raise ValueError('unverified observable convention for ' + name)
         if initial_key in arrays and arrays[initial_key].shape != shape:
             raise ValueError(initial_key + ' has wrong shape')
+        if initial_key in arrays and time[0] == 0 and not np.allclose(
+                arrays[initial_key], arrays[value_key][0], rtol=1e-12, atol=1e-14):
+            raise ValueError(initial_key + ' differs from its native accepted t=0 observation')
+    polar_diagnostics = {'polarization_native_C_m2', 'polarization_branch_shift', 'polarization_quantum_C_m2'}
+    if polar_diagnostics & set(arrays):
+        if not polar_diagnostics <= set(arrays) or 'polarization_C_m2' not in arrays:
+            raise ValueError('polarization branch diagnostics require raw P, shift, quanta and continuous P')
+        time = arrays['polarization_time_fs']
+        native = arrays['polarization_native_C_m2']
+        shift = arrays['polarization_branch_shift']
+        quanta = arrays['polarization_quantum_C_m2']
+        if native.shape != (len(time), 3) or shift.shape != native.shape or quanta.shape != (3, 3):
+            raise ValueError('invalid polarization branch diagnostic shape')
+        if np.any(shift != np.rint(shift)) or np.linalg.matrix_rank(quanta) != 3:
+            raise ValueError('invalid polarization integer shift or lattice quantum')
+        if not np.allclose(native + shift @ quanta, arrays['polarization_C_m2'], rtol=1e-12, atol=1e-14):
+            raise ValueError('continuous polarization does not close with raw P and native lattice quanta')
     if not has_observable:
         raise ValueError('bundle must contain force and/or polarization observations')
     return bundle
@@ -200,3 +224,178 @@ def load_bundle(json_path):
             raise ValueError('NPZ shape/dtype/unit descriptor mismatch: ' + name)
     bundle = ObservationBundle(metadata, arrays)
     return validate_bundle(bundle)
+
+
+def _native_endpoints(path, atom_count, timestep_fs):
+    """Exact response-worker TSV v1; never guess legacy MD_dump conventions."""
+    prefix = ['electronic_step', 'time_fs', 'Ex_V_A', 'Ey_V_A', 'Ez_V_A',
+              'Ax_ha', 'Ay_ha', 'Az_ha', 'energy_Ry', 'accepted_source_version']
+    expected = prefix + [f'F{axis}_{atom}_eV_A' for atom in range(atom_count) for axis in 'xyz']
+    with Path(path).open(encoding='utf-8', newline='') as stream:
+        rows = list(csv.reader(stream, delimiter='\t'))
+    if not rows or rows[0] != expected:
+        raise ValueError('native endpoint TSV v1 header/atom inventory mismatch')
+    rows = [row for row in rows[1:] if row]
+    if not rows or any(len(row) != len(expected) for row in rows):
+        raise ValueError('empty or incomplete native endpoint TSV')
+    try:
+        steps = [int(row[0]) for row in rows]
+        versions = [int(row[9]) for row in rows]
+        values = np.array([[float(value) for value in row[1:9] + row[10:]] for row in rows])
+    except (TypeError, ValueError) as error:
+        raise ValueError('nonnumeric native endpoint TSV') from error
+    if steps != list(range(len(steps))):
+        raise ValueError('native endpoints must start at step 0 and be contiguous')
+    if (any(value < 0 or value >= 2**64 for value in versions)
+            or any(right <= left for left, right in zip(versions, versions[1:]))):
+        raise ValueError('native accepted_source_version must increase; it is not inferred from step')
+    if not np.isfinite(values).all():
+        raise ValueError('nonfinite native endpoint data')
+    times = values[:, 0]
+    if not np.allclose(times, np.array(steps) * timestep_fs, rtol=0, atol=1e-9):
+        raise ValueError('native endpoint physical times disagree with electronic_step * timestep_fs')
+    arrays = {'field_time_fs': times, 'field_V_A': values[:, 1:4],
+              'force_time_fs': times, 'force_eV_A': values[:, 8:].reshape(len(times), atom_count, 3),
+              'initial_force_eV_A': values[0, 8:].reshape(atom_count, 3)}
+    auxiliary = {'format': 'abacus.rt-response.endpoints.v1',
+                 'electronic_step': steps, 'accepted_source_version': versions,
+                 'energy_Ry': values[:, 7].tolist(), 'vector_potential_ha': values[:, 4:7].tolist()}
+    return arrays, auxiliary
+
+
+_NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?'
+_SAMPLE = re.compile(r'^\s*RT_BERRY_SAMPLE electronic_step=(\d+)\s+time_fs=(' + _NUMBER
+                     + r')\s+gdir=(\d+)\s+link_order=(\d+)\s*$')
+_POLAR = re.compile(r'^\s*P_xyz\s*=\s*(' + _NUMBER + r')\s+(' + _NUMBER
+                    + r')\s+(' + _NUMBER + r')\s+C/m\^2\s*$')
+_DIRECTION = re.compile(r'^\s*The calculated polarization direction is in R([123]) direction\s*$')
+_MODULUS = re.compile(r'^\s*P\s*=\s*(' + _NUMBER + r')\s*\(mod\s*(' + _NUMBER
+                      + r')\)\s*\(\s*(' + _NUMBER + r')\s*,\s*(' + _NUMBER
+                      + r')\s*,\s*(' + _NUMBER + r')\s*\)\s*C/m\^2\s*$')
+
+
+def _native_berry(path, lattice_A, timestep_fs, endpoint_times, max_fractional_step):
+    """gdir=0 full Cartesian native log, with explicit branch-continuity evidence."""
+    lattice = np.asarray(lattice_A, dtype=float)
+    if (lattice.shape != (3, 3) or not np.isfinite(lattice).all()
+            or abs(np.linalg.det(lattice)) < 1e-10):
+        raise ValueError('native Berry conversion requires the original Cartesian lattice_A')
+    if not 0 < max_fractional_step < 0.5:
+        raise ValueError('polarization branch step guard must be strictly between 0 and half a quantum')
+    lines = Path(path).read_text(encoding='utf-8').splitlines()
+    samples = []
+    current = None
+    direction = None
+    for line in lines:
+        sample = _SAMPLE.match(line)
+        if sample:
+            if current is not None:
+                samples.append(current)
+            current = {'step': int(sample[1]), 'time_fs': float(sample[2]),
+                       'gdir': int(sample[3]), 'link_order': int(sample[4]), 'modulus': {}}
+            direction = None
+            continue
+        if 'RT_BERRY_SAMPLE' in line:
+            raise ValueError('unsupported or malformed native Berry sample metadata')
+        if current is None:
+            continue
+        match = _DIRECTION.match(line)
+        if match:
+            direction = int(match[1])
+            continue
+        match = _MODULUS.match(line)
+        if match:
+            if direction is None or direction in current['modulus']:
+                raise ValueError('duplicate or unassigned native Berry lattice quantum')
+            current['modulus'][direction] = float(match[2])
+            continue
+        match = _POLAR.match(line)
+        if match:
+            if 'polarization' in current:
+                raise ValueError('duplicate full Cartesian Berry polarization sample')
+            current['polarization'] = [float(match[i]) for i in range(1, 4)]
+    if current is not None:
+        samples.append(current)
+    if not samples:
+        raise ValueError('native Berry log has no explicit RT samples')
+    if any(sample['gdir'] != 0 or 'polarization' not in sample
+           or set(sample['modulus']) != {1, 2, 3} for sample in samples):
+        raise ValueError('native Berry requires gdir=0, full Cartesian XYZ and three native lattice quanta')
+    times = np.array([sample['time_fs'] for sample in samples])
+    steps = [sample['step'] for sample in samples]
+    if (steps[0] != 0 or any(right <= left for left, right in zip(steps, steps[1:]))
+            or not np.allclose(times, np.array(steps) * timestep_fs, rtol=0, atol=1e-9)
+            or np.any(times < 0) or np.any(np.diff(times) <= 0)
+            or any(step >= len(endpoint_times) for step in steps)
+            or not np.allclose(times, endpoint_times[steps], rtol=0, atol=1e-9)):
+        raise ValueError('native Berry clock/accepted endpoints are inconsistent or lack initial t=0')
+    if len({sample['link_order'] for sample in samples}) != 1:
+        raise ValueError('native Berry link_order changes inside one branch')
+    moduli = np.array([[sample['modulus'][i] for i in (1, 2, 3)] for sample in samples])
+    if (not np.isfinite(moduli).all() or np.any(moduli <= 0)
+            or not np.allclose(moduli, moduli[0], rtol=1e-10, atol=1e-14)):
+        raise ValueError('native Berry lattice quantum is nonpositive or changes with time')
+    quanta = lattice / np.linalg.norm(lattice, axis=1)[:, None] * moduli[0, :, None]
+    raw = np.array([sample['polarization'] for sample in samples])
+    if not np.isfinite(raw).all():
+        raise ValueError('nonfinite native Berry polarization')
+    fractional = raw @ np.linalg.inv(quanta)
+    increments = np.diff(fractional, axis=0)
+    jumps = np.rint(increments)
+    reduced = increments - jumps
+    if np.any(abs(reduced) >= max_fractional_step):
+        raise ValueError('native Berry branch continuity unresolved: physical increment too large for the quantum guard')
+    if np.any(abs(jumps) > 1):
+        raise ValueError('native Berry branch jump exceeds one lattice quantum per observed interval')
+    shift = np.vstack([np.zeros(3), -np.cumsum(jumps, axis=0)])
+    continuous = raw + shift @ quanta
+    arrays = {'polarization_time_fs': times, 'polarization_C_m2': continuous,
+              'initial_polarization_C_m2': continuous[0], 'polarization_native_C_m2': raw,
+              'polarization_branch_shift': shift, 'polarization_quantum_C_m2': quanta}
+    auxiliary = {'format': 'ABACUS RT_BERRY_SAMPLE gdir=0 + P_xyz C/m^2 + R1/R2/R3 moduli',
+                 'electronic_step': steps, 'link_order': samples[0]['link_order'],
+                 'branch_unwrap': 'nearest_integer_in_native_lattice_quantum_coordinates_anchored_at_initial_raw_P',
+                 'branch_assumption': 'actual physical increment between samples is less than half a lattice quantum',
+                 'maximum_fractional_step_guard': max_fractional_step,
+                 'maximum_observed_reduced_fractional_step': float(np.max(abs(reduced))) if len(reduced) else 0.0,
+                 'quantum_vectors_are_rows': True,
+                 'unit_conversion': 'native C/m^2 preserved; no replacement of source conversion constants',
+                 'continuity_does_not_certify_sampling_sufficient': True}
+    return arrays, auxiliary
+
+
+def bundle_from_native(tsv_path, metadata, berry_path=None, output_path=None,
+                       max_polarization_fractional_step=0.25):
+    """Convert only the explicit response-worker v1 endpoints/native gdir=0 Berry.
+
+    A force-only bundle is supported when ``berry_path`` is None. Passing a
+    missing, zero-byte, partial or unsupported Berry log is an error; a cached
+    log or another run's polarization is never substituted. The caller supplies
+    accepted identities/conventions; this parser adds raw-source hashes and
+    native accepted source counters, without promoting scientific acceptance.
+    """
+    metadata = copy.deepcopy(metadata)
+    atom_count = len(metadata['identity']['material']['atom_labels'])
+    endpoint_hash = hashlib.sha256(Path(tsv_path).read_bytes()).hexdigest()
+    arrays, endpoint_info = _native_endpoints(tsv_path, atom_count, metadata['timestep_fs'])
+    if hashlib.sha256(Path(tsv_path).read_bytes()).hexdigest() != endpoint_hash:
+        raise ValueError('native endpoint output changed while reading')
+    source = {'path': str(Path(tsv_path).resolve()),
+              'sha256': endpoint_hash}
+    metadata['native_endpoints'] = {**endpoint_info, **source}
+    if berry_path is not None:
+        material = metadata['identity']['material']
+        if 'lattice_A' not in material:
+            raise ValueError('native Berry adapter requires identity.material.lattice_A for lattice quanta')
+        berry_hash = hashlib.sha256(Path(berry_path).read_bytes()).hexdigest()
+        polarization, berry_info = _native_berry(berry_path, material['lattice_A'], metadata['timestep_fs'],
+                                                 arrays['field_time_fs'], max_polarization_fractional_step)
+        if hashlib.sha256(Path(berry_path).read_bytes()).hexdigest() != berry_hash:
+            raise ValueError('native Berry output changed while reading')
+        arrays.update(polarization)
+        metadata['native_berry'] = {**berry_info, 'path': str(Path(berry_path).resolve()),
+                                   'sha256': berry_hash}
+    bundle = validate_bundle(ObservationBundle(metadata, arrays))
+    if output_path is not None:
+        save_bundle(bundle, output_path)
+    return bundle

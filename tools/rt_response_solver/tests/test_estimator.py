@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from rt_response_solver.estimator import analyze_manifest, estimate_pair, recover_tensors
-from rt_response_solver.material import Material
+from rt_response_solver.material import Material, read_material
 from rt_response_solver.observations import ObservationBundle, save_bundle
 from rt_response_solver.symmetry import Operation, invariant_basis, tensor_orbits
 from response_fixtures import CHI, ZSTAR, make_bundle
@@ -150,3 +150,34 @@ def test_analysis_manifest_is_explicit_offline_and_paths_are_relative(tmp_path):
     assert report['tensor_state'].startswith('not_reconstructed')
     assert report['scientific_acceptance'] == 'unassessed'
     json.dumps(report, allow_nan=False)
+
+
+def test_analysis_geometry_identity_and_spglib_tensor_recovery(tmp_path):
+    pytest.importorskip('spglib')
+    geometry = tmp_path / 'material.json'
+    geometry.write_text(json.dumps({'lattice_A': [[3.1, 0, 0], [0.3, 4.2, 0], [0.2, 0.7, 5.4]],
+                                    'fractional_positions': [[0.12, 0.23, 0.34]],
+                                    'physical_types': ['X'], 'labels': ['X0']}))
+    material = read_material(geometry)
+    pairs = []
+    for index, direction in enumerate(np.eye(3)):
+        for h in (0.05, 0.1):
+            bundle = make_bundle(h, direction, zstar=ZSTAR[:1], family=str(index))
+            metadata = copy.deepcopy(bundle.metadata)
+            metadata['identity']['material'] = {'fingerprint': material.fingerprint,
+                                                 'atom_labels': material.labels,
+                                                 'lattice_A': material.lattice.tolist()}
+            save_bundle(ObservationBundle(metadata, bundle.arrays), tmp_path / f'{index}-{h}.json')
+        pairs.append({'fine': f'{index}-0.05.json', 'coarse': f'{index}-0.1.json'})
+    path = tmp_path / 'analysis.json'
+    manifest = {'schema': 'abacus.rt-response.analysis.v1', 'pairs': pairs,
+                'geometry': {'material_path': 'material.json'}}
+    path.write_text(json.dumps(manifest))
+    report = analyze_manifest(path)
+    np.testing.assert_allclose(report['tensors']['bec']['symmetry_reconstructed_tensor'], ZSTAR[:1], atol=5e-10)
+    np.testing.assert_allclose(report['tensors']['epsilon_infinity'], np.eye(3) + CHI, atol=2e-9)
+    data = json.loads(geometry.read_text())
+    data['lattice_A'][0][0] += 0.01
+    geometry.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match='fingerprint differs'):
+        analyze_manifest(path)

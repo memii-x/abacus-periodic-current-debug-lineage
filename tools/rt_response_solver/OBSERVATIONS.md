@@ -68,6 +68,9 @@ successful in-memory ground-state reuse; that requires its own backend evidence.
 | `polarization_C_m2` | K × 3 | Cartesian, continuous polarization branch, C/m² |
 | `initial_force_eV_A` | atoms × 3 | Optional explicit accepted initial force |
 | `initial_polarization_C_m2` | 3 | Optional explicit accepted initial polarization |
+| `polarization_native_C_m2` | K × 3 | Optional native branch-dependent Cartesian P, C/m² |
+| `polarization_branch_shift` | K × 3 | Optional integer shifts in native lattice quantum coordinates |
+| `polarization_quantum_C_m2` | 3 × 3 | Optional native quantum Cartesian vectors as rows, C/m² |
 
 Field arrays and at least one force/polarization pair are required. Clocks are
 separate, finite, strictly increasing and nonnegative. Restarts, duplicate times,
@@ -84,6 +87,49 @@ Rate and center are physical fs parameters, independent of timestep. Every raw
 field sample is checked against this profile; it is subsequently evaluated on
 each observable's own clock only inside the measured field coverage. The fit
 does not refit the field width/center to absorb dynamic response.
+
+## Explicit native output adapter
+
+`bundle_from_native(tsv_path, metadata, berry_path=None, output_path=None,
+max_polarization_fractional_step=0.25)` accepts only the new response worker's
+`abacus.rt-response.endpoints.v1` TSV and the inspected native Berry format.
+It returns an `ObservationBundle` and also saves it when `output_path` is given.
+The caller supplies all accepted identities and conventions; the parser does
+not invent source, binary, snapshot or physics identities.
+
+The exact TSV header is
+`electronic_step,time_fs,Ex_V_A,Ey_V_A,Ez_V_A,Ax_ha,Ay_ha,Az_ha,energy_Ry,accepted_source_version`
+(tab-separated), followed by `Fx_0_eV_A,Fy_0_eV_A,Fz_0_eV_A,...` in accepted
+0-based atom order. There are no preceding comments. Steps must start at zero
+and be contiguous; actual times must equal step × propagation timestep.
+Accepted source counters must increase but are not assumed to equal step+1.
+Native fields, force values, clocks, initial force, source counters, vector
+potential and energy are retained along with the TSV path and SHA-256. This
+adapter does not guess the units of historical MD_dump or other log files.
+
+With `berry_path=None`, force-only output is accepted and no dielectric response
+is fabricated. An explicit Berry path must contain the actual native
+`RT_BERRY_SAMPLE electronic_step=... time_fs=... gdir=0 link_order=...` blocks,
+one full `P_xyz = ... C/m^2` per block, and native C/m² `(mod ...)` magnitudes for
+R1, R2 and R3. Their clock must be an accepted endpoint subset including t=0.
+This is based on `source/source_esolver/esolver_ks_lcao_tddft.cpp` and
+`source/source_io/module_unk/berryphase.cpp`, not legacy filename assumptions.
+
+The caller must additionally provide `identity.material.lattice_A`. Each native
+modulus magnitude is oriented along the corresponding original lattice vector;
+the resulting three Cartesian quantum vectors form the branch basis. Each
+branch is separately unwrapped by nearest integer quantum changes, anchored to
+its own initial raw P. Raw Cartesian P, quanta, integer shifts and the resulting
+continuous P are separate arrays, with the native Berry path/hash and explicit
+continuity assumption recorded. Closure `P_continuous=P_native+shift@quanta` is
+checked. The source's native C/m² conversion is preserved as written.
+
+This unwrap assumes a true physical increment below half a quantum between
+samples. A default guard rejects residual increments at or above 0.25 quantum
+and observed jumps above one quantum; it cannot prove that sampling resolves
+all physical evolution. Missing/zero-byte logs, gdir≠0, missing XYZ/moduli,
+duplicate samples, unsupported clocks, changing quantum or unresolved jumps
+fail explicitly. Another run's polarization or cached log is never substituted.
 
 ## Extrapolation and optional controls
 
