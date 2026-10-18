@@ -2,7 +2,9 @@
 #define MODULE_RT_RESPONSE_SOLVER_STATE_H
 
 #include <complex>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -49,6 +51,8 @@ struct ResponseBranchLayout
     std::size_t representative_kpoints = 0;
     std::vector<int> permitted_operations;
     std::vector<int> representative_full_indices;
+    // target representative k = selected full mother k + G.
+    std::vector<std::array<std::int64_t, 3>> representative_reciprocal_shifts;
     std::vector<int> full_to_representative;
     std::vector<int> member_operations;
     std::vector<int> restoration_indices;

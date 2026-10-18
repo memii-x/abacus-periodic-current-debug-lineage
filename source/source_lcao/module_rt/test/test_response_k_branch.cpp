@@ -51,6 +51,7 @@ ResponseKBranchMapping mapping(int full)
         const int second = (full - first) % full;
         const int star = first == second ? 1 : 2;
         map.target.points.push_back(map.source.points[first]);
+        map.source_reciprocal_shifts.push_back({{0, 0, 0}});
         map.target.weights.push_back(star * map.source.weights[first]);
         map.target.spins.push_back(0);
         map.target.global_indices.push_back(representative);
@@ -301,6 +302,75 @@ TEST(ResponseKBranch, RejectsBadMappingCoverageOperationsWeightsAndReciprocalGau
     bad = valid;
     bad.source.global_indices[0] = 1;
     EXPECT_THROW(derive_response_k_branch(source, source.identity(), target, bad), std::invalid_argument);
+    bad = valid;
+    bad.source_reciprocal_shifts.pop_back();
+    EXPECT_THROW(derive_response_k_branch(source, source.identity(), target, bad), std::invalid_argument);
+    bad = valid;
+    bad.source_reciprocal_shifts[0][0] = std::numeric_limits<std::int64_t>::max();
+    EXPECT_THROW(derive_response_k_branch(source, source.identity(), target, bad), std::invalid_argument);
+}
+
+TEST(ResponseKBranch, ExplicitReciprocalShiftsPreservePsiHistoryAndScaleOnlyWeightedArrays)
+{
+    auto map = mapping(27);
+    const auto source = source_image(map);
+    const auto before = source.encode();
+    map.source_reciprocal_shifts[0] = {{-1, 2, -3}};
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        map.target.points[0][axis] += map.source_reciprocal_shifts[0][axis];
+    }
+    const auto target_id = identity("actual-folded-native-layout");
+    const auto derived = derive_response_k_branch(source, source.identity(), target_id, map);
+    const auto original = map.source_full_indices[0];
+    const auto suffix = std::to_string(original);
+    EXPECT_EQ(complex_values(derived, "psi.k0"), complex_values(source, "psi.k" + suffix));
+    EXPECT_EQ(complex_values(derived, "psi_previous.k0"), complex_values(source, "psi_previous.k" + suffix));
+    EXPECT_EQ(real_values(derived, "ekb")[0], real_values(source, "ekb")[3 * original]);
+    EXPECT_EQ(complex_values(derived, "hamiltonian.previous")[0], complex_values(source, "hamiltonian.previous")[4 * original]);
+    EXPECT_EQ(complex_values(derived, "overlap.previous")[0], complex_values(source, "overlap.previous")[4 * original]);
+    auto dmk = complex_values(source, "dmk.k" + suffix);
+    const double ratio = map.target.weights[0] / map.source.weights[original];
+    for (auto& value : dmk) { value *= ratio; }
+    EXPECT_EQ(complex_values(derived, "dmk.k0"), dmk);
+    EXPECT_EQ(real_values(derived, "wg")[0], map.target.weights[0]);
+    EXPECT_EQ(response_image_kmesh(derived).points, map.target.points);
+    EXPECT_EQ(real_values(derived, "dmr.pair0.image0"), real_values(source, "dmr.pair0.image0"));
+    EXPECT_EQ(source.encode(), before);
+    map.source_reciprocal_shifts[0][1] = -2;
+    EXPECT_THROW(derive_response_k_branch(source, source.identity(), target_id, map), std::invalid_argument);
+}
+
+TEST(ResponseKBranch, RejectsPeriodicDuplicateSourcesTargetsAndAmbiguousIdentityRoutes)
+{
+    const auto valid = mapping(8);
+    const auto source = source_image(valid);
+    const auto target = identity("reduced");
+    auto duplicate_source = valid;
+    duplicate_source.source.points[1] = duplicate_source.source.points[0];
+    duplicate_source.source.points[1][0] += 1.0;
+    const auto duplicate_source_image = source_image(duplicate_source);
+    EXPECT_THROW(response_image_kmesh(duplicate_source_image), std::invalid_argument);
+    auto duplicate_target = valid;
+    duplicate_target.target.points[1] = duplicate_target.target.points[0];
+    duplicate_target.target.points[1][2] += 1.0 - 5e-13;
+    EXPECT_THROW(derive_response_k_branch(source, source.identity(), target, duplicate_target), std::invalid_argument);
+    auto ambiguous = valid;
+    for (std::size_t full = 0; full < ambiguous.member_operations.size(); ++full)
+    {
+        if (ambiguous.member_operations[full] != 0)
+        {
+            ambiguous.member_operations[full] = 0;
+            break;
+        }
+    }
+    EXPECT_THROW(derive_response_k_branch(source, source.identity(), target, ambiguous), std::invalid_argument);
+    double residual = 0.0;
+    const std::array<double, 3> origin = {{0, 0, 0}};
+    const std::array<double, 3> fractional = {{-1.0 + 2e-12, 0, 0}};
+    EXPECT_THROW(response_k_reciprocal_shift(origin, fractional, residual), std::invalid_argument);
+    const std::array<double, 3> overflow = {{std::ldexp(1.0, 63), 0, 0}};
+    EXPECT_THROW(response_k_reciprocal_shift(origin, overflow, residual), std::invalid_argument);
 }
 
 TEST(ResponseKBranch, RejectsUnselectedMissingOrMalformedKFieldsAndUnknownFields)
@@ -381,6 +451,7 @@ TEST(ResponseKBranch, IdentityOnlyMapPreservesAllKBlocksWithoutClaimingReduction
     map.source_full_indices.clear();
     map.full_to_representative.clear();
     map.star_sizes.assign(8, 1);
+    map.source_reciprocal_shifts.assign(8, {{0, 0, 0}});
     map.member_operations.assign(8, 0);
     map.restoration_indices.clear();
     map.permitted_operations = {0};

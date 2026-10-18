@@ -561,6 +561,8 @@ void set_response_identity_full_indices(ResponseBranchLayout& evidence)
     }
     evidence.representative_full_indices.resize(evidence.representative_kpoints);
     std::iota(evidence.representative_full_indices.begin(), evidence.representative_full_indices.end(), 0);
+    const std::array<std::int64_t, 3> zero = {{0, 0, 0}};
+    evidence.representative_reciprocal_shifts.assign(evidence.representative_kpoints, zero);
 }
 
 namespace
@@ -715,27 +717,37 @@ ResponseMemoryImage derive_response_solver_branch(const ResponseSolverStateView<
     mapping.restoration_indices = evidence.restoration_indices;
     mapping.star_sizes = evidence.star_sizes;
     mapping.permitted_operations = evidence.permitted_operations;
+    if (mapping.full_to_representative.size() != mapping.source.points.size()
+        || mapping.member_operations.size() != mapping.source.points.size())
+    {
+        throw std::invalid_argument("Incomplete native full-to-representative import route");
+    }
     double representative_error = 0.0;
     for (std::size_t representative = 0; representative < mapping.target.points.size(); ++representative)
     {
         int matching_full = -1;
         for (std::size_t full = 0; full < mapping.source.points.size(); ++full)
         {
-            const double distance = point_distance(mapping.target.points[representative], mapping.source.points[full]);
-            if (distance <= 1e-12)
+            if (mapping.full_to_representative[full] == static_cast<int>(representative)
+                && mapping.member_operations[full] == 0)
             {
-                if (matching_full >= 0) { throw std::invalid_argument("Ambiguous mother K point for a representative"); }
+                if (matching_full >= 0) { throw std::invalid_argument("Ambiguous native identity route for a representative mother K point"); }
                 matching_full = full;
-                representative_error = std::max(representative_error, distance);
             }
         }
         if (matching_full < 0)
         {
-            throw std::invalid_argument("Representative K point is absent in the same mother-grid convention; reciprocal-G convention conversion is unsupported");
+            throw std::invalid_argument("Representative K point has no native identity route to the mother grid");
         }
+        double residual = 0.0;
+        const auto shift = response_k_reciprocal_shift(mapping.source.points[matching_full],
+            mapping.target.points[representative], residual);
+        representative_error = std::max(representative_error, residual);
         mapping.source_full_indices.push_back(matching_full);
+        mapping.source_reciprocal_shifts.push_back(shift);
     }
     evidence.representative_full_indices = mapping.source_full_indices;
+    evidence.representative_reciprocal_shifts = mapping.source_reciprocal_shifts;
     append_check(evidence, "representative_source_coordinates_max_abs", representative_error, 1e-12);
     return derive_response_k_branch(source, strict_source_identity, actual_target_identity, mapping);
 }

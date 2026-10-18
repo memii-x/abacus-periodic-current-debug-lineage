@@ -2,7 +2,10 @@
 #include "source_lcao/module_rt/response_memory_image.h"
 #include "source_lcao/module_rt/response_k_branch.h"
 #include "source_lcao/module_rt/unitary_full_state.h"
+#include "source_lcao/module_rt/unitary_dmr_workspace.h"
+#include "source_lcao/module_rt/unitary_endpoint_hamilt.h"
 #include "source_lcao/module_rt/real_space_hs_history.h"
+#include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/elecstate.h"
 #include "source_estate/module_dm/density_matrix.h"
@@ -15,6 +18,21 @@
 #include <gtest/gtest.h>
 #include <cmath>
 #include <memory>
+#include <numeric>
+
+namespace ModuleSymmetry
+{
+// Reuse the existing narrow geometry test seam, without injecting sewing
+// matrices or changing production visibility.
+class SymmetrySewingGeometryTestAccess
+{
+  public:
+    static void prepare_atom_map(Symmetry& symmetry, const Atom* atoms)
+    {
+        symmetry.set_atom_map(atoms);
+    }
+};
+}
 
 namespace
 {
@@ -170,6 +188,172 @@ class NativeStateFixture
         return view;
     }
 };
+
+// A one-s-orbital periodic numerical owner with nontrivial H(R), S(R), and
+// k-dependent normalized coefficients. Native Gamma generation, reduction,
+// sewing, density folding and endpoint folding are all exercised below.
+class NativeGammaStateFixture : public NativeStateFixture
+{
+  public:
+    int atom_counts[1] = {1};
+    int atom_starts[1] = {0};
+    double positions[3] = {};
+    double rotated_positions[3] = {};
+    std::map<ModuleBase::Vector3<int>, Complex> phase;
+
+    NativeGammaStateFixture()
+    {
+#ifdef __MPI
+        layout.init(1, 1, 1, MPI_COMM_SELF);
+        layout.set_atomic_trace(atom_begins, 1, 1);
+#endif
+        cell.lmax = 0;
+        cell.a1 = {1, 0, 0};
+        cell.a2 = {0, 1, 0};
+        cell.a3 = {0, 0, 1};
+        cell.G = cell.latvec;
+        cell.omega = 1.0;
+        cell.st.iat2it = new int[1]{0};
+        cell.st.iat2ia = new int[1]{0};
+        cell.set_iat2iwt_for_test({0}, 1);
+        cell.atoms[0].iw2l = {0};
+        auto& symmetry = cell.symm;
+        symmetry.epsilon = 1e-8;
+        symmetry.nat = 1;
+        symmetry.ntype = 1;
+        symmetry.na = atom_counts;
+        symmetry.istart = atom_starts;
+        symmetry.newpos = positions;
+        symmetry.rotpos = rotated_positions;
+        symmetry.nrotk = 2;
+        symmetry.nrotk_anti = 0;
+        symmetry.gmatrix[0] = cell.latvec;
+        symmetry.kgmatrix[0] = cell.latvec;
+        const ModuleBase::Matrix3 mirror_x(-1, 0, 0, 0, 1, 0, 0, 0, 1);
+        symmetry.gmatrix[1] = mirror_x;
+        symmetry.kgmatrix[1] = mirror_x;
+        symmetry.gtrans[0] = {0, 0, 0};
+        symmetry.gtrans[1] = {0, 0, 0};
+        ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry, cell.atoms);
+        phase[ModuleBase::Vector3<int>()] = 1.0;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            for (const int sign : {-1, 1})
+            {
+                ModuleBase::Vector3<int> r;
+                r[axis] = sign;
+                hamilt::AtomPair<double> pair(0, 0, r.x, r.y, r.z, atom_begins, atom_begins, 1);
+                pair.set_paraV(&layout);
+                h.insert_pair(pair);
+                s.insert_pair(pair);
+                phase[r] = 1.0;
+            }
+        }
+        h.allocate(nullptr, true);
+        s.allocate(nullptr, true);
+        auto& hp = h.get_atom_pair(0);
+        auto& sp = s.get_atom_pair(0);
+        for (std::size_t image = 0; image < hp.get_R_size(); ++image)
+        {
+            const auto r = hp.get_R_index(image);
+            const bool onsite = r.x == 0 && r.y == 0 && r.z == 0;
+            hp.get_HR_values(image).get_pointer()[0] = onsite ? 1.2345678901234567
+                : 0.13 + 0.02 * (r.y != 0) + 0.04 * (r.z != 0);
+            sp.get_HR_values(image).get_pointer()[0] = onsite ? 1.0 : 0.025;
+        }
+    }
+
+    Complex fold(const hamilt::HContainer<double>& values, const ModuleBase::Vector3<double>& k) const
+    {
+        Complex result = 0.0;
+        module_rt::folding_HR_td(values, &result, k, ModuleBase::Vector3<double>(), phase, 1, 1);
+        return result;
+    }
+
+    void initialize_numerical_state()
+    {
+        const int count = kpoints.get_nks();
+        kpoints.set_nkstot_nospin(count);
+        kpoints.isk.assign(count, 0);
+        kpoints.ik2iktot.resize(count);
+        std::iota(kpoints.ik2iktot.begin(), kpoints.ik2iktot.end(), 0);
+        int processes = 1;
+        int rank = 0;
+#ifdef __MPI
+        Parallel_Reduce::communicator_info(MPI_COMM_WORLD, processes, rank);
+#endif
+        int spatial_count = count;
+        kpoints.para_k.kinfo(spatial_count, 1, 0, rank, processes, 1);
+        psi.reset(new psi::Psi<Complex>(count, 2, 1, 1, true));
+        previous.reset(new psi::Psi<Complex>(count, 2, 1, 1, true));
+        electronic.wg.create(count, 2);
+        electronic.ekb.create(count, 2);
+        density.reset(new module_dm::DensityMatrix<Complex, double>(&layout, 1, kpoints.kvec_d, count, 1));
+        density->init_dmr(h);
+        const container::TensorShape shape({count, 1});
+        previous_h = container::Tensor(container::DataType::DT_COMPLEX_DOUBLE,
+            container::DeviceType::CpuDevice, shape);
+        previous_s = container::Tensor(container::DataType::DT_COMPLEX_DOUBLE,
+            container::DeviceType::CpuDevice, shape);
+        for (int k = 0; k < count; ++k)
+        {
+            const Complex hk = fold(h, kpoints.kvec_d[k]);
+            const Complex sk = fold(s, kpoints.kvec_d[k]);
+            const double c = 1.0 / std::sqrt(sk.real());
+            psi->fix_k(k);
+            previous->fix_k(k);
+            psi->get_pointer()[0] = previous->get_pointer()[0] = c;
+            psi->get_pointer()[1] = previous->get_pointer()[1] = 0.0;
+            electronic.wg(k, 0) = kpoints.wk[k];
+            electronic.ekb(k, 0) = hk.real() / sk.real();
+            density->get_dmk_vec()[k][0] = kpoints.wk[k] * c * c;
+            previous_h.data<Complex>()[k] = hk;
+            previous_s.data<Complex>()[k] = sk;
+        }
+        psi->fix_k(0);
+        previous->fix_k(0);
+        density->cal_dmr(-1);
+        density->save_dmr();
+        history.capture({&h}, s, 0, ModuleBase::Vector3<double>(), 1);
+    }
+};
+
+K_Vectors::UnitaryStarMap initialize_gamma_three(NativeGammaStateFixture& source,
+                                                NativeGammaStateFixture& target, K_Vectors& full)
+{
+    auto& kpoints = target.kpoints;
+    for (int axis = 0; axis < 3; ++axis) { kpoints.nmp[axis] = 3; }
+    const double offset[3] = {};
+    kpoints.Monkhorst_Pack(kpoints.nmp, offset, 0);
+    kpoints.is_mp = true;
+    kpoints.set_nks(kpoints.get_nkstot());
+    kpoints.set_nkstot_nospin(kpoints.get_nkstot());
+    K_Vectors::UnitaryStarMap mapping;
+    if (!kpoints.reduce_by_unitary_operations(target.cell.symm, 1, {0, 1}, mapping))
+    {
+        throw std::runtime_error("Synthetic Gamma3 native reduction failed");
+    }
+    target.input.td_kpoint_symmetry = true;
+    target.initialize_numerical_state();
+    full.set_full_unitary_view(kpoints, mapping, 1, target.cell.G);
+    source.kpoints = full;
+    source.initialize_numerical_state();
+    return mapping;
+}
+
+ModuleRT::ResponseBranchLayout native_layout(const K_Vectors::UnitaryStarMap& mapping)
+{
+    ModuleRT::ResponseBranchLayout result;
+    result.reduced = true;
+    result.full_kpoints = mapping.full_points.size();
+    result.representative_kpoints = mapping.representative_points.size();
+    result.permitted_operations = mapping.permitted_operations;
+    result.full_to_representative = mapping.representative_indices;
+    result.member_operations = mapping.member_operations;
+    result.restoration_indices = mapping.restoration_indices;
+    result.star_sizes = mapping.star_sizes;
+    return result;
+}
 
 ModuleRT::ResponseMemoryIdentity identity()
 {
@@ -383,6 +567,9 @@ TEST(ResponseSolverState, FullModeIndicesRequireTheActualIdentityMap)
     evidence.reduced = false;
     ModuleRT::set_response_identity_full_indices(evidence);
     EXPECT_EQ(evidence.representative_full_indices, (std::vector<int>{0, 1}));
+    const std::array<std::int64_t, 3> zero = {{0, 0, 0}};
+    EXPECT_EQ(evidence.representative_reciprocal_shifts,
+              (std::vector<std::array<std::int64_t, 3>>(2, zero)));
     evidence.identity_map = false;
     EXPECT_THROW(ModuleRT::set_response_identity_full_indices(evidence), std::invalid_argument);
     evidence.identity_map = true;
@@ -417,7 +604,7 @@ TEST(ResponseSolverState, NativeFullGridRoundingIsValidatedBeforeStrictSourceIde
         image, identity(), evidence), std::invalid_argument);
 }
 
-TEST(ResponseSolverState, NativeFullGridOrderWeightAndReciprocalShiftMismatchesAreRejected)
+TEST(ResponseSolverState, NativeFullGridIdentityStaysStrictWhileRepresentativesMayShiftByIntegerG)
 {
     NativeStateFixture source;
     const auto image = freeze(source);
@@ -441,9 +628,214 @@ TEST(ResponseSolverState, NativeFullGridOrderWeightAndReciprocalShiftMismatchesA
     EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), native_full,
         image, identity(), evidence), std::invalid_argument);
     copy_k_identity(source.kpoints, native_full);
+    evidence.identity_map = false;
     target.kpoints.kvec_d[1].x -= 1.0;
+    const auto derived = ModuleRT::derive_response_solver_branch(target.view(), native_full,
+        image, identity(), evidence);
+    EXPECT_EQ(evidence.representative_reciprocal_shifts[1], (std::array<std::int64_t, 3>{{-1, 0, 0}}));
+    EXPECT_NO_THROW(ModuleRT::restore_response_solver_state(target.view(), derived, identity()));
+    target.kpoints.kvec_d[1].x += 1e-8;
     EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), native_full,
         image, identity(), evidence), std::invalid_argument);
+}
+
+TEST(ResponseSolverState, NativeGammaThreeFoldedImportRestoresFullNumericalOwners)
+{
+    NativeGammaStateFixture source;
+    NativeGammaStateFixture target;
+    K_Vectors full;
+    const auto mapping = initialize_gamma_three(source, target, full);
+    ASSERT_EQ(mapping.full_points.size(), 27u);
+    ASSERT_EQ(mapping.representative_points.size(), 18u);
+    const auto original_full_points = full.kvec_d;
+    const auto image = freeze(source);
+    const auto before = image.encode();
+    // Destroy target values, retaining every owner/topology/layout. Without
+    // this, an omitted live-H/S or accepted-history restore could appear to
+    // pass because both fixture constructors initially created equal values.
+    auto& target_h = target.h.get_atom_pair(0);
+    auto& target_s = target.s.get_atom_pair(0);
+    for (std::size_t r = 0; r < target_h.get_R_size(); ++r)
+    {
+        target_h.get_HR_values(r).get_pointer()[0] = 50.0 + r;
+        target_s.get_HR_values(r).get_pointer()[0] = 60.0 + r;
+    }
+    target.history.capture({&target.h}, target.s, 0, ModuleBase::Vector3<double>(), 1);
+    for (int r = 0; r < target.kpoints.get_nks(); ++r)
+    {
+        target.psi->fix_k(r);
+        target.previous->fix_k(r);
+        target.psi->get_pointer()[0] = Complex(70.0 + r, 1.0);
+        target.previous->get_pointer()[0] = Complex(80.0 + r, 1.0);
+        target.previous_h.data<Complex>()[r] = Complex(90.0 + r, 1.0);
+        target.previous_s.data<Complex>()[r] = Complex(100.0 + r, 1.0);
+        target.density->get_dmk_vec()[r][0] = Complex(110.0 + r, 1.0);
+        target.electronic.wg(r, 0) = 120.0 + r;
+        target.electronic.ekb(r, 0) = 130.0 + r;
+    }
+    auto evidence = native_layout(mapping);
+    const auto derived = ModuleRT::derive_response_solver_branch(target.view(), full,
+        image, identity(), evidence);
+    const auto imported = ModuleRT::restore_response_solver_state(target.view(), derived, identity());
+    ASSERT_EQ(evidence.representative_reciprocal_shifts.size(), 18u);
+    bool saw_nonzero_g = false;
+    for (int r = 0; r < target.kpoints.get_nks(); ++r)
+    {
+        const int selected = evidence.representative_full_indices[r];
+        const auto g = evidence.representative_reciprocal_shifts[r];
+        saw_nonzero_g |= g != (std::array<std::int64_t, 3>{{0, 0, 0}});
+        ASSERT_EQ(mapping.representative_indices[selected], r);
+        ASSERT_EQ(mapping.member_operations[selected], 0);
+        source.psi->fix_k(selected);
+        target.psi->fix_k(r);
+        source.previous->fix_k(selected);
+        target.previous->fix_k(r);
+        EXPECT_EQ(target.psi->get_pointer()[0], source.psi->get_pointer()[0]);
+        EXPECT_EQ(target.previous->get_pointer()[0], source.previous->get_pointer()[0]);
+        EXPECT_EQ(target.previous_h.data<Complex>()[r], source.previous_h.data<Complex>()[selected]);
+        EXPECT_EQ(target.previous_s.data<Complex>()[r], source.previous_s.data<Complex>()[selected]);
+        EXPECT_EQ(target.electronic.ekb(r, 0), source.electronic.ekb(selected, 0));
+        const double ratio = target.kpoints.wk[r] / source.kpoints.wk[selected];
+        EXPECT_EQ(target.electronic.wg(r, 0), source.electronic.wg(selected, 0) * ratio);
+        EXPECT_EQ(target.density->get_dmk_vec()[r][0], source.density->get_dmk_vec()[selected][0] * ratio);
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            EXPECT_NEAR(target.kpoints.kvec_d[r][axis] - source.kpoints.kvec_d[selected][axis]
+                        - static_cast<double>(g[axis]), 0.0, 1e-12);
+        }
+    }
+    EXPECT_TRUE(saw_nonzero_g);
+    EXPECT_EQ(target.history.layout_owner(), &target.layout);
+    EXPECT_NE(target.history.layout_owner(), &source.layout);
+    EXPECT_EQ(target.density->get_dmr_save(), source.density->get_dmr_save());
+    for (std::size_t r = 0; r < target_h.get_R_size(); ++r)
+    {
+        EXPECT_DOUBLE_EQ(target_h.get_HR_values(r).get_pointer()[0],
+                         source.h.get_atom_pair(0).get_HR_values(r).get_pointer()[0]);
+        EXPECT_DOUBLE_EQ(target_s.get_HR_values(r).get_pointer()[0],
+                         source.s.get_atom_pair(0).get_HR_values(r).get_pointer()[0]);
+    }
+
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    const auto a = target.field->A_state_ha();
+    const auto snapshot = sewing.make_shg_sewing_snapshot(target.kpoints, target.cell, target.layout,
+        1, mapping.permitted_operations, a, 0, ModuleSymmetry::SewingTimeLayer::Endpoint);
+    Parallel_2D coefficient_layout;
+#ifdef __MPI
+    coefficient_layout.set(1, 2, 1, target.layout.blacs_ctxt);
+#else
+    coefficient_layout.set_serial(1, 2);
+#endif
+    std::vector<std::vector<Complex>> coefficients(target.kpoints.get_nks());
+    for (int r = 0; r < target.kpoints.get_nks(); ++r)
+    {
+        target.psi->fix_k(r);
+        coefficients[r].assign(target.psi->get_pointer(), target.psi->get_pointer() + 2);
+    }
+    ModuleRT::UnitaryStateIdentity accepted_identity;
+    accepted_identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    accepted_identity.source_version = imported.source_version;
+    accepted_identity.scf_iteration = imported.scf_iteration;
+    accepted_identity.sewing_generation = sewing.get_sewing_generation();
+    accepted_identity.a_ha = a;
+    const auto accepted = ModuleRT::restore_shg_unitary_state(sewing, target.kpoints, mapping,
+        target.electronic.wg, coefficients, target.density->get_dmk_vec(), accepted_identity,
+        target.layout, coefficient_layout, snapshot);
+    const auto full_psi = ModuleRT::make_unitary_psi(accepted, target.layout, coefficient_layout);
+    ModuleRT::UnitaryDmrWorkspace<double> workspace(ModuleRT::UnitaryStateLayer::Accepted);
+    const auto& full_density = workspace.refresh(accepted, target.layout,
+        *target.density->get_dmr_ptr(1), target.phase);
+    auto endpoint = ModuleRT::fold_unitary_endpoint(accepted, full, target.layout, target.cell, target.history);
+    for (int k = 0; k < source.kpoints.get_nks(); ++k)
+    {
+        source.psi->fix_k(k);
+        full_psi->fix_k(k);
+        EXPECT_NEAR(std::abs(full_psi->get_pointer()[0] - source.psi->get_pointer()[0]), 0.0, 1e-13);
+        EXPECT_EQ(full_psi->get_pointer()[1], source.psi->get_pointer()[1]);
+        EXPECT_NEAR(std::abs(accepted.dmk()[k][0] - source.density->get_dmk_vec()[k][0]), 0.0, 1e-13);
+        EXPECT_NEAR(accepted.weights()(k, 0), source.electronic.wg(k, 0), 1e-15);
+        endpoint->updateHk(k);
+        hamilt::MatrixBlock<Complex> hk;
+        hamilt::MatrixBlock<Complex> sk;
+        endpoint->matrix(hk, sk);
+        EXPECT_NEAR(std::abs(hk.p[0] - source.fold(source.h, source.kpoints.kvec_d[k])), 0.0, 1e-13);
+        EXPECT_NEAR(std::abs(sk.p[0] - source.fold(source.s, source.kpoints.kvec_d[k])), 0.0, 1e-13);
+    }
+    const auto& restored_dmr = full_density.get_dmr_ptr(1)->get_atom_pair(0);
+    const auto& source_dmr = source.density->get_dmr_ptr(1)->get_atom_pair(0);
+    ASSERT_EQ(restored_dmr.get_R_size(), 7u);
+    for (std::size_t r = 0; r < restored_dmr.get_R_size(); ++r)
+    {
+        EXPECT_NEAR(restored_dmr.get_HR_values(r).get_pointer()[0],
+                    source_dmr.get_HR_values(r).get_pointer()[0], 1e-13);
+    }
+    EXPECT_NO_THROW(ModuleRT::validate_response_branch_density(target.view(), image, accepted, 1e-8, evidence));
+    EXPECT_NO_THROW(ModuleRT::validate_response_branch_operators(target.view(), full, *endpoint, 1e-8, evidence));
+    for (const auto& check : evidence.compatibility)
+    {
+        EXPECT_TRUE(check.performed);
+        EXPECT_LE(check.measured, check.tolerance) << check.name;
+    }
+    EXPECT_EQ(accepted.full_points(), original_full_points);
+    EXPECT_EQ(full.kvec_d, original_full_points);
+    EXPECT_EQ(source.kpoints.kvec_d, original_full_points);
+    EXPECT_EQ(image.encode(), before);
+}
+
+TEST(ResponseSolverState, NativeGammaThreeRejectsAmbiguousIdentityRoutesAndFractionalOffsets)
+{
+    NativeGammaStateFixture source;
+    NativeGammaStateFixture target;
+    K_Vectors full;
+    const auto mapping = initialize_gamma_three(source, target, full);
+    const auto image = freeze(source);
+    const auto before = image.encode();
+    auto ambiguous = native_layout(mapping);
+    bool changed = false;
+    for (auto& operation : ambiguous.member_operations)
+    {
+        if (operation != 0) { operation = 0; changed = true; break; }
+    }
+    ASSERT_TRUE(changed);
+    EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), full, image, identity(), ambiguous),
+                 std::invalid_argument);
+    auto evidence = native_layout(mapping);
+    target.kpoints.kvec_d[0].y += 1e-8;
+    EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), full, image, identity(), evidence),
+                 std::invalid_argument);
+    EXPECT_EQ(image.encode(), before);
+}
+
+TEST(ResponseSolverState, NativeSewingWithNonzeroReturnCellIsPeriodicUnderTheRecordedIntegerG)
+{
+    NativeGammaStateFixture source;
+    NativeGammaStateFixture target;
+    K_Vectors full;
+    const auto mapping = initialize_gamma_three(source, target, full);
+    // Mirror x maps the center (1/2,0,0) back to itself with return cell -1.
+    // M is then nontrivial at Gamma3's nonzero kx, rather than an injected
+    // identity matrix. Its actual native phase must remain periodic in G.
+    target.cell.atoms[0].taud[0].x = 0.5;
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    const ModuleBase::Vector3<double> a(0, 0.123, 0);
+    const auto original = sewing.make_shg_sewing_snapshot(target.kpoints, target.cell, target.layout,
+        1, mapping.permitted_operations, a, 0, ModuleSymmetry::SewingTimeLayer::Endpoint);
+    EXPECT_DOUBLE_EQ(sewing.get_return_lattice(0, 1).x, -1.0);
+    K_Vectors shifted;
+    shifted = target.kpoints;
+    for (auto& point : shifted.kvec_d) { point += ModuleBase::Vector3<double>(-1, 2, -3); }
+    const auto periodic = sewing.make_shg_sewing_snapshot(shifted, target.cell, target.layout,
+        1, mapping.permitted_operations, a, 0, ModuleSymmetry::SewingTimeLayer::Endpoint);
+    bool nontrivial = false;
+    for (std::size_t r = 0; r < original.matrices.size(); ++r)
+    {
+        const Complex before = original.matrices[r].at(1)[0];
+        const Complex after = periodic.matrices[r].at(1)[0];
+        nontrivial |= std::abs(before - Complex(1, 0)) > 0.1;
+        EXPECT_NEAR(std::abs(before - after), 0.0, 1e-13);
+    }
+    EXPECT_TRUE(nontrivial);
+    EXPECT_EQ(full.kvec_d, mapping.full_points);
 }
 
 TEST(ResponseSolverState, RepresentativeImportScalesOnlyWeightedKArraysAndRebindsHistory)

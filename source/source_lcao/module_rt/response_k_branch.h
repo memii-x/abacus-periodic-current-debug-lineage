@@ -22,6 +22,10 @@ struct ResponseKBranchMapping
     ResponseKMeshDescriptor target;
     // Target representative -> source full-grid storage index.
     std::vector<int> source_full_indices;
+    // One explicit integer G per representative: target_k = source_k + G.
+    // Native cell-periodic LCAO blocks are selected without a weight/phase
+    // factor for this reciprocal-periodic coordinate relabeling.
+    std::vector<std::array<std::int64_t, 3>> source_reciprocal_shifts;
     // Source full-grid storage index -> target representative.
     std::vector<int> full_to_representative;
     std::vector<int> star_sizes;
@@ -31,6 +35,12 @@ struct ResponseKBranchMapping
 };
 
 ResponseKMeshDescriptor response_image_kmesh(const ResponseMemoryImage& image);
+
+// Validate componentwise integer reciprocal equivalence at absolute 1e-12.
+// The residual excludes G; nonfinite, noninteger or unrepresentable G fails.
+std::array<std::int64_t, 3> response_k_reciprocal_shift(
+    const std::array<double, 3>& source, const std::array<double, 3>& target,
+    double& maximum_residual);
 
 // Caller independently constructs strict_expected_source_identity from native
 // target AO/FFT/topology owners plus its proven full-grid descriptor. This

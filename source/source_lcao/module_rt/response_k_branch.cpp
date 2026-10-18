@@ -33,6 +33,81 @@ bool point_equal(const std::array<double, 3>& first, const std::array<double, 3>
     return true;
 }
 
+bool integer_reciprocal_shift(const std::array<double, 3>& source,
+                              const std::array<double, 3>& target,
+                              std::array<std::int64_t, 3>& shift, double& maximum_residual)
+{
+    std::array<std::int64_t, 3> candidate = {{0, 0, 0}};
+    double residual = 0.0;
+    for (std::size_t axis = 0; axis < 3; ++axis)
+    {
+        if (!std::isfinite(source[axis]) || !std::isfinite(target[axis])) { return false; }
+        const long double difference = static_cast<long double>(target[axis]) - source[axis];
+        const long double rounded = std::round(difference);
+        const long double lower = std::numeric_limits<std::int64_t>::min();
+        const long double upper_exclusive = -lower;
+        if (!std::isfinite(difference) || rounded < lower || rounded >= upper_exclusive) { return false; }
+        const long double error = std::abs(difference - rounded);
+        if (error > coordinate_tolerance) { return false; }
+        candidate[axis] = static_cast<std::int64_t>(rounded);
+        residual = std::max(residual, static_cast<double>(error));
+    }
+    shift = candidate;
+    maximum_residual = residual;
+    return true;
+}
+
+class PeriodicPointSet
+{
+  public:
+    void insert(const std::array<double, 3>& point)
+    {
+        // Two-tolerance cells plus neighboring cells cover the periodic
+        // 1e-12 equality ball without a quadratic all-point scan.
+        const std::int64_t cell_count = 500000000000LL;
+        std::array<std::int64_t, 3> key;
+        std::array<double, 3> wrapped_point;
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            const long double value = point[axis];
+            const long double wrapped = value - std::floor(value);
+            wrapped_point[axis] = static_cast<double>(wrapped);
+            const auto cell = static_cast<std::int64_t>(std::floor(wrapped * cell_count));
+            key[axis] = cell == cell_count ? 0 : cell;
+        }
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            for (int dy = -1; dy <= 1; ++dy)
+            {
+                for (int dz = -1; dz <= 1; ++dz)
+                {
+                    const int offsets[3] = {dx, dy, dz};
+                    auto neighbor = key;
+                    for (std::size_t axis = 0; axis < 3; ++axis)
+                    {
+                        neighbor[axis] = (key[axis] + offsets[axis] + cell_count) % cell_count;
+                    }
+                    const auto found = buckets_.find(neighbor);
+                    if (found == buckets_.end()) { continue; }
+                    for (const auto& earlier : found->second)
+                    {
+                        std::array<std::int64_t, 3> shift;
+                        double residual = 0.0;
+                        if (integer_reciprocal_shift(earlier, wrapped_point, shift, residual))
+                        {
+                            throw std::invalid_argument("Periodic duplicate response K points are ambiguous");
+                        }
+                    }
+                }
+            }
+        }
+        buckets_[key].push_back(wrapped_point);
+    }
+
+  private:
+    std::map<std::array<std::int64_t, 3>, std::vector<std::array<double, 3>>> buckets_;
+};
+
 void require_mesh(const ResponseKMeshDescriptor& mesh)
 {
     const std::size_t count = mesh.points.size();
@@ -41,7 +116,7 @@ void require_mesh(const ResponseKMeshDescriptor& mesh)
     {
         throw std::invalid_argument("Incomplete response k-mesh descriptor");
     }
-    std::set<std::array<double, 3>> unique;
+    PeriodicPointSet unique;
     for (std::size_t point = 0; point < count; ++point)
     {
         for (const double value : mesh.points[point])
@@ -52,11 +127,11 @@ void require_mesh(const ResponseKMeshDescriptor& mesh)
             }
         }
         if (!std::isfinite(mesh.weights[point]) || mesh.weights[point] <= 0.0 || mesh.spins[point] != 0
-            || mesh.global_indices[point] != static_cast<std::int64_t>(point)
-            || !unique.insert(mesh.points[point]).second)
+            || mesh.global_indices[point] != static_cast<std::int64_t>(point))
         {
             throw std::invalid_argument("Response k image requires ordered nspin1 KPAR1 points with positive weights");
         }
+        unique.insert(mesh.points[point]);
     }
 }
 
@@ -98,6 +173,7 @@ std::vector<double> validate_mapping(const ResponseKBranchMapping& mapping)
     const std::size_t full = mapping.source.points.size();
     const std::size_t representatives = mapping.target.points.size();
     if (representatives > full || mapping.source_full_indices.size() != representatives
+        || mapping.source_reciprocal_shifts.size() != representatives
         || mapping.full_to_representative.size() != full || mapping.star_sizes.size() != representatives
         || mapping.member_operations.size() != full || mapping.restoration_indices.size() != full
         || mapping.permitted_operations.empty())
@@ -117,6 +193,7 @@ std::vector<double> validate_mapping(const ResponseKBranchMapping& mapping)
         throw std::invalid_argument("Response operations omit the identity");
     }
     std::vector<int> counts(representatives, 0);
+    std::vector<int> identity_members(representatives, 0);
     std::vector<long double> weights(representatives, 0.0L);
     std::vector<bool> packed(full, false);
     std::vector<bool> selected(full, false);
@@ -133,6 +210,7 @@ std::vector<double> validate_mapping(const ResponseKBranchMapping& mapping)
         }
         packed[output] = true;
         ++counts[representative];
+        if (mapping.member_operations[member] == 0) { ++identity_members[representative]; }
         weights[representative] += mapping.source.weights[member];
     }
     std::vector<double> scales(representatives);
@@ -143,9 +221,17 @@ std::vector<double> validate_mapping(const ResponseKBranchMapping& mapping)
             || mapping.full_to_representative[source] != static_cast<int>(representative)
             || mapping.member_operations[source] != 0 || counts[representative] <= 0
             || mapping.star_sizes[representative] != counts[representative]
-            || !point_equal(mapping.source.points[source], mapping.target.points[representative]))
+            || identity_members[representative] != 1)
         {
-            throw std::invalid_argument("Response representative source, star size or exact k convention mismatch");
+            throw std::invalid_argument("Response representative source/star size is invalid or identity routing is ambiguous");
+        }
+        std::array<std::int64_t, 3> shift;
+        double residual = 0.0;
+        const bool reciprocal_match = integer_reciprocal_shift(mapping.source.points[source],
+            mapping.target.points[representative], shift, residual);
+        if (!reciprocal_match || shift != mapping.source_reciprocal_shifts[representative])
+        {
+            throw std::invalid_argument("Response representative does not match its explicit integer reciprocal shift");
         }
         selected[source] = true;
         const double aggregate = static_cast<double>(weights[representative]);
@@ -488,6 +574,18 @@ void append_mesh(ResponseMemoryBuilder& builder, const ResponseKMeshDescriptor& 
     builder.add_int64("kmesh.spins", {count}, mesh.spins.data(), mesh.spins.size());
     builder.add_int64("kmesh.global_indices", {count}, mesh.global_indices.data(), mesh.global_indices.size());
 }
+}
+
+std::array<std::int64_t, 3> response_k_reciprocal_shift(
+    const std::array<double, 3>& source, const std::array<double, 3>& target,
+    double& maximum_residual)
+{
+    std::array<std::int64_t, 3> shift;
+    if (!integer_reciprocal_shift(source, target, shift, maximum_residual))
+    {
+        throw std::invalid_argument("Response K coordinates do not differ by a supported integer reciprocal shift");
+    }
+    return shift;
 }
 
 ResponseKMeshDescriptor response_image_kmesh(const ResponseMemoryImage& image)

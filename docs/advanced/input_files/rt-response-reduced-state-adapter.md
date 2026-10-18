@@ -22,20 +22,41 @@ topology, geometry and physics owners. Strict validation of the resulting
 complete source identity must pass before deriving any target image. An opaque
 source identity label is never copied into the expected target identity.
 
-The first adapter requires identical reciprocal-coordinate conventions. In
-particular, a Gamma mesh's original [0,1) point and a representative folded into
-(-0.5,0.5] can differ by a reciprocal lattice vector. Such imports fail with an
-explicit unsupported-convention error. Matching modulo a reciprocal vector and
-copying coefficients would omit an AO gauge transformation and is not allowed.
+The ordered mother/full-consumer coordinates keep the same convention, with no
+modulo-G relaxation of their identity check. A propagation representative may
+use the native reducer's folded convention. Its mother index is the unique
+member of that representative's star whose native operation is the identity.
+The adapter then proves, component by component, that
+$k_{\mathrm{target}}=k_{\mathrm{source}}+G$, where every component of $G$ is a
+representable signed int64 and the absolute residual is at most 1e-12. It rejects
+noninteger offsets, ambiguous identity routes and meshes containing periodic
+duplicate points. It does not search for a different mother point to make a
+failed route pass.
+
+`ResponseKBranchMapping.source_reciprocal_shifts` and
+`ResponseBranchLayout.representative_reciprocal_shifts` contain these signed
+triples in representative order. Full-BZ/identity-bypass evidence contains one
+zero triple per representative. The compatibility check named
+`representative_source_coordinates_max_abs` measures the residual after
+subtracting the recorded $G$, rather than the raw coordinate difference.
 
 ## Numerical state and ownership
 
-For representative r, the native map identifies the same-coordinate full point
-j. Psi, previous Psi, band energies and previous H/S select row j without
+For representative r, the native identity route identifies full point j.
+Psi, previous Psi, band energies and previous H/S select row j without
 scaling. Already weighted occupations and DMK multiply by wk(r)/wk(j), which is
 the star size on the supported uniform mesh. Existing full-state restoration
 divides weights and DMK by the star size once. Wave functions receive no
 star-weight scaling.
+
+This direct selection across integer $G$ uses the existing native LCAO
+representation: `phi_operator.cpp` constructs AO Bloch sums with
+$\exp(i2\pi k\cdot R)$ for integer image vectors $R$, with no $k\cdot\tau$
+center phase. `td_folding.cpp` and HContainer folding use the same periodic
+phase. The sewing matrix's Bloch phase is
+$\exp(-i2\pi k\cdot L)$ for the native validated integer return lattice $L$;
+the fixed-frame finite-A center phase is independent of k. These paths are
+periodic under integer $G$, so no additional AO phase is applied by the adapter.
 
 The image retains full physical DMR/saved DMR, rho/rhog and saved/core values,
 potentials, vnew, energies and live/accepted real-space H/S. Each worker restores
@@ -44,6 +65,14 @@ and captures its own fixed occupied set. The normal accepted-state path then
 sews full Psi/DM, builds full DMR and folds endpoint H/S. Berry, current and raw
 force continue to consume that full accepted state. Common-phase history is
 rebuilt at each branch's propagation phase.
+
+In particular, the ordered full grid remains the original mother grid for
+Berry links, including its original $dk$ and center/link factors. The modulo-G
+proof authorizes representative import only; it does not authorize independent
+coordinate relabeling of full-grid Berry points. Focused Gamma3 native-owner
+tests exercise 27-to-18 reduction with nonzero recorded $G$, selected numerical
+state, restored full Psi/DMK/DMR, and accepted endpoint H/S plus the usual
+compatibility gates. They perform no SCF, eigensolve or material propagation.
 
 ## Compatibility evidence before the t=0 sample
 
