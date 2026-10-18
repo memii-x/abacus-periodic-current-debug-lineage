@@ -9,9 +9,14 @@
 
 namespace
 {
-const std::size_t max_fields = 4096;
+const std::size_t max_fields = 1024 * 1024;
 const std::size_t max_dimensions = 16;
-const std::size_t max_text = 65536;
+const std::size_t max_name_bytes = 1024;
+const std::size_t max_identity_bytes = 64 * 1024 * 1024;
+const std::uint64_t max_wire_bytes = UINT64_C(64) * 1024 * 1024 * 1024;
+// A zero-dimensional, zero-byte record is not valid, but this conservative
+// lower bound still safely bounds record count before any per-record allocation.
+const std::size_t min_field_bytes = 8 + 1 + 8 + 8 + 8 + 8;
 const unsigned char magic[8] = {'A', 'B', 'R', 'S', 'P', 'M', '0', '1'};
 
 std::size_t multiply(std::size_t a, std::size_t b)
@@ -41,9 +46,23 @@ std::size_t element_count(const std::vector<std::uint64_t>& shape)
     return count;
 }
 
-void validate_text(const std::string& value)
+std::size_t add_size(std::size_t first, std::size_t second)
 {
-    if (value.empty() || value.size() > max_text || value.find('\0') != std::string::npos)
+    if (second > std::numeric_limits<std::size_t>::max() - first)
+    {
+        throw std::overflow_error("response memory encoded size overflow");
+    }
+    const std::size_t result = first + second;
+    if (result > max_wire_bytes)
+    {
+        throw std::overflow_error("response memory wire budget exceeded");
+    }
+    return result;
+}
+
+void validate_text(const std::string& value, std::size_t maximum)
+{
+    if (value.empty() || value.size() > maximum || value.find('\0') != std::string::npos)
     {
         throw std::invalid_argument("invalid response memory identifier");
     }
@@ -51,16 +70,38 @@ void validate_text(const std::string& value)
 
 void validate_identity_value(const ModuleRT::ResponseMemoryIdentity& identity)
 {
-    validate_text(identity.backend_commit);
-    validate_text(identity.backend_abi);
-    validate_text(identity.material_fingerprint);
-    validate_text(identity.layout_fingerprint);
+    validate_text(identity.backend_commit, max_identity_bytes);
+    validate_text(identity.backend_abi, max_identity_bytes);
+    validate_text(identity.material_fingerprint, max_identity_bytes);
+    validate_text(identity.layout_fingerprint, max_identity_bytes);
     if (identity.mpi_size == 0 || identity.mpi_rank >= identity.mpi_size
         || identity.pool_size == 0 || identity.pool_rank >= identity.pool_size
         || identity.pool_size > identity.mpi_size)
     {
         throw std::invalid_argument("invalid response memory rank layout");
     }
+}
+
+std::size_t identity_wire_size(const ModuleRT::ResponseMemoryIdentity& identity)
+{
+    // Envelope, schema, text lengths, ranks, accepted-state metadata, field count.
+    std::size_t size = 24 + 8 + 4 * 8 + 4 * 8 + 4 * 8 + 8;
+    size = add_size(size, identity.backend_commit.size());
+    size = add_size(size, identity.backend_abi.size());
+    size = add_size(size, identity.material_fingerprint.size());
+    return add_size(size, identity.layout_fingerprint.size());
+}
+
+std::size_t field_wire_size(const std::string& name,
+                            const std::vector<std::uint64_t>& shape,
+                            std::size_t bytes)
+{
+    // Name length, scalar type, ndim, element count and byte count.
+    std::size_t size = 5 * 8;
+    size = add_size(size, name.size());
+    const std::size_t dimensions = multiply(shape.size(), 8);
+    size = add_size(size, dimensions);
+    return add_size(size, bytes);
 }
 
 void validate_state(const ModuleRT::ResponseMemoryState& state)
@@ -160,20 +201,21 @@ class Cursor
         return load_u64(bytes);
     }
 
-    std::string text()
+    std::string text(std::size_t maximum)
     {
         const std::uint64_t count = u64();
-        if (count == 0 || count > max_text)
+        if (count == 0 || count > maximum)
         {
             throw std::invalid_argument("invalid response memory text length");
         }
         const unsigned char* bytes = take(static_cast<std::size_t>(count));
         const std::string result(reinterpret_cast<const char*>(bytes), static_cast<std::size_t>(count));
-        validate_text(result);
+        validate_text(result, maximum);
         return result;
     }
 
     bool done() const { return offset_ == size_; }
+    std::size_t remaining() const { return size_ - offset_; }
 
   private:
     const unsigned char* bytes_;
@@ -284,12 +326,10 @@ const std::vector<ResponseMemoryField>& ResponseMemoryImage::fields() const { re
 
 const ResponseMemoryField& ResponseMemoryImage::field(const std::string& name) const
 {
-    for (const ResponseMemoryField& value : fields_)
+    const auto found = field_index_.find(name);
+    if (found != field_index_.end())
     {
-        if (value.name_ == name)
-        {
-            return value;
-        }
+        return fields_[found->second];
     }
     throw std::invalid_argument("missing response memory field: " + name);
 }
@@ -318,13 +358,19 @@ void ResponseMemoryImage::restore_fields(const ResponseMemoryIdentity& expected,
     }
     std::vector<const ResponseMemoryField*> sources;
     std::vector<std::pair<std::uintptr_t, std::uintptr_t>> spans;
+    std::vector<bool> selected(fields_.size(), false);
     sources.reserve(targets.size());
     spans.reserve(targets.size());
     for (const ResponseMemoryTarget& target : targets)
     {
-        const ResponseMemoryField& source = field(target.name_);
+        const auto found = field_index_.find(target.name_);
+        if (found == field_index_.end())
+        {
+            throw std::invalid_argument("missing response memory restore field: " + target.name_);
+        }
+        const ResponseMemoryField& source = fields_[found->second];
         validate_copy(source.scalar_, target.scalar_, source.count_, target.destination_, target.count_);
-        if (source.shape_ != target.shape_ || std::find(sources.begin(), sources.end(), &source) != sources.end())
+        if (source.shape_ != target.shape_ || selected[found->second])
         {
             throw std::invalid_argument("response memory restore shape or duplicate target mismatch");
         }
@@ -341,15 +387,20 @@ void ResponseMemoryImage::restore_fields(const ResponseMemoryIdentity& expected,
             throw std::overflow_error("response memory target address overflow");
         }
         const std::uintptr_t end = begin + bytes;
-        for (const auto& span : spans)
-        {
-            if (bytes != 0 && span.first != span.second && begin < span.second && span.first < end)
-            {
-                throw std::invalid_argument("overlapping response memory targets");
-            }
-        }
+        selected[found->second] = true;
         sources.push_back(&source);
-        spans.push_back(std::make_pair(begin, end));
+        if (bytes != 0)
+        {
+            spans.push_back(std::make_pair(begin, end));
+        }
+    }
+    std::sort(spans.begin(), spans.end());
+    for (std::size_t index = 1; index < spans.size(); ++index)
+    {
+        if (spans[index].first < spans[index - 1].second)
+        {
+            throw std::invalid_argument("overlapping response memory targets");
+        }
     }
     // Validation and allocations end above. Every following copy is bounded,
     // non-allocating, and cannot fail for this immutable, validated image.
@@ -370,6 +421,32 @@ void ResponseMemoryImage::restore_fields(const ResponseMemoryIdentity& expected,
             source.copy_int64(static_cast<std::int64_t*>(target.destination_), target.count_);
         }
     }
+}
+
+std::size_t ResponseMemoryImage::encoded_size() const
+{
+    return encoded_bytes_;
+}
+
+void ResponseMemoryImage::append_field(ResponseMemoryField&& value)
+{
+    const std::size_t record = field_wire_size(value.name_, value.shape_, value.bytes_.size());
+    const std::size_t total = add_size(encoded_bytes_, record);
+    const auto inserted = field_index_.emplace(value.name_, fields_.size());
+    if (!inserted.second)
+    {
+        throw std::invalid_argument("duplicate response memory field");
+    }
+    try
+    {
+        fields_.push_back(std::move(value));
+    }
+    catch (...)
+    {
+        field_index_.erase(inserted.first);
+        throw;
+    }
+    encoded_bytes_ = total;
 }
 
 std::vector<unsigned char> ResponseMemoryImage::encode() const
@@ -408,12 +485,13 @@ std::vector<unsigned char> ResponseMemoryImage::encode() const
         append_u64(body, value.bytes_.size());
         body.insert(body.end(), value.bytes_.begin(), value.bytes_.end());
     }
-    if (body.size() > std::numeric_limits<std::size_t>::max() - 24)
+    const std::size_t total = add_size(body.size(), 24);
+    if (total != encoded_bytes_)
     {
-        throw std::overflow_error("response memory encoded size overflow");
+        throw std::logic_error("response memory encoded size disagrees with validated field budget");
     }
     std::vector<unsigned char> output(magic, magic + 8);
-    append_u64(output, body.size() + 24);
+    append_u64(output, total);
     const std::uint64_t digest = checksum(body.data(), body.size());
     append_u64(output, digest);
     output.insert(output.end(), body.begin(), body.end());
@@ -422,7 +500,7 @@ std::vector<unsigned char> ResponseMemoryImage::encode() const
 
 ResponseMemoryImage ResponseMemoryImage::decode(const void* bytes, std::size_t size)
 {
-    if (bytes == nullptr || size < 24)
+    if (bytes == nullptr || size < 24 || size > max_wire_bytes)
     {
         throw std::invalid_argument("short response memory payload");
     }
@@ -442,10 +520,10 @@ ResponseMemoryImage ResponseMemoryImage::decode(const void* bytes, std::size_t s
         throw std::invalid_argument("unsupported response memory schema");
     }
     ResponseMemoryImage result;
-    result.identity_.backend_commit = cursor.text();
-    result.identity_.backend_abi = cursor.text();
-    result.identity_.material_fingerprint = cursor.text();
-    result.identity_.layout_fingerprint = cursor.text();
+    result.identity_.backend_commit = cursor.text(max_identity_bytes);
+    result.identity_.backend_abi = cursor.text(max_identity_bytes);
+    result.identity_.material_fingerprint = cursor.text(max_identity_bytes);
+    result.identity_.layout_fingerprint = cursor.text(max_identity_bytes);
     result.identity_.mpi_size = cursor.u64();
     result.identity_.mpi_rank = cursor.u64();
     result.identity_.pool_size = cursor.u64();
@@ -462,21 +540,20 @@ ResponseMemoryImage ResponseMemoryImage::decode(const void* bytes, std::size_t s
         throw std::invalid_argument("response memory is not accepted t=0 state");
     }
     validate_state(result.state_);
+    result.encoded_bytes_ = identity_wire_size(result.identity_);
     const std::uint64_t field_count = cursor.u64();
-    if (field_count == 0 || field_count > max_fields)
+    const std::size_t actual_record_budget = cursor.remaining() / min_field_bytes;
+    if (field_count == 0 || field_count > max_fields || field_count > actual_record_budget)
     {
         throw std::invalid_argument("invalid response memory field count");
     }
     for (std::uint64_t index = 0; index < field_count; ++index)
     {
         ResponseMemoryField value;
-        value.name_ = cursor.text();
-        for (const ResponseMemoryField& previous : result.fields_)
+        value.name_ = cursor.text(max_name_bytes);
+        if (result.field_index_.count(value.name_) != 0)
         {
-            if (previous.name_ == value.name_)
-            {
-                throw std::invalid_argument("duplicate response memory field");
-            }
+            throw std::invalid_argument("duplicate response memory field");
         }
         value.scalar_ = static_cast<ResponseMemoryScalar>(cursor.u64());
         const std::size_t width = scalar_bytes(value.scalar_);
@@ -510,9 +587,9 @@ ResponseMemoryImage ResponseMemoryImage::decode(const void* bytes, std::size_t s
             }
         }
         value.bytes_.assign(data, data + expected_bytes);
-        result.fields_.push_back(std::move(value));
+        result.append_field(std::move(value));
     }
-    if (!cursor.done())
+    if (!cursor.done() || result.encoded_bytes_ != size)
     {
         throw std::invalid_argument("trailing response memory data");
     }
@@ -526,6 +603,7 @@ ResponseMemoryBuilder::ResponseMemoryBuilder(const ResponseMemoryIdentity& ident
     validate_state(state);
     image_.identity_ = identity;
     image_.state_ = state;
+    image_.encoded_bytes_ = identity_wire_size(identity);
 }
 
 ResponseMemoryField ResponseMemoryBuilder::make_field(const std::string& name,
@@ -534,18 +612,15 @@ ResponseMemoryField ResponseMemoryBuilder::make_field(const std::string& name,
                                                       const void* values,
                                                       std::size_t count) const
 {
-    validate_text(name);
+    validate_text(name, max_name_bytes);
     const std::size_t elements = element_count(shape);
     if (elements != count || (count != 0 && values == nullptr) || image_.fields_.size() >= max_fields)
     {
         throw std::invalid_argument("response memory field shape, pointer or count mismatch");
     }
-    for (const ResponseMemoryField& previous : image_.fields_)
+    if (image_.field_index_.count(name) != 0)
     {
-        if (previous.name_ == name)
-        {
-            throw std::invalid_argument("duplicate response memory field: " + name);
-        }
+        throw std::invalid_argument("duplicate response memory field: " + name);
     }
     ResponseMemoryField value;
     value.name_ = name;
@@ -554,6 +629,8 @@ ResponseMemoryField ResponseMemoryBuilder::make_field(const std::string& name,
     value.count_ = count;
     const std::size_t width = scalar_bytes(scalar);
     const std::size_t bytes = multiply(count, width);
+    const std::size_t record_bytes = field_wire_size(name, shape, bytes);
+    add_size(image_.encoded_bytes_, record_bytes);
     value.bytes_.reserve(bytes);
     return value;
 }
@@ -568,7 +645,7 @@ void ResponseMemoryBuilder::add_real64(const std::string& name,
     {
         append_double(value.bytes_, values[index]);
     }
-    image_.fields_.push_back(std::move(value));
+    image_.append_field(std::move(value));
 }
 
 void ResponseMemoryBuilder::add_complex128(const std::string& name,
@@ -582,7 +659,7 @@ void ResponseMemoryBuilder::add_complex128(const std::string& name,
         append_double(value.bytes_, values[index].real());
         append_double(value.bytes_, values[index].imag());
     }
-    image_.fields_.push_back(std::move(value));
+    image_.append_field(std::move(value));
 }
 
 void ResponseMemoryBuilder::add_int64(const std::string& name,
@@ -597,7 +674,7 @@ void ResponseMemoryBuilder::add_int64(const std::string& name,
         std::memcpy(&bits, values + index, sizeof(bits));
         append_u64(value.bytes_, bits);
     }
-    image_.fields_.push_back(std::move(value));
+    image_.append_field(std::move(value));
 }
 
 ResponseMemoryImage ResponseMemoryBuilder::finish() const

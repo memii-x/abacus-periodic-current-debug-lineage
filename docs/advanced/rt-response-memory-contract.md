@@ -21,6 +21,16 @@ values, duplicate fields, invalid rank identities, inconsistent lengths and
 overflowing dimensions are rejected. Empty local arrays are represented by a
 zero dimension; an empty shape denotes a scalar with one element.
 
+The format retains hard budgets of 64 GiB per encoded image, one million fields,
+sixteen dimensions per field, 1024 bytes per field name, and 64 MiB per identity
+record. These accommodate full `12^3` field enumeration and detailed local H/S
+topology records. Decode additionally bounds declared field count by the actual
+remaining byte length before creating field records. Checked size accounting
+rejects fields beyond the wire budget before allocating their numerical buffer.
+`encoded_size()` reports this exact byte count without constructing a second
+encoding. Names use indexed lookup; restore overlap checks sort destination
+spans, avoiding quadratic work on thousands of numerical fields.
+
 The solver adapter remains responsible for choosing the complete field set and
 proving its physical initialization semantics. The numerical image cannot infer
 missing potential, density, occupied-set or history state from a `psi` field.
@@ -104,9 +114,12 @@ The production source and tests compile independently with C++11 and
 `MODULE_LCAO_response_shared_memory_test`. The latter is Linux only and links
 the POSIX realtime library for older glibc versions.
 
-The focused suite contains ten numerical-image cases and four native-memory
+The focused suite contains twelve numerical-image cases and four native-memory
 cases. Two helper cases are deliberately skipped in the parent suite and each
 executed by a separately started native process: one reads and mutates its
 private branch; the other publishes and exits before the parent reads. These
 are standalone numerical tests without MPI, SCF, RT or physical propagation.
 They do not establish production readiness of the solver adapter.
+The scalability fixture enumerates `3*12^3 + 4096` named scalar records with a
+256 KiB layout string, then checks decode, exact restoration and atomic rejection
+of a late duplicate target. It exercises format scaling only, using mock values.

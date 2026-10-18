@@ -151,7 +151,9 @@ ResponseMemoryImage response_shm_read(const std::string& name,
     {
         throw system_error("response shm stat");
     }
+    const std::uint64_t hard_max_bytes = UINT64_C(64) * 1024 * 1024 * 1024;
     if (status.st_size < 24 || static_cast<std::uint64_t>(status.st_size) > max_bytes
+        || static_cast<std::uint64_t>(status.st_size) > hard_max_bytes
         || static_cast<std::uint64_t>(status.st_size) > std::numeric_limits<std::size_t>::max())
     {
         throw std::invalid_argument("response shm payload length is unsupported");

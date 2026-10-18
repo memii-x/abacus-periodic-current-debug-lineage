@@ -114,6 +114,7 @@ TEST(ResponseMemoryImage, EncodesComplexIntegersEmptyRankAndScalarWithoutObjectL
 {
     const auto image = sample();
     const auto bytes = image.encode();
+    EXPECT_EQ(image.encoded_size(), bytes.size());
     const auto decoded = ModuleRT::ResponseMemoryImage::decode(bytes.data(), bytes.size());
     double rho[3] = {};
     std::complex<double> psi[2];
@@ -313,4 +314,59 @@ TEST(ResponseMemoryImage, RejectsDuplicateWireFieldNames)
     *(found + 3) = 'A';
     refresh_checksum(bytes);
     EXPECT_THROW(ModuleRT::ResponseMemoryImage::decode(bytes.data(), bytes.size()), std::invalid_argument);
+}
+
+TEST(ResponseMemoryImage, SupportsFull12CubedFieldCountAndLargeLayoutMetadata)
+{
+    // Offline bookkeeping fixture: three fields per k, plus independent H/S
+    // topology records. This does not instantiate any ABACUS state or solve.
+    auto id = identity();
+    id.layout_fingerprint.append(256 * 1024, 'L');
+    ModuleRT::ResponseMemoryBuilder builder(id, accepted());
+    const std::size_t fields = 3 * 12 * 12 * 12 + 4096;
+    std::vector<double> original(fields);
+    std::vector<double> restored(fields, -999.0);
+    std::vector<ModuleRT::ResponseMemoryTarget> output;
+    output.reserve(fields);
+    for (std::size_t index = 0; index < fields; ++index)
+    {
+        original[index] = 0.125 * index;
+        const std::string name = "fullBZ.or.topology." + std::to_string(index);
+        builder.add_real64(name, {1}, original.data() + index, 1);
+        output.push_back(ModuleRT::ResponseMemoryTarget::real64(name, {1}, restored.data() + index, 1));
+    }
+    const auto image = builder.finish();
+    const auto bytes = image.encode();
+    ASSERT_EQ(image.encoded_size(), bytes.size());
+    ASSERT_GT(image.fields().size(), 4096u);
+    ASSERT_GT(image.identity().layout_fingerprint.size(), 65536u);
+    const auto decoded = ModuleRT::ResponseMemoryImage::decode(bytes.data(), bytes.size());
+    decoded.restore_fields(id, output);
+    EXPECT_EQ(restored, original);
+    output.back() = output.front();
+    std::fill(restored.begin(), restored.end(), -777.0);
+    EXPECT_THROW(decoded.restore_fields(id, output), std::invalid_argument);
+    EXPECT_EQ(restored.front(), -777.0);
+    EXPECT_EQ(restored.back(), -777.0);
+}
+
+TEST(ResponseMemoryImage, RejectsFieldCountBeyondActualWireBudgetAndOversizedNames)
+{
+    auto bytes = sample().encode();
+    const std::size_t count_position = state_offset(bytes) + 32;
+    put64(bytes, count_position, 100000);
+    refresh_checksum(bytes);
+    // Below the absolute field-count ceiling, but impossible in this buffer.
+    EXPECT_THROW(ModuleRT::ResponseMemoryImage::decode(bytes.data(), bytes.size()), std::invalid_argument);
+    ModuleRT::ResponseMemoryBuilder builder(identity(), accepted());
+    const double value = 1.0;
+    const std::string oversized_name(1025, 'n');
+    EXPECT_THROW(builder.add_real64(oversized_name, {1}, &value, 1), std::invalid_argument);
+    const std::uint64_t elements = UINT64_C(8) * 1024 * 1024 * 1024;
+    if (std::numeric_limits<std::size_t>::max() >= elements)
+    {
+        const std::size_t count = static_cast<std::size_t>(elements);
+        // The wire-byte cap is checked before reserve or dereferencing value.
+        EXPECT_THROW(builder.add_real64("overwire", {elements}, &value, count), std::overflow_error);
+    }
 }

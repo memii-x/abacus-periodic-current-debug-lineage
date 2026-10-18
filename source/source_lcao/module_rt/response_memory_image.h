@@ -4,6 +4,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -101,6 +102,7 @@ class ResponseMemoryImage
     void validate_identity(const ResponseMemoryIdentity& expected) const;
     void restore_fields(const ResponseMemoryIdentity& expected,
                         const std::vector<ResponseMemoryTarget>& targets) const;
+    std::size_t encoded_size() const;
     std::vector<unsigned char> encode() const;
     static ResponseMemoryImage decode(const void* bytes, std::size_t size);
 
@@ -109,6 +111,9 @@ class ResponseMemoryImage
     ResponseMemoryIdentity identity_;
     ResponseMemoryState state_;
     std::vector<ResponseMemoryField> fields_;
+    std::map<std::string, std::size_t> field_index_;
+    std::size_t encoded_bytes_ = 0;
+    void append_field(ResponseMemoryField&& field);
     friend class ResponseMemoryBuilder;
 };
 
