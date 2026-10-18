@@ -1,6 +1,7 @@
 #ifndef EXX_LRI_INTERFACE_HPP
 #define EXX_LRI_INTERFACE_HPP
 #include "exx_lri_interface.h"
+#include "hybrid_image_domain.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_cell/unitcell.h"
 #include "source_base/formatter.h"
@@ -123,9 +124,19 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     if (source_A == nullptr)
     {
         this->mix_DMk_2D.mix(*restored, restart);
-        return RI_2D_Comm::split_m2D_ktoR<Tdata>(
+        auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
             ucell, *this->exx_ptr->p_kv, this->mix_DMk_2D.get_DMk_out(), pv, nspin,
             this->exx_spacegroup_symmetry);
+        if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
+        {
+            if (this->exx_spacegroup_symmetry)
+            {
+                throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh");
+            }
+            const std::array<int, 3> physical_period{{kv.nmp[0], kv.nmp[1], kv.nmp[2]}};
+            RI_2D_Comm::unfold_hybrid_images(density, physical_period, this->exx_ptr->hybrid_images_period());
+        }
+        return density;
     }
     std::vector<const std::vector<T>*> raw;
     for (const auto& block : *restored)
@@ -134,6 +145,15 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     }
     auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
         ucell, *this->exx_ptr->p_kv, raw, pv, nspin, this->exx_spacegroup_symmetry);
+    if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
+    {
+        if (this->exx_spacegroup_symmetry)
+        {
+            throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh without space-group reconstruction");
+        }
+        const std::array<int, 3> physical_period{{kv.nmp[0], kv.nmp[1], kv.nmp[2]}};
+        RI_2D_Comm::unfold_hybrid_images(density, physical_period, this->exx_ptr->hybrid_images_period());
+    }
     this->mix_common_density(density, ucell, *source_A, restart);
     return density;
 }
