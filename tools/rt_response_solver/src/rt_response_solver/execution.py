@@ -676,6 +676,12 @@ def _verify_native_layout(path, manifest, branch, state):
         raise ExecutionError('native k-map permitted operations must include identity operation 0')
     if any(members[index] != 0 for index in representatives):
         raise ExecutionError('native k-map representative members must use identity operation 0')
+    identity_routes = [0] * count
+    for representative, operation in zip(to_rep, members):
+        if operation == 0:
+            identity_routes[representative] += 1
+    if identity_routes != [1] * count:
+        raise ExecutionError('native k-map requires exactly one identity route per representative')
     identity = (count == full and to_rep == list(range(full))
                 and representatives == list(range(full)) and restoration == list(range(full))
                 and stars == [1] * full and operations == [0] and members == [0] * full and zero_shifts)

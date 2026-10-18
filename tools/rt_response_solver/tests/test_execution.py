@@ -245,6 +245,8 @@ def prepared_case(tmp_path, monkeypatch):
                 layout['native_map']['member_operations'] = [1]*8
             if mode == 'layout-wrong-representative-operation':
                 layout['native_map']['member_operations'][0] = 1
+            if mode == 'layout-duplicate-identity-route':
+                layout['native_map']['member_operations'][1] = 0
             if mode == 'layout-wrong-flags':
                 layout['reduction_active'] = False
             if mode == 'layout-validation-unchecked':
@@ -614,6 +616,7 @@ def test_backend_requires_explicit_modulo_reciprocal_equivalence(prepared_case, 
     ('layout-wrong-operation', 'member operations'),
     ('layout-missing-identity-operation', 'permitted operations must include identity'),
     ('layout-wrong-representative-operation', 'representative members must use identity'),
+    ('layout-duplicate-identity-route', 'exactly one identity route per representative'),
     ('layout-wrong-flags', 'reduction flags'),
     ('layout-validation-unchecked', 'covariance checks'),
     ('layout-validation-failed', 'dmk_relative'),
