@@ -14,6 +14,11 @@ from rt_response_solver.material import digest, read_material
 
 @pytest.fixture
 def prepared_case(tmp_path, monkeypatch):
+    monkeypatch.setattr('rt_response_solver.execution._resource_snapshot', lambda: {
+        'available_memory_bytes': 10**15, 'shm_free_bytes': 10**15,
+        'shm_reserve_bytes': 64 * 1024**2, 'constraints': {'synthetic_available': 10**15},
+        'reserves': {}, 'synthetic_resource_fixture': True})
+
     def coordination_bundle(tsv_path, metadata, *, berry_path, output_path):
         # Numerical parsing belongs to the separately tested native observation
         # adapter. These tests only check lifecycle and exact identity handoff.
@@ -23,6 +28,9 @@ def prepared_case(tmp_path, monkeypatch):
         assert metadata['identity']['material']['atom_labels'] == ['Si1']
         assert metadata['acceptance']['evidence_kind'] == 'synthetic'
         assert metadata['conventions']['force'] == 'total_including_ionic_field'
+        layout = metadata['native_layout']
+        assert metadata['identity']['layout'] == layout['branch_layout_id']
+        assert layout['common_layout_verified'] is True
         output_path.write_text(json.dumps({'mock_coordination_metadata': metadata}), encoding='utf-8')
         from types import SimpleNamespace
         return SimpleNamespace(metadata={'native_endpoints': {
@@ -85,7 +93,9 @@ def prepared_case(tmp_path, monkeypatch):
                'targets': ['bec'], 'duration_fs': 0.2, 'timesteps_fs': [0.05, 0.10],
                'field_amplitude_V_A': 1e-5, 'selection_policy': 'fewest trajectories',
                'chosen': {'fields': ['yz']},
-               'direction_candidates': [{'name': 'yz', 'unit_cartesian_direction': [0, 0.6, 0.8]}],
+               'direction_candidates': [{'name': 'yz', 'unit_cartesian_direction': [0, 0.6, 0.8],
+                                         'k_grid': {'compatible': True, 'time_reversal': False,
+                                                    'full_spin_free': 8, 'representatives_spin_free': 4}}],
                'snapshot_contract': {'first_layout': 'same_full_bz'}}
     planned['plan_id'] = digest(planned)
     plan_path = tmp_path / 'plan.json'
@@ -101,15 +111,20 @@ def prepared_case(tmp_path, monkeypatch):
         import time
         mode = sys.argv[1]
         if sys.argv[2] == '--rt-response-capabilities':
-            print(json.dumps({'schema': 'abacus.rt-response.capabilities.v1',
+            print(json.dumps({'schema': 'abacus.rt-response.capabilities.v1' if mode == 'legacy-capability' else 'abacus.rt-response.capabilities.v2',
                 'native_memory': mode != 'unsupported',
-                'worker_protocol': 'abacus.rt-response.worker.v1',
-                'transport': 'posix_shm', 'layout_mode': 'same_full_bz',
+                'worker_protocol': 'abacus.rt-response.worker.v2',
+                'transport': 'posix_shm', 'snapshot_layout': 'full_bz',
+                'branch_layout_modes': ['full_bz', 'field_subgroup'],
+                'projection': 'full_to_representatives_same_mpi_ao_fft_bands',
+                'native_k_evidence_schema': 'abacus.rt-response.native-layout.v2',
                 'backend_id': 'mock-process-only-not-ABACUS', 'cleanup': True,
                 'source_commit': 'synthetic-no-source-commit',
                 'evidence_kind': 'synthetic'}))
             raise SystemExit(0)
         request = dict(line.split('=', 1) for line in pathlib.Path(sys.argv[3]).read_text().splitlines())
+        assert request['schema'] == 'abacus.rt-response.worker.v2'
+        assert len(request) == 13
         role = request['role']
         ready = pathlib.Path(request['ready_path'])
         release = pathlib.Path(request['release_path'])
@@ -119,17 +134,21 @@ def prepared_case(tmp_path, monkeypatch):
         elif role == 'producer':
             if mode == 'producer-fail':
                 raise SystemExit(7)
-            content = {'schema': 'abacus.rt-response.ready.v1', 'status': 'ready',
+            assert request['kpoint_mode'] == 'full_bz'
+            content = {'schema': 'abacus.rt-response.ready.v2', 'status': 'ready',
                 'snapshot_prefix': request['snapshot_prefix'], 'source_id': request['source_id'],
                 'mpi_ranks': int(request['mpi_ranks']), 'snapshot_bytes_total': 1,
                 'backend_id': 'mock-process-only-not-ABACUS',
-                'layout_id': 'mock-layout-only'}
+                'layout_id': 'mock-source-full-layout',
+                'full_k_count_spin_free': 8, 'representative_k_count_spin_free': 8}
             if mode == 'wrong-identity':
                 content['source_id'] = 'not-the-source'
             if mode == 'wrong-backend':
                 content['backend_id'] = 'not-the-queried-backend'
             if mode == 'bad-size':
                 content['snapshot_bytes_total'] = 999
+            if mode == 'producer-reduced':
+                content['representative_k_count_spin_free'] = 4
             tmp = ready.with_suffix('.tmp')
             tmp.write_text(json.dumps(content))
             tmp.replace(ready)
@@ -142,6 +161,61 @@ def prepared_case(tmp_path, monkeypatch):
             if mode == 'branch-fail':
                 raise SystemExit(9)
             time.sleep(0.15)
+            reduced = request['kpoint_mode'] == 'field_subgroup' and mode not in ('identity-subgroup', 'fixed-point-subgroup')
+            count = 4 if reduced else 8
+            source_layout = 'mock-source-full-layout'
+            target_layout = 'mock-branch-reduced-layout' if reduced else source_layout
+            layout = {'schema': 'abacus.rt-response.native-layout.v2',
+                'source_id': request['source_id'], 'snapshot_prefix': request['snapshot_prefix'],
+                'branch_id': request['branch_id'], 'backend_id': 'mock-process-only-not-ABACUS',
+                'snapshot_layout_id': source_layout, 'branch_layout_id': target_layout,
+                'common_layout_verified': True, 'requested_mode': request['kpoint_mode'],
+                'effective_mode': request['kpoint_mode'], 'full_k_count_spin_free': 8,
+                'representative_k_count_spin_free': count, 'identity_map': not reduced,
+                'time_reversal': False, 'reduction_active': reduced,
+                'native_map': {'full_to_representative': [i // 2 for i in range(8)] if reduced else list(range(8)),
+                    'representative_full_indices': [0, 2, 4, 6] if reduced else list(range(8)),
+                    'star_sizes': [2]*4 if reduced else [1]*8,
+                    'member_operations': [0, 1]*4 if reduced else [0]*8,
+                    'restoration_indices': list(range(8)), 'permitted_operations': [0, 1] if reduced else [0]},
+                'import_validation': {'checked': request['kpoint_mode'] == 'field_subgroup'}}
+            if request['kpoint_mode'] == 'field_subgroup':
+                layout['import_validation'].update({'tolerance': 1e-8, 'dmk_relative': 1e-12,
+                    'dmr_relative': 1e-12, 'weight_relative': 0., 'overlap_relative': 1e-12,
+                    'generator_relative': 1e-12})
+            if mode == 'fixed-point-subgroup':
+                # Nontrivial operations can fix every sampled k. Native
+                # identity_map names its stricter identity-bypass contract.
+                layout['native_map']['permitted_operations'] = [0, 1]
+                layout['identity_map'] = False
+            if mode == 'layout-wrong-source':
+                layout['source_id'] = 'other-source'
+            if mode == 'layout-wrong-mode':
+                layout['effective_mode'] = 'full_bz'
+            if mode == 'layout-wrong-common':
+                layout['common_layout_verified'] = False
+            if mode == 'layout-wrong-map':
+                layout['native_map']['full_to_representative'][0] = 99
+            if mode == 'layout-wrong-star':
+                layout['native_map']['star_sizes'][0] = 1
+            if mode == 'layout-wrong-restoration':
+                layout['native_map']['restoration_indices'][-1] = 0
+            if mode == 'layout-wrong-operation':
+                layout['native_map']['member_operations'][0] = 99
+            if mode == 'layout-wrong-flags':
+                layout['reduction_active'] = False
+            if mode == 'layout-validation-unchecked':
+                layout['import_validation']['checked'] = False
+            if mode == 'layout-validation-failed':
+                layout['import_validation']['dmk_relative'] = 1e-6
+            if mode == 'layout-validation-nan':
+                layout['import_validation']['overlap_relative'] = float('nan')
+            if mode == 'layout-wrong-prediction':
+                layout['representative_k_count_spin_free'] = 3
+            if mode == 'layout-timestep-mismatch':
+                layout['branch_layout_id'] += request['branch_id'][-3:]
+            if mode != 'missing-layout':
+                pathlib.Path(request['output_path'] + '.layout.json').write_text(json.dumps(layout))
             if mode == 'native-fixture':
                 # Analytic observations for integration testing. This is not an
                 # ABACUS propagation or a native ground-state reuse test.
@@ -193,10 +267,11 @@ def prepared_case(tmp_path, monkeypatch):
     resources = Resources(cpu_budget=3, max_concurrent=2, memory_budget_bytes=1024,
                           max_snapshot_bytes=16, branch_memory_bytes=128)
 
-    def create(mode='success', output_name='run', backend_bound=True):
+    def create(mode='success', output_name='run', backend_bound=True, kpoint_mode='field_subgroup'):
         command = [sys.executable, str(script), mode]
         result = prepare(plan_path, template, tmp_path / output_name, resources=resources,
-                         backend=command if backend_bound else None, timeout_seconds=5)
+                         backend=command if backend_bound else None, timeout_seconds=5,
+                         kpoint_mode=kpoint_mode)
         return tmp_path / output_name, result, command
 
     return template, create
@@ -207,12 +282,14 @@ def test_prepare_preserves_physics_and_continuous_profile(prepared_case):
     original = (template / 'INPUT').read_bytes()
     root, manifest, _ = create(backend_bound=False)
     assert (template / 'INPUT').read_bytes() == original
-    assert manifest['execution_layout'] == 'same_full_bz'
-    assert manifest['k_reduction_enabled'] is False
+    assert manifest['snapshot_layout'] == 'full_bz'
+    assert manifest['kpoint_mode'] == 'field_subgroup'
+    assert read_input(root / 'producer' / 'INPUT')['td_kpoint_symmetry'] == '0'
     assert not (root / 'resources').exists()
     assert manifest['runtime']['processes_started'] == 0
     for branch in manifest['branches']:
         values = read_input(root / branch['cwd'] / 'INPUT')
+        assert values['td_kpoint_symmetry'] == '1'
         assert values['td_tstart'] == '1'
         assert values['td_tend'] == '4'
         assert values['td_erf_rate'] == '0.80000000000000004 0.80000000000000004'
@@ -225,7 +302,6 @@ def test_prepare_preserves_physics_and_continuous_profile(prepared_case):
 
 
 @pytest.mark.parametrize('change,reason', [
-    ('td_kpoint_symmetry 1', 'full-BZ'),
     ('init_wfc file', 'init_wfc'),
     ('dft_functional hse', 'semilocal'),
     ('nspin 2', 'nspin'),
@@ -308,13 +384,13 @@ def test_process_mock_runs_one_producer_and_two_concurrent_branches(prepared_cas
     analysis = json.loads((root / 'analysis.json').read_text())
     assert analysis['schema'] == 'abacus.rt-response.analysis.v1'
     assert len(analysis['pairs']) == 1
-    assert analysis['pairs'][0]['fine'].endswith('d00_h00/observations.json')
+    assert analysis['pairs'][0]['fine'].endswith('d00_field_subgroup_h00/observations.json')
     with pytest.raises(ExecutionError, match='already used'):
         execute(root, backend=command)
 
 
 @pytest.mark.parametrize('mode', ['producer-fail', 'producer-crash', 'wrong-identity',
-                                 'wrong-backend', 'bad-size', 'branch-fail', 'missing-output'])
+                                 'wrong-backend', 'bad-size', 'producer-reduced', 'branch-fail', 'missing-output'])
 def test_process_mock_failure_releases_and_native_cleanup(prepared_case, mode):
     _, create = prepared_case
     root, _, command = create(mode)
@@ -377,7 +453,8 @@ def test_cli_execute_failure_is_nonzero_and_keeps_reviewable_result(prepared_cas
     assert 'retained execution manifest' in captured.err
 
 
-def test_synthetic_native_process_to_real_parser_and_tensor_cli(prepared_case, monkeypatch, capsys):
+@pytest.mark.parametrize('kpoint_mode', ['full_bz', 'field_subgroup', 'both'])
+def test_synthetic_native_process_to_real_parser_and_tensor_cli(prepared_case, monkeypatch, capsys, kpoint_mode):
     """Connect actual adapters and analysis, with explicitly synthetic worker data."""
     import numpy as np
     from rt_response_solver.cli import main
@@ -393,7 +470,7 @@ def test_synthetic_native_process_to_real_parser_and_tensor_cli(prepared_case, m
     planned['targets'] = ['bec', 'epsilon']
     planned['plan_id'] = digest({key: value for key, value in planned.items() if key != 'plan_id'})
     plan_path.write_text(json.dumps(planned))
-    root, manifest, command = create('native-fixture')
+    root, manifest, command = create('native-fixture', kpoint_mode=kpoint_mode)
     # Analysis must use the hashed staged geometry; provenance may still name
     # the original location even when that temporary source no longer exists.
     (template / 'STRU').unlink()
@@ -405,14 +482,27 @@ def test_synthetic_native_process_to_real_parser_and_tensor_cli(prepared_case, m
         assert bundle.metadata['native_endpoints']['format'] == 'abacus.rt-response.endpoints.v1'
         assert 'native_berry' in bundle.metadata
         assert branch['native_corrected_force_audit'].endswith('.native_corrected.tsv')
-    report_path = root / 'report.json'
-    main(['analyze', str(root / result['analysis_manifest']), '--output', str(report_path)])
-    report = json.loads(report_path.read_text())
-    assert report['evidence_kind'] == 'synthetic'
-    assert report['scientific_acceptance'] == 'unassessed'
-    recovered = report['tensors']['bec']['symmetry_reconstructed_tensor']
-    np.testing.assert_allclose(recovered, [np.eye(3) * 2.5], atol=1e-9)
-    np.testing.assert_allclose(report['tensors']['epsilon_infinity'], np.eye(3) * 4.7, atol=1e-6)
+        assert bundle.metadata['identity']['layout'] == branch['native_layout']['branch_layout_id']
+        assert branch['native_layout_sha256']
+        assert branch['native_map_sha256']
+    expected_modes = {'full_bz', 'field_subgroup'} if kpoint_mode == 'both' else {kpoint_mode}
+    assert set(result['analysis_manifests']) == expected_modes
+    for mode, analysis_path in result['analysis_manifests'].items():
+        analysis = json.loads((root / analysis_path).read_text())
+        assert analysis['kpoint_mode'] == mode
+        assert len(analysis['pairs']) == 1
+        pair = analysis['pairs'][0]
+        assert '_' + mode + '_' in pair['fine'] and '_' + mode + '_' in pair['coarse']
+        report_path = root / ('report-' + mode + '.json')
+        main(['analyze', str(root / analysis_path), '--output', str(report_path)])
+        report = json.loads(report_path.read_text())
+        assert report['evidence_kind'] == 'synthetic'
+        assert report['scientific_acceptance'] == 'unassessed'
+        recovered = report['tensors']['bec']['symmetry_reconstructed_tensor']
+        np.testing.assert_allclose(recovered, [np.eye(3) * 2.5], atol=1e-9)
+        np.testing.assert_allclose(report['tensors']['epsilon_infinity'], np.eye(3) * 4.7, atol=1e-6)
+    assert len(result['branches']) == (4 if kpoint_mode == 'both' else 2)
+    assert len(list((root / 'control').glob('producer.started'))) == 1
 
 
 def test_incomplete_observations_fail_even_when_a_mock_worker_exits_zero(prepared_case, monkeypatch):
@@ -428,4 +518,140 @@ def test_incomplete_observations_fail_even_when_a_mock_worker_exits_zero(prepare
     result = execute(root, backend=command)
     assert result['state'] == 'failed'
     assert any('complete requested propagation' in error for error in result['errors'])
+    assert result['cleanup'] == 'complete'
+
+
+def test_template_symmetry_one_is_explicitly_derived_for_producer_and_modes(prepared_case):
+    template, create = prepared_case
+    input_path = template / 'INPUT'
+    input_path.write_text(input_path.read_text().replace('td_kpoint_symmetry 0', 'td_kpoint_symmetry 1'))
+    original = input_path.read_bytes()
+    root, manifest, command = create(kpoint_mode='both')
+    assert input_path.read_bytes() == original
+    assert read_input(root / 'producer' / 'INPUT')['td_kpoint_symmetry'] == '0'
+    assert len(manifest['branches']) == 4
+    assert len({branch['family_id'] for branch in manifest['branches']}) == 2
+    for branch in manifest['branches']:
+        assert read_input(root / branch['cwd'] / 'INPUT')['td_kpoint_symmetry'] == str(int(branch['kpoint_mode'] == 'field_subgroup'))
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    assert set(result['analysis_manifests']) == {'full_bz', 'field_subgroup'}
+    assert result['analysis_manifest'] == 'analysis.json'
+    assert result['analysis_manifests']['full_bz'] == 'analysis-full_bz.json'
+
+
+def test_legacy_capability_cannot_be_used_by_v2_client(prepared_case):
+    template, create = prepared_case
+    with pytest.raises(BackendNotSupported, match='worker.v2'):
+        create('legacy-capability')
+    assert not (template.parent / 'run').exists()
+
+
+@pytest.mark.parametrize('mode,reason', [
+    ('missing-layout', 'k-map evidence'),
+    ('layout-wrong-source', 'layout identity'),
+    ('layout-wrong-mode', 'requested mode'),
+    ('layout-wrong-common', 'common MPI'),
+    ('layout-wrong-map', 'full_to_representative'),
+    ('layout-wrong-star', 'star sizes'),
+    ('layout-wrong-restoration', 'restoration_indices'),
+    ('layout-wrong-operation', 'member operations'),
+    ('layout-wrong-flags', 'reduction flags'),
+    ('layout-validation-unchecked', 'covariance checks'),
+    ('layout-validation-failed', 'dmk_relative'),
+    ('layout-validation-nan', 'overlap_relative'),
+    ('layout-wrong-prediction', 'geometric plan prediction'),
+    ('layout-timestep-mismatch', 'different native branch layouts'),
+])
+def test_native_layout_evidence_fails_closed(prepared_case, mode, reason):
+    _, create = prepared_case
+    root, _, command = create(mode)
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any(reason in error for error in result['errors']), result['errors']
+    assert result['cleanup'] == 'complete'
+    assert 'analysis_manifest' not in result
+
+
+@pytest.mark.parametrize('mode', ['identity-subgroup', 'fixed-point-subgroup'])
+def test_no_k_count_reduction_retains_native_identity_bypass_semantics(prepared_case, mode):
+    template, create = prepared_case
+    path = template.parent / 'plan.json'
+    planned = json.loads(path.read_text())
+    planned['direction_candidates'][0]['k_grid']['representatives_spin_free'] = 8
+    planned['plan_id'] = digest({key: value for key, value in planned.items() if key != 'plan_id'})
+    path.write_text(json.dumps(planned))
+    root, _, command = create(mode)
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    for branch in result['branches']:
+        layout = branch['native_layout']
+        assert layout['effective_mode'] == 'field_subgroup'
+        assert layout['reduction_active'] is False
+        assert layout['identity_map'] is (mode == 'identity-subgroup')
+        assert layout['import_validation']['checked'] is True
+        assert branch['elapsed_seconds'] > 0
+        assert branch['timing_includes_launcher_and_poll_overhead'] is True
+
+
+@pytest.mark.parametrize('prediction', [None, {'compatible': False},
+                                      {'compatible': True, 'full_spin_free': 8, 'representatives_spin_free': 4}])
+def test_reduced_prepare_requires_explicit_compatible_no_time_reversal_prediction(prepared_case, prediction):
+    template, create = prepared_case
+    path = template.parent / 'plan.json'
+    planned = json.loads(path.read_text())
+    planned['direction_candidates'][0]['k_grid'] = prediction
+    if prediction is None:
+        del planned['direction_candidates'][0]['k_grid']
+    planned['plan_id'] = digest({key: value for key, value in planned.items() if key != 'plan_id'})
+    path.write_text(json.dumps(planned))
+    with pytest.raises(BackendNotSupported, match='unitary k-grid prediction'):
+        create()
+    # A deliberately selected full reference does not need a reduced prediction.
+    _, manifest, _ = create(kpoint_mode='full_bz')
+    assert all(branch['kpoint_mode'] == 'full_bz' for branch in manifest['branches'])
+
+
+def test_cpu_limit_and_thread_wait_policy():
+    from rt_response_solver.execution import _environment
+    with pytest.raises(ExecutionError, match='12 logical CPUs'):
+        Resources(cpu_budget=14).validate()
+    env = _environment(2)
+    assert env['OMP_NUM_THREADS'] == '2'
+    assert env['OMP_WAIT_POLICY'] == 'PASSIVE'
+    assert env['OPENBLAS_NUM_THREADS'] == env['MKL_NUM_THREADS'] == '1'
+
+
+@pytest.mark.parametrize('low_stage', ['before_producer', 'snapshot_ready', 'before_branch'])
+def test_actual_memory_headroom_is_checked_before_each_phase(prepared_case, monkeypatch, low_stage):
+    from rt_response_solver import execution
+    original = execution._admit_resources
+
+    def admitted(resources, *, stage, wire_bytes=None):
+        if stage == low_stage:
+            monkeypatch.setattr(execution, '_resource_snapshot', lambda: {
+                'available_memory_bytes': 0, 'shm_free_bytes': 10**15, 'shm_reserve_bytes': 64})
+        return original(resources, stage=stage, wire_bytes=wire_bytes)
+
+    monkeypatch.setattr(execution, '_admit_resources', admitted)
+    _, create = prepared_case
+    root, _, command = create()
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('runtime memory headroom' in error and low_stage in error for error in result['errors'])
+    assert not list((root / 'control').glob('d*.started'))
+    if low_stage == 'before_producer':
+        assert not (root / 'control' / 'producer.started').exists()
+    assert result['cleanup'] == 'complete'
+
+
+def test_actual_shm_headroom_is_not_inferred_from_free_ram(prepared_case, monkeypatch):
+    monkeypatch.setattr('rt_response_solver.execution._resource_snapshot', lambda: {
+        'available_memory_bytes': 10**15, 'shm_free_bytes': 8, 'shm_reserve_bytes': 4})
+    _, create = prepared_case
+    root, _, command = create()
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('/dev/shm headroom' in error for error in result['errors'])
+    assert not (root / 'control' / 'producer.started').exists()
     assert result['cleanup'] == 'complete'

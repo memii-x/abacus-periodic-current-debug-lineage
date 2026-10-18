@@ -31,23 +31,25 @@ leave scientific acceptance `unassessed`.
 
 ## Native-memory execution
 
-The first adapter supports one node, semilocal nonmagnetic CPU calculations,
-fixed ions, `td_stype=2`, fixed-sewing full-BZ propagation, and the same
-MPI/AO/FFT/k/band layout in every worker. The backend validates the actual
-converged integer occupations and payload layout. A reduced-k candidate in a
-geometric plan remains a prediction; this adapter explicitly executes the
-full-BZ reference on the original mesh. A template with `td_kpoint_symmetry=1`
-is rejected rather than silently changed.
+The v2 adapter supports one node, semilocal nonmagnetic CPU calculations,
+fixed ions, `td_stype=2` and fixed-sewing propagation. One producer performs a
+full-BZ SCF; independent branches import that exact mother state using either
+the full mesh or the field-preserving unitary subgroup. MPI/AO/FFT/band layout
+must remain identical. Native code projects full k storage to representatives
+and checks density, weights, overlap and generator consistency. There is no
+time-reversal reduction, extra SCF or disk restart. The current native slice
+requires the same direct k convention; an unsupported reciprocal folding
+phase is rejected. A geometric prediction alone does not establish reduction.
 
 Prepare a compatible existing INPUT template and review the generated files:
 
 ```text
-rt-response prepare /absolute/path/plan.json --template-dir /absolute/path/template --output-dir /absolute/path/new-run --mpi-ranks 1 --omp-threads 1 --cpu-budget 12 --max-concurrent 2 --memory-budget-mib 32768
+rt-response prepare /absolute/path/plan.json --template-dir /absolute/path/template --output-dir /absolute/path/new-run --kpoint-mode field_subgroup --mpi-ranks 1 --omp-threads 1 --cpu-budget 12 --max-concurrent 1 --memory-budget-mib 12288
 rt-response explain /absolute/path/new-run
 ```
 
 Preparation does not start SCF or RT. The template must explicitly use LCAO,
-`symmetry=1`, `td_fixed_sewing_frame=1`, `td_kpoint_symmetry=0`, `chg_extrap=none`,
+`symmetry=1`, `td_fixed_sewing_frame=1`, explicit `td_kpoint_symmetry=0` or `1`, `chg_extrap=none`,
 `td_propagator=3`, `td_orthonormalize=1`, `td_orthonormalize_every=1`, `nspin=1`,
 `scf_thr=1e-10`, an allowed semilocal functional and canonical erf parameters.
 CPU `ks_solver` is explicit (`genelpa`, `elpa`, `scalapack_gvx` or single-rank
@@ -59,20 +61,36 @@ canonical paths; preparation does not duplicate them. Those paths must be
 compatible with ABACUS's INPUT path parser and contain no whitespace.
 
 Each branch receives its own INPUT, STRU, KPT, output suffix and working
-directory. Only the generated direction, timestep, counts, frozen-ion controls,
-output controls and resource-path references change. The field rate and center
+directory. The producer explicitly derives `td_kpoint_symmetry=0`; each branch
+derives `0` for `full_bz` or `1` for `field_subgroup`, the default. `both` creates
+full/reduced branches at both time steps from the same mother snapshot. These
+two mode families receive separate analysis manifests; their extrapolated
+tensors are never averaged together. Only these declared layout controls,
+direction, timestep, counts, frozen-ion controls, output controls and
+resource-path references change. The field rate and center
 remain fixed in physical fs. Every branch uses `td_tstart=1` and the same
 `td_tend` equal to the fine-grid step count, so the coarse grid never reaches a
 timestep-dependent off boundary. The normalized shifted-erf field is exactly
 zero at physical time zero; the native hybrid endpoint path integrates the
 first interval from zero to the first endpoint.
 
-CPU limits include the resident producer plus all concurrent branches.
-OpenMP is bounded explicitly and BLAS libraries use one thread per rank.
+CPU limits include the resident producer plus all concurrent branches and
+cannot exceed 12 logical CPUs. OpenMP is bounded explicitly, uses passive
+waiting, and BLAS libraries use one thread per rank.
 Memory preparation checks a configured envelope with four times the per-rank
 wire cap for every resident producer/branch group, plus their private solver
 estimates. Encoded images, native arrays and shared pages may coexist; a wire
-cap does not bound total memory. Snapshot size is checked again at readiness.
+cap does not bound total memory. Defaults are a 12 GiB configured total budget,
+512 MiB wire cap per rank and 4 GiB estimated private solver storage per worker
+group. Increasing concurrency requires a compatible explicit memory budget.
+Before producer launch, at snapshot readiness and before every branch, runtime
+checks inspect free RAM and `/dev/shm`. Linux admission retains 2 GiB guest RAM
+and 64 MiB shared-memory headroom; finite cgroup v2 limits also apply with
+256 MiB headroom. WSL additionally queries Windows host physical and commit
+headroom and keeps 4 GiB free in each. An unavailable WSL host probe is an
+explicit refusal, not permission to trust the VM's larger memory count. These
+checks neither change WSL configuration nor impose an OS hard limit.
+Snapshot size and producer full-mesh counts are checked again at readiness.
 Native peak memory remains unmeasured, and private-memory estimates are not
 OS-level hard limits. An MPI launch is an explicit argument list, for example repeated
 `--launcher-arg=mpiexec --launcher-arg=-n --launcher-arg={ranks}`. No shell string,
@@ -87,6 +105,10 @@ rt-response analyze /absolute/path/new-run/analysis.json --output /absolute/path
 
 `execute` first requires `abacus --rt-response-capabilities` to advertise the
 exact native-memory worker protocol, backend ID and explicit source commit.
+It requires capability schema `abacus.rt-response.capabilities.v2`, worker
+protocol `abacus.rt-response.worker.v2`, full-BZ snapshots and explicit
+`full_to_representatives_same_mpi_ao_fft_bands` support. Version-1 capabilities
+cannot enable this client.
 The input-chain hash is recorded separately from the reported source commit.
 It rejects unsupported or changed
 capabilities and modified staged inputs/assets before starting a producer.
@@ -102,17 +124,34 @@ retained under `control/` and each worker directory. A used execution directory
 cannot be rerun; prepare a new isolated directory. Cleanup failure is reported
 as a failed execution.
 
-The native worker TSV and, for dielectric targets, the nonempty native gdir=0
-Berry log are retained with hashes. A version-specific adapter verifies clocks,
+The native worker TSV, its `observations.tsv.layout.json` map report, optional
+corrected-force audit stream and, for dielectric targets, the nonempty native
+gdir=0 Berry log are retained with hashes. Each native layout report must
+identify its source snapshot and branch, actual full/representative k counts,
+representative and restoration mappings, star sizes and permitted operations.
+Counts must agree with the producer and the geometric plan; discrepancies stop
+execution. Reduced imports require all five native relative consistency errors
+at most `1e-8`; full imports report `checked=false` without invented residuals.
+An identity-only field subgroup retains that requested mode while recording
+`reduction_active=false`. Observation identities use each actual branch layout,
+separately from the mother snapshot identity. A version-specific adapter verifies clocks,
 units, atom order, source/snapshot/layout/physics identities and field shape,
 then writes observation bundles and a two-timestep analysis manifest. The
+default analysis path is `analysis.json`; `both` also writes
+`analysis-full_bz.json`, listed explicitly in `execution.json.analysis_manifests`.
+Each time-step pair must share the same actual native branch layout. The
 estimator preserves initial baselines, raw observations, extrapolated curves,
 fits and residuals. It does not turn a successful process into a validated BEC
 or dielectric result.
 
+Each branch records elapsed wall time from process launch to observed exit,
+including launcher and polling overhead. This is engineering cost evidence;
+it is not a controlled speedup benchmark. Runtime admission snapshots,
+including a rejected memory check, are retained in the execution manifest.
+
 `tests/test_execution.py` uses a deliberately fake executable to verify process
-coordination, concurrency, fail-closed capability/input gates, cleanup, CLI
-routing and identity handoff. Most coordination tests mock the observation
+coordination, concurrency, fail-closed capability/input/map/resource gates,
+cleanup, CLI routing and actual branch layout identity handoff. Most coordination tests mock the observation
 writer; a separate integration test generates explicitly synthetic native TSV
 and Berry records and passes them through the real parser and tensor analysis
 CLI. These tests do not establish real ABACUS snapshot reuse, propagation

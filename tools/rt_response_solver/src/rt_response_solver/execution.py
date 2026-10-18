@@ -21,10 +21,13 @@ import uuid
 from .grid import read_kpt
 from .material import digest, read_material
 
-WORKER_SCHEMA = 'abacus.rt-response.worker.v1'
-PREPARED_SCHEMA = 'abacus.rt-response.prepared.v1'
-CAPABILITY_SCHEMA = 'abacus.rt-response.capabilities.v1'
-READY_SCHEMA = 'abacus.rt-response.ready.v1'
+WORKER_SCHEMA = 'abacus.rt-response.worker.v2'
+PREPARED_SCHEMA = 'abacus.rt-response.prepared.v2'
+CAPABILITY_SCHEMA = 'abacus.rt-response.capabilities.v2'
+READY_SCHEMA = 'abacus.rt-response.ready.v2'
+LAYOUT_SCHEMA = 'abacus.rt-response.native-layout.v2'
+PROJECTION = 'full_to_representatives_same_mpi_ao_fft_bands'
+KPOINT_MODES = ('full_bz', 'field_subgroup')
 
 
 class ExecutionError(ValueError):
@@ -55,7 +58,10 @@ def _json(path, value):
 
 
 def _read_json(path):
-    return json.loads(Path(path).read_text(encoding='utf-8'))
+    value = json.loads(Path(path).read_text(encoding='utf-8'))
+    if not isinstance(value, dict):
+        raise ExecutionError('expected a JSON object: ' + str(path))
+    return value
 
 
 def read_input(path):
@@ -123,8 +129,9 @@ def validate_template(values):
         raise BackendNotSupported('fixed-sewing propagation requires td_orthonormalize=1')
     if not _truth(values.get('td_fixed_sewing_frame', 'false')):
         raise BackendNotSupported('template requires td_fixed_sewing_frame=1')
-    if _truth(values.get('td_kpoint_symmetry', 'false')):
-        raise BackendNotSupported('first native snapshot adapter requires same full-BZ layout')
+    if 'td_kpoint_symmetry' not in values:
+        raise BackendNotSupported('template must explicitly declare td_kpoint_symmetry=0 or 1')
+    _truth(values['td_kpoint_symmetry'])
     functional = values.get('dft_functional', '').lower()
     if functional not in ('pbe', 'pbesol', 'lda', 'pz', 'pw'):
         raise BackendNotSupported('only explicit supported semilocal functionals are accepted')
@@ -163,13 +170,15 @@ class Resources:
     omp_threads: int = 1
     cpu_budget: int = 12
     max_concurrent: int = 1
-    memory_budget_bytes: int = 16 * 1024**3
-    max_snapshot_bytes: int = 1024**3
+    memory_budget_bytes: int = 12 * 1024**3
+    max_snapshot_bytes: int = 512 * 1024**2
     branch_memory_bytes: int = 4 * 1024**3
 
     def validate(self):
         if any(type(value) is not int or value <= 0 for value in asdict(self).values()):
             raise ExecutionError('all resource limits must be positive integers')
+        if self.cpu_budget > 12:
+            raise ExecutionError('this local solver allocation is limited to 12 logical CPUs')
         worker_cpus = self.mpi_ranks * self.omp_threads
         # A producer remains alive while branches run. Its MPI/OpenMP allotment
         # stays reserved even while waiting rather than oversubscribing it.
@@ -179,10 +188,12 @@ class Resources:
         # shared pages can coexist with native solver storage. Budget four wire
         # copies for every resident worker group, in addition to its configured
         # solver estimate; measured native peak RSS remains a separate gate.
-        required = (4 * self.mpi_ranks * self.max_snapshot_bytes * (self.max_concurrent + 1)
-                    + (self.max_concurrent + 1) * self.branch_memory_bytes)
-        if required > self.memory_budget_bytes:
+        if self.estimated_peak_bytes() > self.memory_budget_bytes:
             raise ExecutionError('memory budget does not cover snapshot cap, producer and private branches')
+
+    def estimated_peak_bytes(self):
+        return ((4 * self.mpi_ranks * self.max_snapshot_bytes + self.branch_memory_bytes)
+                * (self.max_concurrent + 1))
 
 
 def probe_backend(command, *, timeout_seconds=15):
@@ -202,9 +213,14 @@ def probe_backend(command, *, timeout_seconds=15):
         raise BackendNotSupported('backend capability output is not a supported JSON object') from error
     required = {'schema': CAPABILITY_SCHEMA, 'native_memory': True,
                 'worker_protocol': WORKER_SCHEMA, 'transport': 'posix_shm',
-                'layout_mode': 'same_full_bz', 'cleanup': True}
+                'snapshot_layout': 'full_bz', 'projection': PROJECTION,
+                'native_k_evidence_schema': LAYOUT_SCHEMA, 'cleanup': True}
     if not isinstance(capability, dict) or any(capability.get(k) != v for k, v in required.items()):
-        raise BackendNotSupported('backend does not support native_memory worker.v1 with same full-BZ POSIX shm')
+        raise BackendNotSupported('backend does not support native_memory worker.v2 with audited full-to-representative projection')
+    modes = capability.get('branch_layout_modes')
+    if (not isinstance(modes, list) or len(modes) != len(KPOINT_MODES)
+            or any(not isinstance(mode, str) for mode in modes) or set(modes) != set(KPOINT_MODES)):
+        raise BackendNotSupported('backend must declare full_bz and field_subgroup branch layout modes')
     if capability['native_memory'] is not True or capability['cleanup'] is not True:
         raise BackendNotSupported('native_memory and cleanup capabilities must be explicit JSON booleans')
     if not isinstance(capability.get('backend_id'), str) or not capability['backend_id'].strip():
@@ -229,6 +245,7 @@ def _command(command):
 def _environment(omp_threads):
     result = os.environ.copy()
     result.update({'OMP_NUM_THREADS': str(omp_threads), 'OMP_DYNAMIC': 'FALSE',
+                   'OMP_WAIT_POLICY': 'PASSIVE',
                    'OPENBLAS_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1',
                    'BLIS_NUM_THREADS': '1', 'VECLIB_MAXIMUM_THREADS': '1',
                    'NUMEXPR_NUM_THREADS': '1'})
@@ -308,10 +325,13 @@ def _require_fixed_stru(stru):
 
 
 def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None,
-            launcher=(), timeout_seconds=3600):
+            launcher=(), timeout_seconds=3600, kpoint_mode='field_subgroup'):
     """Create reviewable isolated inputs; this function never performs an SCF/RT."""
     resources = resources or Resources()
     resources.validate()
+    if kpoint_mode not in (*KPOINT_MODES, 'both'):
+        raise ExecutionError('kpoint_mode must be full_bz, field_subgroup or both')
+    modes = KPOINT_MODES if kpoint_mode == 'both' else (kpoint_mode,)
     if type(timeout_seconds) is not int or timeout_seconds <= 0:
         raise ExecutionError('worker timeout must be a positive integer number of seconds')
     plan_path, template, root = (Path(path).resolve() for path in (plan_path, template_dir, output_dir))
@@ -320,8 +340,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
         raise ExecutionError('unsupported plan schema')
     if plan.get('plan_id') != digest({key: value for key, value in plan.items() if key != 'plan_id'}):
         raise ExecutionError('plan content does not match its plan_id')
-    if plan.get('snapshot_contract', {}).get('first_layout') != 'same_full_bz':
-        raise BackendNotSupported('first native-memory demo only supports a same full-BZ snapshot layout')
+    if plan.get('snapshot_contract', {}).get('first_layout') not in ('same_full_bz', 'full_bz'):
+        raise BackendNotSupported('native-memory execution requires a complete full-BZ mother snapshot')
     values = read_input(template / 'INPUT')
     profile = validate_template(values)
     if values['ks_solver'].lower() == 'lapack' and resources.mpi_ranks != 1:
@@ -356,7 +376,16 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
         if (len(direction) != 3 or not all(math.isfinite(v) for v in direction)
                 or not math.isclose(sum(v * v for v in direction), 1.0, rel_tol=1e-8)):
             raise ExecutionError('planned direction must be a finite Cartesian unit vector')
-        selected.append(direction)
+        grid = by_name[name].get('k_grid', {})
+        if not isinstance(grid, dict):
+            raise ExecutionError('planned k-grid prediction must be an object')
+        predicted = grid.get('representatives_spin_free')
+        full_count = math.prod(plan['grid']['mesh'])
+        if 'field_subgroup' in modes and (grid.get('compatible') is not True
+                or type(predicted) is not int or not 0 < predicted <= full_count
+                or grid.get('full_spin_free') != full_count or grid.get('time_reversal') is not False):
+            raise BackendNotSupported('field_subgroup requires a compatible explicit unitary k-grid prediction: ' + name)
+        selected.append((direction, predicted))
     steps = []
     for dt in plan.get('timesteps_fs', []):
         duration = plan.get('duration_fs', 0)
@@ -392,7 +421,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                'td_dt', 'md_dt', 'md_nstep', 'md_tfirst', 'md_type', 'estep_per_md',
                'fixed_atoms', 'td_vext', 'td_ttype', 'td_vext_dire', 'td_erf_rate',
                'td_erf_t0', 'td_erf_amp', 'td_tstart', 'td_tend', 'cal_force',
-               'berry_phase', 'gdir'}
+               'berry_phase', 'gdir', 'td_kpoint_symmetry'}
     physics = {'input': {key: value for key, value in values.items()
                          if key not in varying and not key.startswith(('out_', 'dump_'))},
                'stru_sha256': source_identity['stru_sha256'],
@@ -401,8 +430,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                           for row in assets],
                'field_profile': profile, 'field_amplitude_V_A': amplitude,
                'duration_fs': plan['duration_fs'], 'fixed_ions': True,
-               'td_tstart': 1, 'td_tend': max(steps), 'estep_per_md': 1,
-               'layout_mode': 'same_full_bz'}
+               'td_tstart': 1, 'td_tend': max(steps), 'estep_per_md': 1}
     material = read_material(stru)
     if material.fingerprint != plan['material_fingerprint']:
         raise ExecutionError('template material fingerprint differs from plan; regenerate an up-to-date plan')
@@ -415,36 +443,41 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
               'cal_force': '1', 'dump_force': '1', 'out_efield': '1', 'out_vecpot': '1',
               'out_current': '1', 'berry_phase': '1' if 'epsilon' in plan['targets'] else '0',
               'gdir': '0', 'md_tfirst': '0', 'md_type': 'nve', **canonical_directories}
-    for direction_index, direction in enumerate(selected):
+    for direction_index, (direction, predicted) in enumerate(selected):
         nonzero = [(i + 1, amplitude * component) for i, component in enumerate(direction) if component != 0.0]
-        for dt_index, (dt, count) in enumerate(zip(plan['timesteps_fs'], steps)):
-            branch_id = f'd{direction_index:02d}_h{dt_index:02d}'
-            cwd = root / 'branches' / branch_id
-            cwd.mkdir(parents=True)
-            updates = {**common, 'suffix': 'response_' + run_id[:12] + '_' + branch_id,
-                       'td_dt': format(dt, '.17g'), 'md_nstep': str(count + 1),
-                       'td_vext': '1', 'td_ttype': ' '.join('5' for _ in nonzero),
-                       'td_vext_dire': ' '.join(str(i) for i, _ in nonzero),
-                       'td_erf_rate': ' '.join(format(profile['rate_fs_inv'], '.17g') for _ in nonzero),
-                       'td_erf_t0': ' '.join(format(profile['t0_fs'], '.17g') for _ in nonzero),
-                       'td_erf_amp': ' '.join(format(v, '.17g') for _, v in nonzero)}
-            (cwd / 'INPUT').write_text(_input_text(original, updates), encoding='utf-8', newline='\n')
-            shutil.copyfile(stru, cwd / 'STRU')
-            shutil.copyfile(kpt, cwd / 'KPT')
-            field_profile = {**profile, 'amplitude_V_A': [amplitude * x for x in direction]}
-            field_profile['id'] = digest(field_profile)
-            branches.append({'id': branch_id, 'family_id': f'd{direction_index:02d}',
-                             'cwd': cwd.relative_to(root).as_posix(), 'timestep_fs': dt,
-                             'propagation_steps': count, 'field_profile': field_profile,
-                             'unit_cartesian_direction': direction,
-                             'requested_reduced_k_candidate': names[direction_index],
-                             'execution_layout': 'same_full_bz',
-                             'k_reduction_enabled': False})
+        for mode in modes:
+            for dt_index, (dt, count) in enumerate(zip(plan['timesteps_fs'], steps)):
+                family = f'd{direction_index:02d}_{mode}'
+                branch_id = family + f'_h{dt_index:02d}'
+                cwd = root / 'branches' / branch_id
+                cwd.mkdir(parents=True)
+                updates = {**common, 'suffix': 'response_' + run_id[:12] + '_' + branch_id,
+                           'td_kpoint_symmetry': str(int(mode == 'field_subgroup')),
+                           'td_dt': format(dt, '.17g'), 'md_nstep': str(count + 1),
+                           'td_vext': '1', 'td_ttype': ' '.join('5' for _ in nonzero),
+                           'td_vext_dire': ' '.join(str(i) for i, _ in nonzero),
+                           'td_erf_rate': ' '.join(format(profile['rate_fs_inv'], '.17g') for _ in nonzero),
+                           'td_erf_t0': ' '.join(format(profile['t0_fs'], '.17g') for _ in nonzero),
+                           'td_erf_amp': ' '.join(format(v, '.17g') for _, v in nonzero)}
+                (cwd / 'INPUT').write_text(_input_text(original, updates), encoding='utf-8', newline='\n')
+                shutil.copyfile(stru, cwd / 'STRU')
+                shutil.copyfile(kpt, cwd / 'KPT')
+                field_profile = {**profile, 'amplitude_V_A': [amplitude * x for x in direction]}
+                field_profile['id'] = digest(field_profile)
+                branches.append({'id': branch_id, 'family_id': family,
+                                 'cwd': cwd.relative_to(root).as_posix(), 'timestep_fs': dt,
+                                 'propagation_steps': count, 'field_profile': field_profile,
+                                 'unit_cartesian_direction': direction,
+                                 'requested_reduced_k_candidate': names[direction_index],
+                                 'kpoint_mode': mode, 'snapshot_layout': 'full_bz',
+                                 'predicted_full_k_count_spin_free': full_count,
+                                 'predicted_representative_k_count_spin_free': predicted if mode == 'field_subgroup' else full_count,
+                                 'native_layout_status': 'not_observed'})
     producer = root / 'producer'
     producer.mkdir()
     producer_values = read_input(root / branches[0]['cwd'] / 'INPUT')
     producer_updates = {**common, 'suffix': 'response_' + run_id[:12] + '_producer',
-                        'md_nstep': '0'}
+                        'md_nstep': '0', 'td_kpoint_symmetry': '0'}
     first_input = (root / branches[0]['cwd'] / 'INPUT').read_text(encoding='utf-8')
     (producer / 'INPUT').write_text(_input_text(first_input, producer_updates), encoding='utf-8', newline='\n')
     shutil.copyfile(stru, producer / 'STRU')
@@ -460,12 +493,14 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                 'backend_binary_sha256': file_sha256(command[0]) if command else None,
                 'launcher': list(launcher), 'resources': asdict(resources),
                 'memory_estimate': {'wire_copy_factor_per_resident_worker': 4,
+                                    'configured_peak_bytes': resources.estimated_peak_bytes(),
                                     'native_peak_measured': False,
                                     'private_solver_memory': 'user_supplied_estimate_not_OS_limit'},
                 'timeout_seconds': timeout_seconds, 'branches': branches,
-                'producer': {'cwd': 'producer', 'timestep_fs': float(producer_values['td_dt'])},
-                'execution_layout': 'same_full_bz', 'k_reduction_enabled': False,
-                'planned_k_reduction_status': 'geometric_prediction_not_enabled_in_snapshot_adapter',
+                'producer': {'cwd': 'producer', 'timestep_fs': float(producer_values['td_dt']),
+                             'kpoint_mode': 'full_bz'},
+                'snapshot_layout': 'full_bz', 'kpoint_mode': kpoint_mode,
+                'planned_k_reduction_status': 'requires_native_counts_maps_and_import_validation',
                 'acceptance': {'evidence_kind': 'prepared_only', 'scientific_acceptance': 'unassessed'},
                 'runtime': {'state': 'prepared', 'processes_started': 0}}
     files = [*producer.glob('*'), *(root / branch['cwd'] / name for branch in branches for name in ('INPUT', 'STRU', 'KPT'))]
@@ -480,14 +515,15 @@ def explain(value):
     if value.get('schema') == PREPARED_SCHEMA:
         return {'schema': 'abacus.rt-response.explanation.v1', 'run_id': value['run_id'],
                 'trajectory_count': len(value['branches']), 'scf_count': 1,
-                'execution_layout': value['execution_layout'], 'k_reduction_enabled': False,
+                'snapshot_layout': value['snapshot_layout'], 'kpoint_mode': value['kpoint_mode'],
+                'native_k_reduction_status': 'not_observed',
                 'resources': value['resources'], 'state': value['runtime']['state'],
                 'scientific_acceptance': 'unassessed'}
     if value.get('schema') != 'abacus.rt-response.plan.v1':
         raise ExecutionError('explain requires a plan or prepared manifest')
     return {'schema': 'abacus.rt-response.explanation.v1', 'plan_id': value['plan_id'],
             'selection_policy': value['selection_policy'], 'chosen': value['chosen'],
-            'first_execution_layout': 'same_full_bz', 'k_reduction_enabled': False,
+            'snapshot_layout': 'full_bz', 'default_branch_layout': 'field_subgroup',
             'planned_k_reduction_status': 'geometric_prediction_only',
             'scientific_acceptance': 'unassessed'}
 
@@ -502,7 +538,8 @@ def _worker_request(path, manifest, role, branch=None):
               'propagation_steps': str(branch['propagation_steps'] if branch else 0),
               'mpi_ranks': str(manifest['resources']['mpi_ranks']),
               'timeout_seconds': str(manifest['timeout_seconds']), 'output_path': str(output),
-              'max_snapshot_bytes': str(manifest['resources']['max_snapshot_bytes'])}
+              'max_snapshot_bytes': str(manifest['resources']['max_snapshot_bytes']),
+              'kpoint_mode': branch['kpoint_mode'] if branch else 'full_bz'}
     if any('\n' in value or '\r' in value or '\x00' in value for value in fields.values()):
         raise ExecutionError('worker request fields cannot contain newlines or NUL')
     Path(path).write_text(''.join(f'{key}={value}\n' for key, value in fields.items()), encoding='utf-8', newline='\n')
@@ -557,9 +594,216 @@ def _verify_ready(path, manifest):
         raise ExecutionError('producer readiness identity mismatch')
     total = ready.get('snapshot_bytes_total')
     cap = manifest['resources']['max_snapshot_bytes'] * manifest['resources']['mpi_ranks']
-    if type(total) is not int or not 0 < total <= cap or not ready.get('layout_id'):
+    if (type(total) is not int or not 0 < total <= cap
+            or not isinstance(ready.get('layout_id'), str) or not ready['layout_id'].strip()
+            or type(ready.get('mpi_ranks')) is not int):
         raise ExecutionError('producer readiness has invalid snapshot size or layout identity')
+    full = ready.get('full_k_count_spin_free')
+    representatives = ready.get('representative_k_count_spin_free')
+    if (type(full) is not int or full != math.prod(manifest['plan']['grid']['mesh'])
+            or type(representatives) is not int or representatives != full):
+        raise ExecutionError('producer readiness must attest the planned complete full-BZ snapshot')
     return ready
+
+
+def _verify_native_layout(path, manifest, branch, state):
+    """Validate native evidence, without constructing numerical solver matrices."""
+    layout = _read_json(path)
+    required = {'schema': LAYOUT_SCHEMA, 'source_id': manifest['source_id'],
+                'snapshot_prefix': manifest['snapshot_prefix'], 'branch_id': branch['id'],
+                'backend_id': state['capabilities']['backend_id'],
+                'snapshot_layout_id': state['snapshot']['layout_id'],
+                'requested_mode': branch['kpoint_mode'], 'effective_mode': branch['kpoint_mode']}
+    if any(layout.get(key) != value for key, value in required.items()):
+        raise ExecutionError('native branch layout identity or requested mode mismatch')
+    if layout.get('common_layout_verified') is not True or layout.get('time_reversal') is not False:
+        raise ExecutionError('native layout must verify common MPI/AO/FFT/bands without time reversal')
+    full, count = (layout.get(key) for key in ('full_k_count_spin_free', 'representative_k_count_spin_free'))
+    if (type(full) is not int or type(count) is not int or not 0 < count <= full
+            or full != state['snapshot']['full_k_count_spin_free']):
+        raise ExecutionError('native branch k counts differ from the producer full mesh')
+    if count != branch['predicted_representative_k_count_spin_free']:
+        raise ExecutionError('native representative k count differs from the geometric plan prediction')
+    branch_layout_id = layout.get('branch_layout_id')
+    if not isinstance(branch_layout_id, str) or not branch_layout_id.strip():
+        raise ExecutionError('native branch layout identity is missing')
+    mapping = layout.get('native_map')
+    if not isinstance(mapping, dict):
+        raise ExecutionError('native k-map evidence is missing')
+
+    def indices(key, length, upper, *, unique=False):
+        row = mapping.get(key)
+        if (not isinstance(row, list) or len(row) != length
+                or any(type(index) is not int or not 0 <= index < upper for index in row)
+                or (unique and len(set(row)) != length)):
+            raise ExecutionError('invalid native k-map ' + key)
+        return row
+
+    to_rep = indices('full_to_representative', full, count)
+    representatives = indices('representative_full_indices', count, full, unique=True)
+    restoration = indices('restoration_indices', full, full, unique=True)
+    stars = mapping.get('star_sizes')
+    frequencies = [0] * count
+    for representative in to_rep:
+        frequencies[representative] += 1
+    if (not isinstance(stars, list) or any(type(size) is not int or size <= 0 for size in stars)
+            or stars != frequencies or any(to_rep[index] != i for i, index in enumerate(representatives))):
+        raise ExecutionError('native k-map representatives and star sizes are inconsistent')
+    operations = mapping.get('permitted_operations')
+    members = mapping.get('member_operations')
+    if (not isinstance(operations, list) or not operations
+            or any(type(value) is not int or value < 0 for value in operations)
+            or len(set(operations)) != len(operations)
+            or not isinstance(members, list) or len(members) != full
+            or any(type(value) is not int or value not in operations for value in members)):
+        raise ExecutionError('native k-map member operations are not permitted')
+    identity = (count == full and to_rep == list(range(full))
+                and representatives == list(range(full)) and restoration == list(range(full))
+                and stars == [1] * full and operations == [0] and members == [0] * full)
+    if layout.get('identity_map') is not identity or layout.get('reduction_active') is not (count < full):
+        raise ExecutionError('native k reduction flags do not match the actual map')
+    if count < full and branch_layout_id == state['snapshot']['layout_id']:
+        raise ExecutionError('reduced propagation cannot reuse the full snapshot layout identity')
+    validation = layout.get('import_validation')
+    if not isinstance(validation, dict):
+        raise ExecutionError('native import validation evidence is missing')
+    residuals = ('dmk_relative', 'dmr_relative', 'weight_relative', 'overlap_relative', 'generator_relative')
+    if branch['kpoint_mode'] == 'full_bz':
+        if (not identity or validation.get('checked') is not False
+                or len(operations) != 1 or members != [operations[0]] * full):
+            raise ExecutionError('full-BZ import must identify its identity map and unchecked projection')
+        if any(validation.get(key) is not None for key in residuals):
+            raise ExecutionError('full-BZ import must not fabricate projection residuals')
+    else:
+        tolerance = validation.get('tolerance')
+        if (validation.get('checked') is not True or type(tolerance) not in (float, int)
+                or not math.isfinite(tolerance) or not 0 < tolerance <= 1e-8):
+            raise ExecutionError('field-subgroup import requires native covariance checks at tolerance <= 1e-8')
+        for key in residuals:
+            value = validation.get(key)
+            if type(value) not in (float, int) or not math.isfinite(value) or not 0 <= value <= tolerance:
+                raise ExecutionError('native import validation failed: ' + key)
+    input_mode = _truth(read_input(path.parent / 'INPUT')['td_kpoint_symmetry'])
+    if input_mode != (branch['kpoint_mode'] == 'field_subgroup'):
+        raise ExecutionError('native requested mode disagrees with the staged INPUT')
+    return layout
+
+
+def _windows_headroom():
+    """Physical and commit headroom are distinct constraints on Windows/WSL."""
+    if os.name == 'nt':
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong)] + [
+                (name, ctypes.c_ulonglong) for name in ('total_phys', 'avail_phys', 'total_commit',
+                    'avail_commit', 'total_virtual', 'avail_virtual', 'avail_extended')]
+
+        status = MemoryStatus()
+        status.length = ctypes.sizeof(status)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            raise ExecutionError('cannot inspect Windows physical/commit memory headroom')
+        return {'available_physical_bytes': int(status.avail_phys),
+                'available_commit_bytes': int(status.avail_commit)}
+    # WSL guest MemAvailable alone can overstate usable host physical memory.
+    command = ('$m=Get-CimInstance Win32_PerfRawData_PerfOS_Memory; '
+               '@{available_physical_bytes=[long]$m.AvailableBytes; '
+               'available_commit_bytes=([long]$m.CommitLimit-[long]$m.CommittedBytes)} '
+               '| ConvertTo-Json -Compress')
+    try:
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
+                                capture_output=True, text=True, check=True, timeout=15)
+        values = json.loads(result.stdout)
+        if any(type(values.get(key)) is not int or values[key] < 0 for key in
+               ('available_physical_bytes', 'available_commit_bytes')):
+            raise ValueError('invalid memory counters')
+        return values
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise ExecutionError('cannot inspect Windows host memory from WSL; runtime admission refused') from error
+
+
+def _cgroup_headroom():
+    root = Path('/sys/fs/cgroup')
+    paths = [root]
+    try:
+        for line in Path('/proc/self/cgroup').read_text().splitlines():
+            if line.startswith('0::'):
+                current = root / line[3:].lstrip('/')
+                if current.is_relative_to(root):
+                    paths.extend([current, *[parent for parent in current.parents if parent.is_relative_to(root)]])
+    except OSError:
+        pass
+    limits = []
+    for directory in set(paths):
+        try:
+            maximum = (directory / 'memory.max').read_text().strip()
+            if maximum != 'max':
+                limits.append(max(0, int(maximum) - int((directory / 'memory.current').read_text())))
+        except (OSError, ValueError):
+            continue
+    return min(limits) if limits else None
+
+
+def _resource_snapshot():
+    """Read actual free memory; this is admission evidence, not a hard OS limit."""
+    gib = 1024**3
+    constraints = {}
+    reserves = {}
+    if os.name == 'nt':
+        host = _windows_headroom()
+        for key, value in host.items():
+            constraints['windows_' + key] = value
+            reserves['windows_' + key] = 4 * gib
+        shm = None
+    else:
+        try:
+            meminfo = dict(line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
+            constraints['linux_available_bytes'] = int(meminfo['MemAvailable'].split()[0]) * 1024
+            reserves['linux_available_bytes'] = 2 * gib
+            stats = os.statvfs('/dev/shm')
+            shm = stats.f_bavail * stats.f_frsize
+            wsl = ('microsoft' in Path('/proc/sys/kernel/osrelease').read_text().lower()
+                   or bool(os.environ.get('WSL_DISTRO_NAME')))
+        except (OSError, KeyError, ValueError) as error:
+            raise ExecutionError('cannot inspect Linux RAM or /dev/shm headroom') from error
+        cgroup = _cgroup_headroom()
+        if cgroup is not None:
+            constraints['cgroup_available_bytes'] = cgroup
+            reserves['cgroup_available_bytes'] = 256 * 1024**2
+        if wsl:
+            for key, value in _windows_headroom().items():
+                constraints['windows_' + key] = value
+                reserves['windows_' + key] = 4 * gib
+    return {'captured_unix_seconds': time.time(), 'constraints': constraints, 'reserves': reserves,
+            'available_memory_bytes': min(max(0, value - reserves[key]) for key, value in constraints.items()),
+            'shm_free_bytes': shm, 'shm_reserve_bytes': 64 * 1024**2,
+            'cpu_affinity_count': len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count()}
+
+
+def _admit_resources(resources, *, stage, wire_bytes=None):
+    snapshot = _resource_snapshot()
+    snapshot['stage'] = stage
+    wire = resources.mpi_ranks * resources.max_snapshot_bytes if wire_bytes is None else wire_bytes
+    if stage == 'before_producer':
+        needed = resources.estimated_peak_bytes()
+    else:
+        workers = resources.max_concurrent if stage == 'snapshot_ready' else 1
+        needed = (4 * wire + resources.branch_memory_bytes) * workers
+    snapshot['required_available_memory_bytes'] = needed
+    snapshot['estimate_not_measured_peak'] = True
+    reason = None
+    if snapshot['available_memory_bytes'] < needed:
+        reason = 'runtime memory headroom after system reserve is below the conservative worker estimate (' + stage + ')'
+    free = snapshot['shm_free_bytes']
+    shm_needed = wire if stage == 'before_producer' else 0
+    if free is not None and free - snapshot['shm_reserve_bytes'] < shm_needed:
+        reason = 'runtime /dev/shm headroom is insufficient for the source snapshot (' + stage + ')'
+    snapshot['admitted'] = reason is None
+    if reason is not None:
+        error = ExecutionError(reason)
+        error.resource_snapshot = snapshot
+        raise error
+    return snapshot
 
 
 def _save_bundle(tsv_path, metadata, *, berry_path, output_path):
@@ -589,13 +833,15 @@ def _collect_observations(root, manifest, branch, state, record):
                              'binary': state['binary_sha256'], 'material': material,
                              'snapshot': manifest['snapshot_prefix'], 'branch': branch_identity,
                              'field_profile': branch['field_profile'],
-                             'layout': state['snapshot']['layout_id'],
+                             'layout': record['native_layout']['branch_layout_id'],
                              'physics': manifest['physics_id']},
                 'conventions': {'fixed_ions': True, 'force': 'total_including_ionic_field'},
                 'acceptance': {'evidence_kind': evidence, 'scientific_acceptance': 'unassessed'},
                 'input_source_id': manifest['source_id'],
                 'execution': {'requested_propagation_steps': branch['propagation_steps'],
-                              'initial_endpoint_included': True},
+                              'initial_endpoint_included': True,
+                              'kpoint_mode': branch['kpoint_mode']},
+                'native_layout': record['native_layout'],
                 'native_protocol': WORKER_SCHEMA}
     if berry_path is not None:
         metadata['conventions']['polarization'] = 'cartesian_continuous_C_m2'
@@ -612,25 +858,31 @@ def _collect_observations(root, manifest, branch, state, record):
 
 
 def _analysis_manifest(root, manifest, state):
-    pairs = []
     by_id = {row['id']: row for row in state['branches']}
-    for family in dict.fromkeys(branch['family_id'] for branch in manifest['branches']):
-        members = sorted((b for b in manifest['branches'] if b['family_id'] == family),
-                         key=lambda b: b['timestep_fs'])
-        if len(members) != 2:
-            raise ExecutionError('each response family must contain exactly two native time steps')
-        pairs.append({'fine': by_id[members[0]['id']]['observation_bundle'],
-                      'coarse': by_id[members[1]['id']]['observation_bundle']})
-    result = {'schema': 'abacus.rt-response.analysis.v1', 'pairs': pairs, 'baseline': 'initial',
-              'targets': list(manifest['plan']['targets'])}
-    # The exact original STRU bytes are already staged and hashed. Geometry
-    # fingerprinting ignores source path spelling; canonical provenance remains
-    # in manifest.source_identity and each bundle's material.source record.
-    result['geometry'] = {'material_path': manifest['producer']['cwd'] + '/STRU',
-                          'tolerance_A': manifest['plan'].get('geometry', {}).get('tolerance_A', 1e-6)}
-    path = root / 'analysis.json'
-    _json(path, result)
-    state['analysis_manifest'] = path.relative_to(root).as_posix()
+    modes = list(dict.fromkeys(branch['kpoint_mode'] for branch in manifest['branches']))
+    primary = 'field_subgroup' if 'field_subgroup' in modes else 'full_bz'
+    state['analysis_manifests'] = {}
+    for mode in modes:
+        pairs = []
+        branches = [branch for branch in manifest['branches'] if branch['kpoint_mode'] == mode]
+        for family in dict.fromkeys(branch['family_id'] for branch in branches):
+            members = sorted((b for b in branches if b['family_id'] == family), key=lambda b: b['timestep_fs'])
+            if len(members) != 2:
+                raise ExecutionError('each response family must contain exactly two native time steps in one k mode')
+            if by_id[members[0]['id']]['native_layout']['branch_layout_id'] != by_id[members[1]['id']]['native_layout']['branch_layout_id']:
+                raise ExecutionError('time-step extrapolation cannot mix different native branch layouts')
+            if by_id[members[0]['id']]['native_map_sha256'] != by_id[members[1]['id']]['native_map_sha256']:
+                raise ExecutionError('time-step extrapolation cannot mix different native k maps')
+            pairs.append({'fine': by_id[members[0]['id']]['observation_bundle'],
+                          'coarse': by_id[members[1]['id']]['observation_bundle']})
+        result = {'schema': 'abacus.rt-response.analysis.v1', 'pairs': pairs, 'baseline': 'initial',
+                  'targets': list(manifest['plan']['targets']), 'kpoint_mode': mode,
+                  'geometry': {'material_path': manifest['producer']['cwd'] + '/STRU',
+                               'tolerance_A': manifest['plan'].get('geometry', {}).get('tolerance_A', 1e-6)}}
+        path = root / ('analysis.json' if mode == primary else 'analysis-' + mode + '.json')
+        _json(path, result)
+        state['analysis_manifests'][mode] = path.relative_to(root).as_posix()
+    state['analysis_manifest'] = state['analysis_manifests'][primary]
 
 
 def execute(prepared_path, *, backend=None, poll_seconds=0.05):
@@ -658,8 +910,12 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     for record in manifest['source_identity']['assets']:
         if file_sha256(record['source']) != record['sha256']:
             raise ExecutionError('canonical physical input asset was changed: ' + record['source'])
-    if manifest['execution_layout'] != 'same_full_bz' or manifest['k_reduction_enabled']:
-        raise BackendNotSupported('native adapter cannot execute reduced snapshot layouts')
+    if manifest['snapshot_layout'] != 'full_bz' or manifest['producer']['kpoint_mode'] != 'full_bz':
+        raise BackendNotSupported('native adapter requires one complete full-BZ source snapshot')
+    if _truth(read_input(root / 'producer' / 'INPUT')['td_kpoint_symmetry']):
+        raise ExecutionError('the producer must execute full-BZ SCF with td_kpoint_symmetry=0')
+    if any(branch['kpoint_mode'] not in KPOINT_MODES for branch in manifest['branches']):
+        raise BackendNotSupported('unsupported prepared branch layout mode')
     command = _command(backend if backend is not None else manifest.get('backend_command'))
     capability = probe_backend(command)
     if manifest.get('capabilities') is not None and capability != manifest['capabilities']:
@@ -674,11 +930,13 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     lock = control / 'execute.lock'
     with lock.open('x', encoding='utf-8') as stream:
         stream.write(str(os.getpid()) + '\n')
-    state = {'schema': 'abacus.rt-response.execution.v1', 'run_id': manifest['run_id'],
+    state = {'schema': 'abacus.rt-response.execution.v2', 'run_id': manifest['run_id'],
              'prepared_id': manifest['prepared_id'], 'source_id': manifest['source_id'],
              'snapshot_prefix': manifest['snapshot_prefix'], 'capabilities': capability,
              'backend_command': command, 'binary_sha256': binary_sha,
-             'execution_layout': 'same_full_bz', 'k_reduction_enabled': False,
+             'snapshot_layout': 'full_bz', 'kpoint_mode': manifest['kpoint_mode'],
+             'native_k_reduction_status': 'not_observed',
+             'memory_estimate': manifest['memory_estimate'], 'resource_checks': [],
              'state': 'starting', 'branches': [], 'cleanup': 'pending',
              'scientific_acceptance': 'unassessed', 'errors': []}
     result_path = control / 'execution.json'
@@ -691,6 +949,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     producer_request = control / 'producer.request'
     _worker_request(producer_request, manifest, 'producer')
     try:
+        state['resource_checks'].append(_admit_resources(resources, stage='before_producer'))
         producer = _launch(command, manifest['launcher'], resources.mpi_ranks,
                            producer_request, root / 'producer', env)
         ready_path = control / 'ready.json'
@@ -703,6 +962,8 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
         state['snapshot'] = _verify_ready(ready_path, manifest)
         if state['snapshot'].get('backend_id') != capability['backend_id']:
             raise ExecutionError('producer backend identity differs from the queried executable')
+        wire_bytes = state['snapshot']['snapshot_bytes_total']
+        state['resource_checks'].append(_admit_resources(resources, stage='snapshot_ready', wire_bytes=wire_bytes))
         state['state'] = 'propagating'
         _json(result_path, state)
         pending = list(manifest['branches'])
@@ -712,13 +973,18 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
             if time.monotonic() >= deadline:
                 raise ExecutionError('response worker deadline exceeded')
             while pending and len(active) < resources.max_concurrent:
+                state['resource_checks'].append(_admit_resources(resources, stage='before_branch', wire_bytes=wire_bytes))
                 branch = pending.pop(0)
                 request = control / (branch['id'] + '.request')
                 _worker_request(request, manifest, 'branch', branch)
+                launch_started = time.monotonic()
                 process = _launch(command, manifest['launcher'], resources.mpi_ranks,
                                   request, root / branch['cwd'], env)
                 record = {'id': branch['id'], 'cwd': branch['cwd'], 'pid': process.pid,
                           'state': 'running', 'timestep_fs': branch['timestep_fs'],
+                          'launch_monotonic_seconds': launch_started,
+                          'timing_includes_launcher_and_poll_overhead': True,
+                          'kpoint_mode': branch['kpoint_mode'],
                           'propagation_steps': branch['propagation_steps']}
                 state['branches'].append(record)
                 active.append((process, branch, record))
@@ -729,6 +995,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 if code is None:
                     continue
                 record['exit_code'] = code
+                record['elapsed_seconds'] = time.monotonic() - record['launch_monotonic_seconds']
                 record['state'] = 'completed' if code == 0 else 'failed'
                 finished.append((process, branch, record))
                 if code != 0:
@@ -738,6 +1005,13 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                     raise ExecutionError(f'branch {branch["id"]} returned without native observations')
                 record['native_observations'] = output.relative_to(root).as_posix()
                 record['native_observations_sha256'] = file_sha256(output)
+                layout_path = output.with_name(output.name + '.layout.json')
+                if not layout_path.is_file():
+                    raise ExecutionError('branch completed without native k-map evidence')
+                record['native_layout'] = _verify_native_layout(layout_path, manifest, branch, state)
+                record['native_layout_path'] = layout_path.relative_to(root).as_posix()
+                record['native_layout_sha256'] = file_sha256(layout_path)
+                record['native_map_sha256'] = digest(record['native_layout']['native_map'])
                 corrected = output.with_name(output.name + '.native_corrected.tsv')
                 if corrected.is_file():
                     if corrected.stat().st_size == 0:
@@ -751,12 +1025,16 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
             if pending or active:
                 time.sleep(poll_seconds)
         _analysis_manifest(root, manifest, state)
+        state['native_k_reduction_status'] = 'observed_and_verified'
         state['state'] = 'completed_unassessed'
     except BaseException as error:
         state['state'] = 'interrupted' if isinstance(error, KeyboardInterrupt) else 'failed'
         state['errors'].append(str(error))
+        if hasattr(error, 'resource_snapshot'):
+            state['resource_checks'].append(error.resource_snapshot)
         for process, _, record in active:
             _stop(process)
+            record['elapsed_seconds'] = time.monotonic() - record['launch_monotonic_seconds']
             if record['state'] == 'running':
                 record['state'] = 'terminated'
                 record['exit_code'] = process.poll()

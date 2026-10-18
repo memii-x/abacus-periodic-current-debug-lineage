@@ -42,12 +42,14 @@ def main(argv=None):
     preparing.add_argument('--template-dir', type=Path, required=True)
     preparing.add_argument('--output-dir', type=Path, required=True)
     preparing.add_argument('--backend', type=Path, help='optional capability query only')
+    preparing.add_argument('--kpoint-mode', choices=('full_bz', 'field_subgroup', 'both'),
+                           default='field_subgroup', help='branch layout; producer always uses full_bz')
     preparing.add_argument('--mpi-ranks', type=int, default=1)
     preparing.add_argument('--omp-threads', type=int, default=1)
     preparing.add_argument('--cpu-budget', type=int, default=12)
     preparing.add_argument('--max-concurrent', type=int, default=1)
-    preparing.add_argument('--memory-budget-mib', type=int, default=16384)
-    preparing.add_argument('--snapshot-rank-mib', type=int, default=1024)
+    preparing.add_argument('--memory-budget-mib', type=int, default=12288)
+    preparing.add_argument('--snapshot-rank-mib', type=int, default=512)
     preparing.add_argument('--branch-memory-mib', type=int, default=4096,
                            help='estimated total private solver memory per producer/branch MPI group')
     preparing.add_argument('--launcher-arg', action='append', default=[],
@@ -84,7 +86,7 @@ def main(argv=None):
                                   branch_memory_bytes=args.branch_memory_mib * 1024**2)
             result = prepare(args.plan, args.template_dir, args.output_dir, resources=resources,
                              backend=args.backend, launcher=args.launcher_arg,
-                             timeout_seconds=args.timeout_seconds)
+                             timeout_seconds=args.timeout_seconds, kpoint_mode=args.kpoint_mode)
         elif args.command == 'execute':
             result = execute(args.prepared, backend=args.backend)
         else:
