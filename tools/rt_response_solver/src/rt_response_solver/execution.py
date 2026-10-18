@@ -24,6 +24,8 @@ from .process_control import (ControllerSignals, ProcessControlError, ProcessOwn
                               group_members, require_execution_platform,
                               require_group_exited, stop_process_group, wait_group_exit)
 from .runtime_resources import AllocationError, CpuReservation, cgroup_memory, sample_session_memory
+from .sampling import (SAMPLING_CAPABILITY, plan_segmented_sampling, sampling_options,
+                       validate_sampling_contract)
 from .timesteps import validate_timesteps
 
 WORKER_SCHEMA = 'abacus.rt-response.worker.v2'
@@ -337,11 +339,18 @@ def _require_fixed_stru(stru):
         raise ExecutionError('unsupported STRU atom-position records') from error
 
 
+def _require_sampling_capability(capability, segmented):
+    if segmented and capability is not None and capability.get('observation_sampling') != SAMPLING_CAPABILITY:
+        raise BackendNotSupported('segmented sampling requires backend observation_sampling='
+                                  + SAMPLING_CAPABILITY + '; no electronic run was started')
+
+
 def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None,
-            launcher=(), timeout_seconds=3600, kpoint_mode='field_subgroup'):
+            launcher=(), timeout_seconds=3600, kpoint_mode='field_subgroup', sampling=None):
     """Create reviewable isolated inputs; this function never performs an SCF/RT."""
     resources = resources or Resources()
     resources.validate()
+    options = sampling_options(sampling)
     if kpoint_mode not in (*KPOINT_MODES, 'both'):
         raise ExecutionError('kpoint_mode must be full_bz, field_subgroup or both')
     modes = KPOINT_MODES if kpoint_mode == 'both' else (kpoint_mode,)
@@ -404,11 +413,19 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     except ValueError as error:
         raise ExecutionError(str(error)) from error
     steps = timestep_contract['propagation_steps']
+    schedules = None
+    if options['mode'] == 'segmented':
+        schedules = plan_segmented_sampling(
+            timestep_contract['timesteps_fs'], plan['duration_fs'], profile['t0_fs'],
+            initial_points=options['initial_points'], middle_points=options['middle_points'],
+            plateau_points=options['plateau_points'], plateau_window_fs=options['plateau_window_fs'],
+            time_tolerance_fs=timestep_contract['time_tolerance_fs'])
     amplitude = plan.get('field_amplitude_V_A', 0)
     if not math.isfinite(amplitude) or amplitude <= 0:
         raise ExecutionError('a finite positive planned field amplitude is required')
     command = _command(backend) if backend is not None else None
     capability = probe_backend(command) if command is not None else None
+    _require_sampling_capability(capability, schedules is not None)
     if resources.mpi_ranks > 1 and not launcher:
         raise ExecutionError('MPI worker groups require an explicit launcher argument list')
     if launcher and not any('{ranks}' in part for part in launcher):
@@ -479,7 +496,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                                  'kpoint_mode': mode, 'snapshot_layout': 'full_bz',
                                  'predicted_full_k_count_spin_free': full_count,
                                  'predicted_representative_k_count_spin_free': predicted if mode == 'field_subgroup' else full_count,
-                                 'native_layout_status': 'not_observed'})
+                                 'native_layout_status': 'not_observed',
+                                 **({'sampling': schedules[dt_index]} if schedules is not None else {})})
     producer = root / 'producer'
     producer.mkdir()
     producer_values = read_input(root / branches[0]['cwd'] / 'INPUT')
@@ -504,7 +522,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                                     'native_peak_measured': False,
                                     'private_solver_memory': 'user_supplied_estimate_not_OS_limit'},
                 'timeout_seconds': timeout_seconds, 'branches': branches,
-                 'timestep_contract': timestep_contract,
+                'timestep_contract': timestep_contract, 'sampling': options,
                 'producer': {'cwd': 'producer', 'timestep_fs': float(producer_values['td_dt']),
                              'kpoint_mode': 'full_bz'},
                 'snapshot_layout': 'full_bz', 'kpoint_mode': kpoint_mode,
@@ -525,6 +543,9 @@ def explain(value):
                 'trajectory_count': len(value['branches']), 'scf_count': 1,
                 'snapshot_layout': value['snapshot_layout'], 'kpoint_mode': value['kpoint_mode'],
                 'native_k_reduction_status': 'not_observed',
+                'sampling': value.get('sampling', {'mode': 'every_step'}),
+                'sampling_schedules': [{'branch_id': branch['id'], **branch['sampling']}
+                                       for branch in value['branches'] if 'sampling' in branch],
                 'resources': value['resources'], 'state': value['runtime']['state'],
                 'scientific_acceptance': 'unassessed'}
     if value.get('schema') != 'abacus.rt-response.plan.v1':
@@ -536,7 +557,7 @@ def explain(value):
             'scientific_acceptance': 'unassessed'}
 
 
-def _worker_request(path, manifest, role, branch=None):
+def _worker_request_text(path, manifest, role, branch):
     root = Path(path).parent.parent
     branch_id = branch['id'] if branch else role
     output = root / (branch['cwd'] if branch else 'producer') / 'observations.tsv'
@@ -548,9 +569,24 @@ def _worker_request(path, manifest, role, branch=None):
               'timeout_seconds': str(manifest['timeout_seconds']), 'output_path': str(output),
               'max_snapshot_bytes': str(manifest['resources']['max_snapshot_bytes']),
               'kpoint_mode': branch['kpoint_mode'] if branch else 'full_bz'}
+    if branch is not None and 'sampling' in branch:
+        schedule = branch['sampling']
+        try:
+            validate_sampling_contract(schedule, branch['timestep_fs'], branch['propagation_steps'])
+        except ValueError as error:
+            raise ExecutionError(str(error)) from error
+        steps = schedule['electronic_steps']
+        fields['force_sample_steps'] = ','.join(str(step) for step in steps)
     if any('\n' in value or '\r' in value or '\x00' in value for value in fields.values()):
         raise ExecutionError('worker request fields cannot contain newlines or NUL')
-    Path(path).write_text(''.join(f'{key}={value}\n' for key, value in fields.items()), encoding='utf-8', newline='\n')
+    request_text = ''.join(f'{key}={value}\n' for key, value in fields.items())
+    if len(request_text.encode('utf-8')) > 65536:
+        raise ExecutionError('worker request exceeds the native 64 KiB request limit')
+    return request_text
+
+
+def _worker_request(path, manifest, role, branch=None):
+    Path(path).write_text(_worker_request_text(path, manifest, role, branch), encoding='utf-8', newline='\n')
 
 
 def _launch(command, launcher, ranks, request, cwd, env, *, owner, role):
@@ -934,6 +970,8 @@ def _collect_observations(root, manifest, branch, state, record):
                               'kpoint_mode': branch['kpoint_mode']},
                 'native_layout': record['native_layout'],
                 'native_protocol': WORKER_SCHEMA}
+    if 'sampling' in branch:
+        metadata['execution']['sampling'] = branch['sampling']
     if berry_path is not None:
         metadata['conventions']['polarization'] = 'cartesian_continuous_C_m2'
         record['native_berry'] = berry_path.relative_to(root).as_posix()
@@ -942,8 +980,12 @@ def _collect_observations(root, manifest, branch, state, record):
     bundle = _save_bundle(cwd / 'observations.tsv', metadata, berry_path=berry_path, output_path=bundle_path)
     endpoints = bundle.metadata['native_endpoints']['electronic_step']
     expected_last = branch['propagation_steps']
-    if len(endpoints) != expected_last + 1 or endpoints[-1] != expected_last:
+    if (len(endpoints) != expected_last + 1
+            or any(type(step) is not int or step != index for index, step in enumerate(endpoints))):
         raise ExecutionError('native observations do not contain the complete requested propagation interval')
+    if ('sampling' in branch and bundle.metadata['native_endpoints'].get('force_electronic_step')
+            != branch['sampling']['electronic_steps']):
+        raise ExecutionError('native force observations do not match the prepared sampling schedule')
     record['observation_bundle'] = bundle_path.relative_to(root).as_posix()
     record['observation_bundle_sha256'] = file_sha256(bundle_path)
 
@@ -1102,12 +1144,17 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
         raise BackendNotSupported('unsupported prepared branch layout mode')
     command = _command(backend if backend is not None else manifest.get('backend_command'))
     capability = probe_backend(command)
+    _require_sampling_capability(capability, any('sampling' in branch for branch in manifest['branches']))
     if manifest.get('capabilities') is not None and capability != manifest['capabilities']:
         raise BackendNotSupported('backend capabilities changed after preparation')
     binary_sha = file_sha256(command[0])
     if manifest.get('backend_binary_sha256') is not None and binary_sha != manifest['backend_binary_sha256']:
         raise BackendNotSupported('backend executable bytes changed after preparation')
     control = root / 'control'
+    # Validate every scheduled branch's complete request before SCF, including
+    # manually edited/rehashed manifests and the native request-size bound.
+    for branch in manifest['branches']:
+        _worker_request_text(control / (branch['id'] + '.request'), manifest, 'branch', branch)
     for existing in ('ready.json', 'release', 'execution.json', 'execute.lock'):
         if (control / existing).exists():
             raise ExecutionError('execution directory was already used; prepare a new isolated run')

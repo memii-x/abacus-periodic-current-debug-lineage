@@ -50,6 +50,48 @@ rt-response prepare /absolute/path/plan.json --template-dir /absolute/path/templ
 rt-response explain /absolute/path/new-run
 ```
 
+CLI preparation defaults to `--sampling segmented`: three initial common
+samples, five common samples nearest the field center `td_erf_t0` (the nearest
+sample and two neighbours on each side), and three late common samples.
+Use `--middle-points 3` for the center and one neighbour on each side. These
+are actual endpoints shared by both time steps within the declared clock
+tolerance, never interpolated force samples or integer-index mirroring.
+An off-grid center records its nearest actual sample and offset. A center
+outside the trajectory is rejected; stages near a boundary are clipped with
+their actual counts recorded, and overlapping stage points are deduplicated.
+Both the initial and final propagation endpoints are always retained.
+
+`--initial-points`, `--middle-points` (odd and at least three) and
+`--plateau-points` select the counts. Optional `--plateau-window-fs START END`
+spreads the late samples across that explicit physical-time window by common
+sample rank; the window must contain enough common endpoints. The trajectory
+end remains an additional sample if outside that window. The manifest calls
+this stage `late` and records `plateau_certified=false`: selecting late points
+does not establish a physical plateau. The middle stage supplies observations
+for validating temporal reflection and early plateau prediction; the reflection
+estimator and automatic early stopping are not implemented by this schedule.
+
+Schedules are stored in every branch's `sampling` contract, covered by
+`prepared_id`, and exposed by `explain` with exact native steps, times and stage
+membership. At most 4096 explicit force endpoints are allowed; modular prefix
+counts and binary rank selection keep planning independent of trajectory
+array size. Propagation still covers every requested native endpoint. Only
+force observation is scheduled; the native Berry trace remains dense for
+branch unwrapping, and the observation bundle then selects polarization at
+the same scheduled physical endpoints. Native endpoint telemetry remains
+complete so postprocessing cannot disguise an incomplete propagation as a
+successful sparse run.
+
+Use `--sampling every_step` for dense force output. Python API callers retain
+this legacy behavior with `prepare(..., sampling=None)`; pass
+`sampling='segmented'` or an options object such as
+`{'mode': 'segmented', 'middle_points': 3}` to opt in. Segmented execution
+requires the explicit backend capability
+`observation_sampling=explicit_force_steps_v1`. Preparation with a bound old
+backend fails before staging, and execution without that capability fails
+before SCF. Dense every-step callers remain compatible with the earlier v2
+backend and its original request keys.
+
 Preparation does not start SCF or RT. The template must explicitly use LCAO,
 `symmetry=1`, `td_fixed_sewing_frame=1`, explicit `td_kpoint_symmetry=0` or `1`, `chg_extrap=none`,
 `td_propagator=3`, `td_orthonormalize=1`, `td_orthonormalize_every=1`, `nspin=1`,
@@ -142,8 +184,9 @@ exact native-memory worker protocol, backend ID and explicit source commit.
 It requires capability schema `abacus.rt-response.capabilities.v2`, worker
 protocol `abacus.rt-response.worker.v2`, full-BZ snapshots and explicit
 `full_to_representatives_same_mpi_ao_fft_bands` support, together with
-`kpoint_equivalence=modulo_integer_reciprocal`. Package version 0.3.1.dev0 keeps
-the 0.3.0 slice's v2 worker request and native image contract. Earlier development binaries,
+`kpoint_equivalence=modulo_integer_reciprocal`. Package version 0.4.0.dev0 keeps
+the v2 native image contract and adds optional branch request
+`force_sample_steps` for segmented observations. Earlier development binaries,
 including the unpublished 0.2 slice without this explicit equivalence
 capability, are refused before producer launch. Existing v1 observation bundles
 remain readable; analysis now checks explicit mode consistency before tensor fitting.
@@ -174,7 +217,11 @@ as a failed execution.
 
 The native worker TSV, its `observations.tsv.layout.json` map report, optional
 corrected-force audit stream and, for dielectric targets, the nonempty native
-gdir=0 Berry log are retained with hashes. Each native layout report must
+gdir=0 Berry log are retained with hashes. Scheduled TSVs retain a row at every
+endpoint and add `force_sampled` after the existing first ten telemetry columns;
+unsampled force cells are empty. Collection checks the exact native force-step
+inventory against the prepared contract, together with the complete contiguous
+endpoint trace. Each native layout report must
 identify its source snapshot and branch, actual full/representative k counts,
 representative and restoration mappings, star sizes and permitted operations.
 The native map also declares

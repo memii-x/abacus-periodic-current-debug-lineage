@@ -58,6 +58,15 @@ def main(argv=None):
                            help='repeat for launcher tokens; use --launcher-arg=-n for dash tokens')
     preparing.add_argument('--timeout-seconds', type=int, default=3600,
                            help='total deadline for SCF, resource waits and every queued trajectory')
+    preparing.add_argument('--sampling', choices=('every_step', 'segmented'), default='segmented',
+                           help='force observation policy (default: segmented; propagation is unchanged)')
+    preparing.add_argument('--initial-points', type=int, default=3)
+    preparing.add_argument('--middle-points', type=int, default=5,
+                           help='odd number of common native samples around field t0 (default: 5)')
+    preparing.add_argument('--plateau-points', type=int, default=3,
+                           help='late-stage samples; does not certify a physical plateau (default: 3)')
+    preparing.add_argument('--plateau-window-fs', type=float, nargs=2, metavar=('START', 'END'),
+                           help='explicit late sampling window in fs; keep the trajectory end separately')
     preparing.add_argument('--output', type=Path)
     running = commands.add_parser('execute', help='start native SCF once and RT branches in this allocation')
     running.add_argument('prepared', type=Path)
@@ -93,7 +102,11 @@ def main(argv=None):
                                   branch_memory_bytes=args.branch_memory_mib * 1024**2)
             result = prepare(args.plan, args.template_dir, args.output_dir, resources=resources,
                              backend=args.backend, launcher=args.launcher_arg,
-                             timeout_seconds=args.timeout_seconds, kpoint_mode=args.kpoint_mode)
+                             timeout_seconds=args.timeout_seconds, kpoint_mode=args.kpoint_mode,
+                             sampling=({'mode': 'segmented', 'initial_points': args.initial_points,
+                                        'middle_points': args.middle_points, 'plateau_points': args.plateau_points,
+                                        'plateau_window_fs': args.plateau_window_fs}
+                                       if args.sampling == 'segmented' else 'every_step'))
         elif args.command == 'execute':
             result = execute(args.prepared, backend=args.backend)
         elif args.command == 'compare':
