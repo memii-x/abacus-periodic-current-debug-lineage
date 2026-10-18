@@ -122,8 +122,13 @@ unchanged; the controller must supply a valid existing INPUT per worker.
 The solver refactor moves the existing electronic-step body without adding
 global configuration dependencies: the staged governance count is 20 added,
 20 removed (`net_delta=0`). The low-level state module receives its owners and
-configuration explicitly. Its header includes only the standard complex and
-function types needed by the declarations; heavy native owners are forward
-declared. C++11 syntax/compilation and six native-owner synthetic tests passed
+configuration explicitly. Its header includes only standard types needed by
+the declarations; heavy native owners are forward declared.
+Local import validation and numerical restoration complete on every rank
+before a reduction gate permits accepted-cache and observation collectives.
+The rank-asymmetric gate test rejects a failure on rank 0 or rank 1 on all
+workers; deeper existing propagation/observation failures still require the
+controller timeout and process cleanup, rather than a rollback guarantee.
+C++11 syntax/compilation and seven native-owner synthetic tests passed
 in an independent temporary build. CMake configuration of the registered native
 test also completed. Those checks do not constitute a real SCF/RT experiment.

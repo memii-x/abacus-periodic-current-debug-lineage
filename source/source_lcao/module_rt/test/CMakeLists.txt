@@ -12,6 +12,11 @@ AddTest(
 )
 set_tests_properties(MODULE_LCAO_response_solver_state_test PROPERTIES
   ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+add_test(NAME MODULE_LCAO_response_solver_state_test_parallel
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+    $<TARGET_FILE:MODULE_LCAO_response_solver_state_test>)
+set_tests_properties(MODULE_LCAO_response_solver_state_test_parallel PROPERTIES
+  PROCESSORS 2 TIMEOUT 60 ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
 AddTest(
   TARGET MODULE_LCAO_response_memory_image_test
   SOURCES test_response_memory_image.cpp ../response_memory_image.cpp

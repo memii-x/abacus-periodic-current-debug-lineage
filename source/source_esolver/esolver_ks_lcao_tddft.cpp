@@ -1086,13 +1086,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
-    if (this->response_phase_ != ResponseWorkerPhase::Prepared || this->totstep != -1
-        || this->psi_laststep || this->real_space_hs_history_.ready())
-    {
-        throw std::logic_error("Response import must precede any electronic solve in this worker");
-    }
+    int local_failure = 0;
+    int accepted_iteration = 0;
+    std::string local_error;
     try
     {
+        if (this->response_phase_ != ResponseWorkerPhase::Prepared || this->totstep != -1
+            || this->psi_laststep || this->real_space_hs_history_.ready())
+        {
+            throw std::logic_error("Response import must precede any electronic solve in this worker");
+        }
         const auto initial_view = this->response_state_view(ucell);
         const auto actual_identity = ModuleRT::response_solver_identity(initial_view, identity);
         image.validate_identity(actual_identity);
@@ -1107,6 +1110,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
         this->Sk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, history_shape);
         auto view = this->response_state_view(ucell);
         const auto metadata = ModuleRT::restore_response_solver_state(view, image, identity);
+        accepted_iteration = metadata.scf_iteration;
         this->p_hamilt->refresh(false);
         this->accepted_source_version_ = metadata.source_version;
         this->current_density_frame_.electronic_step = 0;
@@ -1116,7 +1120,21 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
             this->fixed_occupied_set_.capture(this->kv.get_nks(), this->inp_->nbands, this->pelec->wg.c);
         }
         this->totstep = 0;
-        this->capture_accepted_state(ucell, 0, metadata.scf_iteration);
+    }
+    catch (const std::exception& exception)
+    {
+        local_failure = 1;
+        local_error = exception.what();
+    }
+    catch (...)
+    {
+        local_failure = 1;
+        local_error = "Unknown local response import failure";
+    }
+    try
+    {
+        ModuleRT::require_response_import_stage(local_failure, local_error);
+        this->capture_accepted_state(ucell, 0, accepted_iteration);
         // Publish the same t=0 observables once, without repeating base SCF
         // finalization or constructing another electronic ground state.
         this->observe_rt_accepted_state(ucell, 0, true);

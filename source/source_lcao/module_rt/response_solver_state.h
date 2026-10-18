@@ -3,6 +3,7 @@
 
 #include <complex>
 #include <functional>
+#include <string>
 
 class UnitCell;
 class Input_para;
@@ -57,6 +58,10 @@ struct ResponseGroundStateMetadata
 std::function<void(const LCAOForceParts&, const ModuleBase::matrix&)> response_force_observer(
     ModuleBase::matrix* raw_force,
     const std::function<void(const LCAOForceParts&, const ModuleBase::matrix&)>& diagnostics);
+
+// All workers finish local validation/restoration before any accepted-state
+// reconstruction or observation collective is entered.
+void require_response_import_stage(int local_failure, const std::string& local_error);
 
 void require_response_memory_input(const Input_para& input, const UnitCell& cell,
                                    bool exact_exchange, bool full_bz,

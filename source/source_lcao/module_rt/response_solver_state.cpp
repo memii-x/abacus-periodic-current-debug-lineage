@@ -9,6 +9,7 @@
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_base/module_container/ATen/core/tensor.h"
+#include "source_base/parallel_reduce.h"
 
 #include <algorithm>
 #include <cctype>
@@ -304,6 +305,18 @@ std::function<void(const LCAOForceParts&, const ModuleBase::matrix&)> response_f
             diagnostics(parts, raw);
         }
     };
+}
+
+void require_response_import_stage(int local_failure, const std::string& local_error)
+{
+    Parallel_Reduce::reduce_max(local_failure);
+    if (local_failure != 0)
+    {
+        const std::string reason = local_error.empty()
+            ? "Response memory import validation/restoration failed on another rank"
+            : local_error;
+        throw std::runtime_error(reason);
+    }
 }
 
 template <typename TR>

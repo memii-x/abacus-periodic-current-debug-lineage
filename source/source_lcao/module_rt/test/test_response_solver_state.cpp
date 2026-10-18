@@ -7,6 +7,8 @@
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_base/module_container/ATen/core/tensor.h"
 #include "source_lcao/force_stress_lcao.h"
+#include "source_base/parallel_global.h"
+#include "source_base/parallel_reduce.h"
 
 #include <gtest/gtest.h>
 #include <cmath>
@@ -15,6 +17,7 @@
 namespace
 {
 using Complex = std::complex<double>;
+int response_test_rank = 0;
 
 // Native owners with synthetic numerical values. No SCF, eigensolve, force,
 // field propagation, file restart, or material calculation is performed here.
@@ -333,14 +336,33 @@ TEST(ResponseSolverState, RawForceObserverOwnsValuesBeforeNativeCorrections)
     EXPECT_DOUBLE_EQ(diagnostic(0, 0), 0.4);
 }
 
+TEST(ResponseSolverState, LocalImportFailureReachesEveryRankBeforePublication)
+{
+    EXPECT_NO_THROW(ModuleRT::require_response_import_stage(0, ""));
+    const int root_failure = response_test_rank == 0 ? 1 : 0;
+    EXPECT_THROW(ModuleRT::require_response_import_stage(root_failure, "local synthetic failure"), std::runtime_error);
+    int world_size = 1;
+    Parallel_Reduce::reduce_all(world_size);
+    if (world_size > 1)
+    {
+        const int second_rank_failure = response_test_rank == 1 ? 1 : 0;
+        EXPECT_THROW(ModuleRT::require_response_import_stage(second_rank_failure, "rank-one synthetic failure"),
+                     std::runtime_error);
+    }
+}
+
 int main(int argc, char** argv)
 {
 #ifdef __MPI
-    MPI_Init(&argc, &argv);
+    int processes = 1;
+    int threads = 1;
+    Parallel_Global::read_pal_param(argc, argv, processes, threads, response_test_rank);
 #endif
     testing::InitGoogleTest(&argc, argv);
     const int result = RUN_ALL_TESTS();
 #ifdef __MPI
+    // This fixture initialized only MPI_COMM_WORLD, not ABACUS pool/grid
+    // communicators. The production finalize wrapper expects those owners.
     MPI_Finalize();
 #endif
     return result;
