@@ -1,0 +1,347 @@
+#include "source_lcao/module_rt/response_solver_state.h"
+#include "source_lcao/module_rt/response_memory_image.h"
+#include "source_lcao/module_rt/real_space_hs_history.h"
+#include "source_cell/unitcell.h"
+#include "source_estate/elecstate.h"
+#include "source_estate/module_dm/density_matrix.h"
+#include "source_estate/module_pot/td_field_manager.h"
+#include "source_base/module_container/ATen/core/tensor.h"
+#include "source_lcao/force_stress_lcao.h"
+
+#include <gtest/gtest.h>
+#include <cmath>
+#include <memory>
+
+namespace
+{
+using Complex = std::complex<double>;
+
+// Native owners with synthetic numerical values. No SCF, eigensolve, force,
+// field propagation, file restart, or material calculation is performed here.
+class NativeStateFixture
+{
+  public:
+    UnitCell cell;
+    Input_para input;
+    K_Vectors kpoints;
+    Parallel_Orbitals layout;
+    ModulePW::PW_Basis basis;
+    Charge charge;
+    elecstate::ElecState electronic;
+    std::shared_ptr<elecstate::TDFieldManager> field;
+    std::unique_ptr<psi::Psi<Complex>> psi;
+    std::unique_ptr<psi::Psi<Complex>> previous;
+    std::unique_ptr<module_dm::DensityMatrix<Complex, double>> density;
+    hamilt::HContainer<double> h;
+    hamilt::HContainer<double> s;
+    module_rt::RealSpaceHSHistory<double> history;
+    container::Tensor previous_h;
+    container::Tensor previous_s;
+    int atom_begins[2] = {0, 1};
+
+    NativeStateFixture() : h(1), s(1)
+    {
+        cell.ntype = 1;
+        cell.nat = 1;
+        cell.atoms = new Atom[1];
+        cell.set_atom_flag = true;
+        cell.atoms[0].na = 1;
+        cell.atoms[0].nw = 1;
+        cell.atoms[0].label = "synthetic";
+        cell.atoms[0].mbl = {ModuleBase::Vector3<int>()};
+        cell.atoms[0].taud = {ModuleBase::Vector3<double>()};
+        cell.lat0 = 1.0;
+        cell.latvec = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
+        input.nelec = 2.0;
+        input.nbands = 2;
+        input.dft_functional = "pbe";
+        input.ks_solver = "genelpa";
+        input.chg_extrap = "none";
+        input.td_stype = 2;
+        input.td_fixed_sewing_frame = true;
+        input.propagator = 3;
+        input.td_orthonormalize = true;
+        input.td_orthonormalize_every = 1;
+        input.td_dt = 0.05;
+        input.td_ttype.clear();
+        layout.set_serial(1, 1);
+        layout.set_atomic_trace(atom_begins, 1, 1);
+        kpoints.set_nks(2);
+        kpoints.set_nkstot(2);
+        kpoints.kvec_d = {ModuleBase::Vector3<double>(), ModuleBase::Vector3<double>(0.25, 0, 0)};
+        kpoints.wk = {0.5, 0.5};
+        kpoints.isk = {0, 0};
+        kpoints.ik2iktot = {0, 1};
+        basis.nx = 1;
+        basis.ny = 1;
+        basis.nz = 3;
+        basis.nrxx = 3;
+        basis.nxyz = 3;
+        basis.npw = 2;
+        basis.nplane = 3;
+        basis.ig2isz = new int[2]{0, 1};
+        charge.set_rhopw(&basis);
+        charge.allocate(1, false, false, 0);
+        electronic.charge = &charge;
+        electronic.pot = new elecstate::Potential(&basis, &basis, &cell, nullptr,
+            nullptr, nullptr, &electronic.f_en.etxc, &electronic.f_en.vtxc);
+        electronic.wg.create(2, 2);
+        electronic.ekb.create(2, 2);
+        electronic.vnew.create(1, 3);
+        electronic.vnew_exist = true;
+        electronic.nelec_spin = {2.0};
+        electronic.wg(0, 0) = 0.5;
+        electronic.wg(1, 0) = 0.5;
+        const int begins[] = {0, 1};
+        hamilt::AtomPair<double> pair(0, 0, 0, 0, 0, begins, begins, 1);
+        pair.set_paraV(&layout);
+        h.set_paraV(&layout);
+        s.set_paraV(&layout);
+        h.insert_pair(pair);
+        s.insert_pair(pair);
+        h.allocate(nullptr, true);
+        s.allocate(nullptr, true);
+        h.get_atom_pair(0).get_HR_values(0).get_pointer()[0] = 1.2345678901234567;
+        s.get_atom_pair(0).get_HR_values(0).get_pointer()[0] = 1.0;
+        density.reset(new module_dm::DensityMatrix<Complex, double>(&layout, 1, kpoints.kvec_d, 2, 1));
+        density->init_dmr(h);
+        density->get_dmk_vec()[0][0] = Complex(0.75, 0.0);
+        density->get_dmk_vec()[1][0] = Complex(0.25, 0.0);
+        density->cal_dmr(-1);
+        density->save_dmr();
+        psi.reset(new psi::Psi<Complex>(2, 2, 1, 1, true));
+        previous.reset(new psi::Psi<Complex>(2, 2, 1, 1, true));
+        for (int k = 0; k < 2; ++k)
+        {
+            psi->fix_k(k);
+            previous->fix_k(k);
+            psi->get_pointer()[0] = Complex(std::nextafter(0.1, 1.0), 0.12345678901234567 + k);
+            psi->get_pointer()[1] = Complex(-0.25, 0.125);
+            previous->get_pointer()[0] = psi->get_pointer()[0];
+            previous->get_pointer()[1] = psi->get_pointer()[1];
+        }
+        const container::TensorShape hs_shape({2, 1});
+        previous_h = container::Tensor(container::DataType::DT_COMPLEX_DOUBLE, container::DeviceType::CpuDevice, hs_shape);
+        previous_s = container::Tensor(container::DataType::DT_COMPLEX_DOUBLE, container::DeviceType::CpuDevice, hs_shape);
+        for (int k = 0; k < 2; ++k)
+        {
+            previous_h.data<Complex>()[k] = Complex(1.2345678901234567, k * 0.1);
+            previous_s.data<Complex>()[k] = Complex(1.0, 0.0);
+        }
+        for (int point = 0; point < 3; ++point)
+        {
+            charge.rho[0][point] = 0.1 + point;
+            charge.rho_save[0][point] = 0.05 + point;
+            electronic.vnew(0, point) = std::nextafter(0.01, 1.0) + point;
+            electronic.pot->get_eff_v()(0, point) = 0.3 + point;
+            electronic.pot->get_veff_smooth()(0, point) = 0.4 + point;
+            electronic.pot->get_fixed_v()[point] = 0.7 + point;
+        }
+        electronic.f_en.etot = -5.1234567890123457;
+        field = elecstate::create_td_field_manager(input);
+        field->prepare_arrival(0);
+        history.capture({&h}, s, 0, ModuleBase::Vector3<double>(), 1);
+    }
+
+    ModuleRT::ResponseSolverStateView<double> view()
+    {
+        ModuleRT::ResponseSolverStateView<double> view;
+        view.cell = &cell;
+        view.input = &input;
+        view.kpoints = &kpoints;
+        view.layout = &layout;
+        view.rho_basis = &basis;
+        view.charge = &charge;
+        view.electronic = &electronic;
+        view.field = field.get();
+        view.coefficients = psi.get();
+        view.previous_coefficients = previous.get();
+        view.previous_h = &previous_h;
+        view.previous_s = &previous_s;
+        view.density = density.get();
+        view.hamiltonian_r = &h;
+        view.overlap_r = &s;
+        view.history = &history;
+        return view;
+    }
+};
+
+ModuleRT::ResponseMemoryIdentity identity()
+{
+    ModuleRT::ResponseMemoryIdentity result;
+    result.backend_commit = "synthetic-native-owner-test";
+    result.backend_abi = "abacus.rt-response.native.v1";
+    result.material_fingerprint = "test-only-no-material";
+    return result;
+}
+
+ModuleRT::ResponseMemoryImage freeze(NativeStateFixture& source)
+{
+    ModuleRT::ResponseGroundStateMetadata accepted;
+    accepted.source_version = 1;
+    accepted.scf_iteration = 4;
+    return ModuleRT::capture_response_solver_state(source.view(), identity(), accepted);
+}
+
+ModuleRT::ResponseMemoryImage edited_image(const ModuleRT::ResponseMemoryImage& image,
+                                           const std::string& missing, const bool change_initial_field)
+{
+    ModuleRT::ResponseMemoryBuilder builder(image.identity(), image.state());
+    for (const auto& field : image.fields())
+    {
+        if (field.name() == missing) { continue; }
+        if (field.scalar() == ModuleRT::ResponseMemoryScalar::real64)
+        {
+            std::vector<double> values(field.count());
+            field.copy_real64(values.data(), values.size());
+            if (change_initial_field && field.name() == "field.t0") { values[0] = 1.0; }
+            builder.add_real64(field.name(), field.shape(), values.data(), values.size());
+        }
+        else if (field.scalar() == ModuleRT::ResponseMemoryScalar::complex128)
+        {
+            std::vector<Complex> values(field.count());
+            field.copy_complex128(values.data(), values.size());
+            builder.add_complex128(field.name(), field.shape(), values.data(), values.size());
+        }
+        else
+        {
+            std::vector<std::int64_t> values(field.count());
+            field.copy_int64(values.data(), values.size());
+            builder.add_int64(field.name(), field.shape(), values.data(), values.size());
+        }
+    }
+    return builder.finish();
+}
+}
+
+TEST(ResponseSolverState, NativeNumericalOwnersRoundTripWithoutFileOrScf)
+{
+    NativeStateFixture source;
+    const auto image = freeze(source);
+    const Complex expected = source.psi->get_pointer()[0];
+    source.psi->get_pointer()[0] = Complex(99, 1);
+    NativeStateFixture target;
+    target.charge.rho[0][1] = -99;
+    target.electronic.vnew(0, 1) = -99;
+    const auto restored = ModuleRT::restore_response_solver_state(target.view(), image, identity());
+    EXPECT_EQ(target.psi->get_pointer()[0], expected);
+    EXPECT_DOUBLE_EQ(target.charge.rho[0][1], 1.1);
+    EXPECT_DOUBLE_EQ(target.charge.rho_save[0][1], 1.05);
+    EXPECT_DOUBLE_EQ(target.electronic.vnew(0, 1), source.electronic.vnew(0, 1));
+    EXPECT_EQ(target.previous_h.data<Complex>()[1], source.previous_h.data<Complex>()[1]);
+    EXPECT_EQ(target.density->get_dmr_save(), source.density->get_dmr_save());
+    EXPECT_EQ(restored.source_version, 1u);
+    EXPECT_EQ(restored.scf_iteration, 4);
+    EXPECT_EQ(target.history.layout_owner(), &target.layout);
+    EXPECT_NE(target.history.layout_owner(), &source.layout);
+    const auto twice = ModuleRT::response_solver_identity(target.view(), image.identity());
+    EXPECT_EQ(twice.material_fingerprint, image.identity().material_fingerprint);
+    EXPECT_EQ(twice.layout_fingerprint, image.identity().layout_fingerprint);
+}
+
+TEST(ResponseSolverState, SeparateBranchOwnersAndImmutableMother)
+{
+    NativeStateFixture source;
+    const auto image = freeze(source);
+    const auto original = image.encode();
+    NativeStateFixture first;
+    NativeStateFixture second;
+    ModuleRT::restore_response_solver_state(first.view(), image, identity());
+    ModuleRT::restore_response_solver_state(second.view(), image, identity());
+    first.charge.rho[0][0] = -500;
+    first.psi->get_pointer()[0] = Complex(-600, 0);
+    first.density->get_dmk_vec()[0][0] = Complex(-700, 0);
+    EXPECT_DOUBLE_EQ(second.charge.rho[0][0], source.charge.rho[0][0]);
+    EXPECT_EQ(second.psi->get_pointer()[0], source.psi->get_pointer()[0]);
+    EXPECT_EQ(second.density->get_dmk_vec()[0][0], source.density->get_dmk_vec()[0][0]);
+    EXPECT_EQ(image.encode(), original);
+}
+
+TEST(ResponseSolverState, SameShapeDifferentKOrderingOrGeometryIsRejectedBeforeCopy)
+{
+    NativeStateFixture source;
+    const auto image = freeze(source);
+    NativeStateFixture target;
+    target.charge.rho[0][0] = -321;
+    target.kpoints.kvec_d[1].x = 0.5;
+    EXPECT_THROW(ModuleRT::restore_response_solver_state(target.view(), image, image.identity()), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(target.charge.rho[0][0], -321);
+    target.kpoints.kvec_d[1].x = 0.25;
+    target.cell.atoms[0].taud[0].z = 0.125;
+    EXPECT_THROW(ModuleRT::restore_response_solver_state(target.view(), image, image.identity()), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(target.charge.rho[0][0], -321);
+}
+
+TEST(ResponseSolverState, UnsupportedFractionalOccupationsAndPhysicsAreRejected)
+{
+    NativeStateFixture source;
+    source.electronic.wg(0, 0) -= 1e-4;
+    EXPECT_THROW(freeze(source), std::logic_error);
+    source.input.chg_extrap = "atomic";
+    EXPECT_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, true, false),
+                 std::invalid_argument);
+    source.input.chg_extrap = "none";
+    EXPECT_NO_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, true, false));
+    EXPECT_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, true, true, false),
+                 std::invalid_argument);
+    source.input.efield_flag = true;
+    EXPECT_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, true, false),
+                 std::invalid_argument);
+    source.input.efield_flag = false;
+    source.input.dip_cor_flag = true;
+    EXPECT_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, true, false),
+                 std::invalid_argument);
+    source.input.dip_cor_flag = false;
+    source.input.gate_flag = true;
+    EXPECT_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, true, false),
+                 std::invalid_argument);
+}
+
+TEST(ResponseSolverState, InitialFieldMismatchAndIncompleteClosureDoNotCopyDensity)
+{
+    NativeStateFixture source;
+    const auto image = freeze(source);
+    NativeStateFixture target;
+    target.charge.rho[0][0] = -123;
+    const auto wrong_field = edited_image(image, "", true);
+    EXPECT_THROW(ModuleRT::restore_response_solver_state(target.view(), wrong_field, identity()), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(target.charge.rho[0][0], -123);
+    const auto incomplete = edited_image(image, "rho_saved", false);
+    EXPECT_THROW(ModuleRT::restore_response_solver_state(target.view(), incomplete, identity()), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(target.charge.rho[0][0], -123);
+    EXPECT_DOUBLE_EQ(source.charge.rho[0][0], 0.1);
+}
+
+TEST(ResponseSolverState, RawForceObserverOwnsValuesBeforeNativeCorrections)
+{
+    LCAOForceParts parts;
+    ModuleBase::matrix assembled(2, 3);
+    assembled(0, 0) = 0.4;
+    assembled(1, 0) = 0.6;
+    ModuleBase::matrix captured;
+    ModuleBase::matrix diagnostic;
+    const auto diagnostics = [&diagnostic](const LCAOForceParts&, const ModuleBase::matrix& raw) {
+        diagnostic = raw;
+    };
+    const auto observer = ModuleRT::response_force_observer(&captured, diagnostics);
+    observer(parts, assembled);
+    // The production assembler's later drift removal must not overwrite raw.
+    assembled(0, 0) -= 0.5;
+    assembled(1, 0) -= 0.5;
+    EXPECT_DOUBLE_EQ(captured(0, 0), 0.4);
+    EXPECT_DOUBLE_EQ(captured(1, 0), 0.6);
+    EXPECT_DOUBLE_EQ(diagnostic(0, 0), 0.4);
+}
+
+int main(int argc, char** argv)
+{
+#ifdef __MPI
+    MPI_Init(&argc, &argv);
+#endif
+    testing::InitGoogleTest(&argc, argv);
+    const int result = RUN_ALL_TESTS();
+#ifdef __MPI
+    MPI_Finalize();
+#endif
+    return result;
+}

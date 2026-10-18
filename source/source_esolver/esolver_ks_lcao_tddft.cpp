@@ -43,6 +43,8 @@
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
 #include "source_lcao/module_rt/sewing_timing.h"
 #include "source_lcao/module_rt/image_transport.h"
+#include "source_lcao/module_rt/response_solver_state.h"
+#include "source_lcao/module_rt/response_memory_image.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
 #include "source_cell/module_symmetry/grid_compatibility.h"
@@ -290,6 +292,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
     // A new solver initialization cannot reuse an accepted source from an old
     // basis/grid. Ordinary MD blocks enter runner(), not this reset boundary.
+    this->response_phase_ = ResponseWorkerPhase::Unprepared;
+    this->response_sequence_step_ = 0;
     this->fixed_occupied_set_.reset();
     this->totstep = -1;
     this->restart_done = false;
@@ -742,14 +746,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::transport_image_state(const UnitCell& uc
 }
 
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int istep)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const int istep)
 {
-    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
-    UnitCell& ucell = static_cast<UnitCell&>(basecell);
-
-    ModuleBase::TITLE("ESolver_KS_LCAO_TDDFT", "runner");
-    ModuleBase::timer::start(this->classname, "runner");
-
     //----------------------------------------------------------------
     // 1) before_scf (electronic iteration loops)
     //----------------------------------------------------------------
@@ -833,6 +831,371 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         velocity_mat->calculate_grad_term();
         velocity_mat->calculate_vcomm_r();
     }
+}
+
+template <typename TR, typename Device>
+bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
+    UnitCell& ucell, const int istep, const int estep, const int estep_max)
+{
+    // calculate total time step
+    this->totstep++;
+    this->print_step();
+    // update At
+    if (this->inp_->td_stype > 0)
+    {
+        if (this->inp_->td_stype == 2)
+        {
+            td_field_manager_->prepare_arrival(this->totstep);
+        }
+        else
+        {
+            td_field_manager_->prepare_interval(this->totstep, this->totstep);
+        }
+        elecstate::H_TDDFT_pw::set_field_state(*td_field_manager_);
+        if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
+        { this->validate_unitary_field_state(ucell); }
+        td_p->set_A_prop(this->totstep, td_field_manager_->A_prop_ha());
+        if (this->inp_->out_vecpot && GlobalV::MY_RANK == 0)
+        {
+            ModuleIO::write_td_vector_pot(PARAM.globalv.global_out_dir, this->totstep, td_field_manager_->A_prop_ha());
+        }
+        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Ax(t)", TD_info::A_prop_ha[0]);
+        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Ay(t)", TD_info::A_prop_ha[1]);
+        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Az(t)", TD_info::A_prop_ha[2]);
+    }
+
+    if (this->inp_->td_stype == 0)
+    {
+        td_field_manager_->prepare_sample(this->totstep);
+        elecstate::H_TDDFT_pw::set_field_state(*td_field_manager_);
+    }
+    if (this->inp_->out_efield && GlobalV::MY_RANK == 0)
+    {
+        ModuleIO::write_td_field_values(*td_field_manager_, PARAM.globalv.global_out_dir);
+    }
+
+    if (estep != 0)
+    {
+        this->CE.update_all_dis(ucell);
+        const module_charge::AtomicRhoCfg atomic_rho_cfg_tddft{PARAM.inp.nelec,
+                                                               PARAM.inp.test_charge,
+                                                               PARAM.globalv.domag,
+                                                               PARAM.globalv.domag_z,
+                                                               GlobalV::ofs_warning};
+        this->CE.extrapolate_charge(&this->Pgrid,
+                                    ucell,
+                                    &this->chr,
+                                    *this->pw_rhod,
+                                    &this->sf,
+                                    GlobalV::ofs_running,
+                                    GlobalV::ofs_warning,
+                                    atomic_rho_cfg_tddft,
+                                    PARAM.globalv.has_float_data);
+        this->exx_nao.before_scf(ucell, this->kv, this->orb_, this->p_chgmix, totstep, *this->inp_, this->exx_info_);
+        elecstate::init_scf(ucell,
+                            this->Pgrid,
+                            this->sf.strucFac,
+                            this->locpp.numeric,
+                            istep,
+                            PARAM.globalv.global_out_dir,
+                            *this->inp_,
+                            this->pelec);
+
+        if (totstep <= this->inp_->td_tend + 1)
+        {
+            TD_info::evolve_once = true;
+        }
+    }
+    //----------------------------------------------------------------
+    // 2) SCF iterations
+    //----------------------------------------------------------------
+    const bool initial_ground_state = (istep == 0 && estep == 0 && this->inp_->init_wfc != "file");
+    this->scf_thr = initial_ground_state || this->inp_->td_scf_thr <= 0.0
+                        ? this->inp_->scf_thr
+                        : this->inp_->td_scf_thr;
+    GlobalV::ofs_running << "RT SCF threshold = " << std::scientific << std::setprecision(16)
+                         << this->scf_thr << (initial_ground_state ? " (initial)" : " (propagation)")
+                         << std::endl;
+    bool conv_esolver = false;
+    this->niter = this->maxniter;
+    this->diag_ethr = this->inp_->pw_diag_thr;
+    for (int iter = 1; iter <= this->maxniter; ++iter)
+    {
+        ModuleIO::write_head_td(GlobalV::ofs_running, istep, totstep, iter, this->basisname);
+
+        // 3) Initialization of SCF iterations
+        this->iter_init(ucell, totstep, iter); // From ESolver_KS_LCAO
+
+        // 4) Use Hamiltonian to obtain charge density
+        this->hamilt2rho(ucell, totstep, iter, this->diag_ethr); // From ESolver_KS
+
+        // 5) Finish SCF iterations
+        this->iter_finish(ucell, totstep, estep, estep_max, iter, conv_esolver);
+
+        // 6) Check convergence
+        if (conv_esolver || this->oscillate_esolver)
+        {
+            this->niter = iter;
+            if (this->oscillate_esolver)
+            {
+                std::cout << " !! Density oscillation is found, STOP HERE !!" << std::endl;
+            }
+            break;
+        }
+    } // end SCF iterations
+
+    //----------------------------------------------------------------
+    // 7) after_scf
+    //----------------------------------------------------------------
+    if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
+    {
+        // Also cover a loop that produced no accepted iteration.
+        ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
+    }
+    this->after_scf(ucell, totstep, conv_esolver);
+    if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0 && GlobalV::MY_RANK == 0)
+    {
+        td_field_manager_->write_restart(PARAM.globalv.global_out_dir);
+    }
+    return conv_esolver;
+}
+
+template <typename TR, typename Device>
+ModuleRT::ResponseSolverStateView<TR> ESolver_KS_LCAO_TDDFT<TR, Device>::response_state_view(UnitCell& ucell)
+{
+    ModuleRT::ResponseSolverStateView<TR> view;
+    view.cell = &ucell;
+    view.input = this->inp_;
+    view.kpoints = &this->kv;
+    view.layout = &this->pv;
+    view.rho_basis = this->pw_rho;
+    view.charge = &this->chr;
+    view.electronic = this->pelec;
+    view.field = this->td_field_manager_.get();
+    view.coefficients = this->psi;
+    view.previous_coefficients = this->psi_laststep;
+    view.previous_h = &this->Hk_laststep;
+    view.previous_s = &this->Sk_laststep;
+    view.density = this->dmat.dm;
+    auto* hamiltonian = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+    if (hamiltonian)
+    {
+        view.hamiltonian_r = hamiltonian->getHR();
+        view.overlap_r = hamiltonian->getSR();
+    }
+    view.history = &this->real_space_hs_history_;
+    return view;
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_memory_worker(BaseCell& basecell)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    if (this->response_phase_ != ResponseWorkerPhase::Unprepared || this->totstep != -1)
+    {
+        throw std::logic_error("Response worker can only be prepared once after initialization");
+    }
+    ModuleRT::require_response_memory_input(*this->inp_, ucell,
+        this->exx_info_.info_global.cal_exx, this->rt_identity_full_bz_, this->use_tensor);
+    try
+    {
+        this->prepare_rt_runner(ucell, 0);
+        // Warm only this worker's native operator storage; no eigensolver or SCF.
+        for (int k = 0; k < this->kv.get_nks(); ++k)
+        {
+            this->p_hamilt->updateHk(k);
+        }
+        this->response_sequence_step_ = 0;
+        this->response_phase_ = ResponseWorkerPhase::Prepared;
+    }
+    catch (...)
+    {
+        this->response_phase_ = ResponseWorkerPhase::Failed;
+        throw;
+    }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::advance_response_memory(BaseCell& basecell, const int step_count)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    if (step_count <= 0 || (this->response_phase_ != ResponseWorkerPhase::Prepared
+        && this->response_phase_ != ResponseWorkerPhase::Accepted))
+    {
+        throw std::logic_error("Response advance requires a prepared or accepted worker and positive steps");
+    }
+    if (step_count > std::numeric_limits<int>::max() - this->response_sequence_step_)
+    {
+        throw std::overflow_error("Response electronic-step count overflow");
+    }
+    const int end = this->response_sequence_step_ + step_count;
+    try
+    {
+        for (; this->response_sequence_step_ < end; ++this->response_sequence_step_)
+        {
+            this->RA.for_2d(ucell, this->gd, this->pv, false, 1, this->orb_.cutoffs());
+            const bool accepted = this->advance_rt_electronic_step(ucell, 0, this->response_sequence_step_, end);
+            if (!accepted)
+            {
+                throw std::runtime_error("Response electronic step did not reach SCF acceptance");
+            }
+        }
+        this->response_phase_ = ResponseWorkerPhase::Accepted;
+    }
+    catch (...)
+    {
+        this->response_phase_ = ResponseWorkerPhase::Failed;
+        throw;
+    }
+}
+
+template <typename TR, typename Device>
+ModuleRT::ResponseMemoryIdentity ESolver_KS_LCAO_TDDFT<TR, Device>::response_memory_identity(
+    BaseCell& basecell, const ModuleRT::ResponseMemoryIdentity& supplied)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    auto view = this->response_state_view(ucell);
+    return ModuleRT::response_solver_identity(view, supplied);
+}
+
+template <typename TR, typename Device>
+ModuleRT::ResponseMemoryImage ESolver_KS_LCAO_TDDFT<TR, Device>::capture_response_ground_state(
+    BaseCell& basecell, const ModuleRT::ResponseMemoryIdentity& identity)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    if (this->response_phase_ != ResponseWorkerPhase::Accepted || this->totstep != 0
+        || !this->rt_accepted_state_)
+    {
+        throw std::logic_error("Response capture requires the accepted initial SCF boundary");
+    }
+    ModuleRT::ResponseGroundStateMetadata metadata;
+    metadata.source_version = this->accepted_source_version_;
+    metadata.scf_iteration = this->rt_accepted_state_->identity().scf_iteration;
+    auto view = this->response_state_view(ucell);
+    return ModuleRT::capture_response_solver_state(view, identity, metadata);
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
+    BaseCell& basecell, const ModuleRT::ResponseMemoryImage& image,
+    const ModuleRT::ResponseMemoryIdentity& identity)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    if (this->response_phase_ != ResponseWorkerPhase::Prepared || this->totstep != -1
+        || this->psi_laststep || this->real_space_hs_history_.ready())
+    {
+        throw std::logic_error("Response import must precede any electronic solve in this worker");
+    }
+    try
+    {
+        const auto initial_view = this->response_state_view(ucell);
+        const auto actual_identity = ModuleRT::response_solver_identity(initial_view, identity);
+        image.validate_identity(actual_identity);
+        this->td_field_manager_->prepare_arrival(0);
+        elecstate::H_TDDFT_pw::set_field_state(*this->td_field_manager_);
+        this->td_p->set_A_prop(0, this->td_field_manager_->A_state_ha());
+        this->psi_laststep = new psi::Psi<std::complex<double>>(this->kv.get_nks(),
+            this->psi->get_nbands(), this->psi->get_nbasis(), this->kv.ngk, true);
+        const int local_hs = this->pv.get_row_size() * this->pv.get_col_size();
+        const ct::TensorShape history_shape({this->kv.get_nks(), local_hs});
+        this->Hk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, history_shape);
+        this->Sk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, history_shape);
+        auto view = this->response_state_view(ucell);
+        const auto metadata = ModuleRT::restore_response_solver_state(view, image, identity);
+        this->p_hamilt->refresh(false);
+        this->accepted_source_version_ = metadata.source_version;
+        this->current_density_frame_.electronic_step = 0;
+        this->current_density_frame_.source_A_ha = this->td_field_manager_->A_state_ha();
+        if (this->inp_->td_orthonormalize)
+        {
+            this->fixed_occupied_set_.capture(this->kv.get_nks(), this->inp_->nbands, this->pelec->wg.c);
+        }
+        this->totstep = 0;
+        this->capture_accepted_state(ucell, 0, metadata.scf_iteration);
+        // Publish the same t=0 observables once, without repeating base SCF
+        // finalization or constructing another electronic ground state.
+        this->observe_rt_accepted_state(ucell, 0, true);
+        this->response_sequence_step_ = 1;
+        this->response_phase_ = ResponseWorkerPhase::Accepted;
+    }
+    catch (...)
+    {
+        this->response_phase_ = ResponseWorkerPhase::Failed;
+        throw;
+    }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::response_cal_force(BaseCell& basecell, ModuleBase::matrix& force)
+{
+    ModuleBase::matrix native_corrected_force;
+    this->response_cal_force(basecell, force, native_corrected_force);
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::response_cal_force(
+    BaseCell& basecell, ModuleBase::matrix& raw_force, ModuleBase::matrix& native_corrected_force)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    if (this->response_phase_ != ResponseWorkerPhase::Accepted || &raw_force == &native_corrected_force)
+    {
+        throw std::logic_error("Response force requires an accepted endpoint and independent output matrices");
+    }
+    try
+    {
+        this->RA.for_2d(ucell, this->gd, this->pv, false, 1, this->orb_.cutoffs());
+        this->cal_force_accepted(ucell, native_corrected_force, &raw_force);
+        if (raw_force.nr != ucell.nat || raw_force.nc != 3)
+        {
+            throw std::logic_error("Native force observer did not supply the raw response force");
+        }
+        this->RA.for_2d(ucell, this->gd, this->pv, false, 1, this->orb_.cutoffs());
+    }
+    catch (...)
+    {
+        this->response_phase_ = ResponseWorkerPhase::Failed;
+        throw;
+    }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_response_memory_worker()
+{
+    delete this->velocity_mat;
+    this->velocity_mat = nullptr;
+    this->response_phase_ = ResponseWorkerPhase::Finished;
+}
+
+template <typename TR, typename Device>
+ModuleBase::Vector3<double> ESolver_KS_LCAO_TDDFT<TR, Device>::response_electric_field_ha() const
+{
+    if (!this->td_field_manager_) { throw std::logic_error("Uninitialized response field manager"); }
+    return this->td_field_manager_->efield_ha();
+}
+
+template <typename TR, typename Device>
+ModuleBase::Vector3<double> ESolver_KS_LCAO_TDDFT<TR, Device>::response_vector_potential_ha() const
+{
+    if (!this->td_field_manager_) { throw std::logic_error("Uninitialized response field manager"); }
+    return this->td_field_manager_->A_state_ha();
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int istep)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+
+    ModuleBase::TITLE("ESolver_KS_LCAO_TDDFT", "runner");
+    ModuleBase::timer::start(this->classname, "runner");
+
+    this->prepare_rt_runner(ucell, istep);
     int estep_max = (istep == 0 && !this->inp_->mdp.md_restart) ? 1 : this->inp_->estep_per_md;
     // mohan change md_nstep from 0 to 1, 2026-01-04
     if (this->inp_->mdp.md_nstep == 1)
@@ -851,126 +1214,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
 
     for (int estep = 0; estep < estep_max; estep++)
     {
-        // calculate total time step
-        this->totstep++;
-        this->print_step();
-        // update At
-        if (this->inp_->td_stype > 0)
-        {
-            if (this->inp_->td_stype == 2)
-            {
-                td_field_manager_->prepare_arrival(this->totstep);
-            }
-            else
-            {
-                td_field_manager_->prepare_interval(this->totstep, this->totstep);
-            }
-            elecstate::H_TDDFT_pw::set_field_state(*td_field_manager_);
-            if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
-            { this->validate_unitary_field_state(ucell); }
-            td_p->set_A_prop(this->totstep, td_field_manager_->A_prop_ha());
-            if (this->inp_->out_vecpot && GlobalV::MY_RANK == 0)
-            {
-                ModuleIO::write_td_vector_pot(PARAM.globalv.global_out_dir, this->totstep, td_field_manager_->A_prop_ha());
-            }
-            ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Ax(t)", TD_info::A_prop_ha[0]);
-            ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Ay(t)", TD_info::A_prop_ha[1]);
-            ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Cartesian vector potential Az(t)", TD_info::A_prop_ha[2]);
-        }
-
-        if (this->inp_->td_stype == 0)
-        {
-            td_field_manager_->prepare_sample(this->totstep);
-            elecstate::H_TDDFT_pw::set_field_state(*td_field_manager_);
-        }
-        if (this->inp_->out_efield && GlobalV::MY_RANK == 0)
-        {
-            ModuleIO::write_td_field_values(*td_field_manager_, PARAM.globalv.global_out_dir);
-        }
-
-        if (estep != 0)
-        {
-            this->CE.update_all_dis(ucell);
-            const module_charge::AtomicRhoCfg atomic_rho_cfg_tddft{PARAM.inp.nelec,
-                                                                   PARAM.inp.test_charge,
-                                                                   PARAM.globalv.domag,
-                                                                   PARAM.globalv.domag_z,
-                                                                   GlobalV::ofs_warning};
-            this->CE.extrapolate_charge(&this->Pgrid,
-                                        ucell,
-                                        &this->chr,
-                                        *this->pw_rhod,
-                                        &this->sf,
-                                        GlobalV::ofs_running,
-                                        GlobalV::ofs_warning,
-                                        atomic_rho_cfg_tddft,
-                                        PARAM.globalv.has_float_data);
-            this->exx_nao.before_scf(ucell, this->kv, this->orb_, this->p_chgmix, totstep, *this->inp_, this->exx_info_);
-            elecstate::init_scf(ucell,
-                                this->Pgrid,
-                                this->sf.strucFac,
-                                this->locpp.numeric,
-                                istep,
-                                PARAM.globalv.global_out_dir,
-                                *this->inp_,
-                                this->pelec);
-
-            if (totstep <= this->inp_->td_tend + 1)
-            {
-                TD_info::evolve_once = true;
-            }
-        }
-        //----------------------------------------------------------------
-        // 2) SCF iterations
-        //----------------------------------------------------------------
-        const bool initial_ground_state = (istep == 0 && estep == 0 && this->inp_->init_wfc != "file");
-        this->scf_thr = initial_ground_state || this->inp_->td_scf_thr <= 0.0
-                            ? this->inp_->scf_thr
-                            : this->inp_->td_scf_thr;
-        GlobalV::ofs_running << "RT SCF threshold = " << std::scientific << std::setprecision(16)
-                             << this->scf_thr << (initial_ground_state ? " (initial)" : " (propagation)")
-                             << std::endl;
-        bool conv_esolver = false;
-        this->niter = this->maxniter;
-        this->diag_ethr = this->inp_->pw_diag_thr;
-        for (int iter = 1; iter <= this->maxniter; ++iter)
-        {
-            ModuleIO::write_head_td(GlobalV::ofs_running, istep, totstep, iter, this->basisname);
-
-            // 3) Initialization of SCF iterations
-            this->iter_init(ucell, totstep, iter); // From ESolver_KS_LCAO
-
-            // 4) Use Hamiltonian to obtain charge density
-            this->hamilt2rho(ucell, totstep, iter, this->diag_ethr); // From ESolver_KS
-
-            // 5) Finish SCF iterations
-            this->iter_finish(ucell, totstep, estep, estep_max, iter, conv_esolver);
-
-            // 6) Check convergence
-            if (conv_esolver || this->oscillate_esolver)
-            {
-                this->niter = iter;
-                if (this->oscillate_esolver)
-                {
-                    std::cout << " !! Density oscillation is found, STOP HERE !!" << std::endl;
-                }
-                break;
-            }
-        } // end SCF iterations
-
-        //----------------------------------------------------------------
-        // 7) after_scf
-        //----------------------------------------------------------------
-        if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
-        {
-            // Also cover a loop that produced no accepted iteration.
-            ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
-        }
-        this->after_scf(ucell, totstep, conv_esolver);
-        if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0 && GlobalV::MY_RANK == 0)
-        {
-            td_field_manager_->write_restart(PARAM.globalv.global_out_dir);
-        }
+        this->advance_rt_electronic_step(ucell, istep, estep, estep_max);
         if (!restart_done && this->inp_->mdp.md_restart)
         {
             restart_done = true;
@@ -1614,6 +1858,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
 
     ESolver_KS_LCAO<std::complex<double>, TR>::after_scf(ucell, istep, conv_esolver);
 
+    this->observe_rt_accepted_state(ucell, istep, conv_esolver);
+
+    ModuleBase::timer::end(this->classname, "after_scf");
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
+    UnitCell& ucell, const int istep, const bool conv_esolver)
+{
     // Output energy for sub-loop (electronic step)
     std::cout << " Potential (Ry): " << std::setprecision(15) << this->pelec->f_en.etot << std::endl;
 
@@ -1773,7 +2026,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
         }
     }
 
-    ModuleBase::timer::end(this->classname, "after_scf");
 }
 
 template <typename TR, typename Device>
@@ -2256,6 +2508,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::validate_unitary_field_state(const UnitC
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase::matrix& force)
 {
+    this->cal_force_accepted(basecell, force, nullptr);
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
+    BaseCell& basecell, ModuleBase::matrix& force, ModuleBase::matrix* raw_force)
+{
     if (!this->inp_->td_kpoint_symmetry && !this->inp_->td_fixed_sewing_frame)
     {
         ESolver_KS_LCAO<std::complex<double>, TR>::cal_force(basecell, force);
@@ -2386,8 +2645,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase
             catch (const std::exception&) { force_audit_failure = 1; }
         };
     }
+    const auto combined_observer = ModuleRT::response_force_observer(raw_force, observer);
     this->cal_force_with_views(basecell, force, full_density, this->rt_full_psi_.get(),
-        *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging, observer, overlap_observer);
+        *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging, combined_observer, overlap_observer);
     Parallel_Reduce::reduce_max(force_audit_failure);
     if (force_audit_failure) { throw std::runtime_error("Cannot write raw RT force diagnostics"); }
 }

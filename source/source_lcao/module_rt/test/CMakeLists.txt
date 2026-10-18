@@ -2,6 +2,16 @@
 # under MODULE_ESTATE_dm_cal_DMR_test, which supplies the production DMR chain
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
+# This native-owner integration test needs the production object's complete
+# link closure, but excludes the executable's main.cpp. The property is
+# resolved after source/CMakeLists.txt has assembled that closure.
+AddTest(
+  TARGET MODULE_LCAO_response_solver_state_test
+  LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
+  SOURCES test_response_solver_state.cpp
+)
+set_tests_properties(MODULE_LCAO_response_solver_state_test PROPERTIES
+  ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
 AddTest(
   TARGET MODULE_LCAO_response_memory_image_test
   SOURCES test_response_memory_image.cpp ../response_memory_image.cpp

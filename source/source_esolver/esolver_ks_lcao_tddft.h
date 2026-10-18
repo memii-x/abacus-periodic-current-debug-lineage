@@ -21,6 +21,9 @@ namespace ModuleRT
 template <typename TR> class UnitaryDmrWorkspace;
 class UnitaryFullState;
 class UnitaryEndpointHamilt;
+class ResponseMemoryImage;
+struct ResponseMemoryIdentity;
+template <typename TR> struct ResponseSolverStateView;
 }
 
 namespace elecstate
@@ -41,6 +44,26 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     void before_all_runners(BaseCell& basecell, const Input_para& inp) override;
     void cal_force(BaseCell& basecell, ModuleBase::matrix& force) override;
+
+    // Native-memory workers initialize once, then explicitly prepare and step.
+    // No file restart, diagonalization, or hidden SCF is performed on import.
+    void prepare_response_memory_worker(BaseCell& basecell);
+    void advance_response_memory(BaseCell& basecell, int step_count);
+    ModuleRT::ResponseMemoryIdentity response_memory_identity(
+        BaseCell& basecell, const ModuleRT::ResponseMemoryIdentity& supplied);
+    ModuleRT::ResponseMemoryImage capture_response_ground_state(
+        BaseCell& basecell, const ModuleRT::ResponseMemoryIdentity& identity);
+    void import_response_ground_state(BaseCell& basecell,
+        const ModuleRT::ResponseMemoryImage& image,
+        const ModuleRT::ResponseMemoryIdentity& identity);
+    void response_cal_force(BaseCell& basecell, ModuleBase::matrix& force);
+    void response_cal_force(BaseCell& basecell, ModuleBase::matrix& raw_force,
+                            ModuleBase::matrix& native_corrected_force);
+    void finish_response_memory_worker();
+    int response_electronic_step() const { return this->totstep; }
+    ModuleBase::Vector3<double> response_electric_field_ha() const;
+    ModuleBase::Vector3<double> response_vector_potential_ha() const;
+    unsigned long long response_accepted_source_version() const { return this->accepted_source_version_; }
 
   protected:
     void setup_k_points(UnitCell& ucell, const Input_para& inp,
@@ -94,6 +117,18 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::shared_ptr<elecstate::TDFieldManager> td_field_manager_;
 
   private:
+    // Explicit worker lifecycle, written only by the response entry points.
+    // Ordinary runner() never consults these controls.
+    enum class ResponseWorkerPhase { Unprepared, Prepared, Accepted, Failed, Finished };
+    ResponseWorkerPhase response_phase_ = ResponseWorkerPhase::Unprepared;
+    int response_sequence_step_ = 0;
+    void prepare_rt_runner(UnitCell& ucell, int ionic_step);
+    bool advance_rt_electronic_step(UnitCell& ucell, int ionic_step,
+                                    int sequence_step, int sequence_end);
+    ModuleRT::ResponseSolverStateView<TR> response_state_view(UnitCell& ucell);
+    void observe_rt_accepted_state(UnitCell& ucell, int electronic_step, bool converged);
+    void cal_force_accepted(BaseCell& basecell, ModuleBase::matrix& force,
+                            ModuleBase::matrix* raw_force);
     ExxDensityFrame current_density_frame_;
     module_rt::FixedOccupiedSet fixed_occupied_set_;
     std::ofstream occupied_orth_diagnostics_;
