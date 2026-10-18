@@ -184,6 +184,8 @@ current consumers and dense native Berry output remain unchanged; the Berry
 sequence is retained for polarization branch reconstruction. No INPUT key is
 added. This extension has source review and authored parser tests only at this
 checkpoint; it has not been compiled or executed.
+The request header includes `<vector>` because it owns the integer selection
+by value and exposes a const view; the complete standard-library type is required.
 
 The worker controller is not a scientific-run authorization mechanism. The
 external client prepares reviewable inputs and starts workers only through its
@@ -191,9 +193,10 @@ explicit `execute` command. No fallback SCF, disk checkpoint reload, reduced-k
 redistribution, scheduler submission or remote mutation is hidden in this
 entry point.
 
-The controller's four production translation units pass explicit GNU C++11
-syntax checks and the complete MPI/ELPA CPU executable links in the integration
-build. Request parsing, numerical-image/transport tests and native-owner import
+Before this optional sampling extension, the controller's four production
+translation units passed explicit GNU C++11 syntax checks and the complete
+MPI/ELPA CPU executable linked in the integration build. That evidence does not
+verify the new sampling code. Request parsing, numerical-image/transport tests and native-owner import
 tests cover the individual contracts; no real SCF/RT result follows from these
 checks. Driver changes reuse its existing global configuration boundary and
 remove four net global references. The controller header needs only string

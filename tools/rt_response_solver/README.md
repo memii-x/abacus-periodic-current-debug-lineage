@@ -61,6 +61,11 @@ outside the trajectory is rejected; stages near a boundary are clipped with
 their actual counts recorded, and overlapping stage points are deduplicated.
 Both the initial and final propagation endpoints are always retained.
 
+The `0.4.0.dev0` sampling extension is source code pending compilation,
+test execution and installation. Existing `0.3.1.dev0` installations and the
+frozen earlier native binary retain their earlier behavior. Source syntax,
+diff and governance checks do not establish runtime or numerical correctness.
+
 `--initial-points`, `--middle-points` (odd and at least three) and
 `--plateau-points` select the counts. Optional `--plateau-window-fs START END`
 spreads the late samples across that explicit physical-time window by common
