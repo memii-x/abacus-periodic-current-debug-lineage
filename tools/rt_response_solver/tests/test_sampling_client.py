@@ -105,6 +105,7 @@ def test_execute_rechecks_sampling_capability_before_worker_or_lock(sampling_cas
     ('schema', 'schema or mode'),
     ('time', 'actual native electronic steps'),
     ('signed-step-limit', 'signed 32-bit'),
+    ('input-frame-limit', 'signed 32-bit'),
     ('request-size', '64 KiB'),
 ])
 def test_execute_validates_rehashed_schedule_before_scf(sampling_case, monkeypatch, corruption, message):
@@ -116,6 +117,8 @@ def test_execute_validates_rehashed_schedule_before_scf(sampling_case, monkeypat
         branch['sampling']['time_fs'][1] += .01
     elif corruption == 'signed-step-limit':
         branch['propagation_steps'] = 2**31
+    elif corruption == 'input-frame-limit':
+        branch['propagation_steps'] = 2**31 - 1
     else:
         manifest['source_id'] = 'x' * 65536
     manifest['prepared_id'] = digest({key: value for key, value in manifest.items() if key != 'prepared_id'})

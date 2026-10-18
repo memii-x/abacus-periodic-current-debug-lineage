@@ -15,6 +15,8 @@ import re
 
 import numpy as np
 
+from .sampling import validate_sampling_contract
+
 
 SCHEMA = 'abacus.rt-response.observations.v1'
 UNITS = {
@@ -243,21 +245,12 @@ def load_bundle(json_path):
 
 def _scheduled_force_steps(sampling, timestep_fs):
     """Read a declared native schedule without manufacturing observations."""
-    if not isinstance(sampling, dict) or sampling.get('schema') != 'abacus.rt-response.sampling.v1':
+    if not isinstance(sampling, dict):
         raise ValueError('sampled native endpoints require an explicit sampling contract')
-    if sampling.get('mode') != 'segmented':
-        raise ValueError('sampled native endpoints require segmented sampling')
     steps = sampling.get('electronic_steps')
-    if (not isinstance(steps, list) or not 3 <= len(steps) <= 4096
-            or any(type(step) is not int or not 0 <= step <= 2**31 - 1 for step in steps)
-            or steps[0] != 0 or any(right <= left for left, right in zip(steps, steps[1:]))):
-        raise ValueError('sampling steps must be bounded, increasing native indices starting at zero')
-    times = sampling.get('time_fs')
-    if (not isinstance(times, list) or len(times) != len(steps)
-            or any(isinstance(value, bool) or not isinstance(value, (int, float))
-                   or not math.isfinite(value) for value in times)
-            or not np.allclose(times, np.asarray(steps) * timestep_fs, rtol=0, atol=1e-9)):
-        raise ValueError('sampling physical times disagree with native indices and timestep')
+    if not isinstance(steps, list) or not steps:
+        raise ValueError('sampled native endpoints require an explicit sampling clock')
+    validate_sampling_contract(sampling, timestep_fs, steps[-1])
     return steps
 
 

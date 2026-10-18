@@ -147,7 +147,13 @@ def sampled_endpoint_fixture(path, selected=(0, 10, 20)):
     metadata['execution'] = {
         'requested_propagation_steps': len(times) - 1,
         'sampling': {'schema': 'abacus.rt-response.sampling.v1', 'mode': 'segmented',
-                     'electronic_steps': list(selected), 'time_fs': times[list(selected)].tolist()}}
+                     'electronic_steps': list(selected), 'time_fs': times[list(selected)].tolist(),
+                     'time_tolerance_fs': 1e-9,
+                     'stages': {name: {'electronic_steps': list(indices),
+                                       'time_fs': times[list(indices)].tolist(),
+                                       'requested_points': len(indices), 'actual_points': len(indices)}
+                                for name, indices in (('initial', selected[:1]),
+                                                      ('middle', selected), ('late', selected[-1:]))}}}
     rows = [row.split('\t') for row in path.read_text().splitlines()]
     rows[0].insert(10, 'force_sampled')
     for step, row in enumerate(rows[1:]):

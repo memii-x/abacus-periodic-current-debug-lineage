@@ -24,7 +24,7 @@ from .process_control import (ControllerSignals, ProcessControlError, ProcessOwn
                               group_members, require_execution_platform,
                               require_group_exited, stop_process_group, wait_group_exit)
 from .runtime_resources import AllocationError, CpuReservation, cgroup_memory, sample_session_memory
-from .sampling import (SAMPLING_CAPABILITY, plan_segmented_sampling, sampling_options,
+from .sampling import (MAX_NATIVE_STEP, SAMPLING_CAPABILITY, plan_segmented_sampling, sampling_options,
                        validate_sampling_contract)
 from .timesteps import validate_timesteps
 
@@ -413,6 +413,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     except ValueError as error:
         raise ExecutionError(str(error)) from error
     steps = timestep_contract['propagation_steps']
+    if any(count >= MAX_NATIVE_STEP for count in steps):
+        raise ExecutionError('propagation steps and md_nstep=steps+1 must fit the native signed 32-bit range')
     schedules = None
     if options['mode'] == 'segmented':
         schedules = plan_segmented_sampling(

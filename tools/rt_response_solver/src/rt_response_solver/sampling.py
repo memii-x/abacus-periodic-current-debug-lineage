@@ -22,8 +22,8 @@ def validate_sampling_contract(schedule, timestep_fs, propagation_steps):
     if (not isinstance(schedule, dict) or schedule.get('schema') != SAMPLING_SCHEMA
             or schedule.get('mode') != 'segmented'):
         raise ValueError('invalid segmented sampling schema or mode')
-    if type(propagation_steps) is not int or not 1 <= propagation_steps <= MAX_NATIVE_STEP:
-        raise ValueError('segmented propagation steps must fit the native signed 32-bit range')
+    if type(propagation_steps) is not int or not 1 <= propagation_steps < MAX_NATIVE_STEP:
+        raise ValueError('segmented steps and md_nstep=steps+1 must fit the native signed 32-bit range')
     if (isinstance(timestep_fs, bool) or not isinstance(timestep_fs, (int, float))
             or not math.isfinite(timestep_fs) or timestep_fs <= 0):
         raise ValueError('sampling requires a finite positive timestep')
@@ -175,8 +175,8 @@ def plan_segmented_sampling(timesteps, duration_fs, t0_fs, *, initial_points=3,
                                 'plateau_window_fs': plateau_window_fs})
     contract = validate_timesteps(timesteps, duration_fs, time_tolerance_fs)
     time_tolerance_fs = contract['time_tolerance_fs']
-    if any(count > MAX_NATIVE_STEP for count in contract['propagation_steps']):
-        raise ValueError('segmented propagation steps must fit the native signed 32-bit range')
+    if any(count >= MAX_NATIVE_STEP for count in contract['propagation_steps']):
+        raise ValueError('segmented steps and md_nstep=steps+1 must fit the native signed 32-bit range')
     try:
         center = float(t0_fs)
     except (TypeError, ValueError, OverflowError) as error:

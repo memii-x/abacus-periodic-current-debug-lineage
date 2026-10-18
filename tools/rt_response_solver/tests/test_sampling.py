@@ -100,6 +100,12 @@ def test_native_signed_step_limit_is_checked_before_selection():
         plan_segmented_sampling((.0625, .125), 1_000_000_000., 50_000_000.)
 
 
+def test_final_input_frame_cannot_overflow_even_when_wire_step_fits():
+    schedule = plan_segmented_sampling((.05, .1), 2., 1.)[0]
+    with pytest.raises(ValueError, match='md_nstep=steps\\+1'):
+        sampling.validate_sampling_contract(schedule, .05, sampling.MAX_NATIVE_STEP)
+
+
 @pytest.mark.parametrize('kwargs,message', [
     ({'initial_points': 0}, 'initial_points'),
     ({'initial_points': True}, 'initial_points'),
