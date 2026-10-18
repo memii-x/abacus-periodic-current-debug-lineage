@@ -3,12 +3,16 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ModuleRT
 {
 // This control record contains no physical state or numerical matrix payload.
 struct ResponseWorkerRequest
 {
+    ResponseWorkerRequest() = default;
+    explicit ResponseWorkerRequest(const std::vector<int>& force_sample_steps);
+
     std::string role;
     std::string snapshot_prefix;
     std::string source_id;
@@ -21,6 +25,13 @@ struct ResponseWorkerRequest
     int timeout_seconds = 0;
     std::string output_path;
     std::uint64_t max_snapshot_bytes = 0;
+
+    // An empty selection retains the legacy every-endpoint force observation.
+    const std::vector<int>& force_sample_steps() const { return force_sample_steps_; }
+    bool samples_force_at(int electronic_step) const;
+
+private:
+    std::vector<int> force_sample_steps_;
 };
 
 ResponseWorkerRequest read_response_worker_request(const std::string& path);

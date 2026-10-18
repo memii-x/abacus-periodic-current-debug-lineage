@@ -263,10 +263,35 @@ void wait_for_release(const ModuleRT::ResponseWorkerRequest& request, const int 
     }
 }
 
-void write_header(std::ofstream& output, const int atoms)
+void require_common_force_samples(const ModuleRT::ResponseWorkerRequest& request, const int rank)
+{
+    int sample_count = static_cast<int>(request.force_sample_steps().size());
+    Parallel_Common::bcast_int(sample_count);
+    std::vector<int> root_selection;
+    if (rank == 0)
+    {
+        root_selection = request.force_sample_steps();
+    }
+    else
+    {
+        root_selection.resize(sample_count);
+    }
+    if (sample_count != 0)
+    {
+        Parallel_Common::bcast_int(root_selection.data(), sample_count);
+    }
+    const int failure = root_selection != request.force_sample_steps();
+    require_collective_success(failure, "Response force sample selection differs between ranks");
+}
+
+void write_header(std::ofstream& output, const int atoms, const bool explicit_force_samples)
 {
     output << "electronic_step\ttime_fs\tEx_V_A\tEy_V_A\tEz_V_A\tAx_ha\tAy_ha\tAz_ha"
            << "\tenergy_Ry\taccepted_source_version";
+    if (explicit_force_samples)
+    {
+        output << "\tforce_sampled";
+    }
     for (int atom = 0; atom < atoms; ++atom)
     {
         output << "\tFx_" << atom << "_eV_A\tFy_" << atom << "_eV_A\tFz_" << atom << "_eV_A";
@@ -277,33 +302,54 @@ void write_header(std::ofstream& output, const int atoms)
 void observe_endpoint(ResponseSolver& solver,
                       UnitCell& cell,
                       const Input_para& input,
+                      const ModuleRT::ResponseWorkerRequest& request,
                       std::ofstream& output,
                       std::ofstream& native_corrected_output,
+                      const int expected_step,
                       const int rank)
 {
+    const int step = solver.response_electronic_step();
+    int failure = step != expected_step;
+    require_collective_success(failure, "Response electronic endpoint does not match propagation step");
+    // Selection is made only after all ranks confirm the actual accepted step.
+    const bool sampled = request.samples_force_at(step);
+    const bool explicit_force_samples = !request.force_sample_steps().empty();
+    const char sampled_flag = sampled ? '1' : '0';
     ModuleBase::matrix force;
     ModuleBase::matrix native_corrected;
-    solver.response_cal_force(cell, force, native_corrected);
-    int failure = force.nr != cell.nat || force.nc != 3
-        || native_corrected.nr != cell.nat || native_corrected.nc != 3;
-    require_collective_success(failure, "Response force shape does not match original atom ordering");
+    if (sampled)
+    {
+        solver.response_cal_force(cell, force, native_corrected);
+        failure = force.nr != cell.nat || force.nc != 3
+            || native_corrected.nr != cell.nat || native_corrected.nc != 3;
+        require_collective_success(failure, "Response force shape does not match original atom ordering");
+    }
     if (rank == 0)
     {
         const auto field = solver.response_electric_field_ha();
         const auto potential = solver.response_vector_potential_ha();
-        const int step = solver.response_electronic_step();
+        const double energy = solver.cal_energy();
+        const auto source_version = solver.response_accepted_source_version();
         const double field_to_V_A = ModuleBase::Hartree_to_eV / ModuleBase::BOHR_TO_A;
         const double force_to_eV_A = ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A;
         output << step << '\t' << std::scientific << std::setprecision(17) << step * input.td_dt
                << '\t' << field.x * field_to_V_A << '\t' << field.y * field_to_V_A
                << '\t' << field.z * field_to_V_A << '\t' << potential.x
-               << '\t' << potential.y << '\t' << potential.z << '\t' << solver.cal_energy()
-               << '\t' << solver.response_accepted_source_version();
+               << '\t' << potential.y << '\t' << potential.z << '\t' << energy
+               << '\t' << source_version;
+        if (explicit_force_samples)
+        {
+            output << '\t' << sampled_flag;
+        }
         for (int atom = 0; atom < cell.nat; ++atom)
         {
             for (int direction = 0; direction < 3; ++direction)
             {
-                output << '\t' << force(atom, direction) * force_to_eV_A;
+                output << '\t';
+                if (sampled)
+                {
+                    output << force(atom, direction) * force_to_eV_A;
+                }
             }
         }
         output << '\n';
@@ -311,13 +357,21 @@ void observe_endpoint(ResponseSolver& solver,
         native_corrected_output << step << '\t' << std::scientific << std::setprecision(17) << step * input.td_dt
                << '\t' << field.x * field_to_V_A << '\t' << field.y * field_to_V_A
                << '\t' << field.z * field_to_V_A << '\t' << potential.x
-               << '\t' << potential.y << '\t' << potential.z << '\t' << solver.cal_energy()
-               << '\t' << solver.response_accepted_source_version();
+               << '\t' << potential.y << '\t' << potential.z << '\t' << energy
+               << '\t' << source_version;
+        if (explicit_force_samples)
+        {
+            native_corrected_output << '\t' << sampled_flag;
+        }
         for (int atom = 0; atom < cell.nat; ++atom)
         {
             for (int direction = 0; direction < 3; ++direction)
             {
-                native_corrected_output << '\t' << native_corrected(atom, direction) * force_to_eV_A;
+                native_corrected_output << '\t';
+                if (sampled)
+                {
+                    native_corrected_output << native_corrected(atom, direction) * force_to_eV_A;
+                }
             }
         }
         native_corrected_output << '\n';
@@ -352,8 +406,12 @@ void print_response_capabilities(std::ostream& output)
            << "\"native_k_evidence_schema\":\"abacus.rt-response.native-layout.v2\","
            << "\"backend_id\":" << response_json_string(response_backend_id())
            << ",\"source_commit\":" << response_json_string(source_commit())
-           << ",\"cleanup\":" << (available ? "true" : "false")
-           << ",\"support_scope\":\"CPU fixed-ion semilocal nspin1 occupied sHG fixed-frame; no restart\","
+           << ",\"cleanup\":" << (available ? "true" : "false");
+    if (available)
+    {
+        output << ",\"observation_sampling\":\"explicit_force_steps_v1\"";
+    }
+    output << ",\"support_scope\":\"CPU fixed-ion semilocal nspin1 occupied sHG fixed-frame; no restart\","
            << "\"scientific_acceptance\":\"unassessed\"}\n";
 }
 
@@ -386,6 +444,7 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
     {
         throw std::invalid_argument("Response worker rank allocation/role mismatch");
     }
+    require_common_force_samples(request, world_rank);
     const bool requested_subgroup = request.kpoint_mode == "field_subgroup";
     if (input.td_kpoint_symmetry != requested_subgroup
         || (request.role == "producer" && requested_subgroup))
@@ -537,21 +596,24 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
         require_collective_success(failure, "Cannot publish verified native branch layout evidence");
         std::ofstream output;
         std::ofstream native_corrected_output;
+        const bool explicit_force_samples = !request.force_sample_steps().empty();
         if (world_rank == 0)
         {
             output.open(request.output_path.c_str(), std::ios::out | std::ios::trunc);
             const std::string corrected_path = request.output_path + ".native_corrected.tsv";
             native_corrected_output.open(corrected_path.c_str(), std::ios::out | std::ios::trunc);
-            write_header(output, cell.nat);
-            write_header(native_corrected_output, cell.nat);
+            write_header(output, cell.nat, explicit_force_samples);
+            write_header(native_corrected_output, cell.nat, explicit_force_samples);
             failure = !output || !native_corrected_output;
         }
         require_collective_success(failure, "Cannot create response observations");
-        observe_endpoint(*solver, cell, input, output, native_corrected_output, world_rank);
+        const int initial_step = 0;
+        observe_endpoint(*solver, cell, input, request, output, native_corrected_output, initial_step, world_rank);
         for (int step = 0; step < request.propagation_steps; ++step)
         {
             solver->advance_response_memory(cell, 1);
-            observe_endpoint(*solver, cell, input, output, native_corrected_output, world_rank);
+            const int expected_step = step + 1;
+            observe_endpoint(*solver, cell, input, request, output, native_corrected_output, expected_step, world_rank);
         }
     }
     solver->finish_response_memory_worker();

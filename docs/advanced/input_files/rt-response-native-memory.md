@@ -129,7 +129,7 @@ against the actual initialized solver. This capability query runs no SCF.
 
 `--rt-response-worker /absolute/request` selects a versioned worker lifecycle
 using the ordinary INPUT in that worker's private working directory. The
-request schema is `abacus.rt-response.worker.v1`; its roles are `producer`,
+request schema is `abacus.rt-response.worker.v2`; its roles are `producer`,
 `branch`, and idempotent `cleanup`. The strict parser rejects missing,
 duplicate, unknown or malformed fields. The external client writes requests;
 the native driver receives them explicitly rather than changing global INPUT
@@ -154,6 +154,36 @@ version and the original atom-ordered raw total force in eV/Angstrom. A second
 with the same header and clocks. Native Cartesian polarization remains in the
 existing Berry log, including its time and branch information. The external
 parser handles unit closure and continuous branch reconstruction explicitly.
+
+### Explicit force sample steps
+
+A Linux LCAO build with this extension advertises
+`"observation_sampling":"explicit_force_steps_v1"` in its capability object.
+The optional `force_sample_steps` worker.v2 field is accepted only for a branch.
+For example, `force_sample_steps=0,1,9,10,11,19,20` selects seven accepted force
+observations in a branch with `propagation_steps=20`. Values are comma-separated
+canonical nonnegative decimal integers, strictly increasing, with no spaces,
+duplicates or empty tokens. The list must start at zero and end at
+`propagation_steps`; it must contain between 3 and 4096 entries. The complete control
+record retains its 65536-byte bound. Omitting the field preserves the original
+every-endpoint force calculation and exact TSV v1 header.
+
+With an explicit selection, the endpoint TSV v2 retains the ten v1 columns
+through `accepted_source_version`, then adds `force_sampled`, followed by the
+existing original-atom-ordered `Fx_0_eV_A`, `Fy_0_eV_A`, `Fz_0_eV_A`, etc.
+Every accepted electronic endpoint still produces one row. The flag is exactly
+`1` for a selected endpoint and `0` otherwise; every force cell on an unselected
+row is empty, including trailing cells. Missing observations are never zero
+filled. The native-corrected sidecar has the same header, flags and missing
+cells. Time, E, A, energy and accepted source version remain dense.
+
+All MPI ranks verify a common selection before propagation and verify the
+actual accepted electronic step before entering selected force collectives.
+Only selected endpoints call `response_cal_force`. Propagation, accepted-state
+current consumers and dense native Berry output remain unchanged; the Berry
+sequence is retained for polarization branch reconstruction. No INPUT key is
+added. This extension has source review and authored parser tests only at this
+checkpoint; it has not been compiled or executed.
 
 The worker controller is not a scientific-run authorization mechanism. The
 external client prepares reviewable inputs and starts workers only through its

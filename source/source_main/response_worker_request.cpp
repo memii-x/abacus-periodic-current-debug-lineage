@@ -1,5 +1,6 @@
 #include "response_worker_request.h"
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <limits>
@@ -56,6 +57,47 @@ int integer_value(const std::string& value, const std::string& key)
     return static_cast<int>(result);
 }
 
+std::vector<int> force_sample_steps(const std::string& value, const int propagation_steps)
+{
+    const std::size_t maximum_samples = 4096;
+    std::vector<int> result;
+    std::size_t begin = 0;
+    while (begin < value.size())
+    {
+        if (result.size() == maximum_samples)
+        {
+            throw std::invalid_argument("Oversized response force sample selection");
+        }
+        const std::size_t separator = value.find(',', begin);
+        const std::size_t length = separator == std::string::npos ? std::string::npos : separator - begin;
+        const std::string token = value.substr(begin, length);
+        if (token.empty() || (token.size() > 1 && token.front() == '0'))
+        {
+            throw std::invalid_argument("Noncanonical response force sample step");
+        }
+        const int step = integer_value(token, "force_sample_steps");
+        if (step > propagation_steps || (!result.empty() && step <= result.back()))
+        {
+            throw std::invalid_argument("Response force sample steps must increase within propagation bounds");
+        }
+        result.push_back(step);
+        if (separator == std::string::npos)
+        {
+            break;
+        }
+        begin = separator + 1;
+        if (begin == value.size())
+        {
+            throw std::invalid_argument("Empty response force sample step");
+        }
+    }
+    if (result.size() < 3 || result.front() != 0 || result.back() != propagation_steps)
+    {
+        throw std::invalid_argument("At least three response force samples must include initial and final steps");
+    }
+    return result;
+}
+
 bool hexadecimal(const std::string& value, const std::size_t expected)
 {
     if (value.size() != expected)
@@ -83,6 +125,21 @@ void require_absolute(const std::string& path, const std::string& field)
 
 namespace ModuleRT
 {
+ResponseWorkerRequest::ResponseWorkerRequest(const std::vector<int>& force_sample_steps)
+    : force_sample_steps_(force_sample_steps)
+{
+}
+
+bool ResponseWorkerRequest::samples_force_at(const int electronic_step) const
+{
+    if (electronic_step < 0 || electronic_step > propagation_steps)
+    {
+        throw std::invalid_argument("Response force observation step is outside propagation bounds");
+    }
+    return force_sample_steps_.empty()
+        || std::binary_search(force_sample_steps_.begin(), force_sample_steps_.end(), electronic_step);
+}
+
 ResponseWorkerRequest read_response_worker_request(const std::string& path)
 {
     std::ifstream input(path.c_str(), std::ios::binary);
@@ -90,9 +147,11 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
     {
         throw std::runtime_error("Cannot open response worker request");
     }
-    const std::set<std::string> allowed = {
+    const std::set<std::string> required = {
         "schema", "role", "snapshot_prefix", "source_id", "ready_path", "release_path", "branch_id",
         "propagation_steps", "mpi_ranks", "timeout_seconds", "output_path", "max_snapshot_bytes", "kpoint_mode"};
+    std::set<std::string> allowed = required;
+    allowed.insert("force_sample_steps");
     std::map<std::string, std::string> values;
     std::string line;
     std::size_t bytes = 0;
@@ -103,8 +162,11 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
         {
             throw std::invalid_argument("Oversized or binary response worker control record");
         }
-        line = trim(line);
-        if (line.empty())
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (trim(line).empty())
         {
             continue;
         }
@@ -114,18 +176,39 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
             throw std::invalid_argument("Response worker controls require key=value");
         }
         const std::string key = trim(line.substr(0, separator));
-        const std::string value = trim(line.substr(separator + 1));
+        const std::string raw_value = line.substr(separator + 1);
+        const std::string value = trim(raw_value);
         if (allowed.count(key) == 0 || value.empty() || !values.emplace(key, value).second)
         {
             throw std::invalid_argument("Unknown, empty or duplicate response worker field: " + key);
         }
+        if (key == "force_sample_steps" && raw_value != value)
+        {
+            throw std::invalid_argument("Noncanonical whitespace in response force sample selection");
+        }
     }
-    if (!input.eof() || values.size() != allowed.size()
-        || values.at("schema") != "abacus.rt-response.worker.v2")
+    for (const std::string& key : required)
+    {
+        if (values.count(key) == 0)
+        {
+            throw std::invalid_argument("Missing response worker field: " + key);
+        }
+    }
+    if (!input.eof() || values.at("schema") != "abacus.rt-response.worker.v2")
     {
         throw std::invalid_argument("Incomplete or unsupported response worker protocol");
     }
-    ResponseWorkerRequest result;
+    const int propagation_steps = integer_value(values.at("propagation_steps"), "propagation_steps");
+    std::vector<int> selection;
+    if (values.count("force_sample_steps") != 0)
+    {
+        if (values.at("role") != "branch")
+        {
+            throw std::invalid_argument("Only response branches may select force sample steps");
+        }
+        selection = force_sample_steps(values.at("force_sample_steps"), propagation_steps);
+    }
+    ResponseWorkerRequest result(selection);
     result.role = values.at("role");
     if (result.role != "producer" && result.role != "branch" && result.role != "cleanup")
     {
@@ -169,7 +252,7 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
             throw std::invalid_argument("Invalid response branch identity");
         }
     }
-    result.propagation_steps = integer_value(values.at("propagation_steps"), "propagation_steps");
+    result.propagation_steps = propagation_steps;
     result.mpi_ranks = integer_value(values.at("mpi_ranks"), "mpi_ranks");
     result.timeout_seconds = integer_value(values.at("timeout_seconds"), "timeout_seconds");
     result.max_snapshot_bytes = unsigned_value(values.at("max_snapshot_bytes"), "max_snapshot_bytes");

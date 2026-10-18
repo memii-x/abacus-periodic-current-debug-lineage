@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -52,6 +53,90 @@ std::string replace_field(std::string text, const std::string& old_value, const 
     text.replace(at, old_value.size(), new_value);
     return text;
 }
+
+std::string consecutive_selection(const int count)
+{
+    std::string result = "force_sample_steps=";
+    for (int step = 0; step < count; ++step)
+    {
+        if (step != 0)
+        {
+            result += ',';
+        }
+        result += std::to_string(step);
+    }
+    return result + '\n';
+}
+
+void check_force_samples(const std::string& path, const std::string& valid)
+{
+    write_file(path, valid);
+    const auto legacy = ModuleRT::read_response_worker_request(path);
+    if (!legacy.force_sample_steps().empty())
+    {
+        throw std::runtime_error("Legacy worker gained an explicit force selection");
+    }
+    for (int step = 0; step <= legacy.propagation_steps; ++step)
+    {
+        if (!legacy.samples_force_at(step))
+        {
+            throw std::runtime_error("Legacy force selection skipped an endpoint");
+        }
+    }
+
+    write_file(path, valid + "force_sample_steps=0,2,4\n");
+    const auto sparse = ModuleRT::read_response_worker_request(path);
+    const std::vector<int> expected = {0, 2, 4};
+    if (sparse.force_sample_steps() != expected || !sparse.samples_force_at(0)
+        || !sparse.samples_force_at(2) || !sparse.samples_force_at(4)
+        || sparse.samples_force_at(1) || sparse.samples_force_at(3))
+    {
+        throw std::runtime_error("Explicit force selection changed its accepted endpoints");
+    }
+    ModuleRT::ResponseWorkerRequest assigned;
+    assigned = sparse;
+    if (assigned.force_sample_steps() != expected)
+    {
+        throw std::runtime_error("Worker request assignment lost immutable force selection");
+    }
+    expect_rejection(path, valid + "force_sample_steps=0,4\n");
+
+    const std::vector<std::string> malformed = {
+        "", "0", "4", "1,2,4", "0,1,3", "0,2,5", "0,4,5", "0,4,2", "0,2,2,4",
+        "0,0,4", ",0,2,4", "0,2,4,", "0,,2,4", "-0,2,4", "0,-1,4", "+0,2,4", "0,2,+4",
+        "00,2,4", "0,2,04", " 0,2,4", "0,2,4 ", "0,2,4\t", "0, 2,4", "0,2 ,4", "0,2\t,4",
+        "0,2.0,4", "0,0x2,4", "0,2,2147483648", "0,2,18446744073709551616"};
+    for (const std::string& selection : malformed)
+    {
+        expect_rejection(path, valid + "force_sample_steps=" + selection + '\n');
+    }
+    expect_rejection(path, valid + "force_sample_steps=0,2,4\nforce_sample_steps=0,2,4\n");
+    const std::string missing_required = replace_field(valid, "mpi_ranks=2\n", "");
+    expect_rejection(path, missing_required + "force_sample_steps=0,2,4\n");
+
+    const std::string full_bz = replace_field(valid, "kpoint_mode=field_subgroup", "kpoint_mode=full_bz");
+    write_file(path, full_bz + "force_sample_steps=0,2,4\n");
+    if (ModuleRT::read_response_worker_request(path).force_sample_steps().size() != 3)
+    {
+        throw std::runtime_error("Full-BZ branch rejected force selection");
+    }
+    std::string producer = replace_field(full_bz, "role=branch", "role=producer");
+    producer = replace_field(producer, "propagation_steps=4", "propagation_steps=0");
+    expect_rejection(path, producer + "force_sample_steps=0\n");
+    const std::string cleanup = replace_field(producer, "role=producer", "role=cleanup");
+    expect_rejection(path, cleanup + "force_sample_steps=0\n");
+
+    const std::string largest_valid = replace_field(valid, "propagation_steps=4", "propagation_steps=4095");
+    const std::string maximum_selection = consecutive_selection(4096);
+    write_file(path, largest_valid + maximum_selection);
+    if (ModuleRT::read_response_worker_request(path).force_sample_steps().size() != 4096)
+    {
+        throw std::runtime_error("Maximum-size force selection was rejected");
+    }
+    const std::string too_many = replace_field(valid, "propagation_steps=4", "propagation_steps=4096");
+    const std::string oversized_selection = consecutive_selection(4097);
+    expect_rejection(path, too_many + oversized_selection);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -71,6 +156,7 @@ int main(int argc, char** argv)
         {
             throw std::runtime_error("Valid worker request changed its values");
         }
+        check_force_samples(path, valid);
         expect_rejection(path, valid + "role=branch\n");
         expect_rejection(path, valid + "unknown=1\n");
         expect_rejection(path, replace_field(valid, "propagation_steps=4", "propagation_steps=-1"));
