@@ -7,6 +7,7 @@
 #include "source_io/module_parameter/input_parameter.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
@@ -24,6 +25,7 @@
 #if defined(__LCAO) && defined(__linux__)
 #include "source_esolver/esolver_ks_lcao_tddft.h"
 #include "source_lcao/module_rt/response_shared_memory.h"
+#include "source_lcao/module_rt/response_solver_state.h"
 #endif
 
 namespace
@@ -51,16 +53,23 @@ using ResponseSolver = ModuleESolver::ESolver_KS_LCAO_TDDFT<double, base_device:
 
 void write_ready(const ModuleRT::ResponseWorkerRequest& request,
                  const ModuleRT::ResponseMemoryIdentity& identity,
+                 const ModuleRT::ResponseBranchLayout& layout,
                  const long long bytes)
 {
+    if (layout.reduced || layout.full_kpoints == 0 || layout.representative_kpoints != layout.full_kpoints)
+    {
+        throw std::runtime_error("Response producer did not retain the full spin-free k mesh");
+    }
     const std::string temporary = request.ready_path + ".tmp";
     std::ofstream stream(temporary.c_str(), std::ios::out | std::ios::trunc);
-    stream << "{\"schema\":\"abacus.rt-response.ready.v1\",\"status\":\"ready\","
+    stream << "{\"schema\":\"abacus.rt-response.ready.v2\",\"status\":\"ready\","
            << "\"snapshot_prefix\":" << ModuleRT::response_json_string(request.snapshot_prefix)
            << ",\"source_id\":" << ModuleRT::response_json_string(request.source_id)
            << ",\"mpi_ranks\":" << request.mpi_ranks
            << ",\"snapshot_bytes_total\":" << bytes
            << ",\"layout_id\":" << ModuleRT::response_json_string(identity.layout_fingerprint)
+           << ",\"full_k_count_spin_free\":" << layout.full_kpoints
+           << ",\"representative_k_count_spin_free\":" << layout.representative_kpoints
            << ",\"backend_id\":" << ModuleRT::response_json_string(ModuleRT::response_backend_id())
            << "}\n";
     stream.close();
@@ -68,6 +77,120 @@ void write_ready(const ModuleRT::ResponseWorkerRequest& request,
     {
         std::remove(temporary.c_str());
         throw std::runtime_error("Cannot publish response worker ready metadata");
+    }
+}
+
+void write_native_indices(std::ostream& output, const std::vector<int>& indices)
+{
+    output << '[';
+    for (std::size_t index = 0; index < indices.size(); ++index)
+    {
+        if (index != 0)
+        {
+            output << ',';
+        }
+        output << indices[index];
+    }
+    output << ']';
+}
+
+void write_native_layout(const ModuleRT::ResponseWorkerRequest& request,
+                         const ModuleRT::ResponseBranchLayout& layout,
+                         const double tolerance)
+{
+    if (!layout.common_layout_verified || layout.source_layout_id.empty() || layout.target_layout_id.empty()
+        || layout.full_kpoints == 0 || layout.representative_kpoints == 0
+        || layout.representative_kpoints > layout.full_kpoints
+        || layout.reduced != (request.kpoint_mode == "field_subgroup"))
+    {
+        throw std::runtime_error("Incomplete native branch layout evidence after import");
+    }
+    const std::string path = request.output_path + ".layout.json";
+    const std::string temporary = path + ".tmp";
+    std::ostringstream output;
+    output << std::scientific << std::setprecision(17)
+           << "{\"schema\":\"abacus.rt-response.native-layout.v2\",\"source_id\":"
+           << ModuleRT::response_json_string(request.source_id)
+           << ",\"snapshot_prefix\":" << ModuleRT::response_json_string(request.snapshot_prefix)
+           << ",\"branch_id\":" << ModuleRT::response_json_string(request.branch_id)
+           << ",\"backend_id\":" << ModuleRT::response_json_string(ModuleRT::response_backend_id())
+           << ",\"snapshot_layout_id\":" << ModuleRT::response_json_string(layout.source_layout_id)
+           << ",\"branch_layout_id\":" << ModuleRT::response_json_string(layout.target_layout_id)
+           << ",\"common_layout_verified\":true,\"full_k_count_spin_free\":" << layout.full_kpoints
+           << ",\"representative_k_count_spin_free\":" << layout.representative_kpoints
+           << ",\"requested_mode\":" << ModuleRT::response_json_string(request.kpoint_mode)
+           << ",\"effective_mode\":" << ModuleRT::response_json_string(request.kpoint_mode)
+           << ",\"identity_map\":" << (layout.identity_map ? "true" : "false")
+           << ",\"time_reversal\":false,\"reduction_active\":";
+    output << (layout.representative_kpoints < layout.full_kpoints ? "true" : "false");
+    output << ",\"native_map\":{\"full_to_representative\":";
+    write_native_indices(output, layout.full_to_representative);
+    output << ",\"representative_full_indices\":";
+    write_native_indices(output, layout.representative_full_indices);
+    output << ",\"star_sizes\":";
+    write_native_indices(output, layout.star_sizes);
+    output << ",\"member_operations\":";
+    write_native_indices(output, layout.member_operations);
+    output << ",\"restoration_indices\":";
+    write_native_indices(output, layout.restoration_indices);
+    output << ",\"permitted_operations\":";
+    write_native_indices(output, layout.permitted_operations);
+    output << "},\"import_validation\":{\"checked\":" << (layout.reduced ? "true" : "false")
+           << ",\"tolerance\":" << tolerance;
+    const std::vector<std::string> metrics = {
+        "dmk_relative", "dmr_relative", "weight_relative", "overlap_relative", "generator_relative"};
+    for (const std::string& name : metrics)
+    {
+        output << ',' << ModuleRT::response_json_string(name) << ':';
+        if (!layout.reduced)
+        {
+            output << "null";
+            continue;
+        }
+        const ModuleRT::ResponseCompatibilityCheck* measured = nullptr;
+        for (const auto& check : layout.compatibility)
+        {
+            if (check.name == name)
+            {
+                if (measured != nullptr)
+                {
+                    throw std::runtime_error("Duplicate native branch compatibility measurement: " + name);
+                }
+                measured = &check;
+            }
+        }
+        if (measured == nullptr || !measured->performed || !std::isfinite(measured->measured)
+            || measured->measured < 0.0 || measured->measured > tolerance
+            || measured->tolerance <= 0.0 || measured->tolerance > tolerance)
+        {
+            throw std::runtime_error("Missing or failed native branch compatibility measurement: " + name);
+        }
+        output << measured->measured;
+    }
+    output << ",\"checks\":[";
+    for (std::size_t index = 0; index < layout.compatibility.size(); ++index)
+    {
+        const auto& check = layout.compatibility[index];
+        if (!std::isfinite(check.measured) || !std::isfinite(check.tolerance))
+        {
+            throw std::runtime_error("Nonfinite native compatibility evidence");
+        }
+        if (index != 0)
+        {
+            output << ',';
+        }
+        output << "{\"name\":" << ModuleRT::response_json_string(check.name)
+               << ",\"performed\":" << (check.performed ? "true" : "false")
+               << ",\"measured\":" << check.measured << ",\"tolerance\":" << check.tolerance << '}';
+    }
+    output << "]}}\n";
+    std::ofstream stream(temporary.c_str(), std::ios::out | std::ios::trunc);
+    stream << output.str();
+    stream.close();
+    if (!stream || std::rename(temporary.c_str(), path.c_str()) != 0)
+    {
+        std::remove(temporary.c_str());
+        throw std::runtime_error("Cannot publish native response branch layout evidence");
     }
 }
 
@@ -179,7 +302,7 @@ namespace ModuleRT
 {
 std::string response_backend_id()
 {
-    return "abacus.rt-response.native.v1:" + source_commit();
+    return "abacus.rt-response.native.v2:" + source_commit();
 }
 
 void print_response_capabilities(std::ostream& output)
@@ -188,10 +311,13 @@ void print_response_capabilities(std::ostream& output)
 #if defined(__LCAO) && defined(__linux__)
     available = true;
 #endif
-    output << "{\"schema\":\"abacus.rt-response.capabilities.v1\","
-           << "\"worker_protocol\":\"abacus.rt-response.worker.v1\",\"native_memory\":";
+    output << "{\"schema\":\"abacus.rt-response.capabilities.v2\","
+           << "\"worker_protocol\":\"abacus.rt-response.worker.v2\",\"native_memory\":";
     output << (available ? "true" : "false");
-    output << ",\"transport\":\"posix_shm\",\"layout_mode\":\"same_full_bz\","
+    output << ",\"transport\":\"posix_shm\",\"snapshot_layout\":\"full_bz\","
+           << "\"branch_layout_modes\":[\"full_bz\",\"field_subgroup\"],"
+           << "\"projection\":\"full_to_representatives_same_mpi_ao_fft_bands\","
+           << "\"native_k_evidence_schema\":\"abacus.rt-response.native-layout.v2\","
            << "\"backend_id\":" << response_json_string(response_backend_id())
            << ",\"source_commit\":" << response_json_string(source_commit())
            << ",\"cleanup\":" << (available ? "true" : "false")
@@ -228,6 +354,12 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
     {
         throw std::invalid_argument("Response worker rank allocation/role mismatch");
     }
+    const bool requested_subgroup = request.kpoint_mode == "field_subgroup";
+    if (input.td_kpoint_symmetry != requested_subgroup
+        || (request.role == "producer" && requested_subgroup))
+    {
+        throw std::invalid_argument("Response request kpoint_mode does not match the actual INPUT");
+    }
     auto* solver = dynamic_cast<ResponseSolver*>(&base_solver);
     if (solver == nullptr)
     {
@@ -235,7 +367,7 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
     }
     ResponseMemoryIdentity supplied;
     supplied.backend_commit = source_commit();
-    supplied.backend_abi = "abacus.rt-response.native.v1";
+    supplied.backend_abi = "abacus.rt-response.native.v2";
     supplied.material_fingerprint = request.source_id;
     supplied.mpi_size = static_cast<std::uint64_t>(world_size);
     supplied.mpi_rank = static_cast<std::uint64_t>(world_rank);
@@ -305,7 +437,7 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
         {
             if (world_rank == 0)
             {
-                write_ready(request, identity, bytes);
+                write_ready(request, identity, solver->response_branch_layout(), bytes);
             }
         }
         catch (const std::exception& error)
@@ -340,7 +472,14 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
                 throw std::runtime_error("Snapshot budget cannot be represented on this platform");
             }
             const auto maximum = static_cast<std::size_t>(request.max_snapshot_bytes);
-            image.reset(new ResponseMemoryImage(response_shm_read(segment, identity, maximum)));
+            if (requested_subgroup)
+            {
+                image.reset(new ResponseMemoryImage(response_shm_read_for_derivation(segment, identity, maximum)));
+            }
+            else
+            {
+                image.reset(new ResponseMemoryImage(response_shm_read(segment, identity, maximum)));
+            }
         }
         catch (const std::exception& error)
         {
@@ -348,8 +487,22 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
             failure = 1;
         }
         require_collective_success(failure, "Cannot read the same accepted mother state on every rank");
-        solver->import_response_ground_state(cell, *image, identity);
+        const double compatibility_tolerance = 1.0e-8;
+        solver->import_response_ground_state(cell, *image, identity, compatibility_tolerance);
         image.reset();
+        try
+        {
+            if (world_rank == 0)
+            {
+                write_native_layout(request, solver->response_branch_layout(), compatibility_tolerance);
+            }
+        }
+        catch (const std::exception& error)
+        {
+            std::cerr << "Response layout evidence rank " << world_rank << ": " << error.what() << '\n';
+            failure = 1;
+        }
+        require_collective_success(failure, "Cannot publish verified native branch layout evidence");
         std::ofstream output;
         std::ofstream native_corrected_output;
         if (world_rank == 0)

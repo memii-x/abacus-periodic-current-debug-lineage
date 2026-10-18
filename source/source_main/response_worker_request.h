@@ -15,6 +15,7 @@ struct ResponseWorkerRequest
     std::string ready_path;
     std::string release_path;
     std::string branch_id;
+    std::string kpoint_mode;
     int propagation_steps = 0;
     int mpi_ranks = 0;
     int timeout_seconds = 0;

@@ -10,7 +10,7 @@ namespace
 {
 std::string request_text()
 {
-    return "schema=abacus.rt-response.worker.v1\nrole=branch\n"
+    return "schema=abacus.rt-response.worker.v2\nrole=branch\nkpoint_mode=field_subgroup\n"
         "snapshot_prefix=/abacus_rtresponse_0123456789abcdef0123456789abcdef\n"
         "source_id=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
         "ready_path=/tmp/response ready.json\nrelease_path=/tmp/response release.txt\n"
@@ -67,7 +67,7 @@ int main(int argc, char** argv)
         write_file(path, valid);
         const auto parsed = ModuleRT::read_response_worker_request(path);
         if (parsed.propagation_steps != 4 || parsed.mpi_ranks != 2
-            || parsed.ready_path != "/tmp/response ready.json")
+            || parsed.ready_path != "/tmp/response ready.json" || parsed.kpoint_mode != "field_subgroup")
         {
             throw std::runtime_error("Valid worker request changed its values");
         }
@@ -81,7 +81,23 @@ int main(int argc, char** argv)
         expect_rejection(path, replace_field(valid, "role=branch", "role=producer"));
         expect_rejection(path, replace_field(valid, "ready_path=/tmp/response ready.json",
                                             "ready_path=relative.json"));
-        expect_rejection(path, replace_field(valid, "worker.v1", "worker.v2"));
+        expect_rejection(path, replace_field(valid, "worker.v2", "worker.v1"));
+        expect_rejection(path, replace_field(valid, "kpoint_mode=field_subgroup", "kpoint_mode=automatic"));
+        expect_rejection(path, replace_field(valid, "kpoint_mode=field_subgroup\n", ""));
+        std::string producer = replace_field(valid, "role=branch", "role=producer");
+        producer = replace_field(producer, "propagation_steps=4", "propagation_steps=0");
+        expect_rejection(path, producer);
+        producer = replace_field(producer, "kpoint_mode=field_subgroup", "kpoint_mode=full_bz");
+        write_file(path, producer);
+        if (ModuleRT::read_response_worker_request(path).kpoint_mode != "full_bz")
+        {
+            throw std::runtime_error("Full-BZ mother control was not preserved");
+        }
+        write_file(path, replace_field(producer, "role=producer", "role=cleanup"));
+        if (ModuleRT::read_response_worker_request(path).role != "cleanup")
+        {
+            throw std::runtime_error("Full-BZ cleanup control was not accepted");
+        }
         expect_rejection(path, replace_field(valid, "0123456789abcdef0123456789abcdef\nsource_id",
                                             "../escape\nsource_id"));
         expect_rejection(path, valid + std::string(65536, 'x'));

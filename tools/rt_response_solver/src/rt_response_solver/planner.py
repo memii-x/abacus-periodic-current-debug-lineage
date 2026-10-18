@@ -148,6 +148,8 @@ def plan(material, grid, targets=('bec', 'epsilon'), tolerance=1e-6,
               'chosen': feasible[0], 'same_trajectory_count_alternatives': feasible[1:12],
               'backend_state': 'not_bound', 'scientific_acceptance': 'unassessed',
               'snapshot_contract': {'transport': 'native_memory', 'recompute_scf_per_branch': False,
-                                    'first_layout': 'same_full_bz', 'direction_reduction_state': 'planned_not_enabled_by_snapshot_adapter'}}
+                                    'first_layout': 'full_bz',
+                                    'branch_layouts': ['full_bz', 'field_subgroup'],
+                                    'direction_reduction_state': 'requires_native_field_subgroup_evidence'}}
     result['plan_id'] = digest(result)
     return result

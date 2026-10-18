@@ -63,6 +63,10 @@ def main(argv=None):
     analysis = commands.add_parser('analyze', help='estimate explicitly supplied observation bundles; no SCF')
     analysis.add_argument('manifest', type=Path)
     analysis.add_argument('--output', type=Path)
+    comparison = commands.add_parser('compare', help='compare same-step full/reduced native observations; no SCF')
+    comparison.add_argument('reference', type=Path)
+    comparison.add_argument('candidate', type=Path)
+    comparison.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == 'inspect':
@@ -89,6 +93,9 @@ def main(argv=None):
                              timeout_seconds=args.timeout_seconds, kpoint_mode=args.kpoint_mode)
         elif args.command == 'execute':
             result = execute(args.prepared, backend=args.backend)
+        elif args.command == 'compare':
+            from .comparison import compare_observations
+            result = compare_observations(args.reference, args.candidate)
         else:
             from .estimator import analyze_manifest
             result = analyze_manifest(args.manifest)

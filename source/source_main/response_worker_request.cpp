@@ -92,7 +92,7 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
     }
     const std::set<std::string> allowed = {
         "schema", "role", "snapshot_prefix", "source_id", "ready_path", "release_path", "branch_id",
-        "propagation_steps", "mpi_ranks", "timeout_seconds", "output_path", "max_snapshot_bytes"};
+        "propagation_steps", "mpi_ranks", "timeout_seconds", "output_path", "max_snapshot_bytes", "kpoint_mode"};
     std::map<std::string, std::string> values;
     std::string line;
     std::size_t bytes = 0;
@@ -121,7 +121,7 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
         }
     }
     if (!input.eof() || values.size() != allowed.size()
-        || values.at("schema") != "abacus.rt-response.worker.v1")
+        || values.at("schema") != "abacus.rt-response.worker.v2")
     {
         throw std::invalid_argument("Incomplete or unsupported response worker protocol");
     }
@@ -130,6 +130,12 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
     if (result.role != "producer" && result.role != "branch" && result.role != "cleanup")
     {
         throw std::invalid_argument("Unknown response worker role");
+    }
+    result.kpoint_mode = values.at("kpoint_mode");
+    if ((result.kpoint_mode != "full_bz" && result.kpoint_mode != "field_subgroup")
+        || (result.role != "branch" && result.kpoint_mode != "full_bz"))
+    {
+        throw std::invalid_argument("Unsupported response worker role/kpoint_mode combination");
     }
     result.snapshot_prefix = values.at("snapshot_prefix");
     const std::string prefix = "/abacus_rtresponse_";

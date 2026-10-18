@@ -35,8 +35,8 @@ The v2 adapter supports one node, semilocal nonmagnetic CPU calculations,
 fixed ions, `td_stype=2` and fixed-sewing propagation. One producer performs a
 full-BZ SCF; independent branches import that exact mother state using either
 the full mesh or the field-preserving unitary subgroup. MPI/AO/FFT/band layout
-must remain identical. Native code projects full k storage to representatives
-and checks density, weights, overlap and generator consistency. There is no
+must remain identical. Native code derives representative k storage from the
+full state and checks density, weights, overlap and generator consistency. There is no
 time-reversal reduction, extra SCF or disk restart. The current native slice
 requires the same direct k convention; an unsupported reciprocal folding
 phase is rejected. A geometric prediction alone does not establish reduction.
@@ -148,6 +148,18 @@ Each branch records elapsed wall time from process launch to observed exit,
 including launcher and polling overhead. This is engineering cost evidence;
 it is not a controlled speedup benchmark. Runtime admission snapshots,
 including a rejected memory check, are retained in the execution manifest.
+
+For `both`, compare full and subgroup observations at each identical timestep:
+
+```text
+rt-response compare /absolute/path/full-branch/observations.json /absolute/path/subgroup-branch/observations.json --output /absolute/path/comparison.json
+```
+
+This compares actual native sample inventories and Cartesian E without
+interpolation. It retains raw, initial and initial-baseline F/P differences.
+Polarization also requires native integer shifts and lattice quanta; its
+explicit constant-quantum alignment preserves noninteger initial differences.
+The comparison does not certify numerical or material accuracy.
 
 `tests/test_execution.py` uses a deliberately fake executable to verify process
 coordination, concurrency, fail-closed capability/input/map/resource gates,

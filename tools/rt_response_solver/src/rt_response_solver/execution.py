@@ -1025,7 +1025,11 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
             if pending or active:
                 time.sleep(poll_seconds)
         _analysis_manifest(root, manifest, state)
-        state['native_k_reduction_status'] = 'observed_and_verified'
+        active_reduction = sum(row['native_layout']['reduction_active'] for row in state['branches'])
+        state['native_layouts_verified'] = len(state['branches'])
+        state['native_reduction_active_branch_count'] = active_reduction
+        state['native_k_reduction_status'] = ('observed_and_verified' if active_reduction
+                                              else 'verified_without_k_reduction')
         state['state'] = 'completed_unassessed'
     except BaseException as error:
         state['state'] = 'interrupted' if isinstance(error, KeyboardInterrupt) else 'failed'

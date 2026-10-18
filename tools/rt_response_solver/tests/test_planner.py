@@ -34,7 +34,10 @@ def test_cubic_full_response_needs_only_one_trajectory_pair(cubic, gamma_grid):
     assert result['candidate_pool_global_optimum_proven'] is False
     assert result['cost_model']['status'] == 'user_empirical_seed_not_material_calibration'
     assert result['scientific_acceptance'] == 'unassessed'
-    assert result['snapshot_contract']['direction_reduction_state'] == 'planned_not_enabled_by_snapshot_adapter'
+    assert result['snapshot_contract']['first_layout'] == 'full_bz'
+    assert result['snapshot_contract']['branch_layouts'] == ['full_bz', 'field_subgroup']
+    assert result['snapshot_contract']['direction_reduction_state'] == 'requires_native_field_subgroup_evidence'
+    assert all(not row['k_grid']['backend_confirmed'] for row in result['direction_candidates'])
 
 
 def test_rank_and_conditioning_gate_precedes_fewest_trajectories(axial, gamma_grid, monkeypatch):
