@@ -134,6 +134,10 @@ int main(int argc, char** argv)
     }
     catch (const std::exception& error)
     {
+        if (!response_worker)
+        {
+            throw;
+        }
         std::cerr << "ABACUS execution: " << error.what() << std::endl;
         run_status = 1;
     }
