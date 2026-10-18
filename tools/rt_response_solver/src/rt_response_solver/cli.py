@@ -48,7 +48,8 @@ def main(argv=None):
     preparing.add_argument('--max-concurrent', type=int, default=1)
     preparing.add_argument('--memory-budget-mib', type=int, default=16384)
     preparing.add_argument('--snapshot-rank-mib', type=int, default=1024)
-    preparing.add_argument('--branch-memory-mib', type=int, default=4096)
+    preparing.add_argument('--branch-memory-mib', type=int, default=4096,
+                           help='estimated total private solver memory per producer/branch MPI group')
     preparing.add_argument('--launcher-arg', action='append', default=[],
                            help='repeat for launcher tokens; use --launcher-arg=-n for dash tokens')
     preparing.add_argument('--timeout-seconds', type=int, default=3600)

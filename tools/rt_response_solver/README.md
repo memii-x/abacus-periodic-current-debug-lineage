@@ -48,9 +48,12 @@ rt-response explain /absolute/path/new-run
 
 Preparation does not start SCF or RT. The template must explicitly use LCAO,
 `symmetry=1`, `td_fixed_sewing_frame=1`, `td_kpoint_symmetry=0`, `chg_extrap=none`,
-`nspin=1`, `scf_thr=1e-10`, an allowed semilocal functional and canonical erf
-parameters. File wavefunction/charge initialization, restarts and unsupported
-magnetic/hybrid/U/solvent/DeepKS settings are rejected. The original template,
+`td_propagator=3`, `td_orthonormalize=1`, `td_orthonormalize_every=1`, `nspin=1`,
+`scf_thr=1e-10`, an allowed semilocal functional and canonical erf parameters.
+CPU `ks_solver` is explicit (`genelpa`, `elpa`, `scalapack_gvx` or single-rank
+`lapack`), with `kpar=bndpar=1`, no dispersion/isolation correction or stress,
+and explicit `0 0 0` atom mobility flags. File wavefunction/charge initialization, restarts and unsupported
+magnetic/hybrid/U/solvent/DeepKS/static-field/dipole/gate settings are rejected. The original template,
 structure, mesh and PP/orbital bytes are hashed. PP/orbitals stay at their
 canonical paths; preparation does not duplicate them. Those paths must be
 compatible with ABACUS's INPUT path parser and contain no whitespace.
@@ -66,10 +69,12 @@ first interval from zero to the first endpoint.
 
 CPU limits include the resident producer plus all concurrent branches.
 OpenMP is bounded explicitly and BLAS libraries use one thread per rank.
-Memory preparation checks a conservative configured envelope: the per-rank
-snapshot cap plus producer and branch private-memory estimates. The snapshot
-size is checked again at readiness; private-memory estimates are not OS-level
-hard limits. An MPI launch is an explicit argument list, for example repeated
+Memory preparation checks a configured envelope with four times the per-rank
+wire cap for every resident producer/branch group, plus their private solver
+estimates. Encoded images, native arrays and shared pages may coexist; a wire
+cap does not bound total memory. Snapshot size is checked again at readiness.
+Native peak memory remains unmeasured, and private-memory estimates are not
+OS-level hard limits. An MPI launch is an explicit argument list, for example repeated
 `--launcher-arg=mpiexec --launcher-arg=-n --launcher-arg={ranks}`. No shell string,
 running-MPI fork, server submission, or remote operation is involved.
 
@@ -81,7 +86,9 @@ rt-response analyze /absolute/path/new-run/analysis.json --output /absolute/path
 ```
 
 `execute` first requires `abacus --rt-response-capabilities` to advertise the
-exact native-memory worker protocol. It rejects unsupported or changed
+exact native-memory worker protocol, backend ID and explicit source commit.
+The input-chain hash is recorded separately from the reported source commit.
+It rejects unsupported or changed
 capabilities and modified staged inputs/assets before starting a producer.
 ABACUS performs one SCF and publishes its native payload to read-only POSIX
 shared memory. Independent process/MPI groups import that mother snapshot and
@@ -103,7 +110,10 @@ estimator preserves initial baselines, raw observations, extrapolated curves,
 fits and residuals. It does not turn a successful process into a validated BEC
 or dielectric result.
 
-`tests/test_execution.py` uses a deliberately fake executable and a mocked
-observation writer to verify process coordination, concurrency, fail-closed
-capability/input gates, cleanup, CLI routing and identity handoff. These tests
-do not establish real ABACUS snapshot reuse, propagation correctness or speed.
+`tests/test_execution.py` uses a deliberately fake executable to verify process
+coordination, concurrency, fail-closed capability/input gates, cleanup, CLI
+routing and identity handoff. Most coordination tests mock the observation
+writer; a separate integration test generates explicitly synthetic native TSV
+and Berry records and passes them through the real parser and tensor analysis
+CLI. These tests do not establish real ABACUS snapshot reuse, propagation
+correctness or speed.

@@ -111,15 +111,26 @@ def validate_template(values):
     _require(values, 'precision', 'double', 'double')
     _require(values, 'init_wfc', 'atomic', 'atomic')
     _require(values, 'init_chg', 'atomic', 'atomic')
+    _require(values, 'kpar', '1', '1')
+    _require(values, 'bndpar', '1', '1')
+    _require(values, 'vdw_method', 'none', 'none')
+    _require(values, 'assume_isolated', 'none', 'none')
+    _require(values, 'td_propagator', '3')
+    _require(values, 'td_orthonormalize_every', '1', '1')
+    if values.get('ks_solver', '').lower() not in ('genelpa', 'elpa', 'scalapack_gvx', 'lapack'):
+        raise BackendNotSupported('explicit supported CPU ks_solver required: genelpa, elpa, scalapack_gvx or lapack')
+    if not _truth(values.get('td_orthonormalize', 'false')):
+        raise BackendNotSupported('fixed-sewing propagation requires td_orthonormalize=1')
     if not _truth(values.get('td_fixed_sewing_frame', 'false')):
         raise BackendNotSupported('template requires td_fixed_sewing_frame=1')
     if _truth(values.get('td_kpoint_symmetry', 'false')):
         raise BackendNotSupported('first native snapshot adapter requires same full-BZ layout')
     functional = values.get('dft_functional', '').lower()
-    if functional not in ('pbe', 'pbesol', 'lda', 'pz', 'pw', 'revpbe', 'rpbe', 'blyp'):
+    if functional not in ('pbe', 'pbesol', 'lda', 'pz', 'pw'):
         raise BackendNotSupported('only explicit supported semilocal functionals are accepted')
     for key in ('md_restart', 'restart_load', 'init_vecpot_file', 'noncolin', 'lspinorb',
-                'dft_plus_u', 'dft_plus_dmft', 'imp_sol', 'deepks_scf', 'ocp', 'gamma_only'):
+                'dft_plus_u', 'dft_plus_dmft', 'imp_sol', 'deepks_scf', 'ocp', 'gamma_only',
+                'efield_flag', 'dip_cor_flag', 'gate_flag', 'cal_stress'):
         if _truth(values.get(key, 'false')):
             raise BackendNotSupported('native memory adapter does not support ' + key)
     for key in ('td_occupation_threshold', 'td_error_k', 'td_error_t0', 'td_error_amp'):
@@ -164,7 +175,11 @@ class Resources:
         # stays reserved even while waiting rather than oversubscribing it.
         if worker_cpus * (self.max_concurrent + 1) > self.cpu_budget:
             raise ExecutionError('CPU budget must include resident producer and all concurrent branches')
-        required = (self.mpi_ranks * self.max_snapshot_bytes
+        # A wire-size cap is not a peak-memory cap. Serialization, import and
+        # shared pages can coexist with native solver storage. Budget four wire
+        # copies for every resident worker group, in addition to its configured
+        # solver estimate; measured native peak RSS remains a separate gate.
+        required = (4 * self.mpi_ranks * self.max_snapshot_bytes * (self.max_concurrent + 1)
                     + (self.max_concurrent + 1) * self.branch_memory_bytes)
         if required > self.memory_budget_bytes:
             raise ExecutionError('memory budget does not cover snapshot cap, producer and private branches')
@@ -194,6 +209,8 @@ def probe_backend(command, *, timeout_seconds=15):
         raise BackendNotSupported('native_memory and cleanup capabilities must be explicit JSON booleans')
     if not isinstance(capability.get('backend_id'), str) or not capability['backend_id'].strip():
         raise BackendNotSupported('backend must advertise an explicit backend_id')
+    if not isinstance(capability.get('source_commit'), str) or not capability['source_commit'].strip():
+        raise BackendNotSupported('backend must declare source_commit separately from input identity')
     return capability
 
 
@@ -271,6 +288,25 @@ def _assets(stru, template, values):
     return records
 
 
+def _require_fixed_stru(stru):
+    lines = [line.split('#', 1)[0].strip() for line in stru.read_text(encoding='utf-8').splitlines()]
+    lines = [line for line in lines if line]
+    try:
+        index = lines.index('ATOMIC_POSITIONS') + 2
+        while index < len(lines):
+            count = int(lines[index + 2])
+            index += 3
+            for line in lines[index:index + count]:
+                fields = line.split()
+                if len(fields) < 6 or fields[3:6] != ['0', '0', '0']:
+                    raise BackendNotSupported('all STRU atom mobility flags must explicitly be 0 0 0')
+            index += count
+    except BackendNotSupported:
+        raise
+    except (ValueError, IndexError) as error:
+        raise ExecutionError('unsupported STRU atom-position records') from error
+
+
 def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None,
             launcher=(), timeout_seconds=3600):
     """Create reviewable isolated inputs; this function never performs an SCF/RT."""
@@ -288,12 +324,15 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
         raise BackendNotSupported('first native-memory demo only supports a same full-BZ snapshot layout')
     values = read_input(template / 'INPUT')
     profile = validate_template(values)
+    if values['ks_solver'].lower() == 'lapack' and resources.mpi_ranks != 1:
+        raise BackendNotSupported('the existing LCAO lapack solver requires one MPI rank')
     stru = (template / values.get('stru_file', 'STRU')).resolve()
     kpt = (template / values.get('kpoint_file', 'KPT')).resolve()
     if file_sha256(stru) != plan.get('source', {}).get('sha256'):
         raise ExecutionError('template STRU bytes do not match the planned material')
     if read_kpt(kpt) != plan.get('grid'):
         raise ExecutionError('template KPT does not match the planned mesh')
+    _require_fixed_stru(stru)
     assets = _assets(stru, template, values)
     canonical_directories = {}
     for kind in ('pseudo', 'orbital'):
@@ -365,6 +404,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                'td_tstart': 1, 'td_tend': max(steps), 'estep_per_md': 1,
                'layout_mode': 'same_full_bz'}
     material = read_material(stru)
+    if material.fingerprint != plan['material_fingerprint']:
+        raise ExecutionError('template material fingerprint differs from plan; regenerate an up-to-date plan')
     root.mkdir(parents=True, exist_ok=False)
     control = root / 'control'
     control.mkdir()
@@ -375,7 +416,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
               'out_current': '1', 'berry_phase': '1' if 'epsilon' in plan['targets'] else '0',
               'gdir': '0', 'md_tfirst': '0', 'md_type': 'nve', **canonical_directories}
     for direction_index, direction in enumerate(selected):
-        nonzero = [(i + 1, amplitude * component) for i, component in enumerate(direction) if abs(component) > 1e-14]
+        nonzero = [(i + 1, amplitude * component) for i, component in enumerate(direction) if component != 0.0]
         for dt_index, (dt, count) in enumerate(zip(plan['timesteps_fs'], steps)):
             branch_id = f'd{direction_index:02d}_h{dt_index:02d}'
             cwd = root / 'branches' / branch_id
@@ -413,10 +454,14 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                 'source_id': source_id, 'snapshot_prefix': snapshot_prefix,
                 'physics_id': digest(physics), 'physics_identity': physics,
                 'material': {'fingerprint': plan['material_fingerprint'],
-                             'atom_labels': material.labels, 'lattice_A': material.lattice.tolist()},
+                             'atom_labels': material.labels, 'lattice_A': material.lattice.tolist(),
+                             'source': plan['source'], 'source_sha256': source_identity['stru_sha256']},
                 'backend_command': command, 'capabilities': capability,
                 'backend_binary_sha256': file_sha256(command[0]) if command else None,
                 'launcher': list(launcher), 'resources': asdict(resources),
+                'memory_estimate': {'wire_copy_factor_per_resident_worker': 4,
+                                    'native_peak_measured': False,
+                                    'private_solver_memory': 'user_supplied_estimate_not_OS_limit'},
                 'timeout_seconds': timeout_seconds, 'branches': branches,
                 'producer': {'cwd': 'producer', 'timestep_fs': float(producer_values['td_dt'])},
                 'execution_layout': 'same_full_bz', 'k_reduction_enabled': False,
@@ -538,7 +583,8 @@ def _collect_observations(root, manifest, branch, state, record):
                        'parent_snapshot_id': manifest['snapshot_prefix']}
     metadata = {'schema': 'abacus.rt-response.observations.v1',
                 'timestep_fs': branch['timestep_fs'],
-                'identity': {'source': manifest['source_id'],
+                'identity': {'source': {'commit': state['capabilities']['source_commit'],
+                                        'backend_id': state['capabilities']['backend_id']},
                              'backend': state['capabilities']['backend_id'],
                              'binary': state['binary_sha256'], 'material': material,
                              'snapshot': manifest['snapshot_prefix'], 'branch': branch_identity,
@@ -547,13 +593,20 @@ def _collect_observations(root, manifest, branch, state, record):
                              'physics': manifest['physics_id']},
                 'conventions': {'fixed_ions': True, 'force': 'total_including_ionic_field'},
                 'acceptance': {'evidence_kind': evidence, 'scientific_acceptance': 'unassessed'},
+                'input_source_id': manifest['source_id'],
+                'execution': {'requested_propagation_steps': branch['propagation_steps'],
+                              'initial_endpoint_included': True},
                 'native_protocol': WORKER_SCHEMA}
     if berry_path is not None:
         metadata['conventions']['polarization'] = 'cartesian_continuous_C_m2'
         record['native_berry'] = berry_path.relative_to(root).as_posix()
         record['native_berry_sha256'] = file_sha256(berry_path)
     bundle_path = cwd / 'observations.json'
-    _save_bundle(cwd / 'observations.tsv', metadata, berry_path=berry_path, output_path=bundle_path)
+    bundle = _save_bundle(cwd / 'observations.tsv', metadata, berry_path=berry_path, output_path=bundle_path)
+    endpoints = bundle.metadata['native_endpoints']['electronic_step']
+    expected_last = branch['propagation_steps']
+    if len(endpoints) != expected_last + 1 or endpoints[-1] != expected_last:
+        raise ExecutionError('native observations do not contain the complete requested propagation interval')
     record['observation_bundle'] = bundle_path.relative_to(root).as_posix()
     record['observation_bundle_sha256'] = file_sha256(bundle_path)
 
@@ -568,13 +621,13 @@ def _analysis_manifest(root, manifest, state):
             raise ExecutionError('each response family must contain exactly two native time steps')
         pairs.append({'fine': by_id[members[0]['id']]['observation_bundle'],
                       'coarse': by_id[members[1]['id']]['observation_bundle']})
-    # Geometry is the original planned source, whose bytes were checked against
-    # every staged STRU. It preserves the planner's complete material identity.
-    geometry = manifest['plan'].get('source', {}).get('path')
-    result = {'schema': 'abacus.rt-response.analysis.v1', 'pairs': pairs, 'baseline': 'initial'}
-    if geometry is not None:
-        result['geometry'] = {'material_path': geometry,
-                              'tolerance_A': manifest['plan'].get('geometry', {}).get('tolerance_A', 1e-6)}
+    result = {'schema': 'abacus.rt-response.analysis.v1', 'pairs': pairs, 'baseline': 'initial',
+              'targets': list(manifest['plan']['targets'])}
+    # The exact original STRU bytes are already staged and hashed. Geometry
+    # fingerprinting ignores source path spelling; canonical provenance remains
+    # in manifest.source_identity and each bundle's material.source record.
+    result['geometry'] = {'material_path': manifest['producer']['cwd'] + '/STRU',
+                          'tolerance_A': manifest['plan'].get('geometry', {}).get('tolerance_A', 1e-6)}
     path = root / 'analysis.json'
     _json(path, result)
     state['analysis_manifest'] = path.relative_to(root).as_posix()
@@ -648,6 +701,8 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 raise ExecutionError('producer readiness timeout')
             time.sleep(poll_seconds)
         state['snapshot'] = _verify_ready(ready_path, manifest)
+        if state['snapshot'].get('backend_id') != capability['backend_id']:
+            raise ExecutionError('producer backend identity differs from the queried executable')
         state['state'] = 'propagating'
         _json(result_path, state)
         pending = list(manifest['branches'])
@@ -683,6 +738,12 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                     raise ExecutionError(f'branch {branch["id"]} returned without native observations')
                 record['native_observations'] = output.relative_to(root).as_posix()
                 record['native_observations_sha256'] = file_sha256(output)
+                corrected = output.with_name(output.name + '.native_corrected.tsv')
+                if corrected.is_file():
+                    if corrected.stat().st_size == 0:
+                        raise ExecutionError('native corrected-force audit sidecar is empty')
+                    record['native_corrected_force_audit'] = corrected.relative_to(root).as_posix()
+                    record['native_corrected_force_audit_sha256'] = file_sha256(corrected)
                 _collect_observations(root, manifest, branch, state, record)
             for completed in finished:
                 active.remove(completed)
