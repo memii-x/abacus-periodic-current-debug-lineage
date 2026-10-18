@@ -1,0 +1,36 @@
+{
+  "runs_rows": 408,
+  "runs_columns": 14,
+  "runs_column_ok": true,
+  "runs_duplicate_lines": 0,
+  "CLAIMS.md": {
+    "row_ids": 106,
+    "duplicates": 0
+  },
+  "IDEAS.md": {
+    "row_ids": 61,
+    "duplicates": 0
+  },
+  "TEST_FAMILIES.md": {
+    "row_ids": 62,
+    "duplicates": 0
+  },
+  "AUDIT_GAPS.md": {
+    "numbered_entries": 79,
+    "duplicates": 0
+  },
+  "2026-10-19-unified-project-memory-audit.md": {
+    "links": 2,
+    "missing": []
+  },
+  "2026-10-19-item-classification.md": {
+    "links": 0,
+    "missing": []
+  },
+  "git_diff_check": {
+    "returncode": 0,
+    "output": ""
+  },
+  "frozen_pending_hash_drift": [],
+  "frozen_marker_hash_drift": []
+}

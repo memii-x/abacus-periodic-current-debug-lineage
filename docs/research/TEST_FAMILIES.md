@@ -63,3 +63,6 @@
 | TF-WS2-WINDOW-RESTART | shift-current窗敏感性与50fs续跑完整性 | 25fs历史/50fs新任务、native相位 | centered展示窗/晚窗标量、±E/zero、restart路径/循环计数 | 单行exit0不接受完整时域；clock/checkpoint/WFC/缝检查 | 54064–66→54071–73→54089–91；fresh54067；AG-69 |
 | TF-UPSTREAM-ENDPOINT-NORM | endpoint-S传播归一化及参考更新 | official f264 + PR8145 | changing-S/frozen-S、CPU2/4MPI、历史CUDA/ASE日志 | norm与full-discretization分开；原INPUT/阈值不放宽 | 两布局28例/115检查日志与输入hash核对，最新headCI未核；C-101 |
 | TF-SIGNED-NONLINEAR | AlP/AlAs有符号J/P与晶体取向 | 旧2693557原轨迹，新65d order2/dt.01八例 | ++/zero、mirror-x、full/reduced | instantaneous/integral分别、符号/幅值/单位/真实钟 | 54126–54133当前未核；四符号/多dt未整体批准；C-099 |
+
+| TF-RT-RESPONSE-SOLVER | native-memory response solver 的状态、观测、适配、执行与生命周期工程合同 | isolated worktrees；synthetic native TSV/Berry；full-BZ mother；reduced/modulo-G | source/binary/input/layout/clock/branch/resource/cleanup | 真实 SCF/RT、imported step0→step1、material BEC/epsilon、峰值内存与生产 multi-rank recovery | `studies/rt-response-solver/README.md`；2026-10-19 audit |
+| TF-LARGE-DT-EXTRAPOLATION | LiNbO3/HfO2 大步长 force/Born 与 J/P 控制 | 54155/56、54165–72；`.05/.10` 及 `.01/.02` | common clock、matched zero、SCF/field/direction identity、h² residual | 两点不证明阶数；J/P closure、atom mapping、材料精度仍 open | `analysis/linbo3-hfo2-controls-20261018` |

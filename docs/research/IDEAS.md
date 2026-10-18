@@ -62,3 +62,7 @@
 
 | I-057 | validation-open | 先以full路径诊断共同z振荡，再归因子群误差 | 复用已有accepted-state、natural SCC、actual overlap和保留矩阵端点；长窗/SCF/dt/物理网格门各自独立。不得把source闭合或短窗净速度当total-force验收；任何新算例需另行授权（AG-68）。 |
 | I-058 | submitted-bounded-scope | 八例dt.01非线性先行与WS2续跑完整性检查 | 先只读验54126–33、54089–91/54067真实进度/输入/算法/zero；纸面坐标/定义另审，不自动扩张20/30-case计划或重提（AG-69/73）。 |
+
+| I-059 | engineering-validation-open | RT response solver 从 full-BZ mother snapshot 的固定离子 semilocal same-layout slice 开始 | 先闭合真实 native state transfer、branch isolation、step0/step1 与资源峰值，再考虑 reduced/modulo-G；不把 synthetic tests 当材料验收。 |
+| I-060 | user-review-open | 上游 PR8145 两个 patch 先完成用户 review，再决定 publication | 保留 11ee6f9/私有 f617 分离、最新 CI 未核与 full executable/material gate；不自动提交或创建 PR。 |
+| I-061 | candidate-selection-open | 评估 GaAs 瞬态电吸收而非已选 EFISH | 先做文献/带隙/SOC/响应提取能力与成本核对；不把 0.5 fs 短探针或 Dojo Gamma 近零间隙当物理结论。 |

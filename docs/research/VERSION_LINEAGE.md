@@ -165,3 +165,7 @@ HSE-enabled c899完整构建/CLI只证明构建：binary `30f28215598df9e6c9c3f2
 - 新补偿36741及Hartree shadow四文件仍按AG-64探索性/dirty边界保留；无新生产补偿caller或unmixed-H物理验收。
 
 中间版本的来源、负结果、用户hold/defer和测试边界完整保存在 [130条原文及hash](audits/2026-10-15-item-classification.json)；不把旧prepared-only、temporary running或uncommitted标签当作当前状态。
+
+## 2026-10-19 RT response solver 工程谱系
+
+`rt-response-solver` 的 observation、native adapter、reduced client、modulo-G client、lifecycle 和 execution client 分别位于隔离 worktree/本地 commit；本轮只登记来源、测试与边界，不把未 push 分支合入正式源码，也不把 synthetic/WSL 测试绑定为生产 ABACUS binary。具体 commit、测试日志和资源释放证据见 `2026-10-19-item-classification.json` 与 `studies/rt-response-solver/README.md`。

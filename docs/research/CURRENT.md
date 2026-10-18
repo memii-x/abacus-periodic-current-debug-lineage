@@ -1,6 +1,6 @@
 # 当前研究状态
 
-更新：2026-10-15。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
+更新：2026-10-19。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
 
 ## 科学主线
 
@@ -41,3 +41,9 @@
 - 125本审27项查询被SSH关闭；Dojo70已有本地exit0/完成/input链，HSE377样本和HfO2 SCF已有本地报告，分别保留范围。51937/49120身份、AG49/54/64、Berry/原子残差仍open；I-054 EFISH未批准。不自动重跑、重提或取消。
 
 - 任务、作业和分析的关联入口为 [科研任务与产物治理](../../../../studies/research-ops/README.md)：`TASKS.tsv` 记录科研意图，`JOB_INDEX.tsv` 分开记录调度器/分析/科学状态，`ANALYSIS_INDEX.tsv` 导航历史分析目录。旧 `RUNS.tsv` 维持 14 列，不从缺失的历史记录猜测对话来源或实时状态。
+## 2026-10-19 审计后的当前边界
+
+- 10/15 以后新增的 RT response solver 工作已形成独立工程链：native-memory observation/adapter、full-BZ mother snapshot、reduced/subgroup 与 modulo-G 规划、生命周期/资源/执行客户端测试均为本地或隔离 worktree 工程证据；没有真实 SCF/RT、正式推送或材料验收。入口见 `studies/rt-response-solver/README.md` 与 `KNOWLEDGE.md` 的 RT-response 条目。
+- LiNbO₃ 54165–54172 与 HfO₂ 54155–54156 的本地收集和两步长诊断已整理；LiNbO₃ force/Born 局部结果较旧松阈值窗口改善，但 Richardson 两点假设仍未证明，J/P 积分未闭合；HfO₂ dt=.01/.02 与方向/SCF 设置不构成单一收敛序列。见 C-105、AG-75。
+- 八例 AlP/AlAs 非线性作业 54126–54133 的提交身份仍保留为 bounded scope；有符号 J/P、取向和 factor-4 定义冲突没有被本审解决。上游 PR8145 保持 review/hold，11ee6f9 的本地测试不能代替最新 CI、完整可执行文件或材料验证。
+- 本轮只按 10/15 manifest 审查 18 个变化/新增 delta 文件和 68 个变化/新增 marker；其余 188 个输入对象按原 hash 分类复用。外部队列未清理：多数新条目仍 provisional/open，marker transcript 覆盖不完整，且没有为本次审计发起 scheduler 查询、提交、重提、重跑或取消。

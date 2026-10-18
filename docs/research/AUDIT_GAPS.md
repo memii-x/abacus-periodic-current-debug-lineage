@@ -95,3 +95,10 @@
 71. **HfO2 SCF对照边界。** C-102支持受控现象的已记录局部结果，dt.01 Ex不能代替dt.02 Ez；是否普遍收紧阈值与最终力精度均open。原C-079横向dt诊断不因新Ez结果关闭。
 72. **AlAs替换链与Berry占据兼容。** 54082–85 guard失败→54100–03→54108–11取消→54139–42 gdir0/time0；每次identity单列。65d leading-band视图保留density权重，不认证材料收敛。原54108生成输出已按用户授权删除、不可恢复；本审不删除任何科学数据。
 73. **非线性符号/取向/归一化。** PRL89,117602 exact坐标未核、chi定义factor4差和瞬时J/P残差仍open。54126–33八例dt.01先行，未经批准的大符号/双步长矩阵不得启动；见C-099及[方法](../learning/raw-atlas-and-signed-response.md)。
+
+74. **上游 PR 与私有 HSE 链仍分离。** 11ee6f9 的 PR8145 分支与本地 CPU/聚焦测试可复现，但最新 CI、完整 executable/GPU/material/TD+MD 仍未核；私有 f617/d92f 服务器链不能认证 upstream candidate。用户 review hold 保持。
+75. **LiNbO3/HfO2 新控制不能合成单一收敛序列。** LiNbO3 `.05/.10 fs` 使用 tight-SCF，旧 `.02 fs` 设置不同；HfO2 `.01` Ez 与 `.02` Ez/Ex 方向和 SCF 不同。force 结果可作局部诊断，J/P 积分、h² 阶数和匹配零场仍 open。
+76. **RT response solver 仍是工程原型。** native-memory state/observation/adapter/execution/lifecycle 测试均为 synthetic 或 source-bound；真实 step0→step1 imported-branch equivalence、独立 worker propagation、material BEC/epsilon 和 measured peak memory 未闭合。
+77. **full/reduced sewing timing 批次缺当前 scheduler 结果。** 54278/54279 与 54292–54303 的输入/二进制/preflight 身份可追溯，但本审不把 queued/completed 历史快照升级为科学验收，也不新增 RUNS 结果。
+78. **GaAs 仍是待评估候选。** Dojo Gamma 近零间隙和 0.5 fs 短探针不足以支持吸收结论；需用户确认 SG15/SOC、k 网格和时间窗后才可设计下一步，当前不提交。
+79. **EFISH 方向已撤回。** Si EFISH 不再是推荐课题；GaAs/瞬态电吸收只是候选，材料、假设、预算和文献差异尚未确认。

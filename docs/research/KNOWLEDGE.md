@@ -102,3 +102,9 @@ pseudopotential effect.
 | WS2 shift current / centered T / restart step501 | [WS₂方法](../learning/ws2-signed-current-and-restart.md)；`analysis/ws2_shift_current_summary_20261013/plot_intent_groups.py`、`smooth_rise_2p80.py` | odd/even、窗口/2D单位、正常退出不等于完成 |
 | signed J/P / chi_xyz / mirror-x / PRL89 | [符号与约定](../learning/raw-atlas-and-signed-response.md)；`analysis/alp-alas-nonlinear-sign-audit-20261014/audit_sign.py` | 真时钟/取向/factor4仍open |
 | endpoint metric / PR8145 / LibRI ordinary NAO | 项目 `analysis/upstream-pr-review-20261014/ci-audit/README.md`、`hse-phase-pr-draft.md` | endpoint非平均S；LibRI需要ordinary-NAO密度表示，Fourier本身不是换基；private f617不能认证upstream staged HSE |
+
+## 2026-10-19 新增按需方法入口
+
+- **RT response solver / native memory**：维护正文在 `studies/rt-response-solver/README.md`；observation pairs 要求同 accepted source/backend/binary/material/mother snapshot/field/layout，F/P 使用实际共同物理时刻，raw、initial-constant、matched-zero 分开，Berry branch 保留 lattice quantum 与整数 branch shift。当前 execution client 的 full-BZ mother、reduced/subgroup、modulo-G 和 lifecycle gates 都是工程合同，不能替代真实 ABACUS 运行。
+- **大步长外推**：LiNbO3 `.05/.10 fs` 可作为 Richardson 诊断，但两点 h² 是假设；先分别看 force/Born 与 J/P integral closure，不能把 tight-SCF 改善归因于单一变量。HfO2 `.01/.02` 必须按方向、SCF、场/零场和共同物理钟拆开。
+- **任务/作业/分析索引**：固定 `RUNS.tsv` 14 列不改写；使用 `TASKS.tsv`、`JOB_INDEX.tsv`、`ANALYSIS_INDEX.tsv` 记录意图、作业实例和产物，查询时显式区分 scheduler/program/analysis/science 状态。
