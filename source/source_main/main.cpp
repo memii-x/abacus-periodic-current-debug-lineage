@@ -4,6 +4,8 @@
 //==========================================================
 
 #include "source_main/driver.h"
+#include "source_main/response_worker.h"
+#include "source_main/response_worker_request.h"
 #include "fftw3.h"
 #include "source_base/parallel_global.h"
 #include "source_io/parse_args.h"
@@ -60,6 +62,34 @@ void print_welcome_banner()
 
 int main(int argc, char** argv)
 {
+    bool response_worker = false;
+    ModuleRT::ResponseWorkerRequest response_request;
+    try
+    {
+        if (argc == 2 && std::string(argv[1]) == "--rt-response-capabilities")
+        {
+            ModuleRT::print_response_capabilities(std::cout);
+            return 0;
+        }
+        if (argc == 3 && std::string(argv[1]) == "--rt-response-worker")
+        {
+            response_request = ModuleRT::read_response_worker_request(argv[2]);
+            if (response_request.role == "cleanup")
+            {
+                ModuleRT::cleanup_response_worker(response_request);
+                return 0;
+            }
+            response_worker = true;
+            // The response request is consumed explicitly; the ordinary INPUT
+            // parser still receives its normal no-extra-arguments invocation.
+            argc = 1;
+        }
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "RT response control: " << error.what() << std::endl;
+        return 2;
+    }
     /*
     read the arguement in the command-line,
     with "abacus -v", the program exit and returns version info,
@@ -90,7 +120,23 @@ int main(int argc, char** argv)
     main program for doing electronic structure calculations.
     */
     Driver DD;
-    DD.init();
+    int run_status = 0;
+    try
+    {
+        if (response_worker)
+        {
+            DD.init_response_worker(response_request);
+        }
+        else
+        {
+            DD.init();
+        }
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "ABACUS execution: " << error.what() << std::endl;
+        run_status = 1;
+    }
 
     /*
     After running mpi version of abacus, release the mpi resources.
@@ -102,5 +148,5 @@ int main(int argc, char** argv)
     fftw_cleanup_threads();
 #endif
 
-    return 0;
+    return run_status;
 }

@@ -8,6 +8,7 @@
 #include "source_io/module_json/para_json.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_main/driver.h"
+#include "source_main/response_worker.h"
 #include "source_md/run_md.h"
 #include "source_relax/relax_driver.h"
 
@@ -33,7 +34,7 @@
  * the configuration-changing subroutine takes force and stress and updates the
  * configuration
  */
-void Driver::driver_run()
+void Driver::driver_run(const ModuleRT::ResponseWorkerRequest* request)
 {
     ModuleBase::TITLE("Driver", "driver_run");
 
@@ -48,14 +49,16 @@ void Driver::driver_run()
 
     const std::string cal = PARAM.inp.calculation;
     const Input_para& input = PARAM.inp;
+    const auto& runtime = PARAM.globalv;
+    std::ofstream& running = GlobalV::ofs_running;
 
     this->init_hardware();
-    ModuleESolver::ESolver* p_esolver = ModuleESolver::init_esolver(PARAM.inp);
+    ModuleESolver::ESolver* p_esolver = ModuleESolver::init_esolver(input);
 
     const bool direct_mdcell = input.esolver_type == "lj" || input.esolver_type == "dp" || input.esolver_type == "nep";
     UnitCell ucell;
     bool ucell_initialized = false;
-    const auto initialize_ucell = [&ucell, &ucell_initialized, &input]()
+    const auto initialize_ucell = [&ucell, &ucell_initialized, &input, &runtime, &running]()
     {
         if (ucell_initialized)
         {
@@ -67,8 +70,8 @@ void Driver::driver_run()
                                input.lmaxmax,
                                input.init_vel,
                                input.fixed_axes);
-        ucell.setup_cell(PARAM.globalv.global_in_stru,
-                         GlobalV::ofs_running,
+        ucell.setup_cell(runtime.global_in_stru,
+                         running,
                          input.symmetry_prec,
                          input.dfthalf_type,
                          input.pseudo_dir,
@@ -77,7 +80,7 @@ void Driver::driver_run()
                          input.orbital_dir,
                          input.init_wfc,
                          input.onsite_radius,
-                         PARAM.globalv.deepks_setorb,
+                         runtime.deepks_setorb,
                          input.rpa,
                          input.fixed_atoms,
                          input.noncolin,
@@ -92,7 +95,14 @@ void Driver::driver_run()
 #endif
     };
 
-    if (cal == "md")
+    if (request != nullptr)
+    {
+        initialize_ucell();
+        p_esolver->before_all_runners(ucell, input);
+        ModuleRT::run_response_worker(*p_esolver, ucell, input, *request, runtime.nproc, runtime.myrank);
+        p_esolver->after_all_runners(ucell);
+    }
+    else if (cal == "md")
     {
         MDCell mdcell;
         DomainDecomposition decomp;
@@ -119,7 +129,7 @@ void Driver::driver_run()
         if (cal == "scf" || cal == "relax" || cal == "cell-relax" || cal == "nscf")
         {
             Relax_Driver rl_driver;
-            rl_driver.relax_driver(p_esolver, ucell, PARAM.inp, GlobalV::ofs_running);
+            rl_driver.relax_driver(p_esolver, ucell, input, running);
         }
         else if (cal == "get_s")
         {

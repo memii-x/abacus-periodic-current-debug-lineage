@@ -561,6 +561,7 @@ add_library(
   OBJECT
   source_main/driver.cpp
   source_main/response_worker_request.cpp
+  source_main/response_worker.cpp
   source_main/driver_run.cpp)
 
 if(BUILD_TESTING)

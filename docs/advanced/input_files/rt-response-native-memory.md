@@ -119,6 +119,56 @@ that numerical equivalence or material accuracy.
 No INPUT keys are added by this adapter. Standard INPUT documentation is
 unchanged; the controller must supply a valid existing INPUT per worker.
 
+## Executable controller
+
+The executable supports `--rt-response-capabilities` before MPI initialization.
+It prints a single JSON object containing the worker protocol, complete source
+commit, backend ABI, supported memory transport and layout. A Linux LCAO build
+advertises native memory support; the numerical support gate is checked again
+against the actual initialized solver. This capability query runs no SCF.
+
+`--rt-response-worker /absolute/request` selects a versioned worker lifecycle
+using the ordinary INPUT in that worker's private working directory. The
+request schema is `abacus.rt-response.worker.v1`; its roles are `producer`,
+`branch`, and idempotent `cleanup`. The strict parser rejects missing,
+duplicate, unknown or malformed fields. The external client writes requests;
+the native driver receives them explicitly rather than changing global INPUT
+or ordinary MD control flow.
+
+The producer freezes the accepted step-zero state and publishes one immutable
+POSIX shared-memory object per rank. Every rank must finish capture and
+publication before rank zero atomically announces readiness. A failed
+publication cleans up only objects successfully created by that producer.
+The producer remains alive until an explicit release message or timeout.
+Branches read the same-rank image under a per-rank wire-byte budget and import
+it before advancing the existing electronic-step implementation. A local
+import failure is collectively checked before accepted-state observation.
+Failures inside an already-entered native collective still rely on external
+process-group timeout and cleanup; this interface does not promise recovery of
+a partially failed MPI group.
+
+The raw endpoint TSV records the native electronic step, physical time in fs,
+E in V/Angstrom, A in native Hartree units, energy in Ry, accepted source
+version and the original atom-ordered raw total force in eV/Angstrom. A second
+`observations.tsv.native_corrected.tsv` retains the ordinary corrected force
+with the same header and clocks. Native Cartesian polarization remains in the
+existing Berry log, including its time and branch information. The external
+parser handles unit closure and continuous branch reconstruction explicitly.
+
+The worker controller is not a scientific-run authorization mechanism. The
+external client prepares reviewable inputs and starts workers only through its
+explicit `execute` command. No fallback SCF, disk checkpoint reload, reduced-k
+redistribution, scheduler submission or remote mutation is hidden in this
+entry point.
+
+The controller's four production translation units pass explicit GNU C++11
+syntax checks and the complete MPI/ELPA CPU executable links in the integration
+build. Request parsing, numerical-image/transport tests and native-owner import
+tests cover the individual contracts; no real SCF/RT result follows from these
+checks. Driver changes reuse its existing global configuration boundary and
+remove four net global references. The controller header needs only string
+and ostream declarations; heavy solver ownership stays in its implementation.
+
 The solver refactor moves the existing electronic-step body without adding
 global configuration dependencies: the staged governance count is 20 added,
 20 removed (`net_delta=0`). The low-level state module receives its owners and

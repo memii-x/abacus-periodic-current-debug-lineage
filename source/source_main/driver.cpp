@@ -27,6 +27,16 @@ Driver::~Driver()
 
 void Driver::init()
 {
+    this->init_with_response_worker(nullptr);
+}
+
+void Driver::init_response_worker(const ModuleRT::ResponseWorkerRequest& request)
+{
+    this->init_with_response_worker(&request);
+}
+
+void Driver::init_with_response_worker(const ModuleRT::ResponseWorkerRequest* request)
+{
     // 1) Let's start by printing a title.
     ModuleBase::TITLE("Driver", "ABACUS_begins");
 
@@ -35,7 +45,7 @@ void Driver::init()
     ModuleBase::timer::start();
 
     // 3) Welcome to the atomic world! Let's do some fancy stuff here.
-    this->atomic_world();
+    this->atomic_world(request);
 
     // 4) All timers recorders are printed.
     ModuleBase::timer::finish(GlobalV::ofs_running);
@@ -186,7 +196,7 @@ void Driver::reading()
     ModuleBase::timer::end("Driver", "reading");
 }
 
-void Driver::atomic_world()
+void Driver::atomic_world(const ModuleRT::ResponseWorkerRequest* request)
 {
     ModuleBase::TITLE("Driver", "atomic_world");
     ModuleBase::timer::start("Driver", "atomic_world");
@@ -195,7 +205,7 @@ void Driver::atomic_world()
     this->reading();
 
     // where the actual stuff is done
-    this->driver_run();
+    this->driver_run(request);
 
     ModuleBase::timer::end("Driver", "atomic_world");
 }
