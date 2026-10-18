@@ -3,6 +3,17 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_response_memory_image_test
+  SOURCES test_response_memory_image.cpp ../response_memory_image.cpp
+)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  AddTest(
+    TARGET MODULE_LCAO_response_shared_memory_test
+    LIBS rt
+    SOURCES test_response_shared_memory.cpp ../response_shared_memory.cpp ../response_memory_image.cpp
+  )
+endif()
+AddTest(
   TARGET MODULE_LCAO_propagation_endpoint_test
   LIBS parameter psi base device
   SOURCES test_propagation_endpoint.cpp ../propagation_endpoint.cpp ../td_folding.cpp

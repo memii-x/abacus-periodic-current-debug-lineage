@@ -16,6 +16,8 @@ if(ENABLE_LCAO)
         unitary_dmr_workspace.cpp
         unitary_endpoint_hamilt.cpp
         image_transport.cpp
+        response_memory_image.cpp
+        response_shared_memory.cpp
         band_energy.cpp
         middle_hamilt.cpp
         norm_psi.cpp
@@ -52,6 +54,10 @@ if(ENABLE_LCAO)
         OBJECT
         ${objects}
     )
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_libraries(tddft PUBLIC rt)
+    endif()
 
     if(ENABLE_COVERAGE)
     add_coverage(tddft)
