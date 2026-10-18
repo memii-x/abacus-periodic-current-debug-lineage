@@ -11,13 +11,17 @@ from pathlib import Path
 
 import numpy as np
 
-from .observations import field_profile_values, load_bundle, validate_bundle
+from .observations import UNITS, field_profile_values, load_bundle, validate_bundle
+from .timesteps import DEFAULT_TIME_TOLERANCE_FS, require_common_samples, validate_timesteps
 
 
 # Fixed CODATA 2018 value, recorded as part of the estimator convention.
 EPSILON_0_F_M = 8.8541878128e-12
 ANALYSIS_SCHEMA = 'abacus.rt-response.analysis.v1'
 COMMON_IDENTITIES = ('source', 'backend', 'binary', 'material', 'snapshot', 'physics')
+TARGET_OBSERVABLES = (('bec', 'force', 'force_eV_A'),
+                      ('epsilon', 'polarization', 'polarization_C_m2'))
+KPOINT_MODES = ('full_bz', 'field_subgroup')
 LIMITATIONS = [
     'A good field-shape fit does not certify static, linear-response or physical accuracy.',
     'Time samples are correlated; fit residuals are not independent-sample uncertainty bars.',
@@ -30,49 +34,103 @@ def _equal(first, second):
     return json.dumps(first, sort_keys=True, allow_nan=False) == json.dumps(second, sort_keys=True, allow_nan=False)
 
 
-def _require_same(first, second, keys):
+def _require_same(first, second, keys, observables=None):
     for key in keys:
         if not _equal(first['identity'][key], second['identity'][key]):
             raise ValueError('incompatible accepted identity: ' + key)
-    if not _equal(first['conventions'], second['conventions']):
+    def relevant_conventions(metadata):
+        return {key: value for key, value in metadata['conventions'].items()
+                if observables is None or key not in ('force', 'polarization') or key in observables}
+    if not _equal(relevant_conventions(first), relevant_conventions(second)):
         raise ValueError('incompatible observable conventions')
     if first['acceptance']['evidence_kind'] != second['acceptance']['evidence_kind']:
         raise ValueError('cannot mix synthetic, historical and backend-observed evidence')
 
 
-def _validate_pair(fine, coarse):
+def _validate_targets(targets):
+    if targets is not None and (not isinstance(targets, (tuple, list)) or not targets
+            or any(target not in ('bec', 'epsilon') for target in targets)
+            or len(set(targets)) != len(targets)):
+        raise ValueError('analysis targets must be a nonempty list of distinct bec and/or epsilon')
+    return list(targets) if targets is not None else None
+
+
+def _native_mode(metadata):
+    """Read the native declaration without certifying its k-map or reduction."""
+    layout = metadata.get('native_layout')
+    declared = metadata.get('execution', {}).get('kpoint_mode')
+    if layout is None:
+        if declared is not None or metadata.get('native_protocol') == 'abacus.rt-response.worker.v2':
+            raise ValueError('native kpoint_mode requires native layout evidence')
+        return None
+    if not isinstance(layout, dict) or layout.get('effective_mode') not in KPOINT_MODES:
+        raise ValueError('native layout requires a supported effective kpoint_mode')
+    mode = layout['effective_mode']
+    if declared is not None and declared != mode:
+        raise ValueError('execution kpoint_mode differs from native layout evidence')
+    if ('requested_mode' in layout and layout['requested_mode'] != mode
+            or 'branch_layout_id' not in layout
+            or not _equal(layout['branch_layout_id'], metadata['identity']['layout'])
+            or layout.get('branch_id') != metadata['identity']['branch']['id']):
+        raise ValueError('native layout mode evidence differs from accepted branch/layout identity')
+    return mode
+
+
+def _consistent_mode(pair_estimates, declared=None):
+    if declared is not None and declared not in KPOINT_MODES:
+        raise ValueError('analysis kpoint_mode must be full_bz or field_subgroup')
+    modes = {estimate.get('kpoint_mode') for estimate in pair_estimates}
+    if len(modes) != 1 or not modes <= {None, *KPOINT_MODES}:
+        raise ValueError('tensor analysis cannot mix different or unknown native kpoint_mode families')
+    actual = next(iter(modes))
+    if declared is not None and actual != declared:
+        raise ValueError('analysis kpoint_mode differs from native pair evidence')
+    return actual
+
+
+def _validate_pair(fine, coarse, targets, time_tolerance_fs):
     validate_bundle(fine)
     validate_bundle(coarse)
     first, second = fine.metadata, coarse.metadata
-    _require_same(first, second, COMMON_IDENTITIES + ('field_profile', 'layout'))
+    required = None if targets is None else [name for target, name, _ in TARGET_OBSERVABLES if target in targets]
+    _require_same(first, second, COMMON_IDENTITIES + ('field_profile', 'layout'), required)
     branch_fine = dict(first['identity']['branch'])
     branch_coarse = dict(second['identity']['branch'])
     if branch_fine.pop('id') == branch_coarse.pop('id') or not _equal(branch_fine, branch_coarse):
         raise ValueError('h^2 pair requires distinct branches of the same direction family and mother snapshot')
-    hf, hc = first['timestep_fs'], second['timestep_fs']
-    if not 0 < hf < hc:
-        raise ValueError('fine and coarse timesteps must be strictly increasing')
-    if (hf / hc)**2 > 0.9:
-        raise ValueError('timesteps too close for a stable two-point h^2 extrapolation')
-    for key in ('force_eV_A', 'polarization_C_m2'):
+    contract = validate_timesteps((first['timestep_fs'], second['timestep_fs']),
+                                  time_tolerance_fs=time_tolerance_fs)
+    mode = _native_mode(first)
+    if mode != _native_mode(second):
+        raise ValueError('h^2 pair cannot mix different or unknown native kpoint_mode families')
+    for target, name, key in TARGET_OBSERVABLES:
+        if targets is not None and target not in targets:
+            continue
+        if targets is not None and (key not in fine.arrays or key not in coarse.arrays):
+            raise ValueError('requested ' + target + ' target requires ' + name + ' observations in both h branches')
         if (key in fine.arrays) != (key in coarse.arrays):
             raise ValueError('h^2 pair must contain the same observables')
-    if 'native_berry' in first or 'native_berry' in second:
+    polarization_requested = targets is None or 'epsilon' in targets
+    if polarization_requested and ('native_berry' in first or 'native_berry' in second):
         for key in ('format', 'link_order', 'unit_conversion'):
             if first.get('native_berry', {}).get(key) != second.get('native_berry', {}).get(key):
                 raise ValueError('incompatible native Berry convention: ' + key)
     quantum_key = 'polarization_quantum_C_m2'
-    if quantum_key in fine.arrays or quantum_key in coarse.arrays:
+    if polarization_requested and (quantum_key in fine.arrays or quantum_key in coarse.arrays):
         if (quantum_key not in fine.arrays or quantum_key not in coarse.arrays
                 or not np.allclose(fine.arrays[quantum_key], coarse.arrays[quantum_key], rtol=1e-10, atol=1e-14)):
             raise ValueError('h^2 pair requires the same native polarization lattice quanta')
     if np.linalg.norm(first['identity']['field_profile']['amplitude_V_A']) <= 0:
         raise ValueError('a driven pair requires a nonzero Cartesian field vector')
+    return contract, mode
 
 
-def _validate_zero(driven, zero):
+def _validate_zero(driven, zero, targets):
     validate_bundle(zero)
-    _require_same(driven.metadata, zero.metadata, COMMON_IDENTITIES + ('layout',))
+    required = None if targets is None else [name for target, name, _ in TARGET_OBSERVABLES if target in targets]
+    _require_same(driven.metadata, zero.metadata, COMMON_IDENTITIES + ('layout',), required)
+    if _native_mode(driven.metadata) != _native_mode(zero.metadata):
+        raise ValueError('matched zero requires the same native kpoint_mode evidence')
     if driven.metadata['timestep_fs'] != zero.metadata['timestep_fs']:
         raise ValueError('matched zero must have the same timestep')
     profile = zero.metadata['identity']['field_profile']
@@ -148,31 +206,45 @@ def _fit(field_scalar, values, amplitude, name):
     }
 
 
+def _unrequested_observations(fine, coarse, name):
+    """Retain each native curve without running an unrequested fit or baseline."""
+    result = {'fit_state': 'not_requested', 'fine': {}, 'coarse': {}}
+    for label, bundle in (('fine', fine), ('coarse', coarse)):
+        for key, value in bundle.arrays.items():
+            if key.startswith(name + '_') or key.startswith('initial_' + name + '_'):
+                result[label][key] = {'values': value.tolist(), 'unit': UNITS[key]}
+    return result
+
+
 def estimate_pair(fine, coarse, baseline='initial', zero_fine=None, zero_coarse=None,
-                  window_fs=None, time_tolerance_fs=1e-9):
+                  window_fs=None, time_tolerance_fs=DEFAULT_TIME_TOLERANCE_FS,
+                  targets=None):
     """Extrapolate accepted same-mother h^2 branches before any static symmetry.
 
     The default baseline is a per-branch constant initial observable. ``raw``
     retains absolute observables; ``matched_zero`` is explicit and optional.
     Both the raw and corrected curves are returned. Only physically coincident
     samples are compared; native points outside the intersection stay in bundles.
+    Explicit ``targets`` selects the observations required for extrapolation and
+    fitting. Extra native observations are retained separately without imposing
+    their clock, baseline or fit requirements on the requested responses.
     """
-    _validate_pair(fine, coarse)
+    targets = _validate_targets(targets)
+    contract, mode = _validate_pair(fine, coarse, targets, time_tolerance_fs)
     if baseline not in ('initial', 'raw', 'matched_zero'):
         raise ValueError('baseline must be initial, raw or matched_zero')
-    if not 0 < time_tolerance_fs < min(fine.metadata['timestep_fs'], coarse.metadata['timestep_fs']) * 1e-4:
-        raise ValueError('timestamp tolerance must be positive and small relative to propagation steps')
+    time_tolerance_fs = contract['time_tolerance_fs']
     if baseline == 'matched_zero':
         if zero_fine is None or zero_coarse is None:
             raise ValueError('matched_zero requires both same-timestep controls')
-        _validate_zero(fine, zero_fine)
-        _validate_zero(coarse, zero_coarse)
+        _validate_zero(fine, zero_fine, targets)
+        _validate_zero(coarse, zero_coarse, targets)
     elif zero_fine is not None or zero_coarse is not None:
         raise ValueError('zero controls are used only with the explicit matched_zero baseline')
     if window_fs is not None:
         if len(window_fs) != 2 or not np.isfinite(window_fs).all() or not 0 <= window_fs[0] < window_fs[1]:
             raise ValueError('window_fs requires two increasing finite physical times')
-    hf, hc = float(fine.metadata['timestep_fs']), float(coarse.metadata['timestep_fs'])
+    hf, hc = contract['timesteps_fs']
     denominator = hc**2 - hf**2
     profile = fine.metadata['identity']['field_profile']
     amplitude = float(np.linalg.norm(profile['amplitude_V_A']))
@@ -184,18 +256,25 @@ def estimate_pair(fine, coarse, baseline='initial', zero_fine=None, zero_coarse=
         'conventions': copy.deepcopy(fine.metadata['conventions']),
         'acceptance': copy.deepcopy(fine.metadata['acceptance']),
         'baseline': baseline, 'timesteps_fs': [hf, hc],
+        'kpoint_mode': mode,
+        'kpoint_mode_evidence': 'native_layout_declaration_not_reverified' if mode else 'not_declared',
+        'targets': targets,
         'extrapolation': {'model': 'q_h(t)=q_0(t)+h^2*c(t)',
-                          'weights_fine_coarse': [hc**2 / denominator, -hf**2 / denominator],
+                          'weights_fine_coarse': contract['weights_fine_coarse'],
                           'time_alignment': 'native_timestamp_intersection_no_interpolation',
                           'time_tolerance_fs': time_tolerance_fs,
                           'symmetry_applied_to_finite_h': False},
         'unit_cartesian_direction': direction.tolist(),
         'epsilon_0_F_m': EPSILON_0_F_M,
         'epsilon_0_reference': 'fixed CODATA 2018 value',
-        'observables': {}, 'limitations': list(LIMITATIONS),
+        'observables': {}, 'unrequested_observations': {}, 'limitations': list(LIMITATIONS),
         'scientific_acceptance': 'unassessed',
     }
-    for name, value_key in (('force', 'force_eV_A'), ('polarization', 'polarization_C_m2')):
+    for target, name, value_key in TARGET_OBSERVABLES:
+        if targets is not None and target not in targets:
+            if value_key in fine.arrays or value_key in coarse.arrays:
+                result['unrequested_observations'][name] = _unrequested_observations(fine, coarse, name)
+            continue
         if value_key not in fine.arrays:
             continue
         time_key = name + '_time_fs'
@@ -217,8 +296,7 @@ def estimate_pair(fine, coarse, baseline='initial', zero_fine=None, zero_coarse=
             valid &= (time >= window_fs[0]) & (time <= window_fs[1])
         time = time[valid]
         indices = [index[valid] for index in indices]
-        if len(time) < 3:
-            raise ValueError('at least three common physical-time samples required for ' + name)
+        require_common_samples(time, name)
         raw_coarse = coarse.arrays[value_key][indices[0]]
         raw_fine = fine.arrays[value_key][indices[1]]
         if baseline == 'initial':
@@ -312,13 +390,11 @@ def _tensor_result(directions, responses, basis_blocks, atom_count=None):
 
 
 def _requested_targets(targets, pair_estimates):
+    targets = _validate_targets(targets)
     if targets is None:
         targets = [target for target, observable in (('bec', 'force'), ('epsilon', 'polarization'))
                    if any(observable in pair['observables'] for pair in pair_estimates)]
-    if (not isinstance(targets, (tuple, list)) or not targets
-            or any(target not in ('bec', 'epsilon') for target in targets)
-            or len(set(targets)) != len(targets)):
-        raise ValueError('analysis targets must be a nonempty list of distinct bec and/or epsilon')
+    _validate_targets(targets)
     for target, observable in (('bec', 'force'), ('epsilon', 'polarization')):
         if target in targets and not any(observable in pair['observables'] for pair in pair_estimates):
             raise ValueError('requested ' + target + ' target requires ' + observable + ' observations')
@@ -337,9 +413,11 @@ def recover_tensors(pair_estimates, orbits, dielectric_basis, atom_count=None, t
     if not pair_estimates:
         raise ValueError('at least one pair estimate is required')
     targets = _requested_targets(targets, pair_estimates)
+    mode = _consistent_mode(pair_estimates)
+    required = [name for target, name, _ in TARGET_OBSERVABLES if target in targets]
     first = pair_estimates[0]
     for estimate in pair_estimates:
-        _require_same(first, estimate, COMMON_IDENTITIES)
+        _require_same(first, estimate, COMMON_IDENTITIES, required)
         if estimate['schema'] != 'abacus.rt-response.pair-estimate.v1':
             raise ValueError('unsupported pair estimate schema')
         if estimate['baseline'] != first['baseline']:
@@ -347,7 +425,8 @@ def recover_tensors(pair_estimates, orbits, dielectric_basis, atom_count=None, t
     directions = np.array([pair['unit_cartesian_direction'] for pair in pair_estimates])
     result = {'schema': 'abacus.rt-response.tensors.v1',
               'identity': {key: copy.deepcopy(first['identity'][key]) for key in COMMON_IDENTITIES},
-              'directions': directions.tolist(), 'targets': targets, 'scientific_acceptance': 'unassessed',
+              'directions': directions.tolist(), 'targets': targets, 'kpoint_mode': mode,
+              'scientific_acceptance': 'unassessed',
               'limitations': list(LIMITATIONS) + ['Static crystal symmetry must also be valid for the electronic state.']}
     force_pairs = [pair for pair in pair_estimates if 'force' in pair['observables']]
     if 'bec' in targets:
@@ -385,6 +464,7 @@ def analyze_manifest(path):
     manifest = json.loads(path.read_text(encoding='utf-8'))
     if manifest['schema'] != ANALYSIS_SCHEMA or not manifest.get('pairs'):
         raise ValueError('analysis manifest requires schema and nonempty pairs')
+    requested = _validate_targets(manifest.get('targets'))
     estimates = []
     for pair in manifest['pairs']:
         bundles = {key: load_bundle(path.parent / pair[key]) if pair.get(key) else None
@@ -392,12 +472,15 @@ def analyze_manifest(path):
         if bundles['fine'] is None or bundles['coarse'] is None:
             raise ValueError('each analysis pair requires fine and coarse observation bundles')
         estimates.append(estimate_pair(**bundles, baseline=manifest.get('baseline', 'initial'),
-                                       window_fs=manifest.get('window_fs')))
+                                       window_fs=manifest.get('window_fs'), targets=requested))
+    targets = _requested_targets(requested, estimates)
+    required = [name for target, name, _ in TARGET_OBSERVABLES if target in targets]
     for estimate in estimates[1:]:
-        _require_same(estimates[0], estimate, COMMON_IDENTITIES)
-    targets = _requested_targets(manifest.get('targets'), estimates)
+        _require_same(estimates[0], estimate, COMMON_IDENTITIES, required)
+    mode = _consistent_mode(estimates, manifest.get('kpoint_mode'))
     result = {'schema': 'abacus.rt-response.report.v1', 'analysis_manifest': str(path),
               'pair_estimates': estimates, 'targets': targets, 'scientific_acceptance': 'unassessed',
+              'kpoint_mode': mode,
               'evidence_kind': estimates[0]['acceptance']['evidence_kind'],
               'limitations': list(LIMITATIONS)}
     geometry = manifest.get('geometry')

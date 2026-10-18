@@ -120,6 +120,8 @@ def test_impossible_empirical_cost_observation_is_rejected(fraction, speedup):
 @pytest.mark.parametrize('change', [
     {'targets': ()}, {'targets': ('force',)}, {'targets': ('bec', 'bec')},
     {'timesteps': (.1, .05)}, {'timesteps': (.05, .05)}, {'duration_fs': .13},
+    {'timesteps': (.05, .051), 'duration_fs': 2.55},
+    {'timesteps': (.05, .06), 'duration_fs': .30}, {'duration_fs': .10},
     {'duration_fs': np.inf}, {'amplitude_V_A': 0}, {'condition_limit': .5}, {'tolerance': np.nan},
 ])
 def test_invalid_plan_input_is_rejected_before_material_work(cubic, gamma_grid, change):

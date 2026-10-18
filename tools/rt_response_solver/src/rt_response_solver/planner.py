@@ -4,6 +4,7 @@ import numpy as np
 from .material import digest
 from .symmetry import inspect, tensor_orbits, invariant_basis
 from .grid import count_orbits, validate_spec
+from .timesteps import validate_timesteps
 
 
 def matrix_spectrum(matrix, tolerance=1e-7):
@@ -83,15 +84,13 @@ def plan(material, grid, targets=('bec', 'epsilon'), tolerance=1e-6,
          amplitude_V_A=1e-5, measured_fraction=0.5, measured_speedup=1.5):
     if not targets or set(targets) - {'bec', 'epsilon'} or len(set(targets)) != len(targets):
         raise ValueError('targets must contain bec and/or epsilon')
-    if len(timesteps) != 2 or not 0 < timesteps[0] < timesteps[1]:
-        raise ValueError('two increasing positive extrapolation timesteps required')
+    timestep_contract = validate_timesteps(timesteps, duration_fs)
+    timesteps = timestep_contract['timesteps_fs']
     numeric = [tolerance, condition_limit, duration_fs, amplitude_V_A, *timesteps]
     if not np.isfinite(numeric).all() or any(v <= 0 for v in numeric):
         raise ValueError('positive finite plan parameters required')
     if condition_limit < 1:
         raise ValueError('condition limit must be at least one')
-    if any(abs(duration_fs / h - round(duration_fs / h)) > 1e-8 for h in timesteps):
-        raise ValueError('duration must end on both native time grids')
     validate_spec(grid)
     operations, report = inspect(material, tolerance)
     orbits = tensor_orbits(material, operations)
@@ -138,6 +137,7 @@ def plan(material, grid, targets=('bec', 'epsilon'), tolerance=1e-6,
     result = {'schema': 'abacus.rt-response.plan.v1', 'material_fingerprint': material.fingerprint,
               'source': material.source, 'geometry': report, 'atom_labels': material.labels,
               'targets': list(targets), 'grid': grid, 'timesteps_fs': list(timesteps), 'duration_fs': duration_fs,
+              'timestep_contract': timestep_contract,
               'field_amplitude_V_A': amplitude_V_A, 'scf_thr': 1e-10,
               'selection_policy': 'full rank and conditioning eligibility; then fewest trajectories; then empirical cost; then conditioning',
               'condition_limit': condition_limit, 'condition_limit_status': 'configurable planning heuristic, not scientific acceptance',

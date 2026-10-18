@@ -209,7 +209,7 @@ def test_bec_target_does_not_require_or_recover_extra_dielectric_basis():
     np.testing.assert_allclose(result['bec']['symmetry_reconstructed_tensor'], ZSTAR, atol=5e-10)
 
 
-def test_epsilon_only_manifest_retains_force_curves_without_building_bec_basis(tmp_path, monkeypatch):
+def test_epsilon_only_manifest_retains_raw_force_without_building_bec_basis(tmp_path, monkeypatch):
     pytest.importorskip('spglib')
     geometry = tmp_path / 'cubic.json'
     geometry.write_text(json.dumps({'lattice_A': (np.eye(3) * 4).tolist(),
@@ -232,7 +232,12 @@ def test_epsilon_only_manifest_retains_force_curves_without_building_bec_basis(t
     path.write_text(json.dumps(manifest))
     report = analyze_manifest(path)
     assert report['targets'] == ['epsilon']
-    assert 'force' in report['pair_estimates'][0]['observables']
+    estimate = report['pair_estimates'][0]
+    assert 'force' not in estimate['observables']
+    retained = estimate['unrequested_observations']['force']
+    assert retained['fit_state'] == 'not_requested'
+    assert retained['fine']['force_eV_A']['unit'] == 'eV/angstrom'
+    assert retained['fine']['force_time_fs']['values']
     assert 'bec' not in report['tensors']
     np.testing.assert_allclose(report['tensors']['epsilon_infinity'], np.eye(3) * 3.4, atol=3e-10)
 
@@ -249,3 +254,168 @@ def test_missing_requested_observable_and_invalid_targets_fail_clearly():
     for targets in ([], ['unknown'], ['bec', 'bec'], 'bec'):
         with pytest.raises(ValueError, match='analysis targets'):
             recover_tensors([pair], [], None, targets=targets)
+
+
+def test_bec_only_skips_sparse_polarization_fit_but_retains_native_evidence(tmp_path):
+    bundles = []
+    for h in (.05, .1):
+        bundle = make_bundle(h, polarization_time=[.05, .25])
+        metadata = copy.deepcopy(bundle.metadata)
+        metadata['native_berry'] = {'format': 'test-log', 'link_order': 2 if h == .05 else 4}
+        arrays = dict(bundle.arrays)
+        arrays.pop('initial_polarization_C_m2')
+        arrays['polarization_native_C_m2'] = arrays['polarization_C_m2']
+        arrays['polarization_quantum_C_m2'] = np.eye(3) * h
+        arrays['polarization_branch_shift'] = np.zeros((2, 3))
+        bundles.append(ObservationBundle(metadata, arrays))
+        save_bundle(bundles[-1], tmp_path / f'{h}.json')
+    # An explicit BEC target never uses the unrequested P clock, its baseline,
+    # or cross-h Berry compatibility to estimate forces.
+    estimate = estimate_pair(*bundles, targets=['bec'])
+    np.testing.assert_allclose(estimate['observables']['force']['fit']['directional_response'],
+                               ZSTAR[:, :, 1], atol=2e-11)
+    assert 'polarization' not in estimate['observables']
+    retained = estimate['unrequested_observations']['polarization']
+    np.testing.assert_array_equal(retained['fine']['polarization_native_C_m2']['values'],
+                                  bundles[0].arrays['polarization_native_C_m2'])
+    assert retained['coarse']['polarization_quantum_C_m2']['unit'] == 'C/m^2'
+    path = tmp_path / 'analysis.json'
+    path.write_text(json.dumps({'schema': 'abacus.rt-response.analysis.v1', 'targets': ['bec'],
+                                'pairs': [{'fine': '0.05.json', 'coarse': '0.1.json'}]}))
+    assert analyze_manifest(path)['targets'] == ['bec']
+    with pytest.raises(ValueError, match='native Berry convention'):
+        estimate_pair(*bundles)
+
+
+@pytest.mark.parametrize('targets,keep,sparse', [
+    (['bec'], 'force', 'polarization'), (['epsilon'], 'polarization', 'force'),
+])
+def test_requested_fit_ignores_unrequested_clock_and_observable_inventory(targets, keep, sparse):
+    kwargs = {sparse + '_time': [.05, .25]}
+    fine, coarse = make_bundle(.05, **kwargs), make_bundle(.1, **kwargs)
+    estimate = estimate_pair(fine, coarse, targets=targets)
+    assert set(estimate['observables']) == {keep}
+    assert set(estimate['unrequested_observations']) == {sparse}
+    arrays = {key: value for key, value in coarse.arrays.items() if sparse not in key}
+    metadata = copy.deepcopy(coarse.metadata)
+    metadata['conventions'].pop(sparse)
+    estimate = estimate_pair(fine, ObservationBundle(metadata, arrays), targets=targets)
+    assert estimate['unrequested_observations'][sparse]['coarse'] == {}
+    with pytest.raises(ValueError, match='same observables|observable conventions|common physical-time'):
+        estimate_pair(fine, ObservationBundle(metadata, arrays))
+
+
+def test_bec_matched_zero_needs_only_force_observations():
+    controls = []
+    for h in (.05, .1):
+        zero = make_bundle(h, zero=True)
+        arrays = {key: value for key, value in zero.arrays.items() if 'polarization' not in key}
+        metadata = copy.deepcopy(zero.metadata)
+        metadata['conventions'].pop('polarization')
+        controls.append(ObservationBundle(metadata, arrays))
+    estimate = estimate_pair(make_bundle(.05), make_bundle(.1), targets=['bec'],
+                              baseline='matched_zero', zero_fine=controls[0], zero_coarse=controls[1])
+    np.testing.assert_allclose(estimate['observables']['force']['fit']['directional_response'],
+                               ZSTAR[:, :, 1], atol=2e-11)
+
+
+def test_requested_missing_observable_and_targets_rejected_before_fitting(tmp_path):
+    fine = make_bundle(.05)
+    coarse = make_bundle(.1)
+    arrays = {key: value for key, value in coarse.arrays.items() if 'force' not in key}
+    with pytest.raises(ValueError, match='requested bec.*force observations in both'):
+        estimate_pair(fine, ObservationBundle(coarse.metadata, arrays), targets=['bec'])
+    for targets in ([], ['unknown'], ['bec', 'bec'], 'bec'):
+        with pytest.raises(ValueError, match='analysis targets'):
+            estimate_pair(fine, coarse, targets=targets)
+    manifest = {'schema': 'abacus.rt-response.analysis.v1', 'targets': ['unknown'],
+                'pairs': [{'fine': 'missing.json', 'coarse': 'also-missing.json'}]}
+    path = tmp_path / 'analysis.json'
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='analysis targets'):
+        analyze_manifest(path)
+
+
+def test_estimator_uses_shared_step_gate_and_actual_window_intersection():
+    with pytest.raises(ValueError, match='timesteps too close'):
+        estimate_pair(make_bundle(.05), make_bundle(.051))
+    # Planned native cadence cannot guarantee that a saved observable or a
+    # user-selected fit window has retained enough actual common samples.
+    with pytest.raises(ValueError, match='three common physical-time.*force'):
+        estimate_pair(make_bundle(.05), make_bundle(.1), window_fs=[0, .2])
+
+
+def _with_native_mode(bundle, mode):
+    metadata = copy.deepcopy(bundle.metadata)
+    metadata['identity']['layout'] = 'native-' + mode
+    metadata['execution'] = {'kpoint_mode': mode}
+    metadata['native_protocol'] = 'abacus.rt-response.worker.v2'
+    metadata['native_layout'] = {
+        'requested_mode': mode, 'effective_mode': mode,
+        'branch_layout_id': 'native-' + mode,
+        'branch_id': metadata['identity']['branch']['id'],
+    }
+    return ObservationBundle(metadata, bundle.arrays)
+
+
+def _mode_pair(mode, direction=(0, 1, 0), family=None):
+    return [_with_native_mode(make_bundle(h, direction=direction, family=family or mode), mode)
+            for h in (.05, .1)]
+
+
+@pytest.mark.parametrize('declared', [None, 'full_bz'])
+def test_handwritten_manifest_cannot_mix_native_full_and_subgroup_families(tmp_path, declared):
+    pairs = []
+    for mode in ('full_bz', 'field_subgroup'):
+        for label, bundle in zip(('fine', 'coarse'), _mode_pair(mode)):
+            save_bundle(bundle, tmp_path / f'{mode}-{label}.json')
+        pairs.append({label: f'{mode}-{label}.json' for label in ('fine', 'coarse')})
+    manifest = {'schema': 'abacus.rt-response.analysis.v1', 'pairs': pairs, 'targets': ['bec']}
+    if declared:
+        manifest['kpoint_mode'] = declared
+    path = tmp_path / 'analysis.json'
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='cannot mix.*kpoint_mode'):
+        analyze_manifest(path)
+
+
+def test_direct_tensor_recovery_cannot_average_different_native_modes_or_unknown_mode():
+    full = estimate_pair(*_mode_pair('full_bz'))
+    subgroup = estimate_pair(*_mode_pair('field_subgroup'))
+    unknown = estimate_pair(make_bundle(.05), make_bundle(.1))
+    for pairs in ([full, subgroup], [full, unknown]):
+        with pytest.raises(ValueError, match='cannot mix.*kpoint_mode'):
+            recover_tensors(pairs, [], None, targets=['bec'])
+
+
+def test_same_mode_different_direction_families_remain_valid_for_recovery():
+    pairs = [estimate_pair(*_mode_pair('field_subgroup', direction=n, family=str(i)))
+             for i, n in enumerate(np.eye(3))]
+    orbits = [{'indices': [i], 'basis': np.eye(9).reshape(1, 3, 3, 9)} for i in range(2)]
+    result = recover_tensors(pairs, orbits, None, targets=['bec'])
+    assert result['kpoint_mode'] == 'field_subgroup'
+    np.testing.assert_allclose(result['bec']['symmetry_reconstructed_tensor'], ZSTAR, atol=5e-10)
+
+
+@pytest.mark.parametrize('declared', ['field_subgroup', 'invalid'])
+def test_manifest_mode_must_match_bundle_evidence(tmp_path, declared):
+    for label, bundle in zip(('fine', 'coarse'), _mode_pair('full_bz')):
+        save_bundle(bundle, tmp_path / f'{label}.json')
+    manifest = {'schema': 'abacus.rt-response.analysis.v1', 'kpoint_mode': declared,
+                'pairs': [{'fine': 'fine.json', 'coarse': 'coarse.json'}]}
+    path = tmp_path / 'analysis.json'
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='kpoint_mode'):
+        analyze_manifest(path)
+
+
+@pytest.mark.parametrize('change', ['branch_id', 'branch_layout_id', 'effective_mode', 'missing'])
+def test_native_mode_evidence_is_bound_to_the_accepted_branch(change):
+    fine, coarse = _mode_pair('full_bz')
+    metadata = copy.deepcopy(coarse.metadata)
+    if change == 'missing':
+        metadata.pop('native_layout')
+    else:
+        metadata['native_layout'][change] = 'different'
+    with pytest.raises(ValueError, match='native.*layout|kpoint_mode'):
+        estimate_pair(fine, ObservationBundle(metadata, coarse.arrays))
