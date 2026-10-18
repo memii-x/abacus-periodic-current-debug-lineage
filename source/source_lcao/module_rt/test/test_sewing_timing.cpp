@@ -174,6 +174,56 @@ TEST(SewingTiming, InvalidOrFinishedDetailScopeIsRejected)
     EXPECT_THROW(ModuleRT::SewingTiming::PropagationScope scope(&timing, valid), std::logic_error);
 }
 
+TEST(SewingTiming, NestedSvdDetailsAreInclusiveAndAllowRankLocalScopes)
+{
+    Parallel_2D layout;
+    layout.init(8, 8, 2, MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(), size, rank);
+    const bool writer = rank == size - 1;
+    std::ostringstream output;
+    ModuleRT::SewingTiming timing(true, output, layout, writer, "hamilt2rho", 2, 3);
+    if (rank == 0)
+    {
+        const auto parent = ModuleRT::SewingTiming::PropagationPhase::WeightedSvd;
+        const auto child = ModuleRT::SewingTiming::PropagationPhase::WeightedSvdDecomposition;
+        ModuleRT::SewingTiming::PropagationScope outer(&timing, parent);
+        {
+            ModuleRT::SewingTiming::PropagationScope inner(&timing, child);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    timing.finish();
+    if (!writer)
+    {
+        EXPECT_TRUE(output.str().empty());
+        return;
+    }
+    double parent_ms = 0.0;
+    double child_ms = 0.0;
+    int detail_rows = 0;
+    std::istringstream rows(output.str());
+    std::string row;
+    while (std::getline(rows, row))
+    {
+        const auto columns = fields(row);
+        ASSERT_EQ(columns.size(), 15U);
+        if (columns[2].find("propagation.") != 0) { continue; }
+        ++detail_rows;
+        if (columns[2] == "propagation.weighted_svd") { parent_ms = std::stod(columns[12]); }
+        if (columns[2] == "propagation.weighted_svd.decomposition") { child_ms = std::stod(columns[12]); }
+    }
+    EXPECT_GE(child_ms, 3.0);
+    EXPECT_GE(parent_ms, child_ms + 3.0);
+    const int expected = static_cast<int>(ModuleRT::SewingTiming::PropagationPhase::Count);
+    EXPECT_EQ(detail_rows, expected);
+    std::ostringstream header;
+    ModuleRT::SewingTiming::write_header(header);
+    EXPECT_NE(header.str().find("do not add parent and child"), std::string::npos);
+}
+
 int main(int argc, char** argv)
 {
     int size = 0;

@@ -149,11 +149,14 @@ void check_grid(const int requested_rows, const int block_size)
         if (writer)
         {
             bool measured_svd = false;
+            int measured_children = 0;
             std::istringstream rows(profile_output.str());
             std::string line;
             while (std::getline(rows, line))
             {
-                if (line.find("end\thamilt2rho\tpropagation.weighted_svd\t") != 0)
+                const bool parent = line.find("end\thamilt2rho\tpropagation.weighted_svd\t") == 0;
+                const bool child = line.find("end\thamilt2rho\tpropagation.weighted_svd.") == 0;
+                if (!parent && !child)
                 {
                     continue;
                 }
@@ -164,9 +167,11 @@ void check_grid(const int requested_rows, const int block_size)
                     std::getline(fields, value, '\t');
                 }
                 EXPECT_GT(std::stod(value), 0.0);
-                measured_svd = true;
+                measured_svd = measured_svd || parent;
+                if (child) { ++measured_children; }
             }
             EXPECT_TRUE(measured_svd);
+            EXPECT_EQ(measured_children, 5);
         }
         // An arbitrarily small positive tail stays in the weighted polar
         // problem. Compare the distributed SVD with the independent LAPACK path.

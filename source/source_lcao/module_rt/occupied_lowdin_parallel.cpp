@@ -325,16 +325,25 @@ const std::vector<Complex>& OccupiedLowdinWorkspace::Storage::distributed_transf
     reset(eigenvectors, local_size);
     const bool equal_weights = largest_weight - smallest_weight
                                <= 16.0 * std::numeric_limits<double>::epsilon() * largest_weight;
+    ProfileScope agreement_scope(timing, ProfilePhase::WorkspaceAgreement);
     const QueryRequest request = workspace_queries(layout, equal_weights);
+    agreement_scope.stop();
+    ProfileScope eigen_workspace_scope(timing, ProfilePhase::EigenWorkspace);
     prepare_eigen_workspace(layout, request);
+    eigen_workspace_scope.stop();
     int info = 0;
     const int lwork = eigen_query.complex_size;
     const int lrwork = eigen_query.real_size;
     const int liwork = eigen_query.integer_size;
+    ProfileScope eigen_solve_scope(timing, ProfilePhase::EigenDecomposition);
     ScalapackConnector::heevd(count, gram.data(), desc, eigenvalues.data(), eigenvectors.data(),
                               eigen_work.data(), lwork, eigen_real_work.data(), lrwork,
                               eigen_integer_work.data(), liwork, info);
+    eigen_solve_scope.stop();
+    ProfileScope eigen_check_scope(timing, ProfilePhase::EigenChecks);
     validate_gram_eigensystem(context, info, eigenvalues, eigenvalue_floor);
+    eigen_check_scope.stop();
+    ProfileScope inverse_half_scope(timing, ProfilePhase::EigenInverseHalf);
     reset(scaled, local_size);
     std::copy(eigenvectors.begin(), eigenvectors.end(), scaled.begin());
     for (int col = 0; col < layout.ncol; ++col)
@@ -350,12 +359,14 @@ const std::vector<Complex>& OccupiedLowdinWorkspace::Storage::distributed_transf
     ScalapackConnector::gemm('N', 'C', count, count, count, 1.0,
                              scaled.data(), 1, 1, desc, eigenvectors.data(), 1, 1, desc,
                              0.0, inverse_half.data(), 1, 1, desc);
+    inverse_half_scope.stop();
     eigensystem_scope.stop();
     if (equal_weights)
     {
         return inverse_half;
     }
     ProfileScope svd_scope(timing, ProfilePhase::WeightedSvd);
+    ProfileScope svd_build_scope(timing, ProfilePhase::WeightedSvdBuild);
     for (int col = 0; col < layout.ncol; ++col)
     {
         const int eigen = layout.local2global_col(col);
@@ -377,16 +388,24 @@ const std::vector<Complex>& OccupiedLowdinWorkspace::Storage::distributed_transf
             weighted_half[col * desc[8] + row] *= weight;
         }
     }
+    svd_build_scope.stop();
+    ProfileScope svd_workspace_scope(timing, ProfilePhase::WeightedSvdWorkspace);
     prepare_svd_workspace(layout, request);
+    svd_workspace_scope.stop();
     const int svd_lwork = svd_query.complex_size;
+    ProfileScope svd_solve_scope(timing, ProfilePhase::WeightedSvdDecomposition);
     ScalapackConnector::gesvd(count, weighted_half.data(), desc, singular_values.data(),
                               left.data(), right_adjoint.data(), svd_work.data(), svd_lwork,
                               svd_real_work.data(), info);
+    svd_solve_scope.stop();
+    ProfileScope svd_check_scope(timing, ProfilePhase::WeightedSvdChecks);
     const int svd_failed = info != 0;
     if (grid_max(context, svd_failed) != 0)
     {
         throw std::runtime_error("Occupied PZGESVD failed: local INFO=" + std::to_string(info));
     }
+    svd_check_scope.stop();
+    ProfileScope svd_rotation_scope(timing, ProfilePhase::WeightedSvdRotation);
     reset(rotation, local_size);
     reset(transform, local_size);
     ScalapackConnector::gemm('N', 'N', count, count, count, 1.0,

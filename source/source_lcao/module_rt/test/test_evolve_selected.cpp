@@ -247,6 +247,18 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
             {
                 EXPECT_NE(timing_output.str().find("end\thamilt2rho\tpropagation.solve\t"), std::string::npos);
                 EXPECT_NE(timing_output.str().find("end\thamilt2rho\tpropagation.frame_transform\t"), std::string::npos);
+                const std::vector<std::string> details = {
+                    "validation.fixed_frame", "buffers", "frame_transform.setup",
+                    "frame_transform.current_operators", "frame_transform.history_operators",
+                    "frame_transform.endpoint_operators", "frame_transform.to_fixed",
+                    "frame_transform.to_physical", "eigensystem.workspace_agreement",
+                    "eigensystem.workspace", "eigensystem.decomposition", "eigensystem.checks",
+                    "eigensystem.inverse_half"};
+                for (const auto& detail : details)
+                {
+                    const std::string label = "end\thamilt2rho\tpropagation." + detail + "\t";
+                    EXPECT_NE(timing_output.str().find(label), std::string::npos);
+                }
             }
             auto fixed_expected = dense_c;
             module_rt::occupied_lowdin(basis,bands,dense_s,selected,1e-12,fixed_expected);

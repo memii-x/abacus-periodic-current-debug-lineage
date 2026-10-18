@@ -55,6 +55,7 @@ void SewingTiming::write_header(std::ostream& output)
 {
     output << "# end rows: componentwise MPI-maximum wall milliseconds on the AO communicator\n"
            << "# begin rows: root progress markers only; total includes local logging overhead; phase maxima need not sum to total\n"
+           << "# dotted subphases are included in their parent: do not add parent and child timings\n"
            << "event\tscope\tphase\tstep\titer\tsource_version\tsewing_generation\tidentity_map"
            << "\tnrep\tnfull\tchannels\toperations\telapsed_ms\tdm_gemm_calls_est\twfc_gemm_calls_est\n";
     output.flush();
@@ -128,7 +129,16 @@ void SewingTiming::finish()
             "propagation.frame_transform", "propagation.solve", "propagation.gram",
             "propagation.eigensystem", "propagation.weighted_svd", "propagation.orthogonalize",
             "propagation.band_energy", "propagation.history_fold",
-            "propagation.endpoint_phase_table", "propagation.endpoint_fold"};
+            "propagation.endpoint_phase_table", "propagation.endpoint_fold",
+            "propagation.validation.fixed_frame", "propagation.buffers",
+            "propagation.frame_transform.setup", "propagation.frame_transform.current_operators",
+            "propagation.frame_transform.history_operators", "propagation.frame_transform.endpoint_operators",
+            "propagation.frame_transform.to_fixed", "propagation.frame_transform.to_physical",
+            "propagation.eigensystem.workspace_agreement", "propagation.eigensystem.workspace",
+            "propagation.eigensystem.decomposition", "propagation.eigensystem.checks",
+            "propagation.eigensystem.inverse_half", "propagation.weighted_svd.build",
+            "propagation.weighted_svd.workspace", "propagation.weighted_svd.decomposition",
+            "propagation.weighted_svd.checks", "propagation.weighted_svd.rotation"};
         static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(PropagationPhase::Count),
                       "Propagation phase names must match the fixed profile length");
         for (std::size_t index = 0; index < propagation_ms_.size(); ++index)
