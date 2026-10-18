@@ -6,6 +6,7 @@ from .material import read_material
 from .grid import read_kpt
 from .symmetry import inspect
 from .planner import plan
+from .execution import ExecutionError, Resources, execute, explain, prepare
 
 
 def write_json(path, result):
@@ -30,18 +31,68 @@ def main(argv=None):
     planning.add_argument('--duration-fs', type=float, default=6.5)
     planning.add_argument('--timesteps-fs', type=float, nargs=2, default=(0.05, 0.10))
     planning.add_argument('--condition-limit', type=float, default=10.0)
+    planning.add_argument('--tolerance', type=float, default=1e-6)
+    planning.add_argument('--amplitude-v-a', type=float, default=1e-5)
     planning.add_argument('--output', type=Path)
+    explaining = commands.add_parser('explain', help='review a plan or prepared manifest; no SCF')
+    explaining.add_argument('artifact', type=Path)
+    explaining.add_argument('--output', type=Path)
+    preparing = commands.add_parser('prepare', help='stage isolated native-memory inputs; no SCF/RT')
+    preparing.add_argument('plan', type=Path)
+    preparing.add_argument('--template-dir', type=Path, required=True)
+    preparing.add_argument('--output-dir', type=Path, required=True)
+    preparing.add_argument('--backend', type=Path, help='optional capability query only')
+    preparing.add_argument('--mpi-ranks', type=int, default=1)
+    preparing.add_argument('--omp-threads', type=int, default=1)
+    preparing.add_argument('--cpu-budget', type=int, default=12)
+    preparing.add_argument('--max-concurrent', type=int, default=1)
+    preparing.add_argument('--memory-budget-mib', type=int, default=16384)
+    preparing.add_argument('--snapshot-rank-mib', type=int, default=1024)
+    preparing.add_argument('--branch-memory-mib', type=int, default=4096)
+    preparing.add_argument('--launcher-arg', action='append', default=[],
+                           help='repeat for launcher tokens; use --launcher-arg=-n for dash tokens')
+    preparing.add_argument('--timeout-seconds', type=int, default=3600)
+    preparing.add_argument('--output', type=Path)
+    running = commands.add_parser('execute', help='start native SCF once and RT branches in this allocation')
+    running.add_argument('prepared', type=Path)
+    running.add_argument('--backend', type=Path, help='native-memory ABACUS executable')
+    running.add_argument('--output', type=Path)
+    analysis = commands.add_parser('analyze', help='estimate explicitly supplied observation bundles; no SCF')
+    analysis.add_argument('manifest', type=Path)
+    analysis.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
     try:
-        material = read_material(args.structure)
         if args.command == 'inspect':
+            material = read_material(args.structure)
             _, result = inspect(material, args.tolerance)
             result['material_fingerprint'] = material.fingerprint
-        else:
+        elif args.command == 'plan':
+            material = read_material(args.structure)
             result = plan(material, read_kpt(args.kpt), targets=tuple(args.targets.split(',')),
-                          duration_fs=args.duration_fs, timesteps=args.timesteps_fs, condition_limit=args.condition_limit)
+                          duration_fs=args.duration_fs, timesteps=args.timesteps_fs,
+                          tolerance=args.tolerance, amplitude_V_A=args.amplitude_v_a,
+                          condition_limit=args.condition_limit)
+        elif args.command == 'explain':
+            artifact = args.artifact / 'prepared.json' if args.artifact.is_dir() else args.artifact
+            result = explain(json.loads(artifact.read_text(encoding='utf-8')))
+        elif args.command == 'prepare':
+            resources = Resources(mpi_ranks=args.mpi_ranks, omp_threads=args.omp_threads,
+                                  cpu_budget=args.cpu_budget, max_concurrent=args.max_concurrent,
+                                  memory_budget_bytes=args.memory_budget_mib * 1024**2,
+                                  max_snapshot_bytes=args.snapshot_rank_mib * 1024**2,
+                                  branch_memory_bytes=args.branch_memory_mib * 1024**2)
+            result = prepare(args.plan, args.template_dir, args.output_dir, resources=resources,
+                             backend=args.backend, launcher=args.launcher_arg,
+                             timeout_seconds=args.timeout_seconds)
+        elif args.command == 'execute':
+            result = execute(args.prepared, backend=args.backend)
+        else:
+            from .estimator import analyze_manifest
+            result = analyze_manifest(args.manifest)
         write_json(args.output, result)
-    except (ValueError, KeyError, OSError) as error:
+        if args.command == 'execute' and result['state'] != 'completed_unassessed':
+            parser.exit(1, 'native response execution failed; inspect the retained execution manifest and logs\n')
+    except (ValueError, KeyError, OSError, ImportError, ExecutionError) as error:
         parser.exit(2, str(error) + '\n')
 
 
