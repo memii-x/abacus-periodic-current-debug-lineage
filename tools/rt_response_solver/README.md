@@ -124,9 +124,19 @@ shared memory. Independent process/MPI groups import that mother snapshot and
 hold private mutable propagation state. Python handles only small requests,
 identities and observations, never ground-state matrices.
 
-The producer remains alive until all branches have stopped. Failure, timeout,
-or interruption stops owned worker process groups, signals release, and invokes
-the native idempotent cleanup entry. Logs and an execution manifest are
+Native execution requires Linux/WSL with inspectable `/proc` sessions; planning
+and analysis remain available on Windows. Each launcher creates a new session.
+All MPI subgroups within that session belong to the same lifecycle boundary,
+even when individual ranks create their own process groups. A successful
+launcher exit alone does not certify that its workers have stopped.
+
+The producer remains alive until all branch sessions are verified to have no
+live members. Failure, timeout, SIGTERM or Ctrl-C enters controlled cleanup;
+termination requests during cleanup do not interrupt it. Graceful termination
+escalates to SIGKILL for remaining session members. Only verified branch exit
+permits producer release, and verified publisher exit precedes native idempotent
+cleanup. If exit cannot be confirmed, the execution fails and defers snapshot
+unlinking instead of reporting successful cleanup. Logs and an execution manifest are
 retained under `control/` and each worker directory. A used execution directory
 cannot be rerun; prepare a new isolated directory. Cleanup failure is reported
 as a failed execution.

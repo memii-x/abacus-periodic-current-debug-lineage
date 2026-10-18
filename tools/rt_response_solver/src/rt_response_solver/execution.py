@@ -12,7 +12,6 @@ import json
 import math
 import os
 from pathlib import Path
-import signal
 import shutil
 import subprocess
 import time
@@ -20,6 +19,9 @@ import uuid
 
 from .grid import read_kpt
 from .material import digest, read_material
+from .process_control import (ControllerSignals, ProcessControlError, ProcessOwner,
+                              group_members, require_execution_platform,
+                              require_group_exited, stop_process_group, wait_group_exit)
 
 WORKER_SCHEMA = 'abacus.rt-response.worker.v2'
 PREPARED_SCHEMA = 'abacus.rt-response.prepared.v2'
@@ -549,44 +551,21 @@ def _worker_request(path, manifest, role, branch=None):
     Path(path).write_text(''.join(f'{key}={value}\n' for key, value in fields.items()), encoding='utf-8', newline='\n')
 
 
-def _launch(command, launcher, ranks, request, cwd, env):
+def _launch(command, launcher, ranks, request, cwd, env, *, owner, role):
     prefix = [part.replace('{ranks}', str(ranks)) for part in launcher]
     stdout = (cwd / (request.stem + '.stdout.log')).open('wb')
     stderr = (cwd / (request.stem + '.stderr.log')).open('wb')
     kwargs = {'cwd': str(cwd), 'env': env, 'stdout': stdout, 'stderr': stderr,
               'stdin': subprocess.DEVNULL}
-    if os.name == 'nt':
-        kwargs['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
-    else:
-        kwargs['start_new_session'] = True
     try:
-        return subprocess.Popen(prefix + command + ['--rt-response-worker', str(request)], **kwargs)
+        return owner.start(prefix + command + ['--rt-response-worker', str(request)], role=role, **kwargs)
     finally:
         stdout.close()
         stderr.close()
 
 
 def _stop(process):
-    if process is None:
-        return
-    try:
-        if os.name == 'nt' and process.poll() is None:
-            # taskkill /T addresses only this freshly created process tree.
-            subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
-                           capture_output=True, timeout=10, check=False,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
-        elif os.name != 'nt':
-            os.killpg(process.pid, signal.SIGTERM)
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            if os.name != 'nt':
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
-            process.wait(timeout=5)
-    except ProcessLookupError:
-        pass
+    stop_process_group(process)
 
 
 def _verify_ready(path, manifest):
@@ -932,12 +911,100 @@ def _analysis_manifest(root, manifest, state):
     state['analysis_manifest'] = state['analysis_manifests'][primary]
 
 
+def _finish_owned_workers(root, manifest, state, owner, command, env, active):
+    """Establish branch exit before allowing any native snapshot release."""
+    branches_exited = True
+    for process in owner.processes('branch'):
+        try:
+            _stop(process)
+            require_group_exited(process)
+        except OSError as error:
+            branches_exited = False
+            state['errors'].append('branch session cleanup failed: ' + str(error))
+    for process, _, record in active:
+        record['elapsed_seconds'] = time.monotonic() - record['launch_monotonic_seconds']
+        if record['state'] == 'running':
+            record['state'] = 'terminated' if branches_exited else 'termination_unconfirmed'
+            record['exit_code'] = process.poll()
+    producers = owner.processes('producer')
+    if not branches_exited:
+        # Kill the publisher without invoking its release protocol. POSIX SHM
+        # names stay available for later cleanup once remaining users exit.
+        for process in producers:
+            try:
+                stop_process_group(process, force=True)
+            except OSError as error:
+                state['errors'].append('publisher stop failed: ' + str(error))
+        state['state'] = 'failed'
+        state['cleanup'] = 'deferred_live_workers'
+        state['errors'].append('snapshot release deferred because branch exit could not be verified')
+        return
+    released = not producers
+    if producers:
+        try:
+            (root / 'control' / 'release').write_text('release\n', encoding='utf-8', newline='\n')
+            released = True
+        except OSError as error:
+            state['errors'].append('cannot signal publisher release: ' + str(error))
+            state['state'] = 'failed'
+    producers_exited = True
+    for process in producers:
+        try:
+            if not released or not wait_group_exit(process, 10):
+                stop_process_group(process, force=not released)
+                if state['state'] == 'completed_unassessed':
+                    state['state'] = 'failed'
+                    state['errors'].append('publisher session required forced termination after release')
+            require_group_exited(process)
+            state['producer_exit_code'] = process.poll()
+            if process.returncode != 0 and state['state'] == 'completed_unassessed':
+                state['state'] = 'failed'
+                state['errors'].append('producer exited unsuccessfully after release')
+        except OSError as error:
+            producers_exited = False
+            state['errors'].append('publisher session cleanup failed: ' + str(error))
+    if not producers_exited:
+        state['state'] = 'failed'
+        state['cleanup'] = 'deferred_live_workers'
+        return
+    if not producers:
+        state['cleanup'] = 'complete'
+        state['cleanup_detail'] = 'no_worker_snapshot_created'
+        return
+    # Both branch and publisher sessions are now verified to have no live
+    # members. The native idempotent cleanup entry may safely unlink rank names.
+    state['cleanup'] = 'failed'
+    try:
+        cleanup = _launch(command, (), manifest['resources']['mpi_ranks'],
+                          root / 'control' / 'cleanup.request', root / 'producer', env,
+                          owner=owner, role='cleanup')
+        if not wait_group_exit(cleanup, 15):
+            raise ProcessControlError('native snapshot cleanup session timed out')
+        require_group_exited(cleanup)
+        state['cleanup'] = 'complete' if cleanup.returncode == 0 else 'failed'
+        if cleanup.returncode != 0:
+            state['errors'].append(f'native snapshot cleanup failed (code {cleanup.returncode})')
+    except OSError as error:
+        state['errors'].append('native snapshot cleanup failed: ' + str(error))
+    finally:
+        for process in owner.processes('cleanup'):
+            try:
+                _stop(process)
+                require_group_exited(process)
+            except OSError as error:
+                state['cleanup'] = 'failed'
+                state['errors'].append('native cleanup session stop failed: ' + str(error))
+    if state['cleanup'] != 'complete':
+        state['state'] = 'failed'
+
+
 def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     """Run one producer and isolated branch process groups in an existing allocation.
 
     Calling this operation starts scientific work when given a real backend;
     deployment/user authorization belongs to its caller, not a hidden fallback.
     """
+    require_execution_platform()
     path = Path(prepared_path).resolve()
     if path.is_dir():
         path = path / 'prepared.json'
@@ -990,15 +1057,20 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     _json(result_path, state)
     producer = None
     active = []
+    controls = ControllerSignals()
+    owner = ProcessOwner(controls)
     started = time.monotonic()
     deadline = started + manifest['timeout_seconds']
     env = _environment(resources.omp_threads)
     producer_request = control / 'producer.request'
     _worker_request(producer_request, manifest, 'producer')
+    cleanup_request = control / 'cleanup.request'
+    _worker_request(cleanup_request, manifest, 'cleanup')
     try:
+        controls.install()
         state['resource_checks'].append(_admit_resources(resources, stage='before_producer'))
         producer = _launch(command, manifest['launcher'], resources.mpi_ranks,
-                           producer_request, root / 'producer', env)
+                           producer_request, root / 'producer', env, owner=owner, role='producer')
         ready_path = control / 'ready.json'
         while not ready_path.exists():
             if producer.poll() is not None:
@@ -1026,7 +1098,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 _worker_request(request, manifest, 'branch', branch)
                 launch_started = time.monotonic()
                 process = _launch(command, manifest['launcher'], resources.mpi_ranks,
-                                  request, root / branch['cwd'], env)
+                                  request, root / branch['cwd'], env, owner=owner, role='branch')
                 record = {'id': branch['id'], 'cwd': branch['cwd'], 'pid': process.pid,
                           'state': 'running', 'timestep_fs': branch['timestep_fs'],
                           'launch_monotonic_seconds': launch_started,
@@ -1041,6 +1113,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 code = process.poll()
                 if code is None:
                     continue
+                require_group_exited(process)
                 record['exit_code'] = code
                 record['elapsed_seconds'] = time.monotonic() - record['launch_monotonic_seconds']
                 record['state'] = 'completed' if code == 0 else 'failed'
@@ -1083,45 +1156,15 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
         state['errors'].append(str(error))
         if hasattr(error, 'resource_snapshot'):
             state['resource_checks'].append(error.resource_snapshot)
-        for process, _, record in active:
-            _stop(process)
-            record['elapsed_seconds'] = time.monotonic() - record['launch_monotonic_seconds']
-            if record['state'] == 'running':
-                record['state'] = 'terminated'
-                record['exit_code'] = process.poll()
     finally:
-        # No snapshot may be unlinked while a branch process is still alive.
-        for process, _, _ in active:
-            _stop(process)
-        (control / 'release').write_text('release\n', encoding='utf-8', newline='\n')
-        if producer is not None and producer.poll() is None:
-            try:
-                producer.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                _stop(producer)
-        if producer is not None:
-            state['producer_exit_code'] = producer.poll()
-            if producer.returncode != 0 and state['state'] == 'completed_unassessed':
-                state['state'] = 'failed'
-                state['errors'].append('producer exited unsuccessfully after release')
-        # Cleanup is idempotent and implemented natively, including crash paths.
-        # It is run even after graceful release to verify/finish all rank names.
-        cleanup_request = control / 'cleanup.request'
-        _worker_request(cleanup_request, manifest, 'cleanup')
-        cleanup = None
+        controls.begin_cleanup()
         try:
-            cleanup = _launch(command, (), resources.mpi_ranks,
-                              cleanup_request, root / 'producer', env)
-            code = cleanup.wait(timeout=15)
-            state['cleanup'] = 'complete' if code == 0 else 'failed'
-            if code != 0:
-                state['errors'].append(f'native snapshot cleanup failed (code {code})')
-        except (OSError, subprocess.TimeoutExpired) as error:
-            _stop(cleanup)
-            state['cleanup'] = 'failed'
-            state['errors'].append('native snapshot cleanup failed: ' + str(error))
-        if state['cleanup'] != 'complete':
-            state['state'] = 'failed'
+            _finish_owned_workers(root, manifest, state, owner, command, env, active)
+        finally:
+            controls.restore()
+        if controls.received:
+            state['controller_signals'] = list(controls.received)
+        state['owned_sessions'] = owner.records()
         state['elapsed_seconds'] = time.monotonic() - started
         _json(result_path, state)
     return state

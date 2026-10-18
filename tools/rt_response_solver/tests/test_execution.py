@@ -1,8 +1,12 @@
 """Process-only mocks exercise coordination; no electronic calculation is run."""
 import json
+import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import textwrap
+import time
 
 import pytest
 
@@ -10,6 +14,9 @@ from rt_response_solver.execution import (
     BackendNotSupported, ExecutionError, Resources, execute, prepare, probe_backend, read_input,
 )
 from rt_response_solver.material import digest, read_material
+
+pytestmark = pytest.mark.skipif(not sys.platform.startswith('linux'),
+                                reason='native execution lifecycle requires Linux/WSL')
 
 
 @pytest.fixture
@@ -106,6 +113,7 @@ def prepared_case(tmp_path, monkeypatch):
     script.write_text(textwrap.dedent('''\
         import json
         import math
+        import os
         import pathlib
         import sys
         import time
@@ -135,6 +143,7 @@ def prepared_case(tmp_path, monkeypatch):
         ready = pathlib.Path(request['ready_path'])
         release = pathlib.Path(request['release_path'])
         (ready.parent / (request['branch_id'] + '.started')).write_text(str(time.time()))
+        (ready.parent / (request['branch_id'] + '.pid')).write_text(str(os.getpid()))
         if role == 'cleanup':
             (ready.parent / 'cleanup.confirmed').write_text('mock cleanup only')
         elif role == 'producer':
@@ -166,6 +175,8 @@ def prepared_case(tmp_path, monkeypatch):
         else:
             if mode == 'branch-fail':
                 raise SystemExit(9)
+            if mode == 'hang-branch':
+                time.sleep(30)
             time.sleep(0.15)
             reduced = request['kpoint_mode'] == 'field_subgroup' and mode not in (
                 'identity-subgroup', 'fixed-point-subgroup', 'shift-only-subgroup', 'identity-subgroup-nonzero-g')
@@ -825,3 +836,71 @@ def test_cpu_affinity_must_cover_producer_and_concurrent_branches(prepared_case,
     assert result['resource_checks'][-1]['required_cpu_affinity_count'] == 3
     assert not (root / 'control' / 'producer.started').exists()
     assert result['cleanup'] == 'complete'
+
+
+def test_failure_after_launch_before_active_registration_still_cleans_owned_session(prepared_case, monkeypatch):
+    from rt_response_solver import execution
+    from rt_response_solver.process_control import group_members
+    original = execution._launch
+
+    def failed_allocation_hook(*args, **kwargs):
+        process = original(*args, **kwargs)
+        if kwargs['role'] == 'branch':
+            raise OSError('simulated allocation.attach_session failure')
+        return process
+
+    monkeypatch.setattr(execution, '_launch', failed_allocation_hook)
+    _, create = prepared_case
+    root, _, command = create('hang-branch')
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('allocation.attach_session' in error for error in result['errors'])
+    assert result['cleanup'] == 'complete'
+    assert result['branches'] == []
+    branches = [record for record in result['owned_sessions'] if record['role'] == 'branch']
+    assert len(branches) == 1
+    assert all(group_members(record['session_id']) == [] for record in result['owned_sessions'])
+
+
+def test_controller_sigterm_closes_workers_before_release_and_restores_handlers(prepared_case):
+    from rt_response_solver.process_control import group_members, stop_process_group
+    _, create = prepared_case
+    root, _, command = create('hang-branch')
+    code = textwrap.dedent('''\
+        import json, signal, sys
+        from rt_response_solver import execution
+        execution._resource_snapshot = lambda: dict(available_memory_bytes=10**15,
+            shm_free_bytes=10**15, shm_reserve_bytes=64, cpu_affinity_count=3)
+        previous = signal.getsignal(signal.SIGTERM)
+        result = execution.execute(sys.argv[1], backend=json.loads(sys.argv[2]))
+        print(json.dumps(dict(result=result, handler_restored=signal.getsignal(signal.SIGTERM)==previous)))
+        ''')
+    controller = subprocess.Popen([sys.executable, '-c', code, str(root), json.dumps(command)],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                  start_new_session=True)
+    try:
+        deadline = time.monotonic() + 10
+        while not list((root / 'control').glob('d*.started')):
+            assert controller.poll() is None, controller.communicate()
+            assert time.monotonic() < deadline, 'mock branch did not start'
+            time.sleep(.01)
+        os.kill(controller.pid, signal.SIGTERM)
+        stdout, stderr = controller.communicate(timeout=15)
+        assert controller.returncode == 0, stderr
+        response = json.loads(stdout)
+        result = response['result']
+        assert result['state'] == 'interrupted', result['errors']
+        assert result['cleanup'] == 'complete'
+        assert result['controller_signals'] == [signal.SIGTERM]
+        assert response['handler_restored'] is True
+        assert (root / 'control' / 'release').exists()
+        assert (root / 'control' / 'cleanup.confirmed').exists()
+        assert all(group_members(row['session_id']) == [] for row in result['owned_sessions'])
+    finally:
+        stop_process_group(controller, force=True, kill_seconds=2)
+        # A failed regression must not leave even its independent fake worker
+        # sessions behind. Every PID comes only from this test's own workers.
+        from types import SimpleNamespace
+        for path in (root / 'control').glob('*.pid'):
+            pid = int(path.read_text())
+            stop_process_group(SimpleNamespace(pid=pid, poll=lambda: 0), force=True, kill_seconds=2)
