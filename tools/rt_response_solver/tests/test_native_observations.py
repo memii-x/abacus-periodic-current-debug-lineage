@@ -77,7 +77,7 @@ def test_native_berry_unwraps_in_skew_lattice_quanta_and_preserves_raw(tmp_path)
     assert bundle.metadata['native_berry']['link_order'] == 2
 
 
-@pytest.mark.parametrize('error', ['unit', 'time', 'source', 'step', 'truncated'])
+@pytest.mark.parametrize('error', ['unit', 'time', 'source', 'source_zero', 'step', 'truncated'])
 def test_native_endpoint_version_clock_and_shape_rejections(tmp_path, error):
     path = tmp_path / 'endpoints.tsv'
     metadata, _, _ = endpoint_fixture(path)
@@ -91,6 +91,10 @@ def test_native_endpoint_version_clock_and_shape_rejections(tmp_path, error):
     elif error == 'source':
         row[9] = '17'
         rows[2] = '\t'.join(row)
+    elif error == 'source_zero':
+        first = rows[1].split('\t')
+        first[9] = '0'
+        rows[1] = '\t'.join(first)
     elif error == 'step':
         row[0] = '2'
         rows[2] = '\t'.join(row)

@@ -181,3 +181,71 @@ def test_analysis_geometry_identity_and_spglib_tensor_recovery(tmp_path):
     geometry.write_text(json.dumps(data))
     with pytest.raises(ValueError, match='fingerprint differs'):
         analyze_manifest(path)
+
+
+def test_epsilon_target_skips_unrequested_underdetermined_force_tensor():
+    pair = estimate_pair(make_bundle(0.05, zstar=ZSTAR[:1], chi=np.eye(3) * 2.4),
+                         make_bundle(0.1, zstar=ZSTAR[:1], chi=np.eye(3) * 2.4))
+    # Explicit synthetic target bases have deliberately different information
+    # requirements: nine free BEC entries versus one isotropic susceptibility.
+    orbits = [{'indices': [0], 'basis': np.eye(9).reshape(1, 3, 3, 9)}]
+    dielectric = (np.eye(3) / np.sqrt(3))[:, :, None]
+    result = recover_tensors([pair], orbits, dielectric, targets=['epsilon'])
+    assert 'force' in pair['observables']
+    assert 'bec' not in result
+    np.testing.assert_allclose(result['epsilon_infinity'], np.eye(3) * 3.4, atol=3e-10)
+    with pytest.raises(ValueError, match='do not identify'):
+        recover_tensors([pair], orbits, dielectric, targets=['bec', 'epsilon'])
+
+
+def test_bec_target_does_not_require_or_recover_extra_dielectric_basis():
+    pairs = [estimate_pair(make_bundle(0.05, direction=n, family=str(i)),
+                           make_bundle(0.1, direction=n, family=str(i)))
+             for i, n in enumerate(np.eye(3))]
+    orbits = [{'indices': [i], 'basis': np.eye(9).reshape(1, 3, 3, 9)} for i in range(2)]
+    result = recover_tensors(pairs, orbits, None, targets=['bec'])
+    assert 'polarization' in pairs[0]['observables']
+    assert 'epsilon_infinity' not in result
+    np.testing.assert_allclose(result['bec']['symmetry_reconstructed_tensor'], ZSTAR, atol=5e-10)
+
+
+def test_epsilon_only_manifest_retains_force_curves_without_building_bec_basis(tmp_path, monkeypatch):
+    pytest.importorskip('spglib')
+    geometry = tmp_path / 'cubic.json'
+    geometry.write_text(json.dumps({'lattice_A': (np.eye(3) * 4).tolist(),
+                                    'fractional_positions': [[0, 0, 0]],
+                                    'physical_types': ['X'], 'labels': ['X0']}))
+    material = read_material(geometry)
+    for h in (0.05, 0.1):
+        bundle = make_bundle(h, zstar=ZSTAR[:1], chi=np.eye(3) * 2.4)
+        metadata = copy.deepcopy(bundle.metadata)
+        metadata['identity']['material'] = {'fingerprint': material.fingerprint,
+                                             'atom_labels': material.labels}
+        save_bundle(ObservationBundle(metadata, bundle.arrays), tmp_path / f'{h}.json')
+    def unexpected_bec_basis(*args):
+        raise AssertionError('epsilon-only analysis must not build an unrequested BEC basis')
+    monkeypatch.setattr('rt_response_solver.symmetry.tensor_orbits', unexpected_bec_basis)
+    manifest = {'schema': 'abacus.rt-response.analysis.v1', 'targets': ['epsilon'],
+                'pairs': [{'fine': '0.05.json', 'coarse': '0.1.json'}],
+                'geometry': {'material_path': 'cubic.json'}}
+    path = tmp_path / 'analysis.json'
+    path.write_text(json.dumps(manifest))
+    report = analyze_manifest(path)
+    assert report['targets'] == ['epsilon']
+    assert 'force' in report['pair_estimates'][0]['observables']
+    assert 'bec' not in report['tensors']
+    np.testing.assert_allclose(report['tensors']['epsilon_infinity'], np.eye(3) * 3.4, atol=3e-10)
+
+
+def test_missing_requested_observable_and_invalid_targets_fail_clearly():
+    bundles = []
+    for h in (0.05, 0.1):
+        bundle = make_bundle(h)
+        arrays = {key: value for key, value in bundle.arrays.items() if 'polarization' not in key}
+        bundles.append(ObservationBundle(bundle.metadata, arrays))
+    pair = estimate_pair(*bundles)
+    with pytest.raises(ValueError, match='requested epsilon.*polarization'):
+        recover_tensors([pair], [], None, targets=['epsilon'])
+    for targets in ([], ['unknown'], ['bec', 'bec'], 'bec'):
+        with pytest.raises(ValueError, match='analysis targets'):
+            recover_tensors([pair], [], None, targets=targets)

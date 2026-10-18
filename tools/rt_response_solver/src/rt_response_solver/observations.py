@@ -246,9 +246,9 @@ def _native_endpoints(path, atom_count, timestep_fs):
         raise ValueError('nonnumeric native endpoint TSV') from error
     if steps != list(range(len(steps))):
         raise ValueError('native endpoints must start at step 0 and be contiguous')
-    if (any(value < 0 or value >= 2**64 for value in versions)
+    if (any(value <= 0 or value >= 2**64 for value in versions)
             or any(right <= left for left, right in zip(versions, versions[1:]))):
-        raise ValueError('native accepted_source_version must increase; it is not inferred from step')
+        raise ValueError('native accepted_source_version must be positive and increase; it is not inferred from step')
     if not np.isfinite(values).all():
         raise ValueError('nonfinite native endpoint data')
     times = values[:, 0]

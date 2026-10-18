@@ -311,16 +311,32 @@ def _tensor_result(directions, responses, basis_blocks, atom_count=None):
     return result
 
 
-def recover_tensors(pair_estimates, orbits, dielectric_basis, atom_count=None):
+def _requested_targets(targets, pair_estimates):
+    if targets is None:
+        targets = [target for target, observable in (('bec', 'force'), ('epsilon', 'polarization'))
+                   if any(observable in pair['observables'] for pair in pair_estimates)]
+    if (not isinstance(targets, (tuple, list)) or not targets
+            or any(target not in ('bec', 'epsilon') for target in targets)
+            or len(set(targets)) != len(targets)):
+        raise ValueError('analysis targets must be a nonempty list of distinct bec and/or epsilon')
+    for target, observable in (('bec', 'force'), ('epsilon', 'polarization')):
+        if target in targets and not any(observable in pair['observables'] for pair in pair_estimates):
+            raise ValueError('requested ' + target + ' target requires ' + observable + ' observations')
+    return list(targets)
+
+
+def recover_tensors(pair_estimates, orbits, dielectric_basis, atom_count=None, targets=None):
     """Use planner tensor_orbits/invariant_basis, never species averaging.
 
     BEC basis blocks need not be symmetric. A symmetric clamped-ion dielectric
     basis is explicit input. No neutrality rule is imposed. With fewer than
     three independent directions, a full unconstrained tensor is unavailable;
-    the minimum-norm measured-subspace object is labeled separately.
+    the minimum-norm measured-subspace object is labeled separately. ``targets``
+    selects tensor recovery only, preserving all input pair observations.
     """
     if not pair_estimates:
         raise ValueError('at least one pair estimate is required')
+    targets = _requested_targets(targets, pair_estimates)
     first = pair_estimates[0]
     for estimate in pair_estimates:
         _require_same(first, estimate, COMMON_IDENTITIES)
@@ -331,10 +347,10 @@ def recover_tensors(pair_estimates, orbits, dielectric_basis, atom_count=None):
     directions = np.array([pair['unit_cartesian_direction'] for pair in pair_estimates])
     result = {'schema': 'abacus.rt-response.tensors.v1',
               'identity': {key: copy.deepcopy(first['identity'][key]) for key in COMMON_IDENTITIES},
-              'directions': directions.tolist(), 'scientific_acceptance': 'unassessed',
+              'directions': directions.tolist(), 'targets': targets, 'scientific_acceptance': 'unassessed',
               'limitations': list(LIMITATIONS) + ['Static crystal symmetry must also be valid for the electronic state.']}
     force_pairs = [pair for pair in pair_estimates if 'force' in pair['observables']]
-    if force_pairs:
+    if 'bec' in targets:
         force_directions = np.array([pair['unit_cartesian_direction'] for pair in force_pairs])
         values = np.array([pair['observables']['force']['fit']['directional_response'] for pair in force_pairs])
         count = values.shape[1] if atom_count is None else atom_count
@@ -350,7 +366,7 @@ def recover_tensors(pair_estimates, orbits, dielectric_basis, atom_count=None):
         result['bec'] = _tensor_result(force_directions, values, blocks, count)
         result['bec']['unit'] = 'e'
     polarization_pairs = [pair for pair in pair_estimates if 'polarization' in pair['observables']]
-    if polarization_pairs:
+    if 'epsilon' in targets:
         polar_directions = np.array([pair['unit_cartesian_direction'] for pair in polarization_pairs])
         values = np.array([pair['observables']['polarization']['fit']['directional_response'] for pair in polarization_pairs])
         basis = np.asarray(dielectric_basis, dtype=float)
@@ -379,8 +395,9 @@ def analyze_manifest(path):
                                        window_fs=manifest.get('window_fs')))
     for estimate in estimates[1:]:
         _require_same(estimates[0], estimate, COMMON_IDENTITIES)
+    targets = _requested_targets(manifest.get('targets'), estimates)
     result = {'schema': 'abacus.rt-response.report.v1', 'analysis_manifest': str(path),
-              'pair_estimates': estimates, 'scientific_acceptance': 'unassessed',
+              'pair_estimates': estimates, 'targets': targets, 'scientific_acceptance': 'unassessed',
               'evidence_kind': estimates[0]['acceptance']['evidence_kind'],
               'limitations': list(LIMITATIONS)}
     geometry = manifest.get('geometry')
@@ -394,9 +411,11 @@ def analyze_manifest(path):
             raise ValueError('analysis geometry atom order differs from accepted observations')
         operations, report = inspect(material, geometry.get('tolerance_A', 1e-6))
         result['geometry'] = report
-        result['tensors'] = recover_tensors(estimates, tensor_orbits(material, operations),
-                                            invariant_basis([op.cartesian for op in operations], symmetric=True),
-                                            len(material.types))
+        orbits = tensor_orbits(material, operations) if 'bec' in targets else []
+        dielectric_basis = (invariant_basis([op.cartesian for op in operations], symmetric=True)
+                            if 'epsilon' in targets else None)
+        result['tensors'] = recover_tensors(estimates, orbits, dielectric_basis,
+                                            len(material.types), targets=targets)
     else:
         result['tensor_state'] = 'not_reconstructed_without_explicit_material_geometry'
     return result

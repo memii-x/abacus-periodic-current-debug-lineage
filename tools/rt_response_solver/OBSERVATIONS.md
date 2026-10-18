@@ -102,7 +102,7 @@ The exact TSV header is
 (tab-separated), followed by `Fx_0_eV_A,Fy_0_eV_A,Fz_0_eV_A,...` in accepted
 0-based atom order. There are no preceding comments. Steps must start at zero
 and be contiguous; actual times must equal step × propagation timestep.
-Accepted source counters must increase but are not assumed to equal step+1.
+Accepted source counters must be positive and increase but are not assumed to equal step+1.
 Native fields, force values, clocks, initial force, source counters, vector
 potential and energy are retained along with the TSV path and SHA-256. This
 adapter does not guess the units of historical MD_dump or other log files.
@@ -172,7 +172,7 @@ $\epsilon_0=8.8541878128\times10^{-12}$ F/m is recorded in each estimate.
 
 ## Static tensor reconstruction
 
-`recover_tensors(pair_estimates, orbits, dielectric_basis)` directly consumes
+`recover_tensors(pair_estimates, orbits, dielectric_basis, targets=None)` directly consumes
 `symmetry.tensor_orbits` and `symmetry.invariant_basis`. It requires enough rank
 for every requested static basis block. Atom maps rotate equivalent tensors;
 same species alone is not an equivalence relation. BEC tensors are not forced
@@ -186,6 +186,13 @@ measured-subspace object is separately labeled, while full tensor recovery uses
 the explicit static-symmetry basis. Do not treat that minimum-norm object as a
 unique tensor. Dielectric output is clamped-ion electronic $\epsilon^\infty=I+\chi$.
 
+Optional `targets=['bec']`, `['epsilon']` or `['bec','epsilon']` limits tensor
+recovery to requested quantities. Extra force/polarization observations remain
+in the pair estimates and are not discarded. An epsilon-only plan therefore
+does not trigger an unrequested BEC rank gate; a BEC-only plan does not require
+an extra dielectric basis. A missing requested observable is an explicit error.
+Omitting targets retains the compatibility default of all observed quantities.
+
 ## CLI analysis manifest
 
 `analyze_manifest(path)` is the offline CLI entry point. Paths are relative to
@@ -194,6 +201,7 @@ the manifest directory. An example for directional responses is:
 ```json
 {
   "schema": "abacus.rt-response.analysis.v1",
+  "targets": ["bec", "epsilon"],
   "baseline": "initial",
   "pairs": [{"fine": "fine.json", "coarse": "coarse.json"}]
 }
