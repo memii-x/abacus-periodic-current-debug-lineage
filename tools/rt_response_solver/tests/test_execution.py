@@ -21,6 +21,16 @@ pytestmark = pytest.mark.skipif(not sys.platform.startswith('linux'),
 
 @pytest.fixture
 def prepared_case(tmp_path, monkeypatch):
+    monkeypatch.setenv('RT_RESPONSE_RESOURCE_REGISTRY', str(tmp_path / 'controller-resources'))
+    monkeypatch.setattr('rt_response_solver.runtime_resources._memory_cgroup',
+                        lambda token, budget: (None, 'synthetic_resource_fixture'))
+    # This fixture declares KiB-sized fictional solver limits to test queue
+    # logic. Actual worker/PSS enforcement has separate real-process tests.
+    monkeypatch.setattr('rt_response_solver.execution.sample_session_memory',
+                        lambda sessions, snapshot_bytes=0: {
+                            'captured_unix_seconds': 0, 'process_bytes': 0,
+                            'source_snapshot_bytes': snapshot_bytes, 'accounted_bytes': snapshot_bytes,
+                            'method': 'synthetic_resource_fixture', 'processes': {}, 'strict_peak_bound': False})
     monkeypatch.setattr('rt_response_solver.execution._resource_snapshot', lambda: {
         'available_memory_bytes': 10**15, 'shm_free_bytes': 10**15,
         'shm_reserve_bytes': 64 * 1024**2, 'constraints': {'synthetic_available': 10**15},
@@ -393,6 +403,25 @@ def test_resource_budget_includes_producer_and_private_memory():
         Resources(cpu_budget=1).validate()
     with pytest.raises(ExecutionError, match='memory budget'):
         Resources(memory_budget_bytes=1024).validate()
+
+
+@pytest.mark.parametrize('timesteps,duration,reason', [
+    ([0.05, 0.10], 0.10, 'three common'),
+    ([0.05, 0.06], 0.30, 'three common'),
+    ([0.05, 0.051], 2.55, 'too close'),
+])
+def test_prepare_rechecks_timesteps_before_staging_even_with_forged_contract(
+        prepared_case, timesteps, duration, reason):
+    template, create = prepared_case
+    path = template.parent / 'plan.json'
+    planned = json.loads(path.read_text())
+    planned.update(timesteps_fs=timesteps, duration_fs=duration,
+                   timestep_contract={'common_native_samples': 999, 'propagation_steps': [1, 1]})
+    planned['plan_id'] = digest({key: value for key, value in planned.items() if key != 'plan_id'})
+    path.write_text(json.dumps(planned))
+    with pytest.raises(ExecutionError, match=reason):
+        create()
+    assert not (template.parent / 'run').exists()
 
 
 def test_frozen_stru_is_checked_before_a_worker_starts(prepared_case):
@@ -869,8 +898,13 @@ def test_controller_sigterm_closes_workers_before_release_and_restores_handlers(
     code = textwrap.dedent('''\
         import json, signal, sys
         from rt_response_solver import execution
+        from rt_response_solver import runtime_resources
         execution._resource_snapshot = lambda: dict(available_memory_bytes=10**15,
             shm_free_bytes=10**15, shm_reserve_bytes=64, cpu_affinity_count=3)
+        runtime_resources._memory_cgroup = lambda token, budget: (None, 'synthetic_resource_fixture')
+        execution.sample_session_memory = lambda sessions, snapshot_bytes=0: dict(
+            process_bytes=0, accounted_bytes=snapshot_bytes, source_snapshot_bytes=snapshot_bytes,
+            method='synthetic_resource_fixture', processes={}, strict_peak_bound=False)
         previous = signal.getsignal(signal.SIGTERM)
         result = execution.execute(sys.argv[1], backend=json.loads(sys.argv[2]))
         print(json.dumps(dict(result=result, handler_restored=signal.getsignal(signal.SIGTERM)==previous)))
@@ -904,3 +938,108 @@ def test_controller_sigterm_closes_workers_before_release_and_restores_handlers(
         for path in (root / 'control').glob('*.pid'):
             pid = int(path.read_text())
             stop_process_group(SimpleNamespace(pid=pid, poll=lambda: 0), force=True, kill_seconds=2)
+
+
+def test_temporary_memory_pressure_keeps_running_branch_and_waits(prepared_case, monkeypatch):
+    from rt_response_solver import execution
+    original = execution._admit_resources
+    branches_checked = 0
+
+    def fluctuating(resources, *, stage, wire_bytes=None):
+        nonlocal branches_checked
+        if stage == 'before_branch':
+            branches_checked += 1
+            if branches_checked == 2:
+                error = execution.ResourcePressure('temporary test pressure')
+                error.resource_snapshot = {'stage': stage, 'admitted': False,
+                                           'available_memory_bytes': 131,
+                                           'required_available_memory_bytes': 132}
+                raise error
+        return original(resources, stage=stage, wire_bytes=wire_bytes)
+
+    monkeypatch.setattr(execution, '_admit_resources', fluctuating)
+    _, create = prepared_case
+    root, _, command = create()
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed'
+    assert result['resource_wait_count'] == 1
+    assert all(row['state'] == 'completed' for row in result['branches'])
+    assert result['allocation']['released'] is True
+    assert all(row['cpu_affinity'] for row in result['branches'])
+    assert set(result['allocation']['cpu_sets'][0]).isdisjoint(result['allocation']['cpu_sets'][1])
+
+
+def test_memory_watchdog_stops_owned_workers_when_budget_is_exceeded(prepared_case, monkeypatch):
+    monkeypatch.setattr('rt_response_solver.execution.sample_session_memory',
+                        lambda sessions, snapshot_bytes=0: {
+                            'accounted_bytes': 1025, 'process_bytes': 1025,
+                            'source_snapshot_bytes': 0, 'method': 'synthetic_exceeded'})
+    _, create = prepared_case
+    root, _, command = create()
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('measured worker memory' in error for error in result['errors'])
+    assert result['memory_monitor']['sampled_peak_bytes'] == 1025
+    assert result['allocation']['released'] is True
+    assert result['cleanup'] == 'complete'
+
+
+def test_full_and_reduced_families_share_one_two_branch_queue(prepared_case):
+    _, create = prepared_case
+    root, manifest, command = create(kpoint_mode='both')
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed'
+    events = []
+    for branch in manifest['branches']:
+        events.append((float((root / 'control' / (branch['id'] + '.started')).read_text()), 1))
+        events.append((float((root / 'control' / (branch['id'] + '.finished')).read_text()), -1))
+    active = peak = 0
+    for _, change in sorted(events):
+        active += change
+        peak = max(peak, active)
+    assert len(manifest['branches']) == 4
+    assert peak == 2
+    assert {row['cpu_slot'] for row in result['branches']} == {1, 2}
+
+
+def test_inflight_allocations_prevent_two_starts_using_the_same_free_memory(prepared_case, monkeypatch):
+    from rt_response_solver import execution
+    original = execution._admit_resources
+
+    def only_one_branch_fits(resources, *, stage, wire_bytes=None):
+        result = original(resources, stage=stage, wire_bytes=wire_bytes)
+        if stage == 'before_branch':
+            result['available_memory_bytes'] = 140  # One 132-byte fixture worker, never two.
+        return result
+
+    monkeypatch.setattr(execution, '_admit_resources', only_one_branch_fits)
+    _, create = prepared_case
+    root, manifest, command = create()
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed'
+    assert result['resource_wait_count'] >= 1
+    assert any(row.get('inflight_startup_bytes') == 132 and row['admitted'] is False
+               for row in result['resource_checks'])
+    first, second = manifest['branches']
+    first_finish = float((root / 'control' / (first['id'] + '.finished')).read_text())
+    second_start = float((root / 'control' / (second['id'] + '.started')).read_text())
+    assert first_finish <= second_start
+
+
+def test_sigterm_during_allocation_acquire_does_not_leak_reservation(prepared_case, monkeypatch):
+    from rt_response_solver import runtime_resources
+
+    def interrupted_cgroup(token, budget):
+        os.kill(os.getpid(), signal.SIGTERM)
+        return None, 'synthetic_signal_during_acquire'
+
+    monkeypatch.setattr(runtime_resources, '_memory_cgroup', interrupted_cgroup)
+    _, create = prepared_case
+    root, _, command = create()
+    result = execute(root, backend=command)
+    assert result['state'] == 'interrupted'
+    assert result['allocation']['released'] is True
+    assert result['cleanup'] == 'complete'
+    assert not (root / 'control' / 'producer.started').exists()
+    registry = Path(os.environ['RT_RESPONSE_RESOURCE_REGISTRY']) / 'allocations.json'
+    assert json.loads(registry.read_text()) == []

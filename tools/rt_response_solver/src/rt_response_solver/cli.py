@@ -47,14 +47,17 @@ def main(argv=None):
     preparing.add_argument('--mpi-ranks', type=int, default=1)
     preparing.add_argument('--omp-threads', type=int, default=1)
     preparing.add_argument('--cpu-budget', type=int, default=12)
-    preparing.add_argument('--max-concurrent', type=int, default=1)
-    preparing.add_argument('--memory-budget-mib', type=int, default=12288)
+    preparing.add_argument('--max-concurrent', type=int, default=Resources().max_concurrent,
+                           help='global upper bound across all directions and timesteps (default: 2)')
+    preparing.add_argument('--memory-budget-mib', type=int, default=Resources().memory_budget_bytes // 1024**2,
+                           help='configured whole-run memory budget, including the producer (default: 18432 MiB)')
     preparing.add_argument('--snapshot-rank-mib', type=int, default=512)
     preparing.add_argument('--branch-memory-mib', type=int, default=4096,
                            help='estimated total private solver memory per producer/branch MPI group')
     preparing.add_argument('--launcher-arg', action='append', default=[],
                            help='repeat for launcher tokens; use --launcher-arg=-n for dash tokens')
-    preparing.add_argument('--timeout-seconds', type=int, default=3600)
+    preparing.add_argument('--timeout-seconds', type=int, default=3600,
+                           help='total deadline for SCF, resource waits and every queued trajectory')
     preparing.add_argument('--output', type=Path)
     running = commands.add_parser('execute', help='start native SCF once and RT branches in this allocation')
     running.add_argument('prepared', type=Path)

@@ -162,7 +162,7 @@ def test_unconfirmed_branch_exit_never_releases_or_unlinks_snapshot(monkeypatch,
     monkeypatch.setattr(execution, '_stop', unconfirmed)
     monkeypatch.setattr(execution, 'stop_process_group', lambda process, **kw: calls.append((process.pid, kw)))
     monkeypatch.setattr(execution, '_launch', lambda *a, **kw: pytest.fail('native unlink must not be invoked'))
-    execution._finish_owned_workers(tmp_path, {}, state, owner, [], {}, [])
+    execution._finish_owned_workers(tmp_path, {}, state, owner, [], {}, [], None)
     assert not (tmp_path / 'control' / 'release').exists()
     assert state['cleanup'] == 'deferred_live_workers'
     assert state['state'] == 'failed'

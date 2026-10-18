@@ -46,7 +46,7 @@ periodic convention. A geometric prediction alone does not establish reduction.
 Prepare a compatible existing INPUT template and review the generated files:
 
 ```text
-rt-response prepare /absolute/path/plan.json --template-dir /absolute/path/template --output-dir /absolute/path/new-run --kpoint-mode field_subgroup --mpi-ranks 1 --omp-threads 1 --cpu-budget 12 --max-concurrent 1 --memory-budget-mib 12288
+rt-response prepare /absolute/path/plan.json --template-dir /absolute/path/template --output-dir /absolute/path/new-run --kpoint-mode field_subgroup --mpi-ranks 1 --omp-threads 1 --cpu-budget 12 --max-concurrent 2 --memory-budget-mib 18432
 rt-response explain /absolute/path/new-run
 ```
 
@@ -76,28 +76,59 @@ timestep-dependent off boundary. The normalized shifted-erf field is exactly
 zero at physical time zero; the native hybrid endpoint path integrates the
 first interval from zero to the first endpoint.
 
-CPU limits include the resident producer plus all concurrent branches and
-cannot exceed 12 logical CPUs or the controller's actual CPU affinity.
-OpenMP is bounded explicitly, uses passive
-waiting, and BLAS libraries use one thread per rank.
+`max_concurrent` is one global trajectory limit across every direction,
+timestep and k-point mode. The default is 2; use 1 to run trajectories serially.
+The producer is an additional resident process group. CPU limits include it
+and cannot exceed 12 logical CPUs or the controller's actual CPU affinity.
+Linux/WSL controllers reserve disjoint CPU sets through a shared local registry.
+Before the native executable starts, a small wrapper applies each rank's exact
+CPU subset, including when an MPI launcher defaults to a narrower binding.
+Per-rank affinity receipts are checked and retained. OpenMP uses passive waiting;
+BLAS libraries use one thread per rank. Unrelated applications/build jobs remain
+the responsibility of the external node allocation and project resource lease.
 Memory preparation checks a configured envelope with four times the per-rank
 wire cap for every resident producer/branch group, plus their private solver
 estimates. Encoded images, native arrays and shared pages may coexist; a wire
-cap does not bound total memory. Defaults are a 12 GiB configured total budget,
+cap does not bound total memory. Defaults are an 18 GiB configured total budget,
 512 MiB wire cap per rank and 4 GiB estimated private solver storage per worker
-group. Increasing concurrency requires a compatible explicit memory budget.
+group, which cover the producer and two simultaneous one-rank branches.
+The 18 GiB value is a configured envelope, not an allocation request or a claim
+that this much RAM is free. A smaller calibrated case may supply its own wire,
+private-memory and total budgets. Increasing MPI ranks or concurrency requires
+a compatible explicit budget; reducing an estimate does not reduce native RAM.
 Before producer launch, at snapshot readiness and before every branch, runtime
 checks inspect free RAM and `/dev/shm`. Linux admission retains 2 GiB guest RAM
 and 64 MiB shared-memory headroom; finite cgroup v2 limits also apply with
 256 MiB headroom. WSL additionally queries Windows host physical and commit
 headroom and keeps 4 GiB free in each. An unavailable WSL host probe is an
-explicit refusal, not permission to trust the VM's larger memory count. These
-checks neither change WSL configuration nor impose an OS hard limit.
+explicit refusal, not permission to trust the VM's larger memory count.
+New workers wait when additional memory is temporarily unavailable; existing
+healthy branches keep running. Consuming the reserved system headroom is a
+separate emergency failure that stops owned workers.
 Snapshot size and producer full-mesh counts are checked again at readiness.
-Native peak memory remains unmeasured, and private-memory estimates are not
-OS-level hard limits. An MPI launch is an explicit argument list, for example repeated
+Worker-session PSS (or conservative RSS fallback) plus the unmapped source
+segment is sampled during SCF and propagation. Budget excess stops owned
+workers; the latest samples and sampled peak are retained. Controllers also
+coordinate their configured memory envelopes before launching. Where the
+parent allocation delegates cgroup v2, a child `memory.max` caps the entire
+run; otherwise the manifest explicitly records `watchdog_only`. Sampling can
+miss a short peak and is not an OS hard limit. These checks do not change WSL
+configuration. Reduced-K branches retain full-grid arrays and import/state
+transition scratch, so their private RAM cannot be scaled by Nrep/Nfull.
+An MPI launch is an explicit argument list, for example repeated
 `--launcher-arg=mpiexec --launcher-arg=-n --launcher-arg={ranks}`. No shell string,
 running-MPI fork, server submission, or remote operation is involved.
+Native execution now requires Linux/WSL session, affinity and `/proc` support;
+planning and analysis remain independent of this execution requirement.
+`timeout_seconds` covers the initial SCF, resource waits and all queued
+directions/timesteps together. It is not a fresh timeout for each trajectory.
+
+Planning and preparation share the estimator's two-step stability gate and
+require at least three common native physical-time samples before any SCF.
+Analysis additionally checks actual observable clocks and the chosen window.
+Full-BZ and subgroup families must be analyzed separately, including in a
+hand-written analysis manifest. A BEC-only request retains additional raw
+polarization observations without requiring a polarization fit.
 
 For an authorized calculation in an existing node allocation:
 
@@ -111,11 +142,11 @@ exact native-memory worker protocol, backend ID and explicit source commit.
 It requires capability schema `abacus.rt-response.capabilities.v2`, worker
 protocol `abacus.rt-response.worker.v2`, full-BZ snapshots and explicit
 `full_to_representatives_same_mpi_ao_fft_bands` support, together with
-`kpoint_equivalence=modulo_integer_reciprocal`. Package version 0.3.0.dev0 keeps
-the v2 worker request and native image contract. Earlier development binaries,
+`kpoint_equivalence=modulo_integer_reciprocal`. Package version 0.3.1.dev0 keeps
+the 0.3.0 slice's v2 worker request and native image contract. Earlier development binaries,
 including the unpublished 0.2 slice without this explicit equivalence
 capability, are refused before producer launch. Existing v1 observation bundles
-remain readable by the unchanged analysis and comparison interfaces.
+remain readable; analysis now checks explicit mode consistency before tensor fitting.
 The input-chain hash is recorded separately from the reported source commit.
 It rejects unsupported or changed
 capabilities and modified staged inputs/assets before starting a producer.

@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 
@@ -22,6 +23,8 @@ from .material import digest, read_material
 from .process_control import (ControllerSignals, ProcessControlError, ProcessOwner,
                               group_members, require_execution_platform,
                               require_group_exited, stop_process_group, wait_group_exit)
+from .runtime_resources import AllocationError, CpuReservation, cgroup_memory, sample_session_memory
+from .timesteps import validate_timesteps
 
 WORKER_SCHEMA = 'abacus.rt-response.worker.v2'
 PREPARED_SCHEMA = 'abacus.rt-response.prepared.v2'
@@ -40,6 +43,10 @@ class ExecutionError(ValueError):
 
 class BackendNotSupported(ExecutionError):
     """The selected executable does not advertise the required native contract."""
+
+
+class ResourcePressure(ExecutionError):
+    """A new worker must wait; existing workers may continue safely."""
 
 
 def file_sha256(path):
@@ -173,8 +180,8 @@ class Resources:
     mpi_ranks: int = 1
     omp_threads: int = 1
     cpu_budget: int = 12
-    max_concurrent: int = 1
-    memory_budget_bytes: int = 12 * 1024**3
+    max_concurrent: int = 2
+    memory_budget_bytes: int = 18 * 1024**3
     max_snapshot_bytes: int = 512 * 1024**2
     branch_memory_bytes: int = 4 * 1024**3
 
@@ -392,17 +399,11 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                 or grid.get('full_spin_free') != full_count or grid.get('time_reversal') is not False):
             raise BackendNotSupported('field_subgroup requires a compatible explicit unitary k-grid prediction: ' + name)
         selected.append((direction, predicted))
-    steps = []
-    for dt in plan.get('timesteps_fs', []):
-        duration = plan.get('duration_fs', 0)
-        if not math.isfinite(dt) or dt <= 0 or not math.isfinite(duration) or duration <= 0:
-            raise ExecutionError('finite positive duration and time steps are required')
-        count = round(duration / dt)
-        if count < 1 or not math.isclose(count * dt, duration, rel_tol=1e-10):
-            raise ExecutionError('duration must end on every native electronic grid')
-        steps.append(count)
-    if len(steps) != 2 or not plan['timesteps_fs'][0] < plan['timesteps_fs'][1]:
-        raise ExecutionError('two increasing extrapolation time steps are required')
+    try:
+        timestep_contract = validate_timesteps(plan.get('timesteps_fs', []), plan.get('duration_fs', 0))
+    except ValueError as error:
+        raise ExecutionError(str(error)) from error
+    steps = timestep_contract['propagation_steps']
     amplitude = plan.get('field_amplitude_V_A', 0)
     if not math.isfinite(amplitude) or amplitude <= 0:
         raise ExecutionError('a finite positive planned field amplitude is required')
@@ -452,7 +453,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     for direction_index, (direction, predicted) in enumerate(selected):
         nonzero = [(i + 1, amplitude * component) for i, component in enumerate(direction) if component != 0.0]
         for mode in modes:
-            for dt_index, (dt, count) in enumerate(zip(plan['timesteps_fs'], steps)):
+            for dt_index, (dt, count) in enumerate(zip(timestep_contract['timesteps_fs'], steps)):
                 family = f'd{direction_index:02d}_{mode}'
                 branch_id = family + f'_h{dt_index:02d}'
                 cwd = root / 'branches' / branch_id
@@ -503,6 +504,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                                     'native_peak_measured': False,
                                     'private_solver_memory': 'user_supplied_estimate_not_OS_limit'},
                 'timeout_seconds': timeout_seconds, 'branches': branches,
+                 'timestep_contract': timestep_contract,
                 'producer': {'cwd': 'producer', 'timestep_fs': float(producer_values['td_dt']),
                              'kpoint_mode': 'full_bz'},
                 'snapshot_layout': 'full_bz', 'kpoint_mode': kpoint_mode,
@@ -553,12 +555,23 @@ def _worker_request(path, manifest, role, branch=None):
 
 def _launch(command, launcher, ranks, request, cwd, env, *, owner, role):
     prefix = [part.replace('{ranks}', str(ranks)) for part in launcher]
+    cpu_sets = env.get('ABACUS_RESPONSE_CPU_SETS')
+    worker = command + ['--rt-response-worker', str(request)]
+    if cpu_sets:
+        # MPI can choose its own default binding. Apply each allocated rank's
+        # exact CPU subset immediately before exec'ing the native executable.
+        worker = [sys.executable, '-m', 'rt_response_solver.worker_exec', '--role', 'rank',
+                  '--cpu-sets', cpu_sets, '--affinity-record', str(cwd / request.stem), '--', *worker]
+        prefix = [sys.executable, '-m', 'rt_response_solver.worker_exec', '--role', 'launch',
+                  '--cpu-sets', cpu_sets,
+                  *(['--cgroup-procs', env['ABACUS_RESPONSE_CGROUP_PROCS']]
+                    if env.get('ABACUS_RESPONSE_CGROUP_PROCS') else []), '--', *prefix]
     stdout = (cwd / (request.stem + '.stdout.log')).open('wb')
     stderr = (cwd / (request.stem + '.stderr.log')).open('wb')
     kwargs = {'cwd': str(cwd), 'env': env, 'stdout': stdout, 'stderr': stderr,
               'stdin': subprocess.DEVNULL}
     try:
-        return owner.start(prefix + command + ['--rt-response-worker', str(request)], role=role, **kwargs)
+        return owner.start(prefix + worker, role=role, **kwargs)
     finally:
         stdout.close()
         stderr.close()
@@ -808,8 +821,7 @@ def _admit_resources(resources, *, stage, wire_bytes=None):
     if stage == 'before_producer':
         needed = resources.estimated_peak_bytes()
     else:
-        workers = resources.max_concurrent if stage == 'snapshot_ready' else 1
-        needed = (4 * wire + resources.branch_memory_bytes) * workers
+        needed = 4 * wire + resources.branch_memory_bytes
     snapshot['required_available_memory_bytes'] = needed
     requested_cpus = resources.mpi_ranks * resources.omp_threads * (resources.max_concurrent + 1)
     snapshot['required_cpu_affinity_count'] = requested_cpus
@@ -826,7 +838,8 @@ def _admit_resources(resources, *, stage, wire_bytes=None):
         reason = 'runtime /dev/shm headroom is insufficient for the source snapshot (' + stage + ')'
     snapshot['admitted'] = reason is None
     if reason is not None:
-        error = ExecutionError(reason)
+        temporary = 'runtime memory headroom' in reason and snapshot['available_memory_bytes'] > 0
+        error = (ResourcePressure if temporary else ExecutionError)(reason)
         error.resource_snapshot = snapshot
         raise error
     return snapshot
@@ -835,6 +848,58 @@ def _admit_resources(resources, *, stage, wire_bytes=None):
 def _save_bundle(tsv_path, metadata, *, berry_path, output_path):
     from .observations import bundle_from_native
     return bundle_from_native(tsv_path, metadata, berry_path=berry_path, output_path=output_path)
+
+
+def _verify_worker_affinity(cwd, stem, cpus, resources):
+    records = []
+    for rank in range(resources.mpi_ranks):
+        record = _read_json(cwd / (stem + f'.rank{rank}.affinity.json'))
+        expected = cpus[rank * resources.omp_threads:(rank + 1) * resources.omp_threads]
+        if (record.get('rank') != rank or record.get('cpu_set') != expected
+                or record.get('omp_threads') != resources.omp_threads):
+            raise ExecutionError('native rank affinity differs from the reserved MPI/OpenMP layout')
+        records.append(record)
+    return records
+
+
+def _monitor_workers(resources, allocation, state, wire_bytes, *, headroom=False):
+    sample = sample_session_memory(allocation.record['sessions'], snapshot_bytes=wire_bytes)
+    kernel = cgroup_memory(allocation)
+    if kernel is not None:
+        sample['cgroup'] = kernel
+    monitor = state.setdefault('memory_monitor', {
+        'sample_count': 0, 'sampled_peak_bytes': 0, 'samples': [], 'strict_peak_bound': False})
+    monitor['sample_count'] += 1
+    if sample['accounted_bytes'] >= monitor['sampled_peak_bytes']:
+        monitor['sampled_peak_bytes'] = sample['accounted_bytes']
+        monitor['peak_sample'] = sample
+    monitor['samples'] = (monitor['samples'] + [sample])[-32:]
+    if sample['accounted_bytes'] > resources.memory_budget_bytes:
+        raise ExecutionError('measured worker memory exceeded the configured whole-run budget')
+    if kernel is not None and int(kernel['events'].get('oom_kill', 0)):
+        raise ExecutionError('worker memory cgroup reported an OOM kill')
+    if headroom:
+        snapshot = _resource_snapshot()
+        monitor['last_system_headroom'] = snapshot
+        if snapshot['available_memory_bytes'] <= 0:
+            raise ExecutionError('runtime memory pressure consumed the reserved system headroom')
+
+
+def _reserve_startup_memory(snapshot, active, resources, wire_bytes):
+    """Charge still-unallocated worker estimates before another async launch."""
+    per_worker = 4 * wire_bytes + resources.branch_memory_bytes
+    inflight = 0
+    for process, _, _ in active:
+        measured = sample_session_memory([process.pid])['process_bytes']
+        inflight += max(0, per_worker - measured)
+    snapshot['inflight_startup_bytes'] = inflight
+    snapshot['required_available_memory_bytes'] += inflight
+    if snapshot['available_memory_bytes'] < snapshot['required_available_memory_bytes']:
+        snapshot['admitted'] = False
+        error = ResourcePressure('runtime memory headroom must cover active workers still allocating native state')
+        error.resource_snapshot = snapshot
+        raise error
+    return snapshot
 
 
 def _collect_observations(root, manifest, branch, state, record):
@@ -911,7 +976,7 @@ def _analysis_manifest(root, manifest, state):
     state['analysis_manifest'] = state['analysis_manifests'][primary]
 
 
-def _finish_owned_workers(root, manifest, state, owner, command, env, active):
+def _finish_owned_workers(root, manifest, state, owner, command, env, active, allocation):
     """Establish branch exit before allowing any native snapshot release."""
     branches_exited = True
     for process in owner.processes('branch'):
@@ -975,16 +1040,21 @@ def _finish_owned_workers(root, manifest, state, owner, command, env, active):
     # members. The native idempotent cleanup entry may safely unlink rank names.
     state['cleanup'] = 'failed'
     try:
+        resources = Resources(**manifest['resources'])
+        cleanup_env = (allocation.worker_environment(env, 0, 1, resources.mpi_ranks * resources.omp_threads)
+                       if allocation is not None else env)
         cleanup = _launch(command, (), manifest['resources']['mpi_ranks'],
-                          root / 'control' / 'cleanup.request', root / 'producer', env,
+                          root / 'control' / 'cleanup.request', root / 'producer', cleanup_env,
                           owner=owner, role='cleanup')
+        if allocation is not None:
+            allocation.attach_session(cleanup.pid)
         if not wait_group_exit(cleanup, 15):
             raise ProcessControlError('native snapshot cleanup session timed out')
         require_group_exited(cleanup)
         state['cleanup'] = 'complete' if cleanup.returncode == 0 else 'failed'
         if cleanup.returncode != 0:
             state['errors'].append(f'native snapshot cleanup failed (code {cleanup.returncode})')
-    except OSError as error:
+    except (OSError, AllocationError) as error:
         state['errors'].append('native snapshot cleanup failed: ' + str(error))
     finally:
         for process in owner.processes('cleanup'):
@@ -1059,6 +1129,9 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     active = []
     controls = ControllerSignals()
     owner = ProcessOwner(controls)
+    allocation = None
+    wire_bytes = 0
+    last_monitor = last_headroom = last_save = next_admission = 0.0
     started = time.monotonic()
     deadline = started + manifest['timeout_seconds']
     env = _environment(resources.omp_threads)
@@ -1068,21 +1141,46 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     _worker_request(cleanup_request, manifest, 'cleanup')
     try:
         controls.install()
-        state['resource_checks'].append(_admit_resources(resources, stage='before_producer'))
+        admitted = _admit_resources(resources, stage='before_producer')
+        state['resource_checks'].append(admitted)
+        # Defer termination until both the returned allocation and its receipt
+        # have owners. Registry/cgroup creation can finish before acquire returns.
+        with controls.registering_worker():
+            allocation = CpuReservation.acquire(
+                worker_cpus=resources.mpi_ranks * resources.omp_threads,
+                resident_groups=resources.max_concurrent + 1, cpu_budget=resources.cpu_budget,
+                memory_budget_bytes=resources.memory_budget_bytes,
+                available_memory_bytes=admitted['available_memory_bytes'])
+            state['allocation'] = {'id': allocation.record['id'], 'cpu_sets': allocation.cpu_sets,
+                                   'memory_enforcement': allocation.memory_enforcement, 'released': False,
+                                   'registry_scope': 'response_controllers_on_this_host'}
+        producer_env = allocation.worker_environment(env, 0, resources.mpi_ranks, resources.omp_threads)
         producer = _launch(command, manifest['launcher'], resources.mpi_ranks,
-                           producer_request, root / 'producer', env, owner=owner, role='producer')
+                           producer_request, root / 'producer', producer_env, owner=owner, role='producer')
+        allocation.attach_session(producer.pid)
         ready_path = control / 'ready.json'
         while not ready_path.exists():
             if producer.poll() is not None:
                 raise ExecutionError(f'producer exited before snapshot readiness (code {producer.returncode})')
             if time.monotonic() >= deadline:
                 raise ExecutionError('producer readiness timeout')
+            now = time.monotonic()
+            if now - last_monitor >= 0.25:
+                _monitor_workers(resources, allocation, state, wire_bytes, headroom=now - last_headroom >= 2)
+                last_monitor = now
+                if now - last_headroom >= 2:
+                    last_headroom = now
             time.sleep(poll_seconds)
         state['snapshot'] = _verify_ready(ready_path, manifest)
         if state['snapshot'].get('backend_id') != capability['backend_id']:
             raise ExecutionError('producer backend identity differs from the queried executable')
         wire_bytes = state['snapshot']['snapshot_bytes_total']
-        state['resource_checks'].append(_admit_resources(resources, stage='snapshot_ready', wire_bytes=wire_bytes))
+        state['producer_cpu_affinity'] = _verify_worker_affinity(
+            root / 'producer', producer_request.stem, allocation.cpu_sets[0], resources)
+        try:
+            state['resource_checks'].append(_admit_resources(resources, stage='snapshot_ready', wire_bytes=wire_bytes))
+        except ResourcePressure as error:
+            state['resource_checks'].append(error.resource_snapshot)
         state['state'] = 'propagating'
         _json(result_path, state)
         pending = list(manifest['branches'])
@@ -1090,16 +1188,39 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
             if producer.poll() is not None:
                 raise ExecutionError('producer exited while branches were still using its snapshot')
             if time.monotonic() >= deadline:
-                raise ExecutionError('response worker deadline exceeded')
-            while pending and len(active) < resources.max_concurrent:
-                state['resource_checks'].append(_admit_resources(resources, stage='before_branch', wire_bytes=wire_bytes))
+                raise ExecutionError('whole response batch deadline exceeded (includes resource waits and all directions)')
+            now = time.monotonic()
+            if now - last_monitor >= 0.25:
+                _monitor_workers(resources, allocation, state, wire_bytes, headroom=now - last_headroom >= 2)
+                last_monitor = now
+                if now - last_headroom >= 2:
+                    last_headroom = now
+            while pending and len(active) < resources.max_concurrent and time.monotonic() >= next_admission:
+                try:
+                    admitted = _admit_resources(resources, stage='before_branch', wire_bytes=wire_bytes)
+                    admitted = _reserve_startup_memory(admitted, active, resources, wire_bytes)
+                except ResourcePressure as error:
+                    if state['state'] != 'waiting_resources':
+                        state['resource_checks'].append(error.resource_snapshot)
+                    state['state'] = 'waiting_resources'
+                    state['resource_wait_count'] = state.get('resource_wait_count', 0) + 1
+                    state['last_resource_wait'] = error.resource_snapshot
+                    next_admission = time.monotonic() + 1.0
+                    break
+                state['resource_checks'].append(admitted)
+                state['state'] = 'propagating'
                 branch = pending.pop(0)
                 request = control / (branch['id'] + '.request')
                 _worker_request(request, manifest, 'branch', branch)
+                used_slots = {record['cpu_slot'] for _, _, record in active}
+                slot = next(index for index in range(1, resources.max_concurrent + 1) if index not in used_slots)
+                branch_env = allocation.worker_environment(env, slot, resources.mpi_ranks, resources.omp_threads)
                 launch_started = time.monotonic()
                 process = _launch(command, manifest['launcher'], resources.mpi_ranks,
-                                  request, root / branch['cwd'], env, owner=owner, role='branch')
+                                  request, root / branch['cwd'], branch_env, owner=owner, role='branch')
+                allocation.attach_session(process.pid)
                 record = {'id': branch['id'], 'cwd': branch['cwd'], 'pid': process.pid,
+                          'cpu_slot': slot, 'allocated_cpus': allocation.cpu_sets[slot],
                           'state': 'running', 'timestep_fs': branch['timestep_fs'],
                           'launch_monotonic_seconds': launch_started,
                           'timing_includes_launcher_and_poll_overhead': True,
@@ -1113,6 +1234,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 code = process.poll()
                 if code is None:
                     continue
+                # A completed launcher alone does not free the allocation.
                 require_group_exited(process)
                 record['exit_code'] = code
                 record['elapsed_seconds'] = time.monotonic() - record['launch_monotonic_seconds']
@@ -1120,6 +1242,8 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 finished.append((process, branch, record))
                 if code != 0:
                     raise ExecutionError(f'branch {branch["id"]} failed (code {code})')
+                record['cpu_affinity'] = _verify_worker_affinity(
+                    root / branch['cwd'], branch['id'], record['allocated_cpus'], resources)
                 output = root / branch['cwd'] / 'observations.tsv'
                 if not output.is_file() or output.stat().st_size == 0:
                     raise ExecutionError(f'branch {branch["id"]} returned without native observations')
@@ -1141,7 +1265,11 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 _collect_observations(root, manifest, branch, state, record)
             for completed in finished:
                 active.remove(completed)
-            _json(result_path, state)
+            if finished:
+                next_admission = 0.0
+            if finished or time.monotonic() - last_save >= 1:
+                _json(result_path, state)
+                last_save = time.monotonic()
             if pending or active:
                 time.sleep(poll_seconds)
         _analysis_manifest(root, manifest, state)
@@ -1159,9 +1287,21 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     finally:
         controls.begin_cleanup()
         try:
-            _finish_owned_workers(root, manifest, state, owner, command, env, active)
+            _finish_owned_workers(root, manifest, state, owner, command, env, active, allocation)
         finally:
-            controls.restore()
+            try:
+                if allocation is not None:
+                    try:
+                        if any(group_members(process.pid) for process in owner.processes()):
+                            raise AllocationError('owned sessions remain alive; retaining the resource reservation')
+                        state['memory_cgroup_final'] = cgroup_memory(allocation)
+                        allocation.release()
+                        state['allocation']['released'] = True
+                    except (OSError, AllocationError) as error:
+                        state['state'] = 'failed'
+                        state['errors'].append(str(error))
+            finally:
+                controls.restore()
         if controls.received:
             state['controller_signals'] = list(controls.received)
         state['owned_sessions'] = owner.records()

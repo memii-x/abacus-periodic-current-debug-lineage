@@ -1,0 +1,199 @@
+"""Allocation races, per-rank affinity and measured process-memory regressions."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import shutil
+import sys
+
+import pytest
+
+from rt_response_solver import runtime_resources as runtime
+from rt_response_solver.execution import Resources
+
+
+@pytest.fixture
+def pool(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime, '_memory_cgroup', lambda token, budget: (None, 'test_no_cgroup'))
+    monkeypatch.setattr(runtime, '_session_pids', lambda session: [])
+    monkeypatch.setattr(runtime.os, 'sched_getaffinity', lambda pid: set(range(12)))
+
+    def acquire(**overrides):
+        return runtime.CpuReservation.acquire(**{
+            'worker_cpus': 1, 'resident_groups': 3, 'cpu_budget': 12,
+            'memory_budget_bytes': 100, 'available_memory_bytes': 1000,
+            'registry': tmp_path, **overrides})
+    return tmp_path, acquire
+
+
+def test_two_trajectory_defaults_have_a_consistent_memory_envelope():
+    resources = Resources()
+    resources.validate()
+    assert resources.max_concurrent == 2
+    assert resources.memory_budget_bytes == resources.estimated_peak_bytes() == 18 * 1024**3
+
+
+def test_cli_defaults_produce_a_valid_two_branch_resource_configuration(monkeypatch, capsys):
+    from dataclasses import asdict
+    from rt_response_solver import cli
+
+    def prepared(*args, **kwargs):
+        kwargs['resources'].validate()
+        return {'resources': asdict(kwargs['resources'])}
+
+    monkeypatch.setattr(cli, 'prepare', prepared)
+    cli.main(['prepare', 'unused-plan', '--template-dir', 'unused-template', '--output-dir', 'unused-run'])
+    assert json.loads(capsys.readouterr().out)['resources']['max_concurrent'] == 2
+
+
+def test_controllers_get_disjoint_cpu_sets_and_release(pool):
+    directory, acquire = pool
+    first, second = acquire(), acquire()
+    try:
+        a = {cpu for group in first.cpu_sets for cpu in group}
+        b = {cpu for group in second.cpu_sets for cpu in group}
+        assert a.isdisjoint(b)
+        assert len(a) == len(b) == 3
+    finally:
+        first.release()
+        second.release()
+    assert json.loads((directory / 'allocations.json').read_text()) == []
+
+
+def test_unlaunched_controller_memory_reservations_cannot_overbook(pool):
+    _, acquire = pool
+    first = acquire(memory_budget_bytes=600)
+    try:
+        with pytest.raises(runtime.AllocationError, match='memory envelope'):
+            acquire(memory_budget_bytes=600)
+    finally:
+        first.release()
+
+
+def test_reservation_is_retained_until_owned_session_exits(pool, monkeypatch):
+    _, acquire = pool
+    reservation = acquire()
+    reservation.attach_session(321)
+    monkeypatch.setattr(runtime, '_session_pids', lambda session: [999] if session == 321 else [])
+    with pytest.raises(runtime.AllocationError, match='remain alive'):
+        reservation.release()
+    monkeypatch.setattr(runtime, '_session_pids', lambda session: [])
+    reservation.release()
+
+
+def test_failed_allocation_construction_rolls_back_registry(pool, monkeypatch):
+    directory, acquire = pool
+
+    def failed_cgroup(token, budget):
+        raise RuntimeError('simulated cgroup construction failure')
+
+    monkeypatch.setattr(runtime, '_memory_cgroup', failed_cgroup)
+    with pytest.raises(RuntimeError, match='cgroup construction'):
+        acquire()
+    assert json.loads((directory / 'allocations.json').read_text()) == []
+
+
+def test_failed_cgroup_retirement_keeps_registry_record(pool):
+    directory, acquire = pool
+    reservation = acquire()
+
+    class Cgroup:
+        busy = True
+
+        def rmdir(self):
+            if self.busy:
+                raise OSError('simulated busy cgroup')
+
+    reservation.cgroup = Cgroup()
+    with pytest.raises(runtime.AllocationError, match='cannot retire'):
+        reservation.release()
+    records = json.loads((directory / 'allocations.json').read_text())
+    assert [row['id'] for row in records] == [reservation.record['id']]
+    assert reservation.released is False
+    reservation.cgroup.busy = False
+    reservation.release()
+    assert json.loads((directory / 'allocations.json').read_text()) == []
+
+
+def test_dead_controller_with_live_workers_still_reserves_its_resources(pool, monkeypatch):
+    directory, acquire = pool
+    (directory / 'allocations.json').write_text(json.dumps([{
+        'id': 'previous', 'pid': 999999999, 'start': 'old', 'sessions': [123],
+        'cpu_sets': [list(range(12))], 'memory_budget_bytes': 100}]))
+    monkeypatch.setattr(runtime, '_session_pids', lambda session: [321] if session == 123 else [])
+    with pytest.raises(runtime.AllocationError, match='CPU allocation'):
+        acquire()
+
+
+def test_rank_wrapper_expands_default_binding_only_to_assigned_cpus():
+    allowed = sorted(os.sched_getaffinity(0))
+    if len(allowed) < 2:
+        pytest.skip('requires two allocated CPUs')
+    cpus = allowed[:2]
+    env = dict(os.environ)
+    env.update({'OMPI_COMM_WORLD_LOCAL_RANK': '0', 'OMPI_COMM_WORLD_LOCAL_SIZE': '1'})
+    command = [sys.executable, '-m', 'rt_response_solver.worker_exec', '--role', 'rank',
+               '--cpu-sets', ','.join(map(str, cpus)), '--', sys.executable, '-c',
+               'import os,json; print(json.dumps(sorted(os.sched_getaffinity(0))))']
+    # Simulate MPI pinning this rank to one CPU before the wrapper executes.
+    result = subprocess.run(command, env=env, text=True, capture_output=True, check=True,
+                            preexec_fn=lambda: os.sched_setaffinity(0, {cpus[0]}))
+    assert json.loads(result.stdout) == cpus
+
+
+def test_rank_wrapper_rejects_launcher_topology_mismatch_before_backend(tmp_path):
+    cpus = sorted(os.sched_getaffinity(0))[:1]
+    marker = tmp_path / 'backend-started'
+    env = dict(os.environ)
+    env.update({'OMPI_COMM_WORLD_LOCAL_RANK': '0', 'OMPI_COMM_WORLD_LOCAL_SIZE': '2'})
+    result = subprocess.run([sys.executable, '-m', 'rt_response_solver.worker_exec', '--role', 'rank',
+                             '--cpu-sets', str(cpus[0]), '--', sys.executable, '-c',
+                             'from pathlib import Path; Path(' + repr(str(marker)) + ').touch()'],
+                            env=env, text=True, capture_output=True)
+    assert result.returncode == 2
+    assert 'topology differs' in result.stderr
+    assert not marker.exists()
+
+
+def test_actual_process_memory_is_measured(monkeypatch):
+    monkeypatch.setattr(runtime, '_session_pids', lambda session: [os.getpid()])
+    sample = runtime.sample_session_memory([123], snapshot_bytes=2048)
+    assert sample['process_bytes'] > 0
+    assert sample['accounted_bytes'] == sample['process_bytes'] + 2048
+    assert sample['method'] in ('pss', 'rss_fallback')
+
+
+def test_missing_smaps_rollup_uses_rss_instead_of_skipping_a_live_worker(monkeypatch):
+    monkeypatch.setattr(runtime, '_session_pids', lambda session: [os.getpid()])
+    original = Path.read_text
+
+    def unavailable_smaps(path, *args, **kwargs):
+        if path.name == 'smaps_rollup':
+            raise FileNotFoundError('kernel has no smaps_rollup')
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', unavailable_smaps)
+    sample = runtime.sample_session_memory([123])
+    assert sample['process_bytes'] > 0
+    assert sample['method'] == 'rss_fallback'
+
+
+def test_real_two_rank_launcher_obeys_disjoint_rank_cpu_sets():
+    launcher = shutil.which('mpiexec')
+    allowed = sorted(os.sched_getaffinity(0))
+    if launcher is None or len(allowed) < 2:
+        pytest.skip('requires local MPI and two allocated CPUs')
+    cpus = allowed[:2]
+    specification = ';'.join(map(str, cpus))
+    worker = [sys.executable, '-m', 'rt_response_solver.worker_exec', '--role', 'rank',
+              '--cpu-sets', specification, '--', sys.executable, '-c',
+              'import os,json; print(json.dumps({"rank":int(os.environ["OMPI_COMM_WORLD_LOCAL_RANK"]),'
+              '"cpus":sorted(os.sched_getaffinity(0))}))']
+    env = dict(os.environ)
+    env.update({'OMPI_ALLOW_RUN_AS_ROOT': '1', 'OMPI_ALLOW_RUN_AS_ROOT_CONFIRM': '1',
+                'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'})
+    result = subprocess.run([sys.executable, '-m', 'rt_response_solver.worker_exec', '--role', 'launch',
+                             '--cpu-sets', specification, '--', launcher, '-n', '2', *worker],
+                            env=env, text=True, capture_output=True, timeout=20, check=True)
+    observed = {row['rank']: row['cpus'] for row in map(json.loads, result.stdout.splitlines())}
+    assert observed == {rank: [cpu] for rank, cpu in enumerate(cpus)}
