@@ -6,8 +6,10 @@
 #include "source_base/parallel_reduce.h"
 #include "source_io/module_parameter/input_parameter.h"
 
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
@@ -94,6 +96,21 @@ void write_native_indices(std::ostream& output, const std::vector<int>& indices)
     output << ']';
 }
 
+void write_native_reciprocal_shifts(std::ostream& output,
+                                   const std::vector<std::array<std::int64_t, 3>>& shifts)
+{
+    output << '[';
+    for (std::size_t index = 0; index < shifts.size(); ++index)
+    {
+        if (index != 0)
+        {
+            output << ',';
+        }
+        output << '[' << shifts[index][0] << ',' << shifts[index][1] << ',' << shifts[index][2] << ']';
+    }
+    output << ']';
+}
+
 void write_native_layout(const ModuleRT::ResponseWorkerRequest& request,
                          const ModuleRT::ResponseBranchLayout& layout,
                          const double tolerance)
@@ -101,9 +118,20 @@ void write_native_layout(const ModuleRT::ResponseWorkerRequest& request,
     if (!layout.common_layout_verified || layout.source_layout_id.empty() || layout.target_layout_id.empty()
         || layout.full_kpoints == 0 || layout.representative_kpoints == 0
         || layout.representative_kpoints > layout.full_kpoints
+        || layout.representative_reciprocal_shifts.size() != layout.representative_kpoints
         || layout.reduced != (request.kpoint_mode == "field_subgroup"))
     {
         throw std::runtime_error("Incomplete native branch layout evidence after import");
+    }
+    if (!layout.reduced || layout.identity_map)
+    {
+        for (const auto& shift : layout.representative_reciprocal_shifts)
+        {
+            if (shift[0] != 0 || shift[1] != 0 || shift[2] != 0)
+            {
+                throw std::runtime_error("Full or identity native branch has a reciprocal shift");
+            }
+        }
     }
     const std::string path = request.output_path + ".layout.json";
     const std::string temporary = path + ".tmp";
@@ -127,6 +155,9 @@ void write_native_layout(const ModuleRT::ResponseWorkerRequest& request,
     write_native_indices(output, layout.full_to_representative);
     output << ",\"representative_full_indices\":";
     write_native_indices(output, layout.representative_full_indices);
+    output << ",\"representative_reciprocal_shifts\":";
+    write_native_reciprocal_shifts(output, layout.representative_reciprocal_shifts);
+    output << ",\"reciprocal_shift_convention\":\"target_k_equals_source_k_plus_G\"";
     output << ",\"star_sizes\":";
     write_native_indices(output, layout.star_sizes);
     output << ",\"member_operations\":";
@@ -317,6 +348,7 @@ void print_response_capabilities(std::ostream& output)
     output << ",\"transport\":\"posix_shm\",\"snapshot_layout\":\"full_bz\","
            << "\"branch_layout_modes\":[\"full_bz\",\"field_subgroup\"],"
            << "\"projection\":\"full_to_representatives_same_mpi_ao_fft_bands\","
+           << "\"kpoint_equivalence\":\"modulo_integer_reciprocal\","
            << "\"native_k_evidence_schema\":\"abacus.rt-response.native-layout.v2\","
            << "\"backend_id\":" << response_json_string(response_backend_id())
            << ",\"source_commit\":" << response_json_string(source_commit())
