@@ -22,6 +22,7 @@ class SewingTiming;
 namespace module_rt
 {
 struct FixedSewingStep;
+class OccupiedLowdinWorkspace;
 #ifdef __MPI
 // All ranks on the basis BLACS grid reject unsupported empty full H/S blocks.
 // Empty selected RHS blocks remain supported by the CPU packing path.
@@ -38,6 +39,7 @@ struct OccupiedOrthSettings
     std::vector<double> weights;
     std::ostream* diagnostic_output = nullptr;
     ModuleRT::SewingTiming* timing = nullptr;
+    OccupiedLowdinWorkspace* workspace = nullptr;
 };
 
 void evolve_psi(const int nband,

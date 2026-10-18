@@ -2,6 +2,7 @@
 
 #include "evolve_psi.h"
 #include "fixed_sewing_frame.h"
+#include "occupied_lowdin_parallel.h"
 #include "sewing_timing.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -69,6 +70,10 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 
     // Multi-GPU support
     CublasMpResources cublas_res;
+#ifdef __MPI
+    // Scratch/query reuse stops at this invocation, before the next SCF trial.
+    OccupiedLowdinWorkspace occupied_workspace;
+#endif
 #ifdef __CUBLASMP
     init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, para_orb.desc);
 #endif
@@ -94,6 +99,9 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
         orth_settings.k_index = ik;
         orth_settings.diagnostic_output = diagnostic_output;
         orth_settings.timing = timing;
+#ifdef __MPI
+        orth_settings.workspace = &occupied_workspace;
+#endif
         if (orthonormalize)
         {
             orth_settings.weights = occupied_weights[ik];

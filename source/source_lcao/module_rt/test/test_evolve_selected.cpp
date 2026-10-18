@@ -1,5 +1,6 @@
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/occupied_lowdin.h"
+#include "source_lcao/module_rt/occupied_lowdin_parallel.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/sewing_timing.h"
 #include "source_base/module_external/blacs_connector.h"
@@ -229,6 +230,8 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
             ModuleRT::SewingTiming timing(true, timing_output, layout, writer, "hamilt2rho", 1, 1);
             auto profiled_current = frame_previous;
             double profiled_energies[] = {7.0, 8.0, 9.0};
+            module_rt::OccupiedLowdinWorkspace workspace;
+            settings.workspace = &workspace;
             settings.timing = &timing;
             timing.phase("propagate_psi");
             module_rt::evolve_psi(bands,basis,&layout,&frame_hamiltonian,profiled_current.data(),frame_previous.data(),
@@ -268,6 +271,30 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
             EXPECT_EQ(frame_h,saved_h);
             EXPECT_EQ(arriving_s,saved_arriving_s);
             EXPECT_EQ(arriving_h,saved_arriving_h);
+            // The same fixed-frame CN endpoint must also match with unequal
+            // occupations and a warm workspace, not just in the equal branch.
+            settings.weights = {1.0, 1e-6};
+            settings.workspace = nullptr;
+            auto weighted_current = frame_previous;
+            double weighted_energies[] = {7.0, 8.0, 9.0};
+            module_rt::evolve_psi(bands, basis, &layout, &frame_hamiltonian,
+                weighted_current.data(), frame_previous.data(), chronological_h.data(), frame_s.data(),
+                nullptr, false, weighted_energies, 3, log, 0, true, selected, &arriving, settings, &frame);
+            settings.workspace = &workspace;
+            for (int replay = 0; replay < 2; ++replay)
+            {
+                auto reused_current = frame_previous;
+                double reused_energies[] = {7.0, 8.0, 9.0};
+                module_rt::evolve_psi(bands, basis, &layout, &frame_hamiltonian,
+                    reused_current.data(), frame_previous.data(), chronological_h.data(), frame_s.data(),
+                    nullptr, false, reused_energies, 3, log, 0, true, selected, &arriving, settings, &frame);
+                EXPECT_EQ(reused_current, weighted_current);
+                for (int band = 0; band < bands; ++band)
+                {
+                    EXPECT_DOUBLE_EQ(reused_energies[band], weighted_energies[band]);
+                }
+            }
+            EXPECT_EQ(workspace.svd_workspace_queries(), 1U);
             const auto saved_current = frame_current;
             auto bad_frame = frame;
             if (rank == 0) { bad_frame.initial_phases[0] = std::numeric_limits<double>::quiet_NaN(); }

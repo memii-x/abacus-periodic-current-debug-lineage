@@ -459,14 +459,14 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
             occupied_orthonormalize_parallel(*pv, nlocal, nband, orthogonalization_overlap,
                                              occupied_bands, orth_settings.weights, 1e-12,
                                              orth_settings.apply, orth_settings.diagnostics ? &raw : nullptr,
-                                             psi_k, orth_settings.timing);
+                                             psi_k, orth_settings.timing, orth_settings.workspace);
             report_orth_gram(orth_settings, nband, false, raw);
             if (orth_settings.apply && orth_settings.diagnostics)
             {
                 OccupiedGramDiagnostics repaired;
                 occupied_orthonormalize_parallel(*pv, nlocal, nband, orthogonalization_overlap,
                                                  occupied_bands, orth_settings.weights, 1e-12,
-                                                 false, &repaired, psi_k, orth_settings.timing);
+                                                 false, &repaired, psi_k, orth_settings.timing, orth_settings.workspace);
                 report_orth_gram(orth_settings, nband, true, repaired);
             }
         }
