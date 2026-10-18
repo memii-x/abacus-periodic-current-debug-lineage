@@ -32,5 +32,15 @@
     "output": ""
   },
   "frozen_pending_hash_drift": [],
-  "frozen_marker_hash_drift": []
+  "frozen_marker_hash_drift": [],
+  "publication": {
+    "commit": "632078cd3f99665a126e1a5675bedba814729a33",
+    "remote_sha": "632078cd3f99665a126e1a5675bedba814729a33",
+    "worktree": "clean",
+    "cleanup": {
+      "pending_deltas": 0,
+      "markers": 0,
+      "reason": "coverage/transcript/evidence gates remain open"
+    }
+  }
 }

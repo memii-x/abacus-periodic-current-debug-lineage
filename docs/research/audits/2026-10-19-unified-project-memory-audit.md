@@ -58,4 +58,4 @@
 
 ## 发布状态
 
-本轮 canonical 变更尚未提交或推送；因此不清理任何外部 pending 或 marker。下一步必须先完成 ledger diff 审阅、commit/push、GitHub 完整 SHA 核对，再依据冻结 hash 重新判断是否有可清理对象。
+本轮 canonical 变更已提交并推送：ledger commit `632078cd3f99665a126e1a5675bedba814729a33`，GitHub `ls-remote` 返回相同完整 SHA；工作树 clean。冻结 pending/marker hash 复核仍无漂移，但没有对象满足完整覆盖清理门，因此不清理任何外部 pending 或 marker。
