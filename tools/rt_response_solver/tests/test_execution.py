@@ -17,7 +17,7 @@ def prepared_case(tmp_path, monkeypatch):
     monkeypatch.setattr('rt_response_solver.execution._resource_snapshot', lambda: {
         'available_memory_bytes': 10**15, 'shm_free_bytes': 10**15,
         'shm_reserve_bytes': 64 * 1024**2, 'constraints': {'synthetic_available': 10**15},
-        'reserves': {}, 'synthetic_resource_fixture': True})
+        'reserves': {}, 'synthetic_resource_fixture': True, 'cpu_affinity_count': 3})
 
     def coordination_bundle(tsv_path, metadata, *, berry_path, output_path):
         # Numerical parsing belongs to the separately tested native observation
@@ -190,6 +190,8 @@ def prepared_case(tmp_path, monkeypatch):
                 layout['identity_map'] = False
             if mode == 'layout-wrong-source':
                 layout['source_id'] = 'other-source'
+            if mode == 'layout-wrong-full-layout' and request['kpoint_mode'] == 'full_bz':
+                layout['branch_layout_id'] = 'unknown-full-reference-layout'
             if mode == 'layout-wrong-mode':
                 layout['effective_mode'] = 'full_bz'
             if mode == 'layout-wrong-common':
@@ -202,6 +204,11 @@ def prepared_case(tmp_path, monkeypatch):
                 layout['native_map']['restoration_indices'][-1] = 0
             if mode == 'layout-wrong-operation':
                 layout['native_map']['member_operations'][0] = 99
+            if mode == 'layout-missing-identity-operation':
+                layout['native_map']['permitted_operations'] = [1]
+                layout['native_map']['member_operations'] = [1]*8
+            if mode == 'layout-wrong-representative-operation':
+                layout['native_map']['member_operations'][0] = 1
             if mode == 'layout-wrong-flags':
                 layout['reduction_active'] = False
             if mode == 'layout-validation-unchecked':
@@ -556,6 +563,8 @@ def test_legacy_capability_cannot_be_used_by_v2_client(prepared_case):
     ('layout-wrong-star', 'star sizes'),
     ('layout-wrong-restoration', 'restoration_indices'),
     ('layout-wrong-operation', 'member operations'),
+    ('layout-missing-identity-operation', 'permitted operations must include identity'),
+    ('layout-wrong-representative-operation', 'representative members must use identity'),
     ('layout-wrong-flags', 'reduction flags'),
     ('layout-validation-unchecked', 'covariance checks'),
     ('layout-validation-failed', 'dmk_relative'),
@@ -569,6 +578,18 @@ def test_native_layout_evidence_fails_closed(prepared_case, mode, reason):
     result = execute(root, backend=command)
     assert result['state'] == 'failed'
     assert any(reason in error for error in result['errors']), result['errors']
+    assert result['cleanup'] == 'complete'
+    assert 'analysis_manifest' not in result
+
+
+@pytest.mark.parametrize('kpoint_mode', ['full_bz', 'both'])
+def test_full_reference_layout_must_equal_producer_layout(prepared_case, kpoint_mode):
+    _, create = prepared_case
+    root, _, command = create('layout-wrong-full-layout', kpoint_mode=kpoint_mode)
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('full-BZ branch layout must equal its mother snapshot layout' in error
+               for error in result['errors']), result['errors']
     assert result['cleanup'] == 'complete'
     assert 'analysis_manifest' not in result
 
@@ -630,7 +651,8 @@ def test_actual_memory_headroom_is_checked_before_each_phase(prepared_case, monk
     def admitted(resources, *, stage, wire_bytes=None):
         if stage == low_stage:
             monkeypatch.setattr(execution, '_resource_snapshot', lambda: {
-                'available_memory_bytes': 0, 'shm_free_bytes': 10**15, 'shm_reserve_bytes': 64})
+                'available_memory_bytes': 0, 'shm_free_bytes': 10**15, 'shm_reserve_bytes': 64,
+                'cpu_affinity_count': 3})
         return original(resources, stage=stage, wire_bytes=wire_bytes)
 
     monkeypatch.setattr(execution, '_admit_resources', admitted)
@@ -647,11 +669,27 @@ def test_actual_memory_headroom_is_checked_before_each_phase(prepared_case, monk
 
 def test_actual_shm_headroom_is_not_inferred_from_free_ram(prepared_case, monkeypatch):
     monkeypatch.setattr('rt_response_solver.execution._resource_snapshot', lambda: {
-        'available_memory_bytes': 10**15, 'shm_free_bytes': 8, 'shm_reserve_bytes': 4})
+        'available_memory_bytes': 10**15, 'shm_free_bytes': 8, 'shm_reserve_bytes': 4,
+        'cpu_affinity_count': 3})
     _, create = prepared_case
     root, _, command = create()
     result = execute(root, backend=command)
     assert result['state'] == 'failed'
     assert any('/dev/shm headroom' in error for error in result['errors'])
+    assert not (root / 'control' / 'producer.started').exists()
+    assert result['cleanup'] == 'complete'
+
+
+def test_cpu_affinity_must_cover_producer_and_concurrent_branches(prepared_case, monkeypatch):
+    monkeypatch.setattr('rt_response_solver.execution._resource_snapshot', lambda: {
+        'available_memory_bytes': 10**15, 'shm_free_bytes': 10**15, 'shm_reserve_bytes': 64,
+        'cpu_affinity_count': 2})
+    _, create = prepared_case
+    root, _, command = create()
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('CPU affinity' in error for error in result['errors'])
+    assert result['resource_checks'][-1]['admitted'] is False
+    assert result['resource_checks'][-1]['required_cpu_affinity_count'] == 3
     assert not (root / 'control' / 'producer.started').exists()
     assert result['cleanup'] == 'complete'

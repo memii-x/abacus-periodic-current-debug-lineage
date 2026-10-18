@@ -657,6 +657,10 @@ def _verify_native_layout(path, manifest, branch, state):
             or not isinstance(members, list) or len(members) != full
             or any(type(value) is not int or value not in operations for value in members)):
         raise ExecutionError('native k-map member operations are not permitted')
+    if 0 not in operations:
+        raise ExecutionError('native k-map permitted operations must include identity operation 0')
+    if any(members[index] != 0 for index in representatives):
+        raise ExecutionError('native k-map representative members must use identity operation 0')
     identity = (count == full and to_rep == list(range(full))
                 and representatives == list(range(full)) and restoration == list(range(full))
                 and stars == [1] * full and operations == [0] and members == [0] * full)
@@ -669,6 +673,8 @@ def _verify_native_layout(path, manifest, branch, state):
         raise ExecutionError('native import validation evidence is missing')
     residuals = ('dmk_relative', 'dmr_relative', 'weight_relative', 'overlap_relative', 'generator_relative')
     if branch['kpoint_mode'] == 'full_bz':
+        if branch_layout_id != state['snapshot']['layout_id']:
+            raise ExecutionError('full-BZ branch layout must equal its mother snapshot layout')
         if (not identity or validation.get('checked') is not False
                 or len(operations) != 1 or members != [operations[0]] * full):
             raise ExecutionError('full-BZ import must identify its identity map and unchecked projection')
@@ -777,7 +783,22 @@ def _resource_snapshot():
     return {'captured_unix_seconds': time.time(), 'constraints': constraints, 'reserves': reserves,
             'available_memory_bytes': min(max(0, value - reserves[key]) for key, value in constraints.items()),
             'shm_free_bytes': shm, 'shm_reserve_bytes': 64 * 1024**2,
-            'cpu_affinity_count': len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count()}
+            'cpu_affinity_count': _cpu_affinity_count()}
+
+
+def _cpu_affinity_count():
+    if hasattr(os, 'sched_getaffinity'):
+        return len(os.sched_getaffinity(0))
+    if os.name == 'nt':
+        import ctypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.GetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+                                                  ctypes.POINTER(ctypes.c_size_t)]
+        process, system = ctypes.c_size_t(), ctypes.c_size_t()
+        if kernel.GetProcessAffinityMask(kernel.GetCurrentProcess(), ctypes.byref(process), ctypes.byref(system)):
+            return bin(process.value).count('1')
+    raise ExecutionError('cannot inspect the worker controller CPU affinity')
 
 
 def _admit_resources(resources, *, stage, wire_bytes=None):
@@ -790,9 +811,14 @@ def _admit_resources(resources, *, stage, wire_bytes=None):
         workers = resources.max_concurrent if stage == 'snapshot_ready' else 1
         needed = (4 * wire + resources.branch_memory_bytes) * workers
     snapshot['required_available_memory_bytes'] = needed
+    requested_cpus = resources.mpi_ranks * resources.omp_threads * (resources.max_concurrent + 1)
+    snapshot['required_cpu_affinity_count'] = requested_cpus
     snapshot['estimate_not_measured_peak'] = True
     reason = None
-    if snapshot['available_memory_bytes'] < needed:
+    affinity = snapshot.get('cpu_affinity_count')
+    if type(affinity) is not int or affinity < requested_cpus:
+        reason = 'runtime CPU affinity does not cover resident producer and concurrent branch allocations (' + stage + ')'
+    elif snapshot['available_memory_bytes'] < needed:
         reason = 'runtime memory headroom after system reserve is below the conservative worker estimate (' + stage + ')'
     free = snapshot['shm_free_bytes']
     shm_needed = wire if stage == 'before_producer' else 0

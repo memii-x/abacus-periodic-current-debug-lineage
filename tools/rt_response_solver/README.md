@@ -75,7 +75,8 @@ zero at physical time zero; the native hybrid endpoint path integrates the
 first interval from zero to the first endpoint.
 
 CPU limits include the resident producer plus all concurrent branches and
-cannot exceed 12 logical CPUs. OpenMP is bounded explicitly, uses passive
+cannot exceed 12 logical CPUs or the controller's actual CPU affinity.
+OpenMP is bounded explicitly, uses passive
 waiting, and BLAS libraries use one thread per rank.
 Memory preparation checks a configured envelope with four times the per-rank
 wire cap for every resident producer/branch group, plus their private solver
