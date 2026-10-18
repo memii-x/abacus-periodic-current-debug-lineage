@@ -1,5 +1,7 @@
 #include "source_lcao/module_rt/response_solver_state.h"
 #include "source_lcao/module_rt/response_memory_image.h"
+#include "source_lcao/module_rt/response_k_branch.h"
+#include "source_lcao/module_rt/unitary_full_state.h"
 #include "source_lcao/module_rt/real_space_hs_history.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/elecstate.h"
@@ -186,10 +188,68 @@ ModuleRT::ResponseMemoryImage freeze(NativeStateFixture& source)
     return ModuleRT::capture_response_solver_state(source.view(), identity(), accepted);
 }
 
-ModuleRT::ResponseMemoryImage edited_image(const ModuleRT::ResponseMemoryImage& image,
-                                           const std::string& missing, const bool change_initial_field)
+ModuleRT::ResponseBranchLayout identity_layout()
 {
-    ModuleRT::ResponseMemoryBuilder builder(image.identity(), image.state());
+    ModuleRT::ResponseBranchLayout result;
+    result.reduced = true;
+    result.identity_map = true;
+    result.full_kpoints = 2;
+    result.representative_kpoints = 2;
+    result.permitted_operations = {0};
+    result.full_to_representative = {0, 1};
+    result.member_operations = {0, 0};
+    result.restoration_indices = {0, 1};
+    result.star_sizes = {1, 1};
+    return result;
+}
+
+void copy_k_identity(const K_Vectors& original, K_Vectors& result)
+{
+    result.set_nks(original.get_nks());
+    result.set_nkstot(original.get_nkstot());
+    result.kvec_d = original.kvec_d;
+    result.wk = original.wk;
+    result.isk = original.isk;
+    result.ik2iktot = original.ik2iktot;
+}
+
+ModuleRT::UnitaryFullState accepted_identity_state(NativeStateFixture& owner)
+{
+#ifdef __MPI
+    // Each synthetic owner has a complete one-rank AO tile. Use an explicit
+    // native BLACS owner for the accepted-state collective validators.
+    owner.layout.init(1, 1, 1, MPI_COMM_SELF);
+#endif
+    K_Vectors::UnitaryStarMap mapping;
+    mapping.full_points = owner.kpoints.kvec_d;
+    mapping.full_weights = owner.kpoints.wk;
+    mapping.representative_points = mapping.full_points;
+    mapping.representative_indices = {0, 1};
+    mapping.member_operations = {0, 0};
+    mapping.restoration_indices = {0, 1};
+    mapping.star_sizes = {1, 1};
+    mapping.permitted_operations = {0};
+    owner.kpoints.kstars = {{{0, mapping.full_points[0]}}, {{0, mapping.full_points[1]}}};
+    Parallel_2D coefficient_layout;
+#ifdef __MPI
+    coefficient_layout.set(1, 2, 1, owner.layout.blacs_ctxt);
+#else
+    coefficient_layout.set_serial(1, 2);
+#endif
+    const std::vector<std::vector<Complex>> coefficients(2, std::vector<Complex>(2, Complex(1.0, 0.0)));
+    ModuleRT::UnitaryStateIdentity accepted;
+    accepted.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    accepted.source_version = 1;
+    accepted.scf_iteration = 4;
+    return ModuleRT::restore_identity_full_state(owner.kpoints, mapping, owner.electronic.wg,
+        coefficients, owner.density->get_dmk_vec(), accepted, owner.layout, coefficient_layout);
+}
+
+ModuleRT::ResponseMemoryImage edited_image(const ModuleRT::ResponseMemoryImage& image,
+                                           const std::string& missing, const bool change_initial_field,
+                                           const ModuleRT::ResponseMemoryIdentity& supplied_identity)
+{
+    ModuleRT::ResponseMemoryBuilder builder(supplied_identity, image.state());
     for (const auto& field : image.fields())
     {
         if (field.name() == missing) { continue; }
@@ -300,16 +360,169 @@ TEST(ResponseSolverState, UnsupportedFractionalOccupationsAndPhysicsAreRejected)
                  std::invalid_argument);
 }
 
+TEST(ResponseSolverState, StructuredKMetadataMatchesTheNativeNumericalOwner)
+{
+    NativeStateFixture source;
+    const auto image = freeze(source);
+    const auto mesh = ModuleRT::response_image_kmesh(image);
+    EXPECT_EQ(image.field("kmesh.points").shape(), (std::vector<std::uint64_t>{2, 3}));
+    EXPECT_EQ(mesh.points[1], (std::array<double, 3>{{0.25, 0.0, 0.0}}));
+    EXPECT_EQ(mesh.weights, source.kpoints.wk);
+    EXPECT_EQ(mesh.spins, (std::vector<std::int64_t>{0, 0}));
+    EXPECT_EQ(mesh.global_indices, (std::vector<std::int64_t>{0, 1}));
+    source.input.td_kpoint_symmetry = true;
+    EXPECT_NO_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, false, false));
+    source.input.td_kpoint_symmetry = false;
+    EXPECT_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, false, false),
+                 std::invalid_argument);
+}
+
+TEST(ResponseSolverState, FullModeIndicesRequireTheActualIdentityMap)
+{
+    auto evidence = identity_layout();
+    evidence.reduced = false;
+    ModuleRT::set_response_identity_full_indices(evidence);
+    EXPECT_EQ(evidence.representative_full_indices, (std::vector<int>{0, 1}));
+    evidence.identity_map = false;
+    EXPECT_THROW(ModuleRT::set_response_identity_full_indices(evidence), std::invalid_argument);
+    evidence.identity_map = true;
+    evidence.representative_kpoints = 1;
+    EXPECT_THROW(ModuleRT::set_response_identity_full_indices(evidence), std::invalid_argument);
+}
+
+TEST(ResponseSolverState, NativeFullGridRoundingIsValidatedBeforeStrictSourceIdentity)
+{
+    NativeStateFixture source;
+    const auto image = freeze(source);
+    NativeStateFixture target;
+    K_Vectors native_full;
+    copy_k_identity(target.kpoints, native_full);
+    native_full.wk[0] = std::nextafter(native_full.wk[0], 1.0);
+    native_full.kvec_d[1].x = std::nextafter(native_full.kvec_d[1].x, 1.0);
+    auto evidence = identity_layout();
+    const auto derived = ModuleRT::derive_response_solver_branch(target.view(), native_full,
+        image, identity(), evidence);
+    EXPECT_TRUE(evidence.common_layout_verified);
+    EXPECT_EQ(evidence.source_layout_id, image.identity().layout_fingerprint);
+    EXPECT_EQ(evidence.representative_full_indices, (std::vector<int>{0, 1}));
+    EXPECT_NO_THROW(ModuleRT::restore_response_solver_state(target.view(), derived, identity()));
+    EXPECT_EQ(ModuleRT::response_image_kmesh(derived).weights, target.kpoints.wk);
+    auto forged_identity = image.identity();
+    forged_identity.layout_fingerprint += ";forged-source-label";
+    const auto forged = edited_image(image, "", false, forged_identity);
+    EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), native_full,
+        forged, identity(), evidence), std::invalid_argument);
+    target.cell.atoms[0].taud[0].z = 0.125;
+    EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), native_full,
+        image, identity(), evidence), std::invalid_argument);
+}
+
+TEST(ResponseSolverState, NativeFullGridOrderWeightAndReciprocalShiftMismatchesAreRejected)
+{
+    NativeStateFixture source;
+    const auto image = freeze(source);
+    NativeStateFixture target;
+    auto evidence = identity_layout();
+    K_Vectors native_full;
+    copy_k_identity(target.kpoints, native_full);
+    std::swap(native_full.kvec_d[0], native_full.kvec_d[1]);
+    EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), native_full,
+        image, identity(), evidence), std::invalid_argument);
+    copy_k_identity(target.kpoints, native_full);
+    native_full.wk[0] += 1e-8;
+    EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), native_full,
+        image, identity(), evidence), std::invalid_argument);
+    copy_k_identity(target.kpoints, native_full);
+    native_full.kvec_d[1].x += 1.0;
+    EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), native_full,
+        image, identity(), evidence), std::invalid_argument);
+    copy_k_identity(target.kpoints, native_full);
+    native_full.ik2iktot[1] = 99;
+    EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), native_full,
+        image, identity(), evidence), std::invalid_argument);
+    copy_k_identity(source.kpoints, native_full);
+    target.kpoints.kvec_d[1].x -= 1.0;
+    EXPECT_THROW(ModuleRT::derive_response_solver_branch(target.view(), native_full,
+        image, identity(), evidence), std::invalid_argument);
+}
+
+TEST(ResponseSolverState, RepresentativeImportScalesOnlyWeightedKArraysAndRebindsHistory)
+{
+    NativeStateFixture source;
+    const auto image = freeze(source);
+    NativeStateFixture target;
+    target.input.td_kpoint_symmetry = true;
+    target.kpoints.set_nks(1);
+    target.kpoints.set_nkstot(1);
+    target.kpoints.kvec_d.resize(1);
+    target.kpoints.wk = {1.0};
+    target.kpoints.isk = {0};
+    target.kpoints.ik2iktot = {0};
+    target.psi.reset(new psi::Psi<Complex>(1, 2, 1, 1, true));
+    target.previous.reset(new psi::Psi<Complex>(1, 2, 1, 1, true));
+    target.electronic.wg.create(1, 2);
+    target.electronic.ekb.create(1, 2);
+    target.density.reset(new module_dm::DensityMatrix<Complex, double>(
+        &target.layout, 1, target.kpoints.kvec_d, 1, 1));
+    target.density->init_dmr(target.h);
+    const container::TensorShape hs_shape({1, 1});
+    target.previous_h = container::Tensor(container::DataType::DT_COMPLEX_DOUBLE,
+        container::DeviceType::CpuDevice, hs_shape);
+    target.previous_s = container::Tensor(container::DataType::DT_COMPLEX_DOUBLE,
+        container::DeviceType::CpuDevice, hs_shape);
+    auto evidence = identity_layout();
+    evidence.identity_map = false;
+    evidence.representative_kpoints = 1;
+    evidence.full_to_representative = {0, 0};
+    evidence.member_operations = {0, 1};
+    evidence.star_sizes = {2};
+    evidence.permitted_operations = {0, 1};
+    const auto derived = ModuleRT::derive_response_solver_branch(target.view(), source.kpoints,
+        image, identity(), evidence);
+    const auto restored = ModuleRT::restore_response_solver_state(target.view(), derived, identity());
+    EXPECT_DOUBLE_EQ(target.electronic.wg(0, 0), 1.0);
+    EXPECT_EQ(target.density->get_dmk_vec()[0][0], source.density->get_dmk_vec()[0][0] * 2.0);
+    source.psi->fix_k(0);
+    EXPECT_EQ(target.psi->get_pointer()[0], source.psi->get_pointer()[0]);
+    EXPECT_DOUBLE_EQ(target.charge.rho[0][1], source.charge.rho[0][1]);
+    EXPECT_EQ(target.density->get_dmr_save(), source.density->get_dmr_save());
+    EXPECT_EQ(target.history.layout_owner(), &target.layout);
+    EXPECT_EQ(restored.source_version, 1u);
+    EXPECT_EQ(evidence.representative_full_indices, (std::vector<int>{0}));
+}
+
+TEST(ResponseSolverState, RestoredDensityCompatibilityRecordsMeasurementsAndRejectsBrokenState)
+{
+    NativeStateFixture source;
+    const auto image = freeze(source);
+    const auto accepted = accepted_identity_state(source);
+    auto evidence = identity_layout();
+    EXPECT_NO_THROW(ModuleRT::validate_response_branch_density(source.view(), image, accepted, 1e-8, evidence));
+    EXPECT_EQ(evidence.compatibility.size(), 6u);
+    for (const auto& check : evidence.compatibility)
+    {
+        EXPECT_TRUE(check.performed);
+        EXPECT_DOUBLE_EQ(check.measured, 0.0);
+        EXPECT_DOUBLE_EQ(check.tolerance, 1e-8);
+    }
+    source.density->get_dmk_vec()[1][0] += 1e-3;
+    const auto broken = accepted_identity_state(source);
+    EXPECT_THROW(ModuleRT::validate_response_branch_density(source.view(), image, broken, 1e-8, evidence),
+                 std::invalid_argument);
+    EXPECT_THROW(ModuleRT::validate_response_branch_density(source.view(), image, accepted, 1e-7, evidence),
+                 std::runtime_error);
+}
+
 TEST(ResponseSolverState, InitialFieldMismatchAndIncompleteClosureDoNotCopyDensity)
 {
     NativeStateFixture source;
     const auto image = freeze(source);
     NativeStateFixture target;
     target.charge.rho[0][0] = -123;
-    const auto wrong_field = edited_image(image, "", true);
+    const auto wrong_field = edited_image(image, "", true, image.identity());
     EXPECT_THROW(ModuleRT::restore_response_solver_state(target.view(), wrong_field, identity()), std::invalid_argument);
     EXPECT_DOUBLE_EQ(target.charge.rho[0][0], -123);
-    const auto incomplete = edited_image(image, "rho_saved", false);
+    const auto incomplete = edited_image(image, "rho_saved", false, image.identity());
     EXPECT_THROW(ModuleRT::restore_response_solver_state(target.view(), incomplete, identity()), std::invalid_argument);
     EXPECT_DOUBLE_EQ(target.charge.rho[0][0], -123);
     EXPECT_DOUBLE_EQ(source.charge.rho[0][0], 0.1);

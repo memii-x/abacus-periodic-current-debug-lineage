@@ -1006,6 +1006,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_memory_worker(BaseCell&
         {
             this->p_hamilt->updateHk(k);
         }
+        this->response_branch_layout_.reset(new ModuleRT::ResponseBranchLayout());
+        auto& layout = *this->response_branch_layout_;
+        layout.reduced = this->inp_->td_kpoint_symmetry;
+        layout.identity_map = this->rt_identity_full_bz_;
+        layout.full_kpoints = this->rt_full_grid_->get_nks();
+        layout.representative_kpoints = this->kv.get_nks();
+        layout.permitted_operations = this->rt_unitary_map_.permitted_operations;
+        layout.full_to_representative = this->rt_unitary_map_.representative_indices;
+        layout.member_operations = this->rt_unitary_map_.member_operations;
+        layout.restoration_indices = this->rt_unitary_map_.restoration_indices;
+        layout.star_sizes = this->rt_unitary_map_.star_sizes;
+        if (this->rt_identity_full_bz_) { ModuleRT::set_response_identity_full_indices(layout); }
         this->response_sequence_step_ = 0;
         this->response_phase_ = ResponseWorkerPhase::Prepared;
     }
@@ -1058,7 +1070,22 @@ ModuleRT::ResponseMemoryIdentity ESolver_KS_LCAO_TDDFT<TR, Device>::response_mem
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
     auto view = this->response_state_view(ucell);
-    return ModuleRT::response_solver_identity(view, supplied);
+    const auto identity = ModuleRT::response_solver_identity(view, supplied);
+    if (this->response_branch_layout_)
+    {
+        this->response_branch_layout_->target_layout_id = identity.layout_fingerprint;
+    }
+    return identity;
+}
+
+template <typename TR, typename Device>
+const ModuleRT::ResponseBranchLayout& ESolver_KS_LCAO_TDDFT<TR, Device>::response_branch_layout() const
+{
+    if (!this->response_branch_layout_)
+    {
+        throw std::logic_error("Response layout evidence requires a prepared native worker");
+    }
+    return *this->response_branch_layout_;
 }
 
 template <typename TR, typename Device>
@@ -1068,7 +1095,7 @@ ModuleRT::ResponseMemoryImage ESolver_KS_LCAO_TDDFT<TR, Device>::capture_respons
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
     if (this->response_phase_ != ResponseWorkerPhase::Accepted || this->totstep != 0
-        || !this->rt_accepted_state_)
+        || !this->rt_accepted_state_ || this->inp_->td_kpoint_symmetry)
     {
         throw std::logic_error("Response capture requires the accepted initial SCF boundary");
     }
@@ -1076,13 +1103,29 @@ ModuleRT::ResponseMemoryImage ESolver_KS_LCAO_TDDFT<TR, Device>::capture_respons
     metadata.source_version = this->accepted_source_version_;
     metadata.scf_iteration = this->rt_accepted_state_->identity().scf_iteration;
     auto view = this->response_state_view(ucell);
-    return ModuleRT::capture_response_solver_state(view, identity, metadata);
+    auto image = ModuleRT::capture_response_solver_state(view, identity, metadata);
+    if (this->response_branch_layout_)
+    {
+        this->response_branch_layout_->source_layout_id = image.identity().layout_fingerprint;
+        this->response_branch_layout_->target_layout_id = image.identity().layout_fingerprint;
+        this->response_branch_layout_->common_layout_verified = true;
+    }
+    return image;
 }
 
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
     BaseCell& basecell, const ModuleRT::ResponseMemoryImage& image,
     const ModuleRT::ResponseMemoryIdentity& identity)
+{
+    const double symmetry_tolerance = 1e-8;
+    this->import_response_ground_state(basecell, image, identity, symmetry_tolerance);
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
+    BaseCell& basecell, const ModuleRT::ResponseMemoryImage& image,
+    const ModuleRT::ResponseMemoryIdentity& identity, const double symmetry_tolerance)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
@@ -1092,13 +1135,32 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
     try
     {
         if (this->response_phase_ != ResponseWorkerPhase::Prepared || this->totstep != -1
-            || this->psi_laststep || this->real_space_hs_history_.ready())
+            || this->psi_laststep || this->real_space_hs_history_.ready() || !this->response_branch_layout_)
         {
             throw std::logic_error("Response import must precede any electronic solve in this worker");
         }
+        if (!std::isfinite(symmetry_tolerance) || symmetry_tolerance <= 0.0 || symmetry_tolerance > 1e-8)
+        {
+            throw std::invalid_argument("Unsupported response symmetry compatibility tolerance");
+        }
+        std::unique_ptr<ModuleRT::ResponseMemoryImage> derived;
+        const ModuleRT::ResponseMemoryImage* target = &image;
         const auto initial_view = this->response_state_view(ucell);
-        const auto actual_identity = ModuleRT::response_solver_identity(initial_view, identity);
-        image.validate_identity(actual_identity);
+        if (this->inp_->td_kpoint_symmetry)
+        {
+            auto branch_image = ModuleRT::derive_response_solver_branch(
+                initial_view, *this->rt_full_grid_, image, identity, *this->response_branch_layout_);
+            derived.reset(new ModuleRT::ResponseMemoryImage(std::move(branch_image)));
+            target = derived.get();
+        }
+        else
+        {
+            const auto actual_identity = ModuleRT::response_solver_identity(initial_view, identity);
+            image.validate_identity(actual_identity);
+            this->response_branch_layout_->source_layout_id = actual_identity.layout_fingerprint;
+            this->response_branch_layout_->target_layout_id = actual_identity.layout_fingerprint;
+            this->response_branch_layout_->common_layout_verified = true;
+        }
         this->td_field_manager_->prepare_arrival(0);
         elecstate::H_TDDFT_pw::set_field_state(*this->td_field_manager_);
         this->td_p->set_A_prop(0, this->td_field_manager_->A_state_ha());
@@ -1109,7 +1171,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
         this->Hk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, history_shape);
         this->Sk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, history_shape);
         auto view = this->response_state_view(ucell);
-        const auto metadata = ModuleRT::restore_response_solver_state(view, image, identity);
+        const auto metadata = ModuleRT::restore_response_solver_state(view, *target, identity);
         accepted_iteration = metadata.scf_iteration;
         this->p_hamilt->refresh(false);
         this->accepted_source_version_ = metadata.source_version;
@@ -1135,6 +1197,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
     {
         ModuleRT::require_response_import_stage(local_failure, local_error);
         this->capture_accepted_state(ucell, 0, accepted_iteration);
+        if (this->inp_->td_kpoint_symmetry)
+        {
+            const auto view = this->response_state_view(ucell);
+            ModuleRT::validate_response_branch_density(view, image, *this->rt_accepted_state_,
+                symmetry_tolerance, *this->response_branch_layout_);
+            ModuleRT::validate_response_branch_operators(view, *this->rt_full_grid_, *this->rt_endpoint_hamilt_,
+                symmetry_tolerance, *this->response_branch_layout_);
+        }
         // Publish the same t=0 observables once, without repeating base SCF
         // finalization or constructing another electronic ground state.
         this->observe_rt_accepted_state(ucell, 0, true);

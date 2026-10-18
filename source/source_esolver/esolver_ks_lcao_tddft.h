@@ -23,6 +23,7 @@ class UnitaryFullState;
 class UnitaryEndpointHamilt;
 class ResponseMemoryImage;
 struct ResponseMemoryIdentity;
+struct ResponseBranchLayout;
 template <typename TR> struct ResponseSolverStateView;
 }
 
@@ -56,6 +57,10 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void import_response_ground_state(BaseCell& basecell,
         const ModuleRT::ResponseMemoryImage& image,
         const ModuleRT::ResponseMemoryIdentity& identity);
+    void import_response_ground_state(BaseCell& basecell,
+        const ModuleRT::ResponseMemoryImage& image,
+        const ModuleRT::ResponseMemoryIdentity& identity, double symmetry_tolerance);
+    const ModuleRT::ResponseBranchLayout& response_branch_layout() const;
     void response_cal_force(BaseCell& basecell, ModuleBase::matrix& force);
     void response_cal_force(BaseCell& basecell, ModuleBase::matrix& raw_force,
                             ModuleBase::matrix& native_corrected_force);
@@ -122,6 +127,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     enum class ResponseWorkerPhase { Unprepared, Prepared, Accepted, Failed, Finished };
     ResponseWorkerPhase response_phase_ = ResponseWorkerPhase::Unprepared;
     int response_sequence_step_ = 0;
+    std::unique_ptr<ModuleRT::ResponseBranchLayout> response_branch_layout_;
     void prepare_rt_runner(UnitCell& ucell, int ionic_step);
     bool advance_rt_electronic_step(UnitCell& ucell, int ionic_step,
                                     int sequence_step, int sequence_end);

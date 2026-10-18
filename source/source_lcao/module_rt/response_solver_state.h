@@ -2,8 +2,10 @@
 #define MODULE_RT_RESPONSE_SOLVER_STATE_H
 
 #include <complex>
+#include <cstddef>
 #include <functional>
 #include <string>
+#include <vector>
 
 class UnitCell;
 class Input_para;
@@ -25,6 +27,36 @@ namespace ModuleRT
 {
 class ResponseMemoryImage;
 struct ResponseMemoryIdentity;
+struct ResponseKMeshDescriptor;
+class UnitaryFullState;
+class UnitaryEndpointHamilt;
+
+struct ResponseCompatibilityCheck
+{
+    std::string name;
+    bool performed = false;
+    double measured = 0.0;
+    double tolerance = 0.0;
+};
+
+// Numerical import evidence. These values never select a solver workflow.
+struct ResponseBranchLayout
+{
+    bool reduced = false;
+    bool identity_map = false;
+    bool common_layout_verified = false;
+    std::size_t full_kpoints = 0;
+    std::size_t representative_kpoints = 0;
+    std::vector<int> permitted_operations;
+    std::vector<int> representative_full_indices;
+    std::vector<int> full_to_representative;
+    std::vector<int> member_operations;
+    std::vector<int> restoration_indices;
+    std::vector<int> star_sizes;
+    std::string source_layout_id;
+    std::string target_layout_id;
+    std::vector<ResponseCompatibilityCheck> compatibility;
+};
 
 // Explicit, borrowed assembly context. It is never sent to another worker.
 // Only the named numerical fields behind these owners enter an image.
@@ -66,6 +98,24 @@ void require_response_import_stage(int local_failure, const std::string& local_e
 void require_response_memory_input(const Input_para& input, const UnitCell& cell,
                                    bool exact_exchange, bool full_bz,
                                    bool tensor_backend);
+
+ResponseKMeshDescriptor response_native_kmesh(const K_Vectors& kpoints);
+void set_response_identity_full_indices(ResponseBranchLayout& evidence);
+
+template <typename TR>
+ResponseMemoryImage derive_response_solver_branch(const ResponseSolverStateView<TR>& view,
+    const K_Vectors& full_grid, const ResponseMemoryImage& source,
+    const ResponseMemoryIdentity& supplied, ResponseBranchLayout& evidence);
+
+template <typename TR>
+void validate_response_branch_density(const ResponseSolverStateView<TR>& view,
+    const ResponseMemoryImage& source, const UnitaryFullState& accepted,
+    double tolerance, ResponseBranchLayout& evidence);
+
+template <typename TR>
+void validate_response_branch_operators(const ResponseSolverStateView<TR>& view,
+    const K_Vectors& full_grid, UnitaryEndpointHamilt& endpoint,
+    double tolerance, ResponseBranchLayout& evidence);
 
 template <typename TR>
 ResponseMemoryIdentity response_solver_identity(const ResponseSolverStateView<TR>& view,

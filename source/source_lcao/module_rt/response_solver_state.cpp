@@ -1,9 +1,12 @@
 #include "response_solver_state.h"
 
 #include "response_memory_image.h"
+#include "response_k_branch.h"
 #include "real_space_hs_history.h"
 #include "unitary_full_state.h"
+#include "unitary_endpoint_hamilt.h"
 #include "fixed_sewing_frame.h"
+#include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/elecstate.h"
 #include "source_estate/module_dm/density_matrix.h"
@@ -16,9 +19,12 @@
 #include <cmath>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <memory>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace ModuleRT
@@ -89,6 +95,37 @@ class NumericFields
         const auto shape = shape2(matrix.nr, matrix.nc);
         const std::size_t count = static_cast<std::size_t>(matrix.nr) * matrix.nc;
         add(name, shape, matrix.c, count);
+    }
+};
+
+struct KMeshFields
+{
+    std::vector<double> points;
+    std::vector<double> weights;
+    std::vector<std::int64_t> spins;
+    std::vector<std::int64_t> global_indices;
+
+    explicit KMeshFields(const K_Vectors& kpoints)
+    {
+        const auto mesh = response_native_kmesh(kpoints);
+        for (const auto& point : mesh.points)
+        {
+            points.insert(points.end(), point.begin(), point.end());
+        }
+        weights = mesh.weights;
+        spins = mesh.spins;
+        global_indices = mesh.global_indices;
+    }
+
+    void add(NumericFields& fields)
+    {
+        const int count = weights.size();
+        const auto point_shape = shape2(count, 3);
+        const auto shape = shape1(weights.size());
+        fields.add("kmesh.points", point_shape, points.data(), points.size());
+        fields.add("kmesh.weights", shape, weights.data(), weights.size());
+        fields.add("kmesh.spins", shape, spins.data(), spins.size());
+        fields.add("kmesh.global_indices", shape, global_indices.data(), global_indices.size());
     }
 };
 
@@ -172,10 +209,12 @@ void energy_fields(NumericFields& fields, elecstate::fenergy& e)
 template <typename TR>
 void numerical_fields(const ResponseSolverStateView<TR>& view, NumericFields& fields,
                       std::vector<std::int64_t>& metadata, std::vector<double>& field_state,
-                      hamilt::HContainer<TR>& history_h, hamilt::HContainer<TR>& history_s)
+                      hamilt::HContainer<TR>& history_h, hamilt::HContainer<TR>& history_s,
+                      KMeshFields& kmesh)
 {
     fields.add("accepted.metadata", shape1(metadata.size()), metadata.data(), metadata.size());
     fields.add("field.t0", shape1(field_state.size()), field_state.data(), field_state.size());
+    kmesh.add(fields);
     coefficient_fields(fields, "psi", *view.coefficients);
     coefficient_fields(fields, "psi_previous", *view.previous_coefficients);
     fields.matrix("wg", view.electronic->wg);
@@ -251,11 +290,12 @@ void require_response_memory_input(const Input_para& input, const UnitCell& cell
                                    const bool tensor_backend)
 {
     if (input.device != "cpu" || input.precision != "double" || input.gint_precision != "double"
-        || input.td_stype != 2 || !input.td_fixed_sewing_frame || input.td_kpoint_symmetry
-        || !full_bz || tensor_backend || input.nspin != 1 || cell.get_npol() != 1
+        || input.td_stype != 2 || !input.td_fixed_sewing_frame
+        || (!input.td_kpoint_symmetry && !full_bz)
+        || tensor_backend || input.nspin != 1 || cell.get_npol() != 1
         || input.propagator != 3 || !input.td_orthonormalize || input.td_orthonormalize_every != 1)
     {
-        throw std::invalid_argument("Response memory requires CPU double, nspin=1, native full-BZ fixed-sewing sHG");
+        throw std::invalid_argument("Response memory requires CPU double, nspin=1, native fixed-sewing sHG");
     }
     if (!module_rt::fixed_sewing_atoms_are_frozen(cell)
         || input.chg_extrap != "none" || input.init_wfc == "file" || input.init_chg != "atomic"
@@ -417,7 +457,8 @@ ResponseMemoryImage capture_response_solver_state(const ResponseSolverStateView<
         view.previous_coefficients->get_current_k()};
     NumericFields fields;
     fields.builder = &builder;
-    numerical_fields(view, fields, metadata_values, field, *h, *s);
+    KMeshFields kmesh(*view.kpoints);
+    numerical_fields(view, fields, metadata_values, field, *h, *s, kmesh);
     return builder.finish();
 }
 
@@ -429,6 +470,13 @@ ResponseGroundStateMetadata restore_response_solver_state(const ResponseSolverSt
     require_view(view);
     const auto actual_identity = response_solver_identity(view, identity);
     image.validate_identity(actual_identity);
+    const auto source_mesh = response_image_kmesh(image);
+    const auto target_mesh = response_native_kmesh(*view.kpoints);
+    if (source_mesh.points != target_mesh.points || source_mesh.weights != target_mesh.weights
+        || source_mesh.spins != target_mesh.spins || source_mesh.global_indices != target_mesh.global_indices)
+    {
+        throw std::invalid_argument("Response image K metadata differs from its native target identity");
+    }
     if (!image.state().accepted_scf || image.state().electronic_step != 0
         || image.state().ionic_step != 0 || image.state().time_au != 0.0
         || view.field->current_step() != 0 || !view.previous_coefficients
@@ -459,7 +507,8 @@ ResponseGroundStateMetadata restore_response_solver_state(const ResponseSolverSt
     hamilt::HContainer<TR> h(*view.hamiltonian_r);
     hamilt::HContainer<TR> s(*view.overlap_r);
     NumericFields fields;
-    numerical_fields(view, fields, metadata, field, h, s);
+    KMeshFields kmesh(*view.kpoints);
+    numerical_fields(view, fields, metadata, field, h, s, kmesh);
     // The transport validates all fields and targets before touching any value.
     image.restore_fields(actual_identity, fields.targets);
     ResponseGroundStateMetadata result;
@@ -483,10 +532,420 @@ ResponseGroundStateMetadata restore_response_solver_state(const ResponseSolverSt
     return result;
 }
 
+ResponseKMeshDescriptor response_native_kmesh(const K_Vectors& kpoints)
+{
+    const std::size_t count = kpoints.get_nks();
+    if (count == 0 || kpoints.kvec_d.size() < count || kpoints.wk.size() < count
+        || kpoints.isk.size() < count || kpoints.ik2iktot.size() < count)
+    {
+        throw std::invalid_argument("Incomplete native response K metadata");
+    }
+    ResponseKMeshDescriptor mesh;
+    for (std::size_t k = 0; k < count; ++k)
+    {
+        const auto& point = kpoints.kvec_d[k];
+        mesh.points.push_back({{point.x, point.y, point.z}});
+        mesh.weights.push_back(kpoints.wk[k]);
+        mesh.spins.push_back(kpoints.isk[k]);
+        mesh.global_indices.push_back(kpoints.ik2iktot[k]);
+    }
+    return mesh;
+}
+
+void set_response_identity_full_indices(ResponseBranchLayout& evidence)
+{
+    if (!evidence.identity_map || evidence.full_kpoints == 0
+        || evidence.full_kpoints != evidence.representative_kpoints)
+    {
+        throw std::invalid_argument("Response identity indices require a validated native identity map");
+    }
+    evidence.representative_full_indices.resize(evidence.representative_kpoints);
+    std::iota(evidence.representative_full_indices.begin(), evidence.representative_full_indices.end(), 0);
+}
+
+namespace
+{
+void append_check(ResponseBranchLayout& evidence, const std::string& name,
+                  const double measured, const double tolerance)
+{
+    ResponseCompatibilityCheck check;
+    check.name = name;
+    check.performed = true;
+    check.measured = measured;
+    check.tolerance = tolerance;
+    evidence.compatibility.push_back(check);
+}
+
+void require_tolerance(const double tolerance)
+{
+    if (!std::isfinite(tolerance) || tolerance <= 0.0 || tolerance > 1e-8)
+    {
+        throw std::invalid_argument("Response symmetry compatibility tolerance must be in (0, 1e-8]");
+    }
+}
+
+double point_distance(const std::array<double, 3>& first, const std::array<double, 3>& second)
+{
+    double distance = 0.0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (!std::isfinite(first[axis]) || !std::isfinite(second[axis]))
+        {
+            throw std::invalid_argument("Nonfinite response K coordinate");
+        }
+        distance = std::max(distance, std::abs(first[axis] - second[axis]));
+    }
+    return distance;
+}
+
+void verify_source_mesh(const ResponseKMeshDescriptor& source,
+                        const ResponseKMeshDescriptor& native, ResponseBranchLayout& evidence)
+{
+    if (source.points.size() != native.points.size() || source.weights.size() != native.weights.size()
+        || source.spins != native.spins || source.global_indices != native.global_indices)
+    {
+        throw std::invalid_argument("Mother K metadata does not match the native full-grid order/spin/index");
+    }
+    double coordinate_error = 0.0;
+    double weight_error = 0.0;
+    for (std::size_t k = 0; k < native.points.size(); ++k)
+    {
+        coordinate_error = std::max(coordinate_error, point_distance(source.points[k], native.points[k]));
+        const double reference = std::abs(native.weights[k]);
+        if (!std::isfinite(source.weights[k]) || !std::isfinite(reference) || reference <= 0.0)
+        {
+            throw std::invalid_argument("Invalid response full-grid K weight");
+        }
+        const double relative = std::abs(source.weights[k] - native.weights[k]) / reference;
+        weight_error = std::max(weight_error, relative);
+    }
+    append_check(evidence, "source_full_k_coordinates_max_abs", coordinate_error, 1e-12);
+    append_check(evidence, "source_full_k_weights_relative", weight_error, 1e-12);
+    append_check(evidence, "source_full_k_spins_and_indices", 0.0, 0.0);
+    if (coordinate_error > 1e-12 || weight_error > 1e-12)
+    {
+        throw std::invalid_argument("Mother K metadata differs from the native full grid beyond its compatibility bound");
+    }
+}
+
+struct Difference
+{
+    double maximum = 0.0;
+    double reference = 0.0;
+
+    template <typename T>
+    void compare(const std::vector<T>& actual, const std::vector<T>& expected)
+    {
+        if (actual.size() != expected.size())
+        {
+            throw std::invalid_argument("Response compatibility arrays have different extents");
+        }
+        for (std::size_t index = 0; index < actual.size(); ++index)
+        {
+            const double difference = std::abs(actual[index] - expected[index]);
+            const double magnitude = std::abs(expected[index]);
+            if (!std::isfinite(difference) || !std::isfinite(magnitude))
+            {
+                throw std::invalid_argument("Nonfinite response compatibility value");
+            }
+            maximum = std::max(maximum, difference);
+            reference = std::max(reference, magnitude);
+        }
+    }
+
+    bool publish(ResponseBranchLayout& evidence, const std::string& name, const double tolerance)
+    {
+        Parallel_Reduce::reduce_max(maximum);
+        Parallel_Reduce::reduce_max(reference);
+        double relative = 0.0;
+        if (reference > 0.0) { relative = maximum / reference; }
+        else if (maximum > 0.0) { relative = std::numeric_limits<double>::infinity(); }
+        append_check(evidence, name + "_max_abs", maximum, tolerance);
+        append_check(evidence, name + "_relative", relative, tolerance);
+        return maximum <= tolerance && relative <= tolerance;
+    }
+};
+}
+
+template <typename TR>
+ResponseMemoryImage derive_response_solver_branch(const ResponseSolverStateView<TR>& view,
+    const K_Vectors& full_grid, const ResponseMemoryImage& source,
+    const ResponseMemoryIdentity& supplied, ResponseBranchLayout& evidence)
+{
+    require_view(view);
+    const auto source_mesh = response_image_kmesh(source);
+    const auto native_full_mesh = response_native_kmesh(full_grid);
+    verify_source_mesh(source_mesh, native_full_mesh, evidence);
+
+    // The candidate retains every actual target AO/FFT/sparse-layout value.
+    // Only K values already checked against the native full view are supplied
+    // from the producer, preserving legitimate normalization-rounding bits.
+    // K_Vectors has no copy constructor. Construct the narrow view rather than
+    // copying its unrelated grid/communicator owners.
+    K_Vectors source_grid;
+    source_grid.set_nks(full_grid.get_nks());
+    source_grid.set_nkstot(full_grid.get_nkstot());
+    source_grid.kvec_d.resize(source_mesh.points.size());
+    source_grid.wk.resize(source_mesh.points.size());
+    source_grid.isk.resize(source_mesh.points.size());
+    source_grid.ik2iktot.resize(source_mesh.points.size());
+    for (std::size_t k = 0; k < source_mesh.points.size(); ++k)
+    {
+        const auto& point = source_mesh.points[k];
+        source_grid.kvec_d[k] = ModuleBase::Vector3<double>(point[0], point[1], point[2]);
+        source_grid.wk[k] = source_mesh.weights[k];
+        source_grid.isk[k] = static_cast<int>(source_mesh.spins[k]);
+        source_grid.ik2iktot[k] = static_cast<int>(source_mesh.global_indices[k]);
+    }
+    auto full_view = view;
+    full_view.kpoints = &source_grid;
+    const auto strict_source_identity = response_solver_identity(full_view, supplied);
+    source.validate_identity(strict_source_identity);
+    const auto actual_target_identity = response_solver_identity(view, supplied);
+    evidence.common_layout_verified = true;
+    evidence.source_layout_id = strict_source_identity.layout_fingerprint;
+    evidence.target_layout_id = actual_target_identity.layout_fingerprint;
+    append_check(evidence, "strict_source_and_common_layout_identity", 0.0, 0.0);
+
+    ResponseKBranchMapping mapping;
+    mapping.source = source_mesh;
+    mapping.target = response_native_kmesh(*view.kpoints);
+    mapping.full_to_representative = evidence.full_to_representative;
+    mapping.member_operations = evidence.member_operations;
+    mapping.restoration_indices = evidence.restoration_indices;
+    mapping.star_sizes = evidence.star_sizes;
+    mapping.permitted_operations = evidence.permitted_operations;
+    double representative_error = 0.0;
+    for (std::size_t representative = 0; representative < mapping.target.points.size(); ++representative)
+    {
+        int matching_full = -1;
+        for (std::size_t full = 0; full < mapping.source.points.size(); ++full)
+        {
+            const double distance = point_distance(mapping.target.points[representative], mapping.source.points[full]);
+            if (distance <= 1e-12)
+            {
+                if (matching_full >= 0) { throw std::invalid_argument("Ambiguous mother K point for a representative"); }
+                matching_full = full;
+                representative_error = std::max(representative_error, distance);
+            }
+        }
+        if (matching_full < 0)
+        {
+            throw std::invalid_argument("Representative K point is absent in the same mother-grid convention; reciprocal-G convention conversion is unsupported");
+        }
+        mapping.source_full_indices.push_back(matching_full);
+    }
+    evidence.representative_full_indices = mapping.source_full_indices;
+    append_check(evidence, "representative_source_coordinates_max_abs", representative_error, 1e-12);
+    return derive_response_k_branch(source, strict_source_identity, actual_target_identity, mapping);
+}
+
+template <typename TR>
+void validate_response_branch_density(const ResponseSolverStateView<TR>& view,
+    const ResponseMemoryImage& source, const UnitaryFullState& accepted,
+    const double tolerance, ResponseBranchLayout& evidence)
+{
+    Difference dmk;
+    Difference weights;
+    Difference dmr;
+    int failure = 0;
+    std::string error;
+    try
+    {
+        require_view(view);
+        require_tolerance(tolerance);
+        accepted.require_accepted();
+        const std::size_t full_count = accepted.full_points().size();
+        if (accepted.dmk().size() != full_count || source.field("wg").shape()
+            != shape2(full_count, view.input->nbands))
+        {
+            throw std::invalid_argument("Response full-state compatibility shape mismatch");
+        }
+        std::vector<double> source_weights(source.field("wg").count());
+        source.field("wg").copy_real64(source_weights.data(), source_weights.size());
+        const auto& restored_weights = accepted.weights();
+        const std::size_t weight_count = static_cast<std::size_t>(restored_weights.nr) * restored_weights.nc;
+        const std::vector<double> target_weights(restored_weights.c, restored_weights.c + weight_count);
+        weights.compare(target_weights, source_weights);
+        for (std::size_t k = 0; k < full_count; ++k)
+        {
+            const auto& field = source.field("dmk.k" + std::to_string(k));
+            std::vector<std::complex<double>> values(field.count());
+            field.copy_complex128(values.data(), values.size());
+            dmk.compare(accepted.dmk()[k], values);
+        }
+        // Fold the very same accepted full DMK at t=0. No density projection,
+        // potential rebuild, history mutation, or additional K weighting.
+        const int points = full_count;
+        module_dm::DensityMatrix<std::complex<double>, double> restored(
+            view.layout, 1, accepted.full_points(), points, 1);
+        restored.init_dmr(*view.density->get_dmr_ptr(1));
+        restored.get_dmk_vec() = accepted.dmk();
+        restored.cal_dmr(-1);
+        const auto& container = *restored.get_dmr_ptr(1);
+        for (int pair_index = 0; pair_index < container.size_atom_pairs(); ++pair_index)
+        {
+            const auto& pair = container.get_atom_pair(pair_index);
+            for (int image = 0; image < pair.get_R_size(); ++image)
+            {
+                const std::string name = "dmr.pair" + std::to_string(pair_index)
+                    + ".image" + std::to_string(image);
+                const auto& field = source.field(name);
+                std::vector<double> values(field.count());
+                field.copy_real64(values.data(), values.size());
+                const auto* data = pair.get_HR_values(image).get_pointer();
+                std::vector<double> target;
+                if (pair.get_size() > 0) { target.assign(data, data + pair.get_size()); }
+                dmr.compare(target, values);
+            }
+        }
+    }
+    catch (const std::exception& exception)
+    {
+        failure = 1;
+        error = exception.what();
+    }
+    require_response_import_stage(failure, error);
+    const bool dmk_valid = dmk.publish(evidence, "dmk", tolerance);
+    const bool weights_valid = weights.publish(evidence, "weight", tolerance);
+    const bool dmr_valid = dmr.publish(evidence, "dmr", tolerance);
+    if (!dmk_valid || !weights_valid || !dmr_valid)
+    {
+        throw std::invalid_argument("Mother state is not covariant under the requested representative-K compression");
+    }
+}
+
+template <typename TR>
+void validate_response_branch_operators(const ResponseSolverStateView<TR>& view,
+    const K_Vectors& full_grid, UnitaryEndpointHamilt& endpoint,
+    const double tolerance, ResponseBranchLayout& evidence)
+{
+    int failure = 0;
+    std::string error;
+    std::vector<std::vector<std::complex<double>>> h;
+    std::vector<std::vector<std::complex<double>>> s;
+    try
+    {
+        require_view(view);
+        require_tolerance(tolerance);
+        const std::size_t count = full_grid.get_nks();
+        const std::size_t local_size = view.layout->get_local_size();
+        h.resize(count);
+        s.resize(count);
+        for (std::size_t point = 0; point < count; ++point)
+        {
+            h[point].resize(local_size);
+            s[point].resize(local_size);
+        }
+    }
+    catch (const std::exception& exception)
+    {
+        failure = 1;
+        error = exception.what();
+    }
+    require_response_import_stage(failure, error);
+    const auto& state_a = view.field->A_state_ha();
+    const auto audit = ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+        full_grid, *view.cell, *view.layout, view.input->nspin, evidence.permitted_operations,
+        state_a, 0, ModuleSymmetry::SewingTimeLayer::Endpoint);
+    const std::size_t count = audit.full_points.size();
+    const std::size_t local_size = view.layout->get_local_size();
+    std::map<int, std::vector<std::complex<double>>> connections;
+    std::vector<const std::vector<std::complex<double>>*> sewing_tiles;
+    std::vector<const std::vector<std::complex<double>>*> connection_tiles;
+    try
+    {
+        if (count != h.size() || audit.pairs.empty())
+        {
+            throw std::invalid_argument("Response operator audit has an incomplete native full grid");
+        }
+        const auto e = view.field->efield_ha();
+        for (const int operation : evidence.permitted_operations)
+        {
+            auto connection = module_rt::make_center_sewing_connection(
+                *view.cell, *view.layout, view.input->nspin, operation, e);
+            connections.emplace(operation, std::move(connection));
+        }
+        for (const auto& pair : audit.pairs)
+        {
+            if (pair.source < 0 || pair.target < 0
+                || static_cast<std::size_t>(pair.source) >= count
+                || static_cast<std::size_t>(pair.target) >= count)
+            {
+                throw std::invalid_argument("Response operator audit has an invalid source/target index");
+            }
+            const auto& sewing = audit.snapshot.matrices.at(pair.source).at(pair.operation);
+            const auto& connection = connections.at(pair.operation);
+            if (sewing.size() < local_size || connection.size() < local_size)
+            {
+                throw std::invalid_argument("Response operator audit has an incomplete local tile");
+            }
+            sewing_tiles.push_back(&sewing);
+            connection_tiles.push_back(&connection);
+        }
+    }
+    catch (const std::exception& exception)
+    {
+        failure = 1;
+        error = exception.what();
+    }
+    // All local allocation, map access, and connection preparation finishes
+    // before the next endpoint/covariance collective is entered.
+    require_response_import_stage(failure, error);
+    for (std::size_t point = 0; point < count; ++point)
+    {
+        endpoint.updateHk(point);
+        hamilt::MatrixBlock<std::complex<double>> hb;
+        hamilt::MatrixBlock<std::complex<double>> sb;
+        endpoint.matrix(hb, sb);
+        const bool valid_tile = hb.row * hb.col == local_size && sb.row * sb.col == local_size
+            && (local_size == 0 || (hb.p != nullptr && sb.p != nullptr));
+        if (!valid_tile) { failure = 1; }
+        else if (local_size > 0)
+        {
+            std::copy_n(hb.p, local_size, h[point].begin());
+            std::copy_n(sb.p, local_size, s[point].begin());
+        }
+    }
+    endpoint.updateHk(0);
+    require_response_import_stage(failure, "Response endpoint has an incompatible local H/S tile");
+    module_rt::SewingOperatorResidual maximum;
+    for (std::size_t index = 0; index < audit.pairs.size(); ++index)
+    {
+        const auto& pair = audit.pairs[index];
+        const auto& sewing = *sewing_tiles[index];
+        const auto& connection = *connection_tiles[index];
+        const auto residual = module_rt::measure_sewing_operator_covariance(
+            h[pair.source], s[pair.source], h[pair.target], s[pair.target],
+            sewing, connection, *view.layout);
+        maximum.overlap_max = std::max(maximum.overlap_max, residual.overlap_max);
+        maximum.overlap_relative = std::max(maximum.overlap_relative, residual.overlap_relative);
+        maximum.generator_max = std::max(maximum.generator_max, residual.generator_max);
+        maximum.generator_relative = std::max(maximum.generator_relative, residual.generator_relative);
+        maximum.unitary_max = std::max(maximum.unitary_max, residual.unitary_max);
+    }
+    append_check(evidence, "overlap_max_abs", maximum.overlap_max, tolerance);
+    append_check(evidence, "overlap_relative", maximum.overlap_relative, tolerance);
+    append_check(evidence, "generator_max_abs", maximum.generator_max, tolerance);
+    append_check(evidence, "generator_relative", maximum.generator_relative, tolerance);
+    append_check(evidence, "unitary_max_abs", maximum.unitary_max, tolerance);
+    if (!std::isfinite(maximum.overlap_max) || !std::isfinite(maximum.overlap_relative)
+        || !std::isfinite(maximum.generator_max) || !std::isfinite(maximum.generator_relative)
+        || !std::isfinite(maximum.unitary_max) || maximum.overlap_max > tolerance
+        || maximum.overlap_relative > tolerance || maximum.generator_max > tolerance
+        || maximum.generator_relative > tolerance || maximum.unitary_max > tolerance)
+    {
+        throw std::invalid_argument("Mother H/S operators fail the requested native sewing covariance bound");
+    }
+}
+
 #define INSTANTIATE_RESPONSE_STATE(TR) \
     template ResponseMemoryIdentity response_solver_identity(const ResponseSolverStateView<TR>&, const ResponseMemoryIdentity&); \
     template ResponseMemoryImage capture_response_solver_state(const ResponseSolverStateView<TR>&, const ResponseMemoryIdentity&, const ResponseGroundStateMetadata&); \
-    template ResponseGroundStateMetadata restore_response_solver_state(const ResponseSolverStateView<TR>&, const ResponseMemoryImage&, const ResponseMemoryIdentity&)
+    template ResponseGroundStateMetadata restore_response_solver_state(const ResponseSolverStateView<TR>&, const ResponseMemoryImage&, const ResponseMemoryIdentity&); \
+    template ResponseMemoryImage derive_response_solver_branch(const ResponseSolverStateView<TR>&, const K_Vectors&, const ResponseMemoryImage&, const ResponseMemoryIdentity&, ResponseBranchLayout&); \
+    template void validate_response_branch_density(const ResponseSolverStateView<TR>&, const ResponseMemoryImage&, const UnitaryFullState&, double, ResponseBranchLayout&); \
+    template void validate_response_branch_operators(const ResponseSolverStateView<TR>&, const K_Vectors&, UnitaryEndpointHamilt&, double, ResponseBranchLayout&)
 
 INSTANTIATE_RESPONSE_STATE(double);
 INSTANTIATE_RESPONSE_STATE(std::complex<double>);
