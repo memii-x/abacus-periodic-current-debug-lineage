@@ -3,10 +3,15 @@ import itertools
 import numpy as np
 from .material import digest
 from .symmetry import inspect, tensor_orbits, invariant_basis
-from .grid import count_orbits
+from .grid import count_orbits, validate_spec
 
 
 def matrix_spectrum(matrix, tolerance=1e-7):
+    matrix = np.asarray(matrix, dtype=float)
+    if matrix.ndim != 2 or not all(matrix.shape) or not np.isfinite(matrix).all():
+        raise ValueError('response design must be a finite nonempty matrix')
+    if not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError('rank tolerance must be positive and finite')
     values = np.linalg.svd(matrix, compute_uv=False)
     dimension = matrix.shape[1]
     rank = int(np.count_nonzero(values > tolerance))
@@ -76,15 +81,18 @@ def empirical_common_fraction(representative_fraction=0.5, speedup=1.5):
 def plan(material, grid, targets=('bec', 'epsilon'), tolerance=1e-6,
          condition_limit=10.0, timesteps=(0.05, 0.10), duration_fs=6.5,
          amplitude_V_A=1e-5, measured_fraction=0.5, measured_speedup=1.5):
-    if not targets or set(targets) - {'bec', 'epsilon'}:
+    if not targets or set(targets) - {'bec', 'epsilon'} or len(set(targets)) != len(targets):
         raise ValueError('targets must contain bec and/or epsilon')
     if len(timesteps) != 2 or not 0 < timesteps[0] < timesteps[1]:
         raise ValueError('two increasing positive extrapolation timesteps required')
     numeric = [tolerance, condition_limit, duration_fs, amplitude_V_A, *timesteps]
     if not np.isfinite(numeric).all() or any(v <= 0 for v in numeric):
         raise ValueError('positive finite plan parameters required')
+    if condition_limit < 1:
+        raise ValueError('condition limit must be at least one')
     if any(abs(duration_fs / h - round(duration_fs / h)) > 1e-8 for h in timesteps):
         raise ValueError('duration must end on both native time grids')
+    validate_spec(grid)
     operations, report = inspect(material, tolerance)
     orbits = tensor_orbits(material, operations)
     dielectric = invariant_basis([op.cartesian for op in operations], symmetric=True)

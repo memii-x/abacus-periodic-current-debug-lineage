@@ -13,6 +13,8 @@ class Operation:
 
 
 def atom_mapping(material, rotation, translation, tolerance):
+    if not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError('symmetry tolerance must be positive and finite')
     transformed = material.positions @ rotation.T + translation
     mapping = []
     # Exact periodic closest-match search with a finite bound from sigma_min.
@@ -36,21 +38,20 @@ def atom_mapping(material, rotation, translation, tolerance):
 
 def inspect(material, tolerance=1e-6):
     import spglib
-    raw = spglib.get_symmetry(material.cell(), symprec=tolerance)
-    if raw is None:
+    if not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError('symmetry tolerance must be positive and finite')
+    dataset = spglib.get_symmetry_dataset(material.cell(), symprec=tolerance)
+    if dataset is None:
         raise ValueError('spglib could not identify symmetry')
     operations = []
     max_orthogonalization = 0.0
-    for fractional, translation in zip(raw['rotations'], raw['translations']):
+    for fractional, translation in zip(dataset.rotations, dataset.translations):
         cartesian = material.lattice.T @ fractional @ np.linalg.inv(material.lattice.T)
         u, _, vt = np.linalg.svd(cartesian)
         orthogonal = u @ vt
         max_orthogonalization = max(max_orthogonalization, float(np.max(abs(orthogonal - cartesian))))
         mapping = atom_mapping(material, fractional, translation, tolerance)
         operations.append(Operation(fractional, translation, orthogonal, mapping))
-    dataset = spglib.get_symmetry_dataset(material.cell(), symprec=tolerance)
-    if dataset is None:
-        raise ValueError('spglib dataset missing')
     primitive = np.asarray(dataset.primitive_lattice)
     multiplicity = int(round(abs(np.linalg.det(material.lattice) / np.linalg.det(primitive))))
     if multiplicity < 1 or len(material.types) % multiplicity:
@@ -63,11 +64,30 @@ def inspect(material, tolerance=1e-6):
               'mapping_to_primitive': np.asarray(dataset.mapping_to_primitive).tolist(),
               'primitive_lattice_A': primitive.tolist(), 'input_cell_modified': False,
               'max_cartesian_orthogonalization': max_orthogonalization,
+              'backend_support': 'geometry_only_not_confirmed',
               'spglib_version': spglib.__version__}
+    # These probes diagnose sensitivity only; the nominal cell and operation
+    # set above are retained even if another tolerance changes the space group.
+    probes = []
+    for factor in (0.1, 1.0, 10.0):
+        probe_tolerance = tolerance * factor
+        if not np.isfinite(probe_tolerance) or probe_tolerance <= 0:
+            continue
+        probe = dataset if factor == 1.0 else spglib.get_symmetry_dataset(material.cell(), symprec=probe_tolerance)
+        probes.append({'tolerance_A': probe_tolerance,
+                       'space_group_number': int(probe.number) if probe is not None else None,
+                       'operation_count': len(probe.rotations) if probe is not None else None})
+    stable = len(probes) == 3 and all(
+        probe['space_group_number'] == int(dataset.number) and probe['operation_count'] == len(operations)
+        for probe in probes)
+    report['tolerance_stability'] = {'stable': stable, 'probes': probes,
+                                     'policy': 'diagnose_only_no_automatic_cell_or_group_replacement'}
     return operations, report
 
 
 def invariant_basis(rotations, symmetric=False):
+    if not len(rotations):
+        raise ValueError('tensor symmetry requires a nonempty group including identity')
     projector = np.mean([np.kron(r, r) for r in rotations], axis=0)
     if symmetric:
         swap = np.column_stack([e.reshape(3, 3).T.ravel() for e in np.eye(9)])
