@@ -140,3 +140,101 @@ def test_large_unresolved_fractional_increment_and_missing_lattice_fail(tmp_path
     metadata['identity']['material'].pop('lattice_A')
     with pytest.raises(ValueError, match='lattice_A'):
         bundle_from_native(path, metadata, berry)
+
+
+def sampled_endpoint_fixture(path, selected=(0, 10, 20)):
+    metadata, times, forces = endpoint_fixture(path)
+    metadata['execution'] = {
+        'requested_propagation_steps': len(times) - 1,
+        'sampling': {'schema': 'abacus.rt-response.sampling.v1', 'mode': 'segmented',
+                     'electronic_steps': list(selected), 'time_fs': times[list(selected)].tolist()}}
+    rows = [row.split('\t') for row in path.read_text().splitlines()]
+    rows[0].insert(10, 'force_sampled')
+    for step, row in enumerate(rows[1:]):
+        observed = step in selected
+        forces_row = row[10:] if observed else [''] * (len(row) - 10)
+        rows[step + 1] = row[:10] + [str(int(observed))] + forces_row
+    path.write_text('\n'.join('\t'.join(row) for row in rows) + '\n')
+    return metadata, times, forces
+
+
+def test_sampled_force_preserves_dense_completion_clock_and_real_samples(tmp_path):
+    path = tmp_path / 'sampled.tsv'
+    metadata, times, forces = sampled_endpoint_fixture(path)
+    output = tmp_path / 'sampled.json'
+    bundle_from_native(path, metadata, output_path=output)
+    bundle = load_bundle(output)
+    np.testing.assert_array_equal(bundle.arrays['field_time_fs'], times)
+    np.testing.assert_array_equal(bundle.arrays['force_time_fs'], times[[0, 10, 20]])
+    np.testing.assert_array_equal(bundle.arrays['force_eV_A'], forces[[0, 10, 20]])
+    assert bundle.metadata['native_endpoints']['electronic_step'] == list(range(21))
+    assert bundle.metadata['native_endpoints']['force_electronic_step'] == [0, 10, 20]
+    assert bundle.metadata['native_endpoints']['format'] == 'abacus.rt-response.endpoints.v2'
+
+
+@pytest.mark.parametrize('kind', ['missing_contract', 'legacy_format', 'extra_sample',
+                                 'fabricated_zero', 'empty_observed', 'invalid_flag',
+                                 'missing_clock', 'wrong_time', 'wrong_final'])
+def test_sampled_force_requires_explicit_complete_and_matching_inventory(tmp_path, kind):
+    path = tmp_path / 'sampled.tsv'
+    selected = (0, 10, 19) if kind == 'wrong_final' else (0, 10, 20)
+    metadata, _, _ = sampled_endpoint_fixture(path, selected)
+    rows = [row.split('\t') for row in path.read_text().splitlines()]
+    if kind == 'missing_contract':
+        metadata['execution'].pop('sampling')
+    elif kind == 'legacy_format':
+        endpoint_fixture(path)
+        rows = [row.split('\t') for row in path.read_text().splitlines()]
+    elif kind == 'extra_sample':
+        rows[2][10] = '1'
+        rows[2][11:] = ['0'] * 6
+    elif kind == 'fabricated_zero':
+        rows[2][11] = '0'
+    elif kind == 'empty_observed':
+        rows[1][11] = ''
+    elif kind == 'invalid_flag':
+        rows[2][10] = 'false'
+    elif kind == 'missing_clock':
+        rows.pop(2)
+    elif kind == 'wrong_time':
+        metadata['execution']['sampling']['time_fs'][1] += 0.01
+    path.write_text('\n'.join('\t'.join(row) for row in rows) + '\n')
+    with pytest.raises(ValueError):
+        bundle_from_native(path, metadata)
+
+
+@pytest.mark.parametrize('steps', [[0, 20], [0, 10, 10, 20], [0, True, 20],
+                                  [0, 10.0, 20], [0, -1, 20], [1, 10, 20]])
+def test_invalid_declared_sample_indices_are_rejected(tmp_path, steps):
+    path = tmp_path / 'sampled.tsv'
+    metadata, _, _ = sampled_endpoint_fixture(path)
+    metadata['execution']['sampling']['electronic_steps'] = steps
+    with pytest.raises(ValueError):
+        bundle_from_native(path, metadata)
+
+
+def test_dense_berry_unwrap_precedes_sparse_observation_selection(tmp_path):
+    path, berry = tmp_path / 'sampled.tsv', tmp_path / 'berry_pol.log'
+    metadata, times, _ = sampled_endpoint_fixture(path)
+    # Sparse endpoints differ by more than one quantum. Their branch cannot
+    # be inferred by unwrapping the decimated values; native dense tracking is essential.
+    expected, raw = berry_fixture(berry, times, fractional_step=(2.4, 0.04, -0.05))
+    bundle = bundle_from_native(path, metadata, berry)
+    np.testing.assert_allclose(bundle.arrays['polarization_time_fs'], times[[0, 10, 20]])
+    np.testing.assert_allclose(bundle.arrays['polarization_C_m2'], expected[[0, 10, 20]], atol=2e-15)
+    np.testing.assert_allclose(bundle.arrays['polarization_native_C_m2'], raw[[0, 10, 20]], atol=2e-15)
+    assert bundle.arrays['polarization_branch_shift'][-1, 0] == 3
+    assert bundle.metadata['native_berry']['electronic_step'] == list(range(21))
+    assert bundle.metadata['native_berry']['observation_electronic_step'] == [0, 10, 20]
+    assert bundle.metadata['native_berry']['tracking_sample_count'] == 21
+    assert bundle.metadata['native_berry']['native_berry_evaluation_reduced'] is False
+
+
+def test_sampled_polarization_rejects_missing_native_tracking_point(tmp_path):
+    path, berry = tmp_path / 'sampled.tsv', tmp_path / 'berry_pol.log'
+    metadata, times, _ = sampled_endpoint_fixture(path)
+    berry_fixture(berry, times)
+    records = berry.read_text().split('RT_BERRY_SAMPLE')
+    berry.write_text('RT_BERRY_SAMPLE'.join(records[:2] + records[3:]))
+    with pytest.raises(ValueError, match='every native Berry endpoint'):
+        bundle_from_native(path, metadata, berry)

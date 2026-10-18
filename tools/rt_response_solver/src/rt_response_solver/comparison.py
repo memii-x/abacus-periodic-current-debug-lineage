@@ -101,11 +101,15 @@ def _input_evidence(bundle, descriptor):
             'native_layout_evidence': {key: copy.deepcopy(value) for key, value in metadata.items()
                                        if 'layout' in key.lower()},
             'native_protocol': metadata.get('native_protocol'),
+            'sampling_contract': copy.deepcopy(metadata.get('execution', {}).get('sampling')),
             'native_endpoint_source': {key: copy.deepcopy(value) for key, value in metadata.get('native_endpoints', {}).items()
-                                       if key in ('format', 'path', 'sha256', 'electronic_step', 'accepted_source_version')},
+                                       if key in ('format', 'path', 'sha256', 'electronic_step',
+                                                  'force_electronic_step', 'accepted_source_version')},
             'native_berry_source': {key: copy.deepcopy(value) for key, value in metadata.get('native_berry', {}).items()
                                     if key in ('format', 'path', 'sha256', 'link_order', 'branch_unwrap',
-                                               'branch_assumption', 'maximum_fractional_step_guard')},
+                                               'branch_assumption', 'maximum_fractional_step_guard',
+                                               'observation_electronic_step', 'tracking_sample_count',
+                                               'observation_sampling', 'native_berry_evaluation_reduced')},
             'acceptance': copy.deepcopy(metadata['acceptance'])}
 
 

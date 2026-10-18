@@ -175,6 +175,21 @@ def validate_bundle(bundle):
             raise ValueError('continuous polarization does not close with raw P and native lattice quanta')
     if not has_observable:
         raise ValueError('bundle must contain force and/or polarization observations')
+    sampling = metadata.get('execution', {}).get('sampling')
+    if sampling is not None:
+        steps = _scheduled_force_steps(sampling, timestep)
+        final_step = metadata.get('execution', {}).get('requested_propagation_steps')
+        if final_step is not None and final_step != steps[-1]:
+            raise ValueError('sampling schedule must include the requested final propagation endpoint')
+        expected_times = np.asarray(steps) * timestep
+        for name in ('force', 'polarization'):
+            clock = arrays.get(name + '_time_fs')
+            if clock is not None and (clock.shape != expected_times.shape
+                    or not np.allclose(clock, expected_times, rtol=0, atol=1e-9)):
+                raise ValueError(name + ' observations differ from the declared sampling clock')
+        native_steps = metadata.get('native_endpoints', {}).get('force_electronic_step')
+        if native_steps is not None and native_steps != steps:
+            raise ValueError('native force inventory differs from the declared sampling schedule')
     return bundle
 
 
@@ -226,22 +241,48 @@ def load_bundle(json_path):
     return validate_bundle(bundle)
 
 
-def _native_endpoints(path, atom_count, timestep_fs):
-    """Exact response-worker TSV v1; never guess legacy MD_dump conventions."""
+def _scheduled_force_steps(sampling, timestep_fs):
+    """Read a declared native schedule without manufacturing observations."""
+    if not isinstance(sampling, dict) or sampling.get('schema') != 'abacus.rt-response.sampling.v1':
+        raise ValueError('sampled native endpoints require an explicit sampling contract')
+    if sampling.get('mode') != 'segmented':
+        raise ValueError('sampled native endpoints require segmented sampling')
+    steps = sampling.get('electronic_steps')
+    if (not isinstance(steps, list) or not 3 <= len(steps) <= 4096
+            or any(type(step) is not int or not 0 <= step <= 2**31 - 1 for step in steps)
+            or steps[0] != 0 or any(right <= left for left, right in zip(steps, steps[1:]))):
+        raise ValueError('sampling steps must be bounded, increasing native indices starting at zero')
+    times = sampling.get('time_fs')
+    if (not isinstance(times, list) or len(times) != len(steps)
+            or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                   or not math.isfinite(value) for value in times)
+            or not np.allclose(times, np.asarray(steps) * timestep_fs, rtol=0, atol=1e-9)):
+        raise ValueError('sampling physical times disagree with native indices and timestep')
+    return steps
+
+
+def _native_endpoints(path, atom_count, timestep_fs, sampling):
+    """Exact worker TSV: dense clock, optionally sparse explicit force values."""
     prefix = ['electronic_step', 'time_fs', 'Ex_V_A', 'Ey_V_A', 'Ez_V_A',
               'Ax_ha', 'Ay_ha', 'Az_ha', 'energy_Ry', 'accepted_source_version']
-    expected = prefix + [f'F{axis}_{atom}_eV_A' for atom in range(atom_count) for axis in 'xyz']
+    force_columns = [f'F{axis}_{atom}_eV_A' for atom in range(atom_count) for axis in 'xyz']
+    legacy_header = prefix + force_columns
+    sampled_header = prefix + ['force_sampled'] + force_columns
     with Path(path).open(encoding='utf-8', newline='') as stream:
         rows = list(csv.reader(stream, delimiter='\t'))
-    if not rows or rows[0] != expected:
-        raise ValueError('native endpoint TSV v1 header/atom inventory mismatch')
+    if not rows or rows[0] not in (legacy_header, sampled_header):
+        raise ValueError('native endpoint TSV header/atom inventory mismatch')
+    sampled = rows[0] == sampled_header
+    if sampled != (sampling is not None):
+        raise ValueError('native force sampling format and requested sampling contract differ')
+    expected = sampled_header if sampled else legacy_header
     rows = [row for row in rows[1:] if row]
     if not rows or any(len(row) != len(expected) for row in rows):
         raise ValueError('empty or incomplete native endpoint TSV')
     try:
         steps = [int(row[0]) for row in rows]
         versions = [int(row[9]) for row in rows]
-        values = np.array([[float(value) for value in row[1:9] + row[10:]] for row in rows])
+        values = np.array([[float(value) for value in row[1:9]] for row in rows])
     except (TypeError, ValueError) as error:
         raise ValueError('nonnumeric native endpoint TSV') from error
     if steps != list(range(len(steps))):
@@ -254,11 +295,34 @@ def _native_endpoints(path, atom_count, timestep_fs):
     times = values[:, 0]
     if not np.allclose(times, np.array(steps) * timestep_fs, rtol=0, atol=1e-9):
         raise ValueError('native endpoint physical times disagree with electronic_step * timestep_fs')
+    force_start = 11 if sampled else 10
+    if sampled:
+        scheduled = _scheduled_force_steps(sampling, timestep_fs)
+        if scheduled[-1] != steps[-1]:
+            raise ValueError('native sampled force schedule does not include the final endpoint')
+        if any(row[10] not in ('0', '1') for row in rows):
+            raise ValueError('native force_sampled must be exactly 0 or 1')
+        force_steps = [step for step, row in zip(steps, rows) if row[10] == '1']
+        if force_steps != scheduled:
+            raise ValueError('native sampled force inventory differs from the requested schedule')
+        if any(any(value != '' for value in row[force_start:])
+               for row in rows if row[10] == '0'):
+            raise ValueError('unsampled native force values must be empty, never fabricated zeros')
+    else:
+        force_steps = steps
+    try:
+        forces = np.array([[float(value) for value in rows[step][force_start:]] for step in force_steps])
+    except (TypeError, ValueError) as error:
+        raise ValueError('nonnumeric sampled native force') from error
+    if not np.isfinite(forces).all():
+        raise ValueError('nonfinite native force')
     arrays = {'field_time_fs': times, 'field_V_A': values[:, 1:4],
-              'force_time_fs': times, 'force_eV_A': values[:, 8:].reshape(len(times), atom_count, 3),
-              'initial_force_eV_A': values[0, 8:].reshape(atom_count, 3)}
-    auxiliary = {'format': 'abacus.rt-response.endpoints.v1',
+              'force_time_fs': times[force_steps],
+              'force_eV_A': forces.reshape(len(force_steps), atom_count, 3),
+              'initial_force_eV_A': forces[0].reshape(atom_count, 3)}
+    auxiliary = {'format': 'abacus.rt-response.endpoints.v2' if sampled else 'abacus.rt-response.endpoints.v1',
                  'electronic_step': steps, 'accepted_source_version': versions,
+                 'force_electronic_step': force_steps,
                  'energy_Ry': values[:, 7].tolist(), 'vector_potential_ha': values[:, 4:7].tolist()}
     return arrays, auxiliary
 
@@ -366,7 +430,7 @@ def _native_berry(path, lattice_A, timestep_fs, endpoint_times, max_fractional_s
 
 def bundle_from_native(tsv_path, metadata, berry_path=None, output_path=None,
                        max_polarization_fractional_step=0.25):
-    """Convert only the explicit response-worker v1 endpoints/native gdir=0 Berry.
+    """Convert explicit dense/sampled worker endpoints and native gdir=0 Berry.
 
     A force-only bundle is supported when ``berry_path`` is None. Passing a
     missing, zero-byte, partial or unsupported Berry log is an error; a cached
@@ -376,8 +440,9 @@ def bundle_from_native(tsv_path, metadata, berry_path=None, output_path=None,
     """
     metadata = copy.deepcopy(metadata)
     atom_count = len(metadata['identity']['material']['atom_labels'])
+    sampling = metadata.get('execution', {}).get('sampling')
     endpoint_hash = hashlib.sha256(Path(tsv_path).read_bytes()).hexdigest()
-    arrays, endpoint_info = _native_endpoints(tsv_path, atom_count, metadata['timestep_fs'])
+    arrays, endpoint_info = _native_endpoints(tsv_path, atom_count, metadata['timestep_fs'], sampling)
     if hashlib.sha256(Path(tsv_path).read_bytes()).hexdigest() != endpoint_hash:
         raise ValueError('native endpoint output changed while reading')
     source = {'path': str(Path(tsv_path).resolve()),
@@ -392,6 +457,18 @@ def bundle_from_native(tsv_path, metadata, berry_path=None, output_path=None,
                                                  arrays['field_time_fs'], max_polarization_fractional_step)
         if hashlib.sha256(Path(berry_path).read_bytes()).hexdigest() != berry_hash:
             raise ValueError('native Berry output changed while reading')
+        if sampling is not None:
+            if berry_info['electronic_step'] != endpoint_info['electronic_step']:
+                raise ValueError('segmented observations require every native Berry endpoint for branch tracking')
+            selected = _scheduled_force_steps(sampling, metadata['timestep_fs'])
+            for key in ('polarization_time_fs', 'polarization_C_m2',
+                        'polarization_native_C_m2', 'polarization_branch_shift'):
+                polarization[key] = polarization[key][selected]
+            berry_info.update(
+                observation_electronic_step=selected,
+                tracking_sample_count=len(berry_info['electronic_step']),
+                observation_sampling='dense_native_branch_tracking_then_explicit_selection',
+                native_berry_evaluation_reduced=False)
         arrays.update(polarization)
         metadata['native_berry'] = {**berry_info, 'path': str(Path(berry_path).resolve()),
                                    'sha256': berry_hash}

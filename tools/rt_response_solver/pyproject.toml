@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "abacus-rt-response"
-version = "0.3.1.dev0"
+version = "0.4.0.dev0"
 description = "External planning and analysis for in-memory ABACUS RT response branches"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "spglib>=2.5,<3"]

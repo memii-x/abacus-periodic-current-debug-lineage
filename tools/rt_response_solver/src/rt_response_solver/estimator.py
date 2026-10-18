@@ -256,6 +256,8 @@ def estimate_pair(fine, coarse, baseline='initial', zero_fine=None, zero_coarse=
         'conventions': copy.deepcopy(fine.metadata['conventions']),
         'acceptance': copy.deepcopy(fine.metadata['acceptance']),
         'baseline': baseline, 'timesteps_fs': [hf, hc],
+        'sampling_contract_fine_coarse': [copy.deepcopy(bundle.metadata.get('execution', {}).get('sampling'))
+                                          for bundle in (fine, coarse)],
         'kpoint_mode': mode,
         'kpoint_mode_evidence': 'native_layout_declaration_not_reverified' if mode else 'not_declared',
         'targets': targets,
