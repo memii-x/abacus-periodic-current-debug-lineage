@@ -23,6 +23,11 @@ AddTest(
 )
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   AddTest(
+    TARGET MODULE_LCAO_response_k_branch_test
+    LIBS rt
+    SOURCES test_response_k_branch.cpp ../response_k_branch.cpp ../response_shared_memory.cpp ../response_memory_image.cpp
+  )
+  AddTest(
     TARGET MODULE_LCAO_response_shared_memory_test
     LIBS rt
     SOURCES test_response_shared_memory.cpp ../response_shared_memory.cpp ../response_memory_image.cpp

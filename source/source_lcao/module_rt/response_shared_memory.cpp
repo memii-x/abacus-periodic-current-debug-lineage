@@ -74,6 +74,61 @@ class Mapping
     std::size_t size_ = 0;
 };
 #endif
+
+enum class IdentityReadStage { strict, preliminary_derivation };
+
+ModuleRT::ResponseMemoryImage read_response_image(
+    const std::string& name,
+    const ModuleRT::ResponseMemoryIdentity& expected,
+    std::size_t max_bytes,
+    IdentityReadStage stage)
+{
+    validate_name(name);
+#if defined(__linux__)
+    const int descriptor = shm_open(name.c_str(), O_RDONLY | O_CLOEXEC, 0);
+    if (descriptor == -1)
+    {
+        throw system_error("response shm open read-only");
+    }
+    Mapping mapping(descriptor);
+    struct stat status;
+    if (fstat(descriptor, &status) != 0)
+    {
+        throw system_error("response shm stat");
+    }
+    const std::uint64_t hard_max_bytes = UINT64_C(64) * 1024 * 1024 * 1024;
+    if (status.st_size < 24 || static_cast<std::uint64_t>(status.st_size) > max_bytes
+        || static_cast<std::uint64_t>(status.st_size) > hard_max_bytes
+        || static_cast<std::uint64_t>(status.st_size) > std::numeric_limits<std::size_t>::max())
+    {
+        throw std::invalid_argument("response shm payload length is unsupported");
+    }
+    const std::size_t size = static_cast<std::size_t>(status.st_size);
+    mapping.map(size, PROT_READ);
+    ModuleRT::ResponseMemoryImage result = ModuleRT::ResponseMemoryImage::decode(mapping.address(), size);
+    if (stage == IdentityReadStage::strict)
+    {
+        result.validate_identity(expected);
+    }
+    else
+    {
+        const auto& source = result.identity();
+        if (source.backend_commit != expected.backend_commit || source.backend_abi != expected.backend_abi
+            || source.material_fingerprint != expected.material_fingerprint || source.mpi_size != expected.mpi_size
+            || source.mpi_rank != expected.mpi_rank || source.pool_size != expected.pool_size
+            || source.pool_rank != expected.pool_rank || expected.layout_fingerprint.empty())
+        {
+            throw std::invalid_argument("response derivation preliminary backend/material/rank identity mismatch");
+        }
+    }
+    return result;
+#else
+    (void)expected;
+    (void)max_bytes;
+    (void)stage;
+    throw std::runtime_error("response native shared memory requires Linux");
+#endif
+}
 }
 
 namespace ModuleRT
@@ -138,36 +193,15 @@ ResponseMemoryImage response_shm_read(const std::string& name,
                                      const ResponseMemoryIdentity& expected,
                                      std::size_t max_bytes)
 {
-    validate_name(name);
-#if defined(__linux__)
-    const int descriptor = shm_open(name.c_str(), O_RDONLY | O_CLOEXEC, 0);
-    if (descriptor == -1)
-    {
-        throw system_error("response shm open read-only");
-    }
-    Mapping mapping(descriptor);
-    struct stat status;
-    if (fstat(descriptor, &status) != 0)
-    {
-        throw system_error("response shm stat");
-    }
-    const std::uint64_t hard_max_bytes = UINT64_C(64) * 1024 * 1024 * 1024;
-    if (status.st_size < 24 || static_cast<std::uint64_t>(status.st_size) > max_bytes
-        || static_cast<std::uint64_t>(status.st_size) > hard_max_bytes
-        || static_cast<std::uint64_t>(status.st_size) > std::numeric_limits<std::size_t>::max())
-    {
-        throw std::invalid_argument("response shm payload length is unsupported");
-    }
-    const std::size_t size = static_cast<std::size_t>(status.st_size);
-    mapping.map(size, PROT_READ);
-    ResponseMemoryImage result = ResponseMemoryImage::decode(mapping.address(), size);
-    result.validate_identity(expected);
-    return result;
-#else
-    (void)expected;
-    (void)max_bytes;
-    throw std::runtime_error("response native shared memory requires Linux");
-#endif
+    return read_response_image(name, expected, max_bytes, IdentityReadStage::strict);
+}
+
+ResponseMemoryImage response_shm_read_for_derivation(
+    const std::string& name,
+    const ResponseMemoryIdentity& expected_native_target_identity,
+    std::size_t max_bytes)
+{
+    return read_response_image(name, expected_native_target_identity, max_bytes, IdentityReadStage::preliminary_derivation);
 }
 
 void response_shm_unlink(const std::string& name)
