@@ -59,9 +59,67 @@ def test_material_owns_original_arrays_and_identity_lists():
     labels[0] = 'B1'
     source['nested']['id'] = 'changed'
     assert material.fingerprint == before
+    assert material.source['nested']['id'] == 'original'
     np.testing.assert_allclose(material.positions, [[.2, .9, .3]])
     with pytest.raises(ValueError):
         material.positions[0, 0] = 0
+
+
+@pytest.mark.parametrize('format_name', ['STRU', 'json'])
+def test_staged_source_copy_has_same_material_fingerprint(tmp_path, format_name):
+    original = tmp_path / 'original'
+    staged = tmp_path / 'staged'
+    original.mkdir()
+    staged.mkdir()
+    if format_name == 'STRU':
+        name = 'STRU'
+        text = stru_text('Direct', '.13 .27 .41 0 0 0')
+    else:
+        name = 'material.json'
+        text = json.dumps({'lattice_A': np.eye(3).tolist(), 'fractional_positions': [[.13, .27, .41]],
+                           'physical_types': ['A'], 'labels': ['A1']})
+    (original / name).write_text(text, encoding='utf-8')
+    (staged / name).write_bytes((original / name).read_bytes())
+    first = read_material(original / name)
+    second = read_material(staged / name)
+    assert first.fingerprint == second.fingerprint
+    assert first.source['path'] != second.source['path']
+    assert first.source['sha256'] == second.source['sha256']
+
+
+def test_changed_source_bytes_reject_identity_even_with_same_parsed_geometry(tmp_path):
+    path = tmp_path / 'STRU'
+    path.write_text(stru_text('Direct', '.13 .27 .41 0 0 0'), encoding='utf-8')
+    first = read_stru(path)
+    with path.open('a', encoding='utf-8') as stream:
+        stream.write('# changed source content\n')
+    second = read_stru(path)
+    np.testing.assert_array_equal(first.lattice, second.lattice)
+    np.testing.assert_array_equal(first.positions, second.positions)
+    assert first.source['sha256'] != second.source['sha256']
+    assert first.fingerprint != second.fingerprint
+
+
+@pytest.mark.parametrize('change', [
+    {'lattice': np.eye(3) * 2}, {'positions': [[.21, .27, .41]]},
+    {'types': ['B|another.upf']}, {'labels': ['B1']}, {'source': {'sha256': 'b' * 64}},
+])
+def test_geometry_types_labels_and_byte_hash_each_bind_material_identity(change):
+    args = dict(lattice=np.eye(3), positions=[[.13, .27, .41]], types=['A'], labels=['A1'],
+                source={'path': 'original/STRU', 'sha256': 'a' * 64})
+    first = Material(**args)
+    args.update(change)
+    assert Material(**args).fingerprint != first.fingerprint
+
+
+def test_nonphysical_provenance_is_retained_without_changing_identity():
+    first = Material(np.eye(3), [[0, 0, 0]], ['A'], ['A1'],
+                     {'path': 'original/STRU', 'sha256': 'a' * 64, 'note': 'original source'})
+    second = Material(np.eye(3), [[0, 0, 0]], ['A'], ['A1'],
+                      {'path': 'staged/STRU', 'sha256': 'a' * 64, 'note': 'staged copy'})
+    assert first.fingerprint == second.fingerprint
+    assert first.source['note'] == 'original source'
+    assert second.source['note'] == 'staged copy'
 
 
 @pytest.mark.parametrize('count', [-2, 0, 2])

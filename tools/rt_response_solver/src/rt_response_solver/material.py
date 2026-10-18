@@ -48,8 +48,13 @@ class Material:
 
     @property
     def fingerprint(self):
+        # Staging the same source bytes at another path must not change the
+        # material identity. Keep locations and descriptive provenance in
+        # source, while binding file-backed identities to their actual bytes.
+        # Programmatic/synthetic geometry may omit a source byte hash.
         return digest({'lattice_A': self.lattice.tolist(), 'fractional_positions': self.positions.tolist(),
-                       'physical_types': self.types, 'labels': self.labels, 'source': self.source})
+                       'physical_types': self.types, 'labels': self.labels,
+                       'source_sha256': self.source.get('sha256')})
 
     def cell(self):
         keys = {name: index + 1 for index, name in enumerate(dict.fromkeys(self.types))}
