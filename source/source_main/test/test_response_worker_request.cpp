@@ -1,0 +1,109 @@
+#include "../response_worker_request.h"
+
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+namespace
+{
+std::string request_text()
+{
+    return "schema=abacus.rt-response.worker.v1\nrole=branch\n"
+        "snapshot_prefix=/abacus_rtresponse_0123456789abcdef0123456789abcdef\n"
+        "source_id=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+        "ready_path=/tmp/response ready.json\nrelease_path=/tmp/response release.txt\n"
+        "branch_id=d00_h00\npropagation_steps=4\nmpi_ranks=2\ntimeout_seconds=60\n"
+        "output_path=/tmp/observations.tsv\nmax_snapshot_bytes=1048576\n";
+}
+
+void write_file(const std::string& path, const std::string& value)
+{
+    std::ofstream stream(path.c_str(), std::ios::binary | std::ios::trunc);
+    stream << value;
+    if (!stream)
+    {
+        throw std::runtime_error("Cannot write control fixture");
+    }
+}
+
+void expect_rejection(const std::string& path, const std::string& value)
+{
+    write_file(path, value);
+    try
+    {
+        ModuleRT::read_response_worker_request(path);
+    }
+    catch (const std::exception&)
+    {
+        return;
+    }
+    throw std::runtime_error("Malformed worker request was accepted");
+}
+
+std::string replace_field(std::string text, const std::string& old_value, const std::string& new_value)
+{
+    const std::size_t at = text.find(old_value);
+    if (at == std::string::npos)
+    {
+        throw std::runtime_error("Missing test field");
+    }
+    text.replace(at, old_value.size(), new_value);
+    return text;
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+    if (argc != 2)
+    {
+        return 2;
+    }
+    const std::string path(argv[1]);
+    try
+    {
+        const std::string valid = request_text();
+        write_file(path, valid);
+        const auto parsed = ModuleRT::read_response_worker_request(path);
+        if (parsed.propagation_steps != 4 || parsed.mpi_ranks != 2
+            || parsed.ready_path != "/tmp/response ready.json")
+        {
+            throw std::runtime_error("Valid worker request changed its values");
+        }
+        expect_rejection(path, valid + "role=branch\n");
+        expect_rejection(path, valid + "unknown=1\n");
+        expect_rejection(path, replace_field(valid, "propagation_steps=4", "propagation_steps=-1"));
+        expect_rejection(path, replace_field(valid, "mpi_ranks=2", "mpi_ranks=0"));
+        expect_rejection(path, replace_field(valid, "timeout_seconds=60", "timeout_seconds=1.5"));
+        expect_rejection(path, replace_field(valid, "max_snapshot_bytes=1048576",
+                                            "max_snapshot_bytes=18446744073709551616"));
+        expect_rejection(path, replace_field(valid, "role=branch", "role=producer"));
+        expect_rejection(path, replace_field(valid, "ready_path=/tmp/response ready.json",
+                                            "ready_path=relative.json"));
+        expect_rejection(path, replace_field(valid, "worker.v1", "worker.v2"));
+        expect_rejection(path, replace_field(valid, "0123456789abcdef0123456789abcdef\nsource_id",
+                                            "../escape\nsource_id"));
+        expect_rejection(path, valid + std::string(65536, 'x'));
+        expect_rejection(path, valid + std::string(1, '\0'));
+        const auto escaped = ModuleRT::response_json_string("a\"b\\c");
+        if (escaped != "\"a\\\"b\\\\c\"")
+        {
+            throw std::runtime_error("JSON metadata escaping failed");
+        }
+        const auto name = ModuleRT::response_rank_segment_name("/example", 2);
+        if (name != "/example_rank_2")
+        {
+            throw std::runtime_error("Rank segment naming changed");
+        }
+        std::remove(path.c_str());
+        std::cout << "worker request valid controls, rejection cases and metadata checks passed\n";
+        return 0;
+    }
+    catch (const std::exception& error)
+    {
+        std::remove(path.c_str());
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
