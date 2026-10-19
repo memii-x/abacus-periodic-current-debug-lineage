@@ -254,7 +254,7 @@ def _scheduled_force_steps(sampling, timestep_fs):
     return steps
 
 
-def _native_endpoints(path, atom_count, timestep_fs, sampling):
+def _native_endpoints(path, atom_count, timestep_fs, sampling, counter_segments=None):
     """Exact worker TSV: dense clock, optionally sparse explicit force values."""
     prefix = ['electronic_step', 'time_fs', 'Ex_V_A', 'Ey_V_A', 'Ez_V_A',
               'Ax_ha', 'Ay_ha', 'Az_ha', 'energy_Ry', 'accepted_source_version']
@@ -280,9 +280,13 @@ def _native_endpoints(path, atom_count, timestep_fs, sampling):
         raise ValueError('nonnumeric native endpoint TSV') from error
     if steps != list(range(len(steps))):
         raise ValueError('native endpoints must start at step 0 and be contiguous')
-    if (any(value <= 0 or value >= 2**64 for value in versions)
-            or any(right <= left for left, right in zip(versions, versions[1:]))):
+    if any(value <= 0 or value >= 2**64 for value in versions):
         raise ValueError('native accepted_source_version must be positive and increase; it is not inferred from step')
+    if counter_segments is None:
+        if any(right <= left for left, right in zip(versions, versions[1:])):
+            raise ValueError('native accepted_source_version must be positive and increase; it is not inferred from step')
+    else:
+        _validate_counter_segments(counter_segments, versions)
     if not np.isfinite(values).all():
         raise ValueError('nonfinite native endpoint data')
     times = values[:, 0]
@@ -317,7 +321,31 @@ def _native_endpoints(path, atom_count, timestep_fs, sampling):
                  'electronic_step': steps, 'accepted_source_version': versions,
                  'force_electronic_step': force_steps,
                  'energy_Ry': values[:, 7].tolist(), 'vector_potential_ha': values[:, 4:7].tolist()}
+    if counter_segments is not None:
+        auxiliary['accepted_source_version_scope'] = 'original_native_values_monotonic_within_declared_segments'
+        auxiliary['native_counter_segments'] = copy.deepcopy(counter_segments)
     return arrays, auxiliary
+
+
+def _validate_counter_segments(segments, versions):
+    """Allow only declared native-process counter resets; never renumber them."""
+    if not isinstance(segments, list) or len(segments) < 2:
+        raise ValueError('native restart counters require at least two explicit segment identities')
+    previous = -1
+    for segment in segments:
+        if not isinstance(segment, dict):
+            raise ValueError('invalid native counter segment')
+        first, last = segment.get('first_step'), segment.get('last_step')
+        if (type(first) is not int or type(last) is not int or first != previous + 1
+                or not first <= last < len(versions)
+                or not isinstance(segment.get('native_path'), str) or not segment['native_path']
+                or not re.fullmatch(r'[0-9a-f]{64}', str(segment.get('native_sha256', '')))):
+            raise ValueError('native counter segment identity or absolute interval is invalid')
+        if any(right <= left for left, right in zip(versions[first:last], versions[first + 1:last + 1])):
+            raise ValueError('native accepted_source_version must increase within each original segment')
+        previous = last
+    if previous != len(versions) - 1:
+        raise ValueError('native counter segments do not cover the complete observation interval')
 
 
 _NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?'
@@ -451,7 +479,12 @@ def bundle_from_native(tsv_path, metadata, berry_path=None, output_path=None,
     atom_count = len(metadata['identity']['material']['atom_labels'])
     sampling = metadata.get('execution', {}).get('sampling')
     endpoint_hash = hashlib.sha256(Path(tsv_path).read_bytes()).hexdigest()
-    arrays, endpoint_info = _native_endpoints(tsv_path, atom_count, metadata['timestep_fs'], sampling)
+    counter_segments = metadata.get('execution', {}).get('native_counter_segments')
+    if (counter_segments is not None and metadata.get('execution', {}).get(
+            'continuation', {}).get('native_rebuild') is not True):
+        raise ValueError('segment-local native counters require an explicit native-rebuild continuation')
+    arrays, endpoint_info = _native_endpoints(tsv_path, atom_count, metadata['timestep_fs'], sampling,
+                                             counter_segments=counter_segments)
     if hashlib.sha256(Path(tsv_path).read_bytes()).hexdigest() != endpoint_hash:
         raise ValueError('native endpoint output changed while reading')
     source = {'path': str(Path(tsv_path).resolve()),

@@ -37,7 +37,8 @@ full-BZ SCF; independent branches import that exact mother state using either
 the full mesh or the field-preserving unitary subgroup. MPI/AO/FFT/band layout
 must remain identical. Native code derives representative k storage from the
 full state and checks density, weights, overlap and generator consistency. There is no
-time-reversal reduction, extra SCF or disk restart. The native periodic LCAO
+time-reversal reduction or extra SCF. An explicit native binary-WFC restart can
+extend a completed trajectory after rebuilding its fixed-wavefunction endpoint. The native periodic LCAO
 convention permits a target representative coordinate to differ from its
 source full-k coordinate by an integer reciprocal vector. Native code retains
 that mapping evidence and verifies the numerical import in its existing
@@ -361,3 +362,75 @@ points. Sparse data cannot exclude an unobserved integer-quantum transport, even
 when the residual is tiny. No extra dense Berry evaluations or fabricated bridging
 states are inserted. Field-shape corrections are not applied: they can be added as
 an explicitly labeled estimator, but cannot certify a unique branch across a gap.
+
+## Stop after a sampling window and continue later
+
+Pass `--checkpoint-final` to the initial `prepare` command (Python:
+`prepare(..., checkpoint_final=True)`). Every successful branch retains its
+standard ABACUS binary NAO wavefunctions and `Restart_td.txt` at the absolute
+final electronic step. The default remains false, preserving old prepared runs.
+The backend must explicitly advertise `checkpoint=abacus_native_restart_v1`;
+an unsupported backend is refused before SCF. This route reuses ABACUS native
+WFC reading and field restart, then rebuilds density and H/S from the fixed
+saved wavefunction. Predictor and propagator histories are warmed up again;
+this is not an exact in-memory-state snapshot or a bitwise-restart claim.
+
+After the first segment finishes, prepare a separate continuation directory:
+
+```text
+rt-response prepare-continuation /absolute/path/first-run --output-dir /absolute/path/continued-run --duration-fs 12.0 --plateau-points 6 --plateau-window-fs 11.5 12.0
+rt-response explain /absolute/path/continued-run
+rt-response execute /absolute/path/continued-run
+```
+
+`--duration-fs` is the new absolute endpoint measured from the original zero.
+Preparation is offline. Execution launches resume branches, without a producer,
+new ground-state SCF, or shared-memory mother snapshot. Each branch rebuilds
+its saved endpoint through the native fixed-wavefunction restart path before
+advancing. The field, timestep, source/branch identity, MPI rank count and other
+physical INPUT values remain fixed. The child writes `init_wfc file binary`,
+`md_restart true`, and `read_file_dir` pointing to its frozen native restart.
+The worker explicitly retains the original fixed-ion STRU; this route does not
+require moving-ion `Restart_md` or `STRU_MD` files. Ordinary MD restarts retain
+their existing structure rules. Duration, suffix/output switches and sampling
+may change; the executable bytes and capability/source identity remain fixed.
+Prepare and execute on the host holding the original native restart files.
+
+Every branch writes a fresh `native-restart/` directory containing only
+`Restart_td.txt`, `WFC/`, and `response_restart.complete`. Current standard WFC
+names are `WFC/wfk<K>g<q+1>_nao.dat`, where q is the absolute accepted step.
+These `.dat` files contain binary complex NAO coefficients; text WFC is refused.
+The completion marker has exactly seven `key=value` lines: `schema`,
+`source_id`, `branch_id`, `mpi_ranks`, `electronic_step`, `backend_commit`, and
+`storage`. Their fixed schema/storage values are
+`abacus.rt-response.native-restart.v1` and `binary_wfc_and_Restart_td`.
+The controller freezes the complete file inventory and SHA-256, checks native
+binary header dimensions/k indices, and records actual k coordinates and the
+parent branch map/layout. Missing/unknown files, symlinks, changed hashes or
+incompatible physical identities fail before any worker starts. Existing
+restart directories cannot be overwritten. Each continuation saves its own
+final native restart, allowing several segments.
+
+The complete absolute sampling schedule retains all parent observations and
+the shared resume endpoint. New samples in elapsed intervals are refused
+unless the parent observed them. Raw segment TSV/Berry files remain separate;
+merged native files keep the parent boundary q as canonical. Its physical
+clock, field and vector potential must agree with the rebuilt q. Force and
+energy differences are recorded in full as diagnostics, with no uncalibrated
+material tolerance used to certify accuracy. Berry diagnostics retain both raw
+q samples, their Cartesian/quantum differences, integer candidate and residual;
+a quantum residual at or above 0.25 or a candidate above one quantum fails
+branch diagnostics. The existing full-clock sparse Berry parser then handles
+the merged raw samples without fabricated bridging values or field corrections.
+
+Accepted-source counters remain unchanged in native TSV files. They restart
+with each native process; `native_counter_segments` identifies each raw source
+and its absolute interval, allowing resets only at declared segment boundaries
+while requiring strictly increasing native counters within each segment. No
+logical counters are substituted. Resumed layout evidence explicitly declares
+`origin=native_wfc_restart`, `common_layout_verified=false`, and unchecked
+mother-state projection: it proves the saved branch map is retained, without
+claiming a new full-mother projection check. All scientific acceptance stays
+`unassessed`. This route chooses no center-reflection estimator and certifies
+no plateau value. Continuous-versus-native-restart material comparisons remain
+necessary to assess restart transients and useful numerical tolerances.

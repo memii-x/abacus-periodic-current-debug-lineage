@@ -7,6 +7,7 @@ from .grid import grid_from_kspacing, read_kpt
 from .symmetry import inspect
 from .planner import plan
 from .execution import ExecutionError, Resources, execute, explain, prepare, read_input
+from .continuation import prepare_continuation
 
 
 def write_json(path, result):
@@ -80,6 +81,17 @@ def main(argv=None):
     preparing.add_argument('--plateau-window-fs', type=float, nargs=2, metavar=('START', 'END'),
                            help='explicit late sampling window in fs; keep the trajectory end separately')
     preparing.add_argument('--output', type=Path)
+    preparing.add_argument('--checkpoint-final', action='store_true',
+                           help='save native binary WFC and Restart_td at every branch endpoint')
+    continuing = commands.add_parser('prepare-continuation', help='stage a longer branch-only run from completed native WFC restarts; no SCF/RT')
+    continuing.add_argument('parent', type=Path, help='completed parent prepared.json or its directory')
+    continuing.add_argument('--output-dir', type=Path, required=True)
+    continuing.add_argument('--duration-fs', type=float, required=True, help='new absolute trajectory end in fs')
+    continuing.add_argument('--timeout-seconds', type=int, help='whole continuation deadline; defaults to parent value')
+    continuing.add_argument('--plateau-points', type=int, help='change late sample count while retaining all parent observations')
+    continuing.add_argument('--plateau-window-fs', type=float, nargs=2, metavar=('START', 'END'),
+                            help='late observation window in the extended trajectory; no plateau is assumed')
+    continuing.add_argument('--output', type=Path)
     running = commands.add_parser('execute', help='start native SCF once and RT branches in this allocation')
     running.add_argument('prepared', type=Path)
     running.add_argument('--backend', type=Path, help='native-memory ABACUS executable')
@@ -122,12 +134,23 @@ def main(argv=None):
             result = prepare(args.plan, args.template_dir, args.output_dir, resources=resources,
                              backend=args.backend, launcher=args.launcher_arg,
                              timeout_seconds=args.timeout_seconds, kpoint_mode=args.kpoint_mode,
-                             chg_extrap=args.chg_extrap,
+                             chg_extrap=args.chg_extrap, checkpoint_final=args.checkpoint_final,
                              sampling=({'mode': 'segmented', 'initial_points': args.initial_points,
                                         'quarter_points': args.quarter_points,
                                         'middle_points': args.middle_points, 'plateau_points': args.plateau_points,
                                         'plateau_window_fs': args.plateau_window_fs}
                                        if args.sampling == 'segmented' else 'every_step'))
+        elif args.command == 'prepare-continuation':
+            options = None
+            if args.plateau_points is not None or args.plateau_window_fs is not None:
+                parent_path = args.parent / 'prepared.json' if args.parent.is_dir() else args.parent
+                options = dict(json.loads(parent_path.read_text(encoding='utf-8'))['sampling'])
+                if args.plateau_points is not None:
+                    options['plateau_points'] = args.plateau_points
+                if args.plateau_window_fs is not None:
+                    options['plateau_window_fs'] = args.plateau_window_fs
+            result = prepare_continuation(args.parent, args.output_dir, args.duration_fs,
+                                          sampling=options, timeout_seconds=args.timeout_seconds)
         elif args.command == 'execute':
             result = execute(args.prepared, backend=args.backend)
         elif args.command == 'compare':

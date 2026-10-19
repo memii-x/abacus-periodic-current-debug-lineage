@@ -1,4 +1,5 @@
 import copy
+import hashlib
 
 import numpy as np
 import pytest
@@ -62,6 +63,39 @@ def test_native_worker_force_only_bundle_retains_accepted_ids_and_raw(tmp_path):
     assert bundle.metadata['native_endpoints']['accepted_source_version'][1] == 20
     assert len(bundle.metadata['native_endpoints']['sha256']) == 64
     assert bundle.metadata['acceptance']['evidence_kind'] == 'synthetic'
+
+
+@pytest.mark.parametrize('damage', [None, 'undeclared', 'gap', 'bad-sha', 'counter-backward'])
+def test_native_restart_counters_reset_only_at_declared_process_segments(tmp_path, damage):
+    path = tmp_path / 'native-joined.tsv'
+    metadata, _, _ = endpoint_fixture(path)
+    rows = path.read_text().splitlines()
+    for step in range(10, 21):
+        row = rows[step + 1].split('\t')
+        row[9] = str(step - 9)
+        if damage == 'counter-backward' and step == 15:
+            row[9] = '1'
+        rows[step + 1] = '\t'.join(row)
+    path.write_text('\n'.join(rows) + '\n')
+    source_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    segments = [{'first_step': 0, 'last_step': 9, 'native_path': str(path), 'native_sha256': source_hash},
+                {'first_step': 10, 'last_step': 20, 'native_path': str(path), 'native_sha256': source_hash}]
+    metadata['execution'] = {'continuation': {'native_rebuild': True}, 'native_counter_segments': segments}
+    if damage == 'undeclared':
+        del metadata['execution']['continuation']
+    elif damage == 'gap':
+        segments[1]['first_step'] = 11
+    elif damage == 'bad-sha':
+        segments[0]['native_sha256'] = 'not-a-hash'
+    if damage is not None:
+        with pytest.raises(ValueError, match='counter|segment|native-rebuild'):
+            bundle_from_native(path, metadata)
+    else:
+        bundle = bundle_from_native(path, metadata)
+        assert bundle.metadata['native_endpoints']['accepted_source_version'][10] == 1
+        assert bundle.metadata['native_endpoints']['accepted_source_version'][9] == 44
+        assert bundle.metadata['native_endpoints']['native_counter_segments'] == segments
+        assert 'original_native_values' in bundle.metadata['native_endpoints']['accepted_source_version_scope']
 
 
 def test_native_berry_unwraps_in_skew_lattice_quanta_and_preserves_raw(tmp_path):

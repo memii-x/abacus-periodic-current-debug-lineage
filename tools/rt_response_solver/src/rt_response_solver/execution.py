@@ -445,10 +445,12 @@ def _require_charge_prediction_capability(capability, mode):
 
 def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None,
             launcher=(), timeout_seconds=3600, kpoint_mode='field_subgroup', sampling=None,
-            chg_extrap='first-order'):
+            chg_extrap='first-order', checkpoint_final=False):
     """Create reviewable isolated inputs; this function never performs an SCF/RT."""
     resources = resources or Resources()
     resources.validate()
+    if type(checkpoint_final) is not bool:
+        raise ExecutionError('checkpoint_final must be an explicit boolean')
     options = sampling_options(sampling)
     if kpoint_mode not in (*KPOINT_MODES, 'both'):
         raise ExecutionError('kpoint_mode must be full_bz, field_subgroup or both')
@@ -542,6 +544,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
         raise ExecutionError('a finite positive planned field amplitude is required')
     command = _command(backend) if backend is not None else None
     capability = probe_backend(command) if command is not None else None
+    _require_checkpoint_capability(capability, checkpoint_final)
     _require_sampling_capability(capability, schedules is not None)
     _require_berry_sampling_capability(capability, schedules or [])
     _require_charge_prediction_capability(capability, chg_extrap)
@@ -660,6 +663,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                 'planned_k_reduction_status': 'requires_native_counts_maps_and_import_validation',
                 'acceptance': {'evidence_kind': 'prepared_only', 'scientific_acceptance': 'unassessed'},
                 'runtime': {'state': 'prepared', 'processes_started': 0}}
+    if checkpoint_final:
+        manifest['checkpoint_final'] = True
     staged_names = ('INPUT', 'STRU', 'KPT') if kpt is not None else ('INPUT', 'STRU')
     files = [*producer.glob('*'), *(root / branch['cwd'] / name for branch in branches for name in staged_names)]
     manifest['staged_files'] = {path.relative_to(root).as_posix(): file_sha256(path) for path in files}
@@ -672,7 +677,9 @@ def explain(value):
     """Small review summary without binding or starting a backend."""
     if value.get('schema') == PREPARED_SCHEMA:
         return {'schema': 'abacus.rt-response.explanation.v1', 'run_id': value['run_id'],
-                'trajectory_count': len(value['branches']), 'scf_count': 1,
+                'trajectory_count': len(value['branches']), 'scf_count': 0 if 'continuation' in value else 1,
+                'checkpoint_final': value.get('checkpoint_final', False),
+                'continuation': value.get('continuation'),
                 'snapshot_layout': value['snapshot_layout'], 'kpoint_mode': value['kpoint_mode'],
                 'native_k_reduction_status': 'not_observed',
                 'sampling': value.get('sampling', {'mode': 'every_step'}),
@@ -704,6 +711,16 @@ def _worker_request_text(path, manifest, role, branch):
               'timeout_seconds': str(manifest['timeout_seconds']), 'output_path': str(output),
               'max_snapshot_bytes': str(manifest['resources']['max_snapshot_bytes']),
               'kpoint_mode': branch['kpoint_mode'] if branch else 'full_bz'}
+    if branch is not None:
+        if manifest.get('checkpoint_final') is True:
+            fields['native_restart_dir'] = str(root / branch['cwd'] / 'native-restart')
+        if 'continuation' in branch:
+            continuation = branch['continuation']
+            start = continuation['resume_step']
+            if type(start) is not int or not 0 < start < branch['propagation_steps']:
+                raise ExecutionError('resume_step must be positive and smaller than the absolute final step')
+            fields['resume_native_restart_dir'] = continuation['native_restart']['directory']
+            fields['resume_step'] = str(start)
     if (role == 'producer' and (manifest.get('capabilities') or {}).get('snapshot_detach') is True):
         fields['detach_snapshot'] = '1'
     if branch is not None and 'sampling' in branch:
@@ -713,6 +730,8 @@ def _worker_request_text(path, manifest, role, branch):
         except ValueError as error:
             raise ExecutionError(str(error)) from error
         steps = schedule['electronic_steps']
+        if 'continuation' in branch and branch['continuation']['resume_step'] not in steps:
+            raise ExecutionError('continuation sampling must retain the duplicate resume endpoint')
         fields['force_sample_steps'] = ','.join(str(step) for step in steps)
         if branch['sampling'].get('berry_evaluation') == 'explicit_berry_steps_v1':
             fields['berry_sample_on_force_steps'] = '1'
@@ -722,6 +741,31 @@ def _worker_request_text(path, manifest, role, branch):
     if len(request_text.encode('utf-8')) > 65536:
         raise ExecutionError('worker request exceeds the native 64 KiB request limit')
     return request_text
+
+
+def _require_checkpoint_capability(capability, required):
+    from .checkpoint import CheckpointError, require_capability
+    try:
+        require_capability(capability, required)
+    except CheckpointError as error:
+        raise BackendNotSupported(str(error)) from error
+
+
+def _record_checkpoint(root, manifest, branch, state, record):
+    if manifest.get('checkpoint_final') is not True:
+        return
+    from .checkpoint import identity, validate_checkpoint
+    cwd = root / branch['cwd']
+    expected = identity(manifest, branch, state['capabilities'], state['binary_sha256'],
+                        read_input(cwd / 'INPUT'), record['native_layout'])
+    receipt = validate_checkpoint(cwd / 'native-restart', expected)
+    if 'continuation' in branch:
+        parent_layout = branch['continuation']['native_restart']['native_wfc_layout']
+        old = [{key: value for key, value in row.items() if key != 'file'} for row in parent_layout]
+        new = [{key: value for key, value in row.items() if key != 'file'} for row in receipt['native_wfc_layout']]
+        if old != new:
+            raise ExecutionError('resumed native WFC dimensions or actual k coordinates changed')
+    record['native_restart'] = receipt
 
 
 def _worker_request(path, manifest, role, branch=None):
@@ -780,15 +824,20 @@ def _verify_ready(path, manifest):
 def _verify_native_layout(path, manifest, branch, state):
     """Validate native evidence, without constructing numerical solver matrices."""
     layout = _read_json(path)
+    restored = 'continuation' in branch
+    source_layout = (branch['continuation']['parent_native_record']['native_layout']['branch_layout_id']
+                     if restored else state['snapshot']['layout_id'])
     required = {'schema': LAYOUT_SCHEMA, 'source_id': manifest['source_id'],
                 'snapshot_prefix': manifest['snapshot_prefix'], 'branch_id': branch['id'],
                 'backend_id': state['capabilities']['backend_id'],
-                'snapshot_layout_id': state['snapshot']['layout_id'],
+                'snapshot_layout_id': source_layout,
                 'requested_mode': branch['kpoint_mode'], 'effective_mode': branch['kpoint_mode']}
     if any(layout.get(key) != value for key, value in required.items()):
         raise ExecutionError('native branch layout identity or requested mode mismatch')
-    if layout.get('common_layout_verified') is not True or layout.get('time_reversal') is not False:
-        raise ExecutionError('native layout must verify common MPI/AO/FFT/bands without time reversal')
+    expected_common_verification = False if restored else True
+    if (layout.get('common_layout_verified') is not expected_common_verification
+            or layout.get('time_reversal') is not False):
+        raise ExecutionError('native layout must declare actual common MPI/AO/FFT/bands verification and no time reversal')
     full, count = (layout.get(key) for key in ('full_k_count_spin_free', 'representative_k_count_spin_free'))
     if (type(full) is not int or type(count) is not int or not 0 < count <= full
             or full != state['snapshot']['full_k_count_spin_free']):
@@ -854,13 +903,20 @@ def _verify_native_layout(path, manifest, branch, state):
                 and stars == [1] * full and operations == [0] and members == [0] * full and zero_shifts)
     if layout.get('identity_map') is not identity or layout.get('reduction_active') is not (count < full):
         raise ExecutionError('native k reduction flags do not match the actual map')
-    if count < full and branch_layout_id == state['snapshot']['layout_id']:
+    if not restored and count < full and branch_layout_id == state['snapshot']['layout_id']:
         raise ExecutionError('reduced propagation cannot reuse the full snapshot layout identity')
     validation = layout.get('import_validation')
     if not isinstance(validation, dict):
         raise ExecutionError('native import validation evidence is missing')
     residuals = ('dmk_relative', 'dmr_relative', 'weight_relative', 'overlap_relative', 'generator_relative')
-    if branch['kpoint_mode'] == 'full_bz':
+    if restored:
+        parent = branch['continuation']['parent_native_record']
+        if (layout.get('origin') != 'native_wfc_restart' or branch_layout_id != source_layout
+                or digest(mapping) != parent['native_map_sha256']
+                or validation.get('checked') is not False
+                or any(validation.get(key) is not None for key in residuals)):
+            raise ExecutionError('native restart layout must identify its original branch map without claiming mother projection')
+    elif branch['kpoint_mode'] == 'full_bz':
         if branch_layout_id != state['snapshot']['layout_id']:
             raise ExecutionError('full-BZ branch layout must equal its mother snapshot layout')
         if (not identity or validation.get('checked') is not False
@@ -1088,13 +1144,13 @@ def _reserve_startup_memory(snapshot, active, resources, wire_bytes):
     return snapshot
 
 
-def _collect_observations(root, manifest, branch, state, record):
+def _collect_observations(root, manifest, branch, state, record, *, native_tsv=None, native_berry=None):
     """Normalize this exact worker protocol's outputs, preserving all native files."""
     cwd = root / branch['cwd']
     berry_path = None
     if 'epsilon' in manifest['plan']['targets']:
         suffix = read_input(cwd / 'INPUT')['suffix']
-        candidate = cwd / ('OUT.' + suffix) / 'berry_pol.log'
+        candidate = Path(native_berry) if native_berry is not None else cwd / ('OUT.' + suffix) / 'berry_pol.log'
         if not candidate.is_file() or candidate.stat().st_size == 0:
             raise ExecutionError('requested dielectric response has no nonempty native gdir=0 Berry log')
         berry_path = candidate
@@ -1122,12 +1178,24 @@ def _collect_observations(root, manifest, branch, state, record):
                 'native_protocol': WORKER_SCHEMA}
     if 'sampling' in branch:
         metadata['execution']['sampling'] = branch['sampling']
+    if 'continuation' in branch:
+        metadata['execution']['continuation'] = {
+            'parent_prepared_id': manifest['continuation']['parent_prepared_id'],
+            'resume_step': branch['continuation']['resume_step'],
+            'parent_observation_bundle_sha256': branch['continuation']['parent_native_record']['observation_bundle_sha256'],
+            'raw_segment_observations': record['native_segment_observations'],
+            'raw_segment_observations_sha256': record['native_segment_observations_sha256'],
+            'duplicate_boundary_policy': 'parent_canonical_with_native_rebuild_diagnostics',
+            'boundary_diagnostics': record['continuation_boundary'],
+            'native_rebuild': True, 'scf_repeated': False}
+        metadata['execution']['native_counter_segments'] = record['native_counter_segments']
     if berry_path is not None:
         metadata['conventions']['polarization'] = 'cartesian_continuous_C_m2'
         record['native_berry'] = berry_path.relative_to(root).as_posix()
         record['native_berry_sha256'] = file_sha256(berry_path)
     bundle_path = cwd / 'observations.json'
-    bundle = _save_bundle(cwd / 'observations.tsv', metadata, berry_path=berry_path, output_path=bundle_path)
+    bundle = _save_bundle(native_tsv or cwd / 'observations.tsv', metadata,
+                          berry_path=berry_path, output_path=bundle_path)
     endpoints = bundle.metadata['native_endpoints']['electronic_step']
     expected_last = branch['propagation_steps']
     if (len(endpoints) != expected_last + 1
@@ -1290,6 +1358,9 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     for record in manifest['source_identity']['assets']:
         if file_sha256(record['source']) != record['sha256']:
             raise ExecutionError('canonical physical input asset was changed: ' + record['source'])
+    if 'continuation' in manifest:
+        from .continuation_execution import execute_continuation
+        return execute_continuation(root, manifest, backend=backend, poll_seconds=poll_seconds)
     if manifest['snapshot_layout'] != 'full_bz' or manifest['producer']['kpoint_mode'] != 'full_bz':
         raise BackendNotSupported('native adapter requires one complete full-BZ source snapshot')
     if _truth(read_input(root / 'producer' / 'INPUT')['td_kpoint_symmetry']):
@@ -1307,6 +1378,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
         _require_charge_prediction_capability(capability, mode)
     _require_sampling_capability(capability, any('sampling' in branch for branch in manifest['branches']))
     _require_berry_sampling_capability(capability, [branch.get('sampling', {}) for branch in manifest['branches']])
+    _require_checkpoint_capability(capability, manifest.get('checkpoint_final') is True)
     if manifest.get('capabilities') is not None and capability != manifest['capabilities']:
         raise BackendNotSupported('backend capabilities changed after preparation')
     binary_sha = file_sha256(command[0])
@@ -1317,6 +1389,9 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     # manually edited/rehashed manifests and the native request-size bound.
     for branch in manifest['branches']:
         _worker_request_text(control / (branch['id'] + '.request'), manifest, 'branch', branch)
+        if manifest.get('checkpoint_final') is True:
+            from .checkpoint import ensure_unused
+            ensure_unused(root / branch['cwd'] / 'native-restart')
     pending = _launch_queue(manifest)
     for existing in ('ready.json', 'release', 'execution.json', 'execute.lock'):
         if (control / existing).exists():
@@ -1521,6 +1596,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                     record['native_corrected_force_audit'] = corrected.relative_to(root).as_posix()
                     record['native_corrected_force_audit_sha256'] = file_sha256(corrected)
                 _collect_observations(root, manifest, branch, state, record)
+                _record_checkpoint(root, manifest, branch, state, record)
             for completed in finished:
                 active.remove(completed)
             if finished:
