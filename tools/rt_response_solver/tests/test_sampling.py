@@ -145,20 +145,21 @@ def test_legacy_mode_is_explicit_and_does_not_accept_silent_stage_options():
 
 
 @pytest.mark.parametrize('t0,end,expected', [
-    (6.399923246539483, 6.7, [1.5, 1.6]),
-    (5.934841976893384, 6.2, [1.4, 1.5]),
-    (2.6604206105970483, 3.0, [.6, .7]),
+    (6.399923246539483, 6.6, [3.1, 3.2]),
+    (5.934841976893384, 6.1, [2.9, 3.0]),
+    (2.6604206105970483, 2.9, [1.3, 1.4]),
 ])
 def test_quarter_probes_share_native_times_and_survive_half_run_selection(t0, end, expected):
-    options = {'mode': 'segmented', 'quarter_points': 2, 'middle_points': 7, 'plateau_points': 1}
+    options = {'mode': 'segmented', 'quarter_points': 2, 'middle_points': 5, 'plateau_points': 1}
     fine, coarse = plan_sampling((.05, .1), end, t0, options, 1e-9)
     for schedule, dt in zip((fine, coarse), (.05, .1)):
         stage = schedule['stages']['quarter']
         assert stage['time_fs'] == pytest.approx(expected)
-        assert stage['target_time_fs'] == pytest.approx(t0 / 4)
-        assert len(schedule['electronic_steps']) == 12
+        assert stage['target_time_fs'] == pytest.approx(t0 / 2)
+        assert stage['fraction_of_nominal_full_path'] == .25
+        assert len(schedule['electronic_steps']) == 10
         assert schedule['electronic_steps'][-1] == round(end / dt)
-        assert schedule['stages']['middle']['actual_points'] == 7
+        assert schedule['stages']['middle']['actual_points'] == 5
         assert all(time == step * dt for time, step in zip(schedule['time_fs'], schedule['electronic_steps']))
     assert fine['time_fs'] == pytest.approx(coarse['time_fs'], abs=1e-9)
     full = plan_sampling((.05, .1), 2 * end, t0, options, 1e-9)
@@ -177,7 +178,7 @@ def test_quarter_option_does_not_change_default_and_can_select_one_probe():
         (.05, .1), 6.5, 3.)
     assert plan_sampling((.05, .1), 6.5, 3., 'every_step', 1e-9) is None
     one = plan_sampling((.05, .1), 6.5, 3.25, {'quarter_points': 1}, 1e-9)
-    assert one[0]['stages']['quarter']['time_fs'] == pytest.approx([.8])
+    assert one[0]['stages']['quarter']['time_fs'] == pytest.approx([1.6])
 
 
 @pytest.mark.parametrize('count', [-1, 3, True, 1.0, '2'])

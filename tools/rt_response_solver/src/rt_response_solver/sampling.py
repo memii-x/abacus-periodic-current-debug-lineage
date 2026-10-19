@@ -255,10 +255,10 @@ def plan_segmented_sampling(timesteps, duration_fs, t0_fs, *, initial_points=3,
 
 
 def plan_sampling(timesteps, duration_fs, t0_fs, options, time_tolerance_fs):
-    """Plan stages and optional one/two diagnostic samples near t0/4.
+    """Plan stages and optional one/two diagnostic samples near t0/2.
 
-    The quarter is measured between zero and the field center, not as a fraction
-    of the requested trajectory duration. Extra points are native endpoints;
+    The quarter refers to the nominal complete path from zero to 2*t0, even
+    when this run stops near t0. Extra points are native endpoints;
     they can help diagnose Berry branches but cannot certify hidden intervals.
     """
     options = sampling_options(options)
@@ -273,7 +273,7 @@ def plan_sampling(timesteps, duration_fs, t0_fs, options, time_tolerance_fs):
         return schedules
     contract = validate_timesteps(timesteps, duration_fs, time_tolerance_fs)
     clock = _CommonClock(contract)
-    target = Fraction.from_float(float(t0_fs)) / 4
+    target = Fraction.from_float(float(t0_fs)) / 2
     nearest = clock.nearest_rank(target)
     candidates = range(max(0, nearest - 1), min(clock.count, nearest + 2))
     ranks = sorted(sorted(candidates, key=lambda rank: (
@@ -284,7 +284,8 @@ def plan_sampling(timesteps, duration_fs, t0_fs, options, time_tolerance_fs):
         schedule['stages']['quarter'] = {
             'electronic_steps': extra_steps, 'time_fs': [step * timestep for step in extra_steps],
             'requested_points': count, 'actual_points': len(extra_steps),
-            'target_time_fs': float(target), 'fraction_of_t0': .25,
+            'target_time_fs': float(target), 'fraction_of_t0': .5,
+            'fraction_of_nominal_full_path': .25, 'nominal_full_path_end_fs': 2 * float(t0_fs),
             'purpose': 'sparse_polarization_branch_diagnostic',
             'does_not_certify_unobserved_intervals': True}
         schedule['electronic_steps'] = sorted(set(schedule['electronic_steps']) | set(extra_steps))

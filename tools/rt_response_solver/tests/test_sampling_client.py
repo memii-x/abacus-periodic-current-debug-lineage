@@ -216,7 +216,7 @@ def test_cli_and_native_request_include_quarter_probes(sampling_case, monkeypatc
         fields = dict(line.split('=', 1) for line in request.read_text().splitlines())
         steps = [int(step) for step in fields['force_sample_steps'].split(',')]
         assert set(schedule['stages']['quarter']['electronic_steps']).issubset(steps)
-        assert schedule['stages']['quarter']['time_fs'] == pytest.approx([.2, .3])
+        assert schedule['stages']['quarter']['time_fs'] == pytest.approx([.4, .5])
         assert fields['berry_sample_on_force_steps'] == '1'
     assert manifest['prepared_id'] == digest({k: v for k, v in manifest.items() if k != 'prepared_id'})
 

@@ -72,7 +72,7 @@ def main(argv=None):
                            help='charge-density predictor for each RT step (default: first-order)')
     preparing.add_argument('--initial-points', type=int, default=3)
     preparing.add_argument('--quarter-points', type=int, choices=(0, 1, 2), default=0,
-                           help='extra common samples near t0/4, measured from zero to t0 (default: 0)')
+                           help='extra common samples near t0/2, one quarter of the nominal full path 2*t0 (default: 0)')
     preparing.add_argument('--middle-points', type=int, default=5,
                            help='odd number of common native samples around field t0 (default: 5)')
     preparing.add_argument('--plateau-points', type=int, default=3,

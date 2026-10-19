@@ -79,8 +79,9 @@ new defaults apply to newly prepared runs. Engineering checks do not establish
 material accuracy or a measured speedup.
 
 Optional `--quarter-points 1` or `--quarter-points 2` adds the nearest one or two
-common native endpoints to `t0/4`, measured from zero to the field center (not
-from the full run duration). Both force and window Berry evaluate at these
+common native endpoints to `t0/2`, one quarter of the nominal complete path
+`0..2*t0`. This location also applies to runs stopping near `t0`; shortening
+the run does not move the probes. Both force and window Berry evaluate at these
 additional points. Their times and purpose are recorded as the `quarter` stage;
 overlaps with other stages are evaluated once. The default is zero, preserving
 existing schedules. These sparse probes help branch diagnostics but do not
