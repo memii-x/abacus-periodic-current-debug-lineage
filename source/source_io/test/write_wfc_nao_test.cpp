@@ -5,6 +5,11 @@
 #include "source_base/module_out/binstream.h"
 #include "source_base/global_variable.h"
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_base/fs_compat.h"
+#include "source_base/parallel_common.h"
+
+#include <cstdio>
+#include <iterator>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -211,7 +216,97 @@ class WriteWfcLcaoTest : public testing::Test
         nbasis_local = nbasis;
 #endif
     }
+
+    bool writer_root() const
+    {
+#ifdef __MPI
+        return pv.blacs_in_this_processor(0, 0);
+#else
+        return true;
+#endif
+    }
+
+    template <typename T>
+    void check_explicit_directory(std::vector<T>& local, const std::vector<T>& expected, const int nspin)
+    {
+        const std::string test_name = testing::UnitTest::GetInstance()->current_test_info()->name();
+        const std::string explicit_dir = "./" + test_name + "-explicit/";
+        const std::string legacy_dir = "./" + test_name + "-legacy/";
+        bool ready = true;
+        if (writer_root())
+        {
+            const int first = ModuleBase::make_directory(explicit_dir);
+            const bool first_ready = first == 0 || errno == EEXIST;
+            const int second = ModuleBase::make_directory(legacy_dir);
+            const bool second_ready = second == 0 || errno == EEXIST;
+            ready = first_ready && second_ready;
+        }
+        Parallel_Common::bcast_bool(ready);
+        ASSERT_TRUE(ready);
+        const int out_type = 2;
+        const bool append = false;
+        const int step = 6;
+        psi::Psi<T> wavefunctions(local.data(), nk, nbands_local, nbasis_local, nbasis_local, true);
+        const std::string old_out_dir = TestParameters::sys().global_out_dir;
+        const std::string old_wfc_dir = TestParameters::sys().global_wfc_dir;
+        TestParameters::sys().global_out_dir = legacy_dir;
+        TestParameters::sys().global_wfc_dir = legacy_dir;
+        ModuleIO::write_wfc_nao(out_type, append, wavefunctions, ekb, wg, kvec_c,
+                                ik2iktot, nkstot, pv, nspin, step);
+        ModuleIO::write_wfc_nao_to_dir(explicit_dir, out_type, append, wavefunctions, ekb, wg, kvec_c,
+                                       ik2iktot, nkstot, pv, nspin, step);
+        TestParameters::sys().global_out_dir = old_out_dir;
+        TestParameters::sys().global_wfc_dir = old_wfc_dir;
+
+        if (writer_root())
+        {
+            for (int ik = 0; ik < nk; ++ik)
+            {
+                const std::string index = std::to_string(ik + 1);
+                const std::string block = std::is_same<T, double>::value ? "s" + index : "k" + index;
+                const std::string leaf = "wf" + block + "g7_nao.dat";
+                const std::string explicit_path = explicit_dir + leaf;
+                const std::string legacy_path = legacy_dir + leaf;
+                std::ifstream first(explicit_path.c_str(), std::ios::binary);
+                std::ifstream second(legacy_path.c_str(), std::ios::binary);
+                EXPECT_TRUE(first.good());
+                EXPECT_TRUE(second.good());
+                const std::string first_bytes((std::istreambuf_iterator<char>(first)), std::istreambuf_iterator<char>());
+                const std::string second_bytes((std::istreambuf_iterator<char>(second)), std::istreambuf_iterator<char>());
+                EXPECT_FALSE(first_bytes.empty());
+                EXPECT_EQ(first_bytes, second_bytes);
+                first.close();
+                second.close();
+                std::vector<T> actual;
+                read_bin(explicit_path, actual);
+                EXPECT_EQ(actual.size(), nbands * nbasis);
+                if (actual.size() == static_cast<std::size_t>(nbands * nbasis))
+                {
+                    for (int value = 0; value < nbands * nbasis; ++value)
+                    {
+                        EXPECT_EQ(actual[value], expected[ik * nbands * nbasis + value]);
+                    }
+                }
+                EXPECT_EQ(std::remove(explicit_path.c_str()), 0);
+                EXPECT_EQ(std::remove(legacy_path.c_str()), 0);
+            }
+            const std::string explicit_parent = explicit_dir.substr(0, explicit_dir.size() - 1);
+            const std::string legacy_parent = legacy_dir.substr(0, legacy_dir.size() - 1);
+            EXPECT_EQ(std::remove(explicit_parent.c_str()), 0);
+            EXPECT_EQ(std::remove(legacy_parent.c_str()), 0);
+        }
+    }
 };
+
+TEST_F(WriteWfcLcaoTest, ExplicitDirectoryKeepsRealNativeBinaryAndStepNames)
+{
+    check_explicit_directory(psi_local_double, psi_init_double, 2);
+}
+
+TEST_F(WriteWfcLcaoTest, ExplicitDirectoryKeepsComplexNativeBinaryAndStepNames)
+{
+    check_explicit_directory(psi_local_complex, psi_init_complex, 1);
+}
 
 TEST_F(WriteWfcLcaoTest, WriteWfcLcao)
 {

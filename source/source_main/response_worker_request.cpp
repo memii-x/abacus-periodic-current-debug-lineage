@@ -121,6 +121,43 @@ void require_absolute(const std::string& path, const std::string& field)
         throw std::invalid_argument("Response worker requires an absolute POSIX path: " + field);
     }
 }
+
+std::string native_restart_directory(const std::string& path, const std::string& field)
+{
+    require_absolute(path, field);
+    if (path.size() < 2 || path.size() > 4000)
+    {
+        throw std::invalid_argument("Invalid response native restart directory: " + field);
+    }
+    for (const unsigned char character : path)
+    {
+        if (character < 32 || character == 127 || character == '\\')
+        {
+            throw std::invalid_argument("Invalid response native restart path character: " + field);
+        }
+    }
+    std::size_t begin = 1;
+    while (begin < path.size())
+    {
+        const std::size_t end = path.find('/', begin);
+        const std::size_t length = end == std::string::npos ? end : end - begin;
+        const std::string part = path.substr(begin, length);
+        if (part.empty() || part == "." || part == "..")
+        {
+            throw std::invalid_argument("Response native restart directory must be canonical: " + field);
+        }
+        if (end == std::string::npos)
+        {
+            break;
+        }
+        begin = end + 1;
+    }
+    if (path.back() == '/')
+    {
+        return path;
+    }
+    return path + '/';
+}
 } // namespace
 
 namespace ModuleRT
@@ -154,6 +191,9 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
     allowed.insert("force_sample_steps");
     allowed.insert("detach_snapshot");
     allowed.insert("berry_sample_on_force_steps");
+    allowed.insert("native_restart_dir");
+    allowed.insert("resume_native_restart_dir");
+    allowed.insert("resume_step");
     std::map<std::string, std::string> values;
     std::string line;
     std::size_t bytes = 0;
@@ -279,6 +319,28 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
         || (branch && result.propagation_steps < 1) || (!branch && result.propagation_steps != 0))
     {
         throw std::invalid_argument("Invalid response worker lifecycle bounds");
+    }
+    const bool output_restart = values.count("native_restart_dir") != 0;
+    const bool input_restart = values.count("resume_native_restart_dir") != 0;
+    const bool resume_step = values.count("resume_step") != 0;
+    if ((!branch && (output_restart || input_restart || resume_step)) || input_restart != resume_step)
+    {
+        throw std::invalid_argument("Native restart controls require a branch and paired resume directory/step");
+    }
+    if (output_restart)
+    {
+        result.native_restart_dir = native_restart_directory(values.at("native_restart_dir"), "native_restart_dir");
+    }
+    if (input_restart)
+    {
+        result.resume_native_restart_dir = native_restart_directory(values.at("resume_native_restart_dir"),
+                                                                    "resume_native_restart_dir");
+        result.resume_step = integer_value(values.at("resume_step"), "resume_step");
+        if (result.resume_step <= 0 || result.resume_step >= result.propagation_steps
+            || result.resume_native_restart_dir == result.native_restart_dir)
+        {
+            throw std::invalid_argument("Invalid response native restart resume step or output directory");
+        }
     }
     return result;
 }

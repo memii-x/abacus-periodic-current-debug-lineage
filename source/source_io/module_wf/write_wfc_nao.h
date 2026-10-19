@@ -4,6 +4,7 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_psi/psi.h"
 #include "source_base/vector3.h"
+#include <string>
 #include <vector>
 
 namespace ModuleIO
@@ -35,6 +36,23 @@ void write_wfc_nao(const int out_type,
             const Parallel_Orbitals& pv,
             const int nspin,
             const int istep=-1) ;
+
+// Uses the standard NAO filename and serialization in a caller-owned output
+// directory. The directory must exist and include its trailing separator.
+// istep is explicit so restart callers select the matching native file name.
+template <typename T>
+void write_wfc_nao_to_dir(const std::string& dir,
+                         const int out_type,
+                         const bool out_app_flag,
+                         const psi::Psi<T>& psi,
+                         const ModuleBase::matrix& ekb,
+                         const ModuleBase::matrix& wg,
+                         const std::vector<ModuleBase::Vector3<double>>& kvec_c,
+                         const std::vector<int>& ik2iktot,
+                         const int nkstot,
+                         const Parallel_Orbitals& pv,
+                         const int nspin,
+                         const int istep);
 
 void wfc_nao_write2file(const std::string& name,
                         const double* ctot,

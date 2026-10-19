@@ -144,6 +144,63 @@ void check_force_samples(const std::string& path, const std::string& valid)
     const std::string oversized_selection = consecutive_selection(4097);
     expect_rejection(path, too_many + oversized_selection);
 }
+
+void check_native_restart_controls(const std::string& path, const std::string& valid)
+{
+    write_file(path, valid);
+    const auto legacy = ModuleRT::read_response_worker_request(path);
+    if (!legacy.native_restart_dir.empty() || !legacy.resume_native_restart_dir.empty() || legacy.resume_step != 0)
+    {
+        throw std::runtime_error("Legacy worker gained native restart controls");
+    }
+    write_file(path, valid + "native_restart_dir=/tmp/native-first\n");
+    const auto save = ModuleRT::read_response_worker_request(path);
+    if (save.native_restart_dir != "/tmp/native-first/" || save.resume_step != 0)
+    {
+        throw std::runtime_error("Native restart output directory was not normalized");
+    }
+    const std::string resume = "resume_native_restart_dir=/tmp/native-first/\nresume_step=2\n";
+    write_file(path, valid + resume + "native_restart_dir=/tmp/native-second/\nforce_sample_steps=0,2,4\n");
+    const auto continued = ModuleRT::read_response_worker_request(path);
+    const std::vector<int> expected_steps = {0, 2, 4};
+    if (continued.resume_step != 2 || continued.propagation_steps != 4
+        || continued.resume_native_restart_dir != "/tmp/native-first/"
+        || continued.native_restart_dir != "/tmp/native-second/"
+        || continued.force_sample_steps() != expected_steps)
+    {
+        throw std::runtime_error("Native resume controls changed the absolute endpoint or complete sampling schedule");
+    }
+    expect_rejection(path, valid + "resume_step=2\n");
+    expect_rejection(path, valid + "resume_native_restart_dir=/tmp/native-first\n");
+    expect_rejection(path, valid + resume + "native_restart_dir=/tmp/native-first\n");
+    const std::vector<std::string> invalid_steps = {"0", "4", "5", "-1", "+1", "1.5", "2147483648"};
+    for (const auto& step : invalid_steps)
+    {
+        expect_rejection(path, valid + "resume_native_restart_dir=/tmp/native-first\nresume_step=" + step + '\n');
+    }
+    const std::vector<std::string> invalid_dirs = {
+        "", "relative", "C:/native", "/", "//", "/tmp//", "/tmp//native", "/tmp/./native",
+        "/tmp/../native", "/tmp/native/..", "/tmp/a\tb", "/tmp/a\\b"};
+    for (const auto& directory : invalid_dirs)
+    {
+        expect_rejection(path, valid + "native_restart_dir=" + directory + '\n');
+        expect_rejection(path, valid + "resume_native_restart_dir=" + directory + "\nresume_step=2\n");
+    }
+    std::string producer = replace_field(valid, "role=branch", "role=producer");
+    producer = replace_field(producer, "kpoint_mode=field_subgroup", "kpoint_mode=full_bz");
+    producer = replace_field(producer, "propagation_steps=4", "propagation_steps=0");
+    const std::string cleanup = replace_field(producer, "role=producer", "role=cleanup");
+    const std::vector<std::string> controls = {"native_restart_dir=/tmp/native-first\n", resume, "resume_step=0\n"};
+    for (const auto& control : controls)
+    {
+        expect_rejection(path, producer + control);
+        expect_rejection(path, cleanup + control);
+    }
+    const std::string missing_required = replace_field(valid, "snapshot_prefix=/abacus_rtresponse_0123456789abcdef0123456789abcdef\n", "");
+    expect_rejection(path, missing_required + resume);
+    expect_rejection(path, valid + "checkpoint_prefix=/tmp/not-supported\n");
+    expect_rejection(path, valid + "resume_checkpoint_prefix=/tmp/not-supported\nresume_step=2\n");
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -164,6 +221,7 @@ int main(int argc, char** argv)
             throw std::runtime_error("Valid worker request changed its values");
         }
         check_force_samples(path, valid);
+        check_native_restart_controls(path, valid);
         expect_rejection(path, valid + "role=branch\n");
         expect_rejection(path, valid + "unknown=1\n");
         expect_rejection(path, replace_field(valid, "propagation_steps=4", "propagation_steps=-1"));
