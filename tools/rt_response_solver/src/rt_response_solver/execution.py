@@ -24,7 +24,7 @@ from .process_control import (ControllerSignals, ProcessControlError, ProcessOwn
                               group_members, require_execution_platform,
                               require_group_exited, stop_process_group, wait_group_exit)
 from .runtime_resources import AllocationError, CpuReservation, cgroup_memory, sample_session_memory
-from .sampling import (MAX_NATIVE_STEP, SAMPLING_CAPABILITY, plan_segmented_sampling, sampling_options,
+from .sampling import (MAX_NATIVE_STEP, SAMPLING_CAPABILITY, plan_sampling, sampling_options,
                        validate_sampling_contract)
 from .timesteps import validate_timesteps
 
@@ -531,11 +531,9 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
         raise ExecutionError('propagation steps and md_nstep=steps+1 must fit the native signed 32-bit range')
     schedules = None
     if options['mode'] == 'segmented':
-        schedules = plan_segmented_sampling(
+        schedules = plan_sampling(
             timestep_contract['timesteps_fs'], plan['duration_fs'], profile['t0_fs'],
-            initial_points=options['initial_points'], middle_points=options['middle_points'],
-            plateau_points=options['plateau_points'], plateau_window_fs=options['plateau_window_fs'],
-            time_tolerance_fs=timestep_contract['time_tolerance_fs'])
+            options, timestep_contract['time_tolerance_fs'])
     if schedules is not None and 'epsilon' in plan['targets']:
         for schedule in schedules:
             schedule['berry_evaluation'] = 'explicit_berry_steps_v1'

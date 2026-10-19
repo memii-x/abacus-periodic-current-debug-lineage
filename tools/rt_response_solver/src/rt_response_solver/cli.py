@@ -71,6 +71,8 @@ def main(argv=None):
     preparing.add_argument('--chg-extrap', choices=('first-order', 'none'), default='first-order',
                            help='charge-density predictor for each RT step (default: first-order)')
     preparing.add_argument('--initial-points', type=int, default=3)
+    preparing.add_argument('--quarter-points', type=int, choices=(0, 1, 2), default=0,
+                           help='extra common samples near t0/4, measured from zero to t0 (default: 0)')
     preparing.add_argument('--middle-points', type=int, default=5,
                            help='odd number of common native samples around field t0 (default: 5)')
     preparing.add_argument('--plateau-points', type=int, default=3,
@@ -122,6 +124,7 @@ def main(argv=None):
                              timeout_seconds=args.timeout_seconds, kpoint_mode=args.kpoint_mode,
                              chg_extrap=args.chg_extrap,
                              sampling=({'mode': 'segmented', 'initial_points': args.initial_points,
+                                        'quarter_points': args.quarter_points,
                                         'middle_points': args.middle_points, 'plateau_points': args.plateau_points,
                                         'plateau_window_fs': args.plateau_window_fs}
                                        if args.sampling == 'segmented' else 'every_step'))

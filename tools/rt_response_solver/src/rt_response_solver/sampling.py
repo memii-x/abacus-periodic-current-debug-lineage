@@ -51,7 +51,9 @@ def validate_sampling_contract(schedule, timestep_fs, propagation_steps):
         raise ValueError('sampling must keep at least three endpoints including zero and the final native step')
     selected = set(steps)
     stages = schedule.get('stages')
-    if not isinstance(stages, dict) or set(stages) != {'initial', 'middle', 'late'}:
+    required_stages = {'initial', 'middle', 'late'}
+    if (not isinstance(stages, dict) or not required_stages.issubset(stages)
+            or not set(stages).issubset(required_stages | {'quarter'})):
         raise ValueError('sampling requires explicit initial, middle and late stages')
     for stage in stages.values():
         if not isinstance(stage, dict):
@@ -90,8 +92,11 @@ def sampling_options(value):
     middle = counts['middle_points']
     if middle < 3 or middle % 2 != 1:
         raise ValueError('middle_points must be an odd integer of at least three')
+    quarter_points = options.pop('quarter_points', 0)
+    if type(quarter_points) is not int or quarter_points not in (0, 1, 2):
+        raise ValueError('quarter_points must be 0, 1 or 2')
     # Reserve two entries for mandatory trajectory endpoints outside the stages.
-    if sum(counts.values()) + 2 > MAX_SAMPLING_POINTS:
+    if sum(counts.values()) + quarter_points + 2 > MAX_SAMPLING_POINTS:
         raise ValueError('segmented sampling exceeds the 4096-entry schedule limit')
     window = options.pop('plateau_window_fs', None)
     if options:
@@ -106,7 +111,7 @@ def sampling_options(value):
                 raise ValueError
         except (TypeError, ValueError, OverflowError) as error:
             raise ValueError('plateau_window_fs must contain two increasing nonnegative finite times') from error
-    return {'mode': mode, **counts, 'plateau_window_fs': window}
+    return {'mode': mode, **counts, 'quarter_points': quarter_points, 'plateau_window_fs': window}
 
 
 class _CommonClock:
@@ -247,3 +252,42 @@ def plan_segmented_sampling(timesteps, duration_fs, t0_fs, *, initial_points=3,
         validate_sampling_contract(schedule, timestep, contract['propagation_steps'][branch_index])
         results.append(schedule)
     return results
+
+
+def plan_sampling(timesteps, duration_fs, t0_fs, options, time_tolerance_fs):
+    """Plan stages and optional one/two diagnostic samples near t0/4.
+
+    The quarter is measured between zero and the field center, not as a fraction
+    of the requested trajectory duration. Extra points are native endpoints;
+    they can help diagnose Berry branches but cannot certify hidden intervals.
+    """
+    options = sampling_options(options)
+    if options['mode'] == 'every_step':
+        return None
+    schedules = plan_segmented_sampling(
+        timesteps, duration_fs, t0_fs, initial_points=options['initial_points'],
+        middle_points=options['middle_points'], plateau_points=options['plateau_points'],
+        plateau_window_fs=options['plateau_window_fs'], time_tolerance_fs=time_tolerance_fs)
+    count = options['quarter_points']
+    if count == 0:
+        return schedules
+    contract = validate_timesteps(timesteps, duration_fs, time_tolerance_fs)
+    clock = _CommonClock(contract)
+    target = Fraction.from_float(float(t0_fs)) / 4
+    nearest = clock.nearest_rank(target)
+    candidates = range(max(0, nearest - 1), min(clock.count, nearest + 2))
+    ranks = sorted(sorted(candidates, key=lambda rank: (
+        abs(clock.coarse * clock.pair(rank)[1] - target), rank))[:count])
+    for branch_index, schedule in enumerate(schedules):
+        timestep = contract['timesteps_fs'][branch_index]
+        extra_steps = [clock.pair(rank)[branch_index] for rank in ranks]
+        schedule['stages']['quarter'] = {
+            'electronic_steps': extra_steps, 'time_fs': [step * timestep for step in extra_steps],
+            'requested_points': count, 'actual_points': len(extra_steps),
+            'target_time_fs': float(target), 'fraction_of_t0': .25,
+            'purpose': 'sparse_polarization_branch_diagnostic',
+            'does_not_certify_unobserved_intervals': True}
+        schedule['electronic_steps'] = sorted(set(schedule['electronic_steps']) | set(extra_steps))
+        schedule['time_fs'] = [step * timestep for step in schedule['electronic_steps']]
+        validate_sampling_contract(schedule, timestep, contract['propagation_steps'][branch_index])
+    return schedules

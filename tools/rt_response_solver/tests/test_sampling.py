@@ -4,7 +4,7 @@ import math
 import pytest
 
 from rt_response_solver import sampling
-from rt_response_solver.sampling import plan_segmented_sampling, sampling_options
+from rt_response_solver.sampling import plan_sampling, plan_segmented_sampling, sampling_options
 
 
 def test_default_stages_select_only_a_few_actual_common_endpoints():
@@ -142,3 +142,45 @@ def test_legacy_mode_is_explicit_and_does_not_accept_silent_stage_options():
         sampling_options({'mode': 'every_step', 'middle_points': 3})
     with pytest.raises(ValueError, match='unknown sampling option'):
         sampling_options({'mode': 'segmented', 'stride': 10})
+
+
+@pytest.mark.parametrize('t0,end,expected', [
+    (6.399923246539483, 6.7, [1.5, 1.6]),
+    (5.934841976893384, 6.2, [1.4, 1.5]),
+    (2.6604206105970483, 3.0, [.6, .7]),
+])
+def test_quarter_probes_share_native_times_and_survive_half_run_selection(t0, end, expected):
+    options = {'mode': 'segmented', 'quarter_points': 2, 'middle_points': 7, 'plateau_points': 1}
+    fine, coarse = plan_sampling((.05, .1), end, t0, options, 1e-9)
+    for schedule, dt in zip((fine, coarse), (.05, .1)):
+        stage = schedule['stages']['quarter']
+        assert stage['time_fs'] == pytest.approx(expected)
+        assert stage['target_time_fs'] == pytest.approx(t0 / 4)
+        assert len(schedule['electronic_steps']) == 12
+        assert schedule['electronic_steps'][-1] == round(end / dt)
+        assert schedule['stages']['middle']['actual_points'] == 7
+        assert all(time == step * dt for time, step in zip(schedule['time_fs'], schedule['electronic_steps']))
+    assert fine['time_fs'] == pytest.approx(coarse['time_fs'], abs=1e-9)
+    full = plan_sampling((.05, .1), 2 * end, t0, options, 1e-9)
+    assert full[0]['stages']['quarter'] == fine['stages']['quarter']
+
+
+def test_optional_quarter_deduplicates_on_short_non_nested_clocks():
+    schedules = plan_sampling((.05, .06), .6, .31, {'quarter_points': 2}, 1e-9)
+    assert schedules[0]['electronic_steps'] == [0, 6, 12]
+    assert schedules[1]['electronic_steps'] == [0, 5, 10]
+    assert schedules[0]['stages']['quarter']['time_fs'] == pytest.approx([0., .3])
+
+
+def test_quarter_option_does_not_change_default_and_can_select_one_probe():
+    assert plan_sampling((.05, .1), 6.5, 3., 'segmented', 1e-9) == plan_segmented_sampling(
+        (.05, .1), 6.5, 3.)
+    assert plan_sampling((.05, .1), 6.5, 3., 'every_step', 1e-9) is None
+    one = plan_sampling((.05, .1), 6.5, 3.25, {'quarter_points': 1}, 1e-9)
+    assert one[0]['stages']['quarter']['time_fs'] == pytest.approx([.8])
+
+
+@pytest.mark.parametrize('count', [-1, 3, True, 1.0, '2'])
+def test_invalid_quarter_count_rejected_before_preparation(count):
+    with pytest.raises(ValueError, match='quarter_points'):
+        sampling_options({'quarter_points': count})

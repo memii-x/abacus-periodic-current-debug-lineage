@@ -178,7 +178,7 @@ def test_cli_defaults_to_segmented_with_five_middle_points(monkeypatch, capsys):
     cli.main(['prepare', 'unused-plan', '--template-dir', 'unused-template', '--output-dir', 'unused-run'])
     options = json.loads(capsys.readouterr().out)['sampling']
     assert options == {'mode': 'segmented', 'initial_points': 3, 'middle_points': 5,
-                       'plateau_points': 3, 'plateau_window_fs': None}
+                       'quarter_points': 0, 'plateau_points': 3, 'plateau_window_fs': None}
 
 
 def test_cli_can_select_three_middle_points_and_explicit_late_window(monkeypatch, capsys):
@@ -195,6 +195,30 @@ def test_cli_legacy_dense_switch(monkeypatch, capsys):
     cli.main(['prepare', 'unused-plan', '--template-dir', 'unused-template', '--output-dir', 'unused-run',
               '--sampling', 'every_step'])
     assert json.loads(capsys.readouterr().out)['sampling'] == 'every_step'
+
+
+def test_cli_and_native_request_include_quarter_probes(sampling_case, monkeypatch, capsys):
+    monkeypatch.setattr(cli, 'prepare', lambda *args, **kwargs: {'sampling': kwargs['sampling']})
+    cli.main(['prepare', 'unused-plan', '--template-dir', 'unused-template', '--output-dir', 'unused-run',
+              '--quarter-points', '2'])
+    options = json.loads(capsys.readouterr().out)['sampling']
+    assert options['quarter_points'] == 2
+    template, plan_path = sampling_case
+    plan = json.loads(plan_path.read_text())
+    plan['targets'] = ['bec', 'epsilon']
+    plan['plan_id'] = digest({key: value for key, value in plan.items() if key != 'plan_id'})
+    plan_path.write_text(json.dumps(plan))
+    root, manifest = _prepare(sampling_case, sampling=options)
+    for branch in manifest['branches']:
+        schedule = branch['sampling']
+        request = root / 'control' / 'branch.request'
+        execution._worker_request(request, manifest, 'branch', branch)
+        fields = dict(line.split('=', 1) for line in request.read_text().splitlines())
+        steps = [int(step) for step in fields['force_sample_steps'].split(',')]
+        assert set(schedule['stages']['quarter']['electronic_steps']).issubset(steps)
+        assert schedule['stages']['quarter']['time_fs'] == pytest.approx([.2, .3])
+        assert fields['berry_sample_on_force_steps'] == '1'
+    assert manifest['prepared_id'] == digest({k: v for k, v in manifest.items() if k != 'prepared_id'})
 
 
 def test_window_berry_request_and_independent_capability_gate(sampling_case, monkeypatch):

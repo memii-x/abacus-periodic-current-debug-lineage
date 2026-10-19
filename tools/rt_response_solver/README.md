@@ -78,6 +78,14 @@ predictor. Frozen earlier binaries/installations retain their recorded behavior;
 new defaults apply to newly prepared runs. Engineering checks do not establish
 material accuracy or a measured speedup.
 
+Optional `--quarter-points 1` or `--quarter-points 2` adds the nearest one or two
+common native endpoints to `t0/4`, measured from zero to the field center (not
+from the full run duration). Both force and window Berry evaluate at these
+additional points. Their times and purpose are recorded as the `quarter` stage;
+overlaps with other stages are evaluated once. The default is zero, preserving
+existing schedules. These sparse probes help branch diagnostics but do not
+prove that an unsampled interval contains no polarization winding.
+
 `--initial-points`, `--middle-points` (odd and at least three) and
 `--plateau-points` select the counts. Optional `--plateau-window-fs START END`
 spreads the late samples across that explicit physical-time window by common
