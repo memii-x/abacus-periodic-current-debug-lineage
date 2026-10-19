@@ -338,10 +338,10 @@ def prepared_case(tmp_path, monkeypatch):
                           max_snapshot_bytes=16, branch_memory_bytes=128)
 
     def create(mode='success', output_name='run', backend_bound=True, kpoint_mode='field_subgroup',
-               chg_extrap='first-order', resources_override=None):
+               chg_extrap='first-order', resources_override=None, launcher=()):
         command = [sys.executable, str(script), mode]
         result = prepare(plan_path, template, tmp_path / output_name, resources=resources_override or resources,
-                         backend=command if backend_bound else None, timeout_seconds=5,
+                         backend=command if backend_bound else None, launcher=launcher, timeout_seconds=5,
                          kpoint_mode=kpoint_mode, chg_extrap=chg_extrap)
         return tmp_path / output_name, result, command
 
@@ -381,6 +381,31 @@ def test_prepare_allows_explicit_conservative_charge_extrapolation(prepared_case
     root, _, _ = create(output_name='none-run', backend_bound=False, chg_extrap='none')
     assert read_input(root / 'producer' / 'INPUT')['chg_extrap'] == 'none'
     assert read_input(root / 'branches' / 'd00_field_subgroup_h00' / 'INPUT')['chg_extrap'] == 'none'
+
+
+def test_single_node_scope_allows_verified_64_cpu_layout_without_starting_backend(prepared_case):
+    template, create = prepared_case
+    template_input = (template / 'INPUT').read_text()
+    (template / 'INPUT').write_text(template_input.replace('ks_solver lapack', 'ks_solver genelpa'))
+    resources = Resources(mpi_ranks=4, omp_threads=8, cpu_budget=64, max_concurrent=2,
+                          allocation_scope='single-node', memory_budget_bytes=32 * 1024**3,
+                          max_snapshot_bytes=512 * 1024**2, branch_memory_bytes=4 * 1024**3,
+                          producer_omp_threads=16)
+    root, manifest, _ = create(output_name='single-node-64', backend_bound=False,
+                                resources_override=resources, launcher=('mpiexec', '-n', '{ranks}'))
+    assert manifest['resources']['allocation_scope'] == 'single-node'
+    assert manifest['resources']['cpu_budget'] == 64
+    assert manifest['resources']['mpi_ranks'] * manifest['resources']['omp_threads'] * manifest['resources']['max_concurrent'] == 64
+    assert manifest['runtime']['processes_started'] == 0
+    assert not (root / 'control' / 'producer.started').exists()
+
+
+def test_local_scope_keeps_12_cpu_guard(prepared_case):
+    _, create = prepared_case
+    resources = Resources(mpi_ranks=4, omp_threads=8, cpu_budget=64, max_concurrent=2,
+                          memory_budget_bytes=32 * 1024**3)
+    with pytest.raises(ExecutionError, match='limited to 12'):
+        create(output_name='local-64-rejected', backend_bound=False, resources_override=resources)
 
 
 def test_similar_duration_queue_starts_different_direction_fine_steps_together(prepared_case):

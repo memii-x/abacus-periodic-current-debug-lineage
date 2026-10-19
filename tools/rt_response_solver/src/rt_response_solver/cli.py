@@ -51,6 +51,8 @@ def main(argv=None):
     preparing.add_argument('--producer-omp-threads', type=int, default=0,
                            help='transient producer OpenMP threads; 0 inherits branch threads')
     preparing.add_argument('--cpu-budget', type=int, default=12)
+    preparing.add_argument('--allocation-scope', choices=('local', 'single-node'), default='local',
+                           help='resource envelope: local default is 12 CPUs; single-node permits a verified 64-core node')
     preparing.add_argument('--max-concurrent', type=int, default=Resources().max_concurrent,
                            help='global upper bound across all directions and timesteps (default: 2)')
     preparing.add_argument('--memory-budget-mib', type=int, default=Resources().memory_budget_bytes // 1024**2,
@@ -105,6 +107,7 @@ def main(argv=None):
                                   producer_mpi_ranks=args.producer_mpi_ranks,
                                   producer_omp_threads=args.producer_omp_threads,
                                   cpu_budget=args.cpu_budget, max_concurrent=args.max_concurrent,
+                                  allocation_scope=args.allocation_scope,
                                   memory_budget_bytes=args.memory_budget_mib * 1024**2,
                                   max_snapshot_bytes=args.snapshot_rank_mib * 1024**2,
                                   branch_memory_bytes=args.branch_memory_mib * 1024**2)

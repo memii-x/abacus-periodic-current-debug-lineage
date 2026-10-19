@@ -50,6 +50,16 @@ rt-response prepare /absolute/path/plan.json --template-dir /absolute/path/templ
 rt-response explain /absolute/path/new-run
 ```
 
+The default `allocation_scope=local` refuses a budget above 12 logical CPUs.
+For one verified Slurm node with 64 CPUs, pass `--allocation-scope single-node`
+and make the layout explicit. With two concurrent branches, for example,
+`--mpi-ranks 4 --omp-threads 8 --cpu-budget 64 --max-concurrent 2` gives each
+branch 4 MPI ranks × 8 OpenMP threads; a detached producer may use the same
+4 MPI ranks × 16 OpenMP threads transiently. The producer and branches must
+retain the same MPI rank count because the native snapshot distribution is not
+redistributed. The client still checks the controller's actual Linux/Slurm
+affinity before launch; the scope flag does not create or enlarge an allocation.
+
 CLI preparation defaults to `--sampling segmented`: three initial common
 samples, five common samples nearest the field center `td_erf_t0` (the nearest
 sample and two neighbours on each side), and three late common samples.

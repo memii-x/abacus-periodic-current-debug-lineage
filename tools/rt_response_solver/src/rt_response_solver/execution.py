@@ -229,15 +229,19 @@ class Resources:
     # the branch MPI/OpenMP layout for the transient producer phase.
     producer_mpi_ranks: int = 0
     producer_omp_threads: int = 0
+    allocation_scope: str = 'local'
 
     def validate(self, *, resident_producer=False):
         raw = asdict(self)
         optional = {'producer_mpi_ranks', 'producer_omp_threads'}
+        if self.allocation_scope not in ('local', 'single-node'):
+            raise ExecutionError('allocation_scope must be local or single-node')
         if any(type(value) is not int or value < 0 or (value == 0 and key not in optional)
-               for key, value in raw.items()):
+               for key, value in raw.items() if key != 'allocation_scope'):
             raise ExecutionError('all resource limits must be positive integers')
-        if self.cpu_budget > 12:
-            raise ExecutionError('this local solver allocation is limited to 12 logical CPUs')
+        cpu_limit = 12 if self.allocation_scope == 'local' else 64
+        if self.cpu_budget > cpu_limit:
+            raise ExecutionError(f'{self.allocation_scope} solver allocation is limited to {cpu_limit} logical CPUs')
         worker_cpus = self.mpi_ranks * self.omp_threads
         if worker_cpus * self.max_concurrent > self.cpu_budget:
             raise ExecutionError('CPU budget must cover all concurrent propagation branches')
