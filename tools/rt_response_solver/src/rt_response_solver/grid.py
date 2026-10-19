@@ -2,6 +2,34 @@
 from pathlib import Path
 import numpy as np
 
+from .material import BOHR_ANGSTROM, read_material
+
+
+def grid_from_kspacing(material_or_path, values):
+    """Build the Gamma/MP mesh represented by ABACUS INPUT kspacing."""
+    try:
+        kspacing = float(values['kspacing'])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError('kspacing must be a finite positive value') from error
+    if not np.isfinite(kspacing) or kspacing <= 0:
+        raise ValueError('kspacing must be a finite positive value')
+    material = (read_material(material_or_path) if isinstance(material_or_path, (str, Path))
+                else material_or_path)
+    lattice_bohr = material.lattice / BOHR_ANGSTROM
+    reciprocal_bohr = 2.0 * np.pi * np.linalg.inv(lattice_bohr).T
+    mesh = [max(1, int(np.linalg.norm(row) / kspacing) + 1) for row in reciprocal_bohr]
+    raw_type = str(values.get('kmesh_type', 'gamma')).lower()
+    if raw_type not in ('gamma', 'mp'):
+        raise ValueError('kmesh_type must be gamma or mp when kspacing is active')
+    offsets = str(values.get('koffset', '0 0 0')).split()
+    if len(offsets) != 3:
+        raise ValueError('koffset must contain three values when kspacing is active')
+    offset = [float(value) for value in offsets]
+    if not np.isfinite(offset).all():
+        raise ValueError('koffset must contain three finite values')
+    return {'mesh': mesh, 'offset': offset,
+            'type': 'Monkhorst-Pack' if raw_type == 'mp' else 'Gamma'}
+
 
 def read_kpt(path):
     lines = [line.split('#', 1)[0].strip() for line in Path(path).read_text(encoding='utf-8-sig').splitlines()]

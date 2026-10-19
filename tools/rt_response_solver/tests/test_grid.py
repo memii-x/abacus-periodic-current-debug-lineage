@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from rt_response_solver.grid import count_orbits, points, read_kpt
+from rt_response_solver.grid import count_orbits, grid_from_kspacing, points, read_kpt
 from rt_response_solver.symmetry import Operation
 
 
@@ -89,3 +89,10 @@ def test_kpt_reader_checks_dimensions_before_planning(tmp_path):
         read_kpt(path)
     path.write_text('K_POINTS\n0\nGamma\n4 4 4 .5 0 0 # shifted\n', encoding='utf-8-sig')
     assert read_kpt(path)['offset'] == [.5, 0, 0]
+
+
+def test_kspacing_grid_uses_material_cell_and_input_only(cubic):
+    grid = grid_from_kspacing(cubic, {'kspacing': '0.5'})
+    assert grid['mesh'] == [2, 2, 2]
+    assert grid['type'] == 'Gamma'
+    assert grid['offset'] == [0.0, 0.0, 0.0]

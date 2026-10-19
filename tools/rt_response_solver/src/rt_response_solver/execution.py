@@ -18,10 +18,8 @@ import sys
 import time
 import uuid
 
-import numpy as np
-
-from .grid import read_kpt
-from .material import BOHR_ANGSTROM, digest, read_material
+from .grid import grid_from_kspacing, read_kpt
+from .material import digest, read_material
 from .process_control import (ControllerSignals, ProcessControlError, ProcessOwner,
                               group_members, require_execution_platform,
                               require_group_exited, stop_process_group, wait_group_exit)
@@ -335,30 +333,12 @@ def _command(command):
 def _kspacing_grid(stru, values):
     """Derive ABACUS's automatic Gamma/MP grid without reading KPT."""
     try:
-        kspacing = float(values['kspacing'])
-    except (KeyError, TypeError, ValueError) as error:
-        raise ExecutionError('kspacing must be a finite positive value') from error
-    if not math.isfinite(kspacing) or kspacing <= 0:
-        raise ExecutionError('kspacing must be a finite positive value')
-    material = read_material(stru)
-    lattice_bohr = material.lattice / BOHR_ANGSTROM
-    reciprocal_bohr = 2.0 * math.pi * np.linalg.inv(lattice_bohr).T
-    mesh = [max(1, int(np.linalg.norm(row) / kspacing) + 1) for row in reciprocal_bohr]
-    raw_type = str(values.get('kmesh_type', 'gamma')).lower()
-    if raw_type not in ('gamma', 'mp'):
-        raise ExecutionError('kmesh_type must be gamma or mp when kspacing is active')
-    offsets = values.get('koffset', '0 0 0').split()
-    if len(offsets) != 3:
-        raise ExecutionError('koffset must contain three values when kspacing is active')
-    try:
-        offset = [float(value) for value in offsets]
+        result = grid_from_kspacing(stru, values)
     except ValueError as error:
-        raise ExecutionError('koffset must contain three finite values') from error
-    if not all(math.isfinite(value) for value in offset):
-        raise ExecutionError('koffset must contain three finite values')
-    return {'mesh': mesh, 'offset': offset,
-            'type': 'Monkhorst-Pack' if raw_type == 'mp' else 'Gamma',
-            'source': 'input:kspacing', 'kspacing': kspacing}
+        raise ExecutionError(str(error)) from error
+    result['source'] = 'input:kspacing'
+    result['kspacing'] = float(values['kspacing'])
+    return result
 
 
 def _environment(omp_threads):
@@ -1289,7 +1269,6 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     expected = manifest.get('prepared_id')
     if expected != digest({key: value for key, value in manifest.items() if key != 'prepared_id'}):
         raise ExecutionError('prepared manifest identity mismatch')
-    pending = _launch_queue(manifest)
     resources = Resources(**manifest['resources'])
     resources.validate()
     for relative, expected_sha in manifest['staged_files'].items():
@@ -1325,6 +1304,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     # manually edited/rehashed manifests and the native request-size bound.
     for branch in manifest['branches']:
         _worker_request_text(control / (branch['id'] + '.request'), manifest, 'branch', branch)
+    pending = _launch_queue(manifest)
     for existing in ('ready.json', 'release', 'execution.json', 'execute.lock'):
         if (control / existing).exists():
             raise ExecutionError('execution directory was already used; prepare a new isolated run')

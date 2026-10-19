@@ -3,10 +3,10 @@ import argparse
 import json
 from pathlib import Path
 from .material import read_material
-from .grid import read_kpt
+from .grid import grid_from_kspacing, read_kpt
 from .symmetry import inspect
 from .planner import plan
-from .execution import ExecutionError, Resources, execute, explain, prepare
+from .execution import ExecutionError, Resources, execute, explain, prepare, read_input
 
 
 def write_json(path, result):
@@ -26,7 +26,9 @@ def main(argv=None):
     view.add_argument('--output', type=Path)
     planning = commands.add_parser('plan', help='joint tensor/k-mesh plan; no SCF')
     planning.add_argument('structure', type=Path)
-    planning.add_argument('--kpt', type=Path, required=True)
+    planning.add_argument('--kpt', type=Path, help='explicit KPT; required when INPUT kspacing is not supplied')
+    planning.add_argument('--input', dest='input_path', type=Path,
+                          help='RT/material INPUT carrying kspacing; replaces --kpt as the mesh source')
     planning.add_argument('--targets', default='bec,epsilon')
     planning.add_argument('--duration-fs', type=float, default=6.5)
     planning.add_argument('--timesteps-fs', type=float, nargs=2, default=(0.05, 0.10))
@@ -95,7 +97,11 @@ def main(argv=None):
             result['material_fingerprint'] = material.fingerprint
         elif args.command == 'plan':
             material = read_material(args.structure)
-            result = plan(material, read_kpt(args.kpt), targets=tuple(args.targets.split(',')),
+            if bool(args.kpt) == bool(args.input_path):
+                raise ExecutionError('plan requires exactly one of --kpt or --input')
+            grid = (read_kpt(args.kpt) if args.kpt
+                    else grid_from_kspacing(material, read_input(args.input_path)))
+            result = plan(material, grid, targets=tuple(args.targets.split(',')),
                           duration_fs=args.duration_fs, timesteps=args.timesteps_fs,
                           tolerance=args.tolerance, amplitude_V_A=args.amplitude_v_a,
                           condition_limit=args.condition_limit)
