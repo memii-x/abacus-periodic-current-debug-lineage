@@ -13,6 +13,11 @@ namespace ModuleIO
 class ReadInput
 {
   public:
+    enum class StructureSource
+    {
+        NativeMdRestart,
+        FixedInputForResponseRestart
+    };
     ReadInput(const int& rank);
     ~ReadInput() {};
     /**
@@ -43,6 +48,7 @@ class ReadInput
      * @param filename_in read INPUT file name
      */
     void read_parameters(Parameter& param, const std::string& filename_in);
+    void read_parameters(Parameter& param, const std::string& filename_in, StructureSource structure_source);
 
     /**
      * @brief Create a directory for output files
@@ -105,6 +111,7 @@ class ReadInput
     /// INPUT and STRU need to refer to each other in ABACUS,
     /// so it is necessary to obtain the file paths related to all inputs
     void set_global_dir(const Input_para& inp, System_para& sys);
+    void set_global_dir(const Input_para& inp, System_para& sys, StructureSource structure_source);
     // set System_para according to input parameters
     void set_globalv(const Input_para& inp, System_para& sys);
     // system items

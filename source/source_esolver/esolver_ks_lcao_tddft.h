@@ -53,7 +53,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     // Reconstruct the joining endpoint at fixed saved coefficients before q+1.
     void prepare_response_native_restart(BaseCell& basecell,
         const std::vector<int>& berry_sample_steps, int expected_electronic_step);
-    void write_response_native_restart(BaseCell& basecell, const std::string& directory);
+    void write_response_native_restart(BaseCell& basecell, const std::string& directory, bool is_world_root);
     void advance_response_memory(BaseCell& basecell, int step_count);
     ModuleRT::ResponseMemoryIdentity response_memory_identity(
         BaseCell& basecell, const ModuleRT::ResponseMemoryIdentity& supplied);

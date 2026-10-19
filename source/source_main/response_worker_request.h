@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+struct Input_para;
+
 namespace ModuleRT
 {
 // This control record contains no physical state or numerical matrix payload.
@@ -40,6 +42,7 @@ private:
 };
 
 ResponseWorkerRequest read_response_worker_request(const std::string& path);
+void require_response_restart_input(const ResponseWorkerRequest& request, const Input_para& input);
 std::string response_rank_segment_name(const std::string& prefix, int rank);
 std::string response_json_string(const std::string& value);
 } // namespace ModuleRT

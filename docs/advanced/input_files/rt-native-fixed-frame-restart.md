@@ -36,7 +36,7 @@ Ordinary MD entry points retain their existing `Restart_md.txt` and
 `STRU_MD_*` requirements. Sampling uses absolute electronic steps, so include
 $q$ when a joining Berry sample is needed.
 
-`write_response_native_restart(cell, directory)` writes the currently accepted
+`write_response_native_restart(cell, directory, is_world_root)` writes the currently accepted
 representative coefficients through the standard binary WFC writer and saves
 the manager's native field restart. The caller creates an empty explicit
 directory and records the completed file set. Full/reduced branch mappings

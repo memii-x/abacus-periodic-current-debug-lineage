@@ -52,6 +52,8 @@ AddTest(
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/solve_propagation.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/occupied_lowdin.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/occupied_lowdin_parallel.cpp
+  ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/selected_band_transfer.cpp
+  ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/sewing_timing.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/fixed_sewing_frame.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/test/test_fixed_sewing_frame.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/unitary_full_state.cpp

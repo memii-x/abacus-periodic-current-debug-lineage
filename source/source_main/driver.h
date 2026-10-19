@@ -29,7 +29,7 @@ class Driver
      * This function read the parameter in "INPUT", "STRU" etc,
      * and split the MPI world into different groups.
      */
-    void reading();
+    void reading(const ModuleRT::ResponseWorkerRequest* request);
 
     /**
      * @brief An interface function.

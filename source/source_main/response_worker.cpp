@@ -28,6 +28,7 @@
 #include "source_esolver/esolver_ks_lcao_tddft.h"
 #include "source_lcao/module_rt/response_shared_memory.h"
 #include "source_lcao/module_rt/response_solver_state.h"
+#include <sys/stat.h>
 #endif
 
 namespace
@@ -115,7 +116,9 @@ void write_native_layout(const ModuleRT::ResponseWorkerRequest& request,
                          const ModuleRT::ResponseBranchLayout& layout,
                          const double tolerance)
 {
-    if (!layout.common_layout_verified || layout.source_layout_id.empty() || layout.target_layout_id.empty()
+    const bool native_restart = !request.resume_native_restart_dir.empty();
+    if ((!native_restart && !layout.common_layout_verified)
+        || layout.source_layout_id.empty() || layout.target_layout_id.empty()
         || layout.full_kpoints == 0 || layout.representative_kpoints == 0
         || layout.representative_kpoints > layout.full_kpoints
         || layout.representative_reciprocal_shifts.size() != layout.representative_kpoints
@@ -144,13 +147,18 @@ void write_native_layout(const ModuleRT::ResponseWorkerRequest& request,
            << ",\"backend_id\":" << ModuleRT::response_json_string(ModuleRT::response_backend_id())
            << ",\"snapshot_layout_id\":" << ModuleRT::response_json_string(layout.source_layout_id)
            << ",\"branch_layout_id\":" << ModuleRT::response_json_string(layout.target_layout_id)
-           << ",\"common_layout_verified\":true,\"full_k_count_spin_free\":" << layout.full_kpoints
+           << ",\"common_layout_verified\":" << (layout.common_layout_verified ? "true" : "false")
+           << ",\"full_k_count_spin_free\":" << layout.full_kpoints
            << ",\"representative_k_count_spin_free\":" << layout.representative_kpoints
            << ",\"requested_mode\":" << ModuleRT::response_json_string(request.kpoint_mode)
            << ",\"effective_mode\":" << ModuleRT::response_json_string(request.kpoint_mode)
            << ",\"identity_map\":" << (layout.identity_map ? "true" : "false")
            << ",\"time_reversal\":false,\"reduction_active\":";
     output << (layout.representative_kpoints < layout.full_kpoints ? "true" : "false");
+    if (native_restart)
+    {
+        output << ",\"origin\":\"native_wfc_restart\"";
+    }
     output << ",\"native_map\":{\"full_to_representative\":";
     write_native_indices(output, layout.full_to_representative);
     output << ",\"representative_full_indices\":";
@@ -166,14 +174,15 @@ void write_native_layout(const ModuleRT::ResponseWorkerRequest& request,
     write_native_indices(output, layout.restoration_indices);
     output << ",\"permitted_operations\":";
     write_native_indices(output, layout.permitted_operations);
-    output << "},\"import_validation\":{\"checked\":" << (layout.reduced ? "true" : "false")
+    const bool projected = layout.reduced && !native_restart;
+    output << "},\"import_validation\":{\"checked\":" << (projected ? "true" : "false")
            << ",\"tolerance\":" << tolerance;
     const std::vector<std::string> metrics = {
         "dmk_relative", "dmr_relative", "weight_relative", "overlap_relative", "generator_relative"};
     for (const std::string& name : metrics)
     {
         output << ',' << ModuleRT::response_json_string(name) << ':';
-        if (!layout.reduced)
+        if (!projected)
         {
             output << "null";
             continue;
@@ -285,6 +294,68 @@ void require_common_force_samples(const ModuleRT::ResponseWorkerRequest& request
     const int failure = root_selection != request.force_sample_steps()
         || sparse_berry != (request.berry_sample_on_force_steps ? 1 : 0);
     require_collective_success(failure, "Response force sample selection differs between ranks");
+    int resume_step = request.resume_step;
+    std::string restart_output = request.native_restart_dir;
+    std::string restart_input = request.resume_native_restart_dir;
+    Parallel_Common::bcast_int(resume_step);
+    Parallel_Common::bcast_string(restart_output);
+    Parallel_Common::bcast_string(restart_input);
+    const int restart_failure = resume_step != request.resume_step
+        || restart_output != request.native_restart_dir || restart_input != request.resume_native_restart_dir;
+    require_collective_success(restart_failure, "Response native restart selection differs between ranks");
+}
+
+void save_native_restart(ResponseSolver& solver,
+                         UnitCell& cell,
+                         const ModuleRT::ResponseWorkerRequest& request,
+                         const int rank)
+{
+    if (request.native_restart_dir.empty())
+    {
+        return;
+    }
+    int failure = 0;
+    if (rank == 0)
+    {
+        const std::string wfc_dir = request.native_restart_dir + "WFC";
+        failure = ::mkdir(request.native_restart_dir.c_str(), 0700) != 0;
+        if (failure == 0)
+        {
+            failure = ::mkdir(wfc_dir.c_str(), 0700) != 0;
+        }
+    }
+    require_collective_success(failure, "Native restart output must be a fresh directory");
+    try
+    {
+        const bool is_world_root = rank == 0;
+        solver.write_response_native_restart(cell, request.native_restart_dir, is_world_root);
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Response native restart rank " << rank << ": " << error.what() << '\n';
+        failure = 1;
+    }
+    require_collective_success(failure, "Cannot save native restart on every rank");
+    if (rank == 0)
+    {
+        const std::string path = request.native_restart_dir + "response_restart.complete";
+        const std::string temporary = path + ".tmp";
+        std::ofstream output(temporary.c_str(), std::ios::out | std::ios::trunc);
+        output << "schema=abacus.rt-response.native-restart.v1\n"
+               << "source_id=" << request.source_id << '\n'
+               << "branch_id=" << request.branch_id << '\n'
+               << "mpi_ranks=" << request.mpi_ranks << '\n'
+               << "electronic_step=" << solver.response_electronic_step() << '\n'
+               << "backend_commit=" << source_commit() << '\n'
+               << "storage=binary_wfc_and_Restart_td\n";
+        output.close();
+        failure = !output || std::rename(temporary.c_str(), path.c_str()) != 0;
+        if (failure != 0)
+        {
+            std::remove(temporary.c_str());
+        }
+    }
+    require_collective_success(failure, "Cannot publish complete native restart marker");
 }
 
 void write_header(std::ofstream& output, const int atoms, const bool explicit_force_samples)
@@ -415,9 +486,10 @@ void print_response_capabilities(std::ostream& output)
     {
         output << ",\"berry_sampling\":\"explicit_berry_steps_v1\""
                << ",\"observation_sampling\":\"explicit_force_steps_v1\""
+               << ",\"checkpoint\":\"abacus_native_restart_v1\""
                << ",\"charge_extrapolation_modes\":[\"none\",\"first-order\"]";
     }
-    output << ",\"support_scope\":\"CPU fixed-ion semilocal nspin1 occupied sHG fixed-frame; no restart\","
+    output << ",\"support_scope\":\"CPU fixed-ion semilocal nspin1 occupied sHG fixed-frame; native binary WFC restart with unchanged MPI/dt/field\","
            << "\"scientific_acceptance\":\"unassessed\"}\n";
 }
 
@@ -472,10 +544,19 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
     supplied.pool_rank = supplied.mpi_rank;
     int preparation_failure = 0;
     ResponseMemoryIdentity identity;
+    const bool native_restart = !request.resume_native_restart_dir.empty();
     try
     {
-        solver->prepare_response_memory_worker(cell, request.berry_sample_on_force_steps
-            ? request.force_sample_steps() : std::vector<int>());
+        const std::vector<int> berry_steps = request.berry_sample_on_force_steps
+            ? request.force_sample_steps() : std::vector<int>();
+        if (native_restart)
+        {
+            solver->prepare_response_native_restart(cell, berry_steps, request.resume_step);
+        }
+        else
+        {
+            solver->prepare_response_memory_worker(cell, berry_steps);
+        }
         identity = solver->response_memory_identity(cell, supplied);
     }
     catch (const std::exception& error)
@@ -567,33 +648,36 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
     }
     else
     {
-        std::unique_ptr<ResponseMemoryImage> image;
         int failure = 0;
-        try
+        if (!native_restart)
         {
-            if (request.max_snapshot_bytes > std::numeric_limits<std::size_t>::max())
+            std::unique_ptr<ResponseMemoryImage> image;
+            try
             {
-                throw std::runtime_error("Snapshot budget cannot be represented on this platform");
+                if (request.max_snapshot_bytes > std::numeric_limits<std::size_t>::max())
+                {
+                    throw std::runtime_error("Snapshot budget cannot be represented on this platform");
+                }
+                const auto maximum = static_cast<std::size_t>(request.max_snapshot_bytes);
+                if (requested_subgroup)
+                {
+                    image.reset(new ResponseMemoryImage(response_shm_read_for_derivation(segment, identity, maximum)));
+                }
+                else
+                {
+                    image.reset(new ResponseMemoryImage(response_shm_read(segment, identity, maximum)));
+                }
             }
-            const auto maximum = static_cast<std::size_t>(request.max_snapshot_bytes);
-            if (requested_subgroup)
+            catch (const std::exception& error)
             {
-                image.reset(new ResponseMemoryImage(response_shm_read_for_derivation(segment, identity, maximum)));
+                std::cerr << "Response import read rank " << world_rank << ": " << error.what() << '\n';
+                failure = 1;
             }
-            else
-            {
-                image.reset(new ResponseMemoryImage(response_shm_read(segment, identity, maximum)));
-            }
+            require_collective_success(failure, "Cannot read the same accepted mother state on every rank");
+            const double compatibility_tolerance = 1.0e-8;
+            solver->import_response_ground_state(cell, *image, identity, compatibility_tolerance);
         }
-        catch (const std::exception& error)
-        {
-            std::cerr << "Response import read rank " << world_rank << ": " << error.what() << '\n';
-            failure = 1;
-        }
-        require_collective_success(failure, "Cannot read the same accepted mother state on every rank");
         const double compatibility_tolerance = 1.0e-8;
-        solver->import_response_ground_state(cell, *image, identity, compatibility_tolerance);
-        image.reset();
         try
         {
             if (world_rank == 0)
@@ -620,14 +704,15 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
             failure = !output || !native_corrected_output;
         }
         require_collective_success(failure, "Cannot create response observations");
-        const int initial_step = 0;
+        const int initial_step = native_restart ? request.resume_step : 0;
         observe_endpoint(*solver, cell, input, request, output, native_corrected_output, initial_step, world_rank);
-        for (int step = 0; step < request.propagation_steps; ++step)
+        for (int step = initial_step; step < request.propagation_steps; ++step)
         {
             solver->advance_response_memory(cell, 1);
             const int expected_step = step + 1;
             observe_endpoint(*solver, cell, input, request, output, native_corrected_output, expected_step, world_rank);
         }
+        save_native_restart(*solver, cell, request, world_rank);
     }
     solver->finish_response_memory_worker();
 #else

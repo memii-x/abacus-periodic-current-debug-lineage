@@ -1,4 +1,5 @@
 #include "response_worker_request.h"
+#include "source_io/module_parameter/input_parameter.h"
 
 #include <algorithm>
 #include <cctype>
@@ -352,6 +353,28 @@ std::string response_rank_segment_name(const std::string& prefix, const int rank
         throw std::invalid_argument("Negative response worker rank");
     }
     return prefix + "_rank_" + std::to_string(rank);
+}
+
+void require_response_restart_input(const ResponseWorkerRequest& request, const Input_para& input)
+{
+    if (request.resume_native_restart_dir.empty())
+    {
+        if (input.mdp.md_restart || input.init_wfc == "file")
+        {
+            throw std::invalid_argument("Response INPUT requests a restart without a native resume request");
+        }
+        return;
+    }
+    if (request.role != "branch" || !input.mdp.md_restart
+        || input.init_wfc != "file" || input.init_wfc_file_format != "binary")
+    {
+        throw std::invalid_argument("Native response resume requires md_restart and binary file initialization");
+    }
+    const std::string read_directory = native_restart_directory(input.read_file_dir, "INPUT read_file_dir");
+    if (read_directory != request.resume_native_restart_dir)
+    {
+        throw std::invalid_argument("Response INPUT read_file_dir differs from the requested native restart directory");
+    }
 }
 
 std::string response_json_string(const std::string& value)

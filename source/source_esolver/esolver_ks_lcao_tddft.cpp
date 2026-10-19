@@ -1112,7 +1112,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_native_restart(
 
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::write_response_native_restart(
-    BaseCell& basecell, const std::string& directory)
+    BaseCell& basecell, const std::string& directory, const bool is_world_root)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     if (this->response_phase_ != ResponseWorkerPhase::Accepted || !this->rt_accepted_state_
@@ -1123,10 +1123,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::write_response_native_restart(
         throw std::logic_error("Native response restart output requires an accepted matching endpoint and explicit directory");
     }
     const std::string root = directory.back() == '/' ? directory : directory + "/";
-    ModuleIO::write_wfc_nao_to_dir(root + "WFC/", 2, false, *this->psi,
+    const std::string wfc_directory = root + "WFC/";
+    ModuleIO::write_wfc_nao_to_dir(wfc_directory, 2, false, *this->psi,
         this->pelec->ekb, this->pelec->wg, this->kv.kvec_c, this->kv.ik2iktot,
         this->kv.get_nkstot(), this->pv, this->inp_->nspin, this->totstep);
-    if (GlobalV::MY_RANK == 0) { this->td_field_manager_->write_restart(root); }
+    if (is_world_root) { this->td_field_manager_->write_restart(root); }
 }
 
 template <typename TR, typename Device>

@@ -11,6 +11,7 @@
 #include "source_io/module_parameter/read_input.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_main/version.h"
+#include "source_main/response_worker_request.h"
 #include "source_base/parallel_global.h"
 #ifdef __DSP
 #include "source_base/module_device/memory_op.h"
@@ -121,7 +122,7 @@ void Driver::print_start_info()
     ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "global_in_card",  PARAM.globalv.global_in_card);
 }
 
-void Driver::reading()
+void Driver::reading(const ModuleRT::ResponseWorkerRequest* request)
 {
     ModuleBase::TITLE("Driver", "reading");
     ModuleBase::timer::start("Driver", "reading");
@@ -131,13 +132,23 @@ void Driver::reading()
 
     // (1) read the input file
     ModuleIO::ReadInput input(PARAM.globalv.myrank);
-    input.read_parameters(PARAM, PARAM.globalv.global_in_card);
+    auto structure_source = ModuleIO::ReadInput::StructureSource::NativeMdRestart;
+    if (request != nullptr && !request->resume_native_restart_dir.empty())
+    {
+        structure_source = ModuleIO::ReadInput::StructureSource::FixedInputForResponseRestart;
+    }
+    input.read_parameters(PARAM, PARAM.globalv.global_in_card, structure_source);
+    const auto& input_values = PARAM.inp;
+    if (request != nullptr)
+    {
+        ModuleRT::require_response_restart_input(*request, input_values);
+    }
 
     ModuleBase::set_quit_out_dir(PARAM.globalv.global_out_dir);
-    ModuleBase::set_quit_calculation(PARAM.inp.calculation);
+    ModuleBase::set_quit_calculation(input_values.calculation);
 
 #if defined(__CUDA) && defined(__USE_NVTX)
-    ModuleBase::timer::set_nvtx_enabled(PARAM.inp.timer_enable_nvtx);
+    ModuleBase::timer::set_nvtx_enabled(input_values.timer_enable_nvtx);
 #endif
 
 #ifdef __DSP
@@ -202,7 +213,7 @@ void Driver::atomic_world(const ModuleRT::ResponseWorkerRequest* request)
     ModuleBase::timer::start("Driver", "atomic_world");
 
     // reading information 
-    this->reading();
+    this->reading(request);
 
     // where the actual stuff is done
     this->driver_run(request);

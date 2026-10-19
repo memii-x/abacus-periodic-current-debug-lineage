@@ -1,4 +1,5 @@
 #include "../response_worker_request.h"
+#include "source_io/module_parameter/input_parameter.h"
 
 #include <cstdio>
 #include <fstream>
@@ -170,6 +171,34 @@ void check_native_restart_controls(const std::string& path, const std::string& v
     {
         throw std::runtime_error("Native resume controls changed the absolute endpoint or complete sampling schedule");
     }
+    Input_para input;
+    ModuleRT::require_response_restart_input(legacy, input);
+    input.init_wfc = "file";
+    input.init_wfc_file_format = "binary";
+    input.mdp.md_restart = true;
+    input.read_file_dir = "/tmp/native-first";
+    ModuleRT::require_response_restart_input(continued, input);
+    const auto reject_input = [](const ModuleRT::ResponseWorkerRequest& request, const Input_para& candidate)
+    {
+        try
+        {
+            ModuleRT::require_response_restart_input(request, candidate);
+        }
+        catch (const std::invalid_argument&)
+        {
+            return;
+        }
+        throw std::runtime_error("Mismatched native restart INPUT was accepted");
+    };
+    reject_input(legacy, input);
+    input.read_file_dir = "/tmp/native-unrelated";
+    reject_input(continued, input);
+    input.read_file_dir = "/tmp/native-first/";
+    input.init_wfc_file_format = "txt";
+    reject_input(continued, input);
+    input.init_wfc_file_format = "binary";
+    input.mdp.md_restart = false;
+    reject_input(continued, input);
     expect_rejection(path, valid + "resume_step=2\n");
     expect_rejection(path, valid + "resume_native_restart_dir=/tmp/native-first\n");
     expect_rejection(path, valid + resume + "native_restart_dir=/tmp/native-first\n");
