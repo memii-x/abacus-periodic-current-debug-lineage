@@ -18,8 +18,10 @@ import sys
 import time
 import uuid
 
+import numpy as np
+
 from .grid import read_kpt
-from .material import digest, read_material
+from .material import BOHR_ANGSTROM, digest, read_material
 from .process_control import (ControllerSignals, ProcessControlError, ProcessOwner,
                               group_members, require_execution_platform,
                               require_group_exited, stop_process_group, wait_group_exit)
@@ -330,6 +332,35 @@ def _command(command):
     return [str(Path(executable).resolve()), *command[1:]]
 
 
+def _kspacing_grid(stru, values):
+    """Derive ABACUS's automatic Gamma/MP grid without reading KPT."""
+    try:
+        kspacing = float(values['kspacing'])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ExecutionError('kspacing must be a finite positive value') from error
+    if not math.isfinite(kspacing) or kspacing <= 0:
+        raise ExecutionError('kspacing must be a finite positive value')
+    material = read_material(stru)
+    lattice_bohr = material.lattice / BOHR_ANGSTROM
+    reciprocal_bohr = 2.0 * math.pi * np.linalg.inv(lattice_bohr).T
+    mesh = [max(1, int(np.linalg.norm(row) / kspacing) + 1) for row in reciprocal_bohr]
+    raw_type = str(values.get('kmesh_type', 'gamma')).lower()
+    if raw_type not in ('gamma', 'mp'):
+        raise ExecutionError('kmesh_type must be gamma or mp when kspacing is active')
+    offsets = values.get('koffset', '0 0 0').split()
+    if len(offsets) != 3:
+        raise ExecutionError('koffset must contain three values when kspacing is active')
+    try:
+        offset = [float(value) for value in offsets]
+    except ValueError as error:
+        raise ExecutionError('koffset must contain three finite values') from error
+    if not all(math.isfinite(value) for value in offset):
+        raise ExecutionError('koffset must contain three finite values')
+    return {'mesh': mesh, 'offset': offset,
+            'type': 'Monkhorst-Pack' if raw_type == 'mp' else 'Gamma',
+            'source': 'input:kspacing', 'kspacing': kspacing}
+
+
 def _environment(omp_threads):
     result = os.environ.copy()
     result.update({'OMP_NUM_THREADS': str(omp_threads), 'OMP_DYNAMIC': 'FALSE',
@@ -454,11 +485,22 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     if values['ks_solver'].lower() == 'lapack' and resources.mpi_ranks != 1:
         raise BackendNotSupported('the existing LCAO lapack solver requires one MPI rank')
     stru = (template / values.get('stru_file', 'STRU')).resolve()
-    kpt = (template / values.get('kpoint_file', 'KPT')).resolve()
     if file_sha256(stru) != plan.get('source', {}).get('sha256'):
         raise ExecutionError('template STRU bytes do not match the planned material')
-    if read_kpt(kpt) != plan.get('grid'):
-        raise ExecutionError('template KPT does not match the planned mesh')
+    kpt = None
+    kpoint_source = 'file:' + values.get('kpoint_file', 'KPT')
+    if 'kspacing' in values and float(values['kspacing']) > 0:
+        generated_grid = _kspacing_grid(stru, values)
+        planned_grid = plan.get('grid', {})
+        if (planned_grid.get('mesh') != generated_grid['mesh']
+                or planned_grid.get('offset') != generated_grid['offset']
+                or planned_grid.get('type') != generated_grid['type']):
+            raise ExecutionError('planned grid does not match INPUT kspacing-generated mesh')
+        kpoint_source = generated_grid['source']
+    else:
+        kpt = (template / values.get('kpoint_file', 'KPT')).resolve()
+        if read_kpt(kpt) != plan.get('grid'):
+            raise ExecutionError('template KPT does not match the planned mesh')
     _require_fixed_stru(stru)
     assets = _assets(stru, template, values)
     canonical_directories = {}
@@ -524,7 +566,9 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     snapshot_prefix = '/abacus_rtresponse_' + run_id
     original = (template / 'INPUT').read_text(encoding='utf-8-sig')
     source_identity = {'template_input_sha256': file_sha256(template / 'INPUT'),
-                       'stru_sha256': file_sha256(stru), 'kpt_sha256': file_sha256(kpt),
+                       'stru_sha256': file_sha256(stru),
+                       'kpt_sha256': file_sha256(kpt) if kpt is not None else None,
+                       'kpoint_source': kpoint_source,
                        'assets': assets, 'physical_parameters': values,
                        'input_overrides': {'chg_extrap': chg_extrap},
                        'material_fingerprint': plan['material_fingerprint']}
@@ -541,6 +585,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                          if key not in varying and not key.startswith(('out_', 'dump_'))},
                'stru_sha256': source_identity['stru_sha256'],
                'kpt_sha256': source_identity['kpt_sha256'],
+               'kpoint_source': kpoint_source,
                'assets': [{'kind': row['kind'], 'label': row['label'], 'sha256': row['sha256']}
                           for row in assets],
                'field_profile': profile, 'field_amplitude_V_A': amplitude,
@@ -553,7 +598,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     control = root / 'control'
     control.mkdir()
     branches = []
-    common = {'stru_file': 'STRU', 'kpoint_file': 'KPT', 'chg_extrap': chg_extrap,
+    common = {'stru_file': 'STRU', 'kpoint_file': values.get('kpoint_file', 'KPT'), 'chg_extrap': chg_extrap,
               'fixed_atoms': '1',
               'estep_per_md': '1', 'td_tstart': '1', 'td_tend': str(max(steps)),
               'cal_force': '1', 'dump_force': '1', 'out_efield': '1', 'out_vecpot': '1',
@@ -577,7 +622,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                            'td_erf_amp': ' '.join(format(v, '.17g') for _, v in nonzero)}
                 (cwd / 'INPUT').write_text(_input_text(original, updates), encoding='utf-8', newline='\n')
                 shutil.copyfile(stru, cwd / 'STRU')
-                shutil.copyfile(kpt, cwd / 'KPT')
+                if kpt is not None:
+                    shutil.copyfile(kpt, cwd / 'KPT')
                 field_profile = {**profile, 'amplitude_V_A': [amplitude * x for x in direction]}
                 field_profile['id'] = digest(field_profile)
                 branches.append({'id': branch_id, 'family_id': family,
@@ -598,7 +644,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     first_input = (root / branches[0]['cwd'] / 'INPUT').read_text(encoding='utf-8')
     (producer / 'INPUT').write_text(_input_text(first_input, producer_updates), encoding='utf-8', newline='\n')
     shutil.copyfile(stru, producer / 'STRU')
-    shutil.copyfile(kpt, producer / 'KPT')
+    if kpt is not None:
+        shutil.copyfile(kpt, producer / 'KPT')
     manifest = {'schema': PREPARED_SCHEMA, 'run_id': run_id, 'plan': plan,
                 'plan_file_sha256': file_sha256(plan_path), 'source_identity': source_identity,
                 'source_id': source_id, 'snapshot_prefix': snapshot_prefix,
@@ -623,7 +670,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                 'planned_k_reduction_status': 'requires_native_counts_maps_and_import_validation',
                 'acceptance': {'evidence_kind': 'prepared_only', 'scientific_acceptance': 'unassessed'},
                 'runtime': {'state': 'prepared', 'processes_started': 0}}
-    files = [*producer.glob('*'), *(root / branch['cwd'] / name for branch in branches for name in ('INPUT', 'STRU', 'KPT'))]
+    staged_names = ('INPUT', 'STRU', 'KPT') if kpt is not None else ('INPUT', 'STRU')
+    files = [*producer.glob('*'), *(root / branch['cwd'] / name for branch in branches for name in staged_names)]
     manifest['staged_files'] = {path.relative_to(root).as_posix(): file_sha256(path) for path in files}
     manifest['prepared_id'] = digest(manifest)
     _json(root / 'prepared.json', manifest)

@@ -376,6 +376,36 @@ def test_prepare_preserves_physics_and_continuous_profile(prepared_case):
     assert not (root / 'control' / 'ready.json').exists()
 
 
+def test_kspacing_is_the_only_kpoint_source_and_kpt_is_optional(prepared_case):
+    template, create = prepared_case
+    input_path = template / 'INPUT'
+    input_text = input_path.read_text().replace('md_nstep 10', 'kspacing 1.0\nmd_nstep 10')
+    input_path.write_text(input_text)
+    (template / 'KPT').unlink()
+    root, manifest, _ = create(output_name='kspacing-only', backend_bound=False)
+    assert manifest['source_identity']['kpoint_source'] == 'input:kspacing'
+    assert manifest['source_identity']['kpt_sha256'] is None
+    assert manifest['plan']['grid']['mesh'] == [2, 2, 2]
+    assert not (root / 'producer' / 'KPT').exists()
+    assert not (root / 'branches' / 'd00_field_subgroup_h00' / 'KPT').exists()
+    assert all(not name.endswith('/KPT') for name in manifest['staged_files'])
+
+
+def test_kspacing_plan_mismatch_is_rejected_before_staging(prepared_case):
+    template, create = prepared_case
+    input_path = template / 'INPUT'
+    input_path.write_text(input_path.read_text().replace('md_nstep 10', 'kspacing 1.0\nmd_nstep 10'))
+    (template / 'KPT').unlink()
+    plan_path = template.parent / 'plan.json'
+    plan = json.loads(plan_path.read_text())
+    plan['grid']['mesh'] = [3, 2, 2]
+    plan['plan_id'] = digest({key: value for key, value in plan.items() if key != 'plan_id'})
+    plan_path.write_text(json.dumps(plan))
+    with pytest.raises(ExecutionError, match='kspacing-generated mesh'):
+        create(output_name='kspacing-mismatch', backend_bound=False)
+    assert not (template.parent / 'kspacing-mismatch').exists()
+
+
 def test_prepare_allows_explicit_conservative_charge_extrapolation(prepared_case):
     _, create = prepared_case
     root, _, _ = create(output_name='none-run', backend_bound=False, chg_extrap='none')

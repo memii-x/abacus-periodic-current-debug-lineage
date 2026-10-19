@@ -60,6 +60,8 @@ retain the same MPI rank count because the native snapshot distribution is not
 redistributed. The client still checks the controller's actual Linux/Slurm
 affinity before launch; the scope flag does not create or enlarge an allocation.
 
+When `kspacing>0` is present in the RT template, the planner validates the ABACUS-generated mesh from the selected `STRU` and does not require a KPT file. The material archive INPUT is only a source of material-side reference values such as `kspacing`; RT thresholds, `td_*`, charge extrapolation, sampling and field settings come from the RT template. Relaxation settings in an archive INPUT are never silently copied into propagation.
+
 CLI preparation defaults to `--sampling segmented`: three initial common
 samples, five common samples nearest the field center `td_erf_t0` (the nearest
 sample and two neighbours on each side), and three late common samples.
