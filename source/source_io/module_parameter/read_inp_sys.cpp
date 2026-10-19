@@ -365,9 +365,19 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.category = "System variables";
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
-In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
+In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.
+Fixed-ion TDDFT validation may disable forces when neither stress nor MD force output is requested.)";
         item.default_value = "False";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            // Validation-only fixed-ion RT entry: the MD clock still drives the
+            // electronic steps, but no ionic force or force derivative is used.
+            const bool fixed_ion_rt = para.input.calculation == "md" && para.input.esolver_type == "tddft"
+                && para.input.fixed_atoms && !para.input.cal_force && !para.input.cal_stress
+                && !para.input.mdp.md_out_force;
+            if (fixed_ion_rt)
+            {
+                return;
+            }
             std::vector<std::string> use_force = {"cell-relax", "relax", "md"};
             std::vector<std::string> not_use_force = {"get_wf", "get_pchg", "get_s"};
             if (std::find(use_force.begin(), use_force.end(), para.input.calculation) != use_force.end())

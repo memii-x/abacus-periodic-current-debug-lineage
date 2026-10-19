@@ -364,7 +364,24 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
                       ucell.atoms[it].vel.begin());
         }
         p_esolver->runner(ucell, istep); potential = 0.5 * p_esolver->cal_energy();
-        ModuleBase::matrix full_force(ucell.nat, 3); p_esolver->cal_force(ucell, full_force); full_force *= 0.5;
+        // Fixed-ion validation consumes no forces. Inspect the complete backing
+        // cell so this decision is identical on every rank, including empty ones.
+        bool need_force = cal_stress || md_out_force;
+        for (int it = 0; it < ucell.ntype; ++it)
+        {
+            for (int ia = 0; ia < ucell.atoms[it].na; ++ia)
+            {
+                const auto& mobility = ucell.atoms[it].mbl[ia];
+                need_force = need_force || mobility.x != 0 || mobility.y != 0 || mobility.z != 0;
+            }
+        }
+        ModuleBase::matrix full_force(ucell.nat, 3);
+        full_force.zero_out();
+        if (need_force)
+        {
+            p_esolver->cal_force(ucell, full_force);
+            full_force *= 0.5;
+        }
         if (cal_stress) { p_esolver->cal_stress(ucell, virial); virial *= 0.5; }
         std::vector<int> offsets(ucell.ntype + 1, 0); for (int it=0; it<ucell.ntype; ++it) offsets[it+1]=offsets[it]+ucell.atoms[it].na;
         for (LocalAtom& atom : mdcell.owned_atoms()) { const int iat=offsets[atom.type]+atom.type_index; atom.force.set(full_force(iat,0),full_force(iat,1),full_force(iat,2)); }

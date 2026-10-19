@@ -78,6 +78,62 @@ class MD_func_test : public MdFuncTestFixture
 {
 };
 
+namespace
+{
+class FixedIonValidationSolver : public ModuleESolver::ESolver
+{
+  public:
+    int force_calls = 0;
+    int stress_calls = 0;
+    void before_all_runners(BaseCell&, const Input_para&) override {}
+    void after_all_runners(BaseCell&) override {}
+    void runner(BaseCell&, const int) override {}
+    double cal_energy() override { return 8.0; }
+    void cal_force(BaseCell&, ModuleBase::matrix& force) override
+    {
+        ++force_calls;
+        force.zero_out();
+        force(0, 0) = 6.0;
+    }
+    void cal_stress(BaseCell&, ModuleBase::matrix& stress) override
+    {
+        ++stress_calls;
+        stress.zero_out();
+    }
+};
+}
+
+TEST_F(MD_func_test, fixed_ion_validation_skips_only_unused_forces)
+{
+    for (int it = 0; it < ucell.ntype; ++it)
+    {
+        for (int ia = 0; ia < ucell.atoms[it].na; ++ia)
+        {
+            ucell.atoms[it].mbl[ia].set(0, 0, 0);
+        }
+    }
+    MDCell mdcell;
+    DomainDecomposition decomp;
+    initialize_mdcell_from_ucell(mdcell, ucell, decomp);
+    FixedIonValidationSolver solver;
+    MD_func::force_virial(&solver, 0, mdcell, decomp, potential, false, virial, false);
+    EXPECT_EQ(solver.force_calls, 0);
+    EXPECT_DOUBLE_EQ(potential, 4.0);
+    for (const LocalAtom& atom : mdcell.owned_atoms())
+    {
+        EXPECT_DOUBLE_EQ(atom.force.norm2(), 0.0);
+    }
+    MD_func::force_virial(&solver, 1, mdcell, decomp, potential, false, virial, true);
+    EXPECT_EQ(solver.force_calls, 1);
+    EXPECT_DOUBLE_EQ(mdcell.owned_atoms()[0].force.x, 3.0);
+    MD_func::force_virial(&solver, 2, mdcell, decomp, potential, true, virial, false);
+    EXPECT_EQ(solver.force_calls, 2);
+    EXPECT_EQ(solver.stress_calls, 1);
+    mdcell.owned_atoms()[0].mbl.x = 1;
+    MD_func::force_virial(&solver, 3, mdcell, decomp, potential, false, virial, false);
+    EXPECT_EQ(solver.force_calls, 3);
+}
+
 TEST_F(MD_func_test, gaussrand)
 {
     EXPECT_DOUBLE_EQ(MD_func::gaussrand(), 1.1122716058967226);
