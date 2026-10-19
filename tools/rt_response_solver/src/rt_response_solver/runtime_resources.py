@@ -164,6 +164,26 @@ class CpuReservation:
             record['sessions'].append(session)
             self.record = dict(record)
 
+    def reconfigure_cpus(self, *, worker_cpus, resident_groups, cpu_budget):
+        """Replace an exited phase's CPU sets without releasing its memory lease."""
+        if self.released:
+            raise AllocationError('cannot reconfigure a released resource reservation')
+        if any(_session_pids(session) for session in self.record['sessions']):
+            raise AllocationError('worker sessions remain alive; cannot reassign their CPUs')
+        allowed = sorted(os.sched_getaffinity(0))
+        count = worker_cpus * resident_groups
+        with _locked_registry(self.directory) as state:
+            record = next(row for row in state if row['id'] == self.record['id'])
+            others = [row for row in state if row['id'] != self.record['id']]
+            occupied = {cpu for row in others for group in row['cpu_sets'] for cpu in group}
+            free = [cpu for cpu in allowed if cpu not in occupied]
+            if len(free) < count or len(occupied) + count > cpu_budget:
+                raise AllocationError('other response controllers already reserve the requested CPU allocation')
+            chosen = free[:count]
+            record['cpu_sets'] = [chosen[offset:offset + worker_cpus]
+                                  for offset in range(0, count, worker_cpus)]
+            self.record = dict(record)
+
     def worker_environment(self, environment, slot, ranks, threads):
         group = self.cpu_sets[slot]
         if len(group) != ranks * threads:

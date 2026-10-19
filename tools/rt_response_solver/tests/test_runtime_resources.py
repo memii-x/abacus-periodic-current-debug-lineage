@@ -30,7 +30,24 @@ def test_two_trajectory_defaults_have_a_consistent_memory_envelope():
     resources = Resources()
     resources.validate()
     assert resources.max_concurrent == 2
-    assert resources.memory_budget_bytes == resources.estimated_peak_bytes() == 18 * 1024**3
+    # One transient producer snapshot plus two private branches; the producer
+    # does not remain resident while propagation branches run.
+    assert resources.memory_budget_bytes == 18 * 1024**3
+    assert resources.estimated_peak_bytes() == 12800 * 1024**2
+    assert resources.estimated_peak_bytes(resident_producer=True) == 18 * 1024**3
+
+
+def test_transient_layout_uses_full_twelve_cpus_without_a_third_worker():
+    from rt_response_solver.execution import ExecutionError
+    resources = Resources(mpi_ranks=2, omp_threads=3, producer_omp_threads=6,
+                          memory_budget_bytes=32 * 1024**3)
+    resources.validate()
+    with pytest.raises(ExecutionError, match='separate producer threads'):
+        resources.validate(resident_producer=True)
+    with pytest.raises(ExecutionError, match='same MPI layout'):
+        Resources(producer_mpi_ranks=2).validate()
+    with pytest.raises(ExecutionError, match='resource limits'):
+        Resources(producer_omp_threads=-1).validate()
 
 
 def test_cli_defaults_produce_a_valid_two_branch_resource_configuration(monkeypatch, capsys):
@@ -58,6 +75,38 @@ def test_controllers_get_disjoint_cpu_sets_and_release(pool):
         first.release()
         second.release()
     assert json.loads((directory / 'allocations.json').read_text()) == []
+
+
+def test_phase_change_retains_memory_identity_and_disjoint_cpus(pool):
+    directory, acquire = pool
+    producer, other = acquire(worker_cpus=4, resident_groups=1), acquire()
+    try:
+        token = producer.record['id']
+        producer.reconfigure_cpus(worker_cpus=3, resident_groups=2, cpu_budget=12)
+        records = json.loads((directory / 'allocations.json').read_text())
+        assert len(records) == 2
+        assert producer.record['id'] == token
+        assert producer.record['memory_budget_bytes'] == 100
+        assert {cpu for group in producer.cpu_sets for cpu in group}.isdisjoint(
+            cpu for group in other.cpu_sets for cpu in group)
+        with pytest.raises(runtime.AllocationError, match='CPU allocation'):
+            producer.reconfigure_cpus(worker_cpus=6, resident_groups=2, cpu_budget=12)
+        assert len(producer.cpu_sets) == 2
+        assert all(len(group) == 3 for group in producer.cpu_sets)
+    finally:
+        producer.release()
+        other.release()
+
+
+def test_phase_change_refuses_live_producer(pool, monkeypatch):
+    _, acquire = pool
+    producer = acquire()
+    producer.attach_session(321)
+    monkeypatch.setattr(runtime, '_session_pids', lambda session: [999] if session == 321 else [])
+    with pytest.raises(runtime.AllocationError, match='remain alive'):
+        producer.reconfigure_cpus(worker_cpus=1, resident_groups=2, cpu_budget=12)
+    monkeypatch.setattr(runtime, '_session_pids', lambda session: [])
+    producer.release()
 
 
 def test_unlaunched_controller_memory_reservations_cannot_overbook(pool):

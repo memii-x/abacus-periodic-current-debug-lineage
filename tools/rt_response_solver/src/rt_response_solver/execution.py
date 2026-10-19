@@ -123,9 +123,12 @@ def _number(values, key, default=None):
 def validate_template(values):
     """Check the first adapter's intentionally narrow physical support envelope."""
     required = {'calculation': 'md', 'esolver_type': 'tddft', 'basis_type': 'lcao',
-                'nspin': '1', 'td_stype': '2', 'symmetry': '1', 'chg_extrap': 'none'}
+                'nspin': '1', 'td_stype': '2', 'symmetry': '1'}
     for key, value in required.items():
         _require(values, key, value)
+    chg_extrap = str(values.get('chg_extrap', 'first-order')).lower()
+    if chg_extrap not in ('none', 'first-order'):
+        raise BackendNotSupported('supported charge extrapolation modes are none and first-order')
     _require(values, 'device', 'cpu', 'cpu')
     _require(values, 'precision', 'double', 'double')
     _require(values, 'init_wfc', 'atomic', 'atomic')
@@ -186,27 +189,58 @@ class Resources:
     memory_budget_bytes: int = 18 * 1024**3
     max_snapshot_bytes: int = 512 * 1024**2
     branch_memory_bytes: int = 4 * 1024**3
+    # The producer is transient: it publishes the immutable POSIX-SHM mother
+    # image and exits before branch workers are allocated. Zero means inherit
+    # the branch MPI/OpenMP layout for the transient producer phase.
+    producer_mpi_ranks: int = 0
+    producer_omp_threads: int = 0
 
-    def validate(self):
-        if any(type(value) is not int or value <= 0 for value in asdict(self).values()):
+    def validate(self, *, resident_producer=False):
+        raw = asdict(self)
+        optional = {'producer_mpi_ranks', 'producer_omp_threads'}
+        if any(type(value) is not int or value < 0 or (value == 0 and key not in optional)
+               for key, value in raw.items()):
             raise ExecutionError('all resource limits must be positive integers')
         if self.cpu_budget > 12:
             raise ExecutionError('this local solver allocation is limited to 12 logical CPUs')
         worker_cpus = self.mpi_ranks * self.omp_threads
-        # A producer remains alive while branches run. Its MPI/OpenMP allotment
-        # stays reserved even while waiting rather than oversubscribing it.
-        if worker_cpus * (self.max_concurrent + 1) > self.cpu_budget:
-            raise ExecutionError('CPU budget must include resident producer and all concurrent branches')
+        if worker_cpus * self.max_concurrent > self.cpu_budget:
+            raise ExecutionError('CPU budget must cover all concurrent propagation branches')
+        producer_ranks = self.producer_mpi_ranks or self.mpi_ranks
+        producer_threads = self.producer_omp_threads or self.omp_threads
+        producer_cpus = producer_ranks * producer_threads
+        if producer_ranks != self.mpi_ranks:
+            raise ExecutionError('producer and branches must use the same MPI layout for native snapshot import')
+        if producer_cpus > self.cpu_budget:
+            raise ExecutionError('CPU budget must cover the transient producer phase')
+        if resident_producer:
+            if producer_threads != self.omp_threads:
+                raise BackendNotSupported('separate producer threads require snapshot_detach support')
+            if worker_cpus * (self.max_concurrent + 1) > self.cpu_budget:
+                raise ExecutionError('CPU budget must include the old backend resident producer')
         # A wire-size cap is not a peak-memory cap. Serialization, import and
         # shared pages can coexist with native solver storage. Budget four wire
         # copies for every resident worker group, in addition to its configured
         # solver estimate; measured native peak RSS remains a separate gate.
-        if self.estimated_peak_bytes() > self.memory_budget_bytes:
-            raise ExecutionError('memory budget does not cover snapshot cap, producer and private branches')
+        if self.estimated_peak_bytes(resident_producer=resident_producer) > self.memory_budget_bytes:
+            raise ExecutionError('memory budget does not cover the snapshot and private branches')
 
-    def estimated_peak_bytes(self):
-        return ((4 * self.mpi_ranks * self.max_snapshot_bytes + self.branch_memory_bytes)
-                * (self.max_concurrent + 1))
+    def estimated_peak_bytes(self, *, resident_producer=False):
+        wire = self.mpi_ranks * self.max_snapshot_bytes
+        worker = 4 * wire + self.branch_memory_bytes
+        if resident_producer:
+            return worker * (self.max_concurrent + 1)
+        # The immutable snapshot outlives the producer. Each importing branch
+        # still needs conservative wire/decode scratch as well as native state.
+        return max(worker, wire + worker * self.max_concurrent)
+
+    @property
+    def effective_producer_mpi_ranks(self):
+        return self.producer_mpi_ranks or self.mpi_ranks
+
+    @property
+    def effective_producer_omp_threads(self):
+        return self.producer_omp_threads or self.omp_threads
 
 
 def probe_backend(command, *, timeout_seconds=15):
@@ -345,8 +379,17 @@ def _require_sampling_capability(capability, segmented):
                                   + SAMPLING_CAPABILITY + '; no electronic run was started')
 
 
+def _require_charge_prediction_capability(capability, mode):
+    if capability is not None and mode != 'none':
+        modes = capability.get('charge_extrapolation_modes')
+        if not isinstance(modes, list) or mode not in modes:
+            raise BackendNotSupported('backend must explicitly support chg_extrap=' + mode
+                                      + '; no electronic run was started')
+
+
 def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None,
-            launcher=(), timeout_seconds=3600, kpoint_mode='field_subgroup', sampling=None):
+            launcher=(), timeout_seconds=3600, kpoint_mode='field_subgroup', sampling=None,
+            chg_extrap='first-order'):
     """Create reviewable isolated inputs; this function never performs an SCF/RT."""
     resources = resources or Resources()
     resources.validate()
@@ -365,7 +408,10 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     if plan.get('snapshot_contract', {}).get('first_layout') not in ('same_full_bz', 'full_bz'):
         raise BackendNotSupported('native-memory execution requires a complete full-BZ mother snapshot')
     values = read_input(template / 'INPUT')
-    profile = validate_template(values)
+    if chg_extrap not in ('none', 'first-order'):
+        raise ExecutionError('chg_extrap must be none or first-order')
+    run_values = {**values, 'chg_extrap': chg_extrap}
+    profile = validate_template(run_values)
     if values['ks_solver'].lower() == 'lapack' and resources.mpi_ranks != 1:
         raise BackendNotSupported('the existing LCAO lapack solver requires one MPI rank')
     stru = (template / values.get('stru_file', 'STRU')).resolve()
@@ -428,6 +474,9 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     command = _command(backend) if backend is not None else None
     capability = probe_backend(command) if command is not None else None
     _require_sampling_capability(capability, schedules is not None)
+    _require_charge_prediction_capability(capability, chg_extrap)
+    if capability is not None:
+        resources.validate(resident_producer=capability.get('snapshot_detach') is not True)
     if resources.mpi_ranks > 1 and not launcher:
         raise ExecutionError('MPI worker groups require an explicit launcher argument list')
     if launcher and not any('{ranks}' in part for part in launcher):
@@ -438,6 +487,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     source_identity = {'template_input_sha256': file_sha256(template / 'INPUT'),
                        'stru_sha256': file_sha256(stru), 'kpt_sha256': file_sha256(kpt),
                        'assets': assets, 'physical_parameters': values,
+                       'input_overrides': {'chg_extrap': chg_extrap},
                        'material_fingerprint': plan['material_fingerprint']}
     source_id = digest(source_identity)
     # Canonicalize the executed physical model separately from template and
@@ -448,7 +498,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                'fixed_atoms', 'td_vext', 'td_ttype', 'td_vext_dire', 'td_erf_rate',
                'td_erf_t0', 'td_erf_amp', 'td_tstart', 'td_tend', 'cal_force',
                'berry_phase', 'gdir', 'td_kpoint_symmetry'}
-    physics = {'input': {key: value for key, value in values.items()
+    physics = {'input': {key: value for key, value in run_values.items()
                          if key not in varying and not key.startswith(('out_', 'dump_'))},
                'stru_sha256': source_identity['stru_sha256'],
                'kpt_sha256': source_identity['kpt_sha256'],
@@ -464,7 +514,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     control = root / 'control'
     control.mkdir()
     branches = []
-    common = {'stru_file': 'STRU', 'kpoint_file': 'KPT', 'fixed_atoms': '1',
+    common = {'stru_file': 'STRU', 'kpoint_file': 'KPT', 'chg_extrap': chg_extrap,
+              'fixed_atoms': '1',
               'estep_per_md': '1', 'td_tstart': '1', 'td_tend': str(max(steps)),
               'cal_force': '1', 'dump_force': '1', 'out_efield': '1', 'out_vecpot': '1',
               'out_current': '1', 'berry_phase': '1' if 'epsilon' in plan['targets'] else '0',
@@ -520,7 +571,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                 'backend_binary_sha256': file_sha256(command[0]) if command else None,
                 'launcher': list(launcher), 'resources': asdict(resources),
                 'memory_estimate': {'wire_copy_factor_per_resident_worker': 4,
-                                    'configured_peak_bytes': resources.estimated_peak_bytes(),
+                                    'configured_peak_bytes': resources.estimated_peak_bytes(
+                                        resident_producer=capability is not None and capability.get('snapshot_detach') is not True),
                                     'native_peak_measured': False,
                                     'private_solver_memory': 'user_supplied_estimate_not_OS_limit'},
                 'timeout_seconds': timeout_seconds, 'branches': branches,
@@ -563,14 +615,18 @@ def _worker_request_text(path, manifest, role, branch):
     root = Path(path).parent.parent
     branch_id = branch['id'] if branch else role
     output = root / (branch['cwd'] if branch else 'producer') / 'observations.tsv'
+    resources = manifest['resources']
+    mpi_ranks = resources['mpi_ranks']
     fields = {'schema': WORKER_SCHEMA, 'role': role, 'snapshot_prefix': manifest['snapshot_prefix'],
               'source_id': manifest['source_id'], 'ready_path': str(root / 'control' / 'ready.json'),
               'release_path': str(root / 'control' / 'release'), 'branch_id': branch_id,
               'propagation_steps': str(branch['propagation_steps'] if branch else 0),
-              'mpi_ranks': str(manifest['resources']['mpi_ranks']),
+              'mpi_ranks': str(mpi_ranks),
               'timeout_seconds': str(manifest['timeout_seconds']), 'output_path': str(output),
               'max_snapshot_bytes': str(manifest['resources']['max_snapshot_bytes']),
               'kpoint_mode': branch['kpoint_mode'] if branch else 'full_bz'}
+    if (role == 'producer' and (manifest.get('capabilities') or {}).get('snapshot_detach') is True):
+        fields['detach_snapshot'] = '1'
     if branch is not None and 'sampling' in branch:
         schedule = branch['sampling']
         try:
@@ -857,17 +913,26 @@ def _admit_resources(resources, *, stage, wire_bytes=None):
     snapshot['stage'] = stage
     wire = resources.mpi_ranks * resources.max_snapshot_bytes if wire_bytes is None else wire_bytes
     if stage == 'before_producer':
-        needed = resources.estimated_peak_bytes()
+        needed = 4 * resources.effective_producer_mpi_ranks * resources.max_snapshot_bytes \
+            + resources.branch_memory_bytes
+        requested_cpus = (resources.effective_producer_mpi_ranks
+                          * resources.effective_producer_omp_threads)
+    elif stage == 'before_branch':
+        # The branch allocation has already reserved the concurrent CPU slots.
+        # At this point admission is for one additional startup; active worker
+        # estimates are charged separately by _reserve_startup_memory().
+        needed = 4 * wire + resources.branch_memory_bytes
+        requested_cpus = resources.mpi_ranks * resources.omp_threads
     else:
         needed = 4 * wire + resources.branch_memory_bytes
+        requested_cpus = resources.mpi_ranks * resources.omp_threads * resources.max_concurrent
     snapshot['required_available_memory_bytes'] = needed
-    requested_cpus = resources.mpi_ranks * resources.omp_threads * (resources.max_concurrent + 1)
     snapshot['required_cpu_affinity_count'] = requested_cpus
     snapshot['estimate_not_measured_peak'] = True
     reason = None
     affinity = snapshot.get('cpu_affinity_count')
     if type(affinity) is not int or affinity < requested_cpus:
-        reason = 'runtime CPU affinity does not cover resident producer and concurrent branch allocations (' + stage + ')'
+        reason = 'runtime CPU affinity does not cover the requested worker phase (' + stage + ')'
     elif snapshot['available_memory_bytes'] < needed:
         reason = 'runtime memory headroom after system reserve is below the conservative worker estimate (' + stage + ')'
     free = snapshot['shm_free_bytes']
@@ -888,13 +953,15 @@ def _save_bundle(tsv_path, metadata, *, berry_path, output_path):
     return bundle_from_native(tsv_path, metadata, berry_path=berry_path, output_path=output_path)
 
 
-def _verify_worker_affinity(cwd, stem, cpus, resources):
+def _verify_worker_affinity(cwd, stem, cpus, resources, *, mpi_ranks=None, omp_threads=None):
+    mpi_ranks = resources.mpi_ranks if mpi_ranks is None else mpi_ranks
+    omp_threads = resources.omp_threads if omp_threads is None else omp_threads
     records = []
-    for rank in range(resources.mpi_ranks):
+    for rank in range(mpi_ranks):
         record = _read_json(cwd / (stem + f'.rank{rank}.affinity.json'))
-        expected = cpus[rank * resources.omp_threads:(rank + 1) * resources.omp_threads]
+        expected = cpus[rank * omp_threads:(rank + 1) * omp_threads]
         if (record.get('rank') != rank or record.get('cpu_set') != expected
-                or record.get('omp_threads') != resources.omp_threads):
+                or record.get('omp_threads') != omp_threads):
             raise ExecutionError('native rank affinity differs from the reserved MPI/OpenMP layout')
         records.append(record)
     return records
@@ -1085,8 +1152,12 @@ def _finish_owned_workers(root, manifest, state, owner, command, env, active, al
     state['cleanup'] = 'failed'
     try:
         resources = Resources(**manifest['resources'])
-        cleanup_env = (allocation.worker_environment(env, 0, 1, resources.mpi_ranks * resources.omp_threads)
-                       if allocation is not None else env)
+        # Failure may precede the CPU phase transition, so slot 0 can still
+        # have the producer's width rather than the branch thread count.
+        cleanup_env = env
+        if allocation is not None:
+            cleanup_threads = len(allocation.cpu_sets[0])
+            cleanup_env = allocation.worker_environment(_environment(cleanup_threads), 0, 1, cleanup_threads)
         cleanup = _launch(command, (), manifest['resources']['mpi_ranks'],
                           root / 'control' / 'cleanup.request', root / 'producer', cleanup_env,
                           owner=owner, role='cleanup')
@@ -1146,6 +1217,13 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
         raise BackendNotSupported('unsupported prepared branch layout mode')
     command = _command(backend if backend is not None else manifest.get('backend_command'))
     capability = probe_backend(command)
+    detached_snapshot = capability.get('snapshot_detach') is True
+    resources.validate(resident_producer=not detached_snapshot)
+    # Historical prepared manifests remain immutable and retain their explicit
+    # charge choice; the new default applies only to freshly prepared inputs.
+    for cwd in [manifest['producer']['cwd'], *(branch['cwd'] for branch in manifest['branches'])]:
+        mode = read_input(root / cwd / 'INPUT').get('chg_extrap', 'none')
+        _require_charge_prediction_capability(capability, mode)
     _require_sampling_capability(capability, any('sampling' in branch for branch in manifest['branches']))
     if manifest.get('capabilities') is not None and capability != manifest['capabilities']:
         raise BackendNotSupported('backend capabilities changed after preparation')
@@ -1169,9 +1247,14 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
              'backend_command': command, 'binary_sha256': binary_sha,
              'snapshot_layout': 'full_bz', 'kpoint_mode': manifest['kpoint_mode'],
              'native_k_reduction_status': 'not_observed',
-             'memory_estimate': manifest['memory_estimate'], 'resource_checks': [],
+             'memory_estimate': {**manifest['memory_estimate'],
+                                 'configured_peak_bytes': resources.estimated_peak_bytes(
+                                     resident_producer=not detached_snapshot)}, 'resource_checks': [],
              'state': 'starting', 'branches': [], 'cleanup': 'pending',
+             'producer_allocation': {'released': True, 'not_allocated': True},
+             'allocation': {'released': True, 'not_allocated': True},
              'scientific_acceptance': 'unassessed', 'errors': []}
+    state['snapshot_detached'] = detached_snapshot
     result_path = control / 'execution.json'
     _json(result_path, state)
     producer = None
@@ -1184,27 +1267,45 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     started = time.monotonic()
     deadline = started + manifest['timeout_seconds']
     env = _environment(resources.omp_threads)
+    producer_env_base = _environment(resources.effective_producer_omp_threads)
     producer_request = control / 'producer.request'
-    _worker_request(producer_request, manifest, 'producer')
+    # An unbound preparation learns its lifecycle capability only now. Keep
+    # prepared.json immutable while binding all worker controls to this probe.
+    worker_manifest = {**manifest, 'capabilities': capability}
+    _worker_request(producer_request, worker_manifest, 'producer')
     cleanup_request = control / 'cleanup.request'
     _worker_request(cleanup_request, manifest, 'cleanup')
     try:
         controls.install()
         admitted = _admit_resources(resources, stage='before_producer')
+        if not detached_snapshot:
+            required_cpus = resources.mpi_ranks * resources.omp_threads * (resources.max_concurrent + 1)
+            if admitted['cpu_affinity_count'] < required_cpus:
+                admitted['required_cpu_affinity_count'] = required_cpus
+                admitted['admitted'] = False
+                error = ExecutionError('runtime CPU affinity does not cover the old backend resident producer')
+                error.resource_snapshot = admitted
+                raise error
         state['resource_checks'].append(admitted)
         # Defer termination until both the returned allocation and its receipt
         # have owners. Registry/cgroup creation can finish before acquire returns.
         with controls.registering_worker():
             allocation = CpuReservation.acquire(
-                worker_cpus=resources.mpi_ranks * resources.omp_threads,
-                resident_groups=resources.max_concurrent + 1, cpu_budget=resources.cpu_budget,
+                worker_cpus=resources.effective_producer_mpi_ranks * resources.effective_producer_omp_threads,
+                resident_groups=1 if detached_snapshot else resources.max_concurrent + 1,
+                cpu_budget=resources.cpu_budget,
                 memory_budget_bytes=resources.memory_budget_bytes,
                 available_memory_bytes=admitted['available_memory_bytes'])
-            state['allocation'] = {'id': allocation.record['id'], 'cpu_sets': allocation.cpu_sets,
+            state['allocation'] = {'id': allocation.record['id'],
+                                   'cpu_sets': allocation.cpu_sets,
                                    'memory_enforcement': allocation.memory_enforcement, 'released': False,
                                    'registry_scope': 'response_controllers_on_this_host'}
-        producer_env = allocation.worker_environment(env, 0, resources.mpi_ranks, resources.omp_threads)
-        producer = _launch(command, manifest['launcher'], resources.mpi_ranks,
+            state['producer_allocation'] = {'id': allocation.record['id'],
+                                            'cpu_sets': [allocation.cpu_sets[0]], 'released': False}
+        producer_env = allocation.worker_environment(
+            producer_env_base, 0, resources.effective_producer_mpi_ranks,
+            resources.effective_producer_omp_threads)
+        producer = _launch(command, manifest['launcher'], resources.effective_producer_mpi_ranks,
                            producer_request, root / 'producer', producer_env, owner=owner, role='producer')
         allocation.attach_session(producer.pid)
         ready_path = control / 'ready.json'
@@ -1215,7 +1316,8 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 raise ExecutionError('producer readiness timeout')
             now = time.monotonic()
             if now - last_monitor >= 0.25:
-                _monitor_workers(resources, allocation, state, wire_bytes, headroom=now - last_headroom >= 2)
+                _monitor_workers(resources, allocation, state, wire_bytes,
+                                 headroom=now - last_headroom >= 2)
                 last_monitor = now
                 if now - last_headroom >= 2:
                     last_headroom = now
@@ -1225,17 +1327,40 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
             raise ExecutionError('producer backend identity differs from the queried executable')
         wire_bytes = state['snapshot']['snapshot_bytes_total']
         state['producer_cpu_affinity'] = _verify_worker_affinity(
-            root / 'producer', producer_request.stem, allocation.cpu_sets[0], resources)
+            root / 'producer', producer_request.stem, allocation.cpu_sets[0], resources,
+            mpi_ranks=resources.effective_producer_mpi_ranks,
+            omp_threads=resources.effective_producer_omp_threads)
+        if detached_snapshot:
+            # POSIX SHM remains named and readable after producer exit until the
+            # explicit cleanup worker unlinks it. Release transient resources
+            # before branches start.
+            if not wait_group_exit(producer, 15):
+                raise ExecutionError('detached producer did not exit after snapshot publication')
+            require_group_exited(producer)
+            state['producer_exit_code'] = producer.returncode
+            if producer.returncode != 0:
+                raise ExecutionError('detached producer exited unsuccessfully after snapshot publication')
+            with controls.registering_worker():
+                allocation.reconfigure_cpus(worker_cpus=resources.mpi_ranks * resources.omp_threads,
+                                            resident_groups=resources.max_concurrent,
+                                            cpu_budget=resources.cpu_budget)
+                state['allocation']['cpu_sets'] = allocation.cpu_sets
+            state['producer_allocation']['released'] = True
+            state['producer_allocation']['memory_lease_retained_for_snapshot'] = True
         try:
-            state['resource_checks'].append(_admit_resources(resources, stage='snapshot_ready', wire_bytes=wire_bytes))
+            branch_admitted = _admit_resources(resources, stage='snapshot_ready', wire_bytes=wire_bytes)
+            state['resource_checks'].append(branch_admitted)
         except ResourcePressure as error:
-            state['resource_checks'].append(error.resource_snapshot)
+            branch_admitted = error.resource_snapshot
+            state['resource_checks'].append(branch_admitted)
         state['state'] = 'propagating'
         _json(result_path, state)
         pending = list(manifest['branches'])
         while pending or active:
-            if producer.poll() is not None:
-                raise ExecutionError('producer exited while branches were still using its snapshot')
+            if detached_snapshot and producer.poll() is None:
+                raise ExecutionError('detached producer remained alive while branches were running')
+            if not detached_snapshot and producer.poll() is not None:
+                raise ExecutionError('resident producer exited before branch completion')
             if time.monotonic() >= deadline:
                 raise ExecutionError('whole response batch deadline exceeded (includes resource waits and all directions)')
             now = time.monotonic()
@@ -1262,7 +1387,9 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 request = control / (branch['id'] + '.request')
                 _worker_request(request, manifest, 'branch', branch)
                 used_slots = {record['cpu_slot'] for _, _, record in active}
-                slot = next(index for index in range(1, resources.max_concurrent + 1) if index not in used_slots)
+                start_slot = 0 if detached_snapshot else 1
+                slot = next(index for index in range(start_slot, start_slot + resources.max_concurrent)
+                            if index not in used_slots)
                 branch_env = allocation.worker_environment(env, slot, resources.mpi_ranks, resources.omp_threads)
                 launch_started = time.monotonic()
                 process = _launch(command, manifest['launcher'], resources.mpi_ranks,
@@ -1346,6 +1473,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                         state['memory_cgroup_final'] = cgroup_memory(allocation)
                         allocation.release()
                         state['allocation']['released'] = True
+                        state['producer_allocation']['released'] = True
                     except (OSError, AllocationError) as error:
                         state['state'] = 'failed'
                         state['errors'].append(str(error))

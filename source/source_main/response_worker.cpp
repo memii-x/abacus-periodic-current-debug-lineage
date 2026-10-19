@@ -406,10 +406,12 @@ void print_response_capabilities(std::ostream& output)
            << "\"native_k_evidence_schema\":\"abacus.rt-response.native-layout.v2\","
            << "\"backend_id\":" << response_json_string(response_backend_id())
            << ",\"source_commit\":" << response_json_string(source_commit())
-           << ",\"cleanup\":" << (available ? "true" : "false");
+           << ",\"cleanup\":" << (available ? "true" : "false")
+           << ",\"snapshot_detach\":" << (available ? "true" : "false");
     if (available)
     {
-        output << ",\"observation_sampling\":\"explicit_force_steps_v1\"";
+        output << ",\"observation_sampling\":\"explicit_force_steps_v1\""
+               << ",\"charge_extrapolation_modes\":[\"none\",\"first-order\"]";
     }
     output << ",\"support_scope\":\"CPU fixed-ion semilocal nspin1 occupied sHG fixed-frame; no restart\","
            << "\"scientific_acceptance\":\"unassessed\"}\n";
@@ -543,14 +545,20 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
             {
                 throw std::runtime_error("Response ready metadata publication failed");
             }
-            wait_for_release(request, world_rank);
+            if (!request.detach_snapshot)
+            {
+                wait_for_release(request, world_rank);
+            }
         }
         catch (...)
         {
             response_shm_unlink(segment);
             throw;
         }
-        response_shm_unlink(segment);
+        if (!request.detach_snapshot)
+        {
+            response_shm_unlink(segment);
+        }
     }
     else
     {

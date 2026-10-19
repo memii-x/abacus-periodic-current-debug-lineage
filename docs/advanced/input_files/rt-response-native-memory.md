@@ -67,9 +67,30 @@ when it is part of the explicitly chosen field protocol.
 
 The first SCF iteration resets the existing LCAO mixer through `mix_reset()`;
 the transfer therefore copies numerical saved density, not a Pulay owner's
-history. Charge extrapolation is restricted to `none`. The target must have the
+history. Charge extrapolation supports `none` and `first-order`. After restoring
+rho on every rank, import performs the same t=0 `CE.update_delta_rho` as normal
+SCF finalization, with a fresh predictor clock still at zero. The first RT step
+therefore starts from the converged density; subsequent fixed-ion steps use the
+existing first-order predictor. No predictor history from an evolved trajectory
+is transferred, and second-order/atomic modes remain unsupported. The target must have the
 same layout; no redistribution, reduced-k reconstruction or new SCF is used as
 a fallback.
+
+The worker capability `snapshot_detach=true` permits producer request field
+`detach_snapshot=1`. After successful collective publication and readiness,
+the producer exits without unlinking rank segments. The controller retains
+their memory budget and unlinks them only after all consumer sessions exit.
+Missing detach controls retain the resident release protocol for old clients.
+`charge_extrapolation_modes=["none","first-order"]` explicitly advertises the
+native prediction/import contract; absence does not imply first-order support.
+
+The first-order import extension keeps the existing warning logger at the
+solver boundary. Normal propagation reuses one local logger reference instead
+of two global lookups; import uses that same logger for its t=0 atomic-density
+configuration. This change adds two and removes two global references (net
+zero). Electron count and charge controls are passed from the solver's bound
+input; magnetization flags are false under the existing nonmagnetic nspin=1
+support gate. No new global configuration switch is introduced.
 
 ## Forces and observation
 

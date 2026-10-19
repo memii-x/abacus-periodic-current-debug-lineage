@@ -25,6 +25,7 @@ struct ResponseWorkerRequest
     int timeout_seconds = 0;
     std::string output_path;
     std::uint64_t max_snapshot_bytes = 0;
+    bool detach_snapshot = false;
 
     // An empty selection retains the legacy every-endpoint force observation.
     const std::vector<int>& force_sample_steps() const { return force_sample_steps_; }

@@ -28,6 +28,9 @@ def sampling_case(prepared_case):
 def _prepare(sampling_case, name='run', **kwargs):
     template, plan_path = sampling_case
     root = template.parent / name
+    # Isolate sampling capability gates using the legacy predictor choice.
+    # Default first-order and its independent capability are tested elsewhere.
+    kwargs.setdefault('chg_extrap', 'none')
     return root, prepare(plan_path, template, root, **kwargs)
 
 

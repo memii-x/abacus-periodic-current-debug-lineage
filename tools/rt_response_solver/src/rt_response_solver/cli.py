@@ -46,11 +46,15 @@ def main(argv=None):
                            default='field_subgroup', help='branch layout; producer always uses full_bz')
     preparing.add_argument('--mpi-ranks', type=int, default=1)
     preparing.add_argument('--omp-threads', type=int, default=1)
+    preparing.add_argument('--producer-mpi-ranks', type=int, default=0,
+                           help='producer MPI ranks; 0 inherits branch ranks, other layouts unsupported')
+    preparing.add_argument('--producer-omp-threads', type=int, default=0,
+                           help='transient producer OpenMP threads; 0 inherits branch threads')
     preparing.add_argument('--cpu-budget', type=int, default=12)
     preparing.add_argument('--max-concurrent', type=int, default=Resources().max_concurrent,
                            help='global upper bound across all directions and timesteps (default: 2)')
     preparing.add_argument('--memory-budget-mib', type=int, default=Resources().memory_budget_bytes // 1024**2,
-                           help='configured whole-run memory budget, including the producer (default: 18432 MiB)')
+                           help='configured whole-run memory budget for the sealed snapshot and branches (default: 18432 MiB)')
     preparing.add_argument('--snapshot-rank-mib', type=int, default=512)
     preparing.add_argument('--branch-memory-mib', type=int, default=4096,
                            help='estimated total private solver memory per producer/branch MPI group')
@@ -60,6 +64,8 @@ def main(argv=None):
                            help='total deadline for SCF, resource waits and every queued trajectory')
     preparing.add_argument('--sampling', choices=('every_step', 'segmented'), default='segmented',
                            help='force observation policy (default: segmented; propagation is unchanged)')
+    preparing.add_argument('--chg-extrap', choices=('first-order', 'none'), default='first-order',
+                           help='charge-density predictor for each RT step (default: first-order)')
     preparing.add_argument('--initial-points', type=int, default=3)
     preparing.add_argument('--middle-points', type=int, default=5,
                            help='odd number of common native samples around field t0 (default: 5)')
@@ -96,6 +102,8 @@ def main(argv=None):
             result = explain(json.loads(artifact.read_text(encoding='utf-8')))
         elif args.command == 'prepare':
             resources = Resources(mpi_ranks=args.mpi_ranks, omp_threads=args.omp_threads,
+                                  producer_mpi_ranks=args.producer_mpi_ranks,
+                                  producer_omp_threads=args.producer_omp_threads,
                                   cpu_budget=args.cpu_budget, max_concurrent=args.max_concurrent,
                                   memory_budget_bytes=args.memory_budget_mib * 1024**2,
                                   max_snapshot_bytes=args.snapshot_rank_mib * 1024**2,
@@ -103,6 +111,7 @@ def main(argv=None):
             result = prepare(args.plan, args.template_dir, args.output_dir, resources=resources,
                              backend=args.backend, launcher=args.launcher_arg,
                              timeout_seconds=args.timeout_seconds, kpoint_mode=args.kpoint_mode,
+                             chg_extrap=args.chg_extrap,
                              sampling=({'mode': 'segmented', 'initial_points': args.initial_points,
                                         'middle_points': args.middle_points, 'plateau_points': args.plateau_points,
                                         'plateau_window_fs': args.plateau_window_fs}

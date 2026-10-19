@@ -152,6 +152,7 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
         "propagation_steps", "mpi_ranks", "timeout_seconds", "output_path", "max_snapshot_bytes", "kpoint_mode"};
     std::set<std::string> allowed = required;
     allowed.insert("force_sample_steps");
+    allowed.insert("detach_snapshot");
     std::map<std::string, std::string> values;
     std::string line;
     std::size_t bytes = 0;
@@ -256,6 +257,14 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
     result.mpi_ranks = integer_value(values.at("mpi_ranks"), "mpi_ranks");
     result.timeout_seconds = integer_value(values.at("timeout_seconds"), "timeout_seconds");
     result.max_snapshot_bytes = unsigned_value(values.at("max_snapshot_bytes"), "max_snapshot_bytes");
+    if (values.count("detach_snapshot") != 0)
+    {
+        if (result.role != "producer" || (values.at("detach_snapshot") != "0" && values.at("detach_snapshot") != "1"))
+        {
+            throw std::invalid_argument("detach_snapshot is only a canonical producer boolean");
+        }
+        result.detach_snapshot = values.at("detach_snapshot") == "1";
+    }
     const bool branch = result.role == "branch";
     if (result.mpi_ranks < 1 || result.timeout_seconds < 1 || result.max_snapshot_bytes < 1
         || (branch && result.propagation_steps < 1) || (!branch && result.propagation_steps != 0))

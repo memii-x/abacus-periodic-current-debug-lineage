@@ -138,17 +138,21 @@ def prepared_case(tmp_path, monkeypatch):
                 'kpoint_equivalence': 'modulo_integer_reciprocal',
                 'native_k_evidence_schema': 'abacus.rt-response.native-layout.v2',
                 'backend_id': 'mock-process-only-not-ABACUS', 'cleanup': True,
+                'snapshot_detach': mode != 'resident-backend',
+                'charge_extrapolation_modes': ['none', 'first-order'],
                 'source_commit': 'synthetic-no-source-commit',
                 'evidence_kind': 'synthetic'}
             if mode == 'missing-kpoint-equivalence':
                 del capability['kpoint_equivalence']
             if mode == 'wrong-kpoint-equivalence':
                 capability['kpoint_equivalence'] = 'same_direct_coordinates'
+            if mode == 'old-charge-backend':
+                del capability['charge_extrapolation_modes']
             print(json.dumps(capability))
             raise SystemExit(0)
         request = dict(line.split('=', 1) for line in pathlib.Path(sys.argv[3]).read_text().splitlines())
         assert request['schema'] == 'abacus.rt-response.worker.v2'
-        assert len(request) == 13
+        assert len(request) == 13 + int('detach_snapshot' in request)
         role = request['role']
         ready = pathlib.Path(request['ready_path'])
         release = pathlib.Path(request['release_path'])
@@ -180,7 +184,7 @@ def prepared_case(tmp_path, monkeypatch):
             if mode == 'producer-crash':
                 time.sleep(0.05)
                 raise SystemExit(8)
-            while not release.exists():
+            while request.get('detach_snapshot') != '1' and not release.exists():
                 time.sleep(0.01)
         else:
             if mode == 'branch-fail':
@@ -333,11 +337,12 @@ def prepared_case(tmp_path, monkeypatch):
     resources = Resources(cpu_budget=3, max_concurrent=2, memory_budget_bytes=1024,
                           max_snapshot_bytes=16, branch_memory_bytes=128)
 
-    def create(mode='success', output_name='run', backend_bound=True, kpoint_mode='field_subgroup'):
+    def create(mode='success', output_name='run', backend_bound=True, kpoint_mode='field_subgroup',
+               chg_extrap='first-order', resources_override=None):
         command = [sys.executable, str(script), mode]
-        result = prepare(plan_path, template, tmp_path / output_name, resources=resources,
+        result = prepare(plan_path, template, tmp_path / output_name, resources=resources_override or resources,
                          backend=command if backend_bound else None, timeout_seconds=5,
-                         kpoint_mode=kpoint_mode)
+                         kpoint_mode=kpoint_mode, chg_extrap=chg_extrap)
         return tmp_path / output_name, result, command
 
     return template, create
@@ -351,10 +356,14 @@ def test_prepare_preserves_physics_and_continuous_profile(prepared_case):
     assert manifest['snapshot_layout'] == 'full_bz'
     assert manifest['kpoint_mode'] == 'field_subgroup'
     assert read_input(root / 'producer' / 'INPUT')['td_kpoint_symmetry'] == '0'
+    assert read_input(root / 'producer' / 'INPUT')['chg_extrap'] == 'first-order'
+    assert manifest['source_identity']['physical_parameters']['chg_extrap'] == 'none'
+    assert manifest['physics_identity']['input']['chg_extrap'] == 'first-order'
     assert not (root / 'resources').exists()
     assert manifest['runtime']['processes_started'] == 0
     for branch in manifest['branches']:
         values = read_input(root / branch['cwd'] / 'INPUT')
+        assert values['chg_extrap'] == 'first-order'
         assert values['td_kpoint_symmetry'] == '1'
         assert values['td_tstart'] == '1'
         assert values['td_tend'] == '4'
@@ -365,6 +374,13 @@ def test_prepare_preserves_physics_and_continuous_profile(prepared_case):
         assert values['ecutwfc'] == '100'
         assert Path(values['pseudo_dir']).resolve() == template.resolve()
     assert not (root / 'control' / 'ready.json').exists()
+
+
+def test_prepare_allows_explicit_conservative_charge_extrapolation(prepared_case):
+    _, create = prepared_case
+    root, _, _ = create(output_name='none-run', backend_bound=False, chg_extrap='none')
+    assert read_input(root / 'producer' / 'INPUT')['chg_extrap'] == 'none'
+    assert read_input(root / 'branches' / 'd00_field_subgroup_h00' / 'INPUT')['chg_extrap'] == 'none'
 
 
 @pytest.mark.parametrize('change,reason', [
@@ -464,6 +480,11 @@ def test_process_mock_runs_one_producer_and_two_concurrent_branches(prepared_cas
     starts = [float((root / 'control' / (b['id'] + '.started')).read_text()) for b in manifest['branches']]
     finishes = [float((root / 'control' / (b['id'] + '.finished')).read_text()) for b in manifest['branches']]
     assert max(starts) < min(finishes)
+    producer_finish = float((root / 'control' / 'producer.finished').read_text())
+    assert producer_finish <= min(starts)
+    assert result['producer_allocation']['released'] is True
+    assert result['producer_allocation']['id'] == result['allocation']['id']
+    assert result['producer_exit_code'] == 0
     assert (root / 'producer' / 'producer.stdout.log').exists()
     assert (root / 'producer' / 'cleanup.stdout.log').exists()
     analysis = json.loads((root / 'analysis.json').read_text())
@@ -472,6 +493,81 @@ def test_process_mock_runs_one_producer_and_two_concurrent_branches(prepared_cas
     assert analysis['pairs'][0]['fine'].endswith('d00_field_subgroup_h00/observations.json')
     with pytest.raises(ExecutionError, match='already used'):
         execute(root, backend=command)
+
+
+def test_unbound_preparation_uses_live_detach_capability(prepared_case):
+    _, create = prepared_case
+    root, manifest, command = create(backend_bound=False)
+    assert manifest['capabilities'] is None
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    assert 'detach_snapshot=1' in (root / 'control' / 'producer.request').read_text()
+    assert json.loads((root / 'prepared.json').read_text()) == manifest
+
+
+def test_producer_threads_are_reassigned_to_two_branches(prepared_case):
+    _, create = prepared_case
+    resources = Resources(cpu_budget=2, max_concurrent=2, producer_omp_threads=2,
+                          memory_budget_bytes=1024, max_snapshot_bytes=16, branch_memory_bytes=128)
+    root, _, command = create(resources_override=resources)
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    assert result['producer_cpu_affinity'][0]['omp_threads'] == 2
+    assert len(result['producer_allocation']['cpu_sets'][0]) == 2
+    assert len(result['allocation']['cpu_sets']) == 2
+    assert all(len(cpus) == 1 for cpus in result['allocation']['cpu_sets'])
+    assert all(branch['cpu_affinity'][0]['omp_threads'] == 1 for branch in result['branches'])
+    producer_cpus = set(result['producer_allocation']['cpu_sets'][0])
+    assert producer_cpus == {cpu for cpus in result['allocation']['cpu_sets'] for cpu in cpus}
+
+
+@pytest.mark.parametrize('failure', ['wrong-identity', 'reconfigure-conflict'])
+def test_producer_thread_override_does_not_break_early_cleanup(prepared_case, monkeypatch, failure):
+    from rt_response_solver.runtime_resources import AllocationError, CpuReservation
+    _, create = prepared_case
+    resources = Resources(cpu_budget=3, max_concurrent=2, producer_omp_threads=2,
+                          memory_budget_bytes=1024, max_snapshot_bytes=16, branch_memory_bytes=128)
+    if failure == 'reconfigure-conflict':
+        def conflict(self, **kwargs):
+            raise AllocationError('simulated CPU phase conflict')
+        monkeypatch.setattr(CpuReservation, 'reconfigure_cpus', conflict)
+    root, _, command = create('wrong-identity' if failure == 'wrong-identity' else 'success',
+                              resources_override=resources)
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert result['cleanup'] == 'complete', result['errors']
+    assert (root / 'control' / 'cleanup.confirmed').exists()
+    assert result['allocation']['released'] is True
+    assert result['branches'] == []
+
+
+def test_old_backend_keeps_resident_layout_and_separate_cpu_slot(prepared_case):
+    _, create = prepared_case
+    root, _, command = create('resident-backend')
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    assert result['snapshot_detached'] is False
+    assert {row['cpu_slot'] for row in result['branches']} == {1, 2}
+    producer_finish = float((root / 'control' / 'producer.finished').read_text())
+    assert all(float((root / 'control' / (b['id'] + '.finished')).read_text()) <= producer_finish
+               for b in result['branches'])
+
+
+@pytest.mark.parametrize('bound', [False, True])
+def test_old_charge_backend_rejects_first_order_before_scf(prepared_case, bound):
+    _, create = prepared_case
+    if bound:
+        with pytest.raises(BackendNotSupported, match='chg_extrap=first-order'):
+            create('old-charge-backend')
+    else:
+        root, _, command = create('old-charge-backend', backend_bound=False)
+        with pytest.raises(BackendNotSupported, match='chg_extrap=first-order'):
+            execute(root, backend=command)
+        assert not (root / 'control' / 'producer.started').exists()
+    # Existing explicit none input remains supported by the old capability.
+    root, _, command = create('old-charge-backend', output_name='explicit-none', chg_extrap='none')
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
 
 
 @pytest.mark.parametrize('mode', ['producer-fail', 'producer-crash', 'wrong-identity',
@@ -852,18 +948,17 @@ def test_actual_shm_headroom_is_not_inferred_from_free_ram(prepared_case, monkey
     assert result['cleanup'] == 'complete'
 
 
-def test_cpu_affinity_must_cover_producer_and_concurrent_branches(prepared_case, monkeypatch):
+def test_cpu_affinity_checks_each_worker_phase(prepared_case, monkeypatch):
     monkeypatch.setattr('rt_response_solver.execution._resource_snapshot', lambda: {
         'available_memory_bytes': 10**15, 'shm_free_bytes': 10**15, 'shm_reserve_bytes': 64,
         'cpu_affinity_count': 2})
     _, create = prepared_case
     root, _, command = create()
     result = execute(root, backend=command)
-    assert result['state'] == 'failed'
-    assert any('CPU affinity' in error for error in result['errors'])
-    assert result['resource_checks'][-1]['admitted'] is False
-    assert result['resource_checks'][-1]['required_cpu_affinity_count'] == 3
-    assert not (root / 'control' / 'producer.started').exists()
+    assert result['state'] == 'completed_unassessed'
+    assert all(row['required_cpu_affinity_count'] <= 2 for row in result['resource_checks'])
+    assert result['producer_allocation']['released'] is True
+    assert result['allocation']['released'] is True
     assert result['cleanup'] == 'complete'
 
 
@@ -999,7 +1094,7 @@ def test_full_and_reduced_families_share_one_two_branch_queue(prepared_case):
         peak = max(peak, active)
     assert len(manifest['branches']) == 4
     assert peak == 2
-    assert {row['cpu_slot'] for row in result['branches']} == {1, 2}
+    assert {row['cpu_slot'] for row in result['branches']} == {0, 1}
 
 
 def test_inflight_allocations_prevent_two_starts_using_the_same_free_memory(prepared_case, monkeypatch):

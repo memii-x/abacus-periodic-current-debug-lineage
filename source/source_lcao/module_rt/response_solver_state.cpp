@@ -298,7 +298,8 @@ void require_response_memory_input(const Input_para& input, const UnitCell& cell
         throw std::invalid_argument("Response memory requires CPU double, nspin=1, native fixed-sewing sHG");
     }
     if (!module_rt::fixed_sewing_atoms_are_frozen(cell)
-        || input.chg_extrap != "none" || input.init_wfc == "file" || input.init_chg != "atomic"
+        || (input.chg_extrap != "none" && input.chg_extrap != "first-order")
+        || input.init_wfc == "file" || input.init_chg != "atomic"
         || input.mdp.md_restart || input.init_vecpot_file || exact_exchange || input.dft_plus_u
         || input.imp_sol || input.sc_mag_switch || input.deepks_scf || input.rdmft
         || input.cal_stress || input.ocp || input.restart_load || input.lspinorb || input.noncolin

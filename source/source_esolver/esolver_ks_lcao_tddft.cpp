@@ -877,18 +877,19 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     if (estep != 0)
     {
         this->CE.update_all_dis(ucell);
+        auto& charge_warning = GlobalV::ofs_warning;
         const module_charge::AtomicRhoCfg atomic_rho_cfg_tddft{PARAM.inp.nelec,
                                                                PARAM.inp.test_charge,
                                                                PARAM.globalv.domag,
                                                                PARAM.globalv.domag_z,
-                                                               GlobalV::ofs_warning};
+                                                               charge_warning};
         this->CE.extrapolate_charge(&this->Pgrid,
                                     ucell,
                                     &this->chr,
                                     *this->pw_rhod,
                                     &this->sf,
                                     GlobalV::ofs_running,
-                                    GlobalV::ofs_warning,
+                                    charge_warning,
                                     atomic_rho_cfg_tddft,
                                     PARAM.globalv.has_float_data);
         this->exx_nao.before_scf(ucell, this->kv, this->orb_, this->p_chgmix, totstep, *this->inp_, this->exx_info_);
@@ -1135,7 +1136,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
     try
     {
         if (this->response_phase_ != ResponseWorkerPhase::Prepared || this->totstep != -1
-            || this->psi_laststep || this->real_space_hs_history_.ready() || !this->response_branch_layout_)
+            || this->psi_laststep || this->real_space_hs_history_.ready() || !this->response_branch_layout_
+            || this->CE.get_istep() != 0)
         {
             throw std::logic_error("Response import must precede any electronic solve in this worker");
         }
@@ -1196,6 +1198,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
     try
     {
         ModuleRT::require_response_import_stage(local_failure, local_error);
+        // Normal t=0 finalization seeds CE from the accepted SCF density.
+        // Import skips that finalization, so reconstruct the same history once
+        // after every rank has restored rho; do not advance the CE clock here.
+        const module_charge::AtomicRhoCfg atomic_rho_cfg_response{
+            this->inp_->nelec, this->inp_->test_charge, false, false, GlobalV::ofs_warning};
+        this->CE.update_delta_rho(ucell, &this->chr, *this->pw_rhod, &this->sf, atomic_rho_cfg_response);
         this->capture_accepted_state(ucell, 0, accepted_iteration);
         if (this->inp_->td_kpoint_symmetry)
         {

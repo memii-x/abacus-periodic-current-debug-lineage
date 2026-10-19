@@ -61,10 +61,10 @@ outside the trajectory is rejected; stages near a boundary are clipped with
 their actual counts recorded, and overlapping stage points are deduplicated.
 Both the initial and final propagation endpoints are always retained.
 
-The `0.4.0.dev0` sampling extension is source code pending compilation,
-test execution and installation. Existing `0.3.1.dev0` installations and the
-frozen earlier native binary retain their earlier behavior. Source syntax,
-diff and governance checks do not establish runtime or numerical correctness.
+The `0.5.0.dev0` extension adds transient producers and the first-order charge
+predictor. Frozen earlier binaries/installations retain their recorded behavior;
+new defaults apply to newly prepared runs. Engineering checks do not establish
+material accuracy or a measured speedup.
 
 `--initial-points`, `--middle-points` (odd and at least three) and
 `--plateau-points` select the counts. Optional `--plateau-window-fs START END`
@@ -98,9 +98,18 @@ before SCF. Dense every-step callers remain compatible with the earlier v2
 backend and its original request keys.
 
 Preparation does not start SCF or RT. The template must explicitly use LCAO,
-`symmetry=1`, `td_fixed_sewing_frame=1`, explicit `td_kpoint_symmetry=0` or `1`, `chg_extrap=none`,
+`symmetry=1`, `td_fixed_sewing_frame=1`, explicit `td_kpoint_symmetry=0` or `1`,
 `td_propagator=3`, `td_orthonormalize=1`, `td_orthonormalize_every=1`, `nspin=1`,
 `scf_thr=1e-10`, an allowed semilocal functional and canonical erf parameters.
+Preparation writes `chg_extrap=first-order` by default to producer and branches,
+including when the original template used `none`. Use `--chg-extrap none` or
+`prepare(..., chg_extrap='none')` for an explicit comparison. The source template
+is unchanged; the executed choice is part of the recorded physical identity.
+First-order execution requires explicit backend capability
+`charge_extrapolation_modes` containing `first-order`; old binaries are refused
+before SCF for this choice. Import seeds the t=0 charge predictor history once
+from the accepted density. With fixed ions, the first advance retains rho0 and
+later steps use the existing first-order predictor, without changing thresholds.
 CPU `ks_solver` is explicit (`genelpa`, `elpa`, `scalapack_gvx` or single-rank
 `lapack`), with `kpar=bndpar=1`, no dispersion/isolation correction or stress,
 and explicit `0 0 0` atom mobility flags. File wavefunction/charge initialization, restarts and unsupported
@@ -115,7 +124,7 @@ derives `0` for `full_bz` or `1` for `field_subgroup`, the default. `both` creat
 full/reduced branches at both time steps from the same mother snapshot. These
 two mode families receive separate analysis manifests; their extrapolated
 tensors are never averaged together. Only these declared layout controls,
-direction, timestep, counts, frozen-ion controls, output controls and
+direction, timestep, counts, charge-predictor choice, frozen-ion controls, output controls and
 resource-path references change. The field rate and center
 remain fixed in physical fs. Every branch uses `td_tstart=1` and the same
 `td_tend` equal to the fine-grid step count, so the coarse grid never reaches a
@@ -125,20 +134,36 @@ first interval from zero to the first endpoint.
 
 `max_concurrent` is one global trajectory limit across every direction,
 timestep and k-point mode. The default is 2; use 1 to run trajectories serially.
-The producer is an additional resident process group. CPU limits include it
-and cannot exceed 12 logical CPUs or the controller's actual CPU affinity.
+With `snapshot_detach=true`, the producer publishes immutable POSIX shared
+memory and exits before any branch starts. Its CPU allocation is then replaced
+by the concurrent branch CPU sets; there is no third resident solver group.
+The same memory reservation and optional cgroup persist through both phases
+and snapshot cleanup, so the shared snapshot never loses its budget.
+CPU use is the maximum of the producer and concurrent-branch phases, bounded
+by 12 logical CPUs and the controller's actual affinity. For example, with
+`--mpi-ranks 2 --omp-threads 3 --producer-omp-threads 6 --max-concurrent 2`,
+SCF uses 2 MPI x 6 OMP, then two branches each use 2 MPI x 3 OMP (12 CPUs in
+either phase). The producer thread default 0 inherits the branch thread count.
+Producer and branches must keep the same MPI rank count; redistributing the
+native snapshot is unsupported. Old backends without detach keep their
+resident producer and must pass the old, larger CPU/memory checks before SCF.
 Linux/WSL controllers reserve disjoint CPU sets through a shared local registry.
 Before the native executable starts, a small wrapper applies each rank's exact
 CPU subset, including when an MPI launcher defaults to a narrower binding.
 Per-rank affinity receipts are checked and retained. OpenMP uses passive waiting;
 BLAS libraries use one thread per rank. Unrelated applications/build jobs remain
 the responsibility of the external node allocation and project resource lease.
-Memory preparation checks a configured envelope with four times the per-rank
-wire cap for every resident producer/branch group, plus their private solver
-estimates. Encoded images, native arrays and shared pages may coexist; a wire
+Let W be ranks times the per-rank wire cap and M the private solver estimate
+per group. Transient execution budgets max(4W+M, W+c(4W+M)), with concurrency c:
+one persistent snapshot plus each branch's import scratch and private arrays.
+M must cover the larger private footprint of the producer and a branch,
+including any extra per-thread workspaces when their thread counts differ.
+Old resident execution retains the envelope (c+1)(4W+M).
+Encoded images, native arrays and shared pages may coexist; a wire
 cap does not bound total memory. Defaults are an 18 GiB configured total budget,
 512 MiB wire cap per rank and 4 GiB estimated private solver storage per worker
-group, which cover the producer and two simultaneous one-rank branches.
+group. For two one-rank branches the conservative estimate is 12.5 GiB with
+detach, versus 18 GiB with a resident producer; both fit the default budget.
 The 18 GiB value is a configured envelope, not an allocation request or a claim
 that this much RAM is free. A smaller calibrated case may supply its own wire,
 private-memory and total budgets. Increasing MPI ranks or concurrency requires
@@ -189,7 +214,7 @@ exact native-memory worker protocol, backend ID and explicit source commit.
 It requires capability schema `abacus.rt-response.capabilities.v2`, worker
 protocol `abacus.rt-response.worker.v2`, full-BZ snapshots and explicit
 `full_to_representatives_same_mpi_ao_fft_bands` support, together with
-`kpoint_equivalence=modulo_integer_reciprocal`. Package version 0.4.0.dev0 keeps
+`kpoint_equivalence=modulo_integer_reciprocal`. Package version 0.5.0.dev0 keeps
 the v2 native image contract and adds optional branch request
 `force_sample_steps` for segmented observations. Earlier development binaries,
 including the unpublished 0.2 slice without this explicit equivalence
@@ -209,8 +234,9 @@ All MPI subgroups within that session belong to the same lifecycle boundary,
 even when individual ranks create their own process groups. A successful
 launcher exit alone does not certify that its workers have stopped.
 
-The producer remains alive until all branch sessions are verified to have no
-live members. Failure, timeout, SIGTERM or Ctrl-C enters controlled cleanup;
+Transient producers must exit successfully, with no live session members,
+before branch CPUs can be reassigned. Old resident producers stay alive until
+all branches exit. Failure, timeout, SIGTERM or Ctrl-C enters controlled cleanup;
 termination requests during cleanup do not interrupt it. Graceful termination
 escalates to SIGKILL for remaining session members. Only verified branch exit
 permits producer release, and verified publisher exit precedes native idempotent

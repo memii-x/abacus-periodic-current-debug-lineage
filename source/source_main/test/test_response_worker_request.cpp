@@ -175,10 +175,26 @@ int main(int argc, char** argv)
         expect_rejection(path, producer);
         producer = replace_field(producer, "kpoint_mode=field_subgroup", "kpoint_mode=full_bz");
         write_file(path, producer);
-        if (ModuleRT::read_response_worker_request(path).kpoint_mode != "full_bz")
+        const auto legacy_producer = ModuleRT::read_response_worker_request(path);
+        if (legacy_producer.kpoint_mode != "full_bz" || legacy_producer.detach_snapshot)
         {
             throw std::runtime_error("Full-BZ mother control was not preserved");
         }
+        write_file(path, producer + "detach_snapshot=1\n");
+        if (!ModuleRT::read_response_worker_request(path).detach_snapshot)
+        {
+            throw std::runtime_error("Producer detach control was lost");
+        }
+        write_file(path, producer + "detach_snapshot=0\n");
+        if (ModuleRT::read_response_worker_request(path).detach_snapshot)
+        {
+            throw std::runtime_error("Resident producer was detached");
+        }
+        expect_rejection(path, valid + "detach_snapshot=1\n");
+        const std::string cleanup = replace_field(producer, "role=producer", "role=cleanup");
+        expect_rejection(path, cleanup + "detach_snapshot=1\n");
+        expect_rejection(path, producer + "detach_snapshot=true\n");
+        expect_rejection(path, producer + "detach_snapshot=2\n");
         write_file(path, replace_field(producer, "role=producer", "role=cleanup"));
         if (ModuleRT::read_response_worker_request(path).role != "cleanup")
         {
