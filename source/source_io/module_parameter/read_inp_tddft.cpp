@@ -2,6 +2,7 @@
 #include "source_base/tool_quit.h"
 #include "read_input.h"
 #include "read_input_tool.h"
+#include "source_lcao/module_rt/native_restart_contract.h"
 
 #include <algorithm>
 #include <cctype>
@@ -438,7 +439,7 @@ Both methods check the final residual explicitly.)";
         item.annotation = "Experimental fixed spatial sewing frame for sHG CN";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = R"(Default False leaves conservative td_kpoint_symmetry and legacy propagation unchanged. True is an experimental fixed-sewing-frame CPU CN discretization, with physical endpoint wavefunctions returned to density, Berry, force and current consumers. With td_kpoint_symmetry True it selects the complete spatial unitary subgroup preserving all configured field directions and uses finite-A sewing; with td_kpoint_symmetry False it provides a same-frame full-BZ reference using the identity subgroup. Requires CPU LCAO RT-MD sHG, propagator=3, nspin=1/2, kpar=bndpar=1, symmetry=1, td_orthonormalize=True and td_orthonormalize_every=1. All STRU atom mobility flags must be zero; NPT/MSST, file vector-potential samples and restart are unsupported. Both full/reduced fixed-frame paths retain the restricted consumer support gate, including rejection of EXX and stress. Not scientifically accepted; full/reduced comparisons must both enable this frame, and timestep convergence against legacy propagation remains mandatory.)";
+        item.description = R"(Default False leaves conservative td_kpoint_symmetry and legacy propagation unchanged. True is an experimental fixed-sewing-frame CPU CN discretization, with physical endpoint wavefunctions returned to density, Berry, force and current consumers. With td_kpoint_symmetry True it selects the complete spatial unitary subgroup preserving all configured field directions and uses finite-A sewing; with td_kpoint_symmetry False it provides a same-frame full-BZ reference using the identity subgroup. Requires CPU LCAO RT-MD sHG, propagator=3, nspin=1/2, kpar=bndpar=1, symmetry=1, td_orthonormalize=True and td_orthonormalize_every=1. All STRU atom mobility flags must be zero; NPT/MSST and file vector-potential samples are unsupported. Native binary-WFC plus integrated-field restart is connected only for CPU double, nspin=1, NC semilocal LDA/PBE/PBEsol, init_chg=atomic, chg_extrap=none/first-order, and the audited CPU LCAO solvers; use md_restart=True and init_wfc=file binary with unchanged geometry, field, dt and k map. The joining endpoint is reconstructed at fixed saved wavefunctions before propagation resumes; charge-extrapolation history warms up again. Both full/reduced fixed-frame paths retain the restricted consumer support gate, including rejection of EXX and stress. Not scientifically accepted; full/reduced comparisons must both enable this frame, and timestep convergence against legacy propagation remains mandatory.)";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft");
@@ -449,9 +450,10 @@ Both methods check the final residual explicitly.)";
                 || inp.calculation != "md" || inp.td_stype != 2 || inp.device != "cpu"
                 || inp.propagator != 3 || (inp.nspin != 1 && inp.nspin != 2)
                 || inp.kpar != 1 || inp.bndpar != 1 || !inp.td_orthonormalize
-                || inp.td_orthonormalize_every != 1 || inp.init_vecpot_file || inp.mdp.md_restart
+                || inp.td_orthonormalize_every != 1 || inp.init_vecpot_file
+                || (inp.mdp.md_restart && !ModuleRT::native_fixed_frame_restart(inp))
                 || inp.mdp.md_type == "npt" || inp.mdp.md_type == "msst"))
-            { ModuleBase::WARNING_QUIT("ReadInput", "td_fixed_sewing_frame requires CPU occupied sHG CN with integrated endpoints and no restart."); }
+            { ModuleBase::WARNING_QUIT("ReadInput", "td_fixed_sewing_frame requires CPU occupied sHG CN with integrated endpoints; native restart additionally requires the supported semilocal nspin=1 binary-WFC configuration."); }
         };
         this->add_item(item);
     }

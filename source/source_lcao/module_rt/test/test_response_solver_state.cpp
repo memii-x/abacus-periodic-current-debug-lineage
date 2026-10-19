@@ -583,6 +583,49 @@ TEST(ResponseSolverState, FullModeIndicesRequireTheActualIdentityMap)
     EXPECT_THROW(ModuleRT::set_response_identity_full_indices(evidence), std::invalid_argument);
 }
 
+TEST(ResponseSolverState, NativeRestartReconstructsTheActualGammaRepresentativeRoutes)
+{
+    NativeGammaStateFixture mother;
+    NativeGammaStateFixture branch;
+    K_Vectors full;
+    const auto mapping = initialize_gamma_three(mother, branch, full);
+    auto evidence = native_layout(mapping);
+    ModuleRT::set_response_native_representatives(evidence, full, branch.kpoints);
+    ASSERT_EQ(evidence.representative_full_indices.size(), mapping.representative_points.size());
+    const auto mother_image = freeze(mother);
+    auto imported_evidence = native_layout(mapping);
+    ModuleRT::derive_response_solver_branch(branch.view(), full, mother_image, identity(), imported_evidence);
+    EXPECT_EQ(evidence.representative_full_indices, imported_evidence.representative_full_indices);
+    EXPECT_EQ(evidence.representative_reciprocal_shifts, imported_evidence.representative_reciprocal_shifts);
+    branch.kpoints.kvec_d[0].x += 0.125;
+    EXPECT_THROW(ModuleRT::set_response_native_representatives(evidence, full, branch.kpoints), std::invalid_argument);
+    // Failed reconstruction leaves the last fully checked evidence intact.
+    EXPECT_EQ(evidence.representative_full_indices, imported_evidence.representative_full_indices);
+    EXPECT_EQ(evidence.representative_reciprocal_shifts, imported_evidence.representative_reciprocal_shifts);
+}
+
+TEST(ResponseSolverState, NativeRestartInputStillRequiresFrozenNcSupportedPhysics)
+{
+    NativeStateFixture owner;
+    auto& input = owner.input;
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.symmetry = "1";
+    input.mdp.md_restart = true;
+    input.init_wfc = "file";
+    input.init_wfc_file_format = "binary";
+    EXPECT_NO_THROW(ModuleRT::require_response_memory_input(input, owner.cell, false, true, false));
+    input.init_wfc_file_format = "txt";
+    EXPECT_THROW(ModuleRT::require_response_memory_input(input, owner.cell, false, true, false), std::invalid_argument);
+    input.init_wfc_file_format = "binary";
+    owner.cell.atoms[0].ncpp.tvanp = true;
+    EXPECT_THROW(ModuleRT::require_response_memory_input(input, owner.cell, false, true, false), std::invalid_argument);
+    owner.cell.atoms[0].ncpp.tvanp = false;
+    EXPECT_THROW(ModuleRT::require_response_memory_input(input, owner.cell, true, true, false), std::invalid_argument);
+    EXPECT_THROW(ModuleRT::require_response_memory_input(input, owner.cell, false, true, true), std::invalid_argument);
+}
+
 TEST(ResponseSolverState, NativeFullGridRoundingIsValidatedBeforeStrictSourceIdentity)
 {
     NativeStateFixture source;

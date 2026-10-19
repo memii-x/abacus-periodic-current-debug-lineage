@@ -1,6 +1,108 @@
 #include "source_lcao/module_rt/unitary_full_state.h"
+#include "source_lcao/module_rt/native_restart_contract.h"
 #include <gtest/gtest.h>
 #include <limits>
+
+namespace
+{
+Input_para native_restart_input()
+{
+    Input_para input;
+    input.device = "cpu";
+    input.precision = "double";
+    input.gint_precision = "double";
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.symmetry = "1";
+    input.dft_functional = "pbesol";
+    input.ks_solver = "genelpa";
+    input.td_fixed_sewing_frame = true;
+    input.td_stype = 2;
+    input.propagator = 3;
+    input.td_orthonormalize = true;
+    input.td_orthonormalize_every = 1;
+    input.chg_extrap = "first-order";
+    input.init_wfc = "file";
+    input.init_wfc_file_format = "binary";
+    input.mdp.md_restart = true;
+    return input;
+}
+}
+
+TEST(NativeFixedFrameRestart, BinaryWavefunctionsAndNativeFieldCanUseFullOrReducedMap)
+{
+    auto input = native_restart_input();
+    for (const bool reduced : {false, true})
+    {
+        input.td_kpoint_symmetry = reduced;
+        EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+        EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    }
+    input.chg_extrap = "none";
+    EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+}
+
+TEST(NativeFixedFrameRestart, IncompleteOrLowPrecisionRestartCannotPassTheConsumerGate)
+{
+    auto input = native_restart_input();
+    input.init_wfc_file_format = "txt";
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.mdp.md_restart = false;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.init_wfc = "atomic";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.nspin = 2;
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.td_fixed_sewing_frame = false;
+    input.td_kpoint_symmetry = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.gint_precision = "single";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.init_vecpot_file = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.chg_extrap = "second-order";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+}
+
+TEST(NativeFixedFrameRestart, WavefunctionOutputIsNarrowAndOtherUnsupportedPhysicsRemainClosed)
+{
+    auto input = native_restart_input();
+    input.mdp.md_restart = false;
+    input.init_wfc = "atomic";
+    input.init_wfc_file_format.clear();
+    input.out_freq_td = 20;
+    input.out_wfc_lcao = 2;
+    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input.out_wfc_lcao = 1;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input.out_wfc_lcao = 2;
+    input.dft_functional = "hse";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.dft_plus_u = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.cal_stress = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.restart_save = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    input = native_restart_input();
+    input.init_chg = "dm";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+}
 
 TEST(BerryOccupationCompatibility, RecordedAlAsAndMoS2WeightsRemainUnchanged)
 {

@@ -49,6 +49,11 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     // Native-memory workers initialize once, then explicitly prepare and step.
     // No file restart, diagonalization, or hidden SCF is performed on import.
     void prepare_response_memory_worker(BaseCell& basecell, const std::vector<int>& berry_sample_steps);
+    // Reuse native binary WFC + Restart_td readers already run by before_all.
+    // Reconstruct the joining endpoint at fixed saved coefficients before q+1.
+    void prepare_response_native_restart(BaseCell& basecell,
+        const std::vector<int>& berry_sample_steps, int expected_electronic_step);
+    void write_response_native_restart(BaseCell& basecell, const std::string& directory);
     void advance_response_memory(BaseCell& basecell, int step_count);
     ModuleRT::ResponseMemoryIdentity response_memory_identity(
         BaseCell& basecell, const ModuleRT::ResponseMemoryIdentity& supplied);

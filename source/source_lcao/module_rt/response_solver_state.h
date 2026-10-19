@@ -105,6 +105,8 @@ void require_response_memory_input(const Input_para& input, const UnitCell& cell
 
 ResponseKMeshDescriptor response_native_kmesh(const K_Vectors& kpoints);
 void set_response_identity_full_indices(ResponseBranchLayout& evidence);
+void set_response_native_representatives(ResponseBranchLayout& evidence,
+    const K_Vectors& full_grid, const K_Vectors& representatives);
 
 template <typename TR>
 ResponseMemoryImage derive_response_solver_branch(const ResponseSolverStateView<TR>& view,

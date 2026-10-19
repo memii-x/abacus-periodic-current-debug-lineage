@@ -6,6 +6,7 @@
 #include "unitary_full_state.h"
 #include "unitary_endpoint_hamilt.h"
 #include "fixed_sewing_frame.h"
+#include "native_restart_contract.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/elecstate.h"
@@ -299,8 +300,8 @@ void require_response_memory_input(const Input_para& input, const UnitCell& cell
     }
     if (!module_rt::fixed_sewing_atoms_are_frozen(cell)
         || (input.chg_extrap != "none" && input.chg_extrap != "first-order")
-        || input.init_wfc == "file" || input.init_chg != "atomic"
-        || input.mdp.md_restart || input.init_vecpot_file || exact_exchange || input.dft_plus_u
+        || ((input.init_wfc == "file" || input.mdp.md_restart) && !native_fixed_frame_restart(input))
+        || input.init_chg != "atomic" || input.init_vecpot_file || exact_exchange || input.dft_plus_u
         || input.imp_sol || input.sc_mag_switch || input.deepks_scf || input.rdmft
         || input.cal_stress || input.ocp || input.restart_load || input.lspinorb || input.noncolin
         || input.efield_flag || input.dip_cor_flag || input.gate_flag || input.assume_isolated != "none"
@@ -564,6 +565,43 @@ void set_response_identity_full_indices(ResponseBranchLayout& evidence)
     std::iota(evidence.representative_full_indices.begin(), evidence.representative_full_indices.end(), 0);
     const std::array<std::int64_t, 3> zero = {{0, 0, 0}};
     evidence.representative_reciprocal_shifts.assign(evidence.representative_kpoints, zero);
+}
+
+void set_response_native_representatives(ResponseBranchLayout& evidence,
+    const K_Vectors& full_grid, const K_Vectors& representatives)
+{
+    const auto full = response_native_kmesh(full_grid);
+    const auto target = response_native_kmesh(representatives);
+    if (evidence.full_kpoints != full.points.size()
+        || evidence.representative_kpoints != target.points.size()
+        || evidence.full_to_representative.size() != full.points.size()
+        || evidence.member_operations.size() != full.points.size())
+    {
+        throw std::invalid_argument("Incomplete native restart representative route");
+    }
+    std::vector<int> indices;
+    std::vector<std::array<std::int64_t, 3>> shifts;
+    for (std::size_t representative = 0; representative < target.points.size(); ++representative)
+    {
+        int selected = -1;
+        for (std::size_t point = 0; point < full.points.size(); ++point)
+        {
+            if (evidence.full_to_representative[point] == static_cast<int>(representative)
+                && evidence.member_operations[point] == 0)
+            {
+                if (selected >= 0) { throw std::invalid_argument("Ambiguous native restart identity route"); }
+                selected = point;
+            }
+        }
+        if (selected < 0) { throw std::invalid_argument("Missing native restart identity route"); }
+        double residual = 0.0;
+        const auto shift = response_k_reciprocal_shift(full.points[selected], target.points[representative], residual);
+        if (residual > 1e-12) { throw std::invalid_argument("Native restart representative differs from its full-grid point"); }
+        indices.push_back(selected);
+        shifts.push_back(shift);
+    }
+    evidence.representative_full_indices.swap(indices);
+    evidence.representative_reciprocal_shifts.swap(shifts);
 }
 
 namespace

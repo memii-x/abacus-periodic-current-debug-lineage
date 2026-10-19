@@ -23,6 +23,7 @@
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/module_wf/read_wfc_nao.h"
+#include "source_io/module_wf/write_wfc_nao.h"
 #include "source_io/module_unk/berryphase.h"
 //------LCAO HSolver ElecState-------
 #include "source_estate/elecstate_tools.h"
@@ -45,6 +46,7 @@
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_lcao/module_rt/response_solver_state.h"
 #include "source_lcao/module_rt/response_memory_image.h"
+#include "source_lcao/module_rt/native_restart_contract.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
 #include "source_cell/module_symmetry/grid_compatibility.h"
@@ -393,6 +395,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         int invalid = !module_rt::fixed_sewing_atoms_are_frozen(ucell);
         Parallel_Reduce::reduce_max(invalid);
         if (invalid) { throw std::invalid_argument("Fixed sewing frame requires all STRU atom mobility flags zero"); }
+        if (inp.mdp.md_restart || inp.init_wfc == "file" || inp.out_freq_td > 0 || inp.out_wfc_lcao)
+        {
+            ModuleRT::require_response_memory_input(inp, ucell,
+                this->exx_info_.info_global.cal_exx, this->rt_identity_full_bz_, this->use_tensor);
+        }
     }
     if (inp.td_kpoint_symmetry || inp.td_fixed_sewing_frame)
     {
@@ -573,6 +580,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     td_p = new TD_info(&ucell, this->pv, this->orb_, restart_step);
     TD_info::td_vel_op = td_p;
     totstep += TD_info::estep_shift;
+    if (ModuleRT::native_fixed_frame_restart(inp))
+    {
+        td_p->set_A_prop(restart_step, td_field_manager_->A_state_ha());
+    }
 
     if (this->inp_->init_wfc == "file")
     {
@@ -1028,6 +1039,94 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_memory_worker(BaseCell&
         this->response_phase_ = ResponseWorkerPhase::Failed;
         throw;
     }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_native_restart(
+    BaseCell& basecell, const std::vector<int>& berry_sample_steps, const int expected_electronic_step)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    if (!ModuleRT::native_fixed_frame_restart(*this->inp_) || expected_electronic_step < 0
+        || expected_electronic_step == std::numeric_limits<int>::max()
+        || this->response_phase_ != ResponseWorkerPhase::Unprepared
+        || this->totstep != expected_electronic_step - 1 || !this->td_field_manager_ || !this->td_p
+        || this->td_field_manager_->current_step() != expected_electronic_step
+        || TD_info::estep_shift != expected_electronic_step || this->psi_laststep
+        || this->real_space_hs_history_.ready() || this->CE.get_istep() != 0)
+    {
+        throw std::logic_error("Native response restart requires a fresh initialized worker at the requested saved endpoint");
+    }
+    ModuleRT::require_response_memory_input(*this->inp_, ucell,
+        this->exx_info_.info_global.cal_exx, this->rt_identity_full_bz_, this->use_tensor);
+    try
+    {
+        this->response_berry_sample_steps_ = berry_sample_steps;
+        // The original reader restored integrated endpoints before potential
+        // registration. Publish the saved coefficient frame before preparing
+        // finite-A density/sewing owners, not the saved propagation midpoint.
+        elecstate::H_TDDFT_pw::set_field_state(*this->td_field_manager_);
+        this->td_p->set_A_prop(expected_electronic_step, this->td_field_manager_->A_state_ha());
+        this->prepare_rt_runner(ucell, 0);
+        this->response_branch_layout_.reset(new ModuleRT::ResponseBranchLayout());
+        auto& layout = *this->response_branch_layout_;
+        layout.reduced = this->inp_->td_kpoint_symmetry;
+        layout.identity_map = this->rt_identity_full_bz_;
+        layout.full_kpoints = this->rt_full_grid_->get_nks();
+        layout.representative_kpoints = this->kv.get_nks();
+        layout.permitted_operations = this->rt_unitary_map_.permitted_operations;
+        layout.full_to_representative = this->rt_unitary_map_.representative_indices;
+        layout.member_operations = this->rt_unitary_map_.member_operations;
+        layout.restoration_indices = this->rt_unitary_map_.restoration_indices;
+        layout.star_sizes = this->rt_unitary_map_.star_sizes;
+        ModuleRT::set_response_native_representatives(layout, *this->rt_full_grid_, this->kv);
+        // sequence=0 deliberately keeps native CE cold and reconstructs q at
+        // fixed saved Psi. init_wfc=file forbids propagation until q+1, so this
+        // executes no initial eigensolve and does not reset the physical clock.
+        this->response_phase_ = ResponseWorkerPhase::Prepared;
+        if (!this->advance_rt_electronic_step(ucell, 0, 0, 1)
+            || this->totstep != expected_electronic_step || !this->rt_accepted_state_
+            || this->rt_accepted_state_->identity().electronic_step != expected_electronic_step
+            || this->real_space_hs_history_.electronic_step() != expected_electronic_step)
+        {
+            throw std::runtime_error("Native response joining endpoint failed to reach acceptance");
+        }
+        this->response_sequence_step_ = expected_electronic_step + 1;
+        const ModuleRT::ResponseMemoryIdentity native_identity;
+        const auto restored_layout = ModuleRT::response_solver_identity(this->response_state_view(ucell), native_identity);
+        // The native WFC source is this same representative branch, not a
+        // reusable full-BZ mother snapshot. Parent lineage is recorded by the
+        // worker receipt; these IDs describe the actual local native layout.
+        layout.source_layout_id = restored_layout.layout_fingerprint;
+        layout.target_layout_id = restored_layout.layout_fingerprint;
+        layout.common_layout_verified = false;
+        this->restart_done = true;
+        this->response_phase_ = ResponseWorkerPhase::Accepted;
+    }
+    catch (...)
+    {
+        this->response_phase_ = ResponseWorkerPhase::Failed;
+        throw;
+    }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::write_response_native_restart(
+    BaseCell& basecell, const std::string& directory)
+{
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    if (this->response_phase_ != ResponseWorkerPhase::Accepted || !this->rt_accepted_state_
+        || this->rt_accepted_state_->identity().electronic_step != this->totstep
+        || this->rt_accepted_state_->identity().source_version != this->accepted_source_version_
+        || this->td_field_manager_->current_step() != this->totstep || directory.empty())
+    {
+        throw std::logic_error("Native response restart output requires an accepted matching endpoint and explicit directory");
+    }
+    const std::string root = directory.back() == '/' ? directory : directory + "/";
+    ModuleIO::write_wfc_nao_to_dir(root + "WFC/", 2, false, *this->psi,
+        this->pelec->ekb, this->pelec->wg, this->kv.kvec_c, this->kv.ik2iktot,
+        this->kv.get_nkstot(), this->pv, this->inp_->nspin, this->totstep);
+    if (GlobalV::MY_RANK == 0) { this->td_field_manager_->write_restart(root); }
 }
 
 template <typename TR, typename Device>

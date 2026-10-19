@@ -1,4 +1,5 @@
 #include "unitary_full_state.h"
+#include "native_restart_contract.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -81,12 +82,15 @@ const char* unitary_consumer_rejection(const Input_para& input, const bool exact
         || input.deepks_out_base != "none") { return "DeepKS full-grid density/label adapters are not connected"; }
     if (input.rdmft || input.sc_mag_switch) { return "RDMFT/DeltaSpin restricted consumers are not connected"; }
     if (input.cal_stress) { return "Restricted stress is not connected"; }
-    if (input.mdp.md_restart || input.init_wfc == "file" || input.restart_save || input.out_freq_td > 0
+    const bool native_io = native_fixed_frame_io_supported(input);
+    if (((input.mdp.md_restart || input.init_wfc == "file") && !native_fixed_frame_restart(input))
+        || input.restart_save || (input.out_freq_td > 0 && !native_io)
         || input.init_chg == "dm" || input.init_chg == "dm_no_renormalize" || input.init_chg == "hr")
     { return "Restricted restart and matrix/wavefunction initialization are not connected"; }
     if (input.out_current < 0 || input.out_current > 2) { return "Unsupported restricted current selector"; }
     if (input.out_dipole || input.towannier90 || input.rpa || input.rpa_out_vel
-        || input.out_dos || input.out_proj_band || input.out_mul || input.out_wfc_lcao || input.out_wfc_pw
+        || input.out_dos || input.out_proj_band || input.out_mul
+        || (input.out_wfc_lcao && !(native_io && input.out_wfc_lcao == 2)) || input.out_wfc_pw
         || !input.out_pchg.empty() || !input.out_wfc_norm.empty() || !input.out_wfc_re_im.empty()
         || (!input.out_band.empty() && input.out_band[0]) || (!input.out_ldos.empty() && input.out_ldos[0]))
     { return "Requested optional physical output has no restricted full-state adapter"; }
