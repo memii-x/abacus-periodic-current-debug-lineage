@@ -134,6 +134,15 @@ first interval from zero to the first endpoint.
 
 `max_concurrent` is one global trajectory limit across every direction,
 timestep and k-point mode. The default is 2; use 1 to run trajectories serially.
+Newly prepared runs place similar estimated durations next to one another,
+longest first, so two slots normally start fine-step branches of different
+directions together. The estimate is propagation steps times the planner's
+common-plus-k-fraction cost seed, not calibrated wall-clock seconds. The full
+queue, estimates and policy are recorded in `prepared.json` and `explain`.
+Ties preserve preparation order. A free slot is refilled after its worker
+session exits; there is no round/batch barrier. Frozen older packages without
+this policy retain FIFO. Running workers keep fixed MPI/OMP layouts and cannot
+absorb idle cores from another branch. This ordering changes no scientific INPUT.
 With `snapshot_detach=true`, the producer publishes immutable POSIX shared
 memory and exits before any branch starts. Its CPU allocation is then replaced
 by the concurrent branch CPU sets; there is no third resident solver group.

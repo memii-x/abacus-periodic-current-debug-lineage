@@ -77,6 +77,41 @@ def _read_json(path):
     return value
 
 
+def _branch_schedule(branches, plan):
+    """Put similar estimated durations next to one another, longest first.
+
+    Reuse the planner's common-plus-k cost seed; these are relative work
+    estimates, not calibrated seconds. Stable ties keep the prepared order.
+    """
+    common = plan.get('cost_model', {}).get('common_fraction', 1 / 3)
+    if isinstance(common, bool) or not isinstance(common, (int, float)) or not math.isfinite(common) or not 0 <= common <= 1:
+        raise ExecutionError('scheduling common_fraction must be finite and between zero and one')
+    estimates = []
+    for branch in branches:
+        fraction = branch['predicted_representative_k_count_spin_free'] / branch['predicted_full_k_count_spin_free']
+        work = branch['propagation_steps'] * (common + (1 - common) * fraction)
+        estimates.append({'branch_id': branch['id'], 'relative_work': work})
+    ordered = sorted(estimates, key=lambda row: row['relative_work'], reverse=True)
+    return {'policy': 'similar_duration_longest_first_v1',
+            'cost_model': 'steps_times_common_plus_k_fraction',
+            'estimate_status': 'empirical_seed_not_calibrated_seconds',
+            'common_fraction': common, 'estimates': estimates,
+            'launch_order': [row['branch_id'] for row in ordered],
+            'refill': 'immediate_after_worker_session_exit', 'batch_barrier': False}
+
+
+def _launch_queue(manifest):
+    branches = manifest['branches']
+    schedule = manifest.get('scheduling')
+    if schedule is None:
+        # Frozen pre-policy packages retain their originally prepared FIFO.
+        return list(branches)
+    if schedule != _branch_schedule(branches, manifest['plan']):
+        raise ExecutionError('prepared scheduling does not match branch cost estimates')
+    by_id = {branch['id']: branch for branch in branches}
+    return [by_id[branch_id] for branch_id in schedule['launch_order']]
+
+
 def read_input(path):
     """Read unambiguous INPUT entries without silently dropping duplicates."""
     values = {}
@@ -576,6 +611,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                                     'native_peak_measured': False,
                                     'private_solver_memory': 'user_supplied_estimate_not_OS_limit'},
                 'timeout_seconds': timeout_seconds, 'branches': branches,
+                'scheduling': _branch_schedule(branches, plan),
                 'timestep_contract': timestep_contract, 'sampling': options,
                 'producer': {'cwd': 'producer', 'timestep_fs': float(producer_values['td_dt']),
                              'kpoint_mode': 'full_bz'},
@@ -600,6 +636,7 @@ def explain(value):
                 'sampling': value.get('sampling', {'mode': 'every_step'}),
                 'sampling_schedules': [{'branch_id': branch['id'], **branch['sampling']}
                                        for branch in value['branches'] if 'sampling' in branch],
+                'scheduling': value.get('scheduling', {'policy': 'legacy_fifo'}),
                 'resources': value['resources'], 'state': value['runtime']['state'],
                 'scientific_acceptance': 'unassessed'}
     if value.get('schema') != 'abacus.rt-response.plan.v1':
@@ -1200,6 +1237,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     expected = manifest.get('prepared_id')
     if expected != digest({key: value for key, value in manifest.items() if key != 'prepared_id'}):
         raise ExecutionError('prepared manifest identity mismatch')
+    pending = _launch_queue(manifest)
     resources = Resources(**manifest['resources'])
     resources.validate()
     for relative, expected_sha in manifest['staged_files'].items():
@@ -1355,7 +1393,6 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
             state['resource_checks'].append(branch_admitted)
         state['state'] = 'propagating'
         _json(result_path, state)
-        pending = list(manifest['branches'])
         while pending or active:
             if detached_snapshot and producer.poll() is None:
                 raise ExecutionError('detached producer remained alive while branches were running')

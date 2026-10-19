@@ -11,7 +11,7 @@ import time
 import pytest
 
 from rt_response_solver.execution import (
-    BackendNotSupported, ExecutionError, Resources, execute, prepare, probe_backend, read_input,
+    BackendNotSupported, ExecutionError, Resources, _branch_schedule, execute, explain, prepare, probe_backend, read_input,
 )
 from rt_response_solver.material import digest, read_material
 
@@ -381,6 +381,65 @@ def test_prepare_allows_explicit_conservative_charge_extrapolation(prepared_case
     root, _, _ = create(output_name='none-run', backend_bound=False, chg_extrap='none')
     assert read_input(root / 'producer' / 'INPUT')['chg_extrap'] == 'none'
     assert read_input(root / 'branches' / 'd00_field_subgroup_h00' / 'INPUT')['chg_extrap'] == 'none'
+
+
+def test_similar_duration_queue_starts_different_direction_fine_steps_together(prepared_case):
+    template, create = prepared_case
+    path = template.parent / 'plan.json'
+    plan = json.loads(path.read_text())
+    candidate = json.loads(json.dumps(plan['direction_candidates'][0]))
+    candidate.update(name='xy', unit_cartesian_direction=[0.6, 0.8, 0])
+    plan['direction_candidates'].append(candidate)
+    plan['chosen']['fields'].append('xy')
+    plan['plan_id'] = digest({key: value for key, value in plan.items() if key != 'plan_id'})
+    path.write_text(json.dumps(plan))
+    root, manifest, command = create()
+    original_ids = [branch['id'] for branch in manifest['branches']]
+    order = [original_ids[index] for index in [0, 2, 1, 3]]
+    assert manifest['scheduling']['launch_order'] == order
+    assert explain(manifest)['scheduling'] == manifest['scheduling']
+    assert manifest['scheduling']['batch_barrier'] is False
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    assert [branch['id'] for branch in result['branches']] == order
+    assert result['allocation']['released'] is True
+    assert result['cleanup'] == 'complete'
+    assert len(json.loads((root / 'analysis.json').read_text())['pairs']) == 2
+
+
+def test_duration_seed_includes_k_reduction_and_common_overhead():
+    branches = [dict(id=name, propagation_steps=steps,
+                     predicted_full_k_count_spin_free=8,
+                     predicted_representative_k_count_spin_free=count)
+                for name, steps, count in [('reduced_fine', 4, 1), ('full_coarse', 2, 8)]]
+    schedule = _branch_schedule(branches, {'cost_model': {'common_fraction': 1 / 3}})
+    assert schedule['launch_order'] == ['full_coarse', 'reduced_fine']
+    estimates = {row['branch_id']: row['relative_work'] for row in schedule['estimates']}
+    assert estimates['reduced_fine'] == pytest.approx(5 / 3)
+    assert estimates['full_coarse'] == 2
+    assert _branch_schedule(branches, {'cost_model': {'common_fraction': 1}})['launch_order'][0] == 'reduced_fine'
+
+
+def test_frozen_package_without_scheduling_retains_fifo(prepared_case):
+    _, create = prepared_case
+    root, manifest, command = create(kpoint_mode='both')
+    del manifest['scheduling']
+    manifest['prepared_id'] = digest({key: value for key, value in manifest.items() if key != 'prepared_id'})
+    (root / 'prepared.json').write_text(json.dumps(manifest))
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    assert [branch['id'] for branch in result['branches']] == [branch['id'] for branch in manifest['branches']]
+
+
+def test_inconsistent_schedule_rejected_before_producer_start(prepared_case):
+    _, create = prepared_case
+    root, manifest, command = create()
+    manifest['scheduling']['launch_order'].reverse()
+    manifest['prepared_id'] = digest({key: value for key, value in manifest.items() if key != 'prepared_id'})
+    (root / 'prepared.json').write_text(json.dumps(manifest))
+    with pytest.raises(ExecutionError, match='prepared scheduling'):
+        execute(root, backend=command)
+    assert not (root / 'control' / 'producer.started').exists()
 
 
 @pytest.mark.parametrize('change,reason', [
