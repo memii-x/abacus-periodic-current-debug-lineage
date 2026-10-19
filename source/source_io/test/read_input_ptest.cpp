@@ -30,6 +30,40 @@ class InputParaTest : public testing::Test
   protected:
 };
 
+class TestParameters
+{
+  public:
+    static Input_para& input(Parameter& param) { return param.input; }
+};
+
+TEST_F(InputParaTest, FixedIonRtValidationForceReset)
+{
+    const int rank = 0;
+    ModuleIO::ReadInput reader(rank);
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "cal_force")
+        {
+            continue;
+        }
+        for (int scenario = 0; scenario < 5; ++scenario)
+        {
+            Parameter param;
+            Input_para& input = TestParameters::input(param);
+            input.calculation = "md";
+            input.esolver_type = "tddft";
+            input.fixed_atoms = scenario != 1;
+            input.cal_force = scenario == 2;
+            input.cal_stress = scenario == 3;
+            input.mdp.md_out_force = scenario == 4;
+            entry.second.reset_value(entry.second, param);
+            EXPECT_EQ(param.inp.cal_force, scenario != 0);
+        }
+        return;
+    }
+    FAIL() << "Missing cal_force input adapter";
+}
+
 // #ifdef __MPI
 TEST_F(InputParaTest, ParaRead)
 {
