@@ -401,7 +401,10 @@ def _native_berry(path, lattice_A, timestep_fs, endpoint_times, max_fractional_s
     jumps = np.rint(increments)
     reduced = increments - jumps
     if np.any(abs(reduced) >= max_fractional_step):
-        raise ValueError('native Berry branch continuity unresolved: physical increment too large for the quantum guard')
+        interval = int(np.argwhere(abs(reduced) >= max_fractional_step)[0, 0])
+        raise ValueError('native Berry branch continuity unresolved: reduced increment exceeds quantum guard '
+                         f'between steps {steps[interval]} and {steps[interval + 1]}; '
+                         f'residual={reduced[interval].tolist()}')
     if np.any(abs(jumps) > 1):
         raise ValueError('native Berry branch jump exceeds one lattice quantum per observed interval')
     shift = np.vstack([np.zeros(3), -np.cumsum(jumps, axis=0)])
@@ -415,6 +418,19 @@ def _native_berry(path, lattice_A, timestep_fs, endpoint_times, max_fractional_s
                  'branch_assumption': 'actual physical increment between samples is less than half a lattice quantum',
                  'maximum_fractional_step_guard': max_fractional_step,
                  'maximum_observed_reduced_fractional_step': float(np.max(abs(reduced))) if len(reduced) else 0.0,
+                 'branch_diagnostics': {
+                     'status': 'conditional_nearest_branch',
+                     'integer_jump_candidate_count': int(np.count_nonzero(np.any(jumps != 0, axis=1))),
+                     'intervals': [
+                         {'from_step': steps[i], 'to_step': steps[i + 1],
+                          'duration_fs': float(times[i + 1] - times[i]),
+                          'unsampled_steps': steps[i + 1] - steps[i] - 1,
+                          'raw_fractional_increment': increments[i].tolist(),
+                          'integer_jump_candidate': jumps[i].astype(int).tolist(),
+                          'reduced_fractional_increment': reduced[i].tolist()}
+                         for i in range(len(increments))],
+                     'unobserved_integer_transport_excluded': False,
+                     'field_shape_correction_applied': False},
                  'quantum_vectors_are_rows': True,
                  'unit_conversion': 'native C/m^2 preserved; no replacement of source conversion constants',
                  'continuity_does_not_certify_sampling_sufficient': True}
@@ -451,17 +467,23 @@ def bundle_from_native(tsv_path, metadata, berry_path=None, output_path=None,
         if hashlib.sha256(Path(berry_path).read_bytes()).hexdigest() != berry_hash:
             raise ValueError('native Berry output changed while reading')
         if sampling is not None:
-            if berry_info['electronic_step'] != endpoint_info['electronic_step']:
-                raise ValueError('segmented observations require every native Berry endpoint for branch tracking')
             selected = _scheduled_force_steps(sampling, metadata['timestep_fs'])
-            for key in ('polarization_time_fs', 'polarization_C_m2',
-                        'polarization_native_C_m2', 'polarization_branch_shift'):
-                polarization[key] = polarization[key][selected]
+            sparse = sampling.get('berry_evaluation') == 'explicit_berry_steps_v1'
+            if sparse:
+                if berry_info['electronic_step'] != selected:
+                    raise ValueError('window Berry endpoints must exactly match the explicit schedule')
+            else:
+                if berry_info['electronic_step'] != endpoint_info['electronic_step']:
+                    raise ValueError('segmented observations require every native Berry endpoint for branch tracking')
+                for key in ('polarization_time_fs', 'polarization_C_m2',
+                            'polarization_native_C_m2', 'polarization_branch_shift'):
+                    polarization[key] = polarization[key][selected]
             berry_info.update(
                 observation_electronic_step=selected,
                 tracking_sample_count=len(berry_info['electronic_step']),
-                observation_sampling='dense_native_branch_tracking_then_explicit_selection',
-                native_berry_evaluation_reduced=False)
+                observation_sampling=('explicit_native_window_evaluation' if sparse else
+                                      'dense_native_branch_tracking_then_explicit_selection'),
+                native_berry_evaluation_reduced=sparse)
         arrays.update(polarization)
         metadata['native_berry'] = {**berry_info, 'path': str(Path(berry_path).resolve()),
                                    'sha256': berry_hash}

@@ -81,7 +81,7 @@ def empirical_common_fraction(representative_fraction=0.5, speedup=1.5):
 
 def plan(material, grid, targets=('bec', 'epsilon'), tolerance=1e-6,
          condition_limit=10.0, timesteps=(0.05, 0.10), duration_fs=6.5,
-         amplitude_V_A=1e-5, measured_fraction=0.5, measured_speedup=1.5):
+         amplitude_V_A=5e-5, measured_fraction=0.5, measured_speedup=1.5):
     if not targets or set(targets) - {'bec', 'epsilon'} or len(set(targets)) != len(targets):
         raise ValueError('targets must contain bec and/or epsilon')
     timestep_contract = validate_timesteps(timesteps, duration_fs)

@@ -92,19 +92,21 @@ Schedules are stored in every branch's `sampling` contract, covered by
 `prepared_id`, and exposed by `explain` with exact native steps, times and stage
 membership. At most 4096 explicit force endpoints are allowed; modular prefix
 counts and binary rank selection keep planning independent of trajectory
-array size. Propagation still covers every requested native endpoint. Only
-force observation is scheduled; the native Berry trace remains dense for
-branch unwrapping, and the observation bundle then selects polarization at
-the same scheduled physical endpoints. Native endpoint telemetry remains
+array size. Propagation still covers every requested native endpoint. Force and (when requested by the epsilon target) Berry evaluations occur only
+at the selected endpoints. The explicit `berry_evaluation=explicit_berry_steps_v1`
+contract enables native computation gating, including the initial endpoint.
+Old prepared manifests without that marker retain dense Berry tracking before
+selection; they are not reinterpreted as sparse runs. Native endpoint telemetry remains
 complete so postprocessing cannot disguise an incomplete propagation as a
 successful sparse run.
 
-Use `--sampling every_step` for dense force output. Python API callers retain
+Use `--sampling every_step` for dense force and Berry output. Python API callers retain
 this legacy behavior with `prepare(..., sampling=None)`; pass
 `sampling='segmented'` or an options object such as
 `{'mode': 'segmented', 'middle_points': 3}` to opt in. Segmented execution
 requires the explicit backend capability
-`observation_sampling=explicit_force_steps_v1`. Preparation with a bound old
+`observation_sampling=explicit_force_steps_v1`; window Berry also requires
+`berry_sampling=explicit_berry_steps_v1`. Preparation with a bound old
 backend fails before staging, and execution without that capability fails
 before SCF. Dense every-step callers remain compatible with the earlier v2
 backend and its original request keys.
@@ -325,3 +327,28 @@ writer; a separate integration test generates explicitly synthetic native TSV
 and Berry records and passes them through the real parser and tensor analysis
 CLI. These tests do not establish real ABACUS snapshot reuse, propagation
 correctness or speed.
+
+
+## Window Berry branch diagnostics and field defaults
+
+New plans default to `5e-5 V/Angstrom` (`5e5 V/m`); explicit amplitude arguments
+and existing plans retain their values. Preparation supplies `berry_link_order=2`
+when the RT template omits it; an explicit template value is preserved. This does
+not change the global ABACUS INPUT default or rewrite existing prepared runs.
+
+At observation collection, `native_berry.branch_diagnostics` records each sampled
+interval's native steps, duration, omitted-step count, raw lattice-quantum
+increment, nearest integer jump candidate, and residual. The original Cartesian
+polarization, lattice quantum vectors, and applied integer branch shifts remain
+in the bundle. Comparison reports retain these diagnostics. This is collection-time
+monitoring, not an online abort mechanism during propagation.
+
+A residual at or above the configured guard (default 0.25 quantum per lattice
+coordinate) or a candidate larger than one quantum rejects automatic unwrapping.
+A tiny physical displacement near a principal-branch boundary can yield an integer
+jump candidate even under a weak field; this alone is not an instability.
+Successful unwrapping is conditional on small physical change between observed
+points. Sparse data cannot exclude an unobserved integer-quantum transport, even
+when the residual is tiny. No extra dense Berry evaluations or fabricated bridging
+states are inserted. Field-shape corrections are not applied: they can be added as
+an explicitly labeled estimator, but cannot certify a unique branch across a gap.

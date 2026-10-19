@@ -153,6 +153,7 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
     std::set<std::string> allowed = required;
     allowed.insert("force_sample_steps");
     allowed.insert("detach_snapshot");
+    allowed.insert("berry_sample_on_force_steps");
     std::map<std::string, std::string> values;
     std::string line;
     std::size_t bytes = 0;
@@ -210,6 +211,14 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
         selection = force_sample_steps(values.at("force_sample_steps"), propagation_steps);
     }
     ResponseWorkerRequest result(selection);
+    if (values.count("berry_sample_on_force_steps") != 0)
+    {
+        if (selection.empty() || values.at("berry_sample_on_force_steps") != "1")
+        {
+            throw std::invalid_argument("Sparse Berry requires a branch force schedule and canonical value 1");
+        }
+        result.berry_sample_on_force_steps = true;
+    }
     result.role = values.at("role");
     if (result.role != "producer" && result.role != "branch" && result.role != "cleanup")
     {

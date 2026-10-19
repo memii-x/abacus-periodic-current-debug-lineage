@@ -11,6 +11,7 @@ from rt_response_solver.symmetry import inspect, invariant_basis, tensor_orbits
 
 def test_triclinic_requires_three_independent_fields_for_both_targets(triclinic, gamma_grid):
     result = plan(triclinic, gamma_grid)
+    assert result['field_amplitude_V_A'] == 5e-5
     assert result['geometry']['operation_count'] == 1
     assert result['chosen']['direction_count'] == 3
     assert result['chosen']['trajectory_count'] == 6

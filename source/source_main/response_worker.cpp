@@ -280,7 +280,10 @@ void require_common_force_samples(const ModuleRT::ResponseWorkerRequest& request
     {
         Parallel_Common::bcast_int(root_selection.data(), sample_count);
     }
-    const int failure = root_selection != request.force_sample_steps();
+    int sparse_berry = request.berry_sample_on_force_steps ? 1 : 0;
+    Parallel_Common::bcast_int(sparse_berry);
+    const int failure = root_selection != request.force_sample_steps()
+        || sparse_berry != (request.berry_sample_on_force_steps ? 1 : 0);
     require_collective_success(failure, "Response force sample selection differs between ranks");
 }
 
@@ -410,7 +413,8 @@ void print_response_capabilities(std::ostream& output)
            << ",\"snapshot_detach\":" << (available ? "true" : "false");
     if (available)
     {
-        output << ",\"observation_sampling\":\"explicit_force_steps_v1\""
+        output << ",\"berry_sampling\":\"explicit_berry_steps_v1\""
+               << ",\"observation_sampling\":\"explicit_force_steps_v1\""
                << ",\"charge_extrapolation_modes\":[\"none\",\"first-order\"]";
     }
     output << ",\"support_scope\":\"CPU fixed-ion semilocal nspin1 occupied sHG fixed-frame; no restart\","
@@ -470,7 +474,8 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
     ResponseMemoryIdentity identity;
     try
     {
-        solver->prepare_response_memory_worker(cell);
+        solver->prepare_response_memory_worker(cell, request.berry_sample_on_force_steps
+            ? request.force_sample_steps() : std::vector<int>());
         identity = solver->response_memory_identity(cell, supplied);
     }
     catch (const std::exception& error)

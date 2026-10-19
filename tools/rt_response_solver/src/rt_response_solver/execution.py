@@ -423,6 +423,12 @@ def _require_fixed_stru(stru):
         raise ExecutionError('unsupported STRU atom-position records') from error
 
 
+def _require_berry_sampling_capability(capability, schedules):
+    if (any(item.get('berry_evaluation') == 'explicit_berry_steps_v1' for item in schedules)
+            and capability is not None and capability.get('berry_sampling') != 'explicit_berry_steps_v1'):
+        raise BackendNotSupported('window Berry requires backend berry_sampling=explicit_berry_steps_v1')
+
+
 def _require_sampling_capability(capability, segmented):
     if segmented and capability is not None and capability.get('observation_sampling') != SAMPLING_CAPABILITY:
         raise BackendNotSupported('segmented sampling requires backend observation_sampling='
@@ -460,7 +466,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     values = read_input(template / 'INPUT')
     if chg_extrap not in ('none', 'first-order'):
         raise ExecutionError('chg_extrap must be none or first-order')
-    run_values = {**values, 'chg_extrap': chg_extrap}
+    run_values = {**values, 'chg_extrap': chg_extrap,
+                  'berry_link_order': values.get('berry_link_order', '2')}
     profile = validate_template(run_values)
     if values['ks_solver'].lower() == 'lapack' and resources.mpi_ranks != 1:
         raise BackendNotSupported('the existing LCAO lapack solver requires one MPI rank')
@@ -529,12 +536,16 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
             initial_points=options['initial_points'], middle_points=options['middle_points'],
             plateau_points=options['plateau_points'], plateau_window_fs=options['plateau_window_fs'],
             time_tolerance_fs=timestep_contract['time_tolerance_fs'])
+    if schedules is not None and 'epsilon' in plan['targets']:
+        for schedule in schedules:
+            schedule['berry_evaluation'] = 'explicit_berry_steps_v1'
     amplitude = plan.get('field_amplitude_V_A', 0)
     if not math.isfinite(amplitude) or amplitude <= 0:
         raise ExecutionError('a finite positive planned field amplitude is required')
     command = _command(backend) if backend is not None else None
     capability = probe_backend(command) if command is not None else None
     _require_sampling_capability(capability, schedules is not None)
+    _require_berry_sampling_capability(capability, schedules or [])
     _require_charge_prediction_capability(capability, chg_extrap)
     if capability is not None:
         resources.validate(resident_producer=capability.get('snapshot_detach') is not True)
@@ -550,7 +561,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                        'kpt_sha256': file_sha256(kpt) if kpt is not None else None,
                        'kpoint_source': kpoint_source,
                        'assets': assets, 'physical_parameters': values,
-                       'input_overrides': {'chg_extrap': chg_extrap},
+                       'input_overrides': {'chg_extrap': chg_extrap,
+                                           'berry_link_order': run_values['berry_link_order']},
                        'material_fingerprint': plan['material_fingerprint']}
     source_id = digest(source_identity)
     # Canonicalize the executed physical model separately from template and
@@ -579,7 +591,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     control.mkdir()
     branches = []
     common = {'stru_file': 'STRU', 'kpoint_file': values.get('kpoint_file', 'KPT'), 'chg_extrap': chg_extrap,
-              'fixed_atoms': '1',
+              'berry_link_order': run_values['berry_link_order'], 'fixed_atoms': '1',
               'estep_per_md': '1', 'td_tstart': '1', 'td_tend': str(max(steps)),
               'cal_force': '1', 'dump_force': '1', 'out_efield': '1', 'out_vecpot': '1',
               'out_current': '1', 'berry_phase': '1' if 'epsilon' in plan['targets'] else '0',
@@ -704,6 +716,8 @@ def _worker_request_text(path, manifest, role, branch):
             raise ExecutionError(str(error)) from error
         steps = schedule['electronic_steps']
         fields['force_sample_steps'] = ','.join(str(step) for step in steps)
+        if branch['sampling'].get('berry_evaluation') == 'explicit_berry_steps_v1':
+            fields['berry_sample_on_force_steps'] = '1'
     if any('\n' in value or '\r' in value or '\x00' in value for value in fields.values()):
         raise ExecutionError('worker request fields cannot contain newlines or NUL')
     request_text = ''.join(f'{key}={value}\n' for key, value in fields.items())
@@ -1294,6 +1308,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
         mode = read_input(root / cwd / 'INPUT').get('chg_extrap', 'none')
         _require_charge_prediction_capability(capability, mode)
     _require_sampling_capability(capability, any('sampling' in branch for branch in manifest['branches']))
+    _require_berry_sampling_capability(capability, [branch.get('sampling', {}) for branch in manifest['branches']])
     if manifest.get('capabilities') is not None and capability != manifest['capabilities']:
         raise BackendNotSupported('backend capabilities changed after preparation')
     binary_sha = file_sha256(command[0])

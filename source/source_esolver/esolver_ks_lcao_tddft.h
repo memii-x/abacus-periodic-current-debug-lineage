@@ -48,7 +48,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     // Native-memory workers initialize once, then explicitly prepare and step.
     // No file restart, diagonalization, or hidden SCF is performed on import.
-    void prepare_response_memory_worker(BaseCell& basecell);
+    void prepare_response_memory_worker(BaseCell& basecell, const std::vector<int>& berry_sample_steps);
     void advance_response_memory(BaseCell& basecell, int step_count);
     ModuleRT::ResponseMemoryIdentity response_memory_identity(
         BaseCell& basecell, const ModuleRT::ResponseMemoryIdentity& supplied);
@@ -126,6 +126,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     // Ordinary runner() never consults these controls.
     enum class ResponseWorkerPhase { Unprepared, Prepared, Accepted, Failed, Finished };
     ResponseWorkerPhase response_phase_ = ResponseWorkerPhase::Unprepared;
+    // Initialized once when preparing a response worker; empty preserves dense Berry.
+    std::vector<int> response_berry_sample_steps_;
     int response_sequence_step_ = 0;
     std::unique_ptr<ModuleRT::ResponseBranchLayout> response_branch_layout_;
     void prepare_rt_runner(UnitCell& ucell, int ionic_step);

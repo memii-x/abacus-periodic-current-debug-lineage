@@ -34,7 +34,7 @@ def main(argv=None):
     planning.add_argument('--timesteps-fs', type=float, nargs=2, default=(0.05, 0.10))
     planning.add_argument('--condition-limit', type=float, default=10.0)
     planning.add_argument('--tolerance', type=float, default=1e-6)
-    planning.add_argument('--amplitude-v-a', type=float, default=1e-5)
+    planning.add_argument('--amplitude-v-a', type=float, default=5e-5)
     planning.add_argument('--output', type=Path)
     explaining = commands.add_parser('explain', help='review a plan or prepared manifest; no SCF')
     explaining.add_argument('artifact', type=Path)
@@ -67,7 +67,7 @@ def main(argv=None):
     preparing.add_argument('--timeout-seconds', type=int, default=3600,
                            help='total deadline for SCF, resource waits and every queued trajectory')
     preparing.add_argument('--sampling', choices=('every_step', 'segmented'), default='segmented',
-                           help='force observation policy (default: segmented; propagation is unchanged)')
+                           help='force and Berry observation policy (default: segmented; propagation is unchanged)')
     preparing.add_argument('--chg-extrap', choices=('first-order', 'none'), default='first-order',
                            help='charge-density predictor for each RT step (default: first-order)')
     preparing.add_argument('--initial-points', type=int, default=3)

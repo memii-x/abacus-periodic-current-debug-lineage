@@ -989,7 +989,7 @@ ModuleRT::ResponseSolverStateView<TR> ESolver_KS_LCAO_TDDFT<TR, Device>::respons
 }
 
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_memory_worker(BaseCell& basecell)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_memory_worker(BaseCell& basecell, const std::vector<int>& berry_sample_steps)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
@@ -1001,6 +1001,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_memory_worker(BaseCell&
         this->exx_info_.info_global.cal_exx, this->rt_identity_full_bz_, this->use_tensor);
     try
     {
+        this->response_berry_sample_steps_ = berry_sample_steps;
         this->prepare_rt_runner(ucell, 0);
         // Warm only this worker's native operator storage; no eigensolver or SCF.
         for (int k = 0; k < this->kv.get_nks(); ++k)
@@ -2057,7 +2058,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                  this->exx_info_);
     }
 
-    if (this->rt_berry_ && conv_esolver)
+    if (this->rt_berry_ && conv_esolver
+        && (this->response_berry_sample_steps_.empty()
+            || std::binary_search(this->response_berry_sample_steps_.begin(),
+                                  this->response_berry_sample_steps_.end(), istep)))
     {
         if (GlobalV::MY_RANK == 0)
         {

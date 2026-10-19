@@ -26,6 +26,7 @@ struct ResponseWorkerRequest
     std::string output_path;
     std::uint64_t max_snapshot_bytes = 0;
     bool detach_snapshot = false;
+    bool berry_sample_on_force_steps = false;
 
     // An empty selection retains the legacy every-endpoint force observation.
     const std::vector<int>& force_sample_steps() const { return force_sample_steps_; }

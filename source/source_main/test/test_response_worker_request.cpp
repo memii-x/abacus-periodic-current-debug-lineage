@@ -84,6 +84,13 @@ void check_force_samples(const std::string& path, const std::string& valid)
         }
     }
 
+    expect_rejection(path, valid + "berry_sample_on_force_steps=1\n");
+    expect_rejection(path, valid + "force_sample_steps=0,2,4\nberry_sample_on_force_steps=0\n");
+    write_file(path, valid + "force_sample_steps=0,2,4\nberry_sample_on_force_steps=1\n");
+    if (!ModuleRT::read_response_worker_request(path).berry_sample_on_force_steps)
+    {
+        throw std::runtime_error("Sparse Berry policy lost in request parsing");
+    }
     write_file(path, valid + "force_sample_steps=0,2,4\n");
     const auto sparse = ModuleRT::read_response_worker_request(path);
     const std::vector<int> expected = {0, 2, 4};

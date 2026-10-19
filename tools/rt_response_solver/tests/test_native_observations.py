@@ -244,3 +244,47 @@ def test_sampled_polarization_rejects_missing_native_tracking_point(tmp_path):
     berry.write_text('RT_BERRY_SAMPLE'.join(records[:2] + records[3:]))
     with pytest.raises(ValueError, match='every native Berry endpoint'):
         bundle_from_native(path, metadata, berry)
+
+
+@pytest.mark.parametrize('rate,jump_count', [(0.01, 0), (0.1, 1)])
+def test_window_berry_computes_only_selected_samples_and_records_branch_candidates(tmp_path, rate, jump_count):
+    path, berry = tmp_path / 'sampled.tsv', tmp_path / 'berry_pol.log'
+    metadata, times, _ = sampled_endpoint_fixture(path)
+    metadata['execution']['sampling']['berry_evaluation'] = 'explicit_berry_steps_v1'
+    expected, raw = berry_fixture(berry, times, fractional_step=(rate, 0.04, -0.05))
+    records = berry.read_text().split('RT_BERRY_SAMPLE')[1:]
+    berry.write_text(''.join('RT_BERRY_SAMPLE' + records[i] for i in (0, 10, 20)))
+    bundle = bundle_from_native(path, metadata, berry)
+    np.testing.assert_allclose(bundle.arrays['polarization_C_m2'], expected[[0, 10, 20]], atol=2e-15)
+    np.testing.assert_allclose(bundle.arrays['polarization_native_C_m2'], raw[[0, 10, 20]], atol=2e-15)
+    info = bundle.metadata['native_berry']
+    assert info['native_berry_evaluation_reduced'] is True
+    assert info['tracking_sample_count'] == 3
+    diagnostics = info['branch_diagnostics']
+    assert diagnostics['integer_jump_candidate_count'] == jump_count
+    assert diagnostics['unobserved_integer_transport_excluded'] is False
+    assert diagnostics['intervals'][0]['unsampled_steps'] == 9
+    assert diagnostics['field_shape_correction_applied'] is False
+
+
+def test_window_berry_rejects_dense_output_or_missing_selected_endpoint(tmp_path):
+    path, berry = tmp_path / 'sampled.tsv', tmp_path / 'berry_pol.log'
+    metadata, times, _ = sampled_endpoint_fixture(path)
+    metadata['execution']['sampling']['berry_evaluation'] = 'explicit_berry_steps_v1'
+    berry_fixture(berry, times)
+    records = berry.read_text().split('RT_BERRY_SAMPLE')[1:]
+    for indices in (range(21), (0, 20)):
+        berry.write_text(''.join('RT_BERRY_SAMPLE' + records[i] for i in indices))
+        with pytest.raises(ValueError, match='exactly match'):
+            bundle_from_native(path, metadata, berry)
+
+
+def test_window_berry_large_residual_is_not_repaired_by_shape(tmp_path):
+    path, berry = tmp_path / 'sampled.tsv', tmp_path / 'berry_pol.log'
+    metadata, times, _ = sampled_endpoint_fixture(path)
+    metadata['execution']['sampling']['berry_evaluation'] = 'explicit_berry_steps_v1'
+    berry_fixture(berry, times, fractional_step=(0.7, 0, 0))
+    records = berry.read_text().split('RT_BERRY_SAMPLE')[1:]
+    berry.write_text(''.join('RT_BERRY_SAMPLE' + records[i] for i in (0, 10, 20)))
+    with pytest.raises(ValueError, match='continuity unresolved'):
+        bundle_from_native(path, metadata, berry)

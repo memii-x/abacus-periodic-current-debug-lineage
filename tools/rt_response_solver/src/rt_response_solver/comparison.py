@@ -109,7 +109,8 @@ def _input_evidence(bundle, descriptor):
                                     if key in ('format', 'path', 'sha256', 'link_order', 'branch_unwrap',
                                                'branch_assumption', 'maximum_fractional_step_guard',
                                                'observation_electronic_step', 'tracking_sample_count',
-                                               'observation_sampling', 'native_berry_evaluation_reduced')},
+                                               'observation_sampling', 'native_berry_evaluation_reduced',
+                                               'branch_diagnostics', 'continuity_does_not_certify_sampling_sufficient')},
             'acceptance': copy.deepcopy(metadata['acceptance'])}
 
 

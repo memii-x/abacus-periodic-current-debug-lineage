@@ -1,7 +1,7 @@
 """Small, explicit force schedules on actual shared native endpoint clocks.
 
-The stages select observations only: propagation and the dense Berry trace are
-unchanged. A late window is a sampling request, not a certified physical plateau.
+The stages select observations without changing propagation. Response preparation
+can explicitly use the same schedule for native Berry evaluation. A late window is a sampling request, not a certified physical plateau.
 Prefix counts and binary rank selection avoid constructing a trajectory-sized
 time array, including for long non-nested native clocks.
 """
@@ -22,6 +22,8 @@ def validate_sampling_contract(schedule, timestep_fs, propagation_steps):
     if (not isinstance(schedule, dict) or schedule.get('schema') != SAMPLING_SCHEMA
             or schedule.get('mode') != 'segmented'):
         raise ValueError('invalid segmented sampling schema or mode')
+    if schedule.get('berry_evaluation') not in (None, 'explicit_berry_steps_v1'):
+        raise ValueError('unsupported Berry sampling policy')
     if type(propagation_steps) is not int or not 1 <= propagation_steps < MAX_NATIVE_STEP:
         raise ValueError('segmented steps and md_nstep=steps+1 must fit the native signed 32-bit range')
     if (isinstance(timestep_fs, bool) or not isinstance(timestep_fs, (int, float))

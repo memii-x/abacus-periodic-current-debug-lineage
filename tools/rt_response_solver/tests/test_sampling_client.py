@@ -195,3 +195,33 @@ def test_cli_legacy_dense_switch(monkeypatch, capsys):
     cli.main(['prepare', 'unused-plan', '--template-dir', 'unused-template', '--output-dir', 'unused-run',
               '--sampling', 'every_step'])
     assert json.loads(capsys.readouterr().out)['sampling'] == 'every_step'
+
+
+def test_window_berry_request_and_independent_capability_gate(sampling_case, monkeypatch):
+    template, plan_path = sampling_case
+    plan = json.loads(plan_path.read_text())
+    plan['targets'] = ['bec', 'epsilon']
+    plan['plan_id'] = digest({key: value for key, value in plan.items() if key != 'plan_id'})
+    plan_path.write_text(json.dumps(plan))
+    root, manifest = _prepare(sampling_case, sampling='segmented')
+    branch = manifest['branches'][0]
+    request = root / 'control' / 'branch.request'
+    execution._worker_request(request, manifest, 'branch', branch)
+    assert 'berry_sample_on_force_steps=1' in request.read_text()
+    assert branch['sampling']['berry_evaluation'] == 'explicit_berry_steps_v1'
+    monkeypatch.setattr(execution, 'probe_backend', lambda command: {
+        'observation_sampling': 'explicit_force_steps_v1'})
+    with pytest.raises(BackendNotSupported, match='explicit_berry_steps_v1'):
+        _prepare(sampling_case, name='old-backend', sampling='segmented', backend=[sys.executable])
+
+
+@pytest.mark.parametrize('explicit', [None, '1', '2'])
+def test_preparation_defaults_link_order_to_two_but_preserves_explicit_template(sampling_case, explicit):
+    template, _ = sampling_case
+    if explicit is not None:
+        with (template / 'INPUT').open('a') as stream:
+            stream.write('\nberry_link_order ' + explicit + '\n')
+    root, manifest = _prepare(sampling_case)
+    expected = explicit or '2'
+    for branch in manifest['branches']:
+        assert execution.read_input(root / branch['cwd'] / 'INPUT')['berry_link_order'] == expected
