@@ -157,6 +157,14 @@ TEST(AcceptedCurrentDensity, ComplexPhaseAndBothSpinChannelsMatchNativeWavefunct
     for (const int channels : {1, 2})
     {
         CurrentCase run(channels);
+        int communicator_size = 0;
+        int rank = 0;
+        Parallel_Reduce::communicator_info(run.layout.comm(), communicator_size, rank);
+        int empty_ranks = run.layout.get_local_size() == 0 ? 1 : 0;
+        Parallel_Reduce::reduce_all(empty_ranks);
+        // Three AOs on an eight-rank BLACS grid necessarily leave empty AO
+        // blocks. They still participate in every production collective.
+        if (communicator_size >= 8) { EXPECT_GT(empty_ranks, 0); }
         const auto state = run.state(run.identity);
         const auto original_q = state.dmk();
         ModuleIO::AcceptedCurrentDensity cache;
@@ -300,11 +308,16 @@ TEST(AcceptedCurrentDensity, RejectsNullChannelsAndMismatchedOperatorBlockBefore
     EXPECT_THROW(ModuleIO::contract_standard_current_density(density, bad_operators, 1, run.layout),
         std::invalid_argument);
     hamilt::HContainer<C> malformed(*run.operators[1]);
-    auto& pair = malformed.get_atom_pair(0);
-    const int cols = pair.get_col_size() + 1;
-    const int rows = pair.get_row_size();
-    pair.set_size(cols, rows);
-    malformed.allocate(nullptr, true);
+    // Empty AO ranks legitimately own no atom pair. Poison only existing
+    // blocks; all ranks must nevertheless enter both collective rejections.
+    if (malformed.size_atom_pairs() > 0)
+    {
+        auto& pair = malformed.get_atom_pair(0);
+        const int cols = pair.get_col_size() + 1;
+        const int rows = pair.get_row_size();
+        pair.set_size(cols, rows);
+        malformed.allocate(nullptr, true);
+    }
     bad_operators = run.views;
     bad_operators[1] = &malformed;
     EXPECT_THROW(ModuleIO::contract_standard_current_density(density, bad_operators, 1, run.layout),
