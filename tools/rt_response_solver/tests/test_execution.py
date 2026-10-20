@@ -1094,7 +1094,10 @@ def test_failure_after_launch_before_active_registration_still_cleans_owned_sess
     assert result['state'] == 'failed'
     assert any('allocation.attach_session' in error for error in result['errors'])
     assert result['cleanup'] == 'complete'
-    assert result['branches'] == []
+    assert len(result['branches']) == 1
+    assert result['branches'][0]['state'] == 'failed_to_start'
+    assert result['branches'][0]['pid'] is None
+    assert len(result['not_started_branch_ids']) == 1
     branches = [record for record in result['owned_sessions'] if record['role'] == 'branch']
     assert len(branches) == 1
     assert all(group_members(record['session_id']) == [] for record in result['owned_sessions'])

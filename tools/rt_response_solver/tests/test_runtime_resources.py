@@ -16,7 +16,7 @@ from rt_response_solver.execution import Resources
 @pytest.fixture
 def pool(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, '_memory_cgroup', lambda token, budget: (None, 'test_no_cgroup'))
-    monkeypatch.setattr(runtime, '_session_pids', lambda session: [])
+    monkeypatch.setattr(runtime, '_session_pids', lambda session, **kwargs: [])
     monkeypatch.setattr(runtime.os, 'sched_getaffinity', lambda pid: set(range(12)))
 
     def acquire(**overrides):
@@ -102,11 +102,12 @@ def test_phase_change_retains_memory_identity_and_disjoint_cpus(pool):
 def test_phase_change_refuses_live_producer(pool, monkeypatch):
     _, acquire = pool
     producer = acquire()
+    monkeypatch.setattr('rt_response_solver.process_control.session_generation', lambda session: 'mock-worker')
     producer.attach_session(321)
-    monkeypatch.setattr(runtime, '_session_pids', lambda session: [999] if session == 321 else [])
+    monkeypatch.setattr(runtime, '_session_pids', lambda session, **kwargs: [999] if session == 321 else [])
     with pytest.raises(runtime.AllocationError, match='remain alive'):
         producer.reconfigure_cpus(worker_cpus=1, resident_groups=2, cpu_budget=12)
-    monkeypatch.setattr(runtime, '_session_pids', lambda session: [])
+    monkeypatch.setattr(runtime, '_session_pids', lambda session, **kwargs: [])
     producer.release()
 
 
@@ -123,11 +124,12 @@ def test_unlaunched_controller_memory_reservations_cannot_overbook(pool):
 def test_reservation_is_retained_until_owned_session_exits(pool, monkeypatch):
     _, acquire = pool
     reservation = acquire()
+    monkeypatch.setattr('rt_response_solver.process_control.session_generation', lambda session: 'mock-worker')
     reservation.attach_session(321)
-    monkeypatch.setattr(runtime, '_session_pids', lambda session: [999] if session == 321 else [])
+    monkeypatch.setattr(runtime, '_session_pids', lambda session, **kwargs: [999] if session == 321 else [])
     with pytest.raises(runtime.AllocationError, match='remain alive'):
         reservation.release()
-    monkeypatch.setattr(runtime, '_session_pids', lambda session: [])
+    monkeypatch.setattr(runtime, '_session_pids', lambda session, **kwargs: [])
     reservation.release()
 
 

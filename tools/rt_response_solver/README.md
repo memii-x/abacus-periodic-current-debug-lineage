@@ -267,6 +267,37 @@ All MPI subgroups within that session belong to the same lifecycle boundary,
 even when individual ranks create their own process groups. A successful
 launcher exit alone does not certify that its workers have stopped.
 
+The controller collects exited branches before memory monitoring, resource
+admission or deadline checks. It marks a branch `completed` only after its
+affinity, native observations/layout, endpoint/sampling inventory and any
+required final checkpoint have all passed validation. Each branch result is
+atomically saved in `control/branch-results/<branch-id>.json` before updating
+the shared `control/execution.json`. Validated sibling results remain available
+when another branch or the controller fails. `pending_branch_ids` and final
+`not_started_branch_ids` account for prepared branches that never launched;
+failed launch attempts retain `failed_to_start` and their error.
+
+A nonzero worker exit or invalid branch output fails that independent branch
+while other already-approved branches continue without retries. The whole
+batch remains failed if any branch fails, and no complete two-step analysis
+manifest is produced for it. Shared snapshot/resource failures, uncertain
+session exit, signals, storage/permission failures and whole-batch deadlines
+still stop the batch. Cleanup first attempts to collect already exited complete
+workers; it never infers completion from partial files or a still-live launcher.
+`collection_failed` distinguishes a zero-exit worker whose outputs could not
+be read from a worker actually terminated during cleanup. Partial branch
+receipts are evidence, not implicit authorization to restart or reuse a failed
+parent batch through the continuation command.
+
+Memory sampling checks process birth identity and allows three reads with at
+most two 10 ms waits for an exit-teardown race. A persistently unmeasurable live
+worker still fails the resource watchdog; it is not assigned zero or its last
+known memory. Worker sessions retain birth identities across launcher exit and
+resource leases to avoid treating a reused PID as an old owned session.
+Linux cleanup checks current session membership before signaling subgroups;
+older kernels still have the small syscall-to-syscall race inherent in `killpg`.
+These checks cover engineering lifecycle behavior, not native physics validity.
+
 Transient producers must exit successfully, with no live session members,
 before branch CPUs can be reassigned. Old resident producers stay alive until
 all branches exit. Failure, timeout, SIGTERM or Ctrl-C enters controlled cleanup;
@@ -292,14 +323,14 @@ The native map also declares
 `reciprocal_shift_convention=target_k_equals_source_k_plus_G` and
 `representative_reciprocal_shifts`, an Nrep by 3 array of signed int64 integer
 vectors. Its sign means `target_k = source_full_k + G`. Missing, malformed,
-noninteger, boolean or overflowing values stop execution. Full-BZ and strict
+noninteger, boolean or overflowing values fail the affected branch. Full-BZ and strict
 identity maps must report only zero vectors. Subgroup imports may report
 nonzero vectors while retaining the same native consistency checks; the
 vectors themselves establish neither additional reduction nor physical
 acceptance. Every native-map hash includes this evidence, and each same-mode
 two-timestep pair must agree on the entire map, including its reciprocal shifts.
-Counts must agree with the producer and the geometric plan; discrepancies stop
-execution. Reduced imports require all five native relative consistency errors
+Counts must agree with the producer and the geometric plan; discrepancies fail
+the affected branch. Reduced imports require all five native relative consistency errors
 at most `1e-8`; full imports report `checked=false` without invented residuals.
 An identity-only field subgroup retains that requested mode while recording
 `reduction_active=false`. Observation identities use each actual branch layout,

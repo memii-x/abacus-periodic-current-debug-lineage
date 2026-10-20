@@ -11,6 +11,8 @@ from .continuation import _verify_file, merge_berry_files, merge_endpoint_files,
 
 
 def _collect(root, manifest, branch, state, record):
+    record['cpu_affinity'] = E._verify_worker_affinity(
+        root / branch['cwd'], branch['id'], record['allocated_cpus'], E.Resources(**manifest['resources']))
     cwd = root / branch['cwd']
     output = cwd / 'observations.tsv'
     if not output.is_file() or output.stat().st_size == 0:
@@ -60,6 +62,7 @@ def _collect(root, manifest, branch, state, record):
         record['native_corrected_force_audit_sha256'] = E.file_sha256(corrected)
     E._collect_observations(root, manifest, branch, state, record,
                             native_tsv=merged, native_berry=berry)
+    record['observations_validated'] = True
     E._record_checkpoint(root, manifest, branch, state, record)
 
 
@@ -106,11 +109,11 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
              'scf_count': 0, 'native_k_reduction_status': 'not_observed',
              'memory_estimate': manifest['memory_estimate'], 'resource_checks': [],
              'state': 'starting', 'branches': [], 'cleanup': 'pending',
+             'pending_branch_ids': [branch['id'] for branch in pending],
              'producer_allocation': {'released': True, 'not_allocated': True},
              'allocation': {'released': True, 'not_allocated': True},
              'scientific_acceptance': 'unassessed', 'errors': []}
     result_path = control / 'execution.json'
-    E._json(result_path, state)
     active = []
     controls = E.ControllerSignals()
     owner = E.ProcessOwner(controls)
@@ -121,6 +124,7 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
     env = E._environment(resources.omp_threads)
     try:
         controls.install()
+        E._json(result_path, state)
         admitted = E._admit_resources(resources, stage='snapshot_ready', wire_bytes=checkpoint_bytes)
         state['resource_checks'].append(admitted)
         with controls.registering_worker():
@@ -134,6 +138,11 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
                                    'registry_scope': 'response_controllers_on_this_host'}
         state['state'] = 'propagating'
         while pending or active:
+            finished = E._reap_branches(root, manifest, state, active, _collect)
+            if finished:
+                next_admission = 0.0
+            if not pending and not active:
+                break
             now = time.monotonic()
             if now >= deadline:
                 raise E.ExecutionError('whole continuation batch deadline exceeded')
@@ -157,43 +166,7 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
                 state['resource_checks'].append(admitted)
                 state['state'] = 'propagating'
                 branch = pending.pop(0)
-                request = control / (branch['id'] + '.request')
-                E._worker_request(request, manifest, 'branch', branch)
-                used = {record['cpu_slot'] for _, _, record in active}
-                slot = next(index for index in range(resources.max_concurrent) if index not in used)
-                branch_env = allocation.worker_environment(env, slot, resources.mpi_ranks, resources.omp_threads)
-                launched = time.monotonic()
-                process = E._launch(command, manifest['launcher'], resources.mpi_ranks,
-                                    request, root / branch['cwd'], branch_env, owner=owner, role='branch')
-                allocation.attach_session(process.pid)
-                record = {'id': branch['id'], 'cwd': branch['cwd'], 'pid': process.pid,
-                          'cpu_slot': slot, 'allocated_cpus': allocation.cpu_sets[slot],
-                          'state': 'running', 'timestep_fs': branch['timestep_fs'],
-                          'launch_monotonic_seconds': launched,
-                          'timing_includes_launcher_and_poll_overhead': True,
-                          'kpoint_mode': branch['kpoint_mode'],
-                          'propagation_steps': branch['propagation_steps'],
-                          'resume_step': branch['continuation']['resume_step']}
-                state['branches'].append(record)
-                active.append((process, branch, record))
-                E._json(result_path, state)
-            finished = []
-            for process, branch, record in active:
-                code = process.poll()
-                if code is None:
-                    continue
-                E.require_group_exited(process)
-                record['exit_code'] = code
-                record['elapsed_seconds'] = time.monotonic() - record['launch_monotonic_seconds']
-                record['state'] = 'completed' if code == 0 else 'failed'
-                finished.append((process, branch, record))
-                if code != 0:
-                    raise E.ExecutionError('continuation branch failed: ' + branch['id'])
-                record['cpu_affinity'] = E._verify_worker_affinity(
-                    root / branch['cwd'], branch['id'], record['allocated_cpus'], resources)
-                _collect(root, manifest, branch, state, record)
-            for completed in finished:
-                active.remove(completed)
+                E._start_branch(root, manifest, branch, state, active, allocation, command, env, owner, controls)
             if finished:
                 next_admission = 0.0
             if finished or time.monotonic() - last_save >= 1:
@@ -201,12 +174,7 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
                 last_save = time.monotonic()
             if pending or active:
                 time.sleep(poll_seconds)
-        E._analysis_manifest(root, manifest, state)
-        active_count = sum(row['native_layout']['reduction_active'] for row in state['branches'])
-        state['native_layouts_verified'] = len(state['branches'])
-        state['native_reduction_active_branch_count'] = active_count
-        state['native_k_reduction_status'] = 'observed_and_verified' if active_count else 'verified_without_k_reduction'
-        state['state'] = 'completed_unassessed'
+        E._complete_batch(root, manifest, state)
     except BaseException as error:
         state['state'] = 'interrupted' if isinstance(error, KeyboardInterrupt) else 'failed'
         state['errors'].append(str(error))
@@ -215,6 +183,11 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
     finally:
         controls.begin_cleanup()
         try:
+            try:
+                E._reap_branches(root, manifest, state, active, _collect)
+            except Exception as error:
+                state['state'] = 'failed'
+                state['errors'].append('final branch collection failed: ' + str(error))
             E._finish_owned_workers(root, manifest, state, owner, command, env, active, allocation)
         finally:
             try:
@@ -232,7 +205,10 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
                 controls.restore()
         if controls.received:
             state['controller_signals'] = list(controls.received)
+        state['not_started_branch_ids'] = list(state['pending_branch_ids'])
         state['owned_sessions'] = owner.records()
         state['elapsed_seconds'] = time.monotonic() - started
+        for record in state['branches']:
+            E._persist_branch_result(root, state, record)
         E._json(result_path, state)
     return state

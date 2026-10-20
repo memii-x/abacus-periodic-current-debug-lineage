@@ -27,6 +27,7 @@ from .runtime_resources import AllocationError, CpuReservation, cgroup_memory, s
 from .sampling import (MAX_NATIVE_STEP, SAMPLING_CAPABILITY, plan_sampling, sampling_options,
                        validate_sampling_contract)
 from .timesteps import validate_timesteps
+from .worker_completion import reap_finished
 
 WORKER_SCHEMA = 'abacus.rt-response.worker.v2'
 PREPARED_SCHEMA = 'abacus.rt-response.prepared.v2'
@@ -1208,6 +1209,116 @@ def _collect_observations(root, manifest, branch, state, record, *, native_tsv=N
     record['observation_bundle_sha256'] = file_sha256(bundle_path)
 
 
+def _persist_branch_result(root, state, record):
+    """Write a branch receipt before updating the shared execution index."""
+    identifier = record['id']
+    if Path(identifier).name != identifier or identifier in ('.', '..'):
+        raise ExecutionError('invalid branch receipt identifier')
+    directory = root / 'control' / 'branch-results'
+    directory.mkdir(exist_ok=True)
+    _refresh_branch_summary(state)
+    _json(directory / (identifier + '.json'), {
+        'schema': 'abacus.rt-response.branch-result.v1',
+        'run_id': state['run_id'], 'prepared_id': state['prepared_id'],
+        'source_id': state['source_id'], 'branch': record})
+    _json(root / 'control' / 'execution.json', state)
+
+
+def _collect_branch(root, manifest, branch, state, record):
+    """Validate a normal worker's complete outputs before committing success."""
+    resources = Resources(**manifest['resources'])
+    record['cpu_affinity'] = _verify_worker_affinity(
+        root / branch['cwd'], branch['id'], record['allocated_cpus'], resources)
+    output = root / branch['cwd'] / 'observations.tsv'
+    if not output.is_file() or output.stat().st_size == 0:
+        raise ExecutionError('branch returned without native observations')
+    record['native_observations'] = output.relative_to(root).as_posix()
+    record['native_observations_sha256'] = file_sha256(output)
+    layout_path = output.with_name(output.name + '.layout.json')
+    if not layout_path.is_file():
+        raise ExecutionError('branch completed without native k-map evidence')
+    record['native_layout'] = _verify_native_layout(layout_path, manifest, branch, state)
+    record['native_layout_path'] = layout_path.relative_to(root).as_posix()
+    record['native_layout_sha256'] = file_sha256(layout_path)
+    record['native_map_sha256'] = digest(record['native_layout']['native_map'])
+    corrected = output.with_name(output.name + '.native_corrected.tsv')
+    if corrected.is_file():
+        if corrected.stat().st_size == 0:
+            raise ExecutionError('native corrected-force audit sidecar is empty')
+        record['native_corrected_force_audit'] = corrected.relative_to(root).as_posix()
+        record['native_corrected_force_audit_sha256'] = file_sha256(corrected)
+    _collect_observations(root, manifest, branch, state, record)
+    record['observations_validated'] = True
+    _record_checkpoint(root, manifest, branch, state, record)
+
+
+def _reap_branches(root, manifest, state, active, collector):
+    def collect(branch, record):
+        collector(root, manifest, branch, state, record)
+
+    def persist(record):
+        _persist_branch_result(root, state, record)
+
+    return reap_finished(active, state=state, collect=collect, persist=persist)
+
+
+def _start_branch(root, manifest, branch, state, active, allocation, command, env, owner, controls):
+    """Register the launch attempt and process before attachment can fail."""
+    resources = Resources(**manifest['resources'])
+    request = root / 'control' / (branch['id'] + '.request')
+    _worker_request(request, manifest, 'branch', branch)
+    used = {record['cpu_slot'] for _, _, record in active}
+    first = 0 if state['snapshot_detached'] else 1
+    slot = next(index for index in range(first, first + resources.max_concurrent) if index not in used)
+    branch_env = allocation.worker_environment(env, slot, resources.mpi_ranks, resources.omp_threads)
+    record = {'id': branch['id'], 'cwd': branch['cwd'], 'pid': None,
+              'cpu_slot': slot, 'allocated_cpus': allocation.cpu_sets[slot],
+              'state': 'launching', 'timestep_fs': branch['timestep_fs'],
+              'launch_monotonic_seconds': time.monotonic(),
+              'timing_includes_launcher_and_poll_overhead': True,
+              'kpoint_mode': branch['kpoint_mode'], 'propagation_steps': branch['propagation_steps']}
+    if 'continuation' in branch:
+        record['resume_step'] = branch['continuation']['resume_step']
+    state['branches'].append(record)
+    state['pending_branch_ids'].remove(branch['id'])
+    try:
+        with controls.registering_worker():
+            process = _launch(command, manifest['launcher'], resources.mpi_ranks,
+                              request, root / branch['cwd'], branch_env, owner=owner, role='branch')
+            record['pid'] = process.pid
+            record['state'] = 'running'
+            active.append((process, branch, record))
+            allocation.attach_session(process.pid)
+    except BaseException as error:
+        record['launch_error'] = str(error)
+        if record['pid'] is None:
+            record['state'] = 'failed_to_start'
+        raise
+    _json(root / 'control' / 'execution.json', state)
+
+
+def _refresh_branch_summary(state):
+    completed = [row for row in state['branches'] if row['state'] == 'completed']
+    layouts = [row['native_layout'] for row in state['branches'] if 'native_layout' in row]
+    state['completed_branch_ids'] = [row['id'] for row in completed]
+    state['native_layouts_verified'] = len(layouts)
+    active_count = sum(layout['reduction_active'] for layout in layouts)
+    state['native_reduction_active_branch_count'] = active_count
+    if layouts:
+        state['native_k_reduction_status'] = ('observed_and_verified' if active_count
+                                              else 'verified_without_k_reduction')
+
+
+def _complete_batch(root, manifest, state):
+    _refresh_branch_summary(state)
+    completed = state['completed_branch_ids']
+    if len(completed) != len(manifest['branches']):
+        state['state'] = 'failed'
+        return
+    _analysis_manifest(root, manifest, state)
+    state['state'] = 'completed_unassessed'
+
+
 def _analysis_manifest(root, manifest, state):
     by_id = {row['id']: row for row in state['branches']}
     modes = list(dict.fromkeys(branch['kpoint_mode'] for branch in manifest['branches']))
@@ -1248,7 +1359,7 @@ def _finish_owned_workers(root, manifest, state, owner, command, env, active, al
             state['errors'].append('branch session cleanup failed: ' + str(error))
     for process, _, record in active:
         record['elapsed_seconds'] = time.monotonic() - record['launch_monotonic_seconds']
-        if record['state'] == 'running':
+        if record['state'] in ('running', 'collecting', 'launching'):
             record['state'] = 'terminated' if branches_exited else 'termination_unconfirmed'
             record['exit_code'] = process.poll()
     producers = owner.processes('producer')
@@ -1409,12 +1520,12 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                                  'configured_peak_bytes': resources.estimated_peak_bytes(
                                      resident_producer=not detached_snapshot)}, 'resource_checks': [],
              'state': 'starting', 'branches': [], 'cleanup': 'pending',
+             'pending_branch_ids': [branch['id'] for branch in pending],
              'producer_allocation': {'released': True, 'not_allocated': True},
              'allocation': {'released': True, 'not_allocated': True},
              'scientific_acceptance': 'unassessed', 'errors': []}
     state['snapshot_detached'] = detached_snapshot
     result_path = control / 'execution.json'
-    _json(result_path, state)
     producer = None
     active = []
     controls = ControllerSignals()
@@ -1430,11 +1541,12 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     # An unbound preparation learns its lifecycle capability only now. Keep
     # prepared.json immutable while binding all worker controls to this probe.
     worker_manifest = {**manifest, 'capabilities': capability}
-    _worker_request(producer_request, worker_manifest, 'producer')
     cleanup_request = control / 'cleanup.request'
-    _worker_request(cleanup_request, manifest, 'cleanup')
     try:
         controls.install()
+        _json(result_path, state)
+        _worker_request(producer_request, worker_manifest, 'producer')
+        _worker_request(cleanup_request, manifest, 'cleanup')
         admitted = _admit_resources(resources, stage='before_producer')
         if not detached_snapshot:
             required_cpus = resources.mpi_ranks * resources.omp_threads * (resources.max_concurrent + 1)
@@ -1514,6 +1626,11 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
         state['state'] = 'propagating'
         _json(result_path, state)
         while pending or active:
+            finished = _reap_branches(root, manifest, state, active, _collect_branch)
+            if finished:
+                next_admission = 0.0
+            if not pending and not active:
+                break
             if detached_snapshot and producer.poll() is None:
                 raise ExecutionError('detached producer remained alive while branches were running')
             if not detached_snapshot and producer.poll() is not None:
@@ -1541,64 +1658,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 state['resource_checks'].append(admitted)
                 state['state'] = 'propagating'
                 branch = pending.pop(0)
-                request = control / (branch['id'] + '.request')
-                _worker_request(request, manifest, 'branch', branch)
-                used_slots = {record['cpu_slot'] for _, _, record in active}
-                start_slot = 0 if detached_snapshot else 1
-                slot = next(index for index in range(start_slot, start_slot + resources.max_concurrent)
-                            if index not in used_slots)
-                branch_env = allocation.worker_environment(env, slot, resources.mpi_ranks, resources.omp_threads)
-                launch_started = time.monotonic()
-                process = _launch(command, manifest['launcher'], resources.mpi_ranks,
-                                  request, root / branch['cwd'], branch_env, owner=owner, role='branch')
-                allocation.attach_session(process.pid)
-                record = {'id': branch['id'], 'cwd': branch['cwd'], 'pid': process.pid,
-                          'cpu_slot': slot, 'allocated_cpus': allocation.cpu_sets[slot],
-                          'state': 'running', 'timestep_fs': branch['timestep_fs'],
-                          'launch_monotonic_seconds': launch_started,
-                          'timing_includes_launcher_and_poll_overhead': True,
-                          'kpoint_mode': branch['kpoint_mode'],
-                          'propagation_steps': branch['propagation_steps']}
-                state['branches'].append(record)
-                active.append((process, branch, record))
-                _json(result_path, state)
-            finished = []
-            for process, branch, record in active:
-                code = process.poll()
-                if code is None:
-                    continue
-                # A completed launcher alone does not free the allocation.
-                require_group_exited(process)
-                record['exit_code'] = code
-                record['elapsed_seconds'] = time.monotonic() - record['launch_monotonic_seconds']
-                record['state'] = 'completed' if code == 0 else 'failed'
-                finished.append((process, branch, record))
-                if code != 0:
-                    raise ExecutionError(f'branch {branch["id"]} failed (code {code})')
-                record['cpu_affinity'] = _verify_worker_affinity(
-                    root / branch['cwd'], branch['id'], record['allocated_cpus'], resources)
-                output = root / branch['cwd'] / 'observations.tsv'
-                if not output.is_file() or output.stat().st_size == 0:
-                    raise ExecutionError(f'branch {branch["id"]} returned without native observations')
-                record['native_observations'] = output.relative_to(root).as_posix()
-                record['native_observations_sha256'] = file_sha256(output)
-                layout_path = output.with_name(output.name + '.layout.json')
-                if not layout_path.is_file():
-                    raise ExecutionError('branch completed without native k-map evidence')
-                record['native_layout'] = _verify_native_layout(layout_path, manifest, branch, state)
-                record['native_layout_path'] = layout_path.relative_to(root).as_posix()
-                record['native_layout_sha256'] = file_sha256(layout_path)
-                record['native_map_sha256'] = digest(record['native_layout']['native_map'])
-                corrected = output.with_name(output.name + '.native_corrected.tsv')
-                if corrected.is_file():
-                    if corrected.stat().st_size == 0:
-                        raise ExecutionError('native corrected-force audit sidecar is empty')
-                    record['native_corrected_force_audit'] = corrected.relative_to(root).as_posix()
-                    record['native_corrected_force_audit_sha256'] = file_sha256(corrected)
-                _collect_observations(root, manifest, branch, state, record)
-                _record_checkpoint(root, manifest, branch, state, record)
-            for completed in finished:
-                active.remove(completed)
+                _start_branch(root, manifest, branch, state, active, allocation, command, env, owner, controls)
             if finished:
                 next_admission = 0.0
             if finished or time.monotonic() - last_save >= 1:
@@ -1606,13 +1666,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 last_save = time.monotonic()
             if pending or active:
                 time.sleep(poll_seconds)
-        _analysis_manifest(root, manifest, state)
-        active_reduction = sum(row['native_layout']['reduction_active'] for row in state['branches'])
-        state['native_layouts_verified'] = len(state['branches'])
-        state['native_reduction_active_branch_count'] = active_reduction
-        state['native_k_reduction_status'] = ('observed_and_verified' if active_reduction
-                                              else 'verified_without_k_reduction')
-        state['state'] = 'completed_unassessed'
+        _complete_batch(root, manifest, state)
     except BaseException as error:
         state['state'] = 'interrupted' if isinstance(error, KeyboardInterrupt) else 'failed'
         state['errors'].append(str(error))
@@ -1621,6 +1675,11 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     finally:
         controls.begin_cleanup()
         try:
+            try:
+                _reap_branches(root, manifest, state, active, _collect_branch)
+            except Exception as error:
+                state['state'] = 'failed'
+                state['errors'].append('final branch collection failed: ' + str(error))
             _finish_owned_workers(root, manifest, state, owner, command, env, active, allocation)
         finally:
             try:
@@ -1639,7 +1698,10 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 controls.restore()
         if controls.received:
             state['controller_signals'] = list(controls.received)
+        state['not_started_branch_ids'] = list(state['pending_branch_ids'])
         state['owned_sessions'] = owner.records()
         state['elapsed_seconds'] = time.monotonic() - started
+        for record in state['branches']:
+            _persist_branch_result(root, state, record)
         _json(result_path, state)
     return state

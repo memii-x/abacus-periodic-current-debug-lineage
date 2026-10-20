@@ -310,6 +310,31 @@ def test_two_continuations_skip_scf_and_preserve_complete_force_and_berry(parent
     assert (root / 'control' / 'execution.json').is_file()
 
 
+def test_continuation_failure_preserves_validated_sibling(parent_case, monkeypatch):
+    from rt_response_solver import continuation_execution as C
+    root, _, _ = parent_case
+    child = root.parent / 'partial-continuation'
+    manifest = prepare_continuation(root, child, .4)
+    _stub_execution(monkeypatch, child, manifest)
+    original = C._collect
+
+    def collect(root, manifest, branch, state, record):
+        if branch['id'] == manifest['branches'][0]['id']:
+            raise CheckpointError('damaged continuation checkpoint fixture')
+        original(root, manifest, branch, state, record)
+
+    monkeypatch.setattr(C, '_collect', collect)
+    state = E.execute(child)
+    assert state['state'] == 'failed'
+    assert [record['state'] for record in state['branches']] == ['failed', 'completed']
+    record = state['branches'][1]
+    assert (child / record['observation_bundle']).is_file()
+    assert (child / record['native_restart']['directory']).is_dir()
+    assert json.loads((child/'control/branch-results'/(record['id']+'.json')).read_text())['branch']['state']=='completed'
+    assert not (child / 'analysis.json').exists()
+    assert state['scf_count'] == 0 and state['cleanup'] == 'complete'
+
+
 @pytest.mark.parametrize('kind', ['field', 'gap', 'berry'])
 def test_duplicate_boundary_disagreement_is_not_hidden(parent_case, kind):
     root, parent, _ = parent_case
