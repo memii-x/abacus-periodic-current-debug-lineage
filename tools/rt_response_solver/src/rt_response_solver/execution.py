@@ -84,6 +84,9 @@ def _branch_schedule(branches, plan):
     Reuse the planner's common-plus-k cost seed; these are relative work
     estimates, not calibrated seconds. Stable ties keep the prepared order.
     """
+    policy = plan.get('scheduling_policy', 'similar_duration_longest_first_v1')
+    if policy not in ('similar_duration_longest_first_v1', 'coarse_first_v1'):
+        raise ExecutionError('unsupported scheduling_policy')
     common = plan.get('cost_model', {}).get('common_fraction', 1 / 3)
     if isinstance(common, bool) or not isinstance(common, (int, float)) or not math.isfinite(common) or not 0 <= common <= 1:
         raise ExecutionError('scheduling common_fraction must be finite and between zero and one')
@@ -93,7 +96,10 @@ def _branch_schedule(branches, plan):
         work = branch['propagation_steps'] * (common + (1 - common) * fraction)
         estimates.append({'branch_id': branch['id'], 'relative_work': work})
     ordered = sorted(estimates, key=lambda row: row['relative_work'], reverse=True)
-    return {'policy': 'similar_duration_longest_first_v1',
+    if policy == 'coarse_first_v1':
+        timesteps = {branch['id']: branch['timestep_fs'] for branch in branches}
+        ordered.sort(key=lambda row: timesteps[row['branch_id']], reverse=True)
+    return {'policy': policy,
             'cost_model': 'steps_times_common_plus_k_fraction',
             'estimate_status': 'empirical_seed_not_calibrated_seconds',
             'common_fraction': common, 'estimates': estimates,

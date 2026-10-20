@@ -475,6 +475,25 @@ def test_duration_seed_includes_k_reduction_and_common_overhead():
     assert _branch_schedule(branches, {'cost_model': {'common_fraction': 1}})['launch_order'][0] == 'reduced_fine'
 
 
+def test_explicit_coarse_first_starts_large_steps_before_fine_steps(prepared_case):
+    template, create = prepared_case
+    path = template.parent / 'plan.json'
+    plan = json.loads(path.read_text())
+    plan['scheduling_policy'] = 'coarse_first_v1'
+    candidate = json.loads(json.dumps(plan['direction_candidates'][0]))
+    candidate.update(name='xy', unit_cartesian_direction=[0.6, 0.8, 0])
+    plan['direction_candidates'].append(candidate)
+    plan['chosen']['fields'].append('xy')
+    plan['plan_id'] = digest({key: value for key, value in plan.items() if key != 'plan_id'})
+    path.write_text(json.dumps(plan))
+    root, manifest, command = create()
+    queue = {branch['id']: branch for branch in manifest['branches']}
+    assert [queue[key]['timestep_fs'] for key in manifest['scheduling']['launch_order']] == [.1,.1,.05,.05]
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    assert [branch['timestep_fs'] for branch in result['branches']] == [.1,.1,.05,.05]
+
+
 def test_frozen_package_without_scheduling_retains_fifo(prepared_case):
     _, create = prepared_case
     root, manifest, command = create(kpoint_mode='both')

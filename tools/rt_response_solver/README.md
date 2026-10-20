@@ -267,6 +267,12 @@ All MPI subgroups within that session belong to the same lifecycle boundary,
 even when individual ranks create their own process groups. A successful
 launcher exit alone does not certify that its workers have stopped.
 
+An explicit plan field `scheduling_policy: "coarse_first_v1"` starts larger
+time steps first, retaining similar-duration ordering within each time step.
+It changes the reviewed launch order only; propagation and sampling are
+unchanged. The default remains `similar_duration_longest_first_v1`. Changing
+this plan field requires recomputing its plan identity before preparation.
+
 The controller collects exited branches before memory monitoring, resource
 admission or deadline checks. It marks a branch `completed` only after its
 affinity, native observations/layout, endpoint/sampling inventory and any
