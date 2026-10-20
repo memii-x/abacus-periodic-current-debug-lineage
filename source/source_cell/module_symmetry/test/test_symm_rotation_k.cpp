@@ -444,12 +444,22 @@ TEST(SymmetryDensityRestoration, DISABLED_SyntheticIdentityKernelBenchmark)
     ASSERT_EQ(dm_work.dense_members, static_cast<std::size_t>(extra_members));
     ASSERT_EQ(wfc_work.identity_copy_members, dm_work.identity_copy_members);
     ModuleSymmetry::RestorationWorkCounts block_work;
+    double maximum_q_error = 0.0;
+    double maximum_q_reference = 0.0;
     const auto consume = [&](const int member, const std::vector<Complex>& block) {
         ASSERT_EQ(block.size(), fast_q[member].size());
         for (std::size_t i = 0; i < block.size(); ++i)
-        { EXPECT_NEAR(std::abs(block[i] - fast_q[member][i]), 0.0, 1e-12); }
+        {
+            maximum_q_error = std::max(maximum_q_error, std::abs(block[i] - fast_q[member][i]));
+            maximum_q_reference = std::max(maximum_q_reference, std::abs(fast_q[member][i]));
+        }
     };
     sewing.visit_unitary_dm_blocks(kv, map, density, pv, consume, block_work);
+    Parallel_Reduce::reduce_max(maximum_q_error);
+    Parallel_Reduce::reduce_max(maximum_q_reference);
+    const double relative_q_error = maximum_q_error / std::max(maximum_q_reference, 1e-300);
+    EXPECT_LT(maximum_q_error, 1e-12);
+    EXPECT_LT(relative_q_error, 1e-12);
     const auto timed_dm = [&](const bool blocks) {
         double elapsed = 0.0;
         for (int repeat = 0; repeat < repeats; ++repeat)
@@ -477,6 +487,7 @@ TEST(SymmetryDensityRestoration, DISABLED_SyntheticIdentityKernelBenchmark)
     {
         std::cout << "SyntheticBlockDensityBenchmark dense_dm_seconds=" << dense_dm_seconds
                   << " block_dm_seconds=" << block_dm_seconds
+                  << " max_abs_error=" << maximum_q_error << " relative_error=" << relative_q_error
                   << " ratio=" << dense_dm_seconds / block_dm_seconds
                   << " block_members=" << block_work.block_members
                   << " identity_members=" << block_work.identity_copy_members
