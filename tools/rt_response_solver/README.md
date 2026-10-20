@@ -328,6 +328,13 @@ the pending PID generation, duration and bounded `stat`/`status`/`statm`
 diagnostics. This handles missing metrics; it does not certify a normal worker
 exit, waive complete output/checkpoint validation or provide a strict memory
 peak bound. The same rule applies to ordinary and continuation execution.
+Before acquiring resources or starting any producer/branch, execution runs a
+tiny independent Python subprocess through NumPy's determinant, inverse,
+SVD/rank, least-squares and norm/BLAS paths used by collection and analysis.
+A loader abort, timeout, non-finite value or failed numerical check rejects the
+run before SCF/RT. The subprocess inherits the case's library/threading-layer
+selection; the probe does not repair or override that selection. Its successful
+receipt is recorded as `python_math_runtime` in the execution manifest.
 If a main thread calls `pthread_exit` while sibling threads remain alive, the
 zombie group leader is still an owned live process. Its memory is sampled from
 one live thread's shared address space and counted once per process. Missing or

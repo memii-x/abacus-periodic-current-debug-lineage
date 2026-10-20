@@ -28,6 +28,7 @@ from .sampling import (MAX_NATIVE_STEP, SAMPLING_CAPABILITY, plan_sampling, samp
                        validate_sampling_contract)
 from .timesteps import validate_timesteps
 from .worker_completion import reap_finished
+from .math_probe import MathProbeError, probe_python_math
 
 WORKER_SCHEMA = 'abacus.rt-response.worker.v2'
 PREPARED_SCHEMA = 'abacus.rt-response.prepared.v2'
@@ -1514,9 +1515,14 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     for record in manifest['source_identity']['assets']:
         if file_sha256(record['source']) != record['sha256']:
             raise ExecutionError('canonical physical input asset was changed: ' + record['source'])
+    try:
+        math_runtime = probe_python_math()
+    except MathProbeError as error:
+        raise ExecutionError(str(error)) from error
     if 'continuation' in manifest:
         from .continuation_execution import execute_continuation
-        return execute_continuation(root, manifest, backend=backend, poll_seconds=poll_seconds)
+        return execute_continuation(root, manifest, backend=backend, poll_seconds=poll_seconds,
+                                    math_runtime=math_runtime)
     if manifest['snapshot_layout'] != 'full_bz' or manifest['producer']['kpoint_mode'] != 'full_bz':
         raise BackendNotSupported('native adapter requires one complete full-BZ source snapshot')
     if _truth(read_input(root / 'producer' / 'INPUT')['td_kpoint_symmetry']):
@@ -1569,6 +1575,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
              'producer_allocation': {'released': True, 'not_allocated': True},
              'allocation': {'released': True, 'not_allocated': True},
              'scientific_acceptance': 'unassessed', 'errors': []}
+    state['python_math_runtime'] = math_runtime
     state['snapshot_detached'] = detached_snapshot
     result_path = control / 'execution.json'
     producer = None

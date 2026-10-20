@@ -66,7 +66,7 @@ def _collect(root, manifest, branch, state, record):
     E._record_checkpoint(root, manifest, branch, state, record)
 
 
-def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
+def execute_continuation(root, manifest, *, math_runtime, backend=None, poll_seconds=0.05):
     """Resume branches only; this path never launches a producer or SHM cleanup."""
     resources = E.Resources(**manifest['resources'])
     resources.validate()
@@ -113,6 +113,7 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
              'producer_allocation': {'released': True, 'not_allocated': True},
              'allocation': {'released': True, 'not_allocated': True},
              'scientific_acceptance': 'unassessed', 'errors': []}
+    state['python_math_runtime'] = math_runtime
     result_path = control / 'execution.json'
     active = []
     controls = E.ControllerSignals()
