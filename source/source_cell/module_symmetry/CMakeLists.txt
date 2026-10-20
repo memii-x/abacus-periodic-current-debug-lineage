@@ -2,6 +2,7 @@ add_library(
     symmetry
     OBJECT
     field_symmetry.cpp
+    rt_field_operations.cpp
     grid_compatibility.cpp
     symm_other.cpp
     symm_basic.cpp
