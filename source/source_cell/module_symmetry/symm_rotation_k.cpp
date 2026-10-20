@@ -1308,6 +1308,9 @@ namespace ModuleSymmetry
         // isym >= symm.nrotk addresses the antiunitary coset (spatial part gmatrix_anti[isym-nrotk]),
         // whose atom map lives in a separate table.
         const int nrotk_u = symm.nrotk;
+        const ModuleBase::Matrix3 identity_rotation;
+        const bool identity_angular = !soc && isym < nrotk_u
+            && symm.gmatrix[isym] == identity_rotation;
         auto rotated_atom = [&symm, nrotk_u](const int is, const int iat) -> int
             {
                 return (is < nrotk_u) ? symm.get_rotated_atom(is, iat)
@@ -1332,8 +1335,29 @@ namespace ModuleSymmetry
                 //caution: the order of m in orbitals may be different from increasing
                 if (!soc)
                 {
-                    set_block_to_mat2d(iw2start + iw, iw1start + iw,
-                        phase_factor * this->rotmat_Slm_[isym][l], M_isym, pv, true);
+                    if (identity_angular)
+                    {
+                        // R(I) is exactly I in every angular momentum sector.
+                        // Avoid roundoff from the complex-to-real C^dagger C
+                        // conversion. Keep the actual atom mapping and return-
+                        // lattice phase: a pure translation need not give M=I.
+                        for (int m = 0; m < nm; ++m)
+                        {
+                            const int row = iw2start + iw + m;
+                            const int col = iw1start + iw + m;
+                            if (pv.in_this_processor(row, col))
+                            {
+                                const int index = pv.global2local_row(row)
+                                    + pv.global2local_col(col) * pv.get_row_size();
+                                M_isym[index] = phase_factor;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        set_block_to_mat2d(iw2start + iw, iw1start + iw,
+                            phase_factor * this->rotmat_Slm_[isym][l], M_isym, pv, true);
+                    }
                 }
                 else
                 {

@@ -22,6 +22,14 @@ prevent exact identity recognition. General nonzero off-diagonal entries keep
 the existing complex phase multiplication. No approximate identity threshold
 is introduced; this changes floating-point rounding only.
 
+AO construction also evaluates $R(I)=I$ analytically for an exact identity
+spatial rotation in the supported scalar/collinear sectors. This avoids
+roundoff in the complex-to-real spherical-harmonic basis conversion for p/d
+and higher angular momenta. The actual atom mapping and return-lattice phase
+are still applied: a pure translation with identity spatial rotation is not
+assumed to be an identity sewing matrix. The same exact consumed-matrix test
+remains the final criterion; no operation number or tolerance is substituted.
+
 Each restoration API has an explicit final `RestorationWorkCounts&` overload.
 The original signature forwards to it and discards the counts. Counts reset per
 call and include all spin channels: `identity_copy_members` counts executed copy
@@ -60,6 +68,12 @@ and a $10^{-16}$ off-diagonal on one owner forcing every MPI rank into the dense
 path. Existing glide, reciprocal-wrap, affine-composition, validation and
 snapshot tests remain active. Run the target with 1, 2, 4 ranks; 8 ranks also
 exercises truly empty square-matrix blocks in the two-AO fixture.
+
+Two production-geometry p/d fixtures additionally require an exactly unit
+identity AO matrix, rather than only near-equality. Before the analytic
+angular-identity construction both fail this requirement due to $C^\dagger C$
+roundoff; their ordinary Fourier/eigenproblem checks had passed. Keeping
+this regression prevents a synthetic-only fast path that misses real bases.
 
 An opt-in disabled test benchmarks only synthetic restoration kernels:
 

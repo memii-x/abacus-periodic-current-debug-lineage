@@ -1136,6 +1136,21 @@ void check_cartesian_pd_covariance(const bool quarter_turn)
     for (std::size_t member = 0; member < members.size(); ++member)
     { kv.kstars[0][member_operations[member]] = members[member]; }
     sewing.cal_Ms_for_operations(kv,cell,pv,spin,operations);
+    // The true spatial identity must stay exact for p/d orbitals too. A
+    // numerical C^dagger C basis conversion can otherwise leave a diagonal
+    // 1 +/- epsilon and silently disable the exact-copy restoration route.
+    const auto& identity_matrix = sewing.get_Ms()[0].at(0);
+    for (int col = 0; col < pv.get_col_size(); ++col)
+    {
+        const int global_col = pv.local2global_col(col);
+        for (int row = 0; row < pv.get_row_size(); ++row)
+        {
+            const int global_row = pv.local2global_row(row);
+            const double diagonal = global_row == global_col ? 1.0 : 0.0;
+            const Complex expected(diagonal, 0.0);
+            EXPECT_EQ(identity_matrix[row + col * pv.get_row_size()], expected);
+        }
+    }
     std::vector<Complex> local_m(n*n,0.0);
     std::vector<Complex> m(n*n,0.0);
     for (int col = 0; col < n; ++col)
