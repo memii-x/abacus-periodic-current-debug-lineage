@@ -121,6 +121,51 @@ void check_workspace(const int channels)
         }
     };
     verify(first, 1.0, phase1);
+    ModuleRT::UnitaryDmrWorkspace<TR> streamed(ModuleRT::UnitaryStateLayer::Trial);
+    ModuleSymmetry::RestorationWorkCounts streamed_work;
+    const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer produce =
+        [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) {
+            sewing.visit_unitary_dm_blocks(kv, map, dmk, pv, consume, streamed_work);
+        };
+    EXPECT_NO_THROW(ModuleRT::validate_unitary_density_source(weights, source, 1, channels, 2,
+        sewing.get_sewing_generation(), pv));
+    auto bad_weights = weights;
+    bad_weights(0, 0) = -1.0;
+    EXPECT_THROW(ModuleRT::validate_unitary_density_source(bad_weights, source, 1, channels, 2,
+        sewing.get_sewing_generation(), pv), std::invalid_argument);
+    int comm_size = 0;
+    int comm_rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(), comm_size, comm_rank);
+    if (comm_size > 1)
+    {
+        bad_weights = weights;
+        if (comm_rank == 0) { bad_weights(0, 0) += 0.1; }
+        EXPECT_THROW(ModuleRT::validate_unitary_density_source(bad_weights, source, 1, channels, 2,
+            sewing.get_sewing_generation(), pv), std::invalid_argument);
+        const int inconsistent_channels = comm_rank == 0 ? 3 - channels : channels;
+        EXPECT_THROW(streamed.refresh_stream(source, map.full_points, inconsistent_channels,
+            pv, shape, phase, produce), std::invalid_argument);
+        auto inconsistent_points = map.full_points;
+        if (comm_rank == 0) { inconsistent_points.push_back({0.3, 0, 0}); }
+        EXPECT_THROW(streamed.refresh_stream(source, inconsistent_points, channels,
+            pv, shape, phase, produce), std::invalid_argument);
+    }
+    const auto& streamed_view = streamed.refresh_stream(source, map.full_points, channels, pv, shape, phase, produce);
+    EXPECT_TRUE(streamed_view.get_dmk_vec().empty());
+    verify(streamed_view, 1.0, phase1);
+    const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer incomplete =
+        [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) { consume(0, local(dense)); };
+    EXPECT_THROW(streamed.refresh_stream(source, map.full_points, channels, pv, shape, phase, incomplete), std::invalid_argument);
+    EXPECT_THROW(streamed.identity(), std::logic_error);
+    auto invalid_points = map.full_points;
+    invalid_points[0].x = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(streamed.refresh_stream(source, invalid_points, channels, pv, shape, phase, produce), std::invalid_argument);
+    const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer duplicate =
+        [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) {
+            consume(0, local(dense)); consume(0, local(dense));
+        };
+    EXPECT_THROW(streamed.refresh_stream(source, map.full_points, channels, pv, shape, phase, duplicate), std::invalid_argument);
+
     for (auto& block : dmk) { for (auto& value : block) { value *= 3.0; } }
     source.source_version = 2;
     const auto changed = ModuleRT::restore_static_unitary_state(

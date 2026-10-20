@@ -1,5 +1,6 @@
 #ifndef SYMM_ROTATION_K_H
 #define SYMM_ROTATION_K_H
+#include <functional>
 #include "irreducible_sector.h"
 #include "source_base/parallel_2d.h"
 #include "source_base/complexmatrix.h"
@@ -15,6 +16,10 @@ namespace ModuleSymmetry
     {
         std::size_t identity_copy_members = 0;
         std::size_t dense_members = 0;
+        std::size_t block_members = 0;
+        std::size_t representative_gathers = 0;
+        std::size_t sewing_nonzeros = 0;
+        std::size_t peak_density_elements = 0;
     };
     struct ShgSewingSnapshot
     {
@@ -187,6 +192,17 @@ namespace ModuleSymmetry
             const Parallel_2D& pv, const Parallel_2D& coefficient_layout,
             const ShgSewingSnapshot& snapshot, const ModuleBase::Vector3<double>& expected_a,
             int electronic_step, SewingTimeLayer time_layer, RestorationWorkCounts& work) const;
+        // Trial-density streaming: the actual finite-A matrix supplies exact
+        // atom/angular-shell sparse columns. No full-grid DMK owner is created.
+        using DensityMemberConsumer = std::function<void(int, const std::vector<std::complex<double>>&)>;
+        void visit_unitary_dm_blocks(const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& density,
+            const Parallel_2D& pv, const DensityMemberConsumer& consume, RestorationWorkCounts& work) const;
+        void visit_shg_dm_blocks(const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& density,
+            const Parallel_2D& pv, const ShgSewingSnapshot& snapshot,
+            const ModuleBase::Vector3<double>& expected_a, int electronic_step,
+            SewingTimeLayer time_layer, const DensityMemberConsumer& consume, RestorationWorkCounts& work) const;
         std::vector<std::complex<double>> rot_matrix_ao(const std::vector<std::complex<double>>& DMkibz,
             const int ik_ibz, const int kstar_size, const int isym, const Parallel_2D& pv, const bool TRS_conj = false) const;
 
@@ -258,6 +274,10 @@ namespace ModuleSymmetry
             std::vector<std::complex<double>>& temporary,
             std::vector<std::complex<double>>& conjugate_rotation,
             std::vector<std::complex<double>>& output) const;
+        void visit_dm_blocks_impl(const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+            const std::vector<std::vector<std::complex<double>>>& density,
+            const Parallel_2D& pv, const SewingMatrices& matrices,
+            const DensityMemberConsumer& consume, RestorationWorkCounts& work) const;
         static std::vector<int> exact_identity_members(
             const K_Vectors::UnitaryStarMap& mapping, const Parallel_2D& pv,
             const SewingMatrices& matrices);

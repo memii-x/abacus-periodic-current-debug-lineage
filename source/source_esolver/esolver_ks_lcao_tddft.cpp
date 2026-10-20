@@ -2312,8 +2312,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
                                  timing_writer, "trial", electronic_step, iteration);
     const std::size_t full_points = this->rt_unitary_map_.full_points.size();
     const int channels = this->inp_->nspin == 2 ? 2 : 1;
-    const std::size_t dm_gemm_calls = this->rt_identity_full_bz_ ? 0 : 2 * channels * full_points;
-    const std::size_t no_wfc_gemm = 0;
     timing.set_workload(this->kv.kstars.size(), full_points, channels,
                         this->rt_unitary_map_.permitted_operations.size(), this->rt_identity_full_bz_);
     timing.set_source(this->trial_source_version_, this->rt_sewing_->get_sewing_generation());
@@ -2351,15 +2349,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
                                               this->rt_unitary_map_.permitted_operations);
     }
     timing.phase("layout_and_metadata");
-    Parallel_2D coefficients;
-    const int rows = this->pv.get_global_row_size();
-    const int bands = this->inp_->nbands;
-#ifdef __MPI
-    const int block = this->pv.get_block_size();
-    coefficients.set(rows, bands, block, this->pv.blacs_ctxt);
-#else
-    coefficients.set_serial(rows, bands);
-#endif
     if (this->trial_source_version_ == std::numeric_limits<unsigned long long>::max())
     {
         throw std::overflow_error("RT trial density source version exhausted");
@@ -2372,33 +2361,36 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     identity.sewing_generation = this->rt_sewing_->get_sewing_generation();
     identity.time = electronic_step * this->inp_->td_dt;
     identity.a_ha = this->td_field_manager_->A_state_ha();
-    const std::vector<std::vector<std::complex<double>>> no_coefficients;
     timing.set_source(identity.source_version, identity.sewing_generation);
-    const auto restore = [&]() {
-        if (this->rt_identity_full_bz_)
-        {
-            return ModuleRT::restore_identity_full_state(this->kv,this->rt_unitary_map_,
-                this->pelec->wg,no_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
-        }
-        if (this->inp_->td_fixed_sewing_frame)
-        {
-            timing.phase("finite_a_snapshot");
-            const auto snapshot = this->rt_sewing_->make_shg_sewing_snapshot(this->kv,ucell,this->pv,
-                this->inp_->nspin,this->rt_unitary_map_.permitted_operations,identity.a_ha,
-                electronic_step,ModuleSymmetry::SewingTimeLayer::Endpoint);
-            timing.phase("restore_dm", dm_gemm_calls, no_wfc_gemm);
-            return ModuleRT::restore_shg_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
-                this->pelec->wg,no_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients,snapshot);
-        }
-        timing.phase("restore_dm", dm_gemm_calls, no_wfc_gemm);
-        return ModuleRT::restore_static_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
-            this->pelec->wg,no_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
-    };
-    const auto state = restore();
-    timing.set_phase_gemm_calls(state.restored_dm_gemm_calls(), state.restored_wfc_gemm_calls());
+    const int representatives = this->kv.kstars.size();
+    ModuleRT::validate_unitary_density_source(this->pelec->wg, identity, representatives, channels,
+        this->inp_->nbands, this->rt_sewing_->get_sewing_generation(), this->pv);
+    ModuleSymmetry::RestorationWorkCounts work;
+    const typename ModuleRT::UnitaryDmrWorkspace<double>::MemberProducer produce =
+        [&](const typename ModuleRT::UnitaryDmrWorkspace<double>::MemberConsumer& consume) {
+            if (this->inp_->td_fixed_sewing_frame)
+            {
+                timing.phase("finite_a_snapshot");
+                const auto snapshot = this->rt_sewing_->make_shg_sewing_snapshot(this->kv, ucell, this->pv,
+                    this->inp_->nspin, this->rt_unitary_map_.permitted_operations, identity.a_ha,
+                    electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint);
+                timing.phase("restore_dm_dmr_stream");
+                this->rt_sewing_->visit_shg_dm_blocks(this->kv, this->rt_unitary_map_,
+                    this->dmat.dm->get_dmk_vec(), this->pv, snapshot, identity.a_ha,
+                    electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint, consume, work);
+            }
+            else
+            {
+                timing.phase("restore_dm_dmr_stream");
+                this->rt_sewing_->visit_unitary_dm_blocks(this->kv, this->rt_unitary_map_,
+                    this->dmat.dm->get_dmk_vec(), this->pv, consume, work);
+            }
+        };
     const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
-    timing.phase("dmr_refresh_import");
-    const auto& restored = this->rt_trial_density_->refresh(state, this->pv, shape, state_phase);
+    const auto& restored = this->rt_trial_density_->refresh_stream(identity, this->rt_unitary_map_.full_points,
+        channels, this->pv, shape, state_phase, produce);
+    timing.set_phase_gemm_calls(0, 0);
+    timing.phase("dmr_import");
     this->dmat.dm->import_dmr_values(restored, this->pv);
     this->trial_source_version_ = identity.source_version;
     timing.finish();

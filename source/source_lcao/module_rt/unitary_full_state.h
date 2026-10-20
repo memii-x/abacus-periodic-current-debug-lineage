@@ -63,6 +63,12 @@ struct UnitaryStateIdentity
     ModuleBase::Vector3<double> a_ha; // atomic units, existing A_state_ha convention
 };
 
+// Same frozen occupation/source guard for owning and streamed restoration.
+// This validates existing weights only; it never applies a normalization.
+void validate_unitary_density_source(const ModuleBase::matrix& weights,
+    const UnitaryStateIdentity& identity, int representatives, int channels,
+    int bands, std::size_t sewing_generation, const Parallel_2D& layout);
+
 class UnitaryFullState
 {
 public:

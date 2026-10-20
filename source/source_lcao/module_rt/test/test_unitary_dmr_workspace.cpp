@@ -925,6 +925,7 @@ void check_finite_a_glide_dmr(const int channels)
     }
     shape.allocate(nullptr,true);
     ModuleRT::UnitaryDmrWorkspace<TR> workspace(ModuleRT::UnitaryStateLayer::Accepted);
+    ModuleRT::UnitaryDmrWorkspace<TR> streamed_workspace(ModuleRT::UnitaryStateLayer::Accepted);
     module_dm::DensityMatrix<Complex,TR> imported(&layout,channels,mapping.representative_points,1,channels);
     imported.init_dmr(shape);
     imported.get_dmk_vec() = input_q;
@@ -1021,6 +1022,30 @@ void check_finite_a_glide_dmr(const int channels)
         std::map<ModuleBase::Vector3<int>,Complex> phase;
         for (const auto& r : translations) { phase[r] = std::polar(1.0,2.1*a_y*r.y); }
         const auto& view = workspace.refresh(state,layout,shape,phase);
+        ModuleSymmetry::RestorationWorkCounts block_work;
+        const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer producer =
+            [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) {
+                sewing.visit_shg_dm_blocks(kv, mapping, input_q, layout, snapshot, a, frame,
+                    ModuleSymmetry::SewingTimeLayer::Endpoint, consume, block_work);
+            };
+        const auto& streamed_view = streamed_workspace.refresh_stream(identity, mapping.full_points,
+            channels, layout, shape, phase, producer);
+        EXPECT_TRUE(streamed_view.is_dmr_ready());
+        EXPECT_TRUE(streamed_view.get_dmk_vec().empty());
+        EXPECT_EQ(block_work.block_members, static_cast<std::size_t>(channels));
+        EXPECT_EQ(block_work.identity_copy_members, static_cast<std::size_t>(channels));
+        if (frame > 0) { EXPECT_EQ(streamed_workspace.allocation_generation(), 1U); }
+        for (int spin = 1; spin <= channels; ++spin)
+        {
+            const auto* dense_container = view.get_dmr_ptr(spin);
+            const auto* stream_container = streamed_view.get_dmr_ptr(spin);
+            ASSERT_EQ(stream_container->get_nnr(), dense_container->get_nnr());
+            for (int i = 0; i < dense_container->get_nnr(); ++i)
+            {
+                EXPECT_NEAR(std::abs(stream_container->get_wrapper()[i] - dense_container->get_wrapper()[i]), 0.0, 1e-12);
+            }
+        }
+
         if (frame == 0) { allocation = workspace.allocation_generation(); }
         EXPECT_EQ(workspace.allocation_generation(),allocation);
         EXPECT_EQ(workspace.identity().source_version,identity.source_version);
