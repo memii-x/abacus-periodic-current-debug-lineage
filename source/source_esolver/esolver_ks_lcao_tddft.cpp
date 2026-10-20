@@ -18,6 +18,7 @@
 #include "source_base/global_variable.h"
 #include "source_io/module_ctrl/ctrl_output_td.h"
 #include "source_io/module_current/td_current_io.h"
+#include "source_io/module_current/accepted_current_density.h"
 #include "source_io/module_efield/td_efield_io.h"
 #include "source_io/module_efield/td_vector_pot_io.h"
 #include "source_io/module_output/output_log.h"
@@ -337,6 +338,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->rt_berry_output_.close();
     this->rt_berry_output_.clear();
     this->rt_accepted_density_.reset();
+    this->rt_accepted_current_density_.reset();
     this->rt_endpoint_hamilt_.reset();
     // Keep the instance's source clock monotonic across reinitialization;
     // clearing values must not make old and new snapshots share a version.
@@ -2127,6 +2129,21 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 ModuleIO::write_current_eachk_with_weights<TR>(ucell, istep, full_psi, weights,
                     *this->rt_full_grid_, overlap, &this->pv, this->orb_, this->velocity_mat,
                     this->td_p, this->RA);
+            }
+            else if (this->inp_->td_fixed_sewing_frame && this->inp_->td_stype == 2)
+            {
+                if (!this->rt_accepted_current_density_)
+                {
+                    this->rt_accepted_current_density_.reset(new ModuleIO::AcceptedCurrentDensity);
+                }
+                auto expected = this->rt_accepted_state_->identity();
+                expected.electronic_step = istep;
+                expected.source_version = this->accepted_source_version_;
+                expected.time = istep * this->inp_->td_dt;
+                expected.a_ha = this->td_field_manager_->A_state_ha();
+                ModuleIO::write_current_accepted<TR>(ucell, istep, *this->rt_accepted_state_, expected,
+                    weights, *this->rt_full_grid_, this->inp_->nspin, this->pv, *this->velocity_mat, this->RA,
+                    this->td_p->get_phase_hybrid(), *this->rt_accepted_current_density_);
             }
             else
             {

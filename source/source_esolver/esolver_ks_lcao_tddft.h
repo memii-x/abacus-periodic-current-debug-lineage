@@ -15,6 +15,7 @@
 #include <memory>
 
 class berryphase;
+namespace ModuleIO { class AcceptedCurrentDensity; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
 namespace ModuleRT
 {
@@ -176,6 +177,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::unique_ptr<ModuleRT::UnitaryFullState> rt_accepted_state_;
     std::unique_ptr<psi::Psi<std::complex<double>>> rt_full_psi_;
     std::unique_ptr<ModuleRT::UnitaryDmrWorkspace<double>> rt_accepted_density_;
+    std::unique_ptr<ModuleIO::AcceptedCurrentDensity> rt_accepted_current_density_;
     std::unique_ptr<ModuleRT::UnitaryEndpointHamilt> rt_endpoint_hamilt_;
     ct::Tensor common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     ct::Tensor common_phase_s_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);

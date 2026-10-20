@@ -31,6 +31,7 @@ list(APPEND objects
     module_dipole/write_dipole.cpp
     module_ml/write_mlkedf_desc.cpp
     module_current/td_current_io.cpp
+    module_current/accepted_current_density.cpp
     module_current/td_current_io_comm.cpp
     module_current/td_current_pw.cpp
     module_efield/td_efield_io.cpp

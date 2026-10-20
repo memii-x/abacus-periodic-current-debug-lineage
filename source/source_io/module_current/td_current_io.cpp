@@ -1,4 +1,5 @@
 #include "td_current_io.h"
+#include "accepted_current_density.h"
 
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
@@ -11,8 +12,72 @@
 #include "source_estate/module_pot/h_tddft_pw.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/lcao_domain.h"
+#include <cmath>
+#include <stdexcept>
 
 #ifdef __LCAO
+namespace
+{
+void write_standard_current_values(const int step, const double volume,
+                                  const ModuleBase::Vector3<double>& current)
+{
+    if (GlobalV::MY_RANK == 0)
+    {
+        const std::string filename = PARAM.globalv.global_out_dir + "current_tot.txt";
+        std::ofstream output(filename, std::ios::app);
+        output << std::setprecision(16) << std::scientific;
+        output << step + 1 << " " << current.x / volume << " " << current.y / volume << " " << current.z / volume
+               << std::endl;
+    }
+}
+}
+
+template <typename TR>
+void ModuleIO::write_current_accepted(const UnitCell& cell, const int electronic_step,
+    const ModuleRT::UnitaryFullState& state, const ModuleRT::UnitaryStateIdentity& expected,
+    const ModuleBase::matrix& weights, const K_Vectors& grid, const int channels,
+    const Parallel_Orbitals& layout, const Velocity_op<TR>& current, Record_adj& adjacency,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
+    AcceptedCurrentDensity& cache)
+{
+    std::vector<const hamilt::HContainer<std::complex<double>>*> operators;
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        operators.push_back(current.get_current_term_pointer(direction));
+    }
+    int invalid = operators[0] == nullptr || electronic_step != expected.electronic_step
+        || !std::isfinite(cell.omega) || cell.omega <= 0.0;
+#ifdef __MPI
+    int collective_invalid = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &collective_invalid, 1, MPI_MAX, layout.comm());
+    invalid = collective_invalid;
+#endif
+    if (invalid) { throw std::invalid_argument("Invalid accepted standard-current operator/step/volume"); }
+    // Preserve the legacy consumer's exact sparse support. Velocity operators
+    // can contain a larger neighbor set than Record_adj; those extra blocks
+    // were not contracted by write_current_with_weights.
+    hamilt::HContainer<std::complex<double>> shape(&layout);
+    for (int atom = 0; atom < cell.nat; ++atom)
+    {
+        for (int neighbor = 0; neighbor < adjacency.na_each[atom]; ++neighbor)
+        {
+            const auto info = adjacency.get_info(atom, neighbor);
+            const int other = cell.itia2iat(info[3], info[4]);
+            if (layout.is_invalid_atom_pair(atom, other)) { continue; }
+            const ModuleBase::Vector3<int> r(info[0], info[1], info[2]);
+            hamilt::AtomPair<std::complex<double>> pair(atom, other, r, &layout);
+            shape.insert_pair(pair);
+        }
+    }
+    shape.allocate(nullptr, true);
+    const auto density = cache.prepare(state, expected, weights, grid, channels, layout, shape, cell, phase);
+    const auto local = contract_standard_current_density(density, operators, channels, layout);
+    double total[3] = {local.x, local.y, local.z};
+    Parallel_Reduce::reduce_all(total, 3);
+    const ModuleBase::Vector3<double> result(total[0], total[1], total[2]);
+    write_standard_current_values(electronic_step, cell.omega, result);
+}
+
 template <typename TR>
 void ModuleIO::write_current(const UnitCell& ucell,
                              const int istep,
@@ -173,17 +238,8 @@ void ModuleIO::write_current_with_weights(const UnitCell& ucell, const int istep
 #endif
     Parallel_Reduce::reduce_all(current_total, 3);
     // write end
-    if (GlobalV::MY_RANK == 0)
-    {
-        std::string filename = PARAM.globalv.global_out_dir + "current_tot.txt";
-        std::ofstream fout;
-        fout.open(filename, std::ios::app);
-        fout << std::setprecision(16);
-        fout << std::scientific;
-        fout << istep + 1 << " " << current_total[0] / omega << " " << current_total[1] / omega << " " << current_total[2] / omega
-             << std::endl;
-        fout.close();
-    }
+    const ModuleBase::Vector3<double> result(current_total[0], current_total[1], current_total[2]);
+    write_standard_current_values(istep, omega, result);
 
     ModuleBase::timer::end("ModuleIO", "write_current_with_weights");
     return;
@@ -435,6 +491,15 @@ template void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucel
                                                             const Velocity_op<std::complex<double>>* cal_current,
                                                             TD_info* td_p,
                                                             Record_adj& ra);
+template void ModuleIO::write_current_accepted<double>(const UnitCell&, const int,
+    const ModuleRT::UnitaryFullState&, const ModuleRT::UnitaryStateIdentity&, const ModuleBase::matrix&,
+    const K_Vectors&, const int, const Parallel_Orbitals&, const Velocity_op<double>&, Record_adj&,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>&, AcceptedCurrentDensity&);
+template void ModuleIO::write_current_accepted<std::complex<double>>(const UnitCell&, const int,
+    const ModuleRT::UnitaryFullState&, const ModuleRT::UnitaryStateIdentity&, const ModuleBase::matrix&,
+    const K_Vectors&, const int, const Parallel_Orbitals&, const Velocity_op<std::complex<double>>&, Record_adj&,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>&, AcceptedCurrentDensity&);
+
 template void ModuleIO::write_current_with_weights<double>(const UnitCell&, const int,
     const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
     const TwoCenterIntegrator*, const Parallel_Orbitals*, const LCAO_Orbitals&,
