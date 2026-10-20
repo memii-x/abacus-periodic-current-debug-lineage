@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import shutil
 import sys
+import time
 
 import pytest
 
@@ -206,7 +207,7 @@ def test_rank_wrapper_rejects_launcher_topology_mismatch_before_backend(tmp_path
 
 def test_actual_process_memory_is_measured(monkeypatch):
     monkeypatch.setattr(runtime, '_session_pids', lambda session: [os.getpid()])
-    sample = runtime.sample_session_memory([123], snapshot_bytes=2048)
+    sample = runtime.sample_session_memory([os.getsid(0)], snapshot_bytes=2048)
     assert sample['process_bytes'] > 0
     assert sample['accounted_bytes'] == sample['process_bytes'] + 2048
     assert sample['method'] in ('pss', 'rss_fallback')
@@ -222,9 +223,180 @@ def test_missing_smaps_rollup_uses_rss_instead_of_skipping_a_live_worker(monkeyp
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, 'read_text', unavailable_smaps)
-    sample = runtime.sample_session_memory([123])
+    sample = runtime.sample_session_memory([os.getsid(0)])
     assert sample['process_bytes'] > 0
     assert sample['method'] == 'rss_fallback'
+
+
+def _unreadable_memory(monkeypatch, *, status='Name:\tworker\n', denied=False):
+    original = Path.read_text
+    reads = []
+
+    def read(path, *args, **kwargs):
+        if path.name in ('smaps_rollup', 'status'):
+            reads.append(path.name)
+            if denied:
+                raise PermissionError('simulated live worker access denied')
+            if path.name == 'smaps_rollup':
+                raise ProcessLookupError('simulated exit teardown')
+            return status
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', read)
+    return reads
+
+
+def test_rssless_status_during_exit_is_rechecked_without_a_false_batch_failure(monkeypatch):
+    starts = iter(['original', 'original', None])
+    monkeypatch.setattr(runtime, '_process_start', lambda pid: next(starts))
+    reads = _unreadable_memory(monkeypatch)
+    sleeps = []
+    monkeypatch.setattr(runtime.time, 'sleep', sleeps.append)
+    assert runtime._sample_process_memory(123) is None
+    assert sleeps == [.01]
+    assert reads == ['smaps_rollup', 'status'] * 2
+
+
+def test_transient_missing_rss_recovers_within_the_bounded_sample(monkeypatch):
+    monkeypatch.setattr(runtime, '_process_start', lambda pid: 'same-worker')
+    original = Path.read_text
+    status_reads = []
+
+    def read(path, *args, **kwargs):
+        if path.name == 'smaps_rollup':
+            raise FileNotFoundError('kernel has no smaps_rollup')
+        if path.name == 'status':
+            status_reads.append(True)
+            return 'Name:\tworker\n' if len(status_reads) == 1 else 'VmRSS:\t42 kB\n'
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', read)
+    monkeypatch.setattr(runtime.time, 'sleep', lambda seconds: None)
+    assert runtime._sample_process_memory(123) == (42 * 1024, 'rss_fallback')
+    assert len(status_reads) == 2
+
+
+@pytest.mark.parametrize('denied', [False, True])
+def test_persistently_unmeasurable_live_worker_stays_fatal_and_bounded(monkeypatch, denied):
+    monkeypatch.setattr(runtime, '_process_start', lambda pid: 'same-worker')
+    reads = _unreadable_memory(monkeypatch, denied=denied)
+    sleeps = []
+    monkeypatch.setattr(runtime.time, 'sleep', sleeps.append)
+    with pytest.raises(runtime.AllocationError, match='cannot measure live response process memory: 123'):
+        runtime._sample_process_memory(123)
+    assert len(reads) == 6
+    assert sleeps == [.01, .01]
+
+
+def test_missing_memory_files_do_not_certify_that_a_live_worker_exited(monkeypatch):
+    monkeypatch.setattr(runtime, '_process_start', lambda pid: 'same-worker')
+    original = Path.read_text
+
+    def vanished(path, *args, **kwargs):
+        if path.name in ('smaps_rollup', 'status'):
+            raise FileNotFoundError('file vanished but task is still live')
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', vanished)
+    monkeypatch.setattr(runtime.time, 'sleep', lambda seconds: None)
+    with pytest.raises(runtime.AllocationError, match='cannot measure live'):
+        runtime._sample_process_memory(123)
+
+
+def test_reused_pid_measurement_is_not_attributed_to_original_worker(monkeypatch):
+    starts = iter(['old-worker', 'unrelated-new-worker'])
+    monkeypatch.setattr(runtime, '_process_start', lambda pid: next(starts))
+    monkeypatch.setattr(Path, 'read_text', lambda path: 'Pss: 999999999 kB\n')
+    assert runtime._sample_process_memory(123) is None
+
+
+def test_pid_reused_before_measurement_is_excluded_by_session_membership(monkeypatch):
+    monkeypatch.setattr(runtime, '_process_start', lambda pid: 'new-unrelated-worker')
+    monkeypatch.setattr(os, 'getsid', lambda pid: 999)
+    monkeypatch.setattr(Path, 'read_text', lambda path: pytest.fail('unrelated memory must not be read'))
+    assert runtime._sample_process_memory(123, sessions={456}) is None
+
+
+def test_released_reservation_cannot_be_reused_to_launch_or_attach_workers(pool):
+    _, acquire = pool
+    reservation = acquire()
+    reservation.release()
+    with pytest.raises(runtime.AllocationError, match='released resource reservation'):
+        reservation.worker_environment({}, 0, 1, 1)
+    with pytest.raises(runtime.AllocationError, match='released resource reservation'):
+        reservation.attach_session(123)
+
+
+def test_persisted_session_start_identity_is_used_when_reaping_orphan_leases(pool, monkeypatch):
+    directory, acquire = pool
+    (directory / 'allocations.json').write_text(json.dumps([{
+        'id': 'previous', 'pid': 999999999, 'start': 'old', 'sessions': [123],
+        'session_starts': {'123': 'original-session-generation'},
+        'cpu_sets': [list(range(12))], 'memory_budget_bytes': 100}]))
+    observed = []
+
+    def members(session, *, leader_start=None):
+        observed.append((session, leader_start))
+        return []  # Old session is gone; a reused ID does not retain its lease.
+
+    monkeypatch.setattr(runtime, '_session_pids', members)
+    reservation = acquire()
+    assert observed == [(123, 'original-session-generation')]
+    assert len(json.loads((directory / 'allocations.json').read_text())) == 1
+    reservation.release()
+
+
+def test_live_worker_birth_identity_is_persisted_and_prevents_early_release(tmp_path, monkeypatch):
+    from rt_response_solver.process_control import start_process_group, stop_process_group
+    monkeypatch.setattr(runtime, '_memory_cgroup', lambda token, budget: (None, 'test_no_cgroup'))
+    reservation = runtime.CpuReservation.acquire(worker_cpus=1, resident_groups=1, cpu_budget=12,
+                                                memory_budget_bytes=1, available_memory_bytes=100,
+                                                registry=tmp_path)
+    process = start_process_group([sys.executable, '-c', 'import time; time.sleep(30)'])
+    try:
+        reservation.attach_session(process.pid)
+        record = json.loads((tmp_path / 'allocations.json').read_text())[0]
+        assert record['session_starts'][str(process.pid)] == runtime._process_start(process.pid)
+        with pytest.raises(runtime.AllocationError, match='remain alive'):
+            reservation.release()
+    finally:
+        stop_process_group(process, force=True, kill_seconds=2)
+        reservation.release()
+    assert json.loads((tmp_path / 'allocations.json').read_text()) == []
+
+
+def test_unreadable_controller_identity_cannot_reclaim_its_resource_lease(pool, monkeypatch):
+    directory, acquire = pool
+    first = acquire()
+    original = Path.read_text
+
+    def denied(path, *args, **kwargs):
+        if path == Path('/proc', str(os.getpid()), 'stat'):
+            raise PermissionError('owner identity inaccessible')
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', denied)
+    with pytest.raises(runtime.AllocationError, match='cannot inspect response process identity'):
+        acquire()
+    monkeypatch.setattr(Path, 'read_text', original)
+    assert len(json.loads((directory / 'allocations.json').read_text())) == 1
+    first.release()
+
+
+def test_real_short_workers_can_exit_during_repeated_memory_observation():
+    from rt_response_solver.process_control import start_process_group, stop_process_group
+    for _ in range(20):
+        process = start_process_group([sys.executable, '-c', 'import time; time.sleep(.002)'])
+        try:
+            deadline = time.monotonic() + 5
+            while process.poll() is None:
+                sample = runtime.sample_session_memory([process.pid])
+                assert sample['process_bytes'] >= 0
+                assert time.monotonic() < deadline
+            assert process.returncode == 0
+            assert runtime.sample_session_memory([process.pid])['processes'] == {}
+        finally:
+            stop_process_group(process, force=True, kill_seconds=2)
 
 
 def test_real_two_rank_launcher_obeys_disjoint_rank_cpu_sets():

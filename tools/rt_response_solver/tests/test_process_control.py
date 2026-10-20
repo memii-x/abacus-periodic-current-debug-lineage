@@ -148,6 +148,82 @@ def test_execute_refuses_unsupported_lifecycle_platform_before_reading_inputs(mo
 
 
 @linux
+def test_unrelated_inaccessible_proc_files_do_not_break_owned_session_scan(monkeypatch):
+    monkeypatch.setattr(control, '_session_starts', {})
+    monkeypatch.setattr(Path, 'iterdir', lambda path: [Path('/proc/123'), Path('/proc/456')])
+    monkeypatch.setattr(os, 'getsid', lambda pid: 999 if pid == 123 else 789)
+    inspected = []
+
+    def stat(pid):
+        inspected.append(pid)
+        if pid == 123:
+            raise PermissionError('unrelated process is inaccessible')
+        return dict(state='S', group=456, session=789, start='one')
+
+    monkeypatch.setattr(control, '_process_stat', stat)
+    assert control.group_members(789) == [456]
+    assert inspected == [456]
+
+
+@linux
+def test_owned_proc_io_failure_is_ignored_only_after_certified_exit(monkeypatch):
+    monkeypatch.setattr(control, '_session_starts', {})
+    monkeypatch.setattr(Path, 'iterdir', lambda path: [Path('/proc/123')])
+    calls = []
+
+    def sid(pid):
+        calls.append(pid)
+        if len(calls) > 1:
+            raise ProcessLookupError('task exited after initial membership lookup')
+        return 789
+
+    monkeypatch.setattr(os, 'getsid', sid)
+    monkeypatch.setattr(control, '_process_stat', lambda pid: (_ for _ in ()).throw(
+        control.ProcessControlError('simulated EIO during task exit')))
+    assert control.group_members(789) == []
+    assert calls == [123, 123]
+
+
+@linux
+def test_unreadable_live_owned_proc_state_remains_fatal(monkeypatch):
+    monkeypatch.setattr(control, '_session_starts', {})
+    monkeypatch.setattr(Path, 'iterdir', lambda path: [Path('/proc/123')])
+    monkeypatch.setattr(os, 'getsid', lambda pid: 789)
+    monkeypatch.setattr(control, '_process_stat', lambda pid: (_ for _ in ()).throw(
+        control.ProcessControlError('live owned worker state inaccessible')))
+    with pytest.raises(control.ProcessControlError, match='live owned worker state inaccessible'):
+        control.group_members(789)
+
+
+@linux
+def test_reused_session_id_is_not_treated_as_owned(monkeypatch):
+    monkeypatch.setattr(control, '_session_starts', {123: 'original-leader'})
+    monkeypatch.setattr(control, '_process_stat', lambda pid: dict(
+        state='S', group=123, session=123, start='unrelated-reused-leader'))
+    monkeypatch.setattr(Path, 'iterdir', lambda path: pytest.fail('reused session must not be scanned'))
+    assert control.group_members(123) == []
+
+
+@linux
+def test_reaped_leader_does_not_hide_original_live_descendants(monkeypatch):
+    monkeypatch.setattr(control, '_session_starts', {123: 'original-leader'})
+    monkeypatch.setattr(Path, 'iterdir', lambda path: [Path('/proc/456')])
+    monkeypatch.setattr(os, 'getsid', lambda pid: 123)
+    monkeypatch.setattr(control, '_process_stat', lambda pid: None if pid == 123 else dict(
+        state='S', group=456, session=123, start='original-child'))
+    assert control.group_members(123) == [456]
+    assert control.session_generation(123) == 'original-leader'
+
+
+@linux
+def test_group_that_disappears_before_signal_is_not_signalled(monkeypatch):
+    scans = iter([[(123, 123)], []])
+    monkeypatch.setattr(control, '_session_processes', lambda session: next(scans))
+    monkeypatch.setattr(os, 'killpg', lambda *args: pytest.fail('group is no longer owned'))
+    control._signal_session(123, signal.SIGTERM)
+
+
+@linux
 def test_unconfirmed_branch_exit_never_releases_or_unlinks_snapshot(monkeypatch, tmp_path):
     from rt_response_solver import execution
     (tmp_path / 'control').mkdir()

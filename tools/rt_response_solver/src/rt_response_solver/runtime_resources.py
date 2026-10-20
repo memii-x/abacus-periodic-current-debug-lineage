@@ -18,23 +18,42 @@ class AllocationError(ValueError):
 
 def _process_start(pid):
     try:
-        fields = Path('/proc', str(pid), 'stat').read_text().rsplit(')', 1)[1].split()
+        raw = Path('/proc', str(pid), 'stat').read_text()
+        if not raw.startswith(str(pid) + ' (') or ')' not in raw:
+            raise ValueError('invalid process stat header')
+        fields = raw.rsplit(')', 1)[1].split()
+        if not fields[19].isdecimal():
+            raise ValueError('invalid process start time')
         return fields[19] if fields[0] not in ('Z', 'X') else None
-    except (OSError, IndexError):
+    except (FileNotFoundError, ProcessLookupError):
         return None
+    except (OSError, ValueError, IndexError) as error:
+        # An unreadable owner is not evidence that its resource lease is dead.
+        raise AllocationError('cannot inspect response process identity: ' + str(pid)) from error
 
 
-def _session_pids(session):
+def _session_pids(session, *, leader_start=None):
     # This module is also imported by the planning-only CLI. Delay the POSIX
     # lifecycle dependency until an allocation is actually used.
     from .process_control import group_members
-    return group_members(session)
+    return group_members(session, leader_start=leader_start)
+
+
+def _record_sessions_alive(record):
+    starts = record.get('session_starts', {})
+    for session in record.get('sessions', []):
+        start = starts.get(str(session))
+        members = (_session_pids(session) if start is None
+                   else _session_pids(session, leader_start=start))
+        if members:
+            return True
+    return False
 
 
 def _record_alive(record):
     if record['start'] is not None and _process_start(record['pid']) == record['start']:
         return True
-    if any(_session_pids(session) for session in record.get('sessions', [])):
+    if _record_sessions_alive(record):
         return True
     if record.get('cgroup'):
         try:
@@ -159,16 +178,25 @@ class CpuReservation:
         return self.record['cpu_sets']
 
     def attach_session(self, session):
+        if self.released:
+            raise AllocationError('cannot attach a worker to a released resource reservation')
+        if type(session) is not int or session <= 1:
+            raise AllocationError('an explicit owned worker session ID is required')
+        from .process_control import session_generation
+        start = session_generation(session)
         with _locked_registry(self.directory) as state:
             record = next(row for row in state if row['id'] == self.record['id'])
-            record['sessions'].append(session)
+            if session not in record['sessions']:
+                record['sessions'].append(session)
+            if start is not None:
+                record.setdefault('session_starts', {})[str(session)] = start
             self.record = dict(record)
 
     def reconfigure_cpus(self, *, worker_cpus, resident_groups, cpu_budget):
         """Replace an exited phase's CPU sets without releasing its memory lease."""
         if self.released:
             raise AllocationError('cannot reconfigure a released resource reservation')
-        if any(_session_pids(session) for session in self.record['sessions']):
+        if _record_sessions_alive(self.record):
             raise AllocationError('worker sessions remain alive; cannot reassign their CPUs')
         allowed = sorted(os.sched_getaffinity(0))
         count = worker_cpus * resident_groups
@@ -185,6 +213,8 @@ class CpuReservation:
             self.record = dict(record)
 
     def worker_environment(self, environment, slot, ranks, threads):
+        if self.released:
+            raise AllocationError('cannot configure a worker from a released resource reservation')
         group = self.cpu_sets[slot]
         if len(group) != ranks * threads:
             raise AllocationError('worker CPU set does not match its MPI/OpenMP layout')
@@ -199,8 +229,7 @@ class CpuReservation:
     def release(self):
         if self.released:
             return
-        alive = [session for session in self.record['sessions'] if _session_pids(session)]
-        if alive:
+        if _record_sessions_alive(self.record):
             raise AllocationError('worker sessions remain alive; retaining the resource reservation')
         with _locked_registry(self.directory) as state:
             if self.cgroup is not None:
@@ -218,11 +247,45 @@ def sample_session_memory(sessions, *, snapshot_bytes=0):
     RSS is a conservative fallback when smaps_rollup is unavailable. A sampled
     value is evidence and a watchdog input, never a strict native peak bound.
     """
+    sessions = set(sessions)
     pids = sorted({pid for session in sessions for pid in _session_pids(session)})
     total = 0
     methods = set()
     groups = {}
     for pid in pids:
+        measured = _sample_process_memory(pid, sessions=sessions)
+        if measured is None:
+            continue
+        amount, method = measured
+        groups[str(pid)] = amount
+        total += amount
+        methods.add(method)
+    return {'captured_unix_seconds': time.time(), 'process_bytes': total,
+            'source_snapshot_bytes': snapshot_bytes, 'accounted_bytes': total + snapshot_bytes,
+            'method': '+'.join(sorted(methods)) or 'no_live_workers',
+            'processes': groups, 'strict_peak_bound': False}
+
+
+def _sample_process_memory(pid, *, sessions=None):
+    """Sample one PID generation, allowing only a bounded exit-teardown race.
+
+    Linux can remove VmRSS while the exiting task still briefly has a live stat
+    state. Recheck that same task, rather than treating this first partial
+    snapshot as a fatal watchdog failure. A persistently unreadable live task
+    remains fatal; no previous measurement or zero estimate replaces it.
+    """
+    generation = _process_start(pid)
+    if generation is None:
+        return None
+    if sessions is not None:
+        try:
+            if os.getsid(pid) not in sessions:
+                return None
+        except ProcessLookupError:
+            return None
+        except OSError as error:
+            raise AllocationError('cannot inspect response process session: ' + str(pid)) from error
+    for attempt in range(3):
         try:
             values = {}
             for line in Path('/proc', str(pid), 'smaps_rollup').read_text().splitlines():
@@ -234,25 +297,25 @@ def sample_session_memory(sessions, *, snapshot_bytes=0):
                 amount, method = values['Pss'], 'pss'
             else:
                 amount, method = values['Rss'], 'rss_fallback'
-        except (OSError, KeyError, ValueError):
+        except (OSError, KeyError, ValueError, IndexError):
             try:
                 status = Path('/proc', str(pid), 'status').read_text()
                 amount = next(int(line.split()[1]) * 1024 for line in status.splitlines()
                               if line.startswith('VmRSS:'))
                 method = 'rss_fallback'
-            except (FileNotFoundError, ProcessLookupError):
+            except (OSError, ValueError, IndexError, StopIteration) as error:
+                if _process_start(pid) != generation:
+                    return None
+                if attempt == 2:
+                    raise AllocationError('cannot measure live response process memory: ' + str(pid)) from error
+                time.sleep(.01)
                 continue
-            except (OSError, ValueError, StopIteration) as error:
-                if _process_start(pid) is None:
-                    continue
-                raise AllocationError('cannot measure live response process memory: ' + str(pid)) from error
-        groups[str(pid)] = amount
-        total += amount
-        methods.add(method)
-    return {'captured_unix_seconds': time.time(), 'process_bytes': total,
-            'source_snapshot_bytes': snapshot_bytes, 'accounted_bytes': total + snapshot_bytes,
-            'method': '+'.join(sorted(methods)) or 'no_live_workers',
-            'processes': groups, 'strict_peak_bound': False}
+        # The PID may have exited and been reused while the files were read.
+        if _process_start(pid) != generation:
+            return None
+        if amount < 0:
+            raise AllocationError('invalid response process memory: ' + str(pid))
+        return amount, method
 
 
 def cgroup_memory(reservation):
