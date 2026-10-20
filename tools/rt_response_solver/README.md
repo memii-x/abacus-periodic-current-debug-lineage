@@ -495,3 +495,14 @@ claiming a new full-mother projection check. All scientific acceptance stays
 `unassessed`. This route chooses no center-reflection estimator and certifies
 no plateau value. Continuous-versus-native-restart material comparisons remain
 necessary to assess restart transients and useful numerical tolerances.
+
+## Explicit branch subset execution
+
+`execute PREPARED --branch-id ID` (repeatable), or `execute_selected`, runs only
+explicitly selected prepared branches without modifying prepared.json. Unknown,
+empty or duplicate selections fail before worker launch. State records omitted
+branches and identifies subset completion separately from full-plan completion.
+Unpaired completed branches retain validated observation bundles, cleanup and
+checkpoints; analysis.json marks them as observations only and does not invent
+a timestep extrapolation. Complete pairs retain the existing analysis contract.
+This is a Python orchestration option; no native INPUT parameter changes.

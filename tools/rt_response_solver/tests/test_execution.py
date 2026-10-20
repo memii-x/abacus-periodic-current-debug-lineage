@@ -628,6 +628,37 @@ def test_process_mock_runs_one_producer_and_two_concurrent_branches(prepared_cas
         execute(root, backend=command)
 
 
+def test_single_selected_branch_completes_and_preserves_prepared_plan(prepared_case):
+    from rt_response_solver.execution import execute_selected
+    _, create = prepared_case
+    root, manifest, command = create()
+    before = (root / 'prepared.json').read_bytes()
+    selected = manifest['branches'][1]['id']
+    omitted = manifest['branches'][0]['id']
+    result = execute_selected(root, [selected], backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    assert result['cleanup'] == 'complete'
+    assert [branch['id'] for branch in result['branches']] == [selected]
+    assert not (root / 'control' / (omitted + '.started')).exists()
+    assert (root / 'prepared.json').read_bytes() == before
+    assert result['execution_selection']['omitted_branch_ids'] == [omitted]
+    analysis = json.loads((root / 'analysis.json').read_text())
+    assert analysis['pairs'] == []
+    assert len(analysis['unpaired_observations']) == 1
+    assert analysis['analysis_state'] == 'observations_only_no_timestep_extrapolation'
+    assert (root / 'control' / 'cleanup.confirmed').exists()
+
+
+@pytest.mark.parametrize('selection', [[], ['missing'], ['same', 'same']])
+def test_bad_branch_selection_starts_no_workers(prepared_case, selection):
+    from rt_response_solver.execution import execute_selected
+    _, create = prepared_case
+    root, _, command = create()
+    with pytest.raises(ExecutionError, match='branch selection'):
+        execute_selected(root, selection, backend=command)
+    assert not (root / 'control' / 'execute.lock').exists()
+
+
 def test_unbound_preparation_uses_live_detach_capability(prepared_case):
     _, create = prepared_case
     root, manifest, command = create(backend_bound=False)

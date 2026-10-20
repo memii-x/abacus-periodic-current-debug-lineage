@@ -1375,6 +1375,8 @@ def _analysis_manifest(root, manifest, state):
         branches = [branch for branch in manifest['branches'] if branch['kpoint_mode'] == mode]
         for family in dict.fromkeys(branch['family_id'] for branch in branches):
             members = sorted((b for b in branches if b['family_id'] == family), key=lambda b: b['timestep_fs'])
+            if len(members) == 1 and 'execution_selection' in manifest:
+                continue
             if len(members) != 2:
                 raise ExecutionError('each response family must contain exactly two native time steps in one k mode')
             if by_id[members[0]['id']]['native_layout']['branch_layout_id'] != by_id[members[1]['id']]['native_layout']['branch_layout_id']:
@@ -1387,6 +1389,13 @@ def _analysis_manifest(root, manifest, state):
                   'targets': list(manifest['plan']['targets']), 'kpoint_mode': mode,
                   'geometry': {'material_path': manifest['producer']['cwd'] + '/STRU',
                                'tolerance_A': manifest['plan'].get('geometry', {}).get('tolerance_A', 1e-6)}}
+        if 'execution_selection' in manifest:
+            paired_ids = {b['id'] for b in branches
+                          if sum(other['family_id'] == b['family_id'] for other in branches) == 2}
+            result['unpaired_observations'] = [by_id[b['id']]['observation_bundle']
+                                               for b in branches if b['id'] not in paired_ids]
+            result['execution_selection'] = manifest['execution_selection']
+            result['analysis_state'] = 'pairs_available' if pairs else 'observations_only_no_timestep_extrapolation'
         path = root / ('analysis.json' if mode == primary else 'analysis-' + mode + '.json')
         _json(path, result)
         state['analysis_manifests'][mode] = path.relative_to(root).as_posix()
@@ -1490,6 +1499,19 @@ def _finish_owned_workers(root, manifest, state, owner, command, env, active, al
 
 
 def execute(prepared_path, *, backend=None, poll_seconds=0.05):
+    return _execute(prepared_path, None, backend, poll_seconds)
+
+
+def execute_selected(prepared_path, branch_ids, *, backend=None, poll_seconds=0.05):
+    """Execute an explicit subset; retain unpaired data without inventing a fit."""
+    if (not isinstance(branch_ids, (list, tuple)) or not branch_ids
+            or any(not isinstance(value, str) for value in branch_ids)
+            or len(set(branch_ids)) != len(branch_ids)):
+        raise ExecutionError('branch selection requires distinct, nonempty branch IDs')
+    return _execute(prepared_path, list(branch_ids), backend, poll_seconds)
+
+
+def _execute(prepared_path, branch_ids, backend, poll_seconds):
     """Run one producer and isolated branch process groups in an existing allocation.
 
     Calling this operation starts scientific work when given a real backend;
@@ -1506,6 +1528,18 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
     expected = manifest.get('prepared_id')
     if expected != digest({key: value for key, value in manifest.items() if key != 'prepared_id'}):
         raise ExecutionError('prepared manifest identity mismatch')
+    if branch_ids is not None:
+        _launch_queue(manifest)  # Verify original scheduling before selecting.
+        all_ids = [branch['id'] for branch in manifest['branches']]
+        if not set(branch_ids).issubset(all_ids):
+            raise ExecutionError('branch selection contains unknown branch IDs')
+        manifest['execution_selection'] = {
+            'prepared_branch_ids': all_ids,
+            'selected_branch_ids': [key for key in all_ids if key in branch_ids],
+            'omitted_branch_ids': [key for key in all_ids if key not in branch_ids],
+            'scope': 'explicit_subset_not_complete_prepared_plan'}
+        manifest['branches'] = [branch for branch in manifest['branches'] if branch['id'] in branch_ids]
+        manifest['scheduling'] = _branch_schedule(manifest['branches'], manifest['plan'])
     resources = Resources(**manifest['resources'])
     resources.validate()
     for relative, expected_sha in manifest['staged_files'].items():
@@ -1576,6 +1610,8 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
              'allocation': {'released': True, 'not_allocated': True},
              'scientific_acceptance': 'unassessed', 'errors': []}
     state['python_math_runtime'] = math_runtime
+    if 'execution_selection' in manifest:
+        state['execution_selection'] = manifest['execution_selection']
     state['snapshot_detached'] = detached_snapshot
     result_path = control / 'execution.json'
     producer = None

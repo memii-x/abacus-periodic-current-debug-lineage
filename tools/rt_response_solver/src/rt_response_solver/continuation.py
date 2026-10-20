@@ -61,6 +61,19 @@ def _parent(path):
             and manifest['backend_binary_sha256'] != state['binary_sha256']):
         raise ExecutionError('parent executable differs from its prepared identity')
     records = {row['id']: row for row in state.get('branches', [])}
+    selection = state.get('execution_selection')
+    if selection is not None:
+        selected = selection.get('selected_branch_ids', [])
+        inventory = [branch['id'] for branch in manifest['branches']]
+        inherited = manifest.get('execution_selection') == selection and inventory == selected
+        if (not selected or len(set(selected)) != len(selected)
+                or selection.get('scope') != 'explicit_subset_not_complete_prepared_plan'
+                or not inherited and (selection.get('prepared_branch_ids') != inventory
+                    or not set(selected).issubset(inventory)
+                    or selection.get('omitted_branch_ids') != [key for key in inventory if key not in selected])):
+            raise ExecutionError('parent execution branch selection is invalid')
+        manifest['branches'] = [branch for branch in manifest['branches'] if branch['id'] in selected]
+        manifest['execution_selection'] = selection
     if set(records) != {branch['id'] for branch in manifest['branches']}:
         raise ExecutionError('parent execution branch inventory is incomplete')
     from .observations import load_bundle

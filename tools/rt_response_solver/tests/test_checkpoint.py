@@ -223,6 +223,21 @@ def test_continuation_prepares_absolute_steps_and_preserves_all_physics(parent_c
         assert branch['continuation']['native_restart']['native_wfc_layout'][0]['k_cartesian'] == [.01, 0., 0.]
 
 
+def test_selected_parent_continues_only_the_completed_branch(parent_case):
+    root, parent, state = parent_case
+    all_ids = [branch['id'] for branch in parent['branches']]
+    selected = all_ids[-1]
+    state['execution_selection'] = {
+        'prepared_branch_ids': all_ids, 'selected_branch_ids': [selected],
+        'omitted_branch_ids': all_ids[:-1], 'scope': 'explicit_subset_not_complete_prepared_plan'}
+    state['branches'] = [row for row in state['branches'] if row['id'] == selected]
+    E._json(root / 'control/execution.json', state)
+    manifest = prepare_continuation(root, root.parent / 'single-continuation', .4)
+    assert [branch['id'] for branch in manifest['branches']] == [selected]
+    assert manifest['branches'][0]['continuation']['resume_step'] > 0
+    assert manifest['execution_selection'] == state['execution_selection']
+
+
 def test_continuation_rejects_past_samples_that_were_never_observed():
     old_options = sampling_options({'mode': 'segmented', 'initial_points': 1,
                                     'middle_points': 3, 'plateau_points': 1})

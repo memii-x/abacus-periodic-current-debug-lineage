@@ -6,7 +6,7 @@ from .material import read_material
 from .grid import grid_from_kspacing, read_kpt
 from .symmetry import inspect
 from .planner import plan
-from .execution import ExecutionError, Resources, execute, explain, prepare, read_input
+from .execution import ExecutionError, Resources, execute, execute_selected, explain, prepare, read_input
 from .continuation import prepare_continuation
 
 
@@ -95,6 +95,7 @@ def main(argv=None):
     running = commands.add_parser('execute', help='start native SCF once and RT branches in this allocation')
     running.add_argument('prepared', type=Path)
     running.add_argument('--backend', type=Path, help='native-memory ABACUS executable')
+    running.add_argument('--branch-id', action='append', help='execute only these prepared branch IDs; repeat to select more')
     running.add_argument('--output', type=Path)
     analysis = commands.add_parser('analyze', help='estimate explicitly supplied observation bundles; no SCF')
     analysis.add_argument('manifest', type=Path)
@@ -152,7 +153,10 @@ def main(argv=None):
             result = prepare_continuation(args.parent, args.output_dir, args.duration_fs,
                                           sampling=options, timeout_seconds=args.timeout_seconds)
         elif args.command == 'execute':
-            result = execute(args.prepared, backend=args.backend)
+            if args.branch_id is None:
+                result = execute(args.prepared, backend=args.backend)
+            else:
+                result = execute_selected(args.prepared, args.branch_id, backend=args.backend)
         elif args.command == 'compare':
             from .comparison import compare_observations
             result = compare_observations(args.reference, args.candidate)
