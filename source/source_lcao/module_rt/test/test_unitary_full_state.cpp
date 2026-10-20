@@ -270,6 +270,8 @@ TEST(UnitaryFullState, IdentityTransfersPackedCoefficientsButCopiesLiveDensity)
         };
         // Both source containers have retired before reading the snapshot.
         const auto state = capture();
+        EXPECT_EQ(state.restored_dm_gemm_calls(), 0U);
+        EXPECT_EQ(state.restored_wfc_gemm_calls(), 0U);
         state.require_accepted();
         EXPECT_EQ(state.identity().source_version, identity.source_version);
         EXPECT_EQ(state.identity().sewing_generation, identity.sewing_generation);

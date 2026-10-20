@@ -73,6 +73,8 @@ public:
     const std::vector<ModuleBase::Vector3<double>>& full_points() const { return full_points_; }
     const std::vector<int>& coefficient_layout_key() const { return coefficient_layout_key_; }
     const std::vector<int>& ao_layout_key() const { return ao_layout_key_; }
+    std::size_t restored_dm_gemm_calls() const { return restored_dm_gemm_calls_; }
+    std::size_t restored_wfc_gemm_calls() const { return restored_wfc_gemm_calls_; }
     void require_accepted() const;
 
 private:
@@ -84,6 +86,8 @@ private:
     std::vector<ModuleBase::Vector3<double>> full_points_;
     std::vector<int> coefficient_layout_key_;
     std::vector<int> ao_layout_key_;
+    std::size_t restored_dm_gemm_calls_ = 0;
+    std::size_t restored_wfc_gemm_calls_ = 0;
     friend UnitaryFullState restore_unitary_state_impl(
         const ModuleSymmetry::Symmetry_rotation_k&, const K_Vectors&,
         const K_Vectors::UnitaryStarMap&, const ModuleBase::matrix&,

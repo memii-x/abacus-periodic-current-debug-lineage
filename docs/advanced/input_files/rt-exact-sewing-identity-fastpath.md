@@ -33,6 +33,24 @@ time rather than estimating work from the number of full k points.
 
 No INPUT parameter or scientific protocol changes.
 
+## Full-BZ accepted-state ownership
+
+The full-BZ identity route already bypasses sewing construction and dense
+restoration. Its accepted-state capture now transfers the temporary packed
+coefficient vectors into the owning `UnitaryFullState`. Previously this pack
+was deep-copied and immediately discarded. Lvalue callers retain copy semantics.
+The live propagation Psi and DMK, accepted snapshot, contiguous consumer Psi,
+DMR workspace and endpoint Hamiltonian remain separate owners. No borrowed
+pointer, last-trial cache or lifetime dependence is added. This removes one
+full WFC copy per accepted endpoint; it does not bypass the endpoint consumers.
+
+`UnitaryFullState` also carries the number of executed DM/WFC restoration GEMMs
+as read-only diagnostic metadata. `SewingTiming` corrects the active phase after
+restoration: begin progress rows retain the pre-call estimate, while end rows
+report the executed count in the existing `*_gemm_calls_est` columns. Zero is
+retained for identity full-BZ. No extra timing collective or serialized physical
+state is introduced.
+
 ## Verification entry points
 
 The existing `MODULE_CELL_SYMMETRY_rotation_k` target includes new focused
@@ -65,3 +83,26 @@ This benchmark isolates dense-versus-copy restoration. It is not an old/new
 production binary comparison or a material-level propagation speedup claim.
 Scientific acceptance still requires same-input comparisons of an explicitly
 identified binary after compilation.
+
+## Local engineering evidence (2026-10-20)
+
+Release MPI/LCAO/ELPA build with GCC 11 and OpenBLAS, one BLAS/OpenMP thread per
+rank. The 436-AO/112-band synthetic comparison uses 84 identity-copy members
+and 56 dense members, against 140 dense members after multiplication by $i$.
+Three timed repeats per route, maximum rank wall time averaged over repeats:
+
+| MPI ranks | All dense (s) | Exact-copy route (s) | Kernel ratio | Maximum aligned error |
+|---|---:|---:|---:|---:|
+| 2 | 3.51137 | 1.50439 | 2.33408 | 0 |
+| 4 | 2.07446 | 0.880025 | 2.35728 | 0 |
+
+These are isolated restoration measurements on WSL, not the Intel/MKL server
+or material trajectory timing. Ordinary CTest covers symmetry restoration,
+DMR/endpoint consumers and timing (four registrations). Complete symmetry
+(21 tests) and DMR/endpoint (48 tests) suites also pass with 2 and 4 MPI ranks.
+Eight-rank targeted coverage passes five symmetry and four full-BZ ownership
+tests, including empty AO blocks. OpenMPI requires `--use-hwthread-cpus` for
+that eight-rank check on this host; no oversubscription is used.
+
+The existing running job 728228 keeps its original binary. This optimization
+does not replace that binary or change its submitted scientific protocol.

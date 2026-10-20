@@ -117,6 +117,18 @@ void SewingTiming::phase(const char* name, const std::size_t dm_gemm_calls, cons
     phase_start_ = Clock::now();
 }
 
+void SewingTiming::set_phase_gemm_calls(const std::size_t dm_gemm_calls,
+                                      const std::size_t wfc_gemm_calls)
+{
+    if (!enabled_) { return; }
+    if (finished_ || samples_.empty())
+    {
+        throw std::logic_error("RT timing workload requires an active phase");
+    }
+    samples_.back().dm_gemm_calls = dm_gemm_calls;
+    samples_.back().wfc_gemm_calls = wfc_gemm_calls;
+}
+
 void SewingTiming::finish()
 {
     if (!enabled_) { return; }

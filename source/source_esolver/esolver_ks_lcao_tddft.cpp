@@ -2378,6 +2378,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
             this->pelec->wg,no_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
     };
     const auto state = restore();
+    timing.set_phase_gemm_calls(state.restored_dm_gemm_calls(), state.restored_wfc_gemm_calls());
     const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
     timing.phase("dmr_refresh_import");
     const auto& restored = this->rt_trial_density_->refresh(state, this->pv, shape, state_phase);
@@ -2488,6 +2489,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
             this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
     };
     auto state = restore();
+    timing.set_phase_gemm_calls(state.restored_dm_gemm_calls(), state.restored_wfc_gemm_calls());
     timing.phase("make_full_psi");
     auto full_psi = ModuleRT::make_unitary_psi(state, this->pv, coefficients);
     timing.phase("phase_map");

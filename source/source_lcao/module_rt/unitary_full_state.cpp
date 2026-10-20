@@ -333,27 +333,32 @@ UnitaryFullState restore_unitary_state_impl(
     result.coefficient_layout_key_ = coefficient_key(coefficient_layout);
     result.ao_layout_key_ = coefficient_key(ao_layout);
     // DM restoration validates mapping and divides its existing weights once.
+    ModuleSymmetry::RestorationWorkCounts dm_work;
+    ModuleSymmetry::RestorationWorkCounts wfc_work;
     if (snapshot != nullptr)
     {
         const auto layer = ModuleSymmetry::SewingTimeLayer::Endpoint;
         result.dmk_ = sewing.restore_shg_dm_full_order(representatives, mapping, representative_dmk,
-            ao_layout, *snapshot, identity.a_ha, identity.electronic_step, layer);
+            ao_layout, *snapshot, identity.a_ha, identity.electronic_step, layer, dm_work);
         if (identity.layer == UnitaryStateLayer::Accepted)
         {
             result.coefficients_ = sewing.restore_shg_wfc_full_order(representatives, mapping,
                 representative_coefficients, ao_layout, coefficient_layout, *snapshot,
-                identity.a_ha, identity.electronic_step, layer);
+                identity.a_ha, identity.electronic_step, layer, wfc_work);
         }
     }
     else
     {
-        result.dmk_ = sewing.restore_unitary_dm_full_order(representatives, mapping, representative_dmk, ao_layout);
+        result.dmk_ = sewing.restore_unitary_dm_full_order(representatives, mapping, representative_dmk,
+            ao_layout, dm_work);
         if (identity.layer == UnitaryStateLayer::Accepted)
         {
             result.coefficients_ = sewing.restore_unitary_wfc_full_order(
-                representatives, mapping, representative_coefficients, ao_layout, coefficient_layout);
+                representatives, mapping, representative_coefficients, ao_layout, coefficient_layout, wfc_work);
         }
     }
+    result.restored_dm_gemm_calls_ = 2 * dm_work.dense_members;
+    result.restored_wfc_gemm_calls_ = wfc_work.dense_members;
     const int full_nk = mapping.full_points.size();
     const int rows = channels * full_nk;
     result.weights_.create(rows, nbands);

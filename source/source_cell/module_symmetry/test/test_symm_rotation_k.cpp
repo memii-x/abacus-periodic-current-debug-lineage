@@ -431,7 +431,9 @@ TEST(SymmetryDensityRestoration, DISABLED_SyntheticIdentityKernelBenchmark)
         for (int repeat = 0; repeat < repeats; ++repeat)
         {
 #ifdef __MPI
-            MPI_Barrier(pv.comm());
+            const int ready = 1;
+            int all_ready = 0;
+            Parallel_Reduce::reduce_comm(&ready, &all_ready, 1, MPI_MIN, pv.comm());
 #endif
             const auto start = std::chrono::steady_clock::now();
             const auto output_q = sewing.restore_unitary_dm_full_order(kv, map, density, pv, dm_work);
@@ -637,6 +639,10 @@ void check_full_order(const int nspin, const int rank_local_corruption)
     EXPECT_NO_THROW(snapshot.require_accepted());
     EXPECT_EQ(snapshot.coefficients(), wfc);
     EXPECT_EQ(snapshot.dmk(), dm_from_representative);
+    const std::size_t expected_dm_calls = 2 * channels;
+    const std::size_t expected_wfc_calls = channels;
+    EXPECT_EQ(snapshot.restored_dm_gemm_calls(), expected_dm_calls);
+    EXPECT_EQ(snapshot.restored_wfc_gemm_calls(), expected_wfc_calls);
     const auto full_psi = ModuleRT::make_unitary_psi(snapshot, pv, coefficient_layout);
     EXPECT_EQ(full_psi->get_nk(), snapshot.coefficients().size());
     EXPECT_EQ(full_psi->get_nbands(), coefficient_layout.get_col_size());
@@ -667,6 +673,8 @@ void check_full_order(const int nspin, const int rank_local_corruption)
     const auto trial = ModuleRT::restore_static_unitary_state(
         rotation, kv, mapping, frozen_weights, wfc_input, dm_input, state_identity, pv, coefficient_layout);
     EXPECT_TRUE(trial.coefficients().empty());
+    EXPECT_EQ(trial.restored_dm_gemm_calls(), expected_dm_calls);
+    EXPECT_EQ(trial.restored_wfc_gemm_calls(), 0U);
     EXPECT_THROW(trial.require_accepted(), std::logic_error);
     EXPECT_THROW(ModuleRT::make_unitary_psi(trial, pv, coefficient_layout), std::invalid_argument);
     EXPECT_EQ(snapshot.identity().source_version, 17U); // independent owning snapshot

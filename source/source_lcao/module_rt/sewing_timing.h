@@ -83,6 +83,9 @@ public:
     void set_source(unsigned long long version, std::size_t generation);
     void phase(const char* name);
     void phase(const char* name, std::size_t dm_gemm_calls, std::size_t wfc_gemm_calls);
+    // Attach the executed workload after restoration decides its exact-copy
+    // branches. The begin row remains an estimate; the end row is corrected.
+    void set_phase_gemm_calls(std::size_t dm_gemm_calls, std::size_t wfc_gemm_calls);
     void finish();
 
 private:
