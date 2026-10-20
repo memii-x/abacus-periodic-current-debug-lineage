@@ -571,6 +571,52 @@ TEST_F(ParaReduce, GatherDoublePool)
     }
 }
 
+TEST(ScopedExchange, VariableCountsEmptyRanksAndComplexValues)
+{
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, size, rank);
+    std::vector<int> local(rank);
+    std::vector<std::complex<double>> complex_local(rank);
+    for (int i = 0; i < rank; ++i)
+    {
+        local[i] = 10 * rank + i;
+        complex_local[i] = std::complex<double>(rank, -i - 0.25);
+    }
+    const auto values = Parallel_Reduce::allgather_comm(local, MPI_COMM_WORLD);
+    const auto complex_values = Parallel_Reduce::allgather_comm(complex_local, MPI_COMM_WORLD);
+    std::size_t index = 0;
+    for (int peer = 0; peer < size; ++peer)
+    {
+        for (int i = 0; i < peer; ++i)
+        {
+            ASSERT_LT(index, values.size());
+            ASSERT_LT(index, complex_values.size());
+            EXPECT_EQ(values[index], 10 * peer + i);
+            EXPECT_EQ(complex_values[index], std::complex<double>(peer, -i - 0.25));
+            ++index;
+        }
+    }
+    EXPECT_EQ(index, values.size());
+    EXPECT_EQ(index, complex_values.size());
+    const std::vector<int> empty;
+    EXPECT_TRUE(Parallel_Reduce::allgather_comm(empty, MPI_COMM_WORLD).empty());
+    EXPECT_EQ(Parallel_Reduce::allgather_comm(local, MPI_COMM_SELF), local);
+}
+
+TEST(ScopedExchange, InPlaceComplexReductionHonorsCommunicator)
+{
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, size, rank);
+    std::complex<double> value(rank + 1.0, -rank - 1.0);
+    Parallel_Reduce::reduce_comm_in_place(&value, 1, MPI_SUM, MPI_COMM_SELF);
+    EXPECT_EQ(value, std::complex<double>(rank + 1.0, -rank - 1.0));
+    Parallel_Reduce::reduce_comm_in_place(&value, 1, MPI_SUM, MPI_COMM_WORLD);
+    const double sum = size * (size + 1.0) / 2.0;
+    EXPECT_EQ(value, std::complex<double>(sum, -sum));
+}
+
 int main(int argc, char** argv)
 {
     MPI_Init(&argc, &argv);

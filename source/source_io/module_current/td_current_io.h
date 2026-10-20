@@ -12,9 +12,18 @@
 #include <RI/global/Tensor.h>
 #endif
 
+namespace ModuleRT { class UnitaryFullState; struct UnitaryStateIdentity; }
 namespace ModuleIO
 {
+class AcceptedCurrentDensity;
 #ifdef __LCAO
+template <typename TR>
+void write_current_accepted(const UnitCell& cell, int electronic_step,
+    const ModuleRT::UnitaryFullState& state, const ModuleRT::UnitaryStateIdentity& expected,
+    const ModuleBase::matrix& weights, const K_Vectors& grid, int channels,
+    const Parallel_Orbitals& layout, const Velocity_op<TR>& current, Record_adj& adjacency,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
+    AcceptedCurrentDensity& cache);
 /// @brief func to output current, only used in tddft
 template <typename TR>
 void write_current_comm_with_weights(const UnitCell& ucell, const Grid_Driver& GridD,

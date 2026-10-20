@@ -206,6 +206,12 @@ ReadInput::ReadInput(const int& rank)
 
 void ReadInput::read_parameters(Parameter& param, const std::string& filename_in)
 {
+    read_parameters(param, filename_in, StructureSource::NativeMdRestart);
+}
+
+void ReadInput::read_parameters(Parameter& param, const std::string& filename_in,
+                                const StructureSource structure_source)
+{
     ModuleBase::TITLE("ReadInput", "read_parameters");
 
     // 1. only rank 0 read the input file
@@ -217,7 +223,7 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
 
     // 2. check the number of atom types from STRU file
     // set the global directories
-    this->set_global_dir(param.inp, param.sys); 
+    this->set_global_dir(param.inp, param.sys, structure_source);
     if (this->check_ntype_flag && this->rank == 0)
     {
         check_ntype(param.globalv.global_in_stru, param.input.ntype);

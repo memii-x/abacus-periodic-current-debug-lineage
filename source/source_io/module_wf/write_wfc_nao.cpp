@@ -217,8 +217,39 @@ void write_wfc_nao(const int out_type,
     {
         return;
     }
-    ModuleBase::TITLE("ModuleIO", "write_wfc_nao");
-    ModuleBase::timer::start("ModuleIO", "write_wfc_nao");
+    std::string wfc_dir;
+    if (out_app_flag)
+    {
+        wfc_dir = PARAM.globalv.global_out_dir;
+    }
+    else
+    {
+        wfc_dir = PARAM.globalv.global_wfc_dir;
+    }
+    write_wfc_nao_to_dir(wfc_dir, out_type, out_app_flag, psi, ekb, wg, kvec_c,
+                         ik2iktot, nkstot, pv, nspin, istep);
+}
+
+template <typename T>
+void write_wfc_nao_to_dir(const std::string& dir,
+                         const int out_type,
+                         const bool out_app_flag,
+                         const psi::Psi<T>& psi,
+                         const ModuleBase::matrix& ekb,
+                         const ModuleBase::matrix& wg,
+                         const std::vector<ModuleBase::Vector3<double>>& kvec_c,
+                         const std::vector<int>& ik2iktot,
+                         const int nkstot,
+                         const Parallel_Orbitals& pv,
+                         const int nspin,
+                         const int istep)
+{
+    if (!out_type)
+    {
+        return;
+    }
+    ModuleBase::TITLE("ModuleIO", "write_wfc_nao_to_dir");
+    ModuleBase::timer::start("ModuleIO", "write_wfc_nao_to_dir");
     int myid = 0;
     int nbands = 0;
     int nlocal = 0;
@@ -269,16 +300,7 @@ void write_wfc_nao(const int out_type,
 
         if (myid == 0)
         {
-            std::string wfc_dir;
-            if(out_app_flag)
-            {
-                wfc_dir = PARAM.globalv.global_out_dir;
-            }
-            else
-            {
-                wfc_dir = PARAM.globalv.global_wfc_dir;
-            }
-            std::string fn = filename_output(wfc_dir,"wf","nao",ik,ik2iktot,nspin,nkstot,
+            std::string fn = filename_output(dir,"wf","nao",ik,ik2iktot,nspin,nkstot,
               out_type,out_app_flag,gamma_only,istep);
 
             bool append_flag = (istep > 0 && out_app_flag);
@@ -307,7 +329,7 @@ void write_wfc_nao(const int out_type,
             }
         }
     }
-    ModuleBase::timer::end("ModuleIO", "write_wfc_nao");
+    ModuleBase::timer::end("ModuleIO", "write_wfc_nao_to_dir");
 }
 
 template void write_wfc_nao<double>(const int out_type,
@@ -333,5 +355,31 @@ template void write_wfc_nao<std::complex<double>>(const int out_type,
         const Parallel_Orbitals& pv,
         const int nspin,
         const int istep);
+
+template void write_wfc_nao_to_dir<double>(const std::string& dir,
+                                          const int out_type,
+                                          const bool out_app_flag,
+                                          const psi::Psi<double>& psi,
+                                          const ModuleBase::matrix& ekb,
+                                          const ModuleBase::matrix& wg,
+                                          const std::vector<ModuleBase::Vector3<double>>& kvec_c,
+                                          const std::vector<int>& ik2iktot,
+                                          const int nkstot,
+                                          const Parallel_Orbitals& pv,
+                                          const int nspin,
+                                          const int istep);
+
+template void write_wfc_nao_to_dir<std::complex<double>>(const std::string& dir,
+                                                        const int out_type,
+                                                        const bool out_app_flag,
+                                                        const psi::Psi<std::complex<double>>& psi,
+                                                        const ModuleBase::matrix& ekb,
+                                                        const ModuleBase::matrix& wg,
+                                                        const std::vector<ModuleBase::Vector3<double>>& kvec_c,
+                                                        const std::vector<int>& ik2iktot,
+                                                        const int nkstot,
+                                                        const Parallel_Orbitals& pv,
+                                                        const int nspin,
+                                                        const int istep);
 
 } // namespace ModuleIO

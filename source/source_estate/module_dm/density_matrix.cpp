@@ -40,10 +40,18 @@ DensityMatrix<TK, TR>::DensityMatrix(const Parallel_Orbitals* paraV_in,
                                      const std::vector<ModuleBase::Vector3<double>>& kvec_d,
                                      const int nk,
                                      const int nspin)
+    : DensityMatrix(paraV_in, spin_mult, kvec_d, nk, nspin, DmkAllocation::Full)
+{}
+
+template <typename TK, typename TR>
+DensityMatrix<TK, TR>::DensityMatrix(const Parallel_Orbitals* paraV_in,
+    const int spin_mult, const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+    const int nk, const int nspin, const DmkAllocation allocation)
     : pv(paraV_in), spin_mult(spin_mult), nspin(nspin > 0 ? nspin : spin_mult),
       _kvec_d(kvec_d), _nk((nk > 0 && nk <= _kvec_d.size()) ? nk : _kvec_d.size())
 {
     ModuleBase::TITLE("DensityMatrix", "resize_DMK");
+    if (allocation == DmkAllocation::None) { return; }
     const int nks = _nk * this->spin_mult;
     this->dmk.resize(nks);
     for (int ik = 0; ik < nks; ik++)

@@ -1,4 +1,5 @@
 #include "unitary_full_state.h"
+#include "native_restart_contract.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -9,6 +10,7 @@
 #include <ostream>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 namespace ModuleRT
 {
@@ -81,12 +83,15 @@ const char* unitary_consumer_rejection(const Input_para& input, const bool exact
         || input.deepks_out_base != "none") { return "DeepKS full-grid density/label adapters are not connected"; }
     if (input.rdmft || input.sc_mag_switch) { return "RDMFT/DeltaSpin restricted consumers are not connected"; }
     if (input.cal_stress) { return "Restricted stress is not connected"; }
-    if (input.mdp.md_restart || input.init_wfc == "file" || input.restart_save || input.out_freq_td > 0
+    const bool native_io = native_fixed_frame_io_supported(input);
+    if (((input.mdp.md_restart || input.init_wfc == "file") && !native_fixed_frame_restart(input))
+        || input.restart_save || (input.out_freq_td > 0 && !native_io)
         || input.init_chg == "dm" || input.init_chg == "dm_no_renormalize" || input.init_chg == "hr")
     { return "Restricted restart and matrix/wavefunction initialization are not connected"; }
     if (input.out_current < 0 || input.out_current > 2) { return "Unsupported restricted current selector"; }
     if (input.out_dipole || input.towannier90 || input.rpa || input.rpa_out_vel
-        || input.out_dos || input.out_proj_band || input.out_mul || input.out_wfc_lcao || input.out_wfc_pw
+        || input.out_dos || input.out_proj_band || input.out_mul
+        || (input.out_wfc_lcao && !(native_io && input.out_wfc_lcao == 2)) || input.out_wfc_pw
         || !input.out_pchg.empty() || !input.out_wfc_norm.empty() || !input.out_wfc_re_im.empty()
         || (!input.out_band.empty() && input.out_band[0]) || (!input.out_ldos.empty() && input.out_ldos[0]))
     { return "Requested optional physical output has no restricted full-state adapter"; }
@@ -253,6 +258,52 @@ std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
     return result;
 }
 
+void validate_unitary_density_source(const ModuleBase::matrix& weights,
+    const UnitaryStateIdentity& identity, const int representatives, const int channels,
+    const int bands, const std::size_t sewing_generation, const Parallel_2D& layout)
+{
+    int invalid = representatives <= 0 || bands <= 0 || (channels != 1 && channels != 2)
+        || representatives > std::numeric_limits<int>::max() / 2
+        || weights.nr != channels * representatives || weights.nc != bands || !weights.c
+        || (weights.nr > 0 && bands > std::numeric_limits<int>::max() / weights.nr)
+        || identity.layer != UnitaryStateLayer::Trial || identity.electronic_step < 0
+        || identity.scf_iteration < 0 || !std::isfinite(identity.time) || identity.time < 0.0
+        || !std::isfinite(identity.a_ha.x) || !std::isfinite(identity.a_ha.y) || !std::isfinite(identity.a_ha.z)
+        || identity.sewing_generation != sewing_generation;
+    if (!invalid)
+    {
+        for (int row = 0; row < weights.nr; ++row)
+        {
+            for (int band = 0; band < bands; ++band)
+            {
+                const double value = weights(row, band);
+                invalid |= !std::isfinite(value) || value < 0.0;
+            }
+        }
+    }
+#ifdef __MPI
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, layout.comm());
+    invalid = rejected;
+#endif
+    if (invalid) { throw std::invalid_argument("Streamed density source has invalid weights/frame"); }
+#ifdef __MPI
+    const int metadata[] = {representatives, channels, bands, identity.electronic_step, identity.scf_iteration};
+    int metadata_min[5];
+    int metadata_max[5];
+    Parallel_Reduce::reduce_comm(metadata, metadata_min, 5, MPI_MIN, layout.comm());
+    Parallel_Reduce::reduce_comm(metadata, metadata_max, 5, MPI_MAX, layout.comm());
+    for (int i = 0; i < 5; ++i) { invalid |= metadata_min[i] != metadata_max[i]; }
+    if (invalid) { throw std::invalid_argument("Streamed density weights have rank-inconsistent shape"); }
+    const int count = weights.nr * bands;
+    std::vector<double> minimum(count);
+    std::vector<double> maximum(count);
+    Parallel_Reduce::reduce_comm(weights.c, minimum.data(), count, MPI_MIN, layout.comm());
+    Parallel_Reduce::reduce_comm(weights.c, maximum.data(), count, MPI_MAX, layout.comm());
+    if (minimum != maximum) { throw std::invalid_argument("Streamed density frozen weights differ across ranks"); }
+#endif
+}
+
 UnitaryFullState restore_unitary_state_impl(
     const ModuleSymmetry::Symmetry_rotation_k& sewing, const K_Vectors& representatives,
     const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& representative_weights,
@@ -328,27 +379,32 @@ UnitaryFullState restore_unitary_state_impl(
     result.coefficient_layout_key_ = coefficient_key(coefficient_layout);
     result.ao_layout_key_ = coefficient_key(ao_layout);
     // DM restoration validates mapping and divides its existing weights once.
+    ModuleSymmetry::RestorationWorkCounts dm_work;
+    ModuleSymmetry::RestorationWorkCounts wfc_work;
     if (snapshot != nullptr)
     {
         const auto layer = ModuleSymmetry::SewingTimeLayer::Endpoint;
         result.dmk_ = sewing.restore_shg_dm_full_order(representatives, mapping, representative_dmk,
-            ao_layout, *snapshot, identity.a_ha, identity.electronic_step, layer);
+            ao_layout, *snapshot, identity.a_ha, identity.electronic_step, layer, dm_work);
         if (identity.layer == UnitaryStateLayer::Accepted)
         {
             result.coefficients_ = sewing.restore_shg_wfc_full_order(representatives, mapping,
                 representative_coefficients, ao_layout, coefficient_layout, *snapshot,
-                identity.a_ha, identity.electronic_step, layer);
+                identity.a_ha, identity.electronic_step, layer, wfc_work);
         }
     }
     else
     {
-        result.dmk_ = sewing.restore_unitary_dm_full_order(representatives, mapping, representative_dmk, ao_layout);
+        result.dmk_ = sewing.restore_unitary_dm_full_order(representatives, mapping, representative_dmk,
+            ao_layout, dm_work);
         if (identity.layer == UnitaryStateLayer::Accepted)
         {
             result.coefficients_ = sewing.restore_unitary_wfc_full_order(
-                representatives, mapping, representative_coefficients, ao_layout, coefficient_layout);
+                representatives, mapping, representative_coefficients, ao_layout, coefficient_layout, wfc_work);
         }
     }
+    result.restored_dm_gemm_calls_ = 2 * dm_work.dense_members;
+    result.restored_wfc_gemm_calls_ = wfc_work.dense_members;
     const int full_nk = mapping.full_points.size();
     const int rows = channels * full_nk;
     result.weights_.create(rows, nbands);
@@ -398,7 +454,7 @@ UnitaryFullState restore_shg_unitary_state(
 UnitaryFullState restore_identity_full_state(
     const K_Vectors& representatives, const K_Vectors::UnitaryStarMap& mapping,
     const ModuleBase::matrix& full_weights,
-    const std::vector<std::vector<std::complex<double>>>& full_coefficients,
+    std::vector<std::vector<std::complex<double>>> full_coefficients,
     const std::vector<std::vector<std::complex<double>>>& full_dmk,
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout)
@@ -463,7 +519,7 @@ UnitaryFullState restore_identity_full_state(
     result.coefficient_layout_key_ = coefficient_key(coefficient_layout);
     result.ao_layout_key_ = coefficient_key(ao_layout);
     result.dmk_ = full_dmk;
-    if (identity.layer == UnitaryStateLayer::Accepted) { result.coefficients_ = full_coefficients; }
+    if (identity.layer == UnitaryStateLayer::Accepted) { result.coefficients_ = std::move(full_coefficients); }
     result.weights_.create(full_weights.nr, full_weights.nc);
     std::copy(full_weights.c, full_weights.c + full_weights.nr * full_weights.nc, result.weights_.c);
     result.full_points_ = mapping.full_points;

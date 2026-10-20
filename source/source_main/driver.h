@@ -3,6 +3,8 @@
 
 class UnitCell;
 
+namespace ModuleRT { struct ResponseWorkerRequest; }
+
 class Driver
 {
   public:
@@ -15,8 +17,10 @@ class Driver
      */
     void init();
     void check_rt_grid();
+    void init_response_worker(const ModuleRT::ResponseWorkerRequest& request);
 
   private:
+    void init_with_response_worker(const ModuleRT::ResponseWorkerRequest* request);
     /**
      * @brief Print the start information.
      *
@@ -27,7 +31,7 @@ class Driver
      * This function read the parameter in "INPUT", "STRU" etc,
      * and split the MPI world into different groups.
      */
-    void reading(bool check_grid);
+    void reading(bool check_grid, const ModuleRT::ResponseWorkerRequest* request = nullptr);
     void initialize_unitcell(UnitCell& cell);
 
     /**
@@ -35,10 +39,10 @@ class Driver
      * This function calls "this->driver_run()" to do calculation,
      * and log the time and  memory consumed during calculation.
      */
-    void atomic_world();
+    void atomic_world(const ModuleRT::ResponseWorkerRequest* request);
 
     // the actual calculations
-    void driver_run();
+    void driver_run(const ModuleRT::ResponseWorkerRequest* request);
 
     // Init harewares according to Input parameters
     void init_hardware();

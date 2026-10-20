@@ -7,6 +7,7 @@
 
 #include <cassert>
 #include <complex>
+#include <vector>
 
 namespace Parallel_Reduce
 {
@@ -62,6 +63,12 @@ void reduce_comm(const T* send, T* receive, int count, MPI_Op operation, MPI_Com
 template <typename T>
 void reduce_root(const T* send, T* receive, int count, MPI_Op operation, int root, MPI_Comm communicator);
 void communicator_info(MPI_Comm communicator, int& size, int& rank);
+// Rank-ordered variable-size exchange, with collective MPI count overflow rejection.
+template <typename T>
+std::vector<T> allgather_comm(const std::vector<T>& local, MPI_Comm communicator);
+// Like reduce_comm, all participants supply the same nonnegative count.
+template <typename T>
+void reduce_comm_in_place(T* values, int count, MPI_Op operation, MPI_Comm communicator);
 #endif
 
 /// reduce in all process

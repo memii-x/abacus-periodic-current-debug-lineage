@@ -33,6 +33,7 @@ TEST(SewingTiming, DisabledNeedsNeitherLayoutNorWritableStream)
     detail.stop();
     detail.stop();
     timing.phase("unused");
+    timing.set_phase_gemm_calls(3, 2);
     EXPECT_NO_THROW(timing.finish());
     EXPECT_TRUE(output.str().empty());
 }
@@ -85,6 +86,36 @@ TEST(SewingTiming, FlushesProgressAndReducesSlowRankToExplicitWriter)
     }
     EXPECT_EQ(completed, 3);
     EXPECT_THROW(timing.finish(), std::logic_error);
+}
+
+TEST(SewingTiming, ReportsExecutedWorkloadWithoutChangingTheProgressMarker)
+{
+    Parallel_2D layout;
+    layout.init(8, 8, 2, MPI_COMM_WORLD);
+    std::ostringstream output;
+    ModuleRT::SewingTiming timing(true, output, layout, true, "accepted", 1, 1);
+    EXPECT_THROW(timing.set_phase_gemm_calls(0, 0), std::logic_error);
+    timing.phase("restore_dm_wfc", 280, 140);
+    timing.set_phase_gemm_calls(112, 56);
+    timing.phase("dmr_refresh");
+    timing.finish();
+    std::istringstream rows(output.str());
+    std::string row;
+    int matched = 0;
+    while (std::getline(rows, row))
+    {
+        const auto columns = fields(row);
+        ASSERT_EQ(columns.size(), 15U);
+        if (columns[2] != "restore_dm_wfc") { continue; }
+        ++matched;
+        const bool begin = columns[0] == "begin";
+        const char* expected_dm = begin ? "280" : "112";
+        const char* expected_wfc = begin ? "140" : "56";
+        EXPECT_EQ(columns[13], expected_dm);
+        EXPECT_EQ(columns[14], expected_wfc);
+    }
+    EXPECT_EQ(matched, 2);
+    EXPECT_THROW(timing.set_phase_gemm_calls(0, 0), std::logic_error);
 }
 
 TEST(SewingTiming, WriteFailureIsRejectedOnEveryRank)

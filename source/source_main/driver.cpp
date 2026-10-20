@@ -11,6 +11,7 @@
 #include "source_io/module_parameter/read_input.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_main/version.h"
+#include "source_main/response_worker_request.h"
 #include "source_base/parallel_global.h"
 #ifdef __DSP
 #include "source_base/module_device/memory_op.h"
@@ -27,6 +28,16 @@ Driver::~Driver()
 
 void Driver::init()
 {
+    this->init_with_response_worker(nullptr);
+}
+
+void Driver::init_response_worker(const ModuleRT::ResponseWorkerRequest& request)
+{
+    this->init_with_response_worker(&request);
+}
+
+void Driver::init_with_response_worker(const ModuleRT::ResponseWorkerRequest* request)
+{
     // 1) Let's start by printing a title.
     ModuleBase::TITLE("Driver", "ABACUS_begins");
 
@@ -35,7 +46,7 @@ void Driver::init()
     ModuleBase::timer::start();
 
     // 3) Welcome to the atomic world! Let's do some fancy stuff here.
-    this->atomic_world();
+    this->atomic_world(request);
 
     // 4) All timers recorders are printed.
     ModuleBase::timer::finish(GlobalV::ofs_running);
@@ -111,7 +122,7 @@ void Driver::print_start_info()
     ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "global_in_card",  PARAM.globalv.global_in_card);
 }
 
-void Driver::reading(const bool check_grid)
+void Driver::reading(const bool check_grid, const ModuleRT::ResponseWorkerRequest* request)
 {
     auto& parameter = PARAM;
     ModuleBase::TITLE("Driver", "reading");
@@ -121,14 +132,24 @@ void Driver::reading(const bool check_grid)
     GlobalV::NPROC = parameter.globalv.nproc;
 
     // (1) read the input file
-    ModuleIO::ReadInput input(parameter.globalv.myrank);
-    input.read_parameters(parameter, parameter.globalv.global_in_card);
+    ModuleIO::ReadInput input(PARAM.globalv.myrank);
+    auto structure_source = ModuleIO::ReadInput::StructureSource::NativeMdRestart;
+    if (request != nullptr && !request->resume_native_restart_dir.empty())
+    {
+        structure_source = ModuleIO::ReadInput::StructureSource::FixedInputForResponseRestart;
+    }
+    input.read_parameters(PARAM, PARAM.globalv.global_in_card, structure_source);
+    const auto& input_values = PARAM.inp;
+    if (request != nullptr)
+    {
+        ModuleRT::require_response_restart_input(*request, input_values);
+    }
 
-    ModuleBase::set_quit_out_dir(parameter.globalv.global_out_dir);
-    ModuleBase::set_quit_calculation(parameter.inp.calculation);
+    ModuleBase::set_quit_out_dir(PARAM.globalv.global_out_dir);
+    ModuleBase::set_quit_calculation(input_values.calculation);
 
 #if defined(__CUDA) && defined(__USE_NVTX)
-    ModuleBase::timer::set_nvtx_enabled(parameter.inp.timer_enable_nvtx);
+    ModuleBase::timer::set_nvtx_enabled(input_values.timer_enable_nvtx);
 #endif
 
 #ifdef __DSP
@@ -190,16 +211,16 @@ void Driver::reading(const bool check_grid)
     ModuleBase::timer::end("Driver", "reading");
 }
 
-void Driver::atomic_world()
+void Driver::atomic_world(const ModuleRT::ResponseWorkerRequest* request)
 {
     ModuleBase::TITLE("Driver", "atomic_world");
     ModuleBase::timer::start("Driver", "atomic_world");
 
     // reading information 
-    this->reading(false);
+    this->reading(false, request);
 
     // where the actual stuff is done
-    this->driver_run();
+    this->driver_run(request);
 
     ModuleBase::timer::end("Driver", "atomic_world");
 }

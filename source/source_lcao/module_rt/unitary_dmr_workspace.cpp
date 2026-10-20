@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <cmath>
 #include <utility>
+#include <limits>
 
 namespace ModuleRT
 {
@@ -39,13 +40,41 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     const hamilt::HContainer<TR>& shape,
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase)
 {
+    const int nk = state.full_points().size();
+    const int channels = nk > 0 ? state.dmk().size() / nk : 0;
+    return this->refresh_impl(&state, state.identity(), state.full_points(), channels,
+        layout, shape, phase, MemberProducer());
+}
+
+template <typename TR>
+const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR>::refresh_stream(
+    const UnitaryStateIdentity& identity, const std::vector<ModuleBase::Vector3<double>>& points,
+    const int channels, const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase, const MemberProducer& producer)
+{
+    return this->refresh_impl(nullptr, identity, points, channels, layout, shape, phase, producer);
+}
+
+template <typename TR>
+const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR>::refresh_impl(
+    const UnitaryFullState* state, const UnitaryStateIdentity& identity,
+    const std::vector<ModuleBase::Vector3<double>>& full_points, const int channels,
+    const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase, const MemberProducer& producer)
+{
     ModuleBase::timer::start("RTDmrWorkspace", "refresh");
     struct FinishTimer
     {
         ~FinishTimer() { ModuleBase::timer::end("RTDmrWorkspace", "refresh"); }
     } finish_timer;
-    const int nk = state.full_points().size();
-    const int channels = nk > 0 ? state.dmk().size() / nk : 0;
+    int oversized = full_points.size() > static_cast<std::size_t>(std::numeric_limits<int>::max() / 3);
+#ifdef __MPI
+    int collective_oversized = 0;
+    Parallel_Reduce::reduce_comm(&oversized, &collective_oversized, 1, MPI_MAX, layout.comm());
+    oversized = collective_oversized;
+#endif
+    if (oversized) { throw std::invalid_argument("Streamed DMR full-grid size exceeds collective range"); }
+    const int nk = full_points.size();
     std::vector<int> ao_key = {layout.get_global_row_size(), layout.get_global_col_size(),
         layout.get_row_size(), layout.get_col_size(), layout.get_block_size(),
         layout.get_dim0(), layout.get_dim1(), layout.get_coord_row(), layout.get_coord_col()};
@@ -53,12 +82,18 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     ao_key.insert(ao_key.end(), layout.desc, layout.desc + 9);
 #endif
     int invalid = nk <= 0 || (channels != 1 && channels != 2)
-        || state.dmk().size() != static_cast<std::size_t>(channels * nk)
-        || state.identity().layer != layer_ || shape.get_paraV() != &layout
-        || state.ao_layout_key() != ao_key;
-    for (const auto& block : state.dmk())
+        || identity.layer != layer_ || shape.get_paraV() != &layout
+        || (!state && !producer) || identity.electronic_step < 0 || identity.scf_iteration < 0
+        || !std::isfinite(identity.time) || identity.time < 0.0
+        || !std::isfinite(identity.a_ha.x) || !std::isfinite(identity.a_ha.y) || !std::isfinite(identity.a_ha.z);
+    if (state)
     {
-        invalid |= block.size() != static_cast<std::size_t>(layout.get_local_size());
+        invalid |= state->dmk().size() != static_cast<std::size_t>(channels * nk)
+            || state->ao_layout_key() != ao_key;
+        for (const auto& block : state->dmk())
+        {
+            invalid |= block.size() != static_cast<std::size_t>(layout.get_local_size());
+        }
     }
     for (int pair = 0; pair < shape.size_atom_pairs(); ++pair)
     {
@@ -69,6 +104,10 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
                 || block.get_begin_row() + block.get_row_size() > layout.get_row_size()
                 || block.get_begin_col() + block.get_col_size() > layout.get_col_size();
         }
+    }
+    for (const auto& point : full_points)
+    {
+        invalid |= !std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z);
     }
     for (const auto& entry : phase)
     {
@@ -92,7 +131,43 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     invalid = rejected;
 #endif
     if (invalid) { throw std::invalid_argument("Unitary DMR has incompatible layer/layout/source"); }
+#ifdef __MPI
+    const int dimensions[] = {nk, channels};
+    int dimension_min[2];
+    int dimension_max[2];
+    Parallel_Reduce::reduce_comm(dimensions, dimension_min, 2, MPI_MIN, layout.comm());
+    Parallel_Reduce::reduce_comm(dimensions, dimension_max, 2, MPI_MAX, layout.comm());
+    for (int i = 0; i < 2; ++i) { invalid |= dimension_min[i] != dimension_max[i]; }
+    if (invalid) { throw std::invalid_argument("Streamed DMR has rank-inconsistent points/channels"); }
+    std::vector<double> coordinates;
+    for (const auto& point : full_points)
+    { coordinates.push_back(point.x); coordinates.push_back(point.y); coordinates.push_back(point.z); }
+    std::vector<double> coordinate_min(coordinates.size());
+    std::vector<double> coordinate_max(coordinates.size());
+    const int coordinate_count = coordinates.size();
+    Parallel_Reduce::reduce_comm(coordinates.data(), coordinate_min.data(), coordinate_count, MPI_MIN, layout.comm());
+    Parallel_Reduce::reduce_comm(coordinates.data(), coordinate_max.data(), coordinate_count, MPI_MAX, layout.comm());
+    if (coordinate_min != coordinate_max) { throw std::invalid_argument("Streamed DMR full-grid points differ across ranks"); }
+    // The streamed route bypasses UnitaryFullState construction. Preserve its
+    // frame/source consensus before entering restoration collectives.
+    const double frame[] = {identity.time, identity.a_ha.x, identity.a_ha.y, identity.a_ha.z};
+    double frame_min[4];
+    double frame_max[4];
+    Parallel_Reduce::reduce_comm(frame, frame_min, 4, MPI_MIN, layout.comm());
+    Parallel_Reduce::reduce_comm(frame, frame_max, 4, MPI_MAX, layout.comm());
+    for (int i = 0; i < 4; ++i) { invalid |= frame_min[i] != frame_max[i]; }
+    const unsigned long long ids[] = {identity.source_version, identity.sewing_generation,
+        static_cast<unsigned long long>(identity.electronic_step),
+        static_cast<unsigned long long>(identity.scf_iteration)};
+    unsigned long long ids_min[4];
+    unsigned long long ids_max[4];
+    Parallel_Reduce::reduce_comm(ids, ids_min, 4, MPI_MIN, layout.comm());
+    Parallel_Reduce::reduce_comm(ids, ids_max, 4, MPI_MAX, layout.comm());
+    for (int i = 0; i < 4; ++i) { invalid |= ids_min[i] != ids_max[i]; }
+    if (invalid) { throw std::invalid_argument("Streamed DMR has rank-inconsistent source/frame"); }
+#endif
     std::vector<int> key = ao_key;
+    key.push_back(state ? 1 : 0);
     key.push_back(layout.atom_begin_row.size());
     key.insert(key.end(), layout.atom_begin_row.begin(), layout.atom_begin_row.end());
     key.push_back(layout.atom_begin_col.size());
@@ -108,7 +183,7 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
         key.push_back(shape.get_atom_pair(pair).get_begin_col());
     }
     std::vector<double> points;
-    for (const auto& point : state.full_points())
+    for (const auto& point : full_points)
     {
         points.push_back(point.x);
         points.push_back(point.y);
@@ -125,7 +200,8 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     {
         this->invalidate();
         std::unique_ptr<module_dm::DensityMatrix<std::complex<double>, TR>> next(
-            new module_dm::DensityMatrix<std::complex<double>, TR>(&layout, channels, state.full_points(), nk, channels));
+            new module_dm::DensityMatrix<std::complex<double>, TR>(&layout, channels, full_points, nk, channels,
+                state ? module_dm::DmkAllocation::Full : module_dm::DmkAllocation::None));
         next->init_dmr(shape);
         density_ = std::move(next);
         layout_owner_ = &layout;
@@ -137,19 +213,20 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     }
     // Always replace current values, even on an allocation hit. There is no
     // density-value cache and no additional k/star/spin/MPI scaling here.
-    density_->get_dmk_vec() = state.dmk();
+    if (state) { density_->get_dmk_vec() = state->dmk(); }
     const int all_k = -1;
     try
     {
-        if (phase.empty()) { density_->cal_dmr(all_k); }
-        else { density_->cal_dmr_td(phase, state.identity().a_ha, all_k); }
+        if (!state) { density_->cal_dmr_from_stream(producer, phase); }
+        else if (phase.empty()) { density_->cal_dmr(all_k); }
+        else { density_->cal_dmr_td(phase, identity.a_ha, all_k); }
     }
     catch (...)
     {
         this->invalidate();
         throw;
     }
-    identity_ = state.identity();
+    identity_ = identity;
     return *density_;
 }
 template class UnitaryDmrWorkspace<double>;

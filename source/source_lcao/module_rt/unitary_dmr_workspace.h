@@ -2,6 +2,7 @@
 #define MODULE_RT_UNITARY_DMR_WORKSPACE_H
 #include "unitary_full_state.h"
 #include <map>
+#include <functional>
 #include <memory>
 
 class Parallel_Orbitals;
@@ -27,7 +28,20 @@ public:
         const UnitaryFullState& state, const Parallel_Orbitals& layout,
         const hamilt::HContainer<TR>& shape,
         const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase);
+    using MemberConsumer = std::function<void(int, const std::vector<std::complex<double>>&)>;
+    using MemberProducer = std::function<void(const MemberConsumer&)>;
+    const module_dm::DensityMatrix<std::complex<double>, TR>& refresh_stream(
+        const UnitaryStateIdentity& identity, const std::vector<ModuleBase::Vector3<double>>& points,
+        int channels, const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
+        const MemberProducer& producer);
 private:
+    const module_dm::DensityMatrix<std::complex<double>, TR>& refresh_impl(
+        const UnitaryFullState* state, const UnitaryStateIdentity& identity,
+        const std::vector<ModuleBase::Vector3<double>>& points, int channels,
+        const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
+        const MemberProducer& producer);
     const UnitaryStateLayer layer_;
     std::unique_ptr<module_dm::DensityMatrix<std::complex<double>, TR>> density_;
     const Parallel_Orbitals* layout_owner_ = nullptr;
