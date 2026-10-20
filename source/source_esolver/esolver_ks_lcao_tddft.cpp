@@ -2468,8 +2468,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
         if (this->rt_identity_full_bz_)
         {
             timing.phase("identity_state_copy");
+            // Packing is local to this capture. Transfer it into the immutable
+            // snapshot; the live solver Psi and DMK remain independent owners.
             return ModuleRT::restore_identity_full_state(this->kv,this->rt_unitary_map_,
-                this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
+                this->pelec->wg,std::move(representative_coefficients),this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients);
         }
         if (this->inp_->td_fixed_sewing_frame)
         {

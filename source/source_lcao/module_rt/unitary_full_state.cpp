@@ -10,6 +10,7 @@
 #include <ostream>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 namespace ModuleRT
 {
@@ -402,7 +403,7 @@ UnitaryFullState restore_shg_unitary_state(
 UnitaryFullState restore_identity_full_state(
     const K_Vectors& representatives, const K_Vectors::UnitaryStarMap& mapping,
     const ModuleBase::matrix& full_weights,
-    const std::vector<std::vector<std::complex<double>>>& full_coefficients,
+    std::vector<std::vector<std::complex<double>>> full_coefficients,
     const std::vector<std::vector<std::complex<double>>>& full_dmk,
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout)
@@ -467,7 +468,7 @@ UnitaryFullState restore_identity_full_state(
     result.coefficient_layout_key_ = coefficient_key(coefficient_layout);
     result.ao_layout_key_ = coefficient_key(ao_layout);
     result.dmk_ = full_dmk;
-    if (identity.layer == UnitaryStateLayer::Accepted) { result.coefficients_ = full_coefficients; }
+    if (identity.layer == UnitaryStateLayer::Accepted) { result.coefficients_ = std::move(full_coefficients); }
     result.weights_.create(full_weights.nr, full_weights.nc);
     std::copy(full_weights.c, full_weights.c + full_weights.nr * full_weights.nc, result.weights_.c);
     result.full_points_ = mapping.full_points;

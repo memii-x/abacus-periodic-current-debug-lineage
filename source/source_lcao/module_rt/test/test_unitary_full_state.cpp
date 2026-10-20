@@ -1,7 +1,11 @@
 #include "source_lcao/module_rt/unitary_full_state.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
+#include "source_base/parallel_2d.h"
+#include "source_base/parallel_reduce.h"
 #include <gtest/gtest.h>
 #include <limits>
+#include <stdexcept>
+#include <utility>
 
 namespace
 {
@@ -188,4 +192,177 @@ TEST(UnitaryFullState, IdentityFullBzMapIsStrictlyRecognized)
     EXPECT_FALSE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
     mapping.full_weights[1] = 0.5;
     EXPECT_TRUE(ModuleRT::is_identity_full_bz_map(representatives, mapping));
+}
+
+namespace
+{
+K_Vectors::UnitaryStarMap identity_map(K_Vectors& representatives)
+{
+    const ModuleBase::Vector3<double> first(0.0, 0.0, 0.0);
+    const ModuleBase::Vector3<double> second(0.25, 0.0, 0.0);
+    representatives.kstars = {{{0, first}}, {{0, second}}};
+    K_Vectors::UnitaryStarMap mapping;
+    mapping.full_points = {first, second};
+    mapping.full_weights = {0.5, 0.5};
+    mapping.representative_points = mapping.full_points;
+    mapping.representative_indices = {0, 1};
+    mapping.member_operations = {0, 0};
+    mapping.restoration_indices = {0, 1};
+    mapping.star_sizes = {1, 1};
+    mapping.permitted_operations = {0};
+    return mapping;
+}
+
+void identity_layouts(Parallel_2D& ao, Parallel_2D& coefficients, const int rows, const int bands)
+{
+#ifdef __MPI
+    const int block_size = 1;
+    ao.init(rows, rows, block_size, MPI_COMM_WORLD);
+    coefficients.set(rows, bands, block_size, ao.blacs_ctxt);
+#else
+    ao.set_serial(rows, rows);
+    coefficients.set_serial(rows, bands);
+#endif
+}
+}
+
+TEST(UnitaryFullState, IdentityTransfersPackedCoefficientsButCopiesLiveDensity)
+{
+    using Complex = std::complex<double>;
+    // The rectangular coefficient layout differs from the AO layout. With
+    // multiple ranks the one-band case also exercises empty coefficient blocks.
+    for (const int rows : {1, 3})
+    {
+        Parallel_2D ao;
+        Parallel_2D coefficients;
+        const int bands = 1;
+        identity_layouts(ao, coefficients, rows, bands);
+        K_Vectors representatives;
+        const auto mapping = identity_map(representatives);
+        ModuleBase::matrix weights(2, bands);
+        weights(0, 0) = 0.5;
+        weights(1, 0) = 0.5;
+        ModuleRT::UnitaryStateIdentity identity;
+        identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+        identity.electronic_step = 7;
+        identity.scf_iteration = 2;
+        identity.source_version = 123;
+        identity.sewing_generation = 456;
+        identity.time = 0.7;
+        identity.a_ha = {0.01, -0.02, 0.03};
+        const std::size_t coefficient_size = coefficients.get_local_size();
+        const std::size_t density_size = ao.get_local_size();
+        const Complex coefficient_value(0.25, -0.75);
+        const Complex density_value(0.125, 0.375);
+        std::vector<const Complex*> packed_addresses;
+        const auto capture = [&]() {
+            std::vector<std::vector<Complex>> packed(2, std::vector<Complex>(coefficient_size, coefficient_value));
+            std::vector<std::vector<Complex>> density(2, std::vector<Complex>(density_size, density_value));
+            for (const auto& block : packed) { packed_addresses.push_back(block.data()); }
+            auto state = ModuleRT::restore_identity_full_state(representatives, mapping,
+                weights, std::move(packed), density, identity, ao, coefficients);
+            if (density_size > 0)
+            {
+                EXPECT_NE(state.dmk()[0].data(), density[0].data());
+                density[0][0] = Complex(9.0, 9.0);
+            }
+            return state;
+        };
+        // Both source containers have retired before reading the snapshot.
+        const auto state = capture();
+        state.require_accepted();
+        EXPECT_EQ(state.identity().source_version, identity.source_version);
+        EXPECT_EQ(state.identity().sewing_generation, identity.sewing_generation);
+        EXPECT_EQ(state.identity().electronic_step, identity.electronic_step);
+        EXPECT_DOUBLE_EQ(state.identity().time, identity.time);
+        for (int point = 0; point < 2; ++point)
+        {
+            if (coefficient_size > 0)
+            {
+                // Pointer equality verifies that this path does not replace the
+                // removed deep copy with a second allocation of equal values.
+                EXPECT_EQ(state.coefficients()[point].data(), packed_addresses[point]);
+            }
+            for (const auto value : state.coefficients()[point]) { EXPECT_EQ(value, coefficient_value); }
+            for (const auto value : state.dmk()[point]) { EXPECT_EQ(value, density_value); }
+        }
+        // The contiguous consumer Psi remains a separate owning snapshot.
+        int empty_row = coefficients.get_row_size() == 0;
+#ifdef __MPI
+        int any_empty_row = 0;
+        Parallel_Reduce::reduce_comm(&empty_row, &any_empty_row, 1, MPI_MAX, ao.comm());
+        empty_row = any_empty_row;
+#endif
+        if (!empty_row)
+        {
+            auto full_psi = ModuleRT::make_unitary_psi(state, ao, coefficients);
+            if (coefficient_size > 0)
+            {
+                full_psi->fix_k(0);
+                EXPECT_NE(full_psi->get_pointer(), state.coefficients()[0].data());
+                EXPECT_EQ(full_psi->get_pointer()[0], coefficient_value);
+                full_psi->get_pointer()[0] = Complex(8.0, 8.0);
+                EXPECT_EQ(state.coefficients()[0][0], coefficient_value);
+            }
+        }
+    }
+}
+
+TEST(UnitaryFullState, IdentityLvalueCoefficientsRemainIndependentForTwoSpinChannels)
+{
+    using Complex = std::complex<double>;
+    Parallel_2D ao;
+    Parallel_2D coefficients;
+    const int rows = 3;
+    const int bands = 2;
+    identity_layouts(ao, coefficients, rows, bands);
+    K_Vectors representatives;
+    const auto mapping = identity_map(representatives);
+    ModuleBase::matrix weights(4, bands);
+    const Complex value(0.25, -0.5);
+    std::vector<std::vector<Complex>> packed(4, std::vector<Complex>(coefficients.get_local_size(), value));
+    std::vector<std::vector<Complex>> density(4, std::vector<Complex>(ao.get_local_size(), value));
+    ModuleRT::UnitaryStateIdentity identity;
+    identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    const auto state = ModuleRT::restore_identity_full_state(representatives, mapping,
+        weights, packed, density, identity, ao, coefficients);
+    ASSERT_EQ(state.coefficients().size(), 4u);
+    for (int point = 0; point < 4; ++point)
+    {
+        EXPECT_EQ(state.coefficients()[point], packed[point]);
+        if (!packed[point].empty())
+        {
+            EXPECT_NE(state.coefficients()[point].data(), packed[point].data());
+            packed[point][0] = Complex(7.0, 7.0);
+            EXPECT_EQ(state.coefficients()[point][0], value);
+        }
+    }
+}
+
+TEST(UnitaryFullState, IdentityTransferRejectsNonidentityRoutingAndInvalidBlockSize)
+{
+    using Complex = std::complex<double>;
+    Parallel_2D ao;
+    Parallel_2D coefficients;
+    const int rows = 3;
+    const int bands = 1;
+    identity_layouts(ao, coefficients, rows, bands);
+    K_Vectors representatives;
+    auto mapping = identity_map(representatives);
+    ModuleBase::matrix weights(2, bands);
+    std::vector<std::vector<Complex>> packed(2, std::vector<Complex>(coefficients.get_local_size()));
+    const std::vector<std::vector<Complex>> density(2, std::vector<Complex>(ao.get_local_size()));
+    ModuleRT::UnitaryStateIdentity identity;
+    identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    mapping.restoration_indices = {1, 0};
+    EXPECT_THROW(ModuleRT::restore_identity_full_state(representatives, mapping,
+        weights, packed, density, identity, ao, coefficients), std::invalid_argument);
+    mapping.restoration_indices = {0, 1};
+    mapping.star_sizes = {2, 1};
+    EXPECT_THROW(ModuleRT::restore_identity_full_state(representatives, mapping,
+        weights, packed, density, identity, ao, coefficients), std::invalid_argument);
+    mapping.star_sizes = {1, 1};
+    packed[0].push_back(Complex());
+    EXPECT_THROW(ModuleRT::restore_identity_full_state(representatives, mapping,
+        weights, std::move(packed), density, identity, ao, coefficients), std::invalid_argument);
 }
