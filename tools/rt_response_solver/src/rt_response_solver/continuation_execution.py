@@ -151,7 +151,9 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
                 last_monitor = now
                 if now - last_headroom >= 2:
                     last_headroom = now
-            while pending and len(active) < resources.max_concurrent and time.monotonic() >= next_admission:
+            while (pending and len(active) < resources.max_concurrent
+                   and time.monotonic() >= next_admission
+                   and not state.get('memory_monitor', {}).get('pending_processes')):
                 try:
                     admitted = E._admit_resources(resources, stage='before_branch', wire_bytes=checkpoint_bytes)
                     admitted = E._reserve_startup_memory(admitted, active, resources, checkpoint_bytes)

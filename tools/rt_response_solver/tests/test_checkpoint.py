@@ -310,6 +310,29 @@ def test_two_continuations_skip_scf_and_preserve_complete_force_and_berry(parent
     assert (root / 'control' / 'execution.json').is_file()
 
 
+def test_continuation_does_not_admit_workers_while_memory_observation_is_pending(parent_case, monkeypatch):
+    root, _, _ = parent_case
+    child = root.parent / 'memory-wait-continuation'
+    manifest = prepare_continuation(root, child, .4)
+    roles = _stub_execution(monkeypatch, child, manifest)
+    checks = []
+
+    def monitor(resources, allocation, state, wire_bytes, **kwargs):
+        checks.append(len(roles))
+        if len(checks) == 1:
+            state['memory_monitor'] = {'pending_processes': {'synthetic-owned-process': {'pid': 123}}}
+        else:
+            assert roles == []  # No launch in the interval between observations.
+            state['memory_monitor']['pending_processes'] = {}
+
+    monkeypatch.setattr(E, '_monitor_workers', monitor)
+    state = E.execute(child, poll_seconds=.01)
+    assert checks == [0, 0]
+    assert state['state'] == 'completed_unassessed', state['errors']
+    assert roles == ['branch', 'branch']
+    assert state['allocation']['released'] and state['cleanup'] == 'complete'
+
+
 def test_continuation_failure_preserves_validated_sibling(parent_case, monkeypatch):
     from rt_response_solver import continuation_execution as C
     root, _, _ = parent_case

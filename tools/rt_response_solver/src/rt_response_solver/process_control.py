@@ -2,8 +2,8 @@
 
 Every worker starts a new session. MPI ranks may create their own process
 groups inside it, so the owned session ID, rather than only the launcher's
-process group, defines the cleanup and observation boundary. Exited zombies
-hold no mutable solver state and are excluded from live membership.
+process group, defines the cleanup and observation boundary. A zombie leader
+can retain live pthreads; only groups with no live threads count as exited.
 """
 from contextlib import contextmanager
 import os
@@ -38,9 +38,9 @@ def require_execution_platform():
         raise ProcessControlError('native execution requires Linux/WSL with inspectable /proc worker sessions')
 
 
-def _process_stat(pid):
+def _read_process_stat(path, pid):
     try:
-        raw = Path('/proc', str(pid), 'stat').read_text()
+        raw = path.read_text()
     except (FileNotFoundError, ProcessLookupError):
         return None
     except OSError as error:
@@ -56,6 +56,31 @@ def _process_stat(pid):
                 'session': int(values[3]), 'start': values[19]}
     except (ValueError, IndexError) as error:
         raise ProcessControlError('invalid process state ' + str(pid)) from error
+
+
+def _process_stat(pid):
+    return _read_process_stat(Path('/proc', str(pid), 'stat'), pid)
+
+
+def live_thread_ids(pid):
+    """A zombie group leader can still own running pthreads and their memory."""
+    try:
+        entries = list(Path('/proc', str(pid), 'task').iterdir())
+    except (FileNotFoundError, ProcessLookupError):
+        if _process_stat(pid) is None:
+            return []
+        raise ProcessControlError('cannot certify owned worker thread exit: ' + str(pid))
+    except OSError as error:
+        raise ProcessControlError('cannot inspect owned worker threads: ' + str(pid)) from error
+    result = []
+    for entry in entries:
+        if not entry.name.isdecimal():
+            continue
+        tid = int(entry.name)
+        info = _read_process_stat(entry / 'stat', tid)
+        if info is not None and info['state'] not in ('Z', 'X'):
+            result.append(tid)
+    return sorted(result)
 
 
 def _session_reused(session_id, leader_start):
@@ -88,8 +113,9 @@ def _session_processes(session_id, *, leader_start=None):
             if os.getsid(pid) != session_id:
                 continue
             info = _process_stat(pid)
-            if info is not None and info['session'] == session_id and info['state'] not in ('Z', 'X'):
-                result.append((pid, info['group']))
+            if info is not None and info['session'] == session_id:
+                if info['state'] not in ('Z', 'X') or live_thread_ids(pid):
+                    result.append((pid, info['group']))
         except (FileNotFoundError, ProcessLookupError):
             continue
         except ProcessControlError:

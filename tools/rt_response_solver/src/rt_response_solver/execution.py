@@ -1111,6 +1111,37 @@ def _verify_worker_affinity(cwd, stem, cpus, resources, *, mpi_ranks=None, omp_t
     return records
 
 
+MEMORY_OBSERVATION_GRACE_SECONDS = 5.0
+
+
+def _track_pending_memory(monitor, sample):
+    """Keep unknown memory explicit across polls, never as measured zero RSS."""
+    now = time.monotonic()
+    previous = monitor.get('pending_processes', {})
+    pending = {}
+    for row in sample.get('pending_processes', []):
+        key = str(row['pid']) + ':' + row['generation']
+        entry = {**row, 'first_unknown_monotonic_seconds':
+                 previous.get(key, {}).get('first_unknown_monotonic_seconds', now)}
+        entry['unknown_seconds'] = now - entry['first_unknown_monotonic_seconds']
+        pending[key] = entry
+    monitor['pending_processes'] = pending
+    monitor['measurement_complete'] = not pending
+    monitor['observation_grace_seconds'] = MEMORY_OBSERVATION_GRACE_SECONDS
+    if pending:
+        monitor['pending_sample_count'] = monitor.get('pending_sample_count', 0) + 1
+        monitor['last_pending_processes'] = list(pending.values())
+    expired = [row for row in pending.values()
+               if row['unknown_seconds'] >= MEMORY_OBSERVATION_GRACE_SECONDS]
+    if expired:
+        error = AllocationError('live response process memory remained unavailable after the lifecycle grace: '
+                                + ', '.join(str(row['pid']) for row in expired))
+        error.resource_snapshot = {'stage': 'worker_memory_observation',
+                                   'observation_grace_seconds': MEMORY_OBSERVATION_GRACE_SECONDS,
+                                   'pending_processes': expired, 'measurement_complete': False}
+        raise error
+
+
 def _monitor_workers(resources, allocation, state, wire_bytes, *, headroom=False):
     sample = sample_session_memory(allocation.record['sessions'], snapshot_bytes=wire_bytes)
     kernel = cgroup_memory(allocation)
@@ -1127,6 +1158,7 @@ def _monitor_workers(resources, allocation, state, wire_bytes, *, headroom=False
         raise ExecutionError('measured worker memory exceeded the configured whole-run budget')
     if kernel is not None and int(kernel['events'].get('oom_kill', 0)):
         raise ExecutionError('worker memory cgroup reported an OOM kill')
+    _track_pending_memory(monitor, sample)
     if headroom:
         snapshot = _resource_snapshot()
         monitor['last_system_headroom'] = snapshot
@@ -1139,7 +1171,14 @@ def _reserve_startup_memory(snapshot, active, resources, wire_bytes):
     per_worker = 4 * wire_bytes + resources.branch_memory_bytes
     inflight = 0
     for process, _, _ in active:
-        measured = sample_session_memory([process.pid])['process_bytes']
+        sample = sample_session_memory([process.pid])
+        if sample.get('pending_processes'):
+            snapshot['admitted'] = False
+            snapshot['memory_observation_pending'] = sample['pending_processes']
+            error = ResourcePressure('worker memory observation is pending; no new worker may start')
+            error.resource_snapshot = snapshot
+            raise error
+        measured = sample['process_bytes']
         inflight += max(0, per_worker - measured)
     snapshot['inflight_startup_bytes'] = inflight
     snapshot['required_available_memory_bytes'] += inflight
@@ -1649,7 +1688,9 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 last_monitor = now
                 if now - last_headroom >= 2:
                     last_headroom = now
-            while pending and len(active) < resources.max_concurrent and time.monotonic() >= next_admission:
+            while (pending and len(active) < resources.max_concurrent
+                   and time.monotonic() >= next_admission
+                   and not state.get('memory_monitor', {}).get('pending_processes')):
                 try:
                     admitted = _admit_resources(resources, stage='before_branch', wire_bytes=wire_bytes)
                     admitted = _reserve_startup_memory(admitted, active, resources, wire_bytes)

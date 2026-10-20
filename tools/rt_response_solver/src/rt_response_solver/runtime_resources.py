@@ -16,6 +16,28 @@ class AllocationError(ValueError):
     pass
 
 
+class MemoryObservationPending(AllocationError):
+    """One still-owned PID generation temporarily has no RSS observation."""
+
+    def __init__(self, pid, generation, error):
+        super().__init__('cannot measure live response process memory: ' + str(pid))
+        self.observation = {'pid': pid, 'generation': generation,
+                            'reason': 'rss_unavailable_pending_exit_confirmation',
+                            'error': str(error), 'diagnostics': _process_memory_diagnostics(pid)}
+
+
+def _process_memory_diagnostics(pid):
+    """Bounded evidence only; a partial diagnostic never certifies worker exit."""
+    result = {}
+    for name, limit in (('stat', 2048), ('status', 8192), ('statm', 512)):
+        try:
+            with Path('/proc', str(pid), name).open() as stream:
+                result[name] = stream.read(limit)
+        except OSError as error:
+            result[name + '_error'] = str(error)
+    return result
+
+
 def _process_start(pid):
     try:
         raw = Path('/proc', str(pid), 'stat').read_text()
@@ -24,7 +46,11 @@ def _process_start(pid):
         fields = raw.rsplit(')', 1)[1].split()
         if not fields[19].isdecimal():
             raise ValueError('invalid process start time')
-        return fields[19] if fields[0] not in ('Z', 'X') else None
+        if fields[0] in ('Z', 'X'):
+            from .process_control import live_thread_ids
+            if not live_thread_ids(pid):
+                return None
+        return fields[19]
     except (FileNotFoundError, ProcessLookupError):
         return None
     except (OSError, ValueError, IndexError) as error:
@@ -252,8 +278,13 @@ def sample_session_memory(sessions, *, snapshot_bytes=0):
     total = 0
     methods = set()
     groups = {}
+    pending = []
     for pid in pids:
-        measured = _sample_process_memory(pid, sessions=sessions)
+        try:
+            measured = _sample_process_memory(pid, sessions=sessions)
+        except MemoryObservationPending as error:
+            pending.append(error.observation)
+            continue
         if measured is None:
             continue
         amount, method = measured
@@ -262,8 +293,9 @@ def sample_session_memory(sessions, *, snapshot_bytes=0):
         methods.add(method)
     return {'captured_unix_seconds': time.time(), 'process_bytes': total,
             'source_snapshot_bytes': snapshot_bytes, 'accounted_bytes': total + snapshot_bytes,
-            'method': '+'.join(sorted(methods)) or 'no_live_workers',
-            'processes': groups, 'strict_peak_bound': False}
+            'method': '+'.join(sorted(methods)) or ('pending' if pending else 'no_live_workers'),
+            'processes': groups, 'pending_processes': pending,
+            'measurement_complete': not pending, 'strict_peak_bound': False}
 
 
 def _sample_process_memory(pid, *, sessions=None):
@@ -271,8 +303,9 @@ def _sample_process_memory(pid, *, sessions=None):
 
     Linux can remove VmRSS while the exiting task still briefly has a live stat
     state. Recheck that same task, rather than treating this first partial
-    snapshot as a fatal watchdog failure. A persistently unreadable live task
-    remains fatal; no previous measurement or zero estimate replaces it.
+    snapshot as a fatal watchdog failure. After the short read retry, return an
+    explicit pending observation for the controller's bounded lifecycle grace.
+    Permission, malformed data and persistent I/O faults are not exit evidence.
     """
     generation = _process_start(pid)
     if generation is None:
@@ -285,10 +318,11 @@ def _sample_process_memory(pid, *, sessions=None):
             return None
         except OSError as error:
             raise AllocationError('cannot inspect response process session: ' + str(pid)) from error
+    directory = Path('/proc', str(pid))
     for attempt in range(3):
         try:
             values = {}
-            for line in Path('/proc', str(pid), 'smaps_rollup').read_text().splitlines():
+            for line in (directory / 'smaps_rollup').read_text().splitlines():
                 if ':' in line:
                     name, value = line.split(':', 1)
                     if name in ('Pss', 'Rss'):
@@ -297,17 +331,39 @@ def _sample_process_memory(pid, *, sessions=None):
                 amount, method = values['Pss'], 'pss'
             else:
                 amount, method = values['Rss'], 'rss_fallback'
-        except (OSError, KeyError, ValueError, IndexError):
+        except (OSError, KeyError, ValueError, IndexError) as primary_error:
             try:
-                status = Path('/proc', str(pid), 'status').read_text()
+                status = (directory / 'status').read_text()
                 amount = next(int(line.split()[1]) * 1024 for line in status.splitlines()
                               if line.startswith('VmRSS:'))
                 method = 'rss_fallback'
             except (OSError, ValueError, IndexError, StopIteration) as error:
                 if _process_start(pid) != generation:
                     return None
+                # A dead leader can yield EIO, not just absent RSS. If its
+                # same process still has live pthreads, select their shared
+                # address space before classifying that dead-leader read.
+                from .process_control import _process_stat, live_thread_ids
+                leader = _process_stat(pid)
+                if leader is not None and leader['state'] in ('Z', 'X'):
+                    tids = live_thread_ids(pid)
+                    if tids:
+                        live_directory = Path('/proc', str(pid), 'task', str(tids[0]))
+                        if live_directory != directory and attempt < 2:
+                            directory = live_directory
+                            continue
+                primary_fault = (isinstance(primary_error, (ValueError, IndexError))
+                                 or isinstance(primary_error, OSError)
+                                 and not isinstance(primary_error, (FileNotFoundError, ProcessLookupError)))
+                if primary_fault or not isinstance(error, (FileNotFoundError, ProcessLookupError, StopIteration)):
+                    failure = AllocationError('cannot measure live response process memory: ' + str(pid))
+                    failure.resource_snapshot = {'stage': 'worker_memory_observation', 'pid': pid,
+                                                 'generation': generation, 'error': str(error),
+                                                 'primary_error': str(primary_error),
+                                                 'diagnostics': _process_memory_diagnostics(pid)}
+                    raise failure from error
                 if attempt == 2:
-                    raise AllocationError('cannot measure live response process memory: ' + str(pid)) from error
+                    raise MemoryObservationPending(pid, generation, error) from error
                 time.sleep(.01)
                 continue
         # The PID may have exited and been reused while the files were read.

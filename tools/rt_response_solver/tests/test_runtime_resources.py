@@ -278,16 +278,27 @@ def test_transient_missing_rss_recovers_within_the_bounded_sample(monkeypatch):
     assert len(status_reads) == 2
 
 
-@pytest.mark.parametrize('denied', [False, True])
-def test_persistently_unmeasurable_live_worker_stays_fatal_and_bounded(monkeypatch, denied):
+def test_rssless_live_worker_returns_pending_after_short_read_retry(monkeypatch):
     monkeypatch.setattr(runtime, '_process_start', lambda pid: 'same-worker')
-    reads = _unreadable_memory(monkeypatch, denied=denied)
+    reads = _unreadable_memory(monkeypatch)
     sleeps = []
     monkeypatch.setattr(runtime.time, 'sleep', sleeps.append)
-    with pytest.raises(runtime.AllocationError, match='cannot measure live response process memory: 123'):
+    with pytest.raises(runtime.MemoryObservationPending) as caught:
         runtime._sample_process_memory(123)
+    assert caught.value.observation['generation'] == 'same-worker'
     assert len(reads) == 6
     assert sleeps == [.01, .01]
+
+
+def test_live_worker_permission_failure_is_immediately_fatal(monkeypatch):
+    monkeypatch.setattr(runtime, '_process_start', lambda pid: 'same-worker')
+    reads = _unreadable_memory(monkeypatch, denied=True)
+    monkeypatch.setattr(runtime.time, 'sleep', lambda seconds: pytest.fail('permission errors must not wait'))
+    with pytest.raises(runtime.AllocationError) as caught:
+        runtime._sample_process_memory(123)
+    assert not isinstance(caught.value, runtime.MemoryObservationPending)
+    assert len(reads) == 2
+    assert caught.value.resource_snapshot['generation'] == 'same-worker'
 
 
 def test_missing_memory_files_do_not_certify_that_a_live_worker_exited(monkeypatch):

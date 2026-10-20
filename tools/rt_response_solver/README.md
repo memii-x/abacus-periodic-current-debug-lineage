@@ -316,6 +316,23 @@ retained under `control/` and each worker directory. A used execution directory
 cannot be rerun; prepare a new isolated directory. Cleanup failure is reported
 as a failed execution.
 
+If a still-owned PID generation temporarily loses its RSS fields during exit,
+the controller records an explicitly incomplete memory observation and pauses
+new branch admission. Existing branches and their resource leases stay owned;
+unknown RSS is never reported as a measured zero. The controller continues to
+collect normally exited sessions and rechecks the metric across polling ticks.
+An unresolved observation on the same generation is fatal after a five-second
+lifecycle grace. Permission/I/O faults, observed budget violations and kernel
+OOM events retain their immediate failure behavior. The execution record keeps
+the pending PID generation, duration and bounded `stat`/`status`/`statm`
+diagnostics. This handles missing metrics; it does not certify a normal worker
+exit, waive complete output/checkpoint validation or provide a strict memory
+peak bound. The same rule applies to ordinary and continuation execution.
+If a main thread calls `pthread_exit` while sibling threads remain alive, the
+zombie group leader is still an owned live process. Its memory is sampled from
+one live thread's shared address space and counted once per process. Missing or
+inaccessible thread inventories cannot certify that a session has exited.
+
 The native worker TSV, its `observations.tsv.layout.json` map report, optional
 corrected-force audit stream and, for dielectric targets, the nonempty native
 gdir=0 Berry log are retained with hashes. Scheduled TSVs retain a row at every
