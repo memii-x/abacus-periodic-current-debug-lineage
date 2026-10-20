@@ -560,6 +560,7 @@ add_library(
   driver
   OBJECT
   source_main/driver.cpp
+  source_main/driver_grid.cpp
   source_main/driver_run.cpp)
 
 # __USE_NVTX gates the NVTX code in source_base/timer.cpp (target base) and

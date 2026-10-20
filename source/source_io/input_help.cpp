@@ -453,6 +453,7 @@ void ParameterHelp::show_general_help(std::ostream& os) {
     os << "  -h, --help [param]     Display help for parameter (or this message)\n";
     os << "  -s, --search <query>   Search for parameters matching query\n";
     os << "  --check-input          Check input file syntax and exit\n";
+    os << "  --check-rt-grid        Check TD symmetry grid before submission (use planned MPI layout)\n";
     os << "  --generate-parameters-yaml\n";
     os << "                         Dump all parameter metadata as YAML\n";
     os << "\n";

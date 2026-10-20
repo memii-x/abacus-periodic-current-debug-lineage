@@ -55,36 +55,14 @@ void Driver::driver_run()
     const bool direct_mdcell = input.esolver_type == "lj" || input.esolver_type == "dp" || input.esolver_type == "nep";
     UnitCell ucell;
     bool ucell_initialized = false;
-    const auto initialize_ucell = [&ucell, &ucell_initialized, &input]()
+    const auto initialize_ucell = [this, &ucell, &ucell_initialized, &input]()
     {
         if (ucell_initialized)
         {
             return;
         }
 
-        ucell.setup_from_input(input.latname,
-                               input.ntype,
-                               input.lmaxmax,
-                               input.init_vel,
-                               input.fixed_axes);
-        ucell.setup_cell(PARAM.globalv.global_in_stru,
-                         GlobalV::ofs_running,
-                         input.symmetry_prec,
-                         input.dfthalf_type,
-                         input.pseudo_dir,
-                         input.nspin,
-                         input.basis_type,
-                         input.orbital_dir,
-                         input.init_wfc,
-                         input.onsite_radius,
-                         PARAM.globalv.deepks_setorb,
-                         input.rpa,
-                         input.fixed_atoms,
-                         input.noncolin,
-                         input.calculation,
-                         input.esolver_type,
-                         std::stoi(input.symmetry));
-        unitcell::check_atomic_stru(ucell, input.min_dist_coef);
+        this->initialize_unitcell(ucell);
         ucell_initialized = true;
 
 #ifdef __JSON
@@ -148,6 +126,34 @@ void Driver::driver_run()
     }
 
     return;
+}
+
+void Driver::initialize_unitcell(UnitCell& ucell)
+{
+    const Input_para& input = PARAM.inp;
+    ucell.setup_from_input(input.latname,
+                           input.ntype,
+                           input.lmaxmax,
+                           input.init_vel,
+                           input.fixed_axes);
+    ucell.setup_cell(PARAM.globalv.global_in_stru,
+                     GlobalV::ofs_running,
+                     input.symmetry_prec,
+                     input.dfthalf_type,
+                     input.pseudo_dir,
+                     input.nspin,
+                     input.basis_type,
+                     input.orbital_dir,
+                     input.init_wfc,
+                     input.onsite_radius,
+                     PARAM.globalv.deepks_setorb,
+                     input.rpa,
+                     input.fixed_atoms,
+                     input.noncolin,
+                     input.calculation,
+                     input.esolver_type,
+                     std::stoi(input.symmetry));
+    unitcell::check_atomic_stru(ucell, input.min_dist_coef);
 }
 
 void Driver::init_hardware()

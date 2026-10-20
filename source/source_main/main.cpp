@@ -9,6 +9,7 @@
 #include "source_io/parse_args.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_main/version.h"
+#include "source_pw/module_pwdft/rt_grid_setup.h"
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -65,7 +66,7 @@ int main(int argc, char** argv)
     with "abacus -v", the program exit and returns version info,
     with no arguments, the program continues.
     */
-    ModuleIO::parse_args(argc, argv);
+    const bool check_rt_grid = ModuleIO::parse_args(argc, argv);
 
     /*
     read the mpi parameters in the command-line,
@@ -75,7 +76,7 @@ int main(int argc, char** argv)
     int my_rank = 0;
     int nthread_per_proc = 1;
     Parallel_Global::read_pal_param(argc, argv, nproc, nthread_per_proc, my_rank);
-    if (my_rank == 0)
+    if (my_rank == 0 && !check_rt_grid)
     {
         print_welcome_banner();
     }
@@ -90,7 +91,17 @@ int main(int argc, char** argv)
     main program for doing electronic structure calculations.
     */
     Driver DD;
-    DD.init();
+    int return_code = 0;
+    try
+    {
+        if (check_rt_grid) { DD.check_rt_grid(); }
+        else { DD.init(); }
+    }
+    catch (const pw::RtGridError& error)
+    {
+        if (my_rank == 0) { std::cerr << error.what() << '\n'; }
+        return_code = 1;
+    }
 
     /*
     After running mpi version of abacus, release the mpi resources.
@@ -102,5 +113,5 @@ int main(int argc, char** argv)
     fftw_cleanup_threads();
 #endif
 
-    return 0;
+    return return_code;
 }

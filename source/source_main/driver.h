@@ -1,6 +1,7 @@
 #ifndef DRIVER_H
 #define DRIVER_H
 
+class UnitCell;
 
 class Driver
 {
@@ -13,6 +14,7 @@ class Driver
      * This function calls "this->reading()", "this->atomic_world()" in order.
      */
     void init();
+    void check_rt_grid();
 
   private:
     /**
@@ -25,7 +27,8 @@ class Driver
      * This function read the parameter in "INPUT", "STRU" etc,
      * and split the MPI world into different groups.
      */
-    void reading();
+    void reading(bool check_grid);
+    void initialize_unitcell(UnitCell& cell);
 
     /**
      * @brief An interface function.

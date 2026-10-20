@@ -177,8 +177,9 @@ void print_build_info()
     std::cout << std::endl;
 }
 
-void parse_args(int argc, char** argv)
+bool parse_args(int argc, char** argv)
 {
+    bool check_rt_grid = false;
     for (int i = 1; i < argc; ++i) // Start from 1 to skip the program name
     {
         std::string arg = argv[i];
@@ -272,6 +273,10 @@ void parse_args(int argc, char** argv)
         {
             ModuleIO::ReadInput::check_mode = true;
         }
+        else if (arg == "--check-rt-grid")
+        {
+            check_rt_grid = true;
+        }
         else
         {
             // Error message goes to stderr
@@ -283,6 +288,12 @@ void parse_args(int argc, char** argv)
             std::exit(1);
         }
     }
+    if (check_rt_grid && ModuleIO::ReadInput::check_mode)
+    {
+        std::cerr << "Use --check-rt-grid or --check-input, not both.\n";
+        std::exit(1);
+    }
+    return check_rt_grid;
 }
 
 } // namespace ModuleIO

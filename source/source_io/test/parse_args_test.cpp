@@ -17,6 +17,24 @@ protected:
 };
 
 // Test for no argument
+TEST_F(ParseArgsTest, RtGridCheckIsIndependentOfSyntaxOnlyCheck)
+{
+    char arg0[] = "test";
+    char arg1[] = "--check-rt-grid";
+    char* argv[] = {arg0,arg1};
+    EXPECT_TRUE(ModuleIO::parse_args(2,argv));
+    EXPECT_FALSE(ModuleIO::ReadInput::check_mode);
+}
+
+TEST_F(ParseArgsTest, RtGridRejectsCombinedCheckModes)
+{
+    char arg0[] = "test";
+    char arg1[] = "--check-rt-grid";
+    char arg2[] = "--check-input";
+    char* argv[] = {arg0,arg1,arg2};
+    EXPECT_EXIT({ModuleIO::parse_args(3,argv);},::testing::ExitedWithCode(1),"not both");
+}
+
 TEST_F(ParseArgsTest, NoArguments) {
     char arg0[] = "test";
     char* argv[] = {arg0};

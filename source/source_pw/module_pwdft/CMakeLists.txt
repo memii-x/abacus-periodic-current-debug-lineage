@@ -36,6 +36,7 @@ list(APPEND objects
     yukawa_screening.cpp
     setup_pot.cpp
     setup_pwrho.cpp
+    rt_grid_setup.cpp
     setup_pwwfc.cpp
     uspp_support.cpp
     update_cell_pw.cpp

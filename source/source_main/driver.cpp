@@ -111,54 +111,58 @@ void Driver::print_start_info()
     ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "global_in_card",  PARAM.globalv.global_in_card);
 }
 
-void Driver::reading()
+void Driver::reading(const bool check_grid)
 {
+    auto& parameter = PARAM;
     ModuleBase::TITLE("Driver", "reading");
     ModuleBase::timer::start("Driver", "reading");
     // temperarily
-    GlobalV::MY_RANK = PARAM.globalv.myrank;
-    GlobalV::NPROC = PARAM.globalv.nproc;
+    GlobalV::MY_RANK = parameter.globalv.myrank;
+    GlobalV::NPROC = parameter.globalv.nproc;
 
     // (1) read the input file
-    ModuleIO::ReadInput input(PARAM.globalv.myrank);
-    input.read_parameters(PARAM, PARAM.globalv.global_in_card);
+    ModuleIO::ReadInput input(parameter.globalv.myrank);
+    input.read_parameters(parameter, parameter.globalv.global_in_card);
 
-    ModuleBase::set_quit_out_dir(PARAM.globalv.global_out_dir);
-    ModuleBase::set_quit_calculation(PARAM.inp.calculation);
+    ModuleBase::set_quit_out_dir(parameter.globalv.global_out_dir);
+    ModuleBase::set_quit_calculation(parameter.inp.calculation);
 
 #if defined(__CUDA) && defined(__USE_NVTX)
-    ModuleBase::timer::set_nvtx_enabled(PARAM.inp.timer_enable_nvtx);
+    ModuleBase::timer::set_nvtx_enabled(parameter.inp.timer_enable_nvtx);
 #endif
 
 #ifdef __DSP
-    if (PARAM.inp.dsp_count <= 0)
+    if (parameter.inp.dsp_count <= 0)
     {
         ModuleBase::WARNING_QUIT("driver", "dsp_count must be > 0");
     }
-    base_device::memory::set_dsp_cluster_id(GlobalV::MY_RANK % PARAM.inp.dsp_count);
-    BlasConnector::set_dsp_cluster_id(GlobalV::MY_RANK % PARAM.inp.dsp_count);
+    base_device::memory::set_dsp_cluster_id(GlobalV::MY_RANK % parameter.inp.dsp_count);
+    BlasConnector::set_dsp_cluster_id(GlobalV::MY_RANK % parameter.inp.dsp_count);
 #endif
 
     // (2) create the output directory, running_*.log and print info
-    input.create_directory(PARAM);
-    this->print_start_info();
+    if (!check_grid)
+    {
+        input.create_directory(parameter);
+        this->print_start_info();
 
-    // (3) write the input file
-    std::stringstream ss1;
-    ss1 << PARAM.globalv.global_out_dir <<  PARAM.globalv.global_in_card << ".info";
-    input.write_parameters(PARAM, ss1.str());
+        // (3) write the input file
+        std::stringstream ss1;
+        ss1 << parameter.globalv.global_out_dir << parameter.globalv.global_in_card << ".info";
+        input.write_parameters(parameter, ss1.str());
+    }
 
     // (*temp*) copy the variables from INPUT to each class
     Input_Conv::Convert();
 
     // (4) define the 'DIAGONALIZATION' world in MPI
-    Parallel_Global::split_diag_world(PARAM.inp.diago_proc,
+    Parallel_Global::split_diag_world(parameter.inp.diago_proc,
                                       GlobalV::NPROC,
                                       GlobalV::MY_RANK,
                                       GlobalV::DRANK,
                                       GlobalV::DSIZE,
                                       GlobalV::DCOLOR);
-    Parallel_Global::split_grid_world(PARAM.inp.diago_proc,
+    Parallel_Global::split_grid_world(parameter.inp.diago_proc,
                                       GlobalV::NPROC,
                                       GlobalV::MY_RANK,
                                       GlobalV::GRANK,
@@ -174,7 +178,7 @@ void Driver::reading()
     // parallelization.
     Parallel_Global::init_pools(GlobalV::NPROC,
                                 GlobalV::MY_RANK,
-                                PARAM.inp.bndpar,
+                                parameter.inp.bndpar,
                                 GlobalV::KPAR,
                                 GlobalV::NPROC_IN_BNDGROUP,
                                 GlobalV::RANK_IN_BPGROUP,
@@ -192,7 +196,7 @@ void Driver::atomic_world()
     ModuleBase::timer::start("Driver", "atomic_world");
 
     // reading information 
-    this->reading();
+    this->reading(false);
 
     // where the actual stuff is done
     this->driver_run();
