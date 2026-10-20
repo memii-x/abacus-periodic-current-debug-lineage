@@ -10,6 +10,7 @@
 #include <sstream>
 #include <cstdint>
 #include <chrono>
+#include <cstdlib>
 
 namespace ModuleSymmetry
 {
@@ -335,6 +336,160 @@ TEST(SymmetryDensityRestoration, ExactIdentityCopyUsesConsumedMatrixAndComplexSt
 TEST(SymmetryDensityRestoration, TinyNonidentityOnOneRankRetainsCollectiveDensePath)
 {
     check_exact_identity_copy(true);
+}
+
+// Opt-in kernel comparison, never part of the normal unit suite. Example:
+// OMP_NUM_THREADS=1 mpirun -np 2 ./MODULE_CELL_SYMMETRY_rotation_k
+//   --gtest_also_run_disabled_tests --gtest_filter=*DISABLED_SyntheticIdentityKernelBenchmark
+// ABACUS_RESTORE_BENCH_{BASIS,BANDS,REPS,EXTRA,REPEATS} override defaults below.
+TEST(SymmetryDensityRestoration, DISABLED_SyntheticIdentityKernelBenchmark)
+{
+    const auto setting = [](const char* name, const int fallback) {
+        const char* text = std::getenv(name);
+        return text ? std::atoi(text) : fallback;
+    };
+    const int n = setting("ABACUS_RESTORE_BENCH_BASIS", 436);
+    const int bands = setting("ABACUS_RESTORE_BENCH_BANDS", 112);
+    const int representatives = setting("ABACUS_RESTORE_BENCH_REPS", 84);
+    const int extra_members = setting("ABACUS_RESTORE_BENCH_EXTRA", 56);
+    const int repeats = setting("ABACUS_RESTORE_BENCH_REPEATS", 2);
+    ASSERT_GT(n, 0);
+    ASSERT_GT(bands, 0);
+    ASSERT_GT(representatives, 0);
+    ASSERT_GE(extra_members, 0);
+    ASSERT_LE(extra_members, representatives);
+    ASSERT_GT(repeats, 0);
+    Parallel_2D pv;
+    pv.init(n, n, 1, MPI_COMM_WORLD);
+    Parallel_2D coefficient_layout;
+    coefficient_layout.set(n, bands, 1, pv.blacs_ctxt);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(), size, rank);
+    std::vector<Complex> identity(pv.get_local_size(), 0.0);
+    std::vector<Complex> phase_identity(pv.get_local_size(), 0.0);
+    std::vector<Complex> q(pv.get_local_size());
+    for (int col = 0; col < pv.get_col_size(); ++col)
+    {
+        for (int row = 0; row < pv.get_row_size(); ++row)
+        {
+            const int global_row = pv.local2global_row(row);
+            const int global_col = pv.local2global_col(col);
+            const int index = row + col * pv.get_row_size();
+            identity[index] = global_row == global_col ? 1.0 : 0.0;
+            phase_identity[index] = Complex(0.0, identity[index].real());
+            q[index] = Complex(1.0 / (1.0 + std::abs(global_row - global_col)),
+                0.01 * (global_row - global_col) / n);
+        }
+    }
+    std::vector<Complex> c(coefficient_layout.get_local_size());
+    for (std::size_t i = 0; i < c.size(); ++i) { c[i] = Complex(0.3 + 1e-5 * i, 0.2); }
+    K_Vectors kv;
+    kv.para_k.kpar = 1;
+    kv.set_nks(representatives);
+    kv.set_nkstot(representatives);
+    K_Vectors::UnitaryStarMap map;
+    map.permitted_operations = {0, 1};
+    ModuleSymmetry::SewingMatrices matrices(representatives);
+    for (int rep = 0; rep < representatives; ++rep)
+    {
+        const ModuleBase::Vector3<double> k((rep + 1.0) / (2 * representatives + 1.0), 0, 0);
+        kv.ik2iktot.push_back(rep);
+        kv.kstars.push_back({{0, k}});
+        map.representative_points.push_back(k);
+        map.star_sizes.push_back(rep < extra_members ? 2 : 1);
+        matrices[rep][0] = identity;
+        if (rep < extra_members)
+        {
+            kv.kstars.back()[1] = k * -1.0;
+            matrices[rep][1] = phase_identity;
+        }
+        for (int operation = 0; operation < map.star_sizes.back(); ++operation)
+        {
+            map.full_points.push_back(operation == 0 ? k : k * -1.0);
+            map.full_weights.push_back(1.0 / (representatives + extra_members));
+            map.representative_indices.push_back(rep);
+            map.member_operations.push_back(operation);
+            map.restoration_indices.push_back(static_cast<int>(map.restoration_indices.size()));
+        }
+    }
+    const std::vector<std::vector<Complex>> density(representatives, q);
+    const std::vector<std::vector<Complex>> coefficients(representatives, c);
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing(matrices, {}, 2, 1);
+    ModuleSymmetry::RestorationWorkCounts dm_work;
+    ModuleSymmetry::RestorationWorkCounts wfc_work;
+    const auto fast_q = sewing.restore_unitary_dm_full_order(kv, map, density, pv, dm_work);
+    const auto fast_c = sewing.restore_unitary_wfc_full_order(kv, map, coefficients, pv, coefficient_layout, wfc_work);
+    ASSERT_EQ(dm_work.identity_copy_members, static_cast<std::size_t>(representatives));
+    ASSERT_EQ(dm_work.dense_members, static_cast<std::size_t>(extra_members));
+    ASSERT_EQ(wfc_work.identity_copy_members, dm_work.identity_copy_members);
+    // Multiplying each representative's M by i changes only the WFC phase;
+    // DMK is identical. This forces the dense route without a hidden switch.
+    const auto timed = [&]() {
+        double elapsed = 0.0;
+        for (int repeat = 0; repeat < repeats; ++repeat)
+        {
+#ifdef __MPI
+            MPI_Barrier(pv.comm());
+#endif
+            const auto start = std::chrono::steady_clock::now();
+            const auto output_q = sewing.restore_unitary_dm_full_order(kv, map, density, pv, dm_work);
+            const auto output_c = sewing.restore_unitary_wfc_full_order(kv, map, coefficients, pv,
+                coefficient_layout, wfc_work);
+            const auto end = std::chrono::steady_clock::now();
+            double wall = std::chrono::duration<double>(end - start).count();
+            Parallel_Reduce::reduce_max(wall);
+            elapsed += wall;
+        }
+        return elapsed / repeats;
+    };
+    for (auto& representative : matrices)
+    {
+        for (auto& operation : representative)
+        {
+            for (auto& value : operation.second) { value *= Complex(0.0, 1.0); }
+        }
+    }
+    sewing.set_density_rotations_for_testing(matrices, {}, 2, 1);
+    const auto dense_q = sewing.restore_unitary_dm_full_order(kv, map, density, pv, dm_work);
+    const auto dense_c = sewing.restore_unitary_wfc_full_order(kv, map, coefficients, pv, coefficient_layout, wfc_work);
+    ASSERT_EQ(dm_work.identity_copy_members, 0U);
+    ASSERT_EQ(dm_work.dense_members, map.full_points.size());
+    double maximum_error = 0.0;
+    for (std::size_t member = 0; member < map.full_points.size(); ++member)
+    {
+        for (std::size_t i = 0; i < fast_q[member].size(); ++i)
+        {
+            maximum_error = std::max(maximum_error, std::abs(fast_q[member][i] - dense_q[member][i]));
+        }
+        for (std::size_t i = 0; i < fast_c[member].size(); ++i)
+        {
+            maximum_error = std::max(maximum_error,
+                std::abs(fast_c[member][i] - Complex(0.0, 1.0) * dense_c[member][i]));
+        }
+    }
+    Parallel_Reduce::reduce_max(maximum_error);
+    ASSERT_LT(maximum_error, 1e-12);
+    const double dense_seconds = timed();
+    for (auto& representative : matrices)
+    {
+        for (auto& operation : representative)
+        {
+            for (auto& value : operation.second) { value *= Complex(0.0, -1.0); }
+        }
+    }
+    sewing.set_density_rotations_for_testing(matrices, {}, 2, 1);
+    const double fast_seconds = timed();
+    if (rank == 0)
+    {
+        std::cout << "SyntheticIdentityKernelBenchmark basis=" << n << " bands=" << bands
+                  << " ranks=" << size << " representatives=" << representatives
+                  << " members=" << map.full_points.size() << " repeats=" << repeats
+                  << " max_error=" << maximum_error << " fast_seconds=" << fast_seconds
+                  << " dense_seconds=" << dense_seconds << " speedup=" << dense_seconds / fast_seconds
+                  << std::endl;
+    }
 }
 
 // Link-only mocks match the existing symmetry test fixture. No real cell or
