@@ -9,6 +9,7 @@
 #include <limits>
 #include <sstream>
 #include <cstdint>
+#include <chrono>
 
 namespace ModuleSymmetry
 {
@@ -226,6 +227,114 @@ TEST(SymmetryDensityRestoration, RestrictedEntryRejectsBeforeChangingCachedRotat
     EXPECT_THROW(rotation.cal_Ms_for_operations(kv, cell, uninitialized_layout, 4, permitted),
                  std::invalid_argument);
     EXPECT_EQ(rotation.get_Ms(), cached);
+}
+
+namespace
+{
+void check_exact_identity_copy(const bool perturb_identity)
+{
+    const int n = 2;
+    Parallel_2D pv;
+    pv.init(n, n, 1, MPI_COMM_WORLD);
+    const auto local = [&pv](const std::vector<Complex>& dense) {
+        std::vector<Complex> block(pv.get_local_size());
+        for (int col = 0; col < pv.get_col_size(); ++col)
+        {
+            for (int row = 0; row < pv.get_row_size(); ++row)
+            {
+                block[row + col * pv.get_row_size()]
+                    = dense[pv.local2global_row(row) + 2 * pv.local2global_col(col)];
+            }
+        }
+        return block;
+    };
+    // Deliberately reverse operation ids: op 0 is nonidentity, op 1 is I.
+    // A single globally owned off-diagonal value disqualifies all MPI ranks,
+    // even when the deviation is far below any geometric epsilon.
+    const std::vector<Complex> nonidentity = {0.0, Complex(0, 1), 1.0, 0.0};
+    std::vector<Complex> identity = {1.0, 0.0, 0.0, 1.0};
+    if (perturb_identity) { identity[1] = Complex(0.0, 1e-16); }
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing(
+        {{{0, local(nonidentity)}, {1, local(identity)}}}, {{0, 1}}, 2, 2);
+    K_Vectors kv;
+    kv.para_k.kpar = 1;
+    kv.set_nks(2);
+    kv.set_nkstot(2);
+    kv.ik2iktot = {0, 1};
+    kv.kstars = {{{0, {-0.25, 0, 0}}, {1, {0.25, 0, 0}}}};
+    K_Vectors::UnitaryStarMap map;
+    map.full_points = {{-0.25, 0, 0}, {0.25, 0, 0}};
+    map.representative_points = {{0.25, 0, 0}};
+    map.full_weights = {0.5, 0.5};
+    map.representative_indices = {0, 0};
+    map.member_operations = {0, 1};
+    map.restoration_indices = {0, 1};
+    map.star_sizes = {2};
+    map.permitted_operations = {0, 1};
+    const std::vector<Complex> q = {1.7, Complex(0.2, 0.6), Complex(0.2, -0.6), 0.9};
+    const std::vector<std::vector<Complex>> density = {local(q), local(q)};
+    ModuleSymmetry::RestorationWorkCounts dm_work;
+    const auto restored = sewing.restore_unitary_dm_full_order(kv, map, density, pv, dm_work);
+    EXPECT_EQ(dm_work.identity_copy_members, perturb_identity ? 0U : 2U);
+    EXPECT_EQ(dm_work.dense_members, perturb_identity ? 4U : 2U);
+    const std::vector<std::vector<Complex>> expected = {
+        local(rotate_stored_reference(q, nonidentity, n)),
+        local(rotate_stored_reference(q, identity, n))};
+    for (int spin = 0; spin < 2; ++spin)
+    {
+        for (int member = 0; member < 2; ++member)
+        {
+            ASSERT_EQ(restored[2 * spin + member].size(), expected[member].size());
+            for (std::size_t i = 0; i < expected[member].size(); ++i)
+            {
+                EXPECT_NEAR(std::abs(restored[2 * spin + member][i] - 0.5 * expected[member][i]), 0, 1e-14);
+            }
+        }
+    }
+    Parallel_2D coefficient_layout;
+    coefficient_layout.set(n, 1, 1, pv.blacs_ctxt);
+    const Complex c[2] = {Complex(0.8, -0.1), Complex(0.2, 0.4)};
+    std::vector<Complex> local_c(coefficient_layout.get_local_size());
+    for (int row = 0; row < coefficient_layout.get_row_size(); ++row)
+    {
+        if (coefficient_layout.get_col_size() > 0)
+        {
+            local_c[row] = c[coefficient_layout.local2global_row(row)];
+        }
+    }
+    const std::vector<std::vector<Complex>> coefficients(2, local_c);
+    ModuleSymmetry::RestorationWorkCounts wfc_work;
+    const auto wfc = sewing.restore_unitary_wfc_full_order(kv, map, coefficients, pv, coefficient_layout, wfc_work);
+    EXPECT_EQ(wfc_work.identity_copy_members, dm_work.identity_copy_members);
+    EXPECT_EQ(wfc_work.dense_members, dm_work.dense_members);
+    for (int spin = 0; spin < 2; ++spin)
+    {
+        for (int member = 0; member < 2; ++member)
+        {
+            const auto& matrix = member == 0 ? nonidentity : identity;
+            ASSERT_EQ(wfc[2 * spin + member].size(), local_c.size());
+            if (coefficient_layout.get_col_size() == 0) { continue; }
+            for (int row = 0; row < coefficient_layout.get_row_size(); ++row)
+            {
+                const int global_row = coefficient_layout.local2global_row(row);
+                const Complex reference = std::conj(matrix[2 * global_row]) * c[0]
+                    + std::conj(matrix[1 + 2 * global_row]) * c[1];
+                EXPECT_NEAR(std::abs(wfc[2 * spin + member][row] - reference), 0, 1e-14);
+            }
+        }
+    }
+}
+}
+
+TEST(SymmetryDensityRestoration, ExactIdentityCopyUsesConsumedMatrixAndComplexStarWeight)
+{
+    check_exact_identity_copy(false);
+}
+
+TEST(SymmetryDensityRestoration, TinyNonidentityOnOneRankRetainsCollectiveDensePath)
+{
+    check_exact_identity_copy(true);
 }
 
 // Link-only mocks match the existing symmetry test fixture. No real cell or
@@ -1054,6 +1163,17 @@ void check_snapshot_roundtrip(const ModuleRT::UnitaryFullState& state,
     EXPECT_THROW(ModuleRT::write_unitary_state_snapshot(rejected,state,layout,coefficients,saved_q,saved_q),std::runtime_error);
 }
 
+// Synthetic matrices exercise dressing independently of a particular orbital
+// representation; the actual geometry/cache key still comes from production.
+class SnapshotMatrixTestAccess : public ModuleSymmetry::Symmetry_rotation_k
+{
+public:
+    void replace_cached_matrix(const std::vector<Complex>& matrix)
+    {
+        this->Ms_.at(0).at(1) = matrix;
+    }
+};
+
 void check_finite_center_snapshot(const bool glide, const int spin)
 {
     UnitCell cell;
@@ -1114,7 +1234,7 @@ void check_finite_center_snapshot(const bool glide, const int spin)
     const int pool = 0;
     int spatial_points = 1;
     kv.para_k.kinfo(spatial_points, pools, pool, rank, size, spin);
-    ModuleSymmetry::Symmetry_rotation_k sewing;
+    SnapshotMatrixTestAccess sewing;
     const std::vector<int> permitted = {0,1};
     if (glide)
     {
@@ -1157,6 +1277,45 @@ void check_finite_center_snapshot(const bool glide, const int spin)
             EXPECT_NEAR(std::abs(from_snapshot - expected), 0.0, 1e-12);
         }
     }
+    // Identity is preserved bit-for-bit at nonzero A, rather than accumulating
+    // |phase|^2 roundoff that would disable the exact copy path.
+    std::vector<Complex> synthetic(layout.get_local_size());
+    for (int col = 0; col < layout.get_col_size(); ++col)
+    {
+        const int global_col = layout.local2global_col(col);
+        for (int row = 0; row < layout.get_row_size(); ++row)
+        {
+            const int global_row = layout.local2global_row(row);
+            const int index = row + col * layout.get_row_size();
+            EXPECT_EQ(snapshot.matrices.at(0).at(0)[index],
+                Complex(global_row == global_col ? 1.0 : 0.0));
+            synthetic[index] = Complex(0.3 + global_row, -0.7 + global_col);
+        }
+    }
+    sewing.replace_cached_matrix(synthetic);
+    const auto dressed = sewing.make_shg_sewing_snapshot(kv, cell, layout, spin, permitted,
+        a, 3, Layer::Propagation);
+    for (int col = 0; col < layout.get_col_size(); ++col)
+    {
+        const int global_col = layout.local2global_col(col);
+        for (int row = 0; row < layout.get_row_size(); ++row)
+        {
+            const int global_row = layout.local2global_row(row);
+            const int index = row + col * layout.get_row_size();
+            const Complex actual = dressed.matrices.at(0).at(1)[index];
+            if (global_row == global_col)
+            {
+                EXPECT_EQ(actual, synthetic[index]);
+            }
+            else
+            {
+                const Complex phase = ModuleSymmetry::FieldSymmetry::shg_center_sewing_phase(
+                    atom.taud[global_col], atom.taud[global_row], cell.latvec, lat0, a);
+                EXPECT_NEAR(std::abs(actual - synthetic[index] * phase), 0.0, 1e-12);
+            }
+        }
+    }
+    sewing.replace_cached_matrix(frozen);
     // A-dependent dressing must not overwrite static geometry cache/generation.
     EXPECT_EQ(static_matrix, frozen);
     EXPECT_EQ(sewing.get_sewing_generation(), generation);

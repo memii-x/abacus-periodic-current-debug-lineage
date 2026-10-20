@@ -317,7 +317,14 @@ namespace ModuleSymmetry
                     for (int row = 0; row < pv.nrow; ++row)
                     {
                         const int global_row = pv.local2global_row(row);
-                        operation.second[row + col*pv.nrow] *= phases[global_row] * std::conj(phases[global_col]);
+                        auto& value = operation.second[row + col * pv.nrow];
+                        // D M D^dagger: a diagonal pure-phase pair cancels
+                        // analytically. Preserve exact identity and exact zero
+                        // rather than introducing norm-roundoff in finite A.
+                        if (global_row != global_col && value != std::complex<double>(0.0, 0.0))
+                        {
+                            value *= phases[global_row] * std::conj(phases[global_col]);
+                        }
                     }
                 }
             }
@@ -610,8 +617,19 @@ namespace ModuleSymmetry
         const ModuleBase::Vector3<double>& a, const int electronic_step,
         const SewingTimeLayer time_layer) const
     {
+        RestorationWorkCounts work;
+        return this->restore_shg_dm_full_order(kv, mapping, density, pv, snapshot, a, electronic_step, time_layer, work);
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_shg_dm_full_order(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& density,
+        const Parallel_2D& pv, const ShgSewingSnapshot& snapshot,
+        const ModuleBase::Vector3<double>& a, const int electronic_step,
+        const SewingTimeLayer time_layer, RestorationWorkCounts& work) const
+    {
         this->validate_shg_snapshot(kv, snapshot, pv, a, electronic_step, time_layer);
-        return this->restore_unitary_dm_full_order_impl(kv, mapping, density, pv, snapshot.matrices);
+        return this->restore_unitary_dm_full_order_impl(kv, mapping, density, pv, snapshot.matrices, work);
     }
 
     std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_shg_wfc_full_order(
@@ -621,8 +639,19 @@ namespace ModuleSymmetry
         const ShgSewingSnapshot& snapshot, const ModuleBase::Vector3<double>& a,
         const int electronic_step, const SewingTimeLayer time_layer) const
     {
+        RestorationWorkCounts work;
+        return this->restore_shg_wfc_full_order(kv, mapping, coefficients, pv, coefficient_layout, snapshot, a, electronic_step, time_layer, work);
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_shg_wfc_full_order(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& coefficients,
+        const Parallel_2D& pv, const Parallel_2D& coefficient_layout,
+        const ShgSewingSnapshot& snapshot, const ModuleBase::Vector3<double>& a,
+        const int electronic_step, const SewingTimeLayer time_layer, RestorationWorkCounts& work) const
+    {
         this->validate_shg_snapshot(kv, snapshot, pv, a, electronic_step, time_layer);
-        return this->restore_unitary_wfc_full_order_impl(kv, mapping, coefficients, pv, coefficient_layout, snapshot.matrices);
+        return this->restore_unitary_wfc_full_order_impl(kv, mapping, coefficients, pv, coefficient_layout, snapshot.matrices, work);
     }
 
     void Symmetry_rotation_k::validate_unitary_full_order(
@@ -753,6 +782,44 @@ namespace ModuleSymmetry
         }
     }
 
+    std::vector<int> Symmetry_rotation_k::exact_identity_members(
+        const K_Vectors::UnitaryStarMap& mapping, const Parallel_2D& pv,
+        const SewingMatrices& matrices)
+    {
+        // Inspect the consumed matrix, including finite-A and k+G phases.
+        // An operation id or a fixed k point does not prove M == I. Local
+        // blocks need not be square; an empty block supplies no veto.
+        std::vector<int> nonidentity(mapping.full_points.size(), 0);
+        for (std::size_t member = 0; member < nonidentity.size(); ++member)
+        {
+            const auto& matrix = matrices[mapping.representative_indices[member]]
+                .at(mapping.member_operations[member]);
+            for (int col = 0; col < pv.get_col_size() && !nonidentity[member]; ++col)
+            {
+                const int global_col = pv.local2global_col(col);
+                for (int row = 0; row < pv.get_row_size(); ++row)
+                {
+                    const double expected_value = pv.local2global_row(row) == global_col ? 1.0 : 0.0;
+                    const std::complex<double> expected(expected_value, 0.0);
+                    if (matrix[row + col * pv.get_row_size()] != expected)
+                    {
+                        nonidentity[member] = 1;
+                        break;
+                    }
+                }
+            }
+        }
+#ifdef __MPI
+        // All ranks must either copy or enter the same distributed GEMM.
+        std::vector<int> collective(nonidentity.size());
+        const int member_count = static_cast<int>(nonidentity.size());
+        Parallel_Reduce::reduce_comm(nonidentity.data(), collective.data(),
+            member_count, MPI_MAX, pv.comm());
+        nonidentity.swap(collective);
+#endif
+        return nonidentity;
+    }
+
     std::vector<std::complex<double>> Symmetry_rotation_k::rotate_unitary_stored_dm(
         const std::vector<std::complex<double>>& density,
         const std::vector<std::complex<double>>& rotation,
@@ -813,16 +880,27 @@ namespace ModuleSymmetry
         const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
         const Parallel_2D& pv) const
     {
-        return this->restore_unitary_dm_full_order_impl(kv, mapping, dm_k_ibz, pv, this->Ms_);
+        RestorationWorkCounts work;
+        return this->restore_unitary_dm_full_order(kv, mapping, dm_k_ibz, pv, work);
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_dm_full_order(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
+        const Parallel_2D& pv, RestorationWorkCounts& work) const
+    {
+        return this->restore_unitary_dm_full_order_impl(kv, mapping, dm_k_ibz, pv, this->Ms_, work);
     }
 
     std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_dm_full_order_impl(
         const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
         const std::vector<std::vector<std::complex<double>>>& dm_k_ibz,
-        const Parallel_2D& pv, const SewingMatrices& matrices) const
+        const Parallel_2D& pv, const SewingMatrices& matrices, RestorationWorkCounts& work) const
     {
         const std::size_t local_size = pv.get_local_size();
+        work = RestorationWorkCounts();
         this->validate_unitary_full_order(kv, mapping, dm_k_ibz, pv, local_size, matrices);
+        const auto nonidentity = exact_identity_members(mapping, pv, matrices);
         const int channels = this->nspin_ == 2 ? 2 : 1;
         const std::size_t nk = kv.kstars.size();
         const std::size_t full_nk = mapping.full_points.size();
@@ -839,6 +917,15 @@ namespace ModuleSymmetry
                 const int star_size = mapping.star_sizes[representative];
                 const int operation = mapping.member_operations[member];
                 const auto& rotation = matrices[representative].at(operation);
+                if (!nonidentity[member])
+                {
+                    result.push_back(dm_k_ibz[source]);
+                    const double inverse_star = 1.0 / star_size;
+                    for (auto& value : result.back()) { value *= inverse_star; }
+                    ++work.identity_copy_members;
+                    continue;
+                }
+                ++work.dense_members;
                 result.emplace_back();
                 this->rotate_unitary_stored_dm_into(dm_k_ibz[source], rotation, star_size, pv,
                     temporary, conjugate_rotation, result.back());
@@ -852,14 +939,23 @@ namespace ModuleSymmetry
         const std::vector<std::vector<std::complex<double>>>& coefficients,
         const Parallel_2D& pv, const Parallel_2D& coefficient_layout) const
     {
-        return this->restore_unitary_wfc_full_order_impl(kv, mapping, coefficients, pv, coefficient_layout, this->Ms_);
+        RestorationWorkCounts work;
+        return this->restore_unitary_wfc_full_order(kv, mapping, coefficients, pv, coefficient_layout, work);
+    }
+
+    std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_wfc_full_order(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& coefficients,
+        const Parallel_2D& pv, const Parallel_2D& coefficient_layout, RestorationWorkCounts& work) const
+    {
+        return this->restore_unitary_wfc_full_order_impl(kv, mapping, coefficients, pv, coefficient_layout, this->Ms_, work);
     }
 
     std::vector<std::vector<std::complex<double>>> Symmetry_rotation_k::restore_unitary_wfc_full_order_impl(
         const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
         const std::vector<std::vector<std::complex<double>>>& coefficients,
         const Parallel_2D& pv, const Parallel_2D& coefficient_layout,
-        const SewingMatrices& matrices) const
+        const SewingMatrices& matrices, RestorationWorkCounts& work) const
     {
         const int nbasis = pv.get_global_row_size();
         const int nbands = coefficient_layout.get_global_col_size();
@@ -883,7 +979,9 @@ namespace ModuleSymmetry
             throw std::invalid_argument("RT WFC restoration: incompatible coefficient distribution");
         }
         const std::size_t local_size = coefficient_layout.get_local_size();
+        work = RestorationWorkCounts();
         this->validate_unitary_full_order(kv, mapping, coefficients, pv, local_size, matrices);
+        const auto nonidentity = exact_identity_members(mapping, pv, matrices);
         const int channels = this->nspin_ == 2 ? 2 : 1;
         const int nk = kv.kstars.size();
         const char dagger = 'C';
@@ -903,6 +1001,13 @@ namespace ModuleSymmetry
                 const int operation = mapping.member_operations[member];
                 const int source = spin * nk + representative;
                 const auto& rotation = matrices[representative].at(operation);
+                if (!nonidentity[member])
+                {
+                    result.push_back(coefficients[source]);
+                    ++work.identity_copy_members;
+                    continue;
+                }
+                ++work.dense_members;
                 // ScaLAPACK can require a valid address even on an empty local
                 // coefficient block. Padding is temporary storage, not an AO.
                 input.resize(buffer_size, zero);
