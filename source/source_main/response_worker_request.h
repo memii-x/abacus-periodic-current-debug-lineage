@@ -45,5 +45,8 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path);
 void require_response_restart_input(const ResponseWorkerRequest& request, const Input_para& input);
 std::string response_rank_segment_name(const std::string& prefix, int rank);
 std::string response_json_string(const std::string& value);
+std::string response_periodic_restart_path(const ResponseWorkerRequest& request,
+                                         int electronic_step,
+                                         int output_interval);
 } // namespace ModuleRT
 #endif

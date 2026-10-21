@@ -487,6 +487,8 @@ void print_response_capabilities(std::ostream& output)
         output << ",\"berry_sampling\":\"explicit_berry_steps_v1\""
                << ",\"observation_sampling\":\"explicit_force_steps_v1\""
                << ",\"checkpoint\":\"abacus_native_restart_v1\""
+               << ",\"periodic_checkpoint\":\"accepted_step_out_freq_td_v1\""
+               << ",\"checkpoint_precision\":\"binary_float64_and_max_digits10_fields\""
                << ",\"charge_extrapolation_modes\":[\"none\",\"first-order\"]";
     }
     output << ",\"support_scope\":\"CPU fixed-ion semilocal nspin1 occupied sHG fixed-frame; native binary WFC restart with unchanged MPI/dt/field\","
@@ -711,6 +713,17 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
             solver->advance_response_memory(cell, 1);
             const int expected_step = step + 1;
             observe_endpoint(*solver, cell, input, request, output, native_corrected_output, expected_step, world_rank);
+            // The response worker owns this loop; ordinary MD restart cadence
+            // cannot publish its binary WFC checkpoint. Preserve each accepted
+            // interval in a fresh sibling directory and publish its marker last.
+            const std::string periodic_path = ModuleRT::response_periodic_restart_path(
+                request, expected_step, input.out_freq_td);
+            if (!periodic_path.empty())
+            {
+                ModuleRT::ResponseWorkerRequest periodic = request;
+                periodic.native_restart_dir = periodic_path;
+                save_native_restart(*solver, cell, periodic, world_rank);
+            }
         }
         save_native_restart(*solver, cell, request, world_rank);
     }

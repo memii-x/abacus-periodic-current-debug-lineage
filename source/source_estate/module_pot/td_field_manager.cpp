@@ -10,6 +10,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <utility>
 
@@ -219,7 +220,8 @@ void TDFieldManager::read_restart(const std::string& file_dir)
 void TDFieldManager::write_restart(const std::string& file_dir) const
 {
     std::ofstream file((file_dir + "Restart_td.txt").c_str());
-    file << std::setprecision(17) << "# Hartree atomic units; step indices start at 0.\n"
+    file << std::setprecision(std::numeric_limits<double>::max_digits10)
+         << "# Hartree atomic units; step indices start at 0.\n"
          << "# gauge: 0=length, 1=velocity, 2=hybrid; source: 0=field, 1=file\n"
          << "# step  left_step(-1=none)  gauge  dt  source\n"
          << current_step_ << " " << interval_left_ << " " << gauge_ << " " << dt_ha_ << " " << !A_samples_ha_.empty() << "\n"

@@ -10,6 +10,7 @@
 #include "source_base/global_function.h"
 #include "source_base/module_out/binstream.h"
 #include "source_base/module_out/filename.h"
+#include <limits>
 
 namespace ModuleIO
 {
@@ -77,7 +78,7 @@ void wfc_nao_write2file(const std::string& name,
         }
         ofs << nbands << " (number of bands)" << std::endl;
         ofs << nlocal << " (number of orbitals)";
-        ofs << std::setprecision(8);
+        ofs << std::setprecision(std::numeric_limits<double>::max_digits10);
         ofs << std::scientific;
 
         for (int i = 0; i < nbands; i++)
@@ -169,7 +170,7 @@ void wfc_nao_write2file_complex(const std::string& name,
         {
             ModuleBase::WARNING_QUIT("ModuleIO::wfc_nao_write2file_complex", "Can't write local orbital wave functions.");
         }
-        ofs << std::setprecision(8);
+        ofs << std::setprecision(std::numeric_limits<double>::max_digits10);
         ofs << ik + 1 << " (index of k points)" << std::endl;
         ofs << kvec_c.x << " " << kvec_c.y << " " << kvec_c.z << std::endl;
         ofs << nbands << " (number of bands)" << std::endl;

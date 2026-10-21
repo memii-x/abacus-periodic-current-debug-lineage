@@ -163,6 +163,24 @@ std::string native_restart_directory(const std::string& path, const std::string&
 
 namespace ModuleRT
 {
+std::string response_periodic_restart_path(const ResponseWorkerRequest& request,
+                                         const int electronic_step,
+                                         const int output_interval)
+{
+    if (request.native_restart_dir.empty() || output_interval <= 0
+        || electronic_step <= 0 || electronic_step >= request.propagation_steps
+        || electronic_step % output_interval != 0)
+    {
+        return std::string();
+    }
+    std::string base = request.native_restart_dir;
+    if (base.back() == '/')
+    {
+        base.pop_back();
+    }
+    return base + "-step" + std::to_string(electronic_step) + "/";
+}
+
 ResponseWorkerRequest::ResponseWorkerRequest(const std::vector<int>& force_sample_steps)
     : force_sample_steps_(force_sample_steps)
 {

@@ -256,4 +256,31 @@ TEST(TDFieldManagerTest, ArrivalFileSampleIsExplicitLegacyAlias)
     EXPECT_EQ(manager->A_state_ha(), manager->A_prop_ha());
 }
 
+TEST(TDFieldManagerTest, RestartPreservesBinary64VectorValues)
+{
+    Input_para input;
+    input.td_stype = 2;
+    input.td_vext = true;
+    input.td_tstart = 1;
+    input.td_tend = 100;
+    input.td_dt = 0.012345678901234567;
+    input.td_ttype = {5, 5, 5};
+    input.td_vext_dire = {1, 2, 3};
+    input.td_erf_rate = {0.6752502402065146, 0.6752502402065146, 0.6752502402065146};
+    input.td_erf_t0 = {0.12345678901234566, 0.12345678901234566, 0.12345678901234566};
+    input.td_erf_amp = {0.12345678901234566, -9.8765432109876543, 1.2345678901234567e-5};
+    auto manager = elecstate::create_td_field_manager(input);
+    manager->prepare_arrival(0);
+    manager->prepare_arrival(1);
+    manager->write_restart("td_field_roundtrip_");
+    auto restored = elecstate::create_td_field_manager(input);
+    restored->read_restart("td_field_roundtrip_");
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        EXPECT_EQ(restored->A_left_ha()[axis], manager->A_left_ha()[axis]);
+        EXPECT_EQ(restored->A_right_ha()[axis], manager->A_right_ha()[axis]);
+    }
+    std::remove("td_field_roundtrip_Restart_td.txt");
+}
+
 } // namespace

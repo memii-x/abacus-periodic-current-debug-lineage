@@ -530,9 +530,16 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                 or type(predicted) is not int or not 0 < predicted <= full_count
                 or grid.get('full_spin_free') != full_count or grid.get('time_reversal') is not False):
             raise BackendNotSupported('field_subgroup requires a compatible explicit unitary k-grid prediction: ' + name)
-        selected.append((direction, predicted))
+        magnitude = by_name[name].get('amplitude_V_A', plan.get('field_amplitude_V_A'))
+        if isinstance(magnitude, bool) or not isinstance(magnitude, (float, int)) or not math.isfinite(magnitude) or magnitude <= 0:
+            raise ExecutionError('trajectory field magnitude must be positive and finite')
+        selected.append((direction, predicted, magnitude))
     try:
-        timestep_contract = validate_timesteps(plan.get('timesteps_fs', []), plan.get('duration_fs', 0))
+        if 'trajectory_sweep' in plan:
+            from .sweep import validate_sweep
+            timestep_contract = validate_sweep(plan)
+        else:
+            timestep_contract = validate_timesteps(plan.get('timesteps_fs', []), plan.get('duration_fs', 0))
     except ValueError as error:
         raise ExecutionError(str(error)) from error
     steps = timestep_contract['propagation_steps']
@@ -540,6 +547,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
         raise ExecutionError('propagation steps and md_nstep=steps+1 must fit the native signed 32-bit range')
     schedules = None
     if options['mode'] == 'segmented':
+        if 'trajectory_sweep' in plan:
+            raise ExecutionError('amplitude sweeps currently require every_step sampling')
         schedules = plan_sampling(
             timestep_contract['timesteps_fs'], plan['duration_fs'], profile['t0_fs'],
             options, timestep_contract['time_tolerance_fs'])
@@ -552,6 +561,10 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     command = _command(backend) if backend is not None else None
     capability = probe_backend(command) if command is not None else None
     _require_checkpoint_capability(capability, checkpoint_final)
+    checkpoint_interval = int(values.get('out_freq_td', '0'))
+    if checkpoint_final and checkpoint_interval > 0 and capability is not None:
+        if capability.get('periodic_checkpoint') != 'accepted_step_out_freq_td_v1':
+            raise BackendNotSupported('periodic restart output requires an accepted-step checkpoint backend')
     _require_sampling_capability(capability, schedules is not None)
     _require_berry_sampling_capability(capability, schedules or [])
     _require_charge_prediction_capability(capability, chg_extrap)
@@ -591,6 +604,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                'field_profile': profile, 'field_amplitude_V_A': amplitude,
                'duration_fs': plan['duration_fs'], 'fixed_ions': True,
                'td_tstart': 1, 'td_tend': max(steps), 'estep_per_md': 1}
+    if 'trajectory_sweep' in plan:
+        physics['trajectory_sweep'] = plan['trajectory_sweep']
     material = read_material(stru)
     if material.fingerprint != plan['material_fingerprint']:
         raise ExecutionError('template material fingerprint differs from plan; regenerate an up-to-date plan')
@@ -604,8 +619,8 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
               'cal_force': '1', 'dump_force': '1', 'out_efield': '1', 'out_vecpot': '1',
               'out_current': '1', 'berry_phase': '1' if 'epsilon' in plan['targets'] else '0',
               'gdir': '0', 'md_tfirst': '0', 'md_type': 'nve', **canonical_directories}
-    for direction_index, (direction, predicted) in enumerate(selected):
-        nonzero = [(i + 1, amplitude * component) for i, component in enumerate(direction) if component != 0.0]
+    for direction_index, (direction, predicted, branch_amplitude) in enumerate(selected):
+        nonzero = [(i + 1, branch_amplitude * component) for i, component in enumerate(direction) if component != 0.0]
         for mode in modes:
             for dt_index, (dt, count) in enumerate(zip(timestep_contract['timesteps_fs'], steps)):
                 family = f'd{direction_index:02d}_{mode}'
@@ -624,13 +639,14 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                 shutil.copyfile(stru, cwd / 'STRU')
                 if kpt is not None:
                     shutil.copyfile(kpt, cwd / 'KPT')
-                field_profile = {**profile, 'amplitude_V_A': [amplitude * x for x in direction]}
+                field_profile = {**profile, 'amplitude_V_A': [branch_amplitude * x for x in direction]}
                 field_profile['id'] = digest(field_profile)
                 branches.append({'id': branch_id, 'family_id': family,
                                  'cwd': cwd.relative_to(root).as_posix(), 'timestep_fs': dt,
                                  'propagation_steps': count, 'field_profile': field_profile,
                                  'unit_cartesian_direction': direction,
                                  'requested_reduced_k_candidate': names[direction_index],
+                                 **({'sweep_case': names[direction_index]} if 'trajectory_sweep' in plan else {}),
                                  'kpoint_mode': mode, 'snapshot_layout': 'full_bz',
                                  'predicted_full_k_count_spin_free': full_count,
                                  'predicted_representative_k_count_spin_free': predicted if mode == 'field_subgroup' else full_count,
@@ -1327,6 +1343,19 @@ def _complete_batch(root, manifest, state):
 
 def _analysis_manifest(root, manifest, state):
     by_id = {row['id']: row for row in state['branches']}
+    if 'trajectory_sweep' in manifest['plan']:
+        # A single-h amplitude sweep is not an h²/BEC analysis pair. Preserve
+        # the normal observation bundles for explicit nonlinear postprocessing.
+        result = {'schema': 'abacus.rt-response.sweep-analysis.v1',
+                  'baseline': 'initial', 'time_extrapolation': False,
+                  'cases': [{'name': branch['sweep_case'],
+                             'field_profile': branch['field_profile'],
+                             'timestep_fs': branch['timestep_fs'],
+                             'bundle': by_id[branch['id']]['observation_bundle']}
+                            for branch in manifest['branches']]}
+        _json(root / 'sweep-analysis.json', result)
+        state['sweep_analysis_manifest'] = 'sweep-analysis.json'
+        return
     modes = list(dict.fromkeys(branch['kpoint_mode'] for branch in manifest['branches']))
     primary = 'field_subgroup' if 'field_subgroup' in modes else 'full_bz'
     state['analysis_manifests'] = {}

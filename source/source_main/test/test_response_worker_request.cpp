@@ -251,6 +251,23 @@ int main(int argc, char** argv)
         }
         check_force_samples(path, valid);
         check_native_restart_controls(path, valid);
+        ModuleRT::ResponseWorkerRequest checkpoint;
+        checkpoint.native_restart_dir = "/tmp/branch/native-restart/";
+        checkpoint.propagation_steps = 870;
+        if (ModuleRT::response_periodic_restart_path(checkpoint, 500, 500)
+                != "/tmp/branch/native-restart-step500/"
+            || !ModuleRT::response_periodic_restart_path(checkpoint, 0, 500).empty()
+            || !ModuleRT::response_periodic_restart_path(checkpoint, 499, 500).empty()
+            || !ModuleRT::response_periodic_restart_path(checkpoint, 870, 435).empty()
+            || !ModuleRT::response_periodic_restart_path(checkpoint, 500, 0).empty())
+        {
+            throw std::runtime_error("Periodic checkpoint cadence or final-state isolation failed");
+        }
+        checkpoint.native_restart_dir.clear();
+        if (!ModuleRT::response_periodic_restart_path(checkpoint, 500, 500).empty())
+        {
+            throw std::runtime_error("Unrequested periodic checkpoint was enabled");
+        }
         expect_rejection(path, valid + "role=branch\n");
         expect_rejection(path, valid + "unknown=1\n");
         expect_rejection(path, replace_field(valid, "propagation_steps=4", "propagation_steps=-1"));

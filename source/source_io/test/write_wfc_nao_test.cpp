@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <iterator>
+#include <sstream>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -426,13 +427,28 @@ TEST(ModuleIOTest, WriteWfcNao)
         EXPECT_THAT(str, testing::HasSubstr("2 (number of bands)"));
         EXPECT_THAT(str, testing::HasSubstr("2 (number of orbitals)"));
         EXPECT_THAT(str, testing::HasSubstr("1 (band)"));
-        EXPECT_THAT(str, testing::HasSubstr("5.00000000e-01 (Ry)"));
-        EXPECT_THAT(str, testing::HasSubstr("9.00000000e-01 (Occupations)"));
-        EXPECT_THAT(str, testing::HasSubstr("1.00000000e-01 2.00000000e-01"));
         EXPECT_THAT(str, testing::HasSubstr("2 (band)"));
-        EXPECT_THAT(str, testing::HasSubstr("7.00000000e-01 (Ry)"));
-        EXPECT_THAT(str, testing::HasSubstr("1.10000000e+00 (Occupations)"));
-        EXPECT_THAT(str, testing::HasSubstr("3.00000000e-01 4.00000000e-01"));
+        std::istringstream lines(str);
+        std::string line;
+        std::getline(lines, line);
+        std::getline(lines, line);
+        for (int band = 0; band < 2; ++band)
+        {
+            std::getline(lines, line);
+            EXPECT_EQ(std::stoi(line), band + 1);
+            std::getline(lines, line);
+            EXPECT_EQ(std::stod(line), ekb(0, band));
+            std::getline(lines, line);
+            EXPECT_EQ(std::stod(line), wg(0, band));
+            std::getline(lines, line);
+            std::istringstream coefficients(line);
+            for (int orbital = 0; orbital < 2; ++orbital)
+            {
+                double value = 0.0;
+                coefficients >> value;
+                EXPECT_EQ(value, ctot[band * 2 + orbital]);
+            }
+        }
         ifs.close();
 
         // clean up

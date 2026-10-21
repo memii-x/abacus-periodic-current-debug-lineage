@@ -348,6 +348,35 @@ def prepared_case(tmp_path, monkeypatch):
     return template, create
 
 
+def test_signed_single_clock_sweep_uses_one_producer_and_no_extrapolation(prepared_case):
+    from rt_response_solver.sweep import plan_sweep
+    template, create = prepared_case
+    vectors = [('m05', [0, 0, -.05]), ('p05', [0, 0, .05]),
+               ('m10', [0, 0, -.1]), ('p10', [0, 0, .1]),
+               ('m20', [0, 0, -.2]), ('p20', [0, 0, .2])]
+    plan = plan_sweep(read_material(template / 'STRU'),
+                      {'mesh': [2, 2, 2], 'offset': [0., 0., 0.], 'type': 'Gamma'},
+                      vectors, timestep_fs=.01, duration_fs=.2)
+    (template.parent / 'plan.json').write_text(json.dumps(plan), encoding='utf-8')
+    root, manifest, command = create(mode='native-fixture', kpoint_mode='full_bz')
+    assert len(manifest['branches']) == 6
+    assert manifest['timestep_contract']['time_extrapolation'] is False
+    assert manifest['physics_identity']['trajectory_sweep'] == plan['trajectory_sweep']
+    for branch, (name, field) in zip(manifest['branches'], vectors):
+        assert branch['sweep_case'] == name
+        assert branch['field_profile']['amplitude_V_A'] == field
+        values = read_input(root / branch['cwd'] / 'INPUT')
+        assert float(values['td_erf_amp']) == field[2]
+        assert float(values['td_dt']) == .01
+        assert int(values['md_nstep']) == 21
+    result = execute(root)
+    assert result['state'] == 'completed_unassessed', result.get('errors')
+    assert len(list((root / 'control').glob('producer.started'))) == 1
+    analysis = json.loads((root / 'sweep-analysis.json').read_text())
+    assert analysis['time_extrapolation'] is False
+    assert len(analysis['cases']) == 6
+
+
 def test_prepare_preserves_physics_and_continuous_profile(prepared_case):
     template, create = prepared_case
     original = (template / 'INPUT').read_bytes()
