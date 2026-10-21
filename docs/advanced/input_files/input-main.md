@@ -946,6 +946,8 @@
 
 - **Type**: String
 - **Description**: Charge extrapolation method for MD, relaxation, and socket-driven calculations.
+  Experimental `first-order-half` uses `1.5*delta_rho(t)-0.5*delta_rho(t-dt)`
+  after history warmup. Native response-memory/restart interfaces reject this mode.
 
   When set to default, ABACUS chooses second-order for md, first-order for
   relax/cell-relax and socket_driver calculations, and atomic for other calculations. Socket-driven

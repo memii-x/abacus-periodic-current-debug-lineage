@@ -25,7 +25,7 @@ void Charge_Extra::Init_CE(const int& nspin, const int& natom, const int& nrxx, 
     {
         pot_order = 1;
     }
-    else if (chg_extrap == "first-order")
+    else if (chg_extrap == "first-order" || chg_extrap == "first-order-half")
     {
         pot_order = 2;
     }
@@ -66,6 +66,10 @@ void Charge_Extra::Init_CE(const int& nspin, const int& natom, const int& nrxx, 
     }
 
     alpha = 1.0;
+    if (chg_extrap == "first-order-half")
+    {
+        alpha = 0.5;
+    }
     beta  = 0.0;
 }
 
@@ -141,7 +145,14 @@ void Charge_Extra::extrapolate_charge(
         {
             for (int ir = 0; ir < rhopw.nrxx; ir++)
             {
-                chr->rho[is][ir] = 2 * delta_rho1[is][ir] - delta_rho2[is][ir];
+                if (alpha == 0.5)
+                {
+                    chr->rho[is][ir] = 1.5 * delta_rho1[is][ir] - 0.5 * delta_rho2[is][ir];
+                }
+                else
+                {
+                    chr->rho[is][ir] = 2 * delta_rho1[is][ir] - delta_rho2[is][ir];
+                }
             }
         }
     }

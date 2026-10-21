@@ -1042,10 +1042,13 @@ Available options are:
     }
     {
         Input_Item item("chg_extrap");
-        item.annotation = "atomic; first-order; second-order; dm:coefficients of SIA";
+        item.annotation = "atomic; first-order; first-order-half; second-order; dm:coefficients of SIA";
         item.category = "System variables";
         item.type = "String";
         item.description = R"(Charge extrapolation method for MD, relaxation, and socket-driven calculations.
+first-order-half is an explicit experimental half-strength linear predictor.
+It uses 1.5*delta_rho(t)-0.5*delta_rho(t-dt) after history warmup.
+Native response-memory/restart interfaces do not support this experimental mode.
 
 When set to default, ABACUS chooses second-order for md, first-order for
 relax/cell-relax and socket_driver calculations, and atomic for other calculations. Socket-driven

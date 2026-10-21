@@ -203,6 +203,46 @@ TEST_F(ChargeExtraTest, ImportedGroundStateSeedsFirstOrderHistoryBeforeFirstAdva
     }
 }
 
+TEST_F(ChargeExtraTest, HalfStrengthPredictionWarmsHistoryAndUsesHalfIncrement)
+{
+    // atomic_rho and structure-factor setup are stubbed in this unit test.
+    // Exercise the production CE history sequence, independently of an RT solve.
+    const int points = charge.rhopw->nrxx;
+    const double omega = 2.0;
+    ucell->omega = omega;
+    std::ofstream running;
+    std::ofstream warning;
+    Parallel_Grid grid;
+    const module_charge::AtomicRhoCfg cfg{8.0, 0, false, false, warning};
+    CE.Init_CE(nspin, ucell->nat, points, "first-order-half");
+    std::vector<double> initial(charge.rho[0], charge.rho[0] + points);
+
+    // The importer must perform the same t=0 update as normal after_scf().
+    CE.update_delta_rho(*ucell, &charge, *charge.rhopw, &sf, cfg);
+    EXPECT_EQ(CE.get_istep(), 0);
+    for (int point = 0; point < points; ++point)
+    {
+        EXPECT_DOUBLE_EQ(CE.get_delta_rho1()[0][point], omega * initial[point]);
+        charge.rho[0][point] = -999.0;
+    }
+    CE.update_all_dis(*ucell);
+    CE.extrapolate_charge(&grid, *ucell, &charge, *charge.rhopw, &sf, running, warning, cfg, false);
+    EXPECT_EQ(CE.get_rho_extr(), 1);
+    for (int point = 0; point < points; ++point)
+    {
+        EXPECT_DOUBLE_EQ(charge.rho[0][point], initial[point]);
+        charge.rho[0][point] = initial[point] + 0.125;
+    }
+    CE.update_delta_rho(*ucell, &charge, *charge.rhopw, &sf, cfg);
+    CE.update_all_dis(*ucell);
+    CE.extrapolate_charge(&grid, *ucell, &charge, *charge.rhopw, &sf, running, warning, cfg, false);
+    EXPECT_EQ(CE.get_rho_extr(), 2);
+    for (int point = 0; point < points; ++point)
+    {
+        EXPECT_DOUBLE_EQ(charge.rho[0][point], initial[point] + 0.1875);
+    }
+}
+
 TEST_F(ChargeExtraTest, InitCECase4)
 {
     chg_extrap ="second-order";
