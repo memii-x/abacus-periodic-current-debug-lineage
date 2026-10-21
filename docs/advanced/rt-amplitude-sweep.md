@@ -10,6 +10,11 @@ The mother snapshot is POSIX shared memory, local to one node. Each independent
 node runs its own SCF; all branches on that node import its immutable mother.
 `max_concurrent` bounds simultaneous branches and remaining cases refill slots.
 Only every-step observation sampling is supported for these single-clock plans.
+Mother capture accepts the same leading occupied Berry manifold as the RT
+polarization consumer. Small smearing tails in the native density occupations
+are transported without rounding or reweighting. Invalid weights and a
+noninteger occupied band count still fail before branch propagation; successful
+transport does not establish material response convergence.
 
 With `checkpoint_final=True` and positive `out_freq_td`, the response worker
 also saves accepted interval checkpoints in `native-restart-step<N>/`, distinct

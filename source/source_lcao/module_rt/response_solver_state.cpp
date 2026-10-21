@@ -433,16 +433,22 @@ ResponseMemoryImage capture_response_solver_state(const ResponseSolverStateView<
                                                  const ResponseGroundStateMetadata& metadata)
 {
     require_view(view);
+    const auto occupation = classify_berry_occupations(view.electronic->wg, view.kpoints->wk,
+        view.input->nelec, view.input->nspin, 1e-12);
     if (!view.previous_coefficients || !view.previous_h || !view.previous_s
         || !view.history->ready() || view.history->electronic_step() != 0
         || view.history->source_version() != metadata.source_version
         || metadata.source_version == 0 || metadata.scf_iteration <= 0
         || metadata.source_version > static_cast<unsigned long long>(std::numeric_limits<std::int64_t>::max())
-        || view.field->current_step() != 0 || !view.electronic->vnew_exist
-        || !valid_insulating_berry_weights(view.electronic->wg, view.kpoints->wk,
-            view.input->nelec, view.input->nspin, 1e-12))
+        || view.field->current_step() != 0 || !view.electronic->vnew_exist)
     {
         throw std::logic_error("Only a converged t=0 insulating ground state can be frozen");
+    }
+    // The Berry determinant uses the leading occupied manifold. The native
+    // density weights can retain smearing tails and must be copied unchanged.
+    if (!occupation.supported())
+    {
+        throw std::logic_error(occupation.reason);
     }
     ResponseMemoryState accepted;
     accepted.accepted_scf = true;
@@ -526,10 +532,11 @@ ResponseGroundStateMetadata restore_response_solver_state(const ResponseSolverSt
         2.0 * (view.field->efield_ha() * view.cell->a3) * view.cell->lat0);
     const std::vector<hamilt::HContainer<TR>*> spin_h = {&h};
     view.history->capture(spin_h, s, 0, lattice_field, result.source_version);
-    if (!valid_insulating_berry_weights(view.electronic->wg, view.kpoints->wk,
-        view.input->nelec, view.input->nspin, 1e-12))
+    const auto occupation = classify_berry_occupations(view.electronic->wg, view.kpoints->wk,
+        view.input->nelec, view.input->nspin, 1e-12);
+    if (!occupation.supported())
     {
-        throw std::invalid_argument("Imported mother state has unsupported occupations");
+        throw std::invalid_argument(occupation.reason);
     }
     return result;
 }
