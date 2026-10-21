@@ -45,4 +45,3 @@ def test_reflection_refuses_unobserved_center_and_large_sampling_gap():
     arrays['force_time_fs'] = np.array([0, 0.1, 0.2, 1.0, 2.0])
     with pytest.raises(ValueError, match='unsampled interval'):
         estimate_reflected_pair(ObservationBundle(fine.metadata, arrays), coarse, ['bec'])
-

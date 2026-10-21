@@ -75,4 +75,3 @@ def test_asr_preserves_complete_rotated_orbits():
     finalize_bec(tensors, material, orbits, 'uniform')
     final = np.array(tensors['bec']['final_tensor'])
     np.testing.assert_allclose(final[1], rotation @ final[0] @ rotation.T, atol=1e-14)
-
