@@ -99,6 +99,7 @@ def main(argv=None):
     analysis = commands.add_parser('analyze', help='estimate explicitly supplied observation bundles; no SCF')
     analysis.add_argument('manifest', type=Path)
     analysis.add_argument('--output', type=Path)
+    analysis.add_argument('--export-dir', type=Path, help='write BEC.raw.dat, BEC.dat and metadata to a new directory')
     comparison = commands.add_parser('compare', help='compare same-step full/reduced native observations; no SCF')
     comparison.add_argument('reference', type=Path)
     comparison.add_argument('candidate', type=Path)
@@ -159,9 +160,14 @@ def main(argv=None):
         else:
             from .estimator import analyze_manifest
             result = analyze_manifest(args.manifest)
+            if args.export_dir is not None:
+                from .bec_output import export_bec
+                result['bec_output'] = export_bec(result, args.export_dir)
         write_json(args.output, result)
         if args.command == 'execute' and result['state'] != 'completed_unassessed':
             parser.exit(1, 'native response execution failed; inspect the retained execution manifest and logs\n')
+        if args.command == 'execute' and result.get('postprocessing', {}).get('state') == 'failed':
+            parser.exit(1, 'propagation completed; automatic postprocessing failed; inspect postprocessing diagnostics\n')
     except (ValueError, KeyError, OSError, ImportError, ExecutionError) as error:
         parser.exit(2, str(error) + '\n')
 

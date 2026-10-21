@@ -468,6 +468,47 @@ logical counters are substituted. Resumed layout evidence explicitly declares
 `origin=native_wfc_restart`, `common_layout_verified=false`, and unchecked
 mother-state projection: it proves the saved branch map is retained, without
 claiming a new full-mother projection check. All scientific acceptance stays
-`unassessed`. This route chooses no center-reflection estimator and certifies
-no plateau value. Continuous-versus-native-restart material comparisons remain
+`unassessed`. Continuation itself certifies no plateau value.
+Continuous-versus-native-restart material comparisons remain
 necessary to assess restart transients and useful numerical tolerances.
+
+## Automatic static BEC processing and uniform ASR
+
+After all native branches finish and their workers/resources are released,
+`execute` processes each k-point mode separately. New analysis manifests select
+`reflected_constant` when the planned middle window brackets the fixed field
+center on both sides; other sampling plans retain `trajectory_field_fit`.
+The reflected estimator uses each timestep's own early-stage constant mean,
+linearly interpolates that trajectory at the declared field t0, reflects the
+early window through the center, and extrapolates the two predicted plateau
+constants in h². Native clocks need not coincide at t0. Reflected values are
+explicitly labeled predictions, never measured or independent observations;
+missing centers and large unsampled interpolation gaps fail closed. No center
+shift, force-sum constraint or field-shape correction is fitted by this mode.
+
+Static atom-mapped symmetry reconstruction still requires complete identifiable
+tensors. It is followed by uniform ASR by default: subtract the same atom-mean
+3×3 tensor from each atom. The original `symmetry_reconstructed_tensor` stays
+unchanged; `final_tensor` is the ASR result, and `asr` records the correction and
+both sums. `asr: none` in an explicit analysis manifest retains a diagnostic
+uncorrected final tensor. Polarization/epsilon and native forces are untouched.
+The correction must remain compatible with the supplied static symmetry basis.
+
+Automatic products are under `response-<kpoint_mode>/`: `report.json`,
+`BEC.raw.dat`, `BEC.dat`, `BEC.rep.raw.dat`, `BEC.rep.dat` and
+`BEC.metadata.json`. Raw tables mean static symmetry reconstruction before ASR.
+Table indices follow the original STRU, with starred orbit representatives;
+columns are xx xy xz yx yy yz zx zy zz, rows=displacement/force and
+columns=polarization/field, in e. These are ZStar-style tables; no Phonopy
+primitive-cell `BORN` mapping is fabricated. JSON preserves source identity,
+labels, conventions and the ASR correction. Existing export directories are
+never overwritten. Manual export is also available:
+
+```text
+rt-response analyze analysis.json --output report.json --export-dir bec-output
+```
+
+Postprocessing errors are recorded separately from completed native branches;
+the CLI returns a failure status for failed automatic processing without
+relabeling or rerunning those branches. All numerical/scientific acceptance
+remains `unassessed`.

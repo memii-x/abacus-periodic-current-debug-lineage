@@ -1344,9 +1344,12 @@ def _analysis_manifest(root, manifest, state):
             pairs.append({'fine': by_id[members[0]['id']]['observation_bundle'],
                           'coarse': by_id[members[1]['id']]['observation_bundle']})
         result = {'schema': 'abacus.rt-response.analysis.v1', 'pairs': pairs, 'baseline': 'initial',
+                  'asr': 'uniform',
                   'targets': list(manifest['plan']['targets']), 'kpoint_mode': mode,
                   'geometry': {'material_path': manifest['producer']['cwd'] + '/STRU',
                                'tolerance_A': manifest['plan'].get('geometry', {}).get('tolerance_A', 1e-6)}}
+        from .postprocessing import estimator_for_sampling
+        result['estimator'] = estimator_for_sampling([branch.get('sampling', {}) for branch in branches])
         path = root / ('analysis.json' if mode == primary else 'analysis-' + mode + '.json')
         _json(path, result)
         state['analysis_manifests'][mode] = path.relative_to(root).as_posix()
@@ -1710,4 +1713,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
         for record in state['branches']:
             _persist_branch_result(root, state, record)
         _json(result_path, state)
+    from .postprocessing import postprocess_completed
+    postprocess_completed(root, state)
+    _json(result_path, state)
     return state

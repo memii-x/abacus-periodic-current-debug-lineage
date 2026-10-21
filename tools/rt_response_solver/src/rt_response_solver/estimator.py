@@ -467,20 +467,33 @@ def analyze_manifest(path):
     if manifest['schema'] != ANALYSIS_SCHEMA or not manifest.get('pairs'):
         raise ValueError('analysis manifest requires schema and nonempty pairs')
     requested = _validate_targets(manifest.get('targets'))
+    method = manifest.get('estimator', 'trajectory_field_fit')
+    if method not in ('trajectory_field_fit', 'reflected_constant'):
+        raise ValueError('analysis estimator must be trajectory_field_fit or reflected_constant')
+    if method == 'reflected_constant' and (
+            manifest.get('baseline', 'initial') != 'initial' or manifest.get('window_fs') is not None):
+        raise ValueError('reflected_constant uses its own initial-stage baseline and center; no trajectory fit window')
     estimates = []
     for pair in manifest['pairs']:
         bundles = {key: load_bundle(path.parent / pair[key]) if pair.get(key) else None
                    for key in ('fine', 'coarse', 'zero_fine', 'zero_coarse')}
         if bundles['fine'] is None or bundles['coarse'] is None:
             raise ValueError('each analysis pair requires fine and coarse observation bundles')
-        estimates.append(estimate_pair(**bundles, baseline=manifest.get('baseline', 'initial'),
-                                       window_fs=manifest.get('window_fs'), targets=requested))
+        if method == 'reflected_constant':
+            if bundles['zero_fine'] is not None or bundles['zero_coarse'] is not None:
+                raise ValueError('reflected_constant does not silently use matched-zero trajectories')
+            from .reflection import estimate_reflected_pair
+            estimates.append(estimate_reflected_pair(bundles['fine'], bundles['coarse'], requested))
+        else:
+            estimates.append(estimate_pair(**bundles, baseline=manifest.get('baseline', 'initial'),
+                                           window_fs=manifest.get('window_fs'), targets=requested))
     targets = _requested_targets(requested, estimates)
     required = [name for target, name, _ in TARGET_OBSERVABLES if target in targets]
     for estimate in estimates[1:]:
         _require_same(estimates[0], estimate, COMMON_IDENTITIES, required)
     mode = _consistent_mode(estimates, manifest.get('kpoint_mode'))
     result = {'schema': 'abacus.rt-response.report.v1', 'analysis_manifest': str(path),
+              'estimator': method,
               'pair_estimates': estimates, 'targets': targets, 'scientific_acceptance': 'unassessed',
               'kpoint_mode': mode,
               'evidence_kind': estimates[0]['acceptance']['evidence_kind'],
@@ -501,6 +514,8 @@ def analyze_manifest(path):
                             if 'epsilon' in targets else None)
         result['tensors'] = recover_tensors(estimates, orbits, dielectric_basis,
                                             len(material.types), targets=targets)
+        from .bec_output import finalize_bec
+        finalize_bec(result['tensors'], material, orbits, manifest.get('asr', 'uniform'))
     else:
         result['tensor_state'] = 'not_reconstructed_without_explicit_material_geometry'
     return result

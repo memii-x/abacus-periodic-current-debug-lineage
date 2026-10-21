@@ -211,4 +211,7 @@ def execute_continuation(root, manifest, *, backend=None, poll_seconds=0.05):
         for record in state['branches']:
             E._persist_branch_result(root, state, record)
         E._json(result_path, state)
+    from .postprocessing import postprocess_completed
+    postprocess_completed(root, state)
+    E._json(result_path, state)
     return state
