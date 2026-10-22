@@ -354,11 +354,14 @@ def _kspacing_grid(stru, values):
 
 def _environment(omp_threads):
     result = os.environ.copy()
-    result.update({'OMP_NUM_THREADS': str(omp_threads), 'OMP_DYNAMIC': 'FALSE',
-                   'OMP_WAIT_POLICY': 'PASSIVE',
-                   'OPENBLAS_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1',
-                   'BLIS_NUM_THREADS': '1', 'VECLIB_MAXIMUM_THREADS': '1',
-                   'NUMEXPR_NUM_THREADS': '1'})
+    # The allocation owns the OpenMP team size. Waiting/spinning policy belongs
+    # to the caller/runtime: forcing PASSIVE makes Intel workers sleep at every
+    # barrier and severely slows repeated small ELPA eigensolves.
+    result.update({'OMP_NUM_THREADS': str(omp_threads), 'OMP_DYNAMIC': 'FALSE'})
+    # Avoid implicit nested library teams, but preserve explicit caller choices.
+    for name in ('OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'BLIS_NUM_THREADS',
+                 'VECLIB_MAXIMUM_THREADS', 'NUMEXPR_NUM_THREADS'):
+        result.setdefault(name, '1')
     return result
 
 
