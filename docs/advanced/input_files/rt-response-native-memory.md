@@ -1,5 +1,12 @@
 # Native t=0 response worker interface
 
+For `allocation_scope=single-node`, server memory capacity is managed by the
+scheduler and operating system. The controller adds no memory cgroup, admission
+check, watchdog, or per-rank snapshot size limit. The worker protocol value
+`max_snapshot_bytes=0` means no application-level capacity limit; serialization
+integer bounds and identity checks still apply. Local runs retain their
+configured memory controls.
+
 This is an engineering adapter, not a new propagation algorithm or a scientific
 validation result. It depends on `response_memory_image` and the separate local
 memory transport implementation. The external controller owns worker launch,

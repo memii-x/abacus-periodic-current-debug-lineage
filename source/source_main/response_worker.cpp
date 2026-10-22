@@ -507,7 +507,8 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
         {
             const std::size_t size = image->encoded_size();
             const auto signed_max = static_cast<std::uint64_t>(std::numeric_limits<long long>::max() / world_size);
-            if (size > request.max_snapshot_bytes || size > signed_max)
+            const bool exceeds_snapshot_budget = request.max_snapshot_bytes != 0 && size > request.max_snapshot_bytes;
+            if (exceeds_snapshot_budget || size > signed_max)
             {
                 throw std::runtime_error("Ground-state image exceeds per-rank snapshot budget");
             }
@@ -575,7 +576,10 @@ void run_response_worker(ModuleESolver::ESolver& base_solver,
             {
                 throw std::runtime_error("Snapshot budget cannot be represented on this platform");
             }
-            const auto maximum = static_cast<std::size_t>(request.max_snapshot_bytes);
+            // Zero delegates capacity to the server allocation and OS.
+            const auto maximum = request.max_snapshot_bytes == 0
+                ? std::numeric_limits<std::size_t>::max()
+                : static_cast<std::size_t>(request.max_snapshot_bytes);
             if (requested_subgroup)
             {
                 image.reset(new ResponseMemoryImage(response_shm_read_for_derivation(segment, identity, maximum)));
