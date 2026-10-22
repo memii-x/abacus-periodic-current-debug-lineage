@@ -386,32 +386,22 @@ void validate_fields(const ResponseMemoryImage& image, const ResponseKMeshDescri
     std::vector<double> occupations(wg.count());
     wg.copy_real64(occupations.data(), occupations.size());
     const std::size_t bands = static_cast<std::size_t>(wg.shape()[1]);
-    std::size_t occupied = 0;
+    // Capture/restore owns the Berry leading-band classification. Density
+    // weights may contain smearing tails and are selected/scaled unchanged.
+    // The native caller separately validates the restored full weights and
+    // DMK/DMR against the mother; integer occupations do not prove covariance.
     for (std::size_t point = 0; point < count; ++point)
     {
-        std::size_t filled = 0;
-        bool empty_seen = false;
         for (std::size_t band = 0; band < bands; ++band)
         {
             const double value = occupations[point * bands + band];
-            if (value == 0.0)
+            if (!std::isfinite(value) || value < 0.0)
             {
-                empty_seen = true;
-            }
-            else if (empty_seen || value < 0.0 || !relative_equal(value, mesh.weights[point]))
-            {
-                throw std::invalid_argument("Response reduction requires a common leading insulating occupied set");
-            }
-            else
-            {
-                ++filled;
+                throw std::invalid_argument("Invalid response occupation weight at k="
+                    + std::to_string(point) + " band=" + std::to_string(band)
+                    + ": expected finite nonnegative density weight");
             }
         }
-        if (filled == 0 || (point != 0 && filled != occupied))
-        {
-            throw std::invalid_argument("Response occupations differ across the full grid");
-        }
-        occupied = filled;
     }
     const auto psi_shape = image.field("psi.k0").shape();
     const auto dm_shape = image.field("dmk.k0").shape();

@@ -621,6 +621,36 @@ TEST(ResponseSolverState, NativeRestartReconstructsTheActualGammaRepresentativeR
     EXPECT_EQ(evidence.representative_reciprocal_shifts, imported_evidence.representative_reciprocal_shifts);
 }
 
+TEST(ResponseSolverState, NativeReducedImportRetainsSmearingTails)
+{
+    NativeGammaStateFixture mother;
+    NativeGammaStateFixture branch;
+    K_Vectors full;
+    const auto mapping = initialize_gamma_three(mother, branch, full);
+    for (int k = 0; k < mother.kpoints.get_nks(); ++k)
+    {
+        const double tail = 1e-14 * mother.kpoints.wk[k];
+        mother.electronic.wg(k, 0) -= tail;
+        mother.electronic.wg(k, 1) = tail;
+    }
+    const auto image = freeze(mother);
+    auto evidence = native_layout(mapping);
+    const auto derived = ModuleRT::derive_response_solver_branch(branch.view(), full,
+        image, identity(), evidence);
+    ModuleRT::restore_response_solver_state(branch.view(), derived, identity());
+    ASSERT_EQ(branch.kpoints.get_nks(), 18);
+    for (int k = 0; k < branch.kpoints.get_nks(); ++k)
+    {
+        const int selected = evidence.representative_full_indices[k];
+        const double scale = branch.kpoints.wk[k] / mother.kpoints.wk[selected];
+        for (int band = 0; band < 2; ++band)
+        {
+            EXPECT_DOUBLE_EQ(branch.electronic.wg(k, band), mother.electronic.wg(selected, band) * scale);
+        }
+        EXPECT_GT(branch.electronic.wg(k, 1), 0.0);
+    }
+}
+
 TEST(ResponseSolverState, NativeRestartInputStillRequiresFrozenNcSupportedPhysics)
 {
     NativeStateFixture owner;

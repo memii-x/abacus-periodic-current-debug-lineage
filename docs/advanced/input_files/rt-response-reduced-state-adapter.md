@@ -4,7 +4,9 @@ The response worker may prepare a field-selected native K mesh with
 `td_kpoint_symmetry=1`. The producer remains a full-BZ, accepted zero-field SCF
 state. This adapter does not run another SCF, read a restart file, or change the
 fixed-sewing propagation equations. It retains the CPU/double, frozen-ion,
-semilocal, nspin1 exact-insulator and KPAR=BNDPAR=1 support restrictions.
+semilocal, nspin1 integer leading-band Berry manifold and KPAR=BNDPAR=1
+support restrictions. Fractional density weights, including tiny smearing
+tails, are retained. They are not rounded to integer occupations or zero.
 
 ## Import and identity contract
 
@@ -48,6 +50,12 @@ scaling. Already weighted occupations and DMK multiply by wk(r)/wk(j), which is
 the star size on the supported uniform mesh. Existing full-state restoration
 divides weights and DMK by the star size once. Wave functions receive no
 star-weight scaling.
+
+The image transformation validates finite nonnegative density weights, not a
+second exact-zero/full-occupation rule. Native capture/restore uses the common
+Berry occupation classifier; the post-import full-weight/DMK/DMR covariance
+checks below remain required and unchanged. Passing a fractional weight through
+the image transformation alone is not acceptance of its symmetry covariance.
 
 This direct selection across integer $G$ uses the existing native LCAO
 representation: `phi_operator.cpp` constructs AO Bloch sums with
