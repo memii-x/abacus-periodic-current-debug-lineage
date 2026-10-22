@@ -405,13 +405,45 @@ TEST(ResponseKBranch, RejectsUnselectedMissingOrMalformedKFieldsAndUnknownFields
     EXPECT_THROW(derive_response_k_branch(wrong_history, source.identity(), target, map), std::invalid_argument);
 }
 
-TEST(ResponseKBranch, RejectsFractionalOccupationsMetadataAndRSpaceMirrorMismatch)
+TEST(ResponseKBranch, PreservesFractionalOccupationsAndTinyTailsWithoutNormalization)
+{
+    const auto map = mapping(8);
+    const auto source = source_image(map);
+    for (const double fraction : {1e-14, 0.125})
+    {
+        auto weights = real_values(source, "wg");
+        for (std::size_t k = 0; k < map.source.points.size(); ++k)
+        {
+            weights[3 * k + 1] -= fraction * map.source.weights[k];
+            weights[3 * k + 2] = fraction * map.source.weights[k];
+        }
+        const auto fractional = rewrite(source, {"wg"}, [&weights](ResponseMemoryBuilder& builder) {
+            builder.add_real64("wg", {8, 3}, weights.data(), weights.size());
+        });
+        const auto before = fractional.encode();
+        const auto reduced = derive_response_k_branch(fractional, source.identity(), identity("reduced"), map);
+        const auto actual = real_values(reduced, "wg");
+        for (std::size_t k = 0; k < map.target.points.size(); ++k)
+        {
+            const std::size_t original = map.source_full_indices[k];
+            const double scale = map.target.weights[k] / map.source.weights[original];
+            for (std::size_t band = 0; band < 3; ++band)
+            {
+                EXPECT_DOUBLE_EQ(actual[3 * k + band], weights[3 * original + band] * scale);
+            }
+            EXPECT_GT(actual[3 * k + 2], 0.0);
+        }
+        EXPECT_EQ(fractional.encode(), before);
+    }
+}
+
+TEST(ResponseKBranch, RejectsInvalidOccupationsMetadataAndRSpaceMirrorMismatch)
 {
     const auto map = mapping(8);
     const auto source = source_image(map);
     const auto target = identity("reduced");
     auto weights = real_values(source, "wg");
-    weights[7 * 3 + 2] = 0.125;
+    weights[7 * 3 + 2] = -1e-14;
     const auto fractional = rewrite(source, {"wg"}, [&weights](ResponseMemoryBuilder& builder) {
         builder.add_real64("wg", {8, 3}, weights.data(), weights.size());
     });
