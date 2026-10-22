@@ -1097,14 +1097,37 @@ def test_reduced_prepare_requires_explicit_compatible_no_time_reversal_predictio
     assert all(branch['kpoint_mode'] == 'full_bz' for branch in manifest['branches'])
 
 
-def test_cpu_limit_and_thread_wait_policy():
+@pytest.mark.parametrize('wait_policy', [None, 'ACTIVE', 'PASSIVE'])
+def test_cpu_limit_and_caller_runtime_policy(monkeypatch, wait_policy):
     from rt_response_solver.execution import _environment
     with pytest.raises(ExecutionError, match='12 logical CPUs'):
         Resources(cpu_budget=14).validate()
+    monkeypatch.delenv('OMP_WAIT_POLICY', raising=False)
+    monkeypatch.delenv('OPENBLAS_NUM_THREADS', raising=False)
+    monkeypatch.delenv('MKL_NUM_THREADS', raising=False)
+    if wait_policy is not None:
+        monkeypatch.setenv('OMP_WAIT_POLICY', wait_policy)
+    monkeypatch.setenv('KMP_BLOCKTIME', '75')
+    monkeypatch.setenv('OMP_NUM_THREADS', '99')
+    monkeypatch.setenv('OMP_DYNAMIC', 'TRUE')
+    original = dict(os.environ)
     env = _environment(2)
     assert env['OMP_NUM_THREADS'] == '2'
-    assert env['OMP_WAIT_POLICY'] == 'PASSIVE'
+    assert env['OMP_DYNAMIC'] == 'FALSE'
+    assert ('OMP_WAIT_POLICY' in env) == (wait_policy is not None)
+    assert env.get('OMP_WAIT_POLICY') == wait_policy
+    assert env['KMP_BLOCKTIME'] == '75'
     assert env['OPENBLAS_NUM_THREADS'] == env['MKL_NUM_THREADS'] == '1'
+    assert dict(os.environ) == original
+
+
+def test_explicit_library_thread_choices_are_not_overwritten(monkeypatch):
+    from rt_response_solver.execution import _environment
+    names = ('OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'BLIS_NUM_THREADS',
+             'VECLIB_MAXIMUM_THREADS', 'NUMEXPR_NUM_THREADS')
+    for name in names:
+        monkeypatch.setenv(name, '3')
+    assert all(_environment(4)[name] == '3' for name in names)
 
 
 @pytest.mark.parametrize('low_stage', ['before_producer', 'snapshot_ready', 'before_branch'])

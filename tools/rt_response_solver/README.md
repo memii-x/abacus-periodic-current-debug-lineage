@@ -183,8 +183,14 @@ resident producer and must pass the old, larger CPU/memory checks before SCF.
 Linux/WSL controllers reserve disjoint CPU sets through a shared local registry.
 Before the native executable starts, a small wrapper applies each rank's exact
 CPU subset, including when an MPI launcher defaults to a narrower binding.
-Per-rank affinity receipts are checked and retained. OpenMP uses passive waiting;
-BLAS libraries use one thread per rank. Unrelated applications/build jobs remain
+Per-rank affinity receipts are checked and retained. The allocation sets the
+OpenMP team size and disables dynamic team sizing. Waiting/spinning policy
+(`OMP_WAIT_POLICY`, `KMP_BLOCKTIME`) is inherited without adding or replacing
+values; an unset policy remains unset so the runtime uses its own default.
+Explicit PASSIVE can be much slower for repeated small ELPA eigensolves with
+Intel OpenMP. Library thread counts default to one only when absent; explicit
+caller values are preserved. Submission scripts must not force a waiting policy
+without a measured, case-specific reason. Unrelated applications/build jobs remain
 the responsibility of the external node allocation and project resource lease.
 Let W be ranks times the per-rank wire cap and M the private solver estimate
 per group. Transient execution budgets max(4W+M, W+c(4W+M)), with concurrency c:
