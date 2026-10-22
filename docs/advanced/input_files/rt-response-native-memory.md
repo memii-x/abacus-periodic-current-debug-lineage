@@ -113,8 +113,10 @@ CPU/double Gint, fixed ions, nspin=1, full-BZ fixed sewing, sHG, propagator 3,
 occupied orthonormalization every step, KPAR=BNDPAR=1, norm-conserving PP and
 LDA/PZ/PW/PBE/PBEsol only. Initial CPU eigensolvers are genelpa, elpa,
 scalapack_gvx or lapack subject to their existing process restrictions.
-The mother must have exact insulating occupations under the existing 1e-12
-occupation check; approximate leading-band acceptance is insufficient.
+The mother uses the same occupation classification as the Berry consumer:
+an integer leading occupied manifold is required, while finite nonnegative
+density weights may retain smearing tails. The snapshot preserves those weights
+unchanged rather than normalizing them.
 
 EXX, meta-GGA, SOC, noncollinearity, DFT+U, DeePKS SCF, solvation, vdW, static
 electric/dipole/gate fields, isolated-cell corrections, manual occupations,

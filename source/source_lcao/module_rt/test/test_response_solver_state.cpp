@@ -519,11 +519,28 @@ TEST(ResponseSolverState, SameShapeDifferentKOrderingOrGeometryIsRejectedBeforeC
     EXPECT_DOUBLE_EQ(target.charge.rho[0][0], -321);
 }
 
-TEST(ResponseSolverState, UnsupportedFractionalOccupationsAndPhysicsAreRejected)
+TEST(ResponseSolverState, LeadingBandOccupationsSurviveMotherToBranchWithoutNormalization)
 {
     NativeStateFixture source;
     source.electronic.wg(0, 0) -= 1e-4;
+    source.electronic.wg(0, 1) = 1e-4;
+    const auto image = freeze(source);
+    NativeStateFixture target;
+    ModuleRT::restore_response_solver_state(target.view(), image, identity());
+    EXPECT_DOUBLE_EQ(target.electronic.wg(0, 0), source.electronic.wg(0, 0));
+    EXPECT_DOUBLE_EQ(target.electronic.wg(0, 1), source.electronic.wg(0, 1));
+    EXPECT_EQ(image.encode(), freeze(source).encode());
+}
+
+TEST(ResponseSolverState, InvalidOccupationsAndPhysicsAreRejected)
+{
+    NativeStateFixture source;
+    source.electronic.wg(0, 1) = -1e-8;
     EXPECT_THROW(freeze(source), std::logic_error);
+    source.electronic.wg(0, 1) = 0.0;
+    source.input.nelec = 1.5;
+    EXPECT_THROW(freeze(source), std::logic_error);
+    source.input.nelec = 2.0;
     source.input.chg_extrap = "atomic";
     EXPECT_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, true, false),
                  std::invalid_argument);
