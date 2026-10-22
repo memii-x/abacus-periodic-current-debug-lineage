@@ -9,6 +9,13 @@ completion index is `sweep-analysis.json`, with no fine/coarse pairs.
 The mother snapshot is POSIX shared memory, local to one node. Each independent
 node runs its own SCF; all branches on that node import its immutable mother.
 `max_concurrent` bounds simultaneous branches and remaining cases refill slots.
+For `allocation_scope=single-node`, server memory is managed by the scheduler
+and operating system. The controller adds no memory cgroup, memory admission,
+memory watchdog, or per-rank snapshot size limit. Worker protocol value
+`max_snapshot_bytes=0` means unlimited application capacity; serialization
+integer bounds and input/layout identity checks still apply. Local runs retain
+their configured memory controls. Thus process teardown cannot be hidden by a
+server-side process-memory sampling error.
 Only every-step observation sampling is supported for these single-clock plans.
 Mother capture accepts the same leading occupied Berry manifold as the RT
 polarization consumer. Small smearing tails in the native density occupations

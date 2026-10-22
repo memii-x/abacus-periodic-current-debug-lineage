@@ -147,7 +147,7 @@ class CpuReservation:
             # another controller's full envelope is deliberately conservative;
             # it also covers controllers that have reserved but not launched.
             committed = sum(record['memory_budget_bytes'] for record in state)
-            if committed + memory_budget_bytes > available_memory_bytes:
+            if memory_budget_bytes and committed + memory_budget_bytes > available_memory_bytes:
                 raise AllocationError('other response controllers already reserve the available memory envelope')
             chosen = free[:count]
             record = {'id': token, 'pid': os.getpid(), 'start': _process_start(os.getpid()),
@@ -158,7 +158,9 @@ class CpuReservation:
             state.append(record)
         cgroup = None
         try:
-            cgroup, enforcement = _memory_cgroup(token, memory_budget_bytes)
+            enforcement = 'scheduler_managed'
+            if memory_budget_bytes:
+                cgroup, enforcement = _memory_cgroup(token, memory_budget_bytes)
             if cgroup is not None:
                 record['cgroup'] = str(cgroup)
                 with _locked_registry(directory) as state:

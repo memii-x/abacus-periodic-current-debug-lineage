@@ -334,7 +334,7 @@ ResponseWorkerRequest read_response_worker_request(const std::string& path)
         result.detach_snapshot = values.at("detach_snapshot") == "1";
     }
     const bool branch = result.role == "branch";
-    if (result.mpi_ranks < 1 || result.timeout_seconds < 1 || result.max_snapshot_bytes < 1
+    if (result.mpi_ranks < 1 || result.timeout_seconds < 1
         || (branch && result.propagation_steps < 1) || (!branch && result.propagation_steps != 0))
     {
         throw std::invalid_argument("Invalid response worker lifecycle bounds");

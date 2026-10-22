@@ -26,7 +26,7 @@ struct ResponseWorkerRequest
     int mpi_ranks = 0;
     int timeout_seconds = 0;
     std::string output_path;
-    std::uint64_t max_snapshot_bytes = 0;
+    std::uint64_t max_snapshot_bytes = 0; // Zero: no application-level capacity limit.
     bool detach_snapshot = false;
     bool berry_sample_on_force_steps = false;
     std::string native_restart_dir;

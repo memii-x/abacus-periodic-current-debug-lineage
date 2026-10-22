@@ -467,6 +467,40 @@ def test_local_scope_keeps_12_cpu_guard(prepared_case):
         create(output_name='local-64-rejected', backend_bound=False, resources_override=resources)
 
 
+def test_server_execution_has_no_memory_or_snapshot_budget(prepared_case, monkeypatch):
+    from rt_response_solver import execution
+    from rt_response_solver import runtime_resources
+    _, create = prepared_case
+    resources = Resources(allocation_scope='single-node', cpu_budget=3, max_concurrent=2,
+                          memory_budget_bytes=0, max_snapshot_bytes=0, branch_memory_bytes=0)
+    root, _, command = create(mode='bad-size', resources_override=resources)
+    def forbidden(*args, **kwargs):
+        pytest.fail('server execution must not impose an application memory limit')
+    monkeypatch.setattr(execution, '_resource_snapshot', forbidden)
+    monkeypatch.setattr(execution, 'sample_session_memory', forbidden)
+    monkeypatch.setattr(runtime_resources, '_memory_cgroup', forbidden)
+    monkeypatch.setattr(execution, '_cpu_affinity_count', lambda: 3)
+    result = execute(root, backend=command)
+    assert result['state'] == 'completed_unassessed', result['errors']
+    assert result['snapshot']['snapshot_bytes_total'] == 999
+    assert result['memory_monitor'] == {'enabled': False, 'policy': 'scheduler_managed'}
+    assert result['allocation']['memory_enforcement'] == 'scheduler_managed'
+    assert 'max_snapshot_bytes=0\n' in (root / 'control/producer.request').read_text()
+
+
+def test_server_native_failure_is_not_masked_by_memory_sampling(prepared_case, monkeypatch):
+    from rt_response_solver import execution
+    _, create = prepared_case
+    resources = Resources(allocation_scope='single-node', cpu_budget=3, max_concurrent=2)
+    root, _, command = create(mode='producer-fail', resources_override=resources)
+    monkeypatch.setattr(execution, '_cpu_affinity_count', lambda: 3)
+    monkeypatch.setattr(execution, 'sample_session_memory',
+                        lambda *args, **kwargs: pytest.fail('server memory sampling must be disabled'))
+    result = execute(root, backend=command)
+    assert result['state'] == 'failed'
+    assert any('producer exited before snapshot readiness (code 7)' in e for e in result['errors'])
+
+
 def test_similar_duration_queue_starts_different_direction_fine_steps_together(prepared_case):
     template, create = prepared_case
     path = template.parent / 'plan.json'

@@ -251,6 +251,12 @@ int main(int argc, char** argv)
         }
         check_force_samples(path, valid);
         check_native_restart_controls(path, valid);
+        write_file(path, replace_field(valid, "max_snapshot_bytes=1048576", "max_snapshot_bytes=0"));
+        const auto server_request = ModuleRT::read_response_worker_request(path);
+        if (server_request.max_snapshot_bytes != 0)
+        {
+            throw std::runtime_error("Unlimited server snapshot capacity was changed");
+        }
         ModuleRT::ResponseWorkerRequest checkpoint;
         checkpoint.native_restart_dir = "/tmp/branch/native-restart/";
         checkpoint.propagation_steps = 870;

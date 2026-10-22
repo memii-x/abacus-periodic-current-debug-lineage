@@ -121,6 +121,20 @@ def test_unlaunched_controller_memory_reservations_cannot_overbook(pool):
         first.release()
 
 
+def test_server_cpu_reservation_omits_memory_limit_and_cgroup(pool, monkeypatch):
+    _, acquire = pool
+    monkeypatch.setattr(runtime, '_memory_cgroup',
+                        lambda *args: pytest.fail('server must not create a memory cgroup'))
+    reservation = acquire(memory_budget_bytes=0, available_memory_bytes=0)
+    try:
+        assert reservation.memory_enforcement == 'scheduler_managed'
+        assert reservation.cgroup is None
+        assert reservation.record['memory_budget_bytes'] == 0
+        assert len(reservation.cpu_sets) == 3
+    finally:
+        reservation.release()
+
+
 def test_reservation_is_retained_until_owned_session_exits(pool, monkeypatch):
     _, acquire = pool
     reservation = acquire()
