@@ -1237,12 +1237,16 @@ def _collect_observations(root, manifest, branch, state, record, *, native_tsv=N
         metadata['execution']['continuation'] = {
             'parent_prepared_id': manifest['continuation']['parent_prepared_id'],
             'resume_step': branch['continuation']['resume_step'],
-            'parent_observation_bundle_sha256': branch['continuation']['parent_native_record']['observation_bundle_sha256'],
+            'parent_observation_bundle_sha256': branch['continuation']['parent_native_record'].get('observation_bundle_sha256'),
             'raw_segment_observations': record['native_segment_observations'],
             'raw_segment_observations_sha256': record['native_segment_observations_sha256'],
             'duplicate_boundary_policy': 'parent_canonical_with_native_rebuild_diagnostics',
             'boundary_diagnostics': record['continuation_boundary'],
             'native_rebuild': True, 'scf_repeated': False}
+        if manifest['continuation'].get('kind') == 'periodic_checkpoint_recovery':
+            metadata['execution']['continuation'].update(
+                parent_kind='stopped_parent_frozen_prefix',
+                parent_prefix_sha256=branch['continuation']['parent_native_record']['native_observations_sha256'])
         metadata['execution']['native_counter_segments'] = record['native_counter_segments']
     if berry_path is not None:
         metadata['conventions']['polarization'] = 'cartesian_continuous_C_m2'

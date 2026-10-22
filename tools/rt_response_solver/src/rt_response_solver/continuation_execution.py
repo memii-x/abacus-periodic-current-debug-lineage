@@ -20,7 +20,8 @@ def _collect(root, manifest, branch, state, record):
     record['native_segment_observations'] = output.relative_to(root).as_posix()
     record['native_segment_observations_sha256'] = E.file_sha256(output)
     parent = branch['continuation']['parent_native_record']
-    parent_root = Path(manifest['continuation']['parent_prepared']).parent
+    parent_root = Path(manifest['continuation'].get('parent_evidence_root',
+                       str(Path(manifest['continuation']['parent_prepared']).parent)))
     _verify_file(parent_root, parent, 'native_observations')
     if 'epsilon' in manifest['plan']['targets']:
         _verify_file(parent_root, parent, 'native_berry')
@@ -36,6 +37,16 @@ def _collect(root, manifest, branch, state, record):
     merged, boundary = merge_endpoint_files(parent_root / parent['native_observations'], output,
                                             cwd / 'observations.merged.tsv', start, branch['propagation_steps'])
     record['continuation_boundary'] = boundary
+    if 'native_current' in parent:
+        from .recovery import merge_current_prefix
+        _verify_file(parent_root, parent, 'native_current')
+        suffix = E.read_input(cwd / 'INPUT')['suffix']
+        merged_current = cwd / 'current.merged.txt'
+        record['continuation_boundary']['current'] = merge_current_prefix(
+            parent_root / parent['native_current'], cwd / ('OUT.' + suffix) / 'current_tot.txt',
+            merged_current, start, branch['propagation_steps'])
+        record['native_current_merged'] = merged_current.relative_to(root).as_posix()
+        record['native_current_merged_sha256'] = E.file_sha256(merged_current)
     record['native_counter_segments'] = copy.deepcopy(parent.get('native_counter_segments', [
         {'first_step': 0, 'last_step': start, 'native_path': str(parent_root / parent['native_observations']),
          'native_sha256': parent['native_observations_sha256']}]))

@@ -22,6 +22,56 @@ from .sampling import (MAX_NATIVE_STEP, MAX_SAMPLING_POINTS, plan_sampling,
 from .timesteps import validate_timesteps
 
 
+def trajectory_contract(plan, duration):
+    """Keep single-clock sweeps separate from two-clock extrapolation gates."""
+    if 'trajectory_sweep' in plan:
+        from .sweep import validate_sweep
+        extended = {**plan, 'duration_fs': duration}
+        return {**validate_sweep(extended), 'duration_fs': duration}
+    return validate_timesteps(plan['timesteps_fs'], duration)
+
+
+def continuation_sampling(parent, requested, contract):
+    """Retain the force-only cadence used by explicit worker schedules."""
+    raw = parent['sampling'] if requested is None else requested
+    cadence = {'force_interval_fs', 'current_interval_fs', 'berry_interval_fs'}
+    if isinstance(raw, dict) and cadence.intersection(raw):
+        if set(raw) != cadence | {'mode'} or raw['mode'] != 'segmented':
+            raise CheckpointError('uniform force cadence has unknown or missing options')
+        for key in cadence:
+            if isinstance(raw[key], bool) or not math.isfinite(raw[key]) or raw[key] <= 0:
+                raise CheckpointError('uniform force cadence must be positive and finite')
+        schedules = []
+        for dt, end in zip(contract['timesteps_fs'], contract['propagation_steps']):
+            stride = round(raw['force_interval_fs'] / dt)
+            if (stride < 1 or abs(stride * dt - raw['force_interval_fs']) > 1e-9
+                    or raw['current_interval_fs'] != dt or raw['berry_interval_fs'] != dt):
+                raise CheckpointError('uniform force schedule must retain the native dense J/P clock')
+            steps = sorted(set(range(0, end + 1, stride)) | {end})
+            if len(steps) < 3:
+                raise CheckpointError('uniform force sampling requires at least three endpoints')
+            cuts = [0, len(steps) // 3, 2 * len(steps) // 3, len(steps)]
+            stages = {}
+            for index, name in enumerate(('initial', 'middle', 'late')):
+                subset = steps[cuts[index]:cuts[index + 1]]
+                stages[name] = {'electronic_steps': subset, 'time_fs': [step * dt for step in subset],
+                                'requested_points': len(subset), 'actual_points': len(subset)}
+            schedules.append({'schema': 'abacus.rt-response.sampling.v1', 'mode': 'segmented',
+                              'electronic_steps': steps, 'time_fs': [step * dt for step in steps],
+                              'time_tolerance_fs': 1e-9,
+                              'stages': stages,
+                              'description': 'uniform force-only continuation; dense J/P',
+                              'plateau_certified': False})
+        return copy.deepcopy(raw), schedules
+    options = sampling_options(raw)
+    schedules = None
+    if options['mode'] == 'segmented':
+        schedules = plan_sampling(contract['timesteps_fs'], contract['duration_fs'],
+                                  parent['branches'][0]['field_profile']['t0_fs'],
+                                  options, contract['time_tolerance_fs'])
+    return options, schedules
+
+
 def _prepared(path):
     from .execution import ExecutionError, PREPARED_SCHEMA, _read_json, file_sha256
     path = Path(path).resolve()
@@ -145,22 +195,17 @@ def prepare_continuation(parent_prepared, output_dir, duration_fs, *, sampling=N
     root = Path(output_dir).resolve()
     if root.exists():
         raise FileExistsError('continuation output directory already exists')
-    contract = validate_timesteps(parent['plan']['timesteps_fs'], duration_fs)
+    contract = trajectory_contract(parent['plan'], duration_fs)
     if any(step >= MAX_NATIVE_STEP for step in contract['propagation_steps']):
         raise ExecutionError('continuation steps must fit the native signed 32-bit range')
     if contract['duration_fs'] <= parent['plan']['duration_fs']:
         raise ExecutionError('continuation must strictly extend the parent duration')
-    options = sampling_options(parent['sampling'] if sampling is None else sampling)
+    options, schedules = continuation_sampling(parent, sampling, contract)
     if options['mode'] != parent['sampling']['mode']:
         raise ExecutionError('continuation cannot change dense versus segmented observation format')
     timeout = parent['timeout_seconds'] if timeout_seconds is None else timeout_seconds
     if type(timeout) is not int or timeout <= 0:
         raise ExecutionError('continuation timeout must be a positive integer')
-    schedules = None
-    if options['mode'] == 'segmented':
-        schedules = plan_sampling(contract['timesteps_fs'], duration_fs,
-                                  parent['branches'][0]['field_profile']['t0_fs'],
-                                  options, contract['time_tolerance_fs'])
     manifest = copy.deepcopy(parent)
     manifest.pop('prepared_id')
     manifest['run_id'] = uuid.uuid4().hex
@@ -172,6 +217,8 @@ def prepare_continuation(parent_prepared, output_dir, duration_fs, *, sampling=N
                               'parent_prepared_id': parent['prepared_id'],
                               'initial_scf_repeated': False}
     manifest['plan']['duration_fs'] = contract['duration_fs']
+    if 'trajectory_sweep' in manifest['plan']:
+        manifest['plan']['timestep_contract'] = copy.deepcopy(contract)
     manifest['plan']['plan_id'] = digest({key: value for key, value in manifest['plan'].items() if key != 'plan_id'})
     manifest['plan_file_sha256'] = None
     manifest['timestep_contract'] = contract
@@ -244,6 +291,9 @@ def validate_parent(root, manifest, capability, binary_sha256):
     """Repeat all parent/file checks immediately before any resume process."""
     from .execution import ExecutionError, read_input
     provenance = manifest['continuation']
+    if provenance.get('kind') == 'periodic_checkpoint_recovery':
+        from .recovery import validate_recovery_parent
+        return validate_recovery_parent(root, manifest, capability, binary_sha256)
     for key in ('parent_prepared', 'parent_execution'):
         if sha256(provenance[key]) != provenance[key + '_sha256']:
             raise ExecutionError('continuation parent receipt changed: ' + key)
@@ -255,7 +305,7 @@ def validate_parent(root, manifest, capability, binary_sha256):
             or binary_sha256 != state['binary_sha256'] or capability != state['capabilities']):
         raise ExecutionError('continuation executable, source or MPI identity differs from parent')
     root = Path(root)
-    end_contract = validate_timesteps(manifest['plan']['timesteps_fs'], manifest['plan']['duration_fs'])
+    end_contract = trajectory_contract(manifest['plan'], manifest['plan']['duration_fs'])
     for branch in manifest['branches']:
         old = next((row for row in parent['branches'] if row['id'] == branch['id']), None)
         if old is None:

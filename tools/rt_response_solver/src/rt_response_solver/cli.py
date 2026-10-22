@@ -92,6 +92,14 @@ def main(argv=None):
     continuing.add_argument('--plateau-window-fs', type=float, nargs=2, metavar=('START', 'END'),
                             help='late observation window in the extended trajectory; no plateau is assumed')
     continuing.add_argument('--output', type=Path)
+    recovery = commands.add_parser('prepare-recovery', help='stage one stopped branch from a complete native checkpoint; no SCF/RT')
+    recovery.add_argument('parent', type=Path)
+    recovery.add_argument('--branch', required=True)
+    recovery.add_argument('--checkpoint-dir', type=Path, required=True)
+    recovery.add_argument('--output-dir', type=Path, required=True)
+    recovery.add_argument('--parent-stopped', action='store_true', help='confirm all original parent workers have stopped; never kills them')
+    recovery.add_argument('--duration-fs', type=float, help='absolute end; default preserves original end')
+    recovery.add_argument('--output', type=Path)
     running = commands.add_parser('execute', help='start native SCF once and RT branches in this allocation')
     running.add_argument('prepared', type=Path)
     running.add_argument('--backend', type=Path, help='native-memory ABACUS executable')
@@ -151,6 +159,10 @@ def main(argv=None):
                     options['plateau_window_fs'] = args.plateau_window_fs
             result = prepare_continuation(args.parent, args.output_dir, args.duration_fs,
                                           sampling=options, timeout_seconds=args.timeout_seconds)
+        elif args.command == 'prepare-recovery':
+            from .recovery import prepare_recovery
+            result = prepare_recovery(args.parent, args.output_dir, args.branch, args.checkpoint_dir,
+                                      parent_stopped=args.parent_stopped, duration_fs=args.duration_fs)
         elif args.command == 'execute':
             result = execute(args.prepared, backend=args.backend)
         elif args.command == 'compare':
