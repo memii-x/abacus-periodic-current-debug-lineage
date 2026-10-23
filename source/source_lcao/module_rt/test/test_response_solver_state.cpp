@@ -876,6 +876,28 @@ TEST(ResponseSolverState, NativeGammaThreeFoldedImportRestoresFullNumericalOwner
     EXPECT_EQ(full.kvec_d, original_full_points);
     EXPECT_EQ(source.kpoints.kvec_d, original_full_points);
     EXPECT_EQ(image.encode(), before);
+
+    // The fixture has isotropic S but deliberately different y/z hoppings.
+    // Replacing the allowed x mirror by y/z exchange gives a genuine H-only
+    // covariance failure. Its numeric evidence must survive the exception.
+    const ModuleBase::Matrix3 exchange_yz(1, 0, 0, 0, 0, 1, 0, 1, 0);
+    target.cell.symm.gmatrix[1] = exchange_yz;
+    target.cell.symm.kgmatrix[1] = exchange_yz;
+    try
+    {
+        ModuleRT::validate_response_branch_operators(target.view(), full, *endpoint, 1e-8, evidence);
+        FAIL() << "An anisotropic H must not pass y/z exchange covariance";
+    }
+    catch (const std::invalid_argument& error)
+    {
+        const std::string message = error.what();
+        EXPECT_NE(message.find("H_abs_Ry="), std::string::npos);
+        EXPECT_NE(message.find("H_rel="), std::string::npos);
+        EXPECT_NE(message.find("S_rel="), std::string::npos);
+        EXPECT_NE(message.find("unitary_abs="), std::string::npos);
+        EXPECT_NE(message.find("first_failing_route=(source="), std::string::npos);
+        EXPECT_NE(message.find("operation=1"), std::string::npos);
+    }
 }
 
 TEST(ResponseSolverState, NativeGammaThreeRejectsAmbiguousIdentityRoutesAndFractionalOffsets)
