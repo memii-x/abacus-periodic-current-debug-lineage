@@ -270,6 +270,99 @@ TEST(AcceptedCurvatureHistory, StencilRejectsWarmupGridAndTrialEvidence)
     EXPECT_THROW(module_rt::prepare_accepted_curvature_stencil(warmup,trial,evidence),std::invalid_argument);
 }
 
+TEST(AcceptedCurvatureHistory, KnownHamiltonianErrorsCancelOrSaturateCurvatureBound)
+{
+    // Controlled H errors, not scf_thr values or a claim about SCF noise signs.
+    // M=diag(1,-1)/sqrt(2) has unit Frobenius norm. A common offset cancels;
+    // signs (+,-,+,-) in trial/latest/age1/age2 order attain 8*epsilon/h^2.
+    const double inverse_root_two = 1.0 / std::sqrt(2.0);
+    for (const double epsilon_h : {1e-7, 1e-10})
+    {
+        double previous_amplification = 0.0;
+        for (const double hstep : {.2, .1})
+        {
+            for (const bool alternating : {false, true})
+            {
+                module_rt::AcceptedCurvatureHistory clean_history;
+                module_rt::AcceptedCurvatureHistory noisy_history;
+                auto overlap = matrix2({{1.0, 0.0, 0.0, 1.0}}, 0);
+                auto clean_evidence = accepted();
+                clean_evidence.h_closure_residual = 0.0;
+                clean_evidence.h_error_bound = 0.0;
+                auto noisy_evidence = clean_evidence;
+                noisy_evidence.h_error_bound = epsilon_h;
+                noisy_evidence.h_error_budget = epsilon_h;
+                for (int step = 0; step < 3; ++step)
+                {
+                    const auto node = stamp_at(step, hstep);
+                    const double coefficient = .4 + .2 * node.time + .3 * node.time * node.time;
+                    double sign = 1.0;
+                    if (alternating && step % 2 == 0)
+                    {
+                        sign = -1.0;
+                    }
+                    const double clean_value = coefficient * inverse_root_two;
+                    const double noisy_value = (coefficient + sign * epsilon_h) * inverse_root_two;
+                    const std::array<Complex, 4> clean_values{{clean_value, 0.0, 0.0, -clean_value}};
+                    const std::array<Complex, 4> noisy_values{{noisy_value, 0.0, 0.0, -noisy_value}};
+                    auto clean_h = matrix2(clean_values, 0);
+                    auto noisy_h = matrix2(noisy_values, 0);
+                    const std::vector<const Container*> clean_spins{&clean_h};
+                    const std::vector<const Container*> noisy_spins{&noisy_h};
+                    clean_history.append(clean_spins, overlap, node, clean_evidence);
+                    noisy_history.append(noisy_spins, overlap, node, noisy_evidence);
+                }
+                const auto trial_node = stamp_at(3, hstep);
+                const double coefficient = .4 + .2 * trial_node.time + .3 * trial_node.time * trial_node.time;
+                const double clean_value = coefficient * inverse_root_two;
+                const double noisy_value = (coefficient + epsilon_h) * inverse_root_two;
+                const std::array<Complex, 4> clean_values{{clean_value, 0.0, 0.0, -clean_value}};
+                const std::array<Complex, 4> noisy_values{{noisy_value, 0.0, 0.0, -noisy_value}};
+                auto clean_h = matrix2(clean_values, 0);
+                auto noisy_h = matrix2(noisy_values, 0);
+                const auto clean = module_rt::combine_accepted_curvature_hamiltonian(
+                    clean_history, clean_h, trial_node, clean_evidence);
+                const auto noisy = module_rt::combine_accepted_curvature_hamiltonian(
+                    noisy_history, noisy_h, trial_node, noisy_evidence);
+                const auto stencil = module_rt::prepare_accepted_curvature_stencil(
+                    noisy_history, trial_node, noisy_evidence);
+                const auto* clean_data = clean.second_derivative->get_atom_pair(0).get_pointer(0);
+                const auto* noisy_data = noisy.second_derivative->get_atom_pair(0).get_pointer(0);
+                const auto* clean_end = clean_data + 4;
+                const auto* noisy_end = noisy_data + 4;
+                const std::vector<Complex> clean_second(clean_data, clean_end);
+                const std::vector<Complex> noisy_second(noisy_data, noisy_end);
+                const double exact_diagonal = .6 * inverse_root_two;
+                const std::vector<Complex> exact_second{exact_diagonal, 0.0, 0.0, -exact_diagonal};
+                const double clean_error = distance(clean_second, exact_second);
+                const double curvature_error = distance(noisy_second, clean_second);
+                const double bound = 8.0 * epsilon_h / (hstep * hstep);
+                // Cancellation of O(1) matrix entries incurs roundoff/h^2.
+                const double roundoff = 64.0 * std::numeric_limits<double>::epsilon() / (hstep * hstep);
+                EXPECT_LE(clean_error, roundoff);
+                EXPECT_NEAR(stencil.second_derivative_error_bound, bound, roundoff);
+                EXPECT_LE(curvature_error, bound + roundoff);
+                if (alternating)
+                {
+                    EXPECT_NEAR(curvature_error, bound, roundoff);
+                    if (previous_amplification > 0.0)
+                    {
+                        const double expected_amplification = 4.0 * previous_amplification;
+                        EXPECT_NEAR(curvature_error, expected_amplification, 2.0 * roundoff);
+                    }
+                    previous_amplification = curvature_error;
+                }
+                else
+                {
+                    EXPECT_LE(curvature_error, roundoff);
+                }
+                EXPECT_EQ(clean_history.size(), 3u);
+                EXPECT_EQ(noisy_history.size(), 3u);
+            }
+        }
+    }
+}
+
 TEST(AcceptedCurvatureHistory, AppliesStencilToCurrentTrialWithoutMutatingInputs)
 {
     auto h = matrix(2.0,1);
@@ -1184,7 +1277,18 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
     };
     const ResponseCase cases[] = {
         {0.0, .2}, {0.0, .1}, {0.0, .05}, {.35, .2}, {.35, .1}, {.35, .05}};
-    for (const auto& response_case : cases)
+    struct TerminationResult
+    {
+        double h_error;
+        double density_error;
+        double returned_residual;
+        int iterations;
+    };
+    // This scalar fixed-point tolerance is deliberately not called scf_thr:
+    // ABACUS's real-space density stopping norm is a different quantity.
+    const auto run_case = [&](const ResponseCase& response_case,
+                              const double model_residual_tolerance,
+                              std::vector<TerminationResult>& results)
     {
         const double second_occupation = response_case.second_occupation;
         const double hstep = response_case.timestep;
@@ -1307,13 +1411,72 @@ TEST(AcceptedCurvatureHistory, PredictorMidpointClosesKnownNonlinearEndpointMap)
             EXPECT_LE(std::abs(next - exact), q * bound + 2e-14);
             EXPECT_EQ(history.stamp(0).electronic_step, 2);
             x = next;
-            if (residual < 1e-12) { break; }
+            if (residual < model_residual_tolerance) { break; }
         }
         ASSERT_LT(iterations, 50);
-        EXPECT_NEAR(x, exact, 1e-12);
+        // x now contains next, so recompute closure on the returned value;
+        // the residual used to stop above belongs to the preceding trial.
+        const double returned_successor = oracle(x);
+        const double returned_difference = returned_successor - x;
+        const double returned_residual = std::abs(returned_difference);
+        const double returned_bound = returned_residual / (1.0 - q);
+        const double scalar_error = std::abs(x - exact);
+        const double h_error = std::sqrt(2.0) * scalar_error;
+        const double h_error_bound = std::sqrt(2.0) * returned_bound;
+        EXPECT_LE(returned_residual, model_residual_tolerance + 2e-14);
+        EXPECT_LE(h_error, h_error_bound + 3e-14);
+        // Fresh weighted output density at H(x), independently evaluated from
+        // the closed 2x2 Cayley expression. The production two-RHS population
+        // and Gram checks above remain active for every preceding trial.
+        const auto density_at = [&](double trial_x) {
+            const double mid_x = current_weight * trial_x + (1.0 - current_weight) * drive;
+            const double square = .25 * hstep * hstep * (mid_x * mid_x + g * g);
+            const double denominator = 1.0 + square;
+            const double real_diagonal = 1.0 - square;
+            const double imaginary_diagonal = -hstep * mid_x;
+            const double imaginary_off_diagonal = -hstep * g;
+            const Complex u00 = Complex(real_diagonal, imaginary_diagonal) / denominator;
+            const Complex u10 = Complex(0.0, imaginary_off_diagonal) / denominator;
+            const double population = std::norm(u10);
+            const Complex coherence = (1.0 - second_occupation) * u00 * std::conj(u10);
+            return std::vector<Complex>{1.0 - (1.0 - second_occupation) * population,
+                coherence, std::conj(coherence),
+                second_occupation + (1.0 - second_occupation) * population};
+        };
+        const auto returned_density = density_at(x);
+        const auto exact_density = density_at(exact);
+        const double density_error = distance(returned_density, exact_density);
+        const double trace = returned_density[0].real() + returned_density[3].real();
+        EXPECT_NEAR(trace, 1.0 + second_occupation, 1e-13);
+        EXPECT_TRUE(std::isfinite(density_error));
+        const TerminationResult result{h_error, density_error, returned_residual, iterations + 1};
+        results.push_back(result);
         std::cout << "synthetic nonlinear midpoint f1=" << second_occupation
                   << " h=" << hstep << " q_bound=" << q
-                  << " iterations=" << iterations + 1 << " x=" << x << '\n';
+                  << " model_residual_tolerance=" << model_residual_tolerance
+                  << " iterations=" << iterations + 1 << " x=" << x
+                  << " returned_residual=" << returned_residual
+                  << " h_error=" << h_error << " h_error_bound=" << h_error_bound
+                  << " fresh_density_error=" << density_error << '\n';
+    };
+    for (const auto& response_case : cases)
+    {
+        std::vector<TerminationResult> results;
+        for (const double model_residual_tolerance : {1e-7, 1e-10, 1e-13})
+        {
+            run_case(response_case, model_residual_tolerance, results);
+        }
+        ASSERT_EQ(results.size(), 3u);
+        for (std::size_t i = 1; i < results.size(); ++i)
+        {
+            EXPECT_GE(results[i].iterations, results[i - 1].iterations);
+            EXPECT_LE(results[i].returned_residual, results[i - 1].returned_residual + 2e-14);
+            EXPECT_LE(results[i].h_error, results[i - 1].h_error + 3e-14);
+            EXPECT_LE(results[i].density_error, results[i - 1].density_error + 3e-14);
+        }
+        // Retain the original tight-root check rather than replacing it with
+        // a tolerance-dependent assertion for every case.
+        EXPECT_LE(results.back().h_error, 1e-12);
     }
 #ifdef __MPI
     Cblacs_gridexit(context);

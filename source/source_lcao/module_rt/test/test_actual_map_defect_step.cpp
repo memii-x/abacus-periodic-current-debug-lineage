@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <iostream>
 #include <limits>
 #include <stdexcept>
 
@@ -228,6 +229,42 @@ TEST(ActualMapDefectStep, FrozenIndependentRawAndCoupledOracle)
         EXPECT_LT(coupled.endpoint_gram_error, 2e-13);
         EXPECT_EQ(coupled.root_cholesky_checks, 3);
         EXPECT_LT(coupled.max_cn_backward_error, 2e-13);
+
+        // Change only corrected-endpoint/X closure, not a physical SCF or
+        // linear-solve threshold. The same independent frozen endpoint is
+        // the oracle at every tolerance, with two occupied columns in N=4.
+        const Matrix reference_density = projector(4, 2, coupled_reference);
+        double previous_endpoint_error = std::numeric_limits<double>::max();
+        double previous_density_error = std::numeric_limits<double>::max();
+        int previous_iterations = 0;
+        for (const double inner_tolerance : {1e-7, 1e-10, 2e-14})
+        {
+            settings.relative_tolerance = inner_tolerance;
+            const auto candidate = module_rt::actual_map_defect_step(4, 2, q, lc, model.k, frames, 0.25, settings);
+            const Matrix density = projector(4, 2, candidate.endpoint);
+            const double endpoint_error = distance(candidate.endpoint, coupled_reference);
+            const double density_error = distance(density, reference_density);
+            const double closure_limit = inner_tolerance * std::sqrt(2.0);
+            EXPECT_LE(candidate.closure_residual, closure_limit);
+            EXPECT_LT(candidate.endpoint_gram_error, 2e-13);
+            EXPECT_LT(candidate.max_cn_backward_error, 2e-13);
+            EXPECT_GE(candidate.iterations, previous_iterations);
+            // Monotonicity is checked only for this specific oracle fixture,
+            // with the independently established oracle roundoff allowance.
+            EXPECT_LE(endpoint_error, previous_endpoint_error + 3e-13);
+            EXPECT_LE(density_error, previous_density_error + 1e-12);
+            previous_endpoint_error = endpoint_error;
+            previous_density_error = density_error;
+            previous_iterations = candidate.iterations;
+            std::cout << "actual-map inner_tolerance=" << inner_tolerance
+                      << " solver=" << static_cast<int>(solver)
+                      << " iterations=" << candidate.iterations
+                      << " closure_residual=" << candidate.closure_residual
+                      << " endpoint_error=" << endpoint_error
+                      << " density_error=" << density_error << '\n';
+        }
+        EXPECT_LT(previous_endpoint_error, 3e-13);
+        EXPECT_LT(previous_density_error, 1e-12);
     }
 }
 
