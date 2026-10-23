@@ -1,7 +1,8 @@
 # Actual-map coupled compensation reference
 
 2026-10-09. Exploratory CPU/global-dense kernel, not a production runtime option.
-No INPUT, MPI implementation, physical SCF driver, or accepted history mutation.
+No INPUT, physical SCF driver, or accepted history mutation. An explicit-input
+MPI bridge was added on 2026-10-23; it does not select a material provider.
 
 ## What this adapter preserves
 
@@ -105,6 +106,40 @@ The prior order test's factorization assertion is now conditional: raw K=0
 has zero inner iterations/small solves, while compensated steps retain the
 original count check. All projector-error and order-2/order-4 assertions are
 unchanged. This is an intended counter-contract change, not relaxed accuracy.
+
+## Explicit packed MPI bridge (2026-10-23)
+
+`actual_map_defect_packed_parallel` gathers a packed coefficient RHS to BLACS
+coordinate (0,0), forms $Q_-=R_-C_-$, invokes the dense kernel, and returns
+an independently owned distributed $C_+=R_+^{-1}Q_+$. Its input matrices and
+settings belong only to that grid coordinate, which need not be world rank 0.
+No corrected endpoint is published before all ranks agree that root validation
+and the solve succeeded. Repeated calls start from the same explicit left
+state; no trial or history is retained. The bridge uses the existing BLACS and
+ScaLAPACK connectors, not new direct MPI calls.
+
+The time input is Hartree atomic time: $h=dt_{fs}/AU\_to\_FS$, and the raw
+ABACUS stage corresponds to $L_c=-iS_s^{-1}H_s^{Ry}/2$. Root pairs must be
+the positive Hermitian metric roots, not Cholesky factors. The caller must
+still establish their correspondence to its actual endpoint/stage S and use
+equal occupied weights with endpoint Lowdin enabled. This interface does not
+enable fractional-weight compensation or infer a material H error bound.
+
+Fresh `MODULE_LCAO_actual_map_defect_parallel_test` passes 5/5 on each rank
+at 1, 2, 4 and 6 MPI ranks, with reversed rank-to-grid maps and both row and
+column grids. Four-column grids cover empty local RHS columns; six-row grids
+cover empty local rows for the four-basis fixture. Tests compare K=0 to an
+independent diagonal CN plus endpoint Lowdin oracle and nonzero K to the
+frozen independent reference, and check shared diagnostics, input preservation,
+repeated calls, collective root failure, malformed local layouts and excessive
+integer-count extents. Dense and local allocation/communication dimensions are
+guarded before multiplication or redistribution. No real material is used.
+
+The full CPU/MPI executable links after this registration. The header includes
+`actual_map_defect_step.h` because its input owns complete Frames and Settings
+values; `Parallel_Orbitals` is only forward declared. No INPUT change or generated
+metadata update is needed. The production SCF/selected-band orchestration and
+the material derivative/error provider remain separate, unfinished steps.
 
 ## Density-dependent response gate
 
