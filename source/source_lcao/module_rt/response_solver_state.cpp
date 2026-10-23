@@ -968,6 +968,8 @@ void validate_response_branch_operators(const ResponseSolverStateView<TR>& view,
     endpoint.updateHk(0);
     require_response_import_stage(failure, "Response endpoint has an incompatible local H/S tile");
     module_rt::SewingOperatorResidual maximum;
+    std::ostringstream pair_diagnostics;
+    pair_diagnostics << std::setprecision(17);
     for (std::size_t index = 0; index < audit.pairs.size(); ++index)
     {
         const auto& pair = audit.pairs[index];
@@ -976,6 +978,21 @@ void validate_response_branch_operators(const ResponseSolverStateView<TR>& view,
         const auto residual = module_rt::measure_sewing_operator_covariance(
             h[pair.source], s[pair.source], h[pair.target], s[pair.target],
             sewing, connection, *view.layout);
+        // Preserve the first failing route before the worker can lose its
+        // in-memory layout evidence during exception unwinding.
+        if (pair_diagnostics.str().empty()
+            && (!std::isfinite(residual.overlap_max) || !std::isfinite(residual.overlap_relative)
+                || !std::isfinite(residual.generator_max) || !std::isfinite(residual.generator_relative)
+                || !std::isfinite(residual.unitary_max) || residual.overlap_max > tolerance
+                || residual.overlap_relative > tolerance || residual.generator_max > tolerance
+                || residual.generator_relative > tolerance || residual.unitary_max > tolerance))
+        {
+            pair_diagnostics << " first_failing_route=(source=" << pair.source
+                << ",target=" << pair.target << ",operation=" << pair.operation
+                << ",S_abs=" << residual.overlap_max << ",S_rel=" << residual.overlap_relative
+                << ",H_abs_Ry=" << residual.generator_max << ",H_rel=" << residual.generator_relative
+                << ",unitary_abs=" << residual.unitary_max << ")";
+        }
         maximum.overlap_max = std::max(maximum.overlap_max, residual.overlap_max);
         maximum.overlap_relative = std::max(maximum.overlap_relative, residual.overlap_relative);
         maximum.generator_max = std::max(maximum.generator_max, residual.generator_max);
@@ -987,13 +1004,21 @@ void validate_response_branch_operators(const ResponseSolverStateView<TR>& view,
     append_check(evidence, "generator_max_abs", maximum.generator_max, tolerance);
     append_check(evidence, "generator_relative", maximum.generator_relative, tolerance);
     append_check(evidence, "unitary_max_abs", maximum.unitary_max, tolerance);
-    if (!std::isfinite(maximum.overlap_max) || !std::isfinite(maximum.overlap_relative)
+    if (!pair_diagnostics.str().empty()
+        || !std::isfinite(maximum.overlap_max) || !std::isfinite(maximum.overlap_relative)
         || !std::isfinite(maximum.generator_max) || !std::isfinite(maximum.generator_relative)
         || !std::isfinite(maximum.unitary_max) || maximum.overlap_max > tolerance
         || maximum.overlap_relative > tolerance || maximum.generator_max > tolerance
         || maximum.generator_relative > tolerance || maximum.unitary_max > tolerance)
     {
-        throw std::invalid_argument("Mother H/S operators fail the requested native sewing covariance bound");
+        std::ostringstream message;
+        message << std::setprecision(17)
+            << "Mother H/S operators fail the requested native sewing covariance bound"
+            << ": tolerance=" << tolerance << ", S_abs=" << maximum.overlap_max
+            << ", S_rel=" << maximum.overlap_relative << ", H_abs_Ry=" << maximum.generator_max
+            << ", H_rel=" << maximum.generator_relative << ", unitary_abs=" << maximum.unitary_max
+            << pair_diagnostics.str();
+        throw std::invalid_argument(message.str());
     }
 }
 
