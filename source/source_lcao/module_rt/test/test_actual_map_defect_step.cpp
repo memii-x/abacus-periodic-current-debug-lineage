@@ -431,7 +431,15 @@ TEST(ActualMapDefectStep, MultiOccupiedActualMapFourthOrder)
                 q = result.endpoint;
                 EXPECT_LT(result.endpoint_gram_error, 2e-12);
                 EXPECT_EQ(result.full_cn_factorizations, 1);
-                EXPECT_GE(result.small_factorizations, result.iterations + 1);
+                if (compensate)
+                {
+                    EXPECT_GE(result.small_factorizations, result.iterations + 1);
+                }
+                else
+                {
+                    EXPECT_EQ(result.iterations, 0);
+                    EXPECT_EQ(result.small_factorizations, 0);
+                }
             }
             const Matrix p = projector(4, 2, q);
             const double error = distance(p, exact_p);

@@ -18,6 +18,12 @@ $$Q_+=\mathcal N\!\left(R_+\operatorname{Cayley}(hL_{C,s})R_-^{-1}Q_-\right),$$
 
 where $\mathcal N(C)=C(C^\dagger C)^{-1/2}$ uses the existing equal-weight
 occupied Lowdin routine. It is not replaced by an orthonormal Cayley solve.
+An exactly zero K returns this raw endpoint directly, after all input, frame,
+linear-solve and endpoint-Gram checks; it performs no X iteration or small
+factorization. No magnitude threshold replaces a nonzero K with zero. This
+matters when $Q_-+Q_+$ is singular: the uncorrected map can still exist even
+though no arithmetic-midpoint correction frame exists. Nonzero K retains
+the midpoint-rank and corrected-endpoint closure requirements below.
 At every inner iteration, normalize the corrected-candidate midpoint to $Q_s$,
 then form $Y=-(I-Q_sQ_s^\dagger)KQ_s$ and
 $X=YQ_s^\dagger-Q_sY^\dagger$. The actual injection is
@@ -85,6 +91,20 @@ Earlier 24-test receipt without the new linear gate remains preserved.
 These are focused serial tests, not a full ABACUS build or MPI/material acceptance.
 Header complex/vector includes are needed by owned value members. No INPUT
 metadata regeneration is needed because no INPUT behavior changed.
+
+On 2026-10-23 the actual-map target passes 10/10 tests, adding exact-zero
+regression coverage for both solvers. A hand-derived two-state rotation with
+$R_-=R_s=I$, $R_+=\begin{pmatrix}2&1\\1&1\end{pmatrix}$ and
+$L=2(1+\sqrt2)\begin{pmatrix}0&-1\\1&0\end{pmatrix}$ at $h=1$ maps
+$Q_-=e_1$ to the valid normalized endpoint $-e_1$, whose arithmetic midpoint
+is zero. The test checks that K=0 succeeds without constructing that midpoint.
+Separate tests retain nonzero 1e-30 real/imaginary K in the iterative path and
+verify that zero K cannot bypass invalid frame, left Gram, timestep, NaN,
+matrix shape, linear residual, or endpoint normalization gates.
+The prior order test's factorization assertion is now conditional: raw K=0
+has zero inner iterations/small solves, while compensated steps retain the
+original count check. All projector-error and order-2/order-4 assertions are
+unchanged. This is an intended counter-contract change, not relaxed accuracy.
 
 ## Density-dependent response gate
 
