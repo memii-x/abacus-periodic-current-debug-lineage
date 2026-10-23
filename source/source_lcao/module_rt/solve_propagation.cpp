@@ -6,6 +6,7 @@
 #include "source_base/module_external/scalapack_connector.h"
 
 #include <iostream>
+#include <vector>
 
 namespace module_rt
 {
@@ -62,17 +63,17 @@ void solve_propagation(const Parallel_Orbitals* pv,
                         1,
                         1,
                         pv->desc_wfc);
-    //get ipiv
-    int* ipiv = new int[pv->nloc];
+    // PZGESV requires LOCr(M_A) + MB_A pivots, independent of local columns.
+    const std::size_t pivot_size = static_cast<std::size_t>(pv->nrow) + pv->nb;
+    std::vector<int> ipiv(pivot_size);
     int info = 0;
     // (4) solve Ac=b
-    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, pv->desc, ipiv, tmp_b, 1, 1, pv->desc_wfc, &info);
+    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, pv->desc, ipiv.data(), tmp_b, 1, 1, pv->desc_wfc, &info);
 
     // copy solution to psi_k
     BlasConnector::copy(pv->nloc_wfc, tmp_b, 1, psi_k, 1);
 
     delete[] tmp_b;
-    delete[] ipiv;
     delete[] operator_A;
     delete[] operator_B;
 }
@@ -136,18 +137,18 @@ void solve_propagation(const Parallel_Orbitals* pv,
                             1,
                              pv->desc_wfc);
 
-    // get ipiv
-    int* ipiv = new int[pv->nloc];
+    // PZGESV requires LOCr(M_A) + MB_A pivots, independent of local columns.
+    const std::size_t pivot_size = static_cast<std::size_t>(pv->nrow) + pv->nb;
+    std::vector<int> ipiv(pivot_size);
     int info = 0;
 
     // (4) solve Ac=b
-    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, pv->desc, ipiv, tmp_b, 1, 1, pv->desc_wfc, &info);
+    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, pv->desc, ipiv.data(), tmp_b, 1, 1, pv->desc_wfc, &info);
 
     //copy solution to psi_k
     BlasConnector::copy(pv->nloc_wfc, tmp_b, 1, psi_k, 1);
 
     delete []tmp_b;
-    delete []ipiv;
     delete []operator_A;
     delete []operator_B;
 }
