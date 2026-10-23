@@ -515,3 +515,27 @@ process). The absolute-clock precision guard rejects old time1e12/dt.001 with a
 receipt: cpp-accepted-history-20261009/review-fixed/verification.json. Safe pair
 matching is quadratic in pair count in this reference and needs profiling before
 production use; no speed claim is made.
+
+## Real-grid output-H probe regression (2026-10-23)
+
+`MODULE_LCAO_gint_vl_real_test` links the production Gint implementation and
+`OutputDensityHProbe`, without Gint or UnitCell mocks. The fixture uses two
+synthetic s orbitals in one periodic cell and compares against a direct sum
+over grid points and periodic images. That reference shares the public radial
+tables and their prescribed interpolation, but does not use Gint's atom/grid
+operators, matrix assembly, or transfer implementation.
+
+All four tests pass both natively and with two MPI ranks. They cover linear
+potential differences, preserved trial HR/potential/context, a zero-local-grid
+rank that still owns distributed HR columns, accepted-only output, snapshot
+consumption, restart append with one column header, and collective rejection
+of rank-local stamps, acceptance flags and nonfinite potentials. After a
+failed rank-local capture, a fresh common capture is required before reuse;
+failure recovery is tested explicitly.
+
+The potentials are prescribed analytic functions, not a PBE density-to-potential
+calculation. This does not validate material SCF closure, propagation/observable
+non-interference, empty orbital shards, non-s orbitals, or memory-leak freedom.
+Existing BigGrid static geometry owners can retain their final context; the
+fixture does not claim that destruction releases those global caches.
+No INPUT behavior changes are introduced by this regression target.

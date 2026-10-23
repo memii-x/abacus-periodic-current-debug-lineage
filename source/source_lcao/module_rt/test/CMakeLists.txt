@@ -71,6 +71,18 @@ AddTest(
   SOURCES test_output_density_h_closure.cpp ../output_density_h_closure.cpp
 )
 AddTest(
+  TARGET MODULE_LCAO_gint_vl_real_test
+  LIBS parameter psi base device gint hcontainer orb neighbor cell_info
+  SOURCES test_gint_vl.cpp ../../../source_base/test/mpi_test_main.cpp
+    ../../../source_cell/magnetism.cpp
+    ../output_density_h_probe.cpp ../output_density_h_closure.cpp ../accepted_curvature_error.cpp
+    ../../../source_hamilt/module_xc/xc_functional.cpp
+    ../../../source_hamilt/module_xc/libxc_setup.cpp
+)
+if(ENABLE_LIBXC)
+  target_link_libraries(MODULE_LCAO_gint_vl_real_test PRIVATE Libxc::xc)
+endif()
+AddTest(
   TARGET MODULE_LCAO_metric_connection_test
   LIBS parameter base device
   SOURCES test_metric_connection.cpp ../metric_connection.cpp
