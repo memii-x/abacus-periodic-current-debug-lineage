@@ -1,4 +1,5 @@
 #include "source_base/constants.h"
+#include "source_base/matrix.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_reduce.h"
 #include "source_basis/module_ao/orb_atomic.h"
@@ -7,16 +8,25 @@
 #include "source_hamilt/module_gint/gint.h"
 #include "source_hamilt/module_gint/gint_interface.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
+#include "source_hamilt/module_xc/xc_functional.h"
+#include "source_io/module_parameter/input_parameter.h"
+#include "source_lcao/module_rt/output_density_h_probe.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
+#include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace
@@ -69,6 +79,114 @@ double norm(const std::vector<double>& values)
     double squared = 0.0;
     for (const double value : values) { squared += value * value; }
     return std::sqrt(squared);
+}
+
+class ProbeDirectory
+{
+  public:
+    explicit ProbeDirectory(const bool writer) : writer_(writer)
+    {
+        char pattern[] = "/tmp/abacus-output-h-probe-XXXXXX";
+        const char* created = mkdtemp(pattern);
+        if (created != nullptr) { directory_ = created; }
+        int failed = created == nullptr;
+        Parallel_Reduce::reduce_all(failed);
+        if (failed)
+        {
+            if (!directory_.empty()) { rmdir(directory_.c_str()); }
+            throw std::runtime_error("Cannot create output-H probe test directory");
+        }
+    }
+
+    ~ProbeDirectory()
+    {
+        // Each rank owns a fresh directory. Only the writer creates this one
+        // named file; no recursive cleanup or shared working-directory files.
+        if (writer_)
+        {
+            const std::string file = directory_ + "/td_output_h_closure.tsv";
+            EXPECT_EQ(std::remove(file.c_str()), 0);
+        }
+        EXPECT_EQ(rmdir(directory_.c_str()), 0);
+    }
+
+    std::string output_path() const { return directory_ + "/"; }
+
+  private:
+    std::string directory_;
+    bool writer_;
+};
+
+struct ProbeRow
+{
+    int step = -1;
+    int iteration = -1;
+    double difference = -1.0;
+    double reference = -1.0;
+    double residual = -1.0;
+};
+
+struct ProbeFile
+{
+    int headers = 0;
+    std::vector<ProbeRow> rows;
+};
+
+ProbeFile read_probe_file(const std::string& directory)
+{
+    const std::string filename = directory + "td_output_h_closure.tsv";
+    std::ifstream input(filename);
+    EXPECT_TRUE(input.good());
+    ProbeFile result;
+    std::string line;
+    while (std::getline(input, line))
+    {
+        EXPECT_EQ(line.find("# unsupported:"), std::string::npos);
+        if (line.empty() || line[0] == '#') { continue; }
+        if (line.compare(0, 5, "step\t") == 0)
+        {
+            EXPECT_EQ(line, "step\titer\tdelta_hr_fro_ry\ttrial_hr_fro_ry\tnormalized_residual");
+            ++result.headers;
+            continue;
+        }
+        std::istringstream fields(line);
+        ProbeRow row;
+        const bool parsed = static_cast<bool>(fields >> row.step >> row.iteration >> row.difference
+            >> row.reference >> row.residual);
+        EXPECT_TRUE(parsed);
+        std::string extra;
+        EXPECT_FALSE(static_cast<bool>(fields >> extra));
+        if (parsed) { result.rows.push_back(row); }
+    }
+    return result;
+}
+
+ModuleBase::matrix potential_matrix(const std::vector<double>& values)
+{
+    const int points = static_cast<int>(values.size());
+    ModuleBase::matrix result(1, points, false);
+    for (int i = 0; i < points; ++i) { result.c[i] = values[i]; }
+    return result;
+}
+
+void expect_probe_rows(const std::string& directory, const std::vector<int>& steps,
+                       const std::vector<int>& iterations, const double difference, const double reference)
+{
+    const auto file = read_probe_file(directory);
+    EXPECT_EQ(file.headers, 1);
+    ASSERT_EQ(file.rows.size(), steps.size());
+    ASSERT_EQ(file.rows.size(), iterations.size());
+    const double denominator = std::max(1.0, reference);
+    const double residual = difference / denominator;
+    const double tolerance = 5e-11 * denominator;
+    for (std::size_t i = 0; i < file.rows.size(); ++i)
+    {
+        EXPECT_EQ(file.rows[i].step, steps[i]);
+        EXPECT_EQ(file.rows[i].iteration, iterations[i]);
+        EXPECT_NEAR(file.rows[i].difference, difference, tolerance);
+        EXPECT_NEAR(file.rows[i].reference, reference, tolerance);
+        EXPECT_NEAR(file.rows[i].residual, residual, tolerance);
+    }
 }
 
 class GintVlTest : public ::testing::Test
@@ -183,6 +301,30 @@ class GintVlTest : public ::testing::Test
             EXPECT_EQ(grid_->get_bgrids_num(), 0);
             EXPECT_EQ(grid_->get_lgd(), 0);
         }
+    }
+
+    Input_para probe_input()
+    {
+        // Resolve the production functional IDs rather than forging the
+        // functional class. These tests integrate prescribed potentials, not
+        // a density-to-PBE map or a material time trajectory.
+        XC_Functional::set_xc_type("PBE");
+        cell_.cell_parameter_updated = false;
+        cell_.atoms[0].ncpp.tvanp = false;
+        cell_.atoms[0].mbl = {ModuleBase::Vector3<int>(0, 0, 0)};
+        Input_para input;
+        input.device = "cpu";
+        input.precision = "double";
+        input.gint_precision = "double";
+        input.dft_functional = "PBE";
+        input.nspin = 1;
+        input.td_stype = 2;
+        input.kpar = 1;
+        input.bndpar = 1;
+        input.mdp.md_type = "nve";
+        input.mdp.md_restart = false;
+        input.td_h_closure_diagnostics = true;
+        return input;
     }
 
     std::vector<double> local_potential(const bool output) const
@@ -427,5 +569,136 @@ TEST_F(GintVlTest, EmptyGridRankPreservesGlobalPeriodicMatrixAndNorm)
     RecordProperty("global_hr_frobenius", measured_norm.str());
     RecordProperty("direct_sum_frobenius", reference_norm.str());
     RecordProperty("mpi_ranks", size_);
+}
+
+TEST_F(GintVlTest, ProbeAcceptedOnlyRestartAndEmptyGridMatchIndependentIntegral)
+{
+    initialize_grid(true);
+    auto input = probe_input();
+    const bool writer = rank_ == 0;
+    ProbeDirectory directory(writer);
+    const std::string output_path = directory.output_path();
+    const auto trial_values = local_potential(false);
+    const auto output_values = local_potential(true);
+    const auto trial = potential_matrix(trial_values);
+    const auto output = potential_matrix(output_values);
+    auto trial_h = integrate(trial_values);
+    const auto preserved_h = global_values(*trial_h);
+    const auto reference_trial = direct_periodic_sum(false);
+    auto reference_delta = direct_periodic_sum(true);
+    for (std::size_t i = 0; i < reference_delta.size(); ++i) { reference_delta[i] -= reference_trial[i]; }
+    const double expected_difference = norm(reference_delta);
+    const double expected_reference = norm(reference_trial);
+    const auto functional_ids = XC_Functional::get_func_id();
+    const auto* grid_context = &ModuleGint::Gint::get_gint_info();
+    {
+        module_rt::OutputDensityHProbe probe(input, cell_, false, writer, output_path);
+        if (size_ == 2)
+        {
+            auto invalid_empty_grid = potential_matrix(trial_values);
+            if (rank_ == 1) { invalid_empty_grid.create(1, 1, true); }
+            EXPECT_THROW(probe.capture(invalid_empty_grid, grid_.get(), 4, 1), std::runtime_error);
+        }
+        probe.capture(trial, grid_.get(), 4, 2);
+        probe.record(output, *trial_h, grid_.get(), 4, 2, false);
+        if (writer)
+        {
+            const std::vector<int> none;
+            expect_probe_rows(output_path, none, none, expected_difference, expected_reference);
+        }
+        probe.record(output, *trial_h, grid_.get(), 4, 2, true);
+        EXPECT_THROW(probe.record(output, *trial_h, grid_.get(), 4, 2, true), std::runtime_error);
+        if (writer)
+        {
+            const std::vector<int> steps = {4};
+            const std::vector<int> iterations = {2};
+            expect_probe_rows(output_path, steps, iterations, expected_difference, expected_reference);
+        }
+    }
+    input.mdp.md_restart = true;
+    {
+        module_rt::OutputDensityHProbe restarted(input, cell_, false, writer, output_path);
+        restarted.capture(trial, grid_.get(), 5, 1);
+        restarted.record(output, *trial_h, grid_.get(), 5, 1, true);
+    }
+    if (writer)
+    {
+        const std::vector<int> steps = {4, 5};
+        const std::vector<int> iterations = {2, 1};
+        expect_probe_rows(output_path, steps, iterations, expected_difference, expected_reference);
+    }
+    const auto after_h = global_values(*trial_h);
+    EXPECT_EQ(after_h, preserved_h);
+    for (int i = 0; i < trial.nc; ++i)
+    {
+        EXPECT_DOUBLE_EQ(trial.c[i], trial_values[i]);
+        EXPECT_DOUBLE_EQ(output.c[i], output_values[i]);
+    }
+    EXPECT_EQ(XC_Functional::get_func_id(), functional_ids);
+    EXPECT_EQ(&ModuleGint::Gint::get_gint_info(), grid_context);
+    if (size_ == 2 && rank_ == 1)
+    {
+        EXPECT_EQ(trial.nc, 0);
+        EXPECT_EQ(output.nc, 0);
+        EXPECT_EQ(grid_->get_local_mgrid_num(), 0);
+    }
+}
+
+TEST_F(GintVlTest, ProbeRejectsRankLocalChronologyAcceptanceAndPotentialErrorsCollectively)
+{
+    initialize_grid(false);
+    const auto input = probe_input();
+    const bool writer = rank_ == 0;
+    ProbeDirectory directory(writer);
+    const std::string output_path = directory.output_path();
+    const auto trial_values = local_potential(false);
+    const auto output_values = local_potential(true);
+    const auto trial = potential_matrix(trial_values);
+    const auto output = potential_matrix(output_values);
+    auto trial_h = integrate(trial_values);
+    module_rt::OutputDensityHProbe probe(input, cell_, false, writer, output_path);
+    if (size_ == 2)
+    {
+        const int divergent_step = 10 + rank_;
+        EXPECT_THROW(probe.capture(trial, grid_.get(), divergent_step, 1), std::runtime_error);
+    }
+    probe.capture(trial, grid_.get(), 10, 1);
+    if (size_ == 2)
+    {
+        const bool divergent_acceptance = rank_ == 0;
+        EXPECT_THROW(probe.record(output, *trial_h, grid_.get(), 10, 1, divergent_acceptance), std::runtime_error);
+        const int divergent_iteration = 1 + rank_;
+        EXPECT_THROW(probe.record(output, *trial_h, grid_.get(), 10, divergent_iteration, true), std::runtime_error);
+    }
+    auto invalid_output = potential_matrix(output_values);
+    auto invalid_trial = potential_matrix(trial_values);
+    const int invalid_rank = size_ - 1;
+    if (rank_ == invalid_rank)
+    {
+        invalid_output.c[0] = std::numeric_limits<double>::quiet_NaN();
+        invalid_trial.c[0] = std::numeric_limits<double>::infinity();
+    }
+    EXPECT_THROW(probe.record(invalid_output, *trial_h, grid_.get(), 10, 1, true), std::runtime_error);
+    EXPECT_THROW(probe.capture(invalid_trial, grid_.get(), 10, 2), std::runtime_error);
+    if (writer)
+    {
+        const std::vector<int> none;
+        expect_probe_rows(output_path, none, none, 0.0, 0.0);
+    }
+    // A failed rank-local capture can leave different internal trial versions;
+    // a fresh common capture must recover before any subsequent integration.
+    probe.capture(trial, grid_.get(), 10, 3);
+    probe.record(output, *trial_h, grid_.get(), 10, 3, true);
+    if (writer)
+    {
+        const auto reference_trial = direct_periodic_sum(false);
+        auto reference_delta = direct_periodic_sum(true);
+        for (std::size_t i = 0; i < reference_delta.size(); ++i) { reference_delta[i] -= reference_trial[i]; }
+        const double expected_difference = norm(reference_delta);
+        const double expected_reference = norm(reference_trial);
+        const std::vector<int> steps = {10};
+        const std::vector<int> iterations = {3};
+        expect_probe_rows(output_path, steps, iterations, expected_difference, expected_reference);
+    }
 }
 } // namespace
