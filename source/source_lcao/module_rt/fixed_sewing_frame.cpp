@@ -159,9 +159,11 @@ SewingOperatorResidual measure_sewing_operator_covariance(
     result.overlap_max = maxima[0];
     result.overlap_frobenius = std::sqrt(norms[0]);
     result.overlap_relative = relative(norms[0],norms[1]);
+    result.overlap_reference_frobenius = std::sqrt(norms[1]);
     result.generator_max = maxima[1];
     result.generator_frobenius = std::sqrt(norms[2]);
     result.generator_relative = relative(norms[2],norms[3]);
+    result.generator_reference_frobenius = std::sqrt(norms[3]);
     result.unitary_max = maxima[2];
     return result;
 }

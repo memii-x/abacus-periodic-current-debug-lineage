@@ -968,6 +968,8 @@ void validate_response_branch_operators(const ResponseSolverStateView<TR>& view,
     endpoint.updateHk(0);
     require_response_import_stage(failure, "Response endpoint has an incompatible local H/S tile");
     module_rt::SewingOperatorResidual maximum;
+    double overlap_absolute_bound = tolerance;
+    double generator_absolute_bound = tolerance;
     std::ostringstream pair_diagnostics;
     pair_diagnostics << std::setprecision(17);
     for (std::size_t index = 0; index < audit.pairs.size(); ++index)
@@ -978,19 +980,28 @@ void validate_response_branch_operators(const ResponseSolverStateView<TR>& view,
         const auto residual = module_rt::measure_sewing_operator_covariance(
             h[pair.source], s[pair.source], h[pair.target], s[pair.target],
             sewing, connection, *view.layout);
+        // The compatibility contract is relative to the native operator norm.
+        // An additional unscaled absolute veto mixes dimensionless S and H in
+        // Ry and changes acceptance with operator size/units. Keep absolute
+        // evidence, with bounds consistent with the unchanged relative test.
+        const double s_bound = tolerance * std::max(1.0, residual.overlap_reference_frobenius);
+        const double h_bound = tolerance * std::max(1.0, residual.generator_reference_frobenius);
+        overlap_absolute_bound = std::max(overlap_absolute_bound, s_bound);
+        generator_absolute_bound = std::max(generator_absolute_bound, h_bound);
         // Preserve the first failing route before the worker can lose its
         // in-memory layout evidence during exception unwinding.
         if (pair_diagnostics.str().empty()
             && (!std::isfinite(residual.overlap_max) || !std::isfinite(residual.overlap_relative)
                 || !std::isfinite(residual.generator_max) || !std::isfinite(residual.generator_relative)
-                || !std::isfinite(residual.unitary_max) || residual.overlap_max > tolerance
-                || residual.overlap_relative > tolerance || residual.generator_max > tolerance
+                || !std::isfinite(residual.unitary_max) || residual.overlap_max > s_bound
+                || residual.overlap_relative > tolerance || residual.generator_max > h_bound
                 || residual.generator_relative > tolerance || residual.unitary_max > tolerance))
         {
             pair_diagnostics << " first_failing_route=(source=" << pair.source
                 << ",target=" << pair.target << ",operation=" << pair.operation
                 << ",S_abs=" << residual.overlap_max << ",S_rel=" << residual.overlap_relative
                 << ",H_abs_Ry=" << residual.generator_max << ",H_rel=" << residual.generator_relative
+                << ",S_abs_bound=" << s_bound << ",H_abs_bound_Ry=" << h_bound
                 << ",unitary_abs=" << residual.unitary_max << ")";
         }
         maximum.overlap_max = std::max(maximum.overlap_max, residual.overlap_max);
@@ -999,16 +1010,16 @@ void validate_response_branch_operators(const ResponseSolverStateView<TR>& view,
         maximum.generator_relative = std::max(maximum.generator_relative, residual.generator_relative);
         maximum.unitary_max = std::max(maximum.unitary_max, residual.unitary_max);
     }
-    append_check(evidence, "overlap_max_abs", maximum.overlap_max, tolerance);
+    append_check(evidence, "overlap_max_abs", maximum.overlap_max, overlap_absolute_bound);
     append_check(evidence, "overlap_relative", maximum.overlap_relative, tolerance);
-    append_check(evidence, "generator_max_abs", maximum.generator_max, tolerance);
+    append_check(evidence, "generator_max_abs", maximum.generator_max, generator_absolute_bound);
     append_check(evidence, "generator_relative", maximum.generator_relative, tolerance);
     append_check(evidence, "unitary_max_abs", maximum.unitary_max, tolerance);
     if (!pair_diagnostics.str().empty()
         || !std::isfinite(maximum.overlap_max) || !std::isfinite(maximum.overlap_relative)
         || !std::isfinite(maximum.generator_max) || !std::isfinite(maximum.generator_relative)
-        || !std::isfinite(maximum.unitary_max) || maximum.overlap_max > tolerance
-        || maximum.overlap_relative > tolerance || maximum.generator_max > tolerance
+        || !std::isfinite(maximum.unitary_max) || maximum.overlap_max > overlap_absolute_bound
+        || maximum.overlap_relative > tolerance || maximum.generator_max > generator_absolute_bound
         || maximum.generator_relative > tolerance || maximum.unitary_max > tolerance)
     {
         std::ostringstream message;
@@ -1017,6 +1028,7 @@ void validate_response_branch_operators(const ResponseSolverStateView<TR>& view,
             << ": tolerance=" << tolerance << ", S_abs=" << maximum.overlap_max
             << ", S_rel=" << maximum.overlap_relative << ", H_abs_Ry=" << maximum.generator_max
             << ", H_rel=" << maximum.generator_relative << ", unitary_abs=" << maximum.unitary_max
+            << ", S_abs_bound=" << overlap_absolute_bound << ", H_abs_bound_Ry=" << generator_absolute_bound
             << pair_diagnostics.str();
         throw std::invalid_argument(message.str());
     }

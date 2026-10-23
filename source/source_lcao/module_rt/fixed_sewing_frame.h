@@ -19,9 +19,11 @@ struct SewingOperatorResidual
     double overlap_max = 0.0;
     double overlap_frobenius = 0.0;
     double overlap_relative = 0.0;
+    double overlap_reference_frobenius = 0.0;
     double generator_max = 0.0;
     double generator_frobenius = 0.0;
     double generator_relative = 0.0;
+    double generator_reference_frobenius = 0.0;
     double unitary_max = 0.0;
 };
 

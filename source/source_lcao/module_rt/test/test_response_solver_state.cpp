@@ -898,6 +898,35 @@ TEST(ResponseSolverState, NativeGammaThreeFoldedImportRestoresFullNumericalOwner
         EXPECT_NE(message.find("first_failing_route=(source="), std::string::npos);
         EXPECT_NE(message.find("operation=1"), std::string::npos);
     }
+
+    // A tiny noncovariant hopping on an O(10 Ry) operator must be judged
+    // against the same relative bound, not an unrelated absolute 1e-8 Ry.
+    for (std::size_t r = 0; r < target_h.get_R_size(); ++r)
+    {
+        const auto image_r = target_h.get_R_index(r);
+        const bool onsite = image_r.x == 0 && image_r.y == 0 && image_r.z == 0;
+        double value = 0.1 + 1e-8 * (image_r.z != 0);
+        if (onsite) { value = 10.0; }
+        target_h.get_HR_values(r).get_pointer()[0] = value;
+    }
+    target.history.capture({&target.h}, target.s, 0, ModuleBase::Vector3<double>(), 1);
+    auto scaled_endpoint = ModuleRT::fold_unitary_endpoint(accepted, full, target.layout, target.cell, target.history);
+    auto scaled_evidence = native_layout(mapping);
+    EXPECT_NO_THROW(ModuleRT::validate_response_branch_operators(
+        target.view(), full, *scaled_endpoint, 1e-8, scaled_evidence));
+    bool saw_scaled_absolute = false;
+    for (const auto& check : scaled_evidence.compatibility)
+    {
+        EXPECT_LE(check.measured, check.tolerance) << check.name;
+        if (check.name == "generator_max_abs")
+        {
+            EXPECT_GT(check.measured, 1e-8);
+            EXPECT_GT(check.tolerance, 1e-8);
+            saw_scaled_absolute = true;
+        }
+        if (check.name == "generator_relative") { EXPECT_DOUBLE_EQ(check.tolerance, 1e-8); }
+    }
+    EXPECT_TRUE(saw_scaled_absolute);
 }
 
 TEST(ResponseSolverState, NativeGammaThreeRejectsAmbiguousIdentityRoutesAndFractionalOffsets)
