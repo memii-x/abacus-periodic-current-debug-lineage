@@ -20,6 +20,20 @@ ModuleBase::matrix H_Hartree_pw::v_hartree(const UnitCell &cell,
 {
     ModuleBase::TITLE("H_Hartree_pw", "v_hartree");
     ModuleBase::timer::start("H_Hartree_pw", "v_hartree");
+    double energy = 0.0;
+    ModuleBase::matrix potential = evaluate_hartree(cell, rho_basis, nspin, rho, energy);
+    H_Hartree_pw::hartree_energy = energy;
+    ModuleBase::timer::end("H_Hartree_pw", "v_hartree");
+    return potential;
+}
+
+ModuleBase::matrix H_Hartree_pw::evaluate_hartree(const UnitCell& cell,
+                                                ModulePW::PW_Basis* rho_basis,
+                                                const int& nspin,
+                                                const double* const* const rho,
+                                                double& energy)
+{
+    ModuleBase::timer::start("H_Hartree_pw", "evaluate_hartree");
 
     //  Hartree potential VH(r) from n(r)
     std::vector<std::complex<double>> Porter(rho_basis->nmaxgr);
@@ -60,10 +74,11 @@ ModuleBase::matrix H_Hartree_pw::v_hartree(const UnitCell &cell,
         
     }
 
+#ifdef __MPI
     Parallel_Reduce::reduce_pool(ehart);
+#endif
     ehart *= 0.5 * cell.omega;
     // std::cout << " ehart=" << ehart << std::endl;
-    H_Hartree_pw::hartree_energy = ehart;
 
     //==========================================
     // transform hartree potential to real space
@@ -92,7 +107,8 @@ ModuleBase::matrix H_Hartree_pw::v_hartree(const UnitCell &cell,
                 v(is, ir) = Porter[ir].real();
     }
 
-    ModuleBase::timer::end("H_Hartree_pw", "v_hartree");
+    energy = ehart;
+    ModuleBase::timer::end("H_Hartree_pw", "evaluate_hartree");
     return v;
 } // end subroutine v_h
 

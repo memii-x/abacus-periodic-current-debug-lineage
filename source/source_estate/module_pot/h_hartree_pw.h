@@ -24,6 +24,14 @@ class H_Hartree_pw
                                         const int &nspin,
                                         const double *const *const rho);
 
+    // Evaluate using the same FFT/norm conventions without publishing the
+    // result to hartree_energy. FFT scratch remains owned by rho_basis.
+    static ModuleBase::matrix evaluate_hartree(const UnitCell& cell,
+                                              ModulePW::PW_Basis* rho_basis,
+                                              const int& nspin,
+                                              const double* const* const rho,
+                                              double& energy);
+
     static int get_Z(std::string str);
 
     static void cast_C2R(std::complex<double> *src, double *dst, int dim);

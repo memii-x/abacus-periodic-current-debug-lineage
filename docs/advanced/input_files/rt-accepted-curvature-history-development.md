@@ -135,13 +135,18 @@ The source audit establishes the following order, rather than assuming that
 3. `ESolver_KS::iter_finish` calls `chgmixing_ks` (except the explicit predictor
    density stage), then `update_pot`. On an unconverged ordinary iteration,
    the new potential therefore generally belongs to the mixed density.
-   On convergence, `update_pot` calls `cal_converged` instead of
-   `update_from_charge`: it does not build a fresh output-density potential.
+   On convergence, `update_pot` calls `cal_converged`, which calls
+   `Potential::get_vnew` and then `update_from_charge`. This does rebuild
+   the output-density potential and retains the new-minus-old potential
+   difference for `force_scc`. It does not itself invalidate the assembled
+   LCAO HR cache. This corrects the earlier audit's missed indirect call.
    The energy-threshold branch also calls `update_pot` with its current
    convergence flag and must be accounted for in a future probe.
 4. The TD diagnostic samples existing HR. Later `store_h_s_psi` calls
-   `updateHk`, but this is not an explicit independent refresh of H on the
-   unmixed output density. Its `force_save` also includes exhausted iterations;
+   `updateHk`, but for the ordinary nspin=1 path the operator's `hr_done`
+   flag still prevents a fresh Veff contribution. Updating the potential is
+   therefore not an independent output-density HR assembly or residual
+   measurement. Its `force_save` also includes exhausted iterations;
    a compensation acceptance path must not treat that case as convergence.
 
 Consequently, adding an `updateHk` call after the base `iter_finish`, or
@@ -155,7 +160,10 @@ by $10^6$. Known scalar mixing permits recovery by dividing by $\beta$;
 no such scalar conversion is established for the production Pulay map.
 
 The next runtime probe must retain the trial-input H and evaluate a separate
-H from the *unmixed* arriving density before any mixing. The first supported
+H from the *unmixed* arriving density before any mixing. At an accepted
+iteration, the already updated output potential may be reusable, provided
+an independent operator owner and a non-interference test establish its
+identity and cache lifetime. This is not yet an implemented probe. The first supported
 scope should be fixed-ion PBE without EXX/DFT+U/DeePKS, not an accidental
 partial HSE evaluation. A shadow evaluation must have explicit ownership of
 potential/operator caches; it must not overwrite production HR, input density,
@@ -167,6 +175,15 @@ production H object by temporarily swapping density/potential and restoring
 only HR is insufficient because refresh flags and spin/operator caches also
 change. Runtime probe implementation and its non-interference test remain
 open; no such probe or compensation caller is enabled by this audit.
+
+On 2026-10-23 the exploratory Hartree evaluator's serial FFT test passed
+with the complete `MODULE_ESTATE_potentials_new` target (17 GTests).
+It checks analytic cosine potentials/energies for nspin=1/2/4, legacy
+equivalence, unchanged input density and no publication to static
+`hartree_energy` from the probe. The serial fixture must not invoke the
+MPI-linked pool reduction, so that call is guarded by `__MPI`; MPI builds
+retain the original reduction. This is not a full shadow-H, MPI, or material
+validation and does not close the runtime residual boundary above.
 
 The every-iteration diagnostic change has a full exploratory CPU/MPI executable
 link receipt (GNU 11.4, OpenMPI, OMP=1, LibRI/LibXC disabled), plus 40/40

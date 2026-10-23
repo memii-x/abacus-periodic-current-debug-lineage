@@ -104,6 +104,7 @@ AddTest(
   TARGET MODULE_ESTATE_potentials_new
   LIBS parameter  base device planewave_serial
   SOURCES potential_new_test.cpp td_field_test.cpp ../module_pot/potential_new.cpp
+    test_h_hartree_pw.cpp ../module_pot/h_hartree_pw.cpp
     ../module_pot/td_field.cpp ../module_pot/td_field_profiles.cpp ../module_pot/td_field_manager.cpp
 )
 
