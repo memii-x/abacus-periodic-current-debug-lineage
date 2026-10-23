@@ -66,6 +66,11 @@ AddTest(
   SOURCES test_actual_map_defect_step.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
 )
 AddTest(
+  TARGET MODULE_LCAO_output_density_h_closure_test
+  LIBS parameter base device
+  SOURCES test_output_density_h_closure.cpp ../output_density_h_closure.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_metric_connection_test
   LIBS parameter base device
   SOURCES test_metric_connection.cpp ../metric_connection.cpp
@@ -93,8 +98,9 @@ AddTest(
 
 AddTest(
   TARGET MODULE_LCAO_evolve_selected_test
-  LIBS parameter psi base device tddft_test_lib
+  LIBS parameter psi base device
   SOURCES test_evolve_selected.cpp ../evolve_psi.cpp ../middle_hamilt.cpp
+    ../../../source_base/test/mpi_test_main.cpp
     ../norm_psi.cpp ../propagator.cpp ../propagator_cn2.cpp
     ../propagator_taylor.cpp ../propagator_etrs.cpp ../upsi.cpp
     ../band_energy.cpp ../solve_propagation.cpp

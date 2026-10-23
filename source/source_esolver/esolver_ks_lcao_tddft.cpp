@@ -35,6 +35,7 @@
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/output_density_h_probe.h"
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
@@ -121,6 +122,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->occupied_orth_diagnostics_.clear();
     this->h_closure_diagnostics_.close();
     this->h_closure_diagnostics_.clear();
+    this->output_h_probe_.reset();
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -243,6 +245,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 
     if (inp.td_h_closure_diagnostics)
     {
+        this->output_h_probe_.reset(new module_rt::OutputDensityHProbe(
+            inp, ucell, this->exx_info_.info_global.cal_exx, is_world_root, output_dir));
         int open_failure = 0;
         if (is_world_root)
         {
@@ -696,6 +700,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::print_step()
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
+    if (this->output_h_probe_)
+    {
+        this->output_h_probe_->capture(this->pelec->pot->get_eff_v(), this->gint_info_.get(), istep, iter);
+    }
     const bool propagate = this->inp_->init_wfc == "file" ? istep >= TD_info::estep_shift + 1 : istep >= 1;
 #ifdef __MPI
     if (propagate)
@@ -916,6 +924,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     }
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
+
+    if (this->output_h_probe_)
+    {
+        const auto* hamilt_lcao = static_cast<const hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+        this->output_h_probe_->record(this->pelec->pot->get_eff_v(), *hamilt_lcao->getHR(),
+                                     this->gint_info_.get(), istep, iter, conv_esolver);
+    }
 
     if (this->inp_->td_h_closure_diagnostics)
     {

@@ -17,6 +17,8 @@ if(ENABLE_LCAO)
         accepted_curvature_history.cpp
         accepted_curvature_capture.cpp
         accepted_curvature_error.cpp
+        output_density_h_closure.cpp
+        output_density_h_probe.cpp
         accepted_curvature_midpoint.cpp
         accepted_curvature_gate.cpp
         accepted_curvature_stencil.cpp

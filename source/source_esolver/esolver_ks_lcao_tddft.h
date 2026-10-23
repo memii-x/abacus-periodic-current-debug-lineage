@@ -16,6 +16,7 @@
 #include <memory>
 
 class berryphase;
+namespace module_rt { class OutputDensityHProbe; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
 namespace ModuleRT
 {
@@ -99,6 +100,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     module_rt::FixedOccupiedSet fixed_occupied_set_;
     std::ofstream occupied_orth_diagnostics_;
     std::ofstream h_closure_diagnostics_;
+    std::unique_ptr<module_rt::OutputDensityHProbe> output_h_probe_;
     // Reuse only while the explicit geometry, basis and layout checks pass.
     std::unique_ptr<berryphase> rt_berry_;
     std::ofstream rt_berry_output_;

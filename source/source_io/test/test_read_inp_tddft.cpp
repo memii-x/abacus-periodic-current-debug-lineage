@@ -309,8 +309,10 @@ TEST(ReadInpTDDFT, OccupiedOrthonormalizationCadenceAndDiagnostics)
         else if (entry.first == "td_h_closure_diagnostics")
         {
             found_h_closure = true;
-            EXPECT_NE(item.description.find("Every later iteration"), std::string::npos);
-            EXPECT_NE(item.description.find("not certified fixed-point error bounds"), std::string::npos);
+            EXPECT_NE(item.description.find("successive assembled"), std::string::npos);
+            EXPECT_NE(item.description.find("Neither diagnostic is a certified fixed-point error bound"), std::string::npos);
+            EXPECT_NE(item.description.find("td_output_h_closure.tsv"), std::string::npos);
+            EXPECT_NE(item.description.find("pre-propagation trial-potential snapshot"), std::string::npos);
             EXPECT_EQ(item.type, "Boolean");
             EXPECT_EQ(item.default_value, "False");
             item.str_values = {"true"};

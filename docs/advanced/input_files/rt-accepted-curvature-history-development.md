@@ -88,6 +88,45 @@ The standalone test uses a 10% perturbation and a mismatched translation block;
 this utility measures supplied trial/accepted H data and does not infer an SCF
 closure bound from `drho` or any other existing convergence scalar.
 
+### Accepted-output local-PBE probe
+
+The same default-off switch additionally creates `td_output_h_closure.tsv`.
+`OutputDensityPotentialTrial` copies the actual `get_eff_v()` buffer at entry to
+`hamilt2rho_single`, before propagation. It permits a complete same-key retry,
+rejects backward chronology, and never accumulates old differences. After the
+base `iter_finish`, only true SCF acceptance can consume this snapshot.
+For fixed-ion, fixed-cell PBE/NCPP with `nspin=1`, `td_stype=2`, CPU/fp64 Gint,
+and `kpar=bndpar=1`, all density dependence is in the local potential, so
+
+$$
+\Delta H_{\mu\nu}(R)=\int\phi_{\mu0}(r)
+  [V_{\mathrm{out}}(r)-V_{\mathrm{trial}}(r)]\phi_{\nu R}(r)\,dr.
+$$
+
+The probe integrates this difference into an independently allocated zero HR
+using the production `cal_gint_vl` kernel. Fixed kinetic, ionic nonlocal and
+explicit sHG field terms cancel at the same trial time/geometry. It does not
+refresh/update the production Hamiltonian or change `vnew`, force_scc, mixing,
+field state, or accepted history. In particular it does not trust `vnew`:
+the energy convergence branch can evaluate the output potential twice and
+replace that buffer with a zero second difference.
+
+The reported Frobenius norms use native Ry and the NAO/R representation. They
+are not the orthonormal-basis operator norm or an SCF fixed-point error bound,
+and are **not** supplied as `h_error_bound` to a compensation acceptance gate.
+Unsupported configurations produce an explicit header and no values. Supported
+MPI ranks collectively validate preparation before the grid transfer; empty
+local potential grids are represented without dereferencing a null buffer.
+The old successive-H file and its meaning are unchanged. Default-off runs do
+not allocate this probe. Physical non-interference and real-grid tests remain
+separate acceptance gates; compiling these adapters does not establish them.
+
+The CPU selected-occupied-RHS adapter now preserves a supplied midpoint view
+when packing noncontiguous columns. Only the RHS descriptor changes; H/S retain
+their full-basis descriptor. Independent two-level Ry-CN tests distinguish
+stage, history and endpoint metrics. This does not enable a production X
+correction caller or the tensor/GPU packed-midpoint path.
+
 ### What a certified self-consistent H bound would require
 
 Fix the electronic step, accepted history and metric. Write the *unmixed*
