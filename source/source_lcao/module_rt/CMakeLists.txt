@@ -7,6 +7,7 @@ if(ENABLE_LCAO)
         coupled_defect_step.cpp
         metric_connection.cpp
         actual_map_defect_step.cpp
+        actual_map_defect_parallel.cpp
         actual_map_defect_jet.cpp
         metric_root_jet.cpp
         fixed_ion_phase_jet.cpp

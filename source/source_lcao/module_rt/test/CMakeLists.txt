@@ -83,6 +83,15 @@ if(ENABLE_LIBXC)
   target_link_libraries(MODULE_LCAO_gint_vl_real_test PRIVATE Libxc::xc)
 endif()
 AddTest(
+  TARGET MODULE_LCAO_actual_map_defect_parallel_test
+  LIBS parameter psi base device
+  SOURCES test_actual_map_defect_parallel.cpp ../actual_map_defect_parallel.cpp
+    ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
+    ../../../source_base/test/mpi_test_main.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_metric_connection_test
   LIBS parameter base device
   SOURCES test_metric_connection.cpp ../metric_connection.cpp
