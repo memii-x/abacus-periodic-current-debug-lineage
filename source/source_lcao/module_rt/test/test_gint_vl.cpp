@@ -599,6 +599,12 @@ TEST_F(GintVlTest, ProbeAcceptedOnlyRestartAndEmptyGridMatchIndependentIntegral)
             if (rank_ == 1) { invalid_empty_grid.create(1, 1, true); }
             EXPECT_THROW(probe.capture(invalid_empty_grid, grid_.get(), 4, 1), std::runtime_error);
         }
+        auto alternative_values = trial_values;
+        for (double& value : alternative_values) { value += 0.11; }
+        const auto alternative_trial = potential_matrix(alternative_values);
+        probe.capture(alternative_trial, grid_.get(), 4, 2);
+        // Replacing the same chronological key is legal: only this last
+        // capture must enter the later Vout-Vtrial integral.
         probe.capture(trial, grid_.get(), 4, 2);
         probe.record(output, *trial_h, grid_.get(), 4, 2, false);
         if (writer)
@@ -685,8 +691,7 @@ TEST_F(GintVlTest, ProbeRejectsRankLocalChronologyAcceptanceAndPotentialErrorsCo
         const std::vector<int> none;
         expect_probe_rows(output_path, none, none, 0.0, 0.0);
     }
-    // A failed rank-local capture can leave different internal trial versions;
-    // a fresh common capture must recover before any subsequent integration.
+    // A fresh common capture recovers after a collectively failed capture.
     probe.capture(trial, grid_.get(), 10, 3);
     probe.record(output, *trial_h, grid_.get(), 10, 3, true);
     if (writer)
@@ -698,6 +703,55 @@ TEST_F(GintVlTest, ProbeRejectsRankLocalChronologyAcceptanceAndPotentialErrorsCo
         const double expected_reference = norm(reference_trial);
         const std::vector<int> steps = {10};
         const std::vector<int> iterations = {3};
+        expect_probe_rows(output_path, steps, iterations, expected_difference, expected_reference);
+    }
+}
+
+TEST_F(GintVlTest, ProbeFailedSameKeyReplacementInvalidatesEveryRankSnapshot)
+{
+    initialize_grid(false);
+    const auto input = probe_input();
+    const bool writer = rank_ == 0;
+    ProbeDirectory directory(writer);
+    const std::string output_path = directory.output_path();
+    const auto trial_values = local_potential(false);
+    const auto output_values = local_potential(true);
+    const auto trial = potential_matrix(trial_values);
+    const auto output = potential_matrix(output_values);
+    auto trial_h = integrate(trial_values);
+    module_rt::OutputDensityHProbe probe(input, cell_, false, writer, output_path);
+    probe.capture(trial, grid_.get(), 20, 1);
+
+    auto replacement_values = trial_values;
+    for (double& value : replacement_values) { value += 0.13; }
+    auto replacement = potential_matrix(replacement_values);
+    const int invalid_rank = size_ - 1;
+    if (rank_ == invalid_rank)
+    {
+        replacement.c[0] = std::numeric_limits<double>::quiet_NaN();
+    }
+    // The valid rank sees a genuinely different replacement, while the bad
+    // rank still had a valid old snapshot. A failed collective capture must
+    // invalidate both, not permit a mixed old/new or stale accepted integral.
+    EXPECT_THROW(probe.capture(replacement, grid_.get(), 20, 1), std::runtime_error);
+    EXPECT_THROW(probe.record(output, *trial_h, grid_.get(), 20, 1, true), std::runtime_error);
+    if (writer)
+    {
+        const std::vector<int> none;
+        expect_probe_rows(output_path, none, none, 0.0, 0.0);
+    }
+
+    probe.capture(trial, grid_.get(), 20, 1);
+    probe.record(output, *trial_h, grid_.get(), 20, 1, true);
+    if (writer)
+    {
+        const auto reference_trial = direct_periodic_sum(false);
+        auto reference_delta = direct_periodic_sum(true);
+        for (std::size_t i = 0; i < reference_delta.size(); ++i) { reference_delta[i] -= reference_trial[i]; }
+        const double expected_difference = norm(reference_delta);
+        const double expected_reference = norm(reference_trial);
+        const std::vector<int> steps = {20};
+        const std::vector<int> iterations = {1};
         expect_probe_rows(output_path, steps, iterations, expected_difference, expected_reference);
     }
 }
