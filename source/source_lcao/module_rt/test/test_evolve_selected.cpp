@@ -2,6 +2,8 @@
 #include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_2d.h"
+#include "source_base/constants.h"
+#include "source_io/module_parameter/parameter.h"
 
 #include <gtest/gtest.h>
 #include <algorithm>
@@ -9,6 +11,26 @@
 #include <sstream>
 #include <stdexcept>
 #include <vector>
+
+// Parameter already grants this test accessor friendship. Restore the global
+// timestep after each case, including assertion failures and exceptions.
+class TestParameters
+{
+  public:
+    TestParameters(Parameter& parameter, const double timestep) : parameter_(parameter)
+    {
+        previous_timestep_ = parameter_.input.td_dt;
+        parameter_.input.td_dt = timestep;
+    }
+    ~TestParameters()
+    {
+        parameter_.input.td_dt = previous_timestep_;
+    }
+
+  private:
+    Parameter& parameter_;
+    double previous_timestep_ = 0.0;
+};
 
 namespace
 {
@@ -247,9 +269,9 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
         auto valid_midpoint = module_rt::MidpointMatrices{
             {endpoint_h.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc},
             {endpoint_s.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc}};
-        EXPECT_THROW(module_rt::evolve_psi(bands, basis, &layout, &hamilt, midpoint_current.data(), midpoint_previous.data(),
+        EXPECT_NO_THROW(module_rt::evolve_psi(bands, basis, &layout, &hamilt, midpoint_current.data(), midpoint_previous.data(),
                      h.data(), old_s.data(), nullptr, false, midpoint_energies.data(), 3, log, 0, true, selected, nullptr,
-                     module_rt::OccupiedOrthSettings{}, &valid_midpoint), std::invalid_argument);
+                     module_rt::OccupiedOrthSettings{}, &valid_midpoint));
         module_rt::evolve_psi(bands, basis, &layout, &hamilt, midpoint_current.data(), midpoint_previous.data(),
                               h.data(), old_s.data(), nullptr, false, midpoint_energies.data(), 3, log, 0, false, {}, nullptr,
                               module_rt::OccupiedOrthSettings{}, &valid_midpoint);
@@ -269,6 +291,175 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
     }
     Cblacs_gridexit(context);
 }
+
+void check_selected_midpoint(const bool distribute_rows, const double coupling_scale)
+{
+    const double dt_fs = 0.02;
+    TestParameters timestep(PARAM, dt_fs);
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    std::vector<int> map(size);
+    for (int i = 0; i < size; ++i)
+    {
+        map[i] = size - 1 - i;
+    }
+    const int rows = distribute_rows ? size : 1;
+    const int columns = distribute_rows ? 1 : size;
+    Cblacs_gridmap(&context, map.data(), rows, rows, columns);
+    {
+        const int basis = std::max(4, size);
+        const int bands = 3;
+        Parallel_Orbitals layout;
+        layout.set(basis, basis, 1, context);
+        Parallel_2D wfc;
+        wfc.set(basis, bands, 1, context);
+        layout.nbands = bands;
+        layout.ncol_bands = wfc.ncol;
+        layout.nrow_bands = layout.nrow;
+        layout.nloc_wfc = wfc.get_local_size();
+        layout.nloc_Eij = layout.nloc;
+        const int leading = std::max(1, layout.nrow);
+        layout.set_desc_wfc_Eij(basis, bands, leading);
+
+        std::vector<double> metric(basis);
+        for (int i = 0; i < basis; ++i)
+        {
+            metric[i] = 1.0 + 0.2 * i;
+        }
+        std::vector<Complex> dense_h(basis * basis, 0.0);
+        dense_h[2] = coupling_scale * Complex(0.3, -0.1);
+        dense_h[2 * basis] = std::conj(dense_h[2]);
+        dense_h[basis + 3] = coupling_scale * Complex(-0.2, 0.15);
+        dense_h[3 * basis + 1] = std::conj(dense_h[basis + 3]);
+        std::vector<Complex> dense_c(basis * bands, 0.0);
+        dense_c[1] = 1.0 / std::sqrt(metric[1]);
+        dense_c[2 * basis] = 1.0 / std::sqrt(metric[0]);
+        for (int i = 0; i < basis; ++i)
+        {
+            dense_c[basis + i] = Complex(7.0 + i, 2.0);
+        }
+        auto expected = dense_c;
+        const double endpoint_scale = 1.7;
+        const double cayley_factor = dt_fs / ModuleBase::AU_to_FS / 4.0;
+        const std::vector<int> selected = {2, 0};
+        // Independent analytic CN for two disjoint Hermitian two-level
+        // blocks. H is in Ry, hence dt_au/4. A distinct endpoint S checks
+        // that final normalization does not accidentally use the stage S.
+        for (int occupied = 0; occupied < 2; ++occupied)
+        {
+            const int band = selected[occupied];
+            const int empty = occupied + 2;
+            const Complex g = dense_h[occupied * basis + empty]
+                / std::sqrt(metric[occupied] * metric[empty]);
+            const double squared = cayley_factor * cayley_factor * std::norm(g);
+            const double denominator = 1.0 + squared;
+            expected[band * basis + occupied] = (1.0 - squared) / denominator
+                / std::sqrt(endpoint_scale * metric[occupied]);
+            expected[band * basis + empty] = Complex(0.0, -2.0) * cayley_factor * g / denominator
+                / std::sqrt(endpoint_scale * metric[empty]);
+        }
+        std::vector<Complex> h(layout.nloc, 0.0);
+        std::vector<Complex> s(layout.nloc, 0.0);
+        std::vector<Complex> old_h(layout.nloc, 0.0);
+        std::vector<Complex> old_s(layout.nloc, 0.0);
+        std::vector<Complex> midpoint_h(layout.nloc, 0.0);
+        std::vector<Complex> midpoint_s(layout.nloc, 0.0);
+        std::vector<Complex> endpoint_h(layout.nloc, 0.0);
+        std::vector<Complex> endpoint_s(layout.nloc, 0.0);
+        for (int col = 0; col < layout.ncol; ++col)
+        {
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                const int local = col * layout.nrow + row;
+                const int global_col = layout.local2global_col(col);
+                const int global_row = layout.local2global_row(row);
+                midpoint_h[local] = dense_h[global_col * basis + global_row];
+                if (global_col == global_row)
+                {
+                    midpoint_s[local] = metric[global_row];
+                    s[local] = 2.3 * metric[global_row];
+                    old_s[local] = 3.1 * metric[global_row];
+                    h[local] = 0.9 * metric[global_row];
+                    old_h[local] = -0.4 * metric[global_row];
+                    endpoint_s[local] = endpoint_scale * metric[global_row];
+                    endpoint_h[local] = 2.0 * endpoint_s[local];
+                }
+            }
+        }
+        const std::size_t local_storage = std::max<std::size_t>(1, wfc.get_local_size());
+        std::vector<Complex> current(local_storage);
+        for (int col = 0; col < wfc.ncol; ++col)
+        {
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                current[col * wfc.nrow + row] = dense_c[wfc.local2global_col(col) * basis
+                    + wfc.local2global_row(row)];
+            }
+        }
+        auto previous = current;
+        const auto before = previous;
+        const std::vector<std::vector<Complex>> input_matrices = {
+            h, s, old_h, old_s, midpoint_h, midpoint_s, endpoint_h, endpoint_s};
+        MatrixHamiltonian hamilt(layout, h, s);
+        module_rt::MidpointMatrices midpoint = {
+            {midpoint_h.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc},
+            {midpoint_s.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc}};
+        module_rt::EndpointMatrices endpoint = {
+            {endpoint_h.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc},
+            {endpoint_s.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc}};
+        module_rt::OccupiedOrthSettings settings;
+        settings.weights = {0.7, 0.7};
+        double energies[] = {7.0, 8.0, 9.0};
+        std::ofstream log;
+        module_rt::evolve_psi(bands, basis, &layout, &hamilt, current.data(), previous.data(),
+            old_h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, selected, &endpoint,
+            settings, &midpoint);
+        for (int col = 0; col < wfc.ncol; ++col)
+        {
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                const int local = col * wfc.nrow + row;
+                const int global_col = wfc.local2global_col(col);
+                const int global_row = wfc.local2global_row(row);
+                EXPECT_NEAR(std::abs(current[local] - expected[global_col * basis + global_row]), 0.0, 5e-13);
+                if (global_col == 1) { EXPECT_EQ(current[local], before[local]); }
+            }
+        }
+        EXPECT_EQ(previous, before);
+        const std::vector<std::vector<Complex>> after_matrices = {
+            h, s, old_h, old_s, midpoint_h, midpoint_s, endpoint_h, endpoint_s};
+        EXPECT_EQ(after_matrices, input_matrices);
+        EXPECT_NEAR(energies[0], 2.0, 5e-13);
+        EXPECT_DOUBLE_EQ(energies[1], 8.0);
+        EXPECT_NEAR(energies[2], 2.0, 5e-13);
+        const auto accepted = current;
+        const std::vector<double> accepted_energies(energies, energies + bands);
+        const std::vector<int> empty_selection;
+        module_rt::evolve_psi(bands, basis, &layout, &hamilt, current.data(), previous.data(),
+            old_h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, empty_selection, &endpoint,
+            settings, &midpoint);
+        EXPECT_EQ(current, accepted);
+        EXPECT_EQ(previous, before);
+        const std::vector<double> empty_energies(energies, energies + bands);
+        EXPECT_EQ(empty_energies, accepted_energies);
+    }
+    Cblacs_gridexit(context);
+}
+}
+
+TEST(EvolveSelected, SuppliedMidpointOnReversedColumnGrid)
+{
+    check_selected_midpoint(false, 0.0);
+    check_selected_midpoint(false, 1.0);
+}
+
+TEST(EvolveSelected, SuppliedMidpointOnReversedRowGrid)
+{
+    check_selected_midpoint(true, 0.0);
+    check_selected_midpoint(true, 1.0);
 }
 
 TEST(EvolveSelected, ReversedColumnGridWithEmptyLocalRhs)

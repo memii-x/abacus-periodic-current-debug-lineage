@@ -255,11 +255,6 @@ void evolve_psi(const int nband,
         const int count = static_cast<int>(occupied_bands.size());
         if (count != nband)
         {
-            if (midpoint != nullptr)
-            {
-                throw std::invalid_argument(
-                    "Corrected midpoint propagation does not support CPU packed occupied RHS yet");
-            }
             ofs_running << "RT_OCCUPIED_PROPAGATION rhs=" << count << " total=" << nband
                         << " backend=CPU" << std::endl;
             if (count == 0)
@@ -279,9 +274,11 @@ void evolve_psi(const int nband,
             {
                 all_columns[i] = i;
             }
+            // Packing changes only the RHS descriptor. The full basis H/S
+            // grid is unchanged, so the caller's supplied stage remains valid.
             evolve_psi(count, nlocal, &packed, p_hamilt, current.data(), previous.data(),
                         H_laststep, S_laststep, P_k, use_td_moving_gauge, energies.data(),
-                        propagator, ofs_running, print_matrix, true, all_columns, endpoint, orth_settings);
+                        propagator, ofs_running, print_matrix, true, all_columns, endpoint, orth_settings, midpoint);
             transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), false, false);
             for (int i = 0; i < count; ++i)
             {
@@ -335,12 +332,13 @@ void evolve_psi(const int nband,
     }
 
     // (2)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    const double timestep = PARAM.inp.td_dt;
     if (propagator != 3)
     {
         /// @brief compute U_operator
         /// @input Stmp, Htmp, print_matrix
         /// @output U_operator
-        Propagator prop(propagator, pv, PARAM.inp.td_dt);
+        Propagator prop(propagator, pv, timestep);
         prop.compute_propagator(nlocal, Stmp, Htmp, H_laststep, U_operator, ofs_running, print_matrix);
     }
 
@@ -359,11 +357,11 @@ void evolve_psi(const int nband,
         /// @output psi_k
         if (use_td_moving_gauge)
         {
-            solve_propagation(pv, nband, nlocal, PARAM.inp.td_dt, Stmp, Htmp, P_k, psi_k_laststep, psi_k);
+            solve_propagation(pv, nband, nlocal, timestep, Stmp, Htmp, P_k, psi_k_laststep, psi_k);
         }
         else
         {
-        solve_propagation(pv, nband, nlocal, PARAM.inp.td_dt, Stmp, Htmp, psi_k_laststep, psi_k);
+        solve_propagation(pv, nband, nlocal, timestep, Stmp, Htmp, psi_k_laststep, psi_k);
         }
     }
 
