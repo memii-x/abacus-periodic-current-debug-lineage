@@ -529,9 +529,11 @@ All four tests pass both natively and with two MPI ranks. They cover linear
 potential differences, preserved trial HR/potential/context, a zero-local-grid
 rank that still owns distributed HR columns, accepted-only output, snapshot
 consumption, restart append with one column header, and collective rejection
-of rank-local stamps, acceptance flags and nonfinite potentials. After a
-failed rank-local capture, a fresh common capture is required before reuse;
-failure recovery is tested explicitly.
+of rank-local stamps, acceptance flags and nonfinite potentials. A failed
+rank-local capture invalidates the snapshot on every rank, so a caught failure
+cannot be followed by record using a mixture of old and new same-key trials.
+A fresh common capture is required before reuse; failure recovery is tested
+explicitly.
 
 The potentials are prescribed analytic functions, not a PBE density-to-potential
 calculation. This does not validate material SCF closure, propagation/observable

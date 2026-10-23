@@ -169,7 +169,15 @@ void OutputDensityHProbe::capture(const ModuleBase::matrix& potential, const Mod
         trial_.capture(potential, local_size, step, iteration);
     }
     catch (const std::exception&) { failed = 1; }
-    require_collectively(failed, "Cannot capture output-density H probe trial potential on one or more ranks");
+    Parallel_Reduce::reduce_max(failed);
+    if (failed)
+    {
+        // A local capture may already have succeeded on another rank. Do not
+        // permit record() to consume a mixture of old and new same-key trials
+        // if a future caller catches this error and continues.
+        trial_.reset();
+        throw std::runtime_error("Cannot capture output-density H probe trial potential on one or more ranks");
+    }
 }
 
 template <typename T>
