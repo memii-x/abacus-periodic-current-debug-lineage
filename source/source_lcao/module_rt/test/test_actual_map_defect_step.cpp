@@ -268,6 +268,136 @@ TEST(ActualMapDefectStep, FrozenIndependentRawAndCoupledOracle)
     }
 }
 
+TEST(ActualMapDefectStep, ExactZeroDefectAcceptsAntipodalRawEndpoint)
+{
+    // A hand-derived CN rotation through 3*pi/4 maps e1 to (-1,1)/sqrt(2).
+    // Rright then maps it to (-1,0)/sqrt(2), whose normalized endpoint is
+    // -e1. Raw CN plus endpoint Lowdin is well-defined even though the
+    // arithmetic Q midpoint is zero and cannot define a correction frame.
+    const Matrix identity = {1.0, 0.0, 0.0, 1.0};
+    module_rt::ActualMapFrames frames;
+    frames.left_root = identity;
+    frames.left_inverse_root = identity;
+    frames.stage_root = identity;
+    frames.stage_inverse_root = identity;
+    frames.right_root = {2.0, 1.0, 1.0, 1.0};
+    frames.right_inverse_root = {1.0, -1.0, -1.0, 2.0};
+    const double rotation = 2.0 * (1.0 + std::sqrt(2.0));
+    const Matrix generator = {0.0, rotation, -rotation, 0.0};
+    const Matrix left = {1.0, 0.0};
+    Matrix zero(4);
+    zero[0] = Complex(-0.0, 0.0);
+    zero[3] = Complex(0.0, -0.0);
+    const Matrix expected_endpoint = {-1.0, 0.0};
+    const Matrix expected_coefficients = {-1.0, 1.0};
+    for (const auto solver : {module_rt::ActualMapDefectSolver::DenseReference,
+                             module_rt::ActualMapDefectSolver::LowRank})
+    {
+        module_rt::ActualMapDefectSettings settings;
+        settings.solver = solver;
+        const auto result = module_rt::actual_map_defect_step(2, 1, left, generator, zero, frames, 1.0, settings);
+        ASSERT_EQ(result.endpoint.size(), 2u);
+        const double endpoint_error = distance(result.endpoint, expected_endpoint);
+        EXPECT_LT(endpoint_error, 1e-12);
+        Matrix coefficients(2);
+        coefficients[0] = result.endpoint[0] - result.endpoint[1];
+        coefficients[1] = -result.endpoint[0] + 2.0 * result.endpoint[1];
+        const double coefficient_error = distance(coefficients, expected_coefficients);
+        EXPECT_LT(coefficient_error, 1e-12);
+        EXPECT_EQ(result.iterations, 0);
+        EXPECT_DOUBLE_EQ(result.closure_residual, 0.0);
+        EXPECT_EQ(result.full_cn_factorizations, 1);
+        EXPECT_EQ(result.small_factorizations, 0);
+        EXPECT_EQ(result.root_cholesky_checks, 3);
+        EXPECT_LE(result.endpoint_gram_error, settings.gram_tolerance);
+        EXPECT_LE(result.max_cn_backward_error, settings.linear_tolerance);
+    }
+}
+
+TEST(ActualMapDefectStep, TinyNonzeroDefectStillUsesClosure)
+{
+    const Model model(4);
+    const Matrix q = initial_pair();
+    const auto frames = model.frames(0.0, 0.25);
+    const Matrix generator = model.generator(frames);
+    const Complex tiny_values[] = {Complex(1e-30, 0.0), Complex(0.0, 1e-30)};
+    for (const auto solver : {module_rt::ActualMapDefectSolver::DenseReference,
+                             module_rt::ActualMapDefectSolver::LowRank})
+    {
+        for (const Complex value : tiny_values)
+        {
+            Matrix defect(16);
+            defect[1] = value;
+            module_rt::ActualMapDefectSettings settings;
+            settings.solver = solver;
+            const auto result = module_rt::actual_map_defect_step(4, 2, q, generator, defect, frames, 0.25, settings);
+            EXPECT_GT(result.iterations, 0);
+            if (solver == module_rt::ActualMapDefectSolver::LowRank)
+            {
+                EXPECT_EQ(result.full_cn_factorizations, 1);
+                EXPECT_GT(result.small_factorizations, 0);
+            }
+            else
+            {
+                EXPECT_GT(result.full_cn_factorizations, 1);
+            }
+        }
+    }
+}
+
+TEST(ActualMapDefectStep, ExactZeroDefectKeepsValidationAndSolveGates)
+{
+    const Model model(4);
+    const Matrix q = initial_pair();
+    const auto frames = model.frames(0.0, 0.25);
+    const Matrix generator = model.generator(frames);
+    const Matrix zero(16);
+    for (const auto solver : {module_rt::ActualMapDefectSolver::DenseReference,
+                             module_rt::ActualMapDefectSolver::LowRank})
+    {
+        module_rt::ActualMapDefectSettings settings;
+        settings.solver = solver;
+        EXPECT_THROW(module_rt::actual_map_defect_step(0, 2, q, generator, zero, frames, 0.25, settings),
+                     std::runtime_error);
+        EXPECT_THROW(module_rt::actual_map_defect_step(4, 2, q, generator, zero, frames, 0.0, settings),
+                     std::runtime_error);
+        auto bad_frames = frames;
+        bad_frames.stage_root[1] += 0.1;
+        EXPECT_THROW(module_rt::actual_map_defect_step(4, 2, q, generator, zero, bad_frames, 0.25, settings),
+                     std::runtime_error);
+        Matrix bad_left(q);
+        bad_left[0] *= 2.0;
+        EXPECT_THROW(module_rt::actual_map_defect_step(4, 2, bad_left, generator, zero, frames, 0.25, settings),
+                     std::runtime_error);
+        Matrix nonfinite(generator);
+        nonfinite[0] = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_THROW(module_rt::actual_map_defect_step(4, 2, q, nonfinite, zero, frames, 0.25, settings),
+                     std::runtime_error);
+        const Matrix wrong_shape(15);
+        EXPECT_THROW(module_rt::actual_map_defect_step(4, 2, q, generator, wrong_shape, frames, 0.25, settings),
+                     std::runtime_error);
+        auto unresolved = settings;
+        unresolved.linear_tolerance = 1e-30;
+        EXPECT_THROW(module_rt::actual_map_defect_step(4, 2, q, generator, zero, frames, 0.25, unresolved),
+                     std::runtime_error);
+
+        // An invertible root pair can still give a raw occupied Gram below
+        // the safety floor. Zero K must not skip endpoint normalization.
+        const Matrix identity = {1.0, 0.0, 0.0, 1.0};
+        module_rt::ActualMapFrames small;
+        small.left_root = identity;
+        small.left_inverse_root = identity;
+        small.stage_root = identity;
+        small.stage_inverse_root = identity;
+        small.right_root = {1e-7, 0.0, 0.0, 1e-7};
+        small.right_inverse_root = {1e7, 0.0, 0.0, 1e7};
+        const Matrix left = {1.0, 0.0};
+        const Matrix zero_two(4);
+        EXPECT_THROW(module_rt::actual_map_defect_step(2, 1, left, zero_two, zero_two, small, 1.0, settings),
+                     std::runtime_error);
+    }
+}
+
 TEST(ActualMapDefectStep, MultiOccupiedActualMapFourthOrder)
 {
     const Model model(4);

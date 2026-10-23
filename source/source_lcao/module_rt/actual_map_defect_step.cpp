@@ -391,6 +391,27 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
     result.full_cn_factorizations = 1;
     result.root_cholesky_checks = 3;
     result.max_cn_backward_error = backward_error;
+    bool exact_zero_defect = true;
+    for (const Complex& value : defect)
+    {
+        if (value != Complex(0.0, 0.0))
+        {
+            exact_zero_defect = false;
+            break;
+        }
+    }
+    if (exact_zero_defect)
+    {
+        // No correction frame is needed for the raw map. In particular,
+        // antipodal endpoints can have a singular arithmetic midpoint even
+        // when the CN solve and endpoint Lowdin are both well-defined.
+        result.endpoint = endpoint;
+        result.iterations = 0;
+        result.closure_residual = 0.0;
+        result.endpoint_gram_error = gram_error(n, m, endpoint);
+        require(result.endpoint_gram_error <= settings.gram_tolerance, "Actual-map endpoint Gram failed");
+        return result;
+    }
     const double tolerance = settings.relative_tolerance * std::max(1.0, norm(left));
     const double h3 = h * h * h;
     const auto candidate_for = [&](const Factors& factor) {
