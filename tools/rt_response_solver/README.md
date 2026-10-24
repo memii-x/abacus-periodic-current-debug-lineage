@@ -477,3 +477,17 @@ claiming a new full-mother projection check. All scientific acceptance stays
 `unassessed`. This route chooses no center-reflection estimator and certifies
 no plateau value. Continuous-versus-native-restart material comparisons remain
 necessary to assess restart transients and useful numerical tolerances.
+
+### Preserve an explicit platform schedule during periodic recovery
+
+Single-clock amplitude sweeps can record `sampling` as
+`{"mode": "segmented", "schedule_policy": "preserve_explicit"}` after attaching
+validated per-branch sampling schedules. All branches must share exactly the
+same schedule, including any `berry_evaluation` policy. Periodic recovery copies
+that schedule without regenerating a two-clock sampling plan. This mode accepts
+only an unchanged final endpoint and no replacement sampling request; extending
+the trajectory requires a separately planned schedule. Checkpoints selected for
+recovery must retain a sampled force/Berry boundary. Native propagation, restart
+serialization, and the original source/binary/field/MPI identity checks are
+unchanged. The sparse-schedule regression uses synthetic checkpoint data;
+material restart transients still require inspection if a restart is needed.

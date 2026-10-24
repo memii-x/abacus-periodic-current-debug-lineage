@@ -34,6 +34,26 @@ def trajectory_contract(plan, duration):
 def continuation_sampling(parent, requested, contract):
     """Retain the force-only cadence used by explicit worker schedules."""
     raw = parent['sampling'] if requested is None else requested
+    if isinstance(raw, dict) and raw.get('schedule_policy') == 'preserve_explicit':
+        if raw != {'mode': 'segmented', 'schedule_policy': 'preserve_explicit'}:
+            raise CheckpointError('explicit recovery sampling has unknown options')
+        if requested is not None or len(contract['timesteps_fs']) != 1:
+            raise CheckpointError('explicit saved schedules require unchanged single-clock recovery')
+        dt = contract['timesteps_fs'][0]
+        end = contract['propagation_steps'][0]
+        schedules = []
+        for branch in parent['branches']:
+            if branch['timestep_fs'] != dt or branch['propagation_steps'] != end:
+                raise CheckpointError('explicit saved sampling cannot extend the trajectory')
+            schedule = branch.get('sampling')
+            try:
+                validate_sampling_contract(schedule, dt, end)
+            except ValueError as error:
+                raise CheckpointError(str(error)) from error
+            schedules.append(schedule)
+        if not schedules or any(schedule != schedules[0] for schedule in schedules[1:]):
+            raise CheckpointError('single-clock recovery requires a shared explicit sampling schedule')
+        return copy.deepcopy(raw), [copy.deepcopy(schedules[0])]
     cadence = {'force_interval_fs', 'current_interval_fs', 'berry_interval_fs'}
     if isinstance(raw, dict) and cadence.intersection(raw):
         if set(raw) != cadence | {'mode'} or raw['mode'] != 'segmented':

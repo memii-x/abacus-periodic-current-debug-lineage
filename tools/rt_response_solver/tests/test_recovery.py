@@ -200,3 +200,56 @@ def test_incomplete_tail_after_checkpoint_is_ignored_not_deleted(sweep_parent):
     prepare_recovery(root,child,parent['branches'][0]['id'],saved,parent_stopped=True)
     assert source.read_bytes()==before
     assert 'truncated-live-tail' not in (child/'recovery-prefix/observations.tsv').read_text()
+
+
+def explicit_schedule_parent(parent):
+    """Initial endpoints, a checkpoint, and a late window on one native clock."""
+    parent = copy.deepcopy(parent)
+    parent['sampling'] = {'mode': 'segmented', 'schedule_policy': 'preserve_explicit'}
+    schedule = parent['branches'][0]['sampling']
+    schedule['electronic_steps'] = [0, 1, 2, 4]
+    schedule['time_fs'] = [0., .05, .1, .2]
+    schedule['berry_evaluation'] = 'explicit_berry_steps_v1'
+    for name, steps in [('initial', [0, 1]), ('middle', [2]), ('late', [4])]:
+        schedule['stages'][name] = {'electronic_steps': steps, 'time_fs': [s*.05 for s in steps],
+                                  'requested_points': len(steps), 'actual_points': len(steps)}
+    return parent
+
+
+def test_explicit_recovery_preserves_sparse_berry_and_checkpoint_clock(sweep_parent):
+    root, parent, state, saved = sweep_parent
+    parent = explicit_schedule_parent(parent)
+    parent['prepared_id'] = digest({k:v for k,v in parent.items() if k != 'prepared_id'})
+    E._json(root/'prepared.json', parent)
+    state['prepared_id'] = parent['prepared_id']
+    E._json(root/'control/execution.json', state)
+    before = (root/'prepared.json').read_bytes()
+    child = root.parent/'sparse-window-recovery'
+    result = prepare_recovery(root, child, parent['branches'][0]['id'], saved, parent_stopped=True)
+    branch = result['branches'][0]
+    assert branch['sampling'] == parent['branches'][0]['sampling']
+    request = E._worker_request_text(child/'control/branch.request', result, 'branch', branch)
+    assert 'force_sample_steps=0,1,2,4\n' in request
+    assert 'berry_sample_on_force_steps=1\n' in request
+    assert branch['continuation']['resume_step'] == 2
+    assert result['producer']['skipped_for_continuation']
+    assert (root/'prepared.json').read_bytes() == before
+
+
+@pytest.mark.parametrize('damage', ['extension', 'invalid-clock', 'different-branches', 'options'])
+def test_explicit_recovery_rejects_schedule_drift(sweep_parent, damage):
+    _, parent, _, _ = sweep_parent
+    parent = explicit_schedule_parent(parent)
+    contract = trajectory_contract(parent['plan'], .2)
+    if damage == 'extension':
+        contract = trajectory_contract(parent['plan'], .4)
+    elif damage == 'invalid-clock':
+        parent['branches'][0]['sampling']['time_fs'][1] = .06
+    elif damage == 'different-branches':
+        other = copy.deepcopy(parent['branches'][0])
+        other['sampling'].pop('berry_evaluation')
+        parent['branches'].append(other)
+    else:
+        parent['sampling']['unexpected'] = True
+    with pytest.raises(CheckpointError):
+        continuation_sampling(parent, None, contract)
