@@ -66,3 +66,12 @@
 
 | TF-RT-RESPONSE-SOLVER | native-memory response solver 的状态、观测、适配、执行与生命周期工程合同 | isolated worktrees；synthetic native TSV/Berry；full-BZ mother；reduced/modulo-G | source/binary/input/layout/clock/branch/resource/cleanup | 真实 SCF/RT、imported step0→step1、material BEC/epsilon、峰值内存与生产 multi-rank recovery | `studies/rt-response-solver/README.md`；2026-10-19 audit |
 | TF-LARGE-DT-EXTRAPOLATION | LiNbO3/HfO2 大步长 force/Born 与 J/P 控制 | 54155/56、54165–72；`.05/.10` 及 `.01/.02` | common clock、matched zero、SCF/field/direction identity、h² residual | 两点不证明阶数；J/P closure、atom mapping、材料精度仍 open | `analysis/linbo3-hfo2-controls-20261018` |
+
+
+## 当前response和非线性对照入口
+
+- **TF-RESPONSE-DOJO7**：PBEsol/Dojo七材料，5e5V/m、eta1e-4、.05/.10fs，initial3+guard2+center5，固定t0反射/几何恢复/uniform ASR；七材料原始KPT，HfO2积分格48x48x64。RUNS单独登记原job/replacement，半程预测不冒认实测平台。
+- **TF-LINBO3-SIGNED-TIGHT**：54370–72 dt.01、54409–11 dt.02、54412–14 dt.05，K16、SCF/TD1e-10、±.05/.10/.20V/A；相同族的source/controller/采样是否一致仍须查receipt，不与旧53756–58/1e-7自动合并。
+- **TF-ALP-ALAS-TIGHT-PLATFORM**：54421–24四母态十二branch，PBEsol/Dojo/DZP K16、SCF/TD1e-10、.01/.02fs、三个正yz幅值、checkpoint7.5fs；23–31/25–33fs平台窗。10/26仍运行/收尾，未验收输出。
+
+旧历史控制、失败/未开始重试及发布边界见[运行事件](history/rt-response-run-events-20261026.md)，新数据按原研究问题复用，不复制历史INPUT或改列协议。

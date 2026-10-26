@@ -103,8 +103,19 @@ pseudopotential effect.
 | signed J/P / chi_xyz / mirror-x / PRL89 | [符号与约定](../learning/raw-atlas-and-signed-response.md)；`analysis/alp-alas-nonlinear-sign-audit-20261014/audit_sign.py` | 真时钟/取向/factor4仍open |
 | endpoint metric / PR8145 / LibRI ordinary NAO | 项目 `analysis/upstream-pr-review-20261014/ci-audit/README.md`、`hse-phase-pr-draft.md` | endpoint非平均S；LibRI需要ordinary-NAO密度表示，Fourier本身不是换基；private f617不能认证upstream staged HSE |
 
-## 2026-10-19 新增按需方法入口
+## 母态复用与静态响应估计
 
-- **RT response solver / native memory**：维护正文在 `studies/rt-response-solver/README.md`；observation pairs 要求同 accepted source/backend/binary/material/mother snapshot/field/layout，F/P 使用实际共同物理时刻，raw、initial-constant、matched-zero 分开，Berry branch 保留 lattice quantum 与整数 branch shift。当前 execution client 的 full-BZ mother、reduced/subgroup、modulo-G 和 lifecycle gates 都是工程合同，不能替代真实 ABACUS 运行。
-- **大步长外推**：LiNbO3 `.05/.10 fs` 可作为 Richardson 诊断，但两点 h² 是假设；先分别看 force/Born 与 J/P integral closure，不能把 tight-SCF 改善归因于单一变量。HfO2 `.01/.02` 必须按方向、SCF、场/零场和共同物理钟拆开。
-- **任务/作业/分析索引**：固定 `RUNS.tsv` 14 列不改写；使用 `TASKS.tsv`、`JOB_INDEX.tsv`、`ANALYSIS_INDEX.tsv` 记录意图、作业实例和产物，查询时显式区分 scheduler/program/analysis/science 状态。
+维护正文在[静态响应学习页](../learning/static-response-estimators-and-reporting.md)，实现技术入口在项目[RT-BEC METHOD](../../../../analysis/linear-response-convergence/bec-materials/METHOD.md)。原生母态、约简、继续传播及七材料运行已有真实证据；旧“仅合成合同”状态只适用早期工程快照。正式native与controller分开标source/binary身份，已退休exact-image候选不等同于当前native-WFC continuation。
+
+- 方法脚本：`analysis/linear-response-convergence/bec-materials/dojo-235/analyze.py`；`analysis/current-polarization-consistency/dojo-tzdp-jp/plot_hse_51895.py`；`analysis/alp-alas-cross-force-coefficients-20261009/force-extrapolation/report.py`。原始/扣初值/匹配zero、半程预测/实测平台、ASR前后分别保留。
+- WS2原生窗：`analysis/ws2_full_comparison_20261017/paper_1fs_windows/{analyze_1fs.py,analyze_cycle_bins.py}`；详细边界见[原入口](../../../../analysis/ws2_full_comparison_20261017/paper_1fs_windows/README.md)及AG-84。论文原文的场幅约定和强度疑点未由本审重新查证。
+
+<a id="research-routing"></a>
+## 研究方向、分析复用与展示版本
+
+[10方向/五主线](../../../../studies/research-directions/README.md)与[分析总入口](../../../../analysis/README.md)负责导航。问题/观测量/判定标准不变时复用canonical分析，作业/日期/参数变化不自动新建顶层；历史快照放所属history。891029ed只同步74条中央分析路径字段，不改变科学状态；40旧链接删除/34保留是该次库存，不自动清理剩余入口。组会v4、稿件和结果表保留各自原始版本/条件；用户展示删减不删原始科学数据。
+
+<a id="bridge-state"></a>
+## 浏览器与桥接会话状态
+
+连接器、provider ID、JS对象与标签生命周期按实际会话重新发现；原MCP回执不能证明新回合端到端成功。继续消息保留新的user identity，不冒认原回合verify；全文hash/网页完整结束与callback分别核对。权限拒绝和后续人类明确授权是不同事件；本审未发送网页、MCP或跨聊天消息。

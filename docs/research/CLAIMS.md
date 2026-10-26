@@ -108,6 +108,14 @@
 | C-102 | provisional-scoped-scf-control | HfO2 Ez dt.02报告scf1e-10使匹配逐原子Fz尾窗SD降至基线.0013–.0079，额外SCF615/589对504/502。 | [证据/方法](audits/2026-10-15-item-classification.json) | 本审检查comparison/INPUT/MD入口，不独立重算全部SD；非普遍阈值推荐；Ex dt.01方向不同不能隔离dt。 |
 | C-103 | provisional-hse-output | 53971/53972本地summary报告377端点到15.04fs和377SCF收敛；HSE/TZDP/K12/f617+d92f身份按回执保留。 | [证据/方法](audits/2026-10-15-item-classification.json) | 当前scheduler访问失败；Pz原始分支不作物理验收；旧DVP/20x20与新场/方向/轨道不同，只作上下文。 |
 
-| C-104 | supported-engineering | RT response solver 的 observation/adapter/execution 客户端已在隔离 worktree 完成 native-memory 合同、identity/clock/branch/lifecycle/resource gates 与合成测试；同一 full-BZ mother snapshot 与 reduced/modulo-G 计划分别保留。 | `studies/rt-response-solver/README.md`；2026-10-19 classification；各 worktree README/tests | 证据是本地/WSL/Windows 合成测试和源审查；没有真实 ABACUS SCF/RT、远程运行、正式 push 或材料 BEC/介电验收；资源峰值仍未实测。 |
+| C-104 | supported-engineering / superseded-scope | RT response solver的工程合同仍成立；旧“没有真实SCF/RT、远端运行或push”只适用10/19早期快照，已被后续真实母态/分支/native restart和七材料链取代。 | [当前方法](../learning/static-response-estimators-and-reporting.md)；C-108；[审计证据](audits/2026-10-26-artifact-evidence.json) | 局部发布、真实执行和测试不等于材料收敛；旧合成测试与新运行不互相冒认。 |
 | C-105 | provisional-scoped | LiNbO3 54165–54172 的 `.05/.10 fs` tight-SCF 两点 Richardson force/Born 屏幕较旧 `.02 fs` 窗口更接近既有参考；HfO2 54155/54156 的 `.01 fs` Ez/zero 末窗较安静。 | `analysis/linbo3-hfo2-controls-20261018/{REPORT.html,extrapolation/summary.json,validation.json}`；收集回执 | 两点不证明 h² 阶数；LiNbO3 的 J/P 积分仍不闭合，HfO2 的方向、SCF 和 dt 未形成单变量序列，不能宣称材料收敛。 |
 | C-106 | supported-scoped | 研究任务、调度实例、分析产物的旁挂索引与固定 14 列 RUNS 兼容；新任务卡引用 field/k-point/relaxation 规则，避免把 scheduler、analysis、science 状态混成一个值。 | `studies/research-ops/README.md`；`TASKS.tsv`、`JOB_INDEX.tsv`、`ANALYSIS_INDEX.tsv` | 这是治理/检索工程事实，不改变既有科学结论，也不授权新计算。 |
+
+<a id="C-107"></a>
+
+| ID | 状态 | 记录 | 证据 | 边界与下一步 |
+|---|---|---|---|---|
+| C-107 | supported-scoped-reproduction | MoS2 HSE51895严格J/P615点峰差+0.03398949%、积分+0.01787033%、RMS0.03523759%；Dojo728467完整721点对应−3.08783459%、−5.11969629%、4.38007149%。 | [本轮raw复算](audits/2026-10-26-artifact-evidence.json)；[现有脚本/方法](../../../../analysis/current-polarization-consistency/dojo-tzdp-jp/README.md) | 同一原始时间网格，midpoint差分/端点J平均，raw梯形积分；无拟合缩放/平滑/移时。跨设置结果不能证明泛函、k或算符是原因；不扩展为所有材料精度。 |
+| C-108 | supported-local-output / provisional-static-estimate | Dojo235七材料十四半轨迹均有本地exit0/cleanup完整；196源hash一致；各分支10F+10P及DRHO≤1e-10，summary的均匀ASR与epsilon=I+chi代数核对通过。 | [证据](audits/2026-10-26-artifact-evidence.json)；[主报告](../../../../analysis/linear-response-convergence/bec-materials/dojo-235/REPORT.md) | 本审未重算全部张量拟合；反射平台不是实测平台，h²两点不足以证明阶数；MoS2/HfO2 ASR原始sum约.04013/.04249e，FD/PYATB设置及科学接受仍open。 |
+| C-109 | supported-delivery-selection / provisional-nonlinear | 当前18原子force交付仅AlP dt.01单幅值kappa与LiNbO3 dt.01三幅值E²+E⁴拟合B2；AlAs force与force timestep extrapolate未采用。 | [统一估计与交付口径](../learning/static-response-estimators-and-reporting.md)；[原交付CSV](../../../../analysis/alp-alas-cross-force-coefficients-20261009/force-extrapolation/delivery-table.csv) | AlP阈值1e-7、Li1e-10；极化AlP−51.4361、AlAs约−83.8、Li约61.16仅条件估计，显示取绝对幅值/一位小数不改变来源。第三阶极化排除、raw保留；最新tight替换组仍需结果审查。 |

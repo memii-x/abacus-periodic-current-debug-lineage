@@ -1,0 +1,1376 @@
+{
+  "dojo_collection": {
+    "files": 196,
+    "all_hashes_match": true
+  },
+  "dojo_summary_algebra_and_local_terminal": {
+    "AlAs": {
+      "job": "728454.mu01",
+      "elapsed_seconds": 3082.4553052615374,
+      "asr_max_correction_e": 0.000377869671836617,
+      "raw_asr_sum_max_e": 0.0030229573746911598,
+      "scientific_acceptance": "unassessed"
+    },
+    "AlP": {
+      "job": "728446.mu01",
+      "elapsed_seconds": 1920.9984087869525,
+      "asr_max_correction_e": 6.237040729040189e-05,
+      "raw_asr_sum_max_e": 0.0004989632583249914,
+      "scientific_acceptance": "unassessed"
+    },
+    "GaP": {
+      "job": "728448.mu01",
+      "elapsed_seconds": 3164.908401718363,
+      "asr_max_correction_e": 0.00015082996646986757,
+      "raw_asr_sum_max_e": 0.0012066397317593847,
+      "scientific_acceptance": "unassessed"
+    },
+    "HfO2": {
+      "job": "728450.mu01",
+      "elapsed_seconds": 4563.4904796835035,
+      "asr_max_correction_e": 0.007081918484988847,
+      "raw_asr_sum_max_e": 0.04249151090993042,
+      "scientific_acceptance": "unassessed"
+    },
+    "LiNbO3": {
+      "job": "728456.mu01",
+      "elapsed_seconds": 6031.275428708643,
+      "asr_max_correction_e": 0.00023349291365359903,
+      "raw_asr_sum_max_e": 0.0023349291365315494,
+      "scientific_acceptance": "unassessed"
+    },
+    "MoS2": {
+      "job": "728455.mu01",
+      "elapsed_seconds": 1657.3426250629127,
+      "asr_max_correction_e": 0.013376243034353426,
+      "raw_asr_sum_max_e": 0.040128729103060284,
+      "scientific_acceptance": "unassessed"
+    },
+    "NaCl": {
+      "job": "728445.mu01",
+      "elapsed_seconds": 1237.6636294201016,
+      "asr_max_correction_e": 1.6009290138896404e-05,
+      "raw_asr_sum_max_e": 0.00012807432111117123,
+      "scientific_acceptance": "unassessed"
+    }
+  },
+  "HSE51895_raw_reproduced": {
+    "peak_bias_percent": 0.033989489466579315,
+    "endpoint_integral_bias_percent": 0.017870326366420386,
+    "relative_rms_percent": 0.03523759226732115
+  },
+  "MoS2728467_raw_reproduced": {
+    "peak_error_percent": -3.0878345869557178,
+    "integral_error_percent": -5.119696290046494,
+    "relative_rms_percent": 4.380071494649391
+  },
+  "728265_cancellation": "dated local receipt verified; no new cancellation performed",
+  "material_zip": {
+    "entries": 63,
+    "checksums_verified": 62,
+    "CRC": "pass"
+  },
+  "force_delivery": {
+    "rows": 18,
+    "materials": [
+      "AlP",
+      "LiNbO3"
+    ],
+    "dt_fs": 0.01,
+    "no_AlAs_or_timestep_extrapolates": true
+  },
+  "worktrees": [
+    {
+      "path": "worktrees\\berry-integration-20261006",
+      "head": "06e679f01ca1727939663c2da08d580c960c60b4",
+      "status": ""
+    },
+    {
+      "path": "worktrees\\rt-response-bec-occupation-backport-20261022",
+      "head": "7a74fd91f9dfb03cda0f198fc94a167f89d14ff3",
+      "status": ""
+    },
+    {
+      "path": "worktrees\\linbo3-nonlinear-sweep-20261021",
+      "head": "bd4299dfa5ba4a642f5ca68135ed1b594b9edd43",
+      "status": ""
+    },
+    {
+      "path": "worktrees\\linbo3-covariance-fix-20261023",
+      "head": "224103ed0a2bc73aba2ea7bb4006541deb075004",
+      "status": ""
+    },
+    {
+      "path": "worktrees\\platform-recovery-20261024",
+      "head": "5b16aa059f45d8600fb6f7b71cad6e976e88d3d0",
+      "status": ""
+    },
+    {
+      "path": "worktrees\\develop-compensation-coupled-20261009",
+      "head": "97fd74c9fad9e7441db16d2727d6c4674c02d19d",
+      "status": "M docs/advanced/input_files/rt-actual-map-compensation-development.md"
+    }
+  ],
+  "artifact_checks": [
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\execution-result.json",
+      "sha256": "73f4158d3851dad49965b94dec531c9daaf2b14df97f0ad10e3fa9570032794a",
+      "expected": "73f4158d3851dad49965b94dec531c9daaf2b14df97f0ad10e3fa9570032794a",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\prepared.json",
+      "sha256": "7a305d36f0d5f88224166ccc8d9752cdef68bc024d64dcc1ba88031d62373489",
+      "expected": "7a305d36f0d5f88224166ccc8d9752cdef68bc024d64dcc1ba88031d62373489",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\submission-receipt.json",
+      "sha256": "d1aed4357a3537f80e2860524ba1fff345f669a668f3f9d7f495324fef03d31f",
+      "expected": "d1aed4357a3537f80e2860524ba1fff345f669a668f3f9d7f495324fef03d31f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\completion.json",
+      "sha256": "84fb340bc843775669117c7cdc6c40027a4b75ec940df00e80e25298b1b4d9cd",
+      "expected": "84fb340bc843775669117c7cdc6c40027a4b75ec940df00e80e25298b1b4d9cd",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\node-startup.json",
+      "sha256": "dc2c6925b1c6ab593b0d5fed4a37d8277b293d79c1869ae7c9e4ea8e26406c73",
+      "expected": "dc2c6925b1c6ab593b0d5fed4a37d8277b293d79c1869ae7c9e4ea8e26406c73",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\producer\\producer.stdout.log",
+      "sha256": "c18455b8950b0cd088051ee23ba3bfe9fba40316ff8002d465778990b87571bb",
+      "expected": "c18455b8950b0cd088051ee23ba3bfe9fba40316ff8002d465778990b87571bb",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\producer\\cleanup.stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\producer\\STRU",
+      "sha256": "8152a100b2394cafc1634b2d5d2823d4d03d755be348c4f2fea49ec458af1118",
+      "expected": "8152a100b2394cafc1634b2d5d2823d4d03d755be348c4f2fea49ec458af1118",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\producer\\INPUT",
+      "sha256": "7dffbe5de118bd0918974e728d8a26d524c1cf49d531b7c22a566823677a27bb",
+      "expected": "7dffbe5de118bd0918974e728d8a26d524c1cf49d531b7c22a566823677a27bb",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\producer\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h00\\observations.json",
+      "sha256": "da3711f9669d33197cf6d89df146a1c916f4c4cf783548787d793c16418cea85",
+      "expected": "da3711f9669d33197cf6d89df146a1c916f4c4cf783548787d793c16418cea85",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "1908ce39913771d501f9a7251d6a3e07da2b16dcf56f66b64a601bfaf80d1200",
+      "expected": "1908ce39913771d501f9a7251d6a3e07da2b16dcf56f66b64a601bfaf80d1200",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h00\\observations.tsv.native_corrected.tsv",
+      "sha256": "0eec411bce13bed32200378e43941a60c9aaba9b348c44a7a2e14e1a71e24723",
+      "expected": "0eec411bce13bed32200378e43941a60c9aaba9b348c44a7a2e14e1a71e24723",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "f782cbcaaddd1a3d61175e76d25b6cfcefc26fb56fe6c12f6bca2900bdad6408",
+      "expected": "f782cbcaaddd1a3d61175e76d25b6cfcefc26fb56fe6c12f6bca2900bdad6408",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "8152a100b2394cafc1634b2d5d2823d4d03d755be348c4f2fea49ec458af1118",
+      "expected": "8152a100b2394cafc1634b2d5d2823d4d03d755be348c4f2fea49ec458af1118",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stdout.log",
+      "sha256": "73845eb5c00b7c6b42969cc75175c7967f288b17a49e5c4f2c500df14c6260b1",
+      "expected": "73845eb5c00b7c6b42969cc75175c7967f288b17a49e5c4f2c500df14c6260b1",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h00\\OUT.response_84a7556f2083_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "d51d3382900c408236189aa4fb7ac4039a420a164bbc4c25c5ae9fbe2ba74594",
+      "expected": "d51d3382900c408236189aa4fb7ac4039a420a164bbc4c25c5ae9fbe2ba74594",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h01\\observations.json",
+      "sha256": "69568847df1b56bf19a2513119294e6844dab6a77603468387fac58d62348b40",
+      "expected": "69568847df1b56bf19a2513119294e6844dab6a77603468387fac58d62348b40",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h01\\observations.tsv",
+      "sha256": "b4fa953792acb26d8acdc28952865ad4b22b635812c2cdf3a3ec9d645144f31d",
+      "expected": "b4fa953792acb26d8acdc28952865ad4b22b635812c2cdf3a3ec9d645144f31d",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h01\\observations.tsv.native_corrected.tsv",
+      "sha256": "87bd8239855b9d96d8bd88e7739f17864a194f0ac32289e3c1c9bf731a56f8bb",
+      "expected": "87bd8239855b9d96d8bd88e7739f17864a194f0ac32289e3c1c9bf731a56f8bb",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h01\\INPUT",
+      "sha256": "14f0b55a522d5f1ba76cf1d87f2e205fef99ab923ecc8fcb9cef35ab438f8293",
+      "expected": "14f0b55a522d5f1ba76cf1d87f2e205fef99ab923ecc8fcb9cef35ab438f8293",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h01\\STRU",
+      "sha256": "8152a100b2394cafc1634b2d5d2823d4d03d755be348c4f2fea49ec458af1118",
+      "expected": "8152a100b2394cafc1634b2d5d2823d4d03d755be348c4f2fea49ec458af1118",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h01\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stdout.log",
+      "sha256": "2ad4704b33a241740748f5cdb4ca8a61765ca2e2f545c7a540f2f9cb891dfa8a",
+      "expected": "2ad4704b33a241740748f5cdb4ca8a61765ca2e2f545c7a540f2f9cb891dfa8a",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\NaCl\\run\\branches\\d00_field_subgroup_h01\\OUT.response_84a7556f2083_d00_field_subgroup_h01\\berry_pol.log",
+      "sha256": "f564eb76c5e62c4975dd2c457d87a166fd75e0ec2677e184ef0ccc046543fc86",
+      "expected": "f564eb76c5e62c4975dd2c457d87a166fd75e0ec2677e184ef0ccc046543fc86",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\execution-result.json",
+      "sha256": "106f13f799245de8fad75b0abc3ad9923e66ed8d243cd01cb2bbd231451f1445",
+      "expected": "106f13f799245de8fad75b0abc3ad9923e66ed8d243cd01cb2bbd231451f1445",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\prepared.json",
+      "sha256": "1418133b6bba659f04d3e6430da126012b0888155d19eca1c612813708adac44",
+      "expected": "1418133b6bba659f04d3e6430da126012b0888155d19eca1c612813708adac44",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\submission-receipt.json",
+      "sha256": "3e8a5c3b3b7f2318983dd09b724da6083ea1d175f0ff26a54f3b809f40330fe7",
+      "expected": "3e8a5c3b3b7f2318983dd09b724da6083ea1d175f0ff26a54f3b809f40330fe7",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\completion.json",
+      "sha256": "0d97c47011f01b07c4b6331094872d0ca62a9ff31a4f9acfc36f4ecd3058756f",
+      "expected": "0d97c47011f01b07c4b6331094872d0ca62a9ff31a4f9acfc36f4ecd3058756f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\node-startup.json",
+      "sha256": "5cb4881aeb4d4b3928ad34b6348461b3b9eff19a823a6e2370f4d09385642d16",
+      "expected": "5cb4881aeb4d4b3928ad34b6348461b3b9eff19a823a6e2370f4d09385642d16",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\producer\\producer.stdout.log",
+      "sha256": "b828f566e58946e70b8187e21d003b01f5053a4aad567e324a03b91f3df98f85",
+      "expected": "b828f566e58946e70b8187e21d003b01f5053a4aad567e324a03b91f3df98f85",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\producer\\cleanup.stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\producer\\STRU",
+      "sha256": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "expected": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\producer\\INPUT",
+      "sha256": "1de37c2f054a82dbaf9242fd614aa894eb70746c1c7855a15a4bdb5423d1983f",
+      "expected": "1de37c2f054a82dbaf9242fd614aa894eb70746c1c7855a15a4bdb5423d1983f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\producer\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h00\\observations.json",
+      "sha256": "45c66d8905f8f9feddecc670e753b7e451390780371238ef030c73c862751c81",
+      "expected": "45c66d8905f8f9feddecc670e753b7e451390780371238ef030c73c862751c81",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "53b95a70cde492fc250a5bfc3c9274560ed0100e34b1b243a30272d83259c193",
+      "expected": "53b95a70cde492fc250a5bfc3c9274560ed0100e34b1b243a30272d83259c193",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h00\\observations.tsv.native_corrected.tsv",
+      "sha256": "a5756321048a19fd20772ace78ec6c9fba715dba169ec578a0d6e6ce4d061ec2",
+      "expected": "a5756321048a19fd20772ace78ec6c9fba715dba169ec578a0d6e6ce4d061ec2",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "51e23bf8ae5a52b100a051bdf34d02458196910520cebe1db3cd1e97d36c1b7e",
+      "expected": "51e23bf8ae5a52b100a051bdf34d02458196910520cebe1db3cd1e97d36c1b7e",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "expected": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stdout.log",
+      "sha256": "2177fb50016c31fb749b259ecc820e13375219dcc7d506391905c3b5f617f715",
+      "expected": "2177fb50016c31fb749b259ecc820e13375219dcc7d506391905c3b5f617f715",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h00\\OUT.response_664206ee8917_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "7e3b84d8885fe415df8b02050bc42cb0787846472c635e9a25304eba77a10596",
+      "expected": "7e3b84d8885fe415df8b02050bc42cb0787846472c635e9a25304eba77a10596",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h01\\observations.json",
+      "sha256": "1552671cfe16860a219ea1e6f2ddcc7e6b60ec7fad18d1e400fe3b611882058b",
+      "expected": "1552671cfe16860a219ea1e6f2ddcc7e6b60ec7fad18d1e400fe3b611882058b",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h01\\observations.tsv",
+      "sha256": "9084026f4c343db9e02a554ebf2865510e5ac951b11d6c7d432e037dc47c3308",
+      "expected": "9084026f4c343db9e02a554ebf2865510e5ac951b11d6c7d432e037dc47c3308",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h01\\observations.tsv.native_corrected.tsv",
+      "sha256": "a465c91f67665dad4cbd23a285082e843bc7764336bbabd2e43ccc5db8006227",
+      "expected": "a465c91f67665dad4cbd23a285082e843bc7764336bbabd2e43ccc5db8006227",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h01\\INPUT",
+      "sha256": "d313b3d62f7d53a994c022fc8024310a47bd2e39d5c15a29c9f5943f48351cd5",
+      "expected": "d313b3d62f7d53a994c022fc8024310a47bd2e39d5c15a29c9f5943f48351cd5",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h01\\STRU",
+      "sha256": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "expected": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h01\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stdout.log",
+      "sha256": "eec88544c4e1c65def261b5070a72a5a66c48cc5593e5cc78432081e79c56b2a",
+      "expected": "eec88544c4e1c65def261b5070a72a5a66c48cc5593e5cc78432081e79c56b2a",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlP\\run\\branches\\d00_field_subgroup_h01\\OUT.response_664206ee8917_d00_field_subgroup_h01\\berry_pol.log",
+      "sha256": "6fae33ddc5b02a5aeea1ac284e026bdf4f8dd252704bac817ea6b4f1a2126424",
+      "expected": "6fae33ddc5b02a5aeea1ac284e026bdf4f8dd252704bac817ea6b4f1a2126424",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\execution-result.json",
+      "sha256": "10c772d7bf05a0e45cf68cf3b99bd62fbf76bb1876b0ef23945f02efb4f8cef7",
+      "expected": "10c772d7bf05a0e45cf68cf3b99bd62fbf76bb1876b0ef23945f02efb4f8cef7",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\prepared.json",
+      "sha256": "5f5f1c5c23245b6c87c55dc86d5b14be8b006da095ccad2b6fc18a65c8e0ea2f",
+      "expected": "5f5f1c5c23245b6c87c55dc86d5b14be8b006da095ccad2b6fc18a65c8e0ea2f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\submission-receipt.json",
+      "sha256": "9e34a7aff0d8558be9578b63da30d2b1d6caf7f4bedacc90b1dbef4d86db87ba",
+      "expected": "9e34a7aff0d8558be9578b63da30d2b1d6caf7f4bedacc90b1dbef4d86db87ba",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\completion.json",
+      "sha256": "b6906a1595aa2306217c59c8d561a4ff2ae881448003e6962f4a3dcaf0b7b5a0",
+      "expected": "b6906a1595aa2306217c59c8d561a4ff2ae881448003e6962f4a3dcaf0b7b5a0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\node-startup.json",
+      "sha256": "27cc32121d9231cd2f1ba1e8daff25a12026efafa8f305ba8e1e5d422f6773d5",
+      "expected": "27cc32121d9231cd2f1ba1e8daff25a12026efafa8f305ba8e1e5d422f6773d5",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\producer\\producer.stdout.log",
+      "sha256": "f38b69367a9bd5347dd13e0b1276cdd6b1ab92f7f9366c24a93a9ddc1b3dd2a2",
+      "expected": "f38b69367a9bd5347dd13e0b1276cdd6b1ab92f7f9366c24a93a9ddc1b3dd2a2",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\producer\\cleanup.stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\producer\\STRU",
+      "sha256": "dff48b362b55cc8c279bde81d73bc60cec84b377c05bd18d4d5c3b678fd947e0",
+      "expected": "dff48b362b55cc8c279bde81d73bc60cec84b377c05bd18d4d5c3b678fd947e0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\producer\\INPUT",
+      "sha256": "da11c722b53754fa3e919b60bc9b09f3c9c61643c68ab6b9d5c72fcc264a16aa",
+      "expected": "da11c722b53754fa3e919b60bc9b09f3c9c61643c68ab6b9d5c72fcc264a16aa",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\producer\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h00\\observations.json",
+      "sha256": "9c109f1a901678adad2c9a61db4367b388a732e90b27b068fc3904b9b9721002",
+      "expected": "9c109f1a901678adad2c9a61db4367b388a732e90b27b068fc3904b9b9721002",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "4d4211d5e856a13b22060e8c20912c6a7a39956dc9f15a97fc62fa697ab8caa3",
+      "expected": "4d4211d5e856a13b22060e8c20912c6a7a39956dc9f15a97fc62fa697ab8caa3",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h00\\observations.tsv.native_corrected.tsv",
+      "sha256": "de2962e1c2c5d1bb13e0b9d6df84f901627a3e1ec0fb8875b33a14d9100b6a9a",
+      "expected": "de2962e1c2c5d1bb13e0b9d6df84f901627a3e1ec0fb8875b33a14d9100b6a9a",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "a595dcaef6c7533c56f4da52b85938d53a0885dbb328c945c5e70b607a820d18",
+      "expected": "a595dcaef6c7533c56f4da52b85938d53a0885dbb328c945c5e70b607a820d18",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "dff48b362b55cc8c279bde81d73bc60cec84b377c05bd18d4d5c3b678fd947e0",
+      "expected": "dff48b362b55cc8c279bde81d73bc60cec84b377c05bd18d4d5c3b678fd947e0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stdout.log",
+      "sha256": "b6eb9c4cc890ae7e41629f899c39a3422fae2219f61d439db82d278af5684512",
+      "expected": "b6eb9c4cc890ae7e41629f899c39a3422fae2219f61d439db82d278af5684512",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h00\\OUT.response_7aee96ab8726_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "bc3ae8171eb7f56cc4d3cfb3a25112babad8f8bb2dc2449081acc4b36e52048d",
+      "expected": "bc3ae8171eb7f56cc4d3cfb3a25112babad8f8bb2dc2449081acc4b36e52048d",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h01\\observations.json",
+      "sha256": "859f7b41052cf81fa2812da65d92870c1ce5318dc86e8a4f7b39aab698f85313",
+      "expected": "859f7b41052cf81fa2812da65d92870c1ce5318dc86e8a4f7b39aab698f85313",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h01\\observations.tsv",
+      "sha256": "4162b69768bd069a596268555ac959e27f1c5f458c330c9c09b333ef1d87165f",
+      "expected": "4162b69768bd069a596268555ac959e27f1c5f458c330c9c09b333ef1d87165f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h01\\observations.tsv.native_corrected.tsv",
+      "sha256": "a4488bee3e53caee3c3aaacfaf293c377d5539176729be469840347ad6e3fc68",
+      "expected": "a4488bee3e53caee3c3aaacfaf293c377d5539176729be469840347ad6e3fc68",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h01\\INPUT",
+      "sha256": "31c4f790ff000c3fab8d7a316fa99c126d3dc967bde6401541af5fc1d4fd5ad6",
+      "expected": "31c4f790ff000c3fab8d7a316fa99c126d3dc967bde6401541af5fc1d4fd5ad6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h01\\STRU",
+      "sha256": "dff48b362b55cc8c279bde81d73bc60cec84b377c05bd18d4d5c3b678fd947e0",
+      "expected": "dff48b362b55cc8c279bde81d73bc60cec84b377c05bd18d4d5c3b678fd947e0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h01\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stdout.log",
+      "sha256": "68d4f652f74be5e144f7266ccc90df277fb90b7f5ce22ae216ff12700fb3b9bc",
+      "expected": "68d4f652f74be5e144f7266ccc90df277fb90b7f5ce22ae216ff12700fb3b9bc",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\AlAs\\run\\branches\\d00_field_subgroup_h01\\OUT.response_7aee96ab8726_d00_field_subgroup_h01\\berry_pol.log",
+      "sha256": "605225a9c6b921e28ebed448f2dc3477905984cc46a08346ec0f53f4a004b1bf",
+      "expected": "605225a9c6b921e28ebed448f2dc3477905984cc46a08346ec0f53f4a004b1bf",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\execution-result.json",
+      "sha256": "2a4c2cda49b2c2373390db4f292cdfb3fa7bba70d39124379a65b1d5e9e36d5a",
+      "expected": "2a4c2cda49b2c2373390db4f292cdfb3fa7bba70d39124379a65b1d5e9e36d5a",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\prepared.json",
+      "sha256": "9a0d44f008d6658dd69ff1d25424ca70e7020573a32a896654e37277c562eb80",
+      "expected": "9a0d44f008d6658dd69ff1d25424ca70e7020573a32a896654e37277c562eb80",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\submission-receipt.json",
+      "sha256": "c6aaacdb26a36790e9da93da93acaedea0fa554ba57c5bea694425b86ca2c974",
+      "expected": "c6aaacdb26a36790e9da93da93acaedea0fa554ba57c5bea694425b86ca2c974",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\completion.json",
+      "sha256": "8befb332a4d811fc4081c1f6307b415c9643c26e394e83315e4728415b16f19f",
+      "expected": "8befb332a4d811fc4081c1f6307b415c9643c26e394e83315e4728415b16f19f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\node-startup.json",
+      "sha256": "dc580fcab4b66ab5dc1d401d5fc403de5a5b4b94674fee8629d80070eca7c8ab",
+      "expected": "dc580fcab4b66ab5dc1d401d5fc403de5a5b4b94674fee8629d80070eca7c8ab",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\producer\\producer.stdout.log",
+      "sha256": "a8ea8c33019da228798f871317976f4b74723d946f0355a797332a372ea0926e",
+      "expected": "a8ea8c33019da228798f871317976f4b74723d946f0355a797332a372ea0926e",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\producer\\cleanup.stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\producer\\STRU",
+      "sha256": "1ec89537783cc4e746fc190d88b2c8d9e3eddfc1211a22fc26a7c90b6e0a4040",
+      "expected": "1ec89537783cc4e746fc190d88b2c8d9e3eddfc1211a22fc26a7c90b6e0a4040",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\producer\\INPUT",
+      "sha256": "0a9603ff20c0d229be3dd1ab79806c3210d05257a8a0ddb8fdd9e20420b96d8f",
+      "expected": "0a9603ff20c0d229be3dd1ab79806c3210d05257a8a0ddb8fdd9e20420b96d8f",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\producer\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h00\\observations.json",
+      "sha256": "168ca7fbe9d38357f940b9a81e5369709c1483ab979b487c1b9f25b1e14e039d",
+      "expected": "168ca7fbe9d38357f940b9a81e5369709c1483ab979b487c1b9f25b1e14e039d",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "1895d3ec16df6366c8290724afe2532f44a4b68d0d1ca6309db6f4fdcc610971",
+      "expected": "1895d3ec16df6366c8290724afe2532f44a4b68d0d1ca6309db6f4fdcc610971",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h00\\observations.tsv.native_corrected.tsv",
+      "sha256": "8931800ac9a720c0539f5328ccf525b4c7a67b897e145c1516eb9c92e185d9f6",
+      "expected": "8931800ac9a720c0539f5328ccf525b4c7a67b897e145c1516eb9c92e185d9f6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "7d594e1af443ea20a94d81af69dea0d9456cc247d738c1afd99d64d1bbbec406",
+      "expected": "7d594e1af443ea20a94d81af69dea0d9456cc247d738c1afd99d64d1bbbec406",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "1ec89537783cc4e746fc190d88b2c8d9e3eddfc1211a22fc26a7c90b6e0a4040",
+      "expected": "1ec89537783cc4e746fc190d88b2c8d9e3eddfc1211a22fc26a7c90b6e0a4040",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stdout.log",
+      "sha256": "594aaf202a2325c24ac8c7318fcb3549e5414b9fd9b189806a88a27de66d4a95",
+      "expected": "594aaf202a2325c24ac8c7318fcb3549e5414b9fd9b189806a88a27de66d4a95",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h00\\OUT.response_d9e833fa9dfb_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "06c4b66d38095056b762823e86fd58025a4318fdc2b393f7e0afdc81d527bfa1",
+      "expected": "06c4b66d38095056b762823e86fd58025a4318fdc2b393f7e0afdc81d527bfa1",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h01\\observations.json",
+      "sha256": "08f06913395e2c60f83626ae2619dbe051932a0f04b89acbafc24cc63f7441e6",
+      "expected": "08f06913395e2c60f83626ae2619dbe051932a0f04b89acbafc24cc63f7441e6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h01\\observations.tsv",
+      "sha256": "62b39b6d98135710e7b2e611743952ea461ced6a7f6edb85d06c0d4860b1feab",
+      "expected": "62b39b6d98135710e7b2e611743952ea461ced6a7f6edb85d06c0d4860b1feab",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h01\\observations.tsv.native_corrected.tsv",
+      "sha256": "3d78b07d05ab2953b5a919e7c14e3b5f841be8d60968f9ae68667dfb4c588a73",
+      "expected": "3d78b07d05ab2953b5a919e7c14e3b5f841be8d60968f9ae68667dfb4c588a73",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h01\\INPUT",
+      "sha256": "5a9880fecdcd6fe75aa7f6e4ac65d74c9896efe837541c8ad9ce6d5cac953cf0",
+      "expected": "5a9880fecdcd6fe75aa7f6e4ac65d74c9896efe837541c8ad9ce6d5cac953cf0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h01\\STRU",
+      "sha256": "1ec89537783cc4e746fc190d88b2c8d9e3eddfc1211a22fc26a7c90b6e0a4040",
+      "expected": "1ec89537783cc4e746fc190d88b2c8d9e3eddfc1211a22fc26a7c90b6e0a4040",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h01\\KPT",
+      "sha256": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "expected": "6d52d50510f75a749d4edc5219feeb05c56888f23c053e8bd6518375849f1600",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stdout.log",
+      "sha256": "c07aa699b6271680390a75b751c82ff4ba372a217580c7596df54b5cf7359989",
+      "expected": "c07aa699b6271680390a75b751c82ff4ba372a217580c7596df54b5cf7359989",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\GaP\\run\\branches\\d00_field_subgroup_h01\\OUT.response_d9e833fa9dfb_d00_field_subgroup_h01\\berry_pol.log",
+      "sha256": "b1f509ec25b38b632333f67b94ed7f09427d189df5c0f11c0487e4244fa72cf2",
+      "expected": "b1f509ec25b38b632333f67b94ed7f09427d189df5c0f11c0487e4244fa72cf2",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\execution-result.json",
+      "sha256": "d649f2805b74bb60ce728df8cf5fd24db0553bfe7009b1e51ac8da95084ef9de",
+      "expected": "d649f2805b74bb60ce728df8cf5fd24db0553bfe7009b1e51ac8da95084ef9de",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\prepared.json",
+      "sha256": "cbfeaa01eb1253642ebdc9a828eea11d518be5d75e72ff358a79b5d220997d53",
+      "expected": "cbfeaa01eb1253642ebdc9a828eea11d518be5d75e72ff358a79b5d220997d53",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\submission-receipt.json",
+      "sha256": "44e28dcf432b6a6ac18d222ce4877738867b45e93b591822c4b157e532c410c7",
+      "expected": "44e28dcf432b6a6ac18d222ce4877738867b45e93b591822c4b157e532c410c7",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\completion.json",
+      "sha256": "f8e4961920445d2bf70197cbb5893930566ae579b68f66b277b1cd061a414ac5",
+      "expected": "f8e4961920445d2bf70197cbb5893930566ae579b68f66b277b1cd061a414ac5",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\node-startup.json",
+      "sha256": "bbb0ccd45bbfe266256af2b4f04ef0437eab9135b1907530a3d8ab8cae2a870d",
+      "expected": "bbb0ccd45bbfe266256af2b4f04ef0437eab9135b1907530a3d8ab8cae2a870d",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\producer\\producer.stdout.log",
+      "sha256": "ed1edb05263d7299ec9d43f6e3f31aac66fe796b339a52597c55bb483c88e6cf",
+      "expected": "ed1edb05263d7299ec9d43f6e3f31aac66fe796b339a52597c55bb483c88e6cf",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\producer\\cleanup.stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\producer\\STRU",
+      "sha256": "c7e8a81714728c44d565f62fb210cef70f9e856b9fc799f75ce627a1277a9a4b",
+      "expected": "c7e8a81714728c44d565f62fb210cef70f9e856b9fc799f75ce627a1277a9a4b",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\producer\\INPUT",
+      "sha256": "20f5f7c0594407459a21435557056ce7540b60624580b279d5fb161688a4ca12",
+      "expected": "20f5f7c0594407459a21435557056ce7540b60624580b279d5fb161688a4ca12",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\producer\\KPT",
+      "sha256": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "expected": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h00\\observations.json",
+      "sha256": "8382c9fdea12c1109106dd4d4b020bb047871549142723e00d6b28d56ac7fcdd",
+      "expected": "8382c9fdea12c1109106dd4d4b020bb047871549142723e00d6b28d56ac7fcdd",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "0b3e331a6662b2c1322e639dc7f15d974564805abd1590e4843f9c3b80bfccde",
+      "expected": "0b3e331a6662b2c1322e639dc7f15d974564805abd1590e4843f9c3b80bfccde",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h00\\observations.tsv.native_corrected.tsv",
+      "sha256": "e53a60fa7d1809db6fe9bcc79f1743bfbb50fb8985aa118f3fb531f6f97c6a2b",
+      "expected": "e53a60fa7d1809db6fe9bcc79f1743bfbb50fb8985aa118f3fb531f6f97c6a2b",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "b401eceb995e1a23509ae039a267845bb39a1337de13bf2f134561d96fbbd934",
+      "expected": "b401eceb995e1a23509ae039a267845bb39a1337de13bf2f134561d96fbbd934",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "c7e8a81714728c44d565f62fb210cef70f9e856b9fc799f75ce627a1277a9a4b",
+      "expected": "c7e8a81714728c44d565f62fb210cef70f9e856b9fc799f75ce627a1277a9a4b",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "expected": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stdout.log",
+      "sha256": "87aca5bf0adf15568ca7f8dd788941092dfea99774bb4e61e843a54a09f14171",
+      "expected": "87aca5bf0adf15568ca7f8dd788941092dfea99774bb4e61e843a54a09f14171",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h00\\OUT.response_e87c7ab20791_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "58e221701dcea8ad1d9b6f95093ddc05d3fa7f1388e7b28c015596a8dbda7d8a",
+      "expected": "58e221701dcea8ad1d9b6f95093ddc05d3fa7f1388e7b28c015596a8dbda7d8a",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h01\\observations.json",
+      "sha256": "07ab7b8380d88ff5e5227f86f0d6bf74797fa7cf5c24264a9baec372a7c44455",
+      "expected": "07ab7b8380d88ff5e5227f86f0d6bf74797fa7cf5c24264a9baec372a7c44455",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h01\\observations.tsv",
+      "sha256": "3ea3245c1702c75c42bb59d0be1adde859bc3af88a29a06d1291f00f0b524bf4",
+      "expected": "3ea3245c1702c75c42bb59d0be1adde859bc3af88a29a06d1291f00f0b524bf4",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h01\\observations.tsv.native_corrected.tsv",
+      "sha256": "979ab2714c4636972a7485a1cd9516fe725108099ff75b42fe722c498a9a1413",
+      "expected": "979ab2714c4636972a7485a1cd9516fe725108099ff75b42fe722c498a9a1413",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h01\\INPUT",
+      "sha256": "3fe1d1da975535129ad3bfb21f49b5a7a0d13ee23f7e589910cf21abea3c3ff7",
+      "expected": "3fe1d1da975535129ad3bfb21f49b5a7a0d13ee23f7e589910cf21abea3c3ff7",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h01\\STRU",
+      "sha256": "c7e8a81714728c44d565f62fb210cef70f9e856b9fc799f75ce627a1277a9a4b",
+      "expected": "c7e8a81714728c44d565f62fb210cef70f9e856b9fc799f75ce627a1277a9a4b",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h01\\KPT",
+      "sha256": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "expected": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stdout.log",
+      "sha256": "ec2878973856a594dc667459e56121aea3fc239ee7b9df10a1c4e807e9f849cf",
+      "expected": "ec2878973856a594dc667459e56121aea3fc239ee7b9df10a1c4e807e9f849cf",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\MoS2\\run\\branches\\d00_field_subgroup_h01\\OUT.response_e87c7ab20791_d00_field_subgroup_h01\\berry_pol.log",
+      "sha256": "cd6ba2d8843f12e9010b706f77dba01b24b12ebdc41e7c44259ca7d1a00a1b77",
+      "expected": "cd6ba2d8843f12e9010b706f77dba01b24b12ebdc41e7c44259ca7d1a00a1b77",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\execution-result.json",
+      "sha256": "3de17db33b34d2d9f8dc02623b7aa96ff30b0ade39c562eec0fd7d836cf354a5",
+      "expected": "3de17db33b34d2d9f8dc02623b7aa96ff30b0ade39c562eec0fd7d836cf354a5",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\prepared.json",
+      "sha256": "f87e5012413a05d530e4c45f0e4b38e3b2660a2e3ba14892d8e2884c815d75c0",
+      "expected": "f87e5012413a05d530e4c45f0e4b38e3b2660a2e3ba14892d8e2884c815d75c0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\submission-receipt.json",
+      "sha256": "1201d558c60e13d2b9bdfc434dc84a76a5de169297c297bafbbf8b4ee4bae5b5",
+      "expected": "1201d558c60e13d2b9bdfc434dc84a76a5de169297c297bafbbf8b4ee4bae5b5",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\completion.json",
+      "sha256": "a0709d5a46bfe1178c2a2c74f92c162830182feb58c54af1f1b0495ce591c026",
+      "expected": "a0709d5a46bfe1178c2a2c74f92c162830182feb58c54af1f1b0495ce591c026",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\node-startup.json",
+      "sha256": "79cb6370ed58b4b27ed6ac5cc09429041ac1e534cbde78e681227734e0c212c3",
+      "expected": "79cb6370ed58b4b27ed6ac5cc09429041ac1e534cbde78e681227734e0c212c3",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\producer\\producer.stdout.log",
+      "sha256": "9e507acdb0cf8167a103c58582d66dd6c0a8137447b2a5790f7b77f3b0d0483d",
+      "expected": "9e507acdb0cf8167a103c58582d66dd6c0a8137447b2a5790f7b77f3b0d0483d",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\producer\\cleanup.stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\producer\\STRU",
+      "sha256": "89acff6a7b44ae6b0c4716d0fd30d9332d7b2e27ea0072c496300c981b8199ae",
+      "expected": "89acff6a7b44ae6b0c4716d0fd30d9332d7b2e27ea0072c496300c981b8199ae",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\producer\\INPUT",
+      "sha256": "4a23f488677c7f4910a3e99cd952925599dc7dfedcb71a22831bf8f11fd71a47",
+      "expected": "4a23f488677c7f4910a3e99cd952925599dc7dfedcb71a22831bf8f11fd71a47",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\producer\\KPT",
+      "sha256": "ffbba7be9ff48c4e690a83bd4894ccba6a10188ed3e437a2e3cd0c132b8fdea0",
+      "expected": "ffbba7be9ff48c4e690a83bd4894ccba6a10188ed3e437a2e3cd0c132b8fdea0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h00\\observations.json",
+      "sha256": "ade04cb430e1dcfc05798ba64ad44d8120476921e88d5c18438a5c55fbae2385",
+      "expected": "ade04cb430e1dcfc05798ba64ad44d8120476921e88d5c18438a5c55fbae2385",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "dd2c7e7731cef93420811aa3260d28fb5b7d2bd00da271973ad6df5b296c916c",
+      "expected": "dd2c7e7731cef93420811aa3260d28fb5b7d2bd00da271973ad6df5b296c916c",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h00\\observations.tsv.native_corrected.tsv",
+      "sha256": "ce48af638791aed546a85bd9101fb918c28e61ab301708e2c5dd6ad440f674f7",
+      "expected": "ce48af638791aed546a85bd9101fb918c28e61ab301708e2c5dd6ad440f674f7",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "af21bbaf56c274e57a0eb2812c9e9eb64c47aa03ada34becdde8969112dd2f9d",
+      "expected": "af21bbaf56c274e57a0eb2812c9e9eb64c47aa03ada34becdde8969112dd2f9d",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "89acff6a7b44ae6b0c4716d0fd30d9332d7b2e27ea0072c496300c981b8199ae",
+      "expected": "89acff6a7b44ae6b0c4716d0fd30d9332d7b2e27ea0072c496300c981b8199ae",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "ffbba7be9ff48c4e690a83bd4894ccba6a10188ed3e437a2e3cd0c132b8fdea0",
+      "expected": "ffbba7be9ff48c4e690a83bd4894ccba6a10188ed3e437a2e3cd0c132b8fdea0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stdout.log",
+      "sha256": "aedd6c200e123aafc5ed3b6f2bf88dd0a7a9776444198527167c2b77ddcbbcf4",
+      "expected": "aedd6c200e123aafc5ed3b6f2bf88dd0a7a9776444198527167c2b77ddcbbcf4",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h00\\OUT.response_6c40382e00df_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "667c5090faa055657478f8aaa37a43760f4b32f0f77340a2edf7be760c70f218",
+      "expected": "667c5090faa055657478f8aaa37a43760f4b32f0f77340a2edf7be760c70f218",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h01\\observations.json",
+      "sha256": "92e27c92ead1e44c43156edf38a0b15b8db9ea2cfe82d0bfb43b332d5853c279",
+      "expected": "92e27c92ead1e44c43156edf38a0b15b8db9ea2cfe82d0bfb43b332d5853c279",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h01\\observations.tsv",
+      "sha256": "fb8075944c307817c013df4c937d0ca088ddc4eeb4fa56812d01509539f55aeb",
+      "expected": "fb8075944c307817c013df4c937d0ca088ddc4eeb4fa56812d01509539f55aeb",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h01\\observations.tsv.native_corrected.tsv",
+      "sha256": "a9e1bd989099cba75e6af93e57ea5112081abdbe7cc5fc4b7e4064160c8be577",
+      "expected": "a9e1bd989099cba75e6af93e57ea5112081abdbe7cc5fc4b7e4064160c8be577",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h01\\INPUT",
+      "sha256": "362f7eb78ea2dd9c2c63ffe98c8877a4137d3f42a449b3ea905c9f560064052e",
+      "expected": "362f7eb78ea2dd9c2c63ffe98c8877a4137d3f42a449b3ea905c9f560064052e",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h01\\STRU",
+      "sha256": "89acff6a7b44ae6b0c4716d0fd30d9332d7b2e27ea0072c496300c981b8199ae",
+      "expected": "89acff6a7b44ae6b0c4716d0fd30d9332d7b2e27ea0072c496300c981b8199ae",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h01\\KPT",
+      "sha256": "ffbba7be9ff48c4e690a83bd4894ccba6a10188ed3e437a2e3cd0c132b8fdea0",
+      "expected": "ffbba7be9ff48c4e690a83bd4894ccba6a10188ed3e437a2e3cd0c132b8fdea0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stdout.log",
+      "sha256": "3a9b512c56eb6cba5e0cfa795d0755aa33865f5ffcfdbf88401066ab97fa7621",
+      "expected": "3a9b512c56eb6cba5e0cfa795d0755aa33865f5ffcfdbf88401066ab97fa7621",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\HfO2\\run\\branches\\d00_field_subgroup_h01\\OUT.response_6c40382e00df_d00_field_subgroup_h01\\berry_pol.log",
+      "sha256": "142a15d1dafbe8c63ff47637efffb0d00c88fe36eea039990ff044fe1687ecf4",
+      "expected": "142a15d1dafbe8c63ff47637efffb0d00c88fe36eea039990ff044fe1687ecf4",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\execution-result.json",
+      "sha256": "9e7cfbd2c1c9daf9632967c5356297696f74405d052f2d07c81f9283d12c6389",
+      "expected": "9e7cfbd2c1c9daf9632967c5356297696f74405d052f2d07c81f9283d12c6389",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\prepared.json",
+      "sha256": "5f442a4c463e5c04f95b6f44b99aeb98efa5233743b644624a0b34fe4cefc52b",
+      "expected": "5f442a4c463e5c04f95b6f44b99aeb98efa5233743b644624a0b34fe4cefc52b",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\submission-receipt.json",
+      "sha256": "6fb480e83ced31fc5e68099d1d8c4c70a4433d39f4858ac94dd929acced04b77",
+      "expected": "6fb480e83ced31fc5e68099d1d8c4c70a4433d39f4858ac94dd929acced04b77",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\completion.json",
+      "sha256": "53087d17efde5621bcd5f776754f5598b377cdc47d31dc0c8149562d5348d0b5",
+      "expected": "53087d17efde5621bcd5f776754f5598b377cdc47d31dc0c8149562d5348d0b5",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\node-startup.json",
+      "sha256": "9c74c08a6a04d357725277fff6d3f2ba07abd4ec24467bdf47e33a3699c58864",
+      "expected": "9c74c08a6a04d357725277fff6d3f2ba07abd4ec24467bdf47e33a3699c58864",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\producer\\producer.stdout.log",
+      "sha256": "b01fab6a4cbbb6261f02c396d07455d6e059ab80ef3c89f7b33ff2ad19492820",
+      "expected": "b01fab6a4cbbb6261f02c396d07455d6e059ab80ef3c89f7b33ff2ad19492820",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\producer\\cleanup.stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\producer\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\producer\\INPUT",
+      "sha256": "6ffa89a09ae277dcb9fbd82451c8f93d2fadf531e446b0873659aad6f0145dd2",
+      "expected": "6ffa89a09ae277dcb9fbd82451c8f93d2fadf531e446b0873659aad6f0145dd2",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\producer\\KPT",
+      "sha256": "0199ad0f36c2175451f38941b6e53a2fa86bd532b422e295aee70dc69d2556ec",
+      "expected": "0199ad0f36c2175451f38941b6e53a2fa86bd532b422e295aee70dc69d2556ec",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h00\\observations.json",
+      "sha256": "156aa9a2d0018425c6286b1d37b81eff1fc4fa8abc6374c395f34918cd74c21a",
+      "expected": "156aa9a2d0018425c6286b1d37b81eff1fc4fa8abc6374c395f34918cd74c21a",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "7f5ce81a1cd25615e461d51ec9c4fa8bf9d6cf9e2cd70edf5f3243c94aab58a8",
+      "expected": "7f5ce81a1cd25615e461d51ec9c4fa8bf9d6cf9e2cd70edf5f3243c94aab58a8",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h00\\observations.tsv.native_corrected.tsv",
+      "sha256": "171df440afa326af8dae57e3bb12ce23b5a3d9e1a1daf831661512b8664f0b2e",
+      "expected": "171df440afa326af8dae57e3bb12ce23b5a3d9e1a1daf831661512b8664f0b2e",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "523a816f7288c24ecb0e7152c51d01b88358f2d17c4dc8127070203f8c8c2837",
+      "expected": "523a816f7288c24ecb0e7152c51d01b88358f2d17c4dc8127070203f8c8c2837",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "0199ad0f36c2175451f38941b6e53a2fa86bd532b422e295aee70dc69d2556ec",
+      "expected": "0199ad0f36c2175451f38941b6e53a2fa86bd532b422e295aee70dc69d2556ec",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stdout.log",
+      "sha256": "1c7d89e395eca80831cd9118ab39cf145720735a37d37e72e599543a1b43617e",
+      "expected": "1c7d89e395eca80831cd9118ab39cf145720735a37d37e72e599543a1b43617e",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h00\\d00_field_subgroup_h00.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h00\\OUT.response_69a6dfd1d981_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "6ba26fb8acd441d6c6501c250150b22bb75878676737a0e2739a7b282506fdd4",
+      "expected": "6ba26fb8acd441d6c6501c250150b22bb75878676737a0e2739a7b282506fdd4",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h01\\observations.json",
+      "sha256": "b159d4bd084b07bfb6f5b4a69f2df5f67105a415de89d17d6a16382e06950f48",
+      "expected": "b159d4bd084b07bfb6f5b4a69f2df5f67105a415de89d17d6a16382e06950f48",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h01\\observations.tsv",
+      "sha256": "9fcd64f8709eabf58f8957725438c63566c491bb71788efd5f7b71d83d83a8a0",
+      "expected": "9fcd64f8709eabf58f8957725438c63566c491bb71788efd5f7b71d83d83a8a0",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h01\\observations.tsv.native_corrected.tsv",
+      "sha256": "e3c02038d1ced2e501c0a335705a9448d7efdd2e0d61a09a6fe6e976c647cdf3",
+      "expected": "e3c02038d1ced2e501c0a335705a9448d7efdd2e0d61a09a6fe6e976c647cdf3",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h01\\INPUT",
+      "sha256": "74a8a4bb5d78d101fcd0bbadb5a475a2940757d3b2990b109c89086594cba661",
+      "expected": "74a8a4bb5d78d101fcd0bbadb5a475a2940757d3b2990b109c89086594cba661",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h01\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h01\\KPT",
+      "sha256": "0199ad0f36c2175451f38941b6e53a2fa86bd532b422e295aee70dc69d2556ec",
+      "expected": "0199ad0f36c2175451f38941b6e53a2fa86bd532b422e295aee70dc69d2556ec",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stdout.log",
+      "sha256": "960e88b8459f5f44e914c0d9bc7d3acae5a70efe2ba54c1d7c5fe83cd7d374d4",
+      "expected": "960e88b8459f5f44e914c0d9bc7d3acae5a70efe2ba54c1d7c5fe83cd7d374d4",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h01\\d00_field_subgroup_h01.stderr.log",
+      "sha256": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "expected": "eb9f32e1b6d8fac7863593477fb8690434e5807875e6802aa5ed871bef40d3d6",
+      "match": true
+    },
+    {
+      "path": "data\\dojo-bec-chi-235-20261022\\LiNbO3\\run\\branches\\d00_field_subgroup_h01\\OUT.response_69a6dfd1d981_d00_field_subgroup_h01\\berry_pol.log",
+      "sha256": "a13ffc97fa9393fec2eec28dbd1d3d01fa6847bbb47d29827b9e55476b644c5f",
+      "expected": "a13ffc97fa9393fec2eec28dbd1d3d01fa6847bbb47d29827b9e55476b644c5f",
+      "match": true
+    },
+    {
+      "path": "data\\mos2_hse_tzdp_rt_20260916\\4x16\\raw\\current_tot_comm.txt",
+      "sha256": "43910350ff9e1723aa03331cf0ccd47a81418800079358d071e5a554cc594aed",
+      "expected": "43910350ff9e1723aa03331cf0ccd47a81418800079358d071e5a554cc594aed",
+      "match": true
+    },
+    {
+      "path": "data\\mos2_hse_tzdp_rt_20260916\\4x16\\raw\\running_md.log",
+      "sha256": "e1b4ef3a3a05bfb4e477e8c575d32abf8c1440567e365c3168146e7dfe9046f8",
+      "expected": "e1b4ef3a3a05bfb4e477e8c575d32abf8c1440567e365c3168146e7dfe9046f8",
+      "match": true
+    },
+    {
+      "path": "analysis\\research-presentations\\group_meeting_20260911_ppt\\tzdp\\analysis-tools\\analyze_j_dpdt.py",
+      "sha256": "67c28d70c8f2ff73449051458d59b378f0ff83e231fac10f63e2ebc56a69ca8d",
+      "expected": "67c28d70c8f2ff73449051458d59b378f0ff83e231fac10f63e2ebc56a69ca8d",
+      "match": true
+    },
+    {
+      "path": "data\\jp-consistency-dojo-tzdp\\MoS2-728467\\current_tot.txt",
+      "sha256": "58d2a57d97d4c823b59855e8143ee0103c4dcb02dad4fd7a908cb6a56510d0f3",
+      "expected": "58d2a57d97d4c823b59855e8143ee0103c4dcb02dad4fd7a908cb6a56510d0f3",
+      "match": true
+    },
+    {
+      "path": "data\\jp-consistency-dojo-tzdp\\MoS2-728467\\berry_pol.log",
+      "sha256": "c42d5af278e61f6b6400eb2a40f3048b80ca7e2b30614795ebcd6a30ac8dd4fb",
+      "expected": "c42d5af278e61f6b6400eb2a40f3048b80ca7e2b30614795ebcd6a30ac8dd4fb",
+      "match": true
+    },
+    {
+      "path": "data\\jp-consistency-dojo-tzdp\\MoS2-728467\\INPUT",
+      "sha256": "4acf55b0719ed8311b9e3a8f83cdf5b594c96903b90804a1c26e19448e551875",
+      "expected": "4acf55b0719ed8311b9e3a8f83cdf5b594c96903b90804a1c26e19448e551875",
+      "match": true
+    },
+    {
+      "path": "data\\jp-consistency-dojo-tzdp\\MoS2-728467\\STRU",
+      "sha256": "ca38da347b9e44021e18cd76f36230d6d83a785d6395d0713cd049a71ea0cd72",
+      "expected": "ca38da347b9e44021e18cd76f36230d6d83a785d6395d0713cd049a71ea0cd72",
+      "match": true
+    },
+    {
+      "path": "data\\jp-consistency-dojo-tzdp\\MoS2-728467\\KPT",
+      "sha256": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "expected": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "match": true
+    },
+    {
+      "path": "analysis\\rt-response-solver\\two-materials-235-20261020\\Nb2O5\\cancellation-20261022.json",
+      "sha256": "4d5139ba9172caf26ee4cd7f21b6984d58899f4813885a07fed5770b2d1d05ce",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "submissions\\linear-materials-bec-handoff-20261022.zip",
+      "sha256": "af0243bfd3f49df372c35615b3df9738fa044322b5bc05d7966447531486cd5b",
+      "expected": "af0243bfd3f49df372c35615b3df9738fa044322b5bc05d7966447531486cd5b",
+      "match": true
+    },
+    {
+      "path": "analysis\\zstar-finite-difference-20261008\\电子介电与Born电荷-结果表.pdf",
+      "sha256": "66303e3ebfcf72a3f69119cb14299e3b12a8f3e578d67b5e8c2a9db07f8ccf5f",
+      "expected": "66303e3ebfcf72a3f69119cb14299e3b12a8f3e578d67b5e8c2a9db07f8ccf5f",
+      "match": true
+    },
+    {
+      "path": "analysis\\zstar-finite-difference-20261008\\电子介电与Born电荷-结果表.html",
+      "sha256": "476a56f6104faf0bdfd732acfbe595304c1f8f6896ce9c5fcb3d79c5f1cde44a",
+      "expected": "476a56f6104faf0bdfd732acfbe595304c1f8f6896ce9c5fcb3d79c5f1cde44a",
+      "match": true
+    },
+    {
+      "path": "analysis\\zstar-finite-difference-20261008\\电子介电与Born电荷-结果表.tex",
+      "sha256": "6d224e39be0c69a810f95fdbb642db03b999ef0466c269a30be7a963bdcbfce4",
+      "expected": "6d224e39be0c69a810f95fdbb642db03b999ef0466c269a30be7a963bdcbfce4",
+      "match": true
+    },
+    {
+      "path": "analysis\\zstar-finite-difference-20261008\\adopted_results.json",
+      "sha256": "f56d43b8ba776ff0a5671d49763ef9946b43fba59cf1f16a8e97a82e511abcc1",
+      "expected": "f56d43b8ba776ff0a5671d49763ef9946b43fba59cf1f16a8e97a82e511abcc1",
+      "match": true
+    }
+  ]
+}

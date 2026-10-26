@@ -169,3 +169,20 @@ HSE-enabled c899完整构建/CLI只证明构建：binary `30f28215598df9e6c9c3f2
 ## 2026-10-19 RT response solver 工程谱系
 
 `rt-response-solver` 的 observation、native adapter、reduced client、modulo-G client、lifecycle 和 execution client 分别位于隔离 worktree/本地 commit；本轮只登记来源、测试与边界，不把未 push 分支合入正式源码，也不把 synthetic/WSL 测试绑定为生产 ABACUS binary。具体 commit、测试日志和资源释放证据见 `2026-10-19-item-classification.json` 与 `studies/rt-response-solver/README.md`。
+
+
+<a id="response-platform"></a>
+## RT response平台的当前分支关系
+
+10/26 GitHub完整ref核对见[回执](audits/2026-10-26-remote-refs.txt)，各本地HEAD/dirty见[证据](audits/2026-10-26-artifact-evidence.json)。
+
+| 功能线 | 完整SHA | 边界 |
+|---|---|---|
+| 原始BEC `codex/rt-response-memory-backend-20261018` | `7a74fd91f9dfb03cda0f198fc94a167f89d14ff3` | fb948839的supported occupation母态门，0893b517服务器memory委托、4025a20 caller wait、7a74fd91 fractional reduced权重；不包含sweep/native continuation |
+| native continuation | `9d50af5b86d61a75ad7cedb599dead081313574f` | 普通WFC+Restart_td，完整image checkpoint候选已另存/退休；导入有限时刻不自动证明长材料接缝 |
+| Li sweep/controller | `bd4299dfa5ba4a642f5ca68135ed1b594b9edd43` | 稀疏force/denseJP、single-clock显式恢复；native607babec6与二进制cb180310ef按原回执分记 |
+| covariance修复 | `224103ed0a2bc73aba2ea7bb4006541deb075004` | H/S绝对门按参考范数归一，relative/unitary门保持；独立binaryaec5a15f按原正式build回执 |
+| platform recovery controller | `5b16aa059f45d8600fb6f7b71cad6e976e88d3d0` | 保持固定duration显式稀疏日程，native身份独立 |
+| coupled compensation本地候选 | `97fd74c9fad9e7441db16d2727d6c4674c02d19d` | clean/local，远端无该ref；不作正式版本，见AG-85 |
+
+正式main保持`06e679f01ca1727939663c2da08d580c960c60b4`且远端核对一致；本审不修改源码或发布候选。51895和235七材料的二进制/INPUT身份引用已有回执，不以今天source HEAD反推旧binary。

@@ -102,3 +102,22 @@
 77. **full/reduced sewing timing 批次缺当前 scheduler 结果。** 54278/54279 与 54292–54303 的输入/二进制/preflight 身份可追溯，但本审不把 queued/completed 历史快照升级为科学验收，也不新增 RUNS 结果。
 78. **GaAs 仍是待评估候选。** Dojo Gamma 近零间隙和 0.5 fs 短探针不足以支持吸收结论；需用户确认 SG15/SOC、k 网格和时间窗后才可设计下一步，当前不提交。
 79. **EFISH 方向已撤回。** Si EFISH 不再是推荐课题；GaAs/瞬态电吸收只是候选，材料、假设、预算和文献差异尚未确认。
+
+
+<a id="AG-80"></a>
+80. **RT平台历史工程记录与正式发布边界。** 原始BEC线当前7a74fd91、native continuation9d50af5b、Li sweep bd4299df、covariance224103ed、recovery5b16aa05远端完整SHA已核；不同功能线不可合成一个“最新后端”。本地/服务器旧测试、exact-image退休、RSS/NumPy/NFS/MCE及重试链按[逐条审计](audits/2026-10-26-item-classification.json)保留，未逐项独立重现即provisional/open。无transcript或会话覆盖不足的marker保留；不能以某delta合并替代。当前运行方法见C-108，历史状态不再覆盖当前摘要。
+
+<a id="AG-81"></a>
+81. **半程静态估计与独立参照。** Dojo235七材料十四分支本地完整证据已核，半程固定t0反射、各步长独立估计再h²、几何恢复和uniform ASR仍需匹配FD/完整平台控制。MoS2面外及HfO2的ASR敏感性不能掩盖；HfO2 FD已知跨设置，Li FD原子映射和PYATB匹配导出尚不足。Nb2O5无匹配FD；大材料平均约1e-3e不是逐分量误差界。用户提供FD计时与RT耗时可作工作流比较，缺原始计时/节点记录时不作净kernel加速。
+
+<a id="AG-82"></a>
+82. **同网格约简、阈值与重启须分开。** AlAs54300–03与AlP54292/54298的逐量比较、SCF与TD阈值区别、兼容网格自动选择和actual MPI布局仍按原分析条件解释。部分AlP/AlAs失败端点与241–242GiB RSS只提供线索，不自动归因OOM/LP64。Li covariance绝对/相对/单位化门与科学阈值不同；已有224103ed修复和短窗/启动证据不证明所有材料长期闭合。项目中仍活跃的R03/R05写者原文件未改。
+
+<a id="AG-83"></a>
+83. **HSE RI image与力/重启边界。** 728145/728190的14–15fs小差异仅限定该窗；共同父轨迹0–14fs缺Berry且端点归一化版本不同，不能画作两个完整修复run。冻结D(k)/EXX映射须先映射中心物理R并施加source-A phase，禁止沿用错误19.8%差异。该diagnostic源码目录Git身份未核，保留exploratory；public PR与RI prototype分开。静态psi→DM→EXX force数据流证明非冻结初始密度，不证明完整HSE移动基/Ehrenfest力正确；use_td_moving_gauge未启用的具体baseline范围保留。
+
+<a id="AG-84"></a>
+84. **WS2时间窗、场幅与论文比较。** 实数峰值sigma_eff=I_even/(Lx E_peak²)与论文复振幅sigma的4倍换算是条件关系；论文Fig2强度/表I电流的数值一致性线索不是已证勘误。1fs非整数周期，1T/2T精确积分改善快振荡展示但50fs慢变/下滑仍在；旧单正场五频点不是匹配正负场频谱。仍需保留二维几何、basis/PP、实际场/频率、窗口和论文定义的未决性；不以eta最佳形状拟合验收寿命或稳态。
+
+<a id="AG-85"></a>
+85. **补偿后继实现与科学门。** 旧36741 get_vnew更新output-density势不等于独立HR assembly；后继默认关闭trial-H/Gint、三层容差、MPI同key失效和exact-zero K修复已有记录。当前97fd74c干净但本地未发布，远端没有对应branch ref；原GTests/CTest/actual-map计数本审未重跑。它缩小工程缺口，不自动关闭AG49/54/64或证明材料稳定/误差界。旧95个MoS2 INPUT为1e-7，不能冒认1e-10材料验收。

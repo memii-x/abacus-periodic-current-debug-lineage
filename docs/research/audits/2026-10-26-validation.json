@@ -1,0 +1,51 @@
+{
+  "archive_body_byte_equality": true,
+  "delta_schema": {
+    "count": 62,
+    "failed": []
+  },
+  "RUNS": {
+    "old_rows_unchanged": 408,
+    "current_rows": 433,
+    "columns": 14,
+    "unique_run_keys": true
+  },
+  "new_local_links": {
+    "checked": 71,
+    "broken": []
+  },
+  "text_controls": [],
+  "table_failures": [],
+  "unique_ids": {
+    "CLAIMS.md": 109,
+    "IDEAS.md": 62,
+    "inbox": 95
+  },
+  "frozen_objects": {
+    "count": 352,
+    "drift": [
+      "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260929-132432-dojo-atlas-response-extraction-preview.md"
+    ],
+    "retained_drift_explanation": "atlas99->102 append only; frozen99 body hashes unchanged; all new entries outside scope; input retained"
+  },
+  "artifact_recheck": "210 hashes unchanged",
+  "classification": {
+    "changed_items": 549,
+    "all_have_classification_and_support": true
+  },
+  "scientific_jobs_mutated": false,
+  "git_diff_check": 0,
+  "audit_gap_ids_unique": 85,
+  "workflow": {
+    "ok": true,
+    "directions": 10,
+    "analysis_rows": 212,
+    "topics": 18
+  },
+  "retrieval_checks": [
+    "728467 canonical+pending",
+    "半程 method script+conditions",
+    "无真实 superseded current pointer"
+  ],
+  "marker_cleanup_candidate": "01a13da6-4428-7db3-9e2a-47ddce94127c"
+}

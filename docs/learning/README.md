@@ -41,3 +41,5 @@
 - [接受态、逐原子力来源与干净计时](accepted-state-force-and-clean-timing.md)：source-bound消费者、空行/列负结果及短窗性能范围。
 - [原始图集与有符号响应](raw-atlas-and-signed-response.md)：保留初值/逐原子力、真实钟、晶体取向和张量定义。
 - [WS₂ 平滑与续跑](ws2-signed-current-and-restart.md)：展示与标量窗分开、单行正常退出负结果和重试链。
+
+- [静态响应估计与交付口径](static-response-estimators-and-reporting.md)：半程/平台、独立FD、ASR、原生J/P闭合和非线性系数定义。

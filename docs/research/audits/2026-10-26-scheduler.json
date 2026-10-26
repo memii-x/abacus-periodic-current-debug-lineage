@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-10-26T05:51:36.512475+00:00",
+  "counts": {
+    "unverified": 10,
+    "running": 4
+  },
+  "jobs": [
+    {
+      "job": "54370",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-occupation-fixed-20261022/half",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54371",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-occupation-fixed-20261022/one",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54372",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-occupation-fixed-20261022/two",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54402",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-tzdp-positive-wholenode-20261023/signed",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54409",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-dzp-dt002-dt005-20261023/dt002_half",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54410",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-dzp-dt002-dt005-20261023/dt002_one",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54411",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-dzp-dt002-dt005-20261023/dt002_two",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54412",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-dzp-dt002-dt005-20261023/dt005_half",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54413",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-dzp-dt002-dt005-20261023/dt005_one",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54414",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/linbo3-dzp-dt002-dt005-20261023/dt005_two",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54421",
+      "host": "125",
+      "state": "running",
+      "scheduler": "COMPLETING",
+      "source": "squeue",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/alp-alas-dzp-tight-platform-20261024/AlP_dt001"
+    },
+    {
+      "job": "54422",
+      "host": "125",
+      "state": "running",
+      "scheduler": "COMPLETING",
+      "source": "squeue",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/alp-alas-dzp-tight-platform-20261024/AlP_dt002"
+    },
+    {
+      "job": "54423",
+      "host": "125",
+      "state": "running",
+      "scheduler": "RUNNING",
+      "source": "squeue",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/alp-alas-dzp-tight-platform-20261024/AlAs_dt001"
+    },
+    {
+      "job": "54424",
+      "host": "125",
+      "state": "running",
+      "scheduler": "RUNNING",
+      "source": "squeue",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/alp-alas-dzp-tight-platform-20261024/AlAs_dt002"
+    }
+  ],
+  "elapsed_ms": 1225
+}

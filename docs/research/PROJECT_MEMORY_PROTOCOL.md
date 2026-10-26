@@ -99,3 +99,8 @@ Hook 只计数、提醒和登记会话结束状态，不解析 transcript 生成
 冻结manifest按路径/文件SHA/正文SHA和marker ID建立覆盖；前插或追加条目按正文hash映射，不按序号误判。旧版无route条目保持原文。会话marker必须独立确认完整覆盖，关联delta merged不足以清理；无transcript或仍有未覆盖内容保留。仅覆盖完整、发布成功、远端完整SHA相等及原字节hash不变的对象可清理，安全部分进展不能标整份merged。
 
 历史运行与中间状态按实际观测日期和后继关系整理，不依delta条目顺序猜时间。正常exit但只有一个续跑样本仍记incomplete；后继发布/测试不得追认到旧binary。SessionEnd的独立覆盖须核该会话的请求与持久结果、报告及发布身份，不能仅凭相关delta已处理删除marker。
+
+
+## 运行与资源记录的当前补充
+
+旧版本记录按当时条件保留，不把历史controller内存上限写成今日服务器规范。当前根规则要求服务器不额外设controller/snapshot每rank/cgroup/ulimit/调度脚本memory上限；本地仍走共享CPU与内存预留。审计仅查证记录，不修改运行资源。正式build开始/结束都核对clean HEAD与已核实远端SHA；controller与native分属不同版本时分别记录。科研路由先检索原问题和canonical产物，根规则/claim约束不等同全局hook。

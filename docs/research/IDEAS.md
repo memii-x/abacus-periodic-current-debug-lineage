@@ -66,3 +66,10 @@
 | I-059 | engineering-validation-open | RT response solver 从 full-BZ mother snapshot 的固定离子 semilocal same-layout slice 开始 | 先闭合真实 native state transfer、branch isolation、step0/step1 与资源峰值，再考虑 reduced/modulo-G；不把 synthetic tests 当材料验收。 |
 | I-060 | user-review-open | 上游 PR8145 两个 patch 先完成用户 review，再决定 publication | 保留 11ee6f9/私有 f617 分离、最新 CI 未核与 full executable/material gate；不自动提交或创建 PR。 |
 | I-061 | candidate-selection-open | 评估 GaAs 瞬态电吸收而非已选 EFISH | 先做文献/带隙/SOC/响应提取能力与成本核对；不把 0.5 fs 短探针或 Dojo Gamma 近零间隙当物理结论。 |
+
+
+<a id="I-062"></a>
+
+| ID | 状态 | 记录 | 证据 | 边界与下一步 |
+|---|---|---|---|---|
+| I-062 | provisional-plan / no-run-authority | R07优先核查InSe偏置光学边缘与电子gap区别，多带Stark/局域化/重叠是必要基线；slab边界、SOC/层数/内外场及光学归一化先过卡。GeS初始力等保留候选，不以同激发量隔离coherence或单点力证明softening。 | [现有计划](../../../../analysis/autonomous-rt-research/research-plan-20261023.md)；[逐条来源](audits/2026-10-26-item-classification.json) | 六条代表probe只属未来条件设计；本轮未重查文献新颖性，不启动任何科学任务。 |

@@ -1,0 +1,7 @@
+224103ed0a2bc73aba2ea7bb4006541deb075004	refs/heads/codex/linbo3-covariance-fix-20261023
+bd4299dfa5ba4a642f5ca68135ed1b594b9edd43	refs/heads/codex/linbo3-nonlinear-sweep-20261021
+5b16aa059f45d8600fb6f7b71cad6e976e88d3d0	refs/heads/codex/platform-recovery-20261024
+7a74fd91f9dfb03cda0f198fc94a167f89d14ff3	refs/heads/codex/rt-response-memory-backend-20261018
+9d50af5b86d61a75ad7cedb599dead081313574f	refs/heads/codex/rt-response-native-continuation-20261019
+891029ed604df8e2323250376cbcba151a3dfdfe	refs/heads/docs/research-dialogue-ledger-20260805
+06e679f01ca1727939663c2da08d580c960c60b4	refs/heads/main
