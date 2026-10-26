@@ -1,0 +1,2135 @@
+{
+  "checked_at": "2026-10-26T14:06:44.874565+08:00",
+  "repository": "git@github.com:memii-x/abacus-periodic-current-debug-lineage.git",
+  "branch": "docs/research-dialogue-ledger-20260805",
+  "content_commit": "74f0b57f0c05a67f13413cc7847a6713a19c79dd",
+  "verified_remote_full_sha": "74f0b57f0c05a67f13413cc7847a6713a19c79dd",
+  "remote_match": true,
+  "frozen_rechecks": [
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260918-010454-berry-precision-stable-phase-20260918.md",
+      "expected": "6ec47be7b5bb7e39bbc667decae20d4ee268569a1fd202683ca3ebdd0430d4e7",
+      "actual": "6ec47be7b5bb7e39bbc667decae20d4ee268569a1fd202683ca3ebdd0430d4e7",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260918-181217-berry-phase-current-hse-smoke-boundary.md",
+      "expected": "95fc550f45f5c945986a69e2570977502b1d9adffe25d28bbdfbb3d2fa44476d",
+      "actual": "95fc550f45f5c945986a69e2570977502b1d9adffe25d28bbdfbb3d2fa44476d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260920-001205-berry-current-source-hse-third-order-validation.md",
+      "expected": "202dc10bf44043bca5cda5e52da56979b6d87903df279b38b7a60eb10ab21cc9",
+      "actual": "202dc10bf44043bca5cda5e52da56979b6d87903df279b38b7a60eb10ab21cc9",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md",
+      "expected": "64e6eb4726d36cd002edcba2d4df29659bab86c087166367e748bc6105502bcc",
+      "actual": "64e6eb4726d36cd002edcba2d4df29659bab86c087166367e748bc6105502bcc",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260921-201654-linbo3-active-mask-rerun-package.md",
+      "expected": "404d989a46e2f0efd091bf6cdb8251ed18bb8e3360fb6c9d2cd2d7ab64ad81c6",
+      "actual": "404d989a46e2f0efd091bf6cdb8251ed18bb8e3360fb6c9d2cd2d7ab64ad81c6",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260922-164034-prepare-dojo-input-bundle-for-systematic-rt-exam.md",
+      "expected": "66bb93297a2cead1aad76a602424b1cb24982e16d09b2f40e8e9bd244617b67f",
+      "actual": "66bb93297a2cead1aad76a602424b1cb24982e16d09b2f40e8e9bd244617b67f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260922-225434-alas-linear-tensor-raw-plots-and-preliminary-fit.md",
+      "expected": "179fe854e35202e6949b7d7a462d0a9a4d177b1ade69763f4ebeefcf57b5ad82",
+      "actual": "179fe854e35202e6949b7d7a462d0a9a4d177b1ade69763f4ebeefcf57b5ad82",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-002702-submit-linbo3-pbesol-dojo-relax-scf-pyatb-workfl.md",
+      "expected": "eefbbdf14a7a91a2ba77c90657c50c53b6b7d5aac99407485a2614bf98fc7f2d",
+      "actual": "eefbbdf14a7a91a2ba77c90657c50c53b6b7d5aac99407485a2614bf98fc7f2d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-010354-prepare-alp-cross-second-order-multi-field-revie.md",
+      "expected": "971235280f9b7ae6e97077cdbf38b3df29cc2f035da19cfc8551e7a3b1e1415f",
+      "actual": "971235280f9b7ae6e97077cdbf38b3df29cc2f035da19cfc8551e7a3b1e1415f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-124500-hfo2-final-dojo-direction-follow-up.md",
+      "expected": "3672eae0cc542bd4d9d67ac90281c70542be642b39ad05caaab31e23b98d16ef",
+      "actual": "3672eae0cc542bd4d9d67ac90281c70542be642b39ad05caaab31e23b98d16ef",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-162818-consolidate-rt-system-test-analysis-catalog.md",
+      "expected": "9bb6d27c55371c6f6364befbdd07f0ed9c45e9a70fe71a70a158267bdb7dd200",
+      "actual": "9bb6d27c55371c6f6364befbdd07f0ed9c45e9a70fe71a70a158267bdb7dd200",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-191512-berry-phase2-matched-build-and-r3-reference.md",
+      "expected": "79853ee623f29810548f0d2ab9a6b3aef20481774440aa8ef16be52f2a562027",
+      "actual": "79853ee623f29810548f0d2ab9a6b3aef20481774440aa8ef16be52f2a562027",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-000555-linbo3-k12-xyz-submission.md",
+      "expected": "2a0407a647cfdb704b0ecf45b6d8bc676bc455620b938429c4ad26ff999ad974",
+      "actual": "2a0407a647cfdb704b0ecf45b6d8bc676bc455620b938429c4ad26ff999ad974",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-002817-quasistatic-compensation-validation-20260924.md",
+      "expected": "33ba9297623cf660db822caa2d032938dea0d2996e8ad4420c9e514032feb5d6",
+      "actual": "33ba9297623cf660db822caa2d032938dea0d2996e8ad4420c9e514032feb5d6",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-182502-scalar-energy-shift-covariance-test.md",
+      "expected": "364830f41b2d34a6fc2c9f07c1d63b1bbfce1293860963ef4a64438c23c7bf8c",
+      "actual": "364830f41b2d34a6fc2c9f07c1d63b1bbfce1293860963ef4a64438c23c7bf8c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-184023-submit-alp-alas-k16-cross-field-rt.md",
+      "expected": "a15fa2dfc7e521846689e06b8fd86757fa846553738d43ab8da94c45744a26a1",
+      "actual": "a15fa2dfc7e521846689e06b8fd86757fa846553738d43ab8da94c45744a26a1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-211508-alp-yz-vector-observable-figure-set.md",
+      "expected": "481a6dab23f3ba0e2bb2c7db64e28c6e59bde8cdb09fd9aae30db6a28a57f842",
+      "actual": "481a6dab23f3ba0e2bb2c7db64e28c6e59bde8cdb09fd9aae30db6a28a57f842",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-213354-multi-occupied-static-cn-test.md",
+      "expected": "cb5dcaf3bbe796c62da394877377e14e29a80d582e1513dd39bd75bdb3385714",
+      "actual": "cb5dcaf3bbe796c62da394877377e14e29a80d582e1513dd39bd75bdb3385714",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260925-133057-alp-alas-k16-occupation-threshold-failure.md",
+      "expected": "e6fb31c4e8368158299b3c3e006767b788f644a8d37ad4e79b498d8e4732a6a2",
+      "actual": "e6fb31c4e8368158299b3c3e006767b788f644a8d37ad4e79b498d8e4732a6a2",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md",
+      "expected": "35b3f5e228918d4b2a7cbcd93c42c89ba35f5ea772342af9b411c1fcffc96009",
+      "actual": "35b3f5e228918d4b2a7cbcd93c42c89ba35f5ea772342af9b411c1fcffc96009",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md",
+      "expected": "c4b97240ee10d60e28bf585f23d646deabd5ef4f809404e6abbe127394f94658",
+      "actual": "c4b97240ee10d60e28bf585f23d646deabd5ef4f809404e6abbe127394f94658",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-161034-memory-audit-organization-and-lightweight-run-re.md",
+      "expected": "453cd412c37323a023d2a53b38c0e9500ec432fc6dbf0632d1b76d0cc6d20f33",
+      "actual": "453cd412c37323a023d2a53b38c0e9500ec432fc6dbf0632d1b76d0cc6d20f33",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-163245-rt-studio-monitor-extraction-phase-one.md",
+      "expected": "30bff360574aea6fa0db1c4163bb2127cf4431a7bfdd0f41579903aa317325de",
+      "actual": "30bff360574aea6fa0db1c4163bb2127cf4431a7bfdd0f41579903aa317325de",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-190327-abacus-rt-agent-skill-routing-and-authorization.md",
+      "expected": "b5cc6f15796e5b8bdec73672267abd8d79f6b36e11835916463ea0769fe7caaf",
+      "actual": "b5cc6f15796e5b8bdec73672267abd8d79f6b36e11835916463ea0769fe7caaf",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-rt-analysis-skill-upgrade.md",
+      "expected": "a77c699bc902b10a5d4c6ced2a17a06bebcccd37c1f625e5295ca1b02499a5e6",
+      "actual": "a77c699bc902b10a5d4c6ced2a17a06bebcccd37c1f625e5295ca1b02499a5e6",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260929-132432-dojo-atlas-response-extraction-preview.md",
+      "expected": "531ba53c352bea1ba12fa1dac5449bf64cc5bdebd94cfc715cbec001a5015775",
+      "actual": "ab1771cfeb5a8a134b31858d2b386aa1444494ad0aa8f4ca86d7c61e7f56e1b3",
+      "unchanged": false
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261006-230420-material-case-retrieval-and-test-resource-policy.md",
+      "expected": "4671e2793489e829c6bfd1f300725122f38baa5b35d08ae3e5877499eacf2f92",
+      "actual": "4671e2793489e829c6bfd1f300725122f38baa5b35d08ae3e5877499eacf2f92",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261008-233102-full-field-subgroup-main-baseline.md",
+      "expected": "a568aad31d8865776d12b8f0466857392f441861369eda30c2096af9b767913d",
+      "actual": "a568aad31d8865776d12b8f0466857392f441861369eda30c2096af9b767913d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261009-235725-chatgpt.md",
+      "expected": "974acd063039627e5ba49d647f479f2da71d7f727a1a7d7b518a5b8ac7926851",
+      "actual": "974acd063039627e5ba49d647f479f2da71d7f727a1a7d7b518a5b8ac7926851",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261013-143513-ws2-shift-current.md",
+      "expected": "22d904a6e4819a892c6909d0c795276d3010d59b63a9079e4bae8e321185175b",
+      "actual": "22d904a6e4819a892c6909d0c795276d3010d59b63a9079e4bae8e321185175b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+      "expected": "4c718e81df69ff906417203c5fccaa8d0ec4d1771fe8848fd948030cb028c818",
+      "actual": "4c718e81df69ff906417203c5fccaa8d0ec4d1771fe8848fd948030cb028c818",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+      "expected": "08986ae53961000e0203cdc65eeedf3f17890c346647527d3ad43f954eb87e06",
+      "actual": "08986ae53961000e0203cdc65eeedf3f17890c346647527d3ad43f954eb87e06",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+      "expected": "56b936e7b6bf4bfef73dc040275b558d83e36698b994e396284bf28c7385533a",
+      "actual": "56b936e7b6bf4bfef73dc040275b558d83e36698b994e396284bf28c7385533a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261015-124733-hse-foundational-note-structure.md",
+      "expected": "fe2f0d71a403e09232d4f3bdcafd4397411894c6758151ba3e7951f1b32eaeeb",
+      "actual": "fe2f0d71a403e09232d4f3bdcafd4397411894c6758151ba3e7951f1b32eaeeb",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261015-172833-efish.md",
+      "expected": "5ff66ba47ddbb4bb8ca280dc0dc93683f46d3ec972f02b792050823f5bd27a2c",
+      "actual": "5ff66ba47ddbb4bb8ca280dc0dc93683f46d3ec972f02b792050823f5bd27a2c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261015-182022-gaas.md",
+      "expected": "2bab4913781c4e11aab17c33eb8cb89cca0ae4e6beb741bfb4ae5c90643fc13e",
+      "actual": "2bab4913781c4e11aab17c33eb8cb89cca0ae4e6beb741bfb4ae5c90643fc13e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261016-134428-research-task-and-analysis-governance.md",
+      "expected": "034a1e76945d51f933c9c894fa5f76eee928d92cf5c290a763cf7126c943a520",
+      "actual": "034a1e76945d51f933c9c894fa5f76eee928d92cf5c290a763cf7126c943a520",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261016-140631-full-k-and-reduced-sewing-restoration-workspace-.md",
+      "expected": "b1035b5f655f55109adb4aed3470bfdb7d7a46de032876ae8b5a5a7d7c985f3c",
+      "actual": "b1035b5f655f55109adb4aed3470bfdb7d7a46de032876ae8b5a5a7d7c985f3c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261017-003425-research-loop-vertical-slice-20261017.md",
+      "expected": "f5cb062fafc71fb19a456df7d1e2aba59838ba94b7b573e805b7d74e3dbbfd2e",
+      "actual": "f5cb062fafc71fb19a456df7d1e2aba59838ba94b7b573e805b7d74e3dbbfd2e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-171156-old-registered-abacus-version-cleanup-after-timi.md",
+      "expected": "2d1187eb11c4a51f05a6ecface818c51cf4dd7f788fb77aca04d92bd44c20511",
+      "actual": "2d1187eb11c4a51f05a6ecface818c51cf4dd7f788fb77aca04d92bd44c20511",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-172059-linbo3-tight-scf-large-step-extrapolation-and-hf.md",
+      "expected": "d467d2ee3d368f42452fa7ce583b6086c134768a5a99e62a228b5871a243004f",
+      "actual": "d467d2ee3d368f42452fa7ce583b6086c134768a5a99e62a228b5871a243004f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-200331-rt-response-solver-memory-state-handoff.md",
+      "expected": "d0a427702b6fcdeb7a1dabda4b871f16bc8a662133913e6c1af506b4fe2588e4",
+      "actual": "d0a427702b6fcdeb7a1dabda4b871f16bc8a662133913e6c1af506b4fe2588e4",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-201131-rt-response-solver-source-and-memory-backend-aud.md",
+      "expected": "fda865e5aedc4e4e7c838ed7d9d3cfdbf442281add8ac5769393dc3ef08a2533",
+      "actual": "fda865e5aedc4e4e7c838ed7d9d3cfdbf442281add8ac5769393dc3ef08a2533",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-205419-rt-response-observation-bundle-and-external-esti.md",
+      "expected": "e02ff081abb8e103bda80b43e1546f1d0548a73ec6470632fbe383f6cdf881da",
+      "actual": "e02ff081abb8e103bda80b43e1546f1d0548a73ec6470632fbe383f6cdf881da",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-210231-rt-response-native-adapter-engineering-handoff.md",
+      "expected": "e8e7c4396553877dfe90deab7c689d1fcf46fe7f1e7216af781299dc03aff6df",
+      "actual": "e8e7c4396553877dfe90deab7c689d1fcf46fe7f1e7216af781299dc03aff6df",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-211220-rt-response-execution-client-and-isolated-runtim.md",
+      "expected": "bf9ebd22af9b3a7ac9caf2f054f7050e3631e8e0cd2b6483561f404cf2e41ae8",
+      "actual": "bf9ebd22af9b3a7ac9caf2f054f7050e3631e8e0cd2b6483561f404cf2e41ae8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261019-174459-rt-response-immutable-checkpoint-store-and-reque.md",
+      "expected": "3aa0cec0f507727e1b1ce4a1d735ea0c8e7c5a26796098230cc3ef8ca1bf1813",
+      "actual": "3aa0cec0f507727e1b1ce4a1d735ea0c8e7c5a26796098230cc3ef8ca1bf1813",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261019-181243-bridge-boundary-acceptance-20261019.md",
+      "expected": "2f2e71d9bb34853cd109348be4417f27bff954ebf13af7a32bd9ea7068b1b1ae",
+      "actual": "2f2e71d9bb34853cd109348be4417f27bff954ebf13af7a32bd9ea7068b1b1ae",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261019-184621-125-native-continuation-build-and-bounded-si2-re.md",
+      "expected": "18e5ad83e456461eea6028555ebbbf55a48232821cbcc80c64251fa051e33e69",
+      "actual": "18e5ad83e456461eea6028555ebbbf55a48232821cbcc80c64251fa051e33e69",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261020-231311-mos2-frozen-state-exx-image-boundary-diagnostic.md",
+      "expected": "45cf88c715b482cc261036e5cd2176978716dcfa89b01dfeebe2c6dc788bcec7",
+      "actual": "45cf88c715b482cc261036e5cd2176978716dcfa89b01dfeebe2c6dc788bcec7",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261021-223001-linbo3-nonlinear-dt001-symmetry-sweep-and-period.md",
+      "expected": "62b0f9cd1c65bcd5dfdcb34d05518d35c743d9971402e6cd769cfc2255807623",
+      "actual": "62b0f9cd1c65bcd5dfdcb34d05518d35c743d9971402e6cd769cfc2255807623",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-122656-bec-mother-occupation-gate-backport.md",
+      "expected": "34f03cd4ff37bd5076381cc20286e6a3fe2d0c1c1be96d37ba19c3e109122c92",
+      "actual": "34f03cd4ff37bd5076381cc20286e6a3fe2d0c1c1be96d37ba19c3e109122c92",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-125931-analysis.md",
+      "expected": "940eee161ef5d36c7680e0d9216627fbb2eace4dbd8954ba2687a48e0e4aa252",
+      "actual": "940eee161ef5d36c7680e0d9216627fbb2eace4dbd8954ba2687a48e0e4aa252",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-175346-cancel-unstarted235-nb2o5-job728265.md",
+      "expected": "6498994916e0aa19cb8eeaed420fac0185de7b4750e592fc7c57fea10275b848",
+      "actual": "6498994916e0aa19cb8eeaed420fac0185de7b4750e592fc7c57fea10275b848",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-180303-seven-linear-materials-export-for-bec-solver-han.md",
+      "expected": "4ed8dae5c37391661eb155dc1071a3533ddf9503db65bf24f2446eb34ea7baab",
+      "actual": "4ed8dae5c37391661eb155dc1071a3533ddf9503db65bf24f2446eb34ea7baab",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-181257-sync-bec-runtime-and-reduced-occupation-fixes.md",
+      "expected": "9bf73d2f70e996d42c4829a79e1129d69871903f262bf1410d68a627393bf53b",
+      "actual": "9bf73d2f70e996d42c4829a79e1129d69871903f262bf1410d68a627393bf53b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-195012-seven-dojo-bec-chi-reruns-on-235.md",
+      "expected": "768b5c0c5b51e29b96895d38369277781d734415a3bdc5bc742d589302eb129a",
+      "actual": "768b5c0c5b51e29b96895d38369277781d734415a3bdc5bc742d589302eb129a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-213906-mos2-nacl-dojo-tzdp-jp-consistency.md",
+      "expected": "37a51c854c78f576b96a0ca10de1523cb55ae568de3db4d45812baf7b771b6bf",
+      "actual": "37a51c854c78f576b96a0ca10de1523cb55ae568de3db4d45812baf7b771b6bf",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261024-151723-nacl-k12-local-allocation-launcher-retry.md",
+      "expected": "10c0aa89f919785b721327c93ef18e5cc87b25ca9f8e2df9787c995367522876",
+      "actual": "10c0aa89f919785b721327c93ef18e5cc87b25ca9f8e2df9787c995367522876",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261024-154005-hse-51895-strict-raw-j-p-closure-figure.md",
+      "expected": "0b624e4605fb65d5cda4eab7d24fc40759a24178be6fda5b9277aff277080b32",
+      "actual": "0b624e4605fb65d5cda4eab7d24fc40759a24178be6fda5b9277aff277080b32",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261024-155447-recover-previously-reported-linbo3-nonlinear-rou.md",
+      "expected": "6f079138ea7d27581242d9c970d2f96cf469923288c543aba0159ee312da5697",
+      "actual": "6f079138ea7d27581242d9c970d2f96cf469923288c543aba0159ee312da5697",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261024-164441-historical-nonlinear-force-extrapolation-and-lin.md",
+      "expected": "c760a2e4105861f921236dc2df46002115fc25d6e14aff9f039b8520a11e3de6",
+      "actual": "c760a2e4105861f921236dc2df46002115fc25d6e14aff9f039b8520a11e3de6",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\berry-precision-order2-ao-reference-source-identity-20260918.json",
+      "expected": "59a05de0389880b3ed41c64907ac5297098c2f642906608c43fe1f2133eb7fe3",
+      "actual": "59a05de0389880b3ed41c64907ac5297098c2f642906608c43fe1f2133eb7fe3",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\berry-precision-order2-source-identity-20260918.json",
+      "expected": "96f698bf6e83ca028dccd20354279cf1d9e6f0aaa0f74a4071ab24a2d9187385",
+      "actual": "96f698bf6e83ca028dccd20354279cf1d9e6f0aaa0f74a4071ab24a2d9187385",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\berry-precision-stable-phase-source-identity-20260918.json",
+      "expected": "7871be96e6bc30279cd25bd91d9377f6e9abe102ce5883d030275bc1e76dd0d9",
+      "actual": "7871be96e6bc30279cd25bd91d9377f6e9abe102ce5883d030275bc1e76dd0d9",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019f7b55-c74a-74d3-87c9-20c2b4466077.json",
+      "expected": "b6a7829f34dab918fa26a0ecbeb87585b6940a12665bc15511a0f65abcbceccf",
+      "actual": "b6a7829f34dab918fa26a0ecbeb87585b6940a12665bc15511a0f65abcbceccf",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019f9973-6c7b-70e3-bba0-bafc2ba97b40.json",
+      "expected": "c933eec00167123b2252b486b515a22b123341738cebd7b5233ba3bffa0b2e2c",
+      "actual": "c933eec00167123b2252b486b515a22b123341738cebd7b5233ba3bffa0b2e2c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fac00-86d0-76d3-a6d7-f6bcac28ac19.json",
+      "expected": "88e4160d5091bc069d3a6a42d282e6e27f1298eae9ed0e9a976e863e398ccf39",
+      "actual": "88e4160d5091bc069d3a6a42d282e6e27f1298eae9ed0e9a976e863e398ccf39",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fadc9-d69a-7731-ad23-f3e356d4691a.json",
+      "expected": "e83215bc28c79b8afa224c174b53c7fba53dcee9e7af1e4f22b000cc88f220c9",
+      "actual": "e83215bc28c79b8afa224c174b53c7fba53dcee9e7af1e4f22b000cc88f220c9",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fb336-4e89-7662-b57f-7886439246ed.json",
+      "expected": "a7834b2365bf75d8ede3d1eb7b89766cd7605430fc2e78f75bc1eb0d9d965450",
+      "actual": "a7834b2365bf75d8ede3d1eb7b89766cd7605430fc2e78f75bc1eb0d9d965450",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fb638-4107-77c3-b7d5-f837ee0fff25.json",
+      "expected": "096f3aa4d1e175e6ab7480a4e2e0c6c36d6a909db46dcacb4efce929a065c980",
+      "actual": "096f3aa4d1e175e6ab7480a4e2e0c6c36d6a909db46dcacb4efce929a065c980",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fb7ec-c7d9-78e1-9db3-171b4222d046.json",
+      "expected": "9ec3009575808038e8cc16f9f23e32e26471bc6d8bc1e0ab5f69e7397587e2e8",
+      "actual": "9ec3009575808038e8cc16f9f23e32e26471bc6d8bc1e0ab5f69e7397587e2e8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fc15c-b7fa-79f0-b4dc-23fc98140058.json",
+      "expected": "42bfd623385becff02f38f116ff16a40a33c54a29659985f8982849a367f1bca",
+      "actual": "42bfd623385becff02f38f116ff16a40a33c54a29659985f8982849a367f1bca",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fc845-f3b9-7a60-82fa-ddbbe6a7a14f.json",
+      "expected": "7b950b9ba09d109f0cef56829c5e6136df83f9d60aaafab56c2dbea966d5fcf2",
+      "actual": "7b950b9ba09d109f0cef56829c5e6136df83f9d60aaafab56c2dbea966d5fcf2",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fdc86-42b6-7df3-9dd0-7a0e2e786356.json",
+      "expected": "8f371fda0a104e115abbb8a2925a79a32d763d0bc1a3bc5faf789561ad954373",
+      "actual": "8f371fda0a104e115abbb8a2925a79a32d763d0bc1a3bc5faf789561ad954373",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019fe233-ef48-7112-8825-a31527d5ce8f.json",
+      "expected": "c322434fa74907922734abb86f0b7b52672ba8b2969ac39d3d486dab6128bf1b",
+      "actual": "c322434fa74907922734abb86f0b7b52672ba8b2969ac39d3d486dab6128bf1b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--019ff511-371e-70f2-ad60-16132d6d96b2.json",
+      "expected": "86702daae9a5a37c8cb3c8dfb07dc26dd4f636cb028136c8fdae2dda317c500d",
+      "actual": "86702daae9a5a37c8cb3c8dfb07dc26dd4f636cb028136c8fdae2dda317c500d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a004fc-81fc-7e43-83e5-e6e208d0326c.json",
+      "expected": "1e14a6e61752d0521dab72bbda93f38710dd6e1cf9bbc2f95b1f347636a862b7",
+      "actual": "1e14a6e61752d0521dab72bbda93f38710dd6e1cf9bbc2f95b1f347636a862b7",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a00afd-22b5-70c0-99f6-174950ea3086.json",
+      "expected": "e5f891d7fb08f839f4ac119b58f986c04043009c28d267294996904ffa21bf19",
+      "actual": "e5f891d7fb08f839f4ac119b58f986c04043009c28d267294996904ffa21bf19",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a055cd-8725-7593-abbe-0a58a19d5790.json",
+      "expected": "332115550602738176ead3110325767e0b612ebeea6eef08b6e5fd30a0d5ff2e",
+      "actual": "332115550602738176ead3110325767e0b612ebeea6eef08b6e5fd30a0d5ff2e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a057c0-814b-7131-850c-89db98603ad5.json",
+      "expected": "07e10250a57499e4d9e083a0c3c92902b83d5f4becb8460befbd5308fbdc308b",
+      "actual": "07e10250a57499e4d9e083a0c3c92902b83d5f4becb8460befbd5308fbdc308b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a057c6-b197-7db3-822d-1ccef5dab545.json",
+      "expected": "72ed766304ffa0d9c9814972a3e8f03ec5158c9367a6e1de20a4cab32baa6b96",
+      "actual": "72ed766304ffa0d9c9814972a3e8f03ec5158c9367a6e1de20a4cab32baa6b96",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a05855-bea9-71a0-b70e-09f6585b74fe.json",
+      "expected": "0fac701ba6fa335ac6b93a59a78d3ef257ff723d0c5d39368e0c8634e3f2db67",
+      "actual": "0fac701ba6fa335ac6b93a59a78d3ef257ff723d0c5d39368e0c8634e3f2db67",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a05d80-957b-7040-a782-64f5202e01d0.json",
+      "expected": "ba3ab9326694a032033d9b65485c36eb86e10bd370c0dc3ef4e5c1e136740ab8",
+      "actual": "ba3ab9326694a032033d9b65485c36eb86e10bd370c0dc3ef4e5c1e136740ab8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a05dd1-bb50-7840-884d-79c8bf737f88.json",
+      "expected": "2302733ef70b9dcc9c1f9611792c484cd532b0a7c6999a695a562c0d737b4abc",
+      "actual": "2302733ef70b9dcc9c1f9611792c484cd532b0a7c6999a695a562c0d737b4abc",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a062ab-e485-7f41-a014-9811f1ce6a6f.json",
+      "expected": "3c3324fdf9577ba6b6e9277ab3b3110e8192f88a52c979e030d99cdd511a5721",
+      "actual": "3c3324fdf9577ba6b6e9277ab3b3110e8192f88a52c979e030d99cdd511a5721",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a06546-019f-74b1-b035-85e60924924a.json",
+      "expected": "b109d8941588370a614ec0e1f352cb7b03c9b51e46d8265f78f2ee5c6f209fe8",
+      "actual": "b109d8941588370a614ec0e1f352cb7b03c9b51e46d8265f78f2ee5c6f209fe8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a071c2-f30a-7192-8e0e-11979c77fd4e.json",
+      "expected": "9929c8efd41548d80664cb4affcede2ad64315b59b4b80ab5d921ea346762809",
+      "actual": "9929c8efd41548d80664cb4affcede2ad64315b59b4b80ab5d921ea346762809",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0720c-80ea-7973-b662-e3078bf4febd.json",
+      "expected": "6d94f8d1194cc69a28a3bbed7e53d0e015bdd50199e67030310212e2ae17c22b",
+      "actual": "6d94f8d1194cc69a28a3bbed7e53d0e015bdd50199e67030310212e2ae17c22b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a074c1-916a-78b1-b30a-9cdef1c82124.json",
+      "expected": "d02218029fefd4151c64b36e1fbfa5399a9f12dcf583497f180bd4a914f371ea",
+      "actual": "d02218029fefd4151c64b36e1fbfa5399a9f12dcf583497f180bd4a914f371ea",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a07a26-66af-7813-bca4-ae70a02f0a02.json",
+      "expected": "f499a6a83ad27945a3e3a14986acabb04cd9a3eb1f0fd012027b27abcdf5f794",
+      "actual": "f499a6a83ad27945a3e3a14986acabb04cd9a3eb1f0fd012027b27abcdf5f794",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a07a27-2824-75b0-96e9-2965236e1517.json",
+      "expected": "d2327909b07b8c72ce57798e235d39e6e26d8f805ee2b8b050a9de60d2aaa2ac",
+      "actual": "d2327909b07b8c72ce57798e235d39e6e26d8f805ee2b8b050a9de60d2aaa2ac",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0802b-259f-79d1-8fe0-9f248b29fcfe.json",
+      "expected": "13c61c1854b7eee7a51d5fcd9effc7346ebe3cee8b8f75eedb14fde2789fe9ba",
+      "actual": "13c61c1854b7eee7a51d5fcd9effc7346ebe3cee8b8f75eedb14fde2789fe9ba",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a08566-df7f-7bf2-a114-00a45f153054.json",
+      "expected": "24e31ab626e2cb1f13988120648bb8d5cb46b863cae5be0fcdad5e925bf30116",
+      "actual": "24e31ab626e2cb1f13988120648bb8d5cb46b863cae5be0fcdad5e925bf30116",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a085d2-8523-7b82-87de-210c3e4b52f8.json",
+      "expected": "c4b96deff1c89e5b9bd4f4a963f1d7cc25984ff76475a39e8fac1990eabeb109",
+      "actual": "c4b96deff1c89e5b9bd4f4a963f1d7cc25984ff76475a39e8fac1990eabeb109",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a085d8-e048-75e0-87c7-69bcdd0eb960.json",
+      "expected": "3b78b6423a9f5c98ff9549cef28120af458dff8a13e02b3453594c4cd79e09d0",
+      "actual": "3b78b6423a9f5c98ff9549cef28120af458dff8a13e02b3453594c4cd79e09d0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0867c-4548-7d13-aa9b-215b15422af0.json",
+      "expected": "e041a21cf937c43f805aa26eebb1fb17dc26d539a007ef11b172ab9b8fc1f120",
+      "actual": "e041a21cf937c43f805aa26eebb1fb17dc26d539a007ef11b172ab9b8fc1f120",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a08a90-f416-7840-a282-c162223cf0d6.json",
+      "expected": "d0accbcd58438376be9ec29c9f0dd5094e6a8c7eb56baf45b4f2c21a437a8b25",
+      "actual": "d0accbcd58438376be9ec29c9f0dd5094e6a8c7eb56baf45b4f2c21a437a8b25",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a08f06-78bb-7431-b783-87d5e7da40d3.json",
+      "expected": "969e0c6107ee4a01b63e232bcbb317e839657bd083a9bf9efbf4ebc6633d5ca6",
+      "actual": "969e0c6107ee4a01b63e232bcbb317e839657bd083a9bf9efbf4ebc6633d5ca6",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a09e9f-ae62-7950-a99a-8da702e8a89a.json",
+      "expected": "6278b7f579bba9b24ed26fbfa3e0110598ba9fdcc2e22ce6a1a2f65e883c1393",
+      "actual": "6278b7f579bba9b24ed26fbfa3e0110598ba9fdcc2e22ce6a1a2f65e883c1393",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0a3ac-0440-7e61-91e6-6dd4b1e75ccd.json",
+      "expected": "eab1ca94cdeda76be818ae92da725d52a7f7e6b49b1a3b5b398a1964c1c1c42b",
+      "actual": "eab1ca94cdeda76be818ae92da725d52a7f7e6b49b1a3b5b398a1964c1c1c42b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0a3c7-e9e1-7d10-9ebc-f60df62ad9d3.json",
+      "expected": "da402bfa349a6d853eff46a5e0415f9367bc7799b262f675a6a027f675b3b584",
+      "actual": "da402bfa349a6d853eff46a5e0415f9367bc7799b262f675a6a027f675b3b584",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0a401-e25f-78a0-abd9-f5c04fd22253.json",
+      "expected": "e18f9f09b39fae4b6f9fc3fe65ff9704cdb3fa01191e53454e2686e03dce0641",
+      "actual": "e18f9f09b39fae4b6f9fc3fe65ff9704cdb3fa01191e53454e2686e03dce0641",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0a45f-14e5-7192-a988-d9504c326da4.json",
+      "expected": "cb691816f8a75de388702744987fed02bbe066416694311a2e618ed612b971f4",
+      "actual": "cb691816f8a75de388702744987fed02bbe066416694311a2e618ed612b971f4",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0a524-2ea4-7ce2-9044-17b8a41ea0ab.json",
+      "expected": "e2c8175a8979d0ee7e2729656f727c8c6a0a807f562c5a1aead16de24bc4e5bb",
+      "actual": "e2c8175a8979d0ee7e2729656f727c8c6a0a807f562c5a1aead16de24bc4e5bb",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0a52d-de9f-7e01-8c25-25788e691a90.json",
+      "expected": "f9e44374ac8a39f3a2c0bf8132b0b30d3a2f0d93b030a8df069e1c281a949590",
+      "actual": "f9e44374ac8a39f3a2c0bf8132b0b30d3a2f0d93b030a8df069e1c281a949590",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0a8f1-e215-7932-a2fc-70f5aaedd847.json",
+      "expected": "0e65d3e497dd92b3fb34293ad64d6eb4b84c934ef9ad78a0200061682af8d997",
+      "actual": "0e65d3e497dd92b3fb34293ad64d6eb4b84c934ef9ad78a0200061682af8d997",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0ae1b-f1b4-7c01-b354-3b8b5af408c0.json",
+      "expected": "fb4535e26e33d13d0ed3156476f802b50e92d5a92b18a3fb7a0ba566c0804a8c",
+      "actual": "fb4535e26e33d13d0ed3156476f802b50e92d5a92b18a3fb7a0ba566c0804a8c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0b347-afd8-7b83-ab21-68405d0ecacb.json",
+      "expected": "9287bb223db890acce37637bb803c13cfaf2fc0ea2b0014e0be25668acbaadec",
+      "actual": "9287bb223db890acce37637bb803c13cfaf2fc0ea2b0014e0be25668acbaadec",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0b91d-bb7d-7531-94b9-da6c0f490001.json",
+      "expected": "02f7bcc7e692ff2455f78c0647bb63eebbe95f2a2c8e078cd359328276d6dec9",
+      "actual": "02f7bcc7e692ff2455f78c0647bb63eebbe95f2a2c8e078cd359328276d6dec9",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0bdbf-aaeb-7f93-82fe-771ef0f75008.json",
+      "expected": "55f1bc5d8d67e50a45cfe1c090d08703632545434666591449f5a2b1828b66ca",
+      "actual": "55f1bc5d8d67e50a45cfe1c090d08703632545434666591449f5a2b1828b66ca",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0c225-264c-7951-8844-f014a2dfa690.json",
+      "expected": "8ccb1632331db5656e3e599c1ef9b1c6dc710d798191c99052603e9e991ccf61",
+      "actual": "8ccb1632331db5656e3e599c1ef9b1c6dc710d798191c99052603e9e991ccf61",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0c2fd-6814-7592-9074-91fa3c3728b2.json",
+      "expected": "15228f21e00ea11ef7c13e2349e1d300d79308bdca2a20b1853ad11e4e462408",
+      "actual": "15228f21e00ea11ef7c13e2349e1d300d79308bdca2a20b1853ad11e4e462408",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0c825-2d3a-7e52-ac77-e1bb4f83b171.json",
+      "expected": "09dffbac27b8cc0be1ab4ad3e3a33c8c38d523ac78e08e25291964038fcd5e46",
+      "actual": "09dffbac27b8cc0be1ab4ad3e3a33c8c38d523ac78e08e25291964038fcd5e46",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0c837-5a57-7823-901d-d453fdfb587f.json",
+      "expected": "51179abf896a9e8f3dfcd3c25f027206b87d4eb5e5dd6b16ef0e14b785676e35",
+      "actual": "51179abf896a9e8f3dfcd3c25f027206b87d4eb5e5dd6b16ef0e14b785676e35",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0cd4f-401e-7400-b151-f85612ebe260.json",
+      "expected": "fd02e3f96de3661fa3da426d7698ceaf6b812458a4bacb1f2625e5df0ae47d8b",
+      "actual": "fd02e3f96de3661fa3da426d7698ceaf6b812458a4bacb1f2625e5df0ae47d8b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0d277-474e-7a50-af15-bfcf4b3fd374.json",
+      "expected": "82767c36766c0a28b2a032b25f9e13077c13c2842fd69d70f035141dca10df0a",
+      "actual": "82767c36766c0a28b2a032b25f9e13077c13c2842fd69d70f035141dca10df0a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0d7af-5d2d-7a40-a3ad-2b833d82aa05.json",
+      "expected": "cf1b06beccc03aa6d6f58ef85639178dea6e149d7723007caaa7093158088279",
+      "actual": "cf1b06beccc03aa6d6f58ef85639178dea6e149d7723007caaa7093158088279",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0dcf0-2efc-7ff0-925a-18d686fc4a02.json",
+      "expected": "d2c881c0d581f78d4d0618507630c5f51e0cc091d514193ef0415ef22c5c6e38",
+      "actual": "d2c881c0d581f78d4d0618507630c5f51e0cc091d514193ef0415ef22c5c6e38",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0e223-9992-7153-b4c0-ede200de4997.json",
+      "expected": "cda4397a4554b48b2115664e549ed3e10f934ea916124eb8a2e5650df50017e7",
+      "actual": "cda4397a4554b48b2115664e549ed3e10f934ea916124eb8a2e5650df50017e7",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0e648-54f8-7ba3-a90e-38dafb95e851.json",
+      "expected": "ef0b38fdae97e3e628c1b0dc5ad9a0a0372e5499c2181ca9e61ae24538d963ba",
+      "actual": "ef0b38fdae97e3e628c1b0dc5ad9a0a0372e5499c2181ca9e61ae24538d963ba",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0e64a-ab5a-7381-a1db-19915b7e95db.json",
+      "expected": "08f6b1e1302905bc4b553435cda239bdcc0d860a53296ddd67d18e95d1d9d65d",
+      "actual": "08f6b1e1302905bc4b553435cda239bdcc0d860a53296ddd67d18e95d1d9d65d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0e74b-b01f-7320-ab1e-0c802e531a13.json",
+      "expected": "7ebffa83971048d32c2f5080f27e77b97e66e2247856326143589070ee06ce5e",
+      "actual": "7ebffa83971048d32c2f5080f27e77b97e66e2247856326143589070ee06ce5e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0ecee-303c-7d53-9751-14ffc360c13d.json",
+      "expected": "fdac16f866cb70196449ee349295427da41daf9a29c50627d5e6645d18bc0f0e",
+      "actual": "fdac16f866cb70196449ee349295427da41daf9a29c50627d5e6645d18bc0f0e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0f3cc-4317-7350-9767-afc3bdc0a49d.json",
+      "expected": "6f364f95659c4acdff1d5e626a6b7301324b91d3c4c9f65f06de4d0fd2b20a77",
+      "actual": "6f364f95659c4acdff1d5e626a6b7301324b91d3c4c9f65f06de4d0fd2b20a77",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a0f7e1-956c-7e03-9f4e-d609f493b385.json",
+      "expected": "38c2a37369598afc056b62936eb1c9afaeb4b699ed1e6672720fc0f23fc91856",
+      "actual": "38c2a37369598afc056b62936eb1c9afaeb4b699ed1e6672720fc0f23fc91856",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1025b-c350-74d0-9084-02a066e6456c.json",
+      "expected": "fa2d88f0ee0997061fb3c4711e5d016a136d893e914022d33771b7dc78b71ee1",
+      "actual": "fa2d88f0ee0997061fb3c4711e5d016a136d893e914022d33771b7dc78b71ee1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a10793-6f98-7491-9376-65238b914db5.json",
+      "expected": "1cf178a3d3c16fdf8cefad4e99fd8a224121cf9f3aa2ad93cd2f7c060d9df1f3",
+      "actual": "1cf178a3d3c16fdf8cefad4e99fd8a224121cf9f3aa2ad93cd2f7c060d9df1f3",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a10b1e-14d9-7423-9657-3385ce5e8acf.json",
+      "expected": "7a585e59dbc4d4738a6f4e9db9a0f911c82e84385355ec1fce00252d27981192",
+      "actual": "7a585e59dbc4d4738a6f4e9db9a0f911c82e84385355ec1fce00252d27981192",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a10f4c-77b2-7072-8ff5-d3d1cefb0779.json",
+      "expected": "1d71792bf232ffc8cf51b20cf6958bedcf7e6742266b3cb389fc08aad25aee8d",
+      "actual": "1d71792bf232ffc8cf51b20cf6958bedcf7e6742266b3cb389fc08aad25aee8d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a114b5-25e2-74d2-85c5-d4d8128b16c3.json",
+      "expected": "6878494b5eac99a06026c24958ffd563f32239a3bee28e4a4ac15fb15e54f699",
+      "actual": "6878494b5eac99a06026c24958ffd563f32239a3bee28e4a4ac15fb15e54f699",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a11526-5f8d-7912-8b06-cb0fc556f396.json",
+      "expected": "a2fc4d751078a2ca19e548bed87d1b36d022cafd506e5b4993c5e48f71105249",
+      "actual": "a2fc4d751078a2ca19e548bed87d1b36d022cafd506e5b4993c5e48f71105249",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1152f-6f9f-7c91-be20-44a211bc94b8.json",
+      "expected": "f96c05dfbd9d8469de3cf7720e20c05653dc43db1f4a8a890b5598d4cd4ef128",
+      "actual": "f96c05dfbd9d8469de3cf7720e20c05653dc43db1f4a8a890b5598d4cd4ef128",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a11548-ea42-7002-945e-c9e3624c696e.json",
+      "expected": "a419dc1a412172934ec74d8a07de4c4d26edbc67708039af2f6b18aa465c940e",
+      "actual": "a419dc1a412172934ec74d8a07de4c4d26edbc67708039af2f6b18aa465c940e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1198b-07c0-73b3-9c0e-d751e1c2056c.json",
+      "expected": "b3958ff4eb9b7d6f60fb5b9955af6649298326ead50f075892a76cb55700fbe5",
+      "actual": "b3958ff4eb9b7d6f60fb5b9955af6649298326ead50f075892a76cb55700fbe5",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a119ea-ab26-7cf3-b842-4672c8fb6b50.json",
+      "expected": "a594179377a4c68c76bb7fe2bf3fe1740eb3bb46cbee9d4c8deda00634837b0a",
+      "actual": "a594179377a4c68c76bb7fe2bf3fe1740eb3bb46cbee9d4c8deda00634837b0a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a11f12-9bac-7582-9a11-0388fe4bfb8a.json",
+      "expected": "374b3c61f7e7990f284677dfcd23b600475f728610b05b1f00703a7db6a11a61",
+      "actual": "374b3c61f7e7990f284677dfcd23b600475f728610b05b1f00703a7db6a11a61",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1243b-4dec-79c3-9d86-dc9fd3828fcb.json",
+      "expected": "dfb86107445783085677c3e149a09d608df467f2cd83968b191a72408eb22b4e",
+      "actual": "dfb86107445783085677c3e149a09d608df467f2cd83968b191a72408eb22b4e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12497-8505-7243-94aa-f0bebf0f86b6.json",
+      "expected": "1186e18a55e227c7f89d35438576abb5061d3d8b30b869f6e6cb1685cbf575c8",
+      "actual": "1186e18a55e227c7f89d35438576abb5061d3d8b30b869f6e6cb1685cbf575c8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12498-660d-7fe3-996d-7d0619513353.json",
+      "expected": "527fc6d59593abf2fe0820c36c8fe9bdbc778b29104040741cc96ecdc082dff2",
+      "actual": "527fc6d59593abf2fe0820c36c8fe9bdbc778b29104040741cc96ecdc082dff2",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a124f1-0242-7093-862d-ba9a79c1305e.json",
+      "expected": "eb1c481cc6d8b06bd4dae6d9ec7d6b9e5427f168655cc7940e88c4552900aae6",
+      "actual": "eb1c481cc6d8b06bd4dae6d9ec7d6b9e5427f168655cc7940e88c4552900aae6",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a124f1-e9f5-7dd1-a4e8-b5bec82b84fc.json",
+      "expected": "2cb64983dca62ca16b43bba005e0278a4399e13a0d6d5f5584590352de3838b1",
+      "actual": "2cb64983dca62ca16b43bba005e0278a4399e13a0d6d5f5584590352de3838b1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a124f3-99f8-7591-9a78-084b0936cd89.json",
+      "expected": "338b81e5c4e22daad32fc9400e8caea6cd2c3d0a4f57c386430171b981a9b987",
+      "actual": "338b81e5c4e22daad32fc9400e8caea6cd2c3d0a4f57c386430171b981a9b987",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a124f4-2b2d-7650-aea3-dfbb7adb8bf9.json",
+      "expected": "c0b87d4805a62caff93357462d23d21449889c4fd3aa01c195f727040eb4cb84",
+      "actual": "c0b87d4805a62caff93357462d23d21449889c4fd3aa01c195f727040eb4cb84",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1251b-babf-7632-912b-520582e95adf.json",
+      "expected": "73ae797bf047d07723edd17964a2ede9b45f73734430167a6bbf2590bebcf84c",
+      "actual": "73ae797bf047d07723edd17964a2ede9b45f73734430167a6bbf2590bebcf84c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1251f-5a5b-7fd1-8332-1df8296e8018.json",
+      "expected": "49b79839d093d4c327536980a45465b2e72285996b3bb6b1b7e6e80ce342932f",
+      "actual": "49b79839d093d4c327536980a45465b2e72285996b3bb6b1b7e6e80ce342932f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12520-8480-7082-80f1-e9e1c3082b8f.json",
+      "expected": "a2c6b14bed61ca9393e3bc49cf56960b0c5250bed31030a4fac4dcb67b8e81d3",
+      "actual": "a2c6b14bed61ca9393e3bc49cf56960b0c5250bed31030a4fac4dcb67b8e81d3",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12521-5281-74b3-a305-d54e0a739d0a.json",
+      "expected": "db3ea5b9dcc637d5c8c7272a5e8aac45ebbf4066ea40a8fc434dbd8b843649f0",
+      "actual": "db3ea5b9dcc637d5c8c7272a5e8aac45ebbf4066ea40a8fc434dbd8b843649f0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12526-3956-7ef3-9cc5-4242534bf59f.json",
+      "expected": "7fe727520cd2383799ff98ead747928d8e727467d4043f148dbe405faec5b992",
+      "actual": "7fe727520cd2383799ff98ead747928d8e727467d4043f148dbe405faec5b992",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1253a-e887-7301-bd2e-4b2366ecd59f.json",
+      "expected": "a70f6a4be41cacdac8e06f91939077b0da3d8f9eed430f7cb10118c06bab454c",
+      "actual": "a70f6a4be41cacdac8e06f91939077b0da3d8f9eed430f7cb10118c06bab454c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1253b-412e-7432-8fb2-8687438f848d.json",
+      "expected": "4ae4a0381f41928355cbb845d9400eac6b62e07140d79597f1da0e758effc7c2",
+      "actual": "4ae4a0381f41928355cbb845d9400eac6b62e07140d79597f1da0e758effc7c2",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1253d-8037-7db2-b1a6-732c4b48f980.json",
+      "expected": "596dad540669ad0ba4a14fe7fe7e786d86d73471f34404d2e6962fa0a1c33b5a",
+      "actual": "596dad540669ad0ba4a14fe7fe7e786d86d73471f34404d2e6962fa0a1c33b5a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1253e-b688-7291-a96a-daab8afc1104.json",
+      "expected": "042c3fa6e59b0ee114479599105db0844f959c113ecd6e4bc8f476656377a849",
+      "actual": "042c3fa6e59b0ee114479599105db0844f959c113ecd6e4bc8f476656377a849",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1253f-60df-78d0-830e-9e8fb8f67a41.json",
+      "expected": "979d163768fe63d9f82b119ac91e0d4a4ec652d2bb50bfc7d07e8c98c2695862",
+      "actual": "979d163768fe63d9f82b119ac91e0d4a4ec652d2bb50bfc7d07e8c98c2695862",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1254b-bc23-7b41-81a0-6dc315de3865.json",
+      "expected": "875ca07bebeaf049a767517ad80b4c8cecbe60e962b64d0afea1460e7eaea2d8",
+      "actual": "875ca07bebeaf049a767517ad80b4c8cecbe60e962b64d0afea1460e7eaea2d8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12577-fa0f-7bb2-b1d3-85185258d71c.json",
+      "expected": "9254ded4792bd6edb6d0c662a626ef97b00b3d8ec72294b6236ecfc838f09eec",
+      "actual": "9254ded4792bd6edb6d0c662a626ef97b00b3d8ec72294b6236ecfc838f09eec",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12586-48e1-72f0-a8b5-2f9a179b79bd.json",
+      "expected": "56940d4563eb112cfdc1e24c698b50a1f90e64cd5e8c10a1122b4ad4a4f288a1",
+      "actual": "56940d4563eb112cfdc1e24c698b50a1f90e64cd5e8c10a1122b4ad4a4f288a1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1266c-95aa-7b30-931f-4c22c8dbf73d.json",
+      "expected": "113e54740522fda2b7ddf1854f517d5567d9150ddaa19840f5dfe06353115c4c",
+      "actual": "113e54740522fda2b7ddf1854f517d5567d9150ddaa19840f5dfe06353115c4c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1267d-0b2a-7643-bead-8564217e9774.json",
+      "expected": "a1b84a8a477080bde8e47c6d9fe418be7b9b9334d0514bd8c44cb18dc63e6a07",
+      "actual": "a1b84a8a477080bde8e47c6d9fe418be7b9b9334d0514bd8c44cb18dc63e6a07",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a126aa-e5fb-7372-b3ae-23178aae8c7a.json",
+      "expected": "6b7b4ded1fb55941fdafbf4374cf2bd5b37c0d4ab90ebebc34448d43a4b2a46f",
+      "actual": "6b7b4ded1fb55941fdafbf4374cf2bd5b37c0d4ab90ebebc34448d43a4b2a46f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a126af-866a-76f3-a620-26aa66ddd6d1.json",
+      "expected": "3e838d0411e1ca01bc92a730932808cba5c3c991db63bec0215050fe58103352",
+      "actual": "3e838d0411e1ca01bc92a730932808cba5c3c991db63bec0215050fe58103352",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a126b6-a1c2-7592-a356-215185fd2662.json",
+      "expected": "6a050f0e5478f68fb867c460ca9ab3a6723b7754691e9a77b18f02305a078f51",
+      "actual": "6a050f0e5478f68fb867c460ca9ab3a6723b7754691e9a77b18f02305a078f51",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12917-1bf7-7e23-aee0-b9889ef195d0.json",
+      "expected": "d857a7c618ffc80a67c81ebb00992309f031f777eb907a3c92d147cf476fcd39",
+      "actual": "d857a7c618ffc80a67c81ebb00992309f031f777eb907a3c92d147cf476fcd39",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1298a-89c6-7253-8138-a068a4208970.json",
+      "expected": "760e5a1dea3106d631c282a676ed7d2efd441f1327726c4e4ef8886969692160",
+      "actual": "760e5a1dea3106d631c282a676ed7d2efd441f1327726c4e4ef8886969692160",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12a17-0b3d-7db2-a824-eed1f312fc5a.json",
+      "expected": "bfab0d9c702b972c20908f99a3b9fd03b15c962fe2ed66c0b6c740c2db4944bb",
+      "actual": "bfab0d9c702b972c20908f99a3b9fd03b15c962fe2ed66c0b6c740c2db4944bb",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12a1d-b3e8-7a33-a046-5f1be11d6212.json",
+      "expected": "7d84ef97d218a135f25ce762d3808608cbb101350024cdd0875fe266f47f2e01",
+      "actual": "7d84ef97d218a135f25ce762d3808608cbb101350024cdd0875fe266f47f2e01",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12afb-47fd-7363-b100-b7070a5c8f79.json",
+      "expected": "abe901c64ab30328e20c14f70e7ec36b167979c6e4c22ce7ae3557d515ce2684",
+      "actual": "abe901c64ab30328e20c14f70e7ec36b167979c6e4c22ce7ae3557d515ce2684",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12afc-b292-7292-badf-ec1b42771980.json",
+      "expected": "6efc0f4576dbea3c66b2ea01c410aabb4c152a494fdee3137a39f3c7ccd9660a",
+      "actual": "6efc0f4576dbea3c66b2ea01c410aabb4c152a494fdee3137a39f3c7ccd9660a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12afe-669c-7003-9438-bd1318c17c51.json",
+      "expected": "e2123e9323c9fb81ff4f1cad47a34aae226fcfb246ca83ba11d10bfc13aefe70",
+      "actual": "e2123e9323c9fb81ff4f1cad47a34aae226fcfb246ca83ba11d10bfc13aefe70",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12b91-f72a-7c63-806d-a74dd867a85a.json",
+      "expected": "12737676d201fc234e4a5b56784096f3dad38b7bf190587bbc20ce2fe0d86d3d",
+      "actual": "12737676d201fc234e4a5b56784096f3dad38b7bf190587bbc20ce2fe0d86d3d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bb8-ae12-7c60-a7f4-588d8cb36629.json",
+      "expected": "a3347ae5faa0c3e84e39d5a2ba3bc5575d7cbbce032091d3a32443d77cba6901",
+      "actual": "a3347ae5faa0c3e84e39d5a2ba3bc5575d7cbbce032091d3a32443d77cba6901",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bb9-ce86-7f33-8fcc-d204edcc6645.json",
+      "expected": "45226729d12b19400603313108f4460db777cf7db5b809ed88700a2dc3f3e692",
+      "actual": "45226729d12b19400603313108f4460db777cf7db5b809ed88700a2dc3f3e692",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bba-ca80-73a1-b48d-dee02008e763.json",
+      "expected": "c9191599e02fba7e1df01b92ef2c4c38911bef4197b65783eb85f9f94b06f477",
+      "actual": "c9191599e02fba7e1df01b92ef2c4c38911bef4197b65783eb85f9f94b06f477",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bbc-78b1-7f40-8f9d-ed758d41316f.json",
+      "expected": "be61640a3e0eaf861692eb154f525607d0349685717761ac188ac05c12ef2f15",
+      "actual": "be61640a3e0eaf861692eb154f525607d0349685717761ac188ac05c12ef2f15",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bc1-4cf3-7581-b575-5611b0618a36.json",
+      "expected": "75a4595fa0a280db795460d98129f32947a282163dfd8bc051fe633fc311a426",
+      "actual": "75a4595fa0a280db795460d98129f32947a282163dfd8bc051fe633fc311a426",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bc1-cafa-7bd2-95f1-16a9eb5914bc.json",
+      "expected": "594d7addda73ec48bc6dc85e9a68a35c4aabc4b9df28cd3720748f119d9019a0",
+      "actual": "594d7addda73ec48bc6dc85e9a68a35c4aabc4b9df28cd3720748f119d9019a0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bc8-7399-73c1-8f30-6a84e8b4bbbb.json",
+      "expected": "45949ad2fa830ab035458625f90ec0960bf724ae675a88c23374a368fa27c767",
+      "actual": "45949ad2fa830ab035458625f90ec0960bf724ae675a88c23374a368fa27c767",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bc9-06b3-77d0-8fad-4a3d1ed9ff09.json",
+      "expected": "a9939e7a166e1ecb6c52bcb4ee58a233f413e8dea7679bd25cbc0e9776e534e0",
+      "actual": "a9939e7a166e1ecb6c52bcb4ee58a233f413e8dea7679bd25cbc0e9776e534e0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bf2-49d4-7e90-b9aa-7920effdeb06.json",
+      "expected": "5881929962993100683bf2dde56587e22f62f16080d231131fc9a9dbfce95ec1",
+      "actual": "5881929962993100683bf2dde56587e22f62f16080d231131fc9a9dbfce95ec1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bf3-f455-74b3-995c-58d8b7ce5a65.json",
+      "expected": "68667be3733b30084d0359d68da35507dd106c1e68548f70040bb34cb16a2cc3",
+      "actual": "68667be3733b30084d0359d68da35507dd106c1e68548f70040bb34cb16a2cc3",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12bf5-ae77-76b2-af8b-2dd843030f46.json",
+      "expected": "2e94ccbdb6f79f94c3c2c68c8705b683cae6470251f9f5c2f1926eed2733ae47",
+      "actual": "2e94ccbdb6f79f94c3c2c68c8705b683cae6470251f9f5c2f1926eed2733ae47",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12c03-3a8e-76c3-af98-31199730fd56.json",
+      "expected": "5fb79a5986a24bd3cecc38a6483bd268c0becdabc44eef2c94f3ad0ef87faf1a",
+      "actual": "5fb79a5986a24bd3cecc38a6483bd268c0becdabc44eef2c94f3ad0ef87faf1a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12c03-e40c-76c2-9816-14462199daab.json",
+      "expected": "b946ef4aa029c55bcb2a29282c629a2b311a6e0755ea7b5a45b3a219014163ce",
+      "actual": "b946ef4aa029c55bcb2a29282c629a2b311a6e0755ea7b5a45b3a219014163ce",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12c0b-ec60-7f62-b42f-2fd3b4b0a0b4.json",
+      "expected": "67032a410cdad0851fe4ee42be534c7d41afbce64cfb06cb9dfc2af17d3a3868",
+      "actual": "67032a410cdad0851fe4ee42be534c7d41afbce64cfb06cb9dfc2af17d3a3868",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12c0d-e775-7b61-85ed-82395850572f.json",
+      "expected": "8d31d832e09d18bb4284cb8d5f3d4722636c0c2654bde58d28126202cfd11d45",
+      "actual": "8d31d832e09d18bb4284cb8d5f3d4722636c0c2654bde58d28126202cfd11d45",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12c12-a0f7-7b60-bb52-0b646a9c507c.json",
+      "expected": "d4ab01f6655e3d2bf5a569de960852873fd7f7a2722e19d87ad487f977d5cfc0",
+      "actual": "d4ab01f6655e3d2bf5a569de960852873fd7f7a2722e19d87ad487f977d5cfc0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12eb1-db2f-7b01-97d4-8223f6150024.json",
+      "expected": "f42eec4d382691c45e0ab9a4968bc6ec47fee1e7e8bcc957f9de47a38fc0989f",
+      "actual": "f42eec4d382691c45e0ab9a4968bc6ec47fee1e7e8bcc957f9de47a38fc0989f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12eed-8c29-7970-b836-74427688f962.json",
+      "expected": "091a0be8746c1cfb1710525b814ce493342914d5865639f56ad2a573672b08f2",
+      "actual": "091a0be8746c1cfb1710525b814ce493342914d5865639f56ad2a573672b08f2",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12ef8-777a-7523-8502-29b00723ff55.json",
+      "expected": "b76f23225b7912d050c595c1564e2c3b2b645cbb04ffdabda22d1832216df998",
+      "actual": "b76f23225b7912d050c595c1564e2c3b2b645cbb04ffdabda22d1832216df998",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a12efc-d25e-7183-afe0-3a9a2b86fda4.json",
+      "expected": "68f30d0331ad7a9f5d2081c29b7b147a634488273979f6d662312d80beb3dd57",
+      "actual": "68f30d0331ad7a9f5d2081c29b7b147a634488273979f6d662312d80beb3dd57",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1302c-7a64-7aa3-b180-4bb8328006f8.json",
+      "expected": "c061df7bb968f2a7ad6d7f2aee8912d6295d767dca6f8b015f9abc53fb140bfd",
+      "actual": "c061df7bb968f2a7ad6d7f2aee8912d6295d767dca6f8b015f9abc53fb140bfd",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13038-1d81-7192-abcc-8ae4687933c7.json",
+      "expected": "c64a67da09a5ea923fbcf32b251fd7884dbb782d6cf50177fca63b4dcf25a0ca",
+      "actual": "c64a67da09a5ea923fbcf32b251fd7884dbb782d6cf50177fca63b4dcf25a0ca",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13038-49f8-7b82-96bc-6a1b61375ab8.json",
+      "expected": "91e2ef049d71a7536275afb56527f412e7ee50e08669be71b6bdee59144d810b",
+      "actual": "91e2ef049d71a7536275afb56527f412e7ee50e08669be71b6bdee59144d810b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13038-e06e-75f1-8430-b97217b17cfc.json",
+      "expected": "e2c089b734d53daf492af86519c4fa3a60322616dc536ae33407c3b822e596bf",
+      "actual": "e2c089b734d53daf492af86519c4fa3a60322616dc536ae33407c3b822e596bf",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13039-f8f0-7063-ab93-baf6881b17b5.json",
+      "expected": "7a86d6e86144b819c7778a46de3b3f6aa793bfcfcb972752e68cd70cfc70811d",
+      "actual": "7a86d6e86144b819c7778a46de3b3f6aa793bfcfcb972752e68cd70cfc70811d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1303b-0618-7c70-a784-df0375ac3d2e.json",
+      "expected": "48231cbcad5360b52cc5cffe32198a2e0fd4fcd87a2c35c8f3369bcc27028f77",
+      "actual": "48231cbcad5360b52cc5cffe32198a2e0fd4fcd87a2c35c8f3369bcc27028f77",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1303e-5c93-7f92-97fe-abe187e9d31a.json",
+      "expected": "0774d6f3803cb7cf93474d0b1075b039132e88592f36c55bb4f3e26eaa96f99c",
+      "actual": "0774d6f3803cb7cf93474d0b1075b039132e88592f36c55bb4f3e26eaa96f99c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13043-f61e-7dc0-a71b-db4ef40f2835.json",
+      "expected": "1a5c02c2af2def3501a4043e2ddf1e8647b98a3fd841dc4c27889683097d99d8",
+      "actual": "1a5c02c2af2def3501a4043e2ddf1e8647b98a3fd841dc4c27889683097d99d8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13047-0e0e-7341-967d-271616c17b53.json",
+      "expected": "06013261fcb7b5810e1539f1f5b28597d110293a3c1def7794201ee104093dd1",
+      "actual": "06013261fcb7b5810e1539f1f5b28597d110293a3c1def7794201ee104093dd1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13049-f111-7bc3-b40e-bf2315a83f73.json",
+      "expected": "0ee967fcbb5c5e95e783881dea47152704f66fa854fa55a8b18aae5a67fd1cea",
+      "actual": "0ee967fcbb5c5e95e783881dea47152704f66fa854fa55a8b18aae5a67fd1cea",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13065-0fce-7b51-bd10-1c40c9e054ab.json",
+      "expected": "d1921295f4f71beff91ac27b0712fc929f10a97956d646ed866052c6f8c7f69a",
+      "actual": "d1921295f4f71beff91ac27b0712fc929f10a97956d646ed866052c6f8c7f69a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13351-c066-74a1-a280-082f51ff4c4f.json",
+      "expected": "573988f38146bd1a8c4d8de0f8099a893f65bed6fe27b401f899e3111df407ab",
+      "actual": "573988f38146bd1a8c4d8de0f8099a893f65bed6fe27b401f899e3111df407ab",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13357-22c7-7ae2-ad27-aad51d37666f.json",
+      "expected": "579b9f4e1ce68a9a137203d306fe6c3a2e3c763d35c80f013c1b2e7995ba6f47",
+      "actual": "579b9f4e1ce68a9a137203d306fe6c3a2e3c763d35c80f013c1b2e7995ba6f47",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13359-378f-7643-bce9-26d19fa8bdb2.json",
+      "expected": "b559bf3a467ccefdaa13d8c5ccdf4a6a79979f50a3f430a669104887c325541e",
+      "actual": "b559bf3a467ccefdaa13d8c5ccdf4a6a79979f50a3f430a669104887c325541e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1335d-70e0-7fa2-b10e-170839d9dceb.json",
+      "expected": "a27a1f0c820bd32a32c58c2659fd71c97f1c4a3c93fa703e76dd01a0ae3848c0",
+      "actual": "a27a1f0c820bd32a32c58c2659fd71c97f1c4a3c93fa703e76dd01a0ae3848c0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1335f-c787-7211-90f1-49bcee25d496.json",
+      "expected": "1b717421aef7f6430d2caed4544da46984b007dee46ce24f545928a104205a99",
+      "actual": "1b717421aef7f6430d2caed4544da46984b007dee46ce24f545928a104205a99",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13393-ae52-7872-b51a-4993ad937f23.json",
+      "expected": "23be2b1b0acfef62b87fa645bd102f55dbb55662a3467ec361b664d1fbaa1a4f",
+      "actual": "23be2b1b0acfef62b87fa645bd102f55dbb55662a3467ec361b664d1fbaa1a4f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a133a3-8cb6-7082-80f8-e8acf54624e2.json",
+      "expected": "0ff04e051b74c1df34a5d2185ea7eb6477707de1fe0be3d1b4ac9a61c2f01c54",
+      "actual": "0ff04e051b74c1df34a5d2185ea7eb6477707de1fe0be3d1b4ac9a61c2f01c54",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a133be-c790-76c2-8c33-366ccc1e85fe.json",
+      "expected": "807517e56ad226ed961f081164292a67d40e095c95f6a0b8346915b54c13f688",
+      "actual": "807517e56ad226ed961f081164292a67d40e095c95f6a0b8346915b54c13f688",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a133ee-7e52-7990-9beb-91680fffebd2.json",
+      "expected": "63433c27b7082cddc6ad43d5ba7f38373f3375a206fa0d38806500cb51748427",
+      "actual": "63433c27b7082cddc6ad43d5ba7f38373f3375a206fa0d38806500cb51748427",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1341e-9f81-7e42-ba6c-7178e8eba041.json",
+      "expected": "d3cf0b3621339ec571b8619bff28c198c08d523f4987e42729bf760a2acbde93",
+      "actual": "d3cf0b3621339ec571b8619bff28c198c08d523f4987e42729bf760a2acbde93",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13420-98f0-7082-bbec-6d1cd0f5886f.json",
+      "expected": "471d0a365ae344e18e152b696d612bc6a6d213dc95a420f71c6bfb3bf4f2b097",
+      "actual": "471d0a365ae344e18e152b696d612bc6a6d213dc95a420f71c6bfb3bf4f2b097",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13421-6945-7612-92a5-44a127124bcc.json",
+      "expected": "9d958fb0ea7c27ac384c4782181bd1150bcb8f39b9b7c1047ef6dd072c685e75",
+      "actual": "9d958fb0ea7c27ac384c4782181bd1150bcb8f39b9b7c1047ef6dd072c685e75",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a134c7-b0bc-7040-a832-4fb04b72741e.json",
+      "expected": "51c281a48fef0e711ac5afe5a8e4af2026319d3a4fc97d5ab5e67aded4a2cd44",
+      "actual": "51c281a48fef0e711ac5afe5a8e4af2026319d3a4fc97d5ab5e67aded4a2cd44",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13534-9554-78f2-9b7e-101383d2154b.json",
+      "expected": "215806c2ae474829899b73e7b15c07d6a7237c668a521e5f7cb73c70b75c5c7e",
+      "actual": "215806c2ae474829899b73e7b15c07d6a7237c668a521e5f7cb73c70b75c5c7e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13539-4020-7f52-942b-c8432d3b97cd.json",
+      "expected": "e9c7345c3d94aad814ebc09c92835fb784d4a71869b7a34b1c71e0673185f154",
+      "actual": "e9c7345c3d94aad814ebc09c92835fb784d4a71869b7a34b1c71e0673185f154",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13539-b4c2-7790-8a14-5a946b60a075.json",
+      "expected": "8a5a914616ce948d1379d0c91018df60708c55506578df1168597a10ec86b493",
+      "actual": "8a5a914616ce948d1379d0c91018df60708c55506578df1168597a10ec86b493",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1353a-d260-7fe3-a867-99218dddad4b.json",
+      "expected": "b606e836d8a37b150c85759e139f0f7006472a89b95aaaa3880ed4c67f829f13",
+      "actual": "b606e836d8a37b150c85759e139f0f7006472a89b95aaaa3880ed4c67f829f13",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13544-59de-7de3-bfe6-f42bd3e3135a.json",
+      "expected": "482677598bbb1f52d83ad7072372b7e0aa8bf6e0f6103d6cb1f48d387a5ba5f1",
+      "actual": "482677598bbb1f52d83ad7072372b7e0aa8bf6e0f6103d6cb1f48d387a5ba5f1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13566-266b-74e2-b560-2be402779869.json",
+      "expected": "2dd4d6d3f53d5b377a955445a8b5e81d30f3a50d7475f6e09f373d1c928afbae",
+      "actual": "2dd4d6d3f53d5b377a955445a8b5e81d30f3a50d7475f6e09f373d1c928afbae",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1356c-1650-7442-addb-4230aea2871c.json",
+      "expected": "1fe2266f3eccc0bc285b9815e652047f9fb7094c75cce3b7072fdb48cb430de5",
+      "actual": "1fe2266f3eccc0bc285b9815e652047f9fb7094c75cce3b7072fdb48cb430de5",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a135a4-9fa7-75f0-b501-d34b64b2bd45.json",
+      "expected": "7a59c4d45a0e54a58a8c2bc8761651bdc494c3dcb490fc64f64be55548d51abd",
+      "actual": "7a59c4d45a0e54a58a8c2bc8761651bdc494c3dcb490fc64f64be55548d51abd",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a135fb-1502-73e2-a591-dbdcfa24da5f.json",
+      "expected": "61ebf40c85bc6329440379d225d36d0aa451b99c98c431b6e57ecf7d8c2191c2",
+      "actual": "61ebf40c85bc6329440379d225d36d0aa451b99c98c431b6e57ecf7d8c2191c2",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1361f-2bc8-78d2-853f-fead211d1711.json",
+      "expected": "9e577da2c8dc71a7e92ca5573e6070cdb5283ead66bb3a3e634f9ffa1c4dea59",
+      "actual": "9e577da2c8dc71a7e92ca5573e6070cdb5283ead66bb3a3e634f9ffa1c4dea59",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13631-9504-7301-a6f3-3d29a6e43da5.json",
+      "expected": "5c2b7608c7c49b44fb9fc563c676f1a3255d0002b10ed5c54d6f2d5dc45a79c3",
+      "actual": "5c2b7608c7c49b44fb9fc563c676f1a3255d0002b10ed5c54d6f2d5dc45a79c3",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13636-e20e-7363-883d-f27eb2077035.json",
+      "expected": "b1bf5db9df29bd321b0439bfb971d90a43cc3e23e1cf84cc532bdf87b94c290d",
+      "actual": "b1bf5db9df29bd321b0439bfb971d90a43cc3e23e1cf84cc532bdf87b94c290d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a138a7-232e-7c42-90ce-2268c9608c4a.json",
+      "expected": "951dc563c337f46f85baa40faf1677e4c20bc43b986ce3e5e0f1c6d9fe4fb287",
+      "actual": "951dc563c337f46f85baa40faf1677e4c20bc43b986ce3e5e0f1c6d9fe4fb287",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1392d-f6a8-7723-859d-29ff392f3e08.json",
+      "expected": "a8fd5f4db9951765153d54dc89922ee621156c5f451770926f65451ea3fb003d",
+      "actual": "a8fd5f4db9951765153d54dc89922ee621156c5f451770926f65451ea3fb003d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13a09-78ee-73e2-ba35-b0bfe8ae9cb6.json",
+      "expected": "fd87e316998c2fb49bbce034142ef921568aa52efde725a7f71d39dfda92c21f",
+      "actual": "fd87e316998c2fb49bbce034142ef921568aa52efde725a7f71d39dfda92c21f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13da6-4428-7db3-9e2a-47ddce94127c.json",
+      "expected": "138e052e71730a79adfd3dd28a1c2b8070f8ef1b71c2727e3ba40250036b65ee",
+      "actual": "138e052e71730a79adfd3dd28a1c2b8070f8ef1b71c2727e3ba40250036b65ee",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13e96-de9e-7bb1-be4a-ee3620d40bc4.json",
+      "expected": "e3df92ff6bcc7a706dd43cb6be583d5e5476f693e919d31c855addda7f420c87",
+      "actual": "e3df92ff6bcc7a706dd43cb6be583d5e5476f693e919d31c855addda7f420c87",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13ede-cf4a-7423-9dc3-3c2e03acd94c.json",
+      "expected": "5aab3f57411c2c9d35b09b9094d0ad9562fafeaeb552a45a43d76454d5355a40",
+      "actual": "5aab3f57411c2c9d35b09b9094d0ad9562fafeaeb552a45a43d76454d5355a40",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13ef9-cdbb-7091-b2cb-bcf7db75c1a9.json",
+      "expected": "a371359b153db6d9b08de8af47ee10cc42f905095855fe167dd2f34eeb8e9782",
+      "actual": "a371359b153db6d9b08de8af47ee10cc42f905095855fe167dd2f34eeb8e9782",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f44-9bc6-7a11-833f-8be95d34298b.json",
+      "expected": "4b750fe93573576bb09d81225b5f18829c9097c50d8a3ef629beb63748eff27e",
+      "actual": "4b750fe93573576bb09d81225b5f18829c9097c50d8a3ef629beb63748eff27e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f46-8623-7aa0-abed-40135f59de05.json",
+      "expected": "e013873689d3ea73bc0964e2148087bcb4e2628b7db775c6a37f6e2174745e0a",
+      "actual": "e013873689d3ea73bc0964e2148087bcb4e2628b7db775c6a37f6e2174745e0a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f49-08f0-7072-9545-b0dfb3eca3a6.json",
+      "expected": "b94f07bb4ccc872728b973ff26685d8dcf3223881f1876f18eb714d28c542229",
+      "actual": "b94f07bb4ccc872728b973ff26685d8dcf3223881f1876f18eb714d28c542229",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f4a-0c4a-7383-b61a-078b7611a4ce.json",
+      "expected": "7a780835642eb57f2698dd9d7579930672c5c56dc192f34ec7f365eb090d9cf1",
+      "actual": "7a780835642eb57f2698dd9d7579930672c5c56dc192f34ec7f365eb090d9cf1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f4b-24bd-78a2-842b-84422eb613f6.json",
+      "expected": "b89cc46b68d10b93f065c0bfc1aa3a338cf6f3c268205509f753945373e0c590",
+      "actual": "b89cc46b68d10b93f065c0bfc1aa3a338cf6f3c268205509f753945373e0c590",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f61-cc63-7550-abe5-3373c60420b8.json",
+      "expected": "76be1feca5d84562196d95466213b6d97874dee8b2dbf29ca35641ec1e3beebe",
+      "actual": "76be1feca5d84562196d95466213b6d97874dee8b2dbf29ca35641ec1e3beebe",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f6b-11f5-7290-8d5a-4140babd74fb.json",
+      "expected": "81ab0eda77266d7e71b73438b0b6eb1881287b71e10c1117ffee70f9942bdc82",
+      "actual": "81ab0eda77266d7e71b73438b0b6eb1881287b71e10c1117ffee70f9942bdc82",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f6c-7a7d-7e23-806b-7e1a38b06ef8.json",
+      "expected": "4827e9a4fb6f7b7889fc4c82dc46d44fe0670e4ad0de42d4754542f4ad97e804",
+      "actual": "4827e9a4fb6f7b7889fc4c82dc46d44fe0670e4ad0de42d4754542f4ad97e804",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f72-b730-7792-ac2c-f8c88df7686d.json",
+      "expected": "e835d8e55c800f530d31b28d521a5737c2eb0e6de007cd97010c0c9d32e75655",
+      "actual": "e835d8e55c800f530d31b28d521a5737c2eb0e6de007cd97010c0c9d32e75655",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13f96-cc73-7173-a3be-34de328bb55d.json",
+      "expected": "a2faa536552c7759d5f219997322b4568a8409347dfeef58e10590d77b261986",
+      "actual": "a2faa536552c7759d5f219997322b4568a8409347dfeef58e10590d77b261986",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13fd0-547a-7d00-a90f-31636203ddfd.json",
+      "expected": "82a9eee99f2120501bef725e5f6b0d7b0b5d42a523cd11da8e9395f6002546ef",
+      "actual": "82a9eee99f2120501bef725e5f6b0d7b0b5d42a523cd11da8e9395f6002546ef",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13fd2-0226-7a42-b959-88de1cf3c44d.json",
+      "expected": "4508f05e5a75cdd1e3bf6e6ef3389d4443d156f8390e3c68db54fafe80ad863e",
+      "actual": "4508f05e5a75cdd1e3bf6e6ef3389d4443d156f8390e3c68db54fafe80ad863e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13fd7-cc3f-71c2-bc2e-cf65420b21e7.json",
+      "expected": "330e28d388c4e41f316302736d022def7c6de7c3827548ac60356f6a5def710d",
+      "actual": "330e28d388c4e41f316302736d022def7c6de7c3827548ac60356f6a5def710d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13fdb-e562-7af3-8625-3922ad613dac.json",
+      "expected": "5b5c0899a9cf52d606ea41e49ef9f2992d19d2843f4aa3d500ad2a7cdc961033",
+      "actual": "5b5c0899a9cf52d606ea41e49ef9f2992d19d2843f4aa3d500ad2a7cdc961033",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13fdd-b881-7b61-a692-168dd2fa0096.json",
+      "expected": "d1e0ab3d3bb147d5f3ef441a14f47304be818571a703b5e4135aa5065ce80e6a",
+      "actual": "d1e0ab3d3bb147d5f3ef441a14f47304be818571a703b5e4135aa5065ce80e6a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13fe1-2776-7ed3-ba73-5e9dc334f9a6.json",
+      "expected": "e823b61cda6411cb492a646de33a5ff1f8a11e9358b2dfc90b877d6ff9e6ea7c",
+      "actual": "e823b61cda6411cb492a646de33a5ff1f8a11e9358b2dfc90b877d6ff9e6ea7c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13fe2-38a4-7c12-ad5a-f3e33161f6ec.json",
+      "expected": "67d0a882d7283fe4765b1d9846c7d2d32e3b8e60befb03b119392f038f5dadae",
+      "actual": "67d0a882d7283fe4765b1d9846c7d2d32e3b8e60befb03b119392f038f5dadae",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13fe6-21be-7523-acc1-d8242c070601.json",
+      "expected": "e5cf8b3a4039efa6a47d794995a77439377fd1b8ac25208e114c42394d5116e0",
+      "actual": "e5cf8b3a4039efa6a47d794995a77439377fd1b8ac25208e114c42394d5116e0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13fe9-dda6-71e2-a2f3-f602e9b0240f.json",
+      "expected": "0b6f0e0aa52919cb564ad0393c37139b74ca707ea98d706217876ea5f9aa9d2c",
+      "actual": "0b6f0e0aa52919cb564ad0393c37139b74ca707ea98d706217876ea5f9aa9d2c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13ff0-1bd9-70c0-b786-27dbd0a1cb7a.json",
+      "expected": "d65240b18b0f38eb8b38dde8f8691ffc32daa7d321e3a1a0d68f2aa1112d8786",
+      "actual": "d65240b18b0f38eb8b38dde8f8691ffc32daa7d321e3a1a0d68f2aa1112d8786",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13ff0-d82a-7a12-a414-ebc995b853c7.json",
+      "expected": "9e55914f0aa4cb605b93a68a73c593d31a18c848f14998110982f449a80278fe",
+      "actual": "9e55914f0aa4cb605b93a68a73c593d31a18c848f14998110982f449a80278fe",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14012-1cd2-75d3-9e04-c12aa90a7666.json",
+      "expected": "412f533fbfd16dd1fb581e5784837be0123206f64ac00fa473b2aeffb6a957b0",
+      "actual": "412f533fbfd16dd1fb581e5784837be0123206f64ac00fa473b2aeffb6a957b0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14017-51fc-7590-a37e-f0bb952af44b.json",
+      "expected": "fe4547a58401b7095961f36d3eb79bc60e1170ff815e76e3eb58ad5f0e678e6a",
+      "actual": "fe4547a58401b7095961f36d3eb79bc60e1170ff815e76e3eb58ad5f0e678e6a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1402a-1ddc-7770-bcfe-cc8b909b51b9.json",
+      "expected": "9fd4aaf7b9d71d0f4f6112a0237c722919b1c85e342d220518b8b0234c9e7e35",
+      "actual": "9fd4aaf7b9d71d0f4f6112a0237c722919b1c85e342d220518b8b0234c9e7e35",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a142d0-93f3-72e0-9808-ba867a83ab21.json",
+      "expected": "f6301520d41ceb1996be39a95224618172bdd81fa1bcb09db7b02923c66264b4",
+      "actual": "f6301520d41ceb1996be39a95224618172bdd81fa1bcb09db7b02923c66264b4",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a142d7-9cd5-7810-8c62-bfd2ebd729c8.json",
+      "expected": "cd0f2943295cc1f82208a31f3021a8b319d38183c3a4243b632314e73c693187",
+      "actual": "cd0f2943295cc1f82208a31f3021a8b319d38183c3a4243b632314e73c693187",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a142de-2c77-7e30-9b83-0688ee0d8e62.json",
+      "expected": "39bf17b978d110b1210447f5d521b4de5466c9c5a6ee71dd3a5487836ccf4cc5",
+      "actual": "39bf17b978d110b1210447f5d521b4de5466c9c5a6ee71dd3a5487836ccf4cc5",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a142e1-6656-7572-87d2-856b1e65408c.json",
+      "expected": "3e113be15c416d89b2e2e5bf30d004a3a10404042045ab76f3914ce9205337c0",
+      "actual": "3e113be15c416d89b2e2e5bf30d004a3a10404042045ab76f3914ce9205337c0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a142fe-d9da-79e0-bb5e-2b388dc17558.json",
+      "expected": "3ee41ee6e7ad189fa76e2dade799b78763b0bb82ac54b170163ce01665522517",
+      "actual": "3ee41ee6e7ad189fa76e2dade799b78763b0bb82ac54b170163ce01665522517",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14325-094a-7653-85fb-06bae4014cce.json",
+      "expected": "16e3e770664a6bf595b20e7f8e7fc7810aa7a0668823ead0d8c05acf1ee2dcfe",
+      "actual": "16e3e770664a6bf595b20e7f8e7fc7810aa7a0668823ead0d8c05acf1ee2dcfe",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14327-354c-70c2-8173-758c1f88183b.json",
+      "expected": "60f2ebc73d1fbdaa92498e27855fa138489ec02bc6e236fc106f3cdbcf73e986",
+      "actual": "60f2ebc73d1fbdaa92498e27855fa138489ec02bc6e236fc106f3cdbcf73e986",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1432c-1fc2-75f0-bea8-28fc730bb31b.json",
+      "expected": "dc002f7eb1946c96713f5b5e76fa8683a86d49f2ab92f1497dba9fcabb7846ea",
+      "actual": "dc002f7eb1946c96713f5b5e76fa8683a86d49f2ab92f1497dba9fcabb7846ea",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1433b-6853-7e91-8d11-b93211e6be0d.json",
+      "expected": "68ae1549a5ff45016c49a4e977a08705d8b84d05ab43e59232a5575194b2df05",
+      "actual": "68ae1549a5ff45016c49a4e977a08705d8b84d05ab43e59232a5575194b2df05",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1437d-df6e-71a2-971b-078db532aa95.json",
+      "expected": "eede3d838a311495fa57688995375b621d5db5030fb5b8e30daa48f7cf84b6e1",
+      "actual": "eede3d838a311495fa57688995375b621d5db5030fb5b8e30daa48f7cf84b6e1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14382-ac04-7cb1-b7a0-2fbe124ed4c8.json",
+      "expected": "fb53f309e4e95a4b28d3a493d2535fa389ef52d55c076eb25e0e6f46646ab108",
+      "actual": "fb53f309e4e95a4b28d3a493d2535fa389ef52d55c076eb25e0e6f46646ab108",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14385-d057-7ef3-9bd0-648e28e4fbe9.json",
+      "expected": "84ab7038c346c519cf4f67b62cd06da6ce983320b74ef5ca7e2b9586ee9ceef5",
+      "actual": "84ab7038c346c519cf4f67b62cd06da6ce983320b74ef5ca7e2b9586ee9ceef5",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1438c-2916-76a1-a835-4b01611cc0fa.json",
+      "expected": "5e255e2de0d3c79cff9c09fe954cb3fdeef91696e0074f5923de5b2d3f23d4c8",
+      "actual": "5e255e2de0d3c79cff9c09fe954cb3fdeef91696e0074f5923de5b2d3f23d4c8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a143c5-bd99-7a92-a682-7654a28b8af2.json",
+      "expected": "1b41831547f5372ee83bc71ff5a1ccd0f92bb449eb10e9aa7cdee7470caf35dc",
+      "actual": "1b41831547f5372ee83bc71ff5a1ccd0f92bb449eb10e9aa7cdee7470caf35dc",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a143e4-4f12-7312-b459-f21e47240f5e.json",
+      "expected": "c6a5ac17582b43d0f3e509be9983db66613709c07e2169ad5c89fe41ebda047d",
+      "actual": "c6a5ac17582b43d0f3e509be9983db66613709c07e2169ad5c89fe41ebda047d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a143f1-72a3-7cd1-af48-7ed7e42d34ba.json",
+      "expected": "caa25e63c5513909723c80096e19b294bd083a85ebf2613a17d1a12e091fef39",
+      "actual": "caa25e63c5513909723c80096e19b294bd083a85ebf2613a17d1a12e091fef39",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14406-c0eb-7552-8747-4535ab646b85.json",
+      "expected": "33973f643e7d9cd79186da508ed1fd00ad9da3b64d87965fb08163ea4fd2757a",
+      "actual": "33973f643e7d9cd79186da508ed1fd00ad9da3b64d87965fb08163ea4fd2757a",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14577-936f-7f03-a3d9-3d617d54fc87.json",
+      "expected": "ca1d5ed0e5bc4b8fd839a4e8b300bf841f9900ad92da2008044b2fcc775848f3",
+      "actual": "ca1d5ed0e5bc4b8fd839a4e8b300bf841f9900ad92da2008044b2fcc775848f3",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a148ba-98ef-7661-8b8c-bb8841ca46dd.json",
+      "expected": "971067c0ea382ae7e8802b71cb24549736471c83380dc26df70b237ec09105a1",
+      "actual": "971067c0ea382ae7e8802b71cb24549736471c83380dc26df70b237ec09105a1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a148da-b6c5-7fe0-a8b4-7e31ae30166d.json",
+      "expected": "7926c691bda9a6ca9d9d23bd45292032b43fd0ddd3b9381df8c15e691be63688",
+      "actual": "7926c691bda9a6ca9d9d23bd45292032b43fd0ddd3b9381df8c15e691be63688",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14a1c-ab5c-7192-b8a6-8cf0d75c5094.json",
+      "expected": "d8f64c584da0e5d362ea936d91f7d90a0cdda66bae059f76004fdbdfbed1c9dd",
+      "actual": "d8f64c584da0e5d362ea936d91f7d90a0cdda66bae059f76004fdbdfbed1c9dd",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14a26-f8e5-70d2-a18f-aba895b41d62.json",
+      "expected": "5b2796f5042c184ce565a06cfac3faa68c9b095c314d10f832c092134e633678",
+      "actual": "5b2796f5042c184ce565a06cfac3faa68c9b095c314d10f832c092134e633678",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14aa6-e3c4-78f0-83bc-9a2e5108cb79.json",
+      "expected": "280718eefb7967f44fb66268afb8ded1bfd4f53b09c9857b13c59aa98bf3274b",
+      "actual": "280718eefb7967f44fb66268afb8ded1bfd4f53b09c9857b13c59aa98bf3274b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14ada-357d-7fd2-bf4d-e1f27625cdfb.json",
+      "expected": "083d5a5cd3f928206929964e485e81e400329327b9cfc93ee3372f749a782890",
+      "actual": "083d5a5cd3f928206929964e485e81e400329327b9cfc93ee3372f749a782890",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14b0f-c69b-7341-8cf4-73ec3aaa50bc.json",
+      "expected": "7978c558e71039559a4977d9d14ce7df088615d820239638ff03076817d7dc95",
+      "actual": "7978c558e71039559a4977d9d14ce7df088615d820239638ff03076817d7dc95",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14d72-643b-7852-9db8-508c78154ccc.json",
+      "expected": "21524e62ac83dec6a7d1a6af03b8e967d7f1b4a8ec484a3402ae963d32931f8e",
+      "actual": "21524e62ac83dec6a7d1a6af03b8e967d7f1b4a8ec484a3402ae963d32931f8e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14d9a-80a9-7752-acdd-b87c181993cc.json",
+      "expected": "905849dbe488f37b0cec105d2353e3f5f45907eaf3acc368f6fc6a81b130a36d",
+      "actual": "905849dbe488f37b0cec105d2353e3f5f45907eaf3acc368f6fc6a81b130a36d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14db6-fa17-7f71-ad63-e1a21e6716b9.json",
+      "expected": "05ee0bcada7a48b1bca4929199396a6bcd09b4421c182bdb0877bffad7dd58a9",
+      "actual": "05ee0bcada7a48b1bca4929199396a6bcd09b4421c182bdb0877bffad7dd58a9",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14dde-47af-7f33-8a25-64d74f037228.json",
+      "expected": "5a50ca2d4672d876e30a55bf3ed6e18be747c590fe55e4a16b8cf963a545e8ff",
+      "actual": "5a50ca2d4672d876e30a55bf3ed6e18be747c590fe55e4a16b8cf963a545e8ff",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14de1-c8d7-7f52-94d6-5e787245fd23.json",
+      "expected": "92a2ea16a385d65187732dea8a94aa7af6ad6aa91b4001f78b88ba4cda53c727",
+      "actual": "92a2ea16a385d65187732dea8a94aa7af6ad6aa91b4001f78b88ba4cda53c727",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14dee-102e-7292-aad3-974d83d17973.json",
+      "expected": "c4053a536598a640c7241855e55b10bb707a99bd5bc94b4027606bab901b7658",
+      "actual": "c4053a536598a640c7241855e55b10bb707a99bd5bc94b4027606bab901b7658",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14e1b-6934-7803-a312-06117c61512f.json",
+      "expected": "2168e458dd9649058622f13c44f88efeaa094c4544d672d2d55ece9c9f7faf5b",
+      "actual": "2168e458dd9649058622f13c44f88efeaa094c4544d672d2d55ece9c9f7faf5b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14e6b-62b1-7053-8ed5-d0298c341475.json",
+      "expected": "cabdb2ad9ae60997ce5f22791f9657c37ad7b4952093c44c9347780b3c652091",
+      "actual": "cabdb2ad9ae60997ce5f22791f9657c37ad7b4952093c44c9347780b3c652091",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a14ee5-1713-7091-8f17-42e4f8a738d3.json",
+      "expected": "2184f78dd370eb5793933b353b0c3f9dd37437b5d84fddf38aa1bdb7a74d05f6",
+      "actual": "2184f78dd370eb5793933b353b0c3f9dd37437b5d84fddf38aa1bdb7a74d05f6",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1528a-8d37-75b1-801a-5535de3d5a79.json",
+      "expected": "33cfcf1e9e4dacba078ccf4238a01add864093d66b577f1c5869fd47c074049d",
+      "actual": "33cfcf1e9e4dacba078ccf4238a01add864093d66b577f1c5869fd47c074049d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a15948-a534-7ad0-a672-0b6f576199d2.json",
+      "expected": "c63d56d1945bf5ac6b3e6d8b546cfcc7f30e4b86b4014c722b13d07a389f3ebb",
+      "actual": "c63d56d1945bf5ac6b3e6d8b546cfcc7f30e4b86b4014c722b13d07a389f3ebb",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a159d5-1729-7503-9876-3654a78df30a.json",
+      "expected": "a07080cb1850a3fcc054d88a3a136e0c7e0b8904027187a82140411fadfdde0d",
+      "actual": "a07080cb1850a3fcc054d88a3a136e0c7e0b8904027187a82140411fadfdde0d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a159d6-59f6-79b0-8650-ae7edef096ff.json",
+      "expected": "427bc418159d0a856024a9dee182d71e90cd6147a6920959e66e38d2619cb2f6",
+      "actual": "427bc418159d0a856024a9dee182d71e90cd6147a6920959e66e38d2619cb2f6",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a159ec-d7b1-7263-a56d-5d7db2fc74a3.json",
+      "expected": "bd0ba8755fa429c20ac5e3029ef378c30345f02fb9ca7e743882aff91e216283",
+      "actual": "bd0ba8755fa429c20ac5e3029ef378c30345f02fb9ca7e743882aff91e216283",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a159ef-7b0a-7e00-9cd2-af276757a958.json",
+      "expected": "f1ee91bdfd8601bd16819fea2f10d7aa9b36fb10324087f59a09521ff761caa0",
+      "actual": "f1ee91bdfd8601bd16819fea2f10d7aa9b36fb10324087f59a09521ff761caa0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a15a07-026a-7160-8b82-24f62814b664.json",
+      "expected": "eead410b84c3c9621c2f8b91e901a7f2116af9c2b6b00da31227e5e66cb74662",
+      "actual": "eead410b84c3c9621c2f8b91e901a7f2116af9c2b6b00da31227e5e66cb74662",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a15a08-c7c5-7040-aaf1-0fa31508cd1e.json",
+      "expected": "c001ec4774960ef20e813bd2d33df1540680f51f8724408c3c2bd646e4d3b785",
+      "actual": "c001ec4774960ef20e813bd2d33df1540680f51f8724408c3c2bd646e4d3b785",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a15dd2-6527-77a1-b20f-f6fbefac8f34.json",
+      "expected": "a593a5b14e9b98343b4b83fc33cd6afb4c16cf82ce26371a943a02df242a0d94",
+      "actual": "a593a5b14e9b98343b4b83fc33cd6afb4c16cf82ce26371a943a02df242a0d94",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161cd-3e31-7791-81c5-e9cf008d3fb2.json",
+      "expected": "de81eea710302bdd782a9cf881fb007d89c0fe88f764186efee4290c8891223b",
+      "actual": "de81eea710302bdd782a9cf881fb007d89c0fe88f764186efee4290c8891223b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161cf-261e-7742-98d3-f79af599fbbc.json",
+      "expected": "8beb7edff5d0cf838ed39246b9afaa5676dd3ac240901ecfe706ee6c0d71861f",
+      "actual": "8beb7edff5d0cf838ed39246b9afaa5676dd3ac240901ecfe706ee6c0d71861f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161d1-2529-7bf2-8544-bbd115f098a8.json",
+      "expected": "3fb303dd7f1a1a8659551c68ac1f692502923ce49772925c8194dc3993f65ec2",
+      "actual": "3fb303dd7f1a1a8659551c68ac1f692502923ce49772925c8194dc3993f65ec2",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161d5-d033-7b02-9c8a-3c27fdcf3bce.json",
+      "expected": "e073cd8e9540c5998a6177fc3c0a3931a60124369dda205973d50bd328d64b6b",
+      "actual": "e073cd8e9540c5998a6177fc3c0a3931a60124369dda205973d50bd328d64b6b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161d9-1c20-7362-b59e-e44655ea2b76.json",
+      "expected": "ab69bd07476a41935999be3af832a81588748951fc5f3a60b620785f4f7f9f2b",
+      "actual": "ab69bd07476a41935999be3af832a81588748951fc5f3a60b620785f4f7f9f2b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161db-5a1b-75b2-b5dd-91dfe41a746f.json",
+      "expected": "af378c1e2d96d6820822779753e2ccd6d337f81a6542f9f7480c0825453a5b89",
+      "actual": "af378c1e2d96d6820822779753e2ccd6d337f81a6542f9f7480c0825453a5b89",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161dd-116a-7bc1-a113-7175d4db6259.json",
+      "expected": "4621c69180cf7a965c318bfa34e24ffcc98aa07bfee63595758a062f7b27ddeb",
+      "actual": "4621c69180cf7a965c318bfa34e24ffcc98aa07bfee63595758a062f7b27ddeb",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161e5-7fe7-7d32-94a8-28354e303ba3.json",
+      "expected": "aea5369d1c9cce6c7147599605e301d82c52c174e6f4d6112f6490f0b77483b8",
+      "actual": "aea5369d1c9cce6c7147599605e301d82c52c174e6f4d6112f6490f0b77483b8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161f1-a747-7032-a789-fbb80352e785.json",
+      "expected": "5ec470657f26cb6c49192ada7771a22754f4a0ffca5b4707008dade96f656227",
+      "actual": "5ec470657f26cb6c49192ada7771a22754f4a0ffca5b4707008dade96f656227",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161f5-6c77-7251-881b-8115a8b4c439.json",
+      "expected": "ce85bb8e969ee22cda1460a2bbb0aa0af4fa8348215a740b21eac57e1ffd142b",
+      "actual": "ce85bb8e969ee22cda1460a2bbb0aa0af4fa8348215a740b21eac57e1ffd142b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161f6-b824-7d21-aa24-469a2ecbaa01.json",
+      "expected": "73957a7f1c871f08e89f426cd21d9d1093f0e94a166613d2d7400938bac92c3d",
+      "actual": "73957a7f1c871f08e89f426cd21d9d1093f0e94a166613d2d7400938bac92c3d",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161f8-01ac-7821-86f8-96bc824224d7.json",
+      "expected": "9822b12d255c3453b061d10768ca7f10f8b442e5efdaa38cbeb1e4f9ce7eaf4b",
+      "actual": "9822b12d255c3453b061d10768ca7f10f8b442e5efdaa38cbeb1e4f9ce7eaf4b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a161fb-816f-7b02-b47e-eee2e4a3497f.json",
+      "expected": "daa4fd58277e5a104476678b52229565aeb4462f1d64d5bafa5d2c8523bdd5f0",
+      "actual": "daa4fd58277e5a104476678b52229565aeb4462f1d64d5bafa5d2c8523bdd5f0",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1620b-1ffe-70c3-badb-36785dff06af.json",
+      "expected": "87e50e0900b292bb6e3bc2cf36f433125bb07843cc0fc37b11258cb15d150bc9",
+      "actual": "87e50e0900b292bb6e3bc2cf36f433125bb07843cc0fc37b11258cb15d150bc9",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16223-951c-7841-9300-9585bd41491d.json",
+      "expected": "8df67427d90e35fabf0e2447bfd33320ccb749ea82678d35c6ec2e973281dfc8",
+      "actual": "8df67427d90e35fabf0e2447bfd33320ccb749ea82678d35c6ec2e973281dfc8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16235-74dd-7600-aedd-864ea0883ebd.json",
+      "expected": "6abb2c4cc58a4f039ca829e113d8d97ea2be618334ddfb892084416fee4330c8",
+      "actual": "6abb2c4cc58a4f039ca829e113d8d97ea2be618334ddfb892084416fee4330c8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16236-81e2-7fc0-a68a-325c6d109750.json",
+      "expected": "207279a89afd2e68f0eb7952db84065e21657299827bd28c465c1389ad83033b",
+      "actual": "207279a89afd2e68f0eb7952db84065e21657299827bd28c465c1389ad83033b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1623c-9b96-7d81-a957-47e8a76dce74.json",
+      "expected": "f72f19248ff66690c0b36fefd53c2114e5ffa5a2e26dd5f77db5892fcd2cfc44",
+      "actual": "f72f19248ff66690c0b36fefd53c2114e5ffa5a2e26dd5f77db5892fcd2cfc44",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1623d-3968-76d3-a9b4-cf2af836676a.json",
+      "expected": "3edfc6d3cb250107488b4befeaf2f1ad7b795b4db5c97b2099555def87b9642f",
+      "actual": "3edfc6d3cb250107488b4befeaf2f1ad7b795b4db5c97b2099555def87b9642f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1623f-573f-7af3-b071-4683a4f40fed.json",
+      "expected": "b1ddced27155364f5c6bb38dbfc05f1fc88e483d4ffacb42d0be03317db4e086",
+      "actual": "b1ddced27155364f5c6bb38dbfc05f1fc88e483d4ffacb42d0be03317db4e086",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a166c2-6de6-79b1-add5-eda476882ff6.json",
+      "expected": "8be667346cdffd42639ef8d560ea9914e50cf728670ff330860d739c4ca7ee54",
+      "actual": "8be667346cdffd42639ef8d560ea9914e50cf728670ff330860d739c4ca7ee54",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a166c4-e5f6-7831-a23d-2b310a38fb75.json",
+      "expected": "e7144bd96c301919b19716afc9b0000123a32872e775f45477d5f370197e0abd",
+      "actual": "e7144bd96c301919b19716afc9b0000123a32872e775f45477d5f370197e0abd",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a166c7-be32-7be2-8c71-fc3b80c4a670.json",
+      "expected": "23f24cbce01f04c66e051a51f7ddbc6a394c6362f9ae94590019dfbb23ccf383",
+      "actual": "23f24cbce01f04c66e051a51f7ddbc6a394c6362f9ae94590019dfbb23ccf383",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a166db-795e-7563-bc40-13228fa91002.json",
+      "expected": "c22ffe678ed99915e2ad578d4b648d73718253c8b214a9ad5cce79d912fa941c",
+      "actual": "c22ffe678ed99915e2ad578d4b648d73718253c8b214a9ad5cce79d912fa941c",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a166e2-62ce-7083-9bd8-96a971210acc.json",
+      "expected": "f8e952090663acd57085ded38eaf6b5cc296c5cc97181ba5a483ae719f4faa2b",
+      "actual": "f8e952090663acd57085ded38eaf6b5cc296c5cc97181ba5a483ae719f4faa2b",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16728-85ef-7901-aae8-a035ec6a13ea.json",
+      "expected": "e86e5cd27335c7845e0c300dd8c1882daa29f344ec586993c6defb348337d9c3",
+      "actual": "e86e5cd27335c7845e0c300dd8c1882daa29f344ec586993c6defb348337d9c3",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1672e-7cd0-78b0-91fb-44773c2e1a98.json",
+      "expected": "fa1d2e3f2eec86531e82eb8908d5ffe28df72e64d214c17a40ee54877d8fbfad",
+      "actual": "fa1d2e3f2eec86531e82eb8908d5ffe28df72e64d214c17a40ee54877d8fbfad",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16734-234a-70b2-baa6-95c162a8a8d2.json",
+      "expected": "424825a048d05d645c05bcc02f41f604844b7f40fdb5bced7ba35952cdcf74a6",
+      "actual": "424825a048d05d645c05bcc02f41f604844b7f40fdb5bced7ba35952cdcf74a6",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16735-7e56-7360-8b87-9a8b51dcf649.json",
+      "expected": "b32e7c77036d0ed186f4c0d59b8041db24fbdfbb2770278dfaf43423696181f3",
+      "actual": "b32e7c77036d0ed186f4c0d59b8041db24fbdfbb2770278dfaf43423696181f3",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16739-fe1b-7a62-84c7-285f6f1313cd.json",
+      "expected": "de88895a735f49debb3b97ed8ca9a6d69778bc84726caadd3a6c31180288b866",
+      "actual": "de88895a735f49debb3b97ed8ca9a6d69778bc84726caadd3a6c31180288b866",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16743-d6ca-7a93-b4de-aa3ed7078a98.json",
+      "expected": "46a8b4664e0685ac62f6edc59f5368559250778ca05471532eb8d262c4d0beb9",
+      "actual": "46a8b4664e0685ac62f6edc59f5368559250778ca05471532eb8d262c4d0beb9",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16744-8f6b-7a30-be11-d9fd398c8b6a.json",
+      "expected": "37ef07f04476f1f03d01d2d04cfb6efd7c27f73d9fddf93ea6dfcb3e771abef9",
+      "actual": "37ef07f04476f1f03d01d2d04cfb6efd7c27f73d9fddf93ea6dfcb3e771abef9",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1674a-cbbb-7df2-ba61-80e08bce0400.json",
+      "expected": "8fc51685f483feb5d8573fa56b3062fd9e66019fa013d95bb90c155d1fbbea95",
+      "actual": "8fc51685f483feb5d8573fa56b3062fd9e66019fa013d95bb90c155d1fbbea95",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1674b-755e-7043-a929-e1682c9e11fd.json",
+      "expected": "d78e70eee11d54e5d3a28fd24990f86fe76e8e10ef132f2ae17a0ea4757648dd",
+      "actual": "d78e70eee11d54e5d3a28fd24990f86fe76e8e10ef132f2ae17a0ea4757648dd",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1674f-718d-7362-a1e5-a0a1e67b73da.json",
+      "expected": "84e0ee210e5e1ccdc8bd6218c57287086b15d6211e7bc685a25afaf8949bbbb8",
+      "actual": "84e0ee210e5e1ccdc8bd6218c57287086b15d6211e7bc685a25afaf8949bbbb8",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16751-8f25-7100-bd0e-2497b4c0a908.json",
+      "expected": "7a2efdcb1e822c66b0205a26b87c6e40771bcab6f6766a2763e3e2f3c5fb2ca1",
+      "actual": "7a2efdcb1e822c66b0205a26b87c6e40771bcab6f6766a2763e3e2f3c5fb2ca1",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16752-b71b-74f0-932b-e4d64bf73ab3.json",
+      "expected": "d60e19da4145c81cd0977aa4a3a7784743270ba536f2ca4da1fe0dc0fd5462d2",
+      "actual": "d60e19da4145c81cd0977aa4a3a7784743270ba536f2ca4da1fe0dc0fd5462d2",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16753-9b10-7f70-81f9-e53d17743862.json",
+      "expected": "0848aab93907889f9661c8fb49a8e22d279632125bb6e12ecd0593ce221b1002",
+      "actual": "0848aab93907889f9661c8fb49a8e22d279632125bb6e12ecd0593ce221b1002",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16754-3007-7682-89c2-52c3c3fbe3dd.json",
+      "expected": "13e156254c7762270b571f4ffcd21d6e1f64218ffd12bb2c6844ef35b838cd0f",
+      "actual": "13e156254c7762270b571f4ffcd21d6e1f64218ffd12bb2c6844ef35b838cd0f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16756-fb52-7720-b417-f8147204d6c4.json",
+      "expected": "21d2f866ca843e74d047814378cd0139cff011dbb73736748f7e0e5a00a2dca4",
+      "actual": "21d2f866ca843e74d047814378cd0139cff011dbb73736748f7e0e5a00a2dca4",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1675a-061c-71e0-9c6c-3845593d27b5.json",
+      "expected": "837d067b24fa864117e62202e32cdaaf3e0a8a0e64a910a58f55fb4c7fa56ec5",
+      "actual": "837d067b24fa864117e62202e32cdaaf3e0a8a0e64a910a58f55fb4c7fa56ec5",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1675e-07cb-7050-a229-aa506f560511.json",
+      "expected": "facf9dea374a120c4fcf125e410f4c1e2ee947de264b292b102c046facbe03bb",
+      "actual": "facf9dea374a120c4fcf125e410f4c1e2ee947de264b292b102c046facbe03bb",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1675e-d34f-7481-90b1-f7514cd706f7.json",
+      "expected": "8674d4fa5713e580ee9bdea148ec6fb7e7458cae8ac98481d662573ee5e51e0f",
+      "actual": "8674d4fa5713e580ee9bdea148ec6fb7e7458cae8ac98481d662573ee5e51e0f",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16760-abab-7342-be94-5cd8be43dff4.json",
+      "expected": "805b6fb446ff9a90a285e67ad7780297980a6fe0278d50774efa07a9c504fad3",
+      "actual": "805b6fb446ff9a90a285e67ad7780297980a6fe0278d50774efa07a9c504fad3",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16763-1fc2-74b1-a067-8440ef501827.json",
+      "expected": "767e212e9a8a3e5c705b0584c97dacb2f7cbf15501b821511af4a0674e4ecdfe",
+      "actual": "767e212e9a8a3e5c705b0584c97dacb2f7cbf15501b821511af4a0674e4ecdfe",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16766-5009-7a43-a8c6-f19e20459e96.json",
+      "expected": "772b58789e2bbc86c58cd6bd6a56fa2d6179ceb55f9c24fae7ad03fad5e4fbf7",
+      "actual": "772b58789e2bbc86c58cd6bd6a56fa2d6179ceb55f9c24fae7ad03fad5e4fbf7",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16768-8bc6-7643-991a-414ac6f150d7.json",
+      "expected": "cc80bff130595bf1db39fe4bff4f0432cd1be0ca3dca1930d59410a0e3694563",
+      "actual": "cc80bff130595bf1db39fe4bff4f0432cd1be0ca3dca1930d59410a0e3694563",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a168c8-3e95-78e2-8635-c4c5f21a98eb.json",
+      "expected": "60777aaef72036244e608d2c12a42f1fa83bdbe199bcc3389531c6bd296ed561",
+      "actual": "60777aaef72036244e608d2c12a42f1fa83bdbe199bcc3389531c6bd296ed561",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a1694c-2973-70b1-bf36-e8eb243dc8b9.json",
+      "expected": "21517638e015a0b8fa5ad45e40f2c4248c490631052e0dc8172f256ccfbaab07",
+      "actual": "21517638e015a0b8fa5ad45e40f2c4248c490631052e0dc8172f256ccfbaab07",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16e0d-e649-7fe2-84a0-d7940d6807f7.json",
+      "expected": "97938cc2680f64c3d9bdac8ff78938d792ef488b4f389c22867c44f81e746e6e",
+      "actual": "97938cc2680f64c3d9bdac8ff78938d792ef488b4f389c22867c44f81e746e6e",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16e13-08b7-7503-bb2d-2f18b3fe3816.json",
+      "expected": "02080a335b2e1c3f97ef2c120399948a58faf6c4c9c253f4e008f95868925b71",
+      "actual": "02080a335b2e1c3f97ef2c120399948a58faf6c4c9c253f4e008f95868925b71",
+      "unchanged": true
+    },
+    {
+      "path": "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a16e1d-7d19-7b53-8893-e2ac859005ea.json",
+      "expected": "dcd8841d971da2d0a315373831f6ea7ef0c98f0c296733200c04f761c7bfd89b",
+      "actual": "dcd8841d971da2d0a315373831f6ea7ef0c98f0c296733200c04f761c7bfd89b",
+      "unchanged": true
+    }
+  ],
+  "cleanup_gates": "per-object complete coverage, exact archive body/recoverable marker, content published and fullSHA verified, original hash unchanged; prior audit transcript fullSHA unchanged",
+  "retained_drift": [
+    "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260929-132432-dojo-atlas-response-extraction-preview.md"
+  ],
+  "removed": [
+    "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-175346-cancel-unstarted235-nb2o5-job728265.md",
+    "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261024-154005-hse-51895-strict-raw-j-p-closure-figure.md",
+    "E:\\CodexData\\project-memory-state\\audit\\abacus-periodic-current-debug--01a13da6-4428-7db3-9e2a-47ddce94127c.json"
+  ],
+  "remaining_pending_markdown": 60,
+  "remaining_identity_json": 3,
+  "remaining_markers": 286,
+  "science_jobs_mutated": false
+}

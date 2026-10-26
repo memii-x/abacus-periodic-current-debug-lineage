@@ -40,3 +40,7 @@
 原始hash/数值复核入口：[只读verifier](2026-10-26-verify.py)；它不启动SCF/RT、不重写分析产品。
 
 独立会话覆盖：marker01a13da6-4428-7db3-9e2a-47ddce94127c的1.75MB全文按自身ID定向核对（2user/1final，无其他研究任务），10/15报告/validation/publication及祖先commit4e648覆盖该审计会话。原marker对象和transcriptSHA保存在marker-review，列为唯一marker清理候选；不清除任何底层科学未决项。
+
+## 实际发布与清理
+
+内容commit `74f0b57f0c05a67f13413cc7847a6713a19c79dd` 已通过SSH22推送并独立ls-remote核对完整SHA一致。随后仅删除上述2个冻结delta及marker01a13da6，原文/marker对象可从已发布inbox/marker-review恢复。351/352冻结对象hash不变；并发追加的atlas原件保留。当前队列60 Markdown + 3 JSON、286 markers；科学/会话未决项不清理。详见[发布与清理回执](2026-10-26-publication-receipt.json)。
