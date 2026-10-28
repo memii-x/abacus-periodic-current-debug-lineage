@@ -29,7 +29,52 @@ struct ActualMapDefectParallelReport
     int full_cn_factorizations = 0;
     int small_factorizations = 0;
     int root_cholesky_checks = 0;
+    int map_evaluations = 0;
+    int svd_factorizations = 0;
+    // Rank of the last small SVD, not accumulated work or a maximum-ever rank.
+    int last_svd_rank = 0;
+    int anderson_attempts = 0;
+    int anderson_accepted = 0;
+    int anderson_rejected = 0;
+    int history_resets = 0;
+    int damping_backtracks = 0;
+    int fallback_steps = 0;
+    int fresh_closure_failures = 0;
 };
+
+// Per-k successful work only. Each rank already has the same grid report;
+// accumulate it once per k locally, never SUM it over grid ranks. Fatal calls
+// do not return complete work and are deliberately excluded from these sums.
+struct ActualMapDefectWorkSummary
+{
+    unsigned long long report_count = 0;
+    int max_iterations = 0;
+    double max_closure_residual = 0.0;
+    double max_endpoint_gram_error = 0.0;
+    double max_cn_backward_error = 0.0;
+    unsigned long long full_cn_factorizations = 0;
+    unsigned long long small_factorizations = 0;
+    unsigned long long root_cholesky_checks = 0;
+    unsigned long long map_evaluations = 0;
+    unsigned long long svd_factorizations = 0;
+    unsigned long long anderson_attempts = 0;
+    unsigned long long anderson_accepted = 0;
+    unsigned long long anderson_rejected = 0;
+    unsigned long long history_resets = 0;
+    unsigned long long damping_backtracks = 0;
+    unsigned long long fallback_steps = 0;
+    unsigned long long fresh_closure_failures = 0;
+};
+
+// Pure, no MPI and no history owner. V1 complete-report contract requires
+// full_cn_factorizations>=1 and root_cholesky_checks==3 (including K=0), so a
+// default/unrun Prepared.report is rejected. All report counts and maxima must
+// be finite/nonnegative. last_svd_rank is validated but never aggregated.
+// Existing summary maxima are also validated. Any invalid value or unsigned
+// sum overflow throws before modifying summary; a zero-initialized summary is
+// valid. These checks do not certify source identity or scientific acceptance.
+void accumulate_actual_map_defect_report(ActualMapDefectWorkSummary& summary,
+                                         const ActualMapDefectParallelReport& report);
 
 struct ActualMapDefectParallelResult
 {

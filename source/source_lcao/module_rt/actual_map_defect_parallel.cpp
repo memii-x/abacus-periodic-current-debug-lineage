@@ -1,17 +1,17 @@
 #include "actual_map_defect_parallel.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
 #ifdef __MPI
 #include "source_base/constants.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
-
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <limits>
-#include <stdexcept>
 
 namespace module_rt
 {
@@ -165,16 +165,29 @@ void share_report(const int context,
                   const ActualMapDefectStep& step,
                   ActualMapDefectParallelReport& report)
 {
-    std::array<int, 4> counts{{step.iterations, step.full_cn_factorizations,
-                               step.small_factorizations, step.root_cholesky_checks}};
+    std::array<int, 14> counts{{step.iterations, step.full_cn_factorizations,
+        step.small_factorizations, step.root_cholesky_checks, step.map_evaluations,
+        step.svd_factorizations, step.last_svd_rank, step.anderson_attempts,
+        step.anderson_accepted, step.anderson_rejected, step.history_resets,
+        step.damping_backtracks, step.fallback_steps, step.fresh_closure_failures}};
     std::array<double, 3> errors{{step.closure_residual, step.endpoint_gram_error,
                                   step.max_cn_backward_error}};
-    broadcast(context, owner, 4, counts.data());
+    broadcast(context, owner, 14, counts.data());
     broadcast(context, owner, 3, errors.data());
     report.iterations = counts[0];
     report.full_cn_factorizations = counts[1];
     report.small_factorizations = counts[2];
     report.root_cholesky_checks = counts[3];
+    report.map_evaluations = counts[4];
+    report.svd_factorizations = counts[5];
+    report.last_svd_rank = counts[6];
+    report.anderson_attempts = counts[7];
+    report.anderson_accepted = counts[8];
+    report.anderson_rejected = counts[9];
+    report.history_resets = counts[10];
+    report.damping_backtracks = counts[11];
+    report.fallback_steps = counts[12];
+    report.fresh_closure_failures = counts[13];
     report.closure_residual = errors[0];
     report.endpoint_gram_error = errors[1];
     report.max_cn_backward_error = errors[2];
@@ -511,3 +524,70 @@ ActualMapDefectParallelResult actual_map_defect_packed_parallel(
 }
 }
 #endif
+
+namespace module_rt
+{
+namespace
+{
+void checked_work_sum(unsigned long long& sum, const unsigned long long value)
+{
+    const unsigned long long maximum = std::numeric_limits<unsigned long long>::max();
+    if (value > maximum - sum) { throw std::overflow_error("Actual-map work summary counter overflow"); }
+    sum += value;
+}
+
+void add_report_cost(unsigned long long& sum, const int count)
+{
+    const unsigned long long value = static_cast<unsigned long long>(count);
+    checked_work_sum(sum, value);
+}
+}
+
+void accumulate_actual_map_defect_report(ActualMapDefectWorkSummary& summary,
+                                         const ActualMapDefectParallelReport& report)
+{
+    const std::array<int, 14> counts{{report.iterations, report.full_cn_factorizations,
+        report.small_factorizations, report.root_cholesky_checks, report.map_evaluations,
+        report.svd_factorizations, report.last_svd_rank, report.anderson_attempts,
+        report.anderson_accepted, report.anderson_rejected, report.history_resets,
+        report.damping_backtracks, report.fallback_steps, report.fresh_closure_failures}};
+    for (const int count : counts)
+    {
+        if (count < 0) { throw std::invalid_argument("Negative actual-map report counter"); }
+    }
+    if (report.full_cn_factorizations < 1 || report.root_cholesky_checks != 3)
+    {
+        throw std::invalid_argument("Actual-map work summary requires a complete successful report");
+    }
+    const std::array<double, 6> residuals{{report.closure_residual, report.endpoint_gram_error,
+        report.max_cn_backward_error, summary.max_closure_residual,
+        summary.max_endpoint_gram_error, summary.max_cn_backward_error}};
+    for (const double residual : residuals)
+    {
+        if (!std::isfinite(residual) || residual < 0.0)
+        {
+            throw std::invalid_argument("Invalid actual-map work summary residual");
+        }
+    }
+    if (summary.max_iterations < 0) { throw std::invalid_argument("Invalid actual-map work summary iterations"); }
+    ActualMapDefectWorkSummary candidate = summary;
+    checked_work_sum(candidate.report_count, 1ULL);
+    candidate.max_iterations = std::max(candidate.max_iterations, report.iterations);
+    candidate.max_closure_residual = std::max(candidate.max_closure_residual, report.closure_residual);
+    candidate.max_endpoint_gram_error = std::max(candidate.max_endpoint_gram_error, report.endpoint_gram_error);
+    candidate.max_cn_backward_error = std::max(candidate.max_cn_backward_error, report.max_cn_backward_error);
+    add_report_cost(candidate.full_cn_factorizations, report.full_cn_factorizations);
+    add_report_cost(candidate.small_factorizations, report.small_factorizations);
+    add_report_cost(candidate.root_cholesky_checks, report.root_cholesky_checks);
+    add_report_cost(candidate.map_evaluations, report.map_evaluations);
+    add_report_cost(candidate.svd_factorizations, report.svd_factorizations);
+    add_report_cost(candidate.anderson_attempts, report.anderson_attempts);
+    add_report_cost(candidate.anderson_accepted, report.anderson_accepted);
+    add_report_cost(candidate.anderson_rejected, report.anderson_rejected);
+    add_report_cost(candidate.history_resets, report.history_resets);
+    add_report_cost(candidate.damping_backtracks, report.damping_backtracks);
+    add_report_cost(candidate.fallback_steps, report.fallback_steps);
+    add_report_cost(candidate.fresh_closure_failures, report.fresh_closure_failures);
+    summary = candidate;
+}
+}
