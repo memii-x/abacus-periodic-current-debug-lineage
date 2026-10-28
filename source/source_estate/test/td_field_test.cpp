@@ -274,6 +274,202 @@ TEST(TDFieldManagerTest, ContinuousJetRejectsMixedProfilesAndFileSamples)
     EXPECT_DOUBLE_EQ(output.value_ha.z, 6.0);
 }
 
+namespace
+{
+Input_para midpoint_field_input(const double dt_fs)
+{
+    Input_para input;
+    input.td_vext = true;
+    input.td_stype = 2;
+    input.td_tstart = 0;
+    input.td_tend = 500;
+    input.td_dt = dt_fs;
+    input.td_ttype = {5, 5, 5};
+    input.td_vext_dire = {2, 2, 1};
+    input.td_erf_rate = {0.5, 0.3, 0.8};
+    input.td_erf_t0 = {0.1, 0.2, 0.15};
+    input.td_erf_amp = {0.016, -0.004, 0.008};
+    return input;
+}
+
+double erf_field_primitive(const Input_para& input, const int direction, const double time_ha)
+{
+    double result = 0.0;
+    for (std::size_t occurrence = 0; occurrence < input.td_erf_rate.size(); ++occurrence)
+    {
+        if (input.td_vext_dire[occurrence] - 1 != direction) { continue; }
+        const double rate = input.td_erf_rate[occurrence] * ModuleBase::AU_to_FS;
+        const double center = input.td_erf_t0[occurrence] / ModuleBase::AU_to_FS;
+        const double amplitude = input.td_erf_amp[occurrence] * ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
+        const double tail = 0.5 * std::erfc(rate * center);
+        const double x = rate * (time_ha - center);
+        const double value = 0.5 * ((time_ha - center) * std::erfc(-x)
+            + std::exp(-x * x) / (rate * std::sqrt(ModuleBase::PI))) - tail * time_ha;
+        result += amplitude * value / (1.0 - tail);
+    }
+    return result;
+}
+}
+
+TEST(TDFieldManagerTest, PhysicalTimePotentialMatchesPrimitiveAndPreservesState)
+{
+    const auto input = midpoint_field_input(0.04);
+    const auto queried = elecstate::create_td_field_manager(input);
+    const auto control = elecstate::create_td_field_manager(input);
+    for (int step = 0; step <= 10; ++step)
+    {
+        queried->prepare_arrival(step);
+        control->prepare_arrival(step);
+    }
+    const int step_before = queried->current_step();
+    const bool active_before = queried->active();
+    const auto field_before = queried->efield_ha();
+    const auto values_before = queried->field_vals_ha();
+    const auto left_before = queried->A_left_ha();
+    const auto right_before = queried->A_right_ha();
+    const auto prop_before = queried->A_prop_ha();
+    const auto state_before = queried->A_state_ha();
+    const double left_time = 9.0 * queried->dt_ha();
+    const double right_time = 10.0 * queried->dt_ha();
+    ModuleBase::Vector3<double> potential;
+    // Query out of order and repeatedly, without advancing the shared clock.
+    for (const double fraction : {0.75, 0.0, 0.5, 0.25, 1.0, 0.5})
+    {
+        const double time = left_time + fraction * (right_time - left_time);
+        ASSERT_TRUE(queried->vector_potential_at_time(time, potential));
+        for (int direction = 0; direction < 3; ++direction)
+        {
+            const double exact = left_before[direction] - erf_field_primitive(input, direction, time)
+                + erf_field_primitive(input, direction, left_time);
+            EXPECT_NEAR(potential[direction], exact, 3.0e-13);
+        }
+    }
+    ASSERT_TRUE(queried->vector_potential_at_time(left_time, potential));
+    EXPECT_EQ(potential, left_before);
+    ASSERT_TRUE(queried->vector_potential_at_time(right_time, potential));
+    EXPECT_EQ(potential, right_before);
+    EXPECT_EQ(queried->current_step(), step_before);
+    EXPECT_EQ(queried->active(), active_before);
+    EXPECT_EQ(queried->efield_ha(), field_before);
+    EXPECT_EQ(queried->field_vals_ha(), values_before);
+    EXPECT_EQ(queried->A_left_ha(), left_before);
+    EXPECT_EQ(queried->A_right_ha(), right_before);
+    EXPECT_EQ(queried->A_prop_ha(), prop_before);
+    EXPECT_EQ(queried->A_state_ha(), state_before);
+    queried->prepare_arrival(11);
+    control->prepare_arrival(11);
+    EXPECT_EQ(queried->efield_ha(), control->efield_ha());
+    EXPECT_EQ(queried->field_vals_ha(), control->field_vals_ha());
+    EXPECT_EQ(queried->A_left_ha(), control->A_left_ha());
+    EXPECT_EQ(queried->A_right_ha(), control->A_right_ha());
+    EXPECT_EQ(queried->A_prop_ha(), control->A_prop_ha());
+
+    // The older prepare_interval API samples the left endpoint but still owns
+    // the same complete physical interval and must remain queryable.
+    const auto left_sampled = elecstate::create_td_field_manager(input);
+    left_sampled->prepare_interval(0, 0);
+    const double first_midpoint = 0.5 * left_sampled->dt_ha();
+    ASSERT_TRUE(left_sampled->vector_potential_at_time(first_midpoint, potential));
+    EXPECT_EQ(left_sampled->current_step(), 0);
+}
+
+TEST(TDFieldManagerTest, EndpointAverageAndPhysicalMidpointHaveExpectedQuadraticDifference)
+{
+    std::vector<double> differences;
+    std::vector<double> relative_coefficient_errors;
+    for (const double dt_fs : {0.08, 0.04, 0.02})
+    {
+        auto input = midpoint_field_input(dt_fs);
+        input.td_ttype = {5};
+        input.td_vext_dire = {2};
+        input.td_erf_rate = {0.75};
+        input.td_erf_t0 = {0.8};
+        input.td_erf_amp = {0.016};
+        const auto manager = elecstate::create_td_field_manager(input);
+        const int right_step = static_cast<int>(std::lround(input.td_erf_t0[0] / dt_fs));
+        for (int step = 0; step <= right_step; ++step) { manager->prepare_arrival(step); }
+        const double time = (right_step - 0.5) * manager->dt_ha();
+        ModuleBase::Vector3<double> midpoint;
+        ASSERT_TRUE(manager->vector_potential_at_time(time, midpoint));
+        elecstate::TDElectricFieldVectorJet jet;
+        ASSERT_TRUE(manager->electric_field_jet_at_time(time, jet));
+        const double difference = manager->A_prop_ha().y - midpoint.y;
+        const double h = manager->dt_ha();
+        const double expected_coefficient = -jet.first_derivative_ha_per_au_time.y / 8.0;
+        const double measured_coefficient = difference / (h * h);
+        EXPECT_LT(difference, 0.0);
+        EXPECT_NEAR(measured_coefficient / expected_coefficient, 1.0, 2.0e-4);
+        differences.push_back(std::abs(difference));
+        relative_coefficient_errors.push_back(std::abs(measured_coefficient / expected_coefficient - 1.0));
+    }
+    for (std::size_t level = 0; level < 2; ++level)
+    {
+        EXPECT_NEAR(differences[level] / differences[level + 1], 4.0, 0.02);
+        // The coefficient approaches -E'/8 with second-order remainder.
+        EXPECT_NEAR(relative_coefficient_errors[level] / relative_coefficient_errors[level + 1], 4.0, 0.2);
+    }
+}
+
+TEST(TDFieldManagerTest, PhysicalTimePotentialRejectsUnsupportedWithoutPublishing)
+{
+    const auto expect_rejected = [](const std::shared_ptr<elecstate::TDFieldManager>& manager, const double time) {
+        ModuleBase::Vector3<double> output(7.0, 8.0, 9.0);
+        EXPECT_FALSE(manager->vector_potential_at_time(time, output));
+        EXPECT_EQ(output, ModuleBase::Vector3<double>(7.0, 8.0, 9.0));
+    };
+    auto input = midpoint_field_input(0.04);
+    input.td_tstart = 1;
+    input.td_tend = 5;
+    const auto manager = elecstate::create_td_field_manager(input);
+    expect_rejected(manager, 1.5 * manager->dt_ha());
+    for (int step = 0; step <= 2; ++step) { manager->prepare_arrival(step); }
+    expect_rejected(manager, manager->dt_ha());
+    expect_rejected(manager, 2.5 * manager->dt_ha());
+    expect_rejected(manager, std::numeric_limits<double>::quiet_NaN());
+    expect_rejected(manager, std::numeric_limits<double>::infinity());
+    for (int step = 3; step <= 5; ++step) { manager->prepare_arrival(step); }
+    expect_rejected(manager, 5.0 * manager->dt_ha());
+
+    const auto file_manager = elecstate::create_td_field_manager(input);
+    file_manager->set_A_samples({{0.0, 0.0, 0.0}, {0.1, 0.2, 0.3}, {0.4, 0.5, 0.6}});
+    for (int step = 0; step <= 2; ++step) { file_manager->prepare_arrival(step); }
+    expect_rejected(file_manager, 1.5 * file_manager->dt_ha());
+
+    auto mixed = midpoint_field_input(0.04);
+    mixed.td_ttype.push_back(3);
+    mixed.td_vext_dire.push_back(1);
+    mixed.td_heavi_t0 = {100.0};
+    mixed.td_heavi_amp = {0.005};
+    const auto mixed_manager = elecstate::create_td_field_manager(mixed);
+    for (int step = 0; step <= 2; ++step) { mixed_manager->prepare_arrival(step); }
+    expect_rejected(mixed_manager, 1.5 * mixed_manager->dt_ha());
+
+    input.td_stype = 0;
+    const auto length_manager = elecstate::create_td_field_manager(input);
+    length_manager->prepare_sample(0);
+    expect_rejected(length_manager, 1.5 * length_manager->dt_ha());
+    input.td_stype = 2;
+    input.td_dt = std::numeric_limits<double>::quiet_NaN();
+    const auto invalid = elecstate::create_td_field_manager(input);
+    expect_rejected(invalid, 0.0);
+}
+
+TEST(TDFieldManagerTest, DisabledPhysicalTimePotentialKeepsConstantAnchor)
+{
+    Input_para input;
+    input.td_vext = false;
+    input.td_stype = 2;
+    input.td_dt = 0.04;
+    const auto manager = elecstate::create_td_field_manager(input);
+    manager->prepare_arrival(0);
+    manager->prepare_arrival(1);
+    ModuleBase::Vector3<double> potential(1.0, 2.0, 3.0);
+    const double time = 0.5 * manager->dt_ha();
+    ASSERT_TRUE(manager->vector_potential_at_time(time, potential));
+    EXPECT_EQ(potential, manager->A_left_ha());
+    EXPECT_DOUBLE_EQ(potential.norm(), 0.0);
+}
+
 TEST(TDFieldManagerTest, ErfArrivalUsesPhysicalUnitsAndSimpsonNodes)
 {
     Input_para input;

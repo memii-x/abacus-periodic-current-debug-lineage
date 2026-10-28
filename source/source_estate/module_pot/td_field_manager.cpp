@@ -10,6 +10,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <utility>
 
@@ -382,6 +383,106 @@ bool TDFieldManager::electric_field_jet_at_time(const double time_ha, TDElectric
     }
 
     jet = candidate;
+    return true;
+}
+
+bool TDFieldManager::vector_potential_at_time(const double time_ha,
+                                             ModuleBase::Vector3<double>& potential_ha) const
+{
+    if ((gauge_ != 1 && gauge_ != 2) || !A_samples_ha_.empty() || interval_left_ < 0
+        || !std::isfinite(dt_ha_) || dt_ha_ <= 0.0 || !std::isfinite(time_ha))
+    {
+        return false;
+    }
+    const long long left_step = interval_left_;
+    const long long right_step = left_step + 1;
+    if (current_step_ != left_step && current_step_ != right_step)
+    {
+        return false;
+    }
+    const double left_time = left_step * dt_ha_;
+    const double right_time = right_step * dt_ha_;
+    if (!std::isfinite(left_time) || !std::isfinite(right_time) || left_time >= right_time
+        || time_ha < left_time || time_ha > right_time)
+    {
+        return false;
+    }
+    ModuleBase::Vector3<double> candidate = A_left_ha_;
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        if (!std::isfinite(candidate[direction]))
+        {
+            return false;
+        }
+    }
+    TDElectricFieldVectorJet field_jet;
+    if (!electric_field_jet_at_time(time_ha, field_jet))
+    {
+        return false;
+    }
+    if (!enabled_ || time_ha == left_time)
+    {
+        potential_ha = candidate;
+        return true;
+    }
+    // Reproduce the exact node construction used by advance_interval at the
+    // right endpoint. At partial times, physical sample.time is authoritative
+    // for the currently supported continuous erf profile.
+    const bool full_interval = time_ha == right_time;
+    const double duration = full_interval ? dt_ha_ : time_ha - left_time;
+    if (!std::isfinite(duration) || duration <= 0.0)
+    {
+        return false;
+    }
+    for (const TDField& field: fields_)
+    {
+        const int subdivisions = field.subdivisions();
+        if (subdivisions <= 0 || subdivisions % 2 != 0 || subdivisions == std::numeric_limits<int>::max())
+        {
+            return false;
+        }
+        const double integration_dt = duration / subdivisions;
+        if (!std::isfinite(integration_dt) || integration_dt <= 0.0)
+        {
+            return false;
+        }
+        const int count = subdivisions + 1;
+        std::vector<double> samples;
+        try
+        {
+            samples.resize(count);
+        }
+        catch (...)
+        {
+            return false;
+        }
+        for (int node = 0; node < count; ++node)
+        {
+            const double fraction = static_cast<double>(node) / subdivisions;
+            const double sample_time = full_interval ? (interval_left_ + fraction) * dt_ha_
+                                                      : left_time + fraction * duration;
+            if (!std::isfinite(sample_time))
+            {
+                return false;
+            }
+            const TDFieldSample sample(interval_left_, node, subdivisions, sample_time);
+            samples[node] = field.electric_field(sample);
+            if (!std::isfinite(samples[node]))
+            {
+                return false;
+            }
+        }
+        double integral = 0.0;
+        ModuleBase::Integral::Simpson_Integral(count, samples.data(), integration_dt, integral);
+        const int direction = field.direction();
+        const double updated = candidate[direction] - integral;
+        if (!std::isfinite(integral) || !std::isfinite(updated))
+        {
+            return false;
+        }
+        candidate[direction] = updated;
+    }
+    potential_ha = candidate;
     return true;
 }
 

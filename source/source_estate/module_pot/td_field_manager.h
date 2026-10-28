@@ -107,6 +107,21 @@ class TDFieldManager
      */
     bool electric_field_jet_at_time(double time_ha, TDElectricFieldVectorJet& jet) const;
 
+    /**
+     * @brief Estimate A at a physical time in the currently prepared interval.
+     *
+     * Anchors at the stored A_left and applies the existing Simpson rule to
+     * the partial interval. This is a quadrature estimate, not an analytic A;
+     * the anchor retains the accumulated integration error. The clock, sampled
+     * fields, propagation A and restart state are not changed.
+     *
+     * Requires vector gauge, a prepared interval and a supported smooth field
+     * strictly inside the physical activation window. Disabled fields give
+     * the constant stored anchor. File-A samples, unsupported profiles and
+     * invalid times/results are rejected, leaving @p potential_ha unchanged.
+     */
+    bool vector_potential_at_time(double time_ha, ModuleBase::Vector3<double>& potential_ha) const;
+
   private:
     TDFieldManager(bool enabled,
                    int gauge,
