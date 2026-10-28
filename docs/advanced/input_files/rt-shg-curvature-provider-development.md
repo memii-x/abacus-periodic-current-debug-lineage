@@ -1,6 +1,7 @@
 # Fixed-frame sHG curvature provider: development contract
 
-This is unpublished, exploratory CPU work. The default-off
+This is exploratory CPU work. Publishing a source ref is not scientific
+acceptance. The default-off
 `td_quasistatic_compensation` now composes the provider, measurement and actual
 CPU propagation APIs in SCF. Its material accuracy, stability and cost are not
 accepted. Disabled runs keep the existing propagation path.
@@ -126,7 +127,7 @@ At clean local commit `609c8315c9fb41baf805e1e4eff9cf525504ba13`:
   fork-only skip per MPI rank. The original fork assertion runs natively.
 - Real Gint/probe: 11/11 native and per MPI rank, including silent independent
   integration and rank-local option/support failures.
-- Full `abacus_basic_para` links with GNU 11.4, C++11, CPU/OpenMPI, LibRI/LibXC off.
+- Full `abacus_basic_para` links with GNU 11.4, C++14, CPU/OpenMPI, LibRI/LibXC off.
   Binary SHA-256: `ec5f40150b7fc51a196174bf574c919444a62eb9f00fdffe16ba6c27bf284b43`.
 
 The first fixed-R fixture failure and the terminated MPI fork run are retained.
@@ -150,6 +151,10 @@ At clean local `15f8a82d6addcfda6624237d6920fa30bb6a17a4`, full CPU/MPI
 `02441dc7310de438229b2a9db2b418a6250e0c2fc04c5b4f322c3babc8d9a616`.
 The first full build exposed a HamiltBase/LCAO matrix-interface type error;
 the typed query was fixed without changing the stage or formula.
+The test-enabled cache raises the global language standard to `gnu++14` through
+`cmake/Testing.cmake`. These results do not verify a C++11 build. A separate
+production cache with testing off and explicit `-std=c++11` is an independent
+release check; source compatibility is not inferred from the C++14 test binary.
 
 - Real Gint/probe/runtime/factory: native 18 pass and 3 MPI-only skips;
   two MPI ranks each pass all 21, including unowned-atom trace, independent
