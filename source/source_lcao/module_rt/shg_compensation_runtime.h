@@ -31,10 +31,14 @@ struct ShgCompensationRuntimeIteration
     double timestep_fs = 0.0;
 };
 
-// Exploratory fixed-ion CPU/BLACS owner. All mutating operations and view
+// Exploratory fixed-ion CPU/BLACS owner. Construction is PURELY LOCAL and may
+// throw, including allocation before the constructor starts. The caller must
+// catch local D-copy/object-construction failures and agree success on the grid
+// before calling capture_trial. All subsequent mutating operations and view
 // binding are collective on layout.blacs_ctxt; a valid common grid is a caller
-// precondition. No INPUT, solver, Hamiltonian, Gint or field-manager owner is
-// retained. D/S values are copied; the layout must stay alive and immutable.
+// precondition. The first capture agrees the immutable configuration. No INPUT,
+// solver, Hamiltonian, Gint or field-manager owner is retained. D/S values are
+// copied; the layout must stay alive and immutable.
 //
 // GS0 and raw steps 1,2 seed three accepted nodes; compensation is required at
 // every trial of step>=3. The caller captures Vtrial before constructing Htrial,
@@ -67,6 +71,7 @@ class ShgCompensationRuntime
     void capture_trial(const hamilt::HContainer<TR>& trial_hamiltonian_ry,
                        const hamilt::HContainer<TR>& current_overlap,
                        const ShgCompensationRuntimeIteration& iteration);
+    // Collective observer: every grid rank calls, including raw startup steps.
     bool active() const;
     void prepare_k(int k_index,
                    const EndpointMatrices& current_common_phase,
@@ -90,6 +95,7 @@ class ShgCompensationRuntime
                           int scf_iteration,
                           bool physical_converged);
     std::size_t history_size() const;
+    // Collective observer; history_size() and failed() are local observers.
     CurvatureHistoryStamp accepted_stamp() const;
     bool failed() const;
 
@@ -98,6 +104,7 @@ class ShgCompensationRuntime
     const Parallel_Orbitals* layout_;
     std::unique_ptr<State> state_;
     void require_all(bool valid, const char* message) const;
+    void agree_configuration();
     void bind_views();
 };
 }

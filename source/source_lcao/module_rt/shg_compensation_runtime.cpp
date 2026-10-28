@@ -279,6 +279,7 @@ struct ShgCompensationRuntime<TR>::State
     bool finished = false;
     bool views_bound = false;
     bool terminal = false;
+    bool configuration_agreed = false;
 };
 
 template <typename TR>
@@ -326,7 +327,7 @@ ShgCompensationRuntime<TR>::ShgCompensationRuntime(
     valid = rows == layout.dim0 && columns == layout.dim1
         && row == layout.get_coord_row() && column == layout.get_coord_col();
 #endif
-    require_all(valid, "sHG runtime requires the MPI/BLACS CPU layout");
+    if (!valid) { throw std::invalid_argument("sHG runtime requires the MPI/BLACS CPU layout"); }
     const int maximum = std::numeric_limits<int>::max();
     valid = band_count > 0 && basis_size >= band_count && basis_size <= maximum / 3
         && basis_size <= maximum / basis_size && !k_direct.empty()
@@ -337,36 +338,7 @@ ShgCompensationRuntime<TR>::ShgCompensationRuntime(
         && layout.nloc == static_cast<long long>(layout.nrow) * layout.ncol
         && std::isfinite(lattice_scale) && lattice_scale > 0.0
         && std::isfinite(settings.output_h_closure_limit) && settings.output_h_closure_limit > 0.0;
-    require_all(valid, "Invalid sHG runtime dimensions or measured closure limit");
-#ifdef __MPI
-    const int k_count = k_direct.size();
-    const int solver = static_cast<int>(settings.preparation.solve.solver);
-    const std::array<int, 5> controls{{band_count, basis_size, k_count,
-        settings.preparation.solve.max_iterations, solver}};
-    const auto& p = settings.preparation;
-    const std::array<double, 12> scalars{{lattice_scale, settings.output_h_closure_limit,
-        p.roots.eigenvalue_floor, p.roots.hermitian_tolerance, p.roots.residual_tolerance,
-        p.jet_tolerance, p.solve.relative_tolerance, p.solve.relaxation,
-        p.solve.gram_floor, p.solve.gram_tolerance, p.solve.frame_tolerance, p.solve.linear_tolerance}};
-    const std::array<double, 9> cell{{lattice.e11, lattice.e12, lattice.e13,
-        lattice.e21, lattice.e22, lattice.e23, lattice.e31, lattice.e32, lattice.e33}};
-    const bool same_controls = agreed(layout, controls);
-    const bool same_scalars = agreed(layout, scalars);
-    const bool same_cell = agreed(layout, cell);
-    valid = same_controls && same_scalars && same_cell;
-    for (const auto value : scalars) { valid = valid && std::isfinite(value) && value > 0.0; }
-    for (const auto value : cell) { valid = valid && std::isfinite(value); }
-    valid = valid && p.solve.relaxation <= 1.0 && p.solve.max_iterations > 0
-        && (p.solve.solver == ActualMapDefectSolver::DenseReference || p.solve.solver == ActualMapDefectSolver::LowRank);
-    require_all(valid, "sHG runtime controls differ across the basis grid");
-    for (const auto& k : k_direct)
-    {
-        const std::array<double, 3> value{{k.x, k.y, k.z}};
-        const bool same_k = agreed(layout, value);
-        valid = same_k && finite_vector(k);
-        require_all(valid, "sHG runtime k points differ across the basis grid");
-    }
-#endif
+    if (!valid) { throw std::invalid_argument("Invalid sHG runtime dimensions or measured closure limit"); }
     bool allocated = true;
     try
     {
@@ -382,11 +354,51 @@ ShgCompensationRuntime<TR>::ShgCompensationRuntime(
         state_->settings = settings;
     }
     catch (...) { allocated = false; }
-    require_all(allocated, "sHG runtime fixed-frame construction failed");
+    if (!allocated) { throw std::runtime_error("sHG runtime fixed-frame construction failed"); }
 }
 
 template <typename TR>
 ShgCompensationRuntime<TR>::~ShgCompensationRuntime() = default;
+
+template <typename TR>
+void ShgCompensationRuntime<TR>::agree_configuration()
+{
+    if (state_->configuration_agreed) { return; }
+#ifdef __MPI
+    const auto& layout = *layout_;
+    const auto& settings = state_->settings;
+    const auto& lattice = state_->lattice;
+    const int k_count = state_->k_direct.size();
+    const int solver = static_cast<int>(settings.preparation.solve.solver);
+    const std::array<int, 5> controls{{state_->bands, state_->basis, k_count,
+        settings.preparation.solve.max_iterations, solver}};
+    const auto& p = settings.preparation;
+    const std::array<double, 12> scalars{{state_->lattice_scale, settings.output_h_closure_limit,
+        p.roots.eigenvalue_floor, p.roots.hermitian_tolerance, p.roots.residual_tolerance,
+        p.jet_tolerance, p.solve.relative_tolerance, p.solve.relaxation,
+        p.solve.gram_floor, p.solve.gram_tolerance, p.solve.frame_tolerance, p.solve.linear_tolerance}};
+    const std::array<double, 9> cell{{lattice.e11, lattice.e12, lattice.e13,
+        lattice.e21, lattice.e22, lattice.e23, lattice.e31, lattice.e32, lattice.e33}};
+    const bool same_controls = agreed(layout, controls);
+    const bool same_scalars = agreed(layout, scalars);
+    const bool same_cell = agreed(layout, cell);
+    bool valid = same_controls && same_scalars && same_cell;
+    for (const auto value : scalars) { valid = valid && std::isfinite(value) && value > 0.0; }
+    for (const auto value : cell) { valid = valid && std::isfinite(value); }
+    valid = valid && p.solve.relaxation <= 1.0 && p.solve.max_iterations > 0
+        && (p.solve.solver == ActualMapDefectSolver::DenseReference || p.solve.solver == ActualMapDefectSolver::LowRank);
+    require_all(valid, "sHG runtime controls differ across the basis grid");
+    // The k count is now agreed, so every rank enters the same loop.
+    for (const auto& k : state_->k_direct)
+    {
+        const std::array<double, 3> value{{k.x, k.y, k.z}};
+        const bool same_k = agreed(layout, value);
+        valid = same_k && finite_vector(k);
+        require_all(valid, "sHG runtime k points differ across the basis grid");
+    }
+#endif
+    state_->configuration_agreed = true;
+}
 
 template <typename TR>
 void ShgCompensationRuntime<TR>::capture_trial(
@@ -396,6 +408,7 @@ void ShgCompensationRuntime<TR>::capture_trial(
 {
     const bool usable = state_ && !state_->terminal;
     require_all(usable, "Cannot reuse a failed sHG runtime owner");
+    agree_configuration();
     bool valid = true;
     ShgCompensationRuntimeIteration candidate;
     std::unique_ptr<hamilt::HContainer<TR>> trial;
