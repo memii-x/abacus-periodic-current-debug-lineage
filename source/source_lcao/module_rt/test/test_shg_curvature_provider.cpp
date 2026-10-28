@@ -1203,3 +1203,273 @@ TEST(ShgCurvatureProvider, RequiresExplicitResetToChangeEvidenceKind)
     strict.append_exploratory(0);
     EXPECT_EQ(strict.history->evidence_kind(0), module_rt::CurvatureEvidenceKind::measured_exploratory);
 }
+
+namespace
+{
+void expect_readiness_history_unchanged(const module_rt::ShgCurvatureHistory& history,
+                                       const module_rt::CurvatureHistoryStamp& previous,
+                                       const std::vector<Complex>& previous_h,
+                                       const module_rt::MeasuredCurvatureAcceptance& previous_evidence)
+{
+    EXPECT_EQ(history.size(), 1u);
+    if (history.size() != 1u) { return; }
+    const auto current = history.stamp(0);
+    EXPECT_EQ(current.electronic_step, previous.electronic_step);
+    EXPECT_EQ(current.source_version, previous.source_version);
+    EXPECT_EQ(current.frame_epoch, previous.frame_epoch);
+    EXPECT_EQ(current.identity, previous.identity);
+    EXPECT_DOUBLE_EQ(current.time, previous.time);
+    EXPECT_DOUBLE_EQ(current.timestep, previous.timestep);
+    const auto retained = history.copy_reduced_hamiltonian(0);
+    const auto current_h = snapshot(*retained);
+    EXPECT_EQ(current_h, previous_h);
+    const auto evidence = history.measured_acceptance(0);
+    EXPECT_EQ(evidence.physical_scf_converged, previous_evidence.physical_scf_converged);
+    EXPECT_EQ(evidence.independent_output_h_measured, previous_evidence.independent_output_h_measured);
+    EXPECT_EQ(evidence.electronic_step, previous_evidence.electronic_step);
+    EXPECT_EQ(evidence.scf_iteration, previous_evidence.scf_iteration);
+    EXPECT_EQ(evidence.source_version, previous_evidence.source_version);
+    EXPECT_DOUBLE_EQ(evidence.h_closure_residual, previous_evidence.h_closure_residual);
+    EXPECT_DOUBLE_EQ(evidence.h_closure_limit, previous_evidence.h_closure_limit);
+}
+
+template <typename T>
+hamilt::HContainer<T> readiness_extra_translation(const hamilt::HContainer<T>& source)
+{
+    const int begins[] = {0, 2};
+    const std::array<int, 4> order{{2, -1, 1, 0}};
+    hamilt::HContainer<T> result(1);
+    hamilt::AtomPair<T> pair(0, 0, order[0], 0, 0, begins, begins, 1);
+    for (std::size_t i = 1; i < order.size(); ++i) { pair.get_HR_values(order[i], 0, 0); }
+    result.insert_pair(pair);
+    result.allocate(nullptr, true);
+    const std::array<int, 3> old_translations{{0, 1, -1}};
+    for (const int r : old_translations)
+    {
+        const ModuleBase::Vector3<int> key(r, 0, 0);
+        const auto* input = source.find_matrix(0, 0, key)->get_pointer();
+        auto* output = result.find_matrix(0, 0, key)->get_pointer();
+        std::copy(input, input + 4, output);
+    }
+    return result;
+}
+}
+
+TEST(ShgCurvatureProvider, MeasuredReadinessDefersOnlyValidClosureWithoutPublishingHistory)
+{
+    Fixture fixture;
+    auto h = trial_hamiltonian(fixture.model, 0, true, true);
+    const auto original_h = snapshot(h);
+    auto delta = residual(fixture.model, 0, h, false);
+    const auto node = stamp(fixture.model, 0);
+    const double ratio = delta.delta_hr_fro_ry / std::max(1.0, delta.trial_hr_fro_ry);
+    ASSERT_GT(ratio, 0.0);
+    const double below = 0.5 * ratio;
+    const double above = 2.0 * ratio;
+    const auto& readonly = *fixture.history;
+    EXPECT_FALSE(readonly.measured_output_closure_ready(h, *fixture.overlap, delta, node, 2, below));
+    EXPECT_TRUE(readonly.measured_output_closure_ready(h, *fixture.overlap, delta, node, 2, ratio));
+    EXPECT_TRUE(readonly.measured_output_closure_ready(h, *fixture.overlap, delta, node, 2, above));
+    EXPECT_EQ(readonly.size(), 0u);
+    EXPECT_EQ(snapshot(h), original_h);
+    auto evidence = measured(fixture.model, 0, ratio);
+    evidence.h_closure_limit = above;
+    const auto field = fixture.model.field(node.time, 0);
+    fixture.history->append_output_exploratory(h, *fixture.overlap, delta, field, node, 2, evidence);
+    const auto previous = readonly.stamp(0);
+    const auto previous_owner = readonly.copy_reduced_hamiltonian(0);
+    const auto previous_h = snapshot(*previous_owner);
+    const auto previous_evidence = readonly.measured_acceptance(0);
+    auto next_h = trial_hamiltonian(fixture.model, 1, true, false);
+    auto next_delta = residual(fixture.model, 1, next_h, true);
+    const auto next_node = stamp(fixture.model, 1);
+    const double next_below = 0.5 * next_delta.normalized_residual;
+    const double next_above = 2.0 * next_delta.normalized_residual;
+    EXPECT_FALSE(readonly.measured_output_closure_ready(next_h, *fixture.overlap,
+        next_delta, next_node, 2, next_below));
+    EXPECT_TRUE(readonly.measured_output_closure_ready(next_h, *fixture.overlap,
+        next_delta, next_node, 2, next_above));
+    expect_readiness_history_unchanged(readonly, previous, previous_h, previous_evidence);
+}
+
+TEST(ShgCurvatureProvider, MeasuredReadinessRejectsInvalidMetadataBeforeAnySoftDeferral)
+{
+    Fixture fixture;
+    fixture.append_exploratory(0);
+    const auto& readonly = *fixture.history;
+    const auto previous = readonly.stamp(0);
+    const auto previous_owner = readonly.copy_reduced_hamiltonian(0);
+    const auto previous_h = snapshot(*previous_owner);
+    const auto previous_evidence = readonly.measured_acceptance(0);
+    const auto original_overlap = snapshot(*fixture.overlap);
+    const double infinity = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (int fault = 0; fault < 31; ++fault)
+    {
+        SCOPED_TRACE(fault);
+        auto h = trial_hamiltonian(fixture.model, 1, true, false);
+        const auto original_h = snapshot(h);
+        auto delta = residual(fixture.model, 1, h, true);
+        auto node = stamp(fixture.model, 1);
+        int iteration = 2;
+        double limit = 0.5 * delta.normalized_residual;
+        if (fault == 0) { delta.available = false; }
+        if (fault == 1) { delta.delta_hr_ry.reset(); }
+        if (fault == 2) { ++delta.step; }
+        if (fault == 3) { ++delta.iteration; }
+        if (fault == 4) { delta.delta_hr_fro_ry = -1.0; }
+        if (fault == 5) { delta.delta_hr_fro_ry = infinity; }
+        if (fault == 6) { delta.delta_hr_fro_ry = nan; }
+        if (fault == 7) { delta.trial_hr_fro_ry = -1.0; }
+        if (fault == 8) { delta.trial_hr_fro_ry = infinity; }
+        if (fault == 9) { delta.trial_hr_fro_ry = nan; }
+        if (fault == 10) { delta.normalized_residual = -1.0; }
+        if (fault == 11) { delta.normalized_residual = infinity; }
+        if (fault == 12) { delta.normalized_residual = nan; }
+        if (fault == 13) { delta.normalized_residual = 0.0; }
+        if (fault == 14) { delta.normalized_residual *= 1.01; }
+        if (fault == 15) { node.electronic_step = -1; }
+        if (fault == 16) { node.source_version = 0; }
+        if (fault == 17) { node.frame_epoch = 0; }
+        if (fault == 18) { node.identity.clear(); }
+        if (fault == 19) { node.time = nan; }
+        if (fault == 20) { node.time = infinity; }
+        if (fault == 21) { node.timestep = 0.0; }
+        if (fault == 22) { node.timestep = -1.0; }
+        if (fault == 23) { node.timestep = nan; }
+        if (fault == 24) { node.timestep = infinity; }
+        if (fault == 25) { iteration = 0; }
+        if (fault == 26) { iteration = -1; }
+        if (fault == 27) { limit = 0.0; }
+        if (fault == 28) { limit = -1.0; }
+        if (fault == 29) { limit = nan; }
+        if (fault == 30) { limit = infinity; }
+        EXPECT_THROW(readonly.measured_output_closure_ready(h, *fixture.overlap,
+            delta, node, iteration, limit), std::invalid_argument);
+        EXPECT_EQ(snapshot(h), original_h);
+        EXPECT_EQ(snapshot(*fixture.overlap), original_overlap);
+        expect_readiness_history_unchanged(readonly, previous, previous_h, previous_evidence);
+    }
+}
+
+TEST(ShgCurvatureProvider, MeasuredReadinessRejectsFalseZeroEvenForTinyValidNormRatio)
+{
+    Fixture fixture;
+    auto h = trial_hamiltonian(fixture.model, 0, true, false);
+    auto delta = residual(fixture.model, 0, h, true);
+    const double scale = 1e-15 * std::max(1.0, delta.trial_hr_fro_ry) / delta.delta_hr_fro_ry;
+    delta.delta_hr_fro_ry = 0.0;
+    for (int i = 0; i < delta.delta_hr_ry->get_nnr(); ++i)
+    {
+        delta.delta_hr_ry->get_wrapper()[i] *= scale;
+        delta.delta_hr_fro_ry = std::hypot(delta.delta_hr_fro_ry, delta.delta_hr_ry->get_wrapper()[i]);
+    }
+    const double measured_ratio = delta.delta_hr_fro_ry / std::max(1.0, delta.trial_hr_fro_ry);
+    EXPECT_NEAR(measured_ratio, 1e-15, 1e-29);
+    const double limit = 1e-16;
+    const auto node = stamp(fixture.model, 0);
+    const auto& readonly = *fixture.history;
+    delta.normalized_residual = 0.0;
+    EXPECT_THROW(readonly.measured_output_closure_ready(h, *fixture.overlap,
+        delta, node, 2, limit), std::invalid_argument);
+    delta.normalized_residual = measured_ratio;
+    EXPECT_FALSE(readonly.measured_output_closure_ready(h, *fixture.overlap, delta, node, 2, limit));
+    EXPECT_TRUE(readonly.measured_output_closure_ready(h, *fixture.overlap, delta, node, 2, measured_ratio));
+    EXPECT_EQ(readonly.size(), 0u);
+}
+
+TEST(ShgCurvatureProvider, MeasuredReadinessRejectsInvalidFrameEvenWhenClosureWouldDefer)
+{
+    Fixture fixture;
+    fixture.append_exploratory(0);
+    const auto& readonly = *fixture.history;
+    const auto previous = readonly.stamp(0);
+    const auto previous_owner = readonly.copy_reduced_hamiltonian(0);
+    const auto previous_h = snapshot(*previous_owner);
+    const auto previous_evidence = readonly.measured_acceptance(0);
+    const auto original_overlap = snapshot(*fixture.overlap);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (int fault = 0; fault < 6; ++fault)
+    {
+        SCOPED_TRACE(fault);
+        auto h = trial_hamiltonian(fixture.model, 1, true, false);
+        auto delta = residual(fixture.model, 1, h, true);
+        const auto node = stamp(fixture.model, 1);
+        const double limit = 0.5 * delta.normalized_residual;
+        const auto overlap_values = [&fixture](const int r) { return fixture.model.overlap(r); };
+        auto changed_overlap = make_container<Complex>(overlap_values, true);
+        const Container* current_overlap = fixture.overlap.get();
+        const Container* current_h = &h;
+        std::unique_ptr<Container> wrong_h;
+        if (fault == 0)
+        {
+            changed_overlap.get_wrapper()[0] += Complex(0.01, 0.0);
+            current_overlap = &changed_overlap;
+        }
+        if (fault == 1)
+        {
+            auto changed_h = readiness_extra_translation(h);
+            wrong_h.reset(new Container(std::move(changed_h)));
+            current_h = wrong_h.get();
+        }
+        if (fault == 2)
+        {
+            auto changed_delta = readiness_extra_translation(*delta.delta_hr_ry);
+            delta.delta_hr_ry.reset(new RealContainer(std::move(changed_delta)));
+        }
+        if (fault == 3) { h.get_wrapper()[0] = Complex(nan, 0.0); }
+        if (fault == 4) { delta.delta_hr_ry->get_wrapper()[0] = nan; }
+        if (fault == 5)
+        {
+            changed_overlap.get_wrapper()[0] = Complex(nan, 0.0);
+            current_overlap = &changed_overlap;
+        }
+        EXPECT_THROW(readonly.measured_output_closure_ready(*current_h, *current_overlap,
+            delta, node, 2, limit), std::invalid_argument);
+        EXPECT_EQ(snapshot(*fixture.overlap), original_overlap);
+        expect_readiness_history_unchanged(readonly, previous, previous_h, previous_evidence);
+    }
+}
+
+TEST(ShgCurvatureProvider, RealMeasuredReadinessUsesSameLimitWithoutPublishing)
+{
+    AnalyticModel model;
+    model.real = true;
+    const auto real_overlap = [&model](const int r) {
+        const auto values = model.overlap(r);
+        std::array<double, 4> result;
+        for (int i = 0; i < 4; ++i) { result[i] = values[i].real(); }
+        return result;
+    };
+    auto overlap = make_container<double>(real_overlap, true);
+    std::array<std::unique_ptr<RealContainer>, 3> connection;
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        const auto real_connection = [&model, direction](const int r) {
+            const auto values = model.connection(direction, r);
+            std::array<double, 4> result;
+            for (int i = 0; i < 4; ++i) { result[i] = values[i].real(); }
+            return result;
+        };
+        auto matrix = make_container<double>(real_connection, direction == 1);
+        connection[direction].reset(new RealContainer(std::move(matrix)));
+    }
+    const std::array<const RealContainer*, 3> view{{connection[0].get(), connection[1].get(), connection[2].get()}};
+    const module_rt::ShgCurvatureHistory history(view, overlap);
+    const auto complex_h = trial_hamiltonian(model, 0, true, true);
+    const auto real_hamiltonian = [&complex_h](const int r) {
+        const ModuleBase::Vector3<int> key(r, 0, 0);
+        const auto* values = complex_h.find_matrix(0, 0, key)->get_pointer();
+        std::array<double, 4> result;
+        for (int i = 0; i < 4; ++i) { result[i] = values[i].real(); }
+        return result;
+    };
+    const auto h = make_container<double>(real_hamiltonian, false);
+    const auto delta = residual(model, 0, complex_h, true);
+    const auto node = stamp(model, 0);
+    const double below = 0.5 * delta.normalized_residual;
+    const double above = 2.0 * delta.normalized_residual;
+    EXPECT_FALSE(history.measured_output_closure_ready(h, overlap, delta, node, 2, below));
+    EXPECT_TRUE(history.measured_output_closure_ready(h, overlap, delta, node, 2, above));
+    EXPECT_EQ(history.size(), 0u);
+}
