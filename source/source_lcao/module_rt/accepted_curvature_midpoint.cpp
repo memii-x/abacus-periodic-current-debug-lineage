@@ -230,7 +230,10 @@ void AcceptedCurvatureMidpointBatch::append(std::unique_ptr<AcceptedCurvatureMid
         throw std::invalid_argument("Accepted-curvature midpoint batch exceeds expected k-point count");
     }
     owners_.push_back(std::move(midpoint));
-    slots_.push_back({k_index, spin});
+    AcceptedCurvatureMidpointSlot slot;
+    slot.k_index = k_index;
+    slot.spin = spin;
+    slots_.push_back(slot);
 }
 
 void AcceptedCurvatureMidpointBatch::finalize(const Parallel_Orbitals& layout)

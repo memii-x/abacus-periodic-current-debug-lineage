@@ -155,6 +155,10 @@ The test-enabled cache raises the global language standard to `gnu++14` through
 `cmake/Testing.cmake`. These results do not verify a C++11 build. A separate
 production cache with testing off and explicit `-std=c++11` is an independent
 release check; source compatibility is not inferred from the C++14 test binary.
+That check exposed nonempty aggregate initialization of a slot with default
+member initializers. Explicit slot construction and assignments preserve its
+values under C++11; the repaired RT target compiled, while full-program
+verification is tracked separately.
 
 - Real Gint/probe/runtime/factory: native 18 pass and 3 MPI-only skips;
   two MPI ranks each pass all 21, including unowned-atom trace, independent
