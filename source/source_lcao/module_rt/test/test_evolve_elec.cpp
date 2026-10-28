@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <fstream>
@@ -462,4 +463,164 @@ TEST(EvolveElec, RankLocalTypeShapePsiEnergyAndPreparedBlockErrorsAreCollective)
         fixture.expect_rejected();
         fixture.layout.desc[2] = saved_dimension;
     }
+}
+
+namespace
+{
+std::vector<Complex> evolve_dense_product(const std::vector<Complex>& a,
+                                         const std::vector<Complex>& b, const int n)
+{
+    const std::size_t matrix_size = static_cast<std::size_t>(n) * n;
+    std::vector<Complex> result(matrix_size);
+    for (int column = 0; column < n; ++column)
+    {
+        for (int row = 0; row < n; ++row)
+        {
+            for (int inner = 0; inner < n; ++inner)
+            {
+                result[row + n * column] += a[row + n * inner] * b[inner + n * column];
+            }
+        }
+    }
+    return result;
+}
+
+template <typename Report>
+std::array<int, 14> evolve_complete_report_counts(const Report& report)
+{
+    return {{report.iterations, report.full_cn_factorizations, report.small_factorizations,
+        report.root_cholesky_checks, report.map_evaluations, report.svd_factorizations,
+        report.last_svd_rank, report.anderson_attempts, report.anderson_accepted,
+        report.anderson_rejected, report.history_resets, report.damping_backtracks,
+        report.fallback_steps, report.fresh_closure_failures}};
+}
+
+template <typename Report>
+std::array<double, 3> evolve_complete_report_metrics(const Report& report)
+{
+    return {{report.closure_residual, report.endpoint_gram_error, report.max_cn_backward_error}};
+}
+}
+
+TEST(EvolveElec, AndersonTwoKReportsAndLocalSummaryMatchDistinctDirectReferences)
+{
+    if (!supported_world()) { GTEST_SKIP() << "Run this fixture with one or two MPI ranks"; }
+    EvolveElecCase fixture;
+    ASSERT_EQ(fixture.nks, 2);
+    const auto before = EvolveElecCase::snapshot(*fixture.current);
+    const auto accepted_left = EvolveElecCase::snapshot(*fixture.left);
+    const auto cached_before = fixture.hamiltonian->cache();
+    auto expected = before;
+    std::vector<module_rt::ActualMapDefectStep> direct(fixture.nks);
+    for (int ik = 0; ik < fixture.nks; ++ik)
+    {
+        auto& input = fixture.inputs[ik];
+        input.settings.solver = module_rt::ActualMapDefectSolver::DenseReference;
+        input.settings.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        if (ik == 1)
+        {
+            const auto square = evolve_dense_product(input.coefficient_generator,
+                input.coefficient_generator, fixture.basis);
+            input.physical_defect = evolve_dense_product(square, input.coefficient_generator, fixture.basis);
+            for (auto& value : input.physical_defect) { value /= 12.0; }
+        }
+        // Both inputs explicitly enable AA. k0 intentionally has K=0 and a
+        // completed raw-map report; k1 genuinely evaluates the AA map. Their
+        // distinct successful reports expose overwritten/default per-k slots.
+        const int occupied = static_cast<int>(fixture.selected[ik].size());
+        const std::size_t packed_size = static_cast<std::size_t>(fixture.basis) * occupied;
+        std::vector<Complex> packed_left(packed_size);
+        const double phase_angle = 0.15 * ik;
+        const Complex phase = std::polar(1.0, phase_angle);
+        for (int column = 0; column < occupied; ++column)
+        {
+            const int band = fixture.selected[ik][column];
+            packed_left[band + fixture.basis * column] = phase;
+        }
+        direct[ik] = module_rt::actual_map_defect_step(fixture.basis, occupied, packed_left,
+            input.coefficient_generator, input.physical_defect, input.frames,
+            input.timestep_ha, input.settings);
+        const std::size_t offset = static_cast<std::size_t>(ik) * fixture.layout.nloc_wfc;
+        for (int column = 0; column < fixture.wfc.ncol; ++column)
+        {
+            const int band = fixture.wfc.local2global_col(column);
+            const auto selected = std::find(fixture.selected[ik].begin(), fixture.selected[ik].end(), band);
+            if (selected == fixture.selected[ik].end()) { continue; }
+            const int packed_column = static_cast<int>(selected - fixture.selected[ik].begin());
+            for (int row = 0; row < fixture.wfc.nrow; ++row)
+            {
+                const int global_row = fixture.wfc.local2global_row(row);
+                expected[offset + column * fixture.wfc.nrow + row]
+                    = direct[ik].endpoint[global_row + fixture.basis * packed_column];
+            }
+        }
+    }
+    fixture.run(true);
+    const auto actual = EvolveElecCase::snapshot(*fixture.current);
+    ASSERT_EQ(actual.size(), expected.size());
+    for (std::size_t i = 0; i < actual.size(); ++i)
+    {
+        const double endpoint_error = std::abs(actual[i] - expected[i]);
+        EXPECT_NEAR(endpoint_error, 0.0, 2e-12);
+    }
+    const auto final_left = EvolveElecCase::snapshot(*fixture.left);
+    EXPECT_EQ(final_left, accepted_left);
+    EXPECT_EQ(fixture.hamiltonian->updates, 0);
+    EXPECT_EQ(fixture.hamiltonian->cache(), cached_before);
+    module_rt::ActualMapDefectWorkSummary summary;
+    for (int ik = 0; ik < fixture.nks; ++ik)
+    {
+        const auto& report = fixture.reports[ik];
+        const auto actual_counts = evolve_complete_report_counts(report);
+        const auto expected_counts = evolve_complete_report_counts(direct[ik]);
+        const auto actual_metrics = evolve_complete_report_metrics(report);
+        const auto expected_metrics = evolve_complete_report_metrics(direct[ik]);
+        EXPECT_EQ(actual_counts, expected_counts);
+        EXPECT_EQ(actual_metrics, expected_metrics);
+        EXPECT_GE(report.full_cn_factorizations, 1);
+        EXPECT_EQ(report.root_cholesky_checks, 3);
+        module_rt::accumulate_actual_map_defect_report(summary, report);
+        const double endpoint_energy = 2.0 * (ik + 1);
+        EXPECT_NEAR(fixture.energies(ik, 0), endpoint_energy, 2e-12);
+        EXPECT_NEAR(fixture.energies(ik, 2), endpoint_energy, 2e-12);
+        EXPECT_DOUBLE_EQ(fixture.energies(ik, 1), 8.0);
+        EXPECT_DOUBLE_EQ(fixture.energies(ik, 3), 10.0);
+    }
+    EXPECT_EQ(fixture.reports[0].map_evaluations, 0);
+    EXPECT_GT(fixture.reports[1].map_evaluations, 0);
+    EXPECT_GT(fixture.reports[1].svd_factorizations, 0);
+    EXPECT_NE(fixture.reports[0].iterations, fixture.reports[1].iterations);
+    const auto& first = direct[0];
+    const auto& second = direct[1];
+    EXPECT_EQ(summary.report_count, 2u);
+    const int max_iterations = std::max(first.iterations, second.iterations);
+    const double max_closure = std::max(first.closure_residual, second.closure_residual);
+    const double max_gram = std::max(first.endpoint_gram_error, second.endpoint_gram_error);
+    const double max_backward = std::max(first.max_cn_backward_error, second.max_cn_backward_error);
+    EXPECT_EQ(summary.max_iterations, max_iterations);
+    EXPECT_DOUBLE_EQ(summary.max_closure_residual, max_closure);
+    EXPECT_DOUBLE_EQ(summary.max_endpoint_gram_error, max_gram);
+    EXPECT_DOUBLE_EQ(summary.max_cn_backward_error, max_backward);
+    using Count = unsigned long long;
+    const std::array<Count, 12> expected_costs{{
+        static_cast<Count>(first.full_cn_factorizations) + second.full_cn_factorizations,
+        static_cast<Count>(first.small_factorizations) + second.small_factorizations,
+        static_cast<Count>(first.root_cholesky_checks) + second.root_cholesky_checks,
+        static_cast<Count>(first.map_evaluations) + second.map_evaluations,
+        static_cast<Count>(first.svd_factorizations) + second.svd_factorizations,
+        static_cast<Count>(first.anderson_attempts) + second.anderson_attempts,
+        static_cast<Count>(first.anderson_accepted) + second.anderson_accepted,
+        static_cast<Count>(first.anderson_rejected) + second.anderson_rejected,
+        static_cast<Count>(first.history_resets) + second.history_resets,
+        static_cast<Count>(first.damping_backtracks) + second.damping_backtracks,
+        static_cast<Count>(first.fallback_steps) + second.fallback_steps,
+        static_cast<Count>(first.fresh_closure_failures) + second.fresh_closure_failures}};
+    const std::array<Count, 12> actual_costs{{summary.full_cn_factorizations, summary.small_factorizations,
+        summary.root_cholesky_checks, summary.map_evaluations, summary.svd_factorizations,
+        summary.anderson_attempts, summary.anderson_accepted, summary.anderson_rejected,
+        summary.history_resets, summary.damping_backtracks, summary.fallback_steps, summary.fresh_closure_failures}};
+    EXPECT_EQ(actual_costs, expected_costs);
+    EXPECT_EQ(summary.root_cholesky_checks, 6u);
+    // Each grid rank has exactly these two reports already; there is no
+    // additional reduction or multiplication by the number of MPI ranks.
 }
