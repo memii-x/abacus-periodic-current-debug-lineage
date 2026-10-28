@@ -1163,6 +1163,103 @@ TEST_F(GintVlTest, RuntimeFirstCaptureCollectivelyRejectsDifferentLocalConstruct
     EXPECT_EQ(owner->history_size(), 0u);
 }
 
+void change_runtime_aa_control(module_rt::ActualMapDefectSettings& settings, const int field, const bool invalid)
+{
+    if (field == 0)
+    {
+        settings.inner_solver = invalid ? static_cast<module_rt::ActualMapDefectInnerSolver>(99)
+                                        : module_rt::ActualMapDefectInnerSolver::RelaxedPicard;
+    }
+    if (field == 1) { settings.anderson.history_depth = invalid ? 0 : 3; }
+    if (field == 2)
+    {
+        settings.anderson.svd_relative_cutoff = invalid ? std::numeric_limits<double>::quiet_NaN() : 2e-12;
+    }
+    if (field == 3) { settings.anderson.coefficient_l1_limit = invalid ? 0.0 : 11.0; }
+    if (field == 4) { settings.anderson.step_limit = invalid ? 0.5 : 5.0; }
+    if (field == 5) { settings.anderson.sufficient_decrease = invalid ? 1.0 : 2e-4; }
+    if (field == 6) { settings.anderson.max_backtracks = invalid ? -1 : 13; }
+}
+
+TEST_F(GintVlTest, RuntimeFirstCaptureRejectsEnabledAndersonInvalidControlsWithoutHistory)
+{
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    const auto values = local_potential(false);
+    auto h = integrate(values);
+    const auto iteration = runtime_iteration(0);
+    for (int field = 0; field < 7; ++field)
+    {
+        SCOPED_TRACE(field);
+        RuntimeFrame<double> frame(*h, layout_);
+        module_rt::ShgCompensationRuntimeSettings settings;
+        settings.output_h_closure_limit = 1e-11;
+        settings.preparation.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        change_runtime_aa_control(settings.preparation.solve, field, true);
+        auto owner = frame.make_owner(layout_, settings);
+        EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, iteration), std::exception);
+        EXPECT_TRUE(owner->failed());
+        EXPECT_EQ(owner->history_size(), 0u);
+        EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, iteration), std::exception);
+    }
+}
+
+TEST_F(GintVlTest, RuntimeFirstCaptureRejectsEveryAndersonRankMismatch)
+{
+    if (size_ != 2) { GTEST_SKIP() << "Cross-rank controls require MPI2"; }
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    const auto values = local_potential(false);
+    auto h = integrate(values);
+    const auto iteration = runtime_iteration(0);
+    for (int field = 0; field < 7; ++field)
+    {
+        SCOPED_TRACE(field);
+        RuntimeFrame<double> frame(*h, layout_);
+        module_rt::ShgCompensationRuntimeSettings settings;
+        settings.output_h_closure_limit = 1e-11;
+        settings.preparation.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        if (rank_ == 0) { change_runtime_aa_control(settings.preparation.solve, field, false); }
+        auto owner = frame.make_owner(layout_, settings);
+        EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, iteration), std::exception);
+        EXPECT_TRUE(owner->failed());
+        EXPECT_EQ(owner->history_size(), 0u);
+    }
+}
+
+TEST_F(GintVlTest, RuntimeLegacyFirstCaptureIgnoresUnusedInvalidAndersonControls)
+{
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    auto input = probe_input();
+    input.td_h_closure_diagnostics = false;
+    const auto values = local_potential(false);
+    auto h = integrate(values);
+    RuntimeFrame<double> frame(*h, layout_);
+    module_rt::ShgCompensationRuntimeSettings settings;
+    settings.output_h_closure_limit = 1e-11;
+    settings.preparation.solve.anderson.history_depth = rank_ == 0 ? 0 : 9;
+    settings.preparation.solve.anderson.svd_relative_cutoff = std::numeric_limits<double>::quiet_NaN();
+    settings.preparation.solve.anderson.coefficient_l1_limit = 0.0;
+    settings.preparation.solve.anderson.step_limit = 0.0;
+    settings.preparation.solve.anderson.sufficient_decrease = 1.0;
+    settings.preparation.solve.anderson.max_backtracks = -1;
+    auto owner = frame.make_owner(layout_, settings);
+    const auto iteration = runtime_iteration(0);
+    owner->capture_trial(*frame.trial, *frame.overlap, iteration);
+    EXPECT_FALSE(owner->active());
+    EXPECT_EQ(owner->history_size(), 0u);
+    EXPECT_FALSE(owner->failed());
+    const auto options = runtime_probe_options();
+    const bool writer = rank_ == 0;
+    auto probe = module_rt::OutputDensityHProbe::create_collective(
+        input, cell_, false, writer, "/absent-runtime-diagnostics/", options);
+    ModuleBase::matrix absent_output;
+    EXPECT_FALSE(owner->finish_iteration(*probe, absent_output, nullptr, 0, 1, false));
+    EXPECT_EQ(owner->history_size(), 0u);
+    EXPECT_FALSE(owner->failed());
+}
+
 TEST_F(GintVlTest, CollectiveProbeFactoryMeasuresThroughRealGintSilently)
 {
     initialize_grid(true);

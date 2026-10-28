@@ -602,3 +602,150 @@ TEST(ShgCompensationStep, RejectsEmptyFullBasisShardBeforePreparation)
     GTEST_SKIP() << "Collective preparation requires the MPI build";
 #endif
 }
+
+#ifdef __MPI
+namespace
+{
+void change_preparation_aa_control(module_rt::ActualMapDefectSettings& settings, const int field, const bool invalid)
+{
+    if (field == 0)
+    {
+        settings.inner_solver = invalid ? static_cast<module_rt::ActualMapDefectInnerSolver>(99)
+                                        : module_rt::ActualMapDefectInnerSolver::RelaxedPicard;
+    }
+    if (field == 1) { settings.anderson.history_depth = invalid ? 0 : 3; }
+    if (field == 2)
+    {
+        settings.anderson.svd_relative_cutoff = invalid ? std::numeric_limits<double>::quiet_NaN() : 2e-12;
+    }
+    if (field == 3) { settings.anderson.coefficient_l1_limit = invalid ? 0.0 : 11.0; }
+    if (field == 4) { settings.anderson.step_limit = invalid ? 0.5 : 5.0; }
+    if (field == 5) { settings.anderson.sufficient_decrease = invalid ? 1.0 : 2e-4; }
+    if (field == 6) { settings.anderson.max_backtracks = invalid ? -1 : 13; }
+}
+}
+#endif
+
+TEST(ShgCompensationStep, CollectivelyRejectsEnabledAndersonConfigurationErrors)
+{
+#ifdef __MPI
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    if (size > 2) { GTEST_SKIP() << "Two-state fixture supports MPI1 and MPI2"; }
+    const Grid grid(size);
+    const AnalyticStage model;
+    const double h = 0.16;
+    const double timestep_fs = h * ModuleBase::AU_to_FS;
+    for (int field = 0; field < 7; ++field)
+    {
+        SCOPED_TRACE(field);
+        LocalInputs inputs(grid, model, h);
+        module_rt::ShgCompensationPreparationSettings settings;
+        settings.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        change_preparation_aa_control(settings.solve, field, true);
+        EXPECT_THROW(inputs.prepare(grid, timestep_fs, settings), std::exception);
+    }
+#else
+    GTEST_SKIP() << "Collective preparation requires the MPI build";
+#endif
+}
+
+TEST(ShgCompensationStep, RejectsAndersonRankMismatchBeforeRootAlgebra)
+{
+#ifdef __MPI
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    if (size != 2) { GTEST_SKIP() << "Cross-rank controls require MPI2"; }
+    const Grid grid(size);
+    const AnalyticStage model;
+    const double h = 0.16;
+    const double timestep_fs = h * ModuleBase::AU_to_FS;
+    for (int field = 0; field < 7; ++field)
+    {
+        SCOPED_TRACE(field);
+        LocalInputs inputs(grid, model, h);
+        module_rt::ShgCompensationPreparationSettings settings;
+        settings.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        if (rank == 0) { change_preparation_aa_control(settings.solve, field, false); }
+        EXPECT_THROW(inputs.prepare(grid, timestep_fs, settings), std::exception);
+    }
+#else
+    GTEST_SKIP() << "Collective preparation requires the MPI build";
+#endif
+}
+
+TEST(ShgCompensationStep, PreservesAllAndersonControlsAndIgnoresUnusedLegacyFields)
+{
+#ifdef __MPI
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    if (size > 2) { GTEST_SKIP() << "Two-state fixture supports MPI1 and MPI2"; }
+    const Grid grid(size);
+    const AnalyticStage model;
+    const double h = 0.16;
+    const double timestep_fs = h * ModuleBase::AU_to_FS;
+    LocalInputs inputs(grid, model, h);
+    module_rt::ShgCompensationPreparationSettings settings;
+    settings.solve.solver = module_rt::ActualMapDefectSolver::LowRank;
+    settings.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+    settings.solve.max_iterations = 79;
+    settings.solve.relative_tolerance = 3e-13;
+    settings.solve.relaxation = 0.35;
+    settings.solve.gram_floor = 2e-12;
+    settings.solve.gram_tolerance = 3e-10;
+    settings.solve.frame_tolerance = 4e-10;
+    settings.solve.linear_tolerance = 5e-12;
+    settings.solve.anderson.history_depth = 8;
+    settings.solve.anderson.svd_relative_cutoff = 2e-10;
+    settings.solve.anderson.coefficient_l1_limit = 7.5;
+    settings.solve.anderson.step_limit = 2.5;
+    settings.solve.anderson.sufficient_decrease = 0.002;
+    settings.solve.anderson.max_backtracks = 5;
+    // The kernel caps retained secants to its real occupied-RHS dimension.
+    // A preparation bridge must not reject a valid depth using band_count.
+    const int band_count = 1;
+    const auto prepared = inputs.prepare(grid, timestep_fs, settings, band_count);
+    EXPECT_EQ(static_cast<bool>(prepared.root_input), grid.root());
+    if (grid.root())
+    {
+        ASSERT_TRUE(prepared.root_input);
+        const auto& actual = prepared.root_input->settings;
+        EXPECT_EQ(actual.solver, settings.solve.solver);
+        EXPECT_EQ(actual.inner_solver, settings.solve.inner_solver);
+        EXPECT_EQ(actual.max_iterations, settings.solve.max_iterations);
+        EXPECT_DOUBLE_EQ(actual.relative_tolerance, settings.solve.relative_tolerance);
+        EXPECT_DOUBLE_EQ(actual.relaxation, settings.solve.relaxation);
+        EXPECT_DOUBLE_EQ(actual.gram_floor, settings.solve.gram_floor);
+        EXPECT_DOUBLE_EQ(actual.gram_tolerance, settings.solve.gram_tolerance);
+        EXPECT_DOUBLE_EQ(actual.frame_tolerance, settings.solve.frame_tolerance);
+        EXPECT_DOUBLE_EQ(actual.linear_tolerance, settings.solve.linear_tolerance);
+        EXPECT_EQ(actual.anderson.history_depth, settings.solve.anderson.history_depth);
+        EXPECT_DOUBLE_EQ(actual.anderson.svd_relative_cutoff, settings.solve.anderson.svd_relative_cutoff);
+        EXPECT_DOUBLE_EQ(actual.anderson.coefficient_l1_limit, settings.solve.anderson.coefficient_l1_limit);
+        EXPECT_DOUBLE_EQ(actual.anderson.step_limit, settings.solve.anderson.step_limit);
+        EXPECT_DOUBLE_EQ(actual.anderson.sufficient_decrease, settings.solve.anderson.sufficient_decrease);
+        EXPECT_EQ(actual.anderson.max_backtracks, settings.solve.anderson.max_backtracks);
+    }
+    module_rt::ShgCompensationPreparationSettings legacy;
+    legacy.solve.anderson.history_depth = rank == 0 ? 0 : 9;
+    legacy.solve.anderson.svd_relative_cutoff = std::numeric_limits<double>::quiet_NaN();
+    legacy.solve.anderson.coefficient_l1_limit = 0.0;
+    legacy.solve.anderson.step_limit = 0.0;
+    legacy.solve.anderson.sufficient_decrease = 1.0;
+    legacy.solve.anderson.max_backtracks = -1;
+    const auto unused = inputs.prepare(grid, timestep_fs, legacy);
+    EXPECT_EQ(static_cast<bool>(unused.root_input), grid.root());
+    if (grid.root())
+    {
+        ASSERT_TRUE(unused.root_input);
+        EXPECT_EQ(unused.root_input->settings.inner_solver, module_rt::ActualMapDefectInnerSolver::RelaxedPicard);
+        EXPECT_TRUE(std::isnan(unused.root_input->settings.anderson.svd_relative_cutoff));
+        EXPECT_EQ(unused.root_input->settings.anderson.history_depth, legacy.solve.anderson.history_depth);
+    }
+#else
+    GTEST_SKIP() << "Collective preparation requires the MPI build";
+#endif
+}
