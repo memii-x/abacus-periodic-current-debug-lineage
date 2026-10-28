@@ -68,6 +68,22 @@ std::vector<int> layout_key(const Parallel_Orbitals& layout)
     return key;
 }
 
+void validate_atomic_trace(const std::vector<int>& trace, const int local_size)
+{
+    int previous = -1;
+    for (const int offset : trace)
+    {
+        // Parallel_Orbitals uses -1 when this rank owns no AO of an atom.
+        // Only owned offsets (and the final local-size sentinel) are ordered.
+        if (offset == -1) { continue; }
+        if (offset < -1 || offset > local_size || offset < previous)
+        {
+            throw std::invalid_argument("Invalid sHG runtime atomic trace");
+        }
+        previous = offset;
+    }
+}
+
 template <typename T>
 void validate_native(const hamilt::HContainer<T>& matrix, const Parallel_Orbitals& layout)
 {
@@ -78,21 +94,15 @@ void validate_native(const hamilt::HContainer<T>& matrix, const Parallel_Orbital
         throw std::invalid_argument("Invalid sHG runtime real-space frame");
     }
     const std::size_t atoms = layout.atom_begin_row.size() - 1;
-    for (std::size_t atom = 0; atom < atoms; ++atom)
-    {
-        if (layout.atom_begin_row[atom] < 0 || layout.atom_begin_col[atom] < 0
-            || layout.atom_begin_row[atom] > layout.atom_begin_row[atom + 1]
-            || layout.atom_begin_col[atom] > layout.atom_begin_col[atom + 1])
-        {
-            throw std::invalid_argument("Invalid sHG runtime atomic trace");
-        }
-    }
+    validate_atomic_trace(layout.atom_begin_row, layout.nrow);
+    validate_atomic_trace(layout.atom_begin_col, layout.ncol);
     for (int ip = 0; ip < matrix.size_atom_pairs(); ++ip)
     {
         const auto& pair = matrix.get_atom_pair(ip);
         const int i = pair.get_atom_i();
         const int j = pair.get_atom_j();
         if (i < 0 || j < 0 || static_cast<std::size_t>(i) >= atoms || static_cast<std::size_t>(j) >= atoms
+            || layout.atom_begin_row[i] < 0 || layout.atom_begin_col[j] < 0
             || pair.get_paraV() != &layout || pair.get_R_size() == 0
             || pair.get_R_size() > static_cast<std::size_t>(std::numeric_limits<int>::max())
             || pair.get_row_size() != layout.get_nrow_atom(i)
