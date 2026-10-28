@@ -18,6 +18,7 @@ if(ENABLE_LCAO)
         accepted_curvature_history.cpp
         accepted_curvature_capture.cpp
         shg_curvature_provider.cpp
+        shg_compensation_step.cpp
         accepted_curvature_error.cpp
         output_density_h_closure.cpp
         output_density_h_probe.cpp
