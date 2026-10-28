@@ -35,13 +35,30 @@ struct OutputDensityHResidual
     double normalized_residual = 0.0;
 };
 
-// Opt-in, accepted-output-only local-PBE diagnostic. Does not modify production
+// Copied into immutable construction settings. Every rank must supply the same
+// flags. Required support rejects disabled or unsupported measurements before
+// opening a diagnostics file; otherwise an unsupported probe stays inactive.
+struct OutputDensityHProbeOptions
+{
+    bool measurement_enabled = false;
+    bool write_diagnostics = false;
+    bool require_supported = false;
+};
+
+// Opt-in, accepted-output-only local-PBE measurement. Does not modify production
 // potential, HR/Hk, mixer, force_scc, or accepted history. All ranks participate.
 class OutputDensityHProbe
 {
   public:
+    // Legacy diagnostic construction: measurement follows the INPUT diagnostic
+    // flag, and its supported/unsupported header is always written by the root.
     OutputDensityHProbe(const Input_para& input, const UnitCell& cell, bool has_exx,
                         bool is_world_root, const std::string& output_directory);
+    // Explicit measurement does not consult or mutate the INPUT diagnostic
+    // flag. write_diagnostics=false never opens or validates an output file.
+    OutputDensityHProbe(const Input_para& input, const UnitCell& cell, bool has_exx,
+                        bool is_world_root, const std::string& output_directory,
+                        const OutputDensityHProbeOptions& options);
     void capture(const ModuleBase::matrix& potential, const ModuleGint::GintInfo* grid,
                  int step, int iteration);
     template <typename T>
@@ -57,6 +74,12 @@ class OutputDensityHProbe
         const ModuleGint::GintInfo* grid, int step, int iteration, bool accepted);
 
   private:
+    void initialize(const Input_para& input, const UnitCell& cell, bool has_exx,
+                    bool is_world_root, const std::string& output_directory,
+                    const char* disabled_reason);
+    const bool measurement_enabled_;
+    const bool write_diagnostics_;
+    const bool require_supported_;
     // Eligibility assigned only during construction; no per-step workflow switch.
     bool supported_ = false;
     OutputDensityPotentialTrial trial_;

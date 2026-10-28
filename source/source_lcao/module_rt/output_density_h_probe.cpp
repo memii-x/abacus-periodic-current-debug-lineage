@@ -21,10 +21,6 @@ namespace
 {
 const char* unsupported_reason(const Input_para& input, const UnitCell& cell, bool has_exx)
 {
-    if (!input.td_h_closure_diagnostics)
-    {
-        return "diagnostic disabled";
-    }
     if (input.device != "cpu" || input.precision != "double" || input.gint_precision != "double")
     {
         return "requires CPU and consistently fp64 grid integration";
@@ -157,8 +153,38 @@ OutputDensityHResidual& OutputDensityHResidual::operator=(OutputDensityHResidual
 
 OutputDensityHProbe::OutputDensityHProbe(const Input_para& input, const UnitCell& cell, bool has_exx,
                                        bool is_world_root, const std::string& output_directory)
+    : measurement_enabled_(input.td_h_closure_diagnostics), write_diagnostics_(true), require_supported_(false)
 {
-    const char* reason = unsupported_reason(input, cell, has_exx);
+    initialize(input, cell, has_exx, is_world_root, output_directory, "diagnostic disabled");
+}
+
+OutputDensityHProbe::OutputDensityHProbe(const Input_para& input, const UnitCell& cell, bool has_exx,
+                                       bool is_world_root, const std::string& output_directory,
+                                       const OutputDensityHProbeOptions& options)
+    : measurement_enabled_(options.measurement_enabled), write_diagnostics_(options.write_diagnostics),
+      require_supported_(options.require_supported)
+{
+    initialize(input, cell, has_exx, is_world_root, output_directory, "measurement disabled");
+}
+
+void OutputDensityHProbe::initialize(const Input_para& input, const UnitCell& cell, bool has_exx,
+                                    bool is_world_root, const std::string& output_directory,
+                                    const char* disabled_reason)
+{
+    int settings = 0;
+    if (measurement_enabled_) { settings |= 1; }
+    if (write_diagnostics_) { settings |= 2; }
+    if (require_supported_) { settings |= 4; }
+    int low_settings = settings;
+    int high_settings = settings;
+    Parallel_Reduce::reduce_min(low_settings);
+    Parallel_Reduce::reduce_max(high_settings);
+    if (low_settings != high_settings)
+    {
+        throw std::runtime_error("Output-density H probe construction settings differ across ranks");
+    }
+    const char* reason = disabled_reason;
+    if (measurement_enabled_) { reason = unsupported_reason(input, cell, has_exx); }
     supported_ = reason == nullptr;
     // Eligibility is immutable; all ranks must agree before any later Gint call.
     int low = supported_;
@@ -166,6 +192,12 @@ OutputDensityHProbe::OutputDensityHProbe(const Input_para& input, const UnitCell
     Parallel_Reduce::reduce_min(low);
     Parallel_Reduce::reduce_max(high);
     if (low != high) { throw std::runtime_error("Output-density H probe support differs across ranks"); }
+    if (require_supported_ && !supported_)
+    {
+        const std::string message = std::string("Required output-density H measurement is unavailable: ") + reason;
+        throw std::runtime_error(message);
+    }
+    if (!write_diagnostics_) { return; }
     int failed = 0;
     if (is_world_root)
     {
@@ -270,14 +302,17 @@ OutputDensityHResidual OutputDensityHProbe::record_with_result(
     {
         throw std::overflow_error("Output-density H probe global norm overflow");
     }
-    if (output_.is_open())
+    if (write_diagnostics_)
     {
-        output_ << std::setprecision(17) << step << '\t' << iteration << '\t' << difference
-                << '\t' << reference << '\t' << residual << '\n';
-        output_.flush();
-        failed = !output_;
+        if (output_.is_open())
+        {
+            output_ << std::setprecision(17) << step << '\t' << iteration << '\t' << difference
+                    << '\t' << reference << '\t' << residual << '\n';
+            output_.flush();
+            failed = !output_;
+        }
+        require_collectively(failed, "Cannot write td_output_h_closure.tsv");
     }
-    require_collectively(failed, "Cannot write td_output_h_closure.tsv");
     trial_.reset();
     result.available = true;
     result.step = step;

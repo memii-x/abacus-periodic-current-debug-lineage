@@ -786,6 +786,183 @@ TEST_F(GintVlTest, ProbeReturnsOwnedResidualMatchingIndependentIntegral)
     }
 }
 
+TEST_F(GintVlTest, ExplicitProbeMeasuresWithoutDiagnosticInputOrWritableDirectory)
+{
+    initialize_grid(true);
+    auto input = probe_input();
+    input.td_h_closure_diagnostics = false;
+    const bool writer = rank_ == 0;
+    // No rank creates a file. The absent child also proves construction and
+    // measurement have no dependency on a writable diagnostics destination.
+    ProbeDirectory directory(false);
+    const std::string path = directory.output_path() + "absent-child/";
+    const std::string output_file = path + "td_output_h_closure.tsv";
+    const auto trial_values = local_potential(false);
+    const auto output_values = local_potential(true);
+    const auto trial = potential_matrix(trial_values);
+    const auto output = potential_matrix(output_values);
+    auto trial_h = integrate(trial_values);
+    const auto preserved_h = global_values(*trial_h);
+    const auto grid_layout = grid_->get_ijr_info();
+    const auto grid_trace = grid_->get_trace_lo();
+    const auto* grid_context = &ModuleGint::Gint::get_gint_info();
+    const auto reference_trial = direct_periodic_sum(false);
+    auto reference_delta = direct_periodic_sum(true);
+    for (std::size_t i = 0; i < reference_delta.size(); ++i) { reference_delta[i] -= reference_trial[i]; }
+    const double expected_difference = norm(reference_delta);
+    const double expected_reference = norm(reference_trial);
+    const double expected_residual = expected_difference / std::max(1.0, expected_reference);
+    const double tolerance = 5e-11 * std::max(1.0, expected_reference);
+    module_rt::OutputDensityHProbeOptions options;
+    options.measurement_enabled = true;
+    options.require_supported = true;
+    module_rt::OutputDensityHResidual result;
+    {
+        module_rt::OutputDensityHProbe probe(input, cell_, false, writer, path, options);
+        // The constructor keeps immutable copies rather than borrowing mutable
+        // caller options. This must neither disable measurement nor enable I/O.
+        options.measurement_enabled = false;
+        options.write_diagnostics = true;
+        options.require_supported = false;
+        probe.capture(trial, grid_.get(), 50, 1);
+        const auto pending = probe.record_with_result(output, *trial_h, grid_.get(), 50, 1, false);
+        EXPECT_FALSE(pending.available);
+        result = probe.record_with_result(output, *trial_h, grid_.get(), 50, 1, true);
+        EXPECT_THROW(probe.record_with_result(output, *trial_h, grid_.get(), 50, 1, true), std::runtime_error);
+    }
+    ASSERT_TRUE(result.available);
+    ASSERT_TRUE(result.delta_hr_ry);
+    EXPECT_EQ(result.step, 50);
+    EXPECT_EQ(result.iteration, 1);
+    const auto measured_delta = global_values(*result.delta_hr_ry);
+    expect_close(measured_delta, reference_delta);
+    EXPECT_NEAR(result.delta_hr_fro_ry, expected_difference, tolerance);
+    EXPECT_NEAR(result.trial_hr_fro_ry, expected_reference, tolerance);
+    EXPECT_NEAR(result.normalized_residual, expected_residual, tolerance);
+    const auto after_h = global_values(*trial_h);
+    EXPECT_EQ(after_h, preserved_h);
+    EXPECT_EQ(grid_->get_ijr_info(), grid_layout);
+    EXPECT_EQ(grid_->get_trace_lo(), grid_trace);
+    EXPECT_EQ(&ModuleGint::Gint::get_gint_info(), grid_context);
+    EXPECT_EQ(grid_->get_exec_precision(), ModuleGint::GintPrecision::fp64);
+    EXPECT_FALSE(input.td_h_closure_diagnostics);
+    EXPECT_NE(access(path.c_str(), F_OK), 0);
+    std::ifstream file(output_file);
+    EXPECT_FALSE(file.good());
+    if (size_ == 2 && rank_ == 1)
+    {
+        EXPECT_EQ(grid_->get_local_mgrid_num(), 0);
+        EXPECT_GT(result.delta_hr_ry->get_nnr(), 0);
+    }
+}
+
+TEST_F(GintVlTest, ExplicitProbeCanWriteWithDiagnosticInputDisabled)
+{
+    initialize_grid(false);
+    auto input = probe_input();
+    input.td_h_closure_diagnostics = false;
+    const bool writer = rank_ == 0;
+    ProbeDirectory directory(writer);
+    const std::string path = directory.output_path();
+    const auto trial_values = local_potential(false);
+    const auto output_values = local_potential(true);
+    const auto trial = potential_matrix(trial_values);
+    const auto output = potential_matrix(output_values);
+    auto trial_h = integrate(trial_values);
+    module_rt::OutputDensityHProbeOptions options;
+    options.measurement_enabled = true;
+    options.write_diagnostics = true;
+    options.require_supported = true;
+    module_rt::OutputDensityHProbe probe(input, cell_, false, writer, path, options);
+    probe.capture(trial, grid_.get(), 51, 1);
+    const auto result = probe.record_with_result(output, *trial_h, grid_.get(), 51, 1, true);
+    ASSERT_TRUE(result.available);
+    EXPECT_FALSE(input.td_h_closure_diagnostics);
+    if (writer)
+    {
+        const std::vector<int> steps = {51};
+        const std::vector<int> iterations = {1};
+        expect_probe_rows(path, steps, iterations, result.delta_hr_fro_ry, result.trial_hr_fro_ry);
+    }
+}
+
+TEST_F(GintVlTest, ExplicitProbeCanStaySilentOrRequireAvailableMeasurement)
+{
+    initialize_grid(false);
+    const auto input = probe_input();
+    const bool writer = rank_ == 0;
+    ProbeDirectory directory(false);
+    const std::string path = directory.output_path() + "absent-child/";
+    const std::string output_file = path + "td_output_h_closure.tsv";
+    const auto trial_values = local_potential(false);
+    const auto output_values = local_potential(true);
+    const auto trial = potential_matrix(trial_values);
+    const auto output = potential_matrix(output_values);
+    auto trial_h = integrate(trial_values);
+    module_rt::OutputDensityHProbeOptions options;
+    {
+        module_rt::OutputDensityHProbe disabled(input, cell_, false, writer, path, options);
+        disabled.capture(trial, nullptr, 0, 0);
+        const auto unavailable = disabled.record_with_result(output, *trial_h, nullptr, 0, 0, true);
+        EXPECT_FALSE(unavailable.available);
+        EXPECT_FALSE(unavailable.delta_hr_ry);
+    }
+    options.measurement_enabled = true;
+    {
+        module_rt::OutputDensityHProbe unsupported(input, cell_, true, writer, path, options);
+        unsupported.capture(trial, nullptr, 1, 1);
+        const auto unavailable = unsupported.record_with_result(output, *trial_h, nullptr, 1, 1, true);
+        EXPECT_FALSE(unavailable.available);
+        EXPECT_FALSE(unavailable.delta_hr_ry);
+    }
+    options.require_supported = true;
+    options.write_diagnostics = true;
+    // Rejection precedes diagnostics I/O, including when a caller requested it.
+    EXPECT_THROW({
+        module_rt::OutputDensityHProbe required(input, cell_, true, writer, path, options);
+    }, std::runtime_error);
+    options.measurement_enabled = false;
+    EXPECT_THROW({
+        module_rt::OutputDensityHProbe required(input, cell_, false, writer, path, options);
+    }, std::runtime_error);
+    EXPECT_TRUE(input.td_h_closure_diagnostics);
+    EXPECT_NE(access(path.c_str(), F_OK), 0);
+    std::ifstream file(output_file);
+    EXPECT_FALSE(file.good());
+}
+
+TEST_F(GintVlTest, ExplicitProbeRejectsRankLocalOptionsAndSupportCollectively)
+{
+    initialize_grid(false);
+    const auto input = probe_input();
+    const bool writer = rank_ == 0;
+    ProbeDirectory directory(false);
+    const std::string path = directory.output_path() + "absent-child/";
+    if (size_ == 2)
+    {
+        for (int setting = 0; setting < 3; ++setting)
+        {
+            SCOPED_TRACE(setting);
+            module_rt::OutputDensityHProbeOptions options;
+            options.measurement_enabled = true;
+            if (setting == 0) { options.measurement_enabled = rank_ == 0; }
+            if (setting == 1) { options.write_diagnostics = rank_ == 0; }
+            if (setting == 2) { options.require_supported = rank_ == 0; }
+            EXPECT_THROW({
+                module_rt::OutputDensityHProbe divergent(input, cell_, false, writer, path, options);
+            }, std::runtime_error);
+        }
+    }
+    module_rt::OutputDensityHProbeOptions options;
+    options.measurement_enabled = true;
+    options.require_supported = true;
+    const bool local_exx = rank_ == size_ - 1;
+    EXPECT_THROW({
+        module_rt::OutputDensityHProbe unsupported(input, cell_, local_exx, writer, path, options);
+    }, std::runtime_error);
+    EXPECT_NE(access(path.c_str(), F_OK), 0);
+}
+
 TEST_F(GintVlTest, ProbeResidualDisabledUnsupportedAndFailedCallsDoNotPublish)
 {
     initialize_grid(false);
