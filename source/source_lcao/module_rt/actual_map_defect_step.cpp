@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 extern "C" void zgesv_(const int* n, const int* nrhs, std::complex<double>* a,
                         const int* lda, int* ipiv, std::complex<double>* b, const int* ldb, int* info);
@@ -15,6 +16,9 @@ extern "C" void zgetrf_(const int* m, const int* n, std::complex<double>* a,
 extern "C" void zgetrs_(const char* trans, const int* n, const int* nrhs,
                          const std::complex<double>* a, const int* lda,
                          const int* ipiv, std::complex<double>* b, const int* ldb, int* info);
+extern "C" void dgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n,
+                         double* a, const int* lda, double* s, double* u, const int* ldu,
+                         double* vt, const int* ldvt, double* work, const int* lwork, int* info);
 
 namespace module_rt
 {
@@ -43,6 +47,12 @@ void require(const bool ok, const char* message)
     {
         throw std::runtime_error(message);
     }
+}
+
+void count_work(int& count)
+{
+    require(count < std::numeric_limits<int>::max(), "Actual-map work counter overflow");
+    ++count;
 }
 
 void validate(const Matrix& a, const std::size_t size)
@@ -204,7 +214,8 @@ double verify_cn(const int n, const int columns, const Matrix& initial, const Ma
 }
 
 Matrix cn_solve(const int n, const int columns, const Matrix& exponent, const Matrix& initial,
-                const Matrix& stage_root, const double tolerance, double& backward_error)
+                const Matrix& stage_root, const double tolerance, double& backward_error,
+                int& factorization_count)
 {
     validate(exponent, exponent.size());
     Matrix lhs(exponent);
@@ -223,6 +234,7 @@ Matrix cn_solve(const int n, const int columns, const Matrix& exponent, const Ma
     Matrix result = multiply(n, columns, n, rhs, initial);
     std::vector<int> pivots(n);
     int info = 0;
+    count_work(factorization_count);
     zgesv_(&n, &columns, lhs.data(), &n, pivots.data(), result.data(), &n, &info);
     require(info == 0, "Actual-map CN solve failed");
     validate(result, initial.size());
@@ -233,7 +245,7 @@ Matrix cn_solve(const int n, const int columns, const Matrix& exponent, const Ma
 
 Matrix dense_candidate(const int n, const int m, const Matrix& initial, const Matrix& exponent,
                        const Factors& factor, const ActualMapFrames& frames, const double h3,
-                       const double tolerance, double& backward_error)
+                       const double tolerance, double& backward_error, int& factorization_count)
 {
     const Matrix csh = adjoint(n, m, factor.cs);
     const Matrix yh = adjoint(n, m, factor.y);
@@ -247,7 +259,7 @@ Matrix dense_candidate(const int n, const int m, const Matrix& initial, const Ma
     {
         corrected[i] += h3 * x_coefficient[i];
     }
-    return cn_solve(n, m, corrected, initial, frames.stage_root, tolerance, backward_error);
+    return cn_solve(n, m, corrected, initial, frames.stage_root, tolerance, backward_error, factorization_count);
 }
 
 Matrix triangular_solve(const int n, const int columns, const PhysicalCN& physical, Matrix rhs)
@@ -261,7 +273,7 @@ Matrix triangular_solve(const int n, const int columns, const PhysicalCN& physic
 }
 
 PhysicalCN factor_cn(const int n, const int m, const Matrix& exponent, const Matrix& initial,
-                     const Matrix& stage_root, const double tolerance)
+                     const Matrix& stage_root, const double tolerance, int& factorization_count)
 {
     PhysicalCN result;
     result.lu = exponent;
@@ -279,6 +291,7 @@ PhysicalCN factor_cn(const int n, const int m, const Matrix& exponent, const Mat
         rhs[index] += 1.0;
     }
     int info = 0;
+    count_work(factorization_count);
     zgetrf_(&n, &n, result.lu.data(), &n, result.pivots.data(), &info);
     require(info == 0, "Actual-map physical factorization failed");
     const Matrix initial_rhs = multiply(n, m, n, rhs, initial);
@@ -291,7 +304,8 @@ PhysicalCN factor_cn(const int n, const int m, const Matrix& exponent, const Mat
 
 Matrix low_rank_candidate(const int n, const int m, const Matrix& initial, const Matrix& exponent,
                           const PhysicalCN& physical, const Factors& factor, const ActualMapFrames& frames,
-                          const double h3, const double tolerance, double& backward_error)
+                          const double h3, const double tolerance, double& backward_error,
+                          int& factorization_count)
 {
     const int rank = 2 * m;
     Matrix uq(static_cast<std::size_t>(n) * rank);
@@ -327,12 +341,286 @@ Matrix low_rank_candidate(const int n, const int m, const Matrix& initial, const
     Matrix rhs = multiply(rank, m, n, vh, endpoint_sum);
     std::vector<int> pivots(rank);
     int info = 0;
+    count_work(factorization_count);
     zgesv_(&rank, &m, schur.data(), &rank, pivots.data(), rhs.data(), &rank, &info);
     require(info == 0, "Actual-map small Woodbury solve failed");
     const Matrix change = multiply(n, m, rank, w, rhs);
     Matrix solution = difference(physical.raw_coefficients, change);
     backward_error = verify_cn(n, m, initial, solution, exponent, u, vh, rank, frames.stage_root, tolerance);
     return solution;
+}
+
+bool finite_proposal(const Matrix& values)
+{
+    for (const Complex& value : values)
+    {
+        if (!std::isfinite(value.real()) || !std::isfinite(value.imag())) { return false; }
+    }
+    return true;
+}
+
+void validate_anderson(const std::size_t packed, const ActualMapDefectAndersonSettings& settings)
+{
+    const std::size_t maximum = std::numeric_limits<int>::max();
+    require(packed <= maximum / 2 && settings.history_depth > 0 && settings.history_depth <= 8,
+            "Invalid actual-map Anderson dimensions or history depth");
+    require(std::isfinite(settings.svd_relative_cutoff) && settings.svd_relative_cutoff > 0.0
+            && settings.svd_relative_cutoff < 1.0
+            && std::isfinite(settings.coefficient_l1_limit) && settings.coefficient_l1_limit > 0.0
+            && std::isfinite(settings.step_limit) && settings.step_limit >= 1.0
+            && std::isfinite(settings.sufficient_decrease) && settings.sufficient_decrease > 0.0
+            && settings.sufficient_decrease < 1.0
+            && settings.max_backtracks >= 0 && settings.max_backtracks <= 30,
+            "Invalid actual-map Anderson safeguards");
+}
+
+std::vector<double> real_least_squares(const std::vector<Matrix>& differences,
+                                     const Matrix& residual, const double relative_cutoff,
+                                     ActualMapDefectStep& report)
+{
+    const std::size_t packed = residual.size();
+    const int rows = static_cast<int>(2 * packed);
+    const int columns = differences.size();
+    require(rows > 0 && columns > 0 && columns <= rows,
+            "Invalid actual-map real least-squares dimensions");
+    const std::size_t storage = static_cast<std::size_t>(rows) * columns;
+    const std::vector<double> empty;
+    const std::size_t maximum = std::numeric_limits<int>::max();
+    require(storage <= maximum && storage <= empty.max_size(), "Actual-map Anderson SVD extent overflow");
+    double scale = norm(residual);
+    for (const auto& column : differences)
+    {
+        require(column.size() == packed, "Actual-map Anderson history shape mismatch");
+        scale = std::max(scale, norm(column));
+    }
+    require(std::isfinite(scale) && scale > 0.0, "Invalid actual-map Anderson residual scale");
+    std::vector<double> a(storage);
+    std::vector<double> rhs(rows);
+    const auto fill_matrix = [&]() {
+        for (int column = 0; column < columns; ++column)
+        {
+            for (std::size_t row = 0; row < packed; ++row)
+            {
+                const std::size_t start = static_cast<std::size_t>(column) * rows;
+                a[start + row] = differences[column][row].real() / scale;
+                a[start + packed + row] = differences[column][row].imag() / scale;
+            }
+        }
+    };
+    fill_matrix();
+    for (std::size_t row = 0; row < packed; ++row)
+    {
+        rhs[row] = residual[row].real() / scale;
+        rhs[packed + row] = residual[row].imag() / scale;
+    }
+    std::vector<double> singular_values(columns);
+    std::vector<double> u(storage);
+    std::vector<double> vt(static_cast<std::size_t>(columns) * columns);
+    const char thin = 'S';
+    int workspace_size = -1;
+    int info = 0;
+    double workspace_query = 0.0;
+    dgesvd_(&thin, &thin, &rows, &columns, a.data(), &rows, singular_values.data(),
+            u.data(), &rows, vt.data(), &columns, &workspace_query, &workspace_size, &info);
+    const double maximum_workspace = std::numeric_limits<int>::max();
+    require(info == 0 && std::isfinite(workspace_query) && workspace_query >= 1.0
+            && workspace_query <= maximum_workspace,
+            "Actual-map Anderson SVD workspace query failed");
+    workspace_size = static_cast<int>(std::ceil(workspace_query));
+    std::vector<double> workspace(workspace_size);
+    fill_matrix();
+    count_work(report.svd_factorizations);
+    dgesvd_(&thin, &thin, &rows, &columns, a.data(), &rows, singular_values.data(),
+            u.data(), &rows, vt.data(), &columns, workspace.data(), &workspace_size, &info);
+    require(info == 0, "Actual-map Anderson SVD failed");
+    for (const double value : singular_values)
+    {
+        require(std::isfinite(value) && value >= 0.0, "Invalid actual-map Anderson singular value");
+    }
+    for (const double value : u) { require(std::isfinite(value), "Nonfinite actual-map Anderson left singular vector"); }
+    for (const double value : vt) { require(std::isfinite(value), "Nonfinite actual-map Anderson right singular vector"); }
+    const double cutoff = relative_cutoff * singular_values.front();
+    require(std::isfinite(cutoff), "Actual-map Anderson SVD cutoff overflow");
+    std::vector<double> gamma(columns, 0.0);
+    report.last_svd_rank = 0;
+    for (int mode = 0; mode < columns; ++mode)
+    {
+        if (singular_values[mode] <= cutoff) { continue; }
+        double projection = 0.0;
+        for (int row = 0; row < rows; ++row) { projection += u[row + mode * rows] * rhs[row]; }
+        const double coefficient = projection / singular_values[mode];
+        require(std::isfinite(coefficient), "Actual-map Anderson SVD projection overflow");
+        for (int column = 0; column < columns; ++column)
+        {
+            gamma[column] += vt[mode + column * columns] * coefficient;
+        }
+        ++report.last_svd_rank;
+    }
+    return gamma;
+}
+
+void reset_history(std::vector<Matrix>& points, std::vector<Matrix>& residuals,
+                   ActualMapDefectStep& report)
+{
+    if (points.size() <= 1) { return; }
+    Matrix point = std::move(points.back());
+    Matrix residual = std::move(residuals.back());
+    points.clear();
+    residuals.clear();
+    points.push_back(std::move(point));
+    residuals.push_back(std::move(residual));
+    count_work(report.history_resets);
+}
+
+bool anderson_proposal(const Matrix& point, const Matrix& residual, const double beta,
+                       const double previous_step_norm, const std::vector<Matrix>& points,
+                       const std::vector<Matrix>& residuals,
+                       const ActualMapDefectAndersonSettings& settings,
+                       ActualMapDefectStep& report, Matrix& proposal)
+{
+    const int columns = points.size() - 1;
+    std::vector<Matrix> point_differences;
+    std::vector<Matrix> residual_differences;
+    point_differences.reserve(columns);
+    residual_differences.reserve(columns);
+    for (int column = 0; column < columns; ++column)
+    {
+        point_differences.push_back(difference(points[column + 1], points[column]));
+        residual_differences.push_back(difference(residuals[column + 1], residuals[column]));
+    }
+    const auto gamma = real_least_squares(residual_differences, residual, settings.svd_relative_cutoff, report);
+    if (report.last_svd_rank == 0) { return false; }
+    double coefficient_sum = 0.0;
+    for (const double value : gamma)
+    {
+        if (!std::isfinite(value)) { return false; }
+        coefficient_sum += std::abs(value);
+    }
+    if (!std::isfinite(coefficient_sum) || coefficient_sum > settings.coefficient_l1_limit) { return false; }
+    proposal = point;
+    for (std::size_t row = 0; row < point.size(); ++row)
+    {
+        proposal[row] += beta * residual[row];
+        for (int column = 0; column < columns; ++column)
+        {
+            proposal[row] -= gamma[column] * (point_differences[column][row] + beta * residual_differences[column][row]);
+        }
+    }
+    if (!finite_proposal(proposal)) { return false; }
+    const double residual_norm = norm(residual);
+    const double fallback_step_norm = beta * residual_norm;
+    const double step_scale = std::max(fallback_step_norm, previous_step_norm);
+    const double step_bound = settings.step_limit * step_scale;
+    const Matrix change = difference(proposal, point);
+    return std::isfinite(step_bound) && norm(change) <= step_bound;
+}
+
+template <typename Map>
+void anderson_solve(const int n, const int m, Matrix point, const double tolerance,
+                    const ActualMapDefectSettings& settings, const Map& evaluate,
+                    ActualMapDefectStep& report)
+{
+    const auto& controls = settings.anderson;
+    std::vector<Matrix> points;
+    std::vector<Matrix> residuals;
+    const std::size_t requested_depth = controls.history_depth;
+    const std::size_t real_dimension = 2 * point.size();
+    const std::size_t retained = std::min(requested_depth, real_dimension) + 1;
+    points.reserve(retained);
+    residuals.reserve(retained);
+    Matrix mapped = evaluate(point);
+    Matrix residual = difference(mapped, point);
+    double beta = settings.relaxation;
+    double previous_step_norm = 0.0;
+    for (int iteration = 1; iteration <= settings.max_iterations; ++iteration)
+    {
+        const double residual_norm = norm(residual);
+        if (residual_norm <= tolerance)
+        {
+            // Exactly the original acceptance semantics: return Phi(point),
+            // and independently evaluate Phi again at that returned candidate.
+            Matrix independent = evaluate(mapped);
+            const Matrix independent_delta = difference(independent, mapped);
+            const double closure = norm(independent_delta);
+            if (closure <= tolerance)
+            {
+                report.endpoint = mapped;
+                report.iterations = iteration;
+                report.closure_residual = closure;
+                report.endpoint_gram_error = gram_error(n, m, mapped);
+                require(report.endpoint_gram_error <= settings.gram_tolerance, "Actual-map endpoint Gram failed");
+                return;
+            }
+            count_work(report.fresh_closure_failures);
+            // A failed independent check is not an accepted endpoint. Keep
+            // the current point/residual and use the safeguarded update below;
+            // an undamped Phi(point) jump can create a threshold limit cycle
+            // even when the damped fixed-point iteration is contractive.
+        }
+        if (points.size() == retained)
+        {
+            points.erase(points.begin());
+            residuals.erase(residuals.begin());
+        }
+        points.push_back(point);
+        residuals.push_back(residual);
+        Matrix proposal;
+        Matrix proposal_map;
+        Matrix proposal_residual;
+        bool accepted = false;
+        if (points.size() > 1)
+        {
+            count_work(report.anderson_attempts);
+            const bool guarded = anderson_proposal(point, residual, beta, previous_step_norm,
+                                                   points, residuals, controls, report, proposal);
+            if (guarded)
+            {
+                // No map exception is swallowed. In particular the shared
+                // Gram/LAPACK and CN backward gates remain fatal.
+                proposal_map = evaluate(proposal);
+                proposal_residual = difference(proposal_map, proposal);
+                const double limit = (1.0 - controls.sufficient_decrease) * residual_norm;
+                accepted = norm(proposal_residual) <= limit;
+            }
+            if (accepted) { count_work(report.anderson_accepted); }
+            else
+            {
+                count_work(report.anderson_rejected);
+                reset_history(points, residuals, report);
+            }
+        }
+        if (!accepted)
+        {
+            for (int backtrack = 0; backtrack <= controls.max_backtracks; ++backtrack)
+            {
+                proposal = point;
+                for (std::size_t row = 0; row < point.size(); ++row) { proposal[row] += beta * residual[row]; }
+                if (finite_proposal(proposal))
+                {
+                    proposal_map = evaluate(proposal);
+                    proposal_residual = difference(proposal_map, proposal);
+                    const double limit = (1.0 - controls.sufficient_decrease * beta) * residual_norm;
+                    accepted = norm(proposal_residual) <= limit;
+                }
+                if (accepted)
+                {
+                    count_work(report.fallback_steps);
+                    break;
+                }
+                require(backtrack < controls.max_backtracks,
+                        "Actual-map Anderson same-map backtracking exhausted; no state accepted");
+                beta *= 0.5;
+                require(std::isfinite(beta) && beta > 0.0, "Actual-map Anderson damping underflow");
+                count_work(report.damping_backtracks);
+            }
+        }
+        const Matrix step = difference(proposal, point);
+        previous_step_norm = norm(step);
+        point = std::move(proposal);
+        mapped = std::move(proposal_map);
+        residual = std::move(proposal_residual);
+    }
+    throw std::runtime_error("Actual-map Anderson endpoint/X closure failed; no state accepted");
 }
 }
 
@@ -354,8 +642,15 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
             "Invalid actual-map linear tolerance");
     require(settings.solver == ActualMapDefectSolver::DenseReference || settings.solver == ActualMapDefectSolver::LowRank,
             "Invalid actual-map solver");
+    require(settings.inner_solver == ActualMapDefectInnerSolver::RelaxedPicard
+            || settings.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson,
+            "Invalid actual-map inner solver");
     const std::size_t square = static_cast<std::size_t>(n) * n;
     const std::size_t packed = static_cast<std::size_t>(n) * m;
+    if (settings.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson)
+    {
+        validate_anderson(packed, settings.anderson);
+    }
     validate(left, packed);
     validate(generator, square);
     validate(defect, square);
@@ -372,24 +667,25 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
     }
     validate(exponent, square);
     const bool low_rank = settings.solver == ActualMapDefectSolver::LowRank;
+    ActualMapDefectStep result;
+    result.root_cholesky_checks = 3;
     PhysicalCN physical;
     Matrix raw;
     double backward_error = 0.0;
     if (low_rank)
     {
-        physical = factor_cn(n, m, exponent, initial, frames.stage_root, settings.linear_tolerance);
+        physical = factor_cn(n, m, exponent, initial, frames.stage_root, settings.linear_tolerance,
+                             result.full_cn_factorizations);
         raw = physical.raw_coefficients;
         backward_error = physical.backward_error;
     }
     else
     {
-        raw = cn_solve(n, m, exponent, initial, frames.stage_root, settings.linear_tolerance, backward_error);
+        raw = cn_solve(n, m, exponent, initial, frames.stage_root, settings.linear_tolerance, backward_error,
+                       result.full_cn_factorizations);
     }
     const Matrix raw_q = multiply(n, m, n, frames.right_root, raw);
     Matrix endpoint = normalize(n, m, raw_q, settings.gram_floor);
-    ActualMapDefectStep result;
-    result.full_cn_factorizations = 1;
-    result.root_cholesky_checks = 3;
     result.max_cn_backward_error = backward_error;
     bool exact_zero_defect = true;
     for (const Complex& value : defect)
@@ -420,26 +716,38 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
         if (low_rank)
         {
             coefficients = low_rank_candidate(n, m, initial, exponent, physical, factor, frames, h3,
-                                              settings.linear_tolerance, candidate_backward_error);
-            ++result.small_factorizations;
+                                              settings.linear_tolerance, candidate_backward_error,
+                                              result.small_factorizations);
         }
         else
         {
             coefficients = dense_candidate(n, m, initial, exponent, factor, frames, h3,
-                                           settings.linear_tolerance, candidate_backward_error);
-            ++result.full_cn_factorizations;
+                                           settings.linear_tolerance, candidate_backward_error,
+                                           result.full_cn_factorizations);
         }
         result.max_cn_backward_error = std::max(result.max_cn_backward_error, candidate_backward_error);
         const Matrix candidate_q = multiply(n, m, n, frames.right_root, coefficients);
         return normalize(n, m, candidate_q, settings.gram_floor);
     };
+    if (settings.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson)
+    {
+        const auto evaluate = [&](const Matrix& point) {
+            count_work(result.map_evaluations);
+            const Factors factor = factors(n, m, left, point, defect, settings.gram_floor);
+            return candidate_for(factor);
+        };
+        anderson_solve(n, m, endpoint, tolerance, settings, evaluate, result);
+        return result;
+    }
     for (int iteration = 1; iteration <= settings.max_iterations; ++iteration)
     {
+        count_work(result.map_evaluations);
         const Factors trial = factors(n, m, left, endpoint, defect, settings.gram_floor);
         const Matrix candidate = candidate_for(trial);
         const Matrix delta = difference(candidate, endpoint);
         if (norm(delta) <= tolerance)
         {
+            count_work(result.map_evaluations);
             const Factors accepted = factors(n, m, left, candidate, defect, settings.gram_floor);
             const Matrix independent = candidate_for(accepted);
             const Matrix check_delta = difference(independent, candidate);
@@ -453,6 +761,7 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
                 require(result.endpoint_gram_error <= settings.gram_tolerance, "Actual-map endpoint Gram failed");
                 return result;
             }
+            count_work(result.fresh_closure_failures);
             endpoint = candidate;
             continue;
         }

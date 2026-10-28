@@ -12,6 +12,22 @@ enum class ActualMapDefectSolver
     LowRank
 };
 
+enum class ActualMapDefectInnerSolver
+{
+    RelaxedPicard,
+    SafeguardedAnderson
+};
+
+struct ActualMapDefectAndersonSettings
+{
+    int history_depth = 4;
+    double svd_relative_cutoff = 1.0e-12;
+    double coefficient_l1_limit = 10.0;
+    double step_limit = 4.0;
+    double sufficient_decrease = 1.0e-4;
+    int max_backtracks = 12;
+};
+
 struct ActualMapFrames
 {
     std::vector<std::complex<double>> left_root;
@@ -25,6 +41,8 @@ struct ActualMapFrames
 struct ActualMapDefectSettings
 {
     ActualMapDefectSolver solver = ActualMapDefectSolver::DenseReference;
+    ActualMapDefectInnerSolver inner_solver = ActualMapDefectInnerSolver::RelaxedPicard;
+    ActualMapDefectAndersonSettings anderson;
     int max_iterations = 200;
     double relative_tolerance = 2.0e-14;
     double relaxation = 0.5;
@@ -44,6 +62,18 @@ struct ActualMapDefectStep
     int full_cn_factorizations = 0;
     int small_factorizations = 0;
     int root_cholesky_checks = 0;
+    // Actual work, including rejected Anderson/backtracking evaluations and
+    // the independent closure check. The initial raw CN is not a map call.
+    int map_evaluations = 0;
+    int svd_factorizations = 0;
+    int last_svd_rank = 0;
+    int anderson_attempts = 0;
+    int anderson_accepted = 0;
+    int anderson_rejected = 0;
+    int history_resets = 0;
+    int damping_backtracks = 0;
+    int fallback_steps = 0;
+    int fresh_closure_failures = 0;
 };
 
 // Exploratory CPU/global-dense, column-major, equal packed occupied states.
@@ -55,6 +85,16 @@ struct ActualMapDefectStep
 // from the corrected candidate midpoint until returned-endpoint closure.
 // Root pairs must be finite, Hermitian positive, mutually inverse. Failed
 // calls throw without modifying inputs/history; physical SCF is NOT solved.
+// Default RelaxedPicard keeps its original iteration and thresholds. Optional
+// SafeguardedAnderson solves the SAME map with real-coefficient AA-II (the map
+// contains conjugation/Gram operations), thin real SVD and same-map damped
+// Picard backtracking. Its history belongs only to this invocation. Neither
+// variant guarantees global convergence or selection of a unique branch.
+// No energy shift, raw fallback, threshold relaxation, MPI/runtime activation
+// or publication is implied. Map/Gram/linear/SVD/allocation errors remain fatal;
+// only explicit proposal guards and successful-map residual growth reject a
+// proposal. Every returned nonzero-defect endpoint passes a fresh original-map
+// closure evaluation. Counters are available only with a successful result.
 ActualMapDefectStep actual_map_defect_step(
     int basis_size,
     int occupied_count,
