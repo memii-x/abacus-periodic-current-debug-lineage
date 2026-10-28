@@ -141,6 +141,7 @@ struct ActualMapDefectCallerContext;
 template <typename Device = base_device::DEVICE_CPU>
 class Evolve_elec
 {
+    friend class EvolveElecTestAccess;
     friend class ModuleESolver::ESolver_KS_LCAO<std::complex<double>, double>;
 
     // Template parameter is needed for the friend class declaration

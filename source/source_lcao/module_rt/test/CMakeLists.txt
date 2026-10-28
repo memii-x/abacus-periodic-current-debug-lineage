@@ -195,6 +195,20 @@ AddTest(
 )
 
 AddTest(
+  TARGET MODULE_LCAO_evolve_elec_test
+  LIBS parameter psi base device container
+  SOURCES test_evolve_elec.cpp ../evolve_elec.cpp ../evolve_psi.cpp ../middle_hamilt.cpp
+    ../../../source_base/test/mpi_test_main.cpp
+    ../norm_psi.cpp ../propagator.cpp ../propagator_cn2.cpp
+    ../propagator_taylor.cpp ../propagator_etrs.cpp ../upsi.cpp
+    ../band_energy.cpp ../solve_propagation.cpp
+    ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
+    ../actual_map_defect_parallel.cpp ../actual_map_defect_step.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_fixed_occupied_set_test
   LIBS parameter base device
   SOURCES test_fixed_occupied_set.cpp ../fixed_occupied_set.cpp

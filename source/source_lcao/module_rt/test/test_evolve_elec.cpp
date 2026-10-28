@@ -1,0 +1,465 @@
+#include "source_lcao/module_rt/evolve_elec.h"
+#include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/actual_map_defect_parallel.h"
+#include "source_base/constants.h"
+#include "source_base/module_external/blacs_connector.h"
+#include "source_base/parallel_2d.h"
+#include "source_base/parallel_reduce.h"
+#include "source_base/timer.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <fstream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace module_rt
+{
+// This target verifies fixed-gauge CPU propagation. The unrelated moving-gauge
+// branch is linked only by this exact-signature rejection stub; calling it is
+// a test failure, never a numerical reference or moving-gauge validation.
+template <>
+void TD_MovingGauge::get_P_k<std::complex<double>>(
+    const UnitCell*, const ModuleBase::Vector3<double>&, std::complex<double>*, int, int) const
+{
+    throw std::logic_error("The fixed-gauge Evolve_elec fixture entered moving-gauge code");
+}
+
+class EvolveElecTestAccess
+{
+  public:
+    static void run(const bool compensated, const int bands, const int basis, const int nks,
+                    hamilt::Hamilt<std::complex<double>>* hamiltonian, Parallel_Orbitals& layout,
+                    psi::Psi<std::complex<double>>* current, psi::Psi<std::complex<double>>* left,
+                    ct::Tensor& previous_h, ct::Tensor& previous_s, ModuleBase::matrix& energies,
+                    std::ofstream& log, const std::vector<std::vector<int>>& selected,
+                    const std::vector<std::vector<double>>& weights,
+                    const std::vector<EndpointMatrices>& endpoints,
+                    const std::vector<MidpointMatrices>& midpoints, const double timestep_fs,
+                    const std::vector<ActualMapDefectCallerContext>& contexts)
+    {
+        const int step = 1;
+        const int iteration = 2;
+        const int propagator = 3;
+        const bool disabled = false;
+        const bool enabled = true;
+        TD_MovingGauge* moving = nullptr;
+        const UnitCell* cell = nullptr;
+        const std::vector<ModuleBase::Vector3<double>> kpoints;
+        std::ostream* diagnostics = nullptr;
+        if (compensated)
+        {
+            Evolve_elec<>::solve_psi(step, bands, basis, nks, hamiltonian, layout, current, left,
+                previous_h, previous_s, energies, log, propagator, disabled, disabled, moving, cell,
+                kpoints, disabled, enabled, selected, weights, enabled, disabled, iteration,
+                diagnostics, &endpoints, &midpoints, timestep_fs, contexts);
+        }
+        else
+        {
+            const std::vector<MidpointMatrices>* no_midpoints = nullptr;
+            Evolve_elec<>::solve_psi(step, bands, basis, nks, hamiltonian, layout, current, left,
+                previous_h, previous_s, energies, log, propagator, disabled, disabled, moving, cell,
+                kpoints, disabled, enabled, selected, weights, enabled, disabled, iteration,
+                diagnostics, &endpoints, no_midpoints);
+        }
+    }
+};
+}
+
+namespace
+{
+using Complex = std::complex<double>;
+
+bool supported_world()
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    return size == 1 || size == 2;
+}
+
+void finish_started_timer(const std::string& owner, const std::string& name)
+{
+    // Expected exceptions leave the production wrapper before its timer end.
+    // Close only actually started keys so shuffled cases remain independent.
+    const auto group = ModuleBase::timer::timer_pool.find(owner);
+    if (group == ModuleBase::timer::timer_pool.end()) { return; }
+    const auto entry = group->second.find(name);
+    if (entry != group->second.end() && !entry->second.start_flag)
+    {
+        ModuleBase::timer::end(owner, name);
+    }
+}
+
+class CachedHamiltonian : public hamilt::Hamilt<Complex>
+{
+  public:
+    CachedHamiltonian(const Parallel_Orbitals& layout,
+                      const std::vector<std::vector<Complex>>& per_k_h,
+                      std::vector<Complex>& overlap)
+        : layout_(layout), per_k_h_(per_k_h), overlap_(overlap)
+    {
+        cache_ = per_k_h.back();
+    }
+
+    void updateHk(const int ik) override
+    {
+        ++updates;
+        cache_ = per_k_h_.at(ik);
+    }
+
+    void matrix(hamilt::MatrixBlock<Complex>& h, hamilt::MatrixBlock<Complex>& s) override
+    {
+        h = {cache_.data(), static_cast<std::size_t>(layout_.nrow),
+             static_cast<std::size_t>(layout_.ncol), layout_.desc};
+        s = {overlap_.data(), static_cast<std::size_t>(layout_.nrow),
+             static_cast<std::size_t>(layout_.ncol), layout_.desc};
+    }
+
+    const std::vector<Complex>& cache() const { return cache_; }
+    int updates = 0;
+
+  private:
+    const Parallel_Orbitals& layout_;
+    const std::vector<std::vector<Complex>>& per_k_h_;
+    std::vector<Complex>& overlap_;
+    std::vector<Complex> cache_;
+};
+
+class EvolveElecCase
+{
+  public:
+    EvolveElecCase()
+    {
+        Cblacs_pinfo(&rank, &size);
+        Cblacs_get(-1, 0, &context);
+        std::vector<int> map(size);
+        for (int i = 0; i < size; ++i) { map[i] = size - 1 - i; }
+        const int grid_rows = 1;
+        Cblacs_gridmap(&context, map.data(), grid_rows, grid_rows, size);
+        layout.set(basis, basis, 1, context);
+        wfc.set(basis, bands, 1, context);
+        layout.nbands = bands;
+        layout.ncol_bands = wfc.ncol;
+        layout.nrow_bands = wfc.nrow;
+        layout.nloc_wfc = wfc.nloc;
+        layout.nloc_Eij = layout.nloc;
+        const int leading = layout.nrow;
+        layout.set_desc_wfc_Eij(basis, bands, leading);
+        const ct::TensorShape history_shape({nks, layout.nloc});
+        history_h = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::CpuDevice, history_shape);
+        history_s = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::CpuDevice, history_shape);
+        const std::vector<int> no_ngk;
+        current.reset(new psi::Psi<Complex>(nks, layout.ncol_bands, layout.nrow, no_ngk, true));
+        left.reset(new psi::Psi<Complex>(nks, layout.ncol_bands, layout.nrow, no_ngk, true));
+        energies.create(nks, bands, false);
+        stage_h.resize(nks);
+        endpoint_h.resize(nks);
+        endpoints.resize(nks);
+        midpoints.resize(nks);
+        inputs.resize(nks);
+        reports.resize(nks);
+        contexts.resize(nks);
+        selected.assign(nks, {2, 0});
+        weights.assign(nks, {0.7, 0.7});
+        std::vector<Complex> identity(basis * basis, 0.0);
+        for (int i = 0; i < basis; ++i) { identity[i * basis + i] = 1.0; }
+        overlap = local_square(identity);
+        const auto overlap_block = block(overlap);
+        const bool owner = layout.get_coord_row() == 0 && layout.get_coord_col() == 0;
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            std::vector<Complex> dense_h(basis * basis, 0.0);
+            const double scale = 0.4 + 0.6 * ik;
+            dense_h[1] = scale * Complex(0.3, -0.1);
+            dense_h[basis] = std::conj(dense_h[1]);
+            dense_h[2 * basis + 3] = scale * Complex(-0.2, 0.15);
+            dense_h[3 * basis + 2] = std::conj(dense_h[2 * basis + 3]);
+            stage_h[ik] = local_square(dense_h);
+            auto dense_endpoint_h = identity;
+            for (auto& value : dense_endpoint_h) { value *= 2.0 * (ik + 1); }
+            endpoint_h[ik] = local_square(dense_endpoint_h);
+            endpoints[ik] = {block(endpoint_h[ik]), overlap_block};
+            midpoints[ik] = {block(stage_h[ik]), overlap_block};
+            auto& input = inputs[ik];
+            input.coefficient_generator = dense_h;
+            for (auto& value : input.coefficient_generator) { value *= Complex(0.0, -0.5); }
+            input.physical_defect.assign(basis * basis, 0.0);
+            input.frames.left_root = identity;
+            input.frames.left_inverse_root = identity;
+            input.frames.right_root = identity;
+            input.frames.right_inverse_root = identity;
+            input.frames.stage_root = identity;
+            input.frames.stage_inverse_root = identity;
+            input.timestep_ha = timestep_fs / ModuleBase::AU_to_FS;
+            contexts[ik].root_input = owner ? &input : nullptr;
+            contexts[ik].left_overlap = overlap_block;
+            contexts[ik].report = &reports[ik];
+            reports[ik].iterations = -3;
+            const std::size_t hs_offset = static_cast<std::size_t>(ik) * layout.nloc;
+            std::fill(history_h.data<Complex>() + hs_offset,
+                      history_h.data<Complex>() + hs_offset + layout.nloc, Complex(0.0));
+            std::copy(overlap.begin(), overlap.end(), history_s.data<Complex>() + hs_offset);
+            current->fix_k(ik);
+            left->fix_k(ik);
+            for (int column = 0; column < wfc.ncol; ++column)
+            {
+                const int global_column = wfc.local2global_col(column);
+                for (int row = 0; row < wfc.nrow; ++row)
+                {
+                    const int global_row = wfc.local2global_row(row);
+                    const int index = column * wfc.nrow + row;
+                    Complex value(7.0 + global_column, 0.2 * global_row);
+                    const bool occupied = global_column == 0 || global_column == 2;
+                    if (occupied)
+                    {
+                        value = 0.0;
+                        if (global_column == global_row) { value = std::polar(1.0, 0.15 * ik); }
+                    }
+                    left->get_pointer()[index] = value;
+                    current->get_pointer()[index] = value;
+                    if (occupied) { current->get_pointer()[index] += Complex(0.3, -0.4); }
+                }
+            }
+            for (int band = 0; band < bands; ++band) { energies(ik, band) = 7.0 + band; }
+        }
+        hamiltonian.reset(new CachedHamiltonian(layout, stage_h, overlap));
+    }
+
+    ~EvolveElecCase() { Cblacs_gridexit(context); }
+
+    std::vector<Complex> local_square(const std::vector<Complex>& dense) const
+    {
+        std::vector<Complex> result(layout.nloc);
+        for (int column = 0; column < layout.ncol; ++column)
+        {
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                result[column * layout.nrow + row] = dense[layout.local2global_col(column) * basis
+                                                         + layout.local2global_row(row)];
+            }
+        }
+        return result;
+    }
+
+    hamilt::MatrixBlock<Complex> block(std::vector<Complex>& values) const
+    {
+        return {values.data(), static_cast<std::size_t>(layout.nrow),
+                static_cast<std::size_t>(layout.ncol), layout.desc};
+    }
+
+    static std::vector<Complex> snapshot(psi::Psi<Complex>& coefficients)
+    {
+        coefficients.fix_k(0);
+        const auto* begin = coefficients.get_pointer();
+        return std::vector<Complex>(begin, begin + coefficients.size());
+    }
+
+    std::vector<double> energy_snapshot() const
+    {
+        return std::vector<double>(energies.c, energies.c + energies.nr * energies.nc);
+    }
+
+    void run(const bool compensated)
+    {
+        module_rt::EvolveElecTestAccess::run(compensated, bands, basis_argument, nks, hamiltonian.get(),
+            layout, current.get(), left.get(), history_h, history_s, energies, log, selected, weights,
+            endpoints, midpoints, timestep_fs, contexts);
+    }
+
+    void expect_rejected()
+    {
+        const auto before = snapshot(*current);
+        const auto accepted_left = snapshot(*left);
+        const auto before_energies = energy_snapshot();
+        int caught = 0;
+        try { run(true); }
+        catch (const std::exception&) { caught = 1; }
+        finish_started_timer("TD_Efficiency", "evolve_k");
+        finish_started_timer("Evolve_elec", "solve_psi");
+        Parallel_Reduce::reduce_all(caught);
+        EXPECT_EQ(caught, size);
+        EXPECT_EQ(snapshot(*current), before);
+        EXPECT_EQ(snapshot(*left), accepted_left);
+        EXPECT_EQ(energy_snapshot(), before_energies);
+        EXPECT_EQ(hamiltonian->updates, 0);
+        for (const auto& report : reports) { EXPECT_EQ(report.iterations, -3); }
+    }
+
+    void expect_direct_reference(const bool compensated)
+    {
+        auto reference = snapshot(*current);
+        auto accepted_left = snapshot(*left);
+        auto reference_energies = energy_snapshot();
+        const auto cached_before = hamiltonian->cache();
+        CachedHamiltonian reference_hamiltonian(layout, stage_h, overlap);
+        std::ofstream reference_log;
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            const std::size_t offset = static_cast<std::size_t>(ik) * layout.nloc_wfc;
+            const std::size_t hs_offset = static_cast<std::size_t>(ik) * layout.nloc;
+            module_rt::OccupiedOrthSettings settings;
+            settings.weights = weights[ik];
+            auto* coefficients = reference.data() + offset;
+            auto* previous = accepted_left.data() + offset;
+            auto* old_h = history_h.data<Complex>() + hs_offset;
+            auto* old_s = history_s.data<Complex>() + hs_offset;
+            auto* values = reference_energies.data() + ik * bands;
+            if (compensated)
+            {
+                auto caller = contexts[ik];
+                module_rt::ActualMapDefectParallelReport report;
+                caller.report = &report;
+                module_rt::evolve_psi(bands, basis, &layout, &reference_hamiltonian, coefficients,
+                    previous, old_h, old_s, nullptr, false, values, 3, reference_log, 0,
+                    true, selected[ik], &endpoints[ik], settings, &midpoints[ik], timestep_fs, &caller);
+            }
+            else
+            {
+                reference_hamiltonian.updateHk(ik);
+                const module_rt::MidpointMatrices* no_midpoint = nullptr;
+                module_rt::evolve_psi(bands, basis, &layout, &reference_hamiltonian, coefficients,
+                    previous, old_h, old_s, nullptr, false, values, 3, reference_log, 0,
+                    true, selected[ik], &endpoints[ik], settings, no_midpoint);
+            }
+        }
+        run(compensated);
+        const auto actual = snapshot(*current);
+        ASSERT_EQ(actual.size(), reference.size());
+        for (std::size_t i = 0; i < actual.size(); ++i)
+        {
+            EXPECT_NEAR(std::abs(actual[i] - reference[i]), 0.0, 2e-12);
+        }
+        const auto actual_energies = energy_snapshot();
+        ASSERT_EQ(actual_energies.size(), reference_energies.size());
+        for (std::size_t i = 0; i < actual_energies.size(); ++i)
+        {
+            EXPECT_NEAR(actual_energies[i], reference_energies[i], 2e-12);
+        }
+        EXPECT_EQ(snapshot(*left), accepted_left);
+        if (compensated)
+        {
+            EXPECT_EQ(hamiltonian->updates, 0);
+            EXPECT_EQ(hamiltonian->cache(), cached_before);
+            for (const auto& report : reports) { EXPECT_EQ(report.iterations, 0); }
+        }
+        else { EXPECT_EQ(hamiltonian->updates, nks); }
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            EXPECT_NEAR(energies(ik, 0), 2.0 * (ik + 1), 2e-12);
+            EXPECT_NEAR(energies(ik, 2), 2.0 * (ik + 1), 2e-12);
+            EXPECT_DOUBLE_EQ(energies(ik, 1), 8.0);
+            EXPECT_DOUBLE_EQ(energies(ik, 3), 10.0);
+        }
+    }
+
+    int rank = 0;
+    int size = 0;
+    int context = 0;
+    int basis = 4;
+    int basis_argument = 4;
+    int bands = 4;
+    int nks = 2;
+    double timestep_fs = 0.02;
+    Parallel_Orbitals layout;
+    Parallel_2D wfc;
+    ct::Tensor history_h;
+    ct::Tensor history_s;
+    std::unique_ptr<psi::Psi<Complex>> current;
+    std::unique_ptr<psi::Psi<Complex>> left;
+    ModuleBase::matrix energies;
+    std::vector<std::vector<Complex>> stage_h;
+    std::vector<std::vector<Complex>> endpoint_h;
+    std::vector<Complex> overlap;
+    std::vector<module_rt::EndpointMatrices> endpoints;
+    std::vector<module_rt::MidpointMatrices> midpoints;
+    std::vector<module_rt::ActualMapDefectParallelInput> inputs;
+    std::vector<module_rt::ActualMapDefectParallelReport> reports;
+    std::vector<module_rt::ActualMapDefectCallerContext> contexts;
+    std::vector<std::vector<int>> selected;
+    std::vector<std::vector<double>> weights;
+    std::unique_ptr<CachedHamiltonian> hamiltonian;
+    std::ofstream log;
+};
+}
+
+TEST(EvolveElec, PreparedTwoKStagesMatchDirectCallerWithStaleCache)
+{
+    if (!supported_world()) { GTEST_SKIP() << "Run this fixture with one or two MPI ranks"; }
+    EvolveElecCase fixture;
+    fixture.expect_direct_reference(true);
+}
+
+TEST(EvolveElec, LegacyOverloadKeepsUpdatesAndOriginalCaller)
+{
+    if (!supported_world()) { GTEST_SKIP() << "Run this fixture with one or two MPI ranks"; }
+    EvolveElecCase fixture;
+    // H=0 makes this dispatch/update regression independent of global dt.
+    // Nonzero-H legacy numerics remain covered by test_evolve_selected.cpp.
+    for (auto& h : fixture.stage_h) { std::fill(h.begin(), h.end(), Complex(0.0)); }
+    fixture.expect_direct_reference(false);
+}
+
+TEST(EvolveElec, RankLocalInvalidNlocIsRejectedBeforeAllocationOrPublication)
+{
+    if (!supported_world()) { GTEST_SKIP() << "Run this fixture with one or two MPI ranks"; }
+    EvolveElecCase fixture;
+    const long saved_nloc = fixture.layout.nloc;
+    if (fixture.rank == fixture.size - 1) { fixture.layout.nloc = -1; }
+    fixture.expect_rejected();
+    fixture.layout.nloc = saved_nloc;
+}
+
+TEST(EvolveElec, RankLocalThrowingLogIsRejectedBeforePublication)
+{
+    if (!supported_world()) { GTEST_SKIP() << "Run this fixture with one or two MPI ranks"; }
+    EvolveElecCase fixture;
+    if (fixture.rank == fixture.size - 1)
+    {
+        fixture.log.exceptions(std::ios::failbit | std::ios::badbit);
+    }
+    fixture.expect_rejected();
+    fixture.log.exceptions(std::ios::goodbit);
+}
+
+TEST(EvolveElec, RankLocalTypeShapePsiEnergyAndPreparedBlockErrorsAreCollective)
+{
+    if (!supported_world()) { GTEST_SKIP() << "Run this fixture with one or two MPI ranks"; }
+    for (int fault = 0; fault < 7; ++fault)
+    {
+        SCOPED_TRACE(fault);
+        EvolveElecCase fixture;
+        const int saved_dimension = fixture.layout.desc[2];
+        if (fixture.rank == fixture.size - 1)
+        {
+            if (fault == 0) { fixture.layout.desc[2] = fixture.basis - 1; }
+            if (fault == 1) { fixture.basis_argument = fixture.basis - 1; }
+            if (fault == 2)
+            {
+                const ct::TensorShape shape({fixture.nks, fixture.layout.nloc});
+                fixture.history_h = ct::Tensor(ct::DataType::DT_FLOAT, ct::DeviceType::CpuDevice, shape);
+            }
+            if (fault == 3)
+            {
+                const ct::TensorShape shape({1, fixture.layout.nloc});
+                fixture.history_h = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct::DeviceType::CpuDevice, shape);
+            }
+            if (fault == 4)
+            {
+                const std::vector<int> no_ngk;
+                fixture.current.reset(new psi::Psi<Complex>(1, fixture.layout.ncol_bands,
+                                                            fixture.layout.nrow, no_ngk, true));
+                fixture.current->zero_out();
+            }
+            if (fault == 5) { fixture.energies.create(1, fixture.bands, true); }
+            if (fault == 6) { fixture.midpoints[0].h.p = nullptr; }
+        }
+        fixture.expect_rejected();
+        fixture.layout.desc[2] = saved_dimension;
+    }
+}
