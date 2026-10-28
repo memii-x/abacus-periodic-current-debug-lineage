@@ -53,6 +53,13 @@ struct ActualMapDefectSettings
     ActualMapDefectSolver solver = ActualMapDefectSolver::DenseReference;
     ActualMapDefectInnerSolver inner_solver = ActualMapDefectInnerSolver::RelaxedPicard;
     ActualMapMidpointPolicy midpoint_policy = ActualMapMidpointPolicy::OrbitalChord;
+    // Default preserves the original single-shot correction. When enabled,
+    // a failed nonlinear closure may retry the same map with reduced defect
+    // injection; failed trials never update the endpoint.
+    bool adaptive_correction = false;
+    double correction_scale = 1.0;
+    double minimum_correction_scale = 0.125;
+    int maximum_correction_retries = 3;
     ActualMapDefectAndersonSettings anderson;
     int max_iterations = 200;
     double relative_tolerance = 2.0e-14;
@@ -85,6 +92,8 @@ struct ActualMapDefectStep
     int damping_backtracks = 0;
     int fallback_steps = 0;
     int fresh_closure_failures = 0;
+    double correction_scale_used = 1.0;
+    int correction_retries = 0;
 };
 
 // Form a normalized projection midpoint from two coefficient matrices in the

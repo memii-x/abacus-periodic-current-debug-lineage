@@ -926,6 +926,28 @@ TEST(ActualMapDefectStep, HighGapDefaultFailureIsSeparateFromImplicitEndpointExi
     }
 }
 
+TEST(ActualMapDefectStep, AdaptiveCorrectionLeavesAlreadyClosedMapUnchanged)
+{
+    const HighGapModel model;
+    const Matrix left = model.left(1e-4);
+    const double h = 0.04 / ModuleBase::AU_to_FS;
+    for (const auto solver : {module_rt::ActualMapDefectSolver::DenseReference,
+                              module_rt::ActualMapDefectSolver::LowRank})
+    {
+        module_rt::ActualMapDefectSettings settings;
+        settings.solver = solver;
+        settings.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        settings.adaptive_correction = true;
+        settings.minimum_correction_scale = 0.125;
+        settings.maximum_correction_retries = 3;
+        const auto result = module_rt::actual_map_defect_step(2, 1, left, model.generator,
+            model.defect, model.frames, h, settings);
+        EXPECT_LT(result.endpoint_gram_error, 2e-12);
+        EXPECT_EQ(result.correction_retries, 0);
+        EXPECT_DOUBLE_EQ(result.correction_scale_used, 1.0);
+    }
+}
+
 TEST(ActualMapDefectStep, HighGapTransverseJacobianExplainsDampingAndEnergyZeroControl)
 {
     const double perturbation = 1e-6;

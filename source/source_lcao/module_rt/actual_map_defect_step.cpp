@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -686,7 +687,7 @@ std::vector<std::complex<double>> actual_map_projection_midpoint(
     return normalize(basis_size, occupied_count, midpoint, gram_floor);
 }
 
-ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matrix& left,
+ActualMapDefectStep actual_map_defect_step_once(const int n, const int m, const Matrix& left,
     const Matrix& generator, const Matrix& defect, const ActualMapFrames& frames,
     const double h, const ActualMapDefectSettings& settings)
 {
@@ -710,6 +711,9 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
     require(settings.midpoint_policy == ActualMapMidpointPolicy::OrbitalChord
             || settings.midpoint_policy == ActualMapMidpointPolicy::OccupiedPhaseAligned,
             "Invalid actual-map midpoint policy");
+    require(std::isfinite(settings.correction_scale) && settings.correction_scale > 0.0
+            && settings.correction_scale <= 1.0,
+            "Invalid actual-map correction scale");
     const std::size_t square = static_cast<std::size_t>(n) * n;
     const std::size_t packed = static_cast<std::size_t>(n) * m;
     if (settings.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson)
@@ -774,7 +778,7 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
         return result;
     }
     const double tolerance = settings.relative_tolerance * std::max(1.0, norm(left));
-    const double h3 = h * h * h;
+    const double h3 = settings.correction_scale * h * h * h;
     const auto candidate_for = [&](const Factors& factor) {
         Matrix coefficients;
         double candidate_backward_error = 0.0;
@@ -840,5 +844,50 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
         }
     }
     throw std::runtime_error("Actual-map corrected-endpoint/X closure failed; no state accepted");
+}
+
+ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matrix& left,
+    const Matrix& generator, const Matrix& defect, const ActualMapFrames& frames,
+    const double h, const ActualMapDefectSettings& settings)
+{
+    if (!settings.adaptive_correction)
+    {
+        return actual_map_defect_step_once(n, m, left, generator, defect, frames, h, settings);
+    }
+    if (!std::isfinite(settings.correction_scale) || settings.correction_scale <= 0.0
+        || settings.correction_scale > 1.0 || !std::isfinite(settings.minimum_correction_scale)
+        || settings.minimum_correction_scale <= 0.0 || settings.minimum_correction_scale > settings.correction_scale
+        || settings.maximum_correction_retries < 0 || settings.maximum_correction_retries > 16)
+    {
+        throw std::runtime_error("Invalid adaptive actual-map correction controls");
+    }
+    ActualMapDefectSettings attempt = settings;
+    double scale = settings.correction_scale;
+    std::exception_ptr last_error;
+    for (int retry = 0; retry <= settings.maximum_correction_retries; ++retry)
+    {
+        attempt.correction_scale = scale;
+        attempt.adaptive_correction = false;
+        try
+        {
+            ActualMapDefectStep result = actual_map_defect_step_once(
+                n, m, left, generator, defect, frames, h, attempt);
+            result.correction_retries = retry;
+            result.correction_scale_used = scale;
+            return result;
+        }
+        catch (...)
+        {
+            last_error = std::current_exception();
+        }
+        const double next_scale = 0.5 * scale;
+        if (retry == settings.maximum_correction_retries || next_scale < settings.minimum_correction_scale)
+        {
+            break;
+        }
+        scale = next_scale;
+    }
+    if (last_error) { std::rethrow_exception(last_error); }
+    throw std::runtime_error("Adaptive actual-map correction produced no attempt");
 }
 }

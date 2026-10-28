@@ -874,7 +874,8 @@ module_rt::AcceptedCurvatureFoldedJets feedback_causal_jets(
 }
 
 FeedbackTrace feedback_run(const FeedbackModel& model, const double h, const double seed,
-                          const bool imaginary_seed, const bool compensate, const int steps)
+                          const bool imaginary_seed, const bool compensate, const int steps,
+                          const bool adaptive = false)
 {
     // Model outer tolerances are explicit Frobenius norms, not ABACUS scf_thr.
     // Every accepted node must meet BOTH; no acceptance is inferred from a
@@ -897,6 +898,12 @@ FeedbackTrace feedback_run(const FeedbackModel& model, const double h, const dou
     module_rt::ShgCompensationPreparationSettings settings;
     settings.solve.solver = module_rt::ActualMapDefectSolver::DenseReference;
     settings.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+    if (adaptive && compensate)
+    {
+        settings.solve.adaptive_correction = true;
+        settings.solve.minimum_correction_scale = 0.125;
+        settings.solve.maximum_correction_retries = 3;
+    }
     const double initial_energy = model.excitation_energy(p);
     trace.physical_density_bound = std::sqrt(2.0 * initial_energy / model.gap);
     for (int step = 0; step <= steps; ++step)
@@ -1146,6 +1153,28 @@ TEST(ShgCompensationStep, ZeroFieldSeededCausalDensityResponseProvidesClosedLoop
                     // These diagnostics do not certify a material trajectory.
                 }
             }
+        }
+    }
+}
+
+TEST(ShgCompensationStep, AdaptiveCorrectionContinuationCompletesSeededHistoryDiagnostic)
+{
+    const double h = 0.04 / ModuleBase::AU_to_FS;
+    const double occupied_energy = -64.02772058 / (2.0 * ModuleBase::Ry_to_eV);
+    const double gap = 2.0 / h;
+    const FeedbackModel model{occupied_energy, gap, 0.1 * gap};
+    for (const bool imaginary_seed : {false, true})
+    {
+        const auto trace = feedback_run(model, h, 1e-4, imaginary_seed, true, 34, true);
+        report_feedback_trace(trace, model, h, 1e-4, imaginary_seed, true);
+        ASSERT_TRUE(trace.complete) << trace.failure;
+        ASSERT_EQ(trace.samples.size(), 35u);
+        // This gate records stability/closure only. The finite-seed amplitude
+        // is deliberately not treated as a precision or continuum criterion.
+        for (const auto& sample : trace.samples)
+        {
+            EXPECT_TRUE(std::isfinite(sample.density_amplitude));
+            EXPECT_TRUE(std::isfinite(sample.h_closure));
         }
     }
 }

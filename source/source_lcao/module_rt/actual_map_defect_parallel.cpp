@@ -165,15 +165,16 @@ void share_report(const int context,
                   const ActualMapDefectStep& step,
                   ActualMapDefectParallelReport& report)
 {
-    std::array<int, 14> counts{{step.iterations, step.full_cn_factorizations,
+    std::array<int, 15> counts{{step.iterations, step.full_cn_factorizations,
         step.small_factorizations, step.root_cholesky_checks, step.map_evaluations,
         step.svd_factorizations, step.last_svd_rank, step.anderson_attempts,
         step.anderson_accepted, step.anderson_rejected, step.history_resets,
-        step.damping_backtracks, step.fallback_steps, step.fresh_closure_failures}};
-    std::array<double, 3> errors{{step.closure_residual, step.endpoint_gram_error,
-                                  step.max_cn_backward_error}};
-    broadcast(context, owner, 14, counts.data());
-    broadcast(context, owner, 3, errors.data());
+        step.damping_backtracks, step.fallback_steps, step.fresh_closure_failures,
+        step.correction_retries}};
+    std::array<double, 4> errors{{step.closure_residual, step.endpoint_gram_error,
+                                  step.max_cn_backward_error, step.correction_scale_used}};
+    broadcast(context, owner, 15, counts.data());
+    broadcast(context, owner, 4, errors.data());
     report.iterations = counts[0];
     report.full_cn_factorizations = counts[1];
     report.small_factorizations = counts[2];
@@ -188,9 +189,11 @@ void share_report(const int context,
     report.damping_backtracks = counts[11];
     report.fallback_steps = counts[12];
     report.fresh_closure_failures = counts[13];
+    report.correction_retries = counts[14];
     report.closure_residual = errors[0];
     report.endpoint_gram_error = errors[1];
     report.max_cn_backward_error = errors[2];
+    report.correction_scale_used = errors[3];
 }
 
 void require_matching(const Matrix& actual, const Matrix& expected, const double tolerance)
@@ -546,11 +549,12 @@ void add_report_cost(unsigned long long& sum, const int count)
 void accumulate_actual_map_defect_report(ActualMapDefectWorkSummary& summary,
                                          const ActualMapDefectParallelReport& report)
 {
-    const std::array<int, 14> counts{{report.iterations, report.full_cn_factorizations,
+    const std::array<int, 15> counts{{report.iterations, report.full_cn_factorizations,
         report.small_factorizations, report.root_cholesky_checks, report.map_evaluations,
         report.svd_factorizations, report.last_svd_rank, report.anderson_attempts,
         report.anderson_accepted, report.anderson_rejected, report.history_resets,
-        report.damping_backtracks, report.fallback_steps, report.fresh_closure_failures}};
+        report.damping_backtracks, report.fallback_steps, report.fresh_closure_failures,
+        report.correction_retries}};
     for (const int count : counts)
     {
         if (count < 0) { throw std::invalid_argument("Negative actual-map report counter"); }
@@ -559,15 +563,21 @@ void accumulate_actual_map_defect_report(ActualMapDefectWorkSummary& summary,
     {
         throw std::invalid_argument("Actual-map work summary requires a complete successful report");
     }
-    const std::array<double, 6> residuals{{report.closure_residual, report.endpoint_gram_error,
+    const std::array<double, 7> residuals{{report.closure_residual, report.endpoint_gram_error,
         report.max_cn_backward_error, summary.max_closure_residual,
-        summary.max_endpoint_gram_error, summary.max_cn_backward_error}};
+        summary.max_endpoint_gram_error, summary.max_cn_backward_error,
+        report.correction_scale_used}};
     for (const double residual : residuals)
     {
         if (!std::isfinite(residual) || residual < 0.0)
         {
             throw std::invalid_argument("Invalid actual-map work summary residual");
         }
+    }
+    if (report.correction_scale_used <= 0.0 || report.correction_scale_used > 1.0
+        || summary.min_correction_scale_used <= 0.0 || summary.min_correction_scale_used > 1.0)
+    {
+        throw std::invalid_argument("Invalid actual-map correction scale report");
     }
     if (summary.max_iterations < 0) { throw std::invalid_argument("Invalid actual-map work summary iterations"); }
     ActualMapDefectWorkSummary candidate = summary;
@@ -576,6 +586,8 @@ void accumulate_actual_map_defect_report(ActualMapDefectWorkSummary& summary,
     candidate.max_closure_residual = std::max(candidate.max_closure_residual, report.closure_residual);
     candidate.max_endpoint_gram_error = std::max(candidate.max_endpoint_gram_error, report.endpoint_gram_error);
     candidate.max_cn_backward_error = std::max(candidate.max_cn_backward_error, report.max_cn_backward_error);
+    candidate.min_correction_scale_used = std::min(candidate.min_correction_scale_used,
+                                                    report.correction_scale_used);
     add_report_cost(candidate.full_cn_factorizations, report.full_cn_factorizations);
     add_report_cost(candidate.small_factorizations, report.small_factorizations);
     add_report_cost(candidate.root_cholesky_checks, report.root_cholesky_checks);

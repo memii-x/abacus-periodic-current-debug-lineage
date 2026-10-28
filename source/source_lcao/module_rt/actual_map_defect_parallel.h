@@ -40,6 +40,8 @@ struct ActualMapDefectParallelReport
     int damping_backtracks = 0;
     int fallback_steps = 0;
     int fresh_closure_failures = 0;
+    double correction_scale_used = 1.0;
+    int correction_retries = 0;
 };
 
 // Per-k successful work only. Each rank already has the same grid report;
@@ -64,6 +66,7 @@ struct ActualMapDefectWorkSummary
     unsigned long long damping_backtracks = 0;
     unsigned long long fallback_steps = 0;
     unsigned long long fresh_closure_failures = 0;
+    double min_correction_scale_used = 1.0;
 };
 
 // Pure, no MPI and no history owner. V1 complete-report contract requires
