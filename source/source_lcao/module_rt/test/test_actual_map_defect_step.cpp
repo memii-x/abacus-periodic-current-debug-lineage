@@ -1,11 +1,14 @@
 #include "../actual_map_defect_step.h"
+#include "source_base/constants.h"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace
 {
@@ -594,4 +597,369 @@ TEST(ActualMapDefectStep, RejectedClosurePreservesInputs)
         EXPECT_EQ(frames.right_inverse_root, frames_before.right_inverse_root);
         EXPECT_EQ(frames.stage_inverse_root, frames_before.stage_inverse_root);
     }
+}
+
+namespace
+{
+// Reversible engineering stress fixture, not a material or physical-SCF test.
+// The public legacy kernel, its equation and its closure tolerance stay fixed.
+struct HighGapModel
+{
+    explicit HighGapModel(const bool shifted = false) : occupied_energy_zero(shifted)
+    {
+        const double hartree_ev = 2.0 * ModuleBase::Ry_to_eV;
+        epsilon = {{-64.02772058 / hartree_ev, 0.51428760 / hartree_ev}};
+        if (shifted)
+        {
+            epsilon[1] -= epsilon[0];
+            epsilon[0] = 0.0;
+        }
+        generator = Matrix(4);
+        defect = Matrix(4);
+        for (int i = 0; i < 2; ++i)
+        {
+            kappa[i] = epsilon[i] * epsilon[i] * epsilon[i] / 12.0;
+            generator[3 * i] = Complex(0.0, -epsilon[i]);
+            defect[3 * i] = Complex(0.0, kappa[i]);
+        }
+        const Matrix identity{1.0, 0.0, 0.0, 1.0};
+        frames.left_root = identity;
+        frames.left_inverse_root = identity;
+        frames.stage_root = identity;
+        frames.stage_inverse_root = identity;
+        frames.right_root = identity;
+        frames.right_inverse_root = identity;
+    }
+
+    Matrix left(const double seed) const
+    {
+        return {std::sqrt(1.0 - seed * seed), seed};
+    }
+
+    // Closed n=2,m=1 tangent operator for K=i diag(kappa):
+    // X_ij=i(2s-kappa_i-kappa_j) u_i conj(u_j), u=(l+e)/||l+e||.
+    // This uses no private factor/evaluation routine or production linear solve.
+    Matrix candidate(const Matrix& l, const Matrix& e, const double h) const
+    {
+        Complex u0 = l[0] + e[0];
+        Complex u1 = l[1] + e[1];
+        const double midpoint_norm = std::hypot(std::abs(u0), std::abs(u1));
+        if (midpoint_norm <= 1e-12) { throw std::logic_error("Stress oracle has a singular midpoint"); }
+        u0 /= midpoint_norm;
+        u1 /= midpoint_norm;
+        const double p0 = std::norm(u0);
+        const double p1 = std::norm(u1);
+        const double delta = kappa[1] - kappa[0];
+        const Complex diagonal(0.0, 2.0 * delta * p0 * p1);
+        const Complex off_diagonal(0.0, delta * (p1 - p0));
+        Matrix z{diagonal, off_diagonal * u1 * std::conj(u0),
+                 off_diagonal * u0 * std::conj(u1), -diagonal};
+        const double h3 = h * h * h;
+        for (auto& value : z) { value *= h3; }
+        z[0] += Complex(0.0, -h * epsilon[0]);
+        z[3] += Complex(0.0, -h * epsilon[1]);
+        const Complex a00 = 1.0 - z[0] / 2.0;
+        const Complex a10 = -z[1] / 2.0;
+        const Complex a01 = -z[2] / 2.0;
+        const Complex a11 = 1.0 - z[3] / 2.0;
+        const Complex rhs0 = (1.0 + z[0] / 2.0) * l[0] + z[2] * l[1] / 2.0;
+        const Complex rhs1 = z[1] * l[0] / 2.0 + (1.0 + z[3] / 2.0) * l[1];
+        const Complex determinant = a00 * a11 - a01 * a10;
+        Matrix result{(a11 * rhs0 - a01 * rhs1) / determinant,
+                      (a00 * rhs1 - a10 * rhs0) / determinant};
+        const double magnitude = std::hypot(std::abs(result[0]), std::abs(result[1]));
+        for (auto& value : result) { value /= magnitude; }
+        return result;
+    }
+
+    Complex multiplier(const double h, const double relaxation) const
+    {
+        const double a = h * h * h * (kappa[1] - kappa[0]) / 2.0;
+        const double b = h * epsilon[1] / 2.0;
+        const Complex unrelaxed = Complex(0.0, -a) / Complex(1.0, b);
+        return 1.0 - relaxation + relaxation * unrelaxed;
+    }
+
+    bool occupied_energy_zero;
+    std::array<double, 2> epsilon;
+    std::array<double, 2> kappa;
+    Matrix generator;
+    Matrix defect;
+    module_rt::ActualMapFrames frames;
+};
+
+struct HighGapScalarBranch
+{
+    Matrix endpoint;
+    long double shift = 0.0L;
+    long double upper_bound = 0.0L;
+    long double derivative_margin = 0.0L;
+    long double residual = 0.0L;
+    long double residual_scale = 0.0L;
+};
+
+HighGapScalarBranch high_gap_scalar_oracle(const HighGapModel& model, const Matrix& l, const double h)
+{
+    HighGapScalarBranch result;
+    const long double p0 = static_cast<long double>(l[0].real()) * l[0].real();
+    const long double p1 = static_cast<long double>(l[1].real()) * l[1].real();
+    const long double delta = static_cast<long double>(model.kappa[1]) - model.kappa[0];
+    const long double c = static_cast<long double>(h * h * h) / 2.0L;
+    const long double a0 = static_cast<long double>(h) * model.epsilon[0] / 2.0L;
+    const long double a1 = static_cast<long double>(h) * model.epsilon[1] / 2.0L;
+    const auto terms = [&](const long double t) -> std::array<long double, 2> {
+        const long double b0 = a0 - c * t;
+        const long double b1 = a1 + c * (delta - t);
+        return {{-t * p0 / (1.0L + b0 * b0),
+                  (delta - t) * p1 / (1.0L + b1 * b1)}};
+    };
+    const auto g = [&](const long double t) {
+        const auto value = terms(t);
+        return value[0] + value[1];
+    };
+    if (p1 > 0.0L)
+    {
+        // Select only the branch continuous from seed=0, s=kappa_occ.
+        // General G can have multiple roots; global uniqueness is not assumed.
+        const long double maximum_b0 = std::abs(a0) + c * delta;
+        const long double ratio_bound = (p1 / p0) * (1.0L + maximum_b0 * maximum_b0);
+        result.upper_bound = delta * ratio_bound / (1.0L + ratio_bound);
+        const long double occupied_denominator = 1.0L
+            + (std::abs(a0) + c * result.upper_bound) * (std::abs(a0) + c * result.upper_bound);
+        const long double occupied_slope_lower = p0
+            * (1.0L + a0 * a0 - c * c * result.upper_bound * result.upper_bound)
+            / (occupied_denominator * occupied_denominator);
+        const long double virtual_slope_upper = p1 * c * c * delta * delta;
+        result.derivative_margin = occupied_slope_lower - virtual_slope_upper;
+        // G'(t)=-sum p_i[1+a_i^2-c^2(kappa_i-s)^2]/(1+b_i^2)^2.
+        // The positive margin proves G'<0 on this narrow branch interval.
+        if (!(result.derivative_margin > 0.0L && g(0.0L) > 0.0L && g(result.upper_bound) < 0.0L))
+        {
+            throw std::logic_error("Small-seed stress branch is not independently bracketed and monotone");
+        }
+        long double low = 0.0L;
+        long double high = result.upper_bound;
+        for (int iteration = 0; iteration < 320; ++iteration)
+        {
+            const long double middle = low + (high - low) / 2.0L;
+            if (middle == low || middle == high) { break; }
+            const long double value = g(middle);
+            if (value == 0.0L) { low = middle; high = middle; break; }
+            if (value > 0.0L) { low = middle; }
+            else { high = middle; }
+        }
+        result.shift = low + (high - low) / 2.0L;
+    }
+    // At seed=0 the endpoint root is exact and deliberately trivial.
+    const auto value = terms(result.shift);
+    result.residual = std::abs(value[0] + value[1]);
+    result.residual_scale = std::abs(value[0]) + std::abs(value[1]);
+    const std::array<long double, 2> b{{a0 - c * result.shift, a1 + c * (delta - result.shift)}};
+    for (int i = 0; i < 2; ++i)
+    {
+        const long double denominator = 1.0L + b[i] * b[i];
+        const Complex phase(static_cast<double>((1.0L - b[i] * b[i]) / denominator),
+                            static_cast<double>(-2.0L * b[i] / denominator));
+        result.endpoint.push_back(phase * l[i]);
+    }
+    return result;
+}
+
+void check_high_gap_result(const HighGapModel& model, const Matrix& l, const double h,
+                           const HighGapScalarBranch& oracle, const module_rt::ActualMapDefectSettings& settings,
+                           const module_rt::ActualMapDefectStep& result)
+{
+    ASSERT_EQ(result.endpoint.size(), 2u);
+    // Original solve tolerance is unchanged. Full complex endpoints distinguish
+    // scalar branches; every diagonal scalar root has the same populations.
+    EXPECT_LE(result.closure_residual, settings.relative_tolerance);
+    const double independent_closure = distance(model.candidate(l, result.endpoint, h), result.endpoint);
+    EXPECT_LE(independent_closure, settings.relative_tolerance);
+    EXPECT_LT(distance(result.endpoint, oracle.endpoint), 4e-12);
+    double total_population = 0.0;
+    for (int i = 0; i < 2; ++i)
+    {
+        const double expected = std::norm(l[i]);
+        const double actual = std::norm(result.endpoint[i]);
+        // Absolute endpoint closure has a seed-dependent relative population
+        // resolution. This changes no nonlinear closure or solver threshold.
+        const double population_roundoff = 8.0 * settings.relative_tolerance * std::abs(l[i])
+            + 8.0 * settings.relative_tolerance * settings.relative_tolerance;
+        EXPECT_NEAR(actual, expected, population_roundoff);
+        total_population += actual;
+    }
+    EXPECT_NEAR(total_population, 1.0, 8.0 * std::numeric_limits<double>::epsilon());
+    EXPECT_LE(result.endpoint_gram_error, settings.gram_tolerance);
+    EXPECT_LE(result.max_cn_backward_error, settings.linear_tolerance);
+}
+
+void run_high_gap_case(const HighGapModel& model, const double timestep_fs, const double seed,
+                       const module_rt::ActualMapDefectSettings& settings, const bool allow_controlled_failure)
+{
+    const double h = timestep_fs / ModuleBase::AU_to_FS;
+    const Matrix l = model.left(seed);
+    const Matrix before(l);
+    const auto oracle = high_gap_scalar_oracle(model, l, h);
+    try
+    {
+        const auto result = module_rt::actual_map_defect_step(2, 1, l, model.generator,
+            model.defect, model.frames, h, settings);
+        if (result.endpoint.size() != 2u)
+        {
+            ADD_FAILURE() << "High-gap solver returned an invalid endpoint extent";
+            return;
+        }
+        check_high_gap_result(model, l, h, oracle, settings, result);
+        std::cout << "high-gap shift_occ=" << model.occupied_energy_zero << " dt_fs=" << timestep_fs
+                  << " seed=" << seed << " solver=" << static_cast<int>(settings.solver)
+                  << " relaxation=" << settings.relaxation << " outcome=returned_endpoint"
+                  << " iterations=" << result.iterations << " closure=" << result.closure_residual
+                  << " independent_closure=" << distance(model.candidate(l, result.endpoint, h), result.endpoint)
+                  << " endpoint_error=" << distance(result.endpoint, oracle.endpoint)
+                  << " virtual_population=" << std::norm(result.endpoint[1])
+                  << " mu_abs=" << std::abs(model.multiplier(h, settings.relaxation))
+                  << " zero_seed_trivial=" << (seed == 0.0) << '\n';
+    }
+    catch (const std::runtime_error& failure)
+    {
+        const bool closure_failure = std::string(failure.what()).find("corrected-endpoint/X closure failed")
+            != std::string::npos;
+        if (!allow_controlled_failure)
+        {
+            ADD_FAILURE() << "Unexpected high-gap solve failure: " << failure.what();
+        }
+        else
+        {
+            // This expected default-iteration failure is retained as evidence
+            // of stiffness, not counted as a repaired or accepted propagation.
+            EXPECT_TRUE(closure_failure);
+        }
+        std::cout << "high-gap shift_occ=" << model.occupied_energy_zero << " dt_fs=" << timestep_fs
+                  << " seed=" << seed << " solver=" << static_cast<int>(settings.solver)
+                  << " relaxation=" << settings.relaxation << " outcome="
+                  << (allow_controlled_failure && closure_failure ? "controlled_nonconvergence" : "unexpected_failure")
+                  << " oracle_closure=" << distance(model.candidate(l, oracle.endpoint, h), oracle.endpoint)
+                  << " mu_abs=" << std::abs(model.multiplier(h, settings.relaxation))
+                  << " error=" << failure.what() << '\n';
+    }
+    EXPECT_EQ(l, before);
+}
+}
+
+TEST(ActualMapDefectStep, HighGapImplicitSmallSeedBranchExistsIndependentlyOfIteration)
+{
+    const std::array<double, 3> seeds{{1e-4, 1e-6, 0.0}};
+    const std::array<double, 2> timesteps_fs{{0.01, 0.04}};
+    const module_rt::ActualMapDefectSettings unchanged;
+    for (const bool shift : {false, true})
+    {
+        const HighGapModel model(shift);
+        for (const double timestep_fs : timesteps_fs)
+        {
+            const double h = timestep_fs / ModuleBase::AU_to_FS;
+            for (const double seed : seeds)
+            {
+                const Matrix l = model.left(seed);
+                const auto oracle = high_gap_scalar_oracle(model, l, h);
+                if (seed > 0.0)
+                {
+                    EXPECT_GT(oracle.shift, 0.0L);
+                    EXPECT_LT(oracle.shift, oracle.upper_bound);
+                    EXPECT_GT(oracle.derivative_margin, 0.0L);
+                    EXPECT_LE(oracle.residual, 128.0L * std::numeric_limits<long double>::epsilon() * oracle.residual_scale);
+                }
+                else
+                {
+                    EXPECT_EQ(oracle.shift, 0.0L);
+                    EXPECT_EQ(oracle.residual, 0.0L);
+                }
+                EXPECT_LE(distance(model.candidate(l, oracle.endpoint, h), oracle.endpoint), unchanged.relative_tolerance);
+                for (int i = 0; i < 2; ++i)
+                {
+                    EXPECT_NEAR(std::norm(oracle.endpoint[i]), std::norm(l[i]),
+                        8.0 * std::numeric_limits<double>::epsilon() * std::norm(l[i]));
+                }
+            }
+        }
+    }
+}
+
+TEST(ActualMapDefectStep, HighGapDefaultFailureIsSeparateFromImplicitEndpointExistence)
+{
+    const std::array<double, 3> seeds{{1e-4, 1e-6, 0.0}};
+    const std::array<double, 2> timesteps_fs{{0.01, 0.04}};
+    const std::array<module_rt::ActualMapDefectSolver, 2> solvers{{
+        module_rt::ActualMapDefectSolver::DenseReference, module_rt::ActualMapDefectSolver::LowRank}};
+    const HighGapModel absolute_energies;
+    const HighGapModel shifted_energies(true);
+    EXPECT_DOUBLE_EQ(shifted_energies.epsilon[1], absolute_energies.epsilon[1] - absolute_energies.epsilon[0]);
+    for (const auto solver : solvers)
+    {
+        for (const double timestep_fs : timesteps_fs)
+        {
+            for (const double seed : seeds)
+            {
+                module_rt::ActualMapDefectSettings defaults;
+                defaults.solver = solver;
+                const bool expected_stiffness = timestep_fs == 0.04 && seed > 0.0;
+                run_high_gap_case(absolute_energies, timestep_fs, seed, defaults, expected_stiffness);
+                // Shifting the energy zero and recomputing F^3/12 defines a
+                // different raw map. Compare to its own small-seed branch,
+                // never require its endpoint to equal the unshifted endpoint.
+                run_high_gap_case(shifted_energies, timestep_fs, seed, defaults, false);
+                if (timestep_fs == 0.04)
+                {
+                    auto damped = defaults;
+                    damped.relaxation = 0.15;
+                    damped.max_iterations = 512;
+                    EXPECT_DOUBLE_EQ(damped.relative_tolerance, defaults.relative_tolerance);
+                    run_high_gap_case(absolute_energies, timestep_fs, seed, damped, false);
+                }
+            }
+        }
+    }
+}
+
+TEST(ActualMapDefectStep, HighGapTransverseJacobianExplainsDampingAndEnergyZeroControl)
+{
+    const double perturbation = 1e-6;
+    const std::array<double, 2> timesteps_fs{{0.01, 0.04}};
+    for (const bool shift : {false, true})
+    {
+        const HighGapModel model(shift);
+        const Matrix l = model.left(0.0);
+        for (const double timestep_fs : timesteps_fs)
+        {
+            const double h = timestep_fs / ModuleBase::AU_to_FS;
+            const auto fixed = high_gap_scalar_oracle(model, l, h).endpoint;
+            for (const double relaxation : {0.5, 0.15})
+            {
+                const Complex expected = model.multiplier(h, relaxation);
+                for (const Complex direction : {Complex(1.0, 0.0), Complex(0.0, 1.0)})
+                {
+                    Matrix plus{fixed[0] * std::sqrt(1.0 - perturbation * perturbation), perturbation * direction};
+                    Matrix minus{plus[0], -perturbation * direction};
+                    const auto relaxed = [&](const Matrix& endpoint) {
+                        const auto next = model.candidate(l, endpoint, h);
+                        Matrix mixed(2);
+                        for (int i = 0; i < 2; ++i)
+                        {
+                            mixed[i] = (1.0 - relaxation) * endpoint[i] + relaxation * next[i];
+                        }
+                        const double magnitude = std::hypot(std::abs(mixed[0]), std::abs(mixed[1]));
+                        for (auto& value : mixed) { value /= magnitude; }
+                        return mixed;
+                    };
+                    const Complex measured = (relaxed(plus)[1] - relaxed(minus)[1]) / (2.0 * perturbation * direction);
+                    EXPECT_LT(std::abs(measured - expected), 2e-8);
+                }
+            }
+        }
+    }
+    const HighGapModel model;
+    EXPECT_LT(std::abs(model.multiplier(0.01 / ModuleBase::AU_to_FS, 0.5)), 1.0);
+    EXPECT_GT(std::abs(model.multiplier(0.04 / ModuleBase::AU_to_FS, 0.5)), 1.3);
+    EXPECT_LT(std::abs(model.multiplier(0.04 / ModuleBase::AU_to_FS, 0.15)), 0.95);
+    const HighGapModel shifted(true);
+    EXPECT_LT(std::abs(shifted.multiplier(0.04 / ModuleBase::AU_to_FS, 0.5)), 0.4);
 }
