@@ -5,6 +5,8 @@
 #include "pos_op_writer.h"
 #include "source_base/timer.h"
 
+#include <stdexcept>
+
 Position_op::Position_op()
 {
 }
@@ -50,6 +52,30 @@ ModuleBase::Vector3<double> Position_op::get_psi_r_psi(const ModuleBase::Vector3
                                                            const int& m2,
                                                            const int& N2)
 {
+    const Position_op& reader = *this;
+    return reader.get_psi_r_psi(R1, T1, L1, m1, N1, R2, T2, L2, m2, N2);
+}
+
+bool Position_op::is_initialized() const
+{
+    return calc_ != nullptr;
+}
+
+ModuleBase::Vector3<double> Position_op::get_psi_r_psi(const ModuleBase::Vector3<double>& R1,
+                                                     const int& T1,
+                                                     const int& L1,
+                                                     const int& m1,
+                                                     const int& N1,
+                                                     const ModuleBase::Vector3<double>& R2,
+                                                     const int& T2,
+                                                     const int& L2,
+                                                     const int& m2,
+                                                     const int& N2) const
+{
+    if (!is_initialized())
+    {
+        throw std::logic_error("Position integral requested before Position_op initialization");
+    }
     return calc_->pos_matrix(R1, T1, L1, m1, N1, R2, T2, L2, m2, N2);
 }
 

@@ -7,6 +7,8 @@
 #include "source_cell/unitcell.h"
 #include "source_lcao/module_operator_lcao/operator_lcao.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
+#include <array>
+#include <memory>
 #include <vector>
 #include "source_io/module_hs/pos_op_mat.h"
 
@@ -65,6 +67,19 @@ class TD_pot_hybrid<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     //ETD
 
     virtual void set_HR_fixed(void*) override;
+
+    /**
+     * @brief Copy the three fixed-geometry sHG field-connection matrices.
+     *
+     * D_j(R)=<mu,0|r_j|nu,R>-R_j S(R), in bohr, without field or Ry factors.
+     * The three containers own independent zero-initialized HR-topology storage;
+     * only the actual field-operator neighbor support is filled. The existing
+     * Parallel_Orbitals and position-table owners must outlive this call and
+     * the borrowed layout must outlive the returned containers. No HR/Hk,
+     * field state or cache is refreshed. First supported scope is npol=1 with
+     * unfixed, non-gamma real-space containers, including empty local shards.
+     */
+    std::array<std::unique_ptr<HContainer<TR>>, 3> copy_field_connection() const;
 
     void cal_force_stress(const bool cal_force,
                           const HContainer<TR>* dmR,

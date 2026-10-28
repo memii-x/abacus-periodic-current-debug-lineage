@@ -48,6 +48,19 @@ class Position_op
                                               const int& L2,
                                               const int& m2,
                                               const int& N2);
+    /** @brief Read a position integral without modifying the initialized tables. */
+    ModuleBase::Vector3<double> get_psi_r_psi(const ModuleBase::Vector3<double>& R1,
+                                              const int& T1,
+                                              const int& L1,
+                                              const int& m1,
+                                              const int& N1,
+                                              const ModuleBase::Vector3<double>& R2,
+                                              const int& T2,
+                                              const int& L2,
+                                              const int& m2,
+                                              const int& N2) const;
+    /** @brief Whether the integral calculator has been initialized. */
+    bool is_initialized() const;
     ModuleBase::Vector3<double> get_psi_r_gradpsi(const ModuleBase::Vector3<double>& R1,
                                                   const int& T1,
                                                   const int& L1,

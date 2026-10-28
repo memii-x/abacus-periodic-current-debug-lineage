@@ -8,6 +8,76 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 
+#include <cmath>
+#include <complex>
+#include <limits>
+#include <stdexcept>
+
+namespace
+{
+bool finite_connection_vector(const ModuleBase::Vector3<double>& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+template <typename T>
+void validate_connection_topology(const hamilt::HContainer<T>& container,
+                                  const Parallel_Orbitals& layout,
+                                  const UnitCell& cell,
+                                  const bool check_values)
+{
+    if (container.get_paraV() != &layout || container.is_gamma_only() || container.get_current_R() != -1
+        || container.size_atom_pairs() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    {
+        throw std::invalid_argument("Field connection requires an unfixed real-space container with one layout owner");
+    }
+    const std::size_t max_elements = std::numeric_limits<std::size_t>::max() / sizeof(T);
+    std::size_t elements = 0;
+    for (std::size_t i = 0; i < container.size_atom_pairs(); ++i)
+    {
+        const auto& pair = container.get_atom_pair(i);
+        const int atom_i = pair.get_atom_i();
+        const int atom_j = pair.get_atom_j();
+        if (atom_i < 0 || atom_i >= cell.nat || atom_j < 0 || atom_j >= cell.nat
+            || pair.get_paraV() != &layout)
+        {
+            throw std::invalid_argument("Invalid field-connection atom pair or layout owner");
+        }
+        const int rows = layout.get_nrow_atom(atom_i);
+        const int columns = layout.get_ncol_atom(atom_j);
+        if (rows < 0 || columns < 0 || pair.get_row_size() != rows || pair.get_col_size() != columns
+            || (rows > 0 && columns > std::numeric_limits<int>::max() / rows)
+            || pair.get_R_size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        {
+            throw std::invalid_argument("Invalid field-connection local block extent");
+        }
+        const std::size_t block_size = static_cast<std::size_t>(rows) * columns;
+        for (std::size_t ir = 0; ir < pair.get_R_size(); ++ir)
+        {
+            const auto& matrix = pair.get_HR_values(static_cast<int>(ir));
+            if (matrix.get_row_size() != rows || matrix.get_col_size() != columns
+                || (block_size != 0 && matrix.get_pointer() == nullptr)
+                || block_size > max_elements - elements)
+            {
+                throw std::invalid_argument("Invalid field-connection matrix storage");
+            }
+            elements += block_size;
+            if (check_values)
+            {
+                const T* values = matrix.get_pointer();
+                for (std::size_t index = 0; index < block_size; ++index)
+                {
+                    if (!std::isfinite(std::real(values[index])) || !std::isfinite(std::imag(values[index])))
+                    {
+                        throw std::invalid_argument("Nonfinite field-connection overlap");
+                    }
+                }
+            }
+        }
+    }
+}
+} // namespace
+
 template <typename TK, typename TR>
 hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::TD_pot_hybrid(
     HS_Matrix_K<TK>* hsk_in,
@@ -48,6 +118,171 @@ hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::~TD_pot_hybrid()
     {
         TD_info::td_vel_op->hk_hybrid = nullptr;
     }*/
+}
+
+template <typename TK, typename TR>
+std::array<std::unique_ptr<hamilt::HContainer<TR>>, 3>
+hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::copy_field_connection() const
+{
+    if (this->ucell == nullptr || this->hR == nullptr || this->SR == nullptr
+        || this->r_calculator == nullptr || !this->r_calculator->is_initialized()
+        || this->ucell->get_npol() != 1 || this->ucell->nat <= 0 || this->ucell->ntype <= 0
+        || this->ucell->atoms == nullptr || this->ucell->iat2it == nullptr || this->ucell->iat2ia == nullptr
+        || !std::isfinite(this->ucell->lat0) || this->ucell->lat0 <= 0.0
+        || !finite_connection_vector(this->ucell->a1) || !finite_connection_vector(this->ucell->a2)
+        || !finite_connection_vector(this->ucell->a3)
+        || this->adjs_all.size() != static_cast<std::size_t>(this->ucell->nat))
+    {
+        throw std::invalid_argument("Field connection requires initialized fixed-geometry scalar sHG data");
+    }
+    const Parallel_Orbitals* layout = this->hR->get_paraV();
+    const std::size_t trace_size = static_cast<std::size_t>(this->ucell->nat) + 1;
+    if (layout == nullptr || layout->nrow < 0 || layout->ncol < 0 || layout->iat2iwt_ == nullptr
+        || layout->nloc != static_cast<long long>(layout->nrow) * layout->ncol
+        || layout->atom_begin_row.size() < trace_size || layout->atom_begin_col.size() < trace_size
+        || layout->atom_begin_row[this->ucell->nat] != layout->nrow
+        || layout->atom_begin_col[this->ucell->nat] != layout->ncol)
+    {
+        throw std::invalid_argument("Invalid field-connection atomic layout trace");
+    }
+    int previous_row = -1;
+    int previous_column = -1;
+    for (int atom = 0; atom < this->ucell->nat; ++atom)
+    {
+        const int type = this->ucell->iat2it[atom];
+        const int instance = this->ucell->iat2ia[atom];
+        if (type < 0 || type >= this->ucell->ntype || instance < 0
+            || instance >= this->ucell->atoms[type].na)
+        {
+            throw std::invalid_argument("Invalid field-connection cell indexing");
+        }
+        const Atom& atom_type = this->ucell->atoms[type];
+        if (atom_type.nw < 0 || atom_type.iw2l.size() < static_cast<std::size_t>(atom_type.nw)
+            || atom_type.iw2n.size() < static_cast<std::size_t>(atom_type.nw)
+            || atom_type.iw2m.size() < static_cast<std::size_t>(atom_type.nw)
+            || atom_type.tau.size() <= static_cast<std::size_t>(instance)
+            || !finite_connection_vector(atom_type.tau[instance]) || layout->iat2iwt_[atom] < 0)
+        {
+            throw std::invalid_argument("Invalid field-connection orbital indexing or position");
+        }
+        const int row = layout->atom_begin_row[atom];
+        const int column = layout->atom_begin_col[atom];
+        if (row < -1 || row > layout->nrow || column < -1 || column > layout->ncol
+            || (row >= 0 && row < previous_row) || (column >= 0 && column < previous_column))
+        {
+            throw std::invalid_argument("Invalid field-connection local atomic trace");
+        }
+        if (row >= 0) { previous_row = row; }
+        if (column >= 0) { previous_column = column; }
+        const auto rows = layout->get_indexes_row(atom);
+        const auto columns = layout->get_indexes_col(atom);
+        for (const auto& indexes : {rows, columns})
+        {
+            for (const int orbital : indexes)
+            {
+                if (orbital < 0 || orbital >= atom_type.nw || atom_type.iw2l[orbital] < 0
+                    || atom_type.iw2n[orbital] < 0 || atom_type.iw2m[orbital] < 0
+                    || atom_type.iw2m[orbital] / 2 + atom_type.iw2m[orbital] % 2 > atom_type.iw2l[orbital])
+                {
+                    throw std::invalid_argument("Invalid field-connection local orbital index");
+                }
+            }
+        }
+    }
+    validate_connection_topology(*this->hR, *layout, *this->ucell, false);
+    validate_connection_topology(*this->SR, *layout, *this->ucell, true);
+    std::array<std::unique_ptr<hamilt::HContainer<TR>>, 3> result;
+    for (auto& direction : result)
+    {
+        direction.reset(new hamilt::HContainer<TR>(*this->hR));
+    }
+    const Position_op& position = *this->r_calculator;
+    for (int atom_i = 0; atom_i < this->ucell->nat; ++atom_i)
+    {
+        const auto rows = layout->get_indexes_row(atom_i);
+        const Atom& first = this->ucell->atoms[this->ucell->iat2it[atom_i]];
+        const int type_i = this->ucell->iat2it[atom_i];
+        const auto& neighbors = this->adjs_all[atom_i];
+        if (neighbors.adj_num < -1 || neighbors.adj_num == std::numeric_limits<int>::max())
+        {
+            throw std::invalid_argument("Invalid field-connection neighbor count");
+        }
+        const std::size_t neighbor_count = static_cast<std::size_t>(neighbors.adj_num + 1);
+        if (neighbors.ntype.size() < neighbor_count || neighbors.natom.size() < neighbor_count
+            || neighbors.box.size() < neighbor_count)
+        {
+            throw std::invalid_argument("Invalid field-connection neighbor storage");
+        }
+        for (int adjacent = 0; adjacent < neighbors.adj_num + 1; ++adjacent)
+        {
+            const int type_j = neighbors.ntype[adjacent];
+            const int instance_j = neighbors.natom[adjacent];
+            if (type_j < 0 || type_j >= this->ucell->ntype || instance_j < 0
+                || instance_j >= this->ucell->atoms[type_j].na)
+            {
+                throw std::invalid_argument("Invalid field-connection neighbor index");
+            }
+            const int atom_j = this->ucell->itia2iat(type_j, instance_j);
+            if (atom_j < 0 || atom_j >= this->ucell->nat)
+            {
+                throw std::invalid_argument("Invalid field-connection neighbor-to-atom map");
+            }
+            const auto columns = layout->get_indexes_col(atom_j);
+            if (rows.empty() || columns.empty()) { continue; }
+            const Atom& second = this->ucell->atoms[type_j];
+            const auto& translation = neighbors.box[adjacent];
+            const auto* overlap = this->SR->find_matrix(atom_i, atom_j, translation);
+            std::array<hamilt::BaseMatrix<TR>*, 3> destinations{};
+            for (int direction = 0; direction < 3; ++direction)
+            {
+                destinations[direction] = result[direction]->find_matrix(atom_i, atom_j, translation);
+                if (destinations[direction] == nullptr)
+                {
+                    throw std::invalid_argument("Field-connection neighbor missing from HR topology");
+                }
+            }
+            if (overlap == nullptr || overlap->get_row_size() != static_cast<int>(rows.size())
+                || overlap->get_col_size() != static_cast<int>(columns.size()) || overlap->get_pointer() == nullptr)
+            {
+                throw std::invalid_argument("Field-connection neighbor missing from overlap topology");
+            }
+            const auto first_position = this->ucell->get_tau(atom_i) * this->ucell->lat0;
+            const auto dtau = this->ucell->cal_dtau(atom_i, atom_j, translation);
+            const auto second_position = (this->ucell->get_tau(atom_i) + dtau) * this->ucell->lat0;
+            const auto displacement = this->ucell->cal_dtau(0, 0, translation) * this->ucell->lat0;
+            if (!finite_connection_vector(first_position) || !finite_connection_vector(second_position)
+                || !finite_connection_vector(displacement))
+            {
+                throw std::invalid_argument("Nonfinite field-connection Cartesian geometry");
+            }
+            for (std::size_t row = 0; row < rows.size(); ++row)
+            {
+                const int iw_i = rows[row];
+                for (std::size_t column = 0; column < columns.size(); ++column)
+                {
+                    const int iw_j = columns[column];
+                    const auto integral = position.get_psi_r_psi(first_position, type_i, first.iw2l[iw_i],
+                        first.iw2m[iw_i], first.iw2n[iw_i], second_position, type_j,
+                        second.iw2l[iw_j], second.iw2m[iw_j], second.iw2n[iw_j]);
+                    if (!finite_connection_vector(integral))
+                    {
+                        throw std::runtime_error("Nonfinite field-connection position integral");
+                    }
+                    const std::size_t index = row * columns.size() + column;
+                    for (int direction = 0; direction < 3; ++direction)
+                    {
+                        const TR value = integral[direction] - displacement[direction] * overlap->get_pointer()[index];
+                        if (!std::isfinite(std::real(value)) || !std::isfinite(std::imag(value)))
+                        {
+                            throw std::runtime_error("Nonfinite field-connection matrix element");
+                        }
+                        destinations[direction]->get_pointer()[index] = value;
+                    }
+                }
+            }
+        }
+    }
+    return result;
 }
 
 // initialize_HR()
