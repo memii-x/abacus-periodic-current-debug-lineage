@@ -1094,3 +1094,176 @@ TEST(ActualMapDefectStep, AndersonHistoryAndWorkCountersResetForEveryInvocation)
         EXPECT_EQ(anderson_counters(first), anderson_counters(repeated));
     }
 }
+
+namespace
+{
+Matrix anderson_frozen_pair_reference()
+{
+    // Same independent NumPy/LAPACK oracle as FrozenIndependentRawAndCoupledOracle,
+    // including its nonidentity/noncommuting endpoint and stage metrics.
+    return {
+        Complex(0.95533661823472493, 0.00013325805530192447),
+        Complex(2.2010389618039472e-05, -7.5623449754223533e-06),
+        Complex(0.080204806987061839, 0.28442769966340326),
+        Complex(9.5867162970041574e-06, -8.3025030447470553e-06),
+        Complex(-2.2701068047571089e-05, -5.2389289024329388e-06),
+        Complex(0.87339832936495676, -0.085619901960530223),
+        Complex(-4.5602766184118146e-07, -1.4364019144584294e-05),
+        Complex(0.4212802210678126, -0.22883960592193864)};
+}
+
+Matrix rotate_anderson_occupied_pair(const Matrix& q)
+{
+    Matrix result(q.size());
+    const double factor = 1.0 / std::sqrt(2.0);
+    for (int row = 0; row < 4; ++row)
+    {
+        result[row] = factor * (q[row] + Complex(0.0, 1.0) * q[row + 4]);
+        result[row + 4] = factor * (Complex(0.0, 1.0) * q[row] + q[row + 4]);
+    }
+    return result;
+}
+}
+
+TEST(ActualMapDefectStep, AndersonMatchesNonorthogonalMultiOccupiedOracleAndUnitaryGauge)
+{
+    const Model model(4);
+    const Matrix left = initial_pair();
+    const Matrix reference = anderson_frozen_pair_reference();
+    const auto frames = model.frames(0.0, 0.25);
+    const Matrix generator = model.generator(frames);
+    const Matrix rotated_left = rotate_anderson_occupied_pair(left);
+    const Matrix rotated_reference = rotate_anderson_occupied_pair(reference);
+    const std::array<module_rt::ActualMapDefectSolver, 2> solvers{{
+        module_rt::ActualMapDefectSolver::DenseReference, module_rt::ActualMapDefectSolver::LowRank}};
+    for (const auto solver : solvers)
+    {
+        module_rt::ActualMapDefectSettings settings;
+        settings.solver = solver;
+        settings.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        const auto result = module_rt::actual_map_defect_step(4, 2, left, generator, model.k,
+            frames, 0.25, settings);
+        const auto rotated = module_rt::actual_map_defect_step(4, 2, rotated_left, generator, model.k,
+            frames, 0.25, settings);
+        EXPECT_LT(distance(result.endpoint, reference), 3e-13);
+        EXPECT_LT(distance(rotated.endpoint, rotated_reference), 5e-13);
+        EXPECT_LT(distance(projector(4, 2, result.endpoint), projector(4, 2, rotated.endpoint)), 1e-12);
+        EXPECT_LE(result.closure_residual, settings.relative_tolerance * std::sqrt(2.0));
+        EXPECT_LE(rotated.closure_residual, settings.relative_tolerance * std::sqrt(2.0));
+        EXPECT_LE(result.endpoint_gram_error, settings.gram_tolerance);
+        EXPECT_LE(rotated.endpoint_gram_error, settings.gram_tolerance);
+        EXPECT_LE(result.max_cn_backward_error, settings.linear_tolerance);
+        EXPECT_LE(rotated.max_cn_backward_error, settings.linear_tolerance);
+        check_anderson_work(result, settings, 8);
+        check_anderson_work(rotated, settings, 8);
+        EXPECT_GT(result.svd_factorizations, 0);
+        EXPECT_EQ(left, initial_pair());
+    }
+}
+
+TEST(ActualMapDefectStep, AndersonGuardAndEvaluatedRejectionsHaveDistinctActualMapCosts)
+{
+    const HighGapModel model;
+    const Matrix left = model.left(1e-4);
+    const double h = 0.01 / ModuleBase::AU_to_FS;
+    const auto oracle = high_gap_scalar_oracle(model, left, h);
+    const std::array<module_rt::ActualMapDefectSolver, 2> solvers{{
+        module_rt::ActualMapDefectSolver::DenseReference, module_rt::ActualMapDefectSolver::LowRank}};
+    for (const auto solver : solvers)
+    {
+        module_rt::ActualMapDefectSettings guarded;
+        guarded.solver = solver;
+        guarded.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        guarded.anderson.coefficient_l1_limit = 1e-30;
+        const auto guard_result = module_rt::actual_map_defect_step(2, 1, left, model.generator,
+            model.defect, model.frames, h, guarded);
+        check_high_gap_result(model, left, h, oracle, guarded, guard_result);
+        check_anderson_work(guard_result, guarded, 2);
+        EXPECT_GT(guard_result.anderson_rejected, 0);
+        EXPECT_GT(guard_result.history_resets, 0);
+        EXPECT_EQ(guard_result.anderson_accepted, 0);
+        EXPECT_EQ(guard_result.damping_backtracks, 0);
+        // A rejected coefficient guard has no map call of its own.
+        EXPECT_EQ(guard_result.map_evaluations,
+            guard_result.iterations + 1 + guard_result.fresh_closure_failures);
+        print_anderson_work(guard_result, 0.01, 1e-4, guarded);
+
+        auto evaluated = guarded;
+        evaluated.anderson.coefficient_l1_limit = 10.0;
+        evaluated.anderson.sufficient_decrease = 0.97;
+        const auto evaluated_result = module_rt::actual_map_defect_step(2, 1, left, model.generator,
+            model.defect, model.frames, h, evaluated);
+        check_high_gap_result(model, left, h, oracle, evaluated, evaluated_result);
+        check_anderson_work(evaluated_result, evaluated, 2);
+        EXPECT_GT(evaluated_result.anderson_rejected, 0);
+        // Here finite proposals are evaluated and rejected by the residual
+        // decrease gate. These evaluations must remain in reported map/CN work.
+        EXPECT_GT(evaluated_result.map_evaluations, evaluated_result.iterations + 1
+            + evaluated_result.fresh_closure_failures + evaluated_result.damping_backtracks);
+        print_anderson_work(evaluated_result, 0.01, 1e-4, evaluated);
+
+        module_rt::ActualMapDefectSettings damped;
+        damped.solver = solver;
+        damped.relaxation = 0.15;
+        damped.max_iterations = 512;
+        const double stiff_h = 0.04 / ModuleBase::AU_to_FS;
+        const auto stiff_oracle = high_gap_scalar_oracle(model, left, stiff_h);
+        const auto legacy = module_rt::actual_map_defect_step(2, 1, left, model.generator,
+            model.defect, model.frames, stiff_h, damped);
+        check_high_gap_result(model, left, stiff_h, stiff_oracle, damped, legacy);
+        EXPECT_GT(legacy.fresh_closure_failures, 0);
+        EXPECT_EQ(legacy.map_evaluations, legacy.iterations + 1 + legacy.fresh_closure_failures);
+        EXPECT_EQ(legacy.svd_factorizations, 0);
+        EXPECT_EQ(legacy.anderson_attempts, 0);
+        print_anderson_work(legacy, 0.04, 1e-4, damped);
+    }
+}
+
+TEST(ActualMapDefectStep, AndersonRejectsInvalidSafeguardsWithoutActivatingThemInLegacyMode)
+{
+    const HighGapModel model;
+    const Matrix left = model.left(1e-4);
+    const double h = 0.01 / ModuleBase::AU_to_FS;
+    const auto oracle = high_gap_scalar_oracle(model, left, h);
+    const std::array<module_rt::ActualMapDefectSolver, 2> solvers{{
+        module_rt::ActualMapDefectSolver::DenseReference, module_rt::ActualMapDefectSolver::LowRank}};
+    for (const auto solver : solvers)
+    {
+        for (int fault = 0; fault < 15; ++fault)
+        {
+            SCOPED_TRACE(fault);
+            module_rt::ActualMapDefectSettings invalid;
+            invalid.solver = solver;
+            invalid.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+            if (fault == 0) { invalid.inner_solver = static_cast<module_rt::ActualMapDefectInnerSolver>(99); }
+            if (fault == 1) { invalid.anderson.history_depth = 0; }
+            if (fault == 2) { invalid.anderson.history_depth = 9; }
+            if (fault == 3) { invalid.anderson.svd_relative_cutoff = 0.0; }
+            if (fault == 4) { invalid.anderson.svd_relative_cutoff = 1.0; }
+            if (fault == 5) { invalid.anderson.svd_relative_cutoff = std::numeric_limits<double>::quiet_NaN(); }
+            if (fault == 6) { invalid.anderson.coefficient_l1_limit = 0.0; }
+            if (fault == 7) { invalid.anderson.coefficient_l1_limit = std::numeric_limits<double>::infinity(); }
+            if (fault == 8) { invalid.anderson.step_limit = 0.5; }
+            if (fault == 9) { invalid.anderson.step_limit = std::numeric_limits<double>::quiet_NaN(); }
+            if (fault == 10) { invalid.anderson.sufficient_decrease = 0.0; }
+            if (fault == 11) { invalid.anderson.sufficient_decrease = 1.0; }
+            if (fault == 12) { invalid.anderson.sufficient_decrease = std::numeric_limits<double>::infinity(); }
+            if (fault == 13) { invalid.anderson.max_backtracks = -1; }
+            if (fault == 14) { invalid.anderson.max_backtracks = 31; }
+            EXPECT_THROW(module_rt::actual_map_defect_step(2, 1, left, model.generator,
+                model.defect, model.frames, h, invalid), std::runtime_error);
+        }
+        module_rt::ActualMapDefectSettings legacy;
+        legacy.solver = solver;
+        legacy.anderson.history_depth = 0;
+        legacy.anderson.svd_relative_cutoff = std::numeric_limits<double>::quiet_NaN();
+        legacy.anderson.max_backtracks = -1;
+        const auto result = module_rt::actual_map_defect_step(2, 1, left, model.generator,
+            model.defect, model.frames, h, legacy);
+        check_high_gap_result(model, left, h, oracle, legacy, result);
+        EXPECT_EQ(result.svd_factorizations, 0);
+        EXPECT_EQ(result.anderson_attempts, 0);
+        EXPECT_EQ(result.history_resets, 0);
+        EXPECT_EQ(result.damping_backtracks, 0);
+    }
+}
