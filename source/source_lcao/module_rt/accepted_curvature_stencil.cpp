@@ -21,9 +21,17 @@ using Container = hamilt::HContainer<std::complex<double>>;
 
 void validate_values(const Container& matrix)
 {
+    if (matrix.get_current_R() >= 0)
+    {
+        throw std::invalid_argument("Restricted-R current curvature block");
+    }
     for (int ip = 0; ip < matrix.size_atom_pairs(); ++ip)
     {
         const auto& pair = matrix.get_atom_pair(ip);
+        if (pair.get_row_size() < 0 || pair.get_col_size() < 0 || pair.get_paraV() != matrix.get_paraV())
+        {
+            throw std::invalid_argument("Invalid current curvature local block");
+        }
         const std::size_t count = static_cast<std::size_t>(pair.get_row_size())*pair.get_col_size();
         for (int ir = 0; ir < pair.get_R_size(); ++ir)
         {
@@ -146,10 +154,9 @@ void compatible(const CurvatureHistoryStamp& older, const CurvatureHistoryStamp&
 }
 }
 
-AcceptedCurvatureStencil prepare_accepted_curvature_stencil_impl(
+AcceptedCurvatureStencil prepare_curvature_stencil_geometry(
     const AcceptedCurvatureHistory& history,
-    const CurvatureHistoryStamp& current_stamp,
-    const double current_error_bound)
+    const CurvatureHistoryStamp& current_stamp)
 {
     if (history.size() != 3u)
     {
@@ -182,6 +189,26 @@ AcceptedCurvatureStencil prepare_accepted_curvature_stencil_impl(
         }
     }
 
+    AcceptedCurvatureStencil result;
+    result.midpoint_weights = {{5.0/16.0, 15.0/16.0, -5.0/16.0, 1.0/16.0}};
+    result.first_derivative_weights = {{23.0/24.0, -7.0/8.0, -1.0/8.0, 1.0/24.0}};
+    result.second_derivative_weights = {{3.0/2.0, -7.0/2.0, 5.0/2.0, -1.0/2.0}};
+    result.third_derivative_weights = {{1.0, -3.0, 3.0, -1.0}};
+    result.timestep = h;
+    return result;
+}
+
+namespace
+{
+AcceptedCurvatureStencil prepare_accepted_curvature_stencil_impl(
+    const AcceptedCurvatureHistory& history,
+    const CurvatureHistoryStamp& current_stamp,
+    const double current_error_bound)
+{
+    auto result = prepare_curvature_stencil_geometry(history, current_stamp);
+    const double h = result.timestep;
+    // The legacy accessor rejects measured-only histories instead of silently
+    // treating their residuals as provided bounds.
     const std::array<double, 4> errors = {{current_error_bound,
         history.acceptance(0).h_error_bound, history.acceptance(1).h_error_bound,
         history.acceptance(2).h_error_bound}};
@@ -189,18 +216,33 @@ AcceptedCurvatureStencil prepare_accepted_curvature_stencil_impl(
     const std::array<double, 4> abs_first = {{23.0/24.0, 7.0/8.0, 1.0/8.0, 1.0/24.0}};
     const std::array<double, 4> abs_second = {{3.0/2.0, 7.0/2.0, 5.0/2.0, 1.0/2.0}};
     const std::array<double, 4> abs_third = {{1.0, 3.0, 3.0, 1.0}};
-    AcceptedCurvatureStencil result;
-    result.midpoint_weights = {{5.0/16.0, 15.0/16.0, -5.0/16.0, 1.0/16.0}};
-    result.first_derivative_weights = {{23.0/24.0, -7.0/8.0, -1.0/8.0, 1.0/24.0}};
-    result.second_derivative_weights = {{3.0/2.0, -7.0/2.0, 5.0/2.0, -1.0/2.0}};
-    result.third_derivative_weights = {{1.0, -3.0, 3.0, -1.0}};
-    result.timestep = h;
+    result.midpoint_error_bound = 0.0;
+    result.first_derivative_error_bound = 0.0;
+    result.second_derivative_error_bound = 0.0;
+    result.third_derivative_error_bound = 0.0;
     for (std::size_t i = 0; i < errors.size(); ++i)
     {
         result.midpoint_error_bound += abs_value[i]*errors[i];
         result.first_derivative_error_bound += abs_first[i]*errors[i]/h;
         result.second_derivative_error_bound += abs_second[i]*errors[i]/(h*h);
         result.third_derivative_error_bound += abs_third[i]*errors[i]/(h*h*h);
+    }
+    result.error_bounds_available = true;
+    return result;
+}
+}
+
+AcceptedCurvatureStencil prepare_measured_curvature_stencil(
+    const AcceptedCurvatureHistory& history,
+    const CurvatureHistoryStamp& current_stamp)
+{
+    auto result = prepare_curvature_stencil_geometry(history, current_stamp);
+    for (std::size_t age = 0; age < history.size(); ++age)
+    {
+        if (history.evidence_kind(age) != CurvatureEvidenceKind::measured_exploratory)
+        {
+            throw std::invalid_argument("Measured curvature stencil requires measured accepted history");
+        }
     }
     return result;
 }
@@ -237,15 +279,16 @@ AcceptedCurvatureStencil prepare_accepted_curvature_stencil(
     return prepare_accepted_curvature_stencil_impl(history, current_stamp, current_evidence.h_error_bound);
 }
 
-AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
+namespace
+{
+AcceptedCurvatureHamiltonianCombination combine_curvature_blocks(
     const AcceptedCurvatureHistory& history,
     const Container& current_hamiltonian,
-    const CurvatureHistoryStamp& current_stamp,
-    const CurvatureAcceptance& current_acceptance,
-    std::size_t spin)
+    const AcceptedCurvatureStencil& stencil,
+    const bool overlap,
+    const std::size_t spin)
 {
-    const auto stencil = prepare_accepted_curvature_stencil(history,current_stamp,current_acceptance);
-    auto latest = history.copy_hamiltonian(0,spin);
+    auto latest = overlap ? history.copy_overlap(0) : history.copy_hamiltonian(0,spin);
     same_layout(*latest,current_hamiltonian);
     validate_values(current_hamiltonian);
     auto midpoint = zero_like(*latest);
@@ -259,7 +302,7 @@ AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
         /(stencil.timestep*stencil.timestep*stencil.timestep));
     for (std::size_t age = 0; age < 3; ++age)
     {
-        auto node = history.copy_hamiltonian(age,spin);
+        auto node = overlap ? history.copy_overlap(age) : history.copy_hamiltonian(age,spin);
         same_layout(*latest,*node);
         add_scaled(*midpoint,*node,stencil.midpoint_weights[age+1]);
         add_scaled(*first,*node,stencil.first_derivative_weights[age+1]/stencil.timestep);
@@ -275,6 +318,18 @@ AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
     result.third_derivative = std::move(third);
     return result;
 }
+}
+
+AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
+    const AcceptedCurvatureHistory& history,
+    const Container& current_hamiltonian,
+    const CurvatureHistoryStamp& current_stamp,
+    const CurvatureAcceptance& current_acceptance,
+    std::size_t spin)
+{
+    const auto stencil = prepare_accepted_curvature_stencil(history,current_stamp,current_acceptance);
+    return combine_curvature_blocks(history, current_hamiltonian, stencil, false, spin);
+}
 
 AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
     const AcceptedCurvatureHistory& history,
@@ -284,35 +339,7 @@ AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_hamiltonian(
     const std::size_t spin)
 {
     const auto stencil = prepare_accepted_curvature_stencil(history,current_stamp,current_evidence);
-    auto latest = history.copy_hamiltonian(0,spin);
-    same_layout(*latest,current_hamiltonian);
-    validate_values(current_hamiltonian);
-    auto midpoint = zero_like(*latest);
-    auto first = zero_like(*latest);
-    auto second = zero_like(*latest);
-    auto third = zero_like(*latest);
-    add_scaled(*midpoint,current_hamiltonian,stencil.midpoint_weights[0]);
-    add_scaled(*first,current_hamiltonian,stencil.first_derivative_weights[0]/stencil.timestep);
-    add_scaled(*second,current_hamiltonian,stencil.second_derivative_weights[0]/(stencil.timestep*stencil.timestep));
-    add_scaled(*third,current_hamiltonian,stencil.third_derivative_weights[0]
-        /(stencil.timestep*stencil.timestep*stencil.timestep));
-    for (std::size_t age = 0; age < 3; ++age)
-    {
-        auto node = history.copy_hamiltonian(age,spin);
-        same_layout(*latest,*node);
-        add_scaled(*midpoint,*node,stencil.midpoint_weights[age+1]);
-        add_scaled(*first,*node,stencil.first_derivative_weights[age+1]/stencil.timestep);
-        add_scaled(*second,*node,stencil.second_derivative_weights[age+1]
-            /(stencil.timestep*stencil.timestep));
-        add_scaled(*third,*node,stencil.third_derivative_weights[age+1]
-            /(stencil.timestep*stencil.timestep*stencil.timestep));
-    }
-    AcceptedCurvatureHamiltonianCombination result;
-    result.midpoint = std::move(midpoint);
-    result.first_derivative = std::move(first);
-    result.second_derivative = std::move(second);
-    result.third_derivative = std::move(third);
-    return result;
+    return combine_curvature_blocks(history, current_hamiltonian, stencil, false, spin);
 }
 
 std::unique_ptr<Container> combine_accepted_curvature_overlap(
@@ -332,35 +359,7 @@ AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_overlap_jets(
     const CurvatureAcceptance& current_acceptance)
 {
     const auto stencil = prepare_accepted_curvature_stencil(history,current_stamp,current_acceptance);
-    auto latest = history.copy_overlap(0);
-    same_layout(*latest,current_overlap);
-    validate_values(current_overlap);
-    auto midpoint = zero_like(*latest);
-    auto first = zero_like(*latest);
-    auto second = zero_like(*latest);
-    auto third = zero_like(*latest);
-    add_scaled(*midpoint,current_overlap,stencil.midpoint_weights[0]);
-    add_scaled(*first,current_overlap,stencil.first_derivative_weights[0]/stencil.timestep);
-    add_scaled(*second,current_overlap,stencil.second_derivative_weights[0]/(stencil.timestep*stencil.timestep));
-    add_scaled(*third,current_overlap,stencil.third_derivative_weights[0]
-        /(stencil.timestep*stencil.timestep*stencil.timestep));
-    for (std::size_t age = 0; age < 3; ++age)
-    {
-        auto node = history.copy_overlap(age);
-        same_layout(*latest,*node);
-        add_scaled(*midpoint,*node,stencil.midpoint_weights[age+1]);
-        add_scaled(*first,*node,stencil.first_derivative_weights[age+1]/stencil.timestep);
-        add_scaled(*second,*node,stencil.second_derivative_weights[age+1]
-            /(stencil.timestep*stencil.timestep));
-        add_scaled(*third,*node,stencil.third_derivative_weights[age+1]
-            /(stencil.timestep*stencil.timestep*stencil.timestep));
-    }
-    AcceptedCurvatureHamiltonianCombination result;
-    result.midpoint = std::move(midpoint);
-    result.first_derivative = std::move(first);
-    result.second_derivative = std::move(second);
-    result.third_derivative = std::move(third);
-    return result;
+    return combine_curvature_blocks(history, current_overlap, stencil, true, 0);
 }
 
 std::unique_ptr<Container> combine_accepted_curvature_overlap(
@@ -381,34 +380,35 @@ AcceptedCurvatureHamiltonianCombination combine_accepted_curvature_overlap_jets(
     const CurvatureTrialEvidence& current_evidence)
 {
     const auto stencil = prepare_accepted_curvature_stencil(history,current_stamp,current_evidence);
-    auto latest = history.copy_overlap(0);
-    same_layout(*latest,current_overlap);
-    validate_values(current_overlap);
-    auto midpoint = zero_like(*latest);
-    auto first = zero_like(*latest);
-    auto second = zero_like(*latest);
-    auto third = zero_like(*latest);
-    add_scaled(*midpoint,current_overlap,stencil.midpoint_weights[0]);
-    add_scaled(*first,current_overlap,stencil.first_derivative_weights[0]/stencil.timestep);
-    add_scaled(*second,current_overlap,stencil.second_derivative_weights[0]/(stencil.timestep*stencil.timestep));
-    add_scaled(*third,current_overlap,stencil.third_derivative_weights[0]
-        /(stencil.timestep*stencil.timestep*stencil.timestep));
-    for (std::size_t age = 0; age < 3; ++age)
-    {
-        auto node = history.copy_overlap(age);
-        same_layout(*latest,*node);
-        add_scaled(*midpoint,*node,stencil.midpoint_weights[age+1]);
-        add_scaled(*first,*node,stencil.first_derivative_weights[age+1]/stencil.timestep);
-        add_scaled(*second,*node,stencil.second_derivative_weights[age+1]
-            /(stencil.timestep*stencil.timestep));
-        add_scaled(*third,*node,stencil.third_derivative_weights[age+1]
-            /(stencil.timestep*stencil.timestep*stencil.timestep));
-    }
-    AcceptedCurvatureHamiltonianCombination result;
-    result.midpoint = std::move(midpoint);
-    result.first_derivative = std::move(first);
-    result.second_derivative = std::move(second);
-    result.third_derivative = std::move(third);
-    return result;
+    return combine_curvature_blocks(history, current_overlap, stencil, true, 0);
+}
+
+AcceptedCurvatureHamiltonianCombination combine_measured_curvature_hamiltonian(
+    const AcceptedCurvatureHistory& history,
+    const Container& current_hamiltonian,
+    const CurvatureHistoryStamp& current_stamp,
+    std::size_t spin)
+{
+    const auto stencil = prepare_measured_curvature_stencil(history,current_stamp);
+    history.validate_spin(spin);
+    return combine_curvature_blocks(history, current_hamiltonian, stencil, false, spin);
+}
+
+AcceptedCurvatureHamiltonianCombination combine_measured_curvature_overlap_jets(
+    const AcceptedCurvatureHistory& history,
+    const Container& current_overlap,
+    const CurvatureHistoryStamp& current_stamp)
+{
+    const auto stencil = prepare_measured_curvature_stencil(history,current_stamp);
+    return combine_curvature_blocks(history, current_overlap, stencil, true, 0);
+}
+
+std::unique_ptr<Container> combine_measured_curvature_overlap(
+    const AcceptedCurvatureHistory& history,
+    const Container& current_overlap,
+    const CurvatureHistoryStamp& current_stamp)
+{
+    auto result = combine_measured_curvature_overlap_jets(history,current_overlap,current_stamp);
+    return std::move(result.midpoint);
 }
 }

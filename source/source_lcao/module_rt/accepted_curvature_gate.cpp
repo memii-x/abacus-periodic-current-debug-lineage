@@ -52,6 +52,13 @@ AcceptedCurvatureGateResult check_history_boundary(
     {
         return {false, AcceptedCurvatureGateReason::spin_coverage};
     }
+    for (std::size_t age = 0; age < history.size(); ++age)
+    {
+        if (history.evidence_kind(age) != CurvatureEvidenceKind::provided_bound)
+        {
+            return {false, AcceptedCurvatureGateReason::acceptance_evidence};
+        }
+    }
     if (!valid_stamp(current_stamp))
     {
         return {false, AcceptedCurvatureGateReason::invalid_current_stamp};

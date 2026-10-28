@@ -96,9 +96,7 @@ void AcceptedCurvatureHistory::append(
     const hamilt::HContainer<std::complex<double>>& overlap,
     const CurvatureHistoryStamp& stamp, const CurvatureAcceptance& acceptance)
 {
-    if (stamp.electronic_step < 0 || stamp.source_version == 0 || stamp.frame_epoch == 0
-        || stamp.identity.empty() || !std::isfinite(stamp.time) || !std::isfinite(stamp.timestep)
-        || stamp.timestep <= 0.0 || hamiltonians.empty() || !acceptance.physical_scf_converged
+    if (!acceptance.physical_scf_converged
         || !std::isfinite(acceptance.h_closure_residual) || acceptance.h_closure_residual < 0.0
         || !std::isfinite(acceptance.h_closure_limit) || acceptance.h_closure_limit <= 0.0
         || acceptance.h_closure_residual > acceptance.h_closure_limit
@@ -108,9 +106,51 @@ void AcceptedCurvatureHistory::append(
     {
         throw std::invalid_argument("Unaccepted or invalid curvature history snapshot");
     }
+    Snapshot next;
+    next.stamp = stamp;
+    next.acceptance = acceptance;
+    append_snapshot(hamiltonians, overlap, std::move(next));
+}
+
+void AcceptedCurvatureHistory::append_measured(
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& hamiltonians,
+    const hamilt::HContainer<std::complex<double>>& overlap,
+    const CurvatureHistoryStamp& stamp, const MeasuredCurvatureAcceptance& acceptance)
+{
+    if (!acceptance.physical_scf_converged || !acceptance.independent_output_h_measured
+        || acceptance.electronic_step != stamp.electronic_step || acceptance.scf_iteration <= 0
+        || acceptance.source_version != stamp.source_version
+        || !std::isfinite(acceptance.h_closure_residual) || acceptance.h_closure_residual < 0.0
+        || !std::isfinite(acceptance.h_closure_limit) || acceptance.h_closure_limit <= 0.0
+        || acceptance.h_closure_residual > acceptance.h_closure_limit)
+    {
+        throw std::invalid_argument("Unaccepted or unassociated measured curvature snapshot");
+    }
+    Snapshot next;
+    next.stamp = stamp;
+    next.evidence_kind = CurvatureEvidenceKind::measured_exploratory;
+    next.measured_acceptance = acceptance;
+    append_snapshot(hamiltonians, overlap, std::move(next));
+}
+
+void AcceptedCurvatureHistory::append_snapshot(
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& hamiltonians,
+    const hamilt::HContainer<std::complex<double>>& overlap, Snapshot next)
+{
+    const auto& stamp = next.stamp;
+    if (stamp.electronic_step < 0 || stamp.source_version == 0 || stamp.frame_epoch == 0
+        || stamp.identity.empty() || !std::isfinite(stamp.time) || !std::isfinite(stamp.timestep)
+        || stamp.timestep <= 0.0 || hamiltonians.empty())
+    {
+        throw std::invalid_argument("Invalid curvature history snapshot stamp or spin coverage");
+    }
     if (!accepted_.empty())
     {
         const auto& previous = accepted_.back();
+        if (previous.evidence_kind != next.evidence_kind)
+        {
+            throw std::invalid_argument("Curvature history evidence kinds cannot be mixed");
+        }
         const auto& old = previous.stamp;
         const double increment = stamp.time-old.time;
         const double magnitude = std::max(std::abs(stamp.time),std::abs(old.time));
@@ -137,9 +177,6 @@ void AcceptedCurvatureHistory::append(
         }
     }
     validate_values(overlap);
-    Snapshot next;
-    next.stamp = stamp;
-    next.acceptance = acceptance;
     for (const auto* matrix : hamiltonians)
     {
         if (matrix == nullptr || matrix->get_paraV() != overlap.get_paraV())
@@ -184,11 +221,27 @@ CurvatureHistoryStamp AcceptedCurvatureHistory::stamp(std::size_t age) const
 }
 CurvatureAcceptance AcceptedCurvatureHistory::acceptance(std::size_t age) const
 {
+    if (evidence_kind(age) != CurvatureEvidenceKind::provided_bound)
+    {
+        throw std::invalid_argument("Measured curvature residual is not an H error bound");
+    }
+    return accepted_[accepted_.size()-1-age].acceptance;
+}
+CurvatureEvidenceKind AcceptedCurvatureHistory::evidence_kind(std::size_t age) const
+{
     if (age >= accepted_.size())
     {
         throw std::out_of_range("Curvature history age unavailable");
     }
-    return accepted_[accepted_.size()-1-age].acceptance;
+    return accepted_[accepted_.size()-1-age].evidence_kind;
+}
+MeasuredCurvatureAcceptance AcceptedCurvatureHistory::measured_acceptance(std::size_t age) const
+{
+    if (evidence_kind(age) != CurvatureEvidenceKind::measured_exploratory)
+    {
+        throw std::invalid_argument("Provided H error bound is not measured exploratory evidence");
+    }
+    return accepted_[accepted_.size()-1-age].measured_acceptance;
 }
 std::unique_ptr<hamilt::HContainer<std::complex<double>>> AcceptedCurvatureHistory::copy_hamiltonian(
     std::size_t age, std::size_t spin) const

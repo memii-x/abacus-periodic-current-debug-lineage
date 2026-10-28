@@ -6,6 +6,7 @@
 
 #include <array>
 #include <complex>
+#include <limits>
 #include <memory>
 
 namespace module_rt
@@ -20,10 +21,11 @@ struct AcceptedCurvatureStencil
     std::array<double, 4> second_derivative_weights;
     std::array<double, 4> third_derivative_weights;
     double timestep = 0.0;
-    double midpoint_error_bound = 0.0;
-    double first_derivative_error_bound = 0.0;
-    double second_derivative_error_bound = 0.0;
-    double third_derivative_error_bound = 0.0;
+    bool error_bounds_available = false;
+    double midpoint_error_bound = std::numeric_limits<double>::quiet_NaN();
+    double first_derivative_error_bound = std::numeric_limits<double>::quiet_NaN();
+    double second_derivative_error_bound = std::numeric_limits<double>::quiet_NaN();
+    double third_derivative_error_bound = std::numeric_limits<double>::quiet_NaN();
 };
 
 struct AcceptedCurvatureHamiltonianCombination
@@ -39,6 +41,35 @@ struct AcceptedCurvatureHamiltonianCombination
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> second_derivative;
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> third_derivative;
 };
+
+// Pure geometry: chronology, frame/identity and fixed-grid weights only. It
+// neither approves a current trial nor supplies H or derivative error bounds.
+AcceptedCurvatureStencil prepare_curvature_stencil_geometry(
+    const AcceptedCurvatureHistory& history,
+    const CurvatureHistoryStamp& current_stamp);
+
+// Explicit exploratory route. Accepted nodes must have independent measured
+// output-H closure; current H[rho_in] is part of the SCF map and needs no
+// post-propagation closure certificate. Returned bounds remain unavailable.
+AcceptedCurvatureStencil prepare_measured_curvature_stencil(
+    const AcceptedCurvatureHistory& history,
+    const CurvatureHistoryStamp& current_stamp);
+
+AcceptedCurvatureHamiltonianCombination combine_measured_curvature_hamiltonian(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_hamiltonian,
+    const CurvatureHistoryStamp& current_stamp,
+    std::size_t spin);
+
+std::unique_ptr<hamilt::HContainer<std::complex<double>>> combine_measured_curvature_overlap(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp);
+
+AcceptedCurvatureHamiltonianCombination combine_measured_curvature_overlap_jets(
+    const AcceptedCurvatureHistory& history,
+    const hamilt::HContainer<std::complex<double>>& current_overlap,
+    const CurvatureHistoryStamp& current_stamp);
 
 // Build a fixed-phase causal stencil from three accepted snapshots and one
 // separate current trial.  The trial is checked but is never inserted into

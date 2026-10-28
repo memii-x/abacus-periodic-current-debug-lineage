@@ -91,6 +91,19 @@ module_rt::CurvatureAcceptance accepted()
     return result;
 }
 
+module_rt::MeasuredCurvatureAcceptance measured(int step)
+{
+    module_rt::MeasuredCurvatureAcceptance result;
+    result.physical_scf_converged = true;
+    result.independent_output_h_measured = true;
+    result.electronic_step = step;
+    result.scf_iteration = 4;
+    result.source_version = stamp(step).source_version;
+    result.h_closure_residual = 1e-12;
+    result.h_closure_limit = 1e-10;
+    return result;
+}
+
 double synthetic_overlap(double time)
 {
     return 1.0 + .12*time + .08*time*time + .03*time*time*time + .01*time*time*time*time;
@@ -245,6 +258,228 @@ TEST(AcceptedCurvatureHistory, BuildsFixedMidpointStencilWithoutPromotingTrial)
     EXPECT_NEAR(result.midpoint_error_bound,2e-12*(5.0+15.0+5.0+1.0)/16.0,1e-14);
     EXPECT_NEAR(result.first_derivative_error_bound,2e-12*(23.0/24.0+7.0/8.0+1.0/8.0+1.0/24.0)/.02,1e-14);
     EXPECT_EQ(history.size(),3u);
+}
+
+TEST(AcceptedCurvatureHistory, MeasuredSnapshotsOwnValuesAndKeepEvidenceKindsSeparate)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    for (int step = 0; step < 4; ++step)
+    {
+        h.get_atom_pair(0).get_pointer(0)[0] = step+2.0;
+        history.append_measured(spins,s,stamp(step),measured(step));
+    }
+    ASSERT_EQ(history.size(),3u);
+    EXPECT_EQ(history.stamp(0).electronic_step,3);
+    EXPECT_EQ(history.stamp(2).electronic_step,1);
+    EXPECT_EQ(history.evidence_kind(0),module_rt::CurvatureEvidenceKind::measured_exploratory);
+    const auto evidence = history.measured_acceptance(0);
+    EXPECT_EQ(evidence.electronic_step,3);
+    EXPECT_EQ(evidence.scf_iteration,4);
+    EXPECT_EQ(evidence.source_version,stamp(3).source_version);
+    EXPECT_EQ(evidence.h_closure_residual,1e-12);
+    EXPECT_THROW(history.acceptance(0),std::invalid_argument);
+    EXPECT_THROW(history.evidence_kind(3),std::out_of_range);
+    EXPECT_THROW(history.measured_acceptance(3),std::out_of_range);
+    EXPECT_THROW(history.append(spins,s,stamp(4),accepted()),std::invalid_argument);
+    EXPECT_EQ(history.stamp(0).electronic_step,3);
+    h.set_zero();
+    auto copy = history.copy_hamiltonian(0,0);
+    EXPECT_EQ(copy->get_atom_pair(0).get_pointer(0)[0],Complex(5.0,0.0));
+    copy->set_zero();
+    EXPECT_EQ(history.copy_hamiltonian(0,0)->get_atom_pair(0).get_pointer(0)[0],Complex(5.0,0.0));
+    history.reset();
+    history.append(spins,s,stamp(0),accepted());
+    EXPECT_EQ(history.evidence_kind(0),module_rt::CurvatureEvidenceKind::provided_bound);
+    EXPECT_THROW(history.measured_acceptance(0),std::invalid_argument);
+    EXPECT_THROW(history.append_measured(spins,s,stamp(1),measured(1)),std::invalid_argument);
+    EXPECT_EQ(history.size(),1u);
+}
+
+TEST(AcceptedCurvatureHistory, MeasuredAcceptanceNeedsAssociatedIndependentPhysicalClosure)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    history.append_measured(spins,s,stamp(0),measured(0));
+    const auto reject = [&](const module_rt::MeasuredCurvatureAcceptance& evidence)
+    {
+        EXPECT_THROW(history.append_measured(spins,s,stamp(1),evidence),std::invalid_argument);
+        EXPECT_EQ(history.size(),1u);
+        EXPECT_EQ(history.stamp(0).electronic_step,0);
+    };
+    auto bad = measured(1);
+    bad.physical_scf_converged = false;
+    reject(bad);
+    bad = measured(1);
+    bad.independent_output_h_measured = false;
+    reject(bad);
+    bad = measured(1);
+    bad.electronic_step = 0;
+    reject(bad);
+    bad = measured(1);
+    bad.source_version = stamp(0).source_version;
+    reject(bad);
+    bad = measured(1);
+    bad.scf_iteration = 0;
+    reject(bad);
+    bad = measured(1);
+    bad.h_closure_residual = -1e-12;
+    reject(bad);
+    bad = measured(1);
+    bad.h_closure_residual = std::numeric_limits<double>::quiet_NaN();
+    reject(bad);
+    bad = measured(1);
+    bad.h_closure_residual = 2e-10;
+    reject(bad);
+    bad = measured(1);
+    bad.h_closure_limit = 0.0;
+    reject(bad);
+    bad = measured(1);
+    bad.h_closure_limit = std::numeric_limits<double>::infinity();
+    reject(bad);
+    // Small dimensional values must not be swallowed by an O(eps) absolute
+    // tolerance or mislabeled as zero closure.
+    bad = measured(1);
+    bad.h_closure_residual = 1e-15;
+    bad.h_closure_limit = 1e-16;
+    reject(bad);
+    bad = measured(1);
+    bad.h_closure_residual = bad.h_closure_limit;
+    history.append_measured(spins,s,stamp(1),bad);
+    EXPECT_EQ(history.size(),2u);
+}
+
+TEST(AcceptedCurvatureHistory, MeasuredStencilHasGeometryButCannotClaimProvidedBounds)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    module_rt::AcceptedCurvatureHistory strict;
+    for (int step = 0; step < 3; ++step)
+    {
+        history.append_measured(spins,s,stamp(step),measured(step));
+        strict.append(spins,s,stamp(step),accepted());
+    }
+    const auto geometry = module_rt::prepare_curvature_stencil_geometry(strict,stamp(3));
+    const auto exploratory = module_rt::prepare_measured_curvature_stencil(history,stamp(3));
+    const auto provided = module_rt::prepare_accepted_curvature_stencil(strict,stamp(3),accepted());
+    EXPECT_FALSE(geometry.error_bounds_available);
+    EXPECT_FALSE(exploratory.error_bounds_available);
+    EXPECT_TRUE(provided.error_bounds_available);
+    EXPECT_EQ(exploratory.midpoint_weights,provided.midpoint_weights);
+    EXPECT_EQ(exploratory.first_derivative_weights,provided.first_derivative_weights);
+    EXPECT_EQ(exploratory.second_derivative_weights,provided.second_derivative_weights);
+    EXPECT_EQ(exploratory.third_derivative_weights,provided.third_derivative_weights);
+    EXPECT_TRUE(std::isnan(geometry.midpoint_error_bound));
+    EXPECT_TRUE(std::isnan(exploratory.midpoint_error_bound));
+    EXPECT_TRUE(std::isnan(exploratory.first_derivative_error_bound));
+    EXPECT_TRUE(std::isnan(exploratory.second_derivative_error_bound));
+    EXPECT_TRUE(std::isnan(exploratory.third_derivative_error_bound));
+    EXPECT_THROW(module_rt::prepare_accepted_curvature_stencil(history,stamp(3),accepted()),std::invalid_argument);
+    EXPECT_THROW(module_rt::prepare_measured_curvature_stencil(strict,stamp(3)),std::invalid_argument);
+    const auto rejected = module_rt::evaluate_accepted_curvature_trial(history,stamp(3),accepted(),1);
+    EXPECT_FALSE(rejected.eligible);
+    EXPECT_EQ(rejected.reason,module_rt::AcceptedCurvatureGateReason::acceptance_evidence);
+    module_rt::CurvatureTrialEvidence predictor;
+    predictor.h_closure_measured = true;
+    predictor.h_closure_residual = 1e-12;
+    predictor.h_closure_limit = 1e-10;
+    predictor.h_error_bound_measured = true;
+    predictor.h_error_bound = 1e-12;
+    predictor.h_error_budget = 1e-10;
+    EXPECT_THROW(module_rt::prepare_accepted_curvature_stencil(history,stamp(3),predictor),std::invalid_argument);
+    const auto predictor_rejected = module_rt::evaluate_accepted_curvature_predictor(history,stamp(3),predictor,1);
+    EXPECT_FALSE(predictor_rejected.eligible);
+    EXPECT_EQ(predictor_rejected.reason,module_rt::AcceptedCurvatureGateReason::acceptance_evidence);
+}
+
+TEST(AcceptedCurvatureHistory, MeasuredCurrentTrialNeedsNoFutureClosureAndNeverEntersHistory)
+{
+    auto h = matrix(2.0,1);
+    auto other_spin = matrix(3.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h,&other_spin};
+    module_rt::AcceptedCurvatureHistory history;
+    module_rt::AcceptedCurvatureHistory strict;
+    for (int step = 0; step < 3; ++step)
+    {
+        other_spin.get_atom_pair(0).get_pointer(0)[0] = Complex(step*step*step+1.0,2.0*step);
+        s.get_atom_pair(0).get_pointer(0)[0] = 1.0+.1*step;
+        history.append_measured(spins,s,stamp(step),measured(step));
+        strict.append(spins,s,stamp(step),accepted());
+    }
+    other_spin.get_atom_pair(0).get_pointer(0)[0] = Complex(28.0,6.0);
+    s.get_atom_pair(0).get_pointer(0)[0] = 1.3;
+    const auto expected = module_rt::combine_accepted_curvature_hamiltonian(
+        strict,other_spin,stamp(3),accepted(),1);
+    for (int trial = 0; trial < 2; ++trial)
+    {
+        const auto result = module_rt::combine_measured_curvature_hamiltonian(history,other_spin,stamp(3),1);
+        EXPECT_EQ(result.midpoint->get_atom_pair(0).get_pointer(0)[0],
+                  expected.midpoint->get_atom_pair(0).get_pointer(0)[0]);
+        EXPECT_EQ(result.first_derivative->get_atom_pair(0).get_pointer(0)[0],
+                  expected.first_derivative->get_atom_pair(0).get_pointer(0)[0]);
+        EXPECT_EQ(result.second_derivative->get_atom_pair(0).get_pointer(0)[0],
+                  expected.second_derivative->get_atom_pair(0).get_pointer(0)[0]);
+        EXPECT_EQ(result.third_derivative->get_atom_pair(0).get_pointer(0)[0],
+                  expected.third_derivative->get_atom_pair(0).get_pointer(0)[0]);
+        EXPECT_EQ(history.size(),3u);
+        EXPECT_EQ(history.stamp(0).electronic_step,2);
+    }
+    const auto metric = module_rt::combine_measured_curvature_overlap_jets(history,s,stamp(3));
+    const auto strict_metric = module_rt::combine_accepted_curvature_overlap_jets(strict,s,stamp(3),accepted());
+    EXPECT_EQ(metric.midpoint->get_atom_pair(0).get_pointer(0)[0],
+              strict_metric.midpoint->get_atom_pair(0).get_pointer(0)[0]);
+    EXPECT_EQ(metric.first_derivative->get_atom_pair(0).get_pointer(0)[0],
+              strict_metric.first_derivative->get_atom_pair(0).get_pointer(0)[0]);
+    EXPECT_EQ(metric.second_derivative->get_atom_pair(0).get_pointer(0)[0],
+              strict_metric.second_derivative->get_atom_pair(0).get_pointer(0)[0]);
+    EXPECT_EQ(metric.third_derivative->get_atom_pair(0).get_pointer(0)[0],
+              strict_metric.third_derivative->get_atom_pair(0).get_pointer(0)[0]);
+    const auto midpoint = module_rt::combine_measured_curvature_overlap(history,s,stamp(3));
+    EXPECT_EQ(midpoint->get_atom_pair(0).get_pointer(0)[0],metric.midpoint->get_atom_pair(0).get_pointer(0)[0]);
+    EXPECT_EQ(other_spin.get_atom_pair(0).get_pointer(0)[0],Complex(28.0,6.0));
+    EXPECT_EQ(history.copy_hamiltonian(0,1)->get_atom_pair(0).get_pointer(0)[0],Complex(9.0,4.0));
+}
+
+TEST(AcceptedCurvatureHistory, MeasuredTrialStillRejectsBadFrameSpinLayoutAndValues)
+{
+    auto h = matrix(2.0,1);
+    auto s = matrix(1.0,0);
+    const std::vector<const Container*> spins = {&h};
+    module_rt::AcceptedCurvatureHistory history;
+    EXPECT_THROW(module_rt::prepare_measured_curvature_stencil(history,stamp(0)),std::invalid_argument);
+    for (int step = 0; step < 3; ++step)
+    {
+        history.append_measured(spins,s,stamp(step),measured(step));
+    }
+    auto bad_stamp = stamp(3);
+    bad_stamp.frame_epoch += 1;
+    EXPECT_THROW(module_rt::prepare_measured_curvature_stencil(history,bad_stamp),std::invalid_argument);
+    bad_stamp = stamp(3);
+    bad_stamp.source_version = stamp(2).source_version;
+    EXPECT_THROW(module_rt::prepare_measured_curvature_stencil(history,bad_stamp),std::invalid_argument);
+    bad_stamp = stamp(3);
+    bad_stamp.time += .02;
+    EXPECT_THROW(module_rt::prepare_measured_curvature_stencil(history,bad_stamp),std::invalid_argument);
+    EXPECT_THROW(module_rt::combine_measured_curvature_hamiltonian(history,h,stamp(3),1),std::invalid_argument);
+    auto bad_h = matrix(2.0,2);
+    EXPECT_THROW(module_rt::combine_measured_curvature_hamiltonian(history,bad_h,stamp(3),0),std::invalid_argument);
+    auto nonfinite_h = matrix(Complex(std::numeric_limits<double>::infinity(),0.0),1);
+    EXPECT_THROW(module_rt::combine_measured_curvature_hamiltonian(history,nonfinite_h,stamp(3),0),std::invalid_argument);
+    Parallel_Orbitals foreign_owner;
+    auto wrong_owner_h = matrix(2.0,1);
+    wrong_owner_h.get_atom_pair(0).set_paraV(&foreign_owner);
+    EXPECT_THROW(module_rt::combine_measured_curvature_hamiltonian(history,wrong_owner_h,stamp(3),0),std::invalid_argument);
+    auto bad_s = matrix(Complex(0.0,std::numeric_limits<double>::quiet_NaN()),0);
+    EXPECT_THROW(module_rt::combine_measured_curvature_overlap_jets(history,bad_s,stamp(3)),std::invalid_argument);
+    EXPECT_EQ(history.size(),3u);
+    EXPECT_EQ(history.stamp(0).electronic_step,2);
 }
 
 TEST(AcceptedCurvatureHistory, StencilRejectsWarmupGridAndTrialEvidence)
