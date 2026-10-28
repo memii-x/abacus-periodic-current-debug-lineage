@@ -587,6 +587,39 @@ TEST(ShgCurvatureProvider, RejectsUnacceptedStaleAndMalformedResidualWithoutHist
     EXPECT_EQ(fixture.history->size(), 2u);
 }
 
+TEST(ShgCurvatureProvider, RejectsZeroReportedClosureForTinyNonzeroMeasuredRatio)
+{
+    Fixture fixture;
+    auto h = trial_hamiltonian(fixture.model, 0, true, false);
+    auto delta = residual(fixture.model, 0, h, true);
+    const double target_norm = 1e-15 * std::max(1.0, delta.trial_hr_fro_ry);
+    const double scale = target_norm / delta.delta_hr_fro_ry;
+    delta.delta_hr_fro_ry = 0.0;
+    for (int i = 0; i < delta.delta_hr_ry->get_nnr(); ++i)
+    {
+        delta.delta_hr_ry->get_wrapper()[i] *= scale;
+        delta.delta_hr_fro_ry = std::hypot(delta.delta_hr_fro_ry, delta.delta_hr_ry->get_wrapper()[i]);
+    }
+    const double measured_ratio = delta.delta_hr_fro_ry / std::max(1.0, delta.trial_hr_fro_ry);
+    EXPECT_NEAR(measured_ratio, 1e-15, 1e-29);
+    delta.normalized_residual = 0.0;
+    const auto node = stamp(fixture.model, 0);
+    const auto e = fixture.model.field(node.time, 0);
+    auto evidence = accepted(0.0);
+    evidence.h_closure_limit = 1e-16;
+    // An absolute epsilon tolerance scaled by max(1, ratio) would allow both
+    // false zero reports and let a ten-times-too-large closure pass the gate.
+    EXPECT_THROW(fixture.history->append_output(h, *fixture.overlap, delta, e, node, 2, evidence), std::invalid_argument);
+    delta.normalized_residual = measured_ratio;
+    EXPECT_THROW(fixture.history->append_output(h, *fixture.overlap, delta, e, node, 2, evidence), std::invalid_argument);
+    evidence.h_closure_residual = measured_ratio;
+    EXPECT_THROW(fixture.history->append_output(h, *fixture.overlap, delta, e, node, 2, evidence), std::invalid_argument);
+    EXPECT_EQ(fixture.history->size(), 0u);
+    evidence.h_closure_limit = 2e-15;
+    EXPECT_NO_THROW(fixture.history->append_output(h, *fixture.overlap, delta, e, node, 2, evidence));
+    EXPECT_EQ(fixture.history->size(), 1u);
+}
+
 TEST(ShgCurvatureProvider, RejectsChangedMetricTrialClockAndMissingEvidence)
 {
     Fixture fixture;
