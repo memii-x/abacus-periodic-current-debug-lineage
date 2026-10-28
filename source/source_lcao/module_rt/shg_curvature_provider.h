@@ -14,6 +14,7 @@ namespace hamilt { template <typename T> class HContainer; }
 namespace module_rt
 {
 struct AcceptedCurvatureFoldedJets;
+struct AcceptedCurvatureHamiltonianCombination;
 struct CurvatureTrialEvidence;
 struct OutputDensityHResidual;
 
@@ -32,6 +33,8 @@ struct ShgCurvatureMidpoint
 // Hbar_Ha = Hout_Ry/2 - E_endpoint dot D, never the full connection-bearing H.
 // D/S values are owned; their Parallel_Orbitals owner remains borrowed. This
 // rank-local interface has no solver/INPUT activation or MPI collective.
+// The caller keeps that layout immutable and alive, including empty shards.
+// All stamps use Hartree atomic time for time/timestep, as does midpoint.time_ha.
 class ShgCurvatureHistory
 {
   public:
@@ -49,10 +52,12 @@ class ShgCurvatureHistory
     void reset();
     std::size_t size() const;
     CurvatureHistoryStamp stamp(std::size_t age) const;
+    CurvatureEvidenceKind evidence_kind(std::size_t age) const;
     CurvatureAcceptance acceptance(std::size_t age) const;
+    MeasuredCurvatureAcceptance measured_acceptance(std::size_t age) const;
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> copy_reduced_hamiltonian(std::size_t age) const;
 
-    // Only this path appends accepted data. Residual must be available for the
+    // Provided-bound path for accepted data. Residual must be available for the
     // exact step/SCF iteration. Existing acceptance/error gates are retained;
     // raw native residuals are never promoted to a certified error bound.
     // The caller supplies h_error_bound/budget in Hartree units.
@@ -66,6 +71,19 @@ class ShgCurvatureHistory
                        const CurvatureHistoryStamp& stamp,
                        int scf_iteration,
                        const CurvatureAcceptance& acceptance);
+
+    // Explicit exploratory path: measured output-H closure is required, but
+    // it is never labelled as a certified endpoint/derivative error bound.
+    // The same immutable trial-source contract and Ry-to-Ha conversion apply.
+    // Measured and provided-bound nodes cannot coexist before an explicit reset.
+    template <typename T>
+    void append_output_exploratory(const hamilt::HContainer<T>& trial_hamiltonian_ry,
+                                  const hamilt::HContainer<T>& current_overlap,
+                                  const OutputDensityHResidual& residual,
+                                  const ModuleBase::Vector3<double>& endpoint_field_ha,
+                                  const CurvatureHistoryStamp& stamp,
+                                  int scf_iteration,
+                                  const MeasuredCurvatureAcceptance& acceptance);
 
     // Iteration-local current H is converted once from Ry and stripped of its
     // endpoint connection. It is never retained in the accepted history.
@@ -84,8 +102,31 @@ class ShgCurvatureHistory
         const ShgCurvatureMidpoint& midpoint,
         int local_rows, int local_columns, int hk_type) const;
 
+    // Three measured accepted nodes plus the current iteration-local trial.
+    // This path needs no current post-hoc closure and supplies no error bounds;
+    // it is an explicit exploratory derivative estimate, never strict evidence.
+    template <typename T>
+    AcceptedCurvatureFoldedJets fold_exploratory(
+        const hamilt::HContainer<T>& current_hamiltonian_ry,
+        const hamilt::HContainer<T>& current_overlap,
+        const ModuleBase::Vector3<double>& endpoint_field_ha,
+        const CurvatureHistoryStamp& stamp,
+        const ModuleBase::Vector3<double>& k_direct,
+        const ModuleBase::Matrix3& lattice,
+        double lattice_scale,
+        const ShgCurvatureMidpoint& midpoint,
+        int local_rows, int local_columns, int hk_type) const;
+
   private:
     using Container = hamilt::HContainer<std::complex<double>>;
+    AcceptedCurvatureFoldedJets fold_combined(
+        AcceptedCurvatureHamiltonianCombination& reduced,
+        const CurvatureHistoryStamp& stamp,
+        const ModuleBase::Vector3<double>& k_direct,
+        const ModuleBase::Matrix3& lattice,
+        double lattice_scale,
+        const ShgCurvatureMidpoint& midpoint,
+        int local_rows, int local_columns, int hk_type) const;
     std::array<std::unique_ptr<Container>, 3> connection_;
     std::unique_ptr<Container> overlap_;
     AcceptedCurvatureHistory reduced_history_;

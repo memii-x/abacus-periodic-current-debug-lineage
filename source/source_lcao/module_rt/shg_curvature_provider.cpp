@@ -346,6 +346,20 @@ double validate_residual(const OutputDensityHResidual& residual, const Curvature
     }
     return expected;
 }
+
+void validate_closure(const OutputDensityHResidual& residual, const CurvatureHistoryStamp& stamp,
+                      const int iteration, const double closure, const double limit)
+{
+    const double measured_ratio = validate_residual(residual, stamp, iteration);
+    const double scale = std::max(std::abs(closure), std::abs(residual.normalized_residual));
+    const double tolerance = 64.0 * std::numeric_limits<double>::epsilon() * scale;
+    if (!std::isfinite(closure) || closure < 0.0 || !std::isfinite(limit) || limit <= 0.0
+        || measured_ratio > limit || residual.normalized_residual > limit
+        || std::abs(closure - residual.normalized_residual) > tolerance)
+    {
+        throw std::invalid_argument("sHG accepted closure is not its measured output-H residual");
+    }
+}
 }
 
 template <typename T>
@@ -372,7 +386,15 @@ ShgCurvatureHistory& ShgCurvatureHistory::operator=(ShgCurvatureHistory&&) noexc
 void ShgCurvatureHistory::reset() { reduced_history_.reset(); }
 std::size_t ShgCurvatureHistory::size() const { return reduced_history_.size(); }
 CurvatureHistoryStamp ShgCurvatureHistory::stamp(const std::size_t age) const { return reduced_history_.stamp(age); }
+CurvatureEvidenceKind ShgCurvatureHistory::evidence_kind(const std::size_t age) const
+{
+    return reduced_history_.evidence_kind(age);
+}
 CurvatureAcceptance ShgCurvatureHistory::acceptance(const std::size_t age) const { return reduced_history_.acceptance(age); }
+MeasuredCurvatureAcceptance ShgCurvatureHistory::measured_acceptance(const std::size_t age) const
+{
+    return reduced_history_.measured_acceptance(age);
+}
 std::unique_ptr<Container> ShgCurvatureHistory::copy_reduced_hamiltonian(const std::size_t age) const
 {
     return reduced_history_.copy_hamiltonian(age, 0);
@@ -390,22 +412,34 @@ void ShgCurvatureHistory::append_output(
 {
     if (!overlap_ || !connection_[0]) { throw std::logic_error("Moved-from sHG curvature provider"); }
     fixed_overlap(*overlap_, current_overlap);
-    const double measured_ratio = validate_residual(residual, stamp, scf_iteration);
-    const double closure_scale = std::max(std::abs(acceptance.h_closure_residual),
-                                          std::abs(residual.normalized_residual));
-    const double closure_tolerance = 64.0 * std::numeric_limits<double>::epsilon() * closure_scale;
-    if (!std::isfinite(acceptance.h_closure_residual) || acceptance.h_closure_residual < 0.0
-        || !std::isfinite(acceptance.h_closure_limit) || acceptance.h_closure_limit <= 0.0
-        || measured_ratio > acceptance.h_closure_limit
-        || residual.normalized_residual > acceptance.h_closure_limit
-        || std::abs(acceptance.h_closure_residual - residual.normalized_residual) > closure_tolerance)
-    {
-        throw std::invalid_argument("sHG accepted closure is not its measured output-H residual");
-    }
+    validate_closure(residual, stamp, scf_iteration, acceptance.h_closure_residual, acceptance.h_closure_limit);
     const auto* delta = residual.delta_hr_ry.get();
     auto reduced = reduced_hamiltonian(trial_hamiltonian_ry, connection_, endpoint_field_ha, delta);
     const std::vector<const Container*> hamiltonians{reduced.get()};
     reduced_history_.append(hamiltonians, *overlap_, stamp, acceptance);
+}
+
+template <typename T>
+void ShgCurvatureHistory::append_output_exploratory(
+    const hamilt::HContainer<T>& trial_hamiltonian_ry,
+    const hamilt::HContainer<T>& current_overlap,
+    const OutputDensityHResidual& residual,
+    const ModuleBase::Vector3<double>& endpoint_field_ha,
+    const CurvatureHistoryStamp& stamp,
+    const int scf_iteration,
+    const MeasuredCurvatureAcceptance& acceptance)
+{
+    if (!overlap_ || !connection_[0]) { throw std::logic_error("Moved-from sHG curvature provider"); }
+    fixed_overlap(*overlap_, current_overlap);
+    validate_closure(residual, stamp, scf_iteration, acceptance.h_closure_residual, acceptance.h_closure_limit);
+    if (acceptance.scf_iteration != scf_iteration)
+    {
+        throw std::invalid_argument("sHG measured acceptance refers to another SCF iteration");
+    }
+    const auto* delta = residual.delta_hr_ry.get();
+    auto reduced = reduced_hamiltonian(trial_hamiltonian_ry, connection_, endpoint_field_ha, delta);
+    const std::vector<const Container*> hamiltonians{reduced.get()};
+    reduced_history_.append_measured(hamiltonians, *overlap_, stamp, acceptance);
 }
 
 template <typename T>
@@ -423,6 +457,45 @@ AcceptedCurvatureFoldedJets ShgCurvatureHistory::fold_trial(
 {
     if (!overlap_ || !connection_[0]) { throw std::logic_error("Moved-from sHG curvature provider"); }
     fixed_overlap(*overlap_, current_overlap);
+    const hamilt::HContainer<double>* no_delta = nullptr;
+    auto trial = reduced_hamiltonian(current_hamiltonian_ry, connection_, endpoint_field_ha, no_delta);
+    const std::size_t spin = 0;
+    auto reduced = combine_accepted_curvature_hamiltonian(reduced_history_, *trial, stamp, evidence, spin);
+    return fold_combined(reduced, stamp, k_direct, lattice, lattice_scale, midpoint,
+                         local_rows, local_columns, hk_type);
+}
+
+template <typename T>
+AcceptedCurvatureFoldedJets ShgCurvatureHistory::fold_exploratory(
+    const hamilt::HContainer<T>& current_hamiltonian_ry,
+    const hamilt::HContainer<T>& current_overlap,
+    const ModuleBase::Vector3<double>& endpoint_field_ha,
+    const CurvatureHistoryStamp& stamp,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    const double lattice_scale,
+    const ShgCurvatureMidpoint& midpoint,
+    const int local_rows, const int local_columns, const int hk_type) const
+{
+    if (!overlap_ || !connection_[0]) { throw std::logic_error("Moved-from sHG curvature provider"); }
+    fixed_overlap(*overlap_, current_overlap);
+    const hamilt::HContainer<double>* no_delta = nullptr;
+    auto trial = reduced_hamiltonian(current_hamiltonian_ry, connection_, endpoint_field_ha, no_delta);
+    const std::size_t spin = 0;
+    auto reduced = combine_measured_curvature_hamiltonian(reduced_history_, *trial, stamp, spin);
+    return fold_combined(reduced, stamp, k_direct, lattice, lattice_scale, midpoint,
+                         local_rows, local_columns, hk_type);
+}
+
+AcceptedCurvatureFoldedJets ShgCurvatureHistory::fold_combined(
+    AcceptedCurvatureHamiltonianCombination& reduced,
+    const CurvatureHistoryStamp& stamp,
+    const ModuleBase::Vector3<double>& k_direct,
+    const ModuleBase::Matrix3& lattice,
+    const double lattice_scale,
+    const ShgCurvatureMidpoint& midpoint,
+    const int local_rows, const int local_columns, const int hk_type) const
+{
     finite_vector(midpoint.vector_potential);
     finite_vector(midpoint.electric_field);
     finite_vector(midpoint.field_derivative);
@@ -431,10 +504,6 @@ AcceptedCurvatureFoldedJets ShgCurvatureHistory::fold_trial(
     {
         throw std::invalid_argument("Nonfinite sHG curvature midpoint time");
     }
-    const hamilt::HContainer<double>* no_delta = nullptr;
-    auto trial = reduced_hamiltonian(current_hamiltonian_ry, connection_, endpoint_field_ha, no_delta);
-    const std::size_t spin = 0;
-    auto reduced = combine_accepted_curvature_hamiltonian(reduced_history_, *trial, stamp, evidence, spin);
     // Stencil construction above has validated chronology and clock resolution.
     const auto latest = reduced_history_.stamp(0);
     const double increment = stamp.time - latest.time;
@@ -486,6 +555,12 @@ template void ShgCurvatureHistory::append_output(const hamilt::HContainer<double
 template void ShgCurvatureHistory::append_output(const hamilt::HContainer<Complex>&,
     const hamilt::HContainer<Complex>&, const OutputDensityHResidual&, const ModuleBase::Vector3<double>&,
     const CurvatureHistoryStamp&, int, const CurvatureAcceptance&);
+template void ShgCurvatureHistory::append_output_exploratory(const hamilt::HContainer<double>&,
+    const hamilt::HContainer<double>&, const OutputDensityHResidual&, const ModuleBase::Vector3<double>&,
+    const CurvatureHistoryStamp&, int, const MeasuredCurvatureAcceptance&);
+template void ShgCurvatureHistory::append_output_exploratory(const hamilt::HContainer<Complex>&,
+    const hamilt::HContainer<Complex>&, const OutputDensityHResidual&, const ModuleBase::Vector3<double>&,
+    const CurvatureHistoryStamp&, int, const MeasuredCurvatureAcceptance&);
 template AcceptedCurvatureFoldedJets ShgCurvatureHistory::fold_trial(const hamilt::HContainer<double>&,
     const hamilt::HContainer<double>&, const ModuleBase::Vector3<double>&, const CurvatureHistoryStamp&,
     const CurvatureTrialEvidence&, const ModuleBase::Vector3<double>&, const ModuleBase::Matrix3&, double,
@@ -493,5 +568,13 @@ template AcceptedCurvatureFoldedJets ShgCurvatureHistory::fold_trial(const hamil
 template AcceptedCurvatureFoldedJets ShgCurvatureHistory::fold_trial(const hamilt::HContainer<Complex>&,
     const hamilt::HContainer<Complex>&, const ModuleBase::Vector3<double>&, const CurvatureHistoryStamp&,
     const CurvatureTrialEvidence&, const ModuleBase::Vector3<double>&, const ModuleBase::Matrix3&, double,
+    const ShgCurvatureMidpoint&, int, int, int) const;
+template AcceptedCurvatureFoldedJets ShgCurvatureHistory::fold_exploratory(const hamilt::HContainer<double>&,
+    const hamilt::HContainer<double>&, const ModuleBase::Vector3<double>&, const CurvatureHistoryStamp&,
+    const ModuleBase::Vector3<double>&, const ModuleBase::Matrix3&, double,
+    const ShgCurvatureMidpoint&, int, int, int) const;
+template AcceptedCurvatureFoldedJets ShgCurvatureHistory::fold_exploratory(const hamilt::HContainer<Complex>&,
+    const hamilt::HContainer<Complex>&, const ModuleBase::Vector3<double>&, const CurvatureHistoryStamp&,
+    const ModuleBase::Vector3<double>&, const ModuleBase::Matrix3&, double,
     const ShgCurvatureMidpoint&, int, int, int) const;
 }
