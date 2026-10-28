@@ -19,6 +19,8 @@ shards are supported. The three containers own their values/topology; their
 Parallel_Orbitals owner must outlive them. Position_op's initialized tables must
 match the supplied geometry and basis. The interface does not infer or validate
 a missing geometry epoch and does not silently cache these snapshots.
+This is a rank-local snapshot operation. A distributed provider must collect
+local failures before entering later collective folding or propagation work.
 
 `Position_op` supplies a safe const position-integral observer. A query before
 initialization throws. Existing valid nonconst calls forward to the same
