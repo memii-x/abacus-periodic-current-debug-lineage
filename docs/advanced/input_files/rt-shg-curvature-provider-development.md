@@ -177,3 +177,35 @@ retain 23 bands and 26 electrons: iweights gives 13 equal positive weights and
 10 exact zeros per k. That is a new common physical baseline, not a strict
 reproduction of the old Gaussian trajectory. Material inputs and run authority
 must state this distinction.
+
+## Inner-solver stiffness and optional Anderson prototype
+
+The original Picard finish branch could bypass its configured damping after a
+failed independent closure check. It now continues with the configured damped
+update. Both original closure checks and all tolerances remain unchanged.
+An independently bracketed constant two-level small-seed branch reproduced the
+old failure: the same 13 tests change from 12 pass/1 fail to 13 pass after this
+repair. At 0.04 fs the default half-damped iteration remains noncontractive for
+the deep-energy pair; the repair does not hide that separate limitation.
+
+`ActualMapDefectInnerSolver::SafeguardedAnderson` is an optional dense-kernel
+prototype, separate from the DenseReference/LowRank linear backend. It uses
+real-coefficient AA-II, thin real SVD, bounded history and same-map residual
+checks/backtracking. History never survives a kernel invocation. The default
+kernel choice remains Picard. The production runtime does NOT select Anderson
+yet: configuration agreement, parallel report fields and per-k accounting must
+be extended before activating it on the enabled compensation path.
+
+Map, Gram, CN, SVD and allocation failures remain fatal. Explicit proposal
+guards and residual-growth rejection do not accept raw fallback states.
+Successful results count actual map/SVD/CN work, including rejected evaluated
+proposals and fresh checks; fatal calls do not return complete cost statistics.
+
+Eighteen standalone tests compile with explicit C++11 and pass, including the
+unchanged frozen oracle, nonorthogonal multiple occupied states, right-unitary
+covariance, high-gap local-branch endpoints, rejected-work accounting and
+configuration validation. For two nonzero seeds at 0.04 fs, Anderson needs
+7--13 iterations instead of 247--303 for stabilized Picard in this model.
+These are solve counts, not material timings. A solved implicit branch can
+still have a substantial finite-step phase error; no uniform phase accuracy,
+global branch uniqueness or material acceptance follows from this test gate.
