@@ -59,6 +59,12 @@ class OutputDensityHProbe
     OutputDensityHProbe(const Input_para& input, const UnitCell& cell, bool has_exx,
                         bool is_world_root, const std::string& output_directory,
                         const OutputDensityHProbeOptions& options);
+    // Production collective construction: synchronize object allocation before
+    // entering initialize(), whose support and I/O checks use collectives.
+    static std::unique_ptr<OutputDensityHProbe> create_collective(
+        const Input_para& input, const UnitCell& cell, bool has_exx,
+        bool is_world_root, const std::string& output_directory,
+        const OutputDensityHProbeOptions& options);
     void capture(const ModuleBase::matrix& potential, const ModuleGint::GintInfo* grid,
                  int step, int iteration);
     template <typename T>
@@ -74,6 +80,7 @@ class OutputDensityHProbe
         const ModuleGint::GintInfo* grid, int step, int iteration, bool accepted);
 
   private:
+    explicit OutputDensityHProbe(const OutputDensityHProbeOptions& options);
     void initialize(const Input_para& input, const UnitCell& cell, bool has_exx,
                     bool is_world_root, const std::string& output_directory,
                     const char* disabled_reason);

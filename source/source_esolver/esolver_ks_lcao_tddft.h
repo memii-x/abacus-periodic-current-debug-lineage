@@ -16,7 +16,11 @@
 #include <memory>
 
 class berryphase;
-namespace module_rt { class OutputDensityHProbe; }
+namespace module_rt
+{
+class OutputDensityHProbe;
+template <typename TR> class ShgCompensationRuntime;
+}
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
 namespace ModuleRT
 {
@@ -101,6 +105,10 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::ofstream occupied_orth_diagnostics_;
     std::ofstream h_closure_diagnostics_;
     std::unique_ptr<module_rt::OutputDensityHProbe> output_h_probe_;
+    std::unique_ptr<module_rt::ShgCompensationRuntime<TR>> shg_compensation_;
+    std::ofstream shg_compensation_output_;
+    // Provenance of the fixed frame, assigned only at solver initialization.
+    unsigned long long shg_compensation_frame_epoch_ = 0;
     // Reuse only while the explicit geometry, basis and layout checks pass.
     std::unique_ptr<berryphase> rt_berry_;
     std::ofstream rt_berry_output_;

@@ -167,6 +167,26 @@ OutputDensityHProbe::OutputDensityHProbe(const Input_para& input, const UnitCell
     initialize(input, cell, has_exx, is_world_root, output_directory, "measurement disabled");
 }
 
+OutputDensityHProbe::OutputDensityHProbe(const OutputDensityHProbeOptions& options)
+    : measurement_enabled_(options.measurement_enabled), write_diagnostics_(options.write_diagnostics),
+      require_supported_(options.require_supported)
+{
+}
+
+std::unique_ptr<OutputDensityHProbe> OutputDensityHProbe::create_collective(
+    const Input_para& input, const UnitCell& cell, const bool has_exx,
+    const bool is_world_root, const std::string& output_directory,
+    const OutputDensityHProbeOptions& options)
+{
+    std::unique_ptr<OutputDensityHProbe> result;
+    int failed = 0;
+    try { result.reset(new OutputDensityHProbe(options)); }
+    catch (...) { failed = 1; }
+    require_collectively(failed, "Cannot allocate the output-density H probe");
+    result->initialize(input, cell, has_exx, is_world_root, output_directory, "measurement disabled");
+    return result;
+}
+
 void OutputDensityHProbe::initialize(const Input_para& input, const UnitCell& cell, bool has_exx,
                                     bool is_world_root, const std::string& output_directory,
                                     const char* disabled_reason)
@@ -184,7 +204,13 @@ void OutputDensityHProbe::initialize(const Input_para& input, const UnitCell& ce
         throw std::runtime_error("Output-density H probe construction settings differ across ranks");
     }
     const char* reason = disabled_reason;
-    if (measurement_enabled_) { reason = unsupported_reason(input, cell, has_exx); }
+    int failed = 0;
+    try
+    {
+        if (measurement_enabled_) { reason = unsupported_reason(input, cell, has_exx); }
+    }
+    catch (...) { failed = 1; }
+    require_collectively(failed, "Cannot evaluate output-density H probe support");
     supported_ = reason == nullptr;
     // Eligibility is immutable; all ranks must agree before any later Gint call.
     int low = supported_;
@@ -198,28 +224,32 @@ void OutputDensityHProbe::initialize(const Input_para& input, const UnitCell& ce
         throw std::runtime_error(message);
     }
     if (!write_diagnostics_) { return; }
-    int failed = 0;
-    if (is_world_root)
+    failed = 0;
+    try
     {
-        const auto mode = std::ios::out | (input.mdp.md_restart ? std::ios::app : std::ios::trunc);
-        output_.open(output_directory + "td_output_h_closure.tsv", mode);
-        const bool write_header = output_.tellp() == std::streampos(0);
-        if (!supported_)
+        if (is_world_root)
         {
-            output_ << "# unsupported: " << reason << '\n';
-        }
-        else
-        {
-            output_ << "# accepted-only; DeltaHR=integral(phi*(Vout-Vtrial)*phi); native Ry/NAO/R Frobenius norm\n"
-                    << "# not a fixed-point error bound or an orthonormal-basis operator norm\n";
-            if (write_header)
+            const auto mode = std::ios::out | (input.mdp.md_restart ? std::ios::app : std::ios::trunc);
+            output_.open(output_directory + "td_output_h_closure.tsv", mode);
+            const bool write_header = output_.tellp() == std::streampos(0);
+            if (!supported_)
             {
-                output_ << "step\titer\tdelta_hr_fro_ry\ttrial_hr_fro_ry\tnormalized_residual\n";
+                output_ << "# unsupported: " << reason << '\n';
             }
+            else
+            {
+                output_ << "# accepted-only; DeltaHR=integral(phi*(Vout-Vtrial)*phi); native Ry/NAO/R Frobenius norm\n"
+                        << "# not a fixed-point error bound or an orthonormal-basis operator norm\n";
+                if (write_header)
+                {
+                    output_ << "step\titer\tdelta_hr_fro_ry\ttrial_hr_fro_ry\tnormalized_residual\n";
+                }
+            }
+            output_.flush();
+            failed = !output_;
         }
-        output_.flush();
-        failed = !output_;
     }
+    catch (...) { failed = 1; }
     require_collectively(failed, "Cannot open td_output_h_closure.tsv");
 }
 
@@ -304,13 +334,17 @@ OutputDensityHResidual OutputDensityHProbe::record_with_result(
     }
     if (write_diagnostics_)
     {
-        if (output_.is_open())
+        try
         {
-            output_ << std::setprecision(17) << step << '\t' << iteration << '\t' << difference
-                    << '\t' << reference << '\t' << residual << '\n';
-            output_.flush();
-            failed = !output_;
+            if (output_.is_open())
+            {
+                output_ << std::setprecision(17) << step << '\t' << iteration << '\t' << difference
+                        << '\t' << reference << '\t' << residual << '\n';
+                output_.flush();
+                failed = !output_;
+            }
         }
+        catch (...) { failed = 1; }
         require_collectively(failed, "Cannot write td_output_h_closure.tsv");
     }
     trial_.reset();

@@ -1,8 +1,9 @@
 # Fixed-frame sHG curvature provider: development contract
 
-This is unpublished, exploratory CPU work. The provider and measurement APIs
-are not a new INPUT switch or a completed material SCF compensation path.
-The existing production propagation behavior remains unchanged.
+This is unpublished, exploratory CPU work. The default-off
+`td_quasistatic_compensation` now composes the provider, measurement and actual
+CPU propagation APIs in SCF. Its material accuracy, stability and cost are not
+accepted. Disabled runs keep the existing propagation path.
 
 ## Units and fixed frame
 
@@ -69,11 +70,11 @@ without extra density-dependent Hamiltonian extensions.
 typed observer installed by its factory. Missing operators and changed chain
 heads are rejected; copied values do not own the borrowed orbital layout.
 
-## Actual SCF integration boundary
+## Guarded SCF integration
 
-The next runtime must copy the assembled Htrial after its GS/propagation matrix
+The runtime copies the assembled Htrial after its GS/propagation matrix
 construction and before base `iter_finish`. That base call updates Vout; the
-independent probe then integrates Vout-Vtrial using the same Htrial copy.
+independent probe integrates Vout-Vtrial using the same Htrial copy.
 Rebuilding H between the copy and residual would break the association.
 
 Use ordinary GS0 plus raw propagation intervals 1 and 2 as three accepted
@@ -88,8 +89,32 @@ midpoint to the CPU caller. Actual $L_c=-iS_s^{-1}H_{s,Ry}/2$ comes from that
 stage; the raw-map defect K uses physical-midpoint jets and common-phase L2.
 The physical-left S must be folded from fixed SR at explicit A_left.
 `Sk_laststep` and common-phase S are not proof of the left coefficient metric.
-Active failures and nonconverged/maxiter endpoints must stop before history or
-coefficients are published; there is no silent raw fallback.
+Active failures and nonconverged/maxiter endpoints stop before the last-step
+state is force-saved; there is no silent raw fallback. All local runtime failures
+are terminal. Distributed append has no rollback, so a failed owner cannot be
+reused. `create_collective` allocates the probe locally before entering its
+collective initialization; the runtime constructor is local and its caller
+agrees construction success before collective capture.
+
+The runtime independently refolds private Htrial and fixed SR at the endpoint
+average Aprop to check the supplied current common-phase H/S. Previous common-
+phase H/S still belong to the caller's accepted-history contract. Measured
+output-H history and the raw trial-based stage differ at finite SCF closure;
+that difference is retained and requires threshold convergence evidence.
+
+The explicit multi-k Evolve entry consumes prepared midpoints and physical
+endpoints without calling `updateHk` again. Its live Hamiltonian matrix view
+supplies valid same-layout storage, not scientific stage values. The old entry
+still updates each k as before. Enabled calls validate full-basis/Psi/Tensor
+capacity and synchronize local preparation failures before collective kernels.
+
+`td_compensation_h_closure_thr` defaults to 1e-10 and bounds the independently
+measured native-HR normalized closure. It is separate from `scf_thr` and is not
+an endpoint error bound. The independent `td_compensation.tsv` records mode,
+step/SCF iteration, physical acceptance, history/source/frame, measured closure,
+its limit, unavailable error bounds, and maximum inner-closure/Gram diagnostics.
+The old diagnostic INPUT need not be enabled. Raw startup rows have no inner
+solve, and unaccepted rows have no independent output-H measurement.
 
 ## Fresh engineering evidence
 
@@ -107,9 +132,13 @@ At clean local commit `609c8315c9fb41baf805e1e4eff9cf525504ba13`:
 The first fixed-R fixture failure and the terminated MPI fork run are retained.
 The former lacked a populated R index before `fix_R`; precondition assertions
 were added without relaxing rejection. The latter is not a successful test run.
-No material or remote scientific job was started. Full SCF activation, real
-source binding, construction/SCF noise, stability, accuracy and cost remain open.
+No material or remote scientific job was started. This table is the earlier
+provider-only snapshot; new runtime, multi-k and INPUT checks must be reported
+separately after fresh execution. Construction/SCF noise, stability, material
+accuracy and cost remain open.
 
-There are no user-visible INPUT changes in this provider/measurement patch, so
-generated parameter YAML/Markdown regeneration is not applicable. Header growth
-is restricted to owned result/configuration types and required NaN defaults.
+The earlier provider/measurement patch had no INPUT changes. The new runtime
+switch and closure threshold require regenerated parameter YAML/Markdown from
+the new executable. Header growth is restricted to owned result/configuration
+types and required NaN defaults. The solver reuses an existing logging stream
+through one local alias: its global dependency budget decreases by one.

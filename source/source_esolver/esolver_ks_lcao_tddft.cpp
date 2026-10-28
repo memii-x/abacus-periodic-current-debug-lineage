@@ -2,8 +2,10 @@
 
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <complex>
 #include <map>
+#include <iomanip>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -36,6 +38,7 @@
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/output_density_h_probe.h"
+#include "source_lcao/module_rt/shg_compensation_runtime.h"
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
@@ -123,6 +126,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->h_closure_diagnostics_.close();
     this->h_closure_diagnostics_.clear();
     this->output_h_probe_.reset();
+    this->shg_compensation_.reset();
+    this->shg_compensation_output_.close();
+    this->shg_compensation_output_.clear();
+    if (inp.td_quasistatic_compensation)
+    {
+        if (this->accepted_source_version_ == std::numeric_limits<unsigned long long>::max())
+        {
+            throw std::overflow_error("sHG compensation frame version exhausted");
+        }
+        this->shg_compensation_frame_epoch_ = this->accepted_source_version_ + 1;
+    }
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -243,10 +257,43 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         }
     }
 
-    if (inp.td_h_closure_diagnostics)
+    if (inp.td_quasistatic_compensation)
+    {
+#ifndef __MPI
+        throw std::invalid_argument("sHG compensation requires the CPU MPI/BLACS backend");
+#endif
+        module_rt::OutputDensityHProbeOptions options;
+        options.measurement_enabled = true;
+        options.write_diagnostics = inp.td_h_closure_diagnostics;
+        options.require_supported = true;
+        this->output_h_probe_ = module_rt::OutputDensityHProbe::create_collective(
+            inp, ucell, this->exx_info_.info_global.cal_exx, is_world_root, output_dir, options);
+        int failed = 0;
+        try
+        {
+            if (is_world_root)
+            {
+                shg_compensation_output_.open(output_dir + "td_compensation.tsv", std::ios::out | std::ios::trunc);
+                shg_compensation_output_ << "# exploratory measured closure; no certified H/derivative error bounds\n"
+                    << "# GS0/raw1/raw2 then active3; global order not claimed\n"
+                    << "step\titer\tmode\taccepted\thistory\tsource_version\tframe_epoch"
+                    << "\th_closure\th_closure_limit\terror_bounds_available"
+                    << "\tmax_inner_iterations\tmax_inner_closure\tmax_endpoint_gram\n";
+                shg_compensation_output_.flush();
+                failed = !shg_compensation_output_;
+            }
+        }
+        catch (...) { failed = 1; }
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { throw std::runtime_error("Cannot open td_compensation.tsv"); }
+    }
+    else if (inp.td_h_closure_diagnostics)
     {
         this->output_h_probe_.reset(new module_rt::OutputDensityHProbe(
             inp, ucell, this->exx_info_.info_global.cal_exx, is_world_root, output_dir));
+    }
+    if (inp.td_h_closure_diagnostics)
+    {
         int open_failure = 0;
         if (is_world_root)
         {
@@ -700,9 +747,59 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::print_step()
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
+    std::ofstream& propagation_output = GlobalV::ofs_running;
     if (this->output_h_probe_)
     {
         this->output_h_probe_->capture(this->pelec->pot->get_eff_v(), this->gint_info_.get(), istep, iter);
+    }
+    const bool compensation = this->inp_->td_quasistatic_compensation;
+    const bool active_compensation = compensation && istep >= 3;
+    module_rt::ShgCompensationRuntimeIteration compensation_iteration;
+    if (compensation)
+    {
+        int failed = 0;
+        try
+        {
+            if (!td_field_manager_ || td_field_manager_->current_step() != istep
+                || use_td_moving_gauge || use_tensor || use_lapack || ucell.cell_parameter_updated
+                || this->inp_->init_vecpot_file || this->inp_->init_wfc == "file" || this->inp_->mdp.md_restart
+                || this->accepted_source_version_ == std::numeric_limits<unsigned long long>::max())
+            {
+                throw std::invalid_argument("Unsupported sHG compensation frame or electronic clock");
+            }
+            auto& stamp = compensation_iteration.stamp;
+            stamp.electronic_step = istep;
+            stamp.source_version = this->accepted_source_version_ + 1;
+            stamp.frame_epoch = this->shg_compensation_frame_epoch_;
+            stamp.timestep = td_field_manager_->dt_ha();
+            stamp.time = istep * stamp.timestep;
+            stamp.identity = {this->pv.get_global_row_size(), this->inp_->nbands, this->kv.get_nks(),
+                              this->inp_->nspin, this->inp_->propagator, this->inp_->td_stype};
+            compensation_iteration.scf_iteration = iter;
+            compensation_iteration.timestep_fs = this->inp_->td_dt;
+            compensation_iteration.endpoint_field_ha = td_field_manager_->efield_ha();
+            compensation_iteration.a_left_ha = td_field_manager_->A_left_ha();
+            compensation_iteration.a_right_ha = td_field_manager_->A_right_ha();
+            if (active_compensation)
+            {
+                auto& midpoint = compensation_iteration.midpoint;
+                midpoint.time_ha = stamp.time - 0.5 * stamp.timestep;
+                elecstate::TDElectricFieldVectorJet field;
+                const bool has_field = td_field_manager_->electric_field_jet_at_time(midpoint.time_ha, field);
+                const bool has_potential = td_field_manager_->vector_potential_at_time(
+                    midpoint.time_ha, midpoint.vector_potential);
+                if (!has_field || !has_potential)
+                {
+                    throw std::invalid_argument("sHG compensation requires a smooth supported analytic field interval");
+                }
+                midpoint.electric_field = field.value_ha;
+                midpoint.field_derivative = field.first_derivative_ha_per_au_time;
+                midpoint.field_second_derivative = field.second_derivative_ha_per_au_time2;
+            }
+        }
+        catch (...) { failed = 1; }
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { throw std::runtime_error("Cannot prepare the physical sHG compensation iteration"); }
     }
     const bool propagate = this->inp_->init_wfc == "file" ? istep >= TD_info::estep_shift + 1 : istep >= 1;
 #ifdef __MPI
@@ -741,7 +838,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     const bool common_phase = this->inp_->td_stype == 2 && propagate;
     if (common_phase && iter == 1)
     {
-        this->prepare_common_phase_history(ucell, istep);
+        int failed = 0;
+        try { this->prepare_common_phase_history(ucell, istep); }
+        catch (...)
+        {
+            if (!compensation) { throw; }
+            failed = 1;
+        }
+        if (compensation)
+        {
+            // The supported CPU path stores local H/S only; no gather occurs.
+            Parallel_Reduce::reduce_max(failed);
+            if (failed) { throw std::runtime_error("Cannot prepare accepted common-phase H/S for compensation"); }
+        }
     }
     ct::Tensor& previous_h = common_phase ? this->common_phase_h_history_ : this->Hk_laststep;
     ct::Tensor& previous_s = common_phase ? this->common_phase_s_history_ : this->Sk_laststep;
@@ -752,26 +861,88 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     {
         auto* hamilt_lcao = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         const int nks = this->kv.get_nks();
-        endpoint_h.resize(nks, std::vector<std::complex<double>>(this->pv.nloc, 0.0));
-        endpoint_s.resize(nks, std::vector<std::complex<double>>(this->pv.nloc, 0.0));
-        endpoints.resize(nks);
+        int allocation_failed = 0;
+        try
+        {
+            endpoint_h.resize(nks, std::vector<std::complex<double>>(this->pv.nloc, 0.0));
+            endpoint_s.resize(nks, std::vector<std::complex<double>>(this->pv.nloc, 0.0));
+            endpoints.resize(nks);
+        }
+        catch (...)
+        {
+            if (!compensation) { throw; }
+            allocation_failed = 1;
+        }
+        if (compensation)
+        {
+            Parallel_Reduce::reduce_max(allocation_failed);
+            if (allocation_failed) { throw std::runtime_error("Cannot allocate physical compensation endpoints"); }
+        }
         const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
         const int leading = column_major ? this->pv.nrow : this->pv.ncol;
         const auto& state_a = td_field_manager_->A_state_ha();
         for (int ik = 0; ik < nks; ++ik)
         {
             this->p_hamilt->updateHk(ik);
-            std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
-            append_state_phase(*hamilt_lcao->getHR(), ucell, state_a, phase);
-            append_state_phase(*hamilt_lcao->getSR(), ucell, state_a, phase);
-            module_rt::folding_HR_td(*hamilt_lcao->getHR(), endpoint_h[ik].data(), this->kv.kvec_d[ik],
-                                     state_a, phase, leading, column_major ? 1 : 0);
-            module_rt::folding_HR_td(*hamilt_lcao->getSR(), endpoint_s[ik].data(), this->kv.kvec_d[ik],
-                                     state_a, phase, leading, column_major ? 1 : 0);
-            endpoints[ik] = {{endpoint_h[ik].data(), static_cast<std::size_t>(this->pv.nrow),
-                              static_cast<std::size_t>(this->pv.ncol), this->pv.desc},
-                             {endpoint_s[ik].data(), static_cast<std::size_t>(this->pv.nrow),
-                              static_cast<std::size_t>(this->pv.ncol), this->pv.desc}};
+            if (compensation && ik == 0)
+            {
+                const bool missing = !this->shg_compensation_;
+                int failed = missing;
+                Parallel_Reduce::reduce_max(failed);
+                if (failed) { throw std::runtime_error("sHG compensation is missing its accepted GS owner"); }
+                this->shg_compensation_->capture_trial(*hamilt_lcao->getHR(), *hamilt_lcao->getSR(),
+                                                       compensation_iteration);
+            }
+            module_rt::EndpointMatrices current_common_phase;
+            const std::complex<double>* left_h = nullptr;
+            const std::complex<double>* left_s = nullptr;
+            int local_failed = 0;
+            try
+            {
+                std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
+                append_state_phase(*hamilt_lcao->getHR(), ucell, state_a, phase);
+                append_state_phase(*hamilt_lcao->getSR(), ucell, state_a, phase);
+                module_rt::folding_HR_td(*hamilt_lcao->getHR(), endpoint_h[ik].data(), this->kv.kvec_d[ik],
+                                         state_a, phase, leading, column_major ? 1 : 0);
+                module_rt::folding_HR_td(*hamilt_lcao->getSR(), endpoint_s[ik].data(), this->kv.kvec_d[ik],
+                                         state_a, phase, leading, column_major ? 1 : 0);
+                endpoints[ik] = {{endpoint_h[ik].data(), static_cast<std::size_t>(this->pv.nrow),
+                                  static_cast<std::size_t>(this->pv.ncol), this->pv.desc},
+                                 {endpoint_s[ik].data(), static_cast<std::size_t>(this->pv.nrow),
+                                  static_cast<std::size_t>(this->pv.ncol), this->pv.desc}};
+                if (active_compensation)
+                {
+                    if (this->pv.nloc <= 0 || nks > std::numeric_limits<int>::max() / this->pv.nloc
+                        || previous_h.data_type() != ct::DataType::DT_COMPLEX_DOUBLE
+                        || previous_s.data_type() != ct::DataType::DT_COMPLEX_DOUBLE
+                        || previous_h.device_type() != ct::DeviceType::CpuDevice
+                        || previous_s.device_type() != ct::DeviceType::CpuDevice
+                        || previous_h.NumElements() != nks * this->pv.nloc
+                        || previous_s.NumElements() != nks * this->pv.nloc)
+                    {
+                        throw std::invalid_argument("Invalid local accepted compensation H/S storage");
+                    }
+                    this->p_hamilt->matrix(current_common_phase.h, current_common_phase.s);
+                    const int offset = ik * this->pv.nloc;
+                    left_h = previous_h.data<std::complex<double>>() + offset;
+                    left_s = previous_s.data<std::complex<double>>() + offset;
+                }
+            }
+            catch (...)
+            {
+                if (!compensation) { throw; }
+                local_failed = 1;
+            }
+            if (compensation)
+            {
+                Parallel_Reduce::reduce_max(local_failed);
+                if (local_failed) { throw std::runtime_error("Cannot form local physical compensation matrices"); }
+            }
+            if (active_compensation)
+            {
+                this->shg_compensation_->prepare_k(ik, current_common_phase, left_h, left_s,
+                                                   endpoints[ik], propagation_output);
+            }
         }
     }
     // Update the moving spatial gauge
@@ -782,7 +953,45 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         this->td_mg_->update_DR(sR_template, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get());
     }
 
-    if (this->inp_->init_wfc == "file")
+    if (active_compensation)
+    {
+        const auto& midpoints = this->shg_compensation_->midpoints();
+        const auto& contexts = this->shg_compensation_->contexts();
+        const int basis_size = this->pv.get_global_row_size();
+        const int k_count = this->kv.get_nks();
+        module_rt::Evolve_elec<Device>::solve_psi(istep,
+                                                  this->inp_->nbands,
+                                                  basis_size,
+                                                  k_count,
+                                                  static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt),
+                                                  this->pv,
+                                                  this->psi,
+                                                  this->psi_laststep,
+                                                  previous_h,
+                                                  previous_s,
+                                                  this->pelec->ekb,
+                                                  propagation_output,
+                                                  this->inp_->propagator,
+                                                  use_tensor,
+                                                  use_lapack,
+                                                  this->td_mg_,
+                                                  &ucell,
+                                                  this->kv.kvec_d,
+                                                  use_td_moving_gauge,
+                                                  this->inp_->td_orthonormalize,
+                                                  this->fixed_occupied_set_.bands(),
+                                                  this->fixed_occupied_set_.positive_weights(),
+                                                  apply_orthonormalization,
+                                                  this->inp_->td_orthonormalize_diagnostics,
+                                                  iter,
+                                                  diagnostics_output,
+                                                  &endpoints,
+                                                  &midpoints,
+                                                  this->inp_->td_dt,
+                                                  contexts);
+        this->weight_dm_rho(ucell, istep, iter);
+    }
+    else if (this->inp_->init_wfc == "file")
     {
         if (istep >= TD_info::estep_shift + 1)
         {
@@ -797,7 +1006,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       previous_h,
                                                       previous_s,
                                                       this->pelec->ekb,
-                                                      GlobalV::ofs_running,
+                                                      propagation_output,
                                                       this->inp_->propagator,
                                                       use_tensor,
                                                       use_lapack,
@@ -829,7 +1038,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   previous_h,
                                                   previous_s,
                                                   this->pelec->ekb,
-                                                  GlobalV::ofs_running,
+                                                  propagation_output,
                                                   this->inp_->propagator,
                                                   use_tensor,
                                                   use_lapack,
@@ -871,6 +1080,32 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                 this->restore_trial_density(ucell, istep, iter);
                 LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr,
                                    this->inp_->nelec, ucell.omega, false);
+            }
+            if (compensation)
+            {
+                auto* hamilt_lcao = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+                if (!this->shg_compensation_)
+                {
+                    int failed = 0;
+                    try
+                    {
+                        const auto connection = hamilt_lcao->copy_shg_field_connection();
+                        const std::array<const hamilt::HContainer<TR>*, 3> views{{
+                            connection[0].get(), connection[1].get(), connection[2].get()}};
+                        module_rt::ShgCompensationRuntimeSettings settings;
+                        settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
+                        const int basis_size = this->pv.get_global_row_size();
+                        this->shg_compensation_.reset(new module_rt::ShgCompensationRuntime<TR>(
+                            views, *hamilt_lcao->getSR(), this->pv, this->inp_->nbands, basis_size,
+                            this->kv.kvec_d, ucell.latvec, ucell.lat0, settings));
+                    }
+                    catch (...) { failed = 1; }
+                    // Constructor is local: agree before its first collective capture.
+                    Parallel_Reduce::reduce_max(failed);
+                    if (failed) { throw std::runtime_error("Cannot construct the fixed sHG compensation owner"); }
+                }
+                this->shg_compensation_->capture_trial(*hamilt_lcao->getHR(), *hamilt_lcao->getSR(),
+                                                       compensation_iteration);
             }
         }
     }
@@ -925,7 +1160,56 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
 
-    if (this->output_h_probe_)
+    if (this->inp_->td_quasistatic_compensation)
+    {
+        int failed = !this->shg_compensation_ || !this->output_h_probe_;
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { throw std::runtime_error("Missing sHG compensation iteration owner or measurement"); }
+        int inner_iterations = 0;
+        double inner_closure = std::numeric_limits<double>::quiet_NaN();
+        double endpoint_gram = std::numeric_limits<double>::quiet_NaN();
+        if (istep >= 3)
+        {
+            inner_closure = 0.0;
+            endpoint_gram = 0.0;
+            const auto& contexts = this->shg_compensation_->contexts();
+            for (const auto& context : contexts)
+            {
+                inner_iterations = std::max(inner_iterations, context.report->iterations);
+                inner_closure = std::max(inner_closure, context.report->closure_residual);
+                endpoint_gram = std::max(endpoint_gram, context.report->endpoint_gram_error);
+            }
+        }
+        this->shg_compensation_->finish_iteration(*this->output_h_probe_, this->pelec->pot->get_eff_v(),
+                                                 this->gint_info_.get(), istep, iter, conv_esolver);
+        module_rt::MeasuredCurvatureAcceptance evidence;
+        if (conv_esolver) { evidence = this->shg_compensation_->accepted_evidence(); }
+        try
+        {
+            if (shg_compensation_output_.is_open())
+            {
+                const char* mode = "active_measured";
+                if (istep == 0) { mode = "gs_seed"; }
+                else if (istep < 3) { mode = "warmup_raw"; }
+                const unsigned long long source_version = this->accepted_source_version_ + 1;
+                shg_compensation_output_ << std::setprecision(17) << istep << '\t' << iter << '\t' << mode
+                    << '\t' << conv_esolver << '\t' << this->shg_compensation_->history_size()
+                    << '\t' << source_version << '\t' << this->shg_compensation_frame_epoch_
+                    << '\t' << evidence.h_closure_residual << '\t' << this->inp_->td_compensation_h_closure_thr
+                    << "\t0\t" << inner_iterations << '\t' << inner_closure << '\t' << endpoint_gram << '\n';
+                shg_compensation_output_.flush();
+                failed = !shg_compensation_output_;
+            }
+        }
+        catch (...) { failed = 1; }
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { throw std::runtime_error("Cannot write td_compensation.tsv"); }
+        if (!conv_esolver && (this->oscillate_esolver || iter >= this->maxniter))
+        {
+            throw std::runtime_error("sHG compensated SCF did not converge; endpoint/history will not be force-saved");
+        }
+    }
+    else if (this->output_h_probe_)
     {
         const auto* hamilt_lcao = static_cast<const hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         this->output_h_probe_->record(this->pelec->pot->get_eff_v(), *hamilt_lcao->getHR(),
