@@ -3,6 +3,7 @@
 #include "../evolve_psi.h"
 #include "source_base/constants.h"
 #include "source_base/module_external/blacs_connector.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <gtest/gtest.h>
 
@@ -11,9 +12,11 @@
 #include <cmath>
 #include <complex>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -748,4 +751,400 @@ TEST(ShgCompensationStep, PreservesAllAndersonControlsAndIgnoresUnusedLegacyFiel
 #else
     GTEST_SKIP() << "Collective preparation requires the MPI build";
 #endif
+}
+
+namespace
+{
+using FeedbackContainer = hamilt::HContainer<Complex>;
+
+Matrix feedback_density(const Matrix& q)
+{
+    return {q[0] * std::conj(q[0]), q[1] * std::conj(q[0]),
+            q[0] * std::conj(q[1]), q[1] * std::conj(q[1])};
+}
+
+double feedback_norm(const Matrix& values)
+{
+    double result = 0.0;
+    for (const auto& value : values) { result = std::hypot(result, std::abs(value)); }
+    return result;
+}
+
+FeedbackContainer feedback_container(const Matrix& values)
+{
+    const int begins[] = {0, 2};
+    FeedbackContainer result(1);
+    const hamilt::AtomPair<Complex> pair(0, 0, 0, 0, 0, begins, begins, 1);
+    result.insert_pair(pair);
+    result.allocate(nullptr, true);
+    const ModuleBase::Vector3<int> key(0, 0, 0);
+    auto* block = result.find_matrix(0, 0, key)->get_pointer();
+    for (int row = 0; row < 2; ++row)
+    {
+        for (int column = 0; column < 2; ++column) { block[2 * row + column] = values[row + 2 * column]; }
+    }
+    return result;
+}
+
+Matrix feedback_dense(const FeedbackContainer& values)
+{
+    const ModuleBase::Vector3<int> key(0, 0, 0);
+    const auto* block = values.find_matrix(0, 0, key)->get_pointer();
+    return {block[0], block[2], block[1], block[3]};
+}
+
+module_rt::CurvatureHistoryStamp feedback_stamp(const int step, const double h)
+{
+    module_rt::CurvatureHistoryStamp result;
+    result.electronic_step = step;
+    result.source_version = static_cast<unsigned long long>(step) + 1;
+    result.frame_epoch = 41;
+    result.time = step * h;
+    result.timestep = h;
+    result.identity = {2, 1, 0};
+    return result;
+}
+
+struct FeedbackModel
+{
+    // Hermitian rank-one P, P0=diag(1,0), x=Tr(sigma_x P).
+    // H[P]=diag(eo,eo+gap)+response*x*sigma_x has stationary P0.
+    // E-E0=gap*P11+response*x^2/2 >= gap*||P-P0||F^2/2.
+    // Its linearized zero-field frequency satisfies omega^2=gap*(gap+2*response)>0.
+    double occupied_energy;
+    double gap;
+    double response;
+
+    Matrix hamiltonian(const Matrix& p) const
+    {
+        const double x = 2.0 * p[1].real();
+        const double off_diagonal = response * x;
+        return {occupied_energy, off_diagonal, off_diagonal, occupied_energy + gap};
+    }
+
+    double excitation_energy(const Matrix& p) const
+    {
+        const double x = 2.0 * p[1].real();
+        return gap * p[3].real() + 0.5 * response * x * x;
+    }
+};
+
+struct FeedbackSample
+{
+    int step = 0;
+    int outer_iterations = 0;
+    int inner_iterations = 0;
+    double density_closure = 0.0;
+    double h_closure = 0.0;
+    double inner_closure = 0.0;
+    double gram_error = 0.0;
+    double density_amplitude = 0.0;
+    double excitation_energy = 0.0;
+    Complex coherence;
+};
+
+struct FeedbackTrace
+{
+    std::vector<FeedbackSample> samples;
+    bool complete = false;
+    std::string failure;
+    int failed_step = -1;
+    int failed_outer_iteration = 0;
+    double physical_density_bound = 0.0;
+    double raw_closure_energy_budget = 0.0;
+};
+
+module_rt::AcceptedCurvatureFoldedJets feedback_causal_jets(
+    const module_rt::AcceptedCurvatureHistory& history, const FeedbackContainer& current,
+    const module_rt::CurvatureHistoryStamp& node)
+{
+    const std::size_t spin = 0;
+    const auto combined = module_rt::combine_measured_curvature_hamiltonian(history, current, node, spin);
+    module_rt::AcceptedCurvatureFoldedJets jets;
+    jets.hamiltonian.total_derivatives = {{feedback_dense(*combined.midpoint),
+        feedback_dense(*combined.first_derivative), feedback_dense(*combined.second_derivative)}};
+    // One R=0 block, E=A=0: native Ha blocks are their zero-phase folded
+    // values. H derivatives above come only from the causal accepted history.
+    jets.hamiltonian.fixed_phase_second_derivative = jets.hamiltonian.total_derivatives[2];
+    jets.hamiltonian.phase_shift.assign(4, Complex(0.0, 0.0));
+    jets.overlap.total_derivatives = {{identity(), Matrix(4), Matrix(4)}};
+    jets.overlap.phase_shift.assign(4, Complex(0.0, 0.0));
+    jets.overlap_third.third_derivative.assign(4, Complex(0.0, 0.0));
+    return jets;
+}
+
+FeedbackTrace feedback_run(const FeedbackModel& model, const double h, const double seed,
+                          const bool imaginary_seed, const bool compensate, const int steps)
+{
+    // Model outer tolerances are explicit Frobenius norms, not ABACUS scf_thr.
+    // Every accepted node must meet BOTH; no acceptance is inferred from a
+    // failed inner solve or merely from a small change of mixed trial H.
+    const double density_limit = 1e-12;
+    const double h_limit = 1e-10;
+    const int outer_limit = 256;
+    const double mixing = 0.5;
+    FeedbackTrace trace;
+    const double occupied_amplitude = std::sqrt(1.0 - seed * seed);
+    const Complex virtual_amplitude = imaginary_seed ? Complex(0.0, seed) : Complex(seed, 0.0);
+    Matrix q{occupied_amplitude, virtual_amplitude};
+    Matrix p = feedback_density(q);
+    Matrix previous_trial = model.hamiltonian(p);
+    Matrix previous_output = previous_trial;
+    const Matrix ground{1.0, 0.0, 0.0, 0.0};
+    const Matrix metric = identity();
+    auto overlap = feedback_container(metric);
+    module_rt::AcceptedCurvatureHistory history;
+    module_rt::ShgCompensationPreparationSettings settings;
+    settings.solve.solver = module_rt::ActualMapDefectSolver::DenseReference;
+    settings.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+    const double initial_energy = model.excitation_energy(p);
+    trace.physical_density_bound = std::sqrt(2.0 * initial_energy / model.gap);
+    for (int step = 0; step <= steps; ++step)
+    {
+        const auto node = feedback_stamp(step, h);
+        FeedbackSample sample;
+        sample.step = step;
+        Matrix accepted_h = previous_output;
+        if (step > 0)
+        {
+            Matrix guess = p;
+            bool closed = false;
+            try
+            {
+                for (int outer = 1; outer <= outer_limit; ++outer)
+                {
+                    sample.outer_iterations = outer;
+                    const Matrix trial_h = model.hamiltonian(guess);
+                    // Actual arithmetic stage: Ry endpoint average = the sum
+                    // of the two Ha endpoints. Keep the previous accepted
+                    // H[rho_in] distinct from the history's fresh H[rho_out].
+                    const Matrix stage_ry = add(previous_trial, trial_h);
+                    module_rt::ActualMapDefectParallelInput input;
+                    if (compensate && step >= 3)
+                    {
+                        const auto trial_block = feedback_container(trial_h);
+                        const auto jets = feedback_causal_jets(history, trial_block, node);
+                        input = module_rt::prepare_shg_compensation_dense(2, jets, metric,
+                            stage_ry, metric, metric, h, settings);
+                    }
+                    else
+                    {
+                        const Complex generator_scale = -imaginary / 2.0;
+                        input.coefficient_generator = scale(stage_ry, generator_scale);
+                        input.physical_defect.assign(4, Complex(0.0, 0.0));
+                        input.frames.left_root = metric;
+                        input.frames.left_inverse_root = metric;
+                        input.frames.stage_root = metric;
+                        input.frames.stage_inverse_root = metric;
+                        input.frames.right_root = metric;
+                        input.frames.right_inverse_root = metric;
+                        input.timestep_ha = h;
+                        input.settings = settings.solve;
+                    }
+                    const auto result = module_rt::actual_map_defect_step(2, 1, q,
+                        input.coefficient_generator, input.physical_defect, input.frames, h, input.settings);
+                    const Matrix output_p = feedback_density(result.endpoint);
+                    const Matrix output_h = model.hamiltonian(output_p);
+                    const Matrix delta_h = add(output_h, trial_h, -1.0);
+                    const double trial_norm_ry = 2.0 * feedback_norm(trial_h);
+                    const double denominator = std::max(1.0, trial_norm_ry);
+                    sample.density_closure = distance(output_p, guess);
+                    sample.h_closure = 2.0 * feedback_norm(delta_h) / denominator;
+                    sample.inner_iterations += result.iterations;
+                    sample.inner_closure = std::max(sample.inner_closure, result.closure_residual);
+                    sample.gram_error = std::max(sample.gram_error, result.endpoint_gram_error);
+                    const std::size_t previous_count = static_cast<std::size_t>(std::min(step, 3));
+                    EXPECT_EQ(history.size(), previous_count);
+                    EXPECT_EQ(history.stamp(0).electronic_step, step - 1);
+                    EXPECT_LE(result.closure_residual, settings.solve.relative_tolerance);
+                    EXPECT_TRUE(std::isfinite(result.endpoint_gram_error));
+                    EXPECT_LE(result.endpoint_gram_error, settings.solve.gram_tolerance);
+                    if (sample.density_closure <= density_limit && sample.h_closure <= h_limit)
+                    {
+                        const Matrix delta_p = add(output_p, p, -1.0);
+                        const Matrix previous_error = add(previous_output, previous_trial, -1.0);
+                        const double energy_bound = 0.5 * (feedback_norm(delta_h) + feedback_norm(previous_error))
+                            * feedback_norm(delta_p);
+                        trace.raw_closure_energy_budget += energy_bound;
+                        q = result.endpoint;
+                        p = output_p;
+                        previous_trial = trial_h;
+                        previous_output = output_h;
+                        accepted_h = output_h;
+                        closed = true;
+                        break;
+                    }
+                    for (int i = 0; i < 4; ++i) { guess[i] += mixing * (output_p[i] - guess[i]); }
+                }
+            }
+            catch (const std::exception& error)
+            {
+                trace.failure = error.what();
+                trace.failed_step = step;
+                trace.failed_outer_iteration = sample.outer_iterations;
+                return trace;
+            }
+            if (!closed)
+            {
+                trace.failure = "Model outer density/output-H closure did not converge";
+                trace.failed_step = step;
+                trace.failed_outer_iteration = sample.outer_iterations;
+                return trace;
+            }
+        }
+        // q0 is a density/H-consistent prepared initial state; only seed=0
+        // is the stationary ground state. q1/q2 are actual raw selfconsistent
+        // steps, never three copied analytic startup snapshots.
+        auto h_block = feedback_container(accepted_h);
+        const std::vector<const FeedbackContainer*> spins{&h_block};
+        module_rt::MeasuredCurvatureAcceptance evidence;
+        evidence.physical_scf_converged = true;
+        evidence.independent_output_h_measured = true;
+        evidence.electronic_step = step;
+        evidence.scf_iteration = std::max(1, sample.outer_iterations);
+        evidence.source_version = node.source_version;
+        evidence.h_closure_residual = sample.h_closure;
+        evidence.h_closure_limit = h_limit;
+        history.append_measured(spins, overlap, node, evidence);
+        const std::size_t expected_count = static_cast<std::size_t>(std::min(step + 1, 3));
+        EXPECT_EQ(history.size(), expected_count);
+        EXPECT_EQ(history.stamp(0).electronic_step, step);
+        sample.density_amplitude = distance(p, ground);
+        sample.excitation_energy = model.excitation_energy(p);
+        sample.coherence = p[1];
+        EXPECT_TRUE(std::isfinite(sample.density_amplitude));
+        EXPECT_TRUE(std::isfinite(sample.excitation_energy));
+        EXPECT_LE(sample.density_closure, density_limit);
+        EXPECT_LE(sample.h_closure, h_limit);
+        trace.samples.push_back(sample);
+    }
+    trace.complete = true;
+    return trace;
+}
+
+void report_feedback_trace(const FeedbackTrace& trace, const FeedbackModel& model,
+                           const double h, const double seed, const bool imaginary_seed,
+                           const bool compensate)
+{
+    bool reporter = true;
+#ifdef __MPI
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    reporter = rank == 0;
+#endif
+    if (!reporter) { return; }
+    const std::streamsize previous_precision = std::cout.precision();
+    std::cout.precision(17);
+    const double frequency_square = model.gap * (model.gap + 2.0 * model.response);
+    double maximum_amplitude = 0.0;
+    double maximum_energy_drift = 0.0;
+    for (const auto& sample : trace.samples)
+    {
+        maximum_amplitude = std::max(maximum_amplitude, sample.density_amplitude);
+        const double energy_drift = std::abs(sample.excitation_energy - trace.samples.front().excitation_energy);
+        maximum_energy_drift = std::max(maximum_energy_drift, energy_drift);
+    }
+    std::cout << "zero-field accepted-history feedback h_gap=" << h * model.gap
+              << " response_over_gap=" << model.response / model.gap << " seed=" << seed
+              << " imaginary_seed=" << imaginary_seed << " compensate=" << compensate
+              << " complete=" << trace.complete << " accepted_nodes=" << trace.samples.size()
+              << " continuous_frequency_square=" << frequency_square
+              << " continuous_density_bound=" << trace.physical_density_bound
+              << " max_density_amplitude=" << maximum_amplitude
+              << " max_energy_drift=" << maximum_energy_drift
+              << " raw_closure_energy_budget=" << trace.raw_closure_energy_budget
+              << " failed_step=" << trace.failed_step << " failed_outer=" << trace.failed_outer_iteration
+              << " failure=" << trace.failure << '\n';
+    for (std::size_t i = 0; i < trace.samples.size(); ++i)
+    {
+        const auto& sample = trace.samples[i];
+        std::cout << "zero-field feedback q=" << sample.step << " rho_distance=" << sample.density_amplitude
+                  << " coherence=" << sample.coherence << " energy=" << sample.excitation_energy
+                  << " outer_rho=" << sample.density_closure << " outer_h=" << sample.h_closure
+                  << " inner=" << sample.inner_closure << " gram=" << sample.gram_error
+                  << " outer_iterations=" << sample.outer_iterations
+                  << " inner_iterations=" << sample.inner_iterations;
+        if (i > 0 && std::abs(trace.samples[i - 1].coherence) > 0.0)
+        {
+            const Complex gain = sample.coherence / trace.samples[i - 1].coherence;
+            std::cout << " adjacent_coherence_gain=" << gain;
+        }
+        if (i > 1 && std::abs(trace.samples[i - 2].coherence) > 0.0)
+        {
+            const double gain = std::abs(sample.coherence) / std::abs(trace.samples[i - 2].coherence);
+            std::cout << " two_step_amplitude_gain=" << gain;
+        }
+        std::cout << '\n';
+    }
+    std::cout.precision(previous_precision);
+}
+}
+
+TEST(ShgCompensationStep, ZeroFieldStationaryGroundSurvivesActualCausalHistoryStartup)
+{
+    const double h = 0.04 / ModuleBase::AU_to_FS;
+    const double gap = 4.0 / h;
+    const double occupied_energy = -64.02772058 / (2.0 * ModuleBase::Ry_to_eV);
+    const int steps = 34;
+    for (const double relative_response : {0.0, 0.1})
+    {
+        const FeedbackModel model{occupied_energy, gap, relative_response * gap};
+        for (const bool compensate : {false, true})
+        {
+            const auto trace = feedback_run(model, h, 0.0, false, compensate, steps);
+            report_feedback_trace(trace, model, h, 0.0, false, compensate);
+            ASSERT_TRUE(trace.complete) << trace.failure;
+            ASSERT_EQ(trace.samples.size(), static_cast<std::size_t>(steps + 1));
+            for (const auto& sample : trace.samples) { EXPECT_LT(sample.density_amplitude, 1e-12); }
+        }
+    }
+}
+
+TEST(ShgCompensationStep, ZeroFieldSeededCausalDensityResponseProvidesClosedLoopDiagnostic)
+{
+    const double h = 0.04 / ModuleBase::AU_to_FS;
+    const double occupied_energy = -64.02772058 / (2.0 * ModuleBase::Ry_to_eV);
+    const double seed = 1e-4;
+    const int steps = 34;
+    // h*gap=4 corresponds to about 65.8 eV at 0.04 fs, close to the existing
+    // 64.54 eV high-gap engineering pair. Smaller values cover less stiff gaps;
+    // absolute occupied energy is held fixed, not shifted to improve a result.
+    for (const double h_gap : {0.5, 2.0, 4.0})
+    {
+        const double gap = h_gap / h;
+        for (const double relative_response : {0.0, 0.1})
+        {
+            if (relative_response == 0.0 && h_gap != 4.0) { continue; }
+            const FeedbackModel model{occupied_energy, gap, relative_response * gap};
+            for (const bool imaginary_seed : {false, true})
+            {
+                for (const bool compensate : {false, true})
+                {
+                    const auto trace = feedback_run(model, h, seed, imaginary_seed, compensate, steps);
+                    report_feedback_trace(trace, model, h, seed, imaginary_seed, compensate);
+                    ASSERT_TRUE(trace.complete) << trace.failure;
+                    ASSERT_EQ(trace.samples.size(), static_cast<std::size_t>(steps + 1));
+                    if (!compensate)
+                    {
+                        const double initial_energy = trace.samples.front().excitation_energy;
+                        const double scale = 1.0 + std::abs(model.occupied_energy)
+                            + std::abs(model.occupied_energy + model.gap) + model.response;
+                        // A fixed allowance for roundoff in repeated 2x2 algebra,
+                        // separate from the measured outer-closure energy budget.
+                        const double roundoff = 256.0 * std::numeric_limits<double>::epsilon() * scale * steps;
+                        const double budget = trace.raw_closure_energy_budget + roundoff;
+                        for (const auto& sample : trace.samples)
+                        {
+                            const double drift = std::abs(sample.excitation_energy - initial_energy);
+                            EXPECT_LE(drift, budget);
+                        }
+                    }
+                    // Seeded compensated growth is reported, not declared stable
+                    // by a continuous energy bound or an empirical amplitude cap.
+                    // These diagnostics do not certify a material trajectory.
+                }
+            }
+        }
+    }
 }
