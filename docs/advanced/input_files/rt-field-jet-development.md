@@ -30,3 +30,12 @@ Focused tests compare analytic results to finite differences at rate different
 from one, check the physical input-unit conversion, signs/center/tails and extreme
 finite scales, and cover direction sums, unchanged manager state and failed-query
 output preservation. These are field-function tests, not material acceptance.
+
+On 2026-10-28 the normal CMake target `MODULE_ESTATE_potentials_new` builds and
+CTest passes its full 23-GTest suite (one CTest). This includes the new field
+queries and existing potential, arrival/restart and Hartree-isolation checks.
+An independent read-only review caught the draft second derivative's missing
+rate factor and a three-direction test array sized for only two directions;
+both were fixed before this run. The final field query was also checked against
+large finite prefactors for which an x-only Gaussian-tail cutoff is invalid.
+No material trajectory or MPI field-state claim follows from this serial suite.
