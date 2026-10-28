@@ -762,8 +762,9 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
                 return result;
             }
             count_work(result.fresh_closure_failures);
-            endpoint = candidate;
-            continue;
+            // The candidate failed the independent closure gate. Continue
+            // from the current endpoint with its configured damping below;
+            // taking candidate here would silently make this an undamped step.
         }
         for (std::size_t i = 0; i < packed; ++i)
         {

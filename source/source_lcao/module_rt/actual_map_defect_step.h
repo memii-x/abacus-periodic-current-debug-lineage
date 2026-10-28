@@ -85,7 +85,8 @@ struct ActualMapDefectStep
 // from the corrected candidate midpoint until returned-endpoint closure.
 // Root pairs must be finite, Hermitian positive, mutually inverse. Failed
 // calls throw without modifying inputs/history; physical SCF is NOT solved.
-// Default RelaxedPicard keeps its original iteration and thresholds. Optional
+// Default RelaxedPicard retains its configured damping and thresholds even
+// after an independent closure check fails. Optional
 // SafeguardedAnderson solves the SAME map with real-coefficient AA-II (the map
 // contains conjugation/Gram operations), thin real SVD and same-map damped
 // Picard backtracking. Its history belongs only to this invocation. Neither
