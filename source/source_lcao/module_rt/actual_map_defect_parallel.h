@@ -2,6 +2,7 @@
 #define MODULE_RT_ACTUAL_MAP_DEFECT_PARALLEL_H
 
 #include "actual_map_defect_step.h"
+#include "source_base/matrix_block.h"
 
 class Parallel_Orbitals;
 
@@ -40,6 +41,41 @@ struct ActualMapDefectParallelResult
 };
 
 #ifdef __MPI
+struct ActualMapDefectStageMatrices
+{
+    ModuleBase::MatrixBlock<std::complex<double>> left_overlap{};
+    ModuleBase::MatrixBlock<std::complex<double>> stage_hamiltonian{};
+    ModuleBase::MatrixBlock<std::complex<double>> stage_overlap{};
+    ModuleBase::MatrixBlock<std::complex<double>> endpoint_overlap{};
+};
+
+// Caller-level enablement is collective and is distinct from root-only data.
+// These helpers use the valid layout.blacs_ctxt, never a borrowed descriptor's
+// potentially invalid context. They do not modify coefficients or history.
+bool actual_map_defect_collective_enabled(const Parallel_Orbitals& layout, bool enabled);
+void actual_map_defect_require_all(const Parallel_Orbitals& layout, bool valid, const char* message);
+void validate_actual_map_defect_call(const Parallel_Orbitals& layout,
+                                    int band_count,
+                                    int basis_size,
+                                    bool supported,
+                                    bool has_midpoint,
+                                    int print_matrix,
+                                    const std::vector<int>& selected,
+                                    const std::vector<double>& weights,
+                                    double timestep_fs);
+
+// Validate against the matrices actually used by the caller, not against a
+// second reconstruction of its intended stage. Left overlap is the physical
+// endpoint metric, not a previous S re-folded in the common propagation phase.
+// Uses the supplied frame tolerance for R^2 and S*Lc=-i*H_Ry/2 checks. The dt
+// conversion is explicit; no global INPUT is read. Dense validation is root-
+// only, but every rank agrees on success before the caller can proceed.
+void validate_actual_map_defect_stage(const Parallel_Orbitals& layout,
+                                     int basis_size,
+                                     const ActualMapDefectStageMatrices& matrices,
+                                     double timestep_fs,
+                                     const ActualMapDefectParallelInput* root_input);
+
 // Exploratory CPU bridge for positive, equal-weight packed occupied states.
 // All members of a valid common packed_layout.blacs_ctxt must call together;
 // basis_size >= occupied_count > 0. No tensor/GPU or unequal-weight path is

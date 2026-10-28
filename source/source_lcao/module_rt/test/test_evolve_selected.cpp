@@ -1,4 +1,5 @@
 #include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/actual_map_defect_parallel.h"
 #include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_2d.h"
@@ -8,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -720,4 +722,508 @@ TEST(EvolveSelected, TensorLapackPreservesExcludedColumnsAndEnergies)
 TEST(EvolveSelected, TensorLapackUsesSeparateEndpointMatrices)
 {
     check_tensor_endpoint(true);
+}
+
+namespace
+{
+// Three genuinely distinct physical metrics and an unrelated common-phase
+// history. Analytic two-level CN blocks give an independent K=0 oracle; their
+// disjoint right-metric supports make endpoint Lowdin a scalar per column.
+class CompensatedCallerCase
+{
+  public:
+    explicit CompensatedCallerCase(const bool rows, const bool supplied_midpoint)
+    {
+        Cblacs_pinfo(&rank, &size);
+        Cblacs_get(-1, 0, &context);
+        std::vector<int> map(size);
+        for (int i = 0; i < size; ++i) { map[i] = size - 1 - i; }
+        const int grid_rows = rows ? size : 1;
+        const int grid_cols = rows ? 1 : size;
+        Cblacs_gridmap(&context, map.data(), grid_rows, grid_rows, grid_cols);
+        basis = std::max(4, size);
+        layout.set(basis, basis, 1, context);
+        wfc.set(basis, 3, 1, context);
+        layout.nbands = 3;
+        layout.ncol_bands = wfc.ncol;
+        layout.nrow_bands = wfc.nrow;
+        layout.nloc_wfc = wfc.nloc;
+        layout.nloc_Eij = layout.nloc;
+        const int leading = std::max(1, layout.nrow);
+        layout.set_desc_wfc_Eij(basis, 3, leading);
+        const std::size_t square = static_cast<std::size_t>(basis) * basis;
+        std::vector<Complex> dense_h(square);
+        std::vector<Complex> dense_stage_s(square);
+        std::vector<Complex> dense_left_s(square);
+        std::vector<Complex> dense_right_s(square);
+        const double stage_scale = supplied_midpoint ? 1.0 : 2.7;
+        input.coefficient_generator.resize(square);
+        input.physical_defect.resize(square);
+        input.frames.left_root.resize(square);
+        input.frames.left_inverse_root.resize(square);
+        input.frames.stage_root.resize(square);
+        input.frames.stage_inverse_root.resize(square);
+        input.frames.right_root.resize(square);
+        input.frames.right_inverse_root.resize(square);
+        metric.resize(basis);
+        for (int i = 0; i < basis; ++i)
+        {
+            metric[i] = 1.0 + 0.2 * i;
+            const int diagonal = i * basis + i;
+            dense_stage_s[diagonal] = stage_scale * metric[i];
+            dense_left_s[diagonal] = 0.8 * metric[i];
+            dense_right_s[diagonal] = 1.7 * metric[i];
+            input.frames.left_root[diagonal] = std::sqrt(0.8 * metric[i]);
+            input.frames.left_inverse_root[diagonal] = 1.0 / std::sqrt(0.8 * metric[i]);
+            input.frames.stage_root[diagonal] = std::sqrt(stage_scale * metric[i]);
+            input.frames.stage_inverse_root[diagonal] = 1.0 / std::sqrt(stage_scale * metric[i]);
+            input.frames.right_root[diagonal] = std::sqrt(1.7 * metric[i]);
+            input.frames.right_inverse_root[diagonal] = 1.0 / std::sqrt(1.7 * metric[i]);
+        }
+        dense_h[2] = Complex(0.3, -0.1);
+        dense_h[2 * basis] = std::conj(dense_h[2]);
+        dense_h[basis + 3] = Complex(-0.2, 0.15);
+        dense_h[3 * basis + 1] = std::conj(dense_h[basis + 3]);
+        for (int col = 0; col < basis; ++col)
+        {
+            for (int row = 0; row < basis; ++row)
+            {
+                const int index = col * basis + row;
+                input.coefficient_generator[index] = Complex(0.0, -0.5) * dense_h[index]
+                    / (stage_scale * metric[row]);
+            }
+        }
+        const double dt_ha = dt_fs / ModuleBase::AU_to_FS;
+        input.timestep_ha = dt_ha;
+        auto dense_current_s = dense_stage_s;
+        auto dense_old_s = dense_stage_s;
+        for (int i = 0; i < basis; ++i)
+        {
+            dense_current_s[i * basis + i] = 2.3 * metric[i];
+            dense_old_s[i * basis + i] = 3.1 * metric[i];
+        }
+        auto dense_current_h = dense_h;
+        auto dense_old_h = dense_h;
+        for (auto& value : dense_current_h) { value *= 3.0; }
+        for (auto& value : dense_old_h) { value *= -1.0; }
+        auto dense_endpoint_h = dense_right_s;
+        for (auto& value : dense_endpoint_h) { value *= 2.0; }
+        h = local_square(dense_current_h);
+        s = local_square(dense_current_s);
+        old_h = local_square(dense_old_h);
+        old_s = local_square(dense_old_s);
+        midpoint_h = local_square(dense_h);
+        midpoint_s = local_square(dense_stage_s);
+        left_s = local_square(dense_left_s);
+        right_s = local_square(dense_right_s);
+        right_h = local_square(dense_endpoint_h);
+        endpoint.h = block(right_h);
+        endpoint.s = block(right_s);
+        midpoint.h = block(midpoint_h);
+        midpoint.s = block(midpoint_s);
+        caller.left_overlap = block(left_s);
+        caller.root_input = rank == size - 1 ? &input : nullptr;
+        caller.report = &report;
+        midpoint_ptr = supplied_midpoint ? &midpoint : nullptr;
+        settings.weights = {0.7, 0.7};
+        std::vector<Complex> dense_c(basis * 3);
+        dense_c[1] = 1.0 / std::sqrt(0.8 * metric[1]);
+        dense_c[2 * basis] = 1.0 / std::sqrt(0.8 * metric[0]);
+        for (int i = 0; i < basis; ++i) { dense_c[basis + i] = Complex(7.0 + i, 2.0); }
+        expected = dense_c;
+        const double a = dt_ha / 4.0;
+        for (int i = 0; i < 2; ++i)
+        {
+            const int band = selected[i];
+            const int other = i + 2;
+            const Complex coupling = dense_h[i * basis + other];
+            const double si = stage_scale * metric[i];
+            const double sj = stage_scale * metric[other];
+            const double z = a * a * std::norm(coupling) / (si * sj);
+            Complex occupied = (1.0 - z) / (1.0 + z) / std::sqrt(0.8 * metric[i]);
+            Complex empty = Complex(0.0, -2.0) * a * coupling / sj / (1.0 + z)
+                / std::sqrt(0.8 * metric[i]);
+            const double norm = std::sqrt(1.7 * metric[i] * std::norm(occupied)
+                + 1.7 * metric[other] * std::norm(empty));
+            expected[band * basis + i] = occupied / norm;
+            expected[band * basis + other] = empty / norm;
+        }
+        previous.resize(std::max(1L, layout.nloc_wfc));
+        for (int col = 0; col < wfc.ncol; ++col)
+        {
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                previous[col * wfc.nrow + row] = dense_c[wfc.local2global_col(col) * basis + wfc.local2global_row(row)];
+            }
+        }
+        current = previous;
+        // An unrelated previous SCF candidate must never seed the map.
+        for (int col = 0; col < wfc.ncol; ++col)
+        {
+            if (wfc.local2global_col(col) != 1)
+            {
+                for (int row = 0; row < wfc.nrow; ++row) { current[col * wfc.nrow + row] += Complex(0.3, -0.4); }
+            }
+        }
+    }
+    ~CompensatedCallerCase() { Cblacs_gridexit(context); }
+
+    std::vector<Complex> local_square(const std::vector<Complex>& dense) const
+    {
+        std::vector<Complex> result(layout.nloc);
+        for (int col = 0; col < layout.ncol; ++col)
+        {
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                result[col * layout.nrow + row] = dense[layout.local2global_col(col) * basis + layout.local2global_row(row)];
+            }
+        }
+        return result;
+    }
+
+    hamilt::MatrixBlock<Complex> block(std::vector<Complex>& values) const
+    {
+        return {values.data(), static_cast<std::size_t>(layout.nrow), static_cast<std::size_t>(layout.ncol), layout.desc};
+    }
+
+    void run(const module_rt::ActualMapDefectCallerContext* context_ptr)
+    {
+        MatrixHamiltonian hamilt(layout, h, s);
+        module_rt::evolve_psi(3, basis, &layout, &hamilt, current.data(), previous.data(),
+            old_h.data(), old_s.data(), nullptr, moving_gauge, energies.data(), 3, log, print_matrix,
+            true, selected, &endpoint, settings, midpoint_ptr, dt_fs, context_ptr);
+    }
+
+    void expect_reference() const
+    {
+        for (int col = 0; col < wfc.ncol; ++col)
+        {
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                const int index = col * wfc.nrow + row;
+                const int global_col = wfc.local2global_col(col);
+                const int global_row = wfc.local2global_row(row);
+                EXPECT_NEAR(std::abs(current[index] - expected[global_col * basis + global_row]), 0.0, 2e-12);
+                if (global_col == 1) { EXPECT_EQ(current[index], previous[index]); }
+            }
+        }
+        EXPECT_NEAR(energies[0], 2.0, 2e-12);
+        EXPECT_DOUBLE_EQ(energies[1], 8.0);
+        EXPECT_NEAR(energies[2], 2.0, 2e-12);
+    }
+
+    int rank = 0;
+    int size = 0;
+    int context = 0;
+    int basis = 0;
+    int print_matrix = 0;
+    double dt_fs = 0.02;
+    bool moving_gauge = false;
+    Parallel_Orbitals layout;
+    Parallel_2D wfc;
+    module_rt::ActualMapDefectParallelInput input;
+    module_rt::ActualMapDefectParallelReport report;
+    module_rt::ActualMapDefectCallerContext caller;
+    module_rt::EndpointMatrices endpoint{};
+    module_rt::MidpointMatrices midpoint{};
+    const module_rt::MidpointMatrices* midpoint_ptr = nullptr;
+    module_rt::OccupiedOrthSettings settings;
+    std::vector<int> selected{2, 0};
+    std::vector<double> metric;
+    std::vector<double> energies{7.0, 8.0, 9.0};
+    std::vector<Complex> h;
+    std::vector<Complex> s;
+    std::vector<Complex> old_h;
+    std::vector<Complex> old_s;
+    std::vector<Complex> midpoint_h;
+    std::vector<Complex> midpoint_s;
+    std::vector<Complex> left_s;
+    std::vector<Complex> right_s;
+    std::vector<Complex> right_h;
+    std::vector<Complex> previous;
+    std::vector<Complex> current;
+    std::vector<Complex> expected;
+    std::ofstream log;
+};
+
+void check_compensated_zero(const bool rows, const bool supplied_midpoint)
+{
+    CompensatedCallerCase fixture(rows, supplied_midpoint);
+    const auto accepted_left = fixture.previous;
+    fixture.run(&fixture.caller);
+    fixture.expect_reference();
+    EXPECT_EQ(fixture.previous, accepted_left);
+    EXPECT_EQ(fixture.report.iterations, 0);
+    EXPECT_LT(fixture.report.endpoint_gram_error, 1e-12);
+    const auto first = fixture.current;
+    fixture.run(&fixture.caller);
+    EXPECT_EQ(fixture.current, first);
+    EXPECT_EQ(fixture.previous, accepted_left);
+}
+}
+
+TEST(EvolveSelected, CompensatedZeroDefectOnReversedColumnGrid)
+{
+    check_compensated_zero(false, false);
+    check_compensated_zero(false, true);
+}
+
+TEST(EvolveSelected, CompensatedZeroDefectOnReversedRowGrid)
+{
+    check_compensated_zero(true, false);
+    check_compensated_zero(true, true);
+}
+
+namespace
+{
+std::vector<Complex> caller_product(const std::vector<Complex>& a, const std::vector<Complex>& b)
+{
+    std::vector<Complex> result(b.size());
+    const int columns = static_cast<int>(b.size() / 4);
+    for (int col = 0; col < columns; ++col)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            for (int k = 0; k < 4; ++k) { result[col * 4 + row] += a[k * 4 + row] * b[col * 4 + k]; }
+        }
+    }
+    return result;
+}
+
+std::vector<Complex> caller_add(const std::vector<Complex>& a, const std::vector<Complex>& b, const double scale)
+{
+    auto result = a;
+    for (std::size_t i = 0; i < result.size(); ++i) { result[i] += scale * b[i]; }
+    return result;
+}
+
+std::vector<Complex> caller_commutator(const std::vector<Complex>& a, const std::vector<Complex>& b)
+{
+    const auto ab = caller_product(a, b);
+    const auto ba = caller_product(b, a);
+    return caller_add(ab, ba, -1.0);
+}
+
+std::vector<Complex> caller_spectral(const double scale, const bool exponential)
+{
+    const double eigenvalues[] = {-0.3, -0.1, 0.2, 0.4};
+    std::vector<Complex> result(16);
+    for (int col = 0; col < 4; ++col)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            for (int k = 0; k < 4; ++k)
+            {
+                const double value = exponential ? std::exp(scale * eigenvalues[k]) : scale * eigenvalues[k];
+                const double angle = ModuleBase::PI * (row - col) * k / 2.0;
+                result[col * 4 + row] += 0.25 * value * std::polar(1.0, angle);
+            }
+        }
+    }
+    return result;
+}
+
+void check_nonzero_caller(const bool rows)
+{
+    CompensatedCallerCase fixture(rows, true);
+    // Same independently frozen NumPy/LAPACK reference as the dense/packed
+    // tests, now through production evolve_psi stage validation and scatter.
+    const std::vector<Complex> reference_q{
+        Complex(0.95533661823472493, 0.00013325805530192447),
+        Complex(2.2010389618039472e-05, -7.5623449754223533e-06),
+        Complex(0.080204806987061839, 0.28442769966340326),
+        Complex(9.5867162970041574e-06, -8.3025030447470553e-06),
+        Complex(-2.2701068047571089e-05, -5.2389289024329388e-06),
+        Complex(0.87339832936495676, -0.085619901960530223),
+        Complex(-4.5602766184118146e-07, -1.4364019144584294e-05),
+        Complex(0.4212802210678126, -0.22883960592193864)};
+    auto& input = fixture.input;
+    input.frames.left_root = caller_spectral(-0.1, true);
+    input.frames.left_inverse_root = caller_spectral(0.1, true);
+    input.frames.right_root = caller_spectral(-0.25, true);
+    input.frames.right_inverse_root = caller_spectral(0.25, true);
+    input.frames.stage_root = caller_spectral(-0.175, true);
+    input.frames.stage_inverse_root = caller_spectral(0.175, true);
+    std::vector<Complex> f(16);
+    const double energies[] = {0.0, 0.4, 1.1, 2.0};
+    for (int i = 0; i < 4; ++i) { f[5 * i] = Complex(0.0, -energies[i]); }
+    const auto j = caller_spectral(0.6, false);
+    const auto first = caller_product(input.frames.stage_inverse_root, f);
+    const auto second = caller_product(first, input.frames.stage_root);
+    input.coefficient_generator = caller_add(second, j, 1.0);
+    const auto total = caller_add(f, j, 1.0);
+    const auto squared = caller_product(total, total);
+    input.physical_defect = caller_product(squared, total);
+    for (auto& value : input.physical_defect) { value /= 12.0; }
+    const auto jf = caller_commutator(j, f);
+    const auto fjf = caller_commutator(f, jf);
+    const auto jjf = caller_commutator(j, jf);
+    input.physical_defect = caller_add(input.physical_defect, fjf, 1.0 / 12.0);
+    input.physical_defect = caller_add(input.physical_defect, jjf, 1.0 / 24.0);
+    input.timestep_ha = 0.25;
+    fixture.dt_fs = input.timestep_ha * ModuleBase::AU_to_FS;
+    const auto left_s = caller_product(input.frames.left_root, input.frames.left_root);
+    const auto stage_s = caller_product(input.frames.stage_root, input.frames.stage_root);
+    const auto right_s = caller_product(input.frames.right_root, input.frames.right_root);
+    auto stage_h = caller_product(stage_s, input.coefficient_generator);
+    auto right_h = right_s;
+    for (auto& value : stage_h) { value *= Complex(0.0, 2.0); }
+    for (auto& value : right_h) { value *= 2.0; }
+    const auto replace = [](std::vector<Complex>& target, const std::vector<Complex>& values) {
+        ASSERT_EQ(target.size(), values.size());
+        std::copy(values.begin(), values.end(), target.begin());
+    };
+    replace(fixture.left_s, fixture.local_square(left_s));
+    replace(fixture.midpoint_s, fixture.local_square(stage_s));
+    replace(fixture.right_s, fixture.local_square(right_s));
+    replace(fixture.midpoint_h, fixture.local_square(stage_h));
+    replace(fixture.right_h, fixture.local_square(right_h));
+    std::vector<Complex> q(8);
+    q[0] = std::cos(0.3);
+    q[2] = Complex(0.0, std::sin(0.3));
+    q[5] = std::cos(0.5);
+    q[7] = std::sin(0.5);
+    const auto left_c = caller_product(input.frames.left_inverse_root, q);
+    const auto right_c = caller_product(input.frames.right_inverse_root, reference_q);
+    for (int occupied = 0; occupied < 2; ++occupied)
+    {
+        const int band = fixture.selected[occupied];
+        for (int row = 0; row < 4; ++row) { fixture.expected[band * 4 + row] = right_c[occupied * 4 + row]; }
+    }
+    for (int col = 0; col < fixture.wfc.ncol; ++col)
+    {
+        const int global_col = fixture.wfc.local2global_col(col);
+        for (int row = 0; row < fixture.wfc.nrow; ++row)
+        {
+            const int global_row = fixture.wfc.local2global_row(row);
+            const int local = col * fixture.wfc.nrow + row;
+            if (global_col == 2) { fixture.previous[local] = left_c[global_row]; }
+            if (global_col == 0) { fixture.previous[local] = left_c[4 + global_row]; }
+        }
+    }
+    const auto previous = fixture.previous;
+    for (const auto solver : {module_rt::ActualMapDefectSolver::DenseReference, module_rt::ActualMapDefectSolver::LowRank})
+    {
+        input.settings.solver = solver;
+        fixture.run(&fixture.caller);
+        fixture.expect_reference();
+        EXPECT_GT(fixture.report.iterations, 0);
+        EXPECT_EQ(fixture.previous, previous);
+    }
+}
+}
+
+TEST(EvolveSelected, CompensatedNonzeroDefectMatchesIndependentFrozenOracle)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    if (size > 4) { GTEST_SKIP() << "The frozen oracle is a four-basis model"; }
+    check_nonzero_caller(false);
+    check_nonzero_caller(true);
+}
+
+TEST(EvolveSelected, DisabledCompensationMatchesOriginalOverload)
+{
+    CompensatedCallerCase fixture(false, true);
+    const auto initial = fixture.current;
+    fixture.run(nullptr);
+    const auto delegated = fixture.current;
+    const auto delegated_energies = fixture.energies;
+    fixture.current = initial;
+    fixture.energies = {7.0, 8.0, 9.0};
+    MatrixHamiltonian hamilt(fixture.layout, fixture.h, fixture.s);
+    module_rt::evolve_psi(3, fixture.basis, &fixture.layout, &hamilt, fixture.current.data(), fixture.previous.data(),
+        fixture.old_h.data(), fixture.old_s.data(), nullptr, false, fixture.energies.data(), 3, fixture.log, 0,
+        true, fixture.selected, &fixture.endpoint, fixture.settings, fixture.midpoint_ptr);
+    EXPECT_EQ(fixture.current, delegated);
+    EXPECT_EQ(fixture.energies, delegated_energies);
+}
+
+TEST(EvolveSelected, CompensatedCallerRejectsWrongFramesUnitsAndWeightsWithoutWriteback)
+{
+    CompensatedCallerCase fixture(false, true);
+    const auto initial = fixture.current;
+    const auto previous = fixture.previous;
+    const auto energies = fixture.energies;
+    // A previous S re-folded at the common propagation phase is not Sleft.
+    fixture.caller.left_overlap = fixture.block(fixture.old_s);
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.caller.left_overlap = fixture.block(fixture.left_s);
+    fixture.input.timestep_ha = fixture.dt_fs;
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.input.timestep_ha = fixture.dt_fs / ModuleBase::AU_to_FS;
+    fixture.dt_fs = std::numeric_limits<double>::max();
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.dt_fs = 0.02;
+    fixture.settings.weights = {0.7, 0.2};
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.settings.weights = {0.7, 0.7};
+    fixture.settings.apply = false;
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.settings.apply = true;
+    fixture.moving_gauge = true;
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.moving_gauge = false;
+    MatrixHamiltonian hamilt(fixture.layout, fixture.h, fixture.s);
+    EXPECT_THROW(module_rt::evolve_psi(3, fixture.basis, &fixture.layout, &hamilt,
+        fixture.current.data(), fixture.current.data(), fixture.old_h.data(), fixture.old_s.data(),
+        nullptr, false, fixture.energies.data(), 3, fixture.log, 0, true, fixture.selected,
+        &fixture.endpoint, fixture.settings, fixture.midpoint_ptr, fixture.dt_fs, &fixture.caller),
+        std::invalid_argument);
+    const auto right_h = fixture.right_h;
+    std::fill(fixture.right_h.begin(), fixture.right_h.end(),
+        Complex(std::numeric_limits<double>::quiet_NaN(), 0.0));
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    std::copy(right_h.begin(), right_h.end(), fixture.right_h.begin());
+    EXPECT_EQ(fixture.current, initial);
+    EXPECT_EQ(fixture.previous, previous);
+    EXPECT_EQ(fixture.energies, energies);
+    fixture.run(&fixture.caller);
+    fixture.expect_reference();
+}
+
+TEST(EvolveSelected, CompensatedCallerCollectivelyRejectsRankLocalControlsAndDescriptors)
+{
+    CompensatedCallerCase fixture(false, true);
+    const auto initial = fixture.current;
+    const auto previous = fixture.previous;
+    const auto energies = fixture.energies;
+    const bool corrupt = fixture.rank == 0;
+    if (fixture.size > 1)
+    {
+        const auto* context = corrupt ? nullptr : &fixture.caller;
+        EXPECT_THROW(fixture.run(context), std::invalid_argument);
+        if (corrupt) { fixture.selected = {0, 2}; }
+        EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+        fixture.selected = {2, 0};
+        if (corrupt) { fixture.settings.weights = {0.6, 0.6}; }
+        EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+        fixture.settings.weights = {0.7, 0.7};
+        if (corrupt) { fixture.dt_fs *= 2.0; }
+        EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+        fixture.dt_fs = 0.02;
+    }
+    const int old_context = fixture.layout.desc[1];
+    if (corrupt) { fixture.layout.desc[1] = -111; }
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.layout.desc[1] = old_context;
+    const int old_basis = fixture.layout.desc_wfc[2];
+    if (corrupt) { fixture.layout.desc_wfc[2] += 1; }
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.layout.desc_wfc[2] = old_basis;
+    const long old_storage = fixture.layout.nloc;
+    if (corrupt) { fixture.layout.nloc += 1; }
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.layout.nloc = old_storage;
+    const int old_row = fixture.layout.get_coord_row();
+    const int old_col = fixture.layout.get_coord_col();
+    if (corrupt) { fixture.layout.set_coord(old_row + 1, old_col); }
+    EXPECT_THROW(fixture.run(&fixture.caller), std::invalid_argument);
+    fixture.layout.set_coord(old_row, old_col);
+    EXPECT_EQ(fixture.current, initial);
+    EXPECT_EQ(fixture.previous, previous);
+    EXPECT_EQ(fixture.energies, energies);
+    fixture.run(&fixture.caller);
+    fixture.expect_reference();
 }

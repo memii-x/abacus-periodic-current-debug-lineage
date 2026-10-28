@@ -50,6 +50,19 @@ struct OccupiedOrthSettings
     std::ostream* diagnostic_output = nullptr;
 };
 
+struct ActualMapDefectParallelInput;
+struct ActualMapDefectParallelReport;
+
+// Borrowed context present on ALL grid ranks when enabled. Only root_input is
+// restricted to BLACS (0,0). The left overlap must match psi_k_laststep's
+// physical endpoint frame; S_laststep may instead be common-phase history.
+struct ActualMapDefectCallerContext
+{
+    const ActualMapDefectParallelInput* root_input = nullptr;
+    hamilt::MatrixBlock<std::complex<double>> left_overlap{};
+    ActualMapDefectParallelReport* report = nullptr;
+};
+
 void evolve_psi(const int nband,
                 const int nlocal,
                 const Parallel_Orbitals* pv,
@@ -87,6 +100,36 @@ void evolve_psi(const int nband,
                 const EndpointMatrices* endpoint,
                 const OccupiedOrthSettings& orth_settings,
                 const MidpointMatrices* midpoint = nullptr);
+
+// Explicit exploratory CPU opt-in only. The old overloads have no new branch
+// or collective. In this overload a collectively null context delegates to the
+// old implementation unchanged (including its own timestep source). Enabled
+// calls use timestep_fs as their sole dt source; the caller passes its td_dt.
+// Requires prop=3, fixed gauge, positive equal weights (empty means unit), a
+// nonempty agreed selection, endpoint H/S, and orthonormalize && apply. Legacy
+// raw/repaired orth diagnostics are rejected: the kernel already normalizes
+// the candidate, whose post-compensation Gram is available via report.
+void evolve_psi(const int nband,
+                const int nlocal,
+                const Parallel_Orbitals* pv,
+                hamilt::Hamilt<std::complex<double>>* p_hamilt,
+                std::complex<double>* psi_k,
+                std::complex<double>* psi_k_laststep,
+                std::complex<double>* H_laststep,
+                std::complex<double>* S_laststep,
+                std::complex<double>* P_k,
+                const bool use_td_moving_gauge,
+                double* ekb,
+                int propagator,
+                std::ofstream& ofs_running,
+                const int print_matrix,
+                const bool orthonormalize,
+                const std::vector<int>& occupied_bands,
+                const EndpointMatrices* endpoint,
+                const OccupiedOrthSettings& orth_settings,
+                const MidpointMatrices* midpoint,
+                double timestep_fs,
+                const ActualMapDefectCallerContext* compensation);
 
 template <typename Device>
 void evolve_psi_tensor(const int nband,

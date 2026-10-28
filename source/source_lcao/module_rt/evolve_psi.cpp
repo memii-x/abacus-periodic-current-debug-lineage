@@ -1,5 +1,6 @@
 #include "evolve_psi.h"
 
+#include "actual_map_defect_parallel.h"
 #include "band_energy.h"
 #include "middle_hamilt.h"
 #include "norm_psi.h"
@@ -19,6 +20,7 @@
 #include "upsi.h"
 
 #include <algorithm>
+#include <cmath>
 #include <complex>
 #include <iomanip>
 #include <sstream>
@@ -407,6 +409,134 @@ void evolve_psi(const int nband,
     ModuleBase::GlobalFunc::OUT_TIME("evolve_psi", time_start, time_end);
 
     return;
+}
+
+void evolve_psi(const int nband,
+                const int nlocal,
+                const Parallel_Orbitals* pv,
+                hamilt::Hamilt<std::complex<double>>* p_hamilt,
+                std::complex<double>* psi_k,
+                std::complex<double>* psi_k_laststep,
+                std::complex<double>* H_laststep,
+                std::complex<double>* S_laststep,
+                std::complex<double>* P_k,
+                const bool use_td_moving_gauge,
+                double* ekb,
+                int propagator,
+                std::ofstream& ofs_running,
+                const int print_matrix,
+                const bool orthonormalize,
+                const std::vector<int>& occupied_bands,
+                const EndpointMatrices* endpoint,
+                const OccupiedOrthSettings& orth_settings,
+                const MidpointMatrices* midpoint,
+                const double timestep_fs,
+                const ActualMapDefectCallerContext* compensation)
+{
+    bool enabled = compensation != nullptr;
+#ifdef __MPI
+    enabled = actual_map_defect_collective_enabled(*pv, enabled);
+#endif
+    if (!enabled)
+    {
+        evolve_psi(nband, nlocal, pv, p_hamilt, psi_k, psi_k_laststep,
+            H_laststep, S_laststep, P_k, use_td_moving_gauge, ekb, propagator,
+            ofs_running, print_matrix, orthonormalize, occupied_bands, endpoint,
+            orth_settings, midpoint);
+        return;
+    }
+#ifdef __MPI
+    const bool supported = propagator == 3 && !use_td_moving_gauge
+                           && orthonormalize && orth_settings.apply && !orth_settings.diagnostics
+                           && endpoint != nullptr && p_hamilt != nullptr
+                           && psi_k != nullptr && psi_k_laststep != nullptr && ekb != nullptr
+                           && psi_k != psi_k_laststep
+                           && H_laststep != nullptr && S_laststep != nullptr;
+    const bool has_midpoint = midpoint != nullptr;
+    validate_actual_map_defect_call(*pv, nband, nlocal, supported, has_midpoint, print_matrix,
+                                     occupied_bands, orth_settings.weights, timestep_fs);
+    validate_endpoint(*pv, endpoint);
+    validate_midpoint(*pv, midpoint);
+    EndpointMatrices current{};
+    bool matrix_available = true;
+    try
+    {
+        p_hamilt->matrix(current.h, current.s);
+    }
+    catch (...)
+    {
+        matrix_available = false;
+    }
+    actual_map_defect_require_all(*pv, matrix_available, "Actual-map Hamiltonian matrix access failed");
+    validate_endpoint(*pv, &current);
+
+    const int count = static_cast<int>(occupied_bands.size());
+    Parallel_Orbitals packed;
+    selected_layout(*pv, nlocal, count, packed);
+    std::vector<std::complex<double>> stage_h;
+    std::vector<std::complex<double>> stage_s;
+    std::vector<std::complex<double>> previous;
+    std::vector<double> energies;
+    bool allocated = true;
+    try
+    {
+        stage_h.assign(current.h.p, current.h.p + pv->nloc);
+        stage_s.assign(current.s.p, current.s.p + pv->nloc);
+        const std::size_t storage = std::max<std::size_t>(1, packed.nloc_wfc);
+        previous.resize(storage);
+        energies.resize(count);
+    }
+    catch (...)
+    {
+        allocated = false;
+    }
+    actual_map_defect_require_all(*pv, allocated, "Actual-map caller allocation failed");
+    if (midpoint == nullptr)
+    {
+        half_Hmatrix(pv, nband, nlocal, stage_h.data(), stage_s.data(),
+                       H_laststep, S_laststep, ofs_running, print_matrix);
+    }
+    else
+    {
+        std::copy(midpoint->h.p, midpoint->h.p + pv->nloc, stage_h.data());
+        std::copy(midpoint->s.p, midpoint->s.p + pv->nloc, stage_s.data());
+    }
+    ActualMapDefectStageMatrices matrices;
+    matrices.left_overlap = compensation->left_overlap;
+    matrices.stage_hamiltonian = current.h;
+    matrices.stage_hamiltonian.p = stage_h.data();
+    matrices.stage_overlap = current.s;
+    matrices.stage_overlap.p = stage_s.data();
+    matrices.endpoint_overlap = endpoint->s;
+    validate_actual_map_defect_stage(*pv, nlocal, matrices, timestep_fs, compensation->root_input);
+
+    // Always repack the accepted left state, never the previous SCF candidate.
+    transfer_selected(*pv, packed, occupied_bands, psi_k_laststep, previous.data(), true, false);
+    ActualMapDefectParallelResult candidate = actual_map_defect_packed_parallel(
+        packed, nlocal, count, previous, compensation->root_input);
+    // The kernel already performed endpoint Lowdin and checked its Gram. Do
+    // not run the legacy raw/repaired diagnostic or normalize a second time.
+    compute_ekb(&packed, count, nlocal, endpoint->h.p, candidate.coefficients.data(), energies.data(), ofs_running);
+    bool finite_energies = true;
+    for (const double energy : energies)
+    {
+        finite_energies = finite_energies && std::isfinite(energy);
+    }
+    actual_map_defect_require_all(*pv, finite_energies, "Actual-map candidate energies are nonfinite");
+    // Publish only after all validation and calculations have succeeded. The
+    // existing transfer helper preserves every nonselected column and order.
+    transfer_selected(*pv, packed, occupied_bands, psi_k, candidate.coefficients.data(), false, false);
+    for (int i = 0; i < count; ++i)
+    {
+        ekb[occupied_bands[i]] = energies[i];
+    }
+    if (compensation->report != nullptr)
+    {
+        *compensation->report = candidate.report;
+    }
+#else
+    throw std::invalid_argument("Actual-map caller requires the CPU BLACS backend");
+#endif
 }
 
 template <typename Device>

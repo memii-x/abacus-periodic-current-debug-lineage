@@ -126,6 +126,7 @@ AddTest(
     ../propagator_taylor.cpp ../propagator_etrs.cpp ../upsi.cpp
     ../band_energy.cpp ../solve_propagation.cpp
     ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
+    ../actual_map_defect_parallel.cpp ../actual_map_defect_step.cpp
     ../../../source_basis/module_ao/parallel_orbitals.cpp
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )

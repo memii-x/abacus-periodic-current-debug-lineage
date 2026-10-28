@@ -1,6 +1,7 @@
 #include "actual_map_defect_parallel.h"
 
 #ifdef __MPI
+#include "source_base/constants.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
@@ -27,6 +28,26 @@ int grid_max(const int context, int value)
     int col = 0;
     Cigamx2d(context, scope, topology, 1, 1, &value, 1, &row, &col, -1, -1, -1);
     return value;
+}
+
+bool actual_grid_owner(const Parallel_Orbitals& layout)
+{
+    int rows = 0;
+    int cols = 0;
+    int my_row = 0;
+    int my_col = 0;
+    Cblacs_gridinfo(layout.blacs_ctxt, &rows, &cols, &my_row, &my_col);
+    if (rows <= 0 || cols <= 0 || my_row < 0 || my_col < 0)
+    {
+        throw std::invalid_argument("Actual-map caller rank is outside its BLACS grid");
+    }
+    const int invalid = layout.get_coord_row() != my_row || layout.get_coord_col() != my_col
+                        || layout.dim0 != rows || layout.dim1 != cols;
+    if (grid_max(layout.blacs_ctxt, invalid) != 0)
+    {
+        throw std::invalid_argument("Actual-map cached BLACS coordinates do not match the actual grid");
+    }
+    return my_row == 0 && my_col == 0;
 }
 
 template <typename T>
@@ -158,6 +179,256 @@ void share_report(const int context,
     report.endpoint_gram_error = errors[1];
     report.max_cn_backward_error = errors[2];
 }
+
+void require_matching(const Matrix& actual, const Matrix& expected, const double tolerance)
+{
+    if (actual.size() != expected.size())
+    {
+        throw std::invalid_argument("Actual-map stage matrix size mismatch");
+    }
+    double error = 0.0;
+    double scale = 0.0;
+    for (std::size_t i = 0; i < actual.size(); ++i)
+    {
+        error = std::hypot(error, std::abs(actual[i] - expected[i]));
+        scale = std::hypot(scale, std::abs(expected[i]));
+    }
+    if (!std::isfinite(error) || !std::isfinite(scale)
+        || error > tolerance * std::max(1.0, scale))
+    {
+        throw std::invalid_argument("Actual-map supplied frame/generator does not match the actual stage");
+    }
+}
+}
+
+void actual_map_defect_require_all(const Parallel_Orbitals& layout, const bool valid, const char* message)
+{
+    const int failed = valid ? 0 : 1;
+    if (grid_max(layout.blacs_ctxt, failed) != 0)
+    {
+        throw std::invalid_argument(message);
+    }
+}
+
+bool actual_map_defect_collective_enabled(const Parallel_Orbitals& layout, const bool enabled)
+{
+    const int present = enabled ? 1 : 0;
+    const int absent = enabled ? 0 : 1;
+    const int any_present = grid_max(layout.blacs_ctxt, present);
+    const int any_absent = grid_max(layout.blacs_ctxt, absent);
+    if (any_present != 0 && any_absent != 0)
+    {
+        throw std::invalid_argument("Actual-map caller enablement must agree across the BLACS grid");
+    }
+    return any_present != 0;
+}
+
+void validate_actual_map_defect_call(const Parallel_Orbitals& layout,
+                                    const int band_count,
+                                    const int basis_size,
+                                    const bool supported,
+                                    const bool has_midpoint,
+                                    const int print_matrix,
+                                    const std::vector<int>& selected,
+                                    const std::vector<double>& weights,
+                                    const double timestep_fs)
+{
+    const int context = layout.blacs_ctxt;
+    const bool owner = actual_grid_owner(layout);
+    const bool size_valid = selected.size() <= static_cast<std::size_t>(std::numeric_limits<int>::max());
+    actual_map_defect_require_all(layout, size_valid, "Actual-map selection is too large");
+    const int count = static_cast<int>(selected.size());
+    const int midpoint = has_midpoint ? 1 : 0;
+    std::array<int, 6> controls{{band_count, basis_size, count, midpoint, print_matrix, layout.nb}};
+    double agreed_timestep = timestep_fs;
+    broadcast(context, owner, 6, controls.data());
+    broadcast(context, owner, 1, &agreed_timestep);
+    const bool valid = supported && band_count > 0 && basis_size > 0 && count > 0
+                       && count <= band_count && count <= basis_size
+                       && controls[0] == band_count && controls[1] == basis_size
+                       && controls[2] == count && controls[3] == midpoint
+                       && controls[4] == print_matrix && controls[5] == layout.nb
+                       && std::isfinite(timestep_fs) && timestep_fs > 0.0
+                       && agreed_timestep == timestep_fs
+                       && (weights.empty() || weights.size() == selected.size());
+    actual_map_defect_require_all(layout, valid, "Unsupported or inconsistent actual-map caller controls");
+    // Validate using the explicitly owned BLACS context before any borrowed
+    // descriptor can select a communicator or any local length is copied.
+    int rows = 0;
+    int cols = 0;
+    int my_row = 0;
+    int my_col = 0;
+    Cblacs_gridinfo(context, &rows, &cols, &my_row, &my_col);
+    const int max_count = std::numeric_limits<int>::max();
+    bool layout_valid = rows > 0 && cols > 0 && my_row >= 0 && my_col >= 0
+                        && layout.nb > 0 && layout.nb <= max_count / rows
+                        && layout.nb <= max_count / cols
+                        && layout.dim0 == rows && layout.dim1 == cols
+                        && basis_size <= max_count / basis_size;
+    const std::array<const int*, 2> descriptors{{layout.desc, layout.desc_wfc}};
+    for (std::size_t index = 0; index < descriptors.size(); ++index)
+    {
+        const int* descriptor = descriptors[index];
+        const int columns = index == 0 ? basis_size : band_count;
+        layout_valid = layout_valid && descriptor[0] == 1 && descriptor[1] == context
+                       && descriptor[2] == basis_size && descriptor[3] == columns
+                       && descriptor[4] == layout.nb && descriptor[5] == layout.nb
+                       && descriptor[6] == 0 && descriptor[7] == 0;
+    }
+    actual_map_defect_require_all(layout, layout_valid, "Invalid actual-map full basis or wavefunction descriptor");
+    const int source = 0;
+    const int local_rows = numroc_(&basis_size, &layout.nb, &my_row, &source, &rows);
+    const int local_cols = numroc_(&basis_size, &layout.nb, &my_col, &source, &cols);
+    const int local_bands = numroc_(&band_count, &layout.nb, &my_col, &source, &cols);
+    // This CPU evolve path follows the legacy requirement of nonempty H/S
+    // shards. Packed occupied RHS columns may still be empty on some ranks.
+    layout_valid = local_rows > 0 && local_cols > 0
+                   && layout.nrow == local_rows && layout.ncol == local_cols
+                   && layout.desc[8] == local_rows && layout.desc_wfc[8] == local_rows
+                   && layout.nrow_bands == local_rows && layout.ncol_bands == local_bands
+                   && layout.nloc == static_cast<long>(local_rows) * local_cols
+                   && layout.nloc_wfc == static_cast<long>(local_rows) * local_bands;
+    actual_map_defect_require_all(layout, layout_valid, "Invalid actual-map full local storage metadata");
+    std::vector<int> agreed_bands;
+    std::vector<double> agreed_weights;
+    bool prepared = true;
+    try
+    {
+        agreed_bands = selected;
+        agreed_weights.assign(count, 1.0);
+        if (!weights.empty())
+        {
+            agreed_weights = weights;
+        }
+    }
+    catch (...)
+    {
+        prepared = false;
+    }
+    actual_map_defect_require_all(layout, prepared, "Actual-map selection allocation failed");
+    broadcast(context, owner, count, agreed_bands.data());
+    broadcast(context, owner, count, agreed_weights.data());
+    bool selection_valid = true;
+    for (int i = 0; i < count; ++i)
+    {
+        const double weight = weights.empty() ? 1.0 : weights[i];
+        if (selected[i] < 0 || selected[i] >= band_count || selected[i] != agreed_bands[i]
+            || !std::isfinite(weight) || weight <= 0.0 || weight != agreed_weights[i]
+            || weight != agreed_weights[0])
+        {
+            selection_valid = false;
+        }
+        for (int j = 0; j < i; ++j)
+        {
+            if (selected[i] == selected[j])
+            {
+                selection_valid = false;
+            }
+        }
+    }
+    actual_map_defect_require_all(layout, selection_valid,
+        "Actual-map requires agreed selected columns and equal positive occupations");
+}
+
+void validate_actual_map_defect_stage(const Parallel_Orbitals& layout,
+                                     const int basis_size,
+                                     const ActualMapDefectStageMatrices& matrices,
+                                     const double timestep_fs,
+                                     const ActualMapDefectParallelInput* root_input)
+{
+    const int context = layout.blacs_ctxt;
+    const bool owner = actual_grid_owner(layout);
+    const std::array<const ModuleBase::MatrixBlock<Complex>*, 4> blocks{{
+        &matrices.left_overlap, &matrices.stage_hamiltonian,
+        &matrices.stage_overlap, &matrices.endpoint_overlap}};
+    int agreed_basis = basis_size;
+    double agreed_timestep = timestep_fs;
+    broadcast(context, owner, 1, &agreed_basis);
+    broadcast(context, owner, 1, &agreed_timestep);
+    bool valid = basis_size > 0 && basis_size == agreed_basis
+                 && std::isfinite(timestep_fs) && timestep_fs > 0.0 && timestep_fs == agreed_timestep
+                 && layout.desc[1] == context && layout.desc[2] == basis_size
+                 && layout.desc[3] == basis_size && layout.nrow > 0 && layout.ncol > 0
+                 && layout.desc[8] == layout.nrow && owner == (root_input != nullptr);
+    for (const auto* block : blocks)
+    {
+        valid = valid && block->p != nullptr && block->desc != nullptr
+                && block->row == static_cast<std::size_t>(layout.nrow)
+                && block->col == static_cast<std::size_t>(layout.ncol);
+        if (block->desc != nullptr)
+        {
+            valid = valid && std::equal(block->desc, block->desc + 9, layout.desc);
+        }
+    }
+    actual_map_defect_require_all(layout, valid, "Invalid actual-map caller stage descriptors");
+    const int max_count = std::numeric_limits<int>::max();
+    valid = basis_size <= max_count / basis_size;
+    actual_map_defect_require_all(layout, valid, "Actual-map stage exceeds dense integer-count limits");
+    std::array<Matrix, 4> gathered;
+    bool allocated = true;
+    try
+    {
+        const std::size_t dense_size = static_cast<std::size_t>(basis_size) * basis_size;
+        const std::size_t storage = owner ? dense_size : 1;
+        for (auto& matrix : gathered)
+        {
+            matrix.resize(storage);
+        }
+    }
+    catch (...)
+    {
+        allocated = false;
+    }
+    actual_map_defect_require_all(layout, allocated, "Actual-map stage allocation failed");
+    std::array<int, 9> descriptor{{1, context, basis_size, basis_size,
+                                   basis_size, basis_size, 0, 0, basis_size}};
+    for (std::size_t i = 0; i < blocks.size(); ++i)
+    {
+        int* source_descriptor = const_cast<int*>(blocks[i]->desc);
+        Cpxgemr2d(basis_size, basis_size, blocks[i]->p, 1, 1, source_descriptor,
+                  gathered[i].data(), 1, 1, descriptor.data(), context);
+    }
+    bool matched = true;
+    if (owner)
+    {
+        try
+        {
+            const double tolerance = root_input->settings.frame_tolerance;
+            const double timestep_ha = timestep_fs / ModuleBase::AU_to_FS;
+            const double time_error = std::abs(root_input->timestep_ha - timestep_ha);
+            const double roundoff = std::numeric_limits<double>::epsilon() * std::abs(timestep_ha);
+            if (!std::isfinite(tolerance) || tolerance <= 0.0
+                || !std::isfinite(timestep_ha) || timestep_ha <= 0.0
+                || !std::isfinite(time_error) || !std::isfinite(roundoff)
+                || !std::isfinite(root_input->timestep_ha) || time_error > roundoff)
+            {
+                throw std::invalid_argument("Invalid actual-map caller time units or frame tolerance");
+            }
+            const Matrix left = transform(basis_size, basis_size,
+                root_input->frames.left_root, root_input->frames.left_root);
+            const Matrix stage = transform(basis_size, basis_size,
+                root_input->frames.stage_root, root_input->frames.stage_root);
+            const Matrix right = transform(basis_size, basis_size,
+                root_input->frames.right_root, root_input->frames.right_root);
+            require_matching(left, gathered[0], tolerance);
+            require_matching(stage, gathered[2], tolerance);
+            require_matching(right, gathered[3], tolerance);
+            const Matrix sl = transform(basis_size, basis_size,
+                gathered[2], root_input->coefficient_generator);
+            Matrix minus_ih(gathered[1]);
+            for (Complex& value : minus_ih)
+            {
+                value *= Complex(0.0, -0.5);
+            }
+            require_matching(sl, minus_ih, tolerance);
+        }
+        catch (...)
+        {
+            matched = false;
+        }
+    }
+    actual_map_defect_require_all(layout, matched,
+        "Actual-map input does not match physical left/stage/endpoint matrices or timestep");
 }
 
 ActualMapDefectParallelResult actual_map_defect_packed_parallel(
