@@ -966,7 +966,7 @@ bool runtime_append_diagnostic_scalar(const std::string& diagnostic, const std::
     return static_cast<bool>(input >> value) && std::isfinite(value);
 }
 
-TEST_F(GintVlTest, RuntimeRejectedGroundStateAppendReportsMeasuredClosureBeforeTerminalGate)
+TEST_F(GintVlTest, RuntimeGroundStateClosureDefersThenAcceptsNextScfIteration)
 {
 #if GTEST_HAS_STREAM_REDIRECTION
     initialize_grid(true);
@@ -1013,76 +1013,187 @@ TEST_F(GintVlTest, RuntimeRejectedGroundStateAppendReportsMeasuredClosureBeforeT
     owner->capture_trial(*frame.trial, *frame.overlap, current_iteration);
     frame.trial->set_zero();
     int caught = 0;
-    std::string terminal_reason;
+    bool accepted = true;
     // This is a prescribed-potential Gint witness with physical_converged=true,
     // not a material SCF reproduction. Each rank captures its own descriptor;
     // release it before assertions or any further collective operation.
     ::testing::internal::CaptureStderr();
-    try { owner->finish_iteration(*probe, output, grid_.get(), step, iteration, true); }
-    catch (const std::exception& error)
-    {
-        caught = 1;
-        terminal_reason = error.what();
-    }
-    catch (...) { caught = 2; }
+    try { accepted = owner->finish_iteration(*probe, output, grid_.get(), step, iteration, true); }
+    catch (...) { caught = 1; }
     const std::string diagnostic = ::testing::internal::GetCapturedStderr();
-    int exception_count = caught == 1 ? 1 : 0;
+    int exception_count = caught;
     Parallel_Reduce::reduce_all(exception_count);
-    EXPECT_EQ(exception_count, size_);
-    EXPECT_EQ(caught, 1);
-    const std::string terminal_message = "sHG runtime accepted append failed; every owner is terminal";
-    EXPECT_NE(terminal_reason.find(terminal_message), std::string::npos);
-    EXPECT_TRUE(owner->failed());
+    EXPECT_EQ(exception_count, 0);
+    EXPECT_FALSE(accepted);
+    EXPECT_FALSE(owner->failed());
     EXPECT_EQ(owner->history_size(), 0u);
     const std::string marker = "RT_COMPENSATION_APPEND_REJECTED";
-    const std::string original_reason = "sHG accepted closure is not its measured output-H residual";
-    const std::size_t marker_position = diagnostic.find(marker);
-    EXPECT_NE(marker_position, std::string::npos);
-    if (marker_position != std::string::npos)
-    {
-        const std::size_t next_position = marker_position + marker.size();
-        const std::size_t repeated_marker = diagnostic.find(marker, next_position);
-        const std::size_t line_end = diagnostic.find('\n', marker_position);
-        EXPECT_EQ(repeated_marker, std::string::npos);
-        EXPECT_NE(line_end, std::string::npos);
-    }
-    EXPECT_NE(diagnostic.find(original_reason), std::string::npos);
-    EXPECT_NE(diagnostic.find("reason=std_exception"), std::string::npos);
-    double printed_delta = -1.0;
-    double printed_trial = -1.0;
-    double printed_ratio = -1.0;
-    double printed_limit = -1.0;
-    const bool parsed_delta = runtime_append_diagnostic_scalar(diagnostic, "delta_hr_fro_ry", printed_delta);
-    const bool parsed_trial = runtime_append_diagnostic_scalar(diagnostic, "trial_hr_fro_ry", printed_trial);
-    const bool parsed_ratio = runtime_append_diagnostic_scalar(diagnostic, "normalized_residual", printed_ratio);
-    const bool parsed_limit = runtime_append_diagnostic_scalar(diagnostic, "h_closure_limit", printed_limit);
-    EXPECT_TRUE(parsed_delta);
-    EXPECT_TRUE(parsed_trial);
-    EXPECT_TRUE(parsed_ratio);
-    EXPECT_TRUE(parsed_limit);
-    if (parsed_delta) { EXPECT_NEAR(printed_delta / expected_delta, 1.0, 2e-8); }
-    if (parsed_trial) { EXPECT_NEAR(printed_trial, 4.0, 2e-13); }
-    if (parsed_ratio) { EXPECT_NEAR(printed_ratio / expected_ratio, 1.0, 2e-8); }
-    if (parsed_limit) { EXPECT_DOUBLE_EQ(printed_limit, settings.output_h_closure_limit); }
-    if (parsed_ratio && parsed_limit) { EXPECT_GT(printed_ratio, printed_limit); }
-    const std::array<std::string, 9> metadata_fields{{"blacs_row", "blacs_col", "step", "iter",
-        "source_version", "frame_epoch", "history", "available", "delta_ptr"}};
-    const std::array<double, 9> expected_metadata{{static_cast<double>(layout_.get_coord_row()),
-        static_cast<double>(layout_.get_coord_col()), static_cast<double>(step), static_cast<double>(iteration),
-        1.0, 9.0, 0.0, 1.0, 1.0}};
-    for (std::size_t i = 0; i < metadata_fields.size(); ++i)
-    {
-        double printed = -1.0;
-        const bool parsed = runtime_append_diagnostic_scalar(diagnostic, metadata_fields[i], printed);
-        EXPECT_TRUE(parsed) << metadata_fields[i];
-        if (parsed) { EXPECT_DOUBLE_EQ(printed, expected_metadata[i]) << metadata_fields[i]; }
-    }
-    EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, current_iteration), std::exception);
+    EXPECT_EQ(diagnostic.find(marker), std::string::npos);
+    // The same physical step must remain usable. Neither the measured closure
+    // limit nor any physical-time/stamp field is relaxed for this next trial.
+    frame.restore();
+    for (int i = 0; i < frame.trial->get_nnr(); ++i) { frame.trial->get_wrapper()[i] *= private_scale; }
+    const int next_iteration = iteration + 1;
+    const auto next_trial = runtime_iteration(step, next_iteration);
+    probe->capture(trial, grid_.get(), step, next_iteration);
+    owner->capture_trial(*frame.trial, *frame.overlap, next_trial);
+    frame.trial->set_zero();
+    EXPECT_TRUE(owner->finish_iteration(*probe, trial, grid_.get(), step, next_iteration, true));
+    EXPECT_FALSE(owner->failed());
+    EXPECT_EQ(owner->history_size(), 1u);
+    const auto evidence = owner->accepted_evidence();
+    EXPECT_EQ(evidence.electronic_step, step);
+    EXPECT_EQ(evidence.scf_iteration, next_iteration);
+    EXPECT_EQ(evidence.source_version, current_iteration.stamp.source_version);
+    EXPECT_DOUBLE_EQ(evidence.h_closure_residual, 0.0);
+    EXPECT_DOUBLE_EQ(evidence.h_closure_limit, settings.output_h_closure_limit);
     const auto final_source = global_values(*h);
     EXPECT_EQ(final_source, source_values);
     EXPECT_FALSE(input.td_h_closure_diagnostics);
 #else
-    GTEST_SKIP() << "The runtime rejection witness requires process-local stderr redirection";
+    GTEST_SKIP() << "The runtime deferral witness requires process-local stderr redirection";
+#endif
+}
+
+TEST_F(GintVlTest, RuntimeInvalidGroundStateTopologyReportsOriginalFailureAndRemainsTerminal)
+{
+#if GTEST_HAS_STREAM_REDIRECTION
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    auto input = probe_input();
+    input.td_h_closure_diagnostics = false;
+    const auto values = local_potential(false);
+    const auto potential = potential_matrix(values);
+    const auto changed_values = local_potential(true);
+    const auto changed_potential = potential_matrix(changed_values);
+    auto h = integrate(values);
+    const auto source_values = global_values(*h);
+    const auto reference_trial = direct_periodic_sum(false);
+    auto reference_delta = direct_periodic_sum(true);
+    for (std::size_t i = 0; i < reference_delta.size(); ++i) { reference_delta[i] -= reference_trial[i]; }
+    const double nonzero_delta = norm(reference_delta);
+    const double expected_trial = norm(source_values);
+    const double denominator = std::max(1.0, expected_trial);
+    const double nonzero_ratio = nonzero_delta / denominator;
+    ASSERT_GT(nonzero_ratio, 1e-11);
+    for (int defect_case = 0; defect_case < 2; ++defect_case)
+    {
+        SCOPED_TRACE(defect_case);
+        RuntimeFrame<double> frame(*h, layout_);
+        module_rt::ShgCompensationRuntimeSettings settings;
+        settings.output_h_closure_limit = 1e-11;
+        auto owner = frame.make_owner(layout_, settings);
+        // Keep the owner's immutable D/S inventory unchanged, while this arriving
+        // trial has one additional finite zero R block. Capture and the independent
+        // Gint measurement accept its native layout; the provider must still reject
+        // its mismatch against the fixed connection inventory before any append.
+        hamilt::HContainer<double> mismatched(&layout_);
+        for (const auto& r : translations_)
+        {
+            const hamilt::AtomPair<double> pair(0, 0, r, &layout_);
+            mismatched.insert_pair(pair);
+        }
+        const Translation extra_r(1, 1, 1);
+        ASSERT_EQ(frame.trial->find_matrix(0, 0, extra_r), nullptr);
+        const hamilt::AtomPair<double> extra_pair(0, 0, extra_r, &layout_);
+        mismatched.insert_pair(extra_pair);
+        mismatched.allocate(nullptr, true);
+        for (const auto& r : translations_)
+        {
+            const auto* source = frame.trial->find_matrix(0, 0, r)->get_pointer();
+            auto* target = mismatched.find_matrix(0, 0, r)->get_pointer();
+            const int count = layout_.nrow * layout_.ncol;
+            std::copy(source, source + count, target);
+        }
+        const auto options = runtime_probe_options();
+        const bool world_root = rank_ == 0;
+        auto probe = module_rt::OutputDensityHProbe::create_collective(input, cell_, false, world_root,
+            "/absent-runtime-diagnostics/", options);
+        const int step = 0;
+        const int iteration = 32;
+        const auto current_iteration = runtime_iteration(step, iteration);
+        probe->capture(potential, grid_.get(), step, iteration);
+        owner->capture_trial(mismatched, *frame.overlap, current_iteration);
+        mismatched.set_zero();
+        int caught = 0;
+        std::string terminal_reason;
+        const bool closure_exceeds_limit = defect_case == 1;
+        const auto& output_potential = closure_exceeds_limit ? changed_potential : potential;
+        ::testing::internal::CaptureStderr();
+        try { owner->finish_iteration(*probe, output_potential, grid_.get(), step, iteration, true); }
+        catch (const std::exception& error)
+        {
+            caught = 1;
+            terminal_reason = error.what();
+        }
+        catch (...) { caught = 2; }
+        const std::string diagnostic = ::testing::internal::GetCapturedStderr();
+        int exception_count = caught == 1 ? 1 : 0;
+        Parallel_Reduce::reduce_all(exception_count);
+        EXPECT_EQ(exception_count, size_);
+        EXPECT_EQ(caught, 1);
+        const std::string terminal_message = "sHG runtime accepted append failed; every owner is terminal";
+        EXPECT_NE(terminal_reason.find(terminal_message), std::string::npos);
+        EXPECT_TRUE(owner->failed());
+        EXPECT_EQ(owner->history_size(), 0u);
+        const std::string marker = "RT_COMPENSATION_APPEND_REJECTED";
+        const std::string original_reason = "sHG curvature atom-pair shape changed";
+        const std::size_t marker_position = diagnostic.find(marker);
+        EXPECT_NE(marker_position, std::string::npos);
+        if (marker_position != std::string::npos)
+        {
+            const std::size_t next_position = marker_position + marker.size();
+            const std::size_t repeated_marker = diagnostic.find(marker, next_position);
+            const std::size_t line_end = diagnostic.find('\n', marker_position);
+            EXPECT_EQ(repeated_marker, std::string::npos);
+            EXPECT_NE(line_end, std::string::npos);
+        }
+        EXPECT_NE(diagnostic.find(original_reason), std::string::npos);
+        EXPECT_NE(diagnostic.find("reason=std_exception"), std::string::npos);
+        double printed_delta = -1.0;
+        double printed_trial = -1.0;
+        double printed_ratio = -1.0;
+        double printed_limit = -1.0;
+        const bool parsed_delta = runtime_append_diagnostic_scalar(diagnostic, "delta_hr_fro_ry", printed_delta);
+        const bool parsed_trial = runtime_append_diagnostic_scalar(diagnostic, "trial_hr_fro_ry", printed_trial);
+        const bool parsed_ratio = runtime_append_diagnostic_scalar(diagnostic, "normalized_residual", printed_ratio);
+        const bool parsed_limit = runtime_append_diagnostic_scalar(diagnostic, "h_closure_limit", printed_limit);
+        EXPECT_TRUE(parsed_delta);
+        EXPECT_TRUE(parsed_trial);
+        EXPECT_TRUE(parsed_ratio);
+        EXPECT_TRUE(parsed_limit);
+        const double expected_delta = closure_exceeds_limit ? nonzero_delta : 0.0;
+        const double expected_ratio = closure_exceeds_limit ? nonzero_ratio : 0.0;
+        const double delta_tolerance = 5e-11 * denominator;
+        const double ratio_tolerance = 5e-11;
+        if (parsed_delta) { EXPECT_NEAR(printed_delta, expected_delta, delta_tolerance); }
+        if (parsed_trial) { EXPECT_NEAR(printed_trial, expected_trial, 2e-13); }
+        if (parsed_ratio) { EXPECT_NEAR(printed_ratio, expected_ratio, ratio_tolerance); }
+        if (parsed_limit) { EXPECT_DOUBLE_EQ(printed_limit, settings.output_h_closure_limit); }
+        if (parsed_ratio && parsed_limit)
+        {
+            if (closure_exceeds_limit) { EXPECT_GT(printed_ratio, printed_limit); }
+            else { EXPECT_DOUBLE_EQ(printed_ratio, 0.0); }
+        }
+        const std::array<std::string, 9> metadata_fields{{"blacs_row", "blacs_col", "step", "iter",
+            "source_version", "frame_epoch", "history", "available", "delta_ptr"}};
+        const std::array<double, 9> expected_metadata{{static_cast<double>(layout_.get_coord_row()),
+            static_cast<double>(layout_.get_coord_col()), static_cast<double>(step), static_cast<double>(iteration),
+            1.0, 9.0, 0.0, 1.0, 1.0}};
+        for (std::size_t i = 0; i < metadata_fields.size(); ++i)
+        {
+            double printed = -1.0;
+            const bool parsed = runtime_append_diagnostic_scalar(diagnostic, metadata_fields[i], printed);
+            EXPECT_TRUE(parsed) << metadata_fields[i];
+            if (parsed) { EXPECT_DOUBLE_EQ(printed, expected_metadata[i]) << metadata_fields[i]; }
+        }
+        EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, current_iteration), std::exception);
+        const auto final_source = global_values(*h);
+        EXPECT_EQ(final_source, source_values);
+        EXPECT_FALSE(input.td_h_closure_diagnostics);
+    }
+#else
+    GTEST_SKIP() << "The runtime structural rejection witness requires process-local stderr redirection";
 #endif
 }
 
@@ -1150,7 +1261,9 @@ TEST_F(GintVlTest, RuntimeRejectsInvalidLifecycleAndMeasurementWithoutPublishing
             }
             if (fault == 7)
             {
-                EXPECT_THROW(owner->finish_iteration(probe, output, grid_.get(), 0, 1, true), std::exception);
+                // A valid measured closure above the limit is an unfinished
+                // SCF solve, rather than a corrupt history snapshot.
+                EXPECT_FALSE(owner->finish_iteration(probe, output, grid_.get(), 0, 1, true));
             }
             if (fault == 8 || fault == 13 || fault == 16)
             {
@@ -1183,6 +1296,12 @@ TEST_F(GintVlTest, RuntimeRejectsInvalidLifecycleAndMeasurementWithoutPublishing
                     EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, iteration), std::exception);
                 }
             }
+        }
+        if (fault == 7)
+        {
+            EXPECT_FALSE(owner->failed());
+            EXPECT_EQ(owner->history_size(), history_before);
+            continue;
         }
         EXPECT_TRUE(owner->failed());
         // These faults reject before a successful append. Distributed partial
