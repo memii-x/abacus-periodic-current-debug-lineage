@@ -1123,7 +1123,8 @@ TEST(ShgCompensationStep, ZeroFieldSeededCausalDensityResponseProvidesClosedLoop
                 {
                     const auto trace = feedback_run(model, h, seed, imaginary_seed, compensate, steps);
                     report_feedback_trace(trace, model, h, seed, imaginary_seed, compensate);
-                    ASSERT_TRUE(trace.complete) << trace.failure;
+                    EXPECT_TRUE(trace.complete) << trace.failure;
+                    if (!trace.complete) { continue; }
                     ASSERT_EQ(trace.samples.size(), static_cast<std::size_t>(steps + 1));
                     if (!compensate)
                     {
