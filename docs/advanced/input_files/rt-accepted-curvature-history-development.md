@@ -541,3 +541,33 @@ non-interference, empty orbital shards, non-s orbitals, or memory-leak freedom.
 Existing BigGrid static geometry owners can retain their final context; the
 fixture does not claim that destruction releases those global caches.
 No INPUT behavior changes are introduced by this regression target.
+
+## Owned residual result (2026-10-28)
+
+`OutputDensityHProbe::record_with_result` executes the same single independent
+Gint integration and accepted TSV/reset transaction as `record`, then returns
+a move-only `OutputDensityHResidual`. The result owns the real local DeltaHR
+in Ry, together with step/iteration and global native NAO/R Frobenius norms.
+Its Parallel_Orbitals layout owner is borrowed and must remain alive. The
+existing void `record` delegates and discards this result; it does not integrate
+twice or change production HR, potential, Gint binding or accepted history.
+
+Disabled, unsupported and unaccepted queries return unavailable without
+consuming a captured trial. Disabled direct construction follows the existing
+unsupported-file convention; the production disabled path still does not
+construct a probe. Failed collective preparation/integration/output does not
+publish a result. Only successful output/reset publishes its independent owner.
+The returned matrix survives subsequent captures, zero-difference integrations
+and probe destruction. Explicit moves invalidate the moved-from availability.
+
+The full real-grid suite now has seven passing GTests, natively and per rank
+with two MPI ranks. New tests compare the returned matrix elementwise with the
+independent periodic-grid reference, retain the imaginary part of a complex
+trial in the reference norm, and exercise ownership, unavailable results and
+rank-local failure/recovery. The zero-grid rank still participates in transfer.
+
+This measured residual is neither a certified fixed-point error bound nor an
+orthonormal-basis operator norm. It must not be assigned to `h_error_bound`
+without additional justified evidence. The interface makes the independent
+output-density matrix accessible to a future provider; no history gate is
+bypassed and no material accuracy or nonlinear-SCF convergence is certified.
