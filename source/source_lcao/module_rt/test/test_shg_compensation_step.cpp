@@ -225,7 +225,8 @@ struct AnalyticStage
         b3 = add(b3, u, 1.0 / 48.0);
         const Matrix g2 = product(g, g);
         Matrix cubic = add(scale(product(g2, g), 0.25), q);
-        for (const Matrix* term : {&a3, &b3}) { cubic = add(cubic, *term); }
+        const std::array<const Matrix*, 2> endpoint_terms{{&a3, &b3}};
+        for (const Matrix* term : endpoint_terms) { cubic = add(cubic, *term); }
         cubic = add(cubic, product(a2, g));
         cubic = add(cubic, product(a2, b1));
         cubic = add(cubic, product(a1, g2), 0.5);
