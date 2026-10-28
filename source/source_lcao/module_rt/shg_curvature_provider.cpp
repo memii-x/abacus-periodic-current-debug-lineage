@@ -401,6 +401,30 @@ std::unique_ptr<Container> ShgCurvatureHistory::copy_reduced_hamiltonian(const s
 }
 
 template <typename T>
+bool ShgCurvatureHistory::measured_output_closure_ready(
+    const hamilt::HContainer<T>& trial_hamiltonian_ry,
+    const hamilt::HContainer<T>& current_overlap,
+    const OutputDensityHResidual& residual,
+    const CurvatureHistoryStamp& stamp,
+    const int scf_iteration,
+    const double closure_limit) const
+{
+    if (!overlap_ || !connection_[0]) { throw std::logic_error("Moved-from sHG curvature provider"); }
+    if (stamp.electronic_step < 0 || stamp.source_version == 0 || stamp.frame_epoch == 0
+        || stamp.identity.empty() || !std::isfinite(stamp.time) || !std::isfinite(stamp.timestep)
+        || stamp.timestep <= 0.0 || scf_iteration <= 0
+        || !std::isfinite(closure_limit) || closure_limit <= 0.0)
+    {
+        throw std::invalid_argument("Invalid sHG measured output closure stamp or limit");
+    }
+    fixed_overlap(*overlap_, current_overlap);
+    const double measured_ratio = validate_residual(residual, stamp, scf_iteration);
+    same_structure(*connection_[0], trial_hamiltonian_ry);
+    same_structure(*connection_[0], *residual.delta_hr_ry);
+    return measured_ratio <= closure_limit && residual.normalized_residual <= closure_limit;
+}
+
+template <typename T>
 void ShgCurvatureHistory::append_output(
     const hamilt::HContainer<T>& trial_hamiltonian_ry,
     const hamilt::HContainer<T>& current_overlap,
@@ -549,6 +573,10 @@ template ShgCurvatureHistory::ShgCurvatureHistory(
     const std::array<const hamilt::HContainer<double>*, 3>&, const hamilt::HContainer<double>&);
 template ShgCurvatureHistory::ShgCurvatureHistory(
     const std::array<const hamilt::HContainer<Complex>*, 3>&, const hamilt::HContainer<Complex>&);
+template bool ShgCurvatureHistory::measured_output_closure_ready(const hamilt::HContainer<double>&,
+    const hamilt::HContainer<double>&, const OutputDensityHResidual&, const CurvatureHistoryStamp&, int, double) const;
+template bool ShgCurvatureHistory::measured_output_closure_ready(const hamilt::HContainer<Complex>&,
+    const hamilt::HContainer<Complex>&, const OutputDensityHResidual&, const CurvatureHistoryStamp&, int, double) const;
 template void ShgCurvatureHistory::append_output(const hamilt::HContainer<double>&,
     const hamilt::HContainer<double>&, const OutputDensityHResidual&, const ModuleBase::Vector3<double>&,
     const CurvatureHistoryStamp&, int, const CurvatureAcceptance&);

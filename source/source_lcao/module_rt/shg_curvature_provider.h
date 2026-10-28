@@ -57,6 +57,19 @@ class ShgCurvatureHistory
     MeasuredCurvatureAcceptance measured_acceptance(std::size_t age) const;
     std::unique_ptr<hamilt::HContainer<std::complex<double>>> copy_reduced_hamiltonian(std::size_t age) const;
 
+    // Pure preflight for the captured iteration's independently measured HR.
+    // Invalid metadata, fixed-frame structure or nonfinite measurements throw.
+    // False means only that the valid measured closure exceeds the limit;
+    // no node is appended. Endpoint-field arithmetic and accepted-history
+    // chronology remain checked by append_output_exploratory.
+    template <typename T>
+    bool measured_output_closure_ready(const hamilt::HContainer<T>& trial_hamiltonian_ry,
+                                      const hamilt::HContainer<T>& current_overlap,
+                                      const OutputDensityHResidual& residual,
+                                      const CurvatureHistoryStamp& stamp,
+                                      int scf_iteration,
+                                      double closure_limit) const;
+
     // Provided-bound path for accepted data. Residual must be available for the
     // exact step/SCF iteration. Existing acceptance/error gates are retained;
     // raw native residuals are never promoted to a certified error bound.

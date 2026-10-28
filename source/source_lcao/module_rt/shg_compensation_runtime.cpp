@@ -809,10 +809,51 @@ bool ShgCompensationRuntime<TR>::finish_iteration(
     diagnostic.trial_hr_fro_ry = residual.trial_hr_fro_ry;
     diagnostic.normalized_residual = residual.normalized_residual;
     diagnostic.h_closure_limit = state_->settings.output_h_closure_limit;
-    bool appended = true;
+    bool preflight_valid = true;
+    bool closure_ready = false;
     try
     {
         if (state_->layout_identity != layout_key(*layout_)) { throw std::invalid_argument("sHG runtime layout changed"); }
+        closure_ready = state_->history->measured_output_closure_ready(*state_->trial, *state_->overlap,
+            residual, state_->iteration.stamp, scf_iteration, state_->settings.output_h_closure_limit);
+    }
+    catch (const std::bad_alloc&)
+    {
+        preflight_valid = false;
+        diagnostic.reason = "bad_alloc";
+        copy_append_failure_text(diagnostic.what, "std::bad_alloc");
+    }
+    catch (const std::exception& failure)
+    {
+        preflight_valid = false;
+        diagnostic.reason = "std_exception";
+        const char* text = failure.what();
+        copy_append_failure_text(diagnostic.what, text);
+    }
+    catch (...)
+    {
+        preflight_valid = false;
+        diagnostic.reason = "unknown_exception";
+        copy_append_failure_text(diagnostic.what, "non-std exception");
+    }
+    if (!preflight_valid) { emit_append_failure(diagnostic); }
+    require_all(preflight_valid, "sHG runtime accepted append failed; every owner is terminal");
+#ifdef __MPI
+    const int ready_value = closure_ready;
+    const std::array<int, 1> readiness{{ready_value}};
+    const bool same_readiness = agreed(*layout_, readiness);
+    require_all(same_readiness, "sHG measured output closure readiness differs across ranks");
+#endif
+    if (!closure_ready)
+    {
+        // This is a valid measured candidate, not an accepted endpoint. Leave
+        // history/source unchanged and permit the next SCF trial of this step.
+        state_->finished = true;
+        return false;
+    }
+    bool appended = true;
+    try
+    {
         MeasuredCurvatureAcceptance acceptance;
         acceptance.physical_scf_converged = physical_converged;
         acceptance.independent_output_h_measured = residual.available;

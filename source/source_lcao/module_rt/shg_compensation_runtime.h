@@ -91,8 +91,11 @@ class ShgCompensationRuntime
     const std::vector<ActualMapDefectCallerContext>& contexts();
 
     // Uses the same private immutable Htrial for record_with_result and append.
-    // A nonconverged iteration returns false without an integration or append.
-    // Accepted measurement/closure failure throws collectively and is terminal.
+    // A density-unconverged iteration returns false without measurement/append.
+    // A valid measured closure above the limit also returns false, after its
+    // measurement, without append or terminal state: the same electronic step
+    // can capture its next SCF trial. Metadata/structure/nonfinite/resource
+    // errors still throw collectively and are terminal. True means appended.
     bool finish_iteration(OutputDensityHProbe& probe,
                           const ModuleBase::matrix& output_potential,
                           const ModuleGint::GintInfo* grid,
