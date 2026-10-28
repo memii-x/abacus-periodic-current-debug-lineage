@@ -37,6 +37,7 @@
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/actual_map_defect_parallel.h"
 #include "source_lcao/module_rt/output_density_h_probe.h"
 #include "source_lcao/module_rt/shg_compensation_runtime.h"
 #include "source_lcao/module_rt/image_transport.h"
@@ -276,9 +277,21 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
                 shg_compensation_output_.open(output_dir + "td_compensation.tsv", std::ios::out | std::ios::trunc);
                 shg_compensation_output_ << "# exploratory measured closure; no certified H/derivative error bounds\n"
                     << "# GS0/raw1/raw2 then active3; global order not claimed\n"
+                    << "# active inner solver: SafeguardedAnderson; CN backend: DenseReference\n"
+                    << "# Counts cover returned compensated inner calls, including unaccepted SCF trials; "
+                    << "raw warmup and fatal/unreturned work are excluded. Counts are not total wall time.\n"
+                    << "# sum_k counts are local sums of grid-broadcast reports, without an MPI-rank sum; "
+                    << "root_cholesky_checks counts three frame-SPD checks per returned call.\n"
                     << "step\titer\tmode\taccepted\thistory\tsource_version\tframe_epoch"
                     << "\th_closure\th_closure_limit\terror_bounds_available"
-                    << "\tmax_inner_iterations\tmax_inner_closure\tmax_endpoint_gram\n";
+                    << "\tmax_inner_iterations\tmax_inner_closure\tmax_endpoint_gram"
+                    << "\tmax_cn_backward_error\treported_k_count"
+                    << "\tsum_k_map_evaluations\tsum_k_svd_factorizations"
+                    << "\tsum_k_full_cn_factorizations\tsum_k_small_factorizations"
+                    << "\tsum_k_root_cholesky_checks\tsum_k_anderson_attempts"
+                    << "\tsum_k_anderson_accepted\tsum_k_anderson_rejected"
+                    << "\tsum_k_history_resets\tsum_k_damping_backtracks"
+                    << "\tsum_k_fallback_steps\tsum_k_fresh_closure_failures\n";
                 shg_compensation_output_.flush();
                 failed = !shg_compensation_output_;
             }
@@ -1094,6 +1107,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                             connection[0].get(), connection[1].get(), connection[2].get()}};
                         module_rt::ShgCompensationRuntimeSettings settings;
                         settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
+                        settings.preparation.solve.inner_solver =
+                            module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+                        settings.preparation.solve.solver = module_rt::ActualMapDefectSolver::DenseReference;
                         const int basis_size = this->pv.get_global_row_size();
                         this->shg_compensation_.reset(new module_rt::ShgCompensationRuntime<TR>(
                             views, *hamilt_lcao->getSR(), this->pv, this->inp_->nbands, basis_size,
@@ -1168,17 +1184,31 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         int inner_iterations = 0;
         double inner_closure = std::numeric_limits<double>::quiet_NaN();
         double endpoint_gram = std::numeric_limits<double>::quiet_NaN();
+        double cn_backward_error = std::numeric_limits<double>::quiet_NaN();
+        module_rt::ActualMapDefectWorkSummary inner_work;
         if (istep >= 3)
         {
-            inner_closure = 0.0;
-            endpoint_gram = 0.0;
             const auto& contexts = this->shg_compensation_->contexts();
-            for (const auto& context : contexts)
+            try
             {
-                inner_iterations = std::max(inner_iterations, context.report->iterations);
-                inner_closure = std::max(inner_closure, context.report->closure_residual);
-                endpoint_gram = std::max(endpoint_gram, context.report->endpoint_gram_error);
+                const std::size_t k_count = this->kv.get_nks();
+                if (contexts.size() != k_count)
+                {
+                    throw std::runtime_error("Compensation work reports have incomplete k-point coverage");
+                }
+                for (const auto& context : contexts)
+                {
+                    if (!context.report) { throw std::runtime_error("Missing compensation work report"); }
+                    module_rt::accumulate_actual_map_defect_report(inner_work, *context.report);
+                }
             }
+            catch (...) { failed = 1; }
+            Parallel_Reduce::reduce_max(failed);
+            if (failed) { throw std::runtime_error("Cannot aggregate completed compensation work reports"); }
+            inner_iterations = inner_work.max_iterations;
+            inner_closure = inner_work.max_closure_residual;
+            endpoint_gram = inner_work.max_endpoint_gram_error;
+            cn_backward_error = inner_work.max_cn_backward_error;
         }
         this->shg_compensation_->finish_iteration(*this->output_h_probe_, this->pelec->pot->get_eff_v(),
                                                  this->gint_info_.get(), istep, iter, conv_esolver);
@@ -1196,7 +1226,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                     << '\t' << conv_esolver << '\t' << this->shg_compensation_->history_size()
                     << '\t' << source_version << '\t' << this->shg_compensation_frame_epoch_
                     << '\t' << evidence.h_closure_residual << '\t' << this->inp_->td_compensation_h_closure_thr
-                    << "\t0\t" << inner_iterations << '\t' << inner_closure << '\t' << endpoint_gram << '\n';
+                    << "\t0\t" << inner_iterations << '\t' << inner_closure << '\t' << endpoint_gram
+                    << '\t' << cn_backward_error << '\t' << inner_work.report_count
+                    << '\t' << inner_work.map_evaluations << '\t' << inner_work.svd_factorizations
+                    << '\t' << inner_work.full_cn_factorizations << '\t' << inner_work.small_factorizations
+                    << '\t' << inner_work.root_cholesky_checks << '\t' << inner_work.anderson_attempts
+                    << '\t' << inner_work.anderson_accepted << '\t' << inner_work.anderson_rejected
+                    << '\t' << inner_work.history_resets << '\t' << inner_work.damping_backtracks
+                    << '\t' << inner_work.fallback_steps << '\t' << inner_work.fresh_closure_failures << '\n';
                 shg_compensation_output_.flush();
                 failed = !shg_compensation_output_;
             }
