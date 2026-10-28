@@ -458,6 +458,47 @@ TEST(ActualMapDefectStep, MultiOccupiedActualMapFourthOrder)
     }
 }
 
+TEST(ActualMapDefectStep, AdaptiveSmallStepRetainsFourthOrderProjector)
+{
+    const Model model(4);
+    const Matrix initial = initial_pair();
+    Matrix exact(initial);
+    for (int band = 0; band < 2; ++band)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            exact[row + band * 4] *= std::exp(Complex(0.0, -model.energies[row]));
+        }
+    }
+    const Matrix exact_p = projector(4, 2, exact);
+    module_rt::ActualMapDefectSettings settings;
+    settings.adaptive_correction = true;
+    settings.minimum_correction_scale = 0.125;
+    settings.maximum_correction_retries = 3;
+    double previous = 0.0;
+    for (const int steps : {8, 16, 32, 64})
+    {
+        Matrix q(initial);
+        const double h = 1.0 / steps;
+        for (int step = 0; step < steps; ++step)
+        {
+            const auto frames = model.frames(step * h, h);
+            const Matrix generator = model.generator(frames);
+            const auto result = module_rt::actual_map_defect_step(
+                4, 2, q, generator, model.k, frames, h, settings);
+            q = result.endpoint;
+            EXPECT_EQ(result.correction_retries, 0);
+            EXPECT_DOUBLE_EQ(result.correction_scale_used, 1.0);
+        }
+        const double error = distance(projector(4, 2, q), exact_p);
+        if (previous > 0.0)
+        {
+            EXPECT_NEAR(std::log(previous / error) / std::log(2.0), 4.0, 0.2);
+        }
+        previous = error;
+    }
+}
+
 TEST(ActualMapDefectStep, DenseLowRankGaugeAndReverse)
 {
     const Model model(4);
