@@ -192,14 +192,27 @@ the deep-energy pair; the repair does not hide that separate limitation.
 prototype, separate from the DenseReference/LowRank linear backend. It uses
 real-coefficient AA-II, thin real SVD, bounded history and same-map residual
 checks/backtracking. History never survives a kernel invocation. The default
-kernel choice remains Picard. The production runtime does NOT select Anderson
-yet: configuration agreement, parallel report fields and per-k accounting must
-be extended before activating it on the enabled compensation path.
+kernel choice remains Picard. The enabled compensation runtime explicitly
+selects Anderson with the DenseReference CN backend. Before conditional AA
+collectives, runtime and preparation agree and validate the inner-solver enum;
+only an agreed AA selection reads and compares its two integer and four real
+controls. Picard continues to ignore unused AA fields, including NaN values.
+No additional INPUT switch or mutable global control is introduced.
 
 Map, Gram, CN, SVD and allocation failures remain fatal. Explicit proposal
 guards and residual-growth rejection do not accept raw fallback states.
 Successful results count actual map/SVD/CN work, including rejected evaluated
 proposals and fresh checks; fatal calls do not return complete cost statistics.
+The packed bridge broadcasts all fourteen integer statistics from the actual
+BLACS (0,0) owner. A module-owned transactional accumulator checks successful
+reports, rejects default unexecuted reports, guards unsigned cost-sum overflow,
+and computes local per-k sums plus maxima. The solver never sums these already
+broadcast reports again across MPI ranks. Last SVD rank is retained in each
+report but is neither summed as cost nor described as a peak over the solve.
+`td_compensation.tsv` appends returned-call work for both accepted and
+unaccepted SCF trials. Raw startup and fatal/unreturned work are excluded;
+wall time still includes the full physical run and cannot be inferred from
+these counts. An incomplete report set fails collectively before acceptance.
 
 Eighteen standalone tests compile with explicit C++11 and pass, including the
 unchanged frozen oracle, nonorthogonal multiple occupied states, right-unitary
