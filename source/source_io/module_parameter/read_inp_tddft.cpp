@@ -459,6 +459,84 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_quasistatic_compensation");
+        item.annotation = "Unpublished exploratory single-trajectory quasistatic compensation";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = R"(Unpublished exploratory measured-history compensation for a single LCAO RT-TDDFT trajectory. Default False preserves the existing propagation. The ordinary initial ground-state SCF seeds accepted node GS0; intervals raw1 and raw2 use the uncorrected map; active compensation starts at step3 after three accepted nodes exist. This startup does not guarantee global fourth-order accuracy. Material accuracy, stability and cost require matched validation.
+
+The first prototype requires CPU double precision with consistently double Gint, nspin=1 without SOC/noncollinearity, calculation=md, td_stype=2, td_propagator=3, kpar=bndpar=1, and td_orthonormalize=True with td_orthonormalize_every=1. Occupied-Gram diagnostics, the RT symmetry subgroup, TD restart, init_wfc=file and file-supplied vector potentials are unsupported. Resolved PBE/NCPP, fixed ions/cell, the absence of a moving gauge and equal positive propagated occupation weights are checked at runtime; INPUT strings do not establish those conditions. Density-dependent extensions outside the local-PBE closure probe are unsupported.
+
+Accepted-output H closure is independently measured and gated by td_compensation_h_closure_thr. That measurement is not a fixed-point error bound, and tightening scf_thr does not establish the same numerical closure threshold. Current SCF trials never become accepted history before physical convergence and independent output-H closure. Failures after activation stop explicitly rather than silently falling back to uncorrected propagation.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_quasistatic_compensation);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.inp;
+            if (!inp.td_quasistatic_compensation) { return; }
+            if (inp.basis_type != "lcao" || inp.esolver_type != "tddft" || inp.calculation != "md"
+                || inp.device != "cpu" || inp.precision != "double" || inp.gint_precision != "double"
+                || inp.nspin != 1 || inp.lspinorb || inp.noncolin || inp.td_stype != 2
+                || inp.propagator != 3 || inp.kpar != 1 || inp.bndpar != 1
+                || !inp.td_orthonormalize || inp.td_orthonormalize_every != 1
+                || inp.td_orthonormalize_diagnostics || inp.td_kpoint_symmetry)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_quasistatic_compensation requires CPU double/double-Gint LCAO RT-MD sHG, nspin=1 without SOC/noncollinearity, td_propagator=3, kpar=bndpar=1, occupied Lowdin every step, and no occupied-Gram diagnostics or RT subgroup.");
+            }
+            if (inp.mdp.md_restart || inp.init_wfc == "file" || inp.init_vecpot_file
+                || inp.mdp.md_type == "npt" || inp.mdp.md_type == "msst")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_quasistatic_compensation does not support TD restart, init_wfc=file, file vector potentials or variable-cell MD.");
+            }
+            if (inp.ml_exx || inp.dft_plus_u || inp.dft_plus_dmft || inp.deepks_scf || inp.imp_sol
+                || inp.sc_mag_switch || inp.rdmft || !inp.vl_in_h || !inp.vh_in_h
+                || !inp.xc_exch_ext.empty() || !inp.xc_corr_ext.empty())
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_quasistatic_compensation requires the supported local-PBE Hamiltonian without density-dependent extensions or disabled local/Hartree terms; resolved PBE/NCPP and physical geometry/occupation conditions are checked at runtime.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_compensation_h_closure_thr");
+        item.annotation = "Independent measured output-H closure threshold for exploratory compensation";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Real";
+        item.description = R"(Finite positive threshold for the independently measured accepted-output H closure used by td_quasistatic_compensation. The numerical metric is $\|\Delta H_R\|_F/\max(1,\|H_R^{\mathrm{trial}}\|_F)$, with both Frobenius norms evaluated on the native Ry/NAO/R matrices and reduced over MPI. It is a measured residual, not a fixed-point error bound or an orthonormal-basis operator error. It is independent of the density SCF tolerance scf_thr: using the same numerical value does not prove an H error bound or authorize that value as measured closure. Default 1e-10. This unpublished exploratory parameter does not establish global fourth-order accuracy; the initial GS0/raw1/raw2 startup and later measured-history compensation require material validation.)";
+        item.default_value = "1e-10";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            std::size_t consumed = 0;
+            try
+            {
+                if (item.str_values.size() == 1)
+                {
+                    const double value = std::stod(item.str_values[0], &consumed);
+                    if (consumed == item.str_values[0].size())
+                    {
+                        para.input.td_compensation_h_closure_thr = value;
+                        return;
+                    }
+                }
+            }
+            catch (const std::exception&)
+            {
+            }
+            ModuleBase::WARNING_QUIT("ReadInput", "td_compensation_h_closure_thr must be a finite positive real number.");
+        };
+        sync_double(input.td_compensation_h_closure_thr);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (!std::isfinite(para.inp.td_compensation_h_closure_thr)
+                || para.inp.td_compensation_h_closure_thr <= 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_compensation_h_closure_thr must be a finite positive real number.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_vext");
         item.annotation = "add extern potential or not";
         item.category = "Real-Time TDDFT (Common)";

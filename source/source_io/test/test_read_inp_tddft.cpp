@@ -1,6 +1,28 @@
 #include "source_io/module_parameter/read_input.h"
 #include <gtest/gtest.h>
+#include <functional>
+#include <limits>
 #include <string>
+#include <vector>
+
+namespace
+{
+void configure_quasistatic_compensation(Input_para& input)
+{
+    input.td_quasistatic_compensation = true;
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.device = "cpu";
+    input.precision = "double";
+    input.gint_precision = "double";
+    input.nspin = 1;
+    input.td_stype = 2;
+    input.propagator = 3;
+    input.td_orthonormalize = true;
+    input.td_orthonormalize_every = 1;
+}
+}
 
 TEST(ReadInpTDDFT, BerryAllowsLcaoRealTimeMdAndStaticNscf)
 {
@@ -355,6 +377,162 @@ TEST(ReadInpTDDFT, SHGOccupiedOrthonormalizationRejectsSkippedSteps)
         input.td_stype = 2;
         input.td_orthonormalize = false;
         item.check_value(item, parameters);
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ReadInpTDDFT, QuasistaticCompensationDefaultMetadataAndBooleanParser)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    EXPECT_FALSE(parameters.inp.td_quasistatic_compensation);
+    EXPECT_DOUBLE_EQ(parameters.inp.td_compensation_h_closure_thr,1e-10);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_quasistatic_compensation") { continue; }
+        found = true;
+        auto item = entry.second;
+        EXPECT_EQ(item.type,"Boolean");
+        EXPECT_EQ(item.default_value,"False");
+        EXPECT_EQ(item.get_availability(),"basis_type==lcao and esolver_type==tddft");
+        EXPECT_NE(item.description.find("Unpublished exploratory"),std::string::npos);
+        EXPECT_NE(item.description.find("GS0"),std::string::npos);
+        EXPECT_NE(item.description.find("raw1 and raw2"),std::string::npos);
+        EXPECT_NE(item.description.find("starts at step3"),std::string::npos);
+        EXPECT_NE(item.description.find("does not guarantee global fourth-order"),std::string::npos);
+        EXPECT_NE(item.description.find("checked at runtime"),std::string::npos);
+        EXPECT_NE(item.get_final_value,nullptr);
+        item.check_value(item,parameters);
+        item.str_values = {"true"};
+        item.read_value(item,parameters);
+        EXPECT_TRUE(parameters.inp.td_quasistatic_compensation);
+        item.get_final_value(item,parameters);
+        EXPECT_EQ(item.final_value.str(),"1");
+        item.str_values = {"0"};
+        item.read_value(item,parameters);
+        EXPECT_FALSE(parameters.inp.td_quasistatic_compensation);
+        item.str_values = {"maybe"};
+        EXPECT_EXIT(item.read_value(item,parameters),testing::ExitedWithCode(1),"");
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ReadInpTDDFT, QuasistaticClosureThresholdHasIndependentFinitePositiveDomain)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_compensation_h_closure_thr") { continue; }
+        found = true;
+        auto item = entry.second;
+        EXPECT_EQ(item.type,"Real");
+        EXPECT_EQ(item.default_value,"1e-10");
+        EXPECT_EQ(item.get_availability(),"basis_type==lcao and esolver_type==tddft");
+        EXPECT_NE(item.description.find("native Ry/NAO/R"),std::string::npos);
+        EXPECT_NE(item.description.find("not a fixed-point error bound"),std::string::npos);
+        EXPECT_NE(item.description.find("independent of the density SCF tolerance scf_thr"),std::string::npos);
+        EXPECT_NE(item.get_final_value,nullptr);
+        item.check_value(item,parameters);
+        item.str_values = {"2.5e-11"};
+        item.read_value(item,parameters);
+        EXPECT_DOUBLE_EQ(input.td_compensation_h_closure_thr,2.5e-11);
+        input.scf_thr = 1e-3;
+        item.check_value(item,parameters);
+        EXPECT_DOUBLE_EQ(input.td_compensation_h_closure_thr,2.5e-11);
+        for (const double value : {0.0,-1.0,std::numeric_limits<double>::infinity(),
+                                   std::numeric_limits<double>::quiet_NaN()})
+        {
+            input.td_compensation_h_closure_thr = value;
+            // The threshold has its own domain even while compensation is off.
+            EXPECT_FALSE(input.td_quasistatic_compensation);
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        }
+        const std::vector<std::vector<std::string>> invalid_tokens = {
+            {}, {"bad"}, {"1e-10junk"}, {"1e-10","2e-10"}};
+        for (const auto& tokens : invalid_tokens)
+        {
+            item.str_values = tokens;
+            EXPECT_EXIT(item.read_value(item,parameters),testing::ExitedWithCode(1),"");
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ReadInpTDDFT, QuasistaticCompensationRejectsUnsupportedStaticCombinationsOnlyWhenEnabled)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    configure_quasistatic_compensation(input);
+    struct InvalidCase
+    {
+        const char* name;
+        std::function<void(Input_para&)> change;
+    };
+    const std::vector<InvalidCase> invalid = {
+        {"basis",[](Input_para& p) { p.basis_type = "pw"; }},
+        {"solver",[](Input_para& p) { p.esolver_type = "ksdft"; }},
+        {"calculation",[](Input_para& p) { p.calculation = "scf"; }},
+        {"device",[](Input_para& p) { p.device = "gpu"; }},
+        {"precision",[](Input_para& p) { p.precision = "single"; }},
+        {"Gint precision",[](Input_para& p) { p.gint_precision = "single"; }},
+        {"spin",[](Input_para& p) { p.nspin = 2; }},
+        {"SOC",[](Input_para& p) { p.lspinorb = true; }},
+        {"noncollinear",[](Input_para& p) { p.noncolin = true; }},
+        {"gauge",[](Input_para& p) { p.td_stype = 1; }},
+        {"propagator",[](Input_para& p) { p.propagator = 0; }},
+        {"kpar",[](Input_para& p) { p.kpar = 2; }},
+        {"bndpar",[](Input_para& p) { p.bndpar = 2; }},
+        {"occupied orthonormalization",[](Input_para& p) { p.td_orthonormalize = false; }},
+        {"orthonormalization cadence",[](Input_para& p) { p.td_orthonormalize_every = 2; }},
+        {"legacy Gram diagnostics",[](Input_para& p) { p.td_orthonormalize_diagnostics = true; }},
+        {"subgroup",[](Input_para& p) { p.td_kpoint_symmetry = true; }},
+        {"TD restart",[](Input_para& p) { p.mdp.md_restart = true; }},
+        {"read wavefunctions",[](Input_para& p) { p.init_wfc = "file"; }},
+        {"file vector potential",[](Input_para& p) { p.init_vecpot_file = true; }},
+        {"NPT",[](Input_para& p) { p.mdp.md_type = "npt"; }},
+        {"MSST",[](Input_para& p) { p.mdp.md_type = "msst"; }},
+        {"ML EXX",[](Input_para& p) { p.ml_exx = true; }},
+        {"DFT+U",[](Input_para& p) { p.dft_plus_u = 1; }},
+        {"DMFT",[](Input_para& p) { p.dft_plus_dmft = true; }},
+        {"DeepKS",[](Input_para& p) { p.deepks_scf = true; }},
+        {"implicit solvent",[](Input_para& p) { p.imp_sol = true; }},
+        {"DeltaSpin",[](Input_para& p) { p.sc_mag_switch = true; }},
+        {"RDMFT",[](Input_para& p) { p.rdmft = true; }},
+        {"local potential",[](Input_para& p) { p.vl_in_h = false; }},
+        {"Hartree",[](Input_para& p) { p.vh_in_h = false; }},
+        {"exchange override",[](Input_para& p) { p.xc_exch_ext = {1.0}; }},
+        {"correlation override",[](Input_para& p) { p.xc_corr_ext = {1.0}; }}};
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_quasistatic_compensation") { continue; }
+        found = true;
+        const auto& item = entry.second;
+        item.check_value(item,parameters);
+        const auto baseline = input;
+        for (const auto& test : invalid)
+        {
+            SCOPED_TRACE(test.name);
+            input = baseline;
+            test.change(input);
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+            input.td_quasistatic_compensation = false;
+            item.check_value(item,parameters);
+        }
+        input = baseline;
+        // Normal GS density initializers still perform a fresh accepted SCF.
+        // Resolved PBE/NCPP, fixed ions and equal weights remain runtime gates.
+        input.restart_load = true;
+        for (const std::string initial_charge : {"atomic","file","dm","hr"})
+        {
+            input.init_chg = initial_charge;
+            item.check_value(item,parameters);
+        }
     }
     EXPECT_TRUE(found);
 }
