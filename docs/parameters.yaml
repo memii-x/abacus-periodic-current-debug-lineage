@@ -2619,6 +2619,14 @@ parameters:
     default_value: "False"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
+  - name: td_compensation_adaptive
+    category: Real-Time TDDFT (LCAO)
+    type: Boolean
+    description: |
+      Default-off stability continuation for td_quasistatic_compensation. When True, a failed corrected-endpoint/X closure retries the same accepted left endpoint with defect injection scales 1, 1/2, 1/4 and 1/8. Failed trials are discarded. This can preserve SCF completion while changing the finite-step trajectory; it is a stability diagnostic, not an accuracy or fourth-order guarantee. It has no effect unless td_quasistatic_compensation is True.
+    default_value: "False"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft
   - name: td_compensation_h_closure_thr
     category: Real-Time TDDFT (LCAO)
     type: Real

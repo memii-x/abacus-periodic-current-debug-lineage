@@ -506,6 +506,7 @@
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
     - [td\_h\_closure\_diagnostics](#td_h_closure_diagnostics)
     - [td\_quasistatic\_compensation](#td_quasistatic_compensation)
+    - [td\_compensation\_adaptive](#td_compensation_adaptive)
     - [td\_compensation\_h\_closure\_thr](#td_compensation_h_closure_thr)
     - [init\_vecpot\_file](#init_vecpot_file)
     - [out\_vecpot](#out_vecpot)
@@ -4736,6 +4737,12 @@
   Accepted-output H closure is independently measured and gated by td_compensation_h_closure_thr. That measurement is not a fixed-point error bound, and tightening scf_thr does not establish the same numerical closure threshold. Current SCF trials never become accepted history before physical convergence and independent output-H closure. A valid density-converged candidate above the output-H threshold continues the same SCF without appending history; both tolerances remain required. Invalid measurement metadata, structure, nonfinite values and exhausted SCF iterations still stop explicitly. Failures after activation stop explicitly rather than silently falling back to uncorrected propagation.
 - **Default**: False
 
+### td_compensation_adaptive
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Default-off stability continuation for td_quasistatic_compensation. When True, a failed corrected-endpoint/X closure retries the same accepted left endpoint with defect injection scales 1, 1/2, 1/4 and 1/8. Failed trials are discarded. This can preserve SCF completion while changing the finite-step trajectory; it is a stability diagnostic, not an accuracy or fourth-order guarantee. It has no effect unless td_quasistatic_compensation is True.
+- **Default**: False
 ### td_compensation_h_closure_thr
 
 - **Type**: Real

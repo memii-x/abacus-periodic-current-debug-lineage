@@ -1110,6 +1110,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                         settings.preparation.solve.inner_solver =
                             module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
                         settings.preparation.solve.solver = module_rt::ActualMapDefectSolver::DenseReference;
+                        settings.preparation.solve.adaptive_correction = this->inp_->td_compensation_adaptive;
                         const int basis_size = this->pv.get_global_row_size();
                         this->shg_compensation_.reset(new module_rt::ShgCompensationRuntime<TR>(
                             views, *hamilt_lcao->getSR(), this->pv, this->inp_->nbands, basis_size,

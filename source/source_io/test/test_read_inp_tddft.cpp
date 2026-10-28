@@ -418,6 +418,36 @@ TEST(ReadInpTDDFT, QuasistaticCompensationDefaultMetadataAndBooleanParser)
     EXPECT_TRUE(found);
 }
 
+TEST(ReadInpTDDFT, AdaptiveCompensationDefaultMetadataAndDependency)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_compensation_adaptive") { continue; }
+        found = true;
+        auto item = entry.second;
+        EXPECT_EQ(item.type,"Boolean");
+        EXPECT_EQ(item.default_value,"False");
+        EXPECT_EQ(item.get_availability(),"basis_type==lcao and esolver_type==tddft");
+        EXPECT_NE(item.description.find("stability continuation"),std::string::npos);
+        EXPECT_NE(item.description.find("not an accuracy"),std::string::npos);
+        EXPECT_FALSE(parameters.inp.td_compensation_adaptive);
+        item.str_values = {"true"};
+        item.read_value(item,parameters);
+        EXPECT_TRUE(parameters.inp.td_compensation_adaptive);
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.td_quasistatic_compensation = true;
+        item.check_value(item,parameters);
+        item.str_values = {"0"};
+        item.read_value(item,parameters);
+        EXPECT_FALSE(parameters.inp.td_compensation_adaptive);
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, QuasistaticClosureThresholdHasIndependentFinitePositiveDomain)
 {
     ModuleIO::ReadInput reader(0);

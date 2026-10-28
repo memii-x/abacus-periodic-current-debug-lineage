@@ -335,6 +335,7 @@ struct Input_para
     bool td_orthonormalize_diagnostics = false; ///< log raw occupied Gram defects
     bool td_h_closure_diagnostics = false; ///< opt-in successive-H and supported accepted-output H diagnostics
     bool td_quasistatic_compensation = false; ///< unpublished measured-history compensation prototype
+    bool td_compensation_adaptive = false; ///< default-off continuation for failed correction closure
     double td_compensation_h_closure_thr = 1e-10; ///< measured native-HR normalized closure, not a fixed-point bound
     int td_stype = 0;                ///< type of space domain  0 : length gauge  1: velocity gauge
     std::vector<int> td_ttype = {0}; ///< type of time domain

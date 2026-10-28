@@ -499,6 +499,24 @@ Accepted-output H closure is independently measured and gated by td_compensation
         this->add_item(item);
     }
     {
+        Input_Item item("td_compensation_adaptive");
+        item.annotation = "Default-off adaptive continuation for exploratory compensation";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = R"(Default-off stability continuation for td_quasistatic_compensation. When True, a failed corrected-endpoint/X closure retries the same accepted left endpoint with defect injection scales 1, 1/2, 1/4 and 1/8. Failed trials are discarded. This can preserve SCF completion while changing the finite-step trajectory; it is a stability diagnostic, not an accuracy or fourth-order guarantee. It has no effect unless td_quasistatic_compensation is True.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_compensation_adaptive);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.inp.td_compensation_adaptive && !para.inp.td_quasistatic_compensation)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_compensation_adaptive requires td_quasistatic_compensation=True.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_compensation_h_closure_thr");
         item.annotation = "Independent measured output-H closure threshold for exploratory compensation";
         item.category = "Real-Time TDDFT (LCAO)";
