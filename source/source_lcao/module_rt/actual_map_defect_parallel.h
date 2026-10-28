@@ -70,6 +70,9 @@ void validate_actual_map_defect_call(const Parallel_Orbitals& layout,
 // Uses the supplied frame tolerance for R^2 and S*Lc=-i*H_Ry/2 checks. The dt
 // conversion is explicit; no global INPUT is read. Dense validation is root-
 // only, but every rank agrees on success before the caller can proceed.
+// Precondition: the full layout has already passed
+// validate_actual_map_defect_call. This helper validates the supplied blocks,
+// frames and units; it is not a standalone full-layout validator.
 void validate_actual_map_defect_stage(const Parallel_Orbitals& layout,
                                      int basis_size,
                                      const ActualMapDefectStageMatrices& matrices,

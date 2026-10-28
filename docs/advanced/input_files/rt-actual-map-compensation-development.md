@@ -141,6 +141,38 @@ values; `Parallel_Orbitals` is only forward declared. No INPUT change or generat
 metadata update is needed. The production SCF/selected-band orchestration and
 the material derivative/error provider remain separate, unfinished steps.
 
+## Explicit CPU propagation caller (2026-10-28)
+
+An additional `evolve_psi` overload accepts an explicit fs timestep and a
+borrowed `ActualMapDefectCallerContext` on every grid rank. A collectively null
+context delegates to the original overload. Existing callers remain unchanged.
+The enabled path supports CPU propagator 3 with positive equal selected weights
+and endpoint Lowdin on each call. It rejects moving gauge and legacy orthogonal
+raw/repaired diagnostics. This API has no solver/INPUT activation yet.
+
+The context supplies the physical left S separately: the existing S_laststep
+may be a history refolded in the common propagation phase. Full H/S and WFC
+descriptors, grid coordinates, local extents, selection/order/weights and timestep
+are agreed before borrowed-descriptor communication. Frame checks use actual
+half-H stage matrices or the explicit midpoint override and verify the three
+root squares and $S_sL_c=-iH_s^{Ry}/2$. The Ha timestep must equal fs/AU_to_FS.
+
+Each call packs the same explicit accepted left coefficients, obtains a private
+corrected endpoint, computes endpoint band energies, and publishes selected
+columns/energies only after collective success. It neither stores history nor
+accumulates X from the preceding trial. Nonselected columns and energies are
+preserved. The returned endpoint is already normalized by the kernel.
+
+At source e8283cd969595c7b706d39c98f9dd358f84cf14c the standard CMake caller
+suite passes 16/16 GTests per rank at 1, 2 and 4 MPI ranks; the parallel bridge
+passes 5/5 per rank. References include an independent complex two-level CN
+solve with endpoint normalization and the existing independent frozen nonzero-K
+oracle through both solvers. Tests cover distinct left/stage/right metrics,
+reversed selected order, empty packed columns, repeated calls, exact default-off
+equivalence and collective error/no-writeback behavior. The full CPU/MPI ABACUS
+executable links. These tests supply K explicitly and do not exercise a material
+derivative provider or outer physical SCF acceptance.
+
 ## Fixed-ion sHG provider boundary (source audit, 2026-10-23)
 
 This is a provider design constraint, not a completed material implementation.
