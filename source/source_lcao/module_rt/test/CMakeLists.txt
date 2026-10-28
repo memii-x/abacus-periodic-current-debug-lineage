@@ -3,6 +3,28 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_td_pot_hybrid_test
+  LIBS parameter psi base device orb numerical_atomic_orbitals neighbor hcontainer cell_info symmetry container
+  SOURCES test_td_pot_hybrid.cpp ../../../source_base/test/mpi_test_main.cpp
+    ../../module_operator_lcao/td_pot_hybrid.cpp ../../module_operator_lcao/operator_lcao.cpp
+    ../td_info.cpp ../td_folding.cpp ../../../source_hamilt/operator.cpp
+    ../../center2orb.cpp ../../center2orb_orb11.cpp ../../center2orb_orb21.cpp
+    ../../../source_io/module_hs/pos_op_mat.cpp ../../../source_io/module_hs/pos_op_basis.cpp
+    ../../../source_io/module_hs/pos_op_calc.cpp ../../../source_io/module_hs/pos_op_writer.cpp
+    ../../../source_io/module_hs/lat_r_csr.cpp ../../../source_io/module_hs/pos_op_csr.cpp
+    ../../../source_cell/klist.cpp ../../../source_cell/klist_io.cpp
+    ../../../source_cell/parallel_kpoints.cpp ../../../source_cell/reciprocal_grid.cpp
+    ../../../source_cell/magnetism.cpp
+)
+target_compile_definitions(MODULE_LCAO_td_pot_hybrid_test PRIVATE
+  ABACUS_CONNECTION_ORBITAL_DIR="${PROJECT_SOURCE_DIR}/tests/PP_ORB/")
+# Keep production field/position/overlap construction, but discard unrelated
+# potential-file writers and propagation entrypoints rather than mock them.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(MODULE_LCAO_td_pot_hybrid_test PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(MODULE_LCAO_td_pot_hybrid_test PRIVATE -Wl,--gc-sections)
+endif()
+AddTest(
   TARGET MODULE_LCAO_accepted_curvature_history_test
   LIBS parameter psi base device
   SOURCES test_accepted_curvature_history.cpp ../accepted_curvature_history.cpp ../accepted_curvature_capture.cpp ../accepted_curvature_error.cpp ../accepted_curvature_midpoint.cpp ../accepted_curvature_gate.cpp ../accepted_curvature_stencil.cpp ../solve_propagation.cpp
