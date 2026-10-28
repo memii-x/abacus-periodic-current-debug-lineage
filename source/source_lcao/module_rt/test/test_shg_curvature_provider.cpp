@@ -261,6 +261,19 @@ module_rt::CurvatureAcceptance accepted(const double closure)
     return result;
 }
 
+module_rt::MeasuredCurvatureAcceptance measured(const AnalyticModel& model, const int step, const double closure)
+{
+    module_rt::MeasuredCurvatureAcceptance result;
+    result.physical_scf_converged = true;
+    result.independent_output_h_measured = true;
+    result.electronic_step = step;
+    result.scf_iteration = 2;
+    result.source_version = stamp(model, step).source_version;
+    result.h_closure_residual = closure;
+    result.h_closure_limit = 1.0;
+    return result;
+}
+
 module_rt::CurvatureTrialEvidence trial_evidence()
 {
     module_rt::CurvatureTrialEvidence result;
@@ -381,6 +394,33 @@ struct Fixture
         auto result = history->fold_trial(h, *overlap, e, node, evidence, k, lattice,
             model.lattice_scale, mid, 2, 2, 1);
         EXPECT_EQ(snapshot(h), original);
+        return result;
+    }
+
+    void append_exploratory(const int step)
+    {
+        auto h = trial_hamiltonian(model, step, true, step % 2 == 1);
+        auto delta = residual(model, step, h, step % 2 == 0);
+        const auto original_h = snapshot(h);
+        const auto node = stamp(model, step);
+        const auto evidence = measured(model, step, delta.normalized_residual);
+        history->append_output_exploratory(h, *overlap, delta, model.field(node.time, 0), node, 2, evidence);
+        EXPECT_EQ(snapshot(h), original_h);
+        EXPECT_TRUE(delta.available);
+    }
+
+    module_rt::AcceptedCurvatureFoldedJets fold_exploratory(const int step, const bool reversed) const
+    {
+        auto h = trial_hamiltonian(model, step, false, reversed);
+        const auto node = stamp(model, step);
+        const auto mid = midpoint(model, step);
+        const Vector k(0.11, -0.2, 0.05);
+        ModuleBase::Matrix3 lattice;
+        lattice.Identity();
+        const auto original_h = snapshot(h);
+        auto result = history->fold_exploratory(h, *overlap, model.field(node.time, 0), node,
+            k, lattice, model.lattice_scale, mid, 2, 2, 1);
+        EXPECT_EQ(snapshot(h), original_h);
         return result;
     }
 
@@ -681,6 +721,7 @@ TEST(ShgCurvatureProvider, RealFramesAndHamiltoniansPromoteWithoutChangingUnits)
     }
     const std::array<const RealContainer*, 3> view{{connection[0].get(), connection[1].get(), connection[2].get()}};
     module_rt::ShgCurvatureHistory history(view, overlap);
+    module_rt::ShgCurvatureHistory measured_history(view, overlap);
     for (int step = 0; step < 3; ++step)
     {
         auto complex_h = trial_hamiltonian(model, step, true, false);
@@ -701,6 +742,8 @@ TEST(ShgCurvatureProvider, RealFramesAndHamiltoniansPromoteWithoutChangingUnits)
         const auto e = model.field(node.time, 0);
         const auto evidence = accepted(delta.normalized_residual);
         history.append_output(trial, overlap, delta, e, node, 2, evidence);
+        const auto measured_evidence = measured(model, step, delta.normalized_residual);
+        measured_history.append_output_exploratory(trial, overlap, delta, e, node, 2, measured_evidence);
     }
     const auto h = [&model](const int r) {
         const double time = stamp(model, 3).time;
@@ -719,6 +762,9 @@ TEST(ShgCurvatureProvider, RealFramesAndHamiltoniansPromoteWithoutChangingUnits)
     const auto actual = history.fold_trial(trial, overlap, e, node, evidence, k,
         lattice, model.lattice_scale, mid, 2, 2, 1);
     expect_jets(actual, oracle(model, 3));
+    const auto exploratory = measured_history.fold_exploratory(trial, overlap, e, node, k,
+        lattice, model.lattice_scale, mid, 2, 2, 1);
+    expect_jets(exploratory, oracle(model, 3));
 }
 
 TEST(ShgCurvatureProvider, RejectsMalformedFrameAndOwnsEmptyLocalFrame)
@@ -737,6 +783,15 @@ TEST(ShgCurvatureProvider, RejectsMalformedFrameAndOwnsEmptyLocalFrame)
     EXPECT_THROW(module_rt::ShgCurvatureHistory(bad, *fixture.overlap), std::invalid_argument);
     restricted.unfix_R();
     restricted.fix_gamma();
+    EXPECT_THROW(module_rt::ShgCurvatureHistory(bad, *fixture.overlap), std::invalid_argument);
+    const int begins[] = {0, 2};
+    Container incomplete(1);
+    const hamilt::AtomPair<Complex> pair(0, 0, 0, 0, 0, begins, begins, 1);
+    incomplete.insert_pair(pair);
+    incomplete.allocate(nullptr, true);
+    const auto d0 = fixture.model.connection(0, 0);
+    std::copy(d0.begin(), d0.end(), incomplete.get_wrapper());
+    bad[0] = &incomplete;
     EXPECT_THROW(module_rt::ShgCurvatureHistory(bad, *fixture.overlap), std::invalid_argument);
     auto malformed = make_container<Complex>([&fixture](const int r) { return fixture.model.connection(0, r); }, false);
     malformed.get_wrapper()[0] = Complex(std::numeric_limits<double>::quiet_NaN(), 0.0);
@@ -1005,4 +1060,146 @@ TEST(ShgCurvatureProvider, FoldsRealBlacsLayoutWithEmptyColumnShards)
 #else
     GTEST_SKIP() << "Real BLACS distribution requires the MPI build";
 #endif
+}
+
+TEST(ShgCurvatureProvider, MeasuredHistoryRestoresAnalyticJetsWithoutPretendingErrorBounds)
+{
+    Fixture fixture;
+    EXPECT_THROW(fixture.fold_exploratory(3, false), std::invalid_argument);
+    for (int step = 0; step < 3; ++step) { fixture.append_exploratory(step); }
+    const auto preserved = fixture.history->copy_reduced_hamiltonian(0);
+    for (int age = 0; age < 3; ++age)
+    {
+        EXPECT_EQ(fixture.history->evidence_kind(age), module_rt::CurvatureEvidenceKind::measured_exploratory);
+        const auto evidence = fixture.history->measured_acceptance(age);
+        EXPECT_TRUE(evidence.physical_scf_converged);
+        EXPECT_TRUE(evidence.independent_output_h_measured);
+        EXPECT_EQ(evidence.electronic_step, 2 - age);
+        EXPECT_EQ(evidence.scf_iteration, 2);
+        EXPECT_GT(evidence.h_closure_residual, 0.0);
+        EXPECT_THROW(fixture.history->acceptance(age), std::invalid_argument);
+    }
+    const auto expected = oracle(fixture.model, 3);
+    expect_jets(fixture.fold_exploratory(3, true), expected);
+    expect_jets(fixture.fold_exploratory(3, false), expected);
+    EXPECT_THROW(fixture.fold(3, false), std::invalid_argument);
+    EXPECT_EQ(fixture.history->size(), 3u);
+    EXPECT_EQ(fixture.history->stamp(0).electronic_step, 2);
+    const auto after = fixture.history->copy_reduced_hamiltonian(0);
+    EXPECT_EQ(snapshot(*after), snapshot(*preserved));
+    const double time = stamp(fixture.model, 2).time;
+    const auto exact = make_container<Complex>([&fixture, time](const int r) {
+        return fixture.model.hbar(time, r, 0);
+    }, true);
+    EXPECT_LT(distance(snapshot(*after), snapshot(exact)), 2e-14);
+    fixture.append_exploratory(3);
+    fixture.append_exploratory(4);
+    EXPECT_EQ(fixture.history->size(), 3u);
+    EXPECT_EQ(fixture.history->stamp(2).electronic_step, 2);
+    expect_jets(fixture.fold_exploratory(5, true), oracle(fixture.model, 5));
+}
+
+TEST(ShgCurvatureProvider, MeasuredAppendRejectsUnassociatedAndUnclosedEvidence)
+{
+    Fixture fixture;
+    auto h = trial_hamiltonian(fixture.model, 0, true, false);
+    auto delta = residual(fixture.model, 0, h, true);
+    const auto node = stamp(fixture.model, 0);
+    const auto e = fixture.model.field(node.time, 0);
+    auto evidence = measured(fixture.model, 0, delta.normalized_residual);
+    const auto append = [&]() {
+        fixture.history->append_output_exploratory(h, *fixture.overlap, delta, e, node, 2, evidence);
+    };
+    evidence.physical_scf_converged = false;
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence = measured(fixture.model, 0, delta.normalized_residual);
+    evidence.independent_output_h_measured = false;
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence = measured(fixture.model, 0, delta.normalized_residual);
+    evidence.electronic_step = 1;
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence = measured(fixture.model, 0, delta.normalized_residual);
+    evidence.scf_iteration = 3;
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence = measured(fixture.model, 0, delta.normalized_residual);
+    ++evidence.source_version;
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence = measured(fixture.model, 0, delta.normalized_residual);
+    evidence.h_closure_residual = 0.0;
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence = measured(fixture.model, 0, delta.normalized_residual);
+    evidence.h_closure_limit = 0.0;
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence.h_closure_limit = 0.5 * delta.normalized_residual;
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence = measured(fixture.model, 0, delta.normalized_residual);
+    evidence.h_closure_residual = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence = measured(fixture.model, 0, delta.normalized_residual);
+    delta.step = 1;
+    EXPECT_THROW(append(), std::invalid_argument);
+    delta.step = 0;
+    delta.available = false;
+    EXPECT_THROW(append(), std::invalid_argument);
+    EXPECT_EQ(fixture.history->size(), 0u);
+    delta.available = true;
+    EXPECT_NO_THROW(append());
+    EXPECT_EQ(fixture.history->size(), 1u);
+    EXPECT_EQ(fixture.history->measured_acceptance(0).h_closure_residual, delta.normalized_residual);
+}
+
+TEST(ShgCurvatureProvider, MeasuredAppendRejectsFalseZeroTinyClosure)
+{
+    Fixture fixture;
+    auto h = trial_hamiltonian(fixture.model, 0, true, false);
+    auto delta = residual(fixture.model, 0, h, true);
+    const double scale = 1e-15 * std::max(1.0, delta.trial_hr_fro_ry) / delta.delta_hr_fro_ry;
+    delta.delta_hr_fro_ry = 0.0;
+    for (int i = 0; i < delta.delta_hr_ry->get_nnr(); ++i)
+    {
+        delta.delta_hr_ry->get_wrapper()[i] *= scale;
+        delta.delta_hr_fro_ry = std::hypot(delta.delta_hr_fro_ry, delta.delta_hr_ry->get_wrapper()[i]);
+    }
+    const double measured_ratio = delta.delta_hr_fro_ry / std::max(1.0, delta.trial_hr_fro_ry);
+    EXPECT_NEAR(measured_ratio, 1e-15, 1e-29);
+    const auto node = stamp(fixture.model, 0);
+    const auto e = fixture.model.field(node.time, 0);
+    auto evidence = measured(fixture.model, 0, 0.0);
+    evidence.h_closure_limit = 1e-16;
+    const auto append = [&]() {
+        fixture.history->append_output_exploratory(h, *fixture.overlap, delta, e, node, 2, evidence);
+    };
+    delta.normalized_residual = 0.0;
+    EXPECT_THROW(append(), std::invalid_argument);
+    delta.normalized_residual = measured_ratio;
+    EXPECT_THROW(append(), std::invalid_argument);
+    evidence.h_closure_residual = measured_ratio;
+    EXPECT_THROW(append(), std::invalid_argument);
+    EXPECT_EQ(fixture.history->size(), 0u);
+    evidence.h_closure_limit = 2e-15;
+    EXPECT_NO_THROW(append());
+    EXPECT_EQ(fixture.history->size(), 1u);
+}
+
+TEST(ShgCurvatureProvider, RequiresExplicitResetToChangeEvidenceKind)
+{
+    Fixture strict;
+    strict.append(0);
+    EXPECT_THROW(strict.append_exploratory(1), std::invalid_argument);
+    EXPECT_EQ(strict.history->evidence_kind(0), module_rt::CurvatureEvidenceKind::provided_bound);
+    EXPECT_THROW(strict.history->measured_acceptance(0), std::invalid_argument);
+    strict.append(1);
+    strict.append(2);
+    EXPECT_THROW(strict.fold_exploratory(3, false), std::invalid_argument);
+    Fixture exploratory;
+    exploratory.append_exploratory(0);
+    EXPECT_THROW(exploratory.append(1), std::invalid_argument);
+    EXPECT_EQ(exploratory.history->size(), 1u);
+    EXPECT_EQ(exploratory.history->evidence_kind(0), module_rt::CurvatureEvidenceKind::measured_exploratory);
+    exploratory.history->reset();
+    exploratory.append(0);
+    EXPECT_EQ(exploratory.history->evidence_kind(0), module_rt::CurvatureEvidenceKind::provided_bound);
+    strict.history->reset();
+    strict.append_exploratory(0);
+    EXPECT_EQ(strict.history->evidence_kind(0), module_rt::CurvatureEvidenceKind::measured_exploratory);
 }
