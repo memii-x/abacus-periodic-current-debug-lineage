@@ -1148,3 +1148,47 @@ TEST(ShgCompensationStep, ZeroFieldSeededCausalDensityResponseProvidesClosedLoop
         }
     }
 }
+
+TEST(ShgCompensationStep, ZeroOccupiedEnergyAnalyticGrowthControlKeepsJointClosureGates)
+{
+    // This separate control matches the independently derived r=4, beta=1/2
+    // recurrence in causal-history-zero-field-stability.md. It does not shift
+    // or replace the negative occupied energy in the preceding main traces.
+    // The proven linear growth root is a cross-step statement conditional on
+    // complete solves, never a reason to accept an inner or outer failure.
+    const double h = 0.04 / ModuleBase::AU_to_FS;
+    const double gap = 4.0 / h;
+    const FeedbackModel model{0.0, gap, 0.5 * gap};
+    const double seed = 1e-6;
+    const int steps = 12;
+    for (const bool imaginary_seed : {false, true})
+    {
+        for (const bool compensate : {false, true})
+        {
+            const auto trace = feedback_run(model, h, seed, imaginary_seed, compensate, steps);
+            report_feedback_trace(trace, model, h, seed, imaginary_seed, compensate);
+            EXPECT_TRUE(trace.complete) << trace.failure;
+            // Preserve all four diagnostic attempts even if one solve fails;
+            // incomplete prefixes cannot be evidence for cross-step growth.
+            if (!trace.complete) { continue; }
+            const std::size_t expected_samples = static_cast<std::size_t>(steps + 1);
+            EXPECT_EQ(trace.samples.size(), expected_samples);
+            if (!compensate)
+            {
+                const double initial_energy = trace.samples.front().excitation_energy;
+                const double scale = 1.0 + std::abs(model.occupied_energy)
+                    + std::abs(model.occupied_energy + model.gap) + model.response;
+                const double roundoff = 256.0 * std::numeric_limits<double>::epsilon() * scale * steps;
+                const double budget = trace.raw_closure_energy_budget + roundoff;
+                for (const auto& sample : trace.samples)
+                {
+                    const double drift = std::abs(sample.excitation_energy - initial_energy);
+                    EXPECT_LE(drift, budget);
+                }
+            }
+            // Actual compensated amplitudes remain finite-seed diagnostics.
+            // No tolerance or empirical amplitude cap is adjusted to match
+            // the independent infinitesimal recurrence's unstable root.
+        }
+    }
+}
