@@ -15,8 +15,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <exception>
 #include <limits>
 #include <map>
+#include <new>
 #include <stdexcept>
 #include <utility>
 
@@ -26,6 +29,57 @@ namespace
 {
 using Complex = std::complex<double>;
 using Matrix = std::vector<Complex>;
+
+struct AppendFailureDiagnostic
+{
+    int blacs_row;
+    int blacs_col;
+    int step;
+    int iteration;
+    unsigned long long source_version;
+    unsigned long long frame_epoch;
+    unsigned long long history;
+    int available;
+    int delta_ptr;
+    double delta_hr_fro_ry;
+    double trial_hr_fro_ry;
+    double normalized_residual;
+    double h_closure_limit;
+    const char* reason;
+    char what[256];
+};
+
+void copy_append_failure_text(char (&destination)[256], const char* source) noexcept
+{
+    const char* text = source;
+    if (text == nullptr) { text = "(null)"; }
+    std::size_t index = 0;
+    while (index < 255 && text[index] != '\0')
+    {
+        const unsigned char value = static_cast<unsigned char>(text[index]);
+        if (value < 32 || value == 127) { destination[index] = ' '; }
+        else { destination[index] = text[index]; }
+        ++index;
+    }
+    destination[index] = '\0';
+}
+
+void emit_append_failure(const AppendFailureDiagnostic& diagnostic) noexcept
+{
+    // Best effort only: no C++ allocation/stream and no extra collective. A
+    // diagnostic I/O error must not prevent entry to the original failure gate.
+    (void)std::fprintf(stderr,
+        "RT_COMPENSATION_APPEND_REJECTED blacs_row=%d blacs_col=%d step=%d iter=%d "
+        "source_version=%llu frame_epoch=%llu history=%llu available=%d delta_ptr=%d "
+        "delta_hr_fro_ry=%.17g trial_hr_fro_ry=%.17g normalized_residual=%.17g "
+        "h_closure_limit=%.17g reason=%s what=%s\n",
+        diagnostic.blacs_row, diagnostic.blacs_col, diagnostic.step, diagnostic.iteration,
+        diagnostic.source_version, diagnostic.frame_epoch, diagnostic.history,
+        diagnostic.available, diagnostic.delta_ptr, diagnostic.delta_hr_fro_ry,
+        diagnostic.trial_hr_fro_ry, diagnostic.normalized_residual,
+        diagnostic.h_closure_limit, diagnostic.reason, diagnostic.what);
+    (void)std::fflush(stderr);
+}
 
 bool finite_vector(const ModuleBase::Vector3<double>& value)
 {
@@ -739,6 +793,22 @@ bool ShgCompensationRuntime<TR>::finish_iteration(
         state_->terminal = true;
         throw;
     }
+    // Snapshot only scalar/nonallocating metadata before append can fail. This
+    // records the pre-append history even if another rank commits locally.
+    AppendFailureDiagnostic diagnostic = {};
+    diagnostic.blacs_row = layout_->get_coord_row();
+    diagnostic.blacs_col = layout_->get_coord_col();
+    diagnostic.step = electronic_step;
+    diagnostic.iteration = scf_iteration;
+    diagnostic.source_version = state_->iteration.stamp.source_version;
+    diagnostic.frame_epoch = state_->iteration.stamp.frame_epoch;
+    diagnostic.history = static_cast<unsigned long long>(state_->history->size());
+    diagnostic.available = residual.available;
+    diagnostic.delta_ptr = residual.delta_hr_ry != nullptr;
+    diagnostic.delta_hr_fro_ry = residual.delta_hr_fro_ry;
+    diagnostic.trial_hr_fro_ry = residual.trial_hr_fro_ry;
+    diagnostic.normalized_residual = residual.normalized_residual;
+    diagnostic.h_closure_limit = state_->settings.output_h_closure_limit;
     bool appended = true;
     try
     {
@@ -754,7 +824,26 @@ bool ShgCompensationRuntime<TR>::finish_iteration(
         state_->history->append_output_exploratory(*state_->trial, *state_->overlap, residual,
             state_->iteration.endpoint_field_ha, state_->iteration.stamp, scf_iteration, acceptance);
     }
-    catch (...) { appended = false; }
+    catch (const std::bad_alloc&)
+    {
+        appended = false;
+        diagnostic.reason = "bad_alloc";
+        copy_append_failure_text(diagnostic.what, "std::bad_alloc");
+    }
+    catch (const std::exception& failure)
+    {
+        appended = false;
+        diagnostic.reason = "std_exception";
+        const char* text = failure.what();
+        copy_append_failure_text(diagnostic.what, text);
+    }
+    catch (...)
+    {
+        appended = false;
+        diagnostic.reason = "unknown_exception";
+        copy_append_failure_text(diagnostic.what, "non-std exception");
+    }
+    if (!appended) { emit_append_failure(diagnostic); }
     // Provider append is rank-local. A failed distributed commit has no rollback:
     // require_all marks every owner terminal before propagating the failure.
     require_all(appended, "sHG runtime accepted append failed; every owner is terminal");
