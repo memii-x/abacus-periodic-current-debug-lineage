@@ -729,7 +729,9 @@ TEST(ShgCurvatureProvider, RejectsMalformedFrameAndOwnsEmptyLocalFrame)
     null_view[1] = nullptr;
     EXPECT_THROW(module_rt::ShgCurvatureHistory(null_view, *fixture.overlap), std::invalid_argument);
     auto restricted = make_container<Complex>([&fixture](const int r) { return fixture.model.connection(0, r); }, false);
-    restricted.fix_R(0, 0, 0);
+    ASSERT_EQ(restricted.size_R_loop(), 3u);
+    ASSERT_TRUE(restricted.fix_R(0, 0, 0));
+    ASSERT_GE(restricted.get_current_R(), 0);
     auto bad = good;
     bad[0] = &restricted;
     EXPECT_THROW(module_rt::ShgCurvatureHistory(bad, *fixture.overlap), std::invalid_argument);
