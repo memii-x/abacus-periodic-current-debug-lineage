@@ -3,6 +3,23 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_shg_curvature_provider_test
+  LIBS parameter psi base device gint hcontainer orb neighbor cell_info
+  SOURCES test_shg_curvature_provider.cpp ../../../source_base/test/mpi_test_main.cpp
+    ../shg_curvature_provider.cpp ../accepted_curvature_history.cpp ../accepted_curvature_capture.cpp
+    ../accepted_curvature_error.cpp ../accepted_curvature_gate.cpp ../accepted_curvature_stencil.cpp
+    ../accepted_curvature_time_folding.cpp ../time_dependent_folding_jet.cpp
+    ../time_dependent_folding_third.cpp ../metric_root_jet.cpp ../physical_generator_jet.cpp
+    ../actual_map_defect_jet.cpp ../common_phase_stage_jet.cpp ../td_folding.cpp
+    ../output_density_h_probe.cpp ../output_density_h_closure.cpp
+    ../../../source_cell/magnetism.cpp
+    ../../../source_hamilt/module_xc/xc_functional.cpp
+    ../../../source_hamilt/module_xc/libxc_setup.cpp
+)
+if(ENABLE_LIBXC)
+  target_link_libraries(MODULE_LCAO_shg_curvature_provider_test PRIVATE Libxc::xc)
+endif()
+AddTest(
   TARGET MODULE_LCAO_td_pot_hybrid_test
   LIBS parameter psi base device orb numerical_atomic_orbitals neighbor hcontainer cell_info symmetry container
   SOURCES test_td_pot_hybrid.cpp ../../../source_base/test/mpi_test_main.cpp
