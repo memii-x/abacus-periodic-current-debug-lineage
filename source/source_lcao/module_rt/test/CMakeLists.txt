@@ -20,6 +20,22 @@ if(ENABLE_LIBXC)
   target_link_libraries(MODULE_LCAO_shg_curvature_provider_test PRIVATE Libxc::xc)
 endif()
 AddTest(
+  TARGET MODULE_LCAO_shg_compensation_step_test
+  LIBS parameter psi base device
+  SOURCES test_shg_compensation_step.cpp ../../../source_base/test/mpi_test_main.cpp
+    ../shg_compensation_step.cpp ../accepted_curvature_history.cpp ../accepted_curvature_capture.cpp
+    ../accepted_curvature_error.cpp ../accepted_curvature_gate.cpp ../accepted_curvature_stencil.cpp
+    ../accepted_curvature_time_folding.cpp ../time_dependent_folding_jet.cpp
+    ../time_dependent_folding_third.cpp ../metric_root_jet.cpp ../physical_generator_jet.cpp
+    ../actual_map_defect_jet.cpp ../common_phase_stage_jet.cpp ../td_folding.cpp
+    ../actual_map_defect_parallel.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
+    ../middle_hamilt.cpp ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+    ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+    ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_td_pot_hybrid_test
   LIBS parameter psi base device orb numerical_atomic_orbitals neighbor hcontainer cell_info symmetry container
   SOURCES test_td_pot_hybrid.cpp ../../../source_base/test/mpi_test_main.cpp

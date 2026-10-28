@@ -1,0 +1,603 @@
+#include "../shg_compensation_step.h"
+#include "../accepted_curvature_time_folding.h"
+#include "../evolve_psi.h"
+#include "source_base/constants.h"
+#include "source_base/module_external/blacs_connector.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <complex>
+#include <fstream>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace
+{
+using Complex = std::complex<double>;
+using Matrix = std::vector<Complex>;
+const Complex imaginary(0.0, 1.0);
+
+Matrix identity()
+{
+    return {1.0, 0.0, 0.0, 1.0};
+}
+
+Matrix diagonal(const double first, const double second)
+{
+    return {first, 0.0, 0.0, second};
+}
+
+Matrix product(const Matrix& a, const Matrix& b)
+{
+    Matrix result(4);
+    for (int column = 0; column < 2; ++column)
+    {
+        for (int row = 0; row < 2; ++row)
+        {
+            for (int inner = 0; inner < 2; ++inner)
+            {
+                result[row + 2 * column] += a[row + 2 * inner] * b[inner + 2 * column];
+            }
+        }
+    }
+    return result;
+}
+
+Matrix scale(Matrix a, const Complex weight)
+{
+    for (auto& value : a) { value *= weight; }
+    return a;
+}
+
+Matrix add(Matrix a, const Matrix& b, const Complex weight = 1.0)
+{
+    for (int i = 0; i < 4; ++i) { a[i] += weight * b[i]; }
+    return a;
+}
+
+Matrix inverse(const Matrix& a)
+{
+    const Complex determinant = a[0] * a[3] - a[1] * a[2];
+    if (std::abs(determinant) < 1e-14) { throw std::logic_error("Singular analytic fixture"); }
+    return scale(Matrix{a[3], -a[1], -a[2], a[0]}, 1.0 / determinant);
+}
+
+double distance(const Matrix& a, const Matrix& b)
+{
+    if (a.size() != b.size()) { throw std::logic_error("Analytic fixture shape mismatch"); }
+    double result = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i) { result = std::hypot(result, std::abs(a[i] - b[i])); }
+    return result;
+}
+
+void expect_matrix(const Matrix& actual, const Matrix& expected, const double tolerance = 2e-11)
+{
+    ASSERT_EQ(actual.size(), expected.size());
+    EXPECT_LT(distance(actual, expected), tolerance);
+}
+
+struct AnalyticStage
+{
+    double a0 = 0.31;
+    double e0 = 0.4;
+    double edot = 0.27;
+    double eddot = -0.19;
+    double omega = 0.7;
+    const std::array<double, 2> beta{{0.25, -0.35}};
+    const std::array<double, 2> radius{{1.3, 1.7}};
+
+    Matrix rotate(const Matrix& a) const
+    {
+        const double c = std::cos(0.31);
+        const double s = std::sin(0.31);
+        const Matrix u{c, s, -s, c};
+        const Matrix transpose{c, -s, s, c};
+        return product(product(u, a), transpose);
+    }
+
+    double potential(const double time) const
+    {
+        return a0 - e0 * time - edot * time * time / 2.0 - eddot * time * time * time / 6.0;
+    }
+
+    double field(const double time) const
+    {
+        return e0 + edot * time + eddot * time * time / 2.0;
+    }
+
+    Matrix intrinsic_root(const double a) const
+    {
+        return diagonal(radius[0] * std::exp(beta[0] * a), radius[1] * std::exp(beta[1] * a));
+    }
+
+    Matrix root_at(const double a) const { return rotate(intrinsic_root(a)); }
+    Matrix metric_at(const double a) const { return product(root_at(a), root_at(a)); }
+    Matrix intrinsic_f() const { return {0.0, -imaginary * omega, -imaginary * omega, 0.0}; }
+
+    Matrix hamiltonian_ha(const double a, const double time) const
+    {
+        const auto r = intrinsic_root(a);
+        auto b = scale(product(product(r, intrinsic_f()), r), imaginary);
+        b[0] += imaginary * field(time) * beta[0] * r[0] * r[0];
+        b[3] += imaginary * field(time) * beta[1] * r[3] * r[3];
+        return rotate(b);
+    }
+
+    Matrix actual_h_ry(const double h) const
+    {
+        const double common_a = (potential(-h / 2.0) + potential(h / 2.0)) / 2.0;
+        // Ry = 2 Ha, so twice the endpoint average is the endpoint sum.
+        return add(hamiltonian_ha(common_a, -h / 2.0), hamiltonian_ha(common_a, h / 2.0));
+    }
+
+    Matrix stage_s(const double h) const
+    {
+        return metric_at((potential(-h / 2.0) + potential(h / 2.0)) / 2.0);
+    }
+
+    module_rt::AcceptedCurvatureFoldedJets jets() const
+    {
+        // Exact derivatives at t=0 of R(t), S(t)=R(t)^2 and
+        // B(t)=i R F R-i R Rdot. Thus Qdot=F Q exactly, with constant F.
+        std::array<Matrix, 4> r;
+        r[0] = intrinsic_root(a0);
+        for (int order = 1; order < 4; ++order) { r[order] = Matrix(4); }
+        for (int j = 0; j < 2; ++j)
+        {
+            const int i = 3 * j;
+            const double first = -beta[j] * e0;
+            r[1][i] = r[0][i] * first;
+            r[2][i] = r[0][i] * (first * first - beta[j] * edot);
+            r[3][i] = r[0][i] * (first * first * first
+                - 3.0 * first * beta[j] * edot - beta[j] * eddot);
+        }
+        const Matrix f = intrinsic_f();
+        const Matrix s0 = product(r[0], r[0]);
+        const Matrix s1 = scale(product(r[0], r[1]), 2.0);
+        const Matrix s2 = scale(add(product(r[1], r[1]), product(r[0], r[2])), 2.0);
+        const Matrix s3 = scale(add(scale(product(r[1], r[2]), 3.0), product(r[0], r[3])), 2.0);
+        const Matrix b0 = scale(add(product(product(r[0], f), r[0]), product(r[0], r[1]), -1.0), imaginary);
+        Matrix b1 = add(product(product(r[1], f), r[0]), product(product(r[0], f), r[1]));
+        b1 = add(b1, add(product(r[1], r[1]), product(r[0], r[2])), -1.0);
+        b1 = scale(b1, imaginary);
+        Matrix b2 = add(product(product(r[2], f), r[0]), product(product(r[0], f), r[2]));
+        b2 = add(b2, product(product(r[1], f), r[1]), 2.0);
+        b2 = add(b2, add(scale(product(r[1], r[2]), 3.0), product(r[0], r[3])), -1.0);
+        b2 = scale(b2, imaginary);
+        Matrix shift_s(4);
+        Matrix shift_b(4);
+        Matrix fixed_b2(4);
+        for (int column = 0; column < 2; ++column)
+        {
+            for (int row = 0; row < 2; ++row)
+            {
+                const int i = row + 2 * column;
+                shift_s[i] = edot * (beta[row] + beta[column]) * s0[i];
+                shift_b[i] = edot * (beta[row] + beta[column]) * b0[i];
+            }
+            fixed_b2[3 * column] = imaginary * eddot * beta[column] * s0[3 * column];
+        }
+        module_rt::AcceptedCurvatureFoldedJets result;
+        result.hamiltonian.total_derivatives = {{rotate(b0), rotate(b1), rotate(b2)}};
+        result.overlap.total_derivatives = {{rotate(s0), rotate(s1), rotate(s2)}};
+        result.overlap_third.third_derivative = rotate(s3);
+        result.hamiltonian.fixed_phase_second_derivative = rotate(fixed_b2);
+        result.hamiltonian.phase_shift = rotate(shift_b);
+        result.overlap.phase_shift = rotate(shift_s);
+        result.overlap.fixed_phase_second_derivative = Matrix(4);
+        return result;
+    }
+
+    Matrix analytic_defect() const
+    {
+        // Closed two-state expression for cubic coefficient of
+        // R(+h/2) Cayley(h L0+h^3 L2) R(-h/2)^-1 minus exp(h F).
+        // Work in the diagonal-root coordinates, then rotate the answer.
+        const Matrix f = intrinsic_f();
+        const Matrix j = diagonal(-beta[0] * e0, -beta[1] * e0);
+        const Matrix t = diagonal(beta[0] * beta[0] * e0 * e0 - beta[0] * edot,
+                                  beta[1] * beta[1] * e0 * e0 - beta[1] * edot);
+        Matrix u(4);
+        for (int k = 0; k < 2; ++k)
+        {
+            const double v = -beta[k] * e0;
+            u[3 * k] = v * v * v - 3.0 * v * beta[k] * edot - beta[k] * eddot;
+        }
+        const Matrix g = add(f, j, -1.0);
+        Matrix q(4);
+        q[0] = beta[0] * eddot / 8.0;
+        q[3] = beta[1] * eddot / 8.0;
+        q[1] = -edot * (beta[0] - beta[1]) * f[1] / 8.0;
+        q[2] = -edot * (beta[1] - beta[0]) * f[2] / 8.0;
+        const Matrix a1 = scale(j, 0.5);
+        const Matrix a2 = scale(t, 0.125);
+        const Matrix a3 = scale(u, 1.0 / 48.0);
+        const Matrix b1 = a1;
+        const Matrix b2 = add(scale(product(j, j), 0.25), t, -0.125);
+        Matrix b3 = scale(product(product(j, j), j), 0.125);
+        b3 = add(b3, product(j, t), -0.125);
+        b3 = add(b3, u, 1.0 / 48.0);
+        const Matrix g2 = product(g, g);
+        Matrix cubic = add(scale(product(g2, g), 0.25), q);
+        for (const Matrix* term : {&a3, &b3}) { cubic = add(cubic, *term); }
+        cubic = add(cubic, product(a2, g));
+        cubic = add(cubic, product(a2, b1));
+        cubic = add(cubic, product(a1, g2), 0.5);
+        cubic = add(cubic, product(g2, b1), 0.5);
+        cubic = add(cubic, product(a1, b2));
+        cubic = add(cubic, product(g, b2));
+        cubic = add(cubic, product(product(a1, g), b1));
+        cubic = add(cubic, product(product(f, f), f), -1.0 / 6.0);
+        return rotate(cubic);
+    }
+
+    Matrix raw_map(const double h) const
+    {
+        const auto lc = scale(product(inverse(stage_s(h)), actual_h_ry(h)), -imaginary / 2.0);
+        const auto cayley = product(inverse(add(identity(), lc, -h / 2.0)), add(identity(), lc, h / 2.0));
+        return product(product(root_at(potential(h / 2.0)), cayley), inverse(root_at(potential(-h / 2.0))));
+    }
+
+    Matrix exact_map(const double h) const
+    {
+        return rotate(Matrix{std::cos(omega * h), -imaginary * std::sin(omega * h),
+                             -imaginary * std::sin(omega * h), std::cos(omega * h)});
+    }
+
+    Matrix numerical_defect(const double h) const
+    {
+        auto odd = add(raw_map(h), raw_map(-h), -1.0);
+        odd = add(odd, exact_map(h), -1.0);
+        odd = add(odd, exact_map(-h));
+        return scale(odd, 1.0 / (2.0 * h * h * h));
+    }
+};
+
+module_rt::ActualMapDefectParallelInput prepare_dense(const AnalyticStage& model, const double h,
+                                                     const module_rt::AcceptedCurvatureFoldedJets& jets)
+{
+    const module_rt::ShgCompensationPreparationSettings settings;
+    return module_rt::prepare_shg_compensation_dense(2, jets, model.metric_at(model.potential(-h / 2.0)),
+        model.actual_h_ry(h), model.stage_s(h), model.metric_at(model.potential(h / 2.0)), h, settings);
+}
+}
+
+TEST(ShgCompensationStep, UsesActualArithmeticStageAndIndependentPhysicalCubicDefect)
+{
+    const AnalyticStage model;
+    const auto jets = model.jets();
+    const auto original_h = jets.hamiltonian.total_derivatives;
+    const auto original_s = jets.overlap.total_derivatives;
+    const auto expected_k = model.analytic_defect();
+    const auto richardson = scale(add(scale(model.numerical_defect(0.01), 4.0),
+                                      model.numerical_defect(0.02), -1.0), 1.0 / 3.0);
+    expect_matrix(richardson, expected_k, 2e-7);
+    Matrix previous_lc;
+    for (const double h : {0.32, 0.16})
+    {
+        const auto actual = prepare_dense(model, h, jets);
+        const auto expected_lc = scale(product(inverse(model.stage_s(h)), model.actual_h_ry(h)), -imaginary / 2.0);
+        expect_matrix(actual.coefficient_generator, expected_lc);
+        expect_matrix(actual.physical_defect, expected_k);
+        expect_matrix(actual.frames.left_root, model.root_at(model.potential(-h / 2.0)));
+        expect_matrix(actual.frames.right_root, model.root_at(model.potential(h / 2.0)));
+        const double common_a = (model.potential(-h / 2.0) + model.potential(h / 2.0)) / 2.0;
+        expect_matrix(actual.frames.stage_root, model.root_at(common_a));
+        expect_matrix(product(actual.frames.stage_inverse_root, actual.frames.stage_root), identity());
+        EXPECT_DOUBLE_EQ(actual.timestep_ha, h);
+        const auto midpoint_l0 = scale(product(inverse(jets.overlap.total_derivatives[0]),
+                                               jets.hamiltonian.total_derivatives[0]), -imaginary);
+        EXPECT_GT(distance(actual.coefficient_generator, midpoint_l0), 1e-5);
+        if (!previous_lc.empty()) { EXPECT_GT(distance(actual.coefficient_generator, previous_lc), 1e-5); }
+        previous_lc = actual.coefficient_generator;
+    }
+    EXPECT_EQ(jets.hamiltonian.total_derivatives, original_h);
+    EXPECT_EQ(jets.overlap.total_derivatives, original_s);
+}
+
+TEST(ShgCompensationStep, RejectsStaleOrWrongUnitJetsAndInvalidDenseInputs)
+{
+    const AnalyticStage model;
+    auto jets = model.jets();
+    const double h = 0.16;
+    const auto good = prepare_dense(model, h, jets);
+    jets.hamiltonian_third.third_derivative = Matrix(4, std::numeric_limits<double>::quiet_NaN());
+    // No E''' was provided: the H-third placeholder is not consumed.
+    expect_matrix(prepare_dense(model, h, jets).physical_defect, good.physical_defect);
+    jets = model.jets();
+    jets.overlap_third.third_derivative.clear();
+    EXPECT_THROW(prepare_dense(model, h, jets), std::exception);
+    jets = model.jets();
+    jets.overlap_third.third_derivative = Matrix(4);
+    EXPECT_THROW(prepare_dense(model, h, jets), std::exception);
+    jets = model.jets();
+    jets.hamiltonian.total_derivatives[1] = jets.hamiltonian.total_derivatives[0];
+    EXPECT_THROW(prepare_dense(model, h, jets), std::exception);
+    jets = model.jets();
+    for (auto& derivative : jets.hamiltonian.total_derivatives) { derivative = scale(derivative, 2.0); }
+    EXPECT_THROW(prepare_dense(model, h, jets), std::exception);
+    jets = model.jets();
+    jets.hamiltonian.phase_shift[0] = Complex(0.0, std::numeric_limits<double>::infinity());
+    EXPECT_THROW(prepare_dense(model, h, jets), std::exception);
+    jets = model.jets();
+    auto stage_h = model.actual_h_ry(h);
+    auto stage_s = model.stage_s(h);
+    auto left_s = model.metric_at(model.potential(-h / 2.0));
+    auto right_s = model.metric_at(model.potential(h / 2.0));
+    module_rt::ShgCompensationPreparationSettings settings;
+    const auto run = [&](const int n, const double dt) {
+        return module_rt::prepare_shg_compensation_dense(n, jets, left_s, stage_h, stage_s, right_s, dt, settings);
+    };
+    stage_h.pop_back();
+    EXPECT_THROW(run(2, h), std::exception);
+    stage_h = model.actual_h_ry(h);
+    stage_h[0] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(run(2, h), std::exception);
+    stage_h = model.actual_h_ry(h);
+    stage_s[0] = -10.0;
+    EXPECT_THROW(run(2, h), std::exception);
+    stage_s = model.stage_s(h);
+    EXPECT_THROW(run(0, h), std::exception);
+    EXPECT_THROW(run(std::numeric_limits<int>::max(), h), std::exception);
+    EXPECT_THROW(run(2, 0.0), std::exception);
+    EXPECT_THROW(run(2, std::numeric_limits<double>::infinity()), std::exception);
+    settings.solve.relaxation = 0.0;
+    EXPECT_THROW(run(2, h), std::exception);
+    settings = module_rt::ShgCompensationPreparationSettings();
+    settings.roots.eigenvalue_floor = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(run(2, h), std::exception);
+}
+
+#ifdef __MPI
+namespace
+{
+struct Grid
+{
+    Grid(const int process_count, const int basis_size = 2)
+    {
+        Cblacs_get(-1, 0, &context);
+        std::vector<int> ranks(process_count);
+        // On MPI2, grid (0,0) is world rank one, not world rank zero.
+        for (int i = 0; i < process_count; ++i) { ranks[i] = process_count - i - 1; }
+        Cblacs_gridmap(&context, ranks.data(), 1, 1, process_count);
+        layout.set(basis_size, basis_size, 1, context);
+    }
+    ~Grid() { Cblacs_gridexit(context); }
+    int context = 0;
+    Parallel_Orbitals layout;
+
+    bool root() const { return layout.get_coord_row() == 0 && layout.get_coord_col() == 0; }
+
+    Matrix pack(const Matrix& global) const
+    {
+        Matrix local(static_cast<std::size_t>(layout.nloc));
+        for (int column = 0; column < layout.ncol; ++column)
+        {
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                local[row + layout.nrow * column]
+                    = global[layout.local2global_row(row) + 2 * layout.local2global_col(column)];
+            }
+        }
+        return local;
+    }
+};
+
+ModuleBase::MatrixBlock<Complex> block(Matrix& values, const Parallel_Orbitals& layout)
+{
+    return {values.data(), static_cast<std::size_t>(layout.nrow),
+            static_cast<std::size_t>(layout.ncol), layout.desc};
+}
+
+module_rt::AcceptedCurvatureFoldedJets pack_jets(const Grid& grid,
+                                               const module_rt::AcceptedCurvatureFoldedJets& global)
+{
+    module_rt::AcceptedCurvatureFoldedJets local;
+    for (int order = 0; order < 3; ++order)
+    {
+        local.hamiltonian.total_derivatives[order] = grid.pack(global.hamiltonian.total_derivatives[order]);
+        local.overlap.total_derivatives[order] = grid.pack(global.overlap.total_derivatives[order]);
+    }
+    local.overlap_third.third_derivative = grid.pack(global.overlap_third.third_derivative);
+    local.hamiltonian.fixed_phase_second_derivative = grid.pack(global.hamiltonian.fixed_phase_second_derivative);
+    local.hamiltonian.phase_shift = grid.pack(global.hamiltonian.phase_shift);
+    local.overlap.phase_shift = grid.pack(global.overlap.phase_shift);
+    return local;
+}
+
+struct LocalInputs
+{
+    LocalInputs(const Grid& grid, const AnalyticStage& model, const double h)
+    {
+        const double common_a = (model.potential(-h / 2.0) + model.potential(h / 2.0)) / 2.0;
+        current_h = grid.pack(scale(model.hamiltonian_ha(common_a, h / 2.0), 2.0));
+        previous_h = grid.pack(scale(model.hamiltonian_ha(common_a, -h / 2.0), 2.0));
+        current_s = grid.pack(model.stage_s(h));
+        previous_s = current_s;
+        left_s = grid.pack(model.metric_at(model.potential(-h / 2.0)));
+        right_s = grid.pack(model.metric_at(model.potential(h / 2.0)));
+        jets = pack_jets(grid, model.jets());
+    }
+
+    module_rt::PreparedShgCompensationStep prepare(const Grid& grid, const double timestep_fs,
+        const module_rt::ShgCompensationPreparationSettings& settings, const int bands = 2,
+        const int basis_size = 2)
+    {
+        const module_rt::EndpointMatrices current{block(current_h, grid.layout), block(current_s, grid.layout)};
+        std::ofstream unused_log;
+        return module_rt::prepare_shg_compensation_step(grid.layout, bands, basis_size, jets, current,
+            previous_h.data(), previous_s.data(), block(left_s, grid.layout), block(right_s, grid.layout),
+            timestep_fs, settings, unused_log);
+    }
+
+    Matrix current_h;
+    Matrix previous_h;
+    Matrix current_s;
+    Matrix previous_s;
+    Matrix left_s;
+    Matrix right_s;
+    module_rt::AcceptedCurvatureFoldedJets jets;
+};
+}
+#endif
+
+TEST(ShgCompensationStep, PreparesActualBlacsRootAndRebindsViewsAfterMoves)
+{
+#ifdef __MPI
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    if (size > 2) { GTEST_SKIP() << "Two-state fixture supports MPI1 and MPI2"; }
+    const Grid grid(size);
+    const AnalyticStage model;
+    const double h = 0.16;
+    const double timestep_fs = h * ModuleBase::AU_to_FS;
+    LocalInputs inputs(grid, model, h);
+    const auto original_h = inputs.current_h;
+    const auto original_previous_h = inputs.previous_h;
+    const auto original_s = inputs.current_s;
+    const auto original_previous_s = inputs.previous_s;
+    const auto original_left_s = inputs.left_s;
+    const auto original_right_s = inputs.right_s;
+    const auto original_jets = inputs.jets.hamiltonian.total_derivatives;
+    const auto original_s_jets = inputs.jets.overlap.total_derivatives;
+    const auto original_s_third = inputs.jets.overlap_third.third_derivative;
+    module_rt::ShgCompensationPreparationSettings settings;
+    settings.solve.solver = module_rt::ActualMapDefectSolver::LowRank;
+    settings.solve.max_iterations = 37;
+    settings.solve.relative_tolerance = 3e-13;
+    auto initial = inputs.prepare(grid, timestep_fs, settings);
+    auto moved = std::move(initial);
+    module_rt::PreparedShgCompensationStep prepared;
+    prepared = std::move(moved);
+    expect_matrix(prepared.stage_h_ry, grid.pack(model.actual_h_ry(h)));
+    expect_matrix(prepared.stage_s, grid.pack(model.stage_s(h)));
+    expect_matrix(prepared.left_s, original_left_s);
+    const auto midpoint = prepared.midpoint(grid.layout);
+    const auto context = prepared.context(grid.layout);
+    EXPECT_EQ(midpoint.h.p, prepared.stage_h_ry.data());
+    EXPECT_EQ(midpoint.s.p, prepared.stage_s.data());
+    EXPECT_EQ(context.left_overlap.p, prepared.left_s.data());
+    EXPECT_EQ(context.root_input, prepared.root_input.get());
+    EXPECT_EQ(context.report, &prepared.report);
+    EXPECT_EQ(midpoint.h.desc, grid.layout.desc);
+    EXPECT_EQ(context.left_overlap.desc, grid.layout.desc);
+    EXPECT_EQ(midpoint.h.row, static_cast<std::size_t>(grid.layout.nrow));
+    EXPECT_EQ(midpoint.h.col, static_cast<std::size_t>(grid.layout.ncol));
+    context.report->iterations = 13;
+    EXPECT_EQ(prepared.report.iterations, 13);
+    EXPECT_EQ(static_cast<bool>(prepared.root_input), grid.root());
+    if (size == 2) { EXPECT_EQ(grid.root(), rank == 1); }
+    if (grid.root())
+    {
+        const auto expected_lc = scale(product(inverse(model.stage_s(h)), model.actual_h_ry(h)), -imaginary / 2.0);
+        expect_matrix(prepared.root_input->coefficient_generator, expected_lc);
+        expect_matrix(prepared.root_input->physical_defect, model.analytic_defect());
+        expect_matrix(prepared.root_input->frames.left_root, model.root_at(model.potential(-h / 2.0)));
+        expect_matrix(prepared.root_input->frames.right_root, model.root_at(model.potential(h / 2.0)));
+        EXPECT_DOUBLE_EQ(prepared.root_input->timestep_ha, timestep_fs / ModuleBase::AU_to_FS);
+        EXPECT_EQ(prepared.root_input->settings.solver, settings.solve.solver);
+        EXPECT_EQ(prepared.root_input->settings.max_iterations, settings.solve.max_iterations);
+        EXPECT_DOUBLE_EQ(prepared.root_input->settings.relative_tolerance, settings.solve.relative_tolerance);
+        EXPECT_GT(distance(prepared.root_input->frames.left_root, prepared.root_input->frames.stage_root), 1e-3);
+    }
+    module_rt::ActualMapDefectStageMatrices matrices;
+    matrices.left_overlap = context.left_overlap;
+    matrices.stage_hamiltonian = midpoint.h;
+    matrices.stage_overlap = midpoint.s;
+    matrices.endpoint_overlap = block(inputs.right_s, grid.layout);
+    EXPECT_NO_THROW(module_rt::validate_actual_map_defect_stage(grid.layout, 2, matrices,
+        timestep_fs, prepared.root_input.get()));
+    // Explicit fs/Ha mismatch and stale cache/view data are rejectable against
+    // the prepared input; prep cannot identify arbitrary untagged provenance.
+    EXPECT_THROW(module_rt::validate_actual_map_defect_stage(grid.layout, 2, matrices,
+        2.0 * timestep_fs, prepared.root_input.get()), std::exception);
+    matrices.left_overlap = block(inputs.current_s, grid.layout);
+    EXPECT_THROW(module_rt::validate_actual_map_defect_stage(grid.layout, 2, matrices,
+        timestep_fs, prepared.root_input.get()), std::exception);
+    EXPECT_EQ(inputs.current_h, original_h);
+    EXPECT_EQ(inputs.previous_h, original_previous_h);
+    EXPECT_EQ(inputs.current_s, original_s);
+    EXPECT_EQ(inputs.previous_s, original_previous_s);
+    EXPECT_EQ(inputs.left_s, original_left_s);
+    EXPECT_EQ(inputs.right_s, original_right_s);
+    EXPECT_EQ(inputs.jets.hamiltonian.total_derivatives, original_jets);
+    EXPECT_EQ(inputs.jets.overlap.total_derivatives, original_s_jets);
+    EXPECT_EQ(inputs.jets.overlap_third.third_derivative, original_s_third);
+#else
+    GTEST_SKIP() << "BLACS preparation requires the MPI build";
+#endif
+}
+
+TEST(ShgCompensationStep, CollectivelyRejectsLocalFaultsAndRootAlgebraFailure)
+{
+#ifdef __MPI
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    if (size > 2) { GTEST_SKIP() << "Two-state fixture supports MPI1 and MPI2"; }
+    Grid grid(size);
+    const AnalyticStage model;
+    const double h = 0.16;
+    const double timestep_fs = h * ModuleBase::AU_to_FS;
+    const module_rt::ShgCompensationPreparationSettings defaults;
+    for (int fault = 0; fault < 10; ++fault)
+    {
+        LocalInputs inputs(grid, model, h);
+        auto settings = defaults;
+        double dt = timestep_fs;
+        int basis_size = 2;
+        int bands = 2;
+        const int original_context = grid.layout.desc[1];
+        const int original_leading_dimension = grid.layout.desc[8];
+        if (fault == 0 && rank == 0) { inputs.jets.hamiltonian.total_derivatives[0].pop_back(); }
+        if (fault == 1 && rank == 0) { inputs.previous_h[0] = std::numeric_limits<double>::quiet_NaN(); }
+        if (fault == 2 && rank == 0)
+        {
+            if (size == 2) { settings.solve.gram_tolerance *= 2.0; }
+            else { settings.solve.relaxation = 0.0; }
+        }
+        if (fault == 3)
+        {
+            auto indefinite = model.metric_at(model.potential(-h / 2.0));
+            indefinite[0] = -10.0;
+            inputs.left_s = grid.pack(indefinite);
+        }
+        if (fault == 4 && rank == 0) { inputs.jets.overlap_third.third_derivative.clear(); }
+        if (fault == 5) { basis_size = std::numeric_limits<int>::max(); }
+        if (fault == 6 && rank == 0) { dt = std::numeric_limits<double>::infinity(); }
+        if (fault == 7 && rank == 0) { grid.layout.desc[1] = -1; }
+        if (fault == 8 && rank == 0) { ++grid.layout.desc[8]; }
+        if (fault == 9) { bands = 0; }
+        EXPECT_THROW(inputs.prepare(grid, dt, settings, bands, basis_size), std::exception) << "fault=" << fault;
+        grid.layout.desc[1] = original_context;
+        grid.layout.desc[8] = original_leading_dimension;
+    }
+#else
+    GTEST_SKIP() << "Collective preparation requires the MPI build";
+#endif
+}
+
+TEST(ShgCompensationStep, RejectsEmptyFullBasisShardBeforePreparation)
+{
+#ifdef __MPI
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    if (size != 2) { GTEST_SKIP() << "Empty full-basis shard fixture requires MPI2"; }
+    const Grid grid(size, 1);
+    const AnalyticStage model;
+    const double h = 0.16;
+    LocalInputs inputs(grid, model, h);
+    const module_rt::ShgCompensationPreparationSettings settings;
+    EXPECT_THROW(inputs.prepare(grid, h * ModuleBase::AU_to_FS, settings, 1, 1), std::exception);
+#else
+    GTEST_SKIP() << "Collective preparation requires the MPI build";
+#endif
+}
