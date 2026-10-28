@@ -1,11 +1,13 @@
 #include "../actual_map_defect_parallel.h"
 #include "../occupied_lowdin.h"
+#include "source_base/constants.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -463,5 +465,424 @@ TEST(ActualMapDefectParallel, RejectsOversizedExtentBeforeAllocationOrRedistribu
         test.layout.desc_wfc[5] = enormous;
         EXPECT_THROW(module_rt::actual_map_defect_packed_parallel(
             test.layout, 4, 2, unused, payload), std::invalid_argument);
+    }
+}
+
+namespace
+{
+template <typename Report>
+std::array<int, 14> complete_report_counts(const Report& report)
+{
+    return {{report.iterations, report.full_cn_factorizations, report.small_factorizations,
+        report.root_cholesky_checks, report.map_evaluations, report.svd_factorizations,
+        report.last_svd_rank, report.anderson_attempts, report.anderson_accepted,
+        report.anderson_rejected, report.history_resets, report.damping_backtracks,
+        report.fallback_steps, report.fresh_closure_failures}};
+}
+
+template <typename Report>
+std::array<double, 3> complete_report_metrics(const Report& report)
+{
+    return {{report.closure_residual, report.endpoint_gram_error, report.max_cn_backward_error}};
+}
+
+void expect_complete_report(const module_rt::ActualMapDefectParallelReport& actual,
+                             const module_rt::ActualMapDefectStep& expected)
+{
+    EXPECT_EQ(complete_report_counts(actual), complete_report_counts(expected));
+    EXPECT_EQ(complete_report_metrics(actual), complete_report_metrics(expected));
+}
+
+Input constant_report_input(const bool high_gap)
+{
+    Input input;
+    const double hartree_ev = 2.0 * ModuleBase::Ry_to_eV;
+    std::array<double, 4> energies{{0.0, 0.4, 1.1, 2.0}};
+    input.timestep_ha = 0.25;
+    if (high_gap)
+    {
+        energies[0] = -64.02772058 / hartree_ev;
+        energies[1] = 0.51428760 / hartree_ev;
+        input.timestep_ha = 0.04 / ModuleBase::AU_to_FS;
+    }
+    Matrix identity(16);
+    input.coefficient_generator = Matrix(16);
+    input.physical_defect = Matrix(16);
+    for (int i = 0; i < 4; ++i)
+    {
+        identity[5 * i] = 1.0;
+        input.coefficient_generator[5 * i] = Complex(0.0, -energies[i]);
+        const double kappa = energies[i] * energies[i] * energies[i] / 12.0;
+        input.physical_defect[5 * i] = Complex(0.0, kappa);
+    }
+    input.frames.left_root = identity;
+    input.frames.left_inverse_root = identity;
+    input.frames.stage_root = identity;
+    input.frames.stage_inverse_root = identity;
+    input.frames.right_root = identity;
+    input.frames.right_inverse_root = identity;
+    input.settings.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+    return input;
+}
+
+class OneOccupiedReportCase
+{
+  public:
+    OneOccupiedReportCase() : grid(false)
+    {
+        layout.set(4, 4, 1, grid.context);
+        rhs.set(4, 1, 1, grid.context);
+        layout.nbands = 1;
+        layout.ncol_bands = rhs.ncol;
+        layout.nrow_bands = rhs.nrow;
+        layout.nloc_wfc = rhs.nloc;
+        const int leading = std::max(1, rhs.nrow);
+        layout.set_desc_wfc_Eij(4, 1, leading);
+    }
+
+    Matrix local(const Matrix& global) const
+    {
+        if (rhs.nrow == 0 || rhs.ncol == 0) { return {}; }
+        Matrix result(static_cast<std::size_t>(layout.desc_wfc[8]) * rhs.ncol);
+        for (int column = 0; column < rhs.ncol; ++column)
+        {
+            for (int row = 0; row < rhs.nrow; ++row)
+            {
+                const int global_row = rhs.local2global_row(row);
+                result[row + layout.desc_wfc[8] * column] = global[global_row];
+            }
+        }
+        return result;
+    }
+
+    void expect_local(const Matrix& actual, const Matrix& global) const
+    {
+        const Matrix expected = local(global);
+        if (expected.empty())
+        {
+            EXPECT_FALSE(actual.empty());
+            for (const auto& value : actual) { EXPECT_EQ(value, Complex(0.0, 0.0)); }
+        }
+        else
+        {
+            ASSERT_EQ(actual.size(), expected.size());
+            for (std::size_t i = 0; i < expected.size(); ++i)
+            {
+                EXPECT_NEAR(std::abs(actual[i] - expected[i]), 0.0, 4e-13);
+            }
+        }
+    }
+
+    Grid grid;
+    Parallel_Orbitals layout;
+    Parallel_2D rhs;
+};
+}
+
+TEST(ActualMapDefectParallel, AndersonTransmitsEveryReportFieldForBothBackendsAndGridShapes)
+{
+    const Matrix q = initial_pair();
+    const std::array<module_rt::ActualMapDefectSolver, 2> solvers{{
+        module_rt::ActualMapDefectSolver::DenseReference, module_rt::ActualMapDefectSolver::LowRank}};
+    for (const bool row_grid : {false, true})
+    {
+        PackedCase test(row_grid);
+        for (const auto solver : solvers)
+        {
+            for (const bool zero_defect : {false, true})
+            {
+                Input input = constant_report_input(false);
+                input.settings.solver = solver;
+                if (zero_defect) { input.physical_defect = Matrix(16); }
+                // Identity frames give the direct kernel exactly the same Q
+                // bits as the grid gather. This checks report transport, not
+                // a second implementation of the physical-map oracle.
+                const auto direct = module_rt::actual_map_defect_step(4, 2, q,
+                    input.coefficient_generator, input.physical_defect, input.frames,
+                    input.timestep_ha, input.settings);
+                const Matrix local = test.local(q);
+                const Matrix before(local);
+                const Input* payload = test.grid.owner ? &input : nullptr;
+                const auto parallel = module_rt::actual_map_defect_packed_parallel(test.layout, 4, 2, local, payload);
+                test.expect_local(parallel.coefficients, direct.endpoint, 4e-13);
+                expect_complete_report(parallel.report, direct);
+                EXPECT_EQ(local, before);
+                if (test.grid.size == 2) { EXPECT_EQ(test.grid.owner, test.grid.rank == 1); }
+                if (zero_defect)
+                {
+                    EXPECT_EQ(parallel.report.map_evaluations, 0);
+                    EXPECT_EQ(parallel.report.svd_factorizations, 0);
+                }
+                else { EXPECT_GT(parallel.report.svd_factorizations, 0); }
+            }
+        }
+    }
+}
+
+TEST(ActualMapDefectParallel, AndersonCompleteReportReachesEmptySelectedShardsAtReversedRoot)
+{
+    OneOccupiedReportCase test;
+    const double seed = 1e-4;
+    const Matrix q{std::sqrt(1.0 - seed * seed), seed, 0.0, 0.0};
+    const Matrix local = test.local(q);
+    const Matrix before(local);
+    const std::array<module_rt::ActualMapDefectSolver, 2> solvers{{
+        module_rt::ActualMapDefectSolver::DenseReference, module_rt::ActualMapDefectSolver::LowRank}};
+    for (const auto solver : solvers)
+    {
+        for (const bool zero_defect : {false, true})
+        {
+            Input input = constant_report_input(true);
+            input.settings.solver = solver;
+            if (zero_defect) { input.physical_defect = Matrix(16); }
+            const auto direct = module_rt::actual_map_defect_step(4, 1, q,
+                input.coefficient_generator, input.physical_defect, input.frames,
+                input.timestep_ha, input.settings);
+            const Input* payload = test.grid.owner ? &input : nullptr;
+            const auto parallel = module_rt::actual_map_defect_packed_parallel(test.layout, 4, 1, local, payload);
+            test.expect_local(parallel.coefficients, direct.endpoint);
+            expect_complete_report(parallel.report, direct);
+            EXPECT_EQ(local, before);
+            if (test.grid.size == 2)
+            {
+                EXPECT_EQ(test.grid.owner, test.grid.rank == 1);
+                EXPECT_EQ(local.empty(), !test.grid.owner);
+            }
+            if (!zero_defect) { EXPECT_GT(parallel.report.damping_backtracks, 0); }
+        }
+    }
+}
+
+TEST(ActualMapDefectParallel, AndersonFailurePreservesFullPublishedReportSentinel)
+{
+    OneOccupiedReportCase test;
+    const double seed = 1e-4;
+    const Matrix q{std::sqrt(1.0 - seed * seed), seed, 0.0, 0.0};
+    const Matrix local = test.local(q);
+    for (int scenario = 0; scenario < 4; ++scenario)
+    {
+        SCOPED_TRACE(scenario);
+        const int failure = scenario / 2;
+        Input input = constant_report_input(true);
+        input.settings.solver = scenario % 2 == 0 ? module_rt::ActualMapDefectSolver::DenseReference
+                                                : module_rt::ActualMapDefectSolver::LowRank;
+        if (failure == 0) { input.settings.anderson.history_depth = 0; }
+        else { input.settings.max_iterations = 1; }
+        const Input* payload = test.grid.owner ? &input : nullptr;
+        Result published;
+        published.coefficients.assign(3, Complex(17.0, -4.0));
+        published.report.iterations = 71;
+        published.report.full_cn_factorizations = 72;
+        published.report.small_factorizations = 73;
+        published.report.root_cholesky_checks = 74;
+        published.report.map_evaluations = 75;
+        published.report.svd_factorizations = 76;
+        published.report.last_svd_rank = 77;
+        published.report.anderson_attempts = 78;
+        published.report.anderson_accepted = 79;
+        published.report.anderson_rejected = 80;
+        published.report.history_resets = 81;
+        published.report.damping_backtracks = 82;
+        published.report.fallback_steps = 83;
+        published.report.fresh_closure_failures = 84;
+        published.report.closure_residual = 0.125;
+        published.report.endpoint_gram_error = 0.25;
+        published.report.max_cn_backward_error = 0.5;
+        const auto before = published;
+        EXPECT_THROW(published = module_rt::actual_map_defect_packed_parallel(
+            test.layout, 4, 1, local, payload), std::runtime_error);
+        EXPECT_EQ(published.coefficients, before.coefficients);
+        EXPECT_EQ(complete_report_counts(published.report), complete_report_counts(before.report));
+        EXPECT_EQ(complete_report_metrics(published.report), complete_report_metrics(before.report));
+    }
+}
+
+namespace
+{
+using WorkReport = module_rt::ActualMapDefectParallelReport;
+using WorkSummary = module_rt::ActualMapDefectWorkSummary;
+using WorkCount = unsigned long long;
+using SummaryCostMember = WorkCount WorkSummary::*;
+using ReportIntegerMember = int WorkReport::*;
+
+std::array<SummaryCostMember, 12> summary_cost_members()
+{
+    return {{&WorkSummary::full_cn_factorizations, &WorkSummary::small_factorizations,
+        &WorkSummary::root_cholesky_checks, &WorkSummary::map_evaluations,
+        &WorkSummary::svd_factorizations, &WorkSummary::anderson_attempts,
+        &WorkSummary::anderson_accepted, &WorkSummary::anderson_rejected,
+        &WorkSummary::history_resets, &WorkSummary::damping_backtracks,
+        &WorkSummary::fallback_steps, &WorkSummary::fresh_closure_failures}};
+}
+
+std::array<ReportIntegerMember, 14> report_integer_members()
+{
+    return {{&WorkReport::iterations, &WorkReport::full_cn_factorizations, &WorkReport::small_factorizations,
+        &WorkReport::root_cholesky_checks, &WorkReport::map_evaluations, &WorkReport::svd_factorizations,
+        &WorkReport::last_svd_rank, &WorkReport::anderson_attempts, &WorkReport::anderson_accepted,
+        &WorkReport::anderson_rejected, &WorkReport::history_resets, &WorkReport::damping_backtracks,
+        &WorkReport::fallback_steps, &WorkReport::fresh_closure_failures}};
+}
+
+WorkReport first_work_report()
+{
+    WorkReport report;
+    report.iterations = 5;
+    report.full_cn_factorizations = 1;
+    report.small_factorizations = 9;
+    report.root_cholesky_checks = 3;
+    report.map_evaluations = 9;
+    report.svd_factorizations = 3;
+    report.last_svd_rank = 2;
+    report.anderson_attempts = 3;
+    report.anderson_accepted = 2;
+    report.anderson_rejected = 1;
+    report.history_resets = 1;
+    report.damping_backtracks = 1;
+    report.fallback_steps = 2;
+    report.fresh_closure_failures = 1;
+    report.closure_residual = 1e-14;
+    report.endpoint_gram_error = 3e-15;
+    report.max_cn_backward_error = 5e-16;
+    return report;
+}
+
+void expect_summary_same(const WorkSummary& actual, const WorkSummary& expected)
+{
+    EXPECT_EQ(actual.report_count, expected.report_count);
+    EXPECT_EQ(actual.max_iterations, expected.max_iterations);
+    const std::array<double WorkSummary::*, 3> metrics{{&WorkSummary::max_closure_residual,
+        &WorkSummary::max_endpoint_gram_error, &WorkSummary::max_cn_backward_error}};
+    for (const auto member : metrics)
+    {
+        if (std::isnan(expected.*member)) { EXPECT_TRUE(std::isnan(actual.*member)); }
+        else { EXPECT_EQ(actual.*member, expected.*member); }
+    }
+    const auto costs = summary_cost_members();
+    for (const auto member : costs) { EXPECT_EQ(actual.*member, expected.*member); }
+}
+}
+
+TEST(ActualMapDefectParallel, SuccessfulPerKSummarySumsCostsAndMaxesMetricsWithoutGridMultiplicity)
+{
+    const WorkReport first = first_work_report();
+    WorkReport second;
+    second.iterations = 8;
+    second.full_cn_factorizations = 14;
+    second.small_factorizations = 0;
+    second.root_cholesky_checks = 3;
+    second.map_evaluations = 13;
+    second.svd_factorizations = 5;
+    second.last_svd_rank = 4;
+    second.anderson_attempts = 5;
+    second.anderson_accepted = 3;
+    second.anderson_rejected = 2;
+    second.history_resets = 2;
+    second.damping_backtracks = 2;
+    second.fallback_steps = 4;
+    second.fresh_closure_failures = 1;
+    second.closure_residual = 7e-15;
+    second.endpoint_gram_error = 9e-15;
+    second.max_cn_backward_error = 4e-16;
+    WorkSummary actual;
+    module_rt::accumulate_actual_map_defect_report(actual, first);
+    module_rt::accumulate_actual_map_defect_report(actual, second);
+    WorkSummary expected;
+    expected.report_count = 2;
+    expected.max_iterations = 8;
+    expected.max_closure_residual = 1e-14;
+    expected.max_endpoint_gram_error = 9e-15;
+    expected.max_cn_backward_error = 5e-16;
+    expected.full_cn_factorizations = 15;
+    expected.small_factorizations = 9;
+    expected.root_cholesky_checks = 6;
+    expected.map_evaluations = 22;
+    expected.svd_factorizations = 8;
+    expected.anderson_attempts = 8;
+    expected.anderson_accepted = 5;
+    expected.anderson_rejected = 3;
+    expected.history_resets = 3;
+    expected.damping_backtracks = 3;
+    expected.fallback_steps = 6;
+    expected.fresh_closure_failures = 2;
+    // Every MPI rank performs the same two local accumulations. These exact
+    // totals must be two reports, never two times the number of grid ranks.
+    expect_summary_same(actual, expected);
+}
+
+TEST(ActualMapDefectParallel, PerKSummaryRejectsInvalidReportsAndMaximaTransactionally)
+{
+    const WorkReport valid = first_work_report();
+    WorkSummary baseline;
+    module_rt::accumulate_actual_map_defect_report(baseline, valid);
+    const auto integers = report_integer_members();
+    for (const auto member : integers)
+    {
+        WorkReport invalid = valid;
+        invalid.*member = -1;
+        auto actual = baseline;
+        EXPECT_THROW(module_rt::accumulate_actual_map_defect_report(actual, invalid), std::invalid_argument);
+        expect_summary_same(actual, baseline);
+    }
+    for (int incomplete = 0; incomplete < 3; ++incomplete)
+    {
+        WorkReport invalid = valid;
+        if (incomplete == 0) { invalid = WorkReport(); }
+        if (incomplete == 1) { invalid.full_cn_factorizations = 0; }
+        if (incomplete == 2) { invalid.root_cholesky_checks = 2; }
+        auto actual = baseline;
+        EXPECT_THROW(module_rt::accumulate_actual_map_defect_report(actual, invalid), std::invalid_argument);
+        expect_summary_same(actual, baseline);
+    }
+    const std::array<double, 3> bad_values{{-1.0, std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::quiet_NaN()}};
+    const std::array<double WorkReport::*, 3> report_metrics{{&WorkReport::closure_residual,
+        &WorkReport::endpoint_gram_error, &WorkReport::max_cn_backward_error}};
+    const std::array<double WorkSummary::*, 3> summary_metrics{{&WorkSummary::max_closure_residual,
+        &WorkSummary::max_endpoint_gram_error, &WorkSummary::max_cn_backward_error}};
+    for (const double bad : bad_values)
+    {
+        for (const auto member : report_metrics)
+        {
+            WorkReport invalid = valid;
+            invalid.*member = bad;
+            auto actual = baseline;
+            EXPECT_THROW(module_rt::accumulate_actual_map_defect_report(actual, invalid), std::invalid_argument);
+            expect_summary_same(actual, baseline);
+        }
+        for (const auto member : summary_metrics)
+        {
+            auto actual = baseline;
+            actual.*member = bad;
+            const auto before = actual;
+            EXPECT_THROW(module_rt::accumulate_actual_map_defect_report(actual, valid), std::invalid_argument);
+            expect_summary_same(actual, before);
+        }
+    }
+    auto invalid_iterations = baseline;
+    invalid_iterations.max_iterations = -1;
+    const auto before = invalid_iterations;
+    EXPECT_THROW(module_rt::accumulate_actual_map_defect_report(invalid_iterations, valid), std::invalid_argument);
+    expect_summary_same(invalid_iterations, before);
+}
+
+TEST(ActualMapDefectParallel, PerKSummaryRejectsEveryUnsignedOverflowWithoutPartialUpdate)
+{
+    const WorkReport valid = first_work_report();
+    WorkSummary baseline;
+    module_rt::accumulate_actual_map_defect_report(baseline, valid);
+    auto count_overflow = baseline;
+    count_overflow.report_count = std::numeric_limits<WorkCount>::max();
+    const auto count_before = count_overflow;
+    EXPECT_THROW(module_rt::accumulate_actual_map_defect_report(count_overflow, valid), std::overflow_error);
+    expect_summary_same(count_overflow, count_before);
+    const auto costs = summary_cost_members();
+    for (const auto member : costs)
+    {
+        auto actual = baseline;
+        actual.*member = std::numeric_limits<WorkCount>::max();
+        const auto before = actual;
+        EXPECT_THROW(module_rt::accumulate_actual_map_defect_report(actual, valid), std::overflow_error);
+        expect_summary_same(actual, before);
     }
 }
