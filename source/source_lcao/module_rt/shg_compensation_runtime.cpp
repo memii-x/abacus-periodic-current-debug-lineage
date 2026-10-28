@@ -708,6 +708,27 @@ CurvatureHistoryStamp ShgCompensationRuntime<TR>::accepted_stamp() const
 }
 
 template <typename TR>
+MeasuredCurvatureAcceptance ShgCompensationRuntime<TR>::accepted_evidence() const
+{
+    bool valid = state_ && !state_->terminal && state_->captured && state_->finished
+        && state_->history->size() > 0;
+    MeasuredCurvatureAcceptance evidence;
+    if (valid)
+    {
+        try
+        {
+            const auto stamp = state_->history->stamp(0);
+            valid = stamp.electronic_step == state_->iteration.stamp.electronic_step
+                && stamp.source_version == state_->iteration.stamp.source_version;
+            evidence = state_->history->measured_acceptance(0);
+        }
+        catch (...) { valid = false; }
+    }
+    require_all(valid, "sHG runtime measured evidence requires a successfully accepted iteration");
+    return evidence;
+}
+
+template <typename TR>
 bool ShgCompensationRuntime<TR>::failed() const { return state_ && state_->terminal; }
 
 template class ShgCompensationRuntime<double>;

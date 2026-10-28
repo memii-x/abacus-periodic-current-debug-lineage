@@ -97,6 +97,9 @@ class ShgCompensationRuntime
     std::size_t history_size() const;
     // Collective observer; history_size() and failed() are local observers.
     CurvatureHistoryStamp accepted_stamp() const;
+    // Collective observer after a successful finish_iteration(true). Returns
+    // the actual latest measured metadata, never a cached or synthetic closure.
+    MeasuredCurvatureAcceptance accepted_evidence() const;
     bool failed() const;
 
   private:
