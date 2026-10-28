@@ -73,6 +73,11 @@ class ShgCompensationRuntime
                        const ShgCompensationRuntimeIteration& iteration);
     // Collective observer: every grid rank calls, including raw startup steps.
     bool active() const;
+    // Narrow HR-complete sHG scope: current H/S are checked against private
+    // Htrial/fixed SR refolded at (A_left+A_right)/2. The caller still supplies
+    // previous_h/s from the accepted left endpoint at that SAME common phase;
+    // this check does not replace raw history by measured output H or certify
+    // Hk-only operator extensions. Two extra native folds are currently used.
     void prepare_k(int k_index,
                    const EndpointMatrices& current_common_phase,
                    const std::complex<double>* previous_h,

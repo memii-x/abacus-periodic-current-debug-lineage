@@ -53,11 +53,22 @@ bool close_clock(const double a, const double b, const double h)
         && tolerance <= 1.0e-8 * h && std::abs(a - b) <= tolerance;
 }
 
+void append_extent(std::vector<int>& key, const long long value)
+{
+    const unsigned long long bits = static_cast<unsigned long long>(value);
+    const unsigned long long mask = (1ULL << 30) - 1;
+    key.push_back(static_cast<int>(bits & mask));
+    key.push_back(static_cast<int>((bits >> 30) & mask));
+    key.push_back(static_cast<int>(bits >> 60));
+}
+
 std::vector<int> layout_key(const Parallel_Orbitals& layout)
 {
     std::vector<int> key{layout.nrow, layout.ncol, layout.nb, layout.dim0, layout.dim1,
         layout.get_coord_row(), layout.get_coord_col(), layout.get_global_row_size(),
-        layout.get_global_col_size(), layout.nbands, layout.ncol_bands};
+        layout.get_global_col_size(), layout.nbands, layout.ncol_bands, layout.nrow_bands};
+    append_extent(key, layout.nloc);
+    append_extent(key, layout.nloc_wfc);
     key.insert(key.end(), layout.atom_begin_row.begin(), layout.atom_begin_row.end());
     key.push_back(-1);
     key.insert(key.end(), layout.atom_begin_col.begin(), layout.atom_begin_col.end());
@@ -232,6 +243,28 @@ Matrix fold_metric(const hamilt::HContainer<T>& overlap, const ModuleBase::Vecto
 }
 
 #ifdef __MPI
+void require_matching_block(const hamilt::MatrixBlock<Complex>& actual, const Matrix& expected,
+                            const Parallel_Orbitals& layout, const double tolerance)
+{
+    const std::size_t rows = layout.nrow;
+    const std::size_t columns = layout.ncol;
+    bool valid = actual.p != nullptr && actual.desc != nullptr && actual.row == rows && actual.col == columns
+        && expected.size() == static_cast<std::size_t>(layout.nloc);
+    if (valid) { valid = std::equal(actual.desc, actual.desc + 9, layout.desc); }
+    if (!valid) { throw std::invalid_argument("sHG runtime common-phase block layout mismatch"); }
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        const Complex value = actual.p[index];
+        const double scale = std::max(1.0, std::abs(expected[index]));
+        const double limit = tolerance * scale;
+        if (!std::isfinite(value.real()) || !std::isfinite(value.imag()) || !std::isfinite(limit)
+            || std::abs(value - expected[index]) > limit)
+        {
+            throw std::invalid_argument("sHG runtime common-phase block is not its private Htrial/S source");
+        }
+    }
+}
+
 template <typename T, std::size_t N>
 bool agreed(const Parallel_Orbitals& layout, const std::array<T, N>& local)
 {
@@ -540,6 +573,14 @@ void ShgCompensationRuntime<TR>::prepare_k(
         if (state_->layout_identity != layout_key(*layout_)) { throw std::invalid_argument("sHG runtime layout changed"); }
         const auto& iteration = state_->iteration;
         const auto& k = state_->k_direct[k_index];
+#ifdef __MPI
+        const auto common_a = 0.5 * (iteration.a_left_ha + iteration.a_right_ha);
+        const auto current_h = fold_metric(*state_->trial, k, state_->lattice, state_->lattice_scale, common_a, *layout_);
+        const auto current_s = fold_metric(*state_->overlap, k, state_->lattice, state_->lattice_scale, common_a, *layout_);
+        const double frame_tolerance = state_->settings.preparation.solve.frame_tolerance;
+        require_matching_block(current_common_phase.h, current_h, *layout_, frame_tolerance);
+        require_matching_block(current_common_phase.s, current_s, *layout_, frame_tolerance);
+#endif
         const int column_major = 1;
         folded = state_->history->fold_exploratory(*state_->trial, *state_->overlap,
             iteration.endpoint_field_ha, iteration.stamp, k, state_->lattice, state_->lattice_scale,
