@@ -18,6 +18,16 @@ enum class ActualMapDefectInnerSolver
     SafeguardedAnderson
 };
 
+// The midpoint is formed in a common orthonormal coefficient frame.  The
+// default chord preserves the historical path.  OccupiedPhaseAligned first
+// removes a full-rank occupied-space unitary mismatch between the two frames;
+// it is only valid for equal positive occupations and a nonsingular overlap.
+enum class ActualMapMidpointPolicy
+{
+    OrbitalChord,
+    OccupiedPhaseAligned
+};
+
 struct ActualMapDefectAndersonSettings
 {
     int history_depth = 4;
@@ -42,6 +52,7 @@ struct ActualMapDefectSettings
 {
     ActualMapDefectSolver solver = ActualMapDefectSolver::DenseReference;
     ActualMapDefectInnerSolver inner_solver = ActualMapDefectInnerSolver::RelaxedPicard;
+    ActualMapMidpointPolicy midpoint_policy = ActualMapMidpointPolicy::OrbitalChord;
     ActualMapDefectAndersonSettings anderson;
     int max_iterations = 200;
     double relative_tolerance = 2.0e-14;
@@ -75,6 +86,19 @@ struct ActualMapDefectStep
     int fallback_steps = 0;
     int fresh_closure_failures = 0;
 };
+
+// Form a normalized projection midpoint from two coefficient matrices in the
+// same orthonormal frame.  This helper deliberately has no nonorthogonal
+// endpoint metric argument: callers must transport S_L/S_R into this common
+// frame first.  OccupiedPhaseAligned is fail-closed for a rank-deficient
+// occupied overlap and is intended for equal positive occupations only.
+std::vector<std::complex<double>> actual_map_projection_midpoint(
+    int basis_size,
+    int occupied_count,
+    const std::vector<std::complex<double>>& left,
+    const std::vector<std::complex<double>>& right,
+    ActualMapMidpointPolicy policy,
+    double gram_floor);
 
 // Exploratory CPU/global-dense, column-major, equal packed occupied states.
 // Input/output Q are physical orthonormal coordinates. Lc is the existing

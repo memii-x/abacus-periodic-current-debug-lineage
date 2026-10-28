@@ -161,13 +161,43 @@ Matrix normalize(const int n, const int m, const Matrix& q, const double floor)
     return multiply(n, m, m, q, transform);
 }
 
-Factors factors(const int n, const int m, const Matrix& left, const Matrix& endpoint,
-                const Matrix& k, const double floor)
+Matrix midpoint_chord(const int n, const int m, const Matrix& left, const Matrix& right)
 {
     Matrix midpoint(left.size());
-    for (std::size_t i = 0; i < left.size(); ++i)
+    for (std::size_t i = 0; i < midpoint.size(); ++i)
     {
-        midpoint[i] = 0.5 * (left[i] + endpoint[i]);
+        midpoint[i] = 0.5 * (left[i] + right[i]);
+    }
+    return midpoint;
+}
+
+Matrix phase_aligned_right(const int n, const int m, const Matrix& left,
+                           const Matrix& right, const double floor)
+{
+    const Matrix left_adjoint = adjoint(n, m, left);
+    const Matrix overlap = multiply(m, m, n, left_adjoint, right);
+    const Matrix overlap_adjoint = adjoint(m, m, overlap);
+    const Matrix overlap_gram = multiply(m, m, m, overlap_adjoint, overlap);
+    const std::vector<double> equal_weights;
+    const Matrix inverse_square_root = occupied_metric_transform(
+        m, overlap_gram, equal_weights, floor, true, nullptr);
+    const Matrix polar = multiply(m, m, m, overlap, inverse_square_root);
+    const Matrix polar_adjoint = adjoint(m, m, polar);
+    return multiply(n, m, m, right, polar_adjoint);
+}
+
+Factors factors(const int n, const int m, const Matrix& left, const Matrix& endpoint,
+                const Matrix& k, const double floor, const ActualMapMidpointPolicy policy)
+{
+    Matrix midpoint;
+    if (policy == ActualMapMidpointPolicy::OrbitalChord)
+    {
+        midpoint = midpoint_chord(n, m, left, endpoint);
+    }
+    else
+    {
+        const Matrix aligned_endpoint = phase_aligned_right(n, m, left, endpoint, floor);
+        midpoint = midpoint_chord(n, m, left, aligned_endpoint);
     }
     Factors result;
     result.cs = normalize(n, m, midpoint, floor);
@@ -624,6 +654,38 @@ void anderson_solve(const int n, const int m, Matrix point, const double toleran
 }
 }
 
+std::vector<std::complex<double>> actual_map_projection_midpoint(
+    const int basis_size,
+    const int occupied_count,
+    const Matrix& left,
+    const Matrix& right,
+    const ActualMapMidpointPolicy policy,
+    const double gram_floor)
+{
+    require(basis_size > 0 && occupied_count > 0 && occupied_count <= basis_size,
+            "Invalid projection midpoint dimensions");
+    const std::size_t packed = static_cast<std::size_t>(basis_size) * occupied_count;
+    validate(left, packed);
+    validate(right, packed);
+    require(std::isfinite(gram_floor) && gram_floor > 0.0,
+            "Invalid projection midpoint Gram floor");
+    require(policy == ActualMapMidpointPolicy::OrbitalChord
+                || policy == ActualMapMidpointPolicy::OccupiedPhaseAligned,
+            "Invalid projection midpoint policy");
+    Matrix midpoint;
+    if (policy == ActualMapMidpointPolicy::OrbitalChord)
+    {
+        midpoint = midpoint_chord(basis_size, occupied_count, left, right);
+    }
+    else
+    {
+        const Matrix aligned_right = phase_aligned_right(
+            basis_size, occupied_count, left, right, gram_floor);
+        midpoint = midpoint_chord(basis_size, occupied_count, left, aligned_right);
+    }
+    return normalize(basis_size, occupied_count, midpoint, gram_floor);
+}
+
 ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matrix& left,
     const Matrix& generator, const Matrix& defect, const ActualMapFrames& frames,
     const double h, const ActualMapDefectSettings& settings)
@@ -645,6 +707,9 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
     require(settings.inner_solver == ActualMapDefectInnerSolver::RelaxedPicard
             || settings.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson,
             "Invalid actual-map inner solver");
+    require(settings.midpoint_policy == ActualMapMidpointPolicy::OrbitalChord
+            || settings.midpoint_policy == ActualMapMidpointPolicy::OccupiedPhaseAligned,
+            "Invalid actual-map midpoint policy");
     const std::size_t square = static_cast<std::size_t>(n) * n;
     const std::size_t packed = static_cast<std::size_t>(n) * m;
     if (settings.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson)
@@ -733,7 +798,8 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
     {
         const auto evaluate = [&](const Matrix& point) {
             count_work(result.map_evaluations);
-            const Factors factor = factors(n, m, left, point, defect, settings.gram_floor);
+            const Factors factor = factors(n, m, left, point, defect, settings.gram_floor,
+                                          settings.midpoint_policy);
             return candidate_for(factor);
         };
         anderson_solve(n, m, endpoint, tolerance, settings, evaluate, result);
@@ -742,13 +808,15 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
     for (int iteration = 1; iteration <= settings.max_iterations; ++iteration)
     {
         count_work(result.map_evaluations);
-        const Factors trial = factors(n, m, left, endpoint, defect, settings.gram_floor);
+        const Factors trial = factors(n, m, left, endpoint, defect, settings.gram_floor,
+                                     settings.midpoint_policy);
         const Matrix candidate = candidate_for(trial);
         const Matrix delta = difference(candidate, endpoint);
         if (norm(delta) <= tolerance)
         {
             count_work(result.map_evaluations);
-            const Factors accepted = factors(n, m, left, candidate, defect, settings.gram_floor);
+            const Factors accepted = factors(n, m, left, candidate, defect, settings.gram_floor,
+                                            settings.midpoint_policy);
             const Matrix independent = candidate_for(accepted);
             const Matrix check_delta = difference(independent, candidate);
             const double accepted_residual = norm(check_delta);

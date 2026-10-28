@@ -473,6 +473,11 @@ TEST(ActualMapDefectStep, DenseLowRankGaugeAndReverse)
     EXPECT_LT(distance(first.endpoint, second.endpoint), 3e-13);
     EXPECT_EQ(second.full_cn_factorizations, 1);
     EXPECT_GT(first.full_cn_factorizations, second.full_cn_factorizations);
+    module_rt::ActualMapDefectSettings aligned = low;
+    aligned.midpoint_policy = module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned;
+    const auto aligned_step = module_rt::actual_map_defect_step(4, 2, q, lc, model.k, frames, h, aligned);
+    EXPECT_LT(aligned_step.endpoint_gram_error, 2e-12);
+    EXPECT_GT(aligned_step.iterations, 0);
     Matrix rotated(q.size());
     const double scale = 1 / std::sqrt(2.0);
     for (int row = 0; row < 4; ++row)
@@ -1266,4 +1271,33 @@ TEST(ActualMapDefectStep, AndersonRejectsInvalidSafeguardsWithoutActivatingThemI
         EXPECT_EQ(result.history_resets, 0);
         EXPECT_EQ(result.damping_backtracks, 0);
     }
+}
+
+TEST(ActualMapProjectionMidpoint, PhaseAlignedRemovesOccupiedUnitaryMismatch)
+{
+    // Both matrices are already in one orthonormal coefficient frame.  The
+    // endpoint is a 90-degree occupied rotation, so a raw orbital chord is
+    // representation dependent while the polar-aligned chord returns left.
+    const Matrix left{Complex(1.0, 0.0), Complex(0.0, 0.0),
+                      Complex(0.0, 0.0), Complex(1.0, 0.0)};
+    const Matrix right{Complex(0.0, 0.0), Complex(1.0, 0.0),
+                       Complex(-1.0, 0.0), Complex(0.0, 0.0)};
+    const auto chord = module_rt::actual_map_projection_midpoint(
+        2, 2, left, right, module_rt::ActualMapMidpointPolicy::OrbitalChord, 1.0e-12);
+    const auto aligned = module_rt::actual_map_projection_midpoint(
+        2, 2, left, right, module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned, 1.0e-12);
+    EXPECT_GT(distance(chord, left), 1.0e-3);
+    EXPECT_LT(distance(aligned, left), 1.0e-12);
+}
+
+TEST(ActualMapProjectionMidpoint, PhaseAlignedRejectsRankDeficientOverlap)
+{
+    const Matrix left{Complex(1.0, 0.0), Complex(0.0, 0.0),
+                      Complex(0.0, 0.0), Complex(1.0, 0.0)};
+    const Matrix rank_deficient{Complex(1.0, 0.0), Complex(0.0, 0.0),
+                                Complex(1.0, 0.0), Complex(0.0, 0.0)};
+    EXPECT_THROW(module_rt::actual_map_projection_midpoint(
+                     2, 2, left, rank_deficient,
+                     module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned, 1.0e-12),
+                 std::runtime_error);
 }
