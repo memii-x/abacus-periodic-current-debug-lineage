@@ -8,6 +8,7 @@
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
+#include <stdexcept>
 #include <vector>
 #ifdef __MLALGO
 #include "source_lcao/module_deepks/lcao_deepks.h"
@@ -19,6 +20,7 @@
 
 #include "module_operator_lcao/operator_lcao.h"
 #include "module_operator_lcao/overlap.h"
+#include "module_operator_lcao/td_pot_hybrid.h"
 
 
 namespace hamilt
@@ -109,6 +111,8 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
                                           this->kv, this->hsk.get(), this->hR.get(), this->sR.get());
     }
     this->getOperator() = bundle.ops;
+    this->shg_field_operator_ = bundle.shg_field_operator;
+    this->shg_operator_chain_head_ = bundle.ops;
 #ifdef __MLALGO
     this->V_delta_R = bundle.v_delta_R;
 #endif
@@ -243,6 +247,20 @@ template <typename TK, typename TR>
 Operator<TK>*& HamiltLCAO<TK, TR>::getOperator()
 {
     return this->ops;
+}
+
+template <typename TK, typename TR>
+std::array<std::unique_ptr<HContainer<TR>>, 3> HamiltLCAO<TK, TR>::copy_shg_field_connection() const
+{
+    if (this->shg_field_operator_ == nullptr)
+    {
+        throw std::invalid_argument("This Hamiltonian has no bound sHG field operator");
+    }
+    if (this->ops != this->shg_operator_chain_head_)
+    {
+        throw std::logic_error("The operator chain changed after binding the sHG field operator");
+    }
+    return this->shg_field_operator_->copy_field_connection();
 }
 
 template <typename TK, typename TR>

@@ -8,6 +8,7 @@
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -37,6 +38,7 @@ namespace hamilt
 // OperatorLCAO forward declaration, full definition in
 // module_operator_lcao/operator_lcao.h (moved to .cpp)
 template <typename TK, typename TR> class OperatorLCAO;
+template <class T> class TD_pot_hybrid;
 
 // template first for type of k space H matrix elements
 // template second for type of temporary matrix, 
@@ -117,6 +119,17 @@ class HamiltLCAO : public Hamilt<TK>
         return this->sR.get();
     }
 
+    /**
+     * @brief Copy D_j(R)=<mu,0|r_j|nu,R>-R_j S(R) from the bound sHG operator.
+     *
+     * The three returned containers own their matrix values, in bohr, while
+     * borrowing the existing Parallel_Orbitals layout, which must outlive them.
+     * This accessor neither refreshes HR/SR nor changes the field or its caches.
+     * Throws if no sHG node is bound, its chain head has changed, or the actual
+     * operator's scalar connection data are not ready/supported.
+     */
+    std::array<std::unique_ptr<HContainer<TR>>, 3> copy_shg_field_connection() const;
+
 #ifdef __MLALGO
     /// get V_delta_R pointer of *this->V_delta_R, which is a HContainer<TR> and contains V_delta(R)
     HContainer<TR>*& get_V_delta_R()
@@ -195,6 +208,10 @@ class HamiltLCAO : public Hamilt<TK>
     //! cached downcast of this->ops to OperatorLCAO, filled on first use
     //! to avoid repeating dynamic_cast in updateHk/refresh
     OperatorLCAO<TK, TR>* ops_lcao_ = nullptr;
+
+    /// Observers only: destruction of ops owns and deletes the sHG node.
+    const TD_pot_hybrid<OperatorLCAO<TK, TR>>* shg_field_operator_ = nullptr;
+    const Operator<TK>* shg_operator_chain_head_ = nullptr;
 
     /// get this->ops downcast to OperatorLCAO<TK, TR>*, cached in ops_lcao_
     OperatorLCAO<TK, TR>* getOperatorLCAO();

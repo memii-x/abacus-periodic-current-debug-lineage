@@ -19,18 +19,22 @@
 namespace hamilt
 {
 
+template <class T> class TD_pot_hybrid;
+
 /**
  * @brief products of the LCAO operator-chain factory.
  *
  * The factory builds the operator chain on top of the already-allocated
  * hsk/hR/sR buffers (owned by the caller); it only produces the chain head
- * and, for MLALGO builds, the DeePKS V_delta(R) handle.
+ * and non-owning observers for optional sHG and DeePKS products.
  */
 template <typename TK, typename TR>
 struct LcaoOpsBundle
 {
     OperatorLCAO<TK, TR>* ops = nullptr;   ///< built operator-chain head
     HContainer<TR>* v_delta_R = nullptr;   ///< DeePKS V_delta(R), MLALGO only
+    /// Non-owning observer; the operator chain owns this optional sHG node.
+    TD_pot_hybrid<OperatorLCAO<TK, TR>>* shg_field_operator = nullptr;
 };
 
 /**

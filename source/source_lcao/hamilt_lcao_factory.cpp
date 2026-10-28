@@ -318,11 +318,12 @@ LcaoOpsBundle<TK, TR> build_multik_ops(const UnitCell& ucell,
     }
     if (inp.esolver_type == "tddft" && inp.td_stype == 2)
     {
-        Operator<TK>* td_pot_hybrid = new TD_pot_hybrid<OperatorLCAO<TK, TR>>(hsk,
+        auto* td_pot_hybrid = new TD_pot_hybrid<OperatorLCAO<TK, TR>>(hsk,
                                                                               kv, hR, sR,
                                                                               orb, &ucell, orb.cutoffs(), &grid_d,
                                                                               two_center_bundle.kinetic_orb.get());
         ops->add(td_pot_hybrid);
+        bundle.shg_field_operator = td_pot_hybrid;
     }
     if (inp.dft_plus_u)
     {
