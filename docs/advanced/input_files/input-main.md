@@ -505,6 +505,8 @@
     - [td\_orthonormalize\_every](#td_orthonormalize_every)
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
     - [td\_h\_closure\_diagnostics](#td_h_closure_diagnostics)
+    - [td\_quasistatic\_compensation](#td_quasistatic_compensation)
+    - [td\_compensation\_h\_closure\_thr](#td_compensation_h_closure_thr)
     - [init\_vecpot\_file](#init_vecpot_file)
     - [out\_vecpot](#out_vecpot)
   - [Real-Time TDDFT (PW)](#real-time-tddft-pw)
@@ -4722,6 +4724,24 @@
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
 - **Description**: Opt-in diagnostics written to OUT.&lt;suffix&gt;/. td_h_closure_diagnostics.tsv records successive assembled real-space H(R) differences, globally MPI-reduced reference norms and normalized residuals, with the SCF convergence flag. The first iteration of each electronic step has no preceding same-step comparison. A separate td_output_h_closure.tsv measures the accepted-output potential minus an explicit pre-propagation trial-potential snapshot using independent real-space grid integration. This second probe requires fixed-ion fixed-cell PBE/NCPP, nspin=1, td_stype=2, CPU double precision and consistently double Gint precision, kpar=bndpar=1, and no density-dependent extensions; unsupported configurations are recorded in its header without measurement. Neither diagnostic is a certified fixed-point error bound. The probe does not update SCF acceptance, production Hamiltonian caches, accepted H/S history or observables. Default-off runs do not construct the probe.
 - **Default**: False
+
+### td_quasistatic_compensation
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Unpublished exploratory measured-history compensation for a single LCAO RT-TDDFT trajectory. Default False preserves the existing propagation. The ordinary initial ground-state SCF seeds accepted node GS0; intervals raw1 and raw2 use the uncorrected map; active compensation starts at step3 after three accepted nodes exist. This startup does not guarantee global fourth-order accuracy. Material accuracy, stability and cost require matched validation.
+
+  The first prototype requires CPU double precision with consistently double Gint, nspin=1 without SOC/noncollinearity, calculation=md, td_stype=2, td_propagator=3, kpar=bndpar=1, and td_orthonormalize=True with td_orthonormalize_every=1. Occupied-Gram diagnostics, the RT symmetry subgroup, TD restart, init_wfc=file and file-supplied vector potentials are unsupported. Resolved PBE/NCPP, fixed ions/cell, the absence of a moving gauge and equal positive propagated occupation weights are checked at runtime; INPUT strings do not establish those conditions. Density-dependent extensions outside the local-PBE closure probe are unsupported.
+
+  Accepted-output H closure is independently measured and gated by td_compensation_h_closure_thr. That measurement is not a fixed-point error bound, and tightening scf_thr does not establish the same numerical closure threshold. Current SCF trials never become accepted history before physical convergence and independent output-H closure. Failures after activation stop explicitly rather than silently falling back to uncorrected propagation.
+- **Default**: False
+
+### td_compensation_h_closure_thr
+
+- **Type**: Real
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Finite positive threshold for the independently measured accepted-output H closure used by td_quasistatic_compensation. The numerical metric is $\|\Delta H_R\|_F/\max(1,\|H_R^{\mathrm{trial}}\|_F)$, with both Frobenius norms evaluated on the native Ry/NAO/R matrices and reduced over MPI. It is a measured residual, not a fixed-point error bound or an orthonormal-basis operator error. It is independent of the density SCF tolerance scf_thr: using the same numerical value does not prove an H error bound or authorize that value as measured closure. Default 1e-10. This unpublished exploratory parameter does not establish global fourth-order accuracy; the initial GS0/raw1/raw2 startup and later measured-history compensation require material validation.
+- **Default**: 1e-10
 
 ### init_vecpot_file
 
