@@ -3,9 +3,25 @@
 #include "source_base/constants.h"
 
 #include <cmath>
+#include <limits>
 
 namespace elecstate
 {
+
+namespace
+{
+
+bool signed_exponential(const double log_magnitude, const double sign, double& result)
+{
+    if (std::isnan(log_magnitude) || log_magnitude > std::log(std::numeric_limits<double>::max()))
+    {
+        return false;
+    }
+    result = sign * std::exp(log_magnitude);
+    return std::isfinite(result);
+}
+
+} // namespace
 
 TDErfProfile::TDErfProfile(const double rate, const double center, const double amplitude)
     : rate_(rate), center_(center), amplitude_(amplitude), left_tail_(0.5 * std::erfc(rate * center))
@@ -16,6 +32,74 @@ double TDErfProfile::electric_field(const TDFieldSample& sample) const
 {
     const double raw = 0.5 * std::erfc(rate_ * (center_ - sample.time));
     return amplitude_ * (raw - left_tail_) / (1.0 - left_tail_);
+}
+
+bool TDErfProfile::electric_field_jet(const TDFieldSample& sample, TDElectricFieldJet& jet) const
+{
+    if (!std::isfinite(rate_) || rate_ <= 0.0 || !std::isfinite(center_) || center_ < 0.0
+        || !std::isfinite(amplitude_) || !std::isfinite(sample.time))
+    {
+        return false;
+    }
+
+    const double normalization = 1.0 - left_tail_;
+    if (!std::isfinite(normalization) || normalization <= 0.0)
+    {
+        return false;
+    }
+
+    TDElectricFieldJet candidate;
+    candidate.value_ha = electric_field(sample);
+    if (!std::isfinite(candidate.value_ha))
+    {
+        return false;
+    }
+
+    const double time_from_center = sample.time - center_;
+    if (!std::isfinite(time_from_center))
+    {
+        return false;
+    }
+    const double x = rate_ * time_from_center;
+    if (!std::isfinite(x))
+    {
+        return false;
+    }
+    if (amplitude_ == 0.0)
+    {
+        candidate.first_derivative_ha_per_au_time = 0.0;
+        candidate.second_derivative_ha_per_au_time2 = 0.0;
+        jet = candidate;
+        return true;
+    }
+
+    const double log_normalization = 0.5 * std::log(ModuleBase::PI) + std::log(normalization);
+    const double x_squared = x * x;
+    const double first_log_magnitude = std::log(std::abs(amplitude_)) + std::log(std::abs(rate_))
+        - log_normalization - x_squared;
+    const double first_sign = std::signbit(amplitude_) != std::signbit(rate_) ? -1.0 : 1.0;
+    if (!signed_exponential(first_log_magnitude, first_sign, candidate.first_derivative_ha_per_au_time))
+    {
+        return false;
+    }
+
+    if (time_from_center == 0.0)
+    {
+        candidate.second_derivative_ha_per_au_time2 = 0.0;
+    }
+    else
+    {
+        const double second_log_magnitude = std::log(2.0) + std::log(std::abs(amplitude_))
+            + 3.0 * std::log(rate_) + std::log(std::abs(time_from_center)) - log_normalization - x_squared;
+        const double second_sign = std::signbit(amplitude_) == std::signbit(time_from_center) ? -1.0 : 1.0;
+        if (!signed_exponential(second_log_magnitude, second_sign, candidate.second_derivative_ha_per_au_time2))
+        {
+            return false;
+        }
+    }
+
+    jet = candidate;
+    return true;
 }
 
 TDGaussianProfile::TDGaussianProfile(const double omega,

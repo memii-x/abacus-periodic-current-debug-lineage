@@ -324,6 +324,67 @@ const ModuleBase::Vector3<double>& TDFieldManager::efield_ha() const
     return efield_ha_;
 }
 
+bool TDFieldManager::electric_field_jet_at_time(const double time_ha, TDElectricFieldVectorJet& jet) const
+{
+    // File-provided A samples are stage values, not a continuous-time field
+    // profile, even when the electric-field input is disabled.
+    if (!A_samples_ha_.empty() || !std::isfinite(time_ha) || !std::isfinite(dt_ha_) || dt_ha_ <= 0.0)
+    {
+        return false;
+    }
+
+    TDElectricFieldVectorJet candidate;
+    if (!enabled_)
+    {
+        jet = candidate;
+        return true;
+    }
+
+    if (start_step_ >= end_step_)
+    {
+        return false;
+    }
+    const double window_start_ha = start_step_ * dt_ha_;
+    const double window_end_ha = end_step_ * dt_ha_;
+    if (!std::isfinite(window_start_ha) || !std::isfinite(window_end_ha) || !(time_ha > window_start_ha && time_ha < window_end_ha))
+    {
+        return false;
+    }
+
+    for (const TDField& field: fields_)
+    {
+        if (field.direction() < 0 || field.direction() >= 3 || field.subdivisions() <= 0)
+        {
+            return false;
+        }
+
+        TDElectricFieldJet occurrence;
+        if (!field.electric_field_jet(TDFieldSample(0, 0, field.subdivisions(), time_ha), occurrence)
+            || !std::isfinite(occurrence.value_ha) || !std::isfinite(occurrence.first_derivative_ha_per_au_time)
+            || !std::isfinite(occurrence.second_derivative_ha_per_au_time2))
+        {
+            return false;
+        }
+
+        const int direction = field.direction();
+        const double value = candidate.value_ha[direction] + occurrence.value_ha;
+        const double first_derivative = candidate.first_derivative_ha_per_au_time[direction]
+            + occurrence.first_derivative_ha_per_au_time;
+        const double second_derivative = candidate.second_derivative_ha_per_au_time2[direction]
+            + occurrence.second_derivative_ha_per_au_time2;
+        if (!std::isfinite(value) || !std::isfinite(first_derivative) || !std::isfinite(second_derivative))
+        {
+            return false;
+        }
+        candidate.value_ha[direction] = value;
+        candidate.first_derivative_ha_per_au_time[direction] = first_derivative;
+        candidate.second_derivative_ha_per_au_time2[direction] = second_derivative;
+    }
+
+    jet = candidate;
+    return true;
+}
+
 std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
 {
     // An explicitly supplied electronic time step takes precedence; otherwise

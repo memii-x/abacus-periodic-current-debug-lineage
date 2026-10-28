@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <string>
 
 namespace
@@ -23,6 +24,254 @@ TEST(TDFieldProfileTest, ShiftedErfPhysicalTimeAndNormalizedPlateau)
     elecstate::TDErfProfile tail_underflow(1.0, 40.0, -2.0);
     EXPECT_DOUBLE_EQ(tail_underflow.electric_field(elecstate::TDFieldSample(0, 0, 2, 0.0)), 0.0);
     EXPECT_DOUBLE_EQ(tail_underflow.electric_field(elecstate::TDFieldSample(0, 0, 2, 40.0)), -1.0);
+}
+
+TEST(TDFieldProfileTest, ShiftedErfJetMatchesAnalyticAndFiniteDifference)
+{
+    const double rate = 0.75;
+    const double center = 2.4;
+    const double amplitude = -0.6;
+    const double time = center + 0.37;
+    const double h = 1.0e-3;
+    elecstate::TDErfProfile ramp(rate, center, amplitude);
+    elecstate::TDElectricFieldJet jet;
+    ASSERT_TRUE(ramp.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, time), jet));
+    EXPECT_DOUBLE_EQ(jet.value_ha, ramp.electric_field(elecstate::TDFieldSample(0, 0, 1, time)));
+
+    const auto field = [&ramp](const double t) { return ramp.electric_field(elecstate::TDFieldSample(0, 0, 1, t)); };
+    const double first_difference = (field(time + h) - field(time - h)) / (2.0 * h);
+    const double second_difference = (field(time + h) - 2.0 * field(time) + field(time - h)) / (h * h);
+    EXPECT_NEAR(jet.first_derivative_ha_per_au_time, first_difference, 1.0e-7);
+    EXPECT_NEAR(jet.second_derivative_ha_per_au_time2, second_difference, 1.0e-6);
+
+    const double left_tail = 0.5 * std::erfc(rate * center);
+    const double normalization = std::sqrt(ModuleBase::PI) * (1.0 - left_tail);
+    const double gaussian = std::exp(-rate * rate * (time - center) * (time - center));
+    EXPECT_NEAR(jet.first_derivative_ha_per_au_time, amplitude * rate * gaussian / normalization, 1.0e-15);
+    EXPECT_NEAR(jet.second_derivative_ha_per_au_time2,
+                -2.0 * amplitude * rate * rate * rate * (time - center) * gaussian / normalization,
+                1.0e-15);
+
+    elecstate::TDElectricFieldJet remote_tail;
+    ASSERT_TRUE(ramp.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, 1000.0), remote_tail));
+    EXPECT_DOUBLE_EQ(remote_tail.first_derivative_ha_per_au_time, 0.0);
+    EXPECT_DOUBLE_EQ(remote_tail.second_derivative_ha_per_au_time2, 0.0);
+}
+
+TEST(TDFieldProfileTest, UnsupportedAndInvalidJetsLeaveOutputUnchanged)
+{
+    elecstate::TDGaussianProfile gaussian(0.4, 0.2, 1.5, 0.0, 1.0, 0.1);
+    elecstate::TDElectricFieldJet jet;
+    jet.value_ha = 7.0;
+    jet.first_derivative_ha_per_au_time = 8.0;
+    jet.second_derivative_ha_per_au_time2 = 9.0;
+    EXPECT_FALSE(gaussian.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, 0.2), jet));
+    EXPECT_DOUBLE_EQ(jet.value_ha, 7.0);
+    EXPECT_DOUBLE_EQ(jet.first_derivative_ha_per_au_time, 8.0);
+    EXPECT_DOUBLE_EQ(jet.second_derivative_ha_per_au_time2, 9.0);
+
+    elecstate::TDErfProfile invalid(std::numeric_limits<double>::infinity(), 0.0, 1.0);
+    EXPECT_FALSE(invalid.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, 0.2), jet));
+    EXPECT_DOUBLE_EQ(jet.value_ha, 7.0);
+    EXPECT_DOUBLE_EQ(jet.first_derivative_ha_per_au_time, 8.0);
+    EXPECT_DOUBLE_EQ(jet.second_derivative_ha_per_au_time2, 9.0);
+}
+
+TEST(TDFieldProfileTest, ErfJetCenterSignsAndExtremeFiniteScale)
+{
+    elecstate::TDErfProfile ramp(2.0, 1.0, 0.7);
+    elecstate::TDElectricFieldJet jet;
+    ASSERT_TRUE(ramp.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, 1.0), jet));
+    EXPECT_DOUBLE_EQ(jet.second_derivative_ha_per_au_time2, 0.0);
+    ASSERT_TRUE(ramp.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, 0.9), jet));
+    EXPECT_GT(jet.second_derivative_ha_per_au_time2, 0.0);
+    ASSERT_TRUE(ramp.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, 1.1), jet));
+    EXPECT_LT(jet.second_derivative_ha_per_au_time2, 0.0);
+
+    // Gaussian tails can still have representable derivatives when their
+    // physical prefactors are large: an x-only underflow cutoff is invalid.
+    const double rate = 1.0e308;
+    const double amplitude = 1.0e308;
+    const double time = 40.1 / rate;
+    elecstate::TDErfProfile extreme(rate, 0.0, amplitude);
+    ASSERT_TRUE(extreme.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, time), jet));
+    EXPECT_GT(jet.first_derivative_ha_per_au_time, 0.0);
+    EXPECT_LT(jet.second_derivative_ha_per_au_time2, 0.0);
+    const double x = rate * time;
+    const double first_log = std::log(amplitude) + std::log(rate) - x * x
+        - std::log(0.5 * std::sqrt(ModuleBase::PI));
+    const double expected_first = std::exp(first_log);
+    const double second_log = std::log(2.0) + std::log(amplitude) + 2.0 * std::log(rate)
+        + std::log(x) - x * x - std::log(0.5 * std::sqrt(ModuleBase::PI));
+    const double expected_second = -std::exp(second_log);
+    EXPECT_NEAR(jet.first_derivative_ha_per_au_time / expected_first, 1.0, 1.0e-12);
+    EXPECT_NEAR(jet.second_derivative_ha_per_au_time2 / expected_second, 1.0, 1.0e-12);
+}
+
+TEST(TDFieldProfileTest, InvalidDomainOrOverflowDoesNotPublishJet)
+{
+    for (const double rate : {0.0, -0.5, std::numeric_limits<double>::quiet_NaN()})
+    {
+        elecstate::TDErfProfile invalid(rate, 0.0, 1.0);
+        elecstate::TDElectricFieldJet output;
+        output.value_ha = 11.0;
+        output.first_derivative_ha_per_au_time = 12.0;
+        output.second_derivative_ha_per_au_time2 = 13.0;
+        EXPECT_FALSE(invalid.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, 0.2), output));
+        EXPECT_DOUBLE_EQ(output.value_ha, 11.0);
+        EXPECT_DOUBLE_EQ(output.first_derivative_ha_per_au_time, 12.0);
+        EXPECT_DOUBLE_EQ(output.second_derivative_ha_per_au_time2, 13.0);
+    }
+    elecstate::TDErfProfile negative_center(1.0, -1.0, 1.0);
+    elecstate::TDErfProfile overflow(1.0e308, 0.0, 1.0e308);
+    elecstate::TDElectricFieldJet output;
+    output.value_ha = 17.0;
+    EXPECT_FALSE(negative_center.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, 0.0), output));
+    EXPECT_FALSE(overflow.electric_field_jet(elecstate::TDFieldSample(0, 0, 1, 0.0), output));
+    EXPECT_DOUBLE_EQ(output.value_ha, 17.0);
+}
+
+TEST(TDFieldManagerTest, ContinuousErfJetSumsPureProfilesWithoutChangingState)
+{
+    Input_para input;
+    input.td_vext = true;
+    input.td_stype = 2;
+    input.td_tstart = 1;
+    input.td_tend = 5;
+    input.td_dt = 0.08;
+    input.td_ttype = {5, 5, 5};
+    input.td_vext_dire = {2, 2, 1};
+    input.td_erf_rate = {0.5, 0.3, 0.8};
+    input.td_erf_t0 = {0.1, 0.2, 0.15};
+    input.td_erf_amp = {0.016, -0.004, 0.008};
+    const auto manager = elecstate::create_td_field_manager(input);
+    manager->prepare_arrival(0);
+    manager->prepare_arrival(1);
+    manager->prepare_arrival(2);
+
+    const double time_ha = 2.5 * manager->dt_ha();
+    elecstate::TDElectricFieldVectorJet jet;
+    ASSERT_TRUE(manager->electric_field_jet_at_time(time_ha, jet));
+
+    const double conversion = ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
+    double expected_value[3] = {0.0, 0.0, 0.0};
+    double expected_first[3] = {0.0, 0.0, 0.0};
+    double expected_second[3] = {0.0, 0.0, 0.0};
+    for (std::size_t i = 0; i < input.td_erf_rate.size(); ++i)
+    {
+        const double rate = input.td_erf_rate[i] * ModuleBase::AU_to_FS;
+        const double center = input.td_erf_t0[i] / ModuleBase::AU_to_FS;
+        const double amplitude = input.td_erf_amp[i] * conversion;
+        const double x = rate * (time_ha - center);
+        const double left_tail = 0.5 * std::erfc(rate * center);
+        const double normalization = 1.0 - left_tail;
+        const double gaussian = std::exp(-x * x);
+        const int direction = input.td_vext_dire[i] - 1;
+        expected_value[direction] += amplitude * (0.5 * std::erfc(-x) - left_tail) / normalization;
+        expected_first[direction] += amplitude * rate * gaussian / (std::sqrt(ModuleBase::PI) * normalization);
+        expected_second[direction]
+            += -2.0 * amplitude * rate * rate * rate * (time_ha - center) * gaussian / (std::sqrt(ModuleBase::PI) * normalization);
+    }
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        EXPECT_NEAR(jet.value_ha[direction], expected_value[direction], 1.0e-15);
+        EXPECT_NEAR(jet.first_derivative_ha_per_au_time[direction], expected_first[direction], 1.0e-15);
+        EXPECT_NEAR(jet.second_derivative_ha_per_au_time2[direction], expected_second[direction], 1.0e-15);
+    }
+
+    const int step_before = manager->current_step();
+    const bool active_before = manager->active();
+    const auto field_values_before = manager->field_vals_ha();
+    const auto field_before = manager->efield_ha();
+    const auto left_before = manager->A_left_ha();
+    const auto right_before = manager->A_right_ha();
+    const auto prop_before = manager->A_prop_ha();
+    elecstate::TDElectricFieldVectorJet repeated;
+    ASSERT_TRUE(manager->electric_field_jet_at_time(time_ha, repeated));
+    EXPECT_EQ(manager->current_step(), step_before);
+    EXPECT_EQ(manager->active(), active_before);
+    EXPECT_EQ(manager->field_vals_ha(), field_values_before);
+    EXPECT_EQ(manager->efield_ha(), field_before);
+    EXPECT_EQ(manager->A_left_ha(), left_before);
+    EXPECT_EQ(manager->A_right_ha(), right_before);
+    EXPECT_EQ(manager->A_prop_ha(), prop_before);
+    EXPECT_EQ(repeated.value_ha, jet.value_ha);
+    EXPECT_EQ(repeated.first_derivative_ha_per_au_time, jet.first_derivative_ha_per_au_time);
+    EXPECT_EQ(repeated.second_derivative_ha_per_au_time2, jet.second_derivative_ha_per_au_time2);
+
+    const auto expect_unsupported_unchanged = [&manager](const double time) {
+        elecstate::TDElectricFieldVectorJet output;
+        output.value_ha.set(11.0, 12.0, 13.0);
+        output.first_derivative_ha_per_au_time.set(21.0, 22.0, 23.0);
+        output.second_derivative_ha_per_au_time2.set(31.0, 32.0, 33.0);
+        EXPECT_FALSE(manager->electric_field_jet_at_time(time, output));
+        EXPECT_DOUBLE_EQ(output.value_ha.x, 11.0);
+        EXPECT_DOUBLE_EQ(output.value_ha.y, 12.0);
+        EXPECT_DOUBLE_EQ(output.value_ha.z, 13.0);
+        EXPECT_DOUBLE_EQ(output.first_derivative_ha_per_au_time.x, 21.0);
+        EXPECT_DOUBLE_EQ(output.first_derivative_ha_per_au_time.y, 22.0);
+        EXPECT_DOUBLE_EQ(output.first_derivative_ha_per_au_time.z, 23.0);
+        EXPECT_DOUBLE_EQ(output.second_derivative_ha_per_au_time2.x, 31.0);
+        EXPECT_DOUBLE_EQ(output.second_derivative_ha_per_au_time2.y, 32.0);
+        EXPECT_DOUBLE_EQ(output.second_derivative_ha_per_au_time2.z, 33.0);
+    };
+    expect_unsupported_unchanged(input.td_tstart * manager->dt_ha());
+    expect_unsupported_unchanged(input.td_tend * manager->dt_ha());
+    expect_unsupported_unchanged(std::numeric_limits<double>::quiet_NaN());
+}
+
+TEST(TDFieldManagerTest, ContinuousJetRejectsMixedProfilesAndFileSamples)
+{
+    Input_para mixed;
+    mixed.td_vext = true;
+    mixed.td_stype = 2;
+    mixed.td_tstart = 0;
+    mixed.td_tend = 4;
+    mixed.td_dt = 0.1;
+    mixed.td_ttype = {5, 0};
+    mixed.td_vext_dire = {1, 2};
+    mixed.td_erf_rate = {0.5};
+    mixed.td_erf_t0 = {0.1};
+    mixed.td_erf_amp = {0.016};
+    mixed.td_gauss_freq = {0.2};
+    mixed.td_gauss_phase = {0.0};
+    mixed.td_gauss_sigma = {0.1};
+    mixed.td_gauss_t0 = {0.0};
+    mixed.td_gauss_amp = {0.004};
+    const auto mixed_manager = elecstate::create_td_field_manager(mixed);
+    elecstate::TDElectricFieldVectorJet output;
+    output.value_ha.set(1.0, 2.0, 3.0);
+    EXPECT_FALSE(mixed_manager->electric_field_jet_at_time(2.0 * mixed_manager->dt_ha(), output));
+    EXPECT_DOUBLE_EQ(output.value_ha.x, 1.0);
+    EXPECT_DOUBLE_EQ(output.value_ha.y, 2.0);
+    EXPECT_DOUBLE_EQ(output.value_ha.z, 3.0);
+
+    Input_para disabled;
+    disabled.td_vext = false;
+    disabled.td_stype = 2;
+    disabled.td_dt = 0.1;
+    const auto disabled_manager = elecstate::create_td_field_manager(disabled);
+    ASSERT_TRUE(disabled_manager->electric_field_jet_at_time(0.0, output));
+    EXPECT_DOUBLE_EQ(output.value_ha.norm(), 0.0);
+    EXPECT_DOUBLE_EQ(output.first_derivative_ha_per_au_time.norm(), 0.0);
+    EXPECT_DOUBLE_EQ(output.second_derivative_ha_per_au_time2.norm(), 0.0);
+
+    disabled_manager->set_A_samples({{0.1, 0.2, 0.3}});
+    output.value_ha.set(4.0, 5.0, 6.0);
+    EXPECT_FALSE(disabled_manager->electric_field_jet_at_time(0.0, output));
+    EXPECT_DOUBLE_EQ(output.value_ha.x, 4.0);
+    EXPECT_DOUBLE_EQ(output.value_ha.y, 5.0);
+    EXPECT_DOUBLE_EQ(output.value_ha.z, 6.0);
+
+    Input_para invalid_dt;
+    invalid_dt.td_vext = false;
+    invalid_dt.td_stype = 2;
+    invalid_dt.td_dt = std::numeric_limits<double>::quiet_NaN();
+    const auto invalid_manager = elecstate::create_td_field_manager(invalid_dt);
+    EXPECT_FALSE(invalid_manager->electric_field_jet_at_time(0.0, output));
+    EXPECT_DOUBLE_EQ(output.value_ha.x, 4.0);
+    EXPECT_DOUBLE_EQ(output.value_ha.y, 5.0);
+    EXPECT_DOUBLE_EQ(output.value_ha.z, 6.0);
 }
 
 TEST(TDFieldManagerTest, ErfArrivalUsesPhysicalUnitsAndSimpsonNodes)

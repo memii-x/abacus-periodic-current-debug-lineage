@@ -13,6 +13,14 @@ struct Input_para;
 namespace elecstate
 {
 
+/** @brief Direction-summed electric-field value and time derivatives. */
+struct TDElectricFieldVectorJet
+{
+    ModuleBase::Vector3<double> value_ha;
+    ModuleBase::Vector3<double> first_derivative_ha_per_au_time;
+    ModuleBase::Vector3<double> second_derivative_ha_per_au_time2;
+};
+
 /**
  * @brief Own and advance all time-dependent electric fields in RT-TDDFT.
  *
@@ -85,6 +93,19 @@ class TDFieldManager
 
     /** @brief Return the direction-summed sampled electric field in Hartree atomic units. */
     const ModuleBase::Vector3<double>& efield_ha() const;
+
+    /**
+     * @brief Query the continuous-time field jet without changing manager state.
+     *
+     * This is a pure profile query, not a replacement for the manager's
+     * arrival-step activation or integration rules. It succeeds for disabled
+     * zero field, or for supported analytic profiles strictly inside the
+     * physical window (start_step*dt, end_step*dt). File-based A samples,
+     * unsupported or mixed profiles, and window boundaries are rejected. On
+     * failure, @p jet is left unchanged. Time and derivatives use Hartree
+     * atomic units.
+     */
+    bool electric_field_jet_at_time(double time_ha, TDElectricFieldVectorJet& jet) const;
 
   private:
     TDFieldManager(bool enabled,

@@ -13,6 +13,8 @@ class TDErfProfile : public TDFieldProfile
     /** @param rate Positive inverse atomic time; @param center Nonnegative atomic time. */
     TDErfProfile(double rate, double center, double amplitude);
     double electric_field(const TDFieldSample& sample) const override;
+    /** @copydoc TDFieldProfile::electric_field_jet */
+    bool electric_field_jet(const TDFieldSample& sample, TDElectricFieldJet& jet) const override;
 
   private:
     double rate_;

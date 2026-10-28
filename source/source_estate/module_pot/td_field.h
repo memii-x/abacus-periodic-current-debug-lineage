@@ -40,6 +40,19 @@ struct TDFieldSample
 };
 
 /**
+ * @brief Electric-field value and its first two continuous-time derivatives.
+ *
+ * The field is in Hartree atomic field units. Derivatives are per Hartree
+ * atomic time and per squared Hartree atomic time, respectively.
+ */
+struct TDElectricFieldJet
+{
+    double value_ha = 0.0;
+    double first_derivative_ha_per_au_time = 0.0;
+    double second_derivative_ha_per_au_time2 = 0.0;
+};
+
+/**
  * @brief Scalar time profile of one configured electric field.
  *
  * Implementations return the field in Hartree atomic units. A
@@ -59,6 +72,14 @@ class TDFieldProfile
      * @return Scalar field value in Hartree atomic units.
      */
     virtual double electric_field(const TDFieldSample& sample) const = 0;
+
+    /**
+     * @brief Evaluate a continuous-time field jet when the profile supports it.
+     *
+     * The default implementation reports unsupported and leaves @p jet
+     * unchanged. The query must not alter profile state.
+     */
+    virtual bool electric_field_jet(const TDFieldSample& sample, TDElectricFieldJet& jet) const;
 };
 
 /**
@@ -95,6 +116,9 @@ class TDField
 
     /** @brief Evaluate this field's scalar profile at a sampling point. */
     double electric_field(const TDFieldSample& sample) const;
+
+    /** @brief Forward a continuous-time field-jet query to this field profile. */
+    bool electric_field_jet(const TDFieldSample& sample, TDElectricFieldJet& jet) const;
 
   private:
     int direction_;

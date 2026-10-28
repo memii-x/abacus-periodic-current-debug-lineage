@@ -5,6 +5,11 @@
 namespace elecstate
 {
 
+bool TDFieldProfile::electric_field_jet(const TDFieldSample&, TDElectricFieldJet&) const
+{
+    return false;
+}
+
 double TDFieldSample::step_position() const
 {
     return electronic_step + static_cast<double>(simpson_node) / subdivisions;
@@ -28,6 +33,11 @@ int TDField::subdivisions() const
 double TDField::electric_field(const TDFieldSample& sample) const
 {
     return profile_->electric_field(sample);
+}
+
+bool TDField::electric_field_jet(const TDFieldSample& sample, TDElectricFieldJet& jet) const
+{
+    return profile_ && profile_->electric_field_jet(sample, jet);
 }
 
 } // namespace elecstate
