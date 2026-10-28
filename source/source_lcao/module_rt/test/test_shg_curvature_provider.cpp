@@ -3,6 +3,7 @@
 #include "../output_density_h_probe.h"
 #include "source_base/constants.h"
 #include "source_base/matrix3.h"
+#include "source_base/module_external/blacs_connector.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
@@ -865,4 +866,141 @@ TEST(ShgCurvatureProvider, AllowsDistinctHamiltonianAndOverlapTopologies)
         }
     }
     expect_jets(actual, expected);
+}
+
+TEST(ShgCurvatureProvider, FoldsRealBlacsLayoutWithEmptyColumnShards)
+{
+#ifdef __MPI
+    struct Grid
+    {
+        Grid()
+        {
+            int rank = 0;
+            int size = 0;
+            Cblacs_pinfo(&rank, &size);
+            Cblacs_get(-1, 0, &context);
+            char order[] = "R";
+            Cblacs_gridinit(&context, order, 1, size);
+        }
+        ~Grid() { Cblacs_gridexit(context); }
+        int context = 0;
+    } grid;
+    Parallel_Orbitals layout;
+    // Two global basis functions in a single block: MPI2 rank one has rows
+    // but no local columns. Atomic traces are populated by the real owner.
+    layout.set(2, 2, 2, grid.context);
+    const int atom_starts[] = {0, 1};
+    layout.set_atomic_trace(atom_starts, 2, 2);
+    const auto make_local = [&layout](const Matrix& values) -> RealContainer {
+        RealContainer result(&layout);
+        for (int row = 0; row < 2; ++row)
+        {
+            for (int column = 0; column < 2; ++column)
+            {
+                if (layout.is_invalid_atom_pair(row, column)) { continue; }
+                const hamilt::AtomPair<double> pair(row, column, 0, 0, 0, &layout);
+                result.insert_pair(pair);
+            }
+        }
+        result.allocate(nullptr, true);
+        for (int i = 0; i < result.size_atom_pairs(); ++i)
+        {
+            auto& pair = result.get_atom_pair(i);
+            pair.get_HR_values(0).get_pointer()[0] = values[2 * pair.get_atom_i() + pair.get_atom_j()].real();
+        }
+        return result;
+    };
+    const auto hbar = [](const double time, const int derivative) -> Matrix {
+        const Matrix coefficients[] = {
+            {{0.4, 0.07, 0.07, 0.3}}, {{0.2, -0.01, -0.01, 0.1}},
+            {{-0.04, 0.02, 0.02, 0.03}}, {{0.01, -0.003, -0.003, 0.02}}};
+        Matrix result{};
+        for (int degree = derivative; degree < 4; ++degree)
+        {
+            double factor = std::pow(time, degree - derivative);
+            for (int order = 0; order < derivative; ++order) { factor *= degree - order; }
+            for (int i = 0; i < 4; ++i) { result[i] += factor * coefficients[degree][i]; }
+        }
+        return result;
+    };
+    AnalyticModel model;
+    const Matrix s{{1.2, 0.05, 0.05, 0.9}};
+    auto overlap = make_local(s);
+    std::array<Matrix, 3> d;
+    std::array<std::unique_ptr<RealContainer>, 3> connection;
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        d[direction] = {{0.03, 0.002, 0.002, 0.02}};
+        for (auto& value : d[direction]) { value *= direction + 1; }
+        auto matrix = make_local(d[direction]);
+        connection[direction].reset(new RealContainer(std::move(matrix)));
+    }
+    const std::array<const RealContainer*, 3> view{{connection[0].get(), connection[1].get(), connection[2].get()}};
+    module_rt::ShgCurvatureHistory history(view, overlap);
+    const auto full_h = [&model, &hbar, &d](const double time, const int derivative) -> Matrix {
+        auto result = hbar(time, derivative);
+        const auto e = model.field(time, derivative);
+        for (int direction = 0; direction < 3; ++direction)
+        {
+            for (int i = 0; i < 4; ++i) { result[i] += e[direction] * d[direction][i]; }
+        }
+        return result;
+    };
+    const Matrix delta_values{{0.02, 0.003, 0.003, 0.015}};
+    for (int step = 0; step < 3; ++step)
+    {
+        const auto node = stamp(model, step);
+        auto h = full_h(node.time, 0);
+        for (int i = 0; i < 4; ++i) { h[i] = 2.0 * h[i] - delta_values[i]; }
+        auto trial = make_local(h);
+        auto matrix = make_local(delta_values);
+        module_rt::OutputDensityHResidual delta;
+        delta.available = true;
+        delta.step = step;
+        delta.iteration = 2;
+        delta.delta_hr_ry.reset(new RealContainer(std::move(matrix)));
+        // The fixture knows the complete two-by-two matrices on every rank;
+        // these are global native norms, including on an empty local shard.
+        for (int i = 0; i < 4; ++i)
+        {
+            delta.delta_hr_fro_ry = std::hypot(delta.delta_hr_fro_ry, std::abs(delta_values[i]));
+            delta.trial_hr_fro_ry = std::hypot(delta.trial_hr_fro_ry, std::abs(h[i]));
+        }
+        delta.normalized_residual = delta.delta_hr_fro_ry / std::max(1.0, delta.trial_hr_fro_ry);
+        const auto evidence = accepted(delta.normalized_residual);
+        history.append_output(trial, overlap, delta, model.field(node.time, 0), node, 2, evidence);
+    }
+    const auto node = stamp(model, 3);
+    auto h = full_h(node.time, 0);
+    for (auto& value : h) { value *= 2.0; }
+    auto trial = make_local(h);
+    const auto mid = midpoint(model, 3);
+    ModuleBase::Matrix3 lattice;
+    lattice.Identity();
+    const auto actual = history.fold_trial(trial, overlap, model.field(node.time, 0), node,
+        trial_evidence(), Vector(0.11, -0.2, 0.05), lattice, model.lattice_scale,
+        mid, layout.nrow, layout.ncol, 1);
+    EXPECT_EQ(history.size(), 3u);
+    EXPECT_EQ(trial.get_paraV(), &layout);
+    EXPECT_EQ(actual.hamiltonian.total_derivatives[0].size(), static_cast<std::size_t>(layout.nloc));
+    for (int derivative = 0; derivative < 3; ++derivative)
+    {
+        const auto expected_h = full_h(mid.time_ha, derivative);
+        for (int column = 0; column < layout.ncol; ++column)
+        {
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                const int global = 2 * layout.local2global_row(row) + layout.local2global_col(column);
+                const int local = column * layout.nrow + row;
+                EXPECT_NEAR(std::abs(actual.hamiltonian.total_derivatives[derivative][local] - expected_h[global]), 0.0, 3e-12);
+                EXPECT_NEAR(std::abs(actual.overlap.total_derivatives[derivative][local]
+                    - (derivative == 0 ? s[global] : Complex(0.0, 0.0))), 0.0, 3e-13);
+                EXPECT_EQ(actual.overlap_third.third_derivative[local], Complex(0.0, 0.0));
+            }
+        }
+    }
+    EXPECT_TRUE(actual.hamiltonian_third.third_derivative.empty());
+#else
+    GTEST_SKIP() << "Real BLACS distribution requires the MPI build";
+#endif
 }
