@@ -137,6 +137,7 @@ namespace module_rt
 {
 struct EndpointMatrices;
 struct MidpointMatrices;
+struct ActualMapDefectCallerContext;
 template <typename Device = base_device::DEVICE_CPU>
 class Evolve_elec
 {
@@ -179,6 +180,71 @@ class Evolve_elec
                           std::ostream* diagnostic_output,
                           const std::vector<EndpointMatrices>* endpoints,
                           const std::vector<MidpointMatrices>* midpoints = nullptr);
+
+    // Explicit CPU compensation path. All ranks borrow one prepared context
+    // and actual midpoint/endpoint pair per k for the duration of this call.
+    // This interface owns no history and never averages the supplied stage.
+    static void solve_psi(const int& istep,
+                          const int nband,
+                          const int nlocal,
+                          const int& nks,
+                          hamilt::Hamilt<std::complex<double>>* phm,
+                          Parallel_Orbitals& para_orb,
+                          psi::Psi<std::complex<double>>* psi,
+                          psi::Psi<std::complex<double>>* psi_laststep,
+                          ct::Tensor& Hk_laststep,
+                          ct::Tensor& Sk_laststep,
+                          ModuleBase::matrix& ekb,
+                          std::ofstream& ofs_running,
+                          const int propagator,
+                          const bool use_tensor,
+                          const bool use_lapack,
+                          module_rt::TD_MovingGauge* td_mg,
+                          const UnitCell* ucell,
+                          const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                          const bool use_td_moving_gauge,
+                          const bool orthonormalize,
+                          const std::vector<std::vector<int>>& occupied_bands,
+                          const std::vector<std::vector<double>>& occupied_weights,
+                          const bool apply_orthonormalization,
+                          const bool orthonormalization_diagnostics,
+                          const int scf_iteration,
+                          std::ostream* diagnostic_output,
+                          const std::vector<EndpointMatrices>* endpoints,
+                          const std::vector<MidpointMatrices>* midpoints,
+                          double timestep_fs,
+                          const std::vector<ActualMapDefectCallerContext>& contexts);
+
+    static void solve_psi_impl(const int& istep,
+                               const int nband,
+                               const int nlocal,
+                               const int& nks,
+                               hamilt::Hamilt<std::complex<double>>* phm,
+                               Parallel_Orbitals& para_orb,
+                               psi::Psi<std::complex<double>>* psi,
+                               psi::Psi<std::complex<double>>* psi_laststep,
+                               ct::Tensor& Hk_laststep,
+                               ct::Tensor& Sk_laststep,
+                               ModuleBase::matrix& ekb,
+                               std::ofstream& ofs_running,
+                               const int propagator,
+                               const bool use_tensor,
+                               const bool use_lapack,
+                               module_rt::TD_MovingGauge* td_mg,
+                               const UnitCell* ucell,
+                               const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                               const bool use_td_moving_gauge,
+                               const bool orthonormalize,
+                               const std::vector<std::vector<int>>& occupied_bands,
+                               const std::vector<std::vector<double>>& occupied_weights,
+                               const bool apply_orthonormalization,
+                               const bool orthonormalization_diagnostics,
+                               const int scf_iteration,
+                               std::ostream* diagnostic_output,
+                               const std::vector<EndpointMatrices>* endpoints,
+                               const std::vector<MidpointMatrices>* midpoints,
+                               double timestep_fs,
+                               const std::vector<ActualMapDefectCallerContext>* contexts);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     static ct::DeviceType ct_device_type;

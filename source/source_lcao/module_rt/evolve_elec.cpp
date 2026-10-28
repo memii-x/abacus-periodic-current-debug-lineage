@@ -1,8 +1,11 @@
 #include "evolve_elec.h"
 
+#include "actual_map_defect_parallel.h"
 #include "evolve_psi.h"
+#include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
+#include <cmath>
 #include <stdexcept>
 
 namespace module_rt
@@ -48,7 +51,133 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
+    const std::vector<ActualMapDefectCallerContext>* contexts = nullptr;
+    const double unused_timestep_fs = 0.0;
+    solve_psi_impl(istep, nband, nlocal, nks, phm, para_orb, psi, psi_laststep,
+                   Hk_laststep, Sk_laststep, ekb, ofs_running, propagator, use_tensor,
+                   use_lapack, td_mg, ucell, kvec_d, use_td_moving_gauge,
+                   orthonormalize, occupied_bands, occupied_weights, apply_orthonormalization,
+                   orthonormalization_diagnostics, scf_iteration, diagnostic_output,
+                   endpoints, midpoints, unused_timestep_fs, contexts);
+    ModuleBase::timer::end("Evolve_elec", "solve_psi");
+}
 
+template <typename Device>
+void Evolve_elec<Device>::solve_psi(const int& istep,
+                                    const int nband,
+                                    const int nlocal,
+                                    const int& nks,
+                                    hamilt::Hamilt<std::complex<double>>* phm,
+                                    Parallel_Orbitals& para_orb,
+                                    psi::Psi<std::complex<double>>* psi,
+                                    psi::Psi<std::complex<double>>* psi_laststep,
+                                    ct::Tensor& Hk_laststep,
+                                    ct::Tensor& Sk_laststep,
+                                    ModuleBase::matrix& ekb,
+                                    std::ofstream& ofs_running,
+                                    const int propagator,
+                                    const bool use_tensor,
+                                    const bool use_lapack,
+                                    module_rt::TD_MovingGauge* td_mg,
+                                    const UnitCell* ucell,
+                                    const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                                    const bool use_td_moving_gauge,
+                                    const bool orthonormalize,
+                                    const std::vector<std::vector<int>>& occupied_bands,
+                                    const std::vector<std::vector<double>>& occupied_weights,
+                                    const bool apply_orthonormalization,
+                                    const bool orthonormalization_diagnostics,
+                                    const int scf_iteration,
+                                    std::ostream* diagnostic_output,
+                                    const std::vector<EndpointMatrices>* endpoints,
+                                    const std::vector<MidpointMatrices>* midpoints,
+                                    const double timestep_fs,
+                                    const std::vector<ActualMapDefectCallerContext>& contexts)
+{
+#ifdef __MPI
+    const bool supported = ct_device_type == ct::DeviceType::CpuDevice && !use_tensor && !use_lapack
+                           && propagator == 3 && !use_td_moving_gauge && orthonormalize
+                           && apply_orthonormalization && !orthonormalization_diagnostics
+                           && phm != nullptr && psi != nullptr && psi_laststep != nullptr
+                           && psi != psi_laststep && nband > 0 && nlocal > 0 && nks > 0
+                           && std::isfinite(timestep_fs) && timestep_fs > 0.0;
+    const bool complete = supported && contexts.size() == static_cast<std::size_t>(nks)
+                          && endpoints != nullptr && midpoints != nullptr
+                          && endpoints->size() == static_cast<std::size_t>(nks)
+                          && midpoints->size() == static_cast<std::size_t>(nks)
+                          && occupied_bands.size() == static_cast<std::size_t>(nks)
+                          && occupied_weights.size() == static_cast<std::size_t>(nks);
+    actual_map_defect_require_all(para_orb, complete,
+        "Unsupported or incomplete per-k actual-map propagation inputs");
+
+    // All local vectors can match their local nks while ranks still disagree
+    // about the loop length. Reject that before any per-k collective begins.
+    int agreed_nks = nks;
+    char scope[] = "All";
+    char topology[] = " ";
+    int row = 0;
+    int column = 0;
+    Cigamx2d(para_orb.blacs_ctxt, scope, topology, 1, 1, &agreed_nks, 1,
+              &row, &column, -1, -1, -1);
+    const bool same_k_count = agreed_nks == nks;
+    actual_map_defect_require_all(para_orb, same_k_count,
+        "Actual-map k-point counts differ across the BLACS grid");
+    bool complete_occupations = true;
+    for (int ik = 0; ik < nks; ++ik)
+    {
+        if (occupied_bands[ik].empty() || occupied_weights[ik].size() != occupied_bands[ik].size())
+        {
+            complete_occupations = false;
+        }
+    }
+    actual_map_defect_require_all(para_orb, complete_occupations,
+        "Missing per-k occupied columns or weights for actual-map propagation");
+#else
+    throw std::invalid_argument("Actual-map multi-k propagation requires the CPU BLACS backend");
+#endif
+    ModuleBase::TITLE("Evolve_elec", "solve_psi");
+    ModuleBase::timer::start("Evolve_elec", "solve_psi");
+    solve_psi_impl(istep, nband, nlocal, nks, phm, para_orb, psi, psi_laststep,
+                   Hk_laststep, Sk_laststep, ekb, ofs_running, propagator, use_tensor,
+                   use_lapack, td_mg, ucell, kvec_d, use_td_moving_gauge,
+                   orthonormalize, occupied_bands, occupied_weights, apply_orthonormalization,
+                   orthonormalization_diagnostics, scf_iteration, diagnostic_output,
+                   endpoints, midpoints, timestep_fs, &contexts);
+    ModuleBase::timer::end("Evolve_elec", "solve_psi");
+}
+
+template <typename Device>
+void Evolve_elec<Device>::solve_psi_impl(const int& istep,
+                                         const int nband,
+                                         const int nlocal,
+                                         const int& nks,
+                                         hamilt::Hamilt<std::complex<double>>* phm,
+                                         Parallel_Orbitals& para_orb,
+                                         psi::Psi<std::complex<double>>* psi,
+                                         psi::Psi<std::complex<double>>* psi_laststep,
+                                         ct::Tensor& Hk_laststep,
+                                         ct::Tensor& Sk_laststep,
+                                         ModuleBase::matrix& ekb,
+                                         std::ofstream& ofs_running,
+                                         const int propagator,
+                                         const bool use_tensor,
+                                         const bool use_lapack,
+                                         module_rt::TD_MovingGauge* td_mg,
+                                         const UnitCell* ucell,
+                                         const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                                         const bool use_td_moving_gauge,
+                                         const bool orthonormalize,
+                                         const std::vector<std::vector<int>>& occupied_bands,
+                                         const std::vector<std::vector<double>>& occupied_weights,
+                                         const bool apply_orthonormalization,
+                                         const bool orthonormalization_diagnostics,
+                                         const int scf_iteration,
+                                         std::ostream* diagnostic_output,
+                                         const std::vector<EndpointMatrices>* endpoints,
+                                         const std::vector<MidpointMatrices>* midpoints,
+                                         const double timestep_fs,
+                                         const std::vector<ActualMapDefectCallerContext>* contexts)
+{
     // Control the print of matrix to running_md.log
     const int print_matrix = 0;
     if (orthonormalize && (occupied_bands.size() != static_cast<std::size_t>(nks)
@@ -69,7 +198,10 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     // Multi-GPU support
     CublasMpResources cublas_res;
 #ifdef __CUBLASMP
-    init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, para_orb.desc);
+    if (contexts == nullptr)
+    {
+        init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, para_orb.desc);
+    }
 #endif
 
     for (int ik = 0; ik < nks; ik++)
@@ -115,25 +247,53 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : para_orb.nloc;
-            evolve_psi(nband,
-                       nlocal,
-                       &(para_orb),
-                       phm,
-                       psi[0].get_pointer(),
-                       psi_laststep[0].get_pointer(),
-                       Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                       Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                       P_k_local.data(),
-                       use_td_moving_gauge,
-                       &(ekb(ik, 0)),
-                       propagator,
-                       ofs_running,
-                       print_matrix,
-                       orthonormalize,
-                       selected,
-                       endpoint,
-                       orth_settings,
-                       midpoint);
+            if (contexts == nullptr)
+            {
+                evolve_psi(nband,
+                           nlocal,
+                           &(para_orb),
+                           phm,
+                           psi[0].get_pointer(),
+                           psi_laststep[0].get_pointer(),
+                           Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           P_k_local.data(),
+                           use_td_moving_gauge,
+                           &(ekb(ik, 0)),
+                           propagator,
+                           ofs_running,
+                           print_matrix,
+                           orthonormalize,
+                           selected,
+                           endpoint,
+                           orth_settings,
+                           midpoint);
+            }
+            else
+            {
+                const auto* compensation = &(*contexts)[ik];
+                evolve_psi(nband,
+                           nlocal,
+                           &(para_orb),
+                           phm,
+                           psi[0].get_pointer(),
+                           psi_laststep[0].get_pointer(),
+                           Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           P_k_local.data(),
+                           use_td_moving_gauge,
+                           &(ekb(ik, 0)),
+                           propagator,
+                           ofs_running,
+                           print_matrix,
+                           orthonormalize,
+                           selected,
+                           endpoint,
+                           orth_settings,
+                           midpoint,
+                           timestep_fs,
+                           compensation);
+            }
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }
@@ -329,10 +489,12 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     }
 
 #ifdef __CUBLASMP
-    finalize_cublasmp_resources(cublas_res);
+    if (contexts == nullptr)
+    {
+        finalize_cublasmp_resources(cublas_res);
+    }
 #endif
 
-    ModuleBase::timer::end("Evolve_elec", "solve_psi");
     return;
 }
 
