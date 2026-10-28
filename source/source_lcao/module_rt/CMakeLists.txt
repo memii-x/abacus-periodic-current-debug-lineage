@@ -17,6 +17,7 @@ if(ENABLE_LCAO)
         time_dependent_folding_jet.cpp
         accepted_curvature_history.cpp
         accepted_curvature_capture.cpp
+        shg_curvature_provider.cpp
         accepted_curvature_error.cpp
         output_density_h_closure.cpp
         output_density_h_probe.cpp
