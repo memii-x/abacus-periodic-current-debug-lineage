@@ -1830,6 +1830,15 @@ TEST(AcceptedCurvatureHistory, MultiSpinFiniteAtomicityAndExplicitRestartReset)
 
 TEST(AcceptedCurvatureHistory, SmallerAtomInventoryRejectsWithoutProcessExit)
 {
+#ifdef __MPI
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    if (size > 1)
+    {
+        GTEST_SKIP() << "Fork-based exit assertion is covered by the single-process test";
+    }
+#endif
     const auto attempt = []() {
         const int begins[] = {0,1,2};
         Container old(2);
