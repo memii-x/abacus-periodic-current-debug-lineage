@@ -141,6 +141,60 @@ values; `Parallel_Orbitals` is only forward declared. No INPUT change or generat
 metadata update is needed. The production SCF/selected-band orchestration and
 the material derivative/error provider remain separate, unfinished steps.
 
+## Fixed-ion sHG provider boundary (source audit, 2026-10-23)
+
+This is a provider design constraint, not a completed material implementation.
+The sHG operator factory (`td_stype=2`) uses ordinary kinetic/nonlocal operators
+plus `TD_pot_hybrid`, not the velocity-gauge `TDEkinetic`/`TDNonlocal` explicit
+A and A-squared terms. For fixed geometry its saved real-space matrices have
+the form
+
+$$H_R^{Ry}(t)=\overline H_R^{Ry}[\rho(t)]+2\sum_j E_j^{Ha}(t)D_{j,R},
+\qquad D_{j,R}=\langle\mu0|r_j|\nu R\rangle-R_jS_R.$$
+
+Here R is a Cartesian lattice translation in bohr. This follows directly from
+`TD_pot_hybrid::cal_HR_IJR` and `update_td`; it does not authorize replacing the
+operator by a different symmetrized dipole matrix. Fixed-ion saved SR has zero
+block time derivatives; its folded time derivatives come from the A-dependent
+phase. In contrast, the frozen-phase HR curvature includes density response
+and the explicit field term and cannot be set to zero.
+
+A prospective provider should subtract the known connection from each accepted
+HR snapshot, interpolate the Hermitian density-dependent remainder, and add
+the analytic E, E-dot and E-double-dot connection jets. Differencing the full
+HR while using analytic overlap jets can give inconsistent connection
+derivatives even when the physical density response is perfectly converged.
+Only accepted endpoints enter history; the current SCF trial stays disposable.
+
+The continuum translation identity is
+
+$$D_{j,-R}^{\dagger}-D_{j,R}=R_jS_R.$$
+
+With folding phase $\exp[i(k+A)\cdot R]$ and $\dot A=-E$, the Hartree-unit
+folded generator matrix B then obeys $B^\dagger-B=i\dot S$ and its first two
+time derivatives obey the differentiated identity. These are conditional
+identities, not guarantees about independently tabulated numerical integrals.
+`PosOpCalc::pos_matrix` uses its own overlap table for translations, whereas
+`TD_pot_hybrid` subtracts the production SR. A real-operator test must measure
+the paired-block residual
+
+$$\Xi_{j,R}=D_{j,-R}^{\dagger}-D_{j,R}-R_jS_R$$
+
+with correct reverse atom pairs/translations and distributed ownership. Do not
+force this residual to zero or relax the compatibility gate to conceal it.
+
+The physical-generator/time-jet routines take Hartree H and atomic time; the
+existing CN interface still takes Ry H and an fs timestep. Convert H and all
+of its derivatives/phase shifts exactly once at the provider boundary, never
+S. The production endpoint-average A used for propagation must also remain
+distinct from the true-time midpoint A used in a physical jet; the common-phase
+stage expansion already includes the endpoint-average phase correction.
+
+Still missing are owned, three-direction D_R data from the production operator,
+a non-interfering true-time field/phase query, the full density-history provider
+and measured error/noise evidence. A raw HR closure residual is not a certified
+H error bound, and an explicit K caller does not close these gaps by itself.
+
 ## Density-dependent response gate
 
 An independent NumPy finite model uses
