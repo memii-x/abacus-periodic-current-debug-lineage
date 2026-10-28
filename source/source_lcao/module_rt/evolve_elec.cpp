@@ -5,11 +5,61 @@
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace module_rt
 {
+#ifdef __MPI
+namespace
+{
+bool matches_basis_block(const hamilt::MatrixBlock<std::complex<double>>& block,
+                         const Parallel_Orbitals& layout)
+{
+    return block.p != nullptr && block.desc != nullptr
+           && block.row == static_cast<std::size_t>(layout.nrow)
+           && block.col == static_cast<std::size_t>(layout.ncol)
+           && std::equal(block.desc, block.desc + 9, layout.desc);
+}
+
+bool matches_history_tensor(const ct::Tensor& tensor, const int nks,
+                            const long local_size, const std::size_t required)
+{
+    // Live, owning tensors are a caller precondition. Tensor has no public
+    // query for the null buffer left behind by its move constructor.
+    if (tensor.data_type() != ct::DataType::DT_COMPLEX_DOUBLE
+        || tensor.device_type() != ct::DeviceType::CpuDevice)
+    {
+        return false;
+    }
+    const auto& shape = tensor.shape();
+    const auto& strides = shape.strides();
+    if (shape.ndim() != 2 || shape.dim_size(0) != nks || shape.dim_size(1) != local_size
+        || strides.size() != 2 || strides[0] != local_size || strides[1] != 1
+        || tensor.NumElements() != static_cast<int64_t>(required))
+    {
+        return false;
+    }
+    const auto& buffer = tensor.buffer();
+    const std::size_t required_bytes = required * sizeof(std::complex<double>);
+    return buffer.OwnsMemory() && buffer.GetDeviceType() == ct::DeviceType::CpuDevice
+           && buffer.GetAllocatedBytes() >= required_bytes && buffer.data() != nullptr;
+}
+
+bool matches_full_psi(const psi::Psi<std::complex<double>>& coefficients,
+                      const Parallel_Orbitals& layout, const int nks,
+                      const std::size_t required)
+{
+    return coefficients.get_k_first() && coefficients.get_nk() == nks
+           && coefficients.get_nbasis() == layout.nrow
+           && coefficients.get_nbands() == layout.ncol_bands
+           && coefficients.size() == required && coefficients.get_pointer() != nullptr;
+}
+}
+#endif
+
 template <typename Device>
 Evolve_elec<Device>::Evolve_elec(){};
 template <typename Device>
@@ -132,11 +182,75 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     }
     actual_map_defect_require_all(para_orb, complete_occupations,
         "Missing per-k occupied columns or weights for actual-map propagation");
+    // This existing validator synchronizes dimensions, descriptors, full
+    // local metadata, selections, equal positive weights and dt before it
+    // performs any allocations. Run it before local Psi or tensor access.
+    const bool has_midpoint = true;
+    const int print_matrix = 0;
+    for (int ik = 0; ik < nks; ++ik)
+    {
+        validate_actual_map_defect_call(para_orb, nband, nlocal, supported, has_midpoint,
+                                         print_matrix, occupied_bands[ik], occupied_weights[ik], timestep_fs);
+    }
+    const long max_index = std::numeric_limits<int>::max();
+    const bool representable = para_orb.nloc_wfc > 0 && nks <= max_index / para_orb.nloc
+                               && nks <= max_index / para_orb.nloc_wfc;
+    actual_map_defect_require_all(para_orb, representable,
+        "Actual-map multi-k propagation requires nonempty full Psi blocks and representable local offsets");
+    const std::size_t hs_required = static_cast<std::size_t>(nks) * para_orb.nloc;
+    const std::size_t psi_required = static_cast<std::size_t>(nks) * para_orb.nloc_wfc;
+    const bool bytes_representable = hs_required <= std::numeric_limits<std::size_t>::max()
+                                                   / sizeof(std::complex<double>);
+    actual_map_defect_require_all(para_orb, bytes_representable,
+        "Actual-map history tensor byte count is not representable");
+    bool storage_ready = true;
+    try
+    {
+        storage_ready = matches_history_tensor(Hk_laststep, nks, para_orb.nloc, hs_required)
+                        && matches_history_tensor(Sk_laststep, nks, para_orb.nloc, hs_required)
+                        && matches_full_psi(*psi, para_orb, nks, psi_required)
+                        && matches_full_psi(*psi_laststep, para_orb, nks, psi_required)
+                        && ekb.nr >= nks && ekb.nc >= nband && ekb.c != nullptr
+                        && static_cast<std::size_t>(nks) <= std::numeric_limits<std::size_t>::max() / ekb.nc;
+        if (storage_ready)
+        {
+            EndpointMatrices current{};
+            // A local observer only: construction/phase assembly has already
+            // happened in the caller. The values need not represent this ik.
+            phm->matrix(current.h, current.s);
+            storage_ready = matches_basis_block(current.h, para_orb) && matches_basis_block(current.s, para_orb);
+        }
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            storage_ready = storage_ready && matches_basis_block((*endpoints)[ik].h, para_orb)
+                            && matches_basis_block((*endpoints)[ik].s, para_orb)
+                            && matches_basis_block((*midpoints)[ik].h, para_orb)
+                            && matches_basis_block((*midpoints)[ik].s, para_orb)
+                            && matches_basis_block(contexts[ik].left_overlap, para_orb);
+        }
+    }
+    catch (...)
+    {
+        storage_ready = false;
+    }
+    actual_map_defect_require_all(para_orb, storage_ready,
+        "Invalid actual-map tensor, Psi, energy or prepared matrix storage");
 #else
     throw std::invalid_argument("Actual-map multi-k propagation requires the CPU BLACS backend");
 #endif
-    ModuleBase::TITLE("Evolve_elec", "solve_psi");
-    ModuleBase::timer::start("Evolve_elec", "solve_psi");
+#ifdef __MPI
+    bool started = true;
+    try
+    {
+        ModuleBase::TITLE("Evolve_elec", "solve_psi");
+        ModuleBase::timer::start("Evolve_elec", "solve_psi");
+    }
+    catch (...)
+    {
+        started = false;
+    }
+    actual_map_defect_require_all(para_orb, started, "Cannot prepare actual-map propagation logging");
+#endif
     solve_psi_impl(istep, nband, nlocal, nks, phm, para_orb, psi, psi_laststep,
                    Hk_laststep, Sk_laststep, ekb, ofs_running, propagator, use_tensor,
                    use_lapack, td_mg, ucell, kvec_d, use_td_moving_gauge,
@@ -206,6 +320,77 @@ void Evolve_elec<Device>::solve_psi_impl(const int& istep,
 
     for (int ik = 0; ik < nks; ik++)
     {
+        if (contexts != nullptr)
+        {
+#ifdef __MPI
+            // Prepared stages already own the actual k-dependent matrices.
+            // Do not re-enter updateHk/Gint collectives inside a local catch.
+            const auto& selected = occupied_bands[ik];
+            const auto* endpoint = &(*endpoints)[ik];
+            const auto* midpoint = &(*midpoints)[ik];
+            const auto* compensation = &(*contexts)[ik];
+            OccupiedOrthSettings orth_settings;
+            std::complex<double>* current = nullptr;
+            std::complex<double>* left = nullptr;
+            std::complex<double>* previous_h = nullptr;
+            std::complex<double>* previous_s = nullptr;
+            std::complex<double>* fixed_gauge_p = nullptr;
+            double* energies = nullptr;
+            bool prepared = true;
+            try
+            {
+                psi->fix_k(ik);
+                psi_laststep->fix_k(ik);
+                orth_settings.apply = apply_orthonormalization;
+                orth_settings.diagnostics = orthonormalization_diagnostics;
+                orth_settings.electronic_step = istep;
+                orth_settings.scf_iteration = scf_iteration;
+                orth_settings.k_index = ik;
+                orth_settings.diagnostic_output = diagnostic_output;
+                orth_settings.weights = occupied_weights[ik];
+                current = psi->get_pointer();
+                left = psi_laststep->get_pointer();
+                const std::size_t hs_offset = static_cast<std::size_t>(ik) * para_orb.nloc;
+                previous_h = Hk_laststep.data<std::complex<double>>() + hs_offset;
+                previous_s = Sk_laststep.data<std::complex<double>>() + hs_offset;
+                const std::size_t energy_offset = static_cast<std::size_t>(ik) * ekb.nc;
+                energies = ekb.c + energy_offset;
+                const std::size_t expected_bias = static_cast<std::size_t>(ik) * para_orb.nloc_wfc;
+                prepared = current != nullptr && left != nullptr && current != left
+                           && psi->get_psi_bias() == expected_bias
+                           && psi_laststep->get_psi_bias() == expected_bias;
+                ModuleBase::timer::start("TD_Efficiency", "evolve_k");
+                ofs_running << "RT_OCCUPIED_LOWDIN step=" << istep << " k=" << ik
+                            << " selected=" << selected.size() << " bands=" << nband
+                            << " apply=" << apply_orthonormalization
+                            << " metric=endpoint" << std::endl;
+            }
+            catch (...)
+            {
+                prepared = false;
+            }
+            actual_map_defect_require_all(para_orb, prepared,
+                "Cannot prepare local actual-map wavefunctions, weights or data pointers");
+            evolve_psi(nband, nlocal, &para_orb, phm, current, left, previous_h, previous_s,
+                       fixed_gauge_p, use_td_moving_gauge, energies, propagator, ofs_running,
+                       print_matrix, orthonormalize, selected, endpoint, orth_settings,
+                       midpoint, timestep_fs, compensation);
+            bool finished = true;
+            try
+            {
+                ModuleBase::timer::end("TD_Efficiency", "evolve_k");
+            }
+            catch (...)
+            {
+                finished = false;
+            }
+            actual_map_defect_require_all(para_orb, finished, "Cannot finish actual-map propagation timing");
+            continue;
+#else
+            throw std::invalid_argument("Actual-map multi-k propagation requires the CPU BLACS backend");
+#endif
+        }
+
         phm->updateHk(ik);
 
         ModuleBase::timer::start("TD_Efficiency", "evolve_k");
@@ -247,53 +432,25 @@ void Evolve_elec<Device>::solve_psi_impl(const int& istep,
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : para_orb.nloc;
-            if (contexts == nullptr)
-            {
-                evolve_psi(nband,
-                           nlocal,
-                           &(para_orb),
-                           phm,
-                           psi[0].get_pointer(),
-                           psi_laststep[0].get_pointer(),
-                           Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                           Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                           P_k_local.data(),
-                           use_td_moving_gauge,
-                           &(ekb(ik, 0)),
-                           propagator,
-                           ofs_running,
-                           print_matrix,
-                           orthonormalize,
-                           selected,
-                           endpoint,
-                           orth_settings,
-                           midpoint);
-            }
-            else
-            {
-                const auto* compensation = &(*contexts)[ik];
-                evolve_psi(nband,
-                           nlocal,
-                           &(para_orb),
-                           phm,
-                           psi[0].get_pointer(),
-                           psi_laststep[0].get_pointer(),
-                           Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                           Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                           P_k_local.data(),
-                           use_td_moving_gauge,
-                           &(ekb(ik, 0)),
-                           propagator,
-                           ofs_running,
-                           print_matrix,
-                           orthonormalize,
-                           selected,
-                           endpoint,
-                           orth_settings,
-                           midpoint,
-                           timestep_fs,
-                           compensation);
-            }
+            evolve_psi(nband,
+                       nlocal,
+                       &(para_orb),
+                       phm,
+                       psi[0].get_pointer(),
+                       psi_laststep[0].get_pointer(),
+                       Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                       Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                       P_k_local.data(),
+                       use_td_moving_gauge,
+                       &(ekb(ik, 0)),
+                       propagator,
+                       ofs_running,
+                       print_matrix,
+                       orthonormalize,
+                       selected,
+                       endpoint,
+                       orth_settings,
+                       midpoint);
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }

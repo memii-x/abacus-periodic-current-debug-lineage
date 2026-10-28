@@ -184,6 +184,14 @@ class Evolve_elec
     // Explicit CPU compensation path. All ranks borrow one prepared context
     // and actual midpoint/endpoint pair per k for the duration of this call.
     // This interface owns no history and never averages the supplied stage.
+    // The caller has already assembled phases/HR and keeps all owners alive.
+    // phm->matrix must be a local observer of existing valid CPU basis buffers;
+    // their values need not be for the current k and are replaced by midpoint.
+    // This path never calls updateHk. History tensors must be live, owning,
+    // contiguous CPU complex [nks,nloc] tensors, never moved-from objects.
+    // Psi must use full k-first storage (nk==nks) with nonempty local full RHS
+    // blocks; nk=1 recycling and empty full-Psi blocks are not supported here.
+    // Empty selected packed RHS shards remain supported by the inner caller.
     static void solve_psi(const int& istep,
                           const int nband,
                           const int nlocal,
