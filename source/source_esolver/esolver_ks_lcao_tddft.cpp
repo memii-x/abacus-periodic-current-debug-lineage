@@ -922,7 +922,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                     {
                         throw std::invalid_argument("Invalid local accepted compensation H/S storage");
                     }
-                    this->p_hamilt->matrix(current_common_phase.h, current_common_phase.s);
+                    hamilt_lcao->matrix(current_common_phase.h, current_common_phase.s);
                     const int offset = ik * this->pv.nloc;
                     left_h = previous_h.data<std::complex<double>>() + offset;
                     left_s = previous_s.data<std::complex<double>>() + offset;
