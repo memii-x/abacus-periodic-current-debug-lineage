@@ -327,7 +327,7 @@ std::unique_ptr<Container> reduced_hamiltonian(
     return result;
 }
 
-void validate_residual(const OutputDensityHResidual& residual, const CurvatureHistoryStamp& stamp, const int iteration)
+double validate_residual(const OutputDensityHResidual& residual, const CurvatureHistoryStamp& stamp, const int iteration)
 {
     if (!residual.available || residual.delta_hr_ry == nullptr || iteration < 0
         || residual.step != stamp.electronic_step || residual.iteration != iteration
@@ -338,12 +338,13 @@ void validate_residual(const OutputDensityHResidual& residual, const CurvatureHi
         throw std::invalid_argument("Unavailable, stale or invalid sHG output-H residual");
     }
     const double expected = residual.delta_hr_fro_ry / std::max(1.0, residual.trial_hr_fro_ry);
-    const double scale = std::max(1.0, std::abs(expected));
+    const double scale = std::max(std::abs(expected), std::abs(residual.normalized_residual));
     const double tolerance = 64.0 * std::numeric_limits<double>::epsilon() * scale;
     if (!std::isfinite(expected) || std::abs(residual.normalized_residual - expected) > tolerance)
     {
         throw std::invalid_argument("Inconsistent sHG output-H residual diagnostics");
     }
+    return expected;
 }
 }
 
@@ -389,10 +390,14 @@ void ShgCurvatureHistory::append_output(
 {
     if (!overlap_ || !connection_[0]) { throw std::logic_error("Moved-from sHG curvature provider"); }
     fixed_overlap(*overlap_, current_overlap);
-    validate_residual(residual, stamp, scf_iteration);
-    const double closure_scale = std::max(1.0, std::abs(residual.normalized_residual));
+    const double measured_ratio = validate_residual(residual, stamp, scf_iteration);
+    const double closure_scale = std::max(std::abs(acceptance.h_closure_residual),
+                                          std::abs(residual.normalized_residual));
     const double closure_tolerance = 64.0 * std::numeric_limits<double>::epsilon() * closure_scale;
-    if (!std::isfinite(acceptance.h_closure_residual)
+    if (!std::isfinite(acceptance.h_closure_residual) || acceptance.h_closure_residual < 0.0
+        || !std::isfinite(acceptance.h_closure_limit) || acceptance.h_closure_limit <= 0.0
+        || measured_ratio > acceptance.h_closure_limit
+        || residual.normalized_residual > acceptance.h_closure_limit
         || std::abs(acceptance.h_closure_residual - residual.normalized_residual) > closure_tolerance)
     {
         throw std::invalid_argument("sHG accepted closure is not its measured output-H residual");
