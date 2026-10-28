@@ -255,3 +255,19 @@ The existing C++ adapter holds physical stage fixed; this nonlinear driver is
 not connected to it or to production. Next: general matrix-jet extraction,
 actual H/S/operator response, startup/history-noise and physical SCF gates.
 Precision, tangent stability, and cost remain separate requirements.
+
+## Joint density and measured-H acceptance
+
+The compensation runtime returns acceptance only after both density convergence
+and the independent native output-H closure pass. A valid measured closure above
+its unchanged threshold is a pending SCF candidate: finish the current trial,
+append no accepted history, and permit a new capture at the next SCF iteration.
+Invalid stamps, layouts, residual metadata, nonfinite values and allocation or
+append failures remain collective terminal errors. Exhausting the original SCF
+iteration budget remains fatal; no raw fallback or threshold relaxation occurs.
+
+The TDDFT solver uses this returned acceptance before endpoint/history saving,
+occupation capture and observables. If the base density finish has already built
+Vout via cal_converged/get_vnew but H closure is pending, that Vout becomes the
+next trial potential and its provisional force correction is invalidated.
+Default-off runs retain the original SCF path. No INPUT switch or default changes.

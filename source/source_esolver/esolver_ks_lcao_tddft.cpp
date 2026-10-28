@@ -1210,8 +1210,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             endpoint_gram = inner_work.max_endpoint_gram_error;
             cn_backward_error = inner_work.max_cn_backward_error;
         }
-        this->shg_compensation_->finish_iteration(*this->output_h_probe_, this->pelec->pot->get_eff_v(),
-                                                 this->gint_info_.get(), istep, iter, conv_esolver);
+        const bool density_converged = conv_esolver;
+        conv_esolver = this->shg_compensation_->finish_iteration(
+            *this->output_h_probe_, this->pelec->pot->get_eff_v(),
+            this->gint_info_.get(), istep, iter, density_converged);
+        if (density_converged && !conv_esolver)
+        {
+            // The base finish has built Vout, but its density-only candidate
+            // did not pass the independent H closure. Continue from Vout and
+            // reserve the force correction for a genuinely accepted iterate.
+            this->pelec->vnew_exist = false;
+        }
         module_rt::MeasuredCurvatureAcceptance evidence;
         if (conv_esolver) { evidence = this->shg_compensation_->accepted_evidence(); }
         try
