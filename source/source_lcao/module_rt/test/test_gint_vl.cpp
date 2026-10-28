@@ -1163,6 +1163,105 @@ TEST_F(GintVlTest, RuntimeFirstCaptureCollectivelyRejectsDifferentLocalConstruct
     EXPECT_EQ(owner->history_size(), 0u);
 }
 
+TEST_F(GintVlTest, CollectiveProbeFactoryMeasuresThroughRealGintSilently)
+{
+    initialize_grid(true);
+    auto input = probe_input();
+    input.td_h_closure_diagnostics = false;
+    ProbeDirectory directory(false);
+    const std::string path = directory.output_path() + "absent-child/";
+    const auto values = local_potential(false);
+    const auto trial = potential_matrix(values);
+    const auto output = potential_matrix(local_potential(true));
+    auto h = integrate(values);
+    const auto preserved = global_values(*h);
+    auto options = runtime_probe_options();
+    auto probe = module_rt::OutputDensityHProbe::create_collective(
+        input, cell_, false, rank_ == 0, path, options);
+    ASSERT_TRUE(probe);
+    options.measurement_enabled = false;
+    options.write_diagnostics = true;
+    probe->capture(trial, grid_.get(), 60, 2);
+    const auto result = probe->record_with_result(output, *h, grid_.get(), 60, 2, true);
+    ASSERT_TRUE(result.available);
+    ASSERT_TRUE(result.delta_hr_ry);
+    EXPECT_EQ(result.step, 60);
+    EXPECT_EQ(result.iteration, 2);
+    EXPECT_GT(result.delta_hr_fro_ry, 0.0);
+    EXPECT_GT(result.normalized_residual, 0.0);
+    EXPECT_EQ(global_values(*h), preserved);
+    EXPECT_FALSE(input.td_h_closure_diagnostics);
+    EXPECT_NE(access(path.c_str(), F_OK), 0);
+    std::ifstream file(path + "td_output_h_closure.tsv");
+    EXPECT_FALSE(file.good());
+}
+
+TEST_F(GintVlTest, CollectiveProbeFactoryRejectsUnavailableRequirementsBeforeIo)
+{
+    initialize_grid(false);
+    const auto input = probe_input();
+    ProbeDirectory directory(false);
+    const std::string path = directory.output_path() + "absent-child/";
+    for (int disabled = 0; disabled < 2; ++disabled)
+    {
+        SCOPED_TRACE(disabled);
+        auto options = runtime_probe_options();
+        options.write_diagnostics = true;
+        options.measurement_enabled = disabled == 0;
+        std::string error;
+        try
+        {
+            auto probe = module_rt::OutputDensityHProbe::create_collective(
+                input, cell_, disabled == 0, rank_ == 0, path, options);
+        }
+        catch (const std::runtime_error& failure) { error = failure.what(); }
+        EXPECT_NE(error.find("Required output-density H measurement is unavailable"), std::string::npos);
+    }
+    auto options = runtime_probe_options();
+    options.write_diagnostics = true;
+    // Support is now valid, but only the writer attempts the absent path.
+    // Every rank must leave the collective factory with the I/O failure.
+    std::string io_error;
+    try
+    {
+        auto probe = module_rt::OutputDensityHProbe::create_collective(
+            input, cell_, false, rank_ == 0, path, options);
+    }
+    catch (const std::runtime_error& failure) { io_error = failure.what(); }
+    EXPECT_NE(io_error.find("Cannot open td_output_h_closure.tsv"), std::string::npos);
+    EXPECT_NE(access(path.c_str(), F_OK), 0);
+    std::ifstream file(path + "td_output_h_closure.tsv");
+    EXPECT_FALSE(file.good());
+}
+
+TEST_F(GintVlTest, CollectiveProbeFactoryRejectsRankLocalOptionsAndSupport)
+{
+    if (size_ != 2) { GTEST_SKIP() << "Factory configuration agreement requires MPI2"; }
+    initialize_grid(false);
+    const auto input = probe_input();
+    ProbeDirectory directory(false);
+    const std::string path = directory.output_path() + "absent-child/";
+    for (int setting = 0; setting < 4; ++setting)
+    {
+        SCOPED_TRACE(setting);
+        auto options = runtime_probe_options();
+        if (setting == 0) { options.measurement_enabled = rank_ == 0; }
+        if (setting == 1) { options.write_diagnostics = rank_ == 0; }
+        if (setting == 2) { options.require_supported = rank_ == 0; }
+        const bool local_exx = setting == 3 && rank_ == 0;
+        std::string error;
+        try
+        {
+            auto probe = module_rt::OutputDensityHProbe::create_collective(
+                input, cell_, local_exx, rank_ == 0, path, options);
+        }
+        catch (const std::runtime_error& failure) { error = failure.what(); }
+        const char* expected = setting == 3 ? "support differs across ranks" : "construction settings differ across ranks";
+        EXPECT_NE(error.find(expected), std::string::npos);
+    }
+    EXPECT_NE(access(path.c_str(), F_OK), 0);
+}
+
 TEST_F(GintVlTest, PotentialDifferenceIsLinearAndDoesNotMutateSources)
 {
     initialize_grid(false);
