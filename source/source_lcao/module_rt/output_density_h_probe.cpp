@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 namespace module_rt
 {
@@ -20,6 +21,10 @@ namespace
 {
 const char* unsupported_reason(const Input_para& input, const UnitCell& cell, bool has_exx)
 {
+    if (!input.td_h_closure_diagnostics)
+    {
+        return "diagnostic disabled";
+    }
     if (input.device != "cpu" || input.precision != "double" || input.gint_precision != "double")
     {
         return "requires CPU and consistently fp64 grid integration";
@@ -121,6 +126,35 @@ std::unique_ptr<hamilt::HContainer<double>> independent_real_hr(const hamilt::HC
 }
 }
 
+OutputDensityHResidual::OutputDensityHResidual() = default;
+OutputDensityHResidual::~OutputDensityHResidual() = default;
+
+OutputDensityHResidual::OutputDensityHResidual(OutputDensityHResidual&& other) noexcept
+{
+    *this = std::move(other);
+}
+
+OutputDensityHResidual& OutputDensityHResidual::operator=(OutputDensityHResidual&& other) noexcept
+{
+    if (this != &other)
+    {
+        available = other.available;
+        step = other.step;
+        iteration = other.iteration;
+        delta_hr_ry = std::move(other.delta_hr_ry);
+        delta_hr_fro_ry = other.delta_hr_fro_ry;
+        trial_hr_fro_ry = other.trial_hr_fro_ry;
+        normalized_residual = other.normalized_residual;
+        other.available = false;
+        other.step = -1;
+        other.iteration = 0;
+        other.delta_hr_fro_ry = 0.0;
+        other.trial_hr_fro_ry = 0.0;
+        other.normalized_residual = 0.0;
+    }
+    return *this;
+}
+
 OutputDensityHProbe::OutputDensityHProbe(const Input_para& input, const UnitCell& cell, bool has_exx,
                                        bool is_world_root, const std::string& output_directory)
 {
@@ -184,13 +218,22 @@ template <typename T>
 void OutputDensityHProbe::record(const ModuleBase::matrix& output_potential, const hamilt::HContainer<T>& trial_h,
                                 const ModuleGint::GintInfo* grid, int step, int iteration, bool accepted)
 {
-    if (!supported_) { return; }
+    (void)record_with_result(output_potential, trial_h, grid, step, iteration, accepted);
+}
+
+template <typename T>
+OutputDensityHResidual OutputDensityHProbe::record_with_result(
+    const ModuleBase::matrix& output_potential, const hamilt::HContainer<T>& trial_h,
+    const ModuleGint::GintInfo* grid, int step, int iteration, bool accepted)
+{
+    OutputDensityHResidual result;
+    if (!supported_) { return result; }
     int low = accepted;
     int high = accepted;
     Parallel_Reduce::reduce_min(low);
     Parallel_Reduce::reduce_max(high);
     if (low != high) { throw std::runtime_error("Output-density H acceptance differs across ranks"); }
-    if (!accepted) { return; }
+    if (!accepted) { return result; }
     require_same_stamp(step, iteration);
     int failed = 0;
     std::vector<double> delta_v;
@@ -236,6 +279,14 @@ void OutputDensityHProbe::record(const ModuleBase::matrix& output_potential, con
     }
     require_collectively(failed, "Cannot write td_output_h_closure.tsv");
     trial_.reset();
+    result.available = true;
+    result.step = step;
+    result.iteration = iteration;
+    result.delta_hr_ry = std::move(delta_h);
+    result.delta_hr_fro_ry = difference;
+    result.trial_hr_fro_ry = reference;
+    result.normalized_residual = residual;
+    return result;
 }
 
 template void OutputDensityHProbe::record(const ModuleBase::matrix&, const hamilt::HContainer<double>&,
@@ -243,4 +294,10 @@ template void OutputDensityHProbe::record(const ModuleBase::matrix&, const hamil
 template void OutputDensityHProbe::record(const ModuleBase::matrix&,
                                          const hamilt::HContainer<std::complex<double>>&,
                                          const ModuleGint::GintInfo*, int, int, bool);
+template OutputDensityHResidual OutputDensityHProbe::record_with_result(
+    const ModuleBase::matrix&, const hamilt::HContainer<double>&,
+    const ModuleGint::GintInfo*, int, int, bool);
+template OutputDensityHResidual OutputDensityHProbe::record_with_result(
+    const ModuleBase::matrix&, const hamilt::HContainer<std::complex<double>>&,
+    const ModuleGint::GintInfo*, int, int, bool);
 }

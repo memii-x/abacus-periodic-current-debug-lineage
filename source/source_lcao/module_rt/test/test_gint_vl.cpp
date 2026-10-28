@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -26,7 +27,9 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace
@@ -647,6 +650,201 @@ TEST_F(GintVlTest, ProbeAcceptedOnlyRestartAndEmptyGridMatchIndependentIntegral)
         EXPECT_EQ(trial.nc, 0);
         EXPECT_EQ(output.nc, 0);
         EXPECT_EQ(grid_->get_local_mgrid_num(), 0);
+    }
+}
+
+TEST_F(GintVlTest, ProbeReturnsOwnedResidualMatchingIndependentIntegral)
+{
+    static_assert(!std::is_copy_constructible<module_rt::OutputDensityHResidual>::value,
+                  "Residual matrices have one independent owner");
+    initialize_grid(true);
+    const auto input = probe_input();
+    const bool writer = rank_ == 0;
+    ProbeDirectory directory(writer);
+    const std::string output_path = directory.output_path();
+    const auto trial_values = local_potential(false);
+    const auto output_values = local_potential(true);
+    const auto trial = potential_matrix(trial_values);
+    const auto output = potential_matrix(output_values);
+    auto trial_h = integrate(trial_values);
+    const auto preserved_h = global_values(*trial_h);
+    const auto reference_trial = direct_periodic_sum(false);
+    auto reference_delta = direct_periodic_sum(true);
+    for (std::size_t i = 0; i < reference_delta.size(); ++i) { reference_delta[i] -= reference_trial[i]; }
+    const double expected_difference = norm(reference_delta);
+    const double expected_reference = norm(reference_trial);
+    const double expected_residual = expected_difference / std::max(1.0, expected_reference);
+    const double tolerance = 5e-11 * std::max(1.0, expected_reference);
+    const auto grid_trace = grid_->get_trace_lo();
+    const auto* grid_context = &ModuleGint::Gint::get_gint_info();
+    module_rt::OutputDensityHResidual result;
+    {
+        module_rt::OutputDensityHProbe probe(input, cell_, false, writer, output_path);
+        probe.capture(trial, grid_.get(), 30, 1);
+        const auto pending = probe.record_with_result(output, *trial_h, grid_.get(), 30, 1, false);
+        EXPECT_FALSE(pending.available);
+        EXPECT_FALSE(pending.delta_hr_ry);
+        EXPECT_EQ(pending.step, -1);
+        result = probe.record_with_result(output, *trial_h, grid_.get(), 30, 1, true);
+        ASSERT_TRUE(result.available);
+        ASSERT_TRUE(result.delta_hr_ry);
+        EXPECT_EQ(result.step, 30);
+        EXPECT_EQ(result.iteration, 1);
+        EXPECT_EQ(result.delta_hr_ry->get_paraV(), &layout_);
+        EXPECT_NE(result.delta_hr_ry->get_wrapper(), trial_h->get_wrapper());
+        EXPECT_EQ(result.delta_hr_ry->get_ijr_info(), trial_h->get_ijr_info());
+        const auto measured_delta = global_values(*result.delta_hr_ry);
+        expect_close(measured_delta, reference_delta);
+        EXPECT_NEAR(result.delta_hr_fro_ry, expected_difference, tolerance);
+        EXPECT_NEAR(result.trial_hr_fro_ry, expected_reference, tolerance);
+        EXPECT_NEAR(result.normalized_residual, expected_residual, tolerance);
+        EXPECT_THROW(probe.record_with_result(output, *trial_h, grid_.get(), 30, 1, true), std::runtime_error);
+
+        // New captures/integrals cannot mutate the already returned matrix.
+        probe.capture(trial, grid_.get(), 31, 1);
+        const auto zero = probe.record_with_result(trial, *trial_h, grid_.get(), 31, 1, true);
+        ASSERT_TRUE(zero.available);
+        ASSERT_TRUE(zero.delta_hr_ry);
+        EXPECT_NE(zero.delta_hr_ry->get_wrapper(), result.delta_hr_ry->get_wrapper());
+        const auto zero_values = global_values(*zero.delta_hr_ry);
+        for (const double value : zero_values) { EXPECT_DOUBLE_EQ(value, 0.0); }
+        EXPECT_DOUBLE_EQ(zero.delta_hr_fro_ry, 0.0);
+        EXPECT_DOUBLE_EQ(zero.normalized_residual, 0.0);
+        const auto preserved_delta = global_values(*result.delta_hr_ry);
+        EXPECT_EQ(preserved_delta, measured_delta);
+
+        // A complex trial must retain its imaginary contribution to the
+        // reference norm; the local scalar potential difference is still real.
+        hamilt::HContainer<std::complex<double>> complex_trial(&layout_);
+        for (const auto& r : translations_)
+        {
+            const hamilt::AtomPair<std::complex<double>> pair(0, 0, r, &layout_);
+            complex_trial.insert_pair(pair);
+        }
+        complex_trial.allocate(nullptr, true);
+        ASSERT_EQ(complex_trial.get_nnr(), trial_h->get_nnr());
+        const double imaginary = 0.04;
+        for (int i = 0; i < complex_trial.get_nnr(); ++i)
+        {
+            complex_trial.get_wrapper()[i] = std::complex<double>(trial_h->get_wrapper()[i], imaginary);
+        }
+        const auto* complex_data = complex_trial.get_wrapper();
+        const std::vector<std::complex<double>> complex_before(complex_data, complex_data + complex_trial.get_nnr());
+        probe.capture(trial, grid_.get(), 32, 2);
+        const auto complex_result = probe.record_with_result(output, complex_trial, grid_.get(), 32, 2, true);
+        ASSERT_TRUE(complex_result.available);
+        ASSERT_TRUE(complex_result.delta_hr_ry);
+        const auto complex_delta = global_values(*complex_result.delta_hr_ry);
+        expect_close(complex_delta, reference_delta);
+        const double global_elements = translations_.size() * orbitals * orbitals;
+        const double expected_complex_reference = std::sqrt(expected_reference * expected_reference
+            + global_elements * imaginary * imaginary);
+        EXPECT_NEAR(complex_result.trial_hr_fro_ry, expected_complex_reference, tolerance);
+        EXPECT_NEAR(complex_result.delta_hr_fro_ry, expected_difference, tolerance);
+        for (int i = 0; i < complex_trial.get_nnr(); ++i)
+        {
+            EXPECT_EQ(complex_trial.get_wrapper()[i], complex_before[i]);
+        }
+        if (writer)
+        {
+            const auto rows = read_probe_file(output_path);
+            ASSERT_EQ(rows.rows.size(), 3u);
+            EXPECT_EQ(rows.headers, 1);
+            EXPECT_EQ(rows.rows[0].step, 30);
+            EXPECT_NEAR(rows.rows[0].difference, result.delta_hr_fro_ry, tolerance);
+            EXPECT_DOUBLE_EQ(rows.rows[1].difference, 0.0);
+        }
+    }
+    // Ownership also survives destruction of the probe and explicit moves.
+    const auto* owner = result.delta_hr_ry.get();
+    module_rt::OutputDensityHResidual moved(std::move(result));
+    EXPECT_TRUE(moved.available);
+    EXPECT_EQ(moved.delta_hr_ry.get(), owner);
+    EXPECT_FALSE(result.available);
+    EXPECT_FALSE(result.delta_hr_ry);
+    EXPECT_EQ(result.step, -1);
+    result = std::move(moved);
+    EXPECT_TRUE(result.available);
+    EXPECT_EQ(result.delta_hr_ry.get(), owner);
+    EXPECT_FALSE(moved.available);
+    EXPECT_FALSE(moved.delta_hr_ry);
+    const auto after_move = global_values(*result.delta_hr_ry);
+    expect_close(after_move, reference_delta);
+    const auto after_h = global_values(*trial_h);
+    EXPECT_EQ(after_h, preserved_h);
+    for (int i = 0; i < trial.nc; ++i)
+    {
+        EXPECT_DOUBLE_EQ(trial.c[i], trial_values[i]);
+        EXPECT_DOUBLE_EQ(output.c[i], output_values[i]);
+    }
+    EXPECT_EQ(grid_->get_trace_lo(), grid_trace);
+    EXPECT_EQ(&ModuleGint::Gint::get_gint_info(), grid_context);
+    if (size_ == 2 && rank_ == 1)
+    {
+        EXPECT_EQ(trial.nc, 0);
+        EXPECT_GT(result.delta_hr_ry->get_nnr(), 0);
+    }
+}
+
+TEST_F(GintVlTest, ProbeResidualDisabledUnsupportedAndFailedCallsDoNotPublish)
+{
+    initialize_grid(false);
+    auto input = probe_input();
+    const bool writer = rank_ == 0;
+    const auto trial_values = local_potential(false);
+    const auto output_values = local_potential(true);
+    const auto trial = potential_matrix(trial_values);
+    const auto output = potential_matrix(output_values);
+    auto trial_h = integrate(trial_values);
+    {
+        ProbeDirectory disabled_directory(writer);
+        const std::string path = disabled_directory.output_path();
+        input.td_h_closure_diagnostics = false;
+        module_rt::OutputDensityHProbe disabled(input, cell_, false, writer, path);
+        // A disabled API must return before even consulting an invalid grid.
+        disabled.capture(trial, nullptr, 0, 0);
+        const auto unavailable = disabled.record_with_result(output, *trial_h, nullptr, 0, 0, true);
+        EXPECT_FALSE(unavailable.available);
+        EXPECT_FALSE(unavailable.delta_hr_ry);
+        EXPECT_EQ(unavailable.step, -1);
+        if (writer)
+        {
+            std::ifstream file(path + "td_output_h_closure.tsv");
+            std::string line;
+            ASSERT_TRUE(static_cast<bool>(std::getline(file, line)));
+            EXPECT_EQ(line, "# unsupported: diagnostic disabled");
+        }
+    }
+    input.td_h_closure_diagnostics = true;
+    {
+        ProbeDirectory unsupported_directory(writer);
+        const std::string path = unsupported_directory.output_path();
+        module_rt::OutputDensityHProbe unsupported(input, cell_, true, writer, path);
+        unsupported.capture(trial, nullptr, 1, 1);
+        const auto unavailable = unsupported.record_with_result(output, *trial_h, nullptr, 1, 1, true);
+        EXPECT_FALSE(unavailable.available);
+        EXPECT_FALSE(unavailable.delta_hr_ry);
+    }
+    {
+        ProbeDirectory directory(writer);
+        const std::string path = directory.output_path();
+        module_rt::OutputDensityHProbe probe(input, cell_, false, writer, path);
+        probe.capture(trial, grid_.get(), 40, 1);
+        auto invalid_output = potential_matrix(output_values);
+        if (rank_ == size_ - 1) { invalid_output.c[0] = std::numeric_limits<double>::quiet_NaN(); }
+        module_rt::OutputDensityHResidual unpublished;
+        EXPECT_THROW(unpublished = probe.record_with_result(invalid_output, *trial_h, grid_.get(), 40, 1, true),
+                     std::runtime_error);
+        EXPECT_FALSE(unpublished.available);
+        EXPECT_FALSE(unpublished.delta_hr_ry);
+        if (writer)
+        {
+            const std::vector<int> none;
+            expect_probe_rows(path, none, none, 0.0, 0.0);
+        }
+        const auto recovered = probe.record_with_result(output, *trial_h, grid_.get(), 40, 1, true);
+        EXPECT_TRUE(recovered.available);
+        EXPECT_TRUE(recovered.delta_hr_ry);
     }
 }
 
