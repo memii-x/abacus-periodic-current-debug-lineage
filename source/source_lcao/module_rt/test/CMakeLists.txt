@@ -131,6 +131,14 @@ AddTest(
   SOURCES test_gint_vl.cpp ../../../source_base/test/mpi_test_main.cpp
     ../../../source_cell/magnetism.cpp
     ../output_density_h_probe.cpp ../output_density_h_closure.cpp ../accepted_curvature_error.cpp
+    ../shg_compensation_runtime.cpp ../shg_curvature_provider.cpp ../shg_compensation_step.cpp
+    ../accepted_curvature_history.cpp ../accepted_curvature_capture.cpp
+    ../accepted_curvature_gate.cpp ../accepted_curvature_stencil.cpp
+    ../accepted_curvature_time_folding.cpp ../time_dependent_folding_jet.cpp
+    ../time_dependent_folding_third.cpp ../metric_root_jet.cpp ../physical_generator_jet.cpp
+    ../actual_map_defect_jet.cpp ../common_phase_stage_jet.cpp ../td_folding.cpp
+    ../actual_map_defect_parallel.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
+    ../middle_hamilt.cpp
     ../../../source_hamilt/module_xc/xc_functional.cpp
     ../../../source_hamilt/module_xc/libxc_setup.cpp
 )

@@ -1,5 +1,6 @@
 #include "source_base/constants.h"
 #include "source_base/matrix.h"
+#include "source_base/matrix3.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_reduce.h"
 #include "source_basis/module_ao/orb_atomic.h"
@@ -11,6 +12,8 @@
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_lcao/module_rt/output_density_h_probe.h"
+#include "source_lcao/module_rt/shg_compensation_runtime.h"
+#include "source_lcao/module_rt/evolve_psi.h"
 
 #include <gtest/gtest.h>
 
@@ -491,6 +494,674 @@ class GintVlTest : public ::testing::Test
     int start_big_z_ = 0;
     int local_big_z_ = 0;
 };
+
+using RuntimeComplex = std::complex<double>;
+using RuntimeMatrix = std::vector<RuntimeComplex>;
+
+template <typename T>
+struct RuntimeNativeValue
+{
+    static T make(const double value, const int, const int, const Translation&)
+    {
+        return T(value);
+    }
+};
+
+template <>
+struct RuntimeNativeValue<RuntimeComplex>
+{
+    static RuntimeComplex make(const double value, const int row, const int column, const Translation& r)
+    {
+        const double imaginary = r == Translation(0, 0, 0) ? 0.03 * (row - column) : 0.0;
+        return RuntimeComplex(value, imaginary);
+    }
+};
+
+void initialize_runtime_layout(Parallel_Orbitals& layout)
+{
+    // The runtime fingerprints the actual basis and wavefunction descriptors.
+    // Gint alone does not initialize the latter, so initialize them explicitly.
+    layout.nbands = orbitals;
+    layout.nrow_bands = layout.nrow;
+    layout.ncol_bands = layout.ncol;
+    layout.nloc_wfc = layout.nloc;
+    layout.nloc_Eij = layout.nloc;
+    layout.set_desc_wfc_Eij(orbitals, orbitals, std::max(1, layout.nrow));
+}
+
+module_rt::ShgCompensationRuntimeIteration runtime_iteration(const int step, const int iteration = 1)
+{
+    module_rt::ShgCompensationRuntimeIteration result;
+    result.stamp.electronic_step = step;
+    result.stamp.source_version = static_cast<unsigned long long>(step) + 1;
+    result.stamp.frame_epoch = 9;
+    result.stamp.time = step;
+    result.stamp.timestep = 1.0;
+    result.stamp.identity = {81, orbitals, 19};
+    result.scf_iteration = iteration;
+    result.timestep_fs = ModuleBase::AU_to_FS;
+    result.midpoint.time_ha = step - 0.5;
+    return result;
+}
+
+module_rt::OutputDensityHProbeOptions runtime_probe_options()
+{
+    module_rt::OutputDensityHProbeOptions result;
+    result.measurement_enabled = true;
+    result.require_supported = true;
+    return result;
+}
+
+RuntimeMatrix runtime_product(const RuntimeMatrix& a, const RuntimeMatrix& b)
+{
+    RuntimeMatrix result(orbitals * orbitals);
+    for (int column = 0; column < orbitals; ++column)
+    {
+        for (int row = 0; row < orbitals; ++row)
+        {
+            for (int inner = 0; inner < orbitals; ++inner)
+            {
+                result[row + orbitals * column] += a[row + orbitals * inner] * b[inner + orbitals * column];
+            }
+        }
+    }
+    return result;
+}
+
+RuntimeMatrix runtime_pack(const RuntimeMatrix& global, const Parallel_Orbitals& layout)
+{
+    RuntimeMatrix result(layout.nloc);
+    for (int column = 0; column < layout.ncol; ++column)
+    {
+        for (int row = 0; row < layout.nrow; ++row)
+        {
+            result[row + layout.nrow * column]
+                = global[layout.local2global_row(row) + orbitals * layout.local2global_col(column)];
+        }
+    }
+    return result;
+}
+
+hamilt::MatrixBlock<RuntimeComplex> runtime_block(RuntimeMatrix& values, const Parallel_Orbitals& layout)
+{
+    return {values.data(), static_cast<std::size_t>(layout.nrow),
+            static_cast<std::size_t>(layout.ncol), layout.desc};
+}
+
+void expect_runtime_matrix(const RuntimeComplex* actual, const RuntimeMatrix& expected)
+{
+    double error = 0.0;
+    double scale = 0.0;
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        error = std::hypot(error, std::abs(actual[i] - expected[i]));
+        scale = std::hypot(scale, std::abs(expected[i]));
+    }
+    EXPECT_LT(error, 2e-9 * std::max(1.0, scale));
+}
+
+template <typename T>
+struct RuntimeFrame
+{
+    using Native = hamilt::HContainer<T>;
+    RuntimeFrame(const hamilt::HContainer<double>& source, const Parallel_Orbitals& layout)
+    {
+        trial.reset(new Native(&layout));
+        for (int ip = 0; ip < source.size_atom_pairs(); ++ip)
+        {
+            const auto& old = source.get_atom_pair(ip);
+            for (int ir = 0; ir < old.get_R_size(); ++ir)
+            {
+                const hamilt::AtomPair<T> pair(old.get_atom_i(), old.get_atom_j(), old.get_R_index(ir), &layout);
+                trial->insert_pair(pair);
+            }
+        }
+        trial->allocate(nullptr, true);
+        for (int ip = 0; ip < source.size_atom_pairs(); ++ip)
+        {
+            const auto& old = source.get_atom_pair(ip);
+            auto& fresh = trial->get_atom_pair(ip);
+            for (int ir = 0; ir < old.get_R_size(); ++ir)
+            {
+                const auto r = old.get_R_index(ir);
+                const auto* input = old.get_HR_values(ir).get_pointer();
+                auto* output = fresh.get_HR_values(ir).get_pointer();
+                for (int row = 0; row < layout.nrow; ++row)
+                {
+                    for (int column = 0; column < layout.ncol; ++column)
+                    {
+                        const int index = row * layout.ncol + column;
+                        output[index] = RuntimeNativeValue<T>::make(input[index],
+                            layout.local2global_row(row), layout.local2global_col(column), r);
+                    }
+                }
+            }
+        }
+        original.assign(trial->get_wrapper(), trial->get_wrapper() + trial->get_nnr());
+        overlap.reset(new Native(*trial));
+        overlap->set_zero();
+        auto* s0 = overlap->find_matrix(0, 0, Translation(0, 0, 0))->get_pointer();
+        for (int row = 0; row < layout.nrow; ++row)
+        {
+            for (int column = 0; column < layout.ncol; ++column)
+            {
+                if (layout.local2global_row(row) == layout.local2global_col(column))
+                {
+                    s0[row * layout.ncol + column] = T(1.0);
+                }
+            }
+        }
+        for (auto& direction : connection)
+        {
+            direction.reset(new Native(*trial));
+            direction->set_zero();
+        }
+        k_direct = {ModuleBase::Vector3<double>(0.0, 0.0, 0.0),
+                    ModuleBase::Vector3<double>(0.1, 0.05, 0.0)};
+        lattice.Identity();
+    }
+
+    std::unique_ptr<module_rt::ShgCompensationRuntime<T>> make_owner(
+        const Parallel_Orbitals& layout, const module_rt::ShgCompensationRuntimeSettings& settings)
+    {
+        const std::array<const Native*, 3> view{{connection[0].get(), connection[1].get(), connection[2].get()}};
+        std::unique_ptr<module_rt::ShgCompensationRuntime<T>> owner;
+        bool constructed = true;
+        try
+        {
+            owner.reset(new module_rt::ShgCompensationRuntime<T>(view, *overlap, layout,
+                orbitals, orbitals, k_direct, lattice, length, settings));
+        }
+        catch (...) { constructed = false; }
+        // Construction is deliberately local; the caller publishes the owner
+        // only after every rank agrees that its own allocation succeeded.
+        module_rt::actual_map_defect_require_all(layout, constructed, "Runtime fixture construction failed");
+        return owner;
+    }
+
+    void restore() { std::copy(original.begin(), original.end(), trial->get_wrapper()); }
+
+    RuntimeMatrix folded_h(const std::vector<double>& real_values, const int k_index,
+                           const double extra_phase_x = 0.0) const
+    {
+        RuntimeMatrix result(orbitals * orbitals);
+        for (const auto& r : translations())
+        {
+            const double angle = ModuleBase::TWO_PI * (k_direct[k_index].x * r.x
+                + k_direct[k_index].y * r.y + k_direct[k_index].z * r.z) + extra_phase_x * length * r.x;
+            const RuntimeComplex phase = std::polar(1.0, angle);
+            const int offset = translation_slot(r) * orbitals * orbitals;
+            for (int row = 0; row < orbitals; ++row)
+            {
+                for (int column = 0; column < orbitals; ++column)
+                {
+                    const auto value = RuntimeNativeValue<T>::make(
+                        real_values[offset + row * orbitals + column], row, column, r);
+                    result[row + orbitals * column] += phase * value;
+                }
+            }
+        }
+        return result;
+    }
+
+    std::unique_ptr<Native> trial;
+    std::unique_ptr<Native> overlap;
+    std::array<std::unique_ptr<Native>, 3> connection;
+    std::vector<T> original;
+    std::vector<ModuleBase::Vector3<double>> k_direct;
+    ModuleBase::Matrix3 lattice;
+};
+
+template <typename T>
+void prepare_runtime_k(module_rt::ShgCompensationRuntime<T>& owner, const RuntimeFrame<T>& frame,
+                       const std::vector<double>& values, const Parallel_Orbitals& layout, const int k_index,
+                       const int corrupt_current = 0)
+{
+    auto h = runtime_pack(frame.folded_h(values, k_index, corrupt_current == 3 ? 0.09 : 0.0), layout);
+    RuntimeMatrix identity(orbitals * orbitals);
+    for (int i = 0; i < orbitals; ++i) { identity[i + orbitals * i] = 1.0; }
+    auto s = runtime_pack(identity, layout);
+    if (corrupt_current == 1) { h[0] += 0.01; }
+    if (corrupt_current == 2) { s[0] += 0.01; }
+    const module_rt::EndpointMatrices matrices{runtime_block(h, layout), runtime_block(s, layout)};
+    std::ofstream unused_log;
+    owner.prepare_k(k_index, matrices, h.data(), s.data(), matrices, unused_log);
+    // h/s storage disappears here; the runtime must retain independent buffers.
+}
+
+template <typename T>
+void check_runtime_views(module_rt::ShgCompensationRuntime<T>& owner, const RuntimeFrame<T>& frame,
+                         const std::vector<double>& values, const Parallel_Orbitals& layout)
+{
+    for (int k = 0; k < static_cast<int>(frame.k_direct.size()); ++k)
+    {
+        prepare_runtime_k(owner, frame, values, layout, k);
+    }
+    const auto& midpoints = owner.midpoints();
+    const auto& contexts = owner.contexts();
+    ASSERT_EQ(midpoints.size(), frame.k_direct.size());
+    ASSERT_EQ(contexts.size(), frame.k_direct.size());
+    EXPECT_EQ(owner.midpoints().data(), midpoints.data());
+    EXPECT_EQ(owner.contexts().data(), contexts.data());
+    const bool root = layout.get_coord_row() == 0 && layout.get_coord_col() == 0;
+    for (std::size_t k = 0; k < contexts.size(); ++k)
+    {
+        const auto h = frame.folded_h(values, k);
+        const auto local_h = runtime_pack(h, layout);
+        EXPECT_EQ(midpoints[k].h.desc, layout.desc);
+        EXPECT_EQ(contexts[k].left_overlap.desc, layout.desc);
+        ASSERT_NE(midpoints[k].h.p, nullptr);
+        ASSERT_NE(midpoints[k].s.p, nullptr);
+        ASSERT_NE(contexts[k].left_overlap.p, nullptr);
+        expect_runtime_matrix(midpoints[k].h.p, local_h);
+        RuntimeMatrix identity(orbitals * orbitals);
+        for (int i = 0; i < orbitals; ++i) { identity[i + orbitals * i] = 1.0; }
+        const auto local_s = runtime_pack(identity, layout);
+        expect_runtime_matrix(midpoints[k].s.p, local_s);
+        expect_runtime_matrix(contexts[k].left_overlap.p, local_s);
+        ASSERT_NE(contexts[k].report, nullptr);
+        EXPECT_EQ(contexts[k].root_input != nullptr, root);
+        if (root)
+        {
+            ASSERT_NE(contexts[k].root_input, nullptr);
+            ASSERT_EQ(contexts[k].root_input->coefficient_generator.size(), orbitals * orbitals);
+            ASSERT_EQ(contexts[k].root_input->physical_defect.size(), orbitals * orbitals);
+            RuntimeMatrix generator = h;
+            for (auto& value : generator) { value *= RuntimeComplex(0.0, -0.5); }
+            expect_runtime_matrix(contexts[k].root_input->coefficient_generator.data(), generator);
+            auto defect = runtime_product(runtime_product(generator, generator), generator);
+            for (auto& value : defect) { value /= 12.0; }
+            // Constant compatible H/S: physical F is constant, L2=0, so the
+            // raw CN cubic defect is exactly F^3/12. No producer oracle used.
+            expect_runtime_matrix(contexts[k].root_input->physical_defect.data(), defect);
+        }
+    }
+    if (root && contexts.size() == 2) { EXPECT_NE(contexts[0].root_input, contexts[1].root_input); }
+}
+
+template <typename T>
+void seed_runtime(module_rt::ShgCompensationRuntime<T>& owner, RuntimeFrame<T>& frame,
+                  module_rt::OutputDensityHProbe& probe, const ModuleBase::matrix& potential,
+                  const ModuleGint::GintInfo* grid, const int count)
+{
+    for (int step = 0; step < count; ++step)
+    {
+        frame.restore();
+        probe.capture(potential, grid, step, 1);
+        owner.capture_trial(*frame.trial, *frame.overlap, runtime_iteration(step));
+        ASSERT_FALSE(owner.active());
+        ASSERT_TRUE(owner.finish_iteration(probe, potential, grid, step, 1, true));
+    }
+}
+
+template <typename T>
+void check_runtime_lifecycle(const hamilt::HContainer<double>& source, const std::vector<double>& source_values,
+                             const Parallel_Orbitals& layout, module_rt::OutputDensityHProbe& probe,
+                             const ModuleBase::matrix& potential, const ModuleGint::GintInfo* grid)
+{
+    static_assert(!std::is_move_constructible<module_rt::ShgCompensationRuntime<T>>::value,
+                  "Runtime owners stay fixed while propagation borrows their views");
+    RuntimeFrame<T> frame(source, layout);
+    module_rt::ShgCompensationRuntimeSettings settings;
+    settings.output_h_closure_limit = 1e-11;
+    auto owner = frame.make_owner(layout, settings);
+    EXPECT_EQ(owner->history_size(), 0u);
+    for (int step = 0; step < 5; ++step)
+    {
+        // Keep the same owner when a caller would enter its next MD block.
+        // This checks owner lifetime, not solver-level MD ownership wiring.
+        const bool reject_first_iteration = step == 0 || step == 3;
+        if (reject_first_iteration)
+        {
+            frame.restore();
+            owner->capture_trial(*frame.trial, *frame.overlap, runtime_iteration(step, 1));
+            frame.trial->set_zero();
+            EXPECT_EQ(owner->active(), step >= 3);
+            if (step >= 3) { check_runtime_views(*owner, frame, source_values, layout); }
+            ModuleBase::matrix absent_output;
+            // No probe capture, no valid output/grid: an unconverged trial
+            // must return without trying to integrate or publish anything.
+            EXPECT_FALSE(owner->finish_iteration(probe, absent_output, nullptr, step, 1, false));
+            EXPECT_EQ(owner->history_size(), static_cast<std::size_t>(std::min(step, 3)));
+            EXPECT_FALSE(owner->failed());
+        }
+        const int iteration = reject_first_iteration ? 2 : 1;
+        frame.restore();
+        probe.capture(potential, grid, step, iteration);
+        owner->capture_trial(*frame.trial, *frame.overlap, runtime_iteration(step, iteration));
+        // The private trial must be used by BOTH the probe norm and accepted
+        // history. Later K=F^3/12 checks expose a borrowed/zeroed history too.
+        frame.trial->set_zero();
+        EXPECT_EQ(owner->active(), step >= 3);
+        if (step >= 3) { check_runtime_views(*owner, frame, source_values, layout); }
+        EXPECT_TRUE(owner->finish_iteration(probe, potential, grid, step, iteration, true));
+        EXPECT_EQ(owner->history_size(), static_cast<std::size_t>(std::min(step + 1, 3)));
+        const auto stamp = owner->accepted_stamp();
+        EXPECT_EQ(stamp.electronic_step, step);
+        EXPECT_EQ(stamp.source_version, static_cast<unsigned long long>(step) + 1);
+        const auto evidence = owner->accepted_evidence();
+        EXPECT_TRUE(evidence.physical_scf_converged);
+        EXPECT_TRUE(evidence.independent_output_h_measured);
+        EXPECT_EQ(evidence.electronic_step, step);
+        EXPECT_EQ(evidence.scf_iteration, iteration);
+        EXPECT_EQ(evidence.source_version, stamp.source_version);
+        EXPECT_DOUBLE_EQ(evidence.h_closure_residual, 0.0);
+        EXPECT_DOUBLE_EQ(evidence.h_closure_limit, settings.output_h_closure_limit);
+        EXPECT_FALSE(owner->failed());
+    }
+}
+
+TEST_F(GintVlTest, RuntimeDoubleKeepsAcceptedHistoryAndOwnedTrialAcrossElectronicBlocks)
+{
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    auto input = probe_input();
+    input.td_h_closure_diagnostics = false;
+    const auto values = local_potential(false);
+    const auto trial = potential_matrix(values);
+    auto h = integrate(values);
+    const auto source_values = global_values(*h);
+    const auto options = runtime_probe_options();
+    module_rt::OutputDensityHProbe probe(input, cell_, false, rank_ == 0,
+        "/absent-runtime-diagnostics/", options);
+    check_runtime_lifecycle<double>(*h, source_values, layout_, probe, trial, grid_.get());
+    EXPECT_EQ(global_values(*h), source_values);
+    EXPECT_FALSE(input.td_h_closure_diagnostics);
+}
+
+TEST_F(GintVlTest, RuntimeComplexKeepsAcceptedHistoryAndOwnedTrialAcrossElectronicBlocks)
+{
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    auto input = probe_input();
+    input.td_h_closure_diagnostics = false;
+    const auto values = local_potential(false);
+    const auto trial = potential_matrix(values);
+    auto h = integrate(values);
+    const auto source_values = global_values(*h);
+    const auto options = runtime_probe_options();
+    module_rt::OutputDensityHProbe probe(input, cell_, false, rank_ == 0,
+        "/absent-runtime-diagnostics/", options);
+    check_runtime_lifecycle<RuntimeComplex>(*h, source_values, layout_, probe, trial, grid_.get());
+    EXPECT_EQ(global_values(*h), source_values);
+}
+
+TEST_F(GintVlTest, RuntimeFactorySynchronizesLocalConstructorFailureBeforeCapture)
+{
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    const auto values = local_potential(false);
+    auto h = integrate(values);
+    RuntimeFrame<double> frame(*h, layout_);
+    module_rt::ShgCompensationRuntimeSettings settings;
+    settings.output_h_closure_limit = rank_ == 0 ? 0.0 : 1e-11;
+    // One constructor rejects locally. The caller-level gate is the first
+    // collective and prevents other ranks from publishing their valid owner.
+    EXPECT_THROW(frame.make_owner(layout_, settings), std::exception);
+}
+
+TEST_F(GintVlTest, RuntimeAcceptedNonzeroClosureUsesCapturedPrivateTrialNorm)
+{
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    auto input = probe_input();
+    input.td_h_closure_diagnostics = false;
+    const auto values = local_potential(false);
+    const auto output_values = local_potential(true);
+    const auto trial = potential_matrix(values);
+    const double epsilon = 1e-4;
+    auto perturbed_values = values;
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+        perturbed_values[i] += epsilon * (output_values[i] - values[i]);
+    }
+    const auto output = potential_matrix(perturbed_values);
+    auto h = integrate(values);
+    const auto source_values = global_values(*h);
+    RuntimeFrame<double> frame(*h, layout_);
+    const double source_norm = norm(source_values);
+    ASSERT_GT(source_norm, 0.0);
+    const double private_scale = 4.0 / source_norm;
+    for (int i = 0; i < frame.trial->get_nnr(); ++i) { frame.trial->get_wrapper()[i] *= private_scale; }
+    auto reference_delta = direct_periodic_sum(true);
+    const auto reference_trial = direct_periodic_sum(false);
+    for (std::size_t i = 0; i < reference_delta.size(); ++i)
+    {
+        reference_delta[i] = epsilon * (reference_delta[i] - reference_trial[i]);
+    }
+    const double expected_ratio = norm(reference_delta) / 4.0;
+    ASSERT_GT(expected_ratio, 0.0);
+    module_rt::ShgCompensationRuntimeSettings settings;
+    settings.output_h_closure_limit = 2.0 * expected_ratio;
+    auto owner = frame.make_owner(layout_, settings);
+    const auto options = runtime_probe_options();
+    module_rt::OutputDensityHProbe probe(input, cell_, false, rank_ == 0,
+        "/absent-runtime-diagnostics/", options);
+    probe.capture(trial, grid_.get(), 0, 1);
+    owner->capture_trial(*frame.trial, *frame.overlap, runtime_iteration(0));
+    frame.trial->set_zero();
+    EXPECT_TRUE(owner->finish_iteration(probe, output, grid_.get(), 0, 1, true));
+    const auto evidence = owner->accepted_evidence();
+    // The captured total H has native Frobenius norm four; the caller's
+    // matrix is now zero. A borrowed reference would report four times this
+    // ratio, so use a relative assertion rather than a max(1, ratio) bound.
+    EXPECT_NEAR(evidence.h_closure_residual / expected_ratio, 1.0, 2e-8);
+    EXPECT_DOUBLE_EQ(evidence.h_closure_limit, settings.output_h_closure_limit);
+    EXPECT_EQ(evidence.electronic_step, 0);
+    EXPECT_EQ(evidence.scf_iteration, 1);
+    EXPECT_EQ(evidence.source_version, 1u);
+    EXPECT_EQ(owner->history_size(), 1u);
+    EXPECT_FALSE(owner->failed());
+}
+
+TEST_F(GintVlTest, RuntimeRejectsInvalidLifecycleAndMeasurementWithoutPublishingOrReuse)
+{
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    auto input = probe_input();
+    input.td_h_closure_diagnostics = false;
+    const auto values = local_potential(false);
+    const auto trial = potential_matrix(values);
+    const auto output = potential_matrix(local_potential(true));
+    auto h = integrate(values);
+    const auto source_values = global_values(*h);
+    for (int fault = 0; fault < 20; ++fault)
+    {
+        SCOPED_TRACE(fault);
+        RuntimeFrame<double> frame(*h, layout_);
+        module_rt::ShgCompensationRuntimeSettings settings;
+        settings.output_h_closure_limit = 1e-11;
+        auto owner = frame.make_owner(layout_, settings);
+        auto options = runtime_probe_options();
+        if (fault == 16)
+        {
+            options.measurement_enabled = false;
+            options.require_supported = false;
+        }
+        module_rt::OutputDensityHProbe probe(input, cell_, false, rank_ == 0,
+            "/absent-runtime-diagnostics/", options);
+        const int seeds = (fault >= 10 && fault <= 13) || fault >= 17 ? 3 : (fault == 9 || fault == 14 ? 1 : 0);
+        seed_runtime(*owner, frame, probe, trial, grid_.get(), seeds);
+        auto iteration = runtime_iteration(seeds);
+        const auto history_before = owner->history_size();
+        if (fault == 0) { iteration = runtime_iteration(3); }
+        if (fault == 1) { iteration.timestep_fs *= 2.0; }
+        if (fault == 2) { iteration.stamp.source_version = 0; }
+        if (fault == 3) { iteration.stamp.time += 0.5; }
+        if (fault == 4 && rank_ == 0)
+        {
+            frame.overlap->find_matrix(0, 0, Translation(0, 0, 0))->get_pointer()[0] += 0.01;
+        }
+        if (fault == 9) { ++iteration.stamp.source_version; }
+        if (fault == 10) { iteration.midpoint.time_ha += 0.2; }
+        if (fault <= 4 || fault == 9 || fault == 10)
+        {
+            EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, iteration), std::exception);
+        }
+        else
+        {
+            frame.restore();
+            const int probe_iteration = fault == 8 ? 2 : iteration.scf_iteration;
+            if (fault == 6 || fault == 7 || fault == 8 || fault == 13 || fault == 16)
+            {
+                probe.capture(trial, grid_.get(), iteration.stamp.electronic_step, probe_iteration);
+            }
+            owner->capture_trial(*frame.trial, *frame.overlap, iteration);
+            if (fault == 5)
+            {
+                EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, iteration), std::exception);
+            }
+            if (fault == 6)
+            {
+                EXPECT_THROW(owner->finish_iteration(probe, trial, grid_.get(),
+                    iteration.stamp.electronic_step + 1, iteration.scf_iteration, true), std::exception);
+            }
+            if (fault == 7)
+            {
+                EXPECT_THROW(owner->finish_iteration(probe, output, grid_.get(), 0, 1, true), std::exception);
+            }
+            if (fault == 8 || fault == 13 || fault == 16)
+            {
+                EXPECT_THROW(owner->finish_iteration(probe, trial, grid_.get(),
+                    iteration.stamp.electronic_step, iteration.scf_iteration, true), std::exception);
+            }
+            if (fault == 11)
+            {
+                EXPECT_THROW(prepare_runtime_k(*owner, frame, source_values, layout_, 1), std::exception);
+            }
+            if (fault == 12)
+            {
+                prepare_runtime_k(*owner, frame, source_values, layout_, 0);
+                EXPECT_THROW(owner->contexts(), std::exception);
+            }
+            if (fault >= 17)
+            {
+                EXPECT_THROW(prepare_runtime_k(*owner, frame, source_values, layout_, 0, fault - 16), std::exception);
+            }
+            if (fault == 14 || fault == 15)
+            {
+                ModuleBase::matrix absent_output;
+                EXPECT_FALSE(owner->finish_iteration(probe, absent_output, nullptr,
+                    iteration.stamp.electronic_step, iteration.scf_iteration, false));
+                if (fault == 14) { EXPECT_THROW(owner->accepted_evidence(), std::exception); }
+                else
+                {
+                    ++iteration.scf_iteration;
+                    iteration.endpoint_field_ha.x = 0.03;
+                    EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, iteration), std::exception);
+                }
+            }
+        }
+        EXPECT_TRUE(owner->failed());
+        // These faults reject before a successful append. Distributed partial
+        // append/allocation failure is not injected and no rollback is claimed.
+        EXPECT_EQ(owner->history_size(), history_before);
+        EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, runtime_iteration(0, 99)), std::exception);
+    }
+    EXPECT_EQ(global_values(*h), source_values);
+}
+
+TEST_F(GintVlTest, RuntimeAcceptsTwoAtomUnownedColumnTraceAtFirstCapture)
+{
+    if (size_ != 2) { GTEST_SKIP() << "Unowned atomic column traces require MPI2"; }
+    initialize_grid(true);
+    const auto input = probe_input();
+    const auto values = local_potential(false);
+    auto source = integrate(values);
+    const auto source_values = global_values(*source);
+    Parallel_Orbitals split_layout;
+    split_layout.set(orbitals, orbitals, 1, context_);
+    const int atom_begin[] = {0, 1};
+    split_layout.set_atomic_trace(atom_begin, 2, orbitals);
+    initialize_runtime_layout(split_layout);
+    const std::vector<int> expected_columns = split_layout.get_coord_col() == 0
+        ? std::vector<int>{0, -1, 1} : std::vector<int>{-1, 0, 1};
+    EXPECT_EQ(split_layout.atom_begin_col, expected_columns);
+    hamilt::HContainer<double> trial_h(&split_layout);
+    for (const auto& r : translations_)
+    {
+        for (int atom_i = 0; atom_i < 2; ++atom_i)
+        {
+            for (int atom_j = 0; atom_j < 2; ++atom_j)
+            {
+                if (split_layout.is_invalid_atom_pair(atom_i, atom_j)) { continue; }
+                const hamilt::AtomPair<double> pair(atom_i, atom_j, r, &split_layout);
+                trial_h.insert_pair(pair);
+            }
+        }
+    }
+    trial_h.allocate(nullptr, true);
+    for (int ip = 0; ip < trial_h.size_atom_pairs(); ++ip)
+    {
+        auto& pair = trial_h.get_atom_pair(ip);
+        for (int ir = 0; ir < pair.get_R_size(); ++ir)
+        {
+            const int offset = translation_slot(pair.get_R_index(ir)) * orbitals * orbitals;
+            pair.get_HR_values(ir).get_pointer()[0]
+                = source_values[offset + orbitals * pair.get_atom_i() + pair.get_atom_j()];
+        }
+    }
+    hamilt::HContainer<double> overlap(trial_h);
+    overlap.set_zero();
+    for (int ip = 0; ip < overlap.size_atom_pairs(); ++ip)
+    {
+        auto& pair = overlap.get_atom_pair(ip);
+        if (pair.get_atom_i() == pair.get_atom_j())
+        {
+            pair.get_HR_values(0, 0, 0).get_pointer()[0] = 1.0;
+        }
+    }
+    std::array<std::unique_ptr<hamilt::HContainer<double>>, 3> connection;
+    for (auto& direction : connection)
+    {
+        direction.reset(new hamilt::HContainer<double>(trial_h));
+        direction->set_zero();
+    }
+    const std::array<const hamilt::HContainer<double>*, 3> view{{connection[0].get(), connection[1].get(), connection[2].get()}};
+    ModuleBase::Matrix3 lattice;
+    lattice.Identity();
+    const std::vector<ModuleBase::Vector3<double>> k_direct{ModuleBase::Vector3<double>(0.0, 0.0, 0.0)};
+    module_rt::ShgCompensationRuntimeSettings settings;
+    settings.output_h_closure_limit = 1e-11;
+    std::unique_ptr<module_rt::ShgCompensationRuntime<double>> owner;
+    bool constructed = true;
+    try
+    {
+        owner.reset(new module_rt::ShgCompensationRuntime<double>(view, overlap, split_layout,
+            orbitals, orbitals, k_direct, lattice, length, settings));
+    }
+    catch (...) { constructed = false; }
+    module_rt::actual_map_defect_require_all(split_layout, constructed, "Two-atom runtime construction failed");
+    owner->capture_trial(trial_h, overlap, runtime_iteration(0));
+    EXPECT_FALSE(owner->active());
+    const auto options = runtime_probe_options();
+    module_rt::OutputDensityHProbe probe(input, cell_, false, rank_ == 0,
+        "/absent-runtime-diagnostics/", options);
+    ModuleBase::matrix absent_output;
+    // This is a layout/capture test. Do not integrate the one-atom Gint grid
+    // into the deliberately repartitioned two-atom test inventory.
+    EXPECT_FALSE(owner->finish_iteration(probe, absent_output, nullptr, 0, 1, false));
+    EXPECT_EQ(owner->history_size(), 0u);
+    EXPECT_FALSE(owner->failed());
+}
+
+TEST_F(GintVlTest, RuntimeFirstCaptureCollectivelyRejectsDifferentLocalConstructionSettings)
+{
+    if (size_ != 2) { GTEST_SKIP() << "Cross-rank configuration fixture requires MPI2"; }
+    initialize_grid(true);
+    initialize_runtime_layout(layout_);
+    const auto values = local_potential(false);
+    auto h = integrate(values);
+    RuntimeFrame<double> frame(*h, layout_);
+    module_rt::ShgCompensationRuntimeSettings settings;
+    settings.output_h_closure_limit = rank_ == 0 ? 1e-11 : 2e-11;
+    // Both local constructors are valid. Agreement belongs to first capture,
+    // after the outer allocation-success gate, not to construction itself.
+    auto owner = frame.make_owner(layout_, settings);
+    EXPECT_THROW(owner->capture_trial(*frame.trial, *frame.overlap, runtime_iteration(0)), std::exception);
+    EXPECT_TRUE(owner->failed());
+    EXPECT_EQ(owner->history_size(), 0u);
+}
 
 TEST_F(GintVlTest, PotentialDifferenceIsLinearAndDoesNotMutateSources)
 {
