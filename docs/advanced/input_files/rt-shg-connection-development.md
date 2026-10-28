@@ -48,3 +48,18 @@ with its hard-coded .01 mesh. The fixture was corrected to the production
 default .01; the original failure is preserved in the verification logs.
 Non-default radial meshes are an existing position-integral limitation, not
 validated or repaired by this snapshot interface.
+
+The same real FFT SR was subsequently retained while rebuilding complete
+Position_op consumers at dk=.04 and .01. With k_direct=(.13,.17,.09),
+A=(.11,-.07,.03), and Ey=.016 V/Angstrom, the folded field-only continuous
+compatibility residual `||B^dagger-B-i*Sdot||_F` is respectively
+`9.495104945e-11` and `9.315578999e-11 Ha`. Independently folding `E dot Xi`
+agrees within `6e-20 Ha`; two-MPI repetition passes. Reducing position dk
+alone does not remove this numerical mismatch. Whether a complete-generator
+gate accepts it depends on the full H/S scales, conditioning and chosen
+tolerance; neither universal rejection nor insignificance follows here.
+
+The final real-connection suite passes 4/4 tests natively and per rank at two
+MPI ranks. The full CPU/MPI executable links at f31d58547. Source/header additions
+of array/memory provide the declared owned return types; no INPUT metadata
+change is required. Full nonlinear SCF/provider/material acceptance remains open.
