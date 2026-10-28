@@ -99,7 +99,9 @@ class RealFieldConnectionTest : public ::testing::Test
         const std::string orbital_directory = ABACUS_CONNECTION_ORBITAL_DIR;
         bundle_.build_orb(1, &orbital_file, orbital_directory);
         bundle_.tabulate();
-        bundle_.to_LCAO_Orbitals(orbitals_, 60.0, 0.04, 0.02, 20.0, false, false);
+        // Orb11's radial interpolation uses the production 0.01-bohr mesh.
+        // Position_op's Bessel table must use the same spacing.
+        bundle_.to_LCAO_Orbitals(orbitals_, 60.0, 0.04, 0.01, 20.0, false, false);
 
         cell_.ntype = 1;
         cell_.nat = 1;
