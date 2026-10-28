@@ -238,7 +238,8 @@ void OutputDensityHProbe::initialize(const Input_para& input, const UnitCell& ce
             }
             else
             {
-                output_ << "# accepted-only; DeltaHR=integral(phi*(Vout-Vtrial)*phi); native Ry/NAO/R Frobenius norm\n"
+                output_ << "# density-converged candidates; compensation acceptance is recorded separately\n"
+                        << "# DeltaHR=integral(phi*(Vout-Vtrial)*phi); native Ry/NAO/R Frobenius norm\n"
                         << "# not a fixed-point error bound or an orthonormal-basis operator norm\n";
                 if (write_header)
                 {
