@@ -358,74 +358,174 @@ TEST_F(RealFieldConnectionTest, OwnsProductionPositionMatricesWithoutChangingLiv
 
 TEST_F(RealFieldConnectionTest, ReportsTruePairedBlockCompatibilityResidual)
 {
-    auto connection = hybrid_->copy_field_connection();
-    std::array<std::vector<double>, 3> values;
-    for (int direction = 0; direction < 3; ++direction)
+    const auto retained_fft_overlap = global_values(*sr_);
+    for (const double position_dk : {0.04, 0.01})
     {
-        values[direction] = global_values(*connection[direction]);
-    }
-    const auto overlap = global_values(*sr_);
-    const auto r_values = translations();
-    double max_xi = 0.0;
-    double squared_xi = 0.0;
-    double signal = 0.0;
-    std::array<double, 3> directional_max{};
-    std::array<double, 3> directional_squared{};
-    std::array<double, 3> directional_signal{};
-    for (std::size_t slot = 0; slot < r_values.size(); ++slot)
-    {
-        const auto& r = r_values[slot];
-        std::size_t reverse = r_values.size();
-        for (std::size_t candidate = 0; candidate < r_values.size(); ++candidate)
+        if (position_dk != orbitals_.get_dk())
         {
-            const auto& other = r_values[candidate];
-            if (other.x == -r.x && other.y == -r.y && other.z == -r.z) { reverse = candidate; }
+            // Destroy every old position-table consumer before rebuilding the
+            // legacy orbital tables. The FFT TwoCenterBundle/SR source is retained.
+            hybrid_.reset();
+            info_.reset();
+            TD_info::td_vel_op = nullptr;
+            bundle_.to_LCAO_Orbitals(orbitals_, 60.0, position_dk, 0.01, 20.0, false, false);
+            initialize_operator();
+            EXPECT_EQ(global_values(*sr_), retained_fft_overlap);
         }
-        ASSERT_LT(reverse, r_values.size());
-        const Vector translation(length * r.x, length * r.y, length * r.z);
-        for (int i = 0; i < basis_; ++i)
+        auto connection = hybrid_->copy_field_connection();
+        std::array<std::vector<double>, 3> values;
+        for (int direction = 0; direction < 3; ++direction)
         {
-            for (int j = 0; j < basis_; ++j)
+            values[direction] = global_values(*connection[direction]);
+        }
+        const auto overlap = global_values(*sr_);
+        const auto r_values = translations();
+        double max_xi = 0.0;
+        double squared_xi = 0.0;
+        double signal = 0.0;
+        std::array<double, 3> directional_max{};
+        std::array<double, 3> directional_squared{};
+        std::array<double, 3> directional_signal{};
+        for (std::size_t slot = 0; slot < r_values.size(); ++slot)
+        {
+            const auto& r = r_values[slot];
+            std::size_t reverse = r_values.size();
+            for (std::size_t candidate = 0; candidate < r_values.size(); ++candidate)
             {
-                const std::size_t index = (slot * basis_ + i) * basis_ + j;
-                const std::size_t reverse_index = (reverse * basis_ + j) * basis_ + i;
-                EXPECT_NEAR(overlap[index], overlap[reverse_index], 2e-12);
-                for (int direction = 0; direction < 3; ++direction)
+                const auto& other = r_values[candidate];
+                if (other.x == -r.x && other.y == -r.y && other.z == -r.z) { reverse = candidate; }
+            }
+            ASSERT_LT(reverse, r_values.size());
+            const Vector translation(length * r.x, length * r.y, length * r.z);
+            for (int i = 0; i < basis_; ++i)
+            {
+                for (int j = 0; j < basis_; ++j)
                 {
-                    const double rs = translation[direction] * overlap[index];
-                    const double xi = values[direction][reverse_index] - values[direction][index] - rs;
-                    ASSERT_TRUE(std::isfinite(xi));
-                    max_xi = std::max(max_xi, std::abs(xi));
-                    squared_xi += xi * xi;
-                    signal = std::max(signal, std::abs(rs));
-                    directional_max[direction] = std::max(directional_max[direction], std::abs(xi));
-                    directional_squared[direction] += xi * xi;
-                    directional_signal[direction] = std::max(directional_signal[direction], std::abs(rs));
+                    const std::size_t index = (slot * basis_ + i) * basis_ + j;
+                    const std::size_t reverse_index = (reverse * basis_ + j) * basis_ + i;
+                    EXPECT_NEAR(overlap[index], overlap[reverse_index], 2e-12);
+                    for (int direction = 0; direction < 3; ++direction)
+                    {
+                        const double rs = translation[direction] * overlap[index];
+                        const double xi = values[direction][reverse_index] - values[direction][index] - rs;
+                        ASSERT_TRUE(std::isfinite(xi));
+                        max_xi = std::max(max_xi, std::abs(xi));
+                        squared_xi += xi * xi;
+                        signal = std::max(signal, std::abs(rs));
+                        directional_max[direction] = std::max(directional_max[direction], std::abs(xi));
+                        directional_squared[direction] += xi * xi;
+                        directional_signal[direction] = std::max(directional_signal[direction], std::abs(rs));
+                    }
                 }
             }
         }
-    }
-    EXPECT_GT(signal, 1e-8);
-    // Report the actual mismatch of the two production integral tables. This
-    // test intentionally does not certify Xi=0 or loosen a provider gate.
-    if (rank_ == 0)
-    {
-        std::cout << std::setprecision(17) << "SHG_CONNECTION_XI max_abs=" << max_xi
-                  << " frobenius=" << std::sqrt(squared_xi) << " max_R_S=" << signal << '\n';
-        for (int direction = 0; direction < 3; ++direction)
+        EXPECT_GT(signal, 1e-8);
+        // Report the actual mismatch of the two production integral tables. This
+        // test intentionally does not certify Xi=0 or loosen a provider gate.
+        if (rank_ == 0)
         {
-            const double direction_frobenius = std::sqrt(directional_squared[direction]);
-            const double relative_max = directional_max[direction] / directional_signal[direction];
-            std::cout << "SHG_CONNECTION_XI direction=" << direction
-                      << " max_abs_bohr=" << directional_max[direction]
-                      << " frobenius_bohr=" << direction_frobenius
-                      << " max_R_S_bohr=" << directional_signal[direction]
-                      << " max_ratio_to_R_S=" << relative_max << '\n';
+            std::cout << std::setprecision(17) << "SHG_CONNECTION_XI position_dk=" << position_dk << " max_abs=" << max_xi
+                      << " frobenius=" << std::sqrt(squared_xi) << " max_R_S=" << signal << '\n';
+            for (int direction = 0; direction < 3; ++direction)
+            {
+                const double direction_frobenius = std::sqrt(directional_squared[direction]);
+                const double relative_max = directional_max[direction] / directional_signal[direction];
+                std::cout << "SHG_CONNECTION_XI position_dk=" << position_dk << " direction=" << direction
+                          << " max_abs_bohr=" << directional_max[direction]
+                          << " frobenius_bohr=" << direction_frobenius
+                          << " max_R_S_bohr=" << directional_signal[direction]
+                          << " max_ratio_to_R_S=" << relative_max << '\n';
+            }
+        }
+        std::ostringstream maximum_text;
+        maximum_text << std::setprecision(17) << max_xi;
+        const std::string dk_label = position_dk == 0.04 ? "dk004" : "dk001";
+        RecordProperty("connection_xi_max_abs_bohr_" + dk_label, maximum_text.str());
+
+        // Form the actual continuous compatibility residual independently in
+        // k space. Do not infer it from Xi: only the final comparison uses Xi.
+        const Vector k_direct(0.13, 0.17, 0.09);
+        const Vector vector_potential(0.11, -0.07, 0.03);
+        const double field_y_ha = 0.016 * ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
+        const Vector electric_field(0.0, field_y_ha, 0.0);
+        const std::size_t matrix_size = static_cast<std::size_t>(basis_) * basis_;
+        std::vector<Complex> b(matrix_size);
+        std::vector<Complex> sdot(matrix_size);
+        std::vector<Complex> paired_prediction(matrix_size);
+        for (std::size_t slot = 0; slot < r_values.size(); ++slot)
+        {
+            const auto& r = r_values[slot];
+            const Vector translation(length * r.x, length * r.y, length * r.z);
+            const double angle = ModuleBase::TWO_PI * (k_direct.x * r.x + k_direct.y * r.y + k_direct.z * r.z)
+                + vector_potential * translation;
+            const Complex phase(std::cos(angle), std::sin(angle));
+            const double frequency = electric_field * translation;
+            std::size_t reverse = r_values.size();
+            for (std::size_t candidate = 0; candidate < r_values.size(); ++candidate)
+            {
+                const auto& other = r_values[candidate];
+                if (other.x == -r.x && other.y == -r.y && other.z == -r.z) { reverse = candidate; }
+            }
+            ASSERT_LT(reverse, r_values.size());
+            for (int row = 0; row < basis_; ++row)
+            {
+                for (int col = 0; col < basis_; ++col)
+                {
+                    const std::size_t dense = static_cast<std::size_t>(row) * basis_ + col;
+                    const std::size_t index = slot * matrix_size + dense;
+                    const std::size_t reverse_index = (reverse * basis_ + col) * basis_ + row;
+                    double connection_value = 0.0;
+                    double paired_error = 0.0;
+                    for (int direction = 0; direction < 3; ++direction)
+                    {
+                        connection_value += electric_field[direction] * values[direction][index];
+                        const double xi = values[direction][reverse_index] - values[direction][index]
+                            - translation[direction] * overlap[index];
+                        paired_error += electric_field[direction] * xi;
+                    }
+                    b[dense] += phase * connection_value;
+                    sdot[dense] += Complex(0.0, -frequency) * phase * overlap[index];
+                    paired_prediction[dense] += phase * paired_error;
+                }
+            }
+        }
+        double residual_squared = 0.0;
+        double signal_squared = 0.0;
+        double prediction_squared = 0.0;
+        double agreement_squared = 0.0;
+        for (int row = 0; row < basis_; ++row)
+        {
+            for (int col = 0; col < basis_; ++col)
+            {
+                const std::size_t index = static_cast<std::size_t>(row) * basis_ + col;
+                const std::size_t transpose = static_cast<std::size_t>(col) * basis_ + row;
+                const Complex antihermitian = std::conj(b[transpose]) - b[index];
+                const Complex metric_derivative = Complex(0.0, 1.0) * sdot[index];
+                const Complex residual = antihermitian - metric_derivative;
+                ASSERT_TRUE(std::isfinite(residual.real()));
+                ASSERT_TRUE(std::isfinite(residual.imag()));
+                residual_squared += std::norm(residual);
+                signal_squared += std::norm(metric_derivative);
+                prediction_squared += std::norm(paired_prediction[index]);
+                agreement_squared += std::norm(residual - paired_prediction[index]);
+            }
+        }
+        const double residual_norm = std::sqrt(residual_squared);
+        const double signal_norm = std::sqrt(signal_squared);
+        const double prediction_norm = std::sqrt(prediction_squared);
+        const double agreement_norm = std::sqrt(agreement_squared);
+        ASSERT_GT(signal_norm, 0.0);
+        EXPECT_LE(agreement_norm, 1e-14 * std::max(1.0, signal_norm));
+        const double residual_ratio = residual_norm / signal_norm;
+        if (rank_ == 0)
+        {
+            std::cout << std::setprecision(17) << "SHG_CONNECTION_FOLDED position_dk=" << position_dk
+                      << " field_y_ha=" << field_y_ha << " residual_fro_ha=" << residual_norm
+                      << " sdot_signal_fro_ha=" << signal_norm << " residual_ratio=" << residual_ratio
+                      << " xi_prediction_fro_ha=" << prediction_norm
+                      << " prediction_agreement_fro_ha=" << agreement_norm << '\n';
         }
     }
-    std::ostringstream maximum_text;
-    maximum_text << std::setprecision(17) << max_xi;
-    RecordProperty("connection_xi_max_abs_bohr", maximum_text.str());
 }
 
 TEST_F(RealFieldConnectionTest, SupportsEmptyLocalConnectionAndRejectsNonfiniteOverlap)
