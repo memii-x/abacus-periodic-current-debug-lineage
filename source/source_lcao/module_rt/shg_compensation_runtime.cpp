@@ -413,8 +413,9 @@ void ShgCompensationRuntime<TR>::agree_configuration()
     const auto& lattice = state_->lattice;
     const int k_count = state_->k_direct.size();
     const int solver = static_cast<int>(settings.preparation.solve.solver);
-    const std::array<int, 5> controls{{state_->bands, state_->basis, k_count,
-        settings.preparation.solve.max_iterations, solver}};
+    const int inner_solver = static_cast<int>(settings.preparation.solve.inner_solver);
+    const std::array<int, 6> controls{{state_->bands, state_->basis, k_count,
+        settings.preparation.solve.max_iterations, solver, inner_solver}};
     const auto& p = settings.preparation;
     const std::array<double, 12> scalars{{state_->lattice_scale, settings.output_h_closure_limit,
         p.roots.eigenvalue_floor, p.roots.hermitian_tolerance, p.roots.residual_tolerance,
@@ -429,8 +430,30 @@ void ShgCompensationRuntime<TR>::agree_configuration()
     for (const auto value : scalars) { valid = valid && std::isfinite(value) && value > 0.0; }
     for (const auto value : cell) { valid = valid && std::isfinite(value); }
     valid = valid && p.solve.relaxation <= 1.0 && p.solve.max_iterations > 0
-        && (p.solve.solver == ActualMapDefectSolver::DenseReference || p.solve.solver == ActualMapDefectSolver::LowRank);
+        && p.solve.max_iterations < std::numeric_limits<int>::max()
+        && (p.solve.solver == ActualMapDefectSolver::DenseReference || p.solve.solver == ActualMapDefectSolver::LowRank)
+        && (p.solve.inner_solver == ActualMapDefectInnerSolver::RelaxedPicard
+            || p.solve.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson);
     require_all(valid, "sHG runtime controls differ across the basis grid");
+    // Do not touch unused AA values on the legacy path. Every rank has agreed
+    // the valid inner enum before selecting the extra collective sequence.
+    if (p.solve.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson)
+    {
+        const auto& aa = p.solve.anderson;
+        const std::array<int, 2> aa_controls{{aa.history_depth, aa.max_backtracks}};
+        const std::array<double, 4> aa_scalars{{aa.svd_relative_cutoff, aa.coefficient_l1_limit,
+                                             aa.step_limit, aa.sufficient_decrease}};
+        const bool same_aa_controls = agreed(layout, aa_controls);
+        const bool same_aa_scalars = agreed(layout, aa_scalars);
+        valid = same_aa_controls && same_aa_scalars
+            && aa.history_depth > 0 && aa.history_depth <= 8
+            && aa.max_backtracks >= 0 && aa.max_backtracks <= 30
+            && std::isfinite(aa.svd_relative_cutoff) && aa.svd_relative_cutoff > 0.0 && aa.svd_relative_cutoff < 1.0
+            && std::isfinite(aa.coefficient_l1_limit) && aa.coefficient_l1_limit > 0.0
+            && std::isfinite(aa.step_limit) && aa.step_limit >= 1.0
+            && std::isfinite(aa.sufficient_decrease) && aa.sufficient_decrease > 0.0 && aa.sufficient_decrease < 1.0;
+        require_all(valid, "sHG runtime Anderson controls differ across the basis grid");
+    }
     // The k count is now agreed, so every rank enters the same loop.
     for (const auto& k : state_->k_direct)
     {

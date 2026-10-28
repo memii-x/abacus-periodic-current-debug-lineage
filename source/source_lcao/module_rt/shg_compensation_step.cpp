@@ -26,7 +26,7 @@ namespace
 using Complex = std::complex<double>;
 using Matrix = std::vector<Complex>;
 
-bool valid_settings(const ShgCompensationPreparationSettings& settings)
+bool valid_base_settings(const ShgCompensationPreparationSettings& settings)
 {
     const std::array<double, 10> positive{{settings.roots.eigenvalue_floor,
         settings.roots.hermitian_tolerance, settings.roots.residual_tolerance,
@@ -41,7 +41,32 @@ bool valid_settings(const ShgCompensationPreparationSettings& settings)
     return settings.solve.relaxation <= 1.0 && settings.solve.max_iterations > 0
         && settings.solve.max_iterations < std::numeric_limits<int>::max()
         && (settings.solve.solver == ActualMapDefectSolver::DenseReference
-            || settings.solve.solver == ActualMapDefectSolver::LowRank);
+            || settings.solve.solver == ActualMapDefectSolver::LowRank)
+        && (settings.solve.inner_solver == ActualMapDefectInnerSolver::RelaxedPicard
+            || settings.solve.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson);
+}
+
+bool valid_anderson_settings(const ActualMapDefectAndersonSettings& settings)
+{
+    return settings.history_depth > 0 && settings.history_depth <= 8
+        && settings.max_backtracks >= 0 && settings.max_backtracks <= 30
+        && std::isfinite(settings.svd_relative_cutoff) && settings.svd_relative_cutoff > 0.0
+        && settings.svd_relative_cutoff < 1.0
+        && std::isfinite(settings.coefficient_l1_limit) && settings.coefficient_l1_limit > 0.0
+        && std::isfinite(settings.step_limit) && settings.step_limit >= 1.0
+        && std::isfinite(settings.sufficient_decrease) && settings.sufficient_decrease > 0.0
+        && settings.sufficient_decrease < 1.0;
+}
+
+bool valid_settings(const ShgCompensationPreparationSettings& settings)
+{
+    if (!valid_base_settings(settings)) { return false; }
+    if (settings.solve.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson)
+    {
+        return valid_anderson_settings(settings.solve.anderson);
+    }
+    // Unused AA controls, including NaNs, do not change the legacy path.
+    return true;
 }
 
 bool valid_basis(const int n)
@@ -181,9 +206,10 @@ bool validate_controls(const Parallel_Orbitals& layout, const int bands, const i
     }
     const bool owner = my_row == 0 && my_col == 0;
     const int solver = static_cast<int>(settings.solve.solver);
-    const std::array<int, 5> controls{{bands, n, layout.nb, settings.solve.max_iterations, solver}};
+    const int inner_solver = static_cast<int>(settings.solve.inner_solver);
+    const std::array<int, 6> controls{{bands, n, layout.nb, settings.solve.max_iterations, solver, inner_solver}};
     auto agreed_controls = controls;
-    broadcast(context, owner, 5, agreed_controls.data());
+    broadcast(context, owner, 6, agreed_controls.data());
     const std::array<double, 11> scalars{{timestep_fs, settings.roots.eigenvalue_floor,
         settings.roots.hermitian_tolerance, settings.roots.residual_tolerance,
         settings.jet_tolerance, settings.solve.relative_tolerance, settings.solve.relaxation,
@@ -193,7 +219,7 @@ bool validate_controls(const Parallel_Orbitals& layout, const int bands, const i
     broadcast(context, owner, 11, agreed_scalars.data());
     const int maximum = std::numeric_limits<int>::max();
     bool valid = controls == agreed_controls && scalars == agreed_scalars
-        && valid_basis(n) && bands > 0 && bands <= n && valid_settings(settings)
+        && valid_basis(n) && bands > 0 && bands <= n && valid_base_settings(settings)
         && std::isfinite(timestep_fs) && timestep_fs > 0.0
         && layout.dim0 == rows && layout.dim1 == cols
         && layout.get_coord_row() == my_row && layout.get_coord_col() == my_col
@@ -202,6 +228,21 @@ bool validate_controls(const Parallel_Orbitals& layout, const int bands, const i
     valid = valid && desc[0] == 1 && desc[1] == context && desc[2] == n && desc[3] == n
         && desc[4] == layout.nb && desc[5] == layout.nb && desc[6] == 0 && desc[7] == 0;
     actual_map_defect_require_all(layout, valid, "Inconsistent sHG compensation controls or descriptor");
+    // The inner enum is valid and agreed before any rank chooses this branch.
+    if (settings.solve.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson)
+    {
+        const auto& aa = settings.solve.anderson;
+        const std::array<int, 2> aa_controls{{aa.history_depth, aa.max_backtracks}};
+        auto agreed_aa_controls = aa_controls;
+        const std::array<double, 4> aa_scalars{{aa.svd_relative_cutoff, aa.coefficient_l1_limit,
+                                             aa.step_limit, aa.sufficient_decrease}};
+        auto agreed_aa_scalars = aa_scalars;
+        broadcast(context, owner, 2, agreed_aa_controls.data());
+        broadcast(context, owner, 4, agreed_aa_scalars.data());
+        valid = aa_controls == agreed_aa_controls && aa_scalars == agreed_aa_scalars
+            && valid_anderson_settings(aa);
+        actual_map_defect_require_all(layout, valid, "Inconsistent sHG Anderson controls");
+    }
     const int source = 0;
     const int local_rows = numroc_(&n, &layout.nb, &my_row, &source, &rows);
     const int local_cols = numroc_(&n, &layout.nb, &my_col, &source, &cols);
