@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -962,4 +963,134 @@ TEST(ActualMapDefectStep, HighGapTransverseJacobianExplainsDampingAndEnergyZeroC
     EXPECT_LT(std::abs(model.multiplier(0.04 / ModuleBase::AU_to_FS, 0.15)), 0.95);
     const HighGapModel shifted(true);
     EXPECT_LT(std::abs(shifted.multiplier(0.04 / ModuleBase::AU_to_FS, 0.5)), 0.4);
+}
+
+namespace
+{
+void check_anderson_work(const module_rt::ActualMapDefectStep& result,
+                         const module_rt::ActualMapDefectSettings& settings, const int packed)
+{
+    EXPECT_GE(result.map_evaluations, result.iterations + 1 + result.fresh_closure_failures);
+    EXPECT_EQ(result.anderson_attempts, result.anderson_accepted + result.anderson_rejected);
+    EXPECT_EQ(result.svd_factorizations, result.anderson_attempts);
+    EXPECT_EQ(result.anderson_accepted + result.fallback_steps, result.iterations - 1);
+    EXPECT_GE(result.last_svd_rank, 0);
+    EXPECT_LE(result.last_svd_rank, std::min(settings.anderson.history_depth, 2 * packed));
+    EXPECT_LE(result.history_resets, result.anderson_rejected);
+    if (settings.solver == module_rt::ActualMapDefectSolver::DenseReference)
+    {
+        EXPECT_EQ(result.full_cn_factorizations, 1 + result.map_evaluations);
+        EXPECT_EQ(result.small_factorizations, 0);
+    }
+    else
+    {
+        EXPECT_EQ(result.full_cn_factorizations, 1);
+        EXPECT_EQ(result.small_factorizations, result.map_evaluations);
+    }
+    EXPECT_EQ(result.root_cholesky_checks, 3);
+}
+
+std::array<int, 14> anderson_counters(const module_rt::ActualMapDefectStep& result)
+{
+    return {{result.iterations, result.full_cn_factorizations, result.small_factorizations,
+        result.root_cholesky_checks, result.map_evaluations, result.svd_factorizations,
+        result.last_svd_rank, result.anderson_attempts, result.anderson_accepted,
+        result.anderson_rejected, result.history_resets, result.damping_backtracks,
+        result.fallback_steps, result.fresh_closure_failures}};
+}
+
+void print_anderson_work(const module_rt::ActualMapDefectStep& result, const double timestep_fs,
+                         const double seed, const module_rt::ActualMapDefectSettings& settings)
+{
+    std::cout << "high-gap-AA dt_fs=" << timestep_fs << " seed=" << seed
+              << " solver=" << static_cast<int>(settings.solver)
+              << " inner_solver=" << static_cast<int>(settings.inner_solver)
+              << " iterations=" << result.iterations << " map_evaluations=" << result.map_evaluations
+              << " svd_factorizations=" << result.svd_factorizations << " svd_rank=" << result.last_svd_rank
+              << " aa_attempts=" << result.anderson_attempts << " aa_accepted=" << result.anderson_accepted
+              << " aa_rejected=" << result.anderson_rejected << " history_resets=" << result.history_resets
+              << " damping_backtracks=" << result.damping_backtracks << " fallback_steps=" << result.fallback_steps
+              << " fresh_closure_failures=" << result.fresh_closure_failures
+              << " full_cn=" << result.full_cn_factorizations << " small=" << result.small_factorizations
+              << " closure=" << result.closure_residual << " zero_seed_trivial=" << (seed == 0.0) << '\n';
+}
+}
+
+TEST(ActualMapDefectStep, AndersonHighGapSolvesSameImplicitBranchWithUnchangedClosure)
+{
+    // Equality to this discrete implicit branch establishes nonlinear-solver
+    // correctness only; it does not establish continuum or phase accuracy.
+    const HighGapModel model;
+    const std::array<double, 2> timesteps_fs{{0.01, 0.04}};
+    const std::array<double, 3> seeds{{1e-4, 1e-6, 0.0}};
+    const std::array<module_rt::ActualMapDefectSolver, 2> solvers{{
+        module_rt::ActualMapDefectSolver::DenseReference, module_rt::ActualMapDefectSolver::LowRank}};
+    for (const auto solver : solvers)
+    {
+        for (const double timestep_fs : timesteps_fs)
+        {
+            const double h = timestep_fs / ModuleBase::AU_to_FS;
+            for (const double seed : seeds)
+            {
+                const Matrix left = model.left(seed);
+                const auto oracle = high_gap_scalar_oracle(model, left, h);
+                module_rt::ActualMapDefectSettings settings;
+                settings.solver = solver;
+                settings.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+                const auto result = module_rt::actual_map_defect_step(2, 1, left, model.generator,
+                    model.defect, model.frames, h, settings);
+                check_high_gap_result(model, left, h, oracle, settings, result);
+                check_anderson_work(result, settings, 2);
+                if (seed > 0.0)
+                {
+                    EXPECT_GT(result.svd_factorizations, 0);
+                    EXPECT_GT(result.anderson_accepted, 0);
+                    if (timestep_fs == 0.04) { EXPECT_GT(result.damping_backtracks, 0); }
+                }
+                else
+                {
+                    // The invariant one-state case cannot demonstrate that
+                    // acceleration handles stiffness in a transverse mode.
+                    EXPECT_EQ(result.iterations, 1);
+                    EXPECT_EQ(result.map_evaluations, 2);
+                    EXPECT_EQ(result.svd_factorizations, 0);
+                    EXPECT_DOUBLE_EQ(std::norm(result.endpoint[1]), 0.0);
+                }
+                print_anderson_work(result, timestep_fs, seed, settings);
+            }
+        }
+    }
+}
+
+TEST(ActualMapDefectStep, AndersonHistoryAndWorkCountersResetForEveryInvocation)
+{
+    const HighGapModel model;
+    const double h = 0.04 / ModuleBase::AU_to_FS;
+    const Matrix left = model.left(1e-4);
+    const auto oracle = high_gap_scalar_oracle(model, left, h);
+    const std::array<module_rt::ActualMapDefectSolver, 2> solvers{{
+        module_rt::ActualMapDefectSolver::DenseReference, module_rt::ActualMapDefectSolver::LowRank}};
+    for (const auto solver : solvers)
+    {
+        module_rt::ActualMapDefectSettings settings;
+        settings.solver = solver;
+        settings.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        const auto first = module_rt::actual_map_defect_step(2, 1, left, model.generator,
+            model.defect, model.frames, h, settings);
+        const Matrix zero(4);
+        const auto raw = module_rt::actual_map_defect_step(2, 1, left, model.generator,
+            zero, model.frames, h, settings);
+        EXPECT_EQ(raw.iterations, 0);
+        EXPECT_EQ(raw.map_evaluations, 0);
+        EXPECT_EQ(raw.svd_factorizations, 0);
+        EXPECT_EQ(raw.anderson_attempts, 0);
+        EXPECT_EQ(raw.history_resets, 0);
+        EXPECT_EQ(raw.fresh_closure_failures, 0);
+        const auto repeated = module_rt::actual_map_defect_step(2, 1, left, model.generator,
+            model.defect, model.frames, h, settings);
+        check_high_gap_result(model, left, h, oracle, settings, repeated);
+        check_anderson_work(repeated, settings, 2);
+        EXPECT_LT(distance(first.endpoint, repeated.endpoint), 2e-14);
+        EXPECT_EQ(anderson_counters(first), anderson_counters(repeated));
+    }
 }
