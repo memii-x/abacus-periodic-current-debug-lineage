@@ -119,3 +119,7 @@ pseudopotential effect.
 ## 浏览器与桥接会话状态
 
 连接器、provider ID、JS对象与标签生命周期按实际会话重新发现；原MCP回执不能证明新回合端到端成功。继续消息保留新的user identity，不冒认原回合verify；全文hash/网页完整结束与callback分别核对。权限拒绝和后续人类明确授权是不同事件；本审未发送网页、MCP或跨聊天消息。
+
+## 匹配响应、初值与因果history
+
+[维护入口](../learning/matched-response-and-causal-history-boundaries.md)集中导航own-Q0、签名/三幅值拟合、PYATB截断和补偿负结果。正文保留在原分析；逐条科学状态由C-110/111、AG-86–89限定。旧C-109为历史交付，不覆盖当前Note；初值、方法、采用和物理接受分别记录。

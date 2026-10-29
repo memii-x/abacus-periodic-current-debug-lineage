@@ -104,3 +104,7 @@ Hook 只计数、提醒和登记会话结束状态，不解析 transcript 生成
 ## 运行与资源记录的当前补充
 
 旧版本记录按当时条件保留，不把历史controller内存上限写成今日服务器规范。当前根规则要求服务器不额外设controller/snapshot每rank/cgroup/ulimit/调度脚本memory上限；本地仍走共享CPU与内存预留。审计仅查证记录，不修改运行资源。正式build开始/结束都核对clean HEAD与已核实远端SHA；controller与native分属不同版本时分别记录。科研路由先检索原问题和canonical产物，根规则/claim约束不等同全局hook。
+
+## 本次受影响的兼容说明
+
+统一续办按原任务入口和负责窗口去重；“消息成功/负责人接回”分别不能等同产物已应用/科学交付。普通任务不运行index build重写中央索引；pending只记持久变化。v2 topic/@route为提示，不修写历史原文以迎合格式。非标准typed尾段仍显式审计并保留原件；不借parser漏项宣称全份覆盖。旧研究任务卡不作为每轮必填契约，现行根AGENTS的任务续办/交付范围优先。

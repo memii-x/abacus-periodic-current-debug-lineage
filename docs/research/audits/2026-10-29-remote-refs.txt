@@ -1,0 +1,3 @@
+9f6ea6828f96c7c5f900c093ca53cdfc829eeba4	refs/heads/codex/develop-compensation-coupled-20261009
+56aa9cb294e7b4c21b36e78b0bd39b87250ff200	refs/heads/docs/research-dialogue-ledger-20260805
+06e679f01ca1727939663c2da08d580c960c60b4	refs/heads/main

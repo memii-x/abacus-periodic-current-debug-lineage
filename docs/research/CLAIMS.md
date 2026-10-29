@@ -119,3 +119,15 @@
 | C-107 | supported-scoped-reproduction | MoS2 HSE51895严格J/P615点峰差+0.03398949%、积分+0.01787033%、RMS0.03523759%；Dojo728467完整721点对应−3.08783459%、−5.11969629%、4.38007149%。 | [本轮raw复算](audits/2026-10-26-artifact-evidence.json)；[现有脚本/方法](../../../../analysis/current-polarization-consistency/dojo-tzdp-jp/README.md) | 同一原始时间网格，midpoint差分/端点J平均，raw梯形积分；无拟合缩放/平滑/移时。跨设置结果不能证明泛函、k或算符是原因；不扩展为所有材料精度。 |
 | C-108 | supported-local-output / provisional-static-estimate | Dojo235七材料十四半轨迹均有本地exit0/cleanup完整；196源hash一致；各分支10F+10P及DRHO≤1e-10，summary的均匀ASR与epsilon=I+chi代数核对通过。 | [证据](audits/2026-10-26-artifact-evidence.json)；[主报告](../../../../analysis/linear-response-convergence/bec-materials/dojo-235/REPORT.md) | 本审未重算全部张量拟合；反射平台不是实测平台，h²两点不足以证明阶数；MoS2/HfO2 ASR原始sum约.04013/.04249e，FD/PYATB设置及科学接受仍open。 |
 | C-109 | supported-delivery-selection / provisional-nonlinear | 当前18原子force交付仅AlP dt.01单幅值kappa与LiNbO3 dt.01三幅值E²+E⁴拟合B2；AlAs force与force timestep extrapolate未采用。 | [统一估计与交付口径](../learning/static-response-estimators-and-reporting.md)；[原交付CSV](../../../../analysis/alp-alas-cross-force-coefficients-20261009/force-extrapolation/delivery-table.csv) | AlP阈值1e-7、Li1e-10；极化AlP−51.4361、AlAs约−83.8、Li约61.16仅条件估计，显示取绝对幅值/一位小数不改变来源。第三阶极化排除、raw保留；最新tight替换组仍需结果审查。 |
+
+<a id="C-110"></a>
+
+| ID | 状态 | 记录 | 证据 | 边界与下一步 |
+|---|---|---|---|---|
+| C-110 | supported-scoped-reproduction/delivery | PBE/SG15/TZDP MoS2 +Ey .016V/Å、K12²、dt.04fs、377点0–15.04fs：严格raw midpoint J/dPdt峰差−.100372%、RMS.431481%、积分−.054443%；当前Note英/双语均已采用。 | [复算与hash](audits/2026-10-29-artifact-evidence.json)；[唯一分析](../../../../analysis/current-polarization-consistency/dojo-tzdp-jp/SG15_stronger_README.md) | 无平滑/缩放/移时；弱场x/K24/order1不是单变量场强对照；旧.001V/Å候选为DZP，不能冒作TZDP。 |
+
+<a id="C-111"></a>
+
+| ID | 状态 | 记录 | 证据 | 边界与下一步 |
+|---|---|---|---|---|
+| C-111 | supported-artifacts/provisional-estimate | 匹配Li18签名轨迹派生chi2=64.8077168pm/V；AlP六条23–31fs双步长派生有符号chi2=−51.445208pm/V，Al1/P1力系数+.264808/−.264843eÅ/V。当前Note采用有据，替代C-109相应旧估计；线性采用own Q0。 | [唯一方法与条件](../learning/matched-response-and-causal-history-boundaries.md)；[hash核对](audits/2026-10-29-artifact-evidence.json) | 本审验证原始来源hash与已有结果，不独立全量重拟合；两步长不证明阶数，三幅值不排除更高阶，时间SD不是误差条。AlAs未据此接受。C-109保留为10/26旧交付快照。 |

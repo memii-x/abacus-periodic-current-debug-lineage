@@ -43,3 +43,4 @@
 - [WS₂ 平滑与续跑](ws2-signed-current-and-restart.md)：展示与标量窗分开、单行正常退出负结果和重试链。
 
 - [静态响应估计与交付口径](static-response-estimators-and-reporting.md)：半程/平台、独立FD、ASR、原生J/P闭合和非线性系数定义。
+- [匹配响应与因果history边界](matched-response-and-causal-history-boundaries.md)：Q0、匹配拟合、PYATB截断与跨步负门的唯一入口。

@@ -186,3 +186,7 @@ HSE-enabled c899完整构建/CLI只证明构建：binary `30f28215598df9e6c9c3f2
 | coupled compensation本地候选 | `97fd74c9fad9e7441db16d2727d6c4674c02d19d` | clean/local，远端无该ref；不作正式版本，见AG-85 |
 
 正式main保持`06e679f01ca1727939663c2da08d580c960c60b4`且远端核对一致；本审不修改源码或发布候选。51895和235七材料的二进制/INPUT身份引用已有回执，不以今天source HEAD反推旧binary。
+
+## 补偿实际接线与本地后继边界
+
+10/29 GitHub HTTPS完整ref：main `06e679f01ca1727939663c2da08d580c960c60b4`；compensation develop `9f6ea6828f96c7c5f900c093ca53cdfc829eeba4`。该线实际joint-acceptance科学binary按历史回执为`1efcefedb05bbaf397bb3a9d5a5d5c284d637a292d2da239451bf8e863c0cea2`，本审未重新hash WSL executable。当前本地clean `bc76f80644fc8c6d7086f1cd988e1d6ba59dac1d`及adaptive binary仅本地报告，不能冒作远端正式版本；1370412/34159c/8df39b/bc76及C++11/gnu++14区分见AG-86和逐条分类。原97fd/36741叙述仅属历史，负结果不删除。

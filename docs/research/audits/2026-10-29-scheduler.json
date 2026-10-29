@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-10-29T04:30:06.784255+00:00",
+  "counts": {
+    "unverified": 6
+  },
+  "jobs": [
+    {
+      "job": "54373",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": null,
+      "source": "unavailable",
+      "scientific_acceptance": "unassessed",
+      "note": "read-only SSH query failed (255): Connection closed by 222.195.68.125 port 22\n"
+    },
+    {
+      "job": "54423",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": null,
+      "source": "unavailable",
+      "scientific_acceptance": "unassessed",
+      "note": "read-only SSH query failed (255): Connection closed by 222.195.68.125 port 22\n"
+    },
+    {
+      "job": "54424",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": null,
+      "source": "unavailable",
+      "scientific_acceptance": "unassessed",
+      "note": "read-only SSH query failed (255): Connection closed by 222.195.68.125 port 22\n"
+    },
+    {
+      "job": "54500",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": null,
+      "source": "unavailable",
+      "scientific_acceptance": "unassessed",
+      "note": "read-only SSH query failed (255): Connection closed by 222.195.68.125 port 22\n"
+    },
+    {
+      "job": "54501",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": null,
+      "source": "unavailable",
+      "scientific_acceptance": "unassessed",
+      "note": "read-only SSH query failed (255): Connection closed by 222.195.68.125 port 22\n"
+    },
+    {
+      "job": "54502",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": null,
+      "source": "unavailable",
+      "scientific_acceptance": "unassessed",
+      "note": "read-only SSH query failed (255): Connection closed by 222.195.68.125 port 22\n"
+    }
+  ],
+  "elapsed_ms": 5017
+}

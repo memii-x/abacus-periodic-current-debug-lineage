@@ -1,0 +1,332 @@
+[
+  {
+    "name": "20260918-010454-berry-precision-stable-phase-20260918.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260918-010454-berry-precision-stable-phase-20260918.md\n"
+  },
+  {
+    "name": "20260918-181217-berry-phase-current-hse-smoke-boundary.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260918-181217-berry-phase-current-hse-smoke-boundary.md\n"
+  },
+  {
+    "name": "20260920-001205-berry-current-source-hse-third-order-validation.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260920-001205-berry-current-source-hse-third-order-validation.md\n"
+  },
+  {
+    "name": "20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260921-124652-occupation-threshold-and-hfo2-k1-validation-2026.md\n"
+  },
+  {
+    "name": "20260921-201654-linbo3-active-mask-rerun-package.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260921-201654-linbo3-active-mask-rerun-package.md\n"
+  },
+  {
+    "name": "20260922-164034-prepare-dojo-input-bundle-for-systematic-rt-exam.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260922-164034-prepare-dojo-input-bundle-for-systematic-rt-exam.md\n"
+  },
+  {
+    "name": "20260922-225434-alas-linear-tensor-raw-plots-and-preliminary-fit.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260922-225434-alas-linear-tensor-raw-plots-and-preliminary-fit.md\n"
+  },
+  {
+    "name": "20260923-002702-submit-linbo3-pbesol-dojo-relax-scf-pyatb-workfl.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-002702-submit-linbo3-pbesol-dojo-relax-scf-pyatb-workfl.md\n"
+  },
+  {
+    "name": "20260923-010354-prepare-alp-cross-second-order-multi-field-revie.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-010354-prepare-alp-cross-second-order-multi-field-revie.md\n"
+  },
+  {
+    "name": "20260923-124500-hfo2-final-dojo-direction-follow-up.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-124500-hfo2-final-dojo-direction-follow-up.md\n"
+  },
+  {
+    "name": "20260923-162818-consolidate-rt-system-test-analysis-catalog.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-162818-consolidate-rt-system-test-analysis-catalog.md\n"
+  },
+  {
+    "name": "20260923-191512-berry-phase2-matched-build-and-r3-reference.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260923-191512-berry-phase2-matched-build-and-r3-reference.md\n"
+  },
+  {
+    "name": "20260924-000555-linbo3-k12-xyz-submission.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-000555-linbo3-k12-xyz-submission.md\n"
+  },
+  {
+    "name": "20260924-002817-quasistatic-compensation-validation-20260924.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-002817-quasistatic-compensation-validation-20260924.md\n"
+  },
+  {
+    "name": "20260924-182502-scalar-energy-shift-covariance-test.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-182502-scalar-energy-shift-covariance-test.md\n"
+  },
+  {
+    "name": "20260924-184023-submit-alp-alas-k16-cross-field-rt.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-184023-submit-alp-alas-k16-cross-field-rt.md\n"
+  },
+  {
+    "name": "20260924-211508-alp-yz-vector-observable-figure-set.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260924-211508-alp-yz-vector-observable-figure-set.md\n"
+  },
+  {
+    "name": "20260924-213354-multi-occupied-static-cn-test.md",
+    "exit": 1,
+    "output": "ERROR: unknown change kind run/open\n"
+  },
+  {
+    "name": "20260925-133057-alp-alas-k16-occupation-threshold-failure.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260925-133057-alp-alas-k16-occupation-threshold-failure.md\n"
+  },
+  {
+    "name": "20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260926-132605-linbo3-pbesol-dojo-linear-rt-submission.md\n"
+  },
+  {
+    "name": "20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260927-154437-linbo3-polar-axis-order2-candidate-source-and-fi.md\n"
+  },
+  {
+    "name": "20260928-161034-memory-audit-organization-and-lightweight-run-re.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-161034-memory-audit-organization-and-lightweight-run-re.md\n"
+  },
+  {
+    "name": "20260928-163245-rt-studio-monitor-extraction-phase-one.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-163245-rt-studio-monitor-extraction-phase-one.md\n"
+  },
+  {
+    "name": "20260928-190327-abacus-rt-agent-skill-routing-and-authorization.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-190327-abacus-rt-agent-skill-routing-and-authorization.md\n"
+  },
+  {
+    "name": "20260928-rt-analysis-skill-upgrade.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260928-rt-analysis-skill-upgrade.md\n"
+  },
+  {
+    "name": "20260929-132432-dojo-atlas-response-extraction-preview.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20260929-132432-dojo-atlas-response-extraction-preview.md\n"
+  },
+  {
+    "name": "20261006-230420-material-case-retrieval-and-test-resource-policy.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261006-230420-material-case-retrieval-and-test-resource-policy.md\n"
+  },
+  {
+    "name": "20261008-233102-full-field-subgroup-main-baseline.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261008-233102-full-field-subgroup-main-baseline.md\n"
+  },
+  {
+    "name": "20261009-235725-chatgpt.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261009-235725-chatgpt.md\n"
+  },
+  {
+    "name": "20261013-143513-ws2-shift-current.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261013-143513-ws2-shift-current.md\n"
+  },
+  {
+    "name": "20261013-232126-rt-scf-threshold-and-raw-force-components.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261013-232126-rt-scf-threshold-and-raw-force-components.md\n"
+  },
+  {
+    "name": "20261014-150608-two-upstream-pr-patches-awaiting-user-review.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261014-150608-two-upstream-pr-patches-awaiting-user-review.md\n"
+  },
+  {
+    "name": "20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261014-235820-alp-alas-nonlinear-signed-jp-closure-and-orienta.md\n"
+  },
+  {
+    "name": "20261015-124733-hse-foundational-note-structure.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261015-124733-hse-foundational-note-structure.md\n"
+  },
+  {
+    "name": "20261015-172833-efish.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261015-172833-efish.md\n"
+  },
+  {
+    "name": "20261015-182022-gaas.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261015-182022-gaas.md\n"
+  },
+  {
+    "name": "20261016-134428-research-task-and-analysis-governance.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261016-134428-research-task-and-analysis-governance.md\n"
+  },
+  {
+    "name": "20261016-140631-full-k-and-reduced-sewing-restoration-workspace-.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261016-140631-full-k-and-reduced-sewing-restoration-workspace-.md\n"
+  },
+  {
+    "name": "20261017-003425-research-loop-vertical-slice-20261017.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261017-003425-research-loop-vertical-slice-20261017.md\n"
+  },
+  {
+    "name": "20261018-171156-old-registered-abacus-version-cleanup-after-timi.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-171156-old-registered-abacus-version-cleanup-after-timi.md\n"
+  },
+  {
+    "name": "20261018-172059-linbo3-tight-scf-large-step-extrapolation-and-hf.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-172059-linbo3-tight-scf-large-step-extrapolation-and-hf.md\n"
+  },
+  {
+    "name": "20261018-200331-rt-response-solver-memory-state-handoff.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-200331-rt-response-solver-memory-state-handoff.md\n"
+  },
+  {
+    "name": "20261018-201131-rt-response-solver-source-and-memory-backend-aud.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-201131-rt-response-solver-source-and-memory-backend-aud.md\n"
+  },
+  {
+    "name": "20261018-205419-rt-response-observation-bundle-and-external-esti.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-205419-rt-response-observation-bundle-and-external-esti.md\n"
+  },
+  {
+    "name": "20261018-210231-rt-response-native-adapter-engineering-handoff.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-210231-rt-response-native-adapter-engineering-handoff.md\n"
+  },
+  {
+    "name": "20261018-211220-rt-response-execution-client-and-isolated-runtim.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261018-211220-rt-response-execution-client-and-isolated-runtim.md\n"
+  },
+  {
+    "name": "20261019-174459-rt-response-immutable-checkpoint-store-and-reque.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261019-174459-rt-response-immutable-checkpoint-store-and-reque.md\n"
+  },
+  {
+    "name": "20261019-181243-bridge-boundary-acceptance-20261019.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261019-181243-bridge-boundary-acceptance-20261019.md\n"
+  },
+  {
+    "name": "20261019-184621-125-native-continuation-build-and-bounded-si2-re.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261019-184621-125-native-continuation-build-and-bounded-si2-re.md\n"
+  },
+  {
+    "name": "20261020-231311-mos2-frozen-state-exx-image-boundary-diagnostic.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261020-231311-mos2-frozen-state-exx-image-boundary-diagnostic.md\n"
+  },
+  {
+    "name": "20261021-223001-linbo3-nonlinear-dt001-symmetry-sweep-and-period.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261021-223001-linbo3-nonlinear-dt001-symmetry-sweep-and-period.md\n"
+  },
+  {
+    "name": "20261022-122656-bec-mother-occupation-gate-backport.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-122656-bec-mother-occupation-gate-backport.md\n"
+  },
+  {
+    "name": "20261022-125931-analysis.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-125931-analysis.md\n"
+  },
+  {
+    "name": "20261022-180303-seven-linear-materials-export-for-bec-solver-han.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-180303-seven-linear-materials-export-for-bec-solver-han.md\n"
+  },
+  {
+    "name": "20261022-181257-sync-bec-runtime-and-reduced-occupation-fixes.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-181257-sync-bec-runtime-and-reduced-occupation-fixes.md\n"
+  },
+  {
+    "name": "20261022-195012-seven-dojo-bec-chi-reruns-on-235.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-195012-seven-dojo-bec-chi-reruns-on-235.md\n"
+  },
+  {
+    "name": "20261022-213906-mos2-nacl-dojo-tzdp-jp-consistency.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261022-213906-mos2-nacl-dojo-tzdp-jp-consistency.md\n"
+  },
+  {
+    "name": "20261024-151723-nacl-k12-local-allocation-launcher-retry.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261024-151723-nacl-k12-local-allocation-launcher-retry.md\n"
+  },
+  {
+    "name": "20261024-155447-recover-previously-reported-linbo3-nonlinear-rou.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261024-155447-recover-previously-reported-linbo3-nonlinear-rou.md\n"
+  },
+  {
+    "name": "20261024-164441-historical-nonlinear-force-extrapolation-and-lin.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261024-164441-historical-nonlinear-force-extrapolation-and-lin.md\n"
+  },
+  {
+    "name": "20261026-155914-mos2-pbe-sg15-tzdp-stronger-field-strict-closure.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261026-155914-mos2-pbe-sg15-tzdp-stronger-field-strict-closure.md\n"
+  },
+  {
+    "name": "20261028-004835-hfo2-matched-scf-pyatb.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261028-004835-hfo2-matched-scf-pyatb.md\n"
+  },
+  {
+    "name": "20261028-155039-linbo3-tzdp-signed-nonlinear-quick-comparison.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261028-155039-linbo3-tzdp-signed-nonlinear-quick-comparison.md\n"
+  },
+  {
+    "name": "20261028-163543-alas-tzdp-partial-trajectory-indicative-estimate.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261028-163543-alas-tzdp-partial-trajectory-indicative-estimate.md\n"
+  },
+  {
+    "name": "20261028-165252-three-task-follow-up-pilot-intent-owner-continua.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261028-165252-three-task-follow-up-pilot-intent-owner-continua.md\n"
+  },
+  {
+    "name": "20261028-192848-alas-f2-continuation-analysis-handoff.md",
+    "exit": 0,
+    "output": "OK: E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261028-192848-alas-f2-continuation-analysis-handoff.md\n"
+  }
+]

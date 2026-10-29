@@ -1,0 +1,10 @@
+{
+  "status": "content prepared; publication gate pending",
+  "branch": "docs/research-dialogue-ledger-20260805",
+  "repository": "https://github.com/memii-x/abacus-periodic-current-debug-lineage.git",
+  "frozen_inputs": 69,
+  "frozen_markers": 304,
+  "cleanup_candidate": "20261026-155914-mos2-pbe-sg15-tzdp-stronger-field-strict-closure.md",
+  "all_markers_retained": true,
+  "cleanup_performed": false
+}

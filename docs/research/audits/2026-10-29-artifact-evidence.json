@@ -1,0 +1,1299 @@
+{
+  "SG15_raw_reproduction": {
+    "peak_bias_percent": -0.10037247176386543,
+    "relative_RMS_percent": 0.4314814540210407,
+    "integral_bias_percent": -0.05444334100230819
+  },
+  "SG15_weak_raw_reproduction": {
+    "peak_bias_percent": -6.115167519513232,
+    "relative_RMS_percent": 9.965214727558918,
+    "integral_bias_percent": -1.3288911984280394
+  },
+  "old_candidate_basis_excerpt": [
+    " | information for each element, especially the zeta and polar atomic |",
+    "                      L=0, number of zeta = 4",
+    "                      L=1, number of zeta = 2",
+    "                      L=2, number of zeta = 2",
+    "                      L=3, number of zeta = 1",
+    "                      L=0, number of zeta = 2",
+    "                      L=1, number of zeta = 2",
+    "                      L=2, number of zeta = 1",
+    "                           Number of zeta = 0",
+    "                           Number of zeta = 0"
+  ],
+  "hash_checks": [
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\current-polarization-consistency\\dojo-tzdp-jp\\SG15_stronger_metrics.json",
+      "sha256": "3e4ea6f864c4a7449e412e6b2ce6ba62d5fff6210bec45335646553eed3dc083",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-pseudopotential-comparison-20260917\\mo_pbe12_s_pbe10_field1e6\\KPT",
+      "sha256": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "expected": "0df930717a2545d7cc3ea4692c17a873575d8945857f57547775698334a637eb",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\research-presentations\\group_meeting_20260911_ppt\\tzdp\\analysis-tools\\analyze_j_dpdt.py",
+      "sha256": "67c28d70c8f2ff73449051458d59b378f0ff83e231fac10f63e2ebc56a69ca8d",
+      "expected": "67c28d70c8f2ff73449051458d59b378f0ff83e231fac10f63e2ebc56a69ca8d",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-pseudopotential-comparison-20260917\\mo_pbe12_s_pbe10_field1e6\\INPUT",
+      "sha256": "07f0ce0b5da2dbe20ae10c8209943ca26a6bd156a4020fd40a1dc8bd204056b1",
+      "expected": "07f0ce0b5da2dbe20ae10c8209943ca26a6bd156a4020fd40a1dc8bd204056b1",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-pseudopotential-comparison-20260917\\mo_pbe12_s_pbe10_field1e6\\OUT.MoS2_E1e6_x_MoPBE12_Sbase\\current_tot.txt",
+      "sha256": "f4814142c175702757cf9e032183508300cfaacc42520e6be4d7db347d8efc55",
+      "expected": "f4814142c175702757cf9e032183508300cfaacc42520e6be4d7db347d8efc55",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-pseudopotential-comparison-20260917\\mo_pbe12_s_pbe10_field1e6\\OUT.MoS2_E1e6_x_MoPBE12_Sbase\\running_md.log",
+      "sha256": "1f3a1c9932a2cf7c70527fcfe9fc690b7aba2ce301c4a4c968609ccb15ef1a7b",
+      "expected": "1f3a1c9932a2cf7c70527fcfe9fc690b7aba2ce301c4a4c968609ccb15ef1a7b",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-pseudopotential-comparison-20260917\\mo_pbe12_s_pbe10_field1e6\\STRU",
+      "sha256": "62a72ce082b659c4fd4845314a0b0742ba19eae183983646adcbb63e8fc355f7",
+      "expected": "62a72ce082b659c4fd4845314a0b0742ba19eae183983646adcbb63e8fc355f7",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-shg-metric-repair-20261006\\pbe_field_dt004\\run_001\\OUT.pbe_field_dt004\\berry_pol.log",
+      "sha256": "9b924c60369ac5db9153bdb0979b19ef79c5007f87149aa8d62825a8bde16fad",
+      "expected": "9b924c60369ac5db9153bdb0979b19ef79c5007f87149aa8d62825a8bde16fad",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-shg-metric-repair-20261006\\pbe_field_dt004\\run_001\\KPT",
+      "sha256": "05a733a9c1d13b4fe7c347c8db5c6d5b72ed5dbf37a24302e53d451562c01c1b",
+      "expected": "05a733a9c1d13b4fe7c347c8db5c6d5b72ed5dbf37a24302e53d451562c01c1b",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-shg-metric-repair-20261006\\pbe_field_dt004\\run_001\\STRU",
+      "sha256": "e75d1ad4f396c574669525076a6c382ef11434e99308c7dd1b900718d43caabc",
+      "expected": "e75d1ad4f396c574669525076a6c382ef11434e99308c7dd1b900718d43caabc",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-shg-metric-repair-20261006\\pbe_field_dt004\\run_001\\OUT.pbe_field_dt004\\current_tot.txt",
+      "sha256": "1a5768b2d5326f6177a6ede815d83e135f343c6897d04512d438daff1eda8fae",
+      "expected": "1a5768b2d5326f6177a6ede815d83e135f343c6897d04512d438daff1eda8fae",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\mos2-main-acceptance-20261006\\analyze.py",
+      "sha256": "0c0b2e1112af680d30da9f127fcd684a1071b348d90e0c1328377256e3985ea3",
+      "expected": "0c0b2e1112af680d30da9f127fcd684a1071b348d90e0c1328377256e3985ea3",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2-shg-metric-repair-20261006\\pbe_field_dt004\\run_001\\INPUT",
+      "sha256": "a1bc73c39c7dbf1e95ba7f71889925a303bcca35489e8c55c035a9cdcec2a953",
+      "expected": "a1bc73c39c7dbf1e95ba7f71889925a303bcca35489e8c55c035a9cdcec2a953",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\mos2_stable_dt_results\\dt0050\\running_md.log",
+      "sha256": "7475a6b2c1fd412ce1666fabf9083da26bd7752db39ae756edcfdc415572014e",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\collection.json",
+      "sha256": "68ee5248debc119627ad986c3fee94b2fc3a71bf5696702b707f4b1daedc2780",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_E\\INPUT",
+      "sha256": "aaf0ee95262674a292254cf11a439cdd9ed95fd914d8649de5c8549befd66dee",
+      "expected": "aaf0ee95262674a292254cf11a439cdd9ed95fd914d8649de5c8549befd66dee",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_E\\STRU",
+      "sha256": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "expected": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_E\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_E\\observations.tsv",
+      "sha256": "3245842ffc017e5689b9406a62f947b3f2d0387274bdac80e22b70dd20368c4c",
+      "expected": "3245842ffc017e5689b9406a62f947b3f2d0387274bdac80e22b70dd20368c4c",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_E\\merged.tsv",
+      "sha256": "4ba3e5ec03d691e025d140ace8f3b8efe7f31c37d0ae482aa76874b87c03a30f",
+      "expected": "4ba3e5ec03d691e025d140ace8f3b8efe7f31c37d0ae482aa76874b87c03a30f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_E\\berry.log",
+      "sha256": "48fccdb779f8e7b73437156917d534932610fd7f048ef3ba2d35bba1e1c2d2db",
+      "expected": "48fccdb779f8e7b73437156917d534932610fd7f048ef3ba2d35bba1e1c2d2db",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_E\\prefix_observations.tsv",
+      "sha256": "e2767842e69c3978b4fd224ef6c428645d02c78a79f08a1bb4469582ca44519b",
+      "expected": "e2767842e69c3978b4fd224ef6c428645d02c78a79f08a1bb4469582ca44519b",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_E\\prefix_berry.log",
+      "sha256": "74063374e0a16723aee38fd51d78c6fcda797bd4c2a5a5e5c7b99bda2c818baa",
+      "expected": "74063374e0a16723aee38fd51d78c6fcda797bd4c2a5a5e5c7b99bda2c818baa",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_2E\\INPUT",
+      "sha256": "3ce3b492b24af68faf7b6f0b9f919f26abeec73e53a2c5299c27bb9e7e72d1e3",
+      "expected": "3ce3b492b24af68faf7b6f0b9f919f26abeec73e53a2c5299c27bb9e7e72d1e3",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_2E\\STRU",
+      "sha256": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "expected": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_2E\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_2E\\observations.tsv",
+      "sha256": "ee8fde54bb22a44ee629f8e8091949346f7b4d4c18139e1af661ed1c9247c485",
+      "expected": "ee8fde54bb22a44ee629f8e8091949346f7b4d4c18139e1af661ed1c9247c485",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_2E\\merged.tsv",
+      "sha256": "e2f043ee1a4f998f56fc904d0eb53e859f703ac5a41e0b5162df4e1822e2d976",
+      "expected": "e2f043ee1a4f998f56fc904d0eb53e859f703ac5a41e0b5162df4e1822e2d976",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_2E\\berry.log",
+      "sha256": "0d76f34628f1dd1cad058d50686ae944dfca64469bc60149b0ccd2062734fe0f",
+      "expected": "0d76f34628f1dd1cad058d50686ae944dfca64469bc60149b0ccd2062734fe0f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_2E\\prefix_observations.tsv",
+      "sha256": "cd7f7b3b4066e8777849e232f29dbb7e767d9334b3142b3c8cbd25744928a790",
+      "expected": "cd7f7b3b4066e8777849e232f29dbb7e767d9334b3142b3c8cbd25744928a790",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_2E\\prefix_berry.log",
+      "sha256": "392e0db5d90288c60d3cb35a022702bbe017ef8f4dcb3fa2306c703873366803",
+      "expected": "392e0db5d90288c60d3cb35a022702bbe017ef8f4dcb3fa2306c703873366803",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_3E\\INPUT",
+      "sha256": "6cb73368b2945b84f19844e15ee30b4b96880a60cf60ebcc688df0c4e3565588",
+      "expected": "6cb73368b2945b84f19844e15ee30b4b96880a60cf60ebcc688df0c4e3565588",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_3E\\STRU",
+      "sha256": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "expected": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_3E\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_3E\\observations.tsv",
+      "sha256": "671a91bacef5fc6167af1cd35f5cf005d8b7a2e7be5a46121882b19834adb799",
+      "expected": "671a91bacef5fc6167af1cd35f5cf005d8b7a2e7be5a46121882b19834adb799",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_3E\\merged.tsv",
+      "sha256": "2c7974ada3bdb306a55b27b40fd3ca3985e0df63d47f4c31ea992688e8fcc438",
+      "expected": "2c7974ada3bdb306a55b27b40fd3ca3985e0df63d47f4c31ea992688e8fcc438",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_3E\\berry.log",
+      "sha256": "130e605876fa7e74e31caa3beca2712cc2f29cda5a6ab3f4bd99403daf71bb3d",
+      "expected": "130e605876fa7e74e31caa3beca2712cc2f29cda5a6ab3f4bd99403daf71bb3d",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_3E\\prefix_observations.tsv",
+      "sha256": "2721ba15a8c088d618b01e961275d2a082d6ded3c6c3a8c4804ddd5cbc56682f",
+      "expected": "2721ba15a8c088d618b01e961275d2a082d6ded3c6c3a8c4804ddd5cbc56682f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h001_3E\\prefix_berry.log",
+      "sha256": "d6999a387f563cd7399d1b81498c6ead05355ab026b73bec0ba1fedebdc918c9",
+      "expected": "d6999a387f563cd7399d1b81498c6ead05355ab026b73bec0ba1fedebdc918c9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_E\\INPUT",
+      "sha256": "7ea582572fa2f412522664ddb17b3ad95203b72e9dfea94670c48ac5296a214a",
+      "expected": "7ea582572fa2f412522664ddb17b3ad95203b72e9dfea94670c48ac5296a214a",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_E\\STRU",
+      "sha256": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "expected": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_E\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_E\\observations.tsv",
+      "sha256": "f86c651ddc9a296c84296c58e23bf5248ea3acb57472efafa33730789f2f795a",
+      "expected": "f86c651ddc9a296c84296c58e23bf5248ea3acb57472efafa33730789f2f795a",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_E\\merged.tsv",
+      "sha256": "f86c651ddc9a296c84296c58e23bf5248ea3acb57472efafa33730789f2f795a",
+      "expected": "f86c651ddc9a296c84296c58e23bf5248ea3acb57472efafa33730789f2f795a",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_E\\berry.log",
+      "sha256": "be079c263d1cc2877766aea922649a7a9fe59c387588c0d9512bb59860b661a1",
+      "expected": "be079c263d1cc2877766aea922649a7a9fe59c387588c0d9512bb59860b661a1",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_2E\\INPUT",
+      "sha256": "dd5f22d4fb25d19bb655b70404a3eb187c5d9a22089c31e94ad749a0291b6318",
+      "expected": "dd5f22d4fb25d19bb655b70404a3eb187c5d9a22089c31e94ad749a0291b6318",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_2E\\STRU",
+      "sha256": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "expected": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_2E\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_2E\\observations.tsv",
+      "sha256": "128d6ec657b65dd650c84f2eafa1a6c39c4e25c1626d857d3321a78e3b9f2203",
+      "expected": "128d6ec657b65dd650c84f2eafa1a6c39c4e25c1626d857d3321a78e3b9f2203",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_2E\\merged.tsv",
+      "sha256": "f2f20d435144d356fca0d5ce634e506d5389e2103cb10511077d6e0a2219685f",
+      "expected": "f2f20d435144d356fca0d5ce634e506d5389e2103cb10511077d6e0a2219685f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_2E\\berry.log",
+      "sha256": "c1a4192fdb12c0160edb7f9c3b64fb53f4bc7a9ac47ab17ed47e964747305623",
+      "expected": "c1a4192fdb12c0160edb7f9c3b64fb53f4bc7a9ac47ab17ed47e964747305623",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_2E\\prefix_observations.tsv",
+      "sha256": "fbf589f9524dfefa50fa10e7c7984a47ec461cd46cf4e8d85961b04da1de4d74",
+      "expected": "fbf589f9524dfefa50fa10e7c7984a47ec461cd46cf4e8d85961b04da1de4d74",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_2E\\prefix_berry.log",
+      "sha256": "5617dc4b8333410858d84edb01d2a7aa341c3d796a32f6931a97af3a762771b9",
+      "expected": "5617dc4b8333410858d84edb01d2a7aa341c3d796a32f6931a97af3a762771b9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_3E\\INPUT",
+      "sha256": "2caff4b6fd4869422d35872d623d9b5db60a4ce800d075b15c274f4c68c4a0ee",
+      "expected": "2caff4b6fd4869422d35872d623d9b5db60a4ce800d075b15c274f4c68c4a0ee",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_3E\\STRU",
+      "sha256": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "expected": "db1b424f9b65005836d2f5414aaec0aa7ea931ec2250abce8233d0bff18a406f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_3E\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_3E\\observations.tsv",
+      "sha256": "7df1c5093bae9377804769d8c1b009418400ebcae655022964d170fd8f7490d4",
+      "expected": "7df1c5093bae9377804769d8c1b009418400ebcae655022964d170fd8f7490d4",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_3E\\merged.tsv",
+      "sha256": "9a81869826e9d535ada5137b642357be99f573b92e579189dc1478f508dab727",
+      "expected": "9a81869826e9d535ada5137b642357be99f573b92e579189dc1478f508dab727",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_3E\\berry.log",
+      "sha256": "d8511a20221b37db1bc9d3f784f70d97a6984caffd94d7c0b5c6fab4ab06cfa9",
+      "expected": "d8511a20221b37db1bc9d3f784f70d97a6984caffd94d7c0b5c6fab4ab06cfa9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_3E\\prefix_observations.tsv",
+      "sha256": "e55a2e2d9fb6cfd60f44445e192dc6c8ca3fd7329b69f067d7595d71761917f0",
+      "expected": "e55a2e2d9fb6cfd60f44445e192dc6c8ca3fd7329b69f067d7595d71761917f0",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\h002_3E\\prefix_berry.log",
+      "sha256": "8cf8e8c23c95347ab0c6853f97674533046e5037f480b360ef4d8cd24470c289",
+      "expected": "8cf8e8c23c95347ab0c6853f97674533046e5037f480b360ef4d8cd24470c289",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\alp-alas-dzp-tight-platform-20261024\\AlP-complete-20261028\\original_prepared.json",
+      "sha256": "c898faa8e276d0b1821b43d51a47b791b222e7af6639e1c71df647df94c4cf17",
+      "expected": "c898faa8e276d0b1821b43d51a47b791b222e7af6639e1c71df647df94c4cf17",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\linbo3-sg15-dojo-field-zero-20260929\\nonlinear-parity\\dt-convergence\\provenance.json",
+      "sha256": "f916186166488c658908f64a347dde2062bcdfd13a046a49fc580e98fe585f4c",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\prepared.json",
+      "sha256": "b342acb1cdfeedb10fba19c5acaf361b75016803cc83dc31032ef56bb4f036a3",
+      "expected": "b342acb1cdfeedb10fba19c5acaf361b75016803cc83dc31032ef56bb4f036a3",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "73e895d4e870de6d05f2a104610164b7d3ace1a13a982d93d7d5c81e6e06c7d0",
+      "expected": "73e895d4e870de6d05f2a104610164b7d3ace1a13a982d93d7d5c81e6e06c7d0",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d00_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "4301b7407faa44b68d008508eefb360f85a538b0312f93a1e626ef1ad897c87f",
+      "expected": "4301b7407faa44b68d008508eefb360f85a538b0312f93a1e626ef1ad897c87f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "195ee94ea8469c497d7e1988553abb728195038eba2a7bcb8f2c2d8199be0bcb",
+      "expected": "195ee94ea8469c497d7e1988553abb728195038eba2a7bcb8f2c2d8199be0bcb",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d01_field_subgroup_h00\\INPUT",
+      "sha256": "13f0761c5b6ac973b0958a6c20b1424ca1e6e2ffe0d5b69b9a014b4124be0a8c",
+      "expected": "13f0761c5b6ac973b0958a6c20b1424ca1e6e2ffe0d5b69b9a014b4124be0a8c",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d01_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d01_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d01_field_subgroup_h00\\observations.tsv",
+      "sha256": "f1b3f5f0ef9cca8514beb9a9df361b5f53dcb13ff4c9eb1e6d49d8393e7bf653",
+      "expected": "f1b3f5f0ef9cca8514beb9a9df361b5f53dcb13ff4c9eb1e6d49d8393e7bf653",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\half\\d01_field_subgroup_h00\\berry_pol.log",
+      "sha256": "6559867317c3a51590cd6fdb70c82c17e409f9dcdb8961cf2e7eab7cd18596f7",
+      "expected": "6559867317c3a51590cd6fdb70c82c17e409f9dcdb8961cf2e7eab7cd18596f7",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\prepared.json",
+      "sha256": "8976066cfd40c81167e0af58a9c742b9b5f5991f26e68c9ba9cd0d77205c0b1b",
+      "expected": "8976066cfd40c81167e0af58a9c742b9b5f5991f26e68c9ba9cd0d77205c0b1b",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "dc760e839f9423d231a2ba2623c7570903bd1042a25be484b94d546e65f13c92",
+      "expected": "dc760e839f9423d231a2ba2623c7570903bd1042a25be484b94d546e65f13c92",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d00_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "af82fb9a14ce4fad66591626cd2b06c098b2e92642f2fdafd1173a1f0ad34c54",
+      "expected": "af82fb9a14ce4fad66591626cd2b06c098b2e92642f2fdafd1173a1f0ad34c54",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "d3b2ac45c3d0852d6a9dffcd762b21f13102aad99ee35b97ef091634a188aeeb",
+      "expected": "d3b2ac45c3d0852d6a9dffcd762b21f13102aad99ee35b97ef091634a188aeeb",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d01_field_subgroup_h00\\INPUT",
+      "sha256": "aa24b53e4652aa22275e52ab5869a4aba3c2d53a8533f6c1ee597959179e8a17",
+      "expected": "aa24b53e4652aa22275e52ab5869a4aba3c2d53a8533f6c1ee597959179e8a17",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d01_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d01_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d01_field_subgroup_h00\\observations.tsv",
+      "sha256": "756b21cfee46e6ceb5939cc46fd6f625af87990a9b33d5e2aac90fdb1b1f95c6",
+      "expected": "756b21cfee46e6ceb5939cc46fd6f625af87990a9b33d5e2aac90fdb1b1f95c6",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\one\\d01_field_subgroup_h00\\berry_pol.log",
+      "sha256": "16ef969f7024e068552e0e5fd5568a091a3ec8cf98ad8c0a99048ffcbd9736ec",
+      "expected": "16ef969f7024e068552e0e5fd5568a091a3ec8cf98ad8c0a99048ffcbd9736ec",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\prepared.json",
+      "sha256": "2a84d3ecea62fe3983bea49c8e0712dee8cd55be7dbd65b0b79cda9da0db7ba2",
+      "expected": "2a84d3ecea62fe3983bea49c8e0712dee8cd55be7dbd65b0b79cda9da0db7ba2",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "0e01cfc4d4a4b29aa99ac57b8540501fa1ed15e22201d6f00e7eccf3301a7375",
+      "expected": "0e01cfc4d4a4b29aa99ac57b8540501fa1ed15e22201d6f00e7eccf3301a7375",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d00_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "fb6a4f4c2b1b5a663d733b6b8b1b6cc80f8c6589725f06b953fbb9e25d3e6f9c",
+      "expected": "fb6a4f4c2b1b5a663d733b6b8b1b6cc80f8c6589725f06b953fbb9e25d3e6f9c",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "79e68afa822bfd22253493739f214d9de9eecef9e0b8db7e985277e757a93740",
+      "expected": "79e68afa822bfd22253493739f214d9de9eecef9e0b8db7e985277e757a93740",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d01_field_subgroup_h00\\INPUT",
+      "sha256": "f3152b501fb515227aaa71c8ba35bc4adc285c33fb36250386f6f8466ce7d12b",
+      "expected": "f3152b501fb515227aaa71c8ba35bc4adc285c33fb36250386f6f8466ce7d12b",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d01_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d01_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d01_field_subgroup_h00\\observations.tsv",
+      "sha256": "72c528594ba53eced3656e6a42130c5e811e47786357ceddddbd31d8b38994f2",
+      "expected": "72c528594ba53eced3656e6a42130c5e811e47786357ceddddbd31d8b38994f2",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-reduced-dt001-sweep\\two\\d01_field_subgroup_h00\\berry_pol.log",
+      "sha256": "c7c88e786bb037a2024b974555f1cffbdee3f4468f8aae0d033b12de8d281aa9",
+      "expected": "c7c88e786bb037a2024b974555f1cffbdee3f4468f8aae0d033b12de8d281aa9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\prepared.json",
+      "sha256": "83bb0dbd48fcd3b97b2adf77b4c22c9464f37336a6ff11b244b9469bdddf422f",
+      "expected": "83bb0dbd48fcd3b97b2adf77b4c22c9464f37336a6ff11b244b9469bdddf422f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "c66f82b42c41a2ffe5cfb205bc09ee2e0d0d3ca285c711f4d9210e7ba146c1d9",
+      "expected": "c66f82b42c41a2ffe5cfb205bc09ee2e0d0d3ca285c711f4d9210e7ba146c1d9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "a55db692c470ed33940d920da0b1f23eca837f6dfab0c1d9335bba2978075889",
+      "expected": "a55db692c470ed33940d920da0b1f23eca837f6dfab0c1d9335bba2978075889",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d00_field_subgroup_h00\\OUT.response_6137233758ce_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "2bf1a1e9321791b46c1dc480cf34913a754d75a546fb5e4a19a8687b1198de0b",
+      "expected": "2bf1a1e9321791b46c1dc480cf34913a754d75a546fb5e4a19a8687b1198de0b",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d01_field_subgroup_h00\\INPUT",
+      "sha256": "0f0539158a2a9edef97f118725f259c4ebc7a56c930f2e9bf41ec1d30d3e6586",
+      "expected": "0f0539158a2a9edef97f118725f259c4ebc7a56c930f2e9bf41ec1d30d3e6586",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d01_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d01_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d01_field_subgroup_h00\\observations.tsv",
+      "sha256": "301f84cba9fb575ba87bc38f8545c41c039046b6eb6393cf431c96804285bec1",
+      "expected": "301f84cba9fb575ba87bc38f8545c41c039046b6eb6393cf431c96804285bec1",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_half\\branches\\d01_field_subgroup_h00\\OUT.response_6137233758ce_d01_field_subgroup_h00\\berry_pol.log",
+      "sha256": "cb85b1592694fd251320a95e860521ea24c867844f8edbecd335225217666e73",
+      "expected": "cb85b1592694fd251320a95e860521ea24c867844f8edbecd335225217666e73",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\prepared.json",
+      "sha256": "c5b34646e86a25744086f4304d0d6dac6a1f9bfe39bf68c81c0c44d747c3b6e2",
+      "expected": "c5b34646e86a25744086f4304d0d6dac6a1f9bfe39bf68c81c0c44d747c3b6e2",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "373d2cd522be557da576148d86a8abf14868dd15d436d1fd83819920af5af82c",
+      "expected": "373d2cd522be557da576148d86a8abf14868dd15d436d1fd83819920af5af82c",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "bee223878c25260eb1fd1746b8773f650b702082fd9c2de249473aecdecaea40",
+      "expected": "bee223878c25260eb1fd1746b8773f650b702082fd9c2de249473aecdecaea40",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d00_field_subgroup_h00\\OUT.response_41fa8c3f979d_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "8279d8452785350d36a8f482a520bf0f4e6487252569c5b1a98b224816360132",
+      "expected": "8279d8452785350d36a8f482a520bf0f4e6487252569c5b1a98b224816360132",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d01_field_subgroup_h00\\INPUT",
+      "sha256": "903e30b36e2374919534d100343e039305d6622cd200ab0ce5d8bc889e3b1be7",
+      "expected": "903e30b36e2374919534d100343e039305d6622cd200ab0ce5d8bc889e3b1be7",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d01_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d01_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d01_field_subgroup_h00\\observations.tsv",
+      "sha256": "30a352c365abe801ba4b2449c695b8e780d04fa542d2d6d63c0b33cb38977ee6",
+      "expected": "30a352c365abe801ba4b2449c695b8e780d04fa542d2d6d63c0b33cb38977ee6",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_one\\branches\\d01_field_subgroup_h00\\OUT.response_41fa8c3f979d_d01_field_subgroup_h00\\berry_pol.log",
+      "sha256": "a332c9d63994a13cdc1707eedabbf0cc2c95d89e8b0a68a1556ac44fd1e45a1c",
+      "expected": "a332c9d63994a13cdc1707eedabbf0cc2c95d89e8b0a68a1556ac44fd1e45a1c",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\prepared.json",
+      "sha256": "d1edc3ae8ae67cf2a8b7b371a3985d8bbdd0d03547c49df700e79eab33f5ff0f",
+      "expected": "d1edc3ae8ae67cf2a8b7b371a3985d8bbdd0d03547c49df700e79eab33f5ff0f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "aec625d3269cb823772fe5771d825a9a3bcd96751a7de748a3570ca992de7907",
+      "expected": "aec625d3269cb823772fe5771d825a9a3bcd96751a7de748a3570ca992de7907",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "5b5e4716e3bb095a2e237a76a60e8abc82c14015d43ecd8b79f5b75a549e148c",
+      "expected": "5b5e4716e3bb095a2e237a76a60e8abc82c14015d43ecd8b79f5b75a549e148c",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d00_field_subgroup_h00\\OUT.response_f34ba7186a16_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "6b5529c222f41b931c383df4263d73f4ccc3d261a4866a037b2ebd7edebd793c",
+      "expected": "6b5529c222f41b931c383df4263d73f4ccc3d261a4866a037b2ebd7edebd793c",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d01_field_subgroup_h00\\INPUT",
+      "sha256": "ed4605662716c950e469928a973edd0315fc7f7bfca99f50b42d32c25f2d7c22",
+      "expected": "ed4605662716c950e469928a973edd0315fc7f7bfca99f50b42d32c25f2d7c22",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d01_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d01_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d01_field_subgroup_h00\\observations.tsv",
+      "sha256": "02482cb271deb0f20c19412d4eb3d059952096b83d55de44de30c3e1dcb0ee5d",
+      "expected": "02482cb271deb0f20c19412d4eb3d059952096b83d55de44de30c3e1dcb0ee5d",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt002_two\\branches\\d01_field_subgroup_h00\\OUT.response_f34ba7186a16_d01_field_subgroup_h00\\berry_pol.log",
+      "sha256": "b8acc45b61af92a668b5beb819c2a64a6c747405e56879f93c98412663f9099c",
+      "expected": "b8acc45b61af92a668b5beb819c2a64a6c747405e56879f93c98412663f9099c",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\prepared.json",
+      "sha256": "74b4e53c970299797a0d400fc3624e14c80eaaa53c6b1c51a432ab9e4ee3512f",
+      "expected": "74b4e53c970299797a0d400fc3624e14c80eaaa53c6b1c51a432ab9e4ee3512f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "21c73027c6e21376a6399379072a162ef0914fb7b42edeb6b85273d626d1fa0d",
+      "expected": "21c73027c6e21376a6399379072a162ef0914fb7b42edeb6b85273d626d1fa0d",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "be8414422899fd28fcab429db464c2809831c2b02ee49405c77cf18ffa104cd0",
+      "expected": "be8414422899fd28fcab429db464c2809831c2b02ee49405c77cf18ffa104cd0",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d00_field_subgroup_h00\\OUT.response_046801b99994_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "b3257b41311af0519ee05df0b8e41d06856bceae0c92977d108958e557f25be6",
+      "expected": "b3257b41311af0519ee05df0b8e41d06856bceae0c92977d108958e557f25be6",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d01_field_subgroup_h00\\INPUT",
+      "sha256": "7eeb5130943bc857ddf536f16a0f5307f2e04e7f9fc6da540bc557944b8f07ba",
+      "expected": "7eeb5130943bc857ddf536f16a0f5307f2e04e7f9fc6da540bc557944b8f07ba",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d01_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d01_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d01_field_subgroup_h00\\observations.tsv",
+      "sha256": "41700b1c154ba11ea793b912077f46319b5a3f67c70249cb88d22aa5f42c62a7",
+      "expected": "41700b1c154ba11ea793b912077f46319b5a3f67c70249cb88d22aa5f42c62a7",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_half\\branches\\d01_field_subgroup_h00\\OUT.response_046801b99994_d01_field_subgroup_h00\\berry_pol.log",
+      "sha256": "4bbd5c88326c20bc9215617b8e9d03a1271916a13e0f6fe13b849008ac771d31",
+      "expected": "4bbd5c88326c20bc9215617b8e9d03a1271916a13e0f6fe13b849008ac771d31",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\prepared.json",
+      "sha256": "4b009f5bfa627ec09d199cc964a920b7022228553dd7b18842d7bb53905c118a",
+      "expected": "4b009f5bfa627ec09d199cc964a920b7022228553dd7b18842d7bb53905c118a",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "906d23ff443dc1744206de3d02f5d2ef6b651eee7ea2c68b7a1fa5177ef9d439",
+      "expected": "906d23ff443dc1744206de3d02f5d2ef6b651eee7ea2c68b7a1fa5177ef9d439",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "2278c07c96c6620f582524001bc16c67ade4d667ff2bc2ae54a73e4a1225073e",
+      "expected": "2278c07c96c6620f582524001bc16c67ade4d667ff2bc2ae54a73e4a1225073e",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d00_field_subgroup_h00\\OUT.response_9b53fcbeaaa6_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "8ecc4c3c6025d31fb90b048d2f757a6e18b9a02f094162f88f0977c154536d90",
+      "expected": "8ecc4c3c6025d31fb90b048d2f757a6e18b9a02f094162f88f0977c154536d90",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d01_field_subgroup_h00\\INPUT",
+      "sha256": "4825589d6139b110750ab6fff47074392b12789927975a1d830d746922f3acf6",
+      "expected": "4825589d6139b110750ab6fff47074392b12789927975a1d830d746922f3acf6",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d01_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d01_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d01_field_subgroup_h00\\observations.tsv",
+      "sha256": "8cac1b9dcfa0c04a0d3a9f0be87ef951470af864a7dd86020fb5a0919a2a8536",
+      "expected": "8cac1b9dcfa0c04a0d3a9f0be87ef951470af864a7dd86020fb5a0919a2a8536",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_one\\branches\\d01_field_subgroup_h00\\OUT.response_9b53fcbeaaa6_d01_field_subgroup_h00\\berry_pol.log",
+      "sha256": "bc45b4b53bdb0c6c79af37449ea2abfe8c28d276b7cd635129f56ed108d215a6",
+      "expected": "bc45b4b53bdb0c6c79af37449ea2abfe8c28d276b7cd635129f56ed108d215a6",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\prepared.json",
+      "sha256": "5d71ca2fc3d4689e6263e308434113754238973e0d235e4f7080afe9d946bfdb",
+      "expected": "5d71ca2fc3d4689e6263e308434113754238973e0d235e4f7080afe9d946bfdb",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d00_field_subgroup_h00\\INPUT",
+      "sha256": "811a57f10da53c634a30861b38433bfcdc4bc98f83c55b5396a7ec9d9ecdc0d3",
+      "expected": "811a57f10da53c634a30861b38433bfcdc4bc98f83c55b5396a7ec9d9ecdc0d3",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d00_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d00_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d00_field_subgroup_h00\\observations.tsv",
+      "sha256": "49147d4c72982b7e2ef476b14a68799648fd9a98c59ef6f11b3dd27f422b64f2",
+      "expected": "49147d4c72982b7e2ef476b14a68799648fd9a98c59ef6f11b3dd27f422b64f2",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d00_field_subgroup_h00\\OUT.response_a50d1fe9b3ea_d00_field_subgroup_h00\\berry_pol.log",
+      "sha256": "637cc69432607d729fe5a71a70f17b29c30996038e829eb0b4bc4e34e20a732d",
+      "expected": "637cc69432607d729fe5a71a70f17b29c30996038e829eb0b4bc4e34e20a732d",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d01_field_subgroup_h00\\INPUT",
+      "sha256": "879d79638f2fd9b892092a6e064aae60a6c4e2f46a87d962f92c11bf6c379eba",
+      "expected": "879d79638f2fd9b892092a6e064aae60a6c4e2f46a87d962f92c11bf6c379eba",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d01_field_subgroup_h00\\STRU",
+      "sha256": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "expected": "594aa151dd18364e0a530b58489bcc878e8e51f17adb2bf312cf1218f8cc13e9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d01_field_subgroup_h00\\KPT",
+      "sha256": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "expected": "f5431dd2fced9c827f38116c6b9386432facbbe9bb71d27e5c8fd71bf37419ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d01_field_subgroup_h00\\observations.tsv",
+      "sha256": "fa93508bcdba2cec8c8dc4870bb55dcdc118c2829ca452c94a6e9a36af8395fc",
+      "expected": "fa93508bcdba2cec8c8dc4870bb55dcdc118c2829ca452c94a6e9a36af8395fc",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\linbo3-dzp-dt002-dt005-20261023\\dt005_two\\branches\\d01_field_subgroup_h00\\OUT.response_a50d1fe9b3ea_d01_field_subgroup_h00\\berry_pol.log",
+      "sha256": "e46177e7008fe1ac51343f1dd624ed497ab2d83ca16e8dc1823fc04e64a1b46c",
+      "expected": "e46177e7008fe1ac51343f1dd624ed497ab2d83ca16e8dc1823fc04e64a1b46c",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\pyatb-note-update-20261028.json",
+      "sha256": "81c1192c30dada8895e9e29f2ceeb5d583a779d35a6e5977c3cf9315de0f4a15",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\main.tex",
+      "sha256": "5563a73a14becdbe7b06084323f3eacb0900ff1cb002f14d2af1087b2dbf206e",
+      "expected": "5563a73a14becdbe7b06084323f3eacb0900ff1cb002f14d2af1087b2dbf206e",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\main.pdf",
+      "sha256": "cd691f7cc26668a158d7ad398b6a2042c988d9a9eccbfddefbff91cc532949f0",
+      "expected": "cd691f7cc26668a158d7ad398b6a2042c988d9a9eccbfddefbff91cc532949f0",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\main-zh-en.tex",
+      "sha256": "8709051e2e2c0c3862623e74263cf63c4b34d2d05e818f13c8301d936e92f850",
+      "expected": "8709051e2e2c0c3862623e74263cf63c4b34d2d05e818f13c8301d936e92f850",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\main-zh-en.pdf",
+      "sha256": "7fac23559d4b6798c0dee336420bcb354026e740b9483dca7ef605b4038f7531",
+      "expected": "7fac23559d4b6798c0dee336420bcb354026e740b9483dca7ef605b4038f7531",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\Note-English-PYATB-20261028.zip",
+      "sha256": "5cdcf1fe900567f5f676432d7ea7e5e0ce04ba886c272848e1115fd6e4584128",
+      "expected": "5cdcf1fe900567f5f676432d7ea7e5e0ce04ba886c272848e1115fd6e4584128",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\data\\research-ops\\followup-pilot-20261028\\note-delivery-evidence.json",
+      "sha256": "47bd4741a0757fba009bd7fbd1edacb2677b5eb7849641c7c2a0d8958ba53a32",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\history\\mos2-strict-scf-20261028-stage1\\zero-raw-vs-comp-r3-cancelled-summary.json",
+      "sha256": "7f254c29e22fb0a7be033e8245024cc8459a686a7695dd6c55c5e8bea9ce02af",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\cpp-hbar-provider-20261028\\closed-history-feedback\\verification.json",
+      "sha256": "451e3c108f1b2091533e511a8991533dc3bb6c9daecbe398bbd652a748eba874",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\cpp-hbar-provider-20261028\\adaptive-order-regression-r2\\verification.json",
+      "sha256": "a80e0c5887a9e0295aba927bbfb81f9a0c59807462b5b2e47d17cae2f2f97c09",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\alp-alas-cross-force-coefficients-20261009\\tight-dzp-platform\\complete-series-20261028\\summary.json",
+      "sha256": "428ad90a6151d6dce2a5dfe932ff84c007d5d1515dd90993415b81d76bfff33b",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\linear-response-convergence\\bec-materials\\dojo-235\\hfo2-pyatb-matched\\pyatb112-frequency\\summary.json",
+      "sha256": "9e362bf2b40a2bff53e3b12cacd09d3224a2b19d993d2a48adbb7858de72c95c",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\submission-receipt.json",
+      "sha256": "a97612049aa3a6e7d8c86b42aa7af01dccb274421575a134a9cc5167550f6856",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\INPUT",
+      "sha256": "934304d86d38493aa22f3d1943e5378739606194aca68d3d35ed008ca54591bf",
+      "expected": "934304d86d38493aa22f3d1943e5378739606194aca68d3d35ed008ca54591bf",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\STRU",
+      "sha256": "89acff6a7b44ae6b0c4716d0fd30d9332d7b2e27ea0072c496300c981b8199ae",
+      "expected": "89acff6a7b44ae6b0c4716d0fd30d9332d7b2e27ea0072c496300c981b8199ae",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\KPT",
+      "sha256": "ffbba7be9ff48c4e690a83bd4894ccba6a10188ed3e437a2e3cd0c132b8fdea0",
+      "expected": "ffbba7be9ff48c4e690a83bd4894ccba6a10188ed3e437a2e3cd0c132b8fdea0",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\run.pbs",
+      "sha256": "fef96567d89547824b0b68fb51d793da1262e20d1cae4c8b8425b34504cf5203",
+      "expected": "fef96567d89547824b0b68fb51d793da1262e20d1cae4c8b8425b34504cf5203",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb.pbs",
+      "sha256": "77b9474b5ae617edabb0566bf4587cdd396ed1d232a2d6be29bbf48f9c0f4658",
+      "expected": "77b9474b5ae617edabb0566bf4587cdd396ed1d232a2d6be29bbf48f9c0f4658",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\retry1\\submission-receipt.json",
+      "sha256": "6fd3185e146efc142ce17a7773bc800ee0174cf578b24cec251ad4dd44ff21d6",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\retry1\\run.pbs",
+      "sha256": "e86b3c463962c3ad2c563559057a2cd278d474c89258efe77276bd57be44155d",
+      "expected": "e86b3c463962c3ad2c563559057a2cd278d474c89258efe77276bd57be44155d",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\retry1\\prepare_matrices.py",
+      "sha256": "6194f2b25d245ce979f49fc1228d2710230942004b80c17e617322ba5ec7a123",
+      "expected": "6194f2b25d245ce979f49fc1228d2710230942004b80c17e617322ba5ec7a123",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\retry2\\submission-receipt.json",
+      "sha256": "94848f2a7f9918af99bd01519c7b4d3bf6aae6b6503d55cd19a279e0697008b7",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-kmesh\\submission-receipt.json",
+      "sha256": "e917270d4c5d873543020301711d7cfb4b7a7b54e16c10e0e0238011b10a9b92",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-kmesh\\k13\\Input",
+      "sha256": "f1fe6c9ce7afbabafb23bb994e52b0ecf03a754bb3690a598494c2d8574b2210",
+      "expected": "f1fe6c9ce7afbabafb23bb994e52b0ecf03a754bb3690a598494c2d8574b2210",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-kmesh\\k13\\run.sbatch",
+      "sha256": "176c5254517bdc60dba1e497dbc7b40f040d758f74b3313abe28af81b31085dc",
+      "expected": "176c5254517bdc60dba1e497dbc7b40f040d758f74b3313abe28af81b31085dc",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-kmesh\\k35\\Input",
+      "sha256": "c1f5baa3b6ddf08e237887b77a1f57901057f91068910b9231c51fc169417f7f",
+      "expected": "c1f5baa3b6ddf08e237887b77a1f57901057f91068910b9231c51fc169417f7f",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-kmesh\\k35\\run.sbatch",
+      "sha256": "42d3faf97bcf6bb276f58234a803374a01bad04506a68fb58f1cdb620b70b8d8",
+      "expected": "42d3faf97bcf6bb276f58234a803374a01bad04506a68fb58f1cdb620b70b8d8",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-frequency\\submission-receipt.json",
+      "sha256": "b9f8002015868300184c0f4ad57597f30355fece7494af8dcc10f339c1299856",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-frequency\\w10_d001\\Input",
+      "sha256": "c128e0a0e67e309417309118f7552c1d047cb371d09145a7f1771cc4133e4981",
+      "expected": "c128e0a0e67e309417309118f7552c1d047cb371d09145a7f1771cc4133e4981",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-frequency\\w10_d001\\run.sbatch",
+      "sha256": "bdd049e2ef5824b6c236d8660fcce1c166f39a4e0de5051ed62db92a01366946",
+      "expected": "bdd049e2ef5824b6c236d8660fcce1c166f39a4e0de5051ed62db92a01366946",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-frequency\\w10_d005\\Input",
+      "sha256": "1819a599f7191866464b6a4e36be4ce0a5067ce0c723242335d4b21b982b3973",
+      "expected": "1819a599f7191866464b6a4e36be4ce0a5067ce0c723242335d4b21b982b3973",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-frequency\\w10_d005\\run.sbatch",
+      "sha256": "71c79c8c538f8a8556aa8d7f43b57cebe35a2203792743466f993a5965356f50",
+      "expected": "71c79c8c538f8a8556aa8d7f43b57cebe35a2203792743466f993a5965356f50",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-frequency\\w40_d001\\Input",
+      "sha256": "bb3657536b14648ee599b143fb0ecf80371099e75d33288edae49517022ee8ca",
+      "expected": "bb3657536b14648ee599b143fb0ecf80371099e75d33288edae49517022ee8ca",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-frequency\\w40_d001\\run.sbatch",
+      "sha256": "b3472aec0c431be9bc58968f1283d2099953caab37c1bc985695f07e32cd3dd9",
+      "expected": "b3472aec0c431be9bc58968f1283d2099953caab37c1bc985695f07e32cd3dd9",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-kmesh\\k35-domega001\\submission-receipt.json",
+      "sha256": "da4e5934a274fee1f16c3e8c24dc3725adef385e72615044d99a70e142a4a8ca",
+      "expected": null,
+      "match": null
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-kmesh\\k35-domega001\\Input",
+      "sha256": "3e0967022fc95d668fe77324ab658ee1b72ac7b715fa7bb508578b226f265197",
+      "expected": "3e0967022fc95d668fe77324ab658ee1b72ac7b715fa7bb508578b226f265197",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\dojo-bec-chi-235-20261022\\hfo2-pyatb-20261028\\pyatb112-kmesh\\k35-domega001\\run.sbatch",
+      "sha256": "36ffcc2f8d98bb7652ddfd5e28d106bffffa793a263c87ad0548c29ce5ed5b7a",
+      "expected": "36ffcc2f8d98bb7652ddfd5e28d106bffffa793a263c87ad0548c29ce5ed5b7a",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\cpp-hbar-provider-20261028\\closed-history-feedback\\feedback-witness-build.log",
+      "sha256": "0fe556aee0a629829ece400c42d60c13e28aaf48910cd39983cb70188a979768",
+      "expected": "0fe556aee0a629829ece400c42d60c13e28aaf48910cd39983cb70188a979768",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\cpp-hbar-provider-20261028\\closed-history-feedback\\feedback-provider-native.log",
+      "sha256": "7302c747db06187f09dcaa3c8227608f94ff8fc6b54f8e150e10f4580ec65077",
+      "expected": "7302c747db06187f09dcaa3c8227608f94ff8fc6b54f8e150e10f4580ec65077",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\cpp-hbar-provider-20261028\\closed-history-feedback\\feedback-witness-native.log",
+      "sha256": "f00cf08d909b3052b24520c707271f3621c29da9f7a0c1b15943f15f2849436e",
+      "expected": "f00cf08d909b3052b24520c707271f3621c29da9f7a0c1b15943f15f2849436e",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\cpp-hbar-provider-20261028\\closed-history-feedback\\feedback-witness-fullgrid-build.log",
+      "sha256": "61579ef2af9ac3b246022609cde438c128a8a86e732c51acdadc44ff77d139be",
+      "expected": "61579ef2af9ac3b246022609cde438c128a8a86e732c51acdadc44ff77d139be",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\cpp-hbar-provider-20261028\\closed-history-feedback\\feedback-witness-fullgrid-native.log",
+      "sha256": "2d302e8569742af9cc08c560aa10cb73a6b6301c859729eb734334f4abd9f653",
+      "expected": "2d302e8569742af9cc08c560aa10cb73a6b6301c859729eb734334f4abd9f653",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\cpp-hbar-provider-20261028\\closed-history-feedback\\feedback-witness-fullgrid-mpi2.log",
+      "sha256": "6874de2cd468f69b044437bc19a442be0da7001e68d0806d904429236454c203",
+      "expected": "6874de2cd468f69b044437bc19a442be0da7001e68d0806d904429236454c203",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\quasistatic-defect-theory\\cpp-hbar-provider-20261028\\closed-history-feedback\\engineering-flags.make",
+      "sha256": "89a9ddc48e2c628a0c00ef318513b0cd4b54c75980930fa62f00c19badf81c6b",
+      "expected": "89a9ddc48e2c628a0c00ef318513b0cd4b54c75980930fa62f00c19badf81c6b",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\main.tex",
+      "sha256": "5563a73a14becdbe7b06084323f3eacb0900ff1cb002f14d2af1087b2dbf206e",
+      "expected": "5563a73a14becdbe7b06084323f3eacb0900ff1cb002f14d2af1087b2dbf206e",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\main-zh-en.tex",
+      "sha256": "8709051e2e2c0c3862623e74263cf63c4b34d2d05e818f13c8301d936e92f850",
+      "expected": "8709051e2e2c0c3862623e74263cf63c4b34d2d05e818f13c8301d936e92f850",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\images\\PBE-SG15-E0016-y-EPJF.pdf",
+      "sha256": "12d6718cb1c836d9540ad7fa2aa0ba2e41fd83fce084dcb2075325bc2d0d2afc",
+      "expected": "12d6718cb1c836d9540ad7fa2aa0ba2e41fd83fce084dcb2075325bc2d0d2afc",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\images\\PBE-SG15-E0016-y-closure.pdf",
+      "sha256": "761f04e331ca27629f3b705dd803788792b84e6bf77e98bc22648db4186be505",
+      "expected": "761f04e331ca27629f3b705dd803788792b84e6bf77e98bc22648db4186be505",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\main.pdf",
+      "sha256": "cd691f7cc26668a158d7ad398b6a2042c988d9a9eccbfddefbff91cc532949f0",
+      "expected": "cd691f7cc26668a158d7ad398b6a2042c988d9a9eccbfddefbff91cc532949f0",
+      "match": true
+    },
+    {
+      "path": "E:\\agent projects\\codex\\abacus代码检查\\analysis\\systematic-rt-manuscript-20261021\\main-zh-en.pdf",
+      "sha256": "7fac23559d4b6798c0dee336420bcb354026e740b9483dca7ef605b4038f7531",
+      "expected": "7fac23559d4b6798c0dee336420bcb354026e740b9483dca7ef605b4038f7531",
+      "match": true
+    }
+  ],
+  "mismatches": []
+}

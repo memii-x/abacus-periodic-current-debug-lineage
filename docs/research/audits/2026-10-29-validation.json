@@ -1,0 +1,36 @@
+{
+  "frozen_objects": 373,
+  "drift": [
+    "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261028-192848-alas-f2-continuation-analysis-handoff.md"
+  ],
+  "RUNS": {
+    "old_rows_unchanged": 433,
+    "rows": 443,
+    "columns": 14
+  },
+  "CLAIMS.md_IDs": 111,
+  "IDEAS.md_IDs": 62,
+  "inbox_unique_ids": 96,
+  "archive_body_equal": true,
+  "classified": 171,
+  "Markdown": {
+    "files": 14,
+    "links": 201,
+    "missing": [],
+    "tables": 30,
+    "unchanged_legacy_pipe_variations": [
+      "docs\\research\\CLAIMS.md",
+      "docs\\research\\TEST_FAMILIES.md"
+    ]
+  },
+  "artifact_hash_checks": 212,
+  "schema_failures": [
+    {
+      "name": "20260924-213354-multi-occupied-static-cn-test.md",
+      "exit": 1,
+      "output": "ERROR: unknown change kind run/open\n"
+    }
+  ],
+  "schema_disposition": "retained external file, manual tail coverage AG-86; no whole-input completion",
+  "diff_check": 0
+}

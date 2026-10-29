@@ -75,3 +75,10 @@
 - **TF-ALP-ALAS-TIGHT-PLATFORM**：54421–24四母态十二branch，PBEsol/Dojo/DZP K16、SCF/TD1e-10、.01/.02fs、三个正yz幅值、checkpoint7.5fs；23–31/25–33fs平台窗。10/26仍运行/收尾，未验收输出。
 
 旧历史控制、失败/未开始重试及发布边界见[运行事件](history/rt-response-run-events-20261026.md)，新数据按原研究问题复用，不复制历史INPUT或改列协议。
+
+## 匹配分析与负门的后继范围
+
+- TF-LINBO3-SIGNED-TIGHT：18轨迹、native .1fs共同网格、own-Q0、每时刻E²+E⁴及odd 1+3/1+3+5再Richardson；.05只作一致性检查，三点三参数不是独立验证。
+- TF-ALP-ALAS-TIGHT-PLATFORM：AlP六轨迹23–31fs已形成条件估计，重试身份仍逐run保存；AlAs25–33fs交付不由本审推断完成。
+- TF-COMPENSATION-CAUSAL-HISTORY：raw/comp匹配zero、GS joint acceptance、跨步反馈、实际F/J稳定和局部kernel阶数分门；synthetic retry成功不代替material精度。详AG-86。
+- TF-PYATB-MATCHED-HFO2：729058母态→729059/60失败→729061；54514/15网格与54517–19频率/步长、54557细网格步长，均引用既有回执。固定矩阵、eta和optical网格分别核验，不把40eV自动当收敛。

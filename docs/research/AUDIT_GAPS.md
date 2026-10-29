@@ -121,3 +121,15 @@
 
 <a id="AG-85"></a>
 85. **补偿后继实现与科学门。** 旧36741 get_vnew更新output-density势不等于独立HR assembly；后继默认关闭trial-H/Gint、三层容差、MPI同key失效和exact-zero K修复已有记录。当前97fd74c干净但本地未发布，远端没有对应branch ref；原GTests/CTest/actual-map计数本审未重跑。它缩小工程缺口，不自动关闭AG49/54/64或证明材料稳定/误差界。旧95个MoS2 INPUT为1e-7，不能冒认1e-10材料验收。
+
+<a id="AG-86"></a>
+86. **实际补偿接线不等于稳定性。** 远端develop完整SHA `9f6ea6828f96c7c5f900c093ca53cdfc829eeba4` 已核；本地clean `bc76f80644fc8c6d7086f1cd988e1d6ba59dac1d` 领先远端。GS joint H/rho接受修复后r3进入TD，但零场F/J增长，主动取消exit1与自发失败分开。因果history合成回归保留红门；phase alignment、改stencil、冻结trial-H和缩放未证明物理稳定。adaptive/history35节点与小步长局部阶数只属条件工程证据；最新材料记录不完整且含非标准`[run/open]`尾段，保留原delta。当前方法/负结果唯一正文见[补偿入口](../../../../analysis/quasistatic-defect-theory/scf-tight-reassessment-20261023.md)，原事件/条件见[逐条覆盖](audits/2026-10-29-item-classification.json)。AG-85的97fd状态只保留为旧时点，不再作为当前阻塞描述。
+
+<a id="AG-87"></a>
+87. **PYATB参照与截断。** HfO2同矩阵1.1.2/K13/eta.1的10eV/.01结果xx/zz=4.448131/4.051542，40eV/.01=5.132643/4.751867；细步长和版本对比不能替代上限收敛。当前Note K35结果5.132619/4.751847的文件hash已核；旧参考的实际Input/矩阵未知，其他材料SCF1e-7、Li K10对RT K12、MoS2真空约定继续保留。见[唯一参照分析](../../../../analysis/linear-response-convergence/bec-materials/dojo-235/hfo2-pyatb-matched/README.md)、[光学方法](../../../../studies/rt-tddft-dialogue-knowledge/10-pyatb-optical-convergence.md)。本轮125 SSH关闭，未更新作业终态。
+
+<a id="AG-88"></a>
+88. **TZDP短窗不补成平台。** LiNbO3单幅值signed有效64.378635pm/V含高偶次且两个初态独立；AlP54381/AlAs54382失败短窗原因未核。AlAs9.99fs/6.87%平台场的TZDP/DZP比.919574只支持条件预测−77.6656pm/V，不是实测平台或误差区间；设置、阈值、k和binary差异保留。原始链接和hash见[逐条覆盖](audits/2026-10-29-item-classification.json)。
+
+<a id="AG-89"></a>
+89. **续办试点与会话覆盖。** [唯一当前登记](../../../../studies/research-ops/followup-pilot-20261028.md)：F1 54373历史signal9不确定根因；F3六交付文件及PBE正文已核；F2原负责人接回不等于分析交付完成，restart endpoint一致不替代全时域影响检查。本审6项125查询unverified，未派发重复任务、改自动化或触发科学恢复。304 markers逐个记录路径/ID/hash，可读10、null256、missing38；未独立完整覆盖的全部保留，不能凭相关delta清理。
