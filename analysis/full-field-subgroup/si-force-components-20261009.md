@@ -1,7 +1,7 @@
 # Si fixed-frame force-component audit (engineering)
 
-Source commit: `f2c956ca7f36808bc9077d408283ebfeff4fc2ef`  
-Binary: `/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para`  
+Source commit: `f2c956ca7f36808bc9077d408283ebfeff4fc2ef`
+Binary: `/tmp/full-field-subgroup-cmake-20261008/abacus_basic_para`
 Binary SHA-256: `18a3c3cbcfe8d096d82a78336337b8387e9b59bd85d59da4412ea7cc90988308`
 
 The same 2-MPI Si 2x2x2 fixed-frame controls were run locally with `test_force=1`.
