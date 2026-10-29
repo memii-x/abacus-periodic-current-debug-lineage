@@ -1,10 +1,21 @@
 {
-  "status": "content prepared; publication gate pending",
-  "branch": "docs/research-dialogue-ledger-20260805",
+  "status": "content published and independently full-SHA verified before cleanup",
   "repository": "https://github.com/memii-x/abacus-periodic-current-debug-lineage.git",
-  "frozen_inputs": 69,
-  "frozen_markers": 304,
-  "cleanup_candidate": "20261026-155914-mos2-pbe-sg15-tzdp-stronger-field-strict-closure.md",
-  "all_markers_retained": true,
-  "cleanup_performed": false
+  "branch": "docs/research-dialogue-ledger-20260805",
+  "content_commit": "02a963b81c5111734d50c7f9cca048ccd15ab338",
+  "remote_verified_content_sha": "02a963b81c5111734d50c7f9cca048ccd15ab338",
+  "verified_at": "2026-10-29T12:38:05.943157+08:00",
+  "artifact_recheck_count": 212,
+  "artifact_drift": [],
+  "cleaned_delta": {
+    "name": "20261026-155914-mos2-pbe-sg15-tzdp-stronger-field-strict-closure.md",
+    "frozen_sha256": "819980305206f32040fa11946f2934044d608c0c2249e1bb67131e3e7a038153",
+    "archive": "docs/research/inbox/20261026-155914-mos2-pbe-sg15-tzdp-stronger-field-strict-closure.md",
+    "body_equal": true
+  },
+  "cleaned_markers": [],
+  "retained_markers": 304,
+  "remaining_pending_files": 68,
+  "postfreeze_append_retained": "20261028-192848-alas-f2-continuation-analysis-handoff.md",
+  "final_receipt_commit": "resolve branch tip containing this receipt; cannot embed own commit SHA"
 }

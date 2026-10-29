@@ -40,3 +40,7 @@ AlP六条完整平台的源hash与已有summary、Li18签名轨迹provenance一�
 ## 冻结后的并发追加
 
 AlAs F2 handoff delta在审计中由原任务追加。冻结两条的正文hash前缀保持相同，后续条目不纳入本轮冻结覆盖；原文件完整保留，不从本次旧快照推断原负责人没有继续工作。它不影响唯一PBE清理候选。
+
+## 实际发布与清理
+
+内容commit `02a963b81c5111734d50c7f9cca048ccd15ab338`已推送并独立核对GitHub完整SHA一致。212产物hash再核无漂移、唯一候选冻结hash和已发布归档body一致后，仅删除该外部PBE delta；没有删除marker。当前外部队列68输入、304markers。未覆盖科学门、非标准尾段和并发追加均保留。最终回执commit承载此发布事实，完整分支tip由ls-remote核对。
