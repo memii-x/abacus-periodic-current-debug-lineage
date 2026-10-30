@@ -127,6 +127,8 @@ TEST(ActualMapDefectJet, ScalarExponentialMatchesCubic)
     const auto result = module_rt::actual_map_defect_jet(1, jet, 1e-11);
     const Complex total = fscalar + j;
     EXPECT_LT(std::abs(result.defect[0] - total * total * total / 12.0), 2e-13);
+    const Complex exact_cubic = fscalar * fscalar * fscalar / 6.0;
+    EXPECT_LT(std::abs(result.raw_cubic_coefficient[0] - result.defect[0] - exact_cubic), 2e-13);
     EXPECT_GT(std::abs(result.defect[0].real()), 0.01); // non-anti-Hermitian K retained
 }
 
