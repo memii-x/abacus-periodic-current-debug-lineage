@@ -29,6 +29,7 @@ Sep_Cell::~Sep_Cell() noexcept {}
 namespace
 {
 using Response = elecstate::DensityPotentialResponse;
+using SecondResponse = elecstate::DensityPotentialSecondResponse;
 using Pp = elecstate::DensitySnapshotPseudopotential;
 using Complex = std::complex<double>;
 int test_size = 1;
@@ -130,6 +131,81 @@ Response analytic(const Inputs& in, const std::vector<double>& direction)
     return elecstate::evaluate_pbe_hxc_response(in.charge, direction, in.cell, Pp::NormConserving, 0);
 }
 
+SecondResponse second_path(const Inputs& in, const std::vector<double>& rho1, const std::vector<double>& rho2)
+{
+    return elecstate::evaluate_pbe_hxc_second_response(
+        in.charge, rho1, rho2, in.cell, Pp::NormConserving, 0);
+}
+
+std::vector<double> independent_direction(const Inputs& in)
+{
+    std::vector<double> direction(in.pw.nrxx);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        const double x = ModuleBase::TWO_PI * (ir / (in.pw.ny * in.pw.nplane)) / in.pw.nx;
+        const double y = ModuleBase::TWO_PI * ((ir / in.pw.nplane) % in.pw.ny) / in.pw.ny;
+        direction[ir] = -0.00005 + 0.00019 * std::cos(2.0 * x) - 0.00008 * std::sin(y);
+    }
+    return direction;
+}
+
+void fill_path_charge(const Inputs& in, const std::vector<double>& rho1,
+                       const std::vector<double>& rho2, const double s, Charge& path)
+{
+    path.set_rhopw(in.charge.rhopw);
+    path.allocate(1, false, false, 0);
+    path.pgrid = in.charge.pgrid;
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        path.rho[0][ir] = in.charge.rho[0][ir] + s * rho1[ir] + 0.5 * s * s * rho2[ir];
+        path.rho_core[ir] = in.charge.rho_core[ir];
+    }
+}
+
+Response first_at_shift(const Inputs& in, const std::vector<double>& base_direction,
+                         const std::vector<double>& fixed_direction, const double s)
+{
+    Charge shifted;
+    const std::vector<double> zero(in.pw.nrxx, 0.0);
+    fill_path_charge(in, base_direction, zero, s, shifted);
+    return elecstate::evaluate_pbe_hxc_response(
+        shifted, fixed_direction, in.cell, Pp::NormConserving, 0);
+}
+
+ModuleBase::matrix first_jvp_second_oracle(const Inputs& in, const std::vector<double>& rho1,
+                                           const std::vector<double>& rho2, const double epsilon)
+{
+    const Response plus = first_at_shift(in, rho1, rho1, epsilon);
+    const Response minus = first_at_shift(in, rho1, rho1, -epsilon);
+    const Response acceleration = analytic(in, rho2);
+    ModuleBase::matrix result(1, in.pw.nrxx);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        result(0, ir) = (plus.xc_ry(0, ir) - minus.xc_ry(0, ir)) / (2.0 * epsilon)
+            + acceleration.xc_ry(0, ir);
+    }
+    return result;
+}
+
+ModuleBase::matrix production_second_oracle(const Inputs& in, const std::vector<double>& rho1,
+                                            const std::vector<double>& rho2, const double epsilon)
+{
+    Charge plus;
+    Charge minus;
+    fill_path_charge(in, rho1, rho2, epsilon, plus);
+    fill_path_charge(in, rho1, rho2, -epsilon, minus);
+    const auto v0 = elecstate::evaluate_pbe_hxc_snapshot(in.charge, in.cell, Pp::NormConserving, 0);
+    const auto vp = elecstate::evaluate_pbe_hxc_snapshot(plus, in.cell, Pp::NormConserving, 0);
+    const auto vm = elecstate::evaluate_pbe_hxc_snapshot(minus, in.cell, Pp::NormConserving, 0);
+    ModuleBase::matrix result(1, in.pw.nrxx);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        result(0, ir) = (vp.xc_ry(0, ir) - 2.0 * v0.xc_ry(0, ir) + vm.xc_ry(0, ir))
+            / (epsilon * epsilon);
+    }
+    return result;
+}
+
 double distance(const ModuleBase::matrix& first, const ModuleBase::matrix& second)
 {
     double sum = 0.0;
@@ -203,6 +279,58 @@ void expect_fixed_branches(const Inputs& in, const std::vector<double>& directio
     Parallel_Reduce::reduce_pool(&active, 1);
     Parallel_Reduce::reduce_pool(&inactive, 1);
     std::cout << "PBE fixed branch interval +/-" << epsilon << " active=" << active
+              << " inactive=" << inactive << std::endl;
+}
+
+// For a curved density path, sigma(s) is quartic. Triangle bounds on the
+// ENTIRE interval avoid incorrectly reusing the linear-path vertex test.
+void expect_fixed_path_branches(const Inputs& in, const std::vector<double>& rho1,
+                                 const std::vector<double>& rho2, const double epsilon)
+{
+    std::vector<Complex> reciprocal(in.pw.npw);
+    std::vector<Complex> core_reciprocal(in.pw.npw);
+    std::vector<ModuleBase::Vector3<double>> g0(in.pw.nrxx);
+    std::vector<ModuleBase::Vector3<double>> g1(in.pw.nrxx);
+    std::vector<ModuleBase::Vector3<double>> g2(in.pw.nrxx);
+    in.pw.real2recip(in.charge.rho[0], reciprocal.data());
+    in.pw.real2recip(in.charge.rho_core, core_reciprocal.data());
+    for (int ig = 0; ig < in.pw.npw; ++ig) { reciprocal[ig] += core_reciprocal[ig]; }
+    XC_Functional::grad_rho(reciprocal.data(), g0.data(), &in.pw, in.cell.tpiba);
+    in.pw.real2recip(rho1.data(), reciprocal.data());
+    XC_Functional::grad_rho(reciprocal.data(), g1.data(), &in.pw, in.cell.tpiba);
+    in.pw.real2recip(rho2.data(), reciprocal.data());
+    XC_Functional::grad_rho(reciprocal.data(), g2.data(), &in.pw, in.cell.tpiba);
+    int active = 0;
+    int inactive = 0;
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        const double n0 = std::abs(in.charge.rho[0][ir] + in.charge.rho_core[ir]);
+        const double spread_n = epsilon * std::abs(rho1[ir]) + 0.5 * epsilon * epsilon * std::abs(rho2[ir]);
+        const double n_min = std::max(0.0, n0 - spread_n);
+        const double n_max = n0 + spread_n;
+        if (n0 > 1e-10) { EXPECT_GT(n_min, 1e-10); }
+        else { EXPECT_LE(n_max, 1e-10); }
+        const double gnorm = std::sqrt(g0[ir].norm2());
+        const double spread_g = epsilon * std::sqrt(g1[ir].norm2())
+            + 0.5 * epsilon * epsilon * std::sqrt(g2[ir].norm2());
+        const double lower = std::max(0.0, gnorm - spread_g);
+        const double sigma_min = lower * lower;
+        const double sigma_max = (gnorm + spread_g) * (gnorm + spread_g);
+        if (n0 > 1e-6 && g0[ir].norm2() >= 1e-10)
+        {
+            ++active;
+            EXPECT_GT(n_min, 1e-6);
+            EXPECT_GE(sigma_min, 1e-10);
+        }
+        else
+        {
+            ++inactive;
+            EXPECT_TRUE(n_max <= 1e-6 || sigma_max < 1e-10);
+        }
+    }
+    Parallel_Reduce::reduce_pool(&active, 1);
+    Parallel_Reduce::reduce_pool(&inactive, 1);
+    std::cout << "PBE second-path fixed branch interval +/-" << epsilon << " active=" << active
               << " inactive=" << inactive << std::endl;
 }
 }
@@ -496,6 +624,215 @@ TEST(DensityPotentialResponse, FiniteExtremeInputsFailCollectivelyInsteadOfMaski
     }
     EXPECT_THROW(XC_Functional::pbe_vxc_directional(in.charge, in.cell, in.direction), std::invalid_argument);
     EXPECT_THROW(analytic(in, in.direction), std::invalid_argument);
+}
+
+TEST(DensityPotentialResponse, SecondPathUsesActualDerivativesAndLinearAcceleration)
+{
+    Inputs in;
+    const std::vector<double> zero(in.pw.nrxx, 0.0);
+    const std::vector<double> rho2 = independent_direction(in);
+    const Response first = analytic(in, in.direction);
+    const Response acceleration = analytic(in, rho2);
+    const SecondResponse path = second_path(in, in.direction, rho2);
+    const SecondResponse curvature = second_path(in, in.direction, zero);
+    const SecondResponse pure_acceleration = second_path(in, zero, rho2);
+    EXPECT_LT(distance(path.first.hxc_ry, first.hxc_ry), 1e-12);
+    EXPECT_LT(distance(pure_acceleration.second.hxc_ry, acceleration.hxc_ry), 1e-12);
+    ModuleBase::matrix difference(path.second.hxc_ry);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        difference(0, ir) -= curvature.second.hxc_ry(0, ir);
+        EXPECT_DOUBLE_EQ(pure_acceleration.first.hxc_ry(0, ir), 0.0);
+    }
+    const double identity_error = distance(difference, acceleration.hxc_ry);
+    std::cout << "PBE second-path acceleration identity L2_error=" << identity_error << std::endl;
+    EXPECT_LT(identity_error, 1e-12);
+    EXPECT_NEAR(path.first.direction_electrons, 0.0001 * in.cell.omega, 1e-15);
+    EXPECT_NEAR(path.second.direction_electrons, -0.00005 * in.cell.omega, 1e-15);
+    const double factor = ModuleBase::e2 * ModuleBase::FOUR_PI / in.cell.tpiba2;
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        const double x = ModuleBase::TWO_PI * (ir / (in.pw.ny * in.pw.nplane)) / in.pw.nx;
+        const double y = ModuleBase::TWO_PI * ((ir / in.pw.nplane) % in.pw.ny) / in.pw.ny;
+        const double expected = factor * (0.00019 * std::cos(2.0 * x) / 4.0 - 0.00008 * std::sin(y));
+        EXPECT_NEAR(path.second.hartree_ry(0, ir), expected, 2e-13);
+        EXPECT_DOUBLE_EQ(curvature.second.hartree_ry(0, ir), 0.0);
+    }
+    const SecondResponse all_zero = second_path(in, zero, zero);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        EXPECT_DOUBLE_EQ(all_zero.first.hxc_ry(0, ir), 0.0);
+        EXPECT_DOUBLE_EQ(all_zero.second.hxc_ry(0, ir), 0.0);
+    }
+}
+
+TEST(DensityPotentialResponse, SecondPathMatchesTwoIndependentOracleScans)
+{
+    Inputs in;
+    const std::vector<double> rho2 = independent_direction(in);
+    expect_fixed_path_branches(in, in.direction, rho2, 0.1);
+    const SecondResponse exact = second_path(in, in.direction, rho2);
+    const double epsilons[] = {0.1, 0.05, 0.025, 0.0125};
+    std::vector<double> first_errors;
+    std::vector<double> production_errors;
+    for (const double epsilon : epsilons)
+    {
+        const ModuleBase::matrix first_oracle = first_jvp_second_oracle(in, in.direction, rho2, epsilon);
+        const ModuleBase::matrix production_oracle = production_second_oracle(in, in.direction, rho2, epsilon);
+        const double first_error = distance(exact.second.xc_ry, first_oracle);
+        const double production_error = distance(exact.second.xc_ry, production_oracle);
+        first_errors.push_back(first_error);
+        production_errors.push_back(production_error);
+        std::cout << "PBE second-path epsilon=" << epsilon << " first-JVP oracle error=" << first_error
+                  << " production-second oracle error=" << production_error << std::endl;
+    }
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_GT(first_errors[i] / first_errors[i + 1], 3.5);
+        EXPECT_LT(first_errors[i] / first_errors[i + 1], 4.5);
+        EXPECT_GT(production_errors[i] / production_errors[i + 1], 3.5);
+        EXPECT_LT(production_errors[i] / production_errors[i + 1], 4.5);
+    }
+    const ModuleBase::matrix fine_first = first_jvp_second_oracle(in, in.direction, rho2, 1e-4);
+    const ModuleBase::matrix fine_production = production_second_oracle(in, in.direction, rho2, 0.001);
+    const double first_error = distance(exact.second.xc_ry, fine_first);
+    const double production_error = distance(exact.second.xc_ry, fine_production);
+    std::cout << "PBE second-path fine first-JVP error=" << first_error
+              << " fine production error=" << production_error << std::endl;
+    EXPECT_LT(first_error, 1e-8);
+    EXPECT_LT(production_error, 1e-7);
+    const std::vector<double> zero(in.pw.nrxx, 0.0);
+    const SecondResponse curvature = second_path(in, in.direction, zero);
+    const ModuleBase::matrix curvature_first = first_jvp_second_oracle(in, in.direction, zero, 1e-4);
+    const ModuleBase::matrix curvature_production = production_second_oracle(in, in.direction, zero, 0.001);
+    EXPECT_LT(distance(curvature.second.xc_ry, curvature_first), 1e-8);
+    EXPECT_LT(distance(curvature.second.xc_ry, curvature_production), 1e-7);
+}
+
+TEST(DensityPotentialResponse, SecondPathSpatialCoreSignedBaseAndMixedCurvature)
+{
+    Inputs in;
+    const std::vector<double> other = independent_direction(in);
+    const std::vector<double> zero(in.pw.nrxx, 0.0);
+    const SecondResponse constant_core = second_path(in, in.direction, other);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        const double z = ModuleBase::TWO_PI * (ir % in.pw.nplane + in.pw.startz_current) / in.pw.nz;
+        in.charge.rho_core[ir] += 0.00013 * std::cos(z);
+    }
+    expect_fixed_path_branches(in, in.direction, other, 0.01);
+    const SecondResponse spatial_core = second_path(in, in.direction, other);
+    EXPECT_LT(distance(constant_core.second.hartree_ry, spatial_core.second.hartree_ry), 1e-14);
+    EXPECT_GT(distance(constant_core.second.xc_ry, spatial_core.second.xc_ry), 1e-6);
+    const ModuleBase::matrix core_oracle = first_jvp_second_oracle(in, in.direction, other, 1e-4);
+    EXPECT_LT(distance(spatial_core.second.xc_ry, core_oracle), 1e-8);
+    const ModuleBase::matrix core_production = production_second_oracle(in, in.direction, other, 0.001);
+    EXPECT_LT(distance(spatial_core.second.xc_ry, core_production), 1e-7);
+    std::vector<double> sum(in.pw.nrxx);
+    std::vector<double> difference(in.pw.nrxx);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        sum[ir] = in.direction[ir] + other[ir];
+        difference[ir] = in.direction[ir] - other[ir];
+    }
+    expect_fixed_path_branches(in, sum, zero, 0.01);
+    expect_fixed_path_branches(in, difference, zero, 0.01);
+    const SecondResponse plus = second_path(in, sum, zero);
+    const SecondResponse minus = second_path(in, difference, zero);
+    ModuleBase::matrix mixed(plus.second.xc_ry);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        mixed(0, ir) = (plus.second.xc_ry(0, ir) - minus.second.xc_ry(0, ir)) / 4.0;
+    }
+    const Response plus_first = first_at_shift(in, in.direction, other, 1e-4);
+    const Response minus_first = first_at_shift(in, in.direction, other, -1e-4);
+    ModuleBase::matrix mixed_oracle(mixed);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        mixed_oracle(0, ir) = (plus_first.xc_ry(0, ir) - minus_first.xc_ry(0, ir)) / 2e-4;
+    }
+    const double mixed_error = distance(mixed, mixed_oracle);
+    std::cout << "PBE mixed-curvature oracle L2_error=" << mixed_error << std::endl;
+    EXPECT_LT(mixed_error, 1e-8);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        in.charge.rho[0][ir] = -in.charge.rho[0][ir] - 2.0 * in.charge.rho_core[ir];
+    }
+    expect_fixed_path_branches(in, in.direction, other, 0.01);
+    const SecondResponse negative = second_path(in, in.direction, other);
+    const ModuleBase::matrix negative_oracle = first_jvp_second_oracle(in, in.direction, other, 1e-4);
+    const double negative_error = distance(negative.second.xc_ry, negative_oracle);
+    std::cout << "PBE negative-base second-path oracle L2_error=" << negative_error << std::endl;
+    EXPECT_LT(negative_error, 1e-8);
+    const ModuleBase::matrix negative_production = production_second_oracle(in, in.direction, other, 0.001);
+    EXPECT_LT(distance(negative.second.xc_ry, negative_production), 1e-7);
+}
+
+TEST(DensityPotentialResponse, SecondPathOwnedNoninterferenceAndCollectiveFailures)
+{
+    SecondResponse owned;
+    {
+        Inputs in;
+        const InputCopy before(in);
+        const std::vector<double> rho2 = independent_direction(in);
+        const auto ids = XC_Functional::get_func_id();
+        const auto parameters = XC_Functional::get_runtime_parameters();
+        const double hybrid_alpha = XC_Functional::get_hybrid_alpha();
+        const double hse_omega = XC_Functional::get_hse_omega();
+        const double saved_energy = elecstate::H_Hartree_pw::hartree_energy;
+        elecstate::H_Hartree_pw::hartree_energy = 456.789;
+        owned = second_path(in, in.direction, rho2);
+        const SecondResponse repeat = second_path(in, in.direction, rho2);
+        EXPECT_DOUBLE_EQ(distance(owned.first.hxc_ry, repeat.first.hxc_ry), 0.0);
+        EXPECT_DOUBLE_EQ(distance(owned.second.hxc_ry, repeat.second.hxc_ry), 0.0);
+        EXPECT_NE(owned.first.hxc_ry.c, owned.second.hxc_ry.c);
+        EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy, 456.789);
+        elecstate::H_Hartree_pw::hartree_energy = saved_energy;
+        EXPECT_EQ(XC_Functional::get_func_id(), ids);
+        EXPECT_TRUE(XC_Functional::is_builtin_pbe());
+        EXPECT_DOUBLE_EQ(XC_Functional::get_hybrid_alpha(), hybrid_alpha);
+        EXPECT_DOUBLE_EQ(XC_Functional::get_hse_omega(), hse_omega);
+        EXPECT_EQ(XC_Functional::get_runtime_parameters().xc_temperature, parameters.xc_temperature);
+        EXPECT_EQ(XC_Functional::get_runtime_parameters().exx_fock_alpha, parameters.exx_fock_alpha);
+        EXPECT_EQ(XC_Functional::get_runtime_parameters().exx_erfc_alpha, parameters.exx_erfc_alpha);
+        EXPECT_EQ(XC_Functional::get_runtime_parameters().xc_exch_ext, parameters.xc_exch_ext);
+        EXPECT_EQ(XC_Functional::get_runtime_parameters().xc_corr_ext, parameters.xc_corr_ext);
+        before.expect_unchanged(in);
+        std::vector<double> bad(rho2);
+        if (test_rank == test_size - 1) { bad[0] = std::numeric_limits<double>::quiet_NaN(); }
+        EXPECT_THROW(second_path(in, in.direction, bad), std::invalid_argument);
+        EXPECT_THROW(XC_Functional::pbe_vxc_path_second(in.charge, in.cell, in.direction, bad), std::invalid_argument);
+        bad = rho2;
+        if (test_rank == test_size - 1) { bad.push_back(0.0); }
+        EXPECT_THROW(second_path(in, in.direction, bad), std::invalid_argument);
+        EXPECT_THROW(XC_Functional::pbe_vxc_path_second(in.charge, in.cell, in.direction, bad), std::invalid_argument);
+        bad = rho2;
+        if (test_rank == test_size - 1) { std::fill(bad.begin(), bad.end(), 1e306); }
+        EXPECT_THROW(second_path(in, in.direction, bad), std::invalid_argument);
+        EXPECT_THROW(XC_Functional::pbe_vxc_path_second(in.charge, in.cell, in.direction, bad), std::invalid_argument);
+        EXPECT_THROW(elecstate::evaluate_pbe_hxc_second_response(
+                         in.charge, in.direction, rho2, in.cell, Pp::Ultrasoft, 0), std::invalid_argument);
+        EXPECT_THROW(elecstate::evaluate_pbe_hxc_second_response(
+                         in.charge, in.direction, rho2, in.cell, Pp::NormConserving, 1), std::invalid_argument);
+        // Finite first-direction FFTs, but sigma2=2|g1|^2 overflows.
+        std::vector<double> huge(in.pw.nrxx);
+        for (int ir = 0; ir < in.pw.nrxx; ++ir)
+        {
+            const double x = ModuleBase::TWO_PI * (ir / (in.pw.ny * in.pw.nplane)) / in.pw.nx;
+            huge[ir] = 1e155 * std::sin(x);
+        }
+        EXPECT_THROW(second_path(in, huge, rho2), std::invalid_argument);
+        for (int ir = 0; ir < in.pw.nrxx; ++ir)
+        {
+            in.charge.rho[0][ir] = 1e-6;
+            in.charge.rho_core[ir] = 0.0;
+        }
+        EXPECT_THROW(second_path(in, in.direction, rho2), std::invalid_argument);
+    }
+    EXPECT_TRUE(std::isfinite(owned.first.hxc_ry(0, 0)));
+    EXPECT_TRUE(std::isfinite(owned.second.hxc_ry(0, 0)));
+    ModuleBase::matrix copy(owned.second.hxc_ry);
+    EXPECT_NE(copy.c, owned.second.hxc_ry.c);
 }
 
 int main(int argc, char** argv)

@@ -106,3 +106,86 @@ changed TUs again passed C++11 syntax checking. Smooth-domain numerical values
 above remain unchanged. This hardening is separate from the retained seven-
 test analytic snapshot and does not reinterpret finite overflow as a physical
 instability.
+
+## Second path derivative, without a Hessian tensor
+
+The independent `codex/pbe-second-response-20261031` branch starts from the
+retained first-response commit `5e0ecc90ca`. Its new
+`evaluate_pbe_hxc_second_response` takes two signed local-grid directions:
+
+$$
+\rho(s)=\rho_0+s\rho_1+\tfrac12s^2\rho_2,
+\qquad V_2=DV[\rho_2]+D^2V[\rho_1,\rho_1].
+$$
+
+The returned `first` and `second` are **actual derivatives**, not Taylor
+coefficients. Primal V0 is omitted so the caller can reuse its independent
+snapshot. The two charge-integral fields are the unchanged integrals of rho1
+and rho2. The real parameter s has the caller's units: choosing Hartree atomic
+time makes rho1/rho2 time derivatives per au/per au squared; this API performs
+no fs or Ry-to-Hartree conversion. NLCC core remains fixed.
+
+The four private potential expressions are now CPP-local scalar templates,
+instantiated by the original first-order `Dual` or a separate `Jet2`. The
+first-response path retains first-order arithmetic and does not compute any
+second-order jet. Jet2 stores `(value, first, second)` with actual derivatives.
+There is no global AD framework, perturbed-potential call in the analytic
+implementation, or complete Hessian tensor.
+
+With $g_i=G_h\rho_i$ (and core included only in $g_0$),
+
+$$
+\sigma_1=2g_0\cdot g_1,\qquad
+\sigma_2=2|g_1|^2+2g_0\cdot g_2,
+$$
+$$
+\delta^2 h^{Ry}=2\left(v_2''g_0+2v_2'g_1+v_2g_2\right),\qquad
+V_{xc,2}^{Ry}=2v_{LDA}''+2v_1''-D_h\delta^2h^{Ry}.
+$$
+
+On a fixed-sign density branch, abs(n)' and abs(n)'' each receive sign(n0),
+while gradient directions remain signed. Hartree's second response is just
+Hartree(rho2), without a rho1-squared term. Pool finite gates cover both
+reciprocal directions, all gradients, sigma2, both local/flux outputs and both
+returned potentials. Supported backend/geometry/cutoff contracts are unchanged.
+
+The focused suite now has 12 tests: all eight retained first-response tests
+and four second-path tests passed natively and on both MPI ranks. The changed
+XC/estate/test TUs passed C++11 syntax checking. The acceleration identity
+`V2(u,v)-V2(u,0)=V1(v)` has global-grid L2 error `1.44631e-16`;
+`V2(0,v)=V1(v)` and independent Fourier Hartree(rho2) also pass.
+
+The two independent derivative oracles are:
+
+1. Central difference of the already validated analytic first JVP at
+   base plus/minus epsilon*rho1, with its direction held fixed, plus DV[rho2].
+2. Direct production snapshot second difference on the curved density path
+   rho0 plus/minus epsilon*rho1 plus epsilon squared*rho2/2.
+
+For epsilon `0.1, 0.05, 0.025, 0.0125`, oracle-1 errors were
+`1.26379e-4, 3.15662e-5, 7.88977e-6, 1.97233e-6`; oracle-2 errors were
+`2.25398e-4, 5.63093e-5, 1.40748e-5, 3.51856e-6`. Both show the expected
+epsilon-squared regime. Fine oracle-1 error is `1.26378e-10` at epsilon
+`1e-4`; direct production second-difference error is `2.38054e-8` at epsilon
+`0.001`, where second-difference cancellation is stronger. Curvature-only
+rho2=0, spatial core, fixed negative sign and noncollinear mixed directions
+are also checked. The mixed-direction oracle error is `9.68084e-11`, and the
+negative-base first-JVP-difference oracle error is `1.52572e-10`.
+
+For the curved path, sigma(s) is quartic. Tests therefore bound the whole
+interval using gradient-norm triangle envelopes and the quadratic density
+spread; they do not reuse the earlier linear-path vertex argument. The native
+512-point fixture preserves 480 active/32 inactive points in the main scan,
+and 504/8 for the spatial-core cases. Signed nonzero integrals, zero directions,
+owned lifetime, repeated calls, original caches/configuration/energy,
+single-rank invalid rho2 and overflowing sigma2 rejection are covered.
+
+This is an isolated **full nonlinear directional density-to-potential jet**;
+its second response no longer drops the density-Hessian term under a weak-field
+assumption. It is not yet the complete C-to-rho/Gint/time-dependent propagator,
+does not add INPUT/runtime/material activation, and does not establish a
+material time-step accuracy result.
+
+The staged governance check reports one non-blocking header-dependency warning:
+the added `<utility>` is required by the new public `std::pair` return type and
+is intentionally explicit instead of relying on an unrelated transitive include.

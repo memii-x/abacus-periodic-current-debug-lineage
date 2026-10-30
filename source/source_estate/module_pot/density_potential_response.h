@@ -16,6 +16,26 @@ struct DensityPotentialResponse
     double finite_difference_epsilon = 0.0;
 };
 
+struct DensityPotentialSecondResponse
+{
+    DensityPotentialResponse first;
+    DensityPotentialResponse second;
+};
+
+// rho(s)=rho0+s*rho1+s*s*rho2/2, where s is one common real parameter.
+// Returns actual first/second derivatives; second=DV[rho2]+D2V[rho1,rho1].
+// No factorial is stored, no core derivative or fs conversion is inferred.
+// V0 is deliberately omitted: the caller reuses the independent primal
+// snapshot. Scope, pool/non-reentrancy, signed-charge and cutoff contracts
+// are the same as evaluate_pbe_hxc_response. No Hessian tensor is formed.
+DensityPotentialSecondResponse evaluate_pbe_hxc_second_response(
+    const Charge& base,
+    const std::vector<double>& rho1,
+    const std::vector<double>& rho2,
+    const UnitCell& cell,
+    DensitySnapshotPseudopotential pseudopotential,
+    int gga_grad);
+
 // Analytic directional derivative of the same builtin PBE potential graph.
 // Scope/ownership/collective conditions are the same as the FD oracle below.
 // This uses first-order dual local potentials and the production FFT gradient/

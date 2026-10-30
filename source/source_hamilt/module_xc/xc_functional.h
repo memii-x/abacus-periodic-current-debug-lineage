@@ -20,6 +20,7 @@
 
 #include <map> // added by jghan, 2024-10-10
 #include <vector>
+#include <utility>
 
 
 /**
@@ -111,6 +112,12 @@ class XC_Functional
     // The core density is fixed; delta_rho is signed and is not normalized.
     static ModuleBase::matrix pbe_vxc_directional(
         const Charge& base, const UnitCell& cell, const std::vector<double>& delta_rho);
+
+    // Actual path derivatives for rho(s)=rho0+s*rho1+s*s*rho2/2, fixed core.
+    // Returns (dV/ds,d2V/ds2), not Taylor coefficients or a Hessian tensor.
+    static std::pair<ModuleBase::matrix, ModuleBase::matrix> pbe_vxc_path_second(
+        const Charge& base, const UnitCell& cell,
+        const std::vector<double>& rho1, const std::vector<double>& rho2);
 
     // For hybrid functional
     static void set_hybrid_alpha(const double alpha_in);

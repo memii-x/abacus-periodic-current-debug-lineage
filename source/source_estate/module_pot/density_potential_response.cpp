@@ -173,6 +173,41 @@ DensityPotentialResponse evaluate_pbe_hxc_response(
     return result;
 }
 
+DensityPotentialSecondResponse evaluate_pbe_hxc_second_response(
+    const Charge& base, const std::vector<double>& rho1, const std::vector<double>& rho2,
+    const UnitCell& cell, const DensitySnapshotPseudopotential pseudopotential, const int gga_grad)
+{
+    const bool first_valid = valid_direction(base, rho1);
+    const bool second_valid = valid_direction(base, rho2);
+    const bool base_valid = valid_base(base, cell, pseudopotential, gga_grad);
+    require_pool(first_valid && second_valid && base_valid, "Invalid builtin-PBE second response input on a pool rank");
+    DensityPotentialSecondResponse result;
+    const double* first_channels[] = {rho1.data()};
+    const double* second_channels[] = {rho2.data()};
+    double unused_direction_energy = 0.0;
+    result.first.hartree_ry = H_Hartree_pw::evaluate_hartree(
+        cell, base.rhopw, 1, first_channels, unused_direction_energy);
+    const bool first_hartree_finite = finite_matrix(result.first.hartree_ry);
+    require_pool(first_hartree_finite, "Nonfinite first Hartree path response");
+    result.second.hartree_ry = H_Hartree_pw::evaluate_hartree(
+        cell, base.rhopw, 1, second_channels, unused_direction_energy);
+    const bool second_hartree_finite = finite_matrix(result.second.hartree_ry);
+    require_pool(second_hartree_finite, "Nonfinite second Hartree path response");
+    auto xc = XC_Functional::pbe_vxc_path_second(base, cell, rho1, rho2);
+    result.first.xc_ry = std::move(xc.first);
+    result.second.xc_ry = std::move(xc.second);
+    result.first.hxc_ry = result.first.hartree_ry;
+    result.first.hxc_ry += result.first.xc_ry;
+    result.second.hxc_ry = result.second.hartree_ry;
+    result.second.hxc_ry += result.second.xc_ry;
+    result.first.direction_electrons = module_charge::cal_rho2ne(rho1.data(), base.nrxx, cell.omega, base.nxyz);
+    result.second.direction_electrons = module_charge::cal_rho2ne(rho2.data(), base.nrxx, cell.omega, base.nxyz);
+    const bool finite = finite_matrix(result.first.hxc_ry) && finite_matrix(result.second.hxc_ry)
+        && std::isfinite(result.first.direction_electrons) && std::isfinite(result.second.direction_electrons);
+    require_pool(finite, "Nonfinite builtin-PBE first/second path response output");
+    return result;
+}
+
 DensityPotentialResponse evaluate_pbe_hxc_response_fd(
     const Charge& base, const std::vector<double>& delta_rho, const UnitCell& cell,
     const DensitySnapshotPseudopotential pseudopotential, const int gga_grad,
