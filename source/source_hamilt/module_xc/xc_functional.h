@@ -104,6 +104,9 @@ class XC_Functional
 
     static void set_xc_type(const std::string xc_func_in);
 
+    // Read-only backend guard for the isolated nspin=1 PBE response probe.
+    static bool is_builtin_pbe();
+
     // For hybrid functional
     static void set_hybrid_alpha(const double alpha_in);
 

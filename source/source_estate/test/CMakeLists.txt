@@ -130,4 +130,27 @@ set_tests_properties(MODULE_ESTATE_density_potential_snapshot_MPI2 PROPERTIES
   ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 2
   WORKING_DIRECTORY $<TARGET_FILE_DIR:MODULE_ESTATE_density_potential_snapshot>)
 
+AddTest(
+  TARGET MODULE_ESTATE_density_potential_response
+  KEEP_FEATURE_DEFINITIONS __MPI
+  LIBS parameter base device container psi planewave xc_ symmetry
+  SOURCES test_density_potential_response.cpp
+    ../module_pot/density_potential_response.cpp
+    ../module_pot/density_potential_snapshot.cpp ../module_pot/h_hartree_pw.cpp
+    ../module_charge/charge.cpp ../module_charge/chg_tools.cpp
+    ../../source_cell/atom_spec.cpp ../../source_cell/atom_pseudo.cpp ../../source_cell/pseudo.cpp
+)
+if(ENABLE_LIBXC)
+  target_link_libraries(MODULE_ESTATE_density_potential_response PRIVATE Libxc::xc)
+endif()
+set_tests_properties(MODULE_ESTATE_density_potential_response PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
+add_test(
+  NAME MODULE_ESTATE_density_potential_response_MPI2
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+          $<TARGET_FILE:MODULE_ESTATE_density_potential_response> ${MPIEXEC_POSTFLAGS}
+)
+set_tests_properties(MODULE_ESTATE_density_potential_response_MPI2 PROPERTIES
+  ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 2
+  WORKING_DIRECTORY $<TARGET_FILE_DIR:MODULE_ESTATE_density_potential_response>)
+
 endif()

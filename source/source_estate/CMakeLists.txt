@@ -15,6 +15,7 @@ list(APPEND objects
     module_pot/efield.cpp
     module_pot/h_hartree_pw.cpp
     module_pot/density_potential_snapshot.cpp
+    module_pot/density_potential_response.cpp
     module_pot/h_tddft_pw.cpp
     module_pot/pot_xc.cpp
     module_pot/pot_local.cpp

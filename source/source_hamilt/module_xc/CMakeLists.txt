@@ -5,6 +5,7 @@ add_library(
     xc_functional_ncgga_sf.cpp
     xc_ncgga_radial.cpp
     xc_pot.cpp
+    xc_pbe_response.cpp
     xc_grad.cpp
     xc_grad_prepare.cpp
     xc_grad_kernel.cpp
