@@ -70,6 +70,32 @@ Matrix inverse(const Matrix& matrix)
     return result;
 }
 
+HamiltonianJets inverse_from_adjugate(const RootJets& r)
+{
+    // Independent 2x2 quotient rule: adj(R(s))/det(R(s)).
+    // In particular this does not differentiate R*U=I or reuse the recurrence.
+    const Complex d0 = r[0][0]*r[0][3]-r[0][1]*r[0][2];
+    const Complex d1 = r[1][0]*r[0][3]+r[0][0]*r[1][3]
+                     -r[1][1]*r[0][2]-r[0][1]*r[1][2];
+    const Complex d2 = r[2][0]*r[0][3]+2.0*r[1][0]*r[1][3]+r[0][0]*r[2][3]
+                     -r[2][1]*r[0][2]-2.0*r[1][1]*r[1][2]-r[0][1]*r[2][2];
+    HamiltonianJets adjugate;
+    HamiltonianJets result;
+    for (int order = 0; order < 3; ++order)
+    {
+        adjugate[order] = {r[order][3],-r[order][1],-r[order][2],r[order][0]};
+        result[order] = Matrix(4);
+    }
+    for (int j = 0; j < 4; ++j)
+    {
+        result[0][j] = adjugate[0][j]/d0;
+        result[1][j] = adjugate[1][j]/d0-adjugate[0][j]*d1/(d0*d0);
+        result[2][j] = adjugate[2][j]/d0-2.0*adjugate[1][j]*d1/(d0*d0)
+                     +adjugate[0][j]*(2.0*d1*d1/(d0*d0*d0)-d2/(d0*d0));
+    }
+    return result;
+}
+
 HamiltonianJets coefficient_hamiltonians(const RootJets& r, const HamiltonianJets& f)
 {
     // Independent forward coordinate identity B=i R F R-i R Rdot.
@@ -104,6 +130,146 @@ HamiltonianJets coefficient_hamiltonians(const RootJets& r, const HamiltonianJet
     }
     return b;
 }
+}
+
+TEST(InverseMetricRootJet, NoncommutingTrueDerivativesAndPhysicalBridge)
+{
+    const auto r = roots();
+    const auto r_before = r;
+    const Matrix ir = inverse(r[0]);
+    const Matrix ir_before = ir;
+    const auto expected = inverse_from_adjugate(r);
+    const auto result = module_rt::inverse_metric_root_jet(2,r[0],r[1],r[2],ir,1e-11);
+    const auto f = physical();
+    const auto b = coefficient_hamiltonians(r,f);
+    const auto bridge = module_rt::physical_generator_jet(2,r,ir,b,1e-11);
+    const Matrix left = multiply(r[0],r[1]);
+    const Matrix right = multiply(r[1],r[0]);
+    EXPECT_GT(distance(left,right),.05);
+    for (int order = 0; order < 3; ++order)
+    {
+        EXPECT_LT(distance(result.derivatives[order],expected[order]),2e-14);
+        EXPECT_EQ(result.derivatives[order],bridge.inverse_root_derivatives[order]);
+        EXPECT_EQ(result.residuals[order],bridge.inverse_derivative_residuals[order]);
+        EXPECT_LT(result.residuals[order],2e-14);
+    }
+    Matrix half_second = expected[2];
+    for (auto& value : half_second)
+    {
+        value *= .5;
+    }
+    EXPECT_GT(distance(result.derivatives[2],half_second),.01);
+    EXPECT_EQ(r,r_before);
+    EXPECT_EQ(ir,ir_before);
+}
+
+TEST(InverseMetricRootJet, DiagonalExponentialAndOwnedOutput)
+{
+    // U_j(s)=exp(-beta_j*s)/radius_j supplies independent closed forms.
+    const double radius[] = {1.3,2.1};
+    const double beta[] = {.1,-.2};
+    Matrix r0(4);
+    Matrix r1(4);
+    Matrix r2(4);
+    Matrix u0(4);
+    for (int j = 0; j < 2; ++j)
+    {
+        const int index = j+2*j;
+        r0[index] = radius[j];
+        r1[index] = radius[j]*beta[j];
+        r2[index] = radius[j]*beta[j]*beta[j];
+        u0[index] = 1.0/radius[j];
+    }
+    const auto result = module_rt::inverse_metric_root_jet(2,r0,r1,r2,u0,1e-11);
+    for (int j = 0; j < 2; ++j)
+    {
+        const int index = j+2*j;
+        EXPECT_NEAR(std::abs(result.derivatives[1][index]+beta[j]/radius[j]),0.0,2e-16);
+        EXPECT_NEAR(std::abs(result.derivatives[2][index]-beta[j]*beta[j]/radius[j]),0.0,2e-16);
+    }
+    const auto saved = result.derivatives;
+    r0[0] = 9.0;
+    r1[0] = 8.0;
+    r2[0] = 7.0;
+    u0[0] = 6.0;
+    EXPECT_EQ(result.derivatives,saved);
+    const auto r = roots();
+    const Matrix ir = inverse(r[0]);
+    const Matrix zero(4);
+    const auto fixed = module_rt::inverse_metric_root_jet(2,r[0],zero,zero,ir,1e-11);
+    EXPECT_EQ(fixed.derivatives[1],zero);
+    EXPECT_EQ(fixed.derivatives[2],zero);
+}
+
+TEST(InverseMetricRootJet, UnitaryCovariance)
+{
+    const double value = 1.0/std::sqrt(2.0);
+    const Matrix u = {value,Complex(0.0,value),Complex(0.0,value),value};
+    const Matrix ud = {value,Complex(0.0,-value),Complex(0.0,-value),value};
+    const auto rotate = [&](const Matrix& matrix) {
+        const Matrix left = multiply(u,matrix);
+        return multiply(left,ud);
+    };
+    const auto r = roots();
+    const Matrix ir = inverse(r[0]);
+    const Matrix rotated_r0 = rotate(r[0]);
+    const Matrix rotated_r1 = rotate(r[1]);
+    const Matrix rotated_r2 = rotate(r[2]);
+    const Matrix rotated_ir = rotate(ir);
+    const auto plain = module_rt::inverse_metric_root_jet(2,r[0],r[1],r[2],ir,1e-11);
+    const auto rotated = module_rt::inverse_metric_root_jet(2,rotated_r0,rotated_r1,rotated_r2,rotated_ir,1e-11);
+    for (int order = 0; order < 3; ++order)
+    {
+        const Matrix expected = rotate(plain.derivatives[order]);
+        EXPECT_LT(distance(rotated.derivatives[order],expected),3e-14);
+    }
+}
+
+TEST(InverseMetricRootJet, RejectsInvalidGeometryWithoutRepair)
+{
+    const auto r = roots();
+    const Matrix ir = inverse(r[0]);
+    auto bad_r = r;
+    Matrix bad_ir = ir;
+    bad_ir[0] += .01;
+    const Matrix saved_ir = bad_ir;
+    EXPECT_THROW(module_rt::inverse_metric_root_jet(2,r[0],r[1],r[2],bad_ir,1e-11),std::runtime_error);
+    EXPECT_EQ(bad_ir,saved_ir);
+    for (int order = 0; order < 3; ++order)
+    {
+        bad_r = r;
+        bad_r[order].resize(3);
+        EXPECT_THROW(module_rt::inverse_metric_root_jet(2,bad_r[0],bad_r[1],bad_r[2],ir,1e-11),std::runtime_error);
+        bad_r = r;
+        bad_r[order][0] += Complex(0.0,.1);
+        const auto saved = bad_r;
+        EXPECT_THROW(module_rt::inverse_metric_root_jet(2,bad_r[0],bad_r[1],bad_r[2],ir,1e-11),std::runtime_error);
+        EXPECT_EQ(bad_r,saved);
+        bad_r = r;
+        bad_r[order][0] = std::numeric_limits<double>::infinity();
+        EXPECT_THROW(module_rt::inverse_metric_root_jet(2,bad_r[0],bad_r[1],bad_r[2],ir,1e-11),std::runtime_error);
+    }
+    bad_ir = ir;
+    bad_ir.resize(3);
+    EXPECT_THROW(module_rt::inverse_metric_root_jet(2,r[0],r[1],r[2],bad_ir,1e-11),std::runtime_error);
+    bad_ir = ir;
+    bad_ir[0] += Complex(0.0,.1);
+    EXPECT_THROW(module_rt::inverse_metric_root_jet(2,r[0],r[1],r[2],bad_ir,1e-11),std::runtime_error);
+    bad_ir = ir;
+    bad_ir[0] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(module_rt::inverse_metric_root_jet(2,r[0],r[1],r[2],bad_ir,1e-11),std::runtime_error);
+    const Matrix indefinite = {-1.0,0.0,0.0,2.0};
+    const Matrix indefinite_inverse = {-1.0,0.0,0.0,.5};
+    EXPECT_THROW(module_rt::inverse_metric_root_jet(2,indefinite,r[1],r[2],indefinite_inverse,1e-11),std::runtime_error);
+    const Matrix singular = {0.0,0.0,0.0,2.0};
+    EXPECT_THROW(module_rt::inverse_metric_root_jet(2,singular,r[1],r[2],ir,1e-11),std::runtime_error);
+    EXPECT_THROW(module_rt::inverse_metric_root_jet(0,r[0],r[1],r[2],ir,1e-11),std::runtime_error);
+    EXPECT_THROW(module_rt::inverse_metric_root_jet(-1,r[0],r[1],r[2],ir,1e-11),std::runtime_error);
+    for (double tolerance : {0.0,-1.0,1.0,std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::quiet_NaN()})
+    {
+        EXPECT_THROW(module_rt::inverse_metric_root_jet(2,r[0],r[1],r[2],ir,tolerance),std::runtime_error);
+    }
 }
 
 TEST(PhysicalGeneratorJet, NoncommutingTimeJetsAndExistingBridge)

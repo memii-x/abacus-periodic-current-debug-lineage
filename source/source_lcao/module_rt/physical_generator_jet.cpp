@@ -99,6 +99,89 @@ double scaled_residual(const Matrix& difference, double scale)
     }
     return result;
 }
+
+InverseMetricRootJet inverse_derivatives(int basis_size,
+    const std::array<const Matrix*, 3>& roots, const Matrix& inverse_root, double tolerance)
+{
+    const std::size_t size = inverse_root.size();
+    InverseMetricRootJet result{};
+    result.derivatives[0] = inverse_root;
+    const Complex minus_one(-1.0,0.0);
+    const Complex one(1.0,0.0);
+    for (int order = 1; order < 3; ++order)
+    {
+        Matrix rhs(size);
+        for (int j = 1; j <= order; ++j)
+        {
+            const Matrix term = multiply(basis_size,*roots[j],result.derivatives[order-j]);
+            const Complex weight(binomial[order][j],0.0);
+            accumulate(rhs,term,weight);
+        }
+        const Matrix negative_rhs = multiply(basis_size,inverse_root,rhs);
+        result.derivatives[order] = Matrix(size);
+        accumulate(result.derivatives[order],negative_rhs,minus_one);
+    }
+    for (int order = 0; order < 3; ++order)
+    {
+        Matrix check(size);
+        for (int j = 0; j <= order; ++j)
+        {
+            const Matrix term = multiply(basis_size,*roots[j],result.derivatives[order-j]);
+            const Complex weight(binomial[order][j],0.0);
+            accumulate(check,term,weight);
+        }
+        if (order == 0)
+        {
+            for (int j = 0; j < basis_size; ++j)
+            {
+                const std::size_t index = static_cast<std::size_t>(j)*basis_size+j;
+                check[index] -= one;
+            }
+        }
+        const double basis = basis_size;
+        const double scale = std::sqrt(basis);
+        result.residuals[order] = scaled_residual(check,scale);
+        if (result.residuals[order] > tolerance)
+        {
+            throw std::runtime_error("Physical-generator inverse time-jet mismatch");
+        }
+    }
+    return result;
+}
+}
+
+InverseMetricRootJet inverse_metric_root_jet(int basis_size,
+    const Matrix& root_value, const Matrix& root_first, const Matrix& root_second,
+    const Matrix& inverse_root, double tolerance)
+{
+    if (basis_size <= 0 || !std::isfinite(tolerance) || tolerance <= 0.0 || tolerance >= 1.0)
+    {
+        throw std::runtime_error("Invalid inverse metric-root size or tolerance");
+    }
+    const std::size_t size = static_cast<std::size_t>(basis_size)*basis_size;
+    const std::array<const Matrix*, 4> inputs{{&root_value,&root_first,&root_second,&inverse_root}};
+    for (const auto* matrix : inputs)
+    {
+        if (matrix->size() != size)
+        {
+            throw std::runtime_error("Inverse metric-root matrix shape mismatch");
+        }
+        finite(*matrix);
+        if (symmetry_residual(basis_size,*matrix,-1.0) > tolerance)
+        {
+            throw std::runtime_error("Non-Hermitian inverse metric-root input");
+        }
+    }
+    Matrix factor(root_value);
+    const char triangle = 'L';
+    int info = 0;
+    zpotrf_(&triangle,&basis_size,factor.data(),&basis_size,&info);
+    if (info != 0)
+    {
+        throw std::runtime_error("Inverse metric-root value is not positive definite");
+    }
+    const std::array<const Matrix*, 3> roots{{&root_value,&root_first,&root_second}};
+    return inverse_derivatives(basis_size,roots,inverse_root,tolerance);
 }
 
 PhysicalGeneratorJet physical_generator_jet(int basis_size,
@@ -145,48 +228,14 @@ PhysicalGeneratorJet physical_generator_jet(int basis_size,
         throw std::runtime_error("Physical-generator root is not positive definite");
     }
     PhysicalGeneratorJet result{};
-    result.inverse_root_derivatives[0] = inverse_root;
-    const Complex minus_one(-1.0,0.0);
-    const Complex one(1.0,0.0);
+    const std::array<const Matrix*, 3> roots{{&root_derivatives[0],&root_derivatives[1],&root_derivatives[2]}};
+    const auto inverse = inverse_derivatives(basis_size,roots,inverse_root,tolerance);
+    result.inverse_root_derivatives = inverse.derivatives;
+    result.inverse_derivative_residuals = inverse.residuals;
     const Complex plus_i(0.0,1.0);
     const Complex minus_i(0.0,-1.0);
-    for (int order = 1; order < 3; ++order)
-    {
-        Matrix rhs(size);
-        for (int j = 1; j <= order; ++j)
-        {
-            const Matrix term = multiply(basis_size,root_derivatives[j],result.inverse_root_derivatives[order-j]);
-            const Complex weight(binomial[order][j],0.0);
-            accumulate(rhs,term,weight);
-        }
-        const Matrix negative_rhs = multiply(basis_size,inverse_root,rhs);
-        result.inverse_root_derivatives[order] = Matrix(size);
-        accumulate(result.inverse_root_derivatives[order],negative_rhs,minus_one);
-    }
     for (int order = 0; order < 3; ++order)
     {
-        Matrix inverse_check(size);
-        for (int j = 0; j <= order; ++j)
-        {
-            const Matrix term = multiply(basis_size,root_derivatives[j],result.inverse_root_derivatives[order-j]);
-            const Complex weight(binomial[order][j],0.0);
-            accumulate(inverse_check,term,weight);
-        }
-        if (order == 0)
-        {
-            for (int j = 0; j < basis_size; ++j)
-            {
-                const std::size_t index = static_cast<std::size_t>(j)*basis_size+j;
-                inverse_check[index] -= one;
-            }
-        }
-        const double basis = basis_size;
-        const double inverse_scale = std::sqrt(basis);
-        result.inverse_derivative_residuals[order] = scaled_residual(inverse_check,inverse_scale);
-        if (result.inverse_derivative_residuals[order] > tolerance)
-        {
-            throw std::runtime_error("Physical-generator inverse time-jet mismatch");
-        }
         Matrix overlap_derivative(size);
         for (int j = 0; j <= order+1; ++j)
         {
