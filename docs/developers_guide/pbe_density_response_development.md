@@ -385,3 +385,15 @@ rebuilds just Hxc0 at plus/minus epsilon and agrees with an independent primal;
 its F1/F2 difference errors decrease by four per halved epsilon, reaching
 7.89489e-7/9.67992e-7 at epsilon .005. The test never supplies higher Hxc blocks
 to the value entry. No CMake, INPUT, runtime or material activation is changed.
+
+The follow-up fixed-time direction leaf now also calls the same private primal
+fold, with the Ry-to-Ha factor .5 unchanged. It no longer computes unrequested higher-order fixed-phase derivatives
+merely to obtain a value. The full focused suite passes 12 tests (all prior 11 retained plus one
+fixed-time empty/mixed-pair regression); both changed TUs compile as C++11
+objects. Tests cover NULL 0xN/Nx0 inputs and mixed zero/nonzero pairs in both
+layouts, independent explicit-exponential/raw-Hxc values, invariance under
+changed clock E/Edot/Eddot at fixed A, rejection of an active NaN and source
+noninterference. The prior nonzero-Rdot baseline JVP test still passes. The
+44e91 value packet and its receipt remain intact; this separate increment
+closes the previously recorded sibling limitation without changing global
+folding code, public interfaces, CMake, INPUT or runtime activation.

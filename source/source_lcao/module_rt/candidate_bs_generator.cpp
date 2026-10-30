@@ -395,10 +395,7 @@ Matrix candidate_fixed_time_delta_b(const hamilt::HContainer<double>& delta, con
 {
     frame_valid(frame);
     matching(delta, delta, frame);
-    const Vector zero(0.0, 0.0, 0.0);
-    const auto folded = fixed_ion_folding_jet(delta, frame.k_direct, frame.lattice, frame.lattice_scale,
-        frame.vector_potential, zero, zero, zero, frame.local_rows, frame.local_columns, frame.hk_type);
-    Matrix result(folded[0]);
+    Matrix result = fold_primal(delta, frame);
     for (Complex& value : result)
     {
         value *= 0.5;

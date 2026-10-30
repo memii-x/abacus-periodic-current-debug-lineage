@@ -755,3 +755,41 @@ TEST(CandidateBsGenerator, ValueBootstrapAlongActualClockMatchesIndependentPrima
     EXPECT_LT(old_first,1e-6);
     EXPECT_LT(old_second,1.1e-6);
 }
+
+TEST(CandidateBsGenerator, FixedTimeDeltaBHandlesNullEmptyAndMixedPairsInBothLayouts)
+{
+    Fixture<Complex> fixture;
+    const Matrix independent = independent_fixed_delta_b(fixture,false);
+    const Matrix source_before = snapshot(*fixture.hxc[1]);
+    for (const int layout : {0,1})
+    {
+        fixture.frame.hk_type = layout;
+        const Matrix ordinary = module_rt::candidate_fixed_time_delta_b(*fixture.hxc[1],fixture.frame);
+        EXPECT_LT(distance(native_to_column(ordinary,layout),independent),2e-15);
+        auto mixed = with_empty_pairs(*fixture.hxc[1]);
+        const Matrix mixed_value = module_rt::candidate_fixed_time_delta_b(*mixed,fixture.frame);
+        EXPECT_EQ(mixed_value,ordinary);
+        EXPECT_LT(distance(native_to_column(mixed_value,layout),independent),2e-15);
+        EXPECT_EQ(snapshot(*mixed),source_before);
+        auto changed_field = fixture.frame;
+        changed_field.electric_field = Vector(.7,-.8,.9);
+        changed_field.field_first = Vector(-.4,.5,.6);
+        changed_field.field_second = Vector(.1,.2,-.3);
+        EXPECT_EQ(module_rt::candidate_fixed_time_delta_b(*mixed,changed_field),mixed_value);
+        // A real contributing NaN is rejected even beside zero-volume pairs.
+        mixed->get_atom_pair(0).get_pointer(0)[0] = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_THROW(module_rt::candidate_fixed_time_delta_b(*mixed,fixture.frame),std::invalid_argument);
+        for (const bool empty_rows : {false,true})
+        {
+            const int rows = empty_rows ? 0 : 2;
+            const int columns = empty_rows ? 2 : 0;
+            const auto empty = zero_shape<double>(rows,columns);
+            auto frame = fixture.frame;
+            frame.local_rows = rows;
+            frame.local_columns = columns;
+            const auto value = module_rt::candidate_fixed_time_delta_b(*empty,frame);
+            EXPECT_TRUE(value.empty());
+        }
+    }
+    EXPECT_EQ(snapshot(*fixture.hxc[1]),source_before);
+}
