@@ -264,6 +264,20 @@ std::array<std::unique_ptr<HContainer<TR>>, 3> HamiltLCAO<TK, TR>::copy_shg_fiel
 }
 
 template <typename TK, typename TR>
+ShgFieldCacheSnapshot HamiltLCAO<TK, TR>::shg_field_cache_snapshot() const
+{
+    if (this->shg_field_operator_ == nullptr)
+    {
+        throw std::invalid_argument("This Hamiltonian has no bound sHG field operator");
+    }
+    if (this->ops != this->shg_operator_chain_head_)
+    {
+        throw std::logic_error("The operator chain changed after binding the sHG field operator");
+    }
+    return this->shg_field_operator_->field_cache_snapshot();
+}
+
+template <typename TK, typename TR>
 void HamiltLCAO<TK, TR>::updateSk(
     const int ik,
     const int hk_type)

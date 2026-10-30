@@ -85,6 +85,18 @@ AddTest(
     ../common_phase_stage_jet.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
 )
 AddTest(
+  TARGET MODULE_LCAO_candidate_bs_generator_test
+  LIBS parameter psi base device
+  SOURCES test_candidate_bs_generator.cpp ../candidate_bs_generator.cpp
+    ../fixed_ion_folding_jet.cpp ../fixed_ion_phase_jet.cpp ../time_dependent_folding_jet.cpp
+    ../metric_root_jet.cpp ../physical_generator_jet.cpp ../td_folding.cpp
+    ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+    ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+    ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_pt_affine_action_jet_test
   LIBS parameter base device
   SOURCES test_pt_affine_action_jet.cpp ../pt_affine_action_jet.cpp

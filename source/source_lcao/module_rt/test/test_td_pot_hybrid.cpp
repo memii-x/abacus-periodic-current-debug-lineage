@@ -566,3 +566,52 @@ TEST(TDPositionConnectionTest, UninitializedConstPositionQueryRejects)
     EXPECT_THROW(position.get_psi_r_psi(first, 0, 0, 0, 0, second, 0, 0, 0, 0), std::exception);
 }
 }
+
+TEST_F(RealFieldConnectionTest, CachedFieldObserverTracksConsumedCacheRatherThanLivePublication)
+{
+    EXPECT_FALSE(hybrid_->field_cache_snapshot().available);
+    const Vector first(.013,-.007,.021);
+    elecstate::H_TDDFT_pw::efield_ha = first;
+    TD_info::evolve_once = true;
+    hr_->set_zero();
+    hybrid_->contributeHR();
+    const auto initial = hybrid_->field_cache_snapshot();
+    ASSERT_TRUE(initial.available);
+    EXPECT_EQ(initial.electric_field_ha,first);
+    EXPECT_EQ(initial.generation,1u);
+    EXPECT_EQ(initial.assembled_hr_owner,hr_.get());
+    ASSERT_NE(initial.cache_owner,nullptr);
+    const auto values = global_values(*hr_);
+    const Vector changed(-.19,.27,.33);
+    elecstate::H_TDDFT_pw::efield_ha = changed;
+    // A changed publication without rebuilding HR_fixed must not change the
+    // field stamp of the reused cached values.
+    hr_->set_zero();
+    hybrid_->contributeHR();
+    const auto reused = hybrid_->field_cache_snapshot();
+    EXPECT_TRUE(reused.available);
+    EXPECT_EQ(reused.electric_field_ha,first);
+    EXPECT_EQ(reused.generation,initial.generation);
+    EXPECT_EQ(reused.cache_owner,initial.cache_owner);
+    expect_close(global_values(*hr_),values);
+    TD_info::evolve_once = true;
+    hr_->set_zero();
+    hybrid_->contributeHR();
+    const auto rebuilt = hybrid_->field_cache_snapshot();
+    ASSERT_TRUE(rebuilt.available);
+    EXPECT_EQ(rebuilt.electric_field_ha,changed);
+    EXPECT_EQ(rebuilt.generation,initial.generation+1);
+    // Detach the owned cache through the existing borrowed-cache interface;
+    // ownership of that detached storage is explicitly reclaimed here.
+    hybrid_->set_HR_fixed(nullptr);
+    EXPECT_FALSE(hybrid_->field_cache_snapshot().available);
+    const auto* detached = static_cast<const Container*>(rebuilt.cache_owner);
+    delete detached;
+    TD_info::evolve_once = true;
+    hr_->set_zero();
+    hybrid_->contributeHR();
+    const auto recovered = hybrid_->field_cache_snapshot();
+    EXPECT_TRUE(recovered.available);
+    EXPECT_EQ(recovered.electric_field_ha,changed);
+    EXPECT_EQ(recovered.generation,rebuilt.generation+1);
+}

@@ -8,12 +8,22 @@
 #include "source_lcao/module_operator_lcao/operator_lcao.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <vector>
 #include "source_io/module_hs/pos_op_mat.h"
 
 namespace hamilt
 {
+
+struct ShgFieldCacheSnapshot
+{
+    bool available = false;
+    std::size_t generation = 0;
+    ModuleBase::Vector3<double> electric_field_ha{0.0, 0.0, 0.0};
+    const void* cache_owner = nullptr;
+    const void* assembled_hr_owner = nullptr;
+};
 
 #ifndef __TD_POT_HYBRIDTEMPLATE
 #define __TD_POT_HYBRIDTEMPLATE
@@ -81,6 +91,11 @@ class TD_pot_hybrid<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
      */
     std::array<std::unique_ptr<HContainer<TR>>, 3> copy_field_connection() const;
 
+    // Read the successfully built/consumed HR_fixed field, never current Et
+    // or global publication. Unavailable before success, on cache replacement,
+    // interrupted reconstruction, unsupported sub-chain or generation overflow.
+    ShgFieldCacheSnapshot field_cache_snapshot() const;
+
     void cal_force_stress(const bool cal_force,
                           const HContainer<TR>* dmR,
                           ModuleBase::matrix& force);
@@ -99,6 +114,9 @@ class TD_pot_hybrid<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     bool allocated = false;
 
     bool HR_fixed_done = false;
+    bool field_cache_valid_ = false;
+    std::size_t field_cache_generation_ = 0;
+    ModuleBase::Vector3<double> cached_field_ha_{0.0, 0.0, 0.0};
     //tddft part
     Position_op* r_calculator;
     //ETD

@@ -39,6 +39,7 @@ namespace hamilt
 // module_operator_lcao/operator_lcao.h (moved to .cpp)
 template <typename TK, typename TR> class OperatorLCAO;
 template <class T> class TD_pot_hybrid;
+struct ShgFieldCacheSnapshot;
 
 // template first for type of k space H matrix elements
 // template second for type of temporary matrix, 
@@ -129,6 +130,8 @@ class HamiltLCAO : public Hamilt<TK>
      * operator's scalar connection data are not ready/supported.
      */
     std::array<std::unique_ptr<HContainer<TR>>, 3> copy_shg_field_connection() const;
+    // Same bound-chain gate; no cache rebuild or global field read occurs.
+    ShgFieldCacheSnapshot shg_field_cache_snapshot() const;
 
 #ifdef __MLALGO
     /// get V_delta_R pointer of *this->V_delta_R, which is a HContainer<TR> and contains V_delta(R)

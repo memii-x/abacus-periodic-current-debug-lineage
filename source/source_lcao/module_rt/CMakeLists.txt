@@ -15,6 +15,7 @@ if(ENABLE_LCAO)
         fixed_ion_folding_jet.cpp
         common_phase_stage_jet.cpp
         physical_generator_jet.cpp
+        candidate_bs_generator.cpp
         pt_affine_action_jet.cpp
         time_dependent_folding_jet.cpp
         accepted_curvature_history.cpp

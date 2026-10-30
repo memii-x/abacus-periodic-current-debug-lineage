@@ -1,0 +1,484 @@
+#include "../candidate_bs_generator.h"
+#include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <memory>
+
+namespace
+{
+using Complex = std::complex<double>;
+using Matrix = std::vector<Complex>;
+using Vector = ModuleBase::Vector3<double>;
+using Translation = ModuleBase::Vector3<int>;
+
+Matrix add(const Matrix& a, const Matrix& b, const Complex weight)
+{
+    Matrix out(a);
+    for (std::size_t i = 0; i < out.size(); ++i) { out[i] += weight * b[i]; }
+    return out;
+}
+Matrix scale(const Matrix& a, const Complex weight)
+{
+    Matrix out(a);
+    for (Complex& value : out) { value *= weight; }
+    return out;
+}
+Matrix product(const Matrix& a, const Matrix& b)
+{
+    Matrix out(4);
+    for (int j = 0; j < 2; ++j)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            for (int k = 0; k < 2; ++k) { out[i + 2 * j] += a[i + 2 * k] * b[k + 2 * j]; }
+        }
+    }
+    return out;
+}
+Matrix adjoint(const Matrix& a)
+{
+    return {std::conj(a[0]),std::conj(a[2]),std::conj(a[1]),std::conj(a[3])};
+}
+Matrix inverse(const Matrix& a)
+{
+    const Complex det = a[0] * a[3] - a[1] * a[2];
+    return {a[3]/det,-a[1]/det,-a[2]/det,a[0]/det};
+}
+double norm(const Matrix& a)
+{
+    double out = 0.0;
+    for (const Complex value : a) { out = std::hypot(out, std::abs(value)); }
+    return out;
+}
+double distance(const Matrix& a, const Matrix& b)
+{
+    return norm(add(a, b, -1.0));
+}
+
+template <typename T> T convert(const Complex value);
+template <> double convert<double>(const Complex value) { return value.real(); }
+template <> Complex convert<Complex>(const Complex value) { return value; }
+
+template <typename T>
+std::unique_ptr<hamilt::HContainer<T>> make_blocks(const bool reverse)
+{
+    std::unique_ptr<hamilt::HContainer<T>> out(new hamilt::HContainer<T>(1));
+    const int begin[] = {0,2};
+    const std::array<int,3> order = reverse ? std::array<int,3>{{1,0,-1}} : std::array<int,3>{{-1,0,1}};
+    for (const int sign : order)
+    {
+        hamilt::AtomPair<T> pair(0,0,sign,-sign,sign,begin,begin,1);
+        out->insert_pair(pair);
+    }
+    out->allocate(nullptr,true);
+    return out;
+}
+
+template <typename T>
+void write_block(hamilt::HContainer<T>& container, const int sign, const Matrix& colmajor)
+{
+    auto& pair = container.get_atom_pair(0);
+    const Translation r(sign,-sign,sign);
+    const int index = pair.find_R(r);
+    T* data = pair.get_pointer(index);
+    for (int row = 0; row < 2; ++row)
+    {
+        for (int col = 0; col < 2; ++col) { data[2*row+col] = convert<T>(colmajor[row+2*col]); }
+    }
+}
+
+template <typename T>
+Matrix read_block(const hamilt::HContainer<T>& container, const int sign)
+{
+    const auto& pair = container.get_atom_pair(0);
+    const Translation r(sign,-sign,sign);
+    const int index = pair.find_R(r);
+    const T* data = pair.get_pointer(index);
+    return {data[0],data[2],data[1],data[3]};
+}
+
+template <typename T>
+Matrix snapshot(const hamilt::HContainer<T>& container)
+{
+    Matrix out;
+    for (const int sign : {-1,0,1})
+    {
+        const Matrix block = read_block(container,sign);
+        out.insert(out.end(),block.begin(),block.end());
+    }
+    return out;
+}
+
+template <typename T>
+class Fixture
+{
+  public:
+    Fixture()
+    {
+        frame.k_direct = Vector(.13,-.09,.04);
+        frame.lattice = ModuleBase::Matrix3(1.1,.2,-.1,-.3,.9,.1,.1,-.05,1.4);
+        frame.lattice_scale = 2.7;
+        frame.evaluation_time_ha = .7;
+        frame.vector_potential = Vector(.23,-.14,.08);
+        frame.electric_field = Vector(.18,.07,-.05);
+        frame.field_first = Vector(.11,-.04,.03);
+        frame.field_second = Vector(-.02,.05,.04);
+        frame.local_rows = 2;
+        frame.local_columns = 2;
+        href = make_blocks<T>(false);
+        overlap = make_blocks<T>(true);
+        for (int j = 0; j < 3; ++j)
+        {
+            connection[j] = make_blocks<T>(j == 1);
+            hxc[j] = make_blocks<double>(j != 1);
+        }
+        const Vector direct(1.0,-1.0,1.0);
+        const Vector displacement = direct * frame.lattice * frame.lattice_scale;
+        Matrix splus{.04,Complex(-.013,.003),Complex(.015,.007),.026};
+        Matrix s0{1.8,Complex(.16,-.02),Complex(.16,.02),1.3};
+        Matrix hplus{.09,Complex(-.018,.011),Complex(.035,-.014),-.04};
+        Matrix h0{.8,Complex(.12,-.04),Complex(.12,.04),1.2};
+        for (const int sign : {-1,0,1})
+        {
+            const Matrix s = sign == 0 ? s0 : (sign == 1 ? splus : adjoint(splus));
+            const Matrix h = sign == 0 ? h0 : (sign == 1 ? hplus : adjoint(hplus));
+            write_block(*overlap,sign,s);
+            Matrix ref = scale(h,2.0);
+            for (int j = 0; j < 3; ++j)
+            {
+                Matrix d = scale(s,-.5*sign*displacement[j]);
+                if (sign == 0)
+                {
+                    const Matrix central{.03*(j+1),.01,.01,-.02*(j+1)};
+                    d = central;
+                }
+                write_block(*connection[j],sign,d);
+                ref = add(ref,d,2.0*reference_field[j]);
+            }
+            write_block(*href,sign,ref);
+            for (int j = 0; j < 3; ++j)
+            {
+                const Matrix positive{.035*(j+1),-.012*(j+1),.018*(j+1),-.025*(j+1)};
+                const Matrix central{.05*(j+1),.016,.016,-.03*(j+1)};
+                const Matrix value = sign == 0 ? central : (sign == 1 ? positive : adjoint(positive));
+                write_block(*hxc[j],sign,value);
+            }
+        }
+        cache.available = true;
+        cache.generation = 7;
+        cache.electric_field_ha = reference_field;
+        cache.cache_owner = connection[0].get(); // explicit algebra fixture, not producer provenance.
+        cache.assembled_hr_owner = href.get();
+    }
+    module_rt::CandidateBsNativeJet evaluate() const
+    {
+        const std::array<const hamilt::HContainer<T>*,3> d{{connection[0].get(),connection[1].get(),connection[2].get()}};
+        const std::array<const hamilt::HContainer<double>*,3> h{{hxc[0].get(),hxc[1].get(),hxc[2].get()}};
+        return module_rt::candidate_bs_native_jet(*href,*overlap,d,h,href.get(),cache,frame);
+    }
+    // Independent primal block construction and explicit exponential folding.
+    // No production folding/root/generator derivative code is used here.
+    std::array<Matrix,3> primal(const double time) const
+    {
+        std::array<Matrix,3> out{{Matrix(4),Matrix(4),Matrix(4)}}; // B,S,Sdot
+        const Vector e = frame.electric_field + frame.field_first*time + frame.field_second*(time*time/2.0);
+        const Vector a = frame.vector_potential - frame.electric_field*time
+            - frame.field_first*(time*time/2.0) - frame.field_second*(time*time*time/6.0);
+        for (const int sign : {-1,0,1})
+        {
+            const Vector r(sign,-sign,sign);
+            const Vector cart = r*frame.lattice*frame.lattice_scale;
+            const double angle = 2.0*std::acos(-1.0)*(frame.k_direct*r) + a*cart;
+            const Complex phase = std::exp(Complex(0,angle));
+            const Matrix s = read_block(*overlap,sign);
+            Matrix b = scale(read_block(*href,sign),.5);
+            for (int j = 0; j < 3; ++j)
+            {
+                b = add(b,read_block(*connection[j],sign),e[j]-reference_field[j]);
+            }
+            b = add(b,read_block(*hxc[0],sign),.5);
+            b = add(b,read_block(*hxc[1],sign),.5*time);
+            b = add(b,read_block(*hxc[2],sign),.25*time*time);
+            out[0] = add(out[0],b,phase);
+            out[1] = add(out[1],s,phase);
+            out[2] = add(out[2],s,Complex(0,-(e*cart))*phase);
+        }
+        return out;
+    }
+    module_rt::CandidateBsFrame frame;
+    Vector reference_field{.04,-.02,.03};
+    hamilt::ShgFieldCacheSnapshot cache;
+    std::unique_ptr<hamilt::HContainer<T>> href;
+    std::unique_ptr<hamilt::HContainer<T>> overlap;
+    std::array<std::unique_ptr<hamilt::HContainer<T>>,3> connection;
+    std::array<std::unique_ptr<hamilt::HContainer<double>>,3> hxc;
+};
+
+Matrix physical_primal(const std::array<Matrix,3>& primal)
+{
+    const Matrix& s = primal[1];
+    const Matrix& sd = primal[2];
+    const Complex det = s[0]*s[3]-s[1]*s[2];
+    const Complex detd = sd[0]*s[3]+s[0]*sd[3]-sd[1]*s[2]-s[1]*sd[2];
+    const Complex d = std::sqrt(det);
+    const Complex dd = detd/(2.0*d);
+    const Complex c = std::sqrt(s[0]+s[3]+2.0*d);
+    const Complex cd = (sd[0]+sd[3]+2.0*dd)/(2.0*c);
+    Matrix numerator(s);
+    numerator[0] += d;
+    numerator[3] += d;
+    const Matrix r = scale(numerator,1.0/c);
+    Matrix rd(sd);
+    rd[0] += dd;
+    rd[3] += dd;
+    rd = add(scale(rd,1.0/c),r,-cd/c);
+    const Matrix u = inverse(r);
+    const Matrix left = product(u,primal[0]);
+    return add(scale(product(left,u),Complex(0,-1)),product(rd,u),1.0);
+}
+
+Matrix native_to_column(const Matrix& values, const int layout)
+{
+    if (layout == 1) { return values; }
+    return {values[0],values[2],values[1],values[3]};
+}
+
+template <typename T>
+Matrix independent_fixed_delta_b(const Fixture<T>& fixture, const bool mixed_second)
+{
+    Matrix result(4);
+    for (const int sign : {-1,0,1})
+    {
+        const Vector r(sign,-sign,sign);
+        const Vector cart = r*fixture.frame.lattice*fixture.frame.lattice_scale;
+        const double angle = 2.0*std::acos(-1.0)*(fixture.frame.k_direct*r)
+            + fixture.frame.vector_potential*cart;
+        Complex weight = .5*std::exp(Complex(0,angle));
+        if (mixed_second) { weight *= Complex(0,-2.0*(fixture.frame.electric_field*cart)); }
+        result = add(result,read_block(*fixture.hxc[1],sign),weight);
+    }
+    return result;
+}
+
+template <typename T>
+void check_native_and_dense()
+{
+    Fixture<T> fixture;
+    const Matrix before_hr = snapshot(*fixture.href);
+    const Matrix before_sr = snapshot(*fixture.overlap);
+    std::array<Matrix,3> before_d;
+    std::array<Matrix,3> before_hxc;
+    for (int j = 0; j < 3; ++j)
+    {
+        before_d[j] = snapshot(*fixture.connection[j]);
+        before_hxc[j] = snapshot(*fixture.hxc[j]);
+    }
+    const auto primal0 = fixture.primal(0.0);
+    module_rt::MetricRootJetSettings metric_settings;
+    for (const int layout : {0,1})
+    {
+        fixture.frame.hk_type = layout;
+        const auto native = fixture.evaluate();
+        EXPECT_EQ(native.frame.hk_type,layout);
+        EXPECT_EQ(native.frame.evaluation_time_ha,fixture.frame.evaluation_time_ha);
+        EXPECT_EQ(native.frame.vector_potential,fixture.frame.vector_potential);
+        EXPECT_EQ(native.field_cache_generation,7u);
+        std::array<Matrix,3> b;
+        std::array<Matrix,4> s;
+        for (int j = 0; j < 3; ++j) { b[j] = native_to_column(native.hamiltonian_ha[j],layout); }
+        for (int j = 0; j < 4; ++j) { s[j] = native_to_column(native.overlap[j],layout); }
+        EXPECT_LT(distance(b[0],primal0[0]),2e-15);
+        EXPECT_LT(distance(s[0],primal0[1]),2e-15);
+        const auto dense = module_rt::finish_candidate_physical_generator(2,b,s,metric_settings,1e-10);
+        EXPECT_LT(distance(dense.generator.physical_derivatives[0],physical_primal(primal0)),3e-14);
+        double previous_b2 = 0.0;
+        double previous_s3 = 0.0;
+        for (const double epsilon : {.02,.01,.005})
+        {
+            const auto plus = fixture.primal(epsilon);
+            const auto minus = fixture.primal(-epsilon);
+            const auto twice_plus = fixture.primal(2.0*epsilon);
+            const auto twice_minus = fixture.primal(-2.0*epsilon);
+            Matrix b1 = add(twice_minus[0],minus[0],-8.0);
+            b1 = add(b1,plus[0],8.0);
+            b1 = scale(add(b1,twice_plus[0],-1.0),1.0/(12.0*epsilon));
+            Matrix b2 = add(plus[0],primal0[0],-2.0);
+            b2 = scale(add(b2,minus[0],1.0),1.0/(epsilon*epsilon));
+            Matrix s3 = add(twice_plus[1],plus[1],-2.0);
+            s3 = add(s3,minus[1],2.0);
+            s3 = scale(add(s3,twice_minus[1],-1.0),1.0/(2.0*epsilon*epsilon*epsilon));
+            const double b2_error = distance(b2,b[2]);
+            const double s3_error = distance(s3,s[3]);
+            EXPECT_LT(distance(b1,b[1]),.02*epsilon*epsilon);
+            if (previous_b2 > 0.0)
+            {
+                EXPECT_GT(previous_b2/b2_error,3.5);
+                EXPECT_LT(previous_b2/b2_error,4.5);
+                EXPECT_GT(previous_s3/s3_error,3.4);
+                EXPECT_LT(previous_s3/s3_error,4.6);
+            }
+            previous_b2 = b2_error;
+            previous_s3 = s3_error;
+            const Matrix fp = physical_primal(plus);
+            const Matrix fm = physical_primal(minus);
+            const Matrix f1 = scale(add(fp,fm,-1.0),1.0/(2.0*epsilon));
+            Matrix f2 = add(fp,physical_primal(primal0),-2.0);
+            f2 = scale(add(f2,fm,1.0),1.0/(epsilon*epsilon));
+            EXPECT_LT(distance(f1,dense.generator.physical_derivatives[1]),.1*epsilon*epsilon);
+            EXPECT_LT(distance(f2,dense.generator.physical_derivatives[2]),.2*epsilon*epsilon);
+            std::cout << "CANDIDATE_BS_FD layout=" << layout << " eps=" << epsilon
+                      << " B1=" << distance(b1,b[1]) << " B2=" << b2_error << " S3=" << s3_error
+                      << " F1=" << distance(f1,dense.generator.physical_derivatives[1])
+                      << " F2=" << distance(f2,dense.generator.physical_derivatives[2]) << '\n';
+        }
+        for (int j = 0; j < 3; ++j)
+        {
+            EXPECT_LT(dense.generator.compatibility_residuals[j],2e-14);
+            EXPECT_LT(dense.generator.antihermitian_residuals[j],2e-14);
+        }
+        // Wrong reference field, already in HR, must not be silently counted twice.
+        fixture.cache.electric_field_ha += Vector(.03,-.02,.01);
+        const auto wrong = fixture.evaluate();
+        std::array<Matrix,3> wrong_b;
+        for (int j = 0; j < 3; ++j) { wrong_b[j] = native_to_column(wrong.hamiltonian_ha[j],layout); }
+        EXPECT_THROW(module_rt::finish_candidate_physical_generator(2,wrong_b,s,metric_settings,1e-10),std::exception);
+        fixture.cache.electric_field_ha = fixture.reference_field;
+        // Wrong Ha/Ry conversion on all B terms breaks continuous compatibility.
+        for (Matrix& value : wrong_b) { value = Matrix(4); }
+        for (int j = 0; j < 3; ++j) { wrong_b[j] = scale(b[j],2.0); }
+        EXPECT_THROW(module_rt::finish_candidate_physical_generator(2,wrong_b,s,metric_settings,1e-10),std::exception);
+        // A mismatched physical E layer is not accepted against these S jets.
+        fixture.frame.electric_field += Vector(.01,.02,-.03);
+        const auto wrong_time = fixture.evaluate();
+        for (int j = 0; j < 3; ++j) { wrong_b[j] = native_to_column(wrong_time.hamiltonian_ha[j],layout); }
+        EXPECT_THROW(module_rt::finish_candidate_physical_generator(2,wrong_b,s,metric_settings,1e-10),std::exception);
+        fixture.frame.electric_field = native.frame.electric_field;
+    }
+    EXPECT_EQ(snapshot(*fixture.href),before_hr);
+    EXPECT_EQ(snapshot(*fixture.overlap),before_sr);
+    for (int j = 0; j < 3; ++j)
+    {
+        EXPECT_EQ(snapshot(*fixture.connection[j]),before_d[j]);
+        EXPECT_EQ(snapshot(*fixture.hxc[j]),before_hxc[j]);
+    }
+}
+}
+
+TEST(CandidateBsGenerator, ComplexNativeBlocksAndDensePhysicalJets)
+{
+    check_native_and_dense<Complex>();
+}
+
+TEST(CandidateBsGenerator, ProductionDoublePbeBlockTypeAndLayouts)
+{
+    check_native_and_dense<double>();
+}
+
+TEST(CandidateBsGenerator, FixedTimeVariationKeepsTrueBaselineRootVelocity)
+{
+    Fixture<Complex> fixture;
+    const auto native = fixture.evaluate();
+    module_rt::MetricRootJetSettings settings;
+    const auto baseline = module_rt::finish_candidate_physical_generator(
+        2,native.hamiltonian_ha,native.overlap,settings,1e-10);
+    const auto baseline_before = baseline.generator.physical_derivatives;
+    const Matrix delta_b = module_rt::candidate_fixed_time_delta_b(*fixture.hxc[1],fixture.frame);
+    const Matrix expected_delta_b = independent_fixed_delta_b(fixture,false);
+    EXPECT_LT(distance(delta_b,expected_delta_b),2e-15);
+    const Matrix delta_f = module_rt::candidate_fixed_time_delta_f(2,baseline,delta_b,1e-10);
+    const auto primal0 = fixture.primal(0.0);
+    const double epsilon = .001;
+    auto plus = primal0;
+    auto minus = primal0;
+    plus[0] = add(plus[0],expected_delta_b,epsilon);
+    minus[0] = add(minus[0],expected_delta_b,-epsilon);
+    const Matrix expected = scale(add(physical_primal(plus),physical_primal(minus),-1.0),1.0/(2.0*epsilon));
+    EXPECT_LT(distance(expected,delta_f),5e-13);
+    EXPECT_GT(norm(baseline.metric.derivatives[1]),.001);
+    const Matrix connection = product(baseline.metric.derivatives[1],baseline.metric.inverse_root);
+    EXPECT_GT(norm(connection),.001);
+    EXPECT_GT(distance(delta_f,baseline.generator.physical_derivatives[1]),.01);
+    EXPECT_EQ(baseline.generator.physical_derivatives,baseline_before);
+    Matrix nonhermitian(delta_b);
+    nonhermitian[1] += .1;
+    EXPECT_THROW(module_rt::candidate_fixed_time_delta_f(2,baseline,nonhermitian,1e-10),std::exception);
+    module_rt::CandidatePhysicalGenerator empty;
+    EXPECT_THROW(module_rt::candidate_fixed_time_delta_f(2,empty,delta_b,1e-10),std::exception);
+    auto corrupted = baseline;
+    corrupted.metric.inverse_root[0] += .1;
+    EXPECT_THROW(module_rt::candidate_fixed_time_delta_f(2,corrupted,delta_b,1e-10),std::exception);
+}
+
+TEST(CandidateBsGenerator, MissingMixedBlockPhaseContributionDoesNotMatchPrimal)
+{
+    Fixture<Complex> fixture;
+    const auto full = fixture.evaluate();
+    const Matrix expected_cross = independent_fixed_delta_b(fixture,true);
+    fixture.hxc[1]->set_zero();
+    const auto omitted = fixture.evaluate();
+    const Matrix actual_cross = add(full.hamiltonian_ha[2],omitted.hamiltonian_ha[2],-1.0);
+    EXPECT_LT(distance(actual_cross,expected_cross),3e-15);
+    EXPECT_GT(distance(full.hamiltonian_ha[2],omitted.hamiltonian_ha[2]),.001);
+    const auto epsilon = .005;
+    const auto plus = fixture.primal(epsilon);
+    const auto minus = fixture.primal(-epsilon);
+    const auto center = fixture.primal(0.0);
+    Matrix second = add(plus[0],center[0],-2.0);
+    second = scale(add(second,minus[0],1.0),1.0/(epsilon*epsilon));
+    EXPECT_LT(distance(second,omitted.hamiltonian_ha[2]),1e-5);
+    EXPECT_GT(distance(second,full.hamiltonian_ha[2]),.001);
+}
+
+TEST(CandidateBsGenerator, RejectsInvalidCacheTopologyLayoutAndFiniteInputs)
+{
+    Fixture<Complex> fixture;
+    for (int scenario = 0; scenario < 6; ++scenario)
+    {
+        const auto saved = fixture.cache;
+        if (scenario == 0) { fixture.cache.available = false; }
+        if (scenario == 1) { fixture.cache.generation = 0; }
+        if (scenario == 2) { fixture.cache.cache_owner = nullptr; }
+        if (scenario == 3) { fixture.cache.assembled_hr_owner = fixture.overlap.get(); }
+        if (scenario == 4) { fixture.cache.electric_field_ha.x = std::numeric_limits<double>::quiet_NaN(); }
+        if (scenario == 5) { fixture.frame.evaluation_time_ha = std::numeric_limits<double>::infinity(); }
+        EXPECT_THROW(fixture.evaluate(),std::invalid_argument);
+        fixture.cache = saved;
+        fixture.frame.evaluation_time_ha = .7;
+    }
+    fixture.frame.local_rows = 1;
+    EXPECT_THROW(fixture.evaluate(),std::invalid_argument);
+    fixture.frame.local_rows = 2;
+    Parallel_Orbitals owner_a;
+    Parallel_Orbitals owner_b;
+    fixture.href->set_paraV(&owner_a);
+    fixture.overlap->set_paraV(&owner_a);
+    for (int j = 0; j < 3; ++j)
+    {
+        fixture.connection[j]->set_paraV(&owner_a);
+        fixture.hxc[j]->set_paraV(&owner_a);
+    }
+    fixture.hxc[1]->set_paraV(&owner_b);
+    EXPECT_THROW(fixture.evaluate(),std::invalid_argument);
+    fixture.href->set_paraV(nullptr);
+    fixture.overlap->set_paraV(nullptr);
+    for (int j = 0; j < 3; ++j)
+    {
+        fixture.connection[j]->set_paraV(nullptr);
+        fixture.hxc[j]->set_paraV(nullptr);
+    }
+    const int begin[] = {0,2};
+    hamilt::AtomPair<double> extra(0,0,2,0,0,begin,begin,1);
+    fixture.hxc[0]->insert_pair(extra);
+    EXPECT_THROW(fixture.evaluate(),std::invalid_argument);
+    fixture.hxc[0] = make_blocks<double>(false);
+    fixture.hxc[2]->get_atom_pair(0).get_pointer(0)[0] = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(fixture.evaluate(),std::invalid_argument);
+    fixture.hxc[2]->set_zero();
+    fixture.overlap->fix_gamma();
+    EXPECT_THROW(fixture.evaluate(),std::invalid_argument);
+}

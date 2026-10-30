@@ -121,6 +121,24 @@ hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::~TD_pot_hybrid()
 }
 
 template <typename TK, typename TR>
+hamilt::ShgFieldCacheSnapshot
+hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::field_cache_snapshot() const
+{
+    ShgFieldCacheSnapshot result;
+    if (!this->field_cache_valid_ || !this->HR_fixed_done || this->HR_fixed == nullptr
+        || this->hR == nullptr || this->next_sub_op != nullptr)
+    {
+        return result;
+    }
+    result.available = true;
+    result.generation = this->field_cache_generation_;
+    result.electric_field_ha = this->cached_field_ha_;
+    result.cache_owner = this->HR_fixed;
+    result.assembled_hr_owner = this->hR;
+    return result;
+}
+
+template <typename TK, typename TR>
 std::array<std::unique_ptr<hamilt::HContainer<TR>>, 3>
 hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::copy_field_connection() const
 {
@@ -480,6 +498,7 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::update_td()
 template <typename TK, typename TR>
 void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::set_HR_fixed(void* HR_fixed_in)
 {
+    this->field_cache_valid_ = false;
     this->HR_fixed = static_cast<hamilt::HContainer<TR>*>(HR_fixed_in);
     this->allocated = false;
 }
@@ -493,6 +512,7 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
 
     if (!this->HR_fixed_done || TD_info::evolve_once)
     {
+        this->field_cache_valid_ = false;
         // if this Operator is the first node of the sub_chain, then HR_fixed is nullptr
         if (this->HR_fixed == nullptr)
         {
@@ -509,13 +529,25 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         this->update_td();
         this->HR_fixed->set_zero();
         this->calculate_HR();
+        // Metadata alone must never interrupt the established production path.
+        // On overflow/nonfinite field the new observer stays unavailable.
+        if (this->field_cache_generation_ < std::numeric_limits<std::size_t>::max()
+            && finite_connection_vector(this->Et) && this->next_sub_op == nullptr)
+        {
+            this->cached_field_ha_ = this->Et * 0.5;
+            ++this->field_cache_generation_;
+            this->field_cache_valid_ = true;
+        }
         this->HR_fixed_done = true;
         TD_info::evolve_once = false;
     }
     // last node of sub-chain, add HR_fixed into HR
     if (this->next_sub_op == nullptr)
     {
+        const bool stamp_ready = this->field_cache_valid_;
+        this->field_cache_valid_ = false;
         this->hR->add(*(this->HR_fixed));
+        this->field_cache_valid_ = stamp_ready;
     }
 
     ModuleBase::timer::end("TD_pot_hybrid", "contributeHR");

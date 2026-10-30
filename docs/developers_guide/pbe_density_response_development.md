@@ -276,3 +276,75 @@ The new header's explicit standard includes are required by its public API:
 and `<vector>` owns returned arrays. Forward declaring these standard-library
 types would be inappropriate; the three governance dependency warnings are
 reviewed and intentional.
+
+## Native candidate B/S and actual cached-field provenance (2026-10-31)
+
+`candidate_bs_native_jet` is a local native-R assembler accepting the original
+unfolded HR/SR, field-free D_j, and PBE Hxc response blocks. For a caller-established
+reference HR/rho pair, it forms B0=.5*(Href_Ry+deltaHxc0_Ry)+(E-Eref_actual).D,
+B1=.5*Hxc1_Ry+Edot.D and B2=.5*Hxc2_Ry+Eddot.D. It reuses the complete block/phase
+product-rule fold, with A_dot=-E, and the fixed native overlap fold through S'''.
+Both double and complex HR/S/D are supported with the actual double PBE response
+block type. Full unmerged R topology, layout identity, finite values and extents
+are checked; gamma-only merged maps are rejected. Ry-to-Ha conversion is
+explicit and independently tested; the units of supplied arrays remain a
+caller provenance contract. Outputs own local values and
+retain actual candidate t/A/E and native layout/borrowed owner metadata.
+
+The separate `finish_candidate_physical_generator` only accepts explicit global
+column-major gathered vectors, then uses the existing metric-root and physical
+generator jets. It does not infer that square local buffers are global; the
+future collective orchestrator must establish that boundary. The fixed-time
+response separately folds deltaB=.5*Fold_A(deltaHxc_Ry) and returns
+`deltaF=-i*U*deltaB*U`, after baseline root/inverse/SPD/finite and symmetry checks.
+It retains the true baseline F0 including Rdot*U rather than clearing R1 or
+mistaking a clock derivative for a fixed-time density direction. PT action
+assembly still supplies F0*a+deltaF*Q; no D projection or propagation is added.
+
+A narrow const TD_pot_hybrid observer reports the Hartree field actually used
+for its successfully built and consumed HR_fixed (cached Et/2, where the
+production Et=2*E_Ha), its generation and cache/HR owners.
+It does not read current global E or current Et. It invalidates before cache
+rebuild/replacement and before consuming/add; only successful supported work
+restores validity. Unsupported subchains, interrupted work and counter overflow
+make the observer unavailable without changing the established production HR
+path. HamiltLCAO forwards through its existing bound-chain identity gate.
+
+This does not manufacture proof that Href came from rho_ref. The future real
+caller must synchronously freeze and check input charge/potential, fresh-build
+production HR, and capture HR/S/D plus the actual observer stamp. A raw pointer
+or matching tag cannot replace that producer protocol. The assembler checks the
+observed stamp's availability/nonzero generation/non-null cache and its captured
+source-HR pointer; it does not authenticate forged stamps or prove a stale
+reference pair's physical provenance.
+
+Five new pure native/dense tests pass: independent explicit-exponential primal
+B/S and 2x2 closed-form physical-generator differences, general lattice with
+lat0=2.7, all field directions, complex noncommuting/nonidentity matrices,
+production double block type, both native layouts, fixed-time baseline-relative
+FD, exact mixed block/phase term, wrong reference E/units/time-layer rejection,
+owner/topology/cache/finite gates and input noninterference. They are algebra
+fixtures, not real PBE-source or material accuracy acceptance. B1's five-point
+FD error decreases from about7.2e-9 to2.8e-11 as epsilon .02 becomes .005;
+B2/S''' and F1/F2 central differences show epsilon-squared convergence. The
+initial central B1 oracle had an overly small guessed truncation constant;
+using its already available plus/minus2epsilon values removes that leading
+oracle error, without loosening any production or existing test gate.
+
+The actual position-integral/cache suite retains its four old tests plus one
+new cache lifecycle test; all five pass natively and on both MPI ranks. It checks
+changed live E with cached reuse, successful generation increment, replacement
+invalidation and recovery. Five changed implementation/test TUs compile into
+C++11 objects, including HamiltLCAO's forwarding method. Focused runtime binaries
+use the existing GNU++14 CMake setup. The real position table still has measured
+compatibility residuals 9.49510e-11/9.31558e-11 Ha (see frozen logs for exact
+values), with relative ratios around1.4e-6 at field0.016 V/angstrom; these are
+measured error budgets, not exact-zero evidence. No compatibility projection,
+material INPUT, ESolver runtime or scientific production run is introduced.
+
+New public header dependencies are intentional: the native frame and returned
+dense packet own Matrix3/Vector3 and metric/generator values; array, complex,
+vector and size_t appear in public declarations. HamiltLCAO uses only a forward
+declaration for the cache snapshot, while TD_pot_hybrid explicitly includes
+cstddef for the published generation type. No new global workflow control or
+hidden runtime switch is introduced.
