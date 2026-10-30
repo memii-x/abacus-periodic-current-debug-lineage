@@ -1,0 +1,603 @@
+#include "../all_k_pt_midpoint.h"
+#include "../actual_map_defect_parallel.h"
+#include "source_base/module_external/blacs_connector.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <iomanip>
+#include <limits>
+#include <sstream>
+#include <string>
+
+extern "C" void dgesv_(const int*,const int*,double*,const int*,int*,double*,const int*,int*);
+extern "C" void zgesv_(const int*,const int*,std::complex<double>*,const int*,int*,std::complex<double>*,const int*,int*);
+
+namespace
+{
+using Complex = std::complex<double>;
+using Matrix = std::vector<Complex>;
+using Blocks = module_rt::AllKPtBlocks;
+
+class Grid
+{
+  public:
+    explicit Grid(const bool rows)
+    {
+        Cblacs_pinfo(&rank,&size);
+        Cblacs_get(-1,0,&context);
+        std::vector<int> mapping(size);
+        for (int i = 0; i < size; ++i) { mapping[i] = size-1-i; }
+        const int nrows = rows ? size : 1;
+        const int ncols = rows ? 1 : size;
+        Cblacs_gridmap(&context,mapping.data(),nrows,nrows,ncols);
+        layout.set(3,3,1,context);
+    }
+    ~Grid() { Cblacs_gridexit(context); }
+    int rank = 0;
+    int size = 0;
+    int context = 0;
+    Parallel_Orbitals layout;
+};
+
+void trace(const Grid& grid, const std::string& label, const int call, const Blocks& midpoint)
+{
+    std::ostringstream row;
+    row << std::setprecision(17) << "ALL_K_PROVIDER_TRACE case=" << label
+        << " rank=" << grid.rank << " call=" << call;
+    for (std::size_t k = 0; k < midpoint.size(); ++k)
+    {
+        row << " k=" << k;
+        for (const Complex value : midpoint[k]) { row << " (" << value.real() << ',' << value.imag() << ')'; }
+    }
+    row << '\n';
+    const std::string text = row.str();
+    std::fwrite(text.data(),1,text.size(),stderr);
+}
+
+double norm(const Matrix& a)
+{
+    double value = 0.0;
+    for (const Complex item : a) { value = std::hypot(value,std::abs(item)); }
+    return value;
+}
+Matrix add(const Matrix& a, const Matrix& b, const double weight)
+{
+    Matrix result(a);
+    for (std::size_t i = 0; i < result.size(); ++i) { result[i] += weight*b[i]; }
+    return result;
+}
+double distance(const Blocks& a, const Blocks& b)
+{
+    double value = 0.0;
+    for (std::size_t k = 0; k < a.size(); ++k) { value = std::hypot(value,norm(add(a[k],b[k],-1.0))); }
+    return value;
+}
+Matrix multiply(const int rows, const int columns, const int inner, const Matrix& a, const Matrix& b)
+{
+    Matrix out(static_cast<std::size_t>(rows)*columns);
+    for (int j = 0; j < columns; ++j)
+    {
+        for (int i = 0; i < rows; ++i)
+        {
+            for (int k = 0; k < inner; ++k) { out[i+rows*j] += a[i+rows*k]*b[k+inner*j]; }
+        }
+    }
+    return out;
+}
+Matrix cross(const int n, const int m, const Matrix& a, const Matrix& b)
+{
+    Matrix result(static_cast<std::size_t>(m)*m);
+    for (int j = 0; j < m; ++j)
+    {
+        for (int i = 0; i < m; ++i)
+        {
+            for (int r = 0; r < n; ++r) { result[i+m*j] += std::conj(a[r+n*i])*b[r+n*j]; }
+        }
+    }
+    return result;
+}
+Matrix inverse_small(const Matrix& a, const int m)
+{
+    if (m == 1) { return {1.0/a[0]}; }
+    const Complex det = a[0]*a[3]-a[1]*a[2];
+    return {a[3]/det,-a[1]/det,-a[2]/det,a[0]/det};
+}
+
+Blocks accepted_left()
+{
+    // Ragged m=(2,1), complex offdiagonal G and deliberately G!=I.
+    return {{.8,Complex(0,.2),.1,Complex(.1,.05),.7,Complex(0,.2)},
+            {.4,Complex(0,.6),Complex(.3,.1)}};
+}
+
+struct Model
+{
+    double coupling = .46;
+    Matrix observable{.2,Complex(.1,.03),.04,Complex(.1,-.03),-.3,Complex(0,-.09),.04,Complex(0,.09),.5};
+    Blocks operator()(const Blocks& q) const
+    {
+        const std::vector<int> m{2,1};
+        std::vector<double> density(2);
+        for (int k = 0; k < 2; ++k)
+        {
+            const Matrix mq = multiply(3,m[k],3,observable,q[k]);
+            const Matrix value = cross(3,m[k],q[k],mq);
+            for (int i = 0; i < m[k]; ++i) { density[k] += value[i+m[k]*i].real(); }
+        }
+        const double shared = density[0]+.7*density[1];
+        Blocks velocity(2);
+        for (int k = 0; k < 2; ++k)
+        {
+            Matrix h{-.4+.3*k,Complex(.12,-.07),.03,
+                Complex(.12,.07),.2+.1*k,Complex(.05,.04),.03,Complex(.05,-.04),.8+.1*k};
+            for (std::size_t i = 0; i < h.size(); ++i) { h[i] += coupling*(1.0-.2*k)*shared*observable[i]; }
+            Matrix fq = multiply(3,m[k],3,h,q[k]);
+            for (Complex& value : fq) { value *= Complex(0,-1); }
+            const Matrix g = cross(3,m[k],q[k],q[k]);
+            const Matrix inv = inverse_small(g,m[k]);
+            const Matrix moment = cross(3,m[k],q[k],fq);
+            const Matrix coefficient = multiply(m[k],m[k],m[k],inv,moment);
+            const Matrix occupied = multiply(3,m[k],m[k],q[k],coefficient);
+            velocity[k] = add(fq,occupied,-1.0);
+        }
+        return velocity;
+    }
+};
+
+std::vector<double> real_pack(const Blocks& q)
+{
+    std::vector<double> out;
+    for (const Matrix& block : q)
+    {
+        for (const Complex value : block) { out.push_back(value.real()); out.push_back(value.imag()); }
+    }
+    return out;
+}
+Blocks real_unpack(const std::vector<double>& values)
+{
+    Blocks q{Matrix(6),Matrix(3)};
+    std::size_t index = 0;
+    for (Matrix& block : q)
+    {
+        for (Complex& value : block) { value = Complex(values[index],values[index+1]); index += 2; }
+    }
+    return q;
+}
+std::vector<double> original_equation(const std::vector<double>& x, const Blocks& left, const Model& model, const double h)
+{
+    Blocks endpoint = real_unpack(x);
+    Blocks midpoint(endpoint);
+    for (std::size_t k = 0; k < left.size(); ++k)
+    {
+        for (std::size_t i = 0; i < left[k].size(); ++i) { midpoint[k][i] = .5*(left[k][i]+endpoint[k][i]); }
+    }
+    const Blocks velocity = model(midpoint);
+    for (std::size_t k = 0; k < left.size(); ++k)
+    {
+        for (std::size_t i = 0; i < left[k].size(); ++i) { endpoint[k][i] -= left[k][i]+h*velocity[k][i]; }
+    }
+    return real_pack(endpoint);
+}
+double real_norm(const std::vector<double>& values)
+{
+    double result = 0.0;
+    for (const double value : values) { result = std::hypot(result,value); }
+    return result;
+}
+
+Blocks independent_newton(const Blocks& left, const Model& model, const double h)
+{
+    // Independent oracle: solve the ORIGINAL real 18-variable midpoint
+    // equation directly, with fixed central FD Jacobian and pivoted dgesv.
+    // No production driver/Cayley/AA call or production solution seed appears.
+    std::vector<double> x = real_pack(left);
+    const int n = static_cast<int>(x.size());
+    const int one = 1;
+    for (int iteration = 0; iteration < 30; ++iteration)
+    {
+        const auto residual = original_equation(x,left,model,h);
+        const double before = real_norm(residual);
+        if (before < 3e-14) { return real_unpack(x); }
+        std::vector<double> jac(static_cast<std::size_t>(n)*n);
+        const double epsilon = 1e-6;
+        for (int col = 0; col < n; ++col)
+        {
+            auto plus = x;
+            auto minus = x;
+            plus[col] += epsilon;
+            minus[col] -= epsilon;
+            const auto fp = original_equation(plus,left,model,h);
+            const auto fm = original_equation(minus,left,model,h);
+            for (int row = 0; row < n; ++row) { jac[row+n*col] = (fp[row]-fm[row])/(2.0*epsilon); }
+        }
+        std::vector<double> change(residual);
+        for (double& value : change) { value = -value; }
+        std::vector<int> pivots(n);
+        int info = 0;
+        dgesv_(&n,&one,jac.data(),&n,pivots.data(),change.data(),&n,&info);
+        if (info != 0) { throw std::runtime_error("Independent midpoint Newton pivot failure"); }
+        bool accepted = false;
+        double beta = 1.0;
+        for (int backtrack = 0; backtrack < 10; ++backtrack)
+        {
+            auto trial = x;
+            for (int i = 0; i < n; ++i) { trial[i] += beta*change[i]; }
+            if (real_norm(original_equation(trial,left,model,h)) < before)
+            {
+                x = std::move(trial);
+                accepted = true;
+                break;
+            }
+            beta *= .5;
+        }
+        if (!accepted) { throw std::runtime_error("Independent midpoint Newton exhausted"); }
+    }
+    throw std::runtime_error("Independent midpoint Newton failed closure");
+}
+
+Matrix solve_linear(const int n, const int m, const Matrix& a, const Matrix& b)
+{
+    Matrix lhs(a);
+    Matrix out(b);
+    std::vector<int> pivots(n);
+    int info = 0;
+    zgesv_(&n,&m,lhs.data(),&n,pivots.data(),out.data(),&n,&info);
+    EXPECT_EQ(info,0);
+    return out;
+}
+}
+
+TEST(AllKPtMidpoint, JointRaggedFeedbackMatchesIndependentOriginalEquationNewton)
+{
+    const Model model;
+    const Blocks left = accepted_left();
+    const Blocks original(left);
+    const std::vector<int> counts{2,1};
+    const double h = .4;
+    const Blocks expected = independent_newton(left,model,h);
+    auto changed = left;
+    changed[1][0] += .2;
+    EXPECT_GT(norm(add(model(changed)[0],model(left)[0],-1.0)),1e-4);
+    changed = left;
+    changed[0][1] += .2;
+    EXPECT_GT(norm(add(model(changed)[1],model(left)[1],-1.0)),1e-4);
+    Model separable = model;
+    separable.coupling = 0.0;
+    const Blocks wrong = independent_newton(left,separable,h);
+    EXPECT_GT(distance(wrong,expected),.001);
+    for (const bool row_grid : {false,true})
+    {
+        Grid grid(row_grid);
+        int calls = 0;
+        std::vector<Blocks> visited;
+        const auto provider = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"All-rank test provider");
+            ++calls;
+            visited.push_back(midpoint);
+            const std::string label = row_grid ? "joint_rows" : "joint_columns";
+            trace(grid,label,calls,midpoint);
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = model(midpoint);
+            return result;
+        };
+        module_rt::AllKPtMidpointSettings settings;
+        const auto result = module_rt::solve_all_k_pt_midpoint(grid.layout,3,counts,left,h,provider,settings);
+        EXPECT_LT(distance(result.endpoint,expected),2e-11);
+        EXPECT_EQ(visited.front(),left); // raw G!=I midpoint, not normalized.
+        EXPECT_EQ(calls,result.report.stage_evaluations);
+        EXPECT_GE(result.report.fresh_evaluations,1);
+        EXPECT_TRUE(result.report.fresh_verified);
+        EXPECT_GT(result.report.svd_factorizations,0);
+        EXPECT_GT(result.report.anderson_accepted,0);
+        EXPECT_EQ(result.report.input_gram_factorizations,2);
+        EXPECT_EQ(result.report.cayley_gram_factorizations,2*calls);
+        EXPECT_EQ(result.report.cayley_small_factorizations,2*calls);
+        EXPECT_LE(result.report.map.max_scaled,settings.map_tolerance);
+        EXPECT_LE(result.report.equation.max_scaled,settings.equation_tolerance);
+        EXPECT_LE(result.report.gram.max_scaled,settings.gram_tolerance);
+        const auto residual = original_equation(real_pack(result.endpoint),left,model,h);
+        EXPECT_LT(real_norm(residual),2e-12);
+        EXPECT_EQ(left,original);
+        std::ostringstream summary;
+        summary << std::setprecision(17) << "ALL_K_PT rank=" << grid.rank << " rows=" << row_grid << " calls=" << calls
+                << " Newton_diff=" << distance(result.endpoint,expected)
+                << " original=" << real_norm(residual) << '\n';
+        const std::string text = summary.str();
+        std::fwrite(text.data(),1,text.size(),stderr);
+    }
+}
+
+TEST(AllKPtMidpoint, MultiOccupiedSkewAndExternalNonorthogonalEndpointConversion)
+{
+    Grid grid(true);
+    const int n = 2;
+    const int m = 2;
+    const Matrix rleft{1.2,Complex(.1,-.04),Complex(.1,.04),.95};
+    const Matrix rright{1.1,Complex(-.07,.03),Complex(-.07,-.03),1.3};
+    const Matrix qleft{.8,Complex(.1,.2),Complex(.15,-.05),1.1};
+    const Matrix c_left = solve_linear(n,m,rleft,qleft);
+    const Matrix actual_left = multiply(n,m,n,rleft,c_left);
+    const Matrix f{Complex(0,.3),Complex(-.2,.11),Complex(.2,.11),Complex(0,-.4)};
+    const double h = .4;
+    Matrix lhs(4);
+    Matrix rhs(4);
+    for (int i = 0; i < 4; ++i) { lhs[i] = -.5*h*f[i]; rhs[i] = .5*h*f[i]; }
+    lhs[0] += 1.0; lhs[3] += 1.0; rhs[0] += 1.0; rhs[3] += 1.0;
+    const Matrix rhs_times_left = multiply(n,m,n,rhs,actual_left);
+    const Matrix exact = solve_linear(n,m,lhs,rhs_times_left);
+    for (const auto solver : {module_rt::ActualMapDefectSolver::LowRank,
+                              module_rt::ActualMapDefectSolver::DenseReference})
+    {
+        int calls = 0;
+        const auto provider = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Multioccupied callback all ranks");
+            ++calls;
+            const std::string label = "multioccupied_" + std::to_string(static_cast<int>(solver));
+            trace(grid,label,calls,midpoint);
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = {multiply(n,m,n,f,midpoint[0])};
+            EXPECT_GT(norm(cross(n,m,midpoint[0],result.modified_velocity[0])),.01);
+            return result;
+        };
+        module_rt::AllKPtMidpointSettings settings;
+        settings.cayley.solver = solver;
+        const auto solved = module_rt::solve_all_k_pt_midpoint(grid.layout,n,{m},{actual_left},h,provider,settings);
+        EXPECT_LT(norm(add(solved.endpoint[0],exact,-1.0)),3e-12);
+        const Matrix c_right = solve_linear(n,m,rright,solved.endpoint[0]);
+        const Matrix sq_right = multiply(n,n,n,rright,rright);
+        const Matrix sc = multiply(n,m,n,sq_right,c_right);
+        const Matrix endpoint_gram = cross(n,m,c_right,sc);
+        const Matrix left_gram = cross(n,m,actual_left,actual_left);
+        EXPECT_LT(norm(add(endpoint_gram,left_gram,-1.0)),3e-12);
+        EXPECT_EQ(calls,solved.report.stage_evaluations);
+    }
+}
+
+TEST(AllKPtMidpoint, PreProviderMismatchIsCollectiveAndTransactional)
+{
+    Grid grid(false);
+    const Blocks original = accepted_left();
+    for (int scenario = 0; scenario < 8; ++scenario)
+    {
+        auto left = original;
+        std::vector<int> m{2,1};
+        module_rt::AllKPtMidpointSettings settings;
+        double h = .4;
+        int calls = 0;
+        const auto provider = [&](const Blocks&) { ++calls; return module_rt::AllKPtStageResult(); };
+        if (grid.rank == 0)
+        {
+            if (scenario == 0) { left[0][0] = std::numeric_limits<double>::quiet_NaN(); }
+            if (scenario == 1) { left[0].pop_back(); }
+            if (scenario == 2) { settings.max_iterations = 0; }
+            if (scenario == 3) { h = -.4; }
+            if (scenario == 4) { left[0][0] += .01; }
+            if (scenario == 5) { settings.relaxation = .6; }
+            if (scenario == 6) { left.pop_back(); m.pop_back(); }
+            if (scenario == 7) { left = {original[1],original[0]}; m = {1,2}; }
+        }
+        if (grid.size == 1 && scenario >= 4) { continue; }
+        const auto left_before = left;
+        module_rt::AllKPtMidpointResult published;
+        published.endpoint = {{Complex(42,-7)}};
+        bool caught = false;
+        try { published = module_rt::solve_all_k_pt_midpoint(grid.layout,3,m,left,h,provider,settings); }
+        catch (const std::exception& error)
+        {
+            caught = true;
+            if (scenario == 7)
+            {
+                EXPECT_NE(std::string(error.what()).find("ragged dimensions"),std::string::npos);
+            }
+        }
+        EXPECT_TRUE(caught);
+        EXPECT_EQ(published.endpoint,Blocks({{Complex(42,-7)}}));
+        EXPECT_EQ(calls,0);
+        if (scenario == 0 && grid.rank == 0)
+        {
+            EXPECT_TRUE(std::isnan(left[0][0].real()));
+            auto actual = left;
+            auto expected = left_before;
+            actual[0][0] = 0.0;
+            expected[0][0] = 0.0;
+            EXPECT_EQ(actual,expected);
+        }
+        else { EXPECT_EQ(left,left_before); }
+    }
+}
+
+TEST(AllKPtMidpoint, ProviderFailureAndExhaustionNeverPublishAndNextCallRecovers)
+{
+    Grid grid(false);
+    const Blocks left = accepted_left();
+    const std::vector<int> m{2,1};
+    const Model model;
+    for (int scenario = 0; scenario < 5; ++scenario)
+    {
+        int calls = 0;
+        std::vector<Blocks> visited;
+        const auto provider = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Failure callback all ranks");
+            ++calls;
+            visited.push_back(midpoint);
+            const std::string label = "failure_" + std::to_string(scenario);
+            trace(grid,label,calls,midpoint);
+            module_rt::AllKPtStageResult result;
+            result.success = !(scenario == 0 && grid.rank == 0);
+            result.modified_velocity = model(midpoint);
+            if (scenario == 1 && grid.rank == 0) { result.modified_velocity[1].pop_back(); }
+            if (scenario == 2 && grid.rank == 0) { result.modified_velocity[0][0] += .01; }
+            if (scenario == 4 && grid.rank == 0)
+            {
+                result.modified_velocity[0][0] = std::numeric_limits<double>::quiet_NaN();
+            }
+            return result;
+        };
+        module_rt::AllKPtMidpointSettings settings;
+        if (scenario == 3) { settings.max_iterations = 1; }
+        module_rt::AllKPtMidpointResult published;
+        published.endpoint = {{Complex(42,-7)}};
+        bool caught = false;
+        try { published = module_rt::solve_all_k_pt_midpoint(grid.layout,3,m,left,.4,provider,settings); }
+        catch (const std::exception& error)
+        {
+            caught = true;
+            if (scenario == 1 || scenario == 4)
+            {
+                EXPECT_NE(std::string(error.what()).find("invalid global velocities"),std::string::npos);
+            }
+            if (scenario == 2 && grid.size > 1)
+            {
+                EXPECT_NE(std::string(error.what()).find("velocity replicas differ"),std::string::npos);
+            }
+        }
+        EXPECT_TRUE(caught);
+        EXPECT_EQ(published.endpoint,Blocks({{Complex(42,-7)}}));
+        EXPECT_EQ(calls,static_cast<int>(visited.size()));
+        EXPECT_GE(calls,1);
+        EXPECT_EQ(visited.front(),left);
+        int recovery_calls = 0;
+        const auto valid = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Recovery callback all ranks");
+            ++recovery_calls;
+            const std::string label = "recovery_" + std::to_string(scenario);
+            trace(grid,label,recovery_calls,midpoint);
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = model(midpoint);
+            return result;
+        };
+        const auto recovered = module_rt::solve_all_k_pt_midpoint(grid.layout,3,m,left,.4,valid,module_rt::AllKPtMidpointSettings());
+        EXPECT_TRUE(recovered.report.fresh_verified);
+        EXPECT_EQ(recovery_calls,recovered.report.stage_evaluations);
+        std::ostringstream summary;
+        summary << "ALL_K_FAILURE_COUNTS rank=" << grid.rank << " case=" << scenario
+                << " failed_calls=" << calls << " recovery_calls=" << recovery_calls << '\n';
+        const std::string text = summary.str();
+        std::fwrite(text.data(),1,text.size(),stderr);
+    }
+}
+
+TEST(AllKPtMidpoint, FreshProviderIsActuallyReevaluatedBeforeAcceptance)
+{
+    Grid grid(false);
+    int calls = 0;
+    const Blocks left{{1.0}};
+    const auto provider = [&](const Blocks& midpoint) {
+        module_rt::actual_map_defect_require_all(grid.layout,true,"Fresh callback all ranks");
+        ++calls;
+        trace(grid,"fresh_changed_provider",calls,midpoint);
+        // Intentionally violates deterministic-provider contract: stale first
+        // output must not be accepted without the mandatory fresh evaluation.
+        module_rt::AllKPtStageResult result;
+        result.success = true;
+        result.modified_velocity = {{calls == 1 ? Complex(0,0) : Complex(0,.2)*midpoint[0][0]}};
+        return result;
+    };
+    module_rt::AllKPtMidpointSettings settings;
+    settings.max_iterations = 1;
+    settings.anderson.max_backtracks = 2;
+    module_rt::AllKPtMidpointResult published;
+    published.endpoint = {{Complex(42,-7)}};
+    EXPECT_THROW(published = module_rt::solve_all_k_pt_midpoint(grid.layout,1,{1},left,.4,provider,settings),std::exception);
+    EXPECT_GE(calls,2);
+    EXPECT_LE(calls,5);
+    EXPECT_EQ(published.endpoint,Blocks({{Complex(42,-7)}}));
+    EXPECT_EQ(left,Blocks({{1.0}}));
+}
+
+TEST(AllKPtMidpoint, OriginalEquationGateRejectsMapZeroWithinFactorTolerance)
+{
+    Grid grid(false);
+    int calls = 0;
+    const double eta = 4e-13;
+    const Blocks left{{1.0}};
+    double observed_map = -1.0;
+    double observed_equation = 0.0;
+    const auto provider = [&](const Blocks& midpoint) {
+        module_rt::actual_map_defect_require_all(grid.layout,true,"Original equation callback all ranks");
+        ++calls;
+        trace(grid,"original_equation",calls,midpoint);
+        if (calls >= 2)
+        {
+            const Complex candidate = 2.0*midpoint[0][0]-left[0][0];
+            observed_map = std::abs(candidate-left[0][0]); // exact scalar X=0 map.
+            observed_equation = std::abs(candidate-left[0][0]-eta*midpoint[0][0]);
+        }
+        module_rt::AllKPtStageResult result;
+        result.success = true;
+        result.modified_velocity = {{eta*midpoint[0][0]}};
+        return result;
+    };
+    // Deliberate approximate tangent: 2eta passes the primitive's 1e-12
+    // tangent gate, eta passes factor tolerance; X=0 and map/Gram are zero.
+    // Its ORIGINAL equation error eta must still fail the stricter outer gate.
+    module_rt::AllKPtMidpointSettings settings;
+    settings.max_iterations = 1;
+    module_rt::AllKPtMidpointResult published;
+    published.endpoint = {{Complex(42,-7)}};
+    EXPECT_LT(2.0*eta,settings.cayley.tangent_tolerance);
+    EXPECT_LT(eta,settings.cayley.factor_tolerance);
+    EXPECT_GT(eta/3.0,settings.equation_tolerance);
+    const Matrix v{eta};
+    const auto frozen = module_rt::gram_tangent_cayley_step(1,1,1,left[0],left[0],v,1.0,settings.cayley);
+    EXPECT_EQ(frozen.endpoint,left[0]);
+    EXPECT_LT(frozen.report.factor_action_residual,settings.cayley.factor_tolerance);
+    EXPECT_THROW(published = module_rt::solve_all_k_pt_midpoint(grid.layout,1,{1},left,1.0,provider,settings),std::exception);
+    EXPECT_GE(calls,2);
+    EXPECT_LE(calls,3);
+    EXPECT_LE(observed_map,settings.map_tolerance);
+    EXPECT_GT(observed_equation,1e-13);
+    EXPECT_EQ(published.endpoint,Blocks({{Complex(42,-7)}}));
+    std::ostringstream summary;
+    summary << std::setprecision(17) << "ALL_K_ORIGINAL_GATE rank=" << grid.rank << " calls=" << calls
+            << " map=" << observed_map << " equation=" << observed_equation << '\n';
+    const std::string text = summary.str();
+    std::fwrite(text.data(),1,text.size(),stderr);
+}
+
+TEST(AllKPtMidpoint, PicardSolvesSameJointEquationAndZeroNeedsFreshCheck)
+{
+    Grid grid(true);
+    const Blocks left = accepted_left();
+    const Model model;
+    const Blocks expected = independent_newton(left,model,.2);
+    for (const bool zero : {false,true})
+    {
+        int calls = 0;
+        const auto provider = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Picard callback all ranks");
+            ++calls;
+            const std::string label = zero ? "picard_zero" : "picard_joint";
+            trace(grid,label,calls,midpoint);
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = model(midpoint);
+            if (zero)
+            {
+                for (Matrix& block : result.modified_velocity) { std::fill(block.begin(),block.end(),Complex(0,0)); }
+            }
+            return result;
+        };
+        module_rt::AllKPtMidpointSettings settings;
+        settings.inner_solver = module_rt::ActualMapDefectInnerSolver::RelaxedPicard;
+        const auto solved = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{2,1},left,.2,provider,settings);
+        EXPECT_TRUE(solved.report.fresh_verified);
+        EXPECT_EQ(solved.report.svd_factorizations,0);
+        EXPECT_EQ(calls,solved.report.stage_evaluations);
+        if (zero)
+        {
+            EXPECT_EQ(solved.endpoint,left);
+            EXPECT_EQ(calls,2);
+            EXPECT_EQ(solved.report.fresh_evaluations,1);
+            EXPECT_EQ(solved.report.cayley_small_factorizations,0);
+        }
+        else { EXPECT_LT(distance(solved.endpoint,expected),2e-11); }
+    }
+}

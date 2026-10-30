@@ -16,6 +16,7 @@ if(ENABLE_LCAO)
         common_phase_stage_jet.cpp
         physical_generator_jet.cpp
         candidate_bs_generator.cpp
+        all_k_pt_midpoint.cpp
         pt_affine_action_jet.cpp
         time_dependent_folding_jet.cpp
         accepted_curvature_history.cpp

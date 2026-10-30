@@ -397,3 +397,78 @@ noninterference. The prior nonzero-Rdot baseline JVP test still passes. The
 44e91 value packet and its receipt remain intact; this separate increment
 closes the previously recorded sibling limitation without changing global
 folding code, public interfaces, CMake, INPUT or runtime activation.
+
+## Joint all-k implicit midpoint numerical driver (2026-10-31)
+
+The new opt-in `solve_all_k_pt_midpoint` leaf solves one joint endpoint problem
+with fixed accepted left blocks, raw arithmetic midpoint (left+Y)/2 and ragged
+positive occupied counts. Every valid, rejected and fresh trial calls the same
+stage provider on all participating grid ranks. Only the pure hX Cayley and
+real AA-II algebra run on BLACS(0,0); map/proposal blocks are then replicated.
+No PBE callback is nested inside root-only work. Provider physical sources,
+frame, modified-field policy and h must stay fixed/deterministic within a solve.
+The driver checks explicit metadata, accepted-left replicas and full rank before
+the first provider call, then checks returned velocity shapes/finite replicas
+before owner math. Known provider failure returns after its own collectives;
+arbitrary backend exceptions amid collectives have no recovery guarantee.
+
+A single real flattened history covers all k and columns without occupation or
+k weights. Thin real SVD uses the existing audited AA-II formula, with rank,
+coefficient-L1 and step guards; rejected AA resets history and falls back to
+bounded damped Picard/backtracking. All decisions are broadcast. This is a new
+leaf and additive build registration, with no changed legacy call/default.
+
+A near fixed point is not sufficient for success. The returned candidate is
+Phi(Y), and a fresh all-rank stage is evaluated at its OWN midpoint. Acceptance
+requires fresh map residual, ORIGINAL endpoint-left-h*Vfresh and every k's
+Gram change from the accepted left, both joint and max-per-k scales. The raw
+fresh V is used in the equation check rather than its approximate X*mid factor
+action. Absolute and scaled endpoint residuals are returned, not mislabeled
+velocity errors. Only a successful solve returns owned endpoint/report; no
+Psi/Charge/accepted-history state is published. Failure reports do not return
+through exceptions; diagnostic callers must retain their own stage/cost trace.
+
+Seven focused tests pass natively and on both MPI ranks, with reversed owner
+and both row/column grids. A coupled two-k density model uses a nontrivial
+observable, raw complex offdiagonal non-I Gram and ragged m=(2,1). Its reference
+is an independent 18-real-variable Newton solve of the ORIGINAL midpoint
+equation, using central real Jacobians and dgesv from the accepted left; it
+never calls the production driver, Cayley or AA and never seeds from their
+solution. The new endpoint differs by4.46083e-15 and has direct original
+residual4.47276e-15, with22 all-rank stage calls. Two-way cross-feedback and a
+removed-feedback reference ensure the joint model is not separable. A second
+multioccupied occupied-skew case exercises both low-rank and dense Cayley,
+with independent endpoint CN and external nonorthogonal R/U conversions.
+Picard solves the same joint problem; a zero velocity still needs a fresh call.
+
+Inputs/ragged dimensions/settings/accepted replicas are rejected before the
+provider; shape, non-root NaN and velocity replica failures hit their intended
+gates. Failed/exhausted calls leave caller sentinels and accepted inputs intact,
+and a following valid call recovers. Every tested callback candidate, including
+rejected/fresh/failed ones, is logged with rank/call and complete complex values.
+The fresh-change provider is an intentionally invalid nondeterministic negative
+control. A separate deterministic eta=4e-13 approximate-tangent control passes
+the primitive's configured input/action tolerances but has X=0, map=0 and
+Gram=0; its direct original equation residual4e-13 correctly prevents acceptance.
+This documents why map/factor gates cannot replace the stricter original gate.
+
+The prior kernel32 native tests and parallel18 native/MPI2 tests also pass; both new TUs
+compile into explicit C++11 objects, while focused runtime binaries use the
+existing GNU++14 CMake setup. This is numerical-driver/collective evidence,
+not integration of the real all-k stage, INPUT/runtime enablement, material
+accuracy, stability/order or speed acceptance. No early fine-step startup or
+cross-electronic-step curvature history is introduced; AA history is local to
+one nonlinear solve and is not time-history data.
+
+The new public header explicitly includes the existing Cayley/AA controls and
+standard complex/function/vector types required by its public declarations;
+these dependency warnings are intentional, with no new global control state.
+
+Final trace verification uses single-write stderr records: mpi_test_main
+suppresses non-world-root C++ cout, so the earlier cout snapshot retained only
+rank0 raw records despite both ranks passing. After changing only the test
+logger and rebuilding, native and MPI2 tests and both C++11 objects passed
+again. Independent parsing finds18 cases/222 provider events per rank,444 in
+MPI2 total, contiguous call indices, and exact equality of every submitted
+raw candidate between rank0 and rank1. Earlier cout-only snapshots remain
+separate; they are not relabeled as complete per-rank trace evidence.

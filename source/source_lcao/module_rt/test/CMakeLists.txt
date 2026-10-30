@@ -102,6 +102,14 @@ AddTest(
   SOURCES test_pt_affine_action_jet.cpp ../pt_affine_action_jet.cpp
 )
 AddTest(
+  TARGET MODULE_LCAO_all_k_pt_midpoint_test
+  LIBS parameter psi base device
+  SOURCES test_all_k_pt_midpoint.cpp ../../../source_base/test/mpi_test_main.cpp
+    ../all_k_pt_midpoint.cpp ../actual_map_defect_step.cpp ../actual_map_defect_parallel.cpp
+    ../occupied_lowdin.cpp ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_common_phase_stage_jet_test
   LIBS parameter base device
   SOURCES test_common_phase_stage_jet.cpp ../common_phase_stage_jet.cpp
