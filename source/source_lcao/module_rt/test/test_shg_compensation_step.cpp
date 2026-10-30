@@ -1222,13 +1222,16 @@ TEST(ShgCompensationStep, SeededHistoryAndDefectInjectionSplitDiagnostic)
         bool inject_defect;
     };
     const SplitCase cases[] = {
-        {"history_plus_defect", true, true},
-        {"history_only", true, false},
-        {"defect_only", false, true},
+        {"causal_jets_with_K", true, true},
+        {"causal_jets_K_zero", true, false},
+        {"frozen_current_jets_with_K", false, true},
         {"raw_stage", false, false},
     };
     for (const auto& split : cases)
     {
+        // K=0 is algebraically raw CN; the no-history option substitutes
+        // current H and zero time derivatives. These are ablations, not
+        // independent proofs that either "history" or "X" is accurate.
         const auto trace = feedback_run(model, h, seed, false, true, steps, true,
                                         split.use_history, split.inject_defect);
         report_feedback_trace(trace, model, h, seed, false, true);
@@ -1333,6 +1336,338 @@ TEST(ShgCompensationStep, ZeroOccupiedEnergyAnalyticGrowthControlKeepsJointClosu
             // Actual compensated amplitudes remain finite-seed diagnostics.
             // No tolerance or empirical amplitude cap is adjusted to match
             // the independent infinitesimal recurrence's unstable root.
+        }
+    }
+}
+
+namespace
+{
+using BlochVector = std::array<double, 3>;
+
+// Independent continuous density oracle: rdot=2 (response*x,0,-gap/2) cross r.
+// This uses scalar RK4, never the production CN/Lowdin/history implementation.
+BlochVector sequential_bloch_rhs(const FeedbackModel& model, const BlochVector& r)
+{
+    return {{model.gap * r[1], -model.gap * r[0] - 2.0 * model.response * r[0] * r[2],
+             2.0 * model.response * r[0] * r[1]}};
+}
+
+BlochVector sequential_bloch_increment(const BlochVector& r, const BlochVector& k, const double scale)
+{
+    BlochVector result;
+    for (int i = 0; i < 3; ++i) { result[i] = r[i] + scale * k[i]; }
+    return result;
+}
+
+BlochVector sequential_bloch_advance(const FeedbackModel& model, BlochVector r,
+                                   const double duration, const int subdivisions)
+{
+    const double dt = duration / subdivisions;
+    for (int step = 0; step < subdivisions; ++step)
+    {
+        const auto k1 = sequential_bloch_rhs(model, r);
+        const auto half1 = sequential_bloch_increment(r, k1, 0.5 * dt);
+        const auto k2 = sequential_bloch_rhs(model, half1);
+        const auto half2 = sequential_bloch_increment(r, k2, 0.5 * dt);
+        const auto k3 = sequential_bloch_rhs(model, half2);
+        const auto end3 = sequential_bloch_increment(r, k3, dt);
+        const auto k4 = sequential_bloch_rhs(model, end3);
+        for (int i = 0; i < 3; ++i)
+        {
+            r[i] += dt * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]) / 6.0;
+        }
+    }
+    return r;
+}
+
+Matrix sequential_bloch_density(const BlochVector& r)
+{
+    return {0.5 * (1.0 + r[2]), Complex(r[0], r[1]) * 0.5,
+            Complex(r[0], -r[1]) * 0.5, 0.5 * (1.0 - r[2])};
+}
+
+struct SequentialReference
+{
+    std::vector<BlochVector> midpoint;
+    std::vector<BlochVector> endpoint;
+    BlochVector final;
+};
+
+SequentialReference sequential_reference(const FeedbackModel& model, const double seed,
+                                         const double duration, const int steps, const int subdivisions)
+{
+    SequentialReference result;
+    BlochVector r{{2.0 * seed * std::sqrt(1.0 - seed * seed), 0.0, 1.0 - 2.0 * seed * seed}};
+    const double half_interval = 0.5 * duration / steps;
+    for (int step = 0; step < steps; ++step)
+    {
+        r = sequential_bloch_advance(model, r, half_interval, subdivisions);
+        result.midpoint.push_back(r);
+        r = sequential_bloch_advance(model, r, half_interval, subdivisions);
+        result.endpoint.push_back(r);
+    }
+    result.final = r;
+    return result;
+}
+
+module_rt::AcceptedCurvatureFoldedJets sequential_exact_jets(const FeedbackModel& model,
+                                                          const BlochVector& r)
+{
+    const auto derivative = sequential_bloch_rhs(model, r);
+    const Matrix density = sequential_bloch_density(r);
+    const double first = model.response * derivative[0];
+    const double second = model.response * model.gap * derivative[1];
+    module_rt::AcceptedCurvatureFoldedJets jets;
+    jets.hamiltonian.total_derivatives = {{model.hamiltonian(density),
+        Matrix{0.0, first, first, 0.0}, Matrix{0.0, second, second, 0.0}}};
+    jets.hamiltonian.fixed_phase_second_derivative = jets.hamiltonian.total_derivatives[2];
+    jets.hamiltonian.phase_shift.assign(4, Complex(0.0, 0.0));
+    jets.overlap.total_derivatives = {{identity(), Matrix(4), Matrix(4)}};
+    jets.overlap.phase_shift.assign(4, Complex(0.0, 0.0));
+    jets.overlap_third.third_derivative.assign(4, Complex(0.0, 0.0));
+    return jets;
+}
+
+enum class SequentialJetPolicy
+{
+    Raw,
+    ExactFromFirstStep,
+    ExactAfterTwoRawSteps,
+    AcceptedCausalAfterTwoRawSteps,
+    AcceptedCausalAfterTwoOracleSteps,
+    AcceptedCausalAfterTwoRefinedSteps
+};
+
+struct SequentialResult
+{
+    bool complete = false;
+    int failed_step = -1;
+    std::string failure;
+    double projector_error = 0.0;
+    double maximum_energy_drift = 0.0;
+    double maximum_amplitude = 0.0;
+    double maximum_density_closure = 0.0;
+    double maximum_h_closure = 0.0;
+};
+
+SequentialResult sequential_feedback_run(const FeedbackModel& model, const double seed,
+                                        const double duration, const int steps,
+                                        const SequentialReference& reference,
+                                        const SequentialJetPolicy policy)
+{
+    const double density_limit = 1e-12;
+    const double h_limit = 1e-10;
+    const double h = duration / steps;
+    const Matrix metric = identity();
+    const Matrix ground{1.0, 0.0, 0.0, 0.0};
+    Matrix q{std::sqrt(1.0 - seed * seed), seed};
+    Matrix p = feedback_density(q);
+    Matrix previous_trial = model.hamiltonian(p);
+    Matrix previous_output = previous_trial;
+    const double initial_energy = model.excitation_energy(p);
+    auto overlap = feedback_container(metric);
+    module_rt::AcceptedCurvatureHistory history;
+    module_rt::ShgCompensationPreparationSettings settings;
+    settings.solve.solver = module_rt::ActualMapDefectSolver::DenseReference;
+    settings.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+    SequentialResult trace;
+    for (int step = 0; step <= steps; ++step)
+    {
+        const auto node = feedback_stamp(step, h);
+        int accepted_iteration = 1;
+        double accepted_density_closure = 0.0;
+        double accepted_h_closure = 0.0;
+        const bool oracle_startup = policy == SequentialJetPolicy::AcceptedCausalAfterTwoOracleSteps;
+        const bool refined_startup = policy == SequentialJetPolicy::AcceptedCausalAfterTwoRefinedSteps;
+        if (step > 0 && step < 3 && (oracle_startup || refined_startup))
+        {
+            // Oracle startup uses the independently integrated exact path.
+            // The refined candidate instead performs only the first two
+            // intervals with 16 RK4 substeps, without reading that path.
+            // Neither model startup is an ABACUS SCF acceptance claim.
+            BlochVector exact_r;
+            if (oracle_startup) { exact_r = reference.endpoint[step - 1]; }
+            else
+            {
+                const BlochVector initial_r{{2.0 * p[1].real(), 2.0 * p[1].imag(),
+                                             p[0].real() - p[3].real()}};
+                exact_r = sequential_bloch_advance(model, initial_r, h, 16);
+            }
+            const double first = std::sqrt(0.5 * (1.0 + exact_r[2]));
+            q = {first, Complex(exact_r[0], exact_r[1]) / (2.0 * first)};
+            const double magnitude = std::hypot(std::abs(q[0]), std::abs(q[1]));
+            for (auto& value : q) { value /= magnitude; }
+            p = feedback_density(q);
+            previous_trial = model.hamiltonian(p);
+            previous_output = previous_trial;
+        }
+        else if (step > 0)
+        {
+            Matrix guess = p;
+            bool accepted = false;
+            try
+            {
+                for (int iteration = 1; iteration <= 256; ++iteration)
+                {
+                    const Matrix trial = model.hamiltonian(guess);
+                    const Matrix stage_ry = add(previous_trial, trial);
+                    const bool use_correction = policy == SequentialJetPolicy::ExactFromFirstStep
+                        || (step >= 3 && policy != SequentialJetPolicy::Raw);
+                    module_rt::ActualMapDefectParallelInput input;
+                    if (use_correction)
+                    {
+                        module_rt::AcceptedCurvatureFoldedJets jets;
+                        if (policy == SequentialJetPolicy::AcceptedCausalAfterTwoRawSteps
+                            || policy == SequentialJetPolicy::AcceptedCausalAfterTwoOracleSteps
+                            || policy == SequentialJetPolicy::AcceptedCausalAfterTwoRefinedSteps)
+                        {
+                            const auto current = feedback_container(trial);
+                            jets = feedback_causal_jets(history, current, node, true, false);
+                        }
+                        else
+                        {
+                            // Oracle-only diagnostic: midpoint H and its total derivatives
+                            // are supplied from the independent continuous density path.
+                            jets = sequential_exact_jets(model, reference.midpoint[step - 1]);
+                        }
+                        input = module_rt::prepare_shg_compensation_dense(2, jets, metric,
+                            stage_ry, metric, metric, h, settings);
+                    }
+                    else
+                    {
+                        input.coefficient_generator = scale(stage_ry, -imaginary / 2.0);
+                        input.physical_defect.assign(4, Complex(0.0, 0.0));
+                        input.frames.left_root = metric;
+                        input.frames.left_inverse_root = metric;
+                        input.frames.stage_root = metric;
+                        input.frames.stage_inverse_root = metric;
+                        input.frames.right_root = metric;
+                        input.frames.right_inverse_root = metric;
+                        input.timestep_ha = h;
+                        input.settings = settings.solve;
+                    }
+                    const auto result = module_rt::actual_map_defect_step(2, 1, q,
+                        input.coefficient_generator, input.physical_defect, input.frames, h, input.settings);
+                    const Matrix output = feedback_density(result.endpoint);
+                    const Matrix output_h = model.hamiltonian(output);
+                    const double density_closure = distance(output, guess);
+                    const double h_closure = 2.0 * distance(output_h, trial)
+                        / std::max(1.0, 2.0 * feedback_norm(trial));
+                    if (density_closure <= density_limit && h_closure <= h_limit)
+                    {
+                        q = result.endpoint;
+                        p = output;
+                        previous_trial = trial;
+                        previous_output = output_h;
+                        accepted_iteration = iteration;
+                        accepted_density_closure = density_closure;
+                        accepted_h_closure = h_closure;
+                        accepted = true;
+                        break;
+                    }
+                    for (int i = 0; i < 4; ++i) { guess[i] += 0.5 * (output[i] - guess[i]); }
+                }
+            }
+            catch (const std::exception& error)
+            {
+                trace.failure = error.what();
+                trace.failed_step = step;
+                return trace;
+            }
+            if (!accepted)
+            {
+                trace.failure = "Sequential outer density/output-H closure failed";
+                trace.failed_step = step;
+                return trace;
+            }
+        }
+        auto h_block = feedback_container(previous_output);
+        const std::vector<const FeedbackContainer*> spins{&h_block};
+        module_rt::MeasuredCurvatureAcceptance evidence;
+        evidence.physical_scf_converged = true;
+        evidence.independent_output_h_measured = true;
+        evidence.electronic_step = step;
+        evidence.scf_iteration = accepted_iteration;
+        evidence.source_version = node.source_version;
+        evidence.h_closure_residual = accepted_h_closure;
+        evidence.h_closure_limit = h_limit;
+        history.append_measured(spins, overlap, node, evidence);
+        trace.maximum_density_closure = std::max(trace.maximum_density_closure, accepted_density_closure);
+        trace.maximum_h_closure = std::max(trace.maximum_h_closure, accepted_h_closure);
+        trace.maximum_energy_drift = std::max(trace.maximum_energy_drift,
+            std::abs(model.excitation_energy(p) - initial_energy));
+        trace.maximum_amplitude = std::max(trace.maximum_amplitude, distance(p, ground));
+    }
+    const Matrix exact = sequential_bloch_density(reference.final);
+    trace.projector_error = distance(p, exact);
+    trace.complete = true;
+    return trace;
+}
+}
+
+TEST(ShgCompensationStep, SequentialAnalyticAndCausalHistoryHaveIndependentFixedProblemReference)
+{
+    const FeedbackModel model{-0.7, 1.0, 0.1};
+    const double seed = 0.1;
+    const double duration = 2.0;
+    const std::array<SequentialJetPolicy, 6> policies{{SequentialJetPolicy::Raw,
+        SequentialJetPolicy::ExactFromFirstStep, SequentialJetPolicy::ExactAfterTwoRawSteps,
+        SequentialJetPolicy::AcceptedCausalAfterTwoRawSteps,
+        SequentialJetPolicy::AcceptedCausalAfterTwoOracleSteps,
+        SequentialJetPolicy::AcceptedCausalAfterTwoRefinedSteps}};
+    const std::array<const char*, 6> names{{"raw", "oracle_exact_from_step1",
+        "oracle_exact_after_raw2", "accepted_causal_after_raw2", "accepted_causal_after_oracle2",
+        "accepted_causal_after_refined2"}};
+    std::array<double, 6> previous_errors{{0.0, 0.0, 0.0, 0.0, 0.0, 0.0}};
+    for (const int steps : {16, 32, 64, 128})
+    {
+        const auto reference = sequential_reference(model, seed, duration, steps, 512);
+        const auto refined = sequential_reference(model, seed, duration, steps, 1024);
+        const Matrix reference_density = sequential_bloch_density(reference.final);
+        const Matrix refined_density = sequential_bloch_density(refined.final);
+        const double oracle_difference = distance(reference_density, refined_density);
+        ASSERT_LT(oracle_difference, 2e-13);
+        const double radius_square = reference.final[0] * reference.final[0]
+            + reference.final[1] * reference.final[1] + reference.final[2] * reference.final[2];
+        EXPECT_NEAR(radius_square, 1.0, 2e-13);
+        const Matrix initial_q{std::sqrt(1.0 - seed * seed), seed};
+        const Matrix initial_density = feedback_density(initial_q);
+        const double reference_energy_drift = std::abs(model.excitation_energy(reference_density)
+            - model.excitation_energy(initial_density));
+        EXPECT_LT(reference_energy_drift, 2e-13);
+        std::array<SequentialResult, 6> results;
+        for (std::size_t mode = 0; mode < policies.size(); ++mode)
+        {
+            const auto result = sequential_feedback_run(model, seed, duration, steps, reference, policies[mode]);
+            results[mode] = result;
+            std::cout.precision(17);
+            std::cout << "sequential-reference mode=" << names[mode] << " steps=" << steps
+                      << " T_au=" << duration << " h_au=" << duration / steps
+                      << " gap=" << model.gap << " response=" << model.response
+                      << " complete=" << result.complete << " error=" << result.projector_error
+                      << " oracle_refinement=" << oracle_difference
+                      << " max_energy_drift=" << result.maximum_energy_drift
+                      << " max_density_amplitude=" << result.maximum_amplitude
+                      << " max_rho_closure=" << result.maximum_density_closure
+                      << " max_h_closure=" << result.maximum_h_closure;
+            if (previous_errors[mode] > 0.0 && result.complete)
+            {
+                const double order = std::log(previous_errors[mode] / result.projector_error) / std::log(2.0);
+                std::cout << " observed_order=" << order;
+                if (mode == 0) { EXPECT_NEAR(order, 2.0, 0.15); }
+                if (mode == 1 || mode >= 4) { EXPECT_GT(order, 3.6); }
+                if (mode == 2 || mode == 3) { EXPECT_NEAR(order, 3.0, 0.2); }
+            }
+            std::cout << " failed_step=" << result.failed_step << " failure=" << result.failure << '\n';
+            EXPECT_TRUE(result.complete) << names[mode] << ": " << result.failure;
+            if (result.complete) { previous_errors[mode] = result.projector_error; }
+        }
+        // Exact midpoint jets are an oracle diagnostic, not an implementable
+        // material provider. The causal path keeps the real raw1/raw2 startup;
+        // its order and energy growth are printed without imposing fourth order.
+        if (results[0].complete && results[1].complete)
+        {
+            EXPECT_LT(results[1].projector_error, results[0].projector_error);
         }
     }
 }
