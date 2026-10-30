@@ -3,6 +3,7 @@
 #include "source_base/matrix3.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/parallel_comm.h"
 #include "source_basis/module_ao/orb_atomic.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
@@ -14,6 +15,9 @@
 #include "source_lcao/module_rt/output_density_h_probe.h"
 #include "source_lcao/module_rt/shg_compensation_runtime.h"
 #include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/candidate_density_hr_snapshot.h"
+#include "source_estate/module_charge/charge.h"
+#include "source_estate/module_pot/h_hartree_pw.h"
 
 #include <gtest/gtest.h>
 
@@ -86,6 +90,92 @@ double norm(const std::vector<double>& values)
     for (const double value : values) { squared += value * value; }
     return std::sqrt(squared);
 }
+
+// This fixture's usual MPI main deliberately leaves POOL_WORLD null. The new
+// real density backend needs an explicit complete pool, scoped to these tests.
+struct BridgePoolScope
+{
+    MPI_Comm saved = POOL_WORLD;
+    BridgePoolScope() { POOL_WORLD = MPI_COMM_WORLD; }
+    ~BridgePoolScope() { POOL_WORLD = saved; }
+};
+
+struct BridgeCharges
+{
+    BridgePoolScope pool;
+    ModulePW::PW_Basis pw;
+    Charge reference;
+    Charge candidate;
+
+    BridgeCharges(UnitCell& cell, const int size, const int rank) : pw("cpu", "double")
+    {
+        pw.initmpi(size, rank, POOL_WORLD);
+        pw.initgrids(cell.lat0, cell.latvec, mesh, mesh, mesh);
+        pw.initparameters(false, 20.0, 1, false);
+        pw.setuptransform();
+        pw.collect_local_pw();
+        pw.collect_uniqgg();
+        cell.tpiba = pw.tpiba;
+        cell.tpiba2 = pw.tpiba2;
+        reference.set_rhopw(&pw);
+        candidate.set_rhopw(&pw);
+        reference.allocate(1, true, false, 0);
+        candidate.allocate(1, true, false, 0);
+        for (int ir = 0; ir < pw.nrxx; ++ir)
+        {
+            const double x = ModuleBase::TWO_PI * (ir / (pw.ny * pw.nplane)) / pw.nx;
+            const double y = ModuleBase::TWO_PI * ((ir / pw.nplane) % pw.ny) / pw.ny;
+            const double z = ModuleBase::TWO_PI * (ir % pw.nplane + pw.startz_current) / pw.nz;
+            reference.rho[0][ir] = 0.0008 + 0.00017 * std::cos(x) + 0.00011 * std::sin(y);
+            candidate.rho[0][ir] = 0.83 * reference.rho[0][ir] + 0.00003 * std::cos(z);
+            reference.rho_core[ir] = candidate.rho_core[ir] = 0.0019 + 0.00013 * std::cos(z);
+            reference.rho_save[0][ir] = 7.0 + ir;
+            candidate.rho_save[0][ir] = 9.0 + ir;
+            reference.kin_r[0][ir] = candidate.kin_r[0][ir] = 11.0 + ir;
+            reference.kin_r_save[0][ir] = candidate.kin_r_save[0][ir] = 13.0 + ir;
+        }
+        for (int ig = 0; ig < pw.npw; ++ig)
+        {
+            reference.rhog[0][ig] = candidate.rhog[0][ig] = std::complex<double>(17.0 + ig, -19.0);
+            reference.rhog_save[0][ig] = candidate.rhog_save[0][ig] = std::complex<double>(23.0 + ig, -29.0);
+            reference.rhog_core[ig] = candidate.rhog_core[ig] = std::complex<double>(31.0 + ig, -37.0);
+        }
+    }
+};
+
+// Include the pointer-bearing reciprocal caches that builtin PBE gradcorr
+// modifies if a caller incorrectly passes active Charge directly to v_xc.
+struct BridgeChargeCopy
+{
+    std::vector<double> real;
+    std::vector<std::complex<double>> reciprocal;
+    double* rho_pointer;
+    double* core_pointer;
+
+    explicit BridgeChargeCopy(const Charge& charge)
+    {
+        rho_pointer = charge.rho[0];
+        core_pointer = charge.rho_core;
+        for (int ir = 0; ir < charge.nrxx; ++ir)
+        {
+            real.insert(real.end(), {charge.rho[0][ir], charge.rho_save[0][ir], charge.rho_core[ir],
+                                    charge.kin_r[0][ir], charge.kin_r_save[0][ir]});
+        }
+        for (int ig = 0; ig < charge.ngmc; ++ig)
+        {
+            reciprocal.insert(reciprocal.end(), {charge.rhog[0][ig], charge.rhog_save[0][ig], charge.rhog_core[ig]});
+        }
+    }
+
+    void expect_unchanged(const Charge& charge) const
+    {
+        const BridgeChargeCopy after(charge);
+        EXPECT_EQ(rho_pointer, after.rho_pointer);
+        EXPECT_EQ(core_pointer, after.core_pointer);
+        EXPECT_EQ(real, after.real);
+        EXPECT_EQ(reciprocal, after.reciprocal);
+    }
+};
 
 class ProbeDirectory
 {
@@ -416,6 +506,36 @@ class GintVlTest : public ::testing::Test
 
     std::vector<double> direct_periodic_sum(const bool output) const
     {
+        std::vector<double> values(mesh * mesh * mesh);
+        for (int x = 0; x < mesh; ++x)
+        {
+            for (int y = 0; y < mesh; ++y)
+            {
+                for (int z = 0; z < mesh; ++z)
+                {
+                    values[(x * mesh + y) * mesh + z] = potential(x, y, z, output);
+                }
+            }
+        }
+        return direct_periodic_sum(values);
+    }
+
+    std::vector<double> global_grid(const ModuleBase::matrix& values, const ModulePW::PW_Basis& pw) const
+    {
+        std::vector<double> result(mesh * mesh * mesh, 0.0);
+        for (int ir = 0; ir < pw.nrxx; ++ir)
+        {
+            const int x = ir / (pw.ny * pw.nplane);
+            const int y = (ir / pw.nplane) % pw.ny;
+            const int z = ir % pw.nplane + pw.startz_current;
+            result[(x * mesh + y) * mesh + z] = values(0, ir);
+        }
+        Parallel_Reduce::reduce_all(result.data(), static_cast<int>(result.size()));
+        return result;
+    }
+
+    std::vector<double> direct_periodic_sum(const std::vector<double>& values) const
+    {
         std::vector<double> result(27 * orbitals * orbitals, 0.0);
         const double spacing = length / mesh;
         const double volume = spacing * spacing * spacing;
@@ -449,7 +569,7 @@ class GintVlTest : public ::testing::Test
                             }
                         }
                     }
-                    const double weight = volume * potential(x, y, z, output);
+                    const double weight = volume * values[(x * mesh + y) * mesh + z];
                     for (std::size_t i = 0; i < images.size(); ++i)
                     {
                         for (std::size_t j = 0; j < images.size(); ++j)
@@ -2247,5 +2367,242 @@ TEST_F(GintVlTest, ProbeFailedSameKeyReplacementInvalidatesEveryRankSnapshot)
         const std::vector<int> iterations = {1};
         expect_probe_rows(output_path, steps, iterations, expected_difference, expected_reference);
     }
+}
+TEST_F(GintVlTest, CandidatePbeDeltaHrUsesRealHxcAndPreservesReferenceAndChargeCaches)
+{
+    initialize_grid(false);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    const BridgeChargeCopy before_reference(charges.reference);
+    const BridgeChargeCopy before_candidate(charges.candidate);
+    const auto xc_ids = XC_Functional::get_func_id();
+    const int xc_type = XC_Functional::get_func_type();
+    const bool xc_ked = XC_Functional::get_ked_flag();
+    const double energy_before = elecstate::H_Hartree_pw::hartree_energy;
+    elecstate::H_Hartree_pw::hartree_energy = 92.125;
+    const auto* active_grid = &ModuleGint::Gint::get_gint_info();
+    const auto local_geometry = ModuleGint::BigGrid::get_localcell_info();
+    const auto unit_geometry = ModuleGint::BigGrid::get_unitcell_info();
+    const auto pp = elecstate::DensitySnapshotPseudopotential::NormConserving;
+    const auto reference_hxc = elecstate::evaluate_pbe_hxc_snapshot(charges.reference, cell_, pp, 0);
+    std::vector<double> reference_v(reference_hxc.hxc_ry.c, reference_hxc.hxc_ry.c + charges.pw.nrxx);
+    auto full_reference = integrate(reference_v);
+    // An arbitrary common fixed Hamiltonian contribution, not generated by
+    // Hxc, makes accidental full-H/Hxc replacement observable.
+    for (int i = 0; i < full_reference->get_nnr(); ++i)
+    {
+        full_reference->get_wrapper()[i] += 0.31 + 0.007 * i + 0.013 * rank_;
+    }
+    const auto href_before = global_values(*full_reference);
+    const auto result = module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false,
+        charges.reference, charges.candidate, *full_reference, grid_.get(), pp, 0, 7, 2);
+    ASSERT_TRUE(result.delta_hxc_hr.available);
+    ASSERT_NE(result.delta_hxc_hr.delta_hr_ry, nullptr);
+    EXPECT_EQ(result.delta_hxc_hr.delta_hr_ry->get_paraV(), &layout_);
+    EXPECT_EQ(result.delta_hxc_hr.step, 7);
+    EXPECT_EQ(result.delta_hxc_hr.iteration, 2);
+    EXPECT_NEAR(result.reference_hxc.valence_electron_count, 0.0008 * cell_.omega, 1e-15);
+    EXPECT_NEAR(result.candidate_hxc.valence_electron_count, 0.83 * 0.0008 * cell_.omega, 1e-15);
+    EXPECT_LT(result.candidate_hxc.valence_electron_count, 0.1);
+    const auto trial_grid = global_grid(result.reference_hxc.hxc_ry, charges.pw);
+    const auto candidate_grid = global_grid(result.candidate_hxc.hxc_ry, charges.pw);
+    auto delta_grid = candidate_grid;
+    for (std::size_t i = 0; i < delta_grid.size(); ++i) { delta_grid[i] -= trial_grid[i]; }
+    const auto expected_delta = direct_periodic_sum(delta_grid);
+    const auto actual_delta = global_values(*result.delta_hxc_hr.delta_hr_ry);
+    EXPECT_GT(norm(expected_delta), 1e-7);
+    expect_close(actual_delta, expected_delta);
+    EXPECT_NEAR(result.delta_hxc_hr.delta_hr_fro_ry, norm(expected_delta), 5e-11);
+    EXPECT_NEAR(result.delta_hxc_hr.trial_hr_fro_ry, norm(href_before), 5e-11);
+    // HContainer's copy ctor copies topology, not values: explicitly restore
+    // Href values before adding the difference. All common fixed terms remain.
+    hamilt::HContainer<double> full_candidate(*full_reference);
+    full_candidate.add_value_intersection(*full_reference, 1.0);
+    full_candidate.add_value_intersection(*result.delta_hxc_hr.delta_hr_ry, 1.0);
+    auto expected_full = href_before;
+    for (std::size_t i = 0; i < expected_full.size(); ++i) { expected_full[i] += expected_delta[i]; }
+    expect_close(global_values(full_candidate), expected_full);
+    EXPECT_EQ(global_values(*full_reference), href_before);
+    before_reference.expect_unchanged(charges.reference);
+    before_candidate.expect_unchanged(charges.candidate);
+    EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy, 92.125);
+    EXPECT_EQ(XC_Functional::get_func_id(), xc_ids);
+    EXPECT_EQ(XC_Functional::get_func_type(), xc_type);
+    EXPECT_EQ(XC_Functional::get_ked_flag(), xc_ked);
+    EXPECT_EQ(&ModuleGint::Gint::get_gint_info(), active_grid);
+    EXPECT_EQ(ModuleGint::BigGrid::get_localcell_info(), local_geometry);
+    EXPECT_EQ(ModuleGint::BigGrid::get_unitcell_info(), unit_geometry);
+    elecstate::H_Hartree_pw::hartree_energy = energy_before;
+}
+
+TEST_F(GintVlTest, CandidatePbeDeltaHrEqualDensityReverseRepeatedOwnersAndComplexAnchor)
+{
+    initialize_grid(false);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto full_reference = integrate(local_potential(false));
+    const auto href_before = global_values(*full_reference);
+    const auto pp = elecstate::DensitySnapshotPseudopotential::NormConserving;
+    auto first = module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false,
+        charges.reference, charges.candidate, *full_reference, grid_.get(), pp, 0, 1, 1);
+    const auto first_values = global_values(*first.delta_hxc_hr.delta_hr_ry);
+    auto repeat = module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false,
+        charges.reference, charges.candidate, *full_reference, grid_.get(), pp, 0, 1, 2);
+    EXPECT_NE(first.delta_hxc_hr.delta_hr_ry.get(), repeat.delta_hxc_hr.delta_hr_ry.get());
+    EXPECT_NE(first.reference_hxc.hxc_ry.c, repeat.reference_hxc.hxc_ry.c);
+    EXPECT_EQ(first_values, global_values(*repeat.delta_hxc_hr.delta_hr_ry));
+    auto reverse = module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false,
+        charges.candidate, charges.reference, *full_reference, grid_.get(), pp, 0, 1, 3);
+    auto negative_first = first_values;
+    for (auto& value : negative_first) { value = -value; }
+    expect_close(global_values(*reverse.delta_hxc_hr.delta_hr_ry), negative_first);
+    auto equal = module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false,
+        charges.reference, charges.reference, *full_reference, grid_.get(), pp, 0, 1, 4);
+    EXPECT_DOUBLE_EQ(equal.delta_hxc_hr.delta_hr_fro_ry, 0.0);
+    for (const auto value : global_values(*equal.delta_hxc_hr.delta_hr_ry)) { EXPECT_DOUBLE_EQ(value, 0.0); }
+    hamilt::HContainer<double> unchanged_candidate(*full_reference);
+    unchanged_candidate.add_value_intersection(*full_reference, 1.0);
+    unchanged_candidate.add_value_intersection(*equal.delta_hxc_hr.delta_hr_ry, 1.0);
+    EXPECT_EQ(global_values(unchanged_candidate), href_before);
+    hamilt::HContainer<std::complex<double>> complex_anchor(&layout_);
+    for (const auto& r : translations_)
+    {
+        complex_anchor.insert_pair(hamilt::AtomPair<std::complex<double>>(0, 0, r, &layout_));
+    }
+    complex_anchor.allocate(nullptr, true);
+    for (int i = 0; i < complex_anchor.get_nnr(); ++i)
+    {
+        complex_anchor.get_wrapper()[i] = std::complex<double>(0.1 + i, -0.2 - i);
+    }
+    const std::vector<std::complex<double>> complex_before(complex_anchor.get_wrapper(),
+        complex_anchor.get_wrapper() + complex_anchor.get_nnr());
+    const auto complex_result = module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false,
+        charges.reference, charges.candidate, complex_anchor, grid_.get(), pp, 0, 1, 5);
+    EXPECT_EQ(first_values, global_values(*complex_result.delta_hxc_hr.delta_hr_ry));
+    for (int i = 0; i < complex_anchor.get_nnr(); ++i)
+    {
+        EXPECT_EQ(complex_anchor.get_wrapper()[i], complex_before[i]);
+    }
+    // Owned first result remains valid across later evaluations and mutations.
+    repeat.delta_hxc_hr.delta_hr_ry->set_zero();
+    repeat.reference_hxc.hxc_ry(0, 0) = 1234.0;
+    EXPECT_EQ(first_values, global_values(*first.delta_hxc_hr.delta_hr_ry));
+    EXPECT_NE(first.reference_hxc.hxc_ry(0, 0), 1234.0);
+    EXPECT_EQ(global_values(*full_reference), href_before);
+}
+
+TEST_F(GintVlTest, CandidatePbeDeltaHrCollectivelyRejectsBadChargesGridAndScopeBeforeBackends)
+{
+    initialize_grid(false);
+    auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto full_reference = integrate(local_potential(false));
+    const auto href_before = global_values(*full_reference);
+    const auto pp = elecstate::DensitySnapshotPseudopotential::NormConserving;
+    const auto evaluate = [&]() {
+        return module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
+            charges.candidate, *full_reference, grid_.get(), pp, 0, 2, 1);
+    };
+    const double rho = charges.candidate.rho[0][0];
+    if (rank_ == 0) { charges.candidate.rho[0][0] = std::numeric_limits<double>::quiet_NaN(); }
+    EXPECT_THROW(evaluate(), std::exception);
+    charges.candidate.rho[0][0] = rho;
+    const double core = charges.candidate.rho_core[0];
+    if (rank_ == 0) { charges.candidate.rho_core[0] += 0.00001; }
+    EXPECT_THROW(evaluate(), std::exception);
+    charges.candidate.rho_core[0] = core;
+    const int nrxx = charges.candidate.nrxx;
+    if (rank_ == 0) { --charges.candidate.nrxx; }
+    EXPECT_THROW(evaluate(), std::exception);
+    charges.candidate.nrxx = nrxx;
+    // Same nrxx/global dimensions; on MPI2 rank0 still has a valid slab range,
+    // but its offset differs from Gint and must fail the pointwise index gate.
+    const int start_z = charges.pw.startz_current;
+    if (rank_ == 0) { ++charges.pw.startz_current; }
+    EXPECT_THROW(evaluate(), std::exception);
+    charges.pw.startz_current = start_z;
+    const int poolrank = charges.pw.poolrank;
+    if (rank_ == 0) { charges.pw.poolrank = -1; }
+    EXPECT_THROW(evaluate(), std::exception);
+    charges.pw.poolrank = poolrank;
+    if (rank_ == 0) { input.kpar = 2; }
+    EXPECT_THROW(evaluate(), std::exception);
+    input.kpar = 1;
+    EXPECT_THROW(module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
+        charges.candidate, *full_reference, grid_.get(), pp, 1, 2, 1), std::exception);
+    EXPECT_THROW(module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, true, charges.reference,
+        charges.candidate, *full_reference, grid_.get(), pp, 0, 2, 1), std::exception);
+    EXPECT_THROW(module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
+        charges.candidate, *full_reference, nullptr, pp, 0, 2, 1), std::exception);
+    EXPECT_EQ(global_values(*full_reference), href_before);
+    // A rejected rank-local preflight must leave no private capture behind.
+    const auto recovered = evaluate();
+    EXPECT_TRUE(recovered.delta_hxc_hr.available);
+}
+
+TEST_F(GintVlTest, CandidatePbeDeltaHrRejectsEmptySlabsEvenThoughProbeSupportsThem)
+{
+    if (size_ != 2) { GTEST_SKIP() << "An empty Gint slab requires MPI2"; }
+    initialize_grid(true);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto full_reference = integrate(local_potential(false));
+    const auto pp = elecstate::DensitySnapshotPseudopotential::NormConserving;
+    EXPECT_THROW(module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
+        charges.candidate, *full_reference, grid_.get(), pp, 0, 3, 1), std::exception);
+}
+
+TEST_F(GintVlTest, CandidatePbeDeltaHrRejectsMissingPairTranslationAndUnallocatedWorldAnchor)
+{
+    initialize_grid(false);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto valid_reference = integrate(local_potential(false));
+    const auto href_before = global_values(*valid_reference);
+    const auto pp = elecstate::DensitySnapshotPseudopotential::NormConserving;
+    for (int failure = 0; failure < 4; ++failure)
+    {
+        SCOPED_TRACE(failure);
+        hamilt::HContainer<double> bad_reference(&layout_);
+        for (std::size_t ir = 0; ir < translations_.size(); ++ir)
+        {
+            if (rank_ == 0 && (failure == 0 || (failure == 1 && ir == 0))) { continue; }
+            bad_reference.insert_pair(hamilt::AtomPair<double>(0, 0, translations_[ir], &layout_));
+        }
+        if (rank_ != 0 || failure != 2) { bad_reference.allocate(nullptr, true); }
+        if (rank_ == 0 && failure == 3)
+        {
+            ASSERT_GT(bad_reference.get_nnr(), 0);
+            bad_reference.get_wrapper()[0] = std::numeric_limits<double>::infinity();
+        }
+        EXPECT_THROW(module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
+            charges.candidate, bad_reference, grid_.get(), pp, 0, 4, failure + 1), std::exception);
+    }
+    EXPECT_EQ(global_values(*valid_reference), href_before);
+    const auto recovered = module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
+        charges.candidate, *valid_reference, grid_.get(), pp, 0, 4, 5);
+    EXPECT_TRUE(recovered.delta_hxc_hr.available);
+}
+
+TEST_F(GintVlTest, CandidatePbeDeltaHrCollectivelyRejectsGammaMergedReferenceAndGint)
+{
+    initialize_grid(false);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto full_reference = integrate(local_potential(false));
+    const auto pp = elecstate::DensitySnapshotPseudopotential::NormConserving;
+    hamilt::HContainer<double> gamma_reference(*full_reference);
+    if (rank_ == 0) { gamma_reference.fix_gamma(); }
+    EXPECT_THROW(module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
+        charges.candidate, gamma_reference, grid_.get(), pp, 0, 5, 1), std::exception);
+    // The fixture, rather than the bridge, owns this deliberate context switch.
+    ModuleGint::Gint::set_gint_info(nullptr);
+    grid_.reset();
+    grid_.reset(new ModuleGint::GintInfo(big_mesh, big_mesh, big_mesh, mesh, mesh, mesh,
+        0, 0, start_big_z_, big_mesh, big_mesh, local_big_z_, &basis_, cell_, neighbors_,
+        1, true, false, false, 1));
+    ModuleGint::Gint::set_gint_info(grid_.get());
+    EXPECT_THROW(module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
+        charges.candidate, *full_reference, grid_.get(), pp, 0, 5, 2), std::exception);
 }
 } // namespace

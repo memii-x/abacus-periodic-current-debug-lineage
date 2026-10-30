@@ -122,6 +122,65 @@ dependency, INPUT option, active Potential/vnew/HR update, ionic/nonlocal
 Hamiltonian or field term is introduced. Finite-difference response versus
 an independent LR-JVP remains a separate next gate.
 
+### Candidate PBE density to independent DeltaHR
+
+`module_rt/candidate_density_hr_snapshot` joins two independent real PBE/Hartree
+snapshots to the actual Gint local-potential integrator. It accepts reference
+and candidate Charge on one identical, nonempty PW grid, with the same core
+and fixed cell, and returns both owned Hxc snapshots and the owned native-Ry
+contribution
+
+$$\Delta H^R_{\mu\nu}=\int\phi_\mu
+[V_{Hxc}(\rho_{candidate})-V_{Hxc}(\rho_{ref})]\phi_\nu\,dr.$$
+
+This is only an Hxc difference, not a complete fresh Hamiltonian or a proof
+of SCF closure. The full reference HR provides sparsity, orbital layout and
+the diagnostic norm. Its identity as H[rho_ref] in the same native, unshifted,
+unfolded NAO/R frame as Gint is the caller's prerequisite. Both Gint and the
+reference HR must retain non-gamma, unmerged R storage. A full candidate H would
+explicitly copy the reference VALUES and add DeltaHR: common ionic, kinetic,
+nonlocal and field/connection terms remain fixed and cancel. In particular,
+HContainer's topology-copy constructor alone does not copy its values.
+Complex reference storage does not enable SOC/HSE or a phase-folded frame.
+
+The bridge creates no Potential, GintInfo, grid transfer, runtime owner or
+accepted history. It borrows the sole installed Gint geometry and uses a
+function-private, no-file OutputDensityHProbe. That probe's `accepted=true`
+argument is only its integration gate; it does not accept the candidate in
+an SCF or propagation. There is no live capture/history publication.
+Result matrices own values; DeltaHR retains a borrowed Parallel_Orbitals
+layout that must outlive the result. PW FFT scratch remains mutable and calls
+must be sequential with stable XC/geometry/layout, as for the lower helper.
+
+All WORLD ranks enter the same call; kpar=bndpar=1 and complete rank-ordered
+pool/orbital communicators are required because Gint HR transfer uses WORLD.
+Before either FFT, the bridge checks CPU fp64, cell/core identity, global mesh
+dimensions/volume, and every actual Gint local-to-global grid index against
+the PW slab's nplane/startz_current order. Equal nrxx alone is insufficient.
+It also distributes the actual Gint IJR union via existing reduction wrappers
+and checks every locally owned required reference block, shape, allocation and
+finite value. Known rank-local failures become a collective rejection before
+FFT/Gint. This is not general recovery from arbitrary backend/allocation
+failures. No second GintInfo is constructed: its BigGrid static geometry would
+otherwise overwrite the active context. Empty or mismatched slabs are
+unsupported and no double-grid transfer is provided; the older potential-only probe supports
+empty Gint slabs. Gint already performs the distributed HR transfer; the
+returned DeltaHR is not reduced again (only its diagnostic norm is reduced).
+
+The focused real Gint fixture links production Charge, PW, Hartree and built-in
+PBE/gradcorr. It checks nonuniform, non-nelec candidate densities with nonzero
+core, an independent orbital real-space quadrature for the actual Hxc
+difference, preservation of arbitrary common fixed-H terms, equal-rho zero,
+reverse difference, repeat/result ownership, real/complex reference storage,
+Charge reciprocal/core/ELF-cache sentinels, active HR/grid contexts and static
+Hartree energy/XC configuration. Rank-local bad density/core/shape/slab,
+unsupported scope, missing pair/R and unallocated anchor are rejected and a
+subsequent valid call is checked. These are lower-layer engineering gates;
+active solver integration, multi-k candidate density assembly, independent
+LR-JVP agreement and material accuracy remain separate gates. The density
+policy is intentionally external: this bridge does not choose between legacy
+CN electron-count normalization and an unnormalized PT arithmetic midpoint.
+
 ## Low-rank path and cost boundaries
 
 DenseReference remains default. Explicit LowRank reuses one physical CN LU

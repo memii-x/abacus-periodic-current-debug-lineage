@@ -127,7 +127,7 @@ AddTest(
 )
 AddTest(
   TARGET MODULE_LCAO_gint_vl_real_test
-  LIBS parameter psi base device gint hcontainer orb neighbor cell_info
+  LIBS parameter psi base device container gint hcontainer orb neighbor cell_info planewave xc_ symmetry
   SOURCES test_gint_vl.cpp ../../../source_base/test/mpi_test_main.cpp
     ../../../source_cell/magnetism.cpp
     ../output_density_h_probe.cpp ../output_density_h_closure.cpp ../accepted_curvature_error.cpp
@@ -138,9 +138,11 @@ AddTest(
     ../time_dependent_folding_third.cpp ../metric_root_jet.cpp ../physical_generator_jet.cpp
     ../actual_map_defect_jet.cpp ../common_phase_stage_jet.cpp ../td_folding.cpp
     ../actual_map_defect_parallel.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
-    ../middle_hamilt.cpp
-    ../../../source_hamilt/module_xc/xc_functional.cpp
-    ../../../source_hamilt/module_xc/libxc_setup.cpp
+    ../middle_hamilt.cpp ../candidate_density_hr_snapshot.cpp
+    ../../../source_estate/module_pot/density_potential_snapshot.cpp
+    ../../../source_estate/module_pot/h_hartree_pw.cpp
+    ../../../source_estate/module_charge/charge.cpp
+    ../../../source_estate/module_charge/chg_tools.cpp
 )
 if(ENABLE_LIBXC)
   target_link_libraries(MODULE_LCAO_gint_vl_real_test PRIVATE Libxc::xc)
