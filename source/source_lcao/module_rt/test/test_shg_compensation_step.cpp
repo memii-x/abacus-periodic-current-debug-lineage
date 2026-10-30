@@ -856,7 +856,8 @@ struct FeedbackTrace
 
 module_rt::AcceptedCurvatureFoldedJets feedback_causal_jets(
     const module_rt::AcceptedCurvatureHistory& history, const FeedbackContainer& current,
-    const module_rt::CurvatureHistoryStamp& node, const bool use_history)
+    const module_rt::CurvatureHistoryStamp& node, const bool use_history,
+    const bool flip_second_derivative)
 {
     module_rt::AcceptedCurvatureFoldedJets jets;
     Matrix midpoint;
@@ -869,6 +870,10 @@ module_rt::AcceptedCurvatureFoldedJets feedback_causal_jets(
         midpoint = feedback_dense(*combined.midpoint);
         first = feedback_dense(*combined.first_derivative);
         second = feedback_dense(*combined.second_derivative);
+        if (flip_second_derivative)
+        {
+            for (auto& value : second) { value = -value; }
+        }
     }
     else
     {
@@ -888,7 +893,8 @@ module_rt::AcceptedCurvatureFoldedJets feedback_causal_jets(
 FeedbackTrace feedback_run(const FeedbackModel& model, const double h, const double seed,
                           const bool imaginary_seed, const bool compensate, const int steps,
                           const bool adaptive = false, const bool use_history = true,
-                          const bool inject_defect = true, const double defect_sign = 1.0)
+                          const bool inject_defect = true, const double defect_sign = 1.0,
+                          const bool flip_second_derivative = false)
 {
     // Model outer tolerances are explicit Frobenius norms, not ABACUS scf_thr.
     // Every accepted node must meet BOTH; no acceptance is inferred from a
@@ -943,7 +949,8 @@ FeedbackTrace feedback_run(const FeedbackModel& model, const double h, const dou
                     if (compensate && step >= 3)
                     {
                         const auto trial_block = feedback_container(trial_h);
-                        const auto jets = feedback_causal_jets(history, trial_block, node, use_history);
+                        const auto jets = feedback_causal_jets(history, trial_block, node, use_history,
+                                                              flip_second_derivative);
                         input = module_rt::prepare_shg_compensation_dense(2, jets, metric,
                             stage_ry, metric, metric, h, settings);
                         if (!inject_defect)
@@ -1258,6 +1265,31 @@ TEST(ShgCompensationStep, SeededHistoryDefectSignDiagnostic)
             maximum_amplitude = std::max(maximum_amplitude, sample.density_amplitude);
         }
         std::cout << "sign-case=" << (defect_sign > 0.0 ? "+1" : "-1")
+                  << " max_density_amplitude=" << maximum_amplitude << '\n';
+    }
+}
+TEST(ShgCompensationStep, SeededHistorySecondDerivativeSignDiagnostic)
+{
+    const double h = 0.04 / ModuleBase::AU_to_FS;
+    const double occupied_energy = -64.02772058 / (2.0 * ModuleBase::Ry_to_eV);
+    const double gap = 2.0 / h;
+    const FeedbackModel model{occupied_energy, gap, 0.1 * gap};
+    const double seed = 1e-4;
+    const int steps = 12;
+    for (const bool flip_second_derivative : {false, true})
+    {
+        const auto trace = feedback_run(model, h, seed, false, true, steps, true,
+                                        true, true, 1.0, flip_second_derivative);
+        ASSERT_TRUE(trace.complete) << "flip_second_derivative=" << flip_second_derivative
+                                    << ": " << trace.failure;
+        ASSERT_EQ(trace.samples.size(), static_cast<std::size_t>(steps + 1));
+        double maximum_amplitude = 0.0;
+        for (const auto& sample : trace.samples)
+        {
+            EXPECT_TRUE(std::isfinite(sample.density_amplitude));
+            maximum_amplitude = std::max(maximum_amplitude, sample.density_amplitude);
+        }
+        std::cout << "second-sign-case=" << (flip_second_derivative ? "-1" : "+1")
                   << " max_density_amplitude=" << maximum_amplitude << '\n';
     }
 }
