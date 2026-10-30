@@ -2232,16 +2232,22 @@ TEST(ShgCompensationStep, FrozenJointRootStageSeparatesSolutionExistenceFromNest
             const Matrix output_h = model.hamiltonian(output_p);
             std::cout << " q_to_joint_root=" << distance(result.endpoint, known_root)
                       << " rho_to_joint_root=" << distance(output_p, root_p)
-                      << " native_h_to_joint_root=" << distance(output_h, root_h)
+                      << " h_ha_to_joint_root=" << distance(output_h, root_h)
                       << " rho_to_frozen_state=" << distance(output_p, frozen_p)
-                      << " native_h_to_frozen_state=" << distance(output_h, frozen_h)
+                      << " h_ha_to_frozen_state=" << distance(output_h, frozen_h)
                       << " inner_fresh_map_closure=" << result.closure_residual;
             EXPECT_LE(result.closure_residual, settings.solve.relative_tolerance);
         }
-        else { std::cout << " q_to_joint_root=unavailable rho_to_joint_root=unavailable native_h_to_joint_root=unavailable"; }
+        else
+        {
+            std::cout << " q_to_joint_root=unavailable rho_to_joint_root=unavailable h_ha_to_joint_root=unavailable"
+                      << " rho_to_frozen_state=unavailable h_ha_to_frozen_state=unavailable inner_fresh_map_closure=unavailable";
+        }
+        // H-distance fields are absolute Frobenius norms in Hartree, not
+        // the outer solver's normalized native-Ry closure metric.
         std::cout << " known_root_fresh_q_residual=" << root_fresh_q
                   << " known_root_fresh_rho_residual=" << root_fresh_rho
-                  << " known_root_fresh_h_residual=" << root_fresh_h
+                  << " known_root_fresh_h_ha_residual=" << root_fresh_h
                   << " known_root_cn_equation_residual=" << root_equation_residual
                   << " failure=" << failure << '\n';
         if (freeze_known_root)
