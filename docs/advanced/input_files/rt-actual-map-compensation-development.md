@@ -229,6 +229,65 @@ bad C/frame/layout/descriptor/weights and inconsistent k/wg/policy metadata
 are rejected collectively; recovery is checked. These are fixed-S/A0 assembly
 tests, not self-consistent propagation, moving-S, finite-A or material gates.
 
+### All-k coefficient directions and density/potential jets
+
+`all_k_candidate_density_jet` takes the complete supplied joint list with fixed
+wg and k, with $C(s)=C_0+sC_1+s^2C_2/2$. Here C2 and rho2 are actual second
+derivatives. All-k does not recover star/sewing or charge symmetry: irreducible
+runtime lists need their established recovery path, not multiplicity alone.
+This clarification also applies to the original zeroth-order factory.
+
+With Q the existing Raw coefficient-to-density graph and
+Cross(A,B)=Q(A+B)-Q(A)-Q(B),
+
+$$\rho_1=Cross(C_0,C_1),\qquad\rho_2=2Q(C_1)+Cross(C_0,C_2).$$
+
+The first gate uses six Raw evaluations: Q(C0), Q(C1), and two signed probes
+for each cross. For positive real scales a,b, each cross is restored from
+$ab[Q(A/a+B/b)-Q(A/a-B/b)]/2$. This is a quadratic polarization identity,
+not a small-step difference of Q(C(s)), which is quartic. A frexp/ldexp
+restoration avoids forming ab, including cases where ab itself overflows or
+underflows but the density contribution is representable. Temporary private
+Psi/DM/Charge owners are released after each probe; only the original C0 base
+owner and signed rho1/rho2 vectors remain. Core density exists only in the
+base; both core directions are zero.
+
+The scales are WORLD maxima of real/imaginary components in strictly positive
+wg columns. Strictly zero weights contribute identically zero and their
+auxiliary columns are cleared before division or addition. The original C0
+and input arrays remain intact. Positive weights are never thresholded away.
+Conditioned nonzero weighted products must stay in the normal-double domain;
+otherwise the helper rejects collectively rather than returning a spurious
+zero. This conservative range gate can reject otherwise benign inputs with
+tiny irrelevant components; it is not full-domain numerical stability.
+Ordinary plus/minus cancellation remains. The returned raw_linf,
+reconstruction_linf and signal_fraction expose the signal relative to the
+absolute reconstruction scale. An unrepresentable diagnostic is also rejected.
+Known input/domain errors are collective, but arbitrary allocation/backend
+failure recovery is not claimed.
+
+Legacy normalization is applied once to the shared raw jets. With
+$I_j=\int\rho_j$, $a=I_1/I_0$, $b=I_2/I_0$ and $f=N/I_0$,
+
+$$\rho_0^N=f\rho_0,\quad\rho_1^N=f(\rho_1-a\rho_0),\quad
+\rho_2^N=f[\rho_2-2a\rho_1+(2a^2-b)\rho_0].$$
+
+The base real density changes under this policy while its private Psi/DMK/DMR
+retain Raw values, as in the zeroth-order factory. Individual directions,
+auxiliary probes and k contributions are never normalized separately.
+
+Focused gates compare against independent orbital Bloch-amplitude first/second
+derivatives, including nonzero C2, separate-k addition/reordering, local-zero
+directions, C0/C1 zero cases and per-band independent phase paths. Phase errors
+are measured against composition-scale roundoff budgets, not relative error
+to the exact zero. Zero-wg huge columns and positive subnormal weights test
+correct exclusion versus explicit range rejection; additional large/small
+coefficient/weight cases test exponent restoration. The resulting Raw and
+Legacy density jets feed the actual builtin PBE second-path response, then
+real Gint. Independent primal C(s) paths provide a finite-difference oracle
+only for that test, with its truncation retained and reported. This is still a
+fixed-S/A0 engineering chain, not an activated compensation or material result.
+
 ## Low-rank path and cost boundaries
 
 DenseReference remains default. Explicit LowRank reuses one physical CN LU

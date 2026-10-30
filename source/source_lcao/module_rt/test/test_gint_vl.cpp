@@ -21,6 +21,8 @@
 #include "source_lcao/module_rt/all_k_candidate_density.h"
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_psi/psi.h"
+#include "source_lcao/module_rt/all_k_candidate_density_jet.h"
+#include "source_estate/module_pot/density_potential_response.h"
 
 #include <gtest/gtest.h>
 
@@ -218,6 +220,50 @@ std::vector<std::vector<std::complex<double>>> candidate_blocks(const Parallel_O
         }
     }
     return blocks;
+}
+
+using DenseCandidateBlocks = std::vector<std::vector<std::complex<double>>>;
+using DenseCandidateJet = std::array<DenseCandidateBlocks, 3>;
+
+DenseCandidateJet dense_candidate_jet()
+{
+    DenseCandidateJet result;
+    for (auto& order : result) { order.assign(2, std::vector<std::complex<double>>(orbitals * orbitals)); }
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int band = 0; band < orbitals; ++band)
+        {
+            for (int orbital = 0; orbital < orbitals; ++orbital)
+            {
+                const int i = band * orbitals + orbital;
+                result[0][k][i] = candidate_coefficient(k, band, orbital);
+                result[1][k][i] = std::complex<double>(-0.13 + 0.07*k + 0.05*band - 0.03*orbital,
+                                                       0.09 + 0.02*k - 0.06*band + 0.04*orbital);
+                result[2][k][i] = std::complex<double>(0.08 - 0.06*k + 0.03*band + 0.02*orbital,
+                                                      -0.12 + 0.04*k + 0.07*band - 0.05*orbital);
+            }
+        }
+    }
+    return result;
+}
+
+DenseCandidateBlocks distribute_candidate(const DenseCandidateBlocks& dense, const Parallel_Orbitals& layout)
+{
+    DenseCandidateBlocks result(dense.size(), std::vector<std::complex<double>>(layout.nrow * layout.ncol_bands));
+    for (std::size_t k = 0; k < dense.size(); ++k)
+    {
+        for (int band = 0; band < orbitals; ++band)
+        {
+            const int local_band = layout.global2local_col(band);
+            if (local_band < 0) { continue; }
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                const int global_row = layout.local2global_row(row);
+                result[k][local_band * layout.nrow + row] = dense[k][band * orbitals + global_row];
+            }
+        }
+    }
+    return result;
 }
 
 class ProbeDirectory
@@ -684,6 +730,73 @@ class GintVlTest : public ::testing::Test
             }
         }
         return result;
+    }
+
+    std::array<std::vector<double>, 3> direct_candidate_jet(
+        const std::vector<ModuleBase::Vector3<double>>& points, const ModuleBase::matrix& weights,
+        const DenseCandidateJet& coefficients) const
+    {
+        std::array<std::vector<double>, 3> result;
+        for (auto& order : result) { order.assign(mesh * mesh * mesh, 0.0); }
+        const double spacing = length / mesh;
+        const auto center = cell_.atoms[0].taud[0] * length;
+        for (int x = 0; x < mesh; ++x)
+        {
+            for (int y = 0; y < mesh; ++y)
+            {
+                for (int z = 0; z < mesh; ++z)
+                {
+                    const int index = (x * mesh + y) * mesh + z;
+                    for (std::size_t k = 0; k < points.size(); ++k)
+                    {
+                        for (int band = 0; band < weights.nc; ++band)
+                        {
+                            const double weight = weights(k, band);
+                            if (weight == 0.0) { continue; } // Avoid 0*overflow in inactive huge-column oracle.
+                            std::array<std::complex<double>, 3> amplitude{{0.0, 0.0, 0.0}};
+                            for (int tx = -1; tx <= 1; ++tx)
+                            {
+                                for (int ty = -1; ty <= 1; ++ty)
+                                {
+                                    for (int tz = -1; tz <= 1; ++tz)
+                                    {
+                                        const double dx = x*spacing-center.x-tx*length;
+                                        const double dy = y*spacing-center.y-ty*length;
+                                        const double dz = z*spacing-center.z-tz*length;
+                                        const double radius = std::sqrt(dx*dx+dy*dy+dz*dz);
+                                        if (radius > cutoff) { continue; }
+                                        const double angle = ModuleBase::TWO_PI
+                                            * (points[k].x*tx+points[k].y*ty+points[k].z*tz);
+                                        const std::complex<double> phase(std::cos(angle), std::sin(angle));
+                                        for (int orbital = 0; orbital < orbitals; ++orbital)
+                                        {
+                                            const double phi = radial_value(orbital, radius);
+                                            for (int order = 0; order < 3; ++order)
+                                            {
+                                                amplitude[order] += phase * phi * coefficients[order][k][band*orbitals+orbital];
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            result[0][index] += weight * std::norm(amplitude[0]);
+                            result[1][index] += 2.0 * weight * (std::conj(amplitude[0])*amplitude[1]).real();
+                            result[2][index] += 2.0 * weight * (std::norm(amplitude[1])
+                                +(std::conj(amplitude[0])*amplitude[2]).real());
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    int pw_global_index(const ModulePW::PW_Basis& pw, const int ir) const
+    {
+        const int x = ir / (pw.ny * pw.nplane);
+        const int y = (ir / pw.nplane) % pw.ny;
+        const int z = ir % pw.nplane + pw.startz_current;
+        return (x * mesh + y) * mesh + z;
     }
 
     void expect_close(const std::vector<double>& actual, const std::vector<double>& expected) const
@@ -2991,5 +3104,442 @@ TEST_F(GintVlTest, AllKCandidateCollectivePreflightRejectsFramesShapesAndMetadat
     EXPECT_NEAR(recovered.final_electron_count, 2.0, 2e-13);
     before.expect_unchanged(charges.reference);
     EXPECT_EQ(global_values(*reference_hr), href_before);
+}
+TEST_F(GintVlTest, AllKDensityJetMatchesBlochDerivativesAndFullLegacyChain)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    const BridgeChargeCopy reference_before(charges.reference);
+    auto anchor = integrate(local_potential(false));
+    const auto points = candidate_kpoints();
+    const auto weights = candidate_weights();
+    const auto dense = dense_candidate_jet();
+    const auto c0 = distribute_candidate(dense[0], layout_);
+    const auto c1 = distribute_candidate(dense[1], layout_);
+    const auto c2 = distribute_candidate(dense[2], layout_);
+    const ModuleBase::Vector3<double> a0(0, 0, 0);
+    const auto raw_policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    const auto normalized_policy = module_rt::CandidateDensityPolicy::LegacyNormalized;
+    const auto raw = module_rt::build_all_k_candidate_density_jet(input, cell_, charges.reference,
+        *anchor, grid_.get(), layout_, points, weights, c0, c1, c2, true, a0, raw_policy, 2.0);
+    const auto legacy = module_rt::build_all_k_candidate_density_jet(input, cell_, charges.reference,
+        *anchor, grid_.get(), layout_, points, weights, c0, c1, c2, true, a0, normalized_policy, 2.0);
+    EXPECT_EQ(raw.raw_evaluations, 6);
+    EXPECT_EQ(legacy.raw_evaluations, 6);
+    const auto oracle = direct_candidate_jet(points, weights, dense);
+    std::array<double, 3> integrals{{0, 0, 0}};
+    for (int order = 0; order < 3; ++order)
+    {
+        for (const double value : oracle[order]) { integrals[order] += value * cell_.omega / charges.pw.nxyz; }
+        EXPECT_NEAR(raw.raw_integrals[order], integrals[order], 3e-12);
+    }
+    ASSERT_GT(std::abs(integrals[1]), 1e-4);
+    ASSERT_GT(std::abs(integrals[2]), 1e-4);
+    const double factor = 2.0 / integrals[0];
+    const double first_ratio = integrals[1] / integrals[0];
+    const double second_ratio = integrals[2] / integrals[0];
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        const int i = pw_global_index(charges.pw, ir);
+        EXPECT_NEAR(raw.base.charge->rho[0][ir], oracle[0][i], 2e-12);
+        EXPECT_NEAR(raw.rho1[ir], oracle[1][i], 2e-12);
+        EXPECT_NEAR(raw.rho2[ir], oracle[2][i], 2e-12);
+        const double normalized_first = factor * (oracle[1][i] - first_ratio * oracle[0][i]);
+        const double normalized_second = factor * (oracle[2][i] - 2*first_ratio*oracle[1][i]
+            +(2*first_ratio*first_ratio-second_ratio)*oracle[0][i]);
+        EXPECT_NEAR(legacy.base.charge->rho[0][ir], factor*oracle[0][i], 2e-12);
+        EXPECT_NEAR(legacy.rho1[ir], normalized_first, 2e-12);
+        EXPECT_NEAR(legacy.rho2[ir], normalized_second, 2e-12);
+        EXPECT_DOUBLE_EQ(legacy.base.charge->rho_core[ir], charges.reference.rho_core[ir]);
+    }
+    EXPECT_NEAR(legacy.final_integrals[0], 2.0, 2e-12);
+    EXPECT_NEAR(legacy.final_integrals[1], 0.0, 2e-12);
+    EXPECT_NEAR(legacy.final_integrals[2], 0.0, 2e-12);
+    EXPECT_EQ(raw.base.density->get_dmk_vec(), legacy.base.density->get_dmk_vec());
+    EXPECT_EQ(global_values(*raw.base.density->get_dmr_vec()[0]), global_values(*legacy.base.density->get_dmr_vec()[0]));
+    reference_before.expect_unchanged(charges.reference);
+}
+
+TEST_F(GintVlTest, AllKDensityJetPhaseAmplitudeAndDegenerateDirectionsUseCorrectSecondDerivative)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto anchor = integrate(local_potential(false));
+    const auto points = candidate_kpoints();
+    const auto weights = candidate_weights();
+    const ModuleBase::Vector3<double> a0(0, 0, 0);
+    auto dense = dense_candidate_jet();
+    const auto evaluate = [&](const DenseCandidateJet& coefficients, const module_rt::CandidateDensityPolicy policy) {
+        const auto c0 = distribute_candidate(coefficients[0], layout_);
+        const auto c1 = distribute_candidate(coefficients[1], layout_);
+        const auto c2 = distribute_candidate(coefficients[2], layout_);
+        return module_rt::build_all_k_candidate_density_jet(input, cell_, charges.reference, *anchor,
+            grid_.get(), layout_, points, weights, c0, c1, c2, true, a0, policy, 2.0);
+    };
+    const auto raw_policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    const auto legacy_policy = module_rt::CandidateDensityPolicy::LegacyNormalized;
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int band = 0; band < orbitals; ++band)
+        {
+            const double theta = 0.3 + 0.1*k + 0.17*band;
+            for (int orbital = 0; orbital < orbitals; ++orbital)
+            {
+                const int i = band*orbitals+orbital;
+                dense[1][k][i] = std::complex<double>(0, theta) * dense[0][k][i];
+                dense[2][k][i] = -theta*theta*dense[0][k][i];
+            }
+        }
+    }
+    const auto phase = evaluate(dense, raw_policy);
+    const double roundoff = 1024.0 * std::numeric_limits<double>::epsilon();
+    for (int direction = 0; direction < 2; ++direction)
+    {
+        ASSERT_GT(phase.reconstruction_linf[direction], 0.0);
+        const double budget = roundoff * phase.reconstruction_linf[direction];
+        EXPECT_LE(phase.raw_linf[direction], budget);
+        std::cout << "ALL_K_DENSITY_JET phase order=" << direction+1
+                  << " error=" << std::setprecision(17) << phase.raw_linf[direction]
+                  << " reconstruction=" << phase.reconstruction_linf[direction]
+                  << " fraction=" << phase.signal_fraction[direction] << " budget=" << budget << std::endl;
+    }
+    for (int k = 0; k < 2; ++k)
+    {
+        for (std::size_t i = 0; i < dense[0][k].size(); ++i)
+        {
+            dense[1][k][i] = 0.2 * dense[0][k][i];
+            dense[2][k][i] = -0.13 * dense[0][k][i];
+        }
+    }
+    const auto amplitude = evaluate(dense, raw_policy);
+    const auto legacy_amplitude = evaluate(dense, legacy_policy);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        EXPECT_NEAR(amplitude.rho1[ir], 0.4*amplitude.base.charge->rho[0][ir], 2e-13);
+        EXPECT_NEAR(amplitude.rho2[ir], -0.18*amplitude.base.charge->rho[0][ir], 2e-13);
+        EXPECT_NEAR(legacy_amplitude.rho1[ir], 0.0, 2e-13);
+        EXPECT_NEAR(legacy_amplitude.rho2[ir], 0.0, 2e-13);
+    }
+    dense = dense_candidate_jet();
+    for (auto& block : dense[1]) { std::fill(block.begin(), block.end(), std::complex<double>(0)); }
+    const auto no_first = evaluate(dense, raw_policy);
+    const auto no_first_oracle = direct_candidate_jet(points, weights, dense);
+    EXPECT_EQ(no_first.raw_evaluations, 3);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        const int i = pw_global_index(charges.pw, ir);
+        EXPECT_DOUBLE_EQ(no_first.rho1[ir], 0.0);
+        EXPECT_NEAR(no_first.rho2[ir], no_first_oracle[2][i], 2e-13);
+    }
+    dense = dense_candidate_jet();
+    for (auto& block : dense[0]) { std::fill(block.begin(), block.end(), std::complex<double>(0)); }
+    const auto no_base = evaluate(dense, raw_policy);
+    const auto no_base_oracle = direct_candidate_jet(points, weights, dense);
+    EXPECT_EQ(no_base.raw_evaluations, 2);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        const int i = pw_global_index(charges.pw, ir);
+        EXPECT_DOUBLE_EQ(no_base.base.charge->rho[0][ir], 0.0);
+        EXPECT_DOUBLE_EQ(no_base.rho1[ir], 0.0);
+        EXPECT_NEAR(no_base.rho2[ir], no_base_oracle[2][i], 2e-13);
+    }
+    EXPECT_THROW(evaluate(dense, legacy_policy), std::exception);
+}
+
+TEST_F(GintVlTest, AllKDensityJetRawReorderingSeparateKAndLocallyZeroDirections)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto anchor = integrate(local_potential(false));
+    auto points = candidate_kpoints();
+    auto weights = candidate_weights();
+    auto dense = dense_candidate_jet();
+    const ModuleBase::Vector3<double> a0(0, 0, 0);
+    const auto raw_policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    const auto evaluate = [&](const DenseCandidateJet& coefficients,
+                              const std::vector<ModuleBase::Vector3<double>>& k, const ModuleBase::matrix& w) {
+        const auto c0 = distribute_candidate(coefficients[0], layout_);
+        const auto c1 = distribute_candidate(coefficients[1], layout_);
+        const auto c2 = distribute_candidate(coefficients[2], layout_);
+        return module_rt::build_all_k_candidate_density_jet(input, cell_, charges.reference, *anchor,
+            grid_.get(), layout_, k, w, c0, c1, c2, true, a0, raw_policy, 2.0);
+    };
+    const auto complete = evaluate(dense, points, weights);
+    std::array<std::vector<double>, 2> sum;
+    for (auto& order : sum) { order.assign(charges.pw.nrxx, 0.0); }
+    for (int k = 0; k < 2; ++k)
+    {
+        DenseCandidateJet one;
+        for (int order = 0; order < 3; ++order) { one[order] = {dense[order][k]}; }
+        ModuleBase::matrix one_w(1, orbitals);
+        for (int band = 0; band < orbitals; ++band) { one_w(0, band) = weights(k, band); }
+        const std::vector<ModuleBase::Vector3<double>> one_k{points[k]};
+        const auto contribution = evaluate(one, one_k, one_w);
+        for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+        {
+            sum[0][ir] += contribution.rho1[ir];
+            sum[1][ir] += contribution.rho2[ir];
+        }
+    }
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        EXPECT_NEAR(sum[0][ir], complete.rho1[ir], 2e-13);
+        EXPECT_NEAR(sum[1][ir], complete.rho2[ir], 2e-13);
+    }
+    std::swap(points[0], points[1]);
+    for (auto& order : dense) { std::swap(order[0], order[1]); }
+    for (int band = 0; band < orbitals; ++band) { std::swap(weights(0, band), weights(1, band)); }
+    const auto reordered = evaluate(dense, points, weights);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        EXPECT_NEAR(reordered.rho1[ir], complete.rho1[ir], 2e-13);
+        EXPECT_NEAR(reordered.rho2[ir], complete.rho2[ir], 2e-13);
+    }
+    dense = dense_candidate_jet();
+    points = candidate_kpoints();
+    weights = candidate_weights();
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int orbital = 0; orbital < orbitals; ++orbital) { dense[1][k][orbital] = 0.0; }
+    }
+    const auto local_zero = evaluate(dense, points, weights);
+    const auto oracle = direct_candidate_jet(points, weights, dense);
+    EXPECT_GT(local_zero.coefficient_max[1], 0.0);
+    EXPECT_EQ(local_zero.raw_evaluations, 6);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        const int i = pw_global_index(charges.pw, ir);
+        EXPECT_NEAR(local_zero.rho1[ir], oracle[1][i], 2e-13);
+        EXPECT_NEAR(local_zero.rho2[ir], oracle[2][i], 2e-13);
+    }
+    // Different k points never interfere coherently in the density.
+    dense = dense_candidate_jet();
+    std::fill(dense[0][1].begin(), dense[0][1].end(), std::complex<double>(0));
+    std::fill(dense[1][0].begin(), dense[1][0].end(), std::complex<double>(0));
+    for (auto& block : dense[2]) { std::fill(block.begin(), block.end(), std::complex<double>(0)); }
+    const auto disjoint = evaluate(dense, points, weights);
+    for (const double value : disjoint.rho1) { EXPECT_NEAR(value, 0.0, 2e-13); }
+}
+
+TEST_F(GintVlTest, AllKDensityJetConditioningIgnoresOnlyExactZeroWeightsAndRestoresExponentRange)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto anchor = integrate(local_potential(false));
+    const auto points = candidate_kpoints();
+    auto weights = candidate_weights();
+    auto dense = dense_candidate_jet();
+    const ModuleBase::Vector3<double> a0(0, 0, 0);
+    const auto raw_policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    const auto evaluate = [&]() {
+        const auto c0 = distribute_candidate(dense[0], layout_);
+        const auto c1 = distribute_candidate(dense[1], layout_);
+        const auto c2 = distribute_candidate(dense[2], layout_);
+        return module_rt::build_all_k_candidate_density_jet(input, cell_, charges.reference, *anchor,
+            grid_.get(), layout_, points, weights, c0, c1, c2, true, a0, raw_policy, 2.0);
+    };
+    const auto ordinary = evaluate();
+    for (int k = 0; k < 2; ++k)
+    {
+        weights(k, 1) = 0.0;
+        for (auto& order : dense)
+        {
+            for (int orbital = 0; orbital < orbitals; ++orbital)
+            {
+                order[k][orbitals+orbital] = std::complex<double>(1e300, -1e300);
+            }
+        }
+    }
+    const auto inactive_huge = evaluate();
+    const auto oracle = direct_candidate_jet(points, weights, dense);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        const int i = pw_global_index(charges.pw, ir);
+        EXPECT_NEAR(inactive_huge.rho1[ir], oracle[1][i], 2e-13);
+        EXPECT_NEAR(inactive_huge.rho2[ir], oracle[2][i], 2e-13);
+    }
+    for (const double maximum : inactive_huge.coefficient_max) { EXPECT_LT(maximum, 2.0); }
+    for (int k = 0; k < 2; ++k) { weights(k, 1) = std::numeric_limits<double>::denorm_min(); }
+    EXPECT_THROW(evaluate(), std::exception); // Positive weights are NOT dropped.
+    dense = dense_candidate_jet();
+    weights = candidate_weights();
+    for (auto& order : dense) { for (auto& block : order) { for (auto& value : block) { value *= 1e160; } } }
+    for (int i = 0; i < weights.nr*weights.nc; ++i) { weights.c[i] *= 1e-20; }
+    const auto large = evaluate(); // a*b alone overflows, restored rho stays finite.
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        EXPECT_NEAR(large.rho1[ir]/1e300, ordinary.rho1[ir], 2e-12);
+        EXPECT_NEAR(large.rho2[ir]/1e300, ordinary.rho2[ir], 2e-12);
+    }
+    dense = dense_candidate_jet();
+    weights = candidate_weights();
+    for (auto& order : dense) { for (auto& block : order) { for (auto& value : block) { value *= 1e-200; } } }
+    for (int i = 0; i < weights.nr*weights.nc; ++i) { weights.c[i] *= 1e200; }
+    const auto small = evaluate(); // a*b alone underflows, restored rho stays finite.
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        EXPECT_NEAR(small.rho1[ir]/1e-200, ordinary.rho1[ir], 2e-12);
+        EXPECT_NEAR(small.rho2[ir]/1e-200, ordinary.rho2[ir], 2e-12);
+    }
+}
+
+TEST_F(GintVlTest, AllKDensityJetRejectsEveryDirectionShapeAndRankMetadataThenRecovers)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    const BridgeChargeCopy before(charges.reference);
+    auto anchor = integrate(local_potential(false));
+    auto points = candidate_kpoints();
+    auto weights = candidate_weights();
+    const auto dense = dense_candidate_jet();
+    std::array<DenseCandidateBlocks, 3> local;
+    for (int order = 0; order < 3; ++order) { local[order] = distribute_candidate(dense[order], layout_); }
+    const auto saved = local;
+    const ModuleBase::Vector3<double> a0(0, 0, 0);
+    auto policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    double target = 2.0;
+    const auto evaluate = [&]() {
+        return module_rt::build_all_k_candidate_density_jet(input, cell_, charges.reference, *anchor,
+            grid_.get(), layout_, points, weights, local[0], local[1], local[2], true, a0, policy, target);
+    };
+    for (int order = 0; order < 3; ++order)
+    {
+        if (rank_ == 0) { local[order][0].pop_back(); }
+        EXPECT_THROW(evaluate(), std::exception);
+        local = saved;
+        if (rank_ == 0) { local[order][0][0] = std::numeric_limits<double>::quiet_NaN(); }
+        EXPECT_THROW(evaluate(), std::exception);
+        local = saved;
+    }
+    if (size_ == 2)
+    {
+        if (rank_ == 0) { policy = module_rt::CandidateDensityPolicy::LegacyNormalized; }
+        EXPECT_THROW(evaluate(), std::exception);
+        policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+        if (rank_ == 0) { target = 2.1; }
+        EXPECT_THROW(evaluate(), std::exception);
+        target = 2.0;
+        if (rank_ == 0)
+        {
+            points.resize(1);
+            for (auto& order : local) { order.resize(1); }
+            ModuleBase::matrix one(1, orbitals);
+            for (int band = 0; band < orbitals; ++band) { one(0, band) = weights(0, band); }
+            weights = one;
+        }
+        EXPECT_THROW(evaluate(), std::exception);
+        points = candidate_kpoints();
+        weights = candidate_weights();
+        local = saved;
+    }
+    const auto recovered = evaluate();
+    EXPECT_EQ(recovered.raw_evaluations, 6);
+    before.expect_unchanged(charges.reference);
+    EXPECT_EQ(local, saved);
+}
+TEST_F(GintVlTest, AllKDensityJetFeedsRealPbeSecondResponseAndIndependentCoefficientPathOracle)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto anchor = integrate(local_potential(false));
+    const auto points = candidate_kpoints();
+    const auto weights = candidate_weights();
+    const auto dense = dense_candidate_jet();
+    const auto c0 = distribute_candidate(dense[0], layout_);
+    const auto c1 = distribute_candidate(dense[1], layout_);
+    const auto c2 = distribute_candidate(dense[2], layout_);
+    const ModuleBase::Vector3<double> a0(0, 0, 0);
+    const auto pp = elecstate::DensitySnapshotPseudopotential::NormConserving;
+    const module_rt::CandidateDensityPolicy policies[] = {
+        module_rt::CandidateDensityPolicy::UnnormalizedCandidate,
+        module_rt::CandidateDensityPolicy::LegacyNormalized};
+    const double epsilons[] = {0.01, 0.005, 0.0025};
+    for (const auto policy : policies)
+    {
+        const auto jet = module_rt::build_all_k_candidate_density_jet(input, cell_, charges.reference,
+            *anchor, grid_.get(), layout_, points, weights, c0, c1, c2, true, a0, policy, 2.0);
+        const auto response = elecstate::evaluate_pbe_hxc_second_response(
+            *jet.base.charge, jet.rho1, jet.rho2, cell_, pp, 0);
+        const auto first = elecstate::evaluate_pbe_hxc_response(*jet.base.charge, jet.rho1, cell_, pp, 0);
+        const auto primal = elecstate::evaluate_pbe_hxc_snapshot(*jet.base.charge, cell_, pp, 0);
+        for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+        {
+            EXPECT_NEAR(response.first.hxc_ry(0, ir), first.hxc_ry(0, ir), 2e-12);
+        }
+        std::vector<double> first_grid(response.first.hxc_ry.c, response.first.hxc_ry.c + charges.pw.nrxx);
+        std::vector<double> second_grid(response.second.hxc_ry.c, response.second.hxc_ry.c + charges.pw.nrxx);
+        const auto hr1 = integrate(first_grid);
+        const auto hr2 = integrate(second_grid);
+        const auto global_first = global_grid(response.first.hxc_ry, charges.pw);
+        const auto global_second = global_grid(response.second.hxc_ry, charges.pw);
+        const auto expected_first = direct_periodic_sum(global_first);
+        const auto expected_second = direct_periodic_sum(global_second);
+        expect_close(global_values(*hr1), expected_first);
+        expect_close(global_values(*hr2), expected_second);
+        double last_first_error = 0.0;
+        double last_second_error = 0.0;
+        double first_scale = 0.0;
+        double second_scale = 0.0;
+        for (const double epsilon : epsilons)
+        {
+            std::array<elecstate::DensityPotentialSnapshot, 2> perturbed;
+            for (int sign_index = 0; sign_index < 2; ++sign_index)
+            {
+                const double s = sign_index == 0 ? epsilon : -epsilon;
+                DenseCandidateBlocks path = c0;
+                for (std::size_t k = 0; k < path.size(); ++k)
+                {
+                    for (std::size_t i = 0; i < path[k].size(); ++i)
+                    {
+                        path[k][i] += s*c1[k][i] + 0.5*s*s*c2[k][i];
+                    }
+                }
+                const auto state = module_rt::build_all_k_candidate_density(input, cell_, charges.reference,
+                    *anchor, grid_.get(), layout_, points, weights, path, true, a0, policy, 2.0);
+                perturbed[sign_index] = elecstate::evaluate_pbe_hxc_snapshot(*state.charge, cell_, pp, 0);
+            }
+            double first_error = 0.0;
+            double second_error = 0.0;
+            first_scale = 0.0;
+            second_scale = 0.0;
+            for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+            {
+                const double first_fd = (perturbed[0].hxc_ry(0, ir)-perturbed[1].hxc_ry(0, ir))/(2*epsilon);
+                const double second_fd = (perturbed[0].hxc_ry(0, ir)-2*primal.hxc_ry(0, ir)
+                    +perturbed[1].hxc_ry(0, ir))/(epsilon*epsilon);
+                const double error1 = first_fd-response.first.hxc_ry(0, ir);
+                const double error2 = second_fd-response.second.hxc_ry(0, ir);
+                first_error += error1*error1;
+                second_error += error2*error2;
+                first_scale += response.first.hxc_ry(0, ir)*response.first.hxc_ry(0, ir);
+                second_scale += response.second.hxc_ry(0, ir)*response.second.hxc_ry(0, ir);
+            }
+            Parallel_Reduce::reduce_all(first_error);
+            Parallel_Reduce::reduce_all(second_error);
+            Parallel_Reduce::reduce_all(first_scale);
+            Parallel_Reduce::reduce_all(second_scale);
+            last_first_error = std::sqrt(first_error);
+            last_second_error = std::sqrt(second_error);
+            std::cout << "ALL_K_DENSITY_JET PBE policy=" << static_cast<int>(policy)
+                      << " epsilon=" << epsilon << " first_error=" << last_first_error
+                      << " second_error=" << last_second_error << std::endl;
+        }
+        const double first_budget = 2e-6 * std::max(1.0, std::sqrt(first_scale));
+        const double second_budget = 2e-6 * std::max(1.0, std::sqrt(second_scale));
+        EXPECT_LT(last_first_error, first_budget);
+        EXPECT_LT(last_second_error, second_budget);
+    }
 }
 } // namespace

@@ -46,6 +46,9 @@ struct AllKCandidateDensity
 // The bridge's existing WORLD/grid/layout/IJR support checks are reused before
 // any distributed GEMM or Gint. Every WORLD rank supplies ALL k points in the
 // same order, the same full global wg(nk,nbands), policy, target and frame.
+// ALL means the entire supplied joint list, not automatic full-BZ recovery.
+// No star/sewing/charge symmetrization is performed. Irreducible input needs
+// its established recovery path; multiplicity weights alone do not supply it.
 // wg ALREADY contains the complete occupation and k weights: it is used once
 // by production dm_from_psi, never multiplied by a second wk or spin factor.
 //
