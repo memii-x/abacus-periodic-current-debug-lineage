@@ -13,6 +13,9 @@
 #include <limits>
 #include <stdexcept>
 #include <tuple>
+#include <memory>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 // Geometry construction only is stubbed. Charge allocation, FFTs, Hartree,
@@ -293,6 +296,239 @@ TEST(DensityPotentialSnapshot, DoesNotSelectPbeWhenAnotherFunctionalOrTauGraphIs
     XC_Functional::set_ked_flag(false);
     const Snapshot recovered = evaluate(input);
     EXPECT_TRUE(std::isfinite(recovered.hartree_energy_ry));
+}
+
+namespace
+{
+elecstate::InputPotentialStamp source_stamp()
+{
+    elecstate::InputPotentialStamp result;
+    result.electronic_step = 7;
+    result.scf_iteration = 3;
+    result.time_au = 1.25;
+    result.frame = "native-real-grid; common-A-layer-7";
+    result.source_version = "a07b544a44fe4f48f0df2d418351f5f923054cf8";
+    return result;
+}
+struct PotentialArrays
+{
+    ModuleBase::matrix effective;
+    std::vector<double> fixed;
+    explicit PotentialArrays(const Inputs& input)
+    {
+        const auto hxc = evaluate(input);
+        effective = hxc.hxc_ry;
+        fixed.resize(input.pw.nrxx);
+        for (int ir=0;ir<input.pw.nrxx;++ir)
+        {
+            fixed[ir] = .37+.019*std::cos(.13*ir);
+            effective(0,ir) += fixed[ir];
+        }
+    }
+};
+using InputSnapshot = elecstate::InputDensityPotentialSnapshot;
+InputSnapshot capture(const Inputs& input, const PotentialArrays& potentials)
+{
+    const double tolerance = 1e-12;
+    const auto stamp = source_stamp();
+    return elecstate::capture_pbe_input_potential_snapshot(input.charge,potentials.effective,
+        potentials.fixed,input.cell,Pp::NormConserving,0,stamp,tolerance);
+}
+}
+
+TEST(InputDensityPotentialSnapshot, OwnedValuesMovesAndActiveArrayChangesPreserveTheReference)
+{
+    static_assert(!std::is_copy_constructible<InputSnapshot>::value,"Snapshot owns its Charge");
+    static_assert(std::is_move_constructible<InputSnapshot>::value,"Snapshot is move-only");
+    Inputs input;
+    Parallel_Grid grid(input.pw.nx,input.pw.ny,input.pw.nz,input.pw.nplane,input.pw.nrxx,1,input.pw.nplane);
+    input.charge.pgrid = &grid;
+    PotentialArrays potentials(input);
+    const ChargeCopy before(input.charge);
+    const auto effective_before = potentials.effective;
+    const auto fixed_before = potentials.fixed;
+    const auto expected = evaluate(input);
+    const auto ids = XC_Functional::get_func_id();
+    const double energy = elecstate::H_Hartree_pw::hartree_energy;
+    elecstate::H_Hartree_pw::hartree_energy = 311.25;
+    auto snapshot = capture(input,potentials);
+    ASSERT_TRUE(snapshot.has_value());
+    snapshot.validate_context(input.cell);
+    EXPECT_LE(snapshot.normalized_hxc_residual(),1e-12);
+    EXPECT_NE(snapshot.reference_charge().rho[0],input.charge.rho[0]);
+    EXPECT_NE(snapshot.reference_charge().rho_core,input.charge.rho_core);
+    EXPECT_EQ(snapshot.reference_charge().rhopw,&input.pw);
+    EXPECT_EQ(snapshot.reference_charge().pgrid,&grid);
+    EXPECT_EQ(snapshot.reference_charge().nrxx,input.charge.nrxx);
+    EXPECT_EQ(snapshot.reference_charge().nxyz,input.charge.nxyz);
+    EXPECT_EQ(snapshot.reference_charge().ngmc,input.charge.ngmc);
+    EXPECT_EQ(snapshot.reference_charge().nspin,1);
+    EXPECT_FALSE(snapshot.reference_charge().meta_gga);
+    EXPECT_EQ(snapshot.stamp().electronic_step,7);
+    EXPECT_EQ(snapshot.stamp().scf_iteration,3);
+    EXPECT_EQ(snapshot.stamp().source_version,source_stamp().source_version);
+    EXPECT_EQ(snapshot.stamp().frame,source_stamp().frame);
+    EXPECT_DOUBLE_EQ(snapshot.stamp().time_au,1.25);
+    expect_same(snapshot.effective_potential_ry(),effective_before);
+    expect_same(snapshot.rebuilt_hxc().hxc_ry,expected.hxc_ry);
+    before.expect_unchanged(input.charge);
+    expect_same(potentials.effective,effective_before);
+    EXPECT_EQ(potentials.fixed,fixed_before);
+    EXPECT_EQ(XC_Functional::get_func_id(),ids);
+    EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy,311.25);
+    auto moved = std::move(snapshot);
+    EXPECT_FALSE(snapshot.has_value());
+    EXPECT_THROW(snapshot.reference_charge(),std::logic_error);
+    snapshot = std::move(moved);
+    EXPECT_FALSE(moved.has_value());
+    for (int ir=0;ir<input.pw.nrxx;++ir)
+    {
+        input.charge.rho[0][ir] *= .83;
+        input.charge.rho_core[ir] += .001;
+        potentials.effective(0,ir) += 5;
+        potentials.fixed[ir] -= 3;
+        EXPECT_DOUBLE_EQ(snapshot.reference_charge().rho[0][ir],before.rho[ir]);
+        EXPECT_DOUBLE_EQ(snapshot.reference_charge().rho_core[ir],before.core[ir]);
+        EXPECT_DOUBLE_EQ(snapshot.fixed_potential_ry()(0,ir),fixed_before[ir]);
+    }
+    snapshot.validate_context(input.cell);
+    const auto repeat = elecstate::evaluate_pbe_hxc_snapshot(snapshot.reference_charge(),input.cell,Pp::NormConserving,0);
+    expect_same(repeat.hxc_ry,expected.hxc_ry);
+    expect_same(snapshot.effective_potential_ry(),effective_before);
+    EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy,311.25);
+    elecstate::H_Hartree_pw::hartree_energy = energy;
+}
+
+TEST(InputDensityPotentialSnapshot, ActiveChargeAndPotentialArrayOwnersMayDieWhilePwRemainsLive)
+{
+    Inputs geometry;
+    InputSnapshot snapshot;
+    double expected_rho = 0;
+    double expected_potential = 0;
+    {
+        std::unique_ptr<Charge> active(new Charge());
+        active->set_rhopw(&geometry.pw);
+        active->allocate(1,false,false,0);
+        std::copy(geometry.charge.rho[0],geometry.charge.rho[0]+geometry.pw.nrxx,active->rho[0]);
+        std::copy(geometry.charge.rho_core,geometry.charge.rho_core+geometry.pw.nrxx,active->rho_core);
+        const auto hxc = elecstate::evaluate_pbe_hxc_snapshot(*active,geometry.cell,Pp::NormConserving,0);
+        auto effective = hxc.hxc_ry;
+        const std::vector<double> fixed(geometry.pw.nrxx,.5);
+        for (int ir=0;ir<geometry.pw.nrxx;++ir) { effective(0,ir) += fixed[ir]; }
+        const auto stamp = source_stamp();
+        const double tolerance = 1e-12;
+        snapshot = elecstate::capture_pbe_input_potential_snapshot(*active,effective,fixed,
+            geometry.cell,Pp::NormConserving,0,stamp,tolerance);
+        expected_rho = active->rho[0][0];
+        expected_potential = effective(0,0);
+    }
+    snapshot.validate_context(geometry.cell);
+    EXPECT_DOUBLE_EQ(snapshot.reference_charge().rho[0][0],expected_rho);
+    EXPECT_DOUBLE_EQ(snapshot.effective_potential_ry()(0,0),expected_potential);
+    const auto repeat = elecstate::evaluate_pbe_hxc_snapshot(snapshot.reference_charge(),geometry.cell,Pp::NormConserving,0);
+    expect_same(repeat.hxc_ry,snapshot.rebuilt_hxc().hxc_ry);
+}
+
+TEST(InputDensityPotentialSnapshot, WrongOutputDensityAndRankLocalInputsRejectThenRecover)
+{
+    Inputs input;
+    PotentialArrays potentials(input);
+    const ChargeCopy before(input.charge);
+    auto stamp = source_stamp();
+    double tolerance = 1e-12;
+    const int fault_rank = test_size>1?1:0;
+    const auto attempt = [&]() {
+        return elecstate::capture_pbe_input_potential_snapshot(input.charge,potentials.effective,
+            potentials.fixed,input.cell,Pp::NormConserving,0,stamp,tolerance);
+    };
+    for (int ir=0;ir<input.pw.nrxx;++ir) { input.charge.rho[0][ir] *= .83; }
+    EXPECT_THROW(attempt(),std::invalid_argument); // rho_out paired with the earlier rho_in's Veff.
+    std::copy(before.rho.begin(),before.rho.end(),input.charge.rho[0]);
+    for (int ir=0;ir<input.pw.nrxx;++ir) { input.charge.rho_core[ir] += .001; }
+    EXPECT_THROW(attempt(),std::invalid_argument);
+    std::copy(before.core.begin(),before.core.end(),input.charge.rho_core);
+    const auto saved_effective = potentials.effective;
+    const auto saved_fixed = potentials.fixed;
+    if (test_rank==fault_rank) { potentials.effective.create(1,input.pw.nrxx-1); }
+    EXPECT_THROW(attempt(),std::invalid_argument); potentials.effective = saved_effective;
+    if (test_rank==fault_rank) { potentials.fixed.pop_back(); }
+    EXPECT_THROW(attempt(),std::invalid_argument); potentials.fixed = saved_fixed;
+    if (test_rank==fault_rank) { potentials.effective(0,0) = std::numeric_limits<double>::quiet_NaN(); }
+    EXPECT_THROW(attempt(),std::invalid_argument); potentials.effective = saved_effective;
+    if (test_rank==fault_rank) { potentials.fixed[0] = std::numeric_limits<double>::infinity(); }
+    EXPECT_THROW(attempt(),std::invalid_argument); potentials.fixed = saved_fixed;
+    if (test_rank==fault_rank) { potentials.effective(0,0) += .01; }
+    EXPECT_THROW(attempt(),std::invalid_argument); potentials.effective = saved_effective;
+    if (test_rank==fault_rank) { stamp.frame.clear(); }
+    EXPECT_THROW(attempt(),std::invalid_argument); stamp = source_stamp();
+    if (test_rank==fault_rank) { tolerance = std::numeric_limits<double>::quiet_NaN(); }
+    EXPECT_THROW(attempt(),std::invalid_argument); tolerance = 1e-12;
+    const int saved_pool_rank = input.pw.poolrank;
+    if (test_rank==fault_rank)
+    {
+        const int different_rank = test_size==2 ? 1-saved_pool_rank : saved_pool_rank+1;
+        input.pw.poolrank = different_rank;
+    }
+    EXPECT_THROW(attempt(),std::invalid_argument); input.pw.poolrank = saved_pool_rank;
+    if (test_size==2)
+    {
+        for (int fault=0;fault<6;++fault)
+        {
+            if (test_rank==fault_rank)
+            {
+                if (fault==0) { stamp.frame += "-other"; }
+                if (fault==1) { stamp.source_version.back() = '9'; }
+                if (fault==2) { ++stamp.electronic_step; }
+                if (fault==3) { stamp.time_au += .01; }
+                if (fault==4) { tolerance *= 2; }
+                if (fault==5) { ++stamp.scf_iteration; }
+            }
+            EXPECT_THROW(attempt(),std::invalid_argument);
+            stamp = source_stamp(); tolerance = 1e-12;
+        }
+    }
+    const auto recovered = attempt(); recovered.validate_context(input.cell);
+    EXPECT_LE(recovered.normalized_hxc_residual(),1e-12);
+    before.expect_unchanged(input.charge);
+}
+
+TEST(InputDensityPotentialSnapshot, ExplicitContextValidationRejectsGeometryMappingsAndXcChanges)
+{
+    Inputs input;
+    Parallel_Grid grid(input.pw.nx,input.pw.ny,input.pw.nz,input.pw.nplane,input.pw.nrxx,1,input.pw.nplane);
+    input.charge.pgrid = &grid;
+    PotentialArrays potentials(input);
+    const auto snapshot = capture(input,potentials);
+    const int fault_rank = test_size>1?1:0;
+    const int initial_start = input.pw.startz_current;
+    if (test_rank==fault_rank) { ++input.pw.startz_current; }
+    EXPECT_THROW(snapshot.validate_context(input.cell),std::invalid_argument);
+    input.pw.startz_current = initial_start;
+    const double initial_g = input.pw.gg[0];
+    if (test_rank==fault_rank) { input.pw.gg[0] += .125; }
+    EXPECT_THROW(snapshot.validate_context(input.cell),std::invalid_argument); input.pw.gg[0] = initial_g;
+    const int initial_map = input.pw.ig2isz[0];
+    if (test_rank==fault_rank) { ++input.pw.ig2isz[0]; }
+    EXPECT_THROW(snapshot.validate_context(input.cell),std::invalid_argument); input.pw.ig2isz[0] = initial_map;
+    if (test_rank==fault_rank) { input.cell.latvec.e12 += .01; }
+    EXPECT_THROW(snapshot.validate_context(input.cell),std::invalid_argument); input.cell.latvec.e12 = input.pw.latvec.e12;
+    if (test_rank==fault_rank)
+    {
+        grid = Parallel_Grid(input.pw.nx+1,input.pw.ny,input.pw.nz,input.pw.nplane,input.pw.nrxx,1,input.pw.nplane);
+    }
+    EXPECT_THROW(snapshot.validate_context(input.cell),std::invalid_argument);
+    grid = Parallel_Grid(input.pw.nx,input.pw.ny,input.pw.nz,input.pw.nplane,input.pw.nrxx,1,input.pw.nplane);
+    const auto old_parameters = XC_Functional::get_runtime_parameters();
+    auto new_parameters = old_parameters;
+    if (test_rank==fault_rank) { new_parameters.xc_temperature += .01; }
+    XC_Functional::set_runtime_parameters(new_parameters);
+    EXPECT_THROW(snapshot.validate_context(input.cell),std::invalid_argument);
+    XC_Functional::set_runtime_parameters(old_parameters);
+    XC_Functional::set_xc_type("PZ");
+    EXPECT_THROW(snapshot.validate_context(input.cell),std::invalid_argument);
+    XC_Functional::set_xc_type("PBE");
+    snapshot.validate_context(input.cell);
+    EXPECT_TRUE(snapshot.has_value());
 }
 
 int main(int argc, char** argv)

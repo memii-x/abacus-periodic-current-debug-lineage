@@ -122,6 +122,61 @@ dependency, INPUT option, active Potential/vnew/HR update, ionic/nonlocal
 Hamiltonian or field term is introduced. Finite-difference response versus
 an independent LR-JVP remains a separate next gate.
 
+### Frozen input density and local-potential consistency
+
+`capture_pbe_input_potential_snapshot` adds a move-only source-value packet in
+`density_potential_snapshot`, restricted to the existing `is_builtin_pbe()`
+analytic-response domain. The original forward snapshot API keeps its broader
+configured-PBE behavior. A new Charge is allocated with the same borrowed PW
+and pgrid, then only real rho_in/core are copied; Charge caches and arbitrary
+internal pointers are not cloned. Veff, Vfixed and independently rebuilt Hxc
+are separately owned. Core is retained as supplied, with no normalization,
+mixing, clipping, global Hartree-energy update or active-state publication.
+
+The production `Potential::get_eff_v()` is an nspin by local-nrxx matrix;
+`get_fixed_v()` is a single vector pointer whose extent comes from that same
+owner's `get_rho_basis()->nrxx` (and must equal Veff.nc). Its cal_v_eff first
+copies this fixed potential, then adds dynamic components. The caller must
+copy the actual same-owner fixed vector, never infer it from Veff minus Hxc.
+The packet checks, in native Ry values,
+
+$$r=\frac{\|V_{eff}-V_{fixed}-Hxc[\rho_{in},\rho_{core}]\|_{pool}}
+{\max(1,\|Hxc[\rho_{in},\rho_{core}]\|_{pool})}\le\epsilon_H.$$
+
+The tolerance is explicit, finite and pool-uniform. The stamp stores exact
+step/iteration integers and frame/source-version strings plus atomic time;
+these are caller labels, not proof of a Potential/HR owner or runtime timing.
+Likewise a small r proves only consistency of the supplied value arrays. A
+later synchronous runtime caller must still bind this packet to its actual
+Htrial capture and selected/manual-occupation identity. Other dynamic terms
+or missing Hartree/XC terms cannot silently be folded into this Hxc check.
+
+Owned rho/core/Veff/Vfixed/Hxc survive changes to, or destruction of, their
+original value owners. The PW/pgrid owners remain borrowed and must outlive
+the packet, with sequential FFT use and unchanged initialized configuration.
+An explicit collective `validate_context` checks visible cell/lattice,
+PW real/FFT shape, reciprocal geometry and mapping values/addresses, pgrid
+public dimensions and public XC parameters. It first compares size/address
+headers before reading stored-size arrays. The PW must use the exact current
+pool handle/rank/size; congruent duplicate communicators are outside this gate.
+Frozen local handle bytes do not certify communicator/FFT-plan generations or
+prevent handle recycling. No getter performs hidden collectives. Const Charge
+and matrix observers remain shallow const because their public pointers can
+be written through; caller writes through these observers are forbidden.
+
+Four added tests use the existing real-PW/builtin-PBE fixture, with original
+Potential-owner provenance established by source inspection rather than an
+instantiated Potential object. They cover independent ownership/moves, source
+value/Charge destruction while PW survives, mismatched rho_out/core or local
+potential rejection, rank-local bad shapes/nonfinite values/pool metadata,
+pool-uniform labels/tolerance, explicit geometry/mapping/pgrid/XC change
+rejection and subsequent valid recovery. The original five forward-snapshot
+tests remain. There is no CMake, INPUT, ESolver, TD-operator, runtime history,
+material, propagation-order or speed change in this increment. Known supported
+input/metadata errors reject collectively; arbitrary allocation/backend errors,
+unbounded external XC metadata and concurrent owner replacement are not a
+general recovery contract.
+
 ### Candidate PBE density to independent DeltaHR
 
 `module_rt/candidate_density_hr_snapshot` joins two independent real PBE/Hartree
