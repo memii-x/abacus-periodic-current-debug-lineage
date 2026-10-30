@@ -127,7 +127,7 @@ void TDFieldManager::prepare_sample(const int step)
 
 void TDFieldManager::prepare_interval(const int left_step, const int sample_step)
 {
-    advance_interval(left_step, sample_step, left_step);
+    advance_interval(left_step, sample_step, left_step, false);
 }
 
 void TDFieldManager::prepare_arrival(const int endpoint_step)
@@ -138,10 +138,11 @@ void TDFieldManager::prepare_arrival(const int endpoint_step)
         select_A_prop();
         return;
     }
-    advance_interval(endpoint_step - 1, endpoint_step, endpoint_step);
+    advance_interval(endpoint_step - 1, endpoint_step, endpoint_step, true);
 }
 
-void TDFieldManager::advance_interval(const int left_step, const int sample_step, const int activation_step)
+void TDFieldManager::advance_interval(const int left_step, const int sample_step, const int activation_step,
+                                      const bool prepared_by_arrival)
 {
     if (left_step == interval_left_ && sample_step == current_step_)
     {
@@ -151,6 +152,7 @@ void TDFieldManager::advance_interval(const int left_step, const int sample_step
     {
         ModuleBase::WARNING_QUIT("TDFieldManager::prepare_interval", "Invalid field interval sequence.");
     }
+    interval_prepared_by_arrival_ = false;
     A_left_ha_ = A_right_ha_;
     if (A_samples_ha_.empty() && enabled_ && activation_step >= start_step_ && activation_step <= end_step_)
     {
@@ -174,10 +176,12 @@ void TDFieldManager::advance_interval(const int left_step, const int sample_step
     interval_left_ = left_step;
     sample_field(sample_step);
     select_A_prop();
+    interval_prepared_by_arrival_ = prepared_by_arrival;
 }
 
 void TDFieldManager::read_restart(const std::string& file_dir)
 {
+    interval_prepared_by_arrival_ = false;
     std::ifstream file((file_dir + "Restart_td.txt").c_str());
     if (!file)
     {
@@ -352,6 +356,12 @@ bool TDFieldManager::electric_field_jet_at_time(const double time_ha, TDElectric
         return false;
     }
 
+    return profile_jet_at_time(time_ha, jet);
+}
+
+bool TDFieldManager::profile_jet_at_time(const double time_ha, TDElectricFieldVectorJet& jet) const
+{
+    TDElectricFieldVectorJet candidate;
     for (const TDField& field: fields_)
     {
         if (field.direction() < 0 || field.direction() >= 3 || field.subdivisions() <= 0)
@@ -420,6 +430,15 @@ bool TDFieldManager::vector_potential_at_time(const double time_ha,
     {
         return false;
     }
+    return integrated_potential_at_time(time_ha, potential_ha);
+}
+
+bool TDFieldManager::integrated_potential_at_time(
+    const double time_ha, ModuleBase::Vector3<double>& potential_ha) const
+{
+    const double left_time = interval_left_ * dt_ha_;
+    const double right_time = (static_cast<long long>(interval_left_) + 1) * dt_ha_;
+    ModuleBase::Vector3<double> candidate = A_left_ha_;
     if (!enabled_ || time_ha == left_time)
     {
         potential_ha = candidate;
@@ -484,6 +503,53 @@ bool TDFieldManager::vector_potential_at_time(const double time_ha,
     }
     potential_ha = candidate;
     return true;
+}
+
+bool TDFieldManager::valid_arrival_time(const double time_ha) const
+{
+    if (!interval_prepared_by_arrival_ || interval_left_ < 0 || !A_samples_ha_.empty()
+        || (gauge_ != 1 && gauge_ != 2) || !std::isfinite(dt_ha_) || dt_ha_ <= 0
+        || !std::isfinite(time_ha)
+        || static_cast<long long>(current_step_) != static_cast<long long>(interval_left_) + 1)
+    {
+        return false;
+    }
+    const double left_time = interval_left_ * dt_ha_;
+    const double right_time = (static_cast<long long>(interval_left_) + 1) * dt_ha_;
+    if (!std::isfinite(left_time) || !std::isfinite(right_time) || left_time >= right_time
+        || time_ha < left_time || time_ha > right_time)
+    {
+        return false;
+    }
+    for (int direction = 0; direction < 3; ++direction)
+    {
+        if (!std::isfinite(A_left_ha_[direction])) { return false; }
+    }
+    return true;
+}
+
+bool TDFieldManager::arrival_field_jet_at_time(const double time_ha, TDElectricFieldVectorJet& jet) const
+{
+    if (!valid_arrival_time(time_ha)) { return false; }
+    if (!enabled_ || current_step_ < start_step_ || current_step_ > end_step_)
+    {
+        jet = TDElectricFieldVectorJet();
+        return true;
+    }
+    return profile_jet_at_time(time_ha, jet);
+}
+
+bool TDFieldManager::arrival_vector_potential_at_time(
+    const double time_ha, ModuleBase::Vector3<double>& potential_ha) const
+{
+    TDElectricFieldVectorJet jet;
+    if (!arrival_field_jet_at_time(time_ha, jet)) { return false; }
+    if (!enabled_ || current_step_ < start_step_ || current_step_ > end_step_)
+    {
+        potential_ha = A_left_ha_;
+        return true;
+    }
+    return integrated_potential_at_time(time_ha, potential_ha);
 }
 
 std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)

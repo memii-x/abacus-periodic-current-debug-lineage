@@ -122,6 +122,22 @@ class TDFieldManager
      */
     bool vector_potential_at_time(double time_ha, ModuleBase::Vector3<double>& potential_ha) const;
 
+    /** @brief Query the actual currently prepared arrival interval, without advancing it.
+     *
+     * Vector gauges 1/2 only; time and derivatives are in Hartree atomic units.
+     * Requires a successful prepare_arrival(q>0), not a legacy prepare_interval
+     * or a file-A interval. The closed interval [(q-1)dt,qdt] is supported;
+     * endpoint derivatives are sided from THIS interval. Activation follows
+     * arrival q, exactly as the stored A integral, so tstart=1 includes [0,dt].
+     * An inactive interval has zero E jets and constant A_left. Active profiles
+     * must provide smooth analytic jets. Rejected calls leave output unchanged.
+     * A is a partial-interval Simpson estimate anchored at stored A_left,
+     * retaining accumulated quadrature error; A_prop stays the endpoint average.
+     * Idempotent calls never replace the route that actually built an interval.
+     */
+    bool arrival_field_jet_at_time(double time_ha, TDElectricFieldVectorJet& jet) const;
+    bool arrival_vector_potential_at_time(double time_ha, ModuleBase::Vector3<double>& potential_ha) const;
+
   private:
     TDFieldManager(bool enabled,
                    int gauge,
@@ -144,6 +160,7 @@ class TDFieldManager
     bool active_;
     std::vector<double> field_vals_ha_;
     int interval_left_ = -1;
+    bool interval_prepared_by_arrival_ = false;
     std::vector<ModuleBase::Vector3<double>> A_samples_ha_;
     ModuleBase::Vector3<double> A_left_ha_;
     ModuleBase::Vector3<double> A_right_ha_;
@@ -151,7 +168,11 @@ class TDFieldManager
     ModuleBase::Vector3<double> efield_ha_;
     void sample_field(const int step);
     void select_A_prop();
-    void advance_interval(const int left_step, const int sample_step, const int activation_step);
+    void advance_interval(const int left_step, const int sample_step, const int activation_step,
+                          bool prepared_by_arrival);
+    bool profile_jet_at_time(double time_ha, TDElectricFieldVectorJet& jet) const;
+    bool integrated_potential_at_time(double time_ha, ModuleBase::Vector3<double>& potential_ha) const;
+    bool valid_arrival_time(double time_ha) const;
 
     friend std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input);
 };

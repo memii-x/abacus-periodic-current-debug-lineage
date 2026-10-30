@@ -839,3 +839,267 @@ TEST(TDFieldManagerTest, ArrivalFileSampleIsExplicitLegacyAlias)
 }
 
 } // namespace
+
+
+TEST(TDFieldManagerTest, PreparedArrivalFirstMidpointUsesActualTstartOneIntegral)
+{
+    auto input = midpoint_field_input(0.04);
+    input.td_tstart = 1;
+    input.td_tend = 4;
+    input.td_ttype = {5};
+    input.td_vext_dire = {2};
+    input.td_erf_rate = {0.5};
+    input.td_erf_t0 = {5.259483552420546};
+    input.td_erf_amp = {0.016};
+    const auto manager = elecstate::create_td_field_manager(input);
+    const auto control = elecstate::create_td_field_manager(input);
+    manager->prepare_arrival(0);
+    control->prepare_arrival(0);
+    for (int q = 1; q <= 4; ++q)
+    {
+        manager->prepare_arrival(q);
+        control->prepare_arrival(q);
+        const double h = manager->dt_ha();
+        const double left_time = (q - 1) * h;
+        const double right_time = q * h;
+        const double midpoint = (q - 0.5) * h;
+        const auto before_left = manager->A_left_ha();
+        const auto before_right = manager->A_right_ha();
+        const auto before_prop = manager->A_prop_ha();
+        const auto before_state = manager->A_state_ha();
+        const auto before_field = manager->efield_ha();
+        const auto before_values = manager->field_vals_ha();
+        const bool before_active = manager->active();
+        if (q == 1)
+        {
+            elecstate::TDElectricFieldVectorJet old_jet;
+            ModuleBase::Vector3<double> old_a;
+            EXPECT_FALSE(manager->electric_field_jet_at_time(midpoint, old_jet));
+            EXPECT_FALSE(manager->vector_potential_at_time(midpoint, old_a));
+        }
+        for (const double time : {right_time, midpoint, left_time, midpoint})
+        {
+            elecstate::TDElectricFieldVectorJet jet;
+            ModuleBase::Vector3<double> potential;
+            ASSERT_TRUE(manager->arrival_field_jet_at_time(time, jet));
+            ASSERT_TRUE(manager->arrival_vector_potential_at_time(time, potential));
+            const double rate = input.td_erf_rate[0]*ModuleBase::AU_to_FS;
+            const double center = input.td_erf_t0[0]/ModuleBase::AU_to_FS;
+            const double amp = input.td_erf_amp[0]*ModuleBase::BOHR_TO_A/ModuleBase::Hartree_to_eV;
+            const double x = rate*(time-center);
+            const double tail = 0.5*std::erfc(rate*center);
+            const double gaussian = std::exp(-x*x);
+            const double exact_e = amp*(0.5*std::erfc(-x)-tail)/(1-tail);
+            const double exact_e1 = amp*rate*gaussian/(std::sqrt(ModuleBase::PI)*(1-tail));
+            const double exact_e2 = -2*amp*rate*rate*x*gaussian/(std::sqrt(ModuleBase::PI)*(1-tail));
+            const double eps = 64*std::numeric_limits<double>::epsilon();
+            EXPECT_NEAR(jet.value_ha.y,exact_e,eps*std::max(1e-20,std::abs(exact_e)));
+            EXPECT_NEAR(jet.first_derivative_ha_per_au_time.y,exact_e1,eps*std::abs(exact_e1));
+            EXPECT_NEAR(jet.second_derivative_ha_per_au_time2.y,exact_e2,eps*std::abs(exact_e2));
+            const double exact = erf_field_primitive(input,1,left_time) - erf_field_primitive(input,1,time);
+            // Composite Simpson is unchanged, not an exact antiderivative.
+            // Bound the fourth derivative of E on this physical subinterval.
+            const double x_left = rate*(left_time-center);
+            const double max_x = std::max(std::abs(x_left),std::abs(x));
+            const double min_x = x_left*x <= 0 ? 0 : std::min(std::abs(x_left),std::abs(x));
+            const double fourth_bound = std::abs(amp)*std::pow(rate,4)
+                *(12*max_x+8*std::pow(max_x,3))*std::exp(-min_x*min_x)
+                /(std::sqrt(ModuleBase::PI)*(1-tail));
+            const double duration = time-left_time;
+            const double panel = duration/manager->fields()[0].subdivisions();
+            const double simpson_bound = duration*std::pow(panel,4)*fourth_bound/180;
+            const double roundoff_bound = eps*std::abs(amp)
+                *(std::abs(time-center)+std::abs(left_time-center)+2/rate)/(1-tail);
+            const double error = std::abs(potential.y-before_left.y-exact);
+            std::cout << "ARRIVAL_PRIMITIVE q=" << q << " fraction=" << duration/h
+                      << " error=" << error << " simpson_bound=" << simpson_bound
+                      << " roundoff_bound=" << roundoff_bound << std::endl;
+            EXPECT_LE(error,simpson_bound+roundoff_bound);
+            if (time == right_time) { EXPECT_EQ(potential,before_right); }
+            if (time == left_time) { EXPECT_EQ(potential,before_left); }
+        }
+        EXPECT_EQ(manager->current_step(),q);
+        EXPECT_EQ(manager->active(),before_active);
+        EXPECT_EQ(manager->field_vals_ha(),before_values);
+        EXPECT_EQ(manager->efield_ha(),before_field);
+        EXPECT_EQ(manager->A_left_ha(),before_left);
+        EXPECT_EQ(manager->A_right_ha(),before_right);
+        EXPECT_EQ(manager->A_prop_ha(),before_prop);
+        EXPECT_EQ(manager->A_state_ha(),before_state);
+        manager->prepare_arrival(q); // Idempotent arrival retains its actual route.
+        EXPECT_EQ(manager->A_right_ha(),control->A_right_ha());
+    }
+    manager->prepare_arrival(5);
+    control->prepare_arrival(5);
+    EXPECT_EQ(manager->A_right_ha(),control->A_right_ha());
+}
+
+TEST(TDFieldManagerTest, PreparedArrivalInactiveIntervalsAreZeroWithConstantPotential)
+{
+    auto input = midpoint_field_input(0.04);
+    input.td_tstart = 2;
+    input.td_tend = 3;
+    const auto manager = elecstate::create_td_field_manager(input);
+    manager->prepare_arrival(0);
+    for (int q = 1; q <= 4; ++q)
+    {
+        const auto preceding_right = manager->A_right_ha();
+        manager->prepare_arrival(q);
+        EXPECT_EQ(manager->A_left_ha(),preceding_right);
+        const double h = manager->dt_ha();
+        for (const double time : {(q-1)*h,(q-0.5)*h,q*h})
+        {
+            elecstate::TDElectricFieldVectorJet jet;
+            ModuleBase::Vector3<double> potential;
+            ASSERT_TRUE(manager->arrival_field_jet_at_time(time,jet));
+            ASSERT_TRUE(manager->arrival_vector_potential_at_time(time,potential));
+            if (q == 1 || q == 4)
+            {
+                EXPECT_EQ(jet.value_ha,ModuleBase::Vector3<double>(0,0,0));
+                EXPECT_EQ(jet.first_derivative_ha_per_au_time,ModuleBase::Vector3<double>(0,0,0));
+                EXPECT_EQ(jet.second_derivative_ha_per_au_time2,ModuleBase::Vector3<double>(0,0,0));
+                EXPECT_EQ(potential,manager->A_left_ha());
+                EXPECT_EQ(potential,manager->A_right_ha());
+            }
+            else
+            {
+                ModuleBase::Vector3<double> expected(0,0,0);
+                for (const auto& field : manager->fields())
+                {
+                    elecstate::TDElectricFieldJet occurrence;
+                    ASSERT_TRUE(field.electric_field_jet(
+                        elecstate::TDFieldSample(0,0,field.subdivisions(),time),occurrence));
+                    expected[field.direction()] += occurrence.value_ha;
+                }
+                EXPECT_EQ(jet.value_ha,expected);
+                // Both active sides are nonzero, unlike the inactive adjacent side.
+                EXPECT_GT(jet.value_ha.norm(),0.0);
+            }
+            if (time == (q-1)*h) { EXPECT_EQ(potential,manager->A_left_ha()); }
+            if (time == q*h) { EXPECT_EQ(potential,manager->A_right_ha()); }
+        }
+    }
+    input.td_vext = false;
+    const auto disabled = elecstate::create_td_field_manager(input);
+    disabled->prepare_arrival(0);
+    disabled->prepare_arrival(1);
+    elecstate::TDElectricFieldVectorJet zero;
+    ModuleBase::Vector3<double> potential;
+    ASSERT_TRUE(disabled->arrival_field_jet_at_time(0.5*disabled->dt_ha(),zero));
+    ASSERT_TRUE(disabled->arrival_vector_potential_at_time(0.5*disabled->dt_ha(),potential));
+    EXPECT_EQ(zero.value_ha,ModuleBase::Vector3<double>(0,0,0));
+    EXPECT_EQ(potential,disabled->A_left_ha());
+}
+
+TEST(TDFieldManagerTest, PreparedArrivalRejectsOtherRoutesAndInvalidQueriesWithoutPublishing)
+{
+    const auto rejected = [](const std::shared_ptr<elecstate::TDFieldManager>& manager, const double time) {
+        elecstate::TDElectricFieldVectorJet jet;
+        jet.value_ha.set(1,2,3);
+        jet.first_derivative_ha_per_au_time.set(4,5,6);
+        jet.second_derivative_ha_per_au_time2.set(7,8,9);
+        ModuleBase::Vector3<double> potential(10,11,12);
+        const int step = manager->current_step();
+        const auto left = manager->A_left_ha();
+        const auto right = manager->A_right_ha();
+        const auto prop = manager->A_prop_ha();
+        const auto state = manager->A_state_ha();
+        const auto field = manager->efield_ha();
+        const auto values = manager->field_vals_ha();
+        const bool active = manager->active();
+        EXPECT_FALSE(manager->arrival_field_jet_at_time(time,jet));
+        EXPECT_FALSE(manager->arrival_vector_potential_at_time(time,potential));
+        EXPECT_EQ(jet.value_ha,ModuleBase::Vector3<double>(1,2,3));
+        EXPECT_EQ(jet.first_derivative_ha_per_au_time,ModuleBase::Vector3<double>(4,5,6));
+        EXPECT_EQ(jet.second_derivative_ha_per_au_time2,ModuleBase::Vector3<double>(7,8,9));
+        EXPECT_EQ(potential,ModuleBase::Vector3<double>(10,11,12));
+        EXPECT_EQ(manager->current_step(),step);
+        EXPECT_EQ(manager->active(),active);
+        EXPECT_EQ(manager->A_left_ha(),left);
+        EXPECT_EQ(manager->A_right_ha(),right);
+        EXPECT_EQ(manager->A_prop_ha(),prop);
+        EXPECT_EQ(manager->A_state_ha(),state);
+        EXPECT_EQ(manager->efield_ha(),field);
+        EXPECT_EQ(manager->field_vals_ha(),values);
+    };
+    auto input = midpoint_field_input(0.04);
+    input.td_tstart = 1;
+    input.td_tend = 4;
+    const auto manager = elecstate::create_td_field_manager(input);
+    rejected(manager,0.5*manager->dt_ha());
+    manager->prepare_arrival(0);
+    rejected(manager,0.5*manager->dt_ha());
+    manager->prepare_arrival(1);
+    rejected(manager,-0.01*manager->dt_ha());
+    rejected(manager,1.01*manager->dt_ha());
+    rejected(manager,std::numeric_limits<double>::quiet_NaN());
+    rejected(manager,std::numeric_limits<double>::infinity());
+    const auto legacy = elecstate::create_td_field_manager(input);
+    legacy->prepare_interval(0,1); // activation=0: no integral despite sample at1.
+    EXPECT_EQ(legacy->A_left_ha(),legacy->A_right_ha());
+    rejected(legacy,0.5*legacy->dt_ha());
+    legacy->prepare_arrival(1); // Existing idempotence cannot relabel/reintegrate it.
+    rejected(legacy,0.5*legacy->dt_ha());
+    const auto file = elecstate::create_td_field_manager(input);
+    file->set_A_samples({ModuleBase::Vector3<double>(0,0,0),ModuleBase::Vector3<double>(1,2,3)});
+    file->prepare_arrival(0);
+    file->prepare_arrival(1);
+    // File-A deliberately has no independently defined left/right endpoints.
+    const auto file_prop = file->A_prop_ha();
+    const auto file_state = file->A_state_ha();
+    const auto file_field = file->efield_ha();
+    const auto file_values = file->field_vals_ha();
+    const bool file_active = file->active();
+    const int file_step = file->current_step();
+    elecstate::TDElectricFieldVectorJet file_jet;
+    file_jet.value_ha.set(1,2,3);
+    file_jet.first_derivative_ha_per_au_time.set(4,5,6);
+    file_jet.second_derivative_ha_per_au_time2.set(7,8,9);
+    ModuleBase::Vector3<double> file_a(10,11,12);
+    EXPECT_FALSE(file->arrival_field_jet_at_time(0.5*file->dt_ha(),file_jet));
+    EXPECT_FALSE(file->arrival_vector_potential_at_time(0.5*file->dt_ha(),file_a));
+    EXPECT_EQ(file_jet.value_ha,ModuleBase::Vector3<double>(1,2,3));
+    EXPECT_EQ(file_jet.first_derivative_ha_per_au_time,ModuleBase::Vector3<double>(4,5,6));
+    EXPECT_EQ(file_jet.second_derivative_ha_per_au_time2,ModuleBase::Vector3<double>(7,8,9));
+    EXPECT_EQ(file_a,ModuleBase::Vector3<double>(10,11,12));
+    EXPECT_EQ(file->A_prop_ha(),file_prop);
+    EXPECT_EQ(file->A_state_ha(),file_state);
+    EXPECT_EQ(file->efield_ha(),file_field);
+    EXPECT_EQ(file->field_vals_ha(),file_values);
+    EXPECT_EQ(file->active(),file_active);
+    EXPECT_EQ(file->current_step(),file_step);
+    // Restart format does not carry route provenance, including on this same owner.
+    manager->write_restart("td_prepared_arrival_query_");
+    manager->read_restart("td_prepared_arrival_query_");
+    rejected(manager,0.5*manager->dt_ha());
+    manager->prepare_arrival(1); // Restored same interval remains a no-op.
+    rejected(manager,0.5*manager->dt_ha());
+    manager->prepare_arrival(2);
+    elecstate::TDElectricFieldVectorJet resumed_jet;
+    ASSERT_TRUE(manager->arrival_field_jet_at_time(1.5*manager->dt_ha(),resumed_jet));
+    std::remove("td_prepared_arrival_query_Restart_td.txt");
+    input.td_ttype = {5,0};
+    input.td_vext_dire = {2,1};
+    input.td_erf_rate = {0.5};
+    input.td_erf_t0 = {0.1};
+    input.td_erf_amp = {0.016};
+    input.td_gauss_freq = {1.0};
+    input.td_gauss_phase = {0.0};
+    input.td_gauss_sigma = {0.1};
+    input.td_gauss_t0 = {0.2};
+    input.td_gauss_amp = {0.01};
+    const auto mixed = elecstate::create_td_field_manager(input);
+    mixed->prepare_arrival(0);
+    mixed->prepare_arrival(1);
+    rejected(mixed,0.5*mixed->dt_ha());
+    input.td_tstart = 2;
+    const auto inactive_mixed = elecstate::create_td_field_manager(input);
+    inactive_mixed->prepare_arrival(0);
+    inactive_mixed->prepare_arrival(1);
+    elecstate::TDElectricFieldVectorJet inactive_jet;
+    ModuleBase::Vector3<double> inactive_a;
+    ASSERT_TRUE(inactive_mixed->arrival_field_jet_at_time(0.5*inactive_mixed->dt_ha(),inactive_jet));
+    ASSERT_TRUE(inactive_mixed->arrival_vector_potential_at_time(0.5*inactive_mixed->dt_ha(),inactive_a));
+    EXPECT_EQ(inactive_jet.value_ha,ModuleBase::Vector3<double>(0,0,0));
+    EXPECT_EQ(inactive_a,inactive_mixed->A_left_ha());
+}
