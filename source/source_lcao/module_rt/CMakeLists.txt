@@ -2,6 +2,7 @@ if(ENABLE_LCAO)
     list(APPEND objects
         evolve_elec.cpp
         evolve_psi.cpp
+        selected_band_layout.cpp
         store_hs_matrix.cpp
         occupied_lowdin.cpp
         coupled_defect_step.cpp

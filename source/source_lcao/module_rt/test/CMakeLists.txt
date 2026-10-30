@@ -182,6 +182,13 @@ AddTest(
   SOURCES test_metric_connection.cpp ../metric_connection.cpp
 )
 AddTest(
+  TARGET MODULE_LCAO_selected_band_layout_test
+  LIBS parameter psi base device
+  SOURCES test_selected_band_layout.cpp ../selected_band_layout.cpp
+    ../../../source_base/test/mpi_test_main.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_coupled_defect_step_test
   LIBS parameter base device
   SOURCES test_coupled_defect_step.cpp ../coupled_defect_step.cpp ../occupied_lowdin.cpp
@@ -205,7 +212,7 @@ AddTest(
 AddTest(
   TARGET MODULE_LCAO_evolve_selected_test
   LIBS parameter psi base device
-  SOURCES test_evolve_selected.cpp ../evolve_psi.cpp ../middle_hamilt.cpp
+  SOURCES test_evolve_selected.cpp ../evolve_psi.cpp ../selected_band_layout.cpp ../middle_hamilt.cpp
     ../../../source_base/test/mpi_test_main.cpp
     ../norm_psi.cpp ../propagator.cpp ../propagator_cn2.cpp
     ../propagator_taylor.cpp ../propagator_etrs.cpp ../upsi.cpp
@@ -219,7 +226,7 @@ AddTest(
 AddTest(
   TARGET MODULE_LCAO_evolve_elec_test
   LIBS parameter psi base device container
-  SOURCES test_evolve_elec.cpp ../evolve_elec.cpp ../evolve_psi.cpp ../middle_hamilt.cpp
+  SOURCES test_evolve_elec.cpp ../evolve_elec.cpp ../evolve_psi.cpp ../selected_band_layout.cpp ../middle_hamilt.cpp
     ../../../source_base/test/mpi_test_main.cpp
     ../norm_psi.cpp ../propagator.cpp ../propagator_cn2.cpp
     ../propagator_taylor.cpp ../propagator_etrs.cpp ../upsi.cpp
