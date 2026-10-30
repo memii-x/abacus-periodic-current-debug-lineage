@@ -1,14 +1,18 @@
 #include "candidate_bs_generator.h"
 #include "fixed_ion_folding_jet.h"
 #include "time_dependent_folding_jet.h"
+#include "td_folding.h"
 #include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_base/module_external/blas_connector.h"
+#include "source_base/libm/libm.h"
+#include "source_base/constants.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <map>
 #include <stdexcept>
 
 namespace module_rt
@@ -120,7 +124,7 @@ double norm(const Matrix& values)
     return out;
 }
 
-void symmetry(const int n, const Matrix& values, const double sign, const double tolerance)
+double symmetry(const int n, const Matrix& values, const double sign, const double tolerance)
 {
     Matrix defect(values);
     for (int col = 0; col < n; ++col)
@@ -134,6 +138,7 @@ void symmetry(const int n, const Matrix& values, const double sign, const double
     const double scale = norm(values);
     const double residual = norm(defect) / std::max(1.0, scale);
     require(residual <= tolerance, "Candidate fixed-time Hermitian compatibility failed");
+    return residual;
 }
 
 Matrix product(const int n, const Matrix& a, const Matrix& b)
@@ -145,15 +150,13 @@ Matrix product(const int n, const Matrix& a, const Matrix& b)
     dense_valid(n, out);
     return out;
 }
-}
-
 template <typename T>
-CandidateBsNativeJet candidate_bs_native_jet(
+std::array<std::unique_ptr<hamilt::HContainer<T>>, 3> assemble_blocks(
     const hamilt::HContainer<T>& reference, const hamilt::HContainer<T>& overlap,
     const std::array<const hamilt::HContainer<T>*, 3>& connection,
     const std::array<const hamilt::HContainer<double>*, 3>& hxc,
     const void* captured_hr_source, const hamilt::ShgFieldCacheSnapshot& cache,
-    const CandidateBsFrame& frame)
+    const CandidateBsFrame& frame, const int highest_order)
 {
     frame_valid(frame);
     const bool identity = captured_hr_source != nullptr && cache.available && cache.generation > 0
@@ -164,12 +167,16 @@ CandidateBsNativeJet candidate_bs_native_jet(
     matching(reference, overlap, frame);
     for (int j = 0; j < 3; ++j)
     {
-        require(connection[j] != nullptr && hxc[j] != nullptr, "Null candidate B/S source");
+        require(connection[j] != nullptr, "Null candidate B/S connection");
         matching(reference, *connection[j], frame);
-        matching(reference, *hxc[j], frame);
+        if (j <= highest_order)
+        {
+            require(hxc[j] != nullptr, "Null candidate B/S response");
+            matching(reference, *hxc[j], frame);
+        }
     }
     std::array<std::unique_ptr<hamilt::HContainer<T>>, 3> blocks;
-    for (auto& block : blocks) { block.reset(new hamilt::HContainer<T>(reference)); }
+    for (int j = 0; j <= highest_order; ++j) { blocks[j].reset(new hamilt::HContainer<T>(reference)); }
     const Vector delta_field = frame.electric_field - cache.electric_field_ha;
     vector_valid(delta_field);
     const std::array<Vector, 3> field{{delta_field, frame.field_first, frame.field_second}};
@@ -181,7 +188,7 @@ CandidateBsNativeJet candidate_bs_native_jet(
             const auto r = source.get_R_index(ir);
             const int count = source.get_row_size() * source.get_col_size();
             const T* original = source.get_pointer(ir);
-            for (int order = 0; order < 3; ++order)
+            for (int order = 0; order <= highest_order; ++order)
             {
                 auto* destination_pair = blocks[order]->find_pair(source.get_atom_i(), source.get_atom_j());
                 const int destination_index = destination_pair->find_R(r);
@@ -206,6 +213,93 @@ CandidateBsNativeJet candidate_bs_native_jet(
             }
         }
     }
+    return blocks;
+}
+
+template <typename T>
+std::unique_ptr<hamilt::HContainer<T>> nonempty_view(const hamilt::HContainer<T>& source)
+{
+    bool has_empty = false;
+    int atoms = 0;
+    for (int ip = 0; ip < source.size_atom_pairs(); ++ip)
+    {
+        const auto& pair = source.get_atom_pair(ip);
+        has_empty = has_empty || pair.get_row_size() == 0 || pair.get_col_size() == 0;
+        const int maximum = std::max(pair.get_atom_i(), pair.get_atom_j());
+        require(maximum >= 0 && maximum < std::numeric_limits<int>::max(), "Invalid candidate native atom index");
+        atoms = std::max(atoms, maximum + 1);
+    }
+    if (!has_empty) { return {}; }
+    std::unique_ptr<hamilt::HContainer<T>> result(new hamilt::HContainer<T>(atoms));
+    result->set_paraV(source.get_paraV());
+    for (int ip = 0; ip < source.size_atom_pairs(); ++ip)
+    {
+        const auto& pair = source.get_atom_pair(ip);
+        if (pair.get_row_size() == 0 || pair.get_col_size() == 0) { continue; }
+        // A private read-only pair view; no allocate(), zeroing or source
+        // mutation. BaseMatrix copy retains the original ownership contract.
+        result->insert_pair(pair);
+    }
+    return result;
+}
+
+template <typename T>
+std::array<Matrix, 4> fold_geometry(const hamilt::HContainer<T>& overlap, const CandidateBsFrame& frame)
+{
+    if (frame.local_rows == 0 || frame.local_columns == 0) { return {}; }
+    const auto filtered = nonempty_view(overlap);
+    const auto* active = filtered ? filtered.get() : &overlap;
+    return fixed_ion_folding_jet(*active, frame.k_direct, frame.lattice, frame.lattice_scale,
+        frame.vector_potential, frame.electric_field, frame.field_first, frame.field_second,
+        frame.local_rows, frame.local_columns, frame.hk_type);
+}
+
+template <typename T>
+Matrix fold_primal(const hamilt::HContainer<T>& source, const CandidateBsFrame& frame)
+{
+    if (frame.local_rows == 0 || frame.local_columns == 0) { return {}; }
+    const auto filtered = nonempty_view(source);
+    const auto* active = filtered ? filtered.get() : &source;
+    std::map<ModuleBase::Vector3<int>, Complex> phases;
+    for (int ip = 0; ip < active->size_atom_pairs(); ++ip)
+    {
+        const auto& pair = active->get_atom_pair(ip);
+        for (int ir = 0; ir < pair.get_R_size(); ++ir)
+        {
+            const auto r = pair.get_R_index(ir);
+            if (phases.count(r) != 0) { continue; }
+            const Vector direct(r.x, r.y, r.z);
+            const Vector cartesian = direct * frame.lattice * frame.lattice_scale;
+            vector_valid(cartesian);
+            const double argument = frame.vector_potential * cartesian;
+            const double k_argument = (frame.k_direct * direct) * ModuleBase::TWO_PI;
+            require(std::isfinite(argument) && std::isfinite(k_argument), "Candidate primal phase contraction overflow");
+            double sine = 0.0;
+            double cosine = 0.0;
+            ModuleBase::libm::sincos(argument, &sine, &cosine);
+            const Complex phase(cosine, sine);
+            require(finite_value(phase), "Nonfinite candidate primal phase");
+            phases.emplace(r, phase);
+        }
+    }
+    const std::size_t count = static_cast<std::size_t>(frame.local_rows) * frame.local_columns;
+    Matrix result(count);
+    const int leading = frame.hk_type == 0 ? frame.local_columns : frame.local_rows;
+    folding_HR_td(*active, result.data(), frame.k_direct, frame.vector_potential, phases, leading, frame.hk_type);
+    for (const Complex value : result) { require(finite_value(value), "Candidate primal fold overflow"); }
+    return result;
+}
+}
+
+template <typename T>
+CandidateBsNativeJet candidate_bs_native_jet(
+    const hamilt::HContainer<T>& reference, const hamilt::HContainer<T>& overlap,
+    const std::array<const hamilt::HContainer<T>*, 3>& connection,
+    const std::array<const hamilt::HContainer<double>*, 3>& hxc,
+    const void* captured_hr_source, const hamilt::ShgFieldCacheSnapshot& cache,
+    const CandidateBsFrame& frame)
+{
+    const auto blocks = assemble_blocks(reference, overlap, connection, hxc, captured_hr_source, cache, frame, 2);
     const std::array<const hamilt::HContainer<T>*, 3> raw{{blocks[0].get(), blocks[1].get(), blocks[2].get()}};
     const auto folded = time_dependent_folding_jet(raw, frame.k_direct, frame.lattice, frame.lattice_scale,
         frame.vector_potential, frame.electric_field, frame.field_first,
@@ -215,9 +309,72 @@ CandidateBsNativeJet candidate_bs_native_jet(
     result.layout_owner = reference.get_paraV();
     result.field_cache_generation = cache.generation;
     result.hamiltonian_ha = folded.total_derivatives;
-    result.overlap = fixed_ion_folding_jet(overlap, frame.k_direct, frame.lattice, frame.lattice_scale,
-        frame.vector_potential, frame.electric_field, frame.field_first, frame.field_second,
-        frame.local_rows, frame.local_columns, frame.hk_type);
+    result.overlap = fold_geometry(overlap, frame);
+    return result;
+}
+
+template <typename T>
+CandidateBsNativeValue candidate_bs_native_value(
+    const hamilt::HContainer<T>& reference, const hamilt::HContainer<T>& overlap,
+    const std::array<const hamilt::HContainer<T>*, 3>& connection,
+    const hamilt::HContainer<double>& delta_hxc0, const void* captured_hr_source,
+    const hamilt::ShgFieldCacheSnapshot& cache, const CandidateBsFrame& frame)
+{
+    const std::array<const hamilt::HContainer<double>*, 3> hxc{{&delta_hxc0, nullptr, nullptr}};
+    const auto blocks = assemble_blocks(reference, overlap, connection, hxc, captured_hr_source, cache, frame, 0);
+    CandidateBsNativeValue result;
+    result.frame = frame;
+    result.layout_owner = reference.get_paraV();
+    result.field_cache_generation = cache.generation;
+    result.hamiltonian_ha = fold_primal(*blocks[0], frame);
+    result.overlap = fold_geometry(overlap, frame);
+    return result;
+}
+
+CandidatePhysicalValue candidate_physical_value(const int n, const Matrix& b,
+    const MetricRootJet& metric, const double tolerance)
+{
+    const bool valid = std::isfinite(tolerance) && tolerance > 0.0 && tolerance < 1.0;
+    require(valid, "Invalid candidate current-value tolerance");
+    dense_valid(n, b);
+    dense_valid(n, metric.inverse_root);
+    for (int j = 0; j < 3; ++j) { dense_valid(n, metric.derivatives[j]); }
+    CandidatePhysicalValue result;
+    result.inverse_metric = inverse_metric_root_jet(n, metric.derivatives[0],
+        metric.derivatives[1], metric.derivatives[2], metric.inverse_root, tolerance);
+    Matrix sdot = product(n, metric.derivatives[0], metric.derivatives[1]);
+    const Matrix second = product(n, metric.derivatives[1], metric.derivatives[0]);
+    for (std::size_t i = 0; i < sdot.size(); ++i) { sdot[i] += second[i]; }
+    dense_valid(n, sdot);
+    Matrix compatibility(sdot);
+    const Complex plus_i(0.0, 1.0);
+    const Complex minus_i(0.0, -1.0);
+    for (int col = 0; col < n; ++col)
+    {
+        for (int row = 0; row < n; ++row)
+        {
+            const std::size_t index = row + static_cast<std::size_t>(n) * col;
+            const std::size_t transpose = col + static_cast<std::size_t>(n) * row;
+            compatibility[index] += plus_i * std::conj(b[transpose]);
+            compatibility[index] += minus_i * b[index];
+        }
+    }
+    dense_valid(n, compatibility);
+    const double scale = norm(sdot) + 2.0 * norm(b);
+    require(std::isfinite(scale), "Candidate current-value compatibility scale overflow");
+    result.compatibility_residual = norm(compatibility) / std::max(1.0, scale);
+    require(result.compatibility_residual <= tolerance, "Candidate current-value clock compatibility failed");
+    const Matrix left = product(n, metric.inverse_root, b);
+    const Matrix physical_h = product(n, left, metric.inverse_root);
+    const Matrix connection = product(n, metric.derivatives[1], metric.inverse_root);
+    result.physical_value = Matrix(physical_h.size());
+    for (std::size_t i = 0; i < physical_h.size(); ++i)
+    {
+        result.physical_value[i] += minus_i * physical_h[i];
+        result.physical_value[i] += connection[i];
+    }
+    dense_valid(n, result.physical_value);
+    result.antihermitian_residual = symmetry(n, result.physical_value, -1.0, tolerance);
     return result;
 }
 
@@ -283,4 +440,12 @@ template CandidateBsNativeJet candidate_bs_native_jet<Complex>(
     const std::array<const hamilt::HContainer<Complex>*, 3>&,
     const std::array<const hamilt::HContainer<double>*, 3>&,
     const void*, const hamilt::ShgFieldCacheSnapshot&, const CandidateBsFrame&);
+template CandidateBsNativeValue candidate_bs_native_value<double>(
+    const hamilt::HContainer<double>&, const hamilt::HContainer<double>&,
+    const std::array<const hamilt::HContainer<double>*, 3>&,
+    const hamilt::HContainer<double>&, const void*, const hamilt::ShgFieldCacheSnapshot&, const CandidateBsFrame&);
+template CandidateBsNativeValue candidate_bs_native_value<Complex>(
+    const hamilt::HContainer<Complex>&, const hamilt::HContainer<Complex>&,
+    const std::array<const hamilt::HContainer<Complex>*, 3>&,
+    const hamilt::HContainer<double>&, const void*, const hamilt::ShgFieldCacheSnapshot&, const CandidateBsFrame&);
 }

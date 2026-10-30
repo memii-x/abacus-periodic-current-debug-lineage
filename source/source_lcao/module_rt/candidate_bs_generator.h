@@ -75,6 +75,48 @@ CandidateBsNativeJet candidate_bs_native_jet(
     const hamilt::ShgFieldCacheSnapshot& reference_field_cache,
     const CandidateBsFrame& frame);
 
+struct CandidateBsNativeValue
+{
+    std::vector<std::complex<double>> hamiltonian_ha; // B0 only; no H1/H2.
+    std::array<std::vector<std::complex<double>>, 4> overlap; // true clock geometry.
+    CandidateBsFrame frame;
+    const Parallel_Orbitals* layout_owner = nullptr;
+    std::size_t field_cache_generation = 0;
+};
+
+// Same reference/cache/native-frame contract as the full jet, but only the
+// actual candidate-minus-reference Hxc VALUE is requested. A private primal
+// A/k fold computes B0; no artificial B1/B2 or zero response blocks are made.
+// S0..3 depend only on actual clock geometry and may be reused by the caller.
+template <typename T>
+CandidateBsNativeValue candidate_bs_native_value(
+    const hamilt::HContainer<T>& reference_hr_ry,
+    const hamilt::HContainer<T>& overlap_r,
+    const std::array<const hamilt::HContainer<T>*, 3>& field_connection,
+    const hamilt::HContainer<double>& delta_hxc0_ry,
+    const void* captured_hr_source,
+    const hamilt::ShgFieldCacheSnapshot& reference_field_cache,
+    const CandidateBsFrame& frame);
+
+struct CandidatePhysicalValue
+{
+    std::vector<std::complex<double>> physical_value; // F0 only, owned.
+    InverseMetricRootJet inverse_metric; // true U0..2 for affine C bootstrap.
+    double compatibility_residual = 0.0;
+    double antihermitian_residual = 0.0;
+};
+
+// Explicit globally gathered column-major B0, plus already computed clock
+// geometry. Only R0/R1/R2/U0 are read; R3 is NOT requested or certified.
+// F0=-i U0 B0 U0+R1 U0, with true R1 retained. No fake B1/B2 is passed to
+// physical_generator_jet. Zeroth compatibility is Sdot+i(B0^dag-B0)=0,
+// Sdot=R0R1+R1R0; denominator=max(1,||Sdot||F+2||B0||F). Anti-Hermitian
+// residual divides by max(1,||F0||F). Finite scale, root SPD/inverse and all
+// consumed geometry identities are checked. Sources/time remain caller contracts.
+CandidatePhysicalValue candidate_physical_value(int basis_size,
+    const std::vector<std::complex<double>>& global_hamiltonian0_ha,
+    const MetricRootJet& metric, double tolerance);
+
 struct CandidatePhysicalGenerator
 {
     MetricRootJet metric;

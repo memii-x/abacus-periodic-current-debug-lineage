@@ -482,3 +482,276 @@ TEST(CandidateBsGenerator, RejectsInvalidCacheTopologyLayoutAndFiniteInputs)
     fixture.overlap->fix_gamma();
     EXPECT_THROW(fixture.evaluate(),std::invalid_argument);
 }
+
+namespace
+{
+template <typename T>
+module_rt::CandidateBsNativeValue value_only(const Fixture<T>& fixture)
+{
+    const std::array<const hamilt::HContainer<T>*,3> d{{fixture.connection[0].get(),
+        fixture.connection[1].get(),fixture.connection[2].get()}};
+    return module_rt::candidate_bs_native_value(*fixture.href,*fixture.overlap,d,*fixture.hxc[0],
+        fixture.href.get(),fixture.cache,fixture.frame);
+}
+
+template <typename T>
+void check_value_native()
+{
+    Fixture<T> fixture;
+    const Matrix before_hr = snapshot(*fixture.href);
+    const Matrix before_hxc = snapshot(*fixture.hxc[0]);
+    for (const int layout : {0,1})
+    {
+        fixture.frame.hk_type = layout;
+        const auto full = fixture.evaluate();
+        const auto value = value_only(fixture);
+        EXPECT_EQ(value.hamiltonian_ha,full.hamiltonian_ha[0]);
+        EXPECT_EQ(value.overlap,full.overlap);
+        EXPECT_EQ(value.frame.evaluation_time_ha,full.frame.evaluation_time_ha);
+        EXPECT_EQ(value.frame.vector_potential,full.frame.vector_potential);
+        EXPECT_EQ(value.layout_owner,full.layout_owner);
+        EXPECT_EQ(value.field_cache_generation,full.field_cache_generation);
+        const auto primal = fixture.primal(0.0);
+        EXPECT_LT(distance(native_to_column(value.hamiltonian_ha,layout),primal[0]),2e-15);
+    }
+    // No higher Hxc blocks are needed, evaluated or interpreted as zero.
+    const auto before = value_only(fixture);
+    fixture.hxc[1].reset();
+    fixture.hxc[2].reset();
+    const auto after = value_only(fixture);
+    EXPECT_EQ(after.hamiltonian_ha,before.hamiltonian_ha);
+    EXPECT_EQ(after.overlap,before.overlap);
+    EXPECT_THROW(fixture.evaluate(),std::invalid_argument); // full API still requires real jets.
+    EXPECT_EQ(snapshot(*fixture.href),before_hr);
+    EXPECT_EQ(snapshot(*fixture.hxc[0]),before_hxc);
+    fixture.href->set_zero();
+    fixture.overlap->set_zero();
+    fixture.hxc[0]->set_zero();
+    EXPECT_EQ(after.hamiltonian_ha,before.hamiltonian_ha); // value-owned, not aliased.
+    EXPECT_EQ(after.overlap,before.overlap);
+}
+}
+
+TEST(CandidateBsGenerator, ValueNativeUsesOnlyActualValueAndMatchesFullDoubleAndComplex)
+{
+    check_value_native<double>();
+    check_value_native<Complex>();
+}
+
+TEST(CandidateBsGenerator, CurrentPhysicalValueMatchesFullAndDirectPrimalWithoutR3)
+{
+    Fixture<Complex> fixture;
+    const auto full_native = fixture.evaluate();
+    const auto native = value_only(fixture);
+    module_rt::MetricRootJetSettings settings;
+    const auto full = module_rt::finish_candidate_physical_generator(
+        2,full_native.hamiltonian_ha,full_native.overlap,settings,1e-10);
+    auto metric = module_rt::metric_root_jet(2,native.overlap,settings);
+    const auto before_metric = metric.derivatives;
+    const auto current = module_rt::candidate_physical_value(2,native.hamiltonian_ha,metric,1e-10);
+    EXPECT_EQ(current.physical_value,full.generator.physical_derivatives[0]);
+    EXPECT_EQ(current.inverse_metric.derivatives,full.generator.inverse_root_derivatives);
+    EXPECT_EQ(current.compatibility_residual,full.generator.compatibility_residuals[0]);
+    EXPECT_EQ(current.antihermitian_residual,full.generator.antihermitian_residuals[0]);
+    const auto primal = fixture.primal(0.0);
+    EXPECT_LT(distance(current.physical_value,physical_primal(primal)),3e-14);
+    EXPECT_EQ(metric.derivatives,before_metric);
+    metric.derivatives[3].clear();
+    const auto no_r3 = module_rt::candidate_physical_value(2,native.hamiltonian_ha,metric,1e-10);
+    EXPECT_EQ(no_r3.physical_value,current.physical_value);
+    EXPECT_EQ(no_r3.inverse_metric.derivatives,current.inverse_metric.derivatives);
+    metric.derivatives[3].assign(1,std::numeric_limits<double>::quiet_NaN());
+    const auto poisoned_r3 = module_rt::candidate_physical_value(2,native.hamiltonian_ha,metric,1e-10);
+    EXPECT_EQ(poisoned_r3.physical_value,current.physical_value);
+    for (auto& derivative : metric.derivatives) { derivative.clear(); }
+    metric.inverse_root.clear();
+    EXPECT_EQ(no_r3.physical_value,current.physical_value);
+    EXPECT_GT(norm(current.inverse_metric.derivatives[1]),.001);
+    EXPECT_GT(norm(current.inverse_metric.derivatives[2]),.001);
+}
+
+TEST(CandidateBsGenerator, ValueEntryRejectsConsumedGeometryAndCompatibilityErrors)
+{
+    Fixture<Complex> fixture;
+    const auto native = value_only(fixture);
+    module_rt::MetricRootJetSettings settings;
+    const auto metric = module_rt::metric_root_jet(2,native.overlap,settings);
+    for (int scenario = 0; scenario < 8; ++scenario)
+    {
+        auto bad = metric;
+        Matrix b(native.hamiltonian_ha);
+        if (scenario == 0) { bad.inverse_root[0] += .1; }
+        if (scenario == 1) { bad.derivatives[0][0] = -5.0; }
+        if (scenario == 2) { bad.derivatives[1][1] += .1; }
+        if (scenario == 3) { bad.derivatives[2][1] += Complex(0,.1); }
+        if (scenario == 4) { bad.derivatives[2].clear(); }
+        if (scenario == 5) { b[1] += .1; }
+        if (scenario == 6) { b[0] = std::numeric_limits<double>::quiet_NaN(); }
+        if (scenario == 7) { b.pop_back(); }
+        EXPECT_THROW(module_rt::candidate_physical_value(2,b,bad,1e-10),std::exception);
+    }
+    EXPECT_THROW(module_rt::candidate_physical_value(2,native.hamiltonian_ha,metric,0.0),std::exception);
+    fixture.cache.available = false;
+    EXPECT_THROW(value_only(fixture),std::invalid_argument);
+    fixture.cache.available = true;
+    fixture.frame.k_direct.x = std::numeric_limits<double>::max();
+    EXPECT_THROW(value_only(fixture),std::invalid_argument);
+    fixture.frame.k_direct.x = .13;
+    fixture.hxc[0]->get_atom_pair(0).get_pointer(0)[0] = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(value_only(fixture),std::invalid_argument);
+}
+
+namespace
+{
+template <typename T>
+std::unique_ptr<hamilt::HContainer<T>> with_empty_pairs(const hamilt::HContainer<T>& original)
+{
+    std::unique_ptr<hamilt::HContainer<T>> result(new hamilt::HContainer<T>(2));
+    result->set_paraV(original.get_paraV());
+    result->insert_pair(original.get_atom_pair(0));
+    const int begin[] = {0,2,2};
+    hamilt::AtomPair<T> empty_row(1,0,1,-1,1,begin,begin,2);
+    hamilt::AtomPair<T> empty_column(0,1,-1,1,-1,begin,begin,2);
+    result->insert_pair(empty_row);
+    result->insert_pair(empty_column);
+    result->allocate(nullptr,true);
+    for (const int sign : {-1,0,1}) { write_block(*result,sign,read_block(original,sign)); }
+    return result;
+}
+
+template <typename T>
+void check_mixed_empty_pairs()
+{
+    Fixture<T> fixture;
+    const auto before = value_only(fixture);
+    fixture.href = with_empty_pairs(*fixture.href);
+    fixture.overlap = with_empty_pairs(*fixture.overlap);
+    for (int j = 0; j < 3; ++j)
+    {
+        fixture.connection[j] = with_empty_pairs(*fixture.connection[j]);
+        fixture.hxc[j] = with_empty_pairs(*fixture.hxc[j]);
+    }
+    fixture.cache.assembled_hr_owner = fixture.href.get();
+    fixture.cache.cache_owner = fixture.connection[0].get();
+    const auto value = value_only(fixture);
+    const auto full = fixture.evaluate();
+    EXPECT_EQ(value.hamiltonian_ha,before.hamiltonian_ha);
+    EXPECT_EQ(value.overlap,before.overlap);
+    EXPECT_EQ(value.hamiltonian_ha,full.hamiltonian_ha[0]);
+    EXPECT_EQ(value.overlap,full.overlap);
+}
+
+template <typename T>
+std::unique_ptr<hamilt::HContainer<T>> zero_shape(const int rows, const int columns)
+{
+    std::unique_ptr<hamilt::HContainer<T>> result(new hamilt::HContainer<T>(1));
+    const int row_begin[] = {0,rows};
+    const int col_begin[] = {0,columns};
+    hamilt::AtomPair<T> pair(0,0,0,0,0,row_begin,col_begin,1);
+    result->insert_pair(pair); // deliberately NULL zero-volume storage.
+    return result;
+}
+
+template <typename T>
+void check_empty_local_value()
+{
+    for (const bool empty_rows : {false,true})
+    {
+        const int rows = empty_rows ? 0 : 2;
+        const int columns = empty_rows ? 2 : 0;
+        auto href = zero_shape<T>(rows,columns);
+        auto overlap = zero_shape<T>(rows,columns);
+        auto delta = zero_shape<double>(rows,columns);
+        std::array<std::unique_ptr<hamilt::HContainer<T>>,3> connection;
+        for (auto& block : connection) { block = zero_shape<T>(rows,columns); }
+        const std::array<const hamilt::HContainer<T>*,3> d{{connection[0].get(),connection[1].get(),connection[2].get()}};
+        hamilt::ShgFieldCacheSnapshot cache;
+        cache.available = true;
+        cache.generation = 1;
+        cache.cache_owner = connection[0].get();
+        cache.assembled_hr_owner = href.get();
+        module_rt::CandidateBsFrame frame;
+        frame.lattice = ModuleBase::Matrix3(1,0,0,0,1,0,0,0,1);
+        frame.lattice_scale = 2.7;
+        frame.local_rows = rows;
+        frame.local_columns = columns;
+        for (const int layout : {0,1})
+        {
+            frame.hk_type = layout;
+            const auto value = module_rt::candidate_bs_native_value(*href,*overlap,d,*delta,href.get(),cache,frame);
+            EXPECT_TRUE(value.hamiltonian_ha.empty());
+            for (const auto& derivative : value.overlap) { EXPECT_TRUE(derivative.empty()); }
+        }
+    }
+}
+}
+
+TEST(CandidateBsGenerator, PrimalAndGeometrySkipMixedZeroVolumePairs)
+{
+    check_mixed_empty_pairs<double>();
+    check_mixed_empty_pairs<Complex>();
+}
+
+TEST(CandidateBsGenerator, ValueSupportsZeroRowsAndZeroColumnsWithoutDummyStorage)
+{
+    check_empty_local_value<double>();
+    check_empty_local_value<Complex>();
+}
+
+TEST(CandidateBsGenerator, ValueBootstrapAlongActualClockMatchesIndependentPrimalDifferences)
+{
+    Fixture<Complex> reference;
+    Fixture<Complex> fixture;
+    const auto full_native = reference.evaluate();
+    module_rt::MetricRootJetSettings settings;
+    const auto full = module_rt::finish_candidate_physical_generator(
+        2,full_native.hamiltonian_ha,full_native.overlap,settings,1e-10);
+    fixture.hxc[1].reset();
+    fixture.hxc[2].reset();
+    const auto evaluate = [&](const double t) {
+        fixture.frame = reference.frame;
+        fixture.frame.evaluation_time_ha += t;
+        fixture.frame.vector_potential -= reference.frame.electric_field*t
+            + reference.frame.field_first*(t*t/2.0) + reference.frame.field_second*(t*t*t/6.0);
+        fixture.frame.electric_field += reference.frame.field_first*t + reference.frame.field_second*(t*t/2.0);
+        fixture.frame.field_first += reference.frame.field_second*t;
+        for (const int sign : {-1,0,1})
+        {
+            Matrix block = add(read_block(*reference.hxc[0],sign),read_block(*reference.hxc[1],sign),t);
+            block = add(block,read_block(*reference.hxc[2],sign),t*t/2.0);
+            write_block(*fixture.hxc[0],sign,block);
+        }
+        const auto native = value_only(fixture);
+        const auto metric = module_rt::metric_root_jet(2,native.overlap,settings);
+        const auto current = module_rt::candidate_physical_value(2,native.hamiltonian_ha,metric,1e-10);
+        const auto independent = reference.primal(t);
+        EXPECT_LT(distance(current.physical_value,physical_primal(independent)),3e-14);
+        return current.physical_value;
+    };
+    const Matrix center = evaluate(0.0);
+    double old_first = 0.0;
+    double old_second = 0.0;
+    for (const double epsilon : {.02,.01,.005})
+    {
+        const Matrix plus = evaluate(epsilon);
+        const Matrix minus = evaluate(-epsilon);
+        const Matrix first = scale(add(plus,minus,-1.0),1.0/(2.0*epsilon));
+        Matrix second = add(plus,center,-2.0);
+        second = scale(add(second,minus,1.0),1.0/(epsilon*epsilon));
+        const double first_error = distance(first,full.generator.physical_derivatives[1]);
+        const double second_error = distance(second,full.generator.physical_derivatives[2]);
+        if (old_first > 0.0)
+        {
+            EXPECT_GT(old_first/first_error,3.6);
+            EXPECT_LT(old_first/first_error,4.4);
+            EXPECT_GT(old_second/second_error,3.6);
+            EXPECT_LT(old_second/second_error,4.4);
+        }
+        old_first = first_error;
+        old_second = second_error;
+        std::cout << "CANDIDATE_VALUE_FD eps=" << epsilon << " F1=" << first_error
+                  << " F2=" << second_error << '\n';
+    }
+    EXPECT_LT(old_first,1e-6);
+    EXPECT_LT(old_second,1.1e-6);
+}

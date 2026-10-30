@@ -348,3 +348,40 @@ vector and size_t appear in public declarations. HamiltLCAO uses only a forward
 declaration for the cache snapshot, while TD_pot_hybrid explicitly includes
 cstddef for the published generation type. No new global workflow control or
 hidden runtime switch is introduced.
+
+## Current-value bootstrap without artificial Hamiltonian jets (2026-10-31)
+
+The separate `candidate_bs_native_value` requests only the actual Hxc value
+change and returns owned B0 plus the actual clock S0..3. It has no Hxc1/Hxc2
+parameters. Shared private block assembly requests only order0; higher blocks
+remain absent and are never handed to a higher-order fold. A private complete
+A-phase map and the production primal k/A fold give B0 without reading any
+global field. The original full-jet API still requires actual Hxc1/Hxc2.
+
+`candidate_physical_value` reuses an already computed MetricRootJet and directly
+forms F0=-iU0B0U0+R1U0. It returns only F0 and true inverse-root derivatives
+U0..2 needed for C1=U1Q+U0f0 and C2=U2Q+2U1f0 on the affine Q(s)=Q+s f0 path.
+R0/R1/R2/U0 are checked, while R3 is neither requested nor certified. Zeroth
+compatibility uses Sdot=R0R1+R1R0 and i(B0^dagger-B0); finite scaled residual,
+SPD/inverse and F0 anti-Hermitian gates remain explicit. No false B1/B2 is
+created merely to obtain F0, and source/physical-time provenance remains the
+same real-caller contract as the full packet.
+
+A review found that the legacy primal fold calls add_to_matrix even for
+zero-volume atom pairs, allowing null-pointer arithmetic. This packet leaves
+the global legacy function unchanged. Its private primal/overlap geometry
+route returns immediately for a completely empty local extent and uses a
+private nonempty-pair view for mixed maps before invoking production folding.
+No dummy HR pointer, source mutation, or artificial B derivatives are used.
+
+The focused suite passes all 11 tests (five retained full-packet tests plus six
+value/empty/bootstrap tests); both changed implementation/test TUs compile as
+C++11 objects. B0 agrees element-for-element with the full packet for real
+and complex native maps in both layouts; F0 is compared exactly for the
+complex column-major fixture. Tests remove Hxc1/Hxc2, clear or poison R3,
+check output ownership and consumed-input failures, and exercise true NULL
+0xN/Nx0 storage plus mixed zero/nonzero pairs. A value-only actual-clock path
+rebuilds just Hxc0 at plus/minus epsilon and agrees with an independent primal;
+its F1/F2 difference errors decrease by four per halved epsilon, reaching
+7.89489e-7/9.67992e-7 at epsilon .005. The test never supplies higher Hxc blocks
+to the value entry. No CMake, INPUT, runtime or material activation is changed.
