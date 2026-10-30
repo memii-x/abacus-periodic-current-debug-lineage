@@ -856,13 +856,25 @@ struct FeedbackTrace
 
 module_rt::AcceptedCurvatureFoldedJets feedback_causal_jets(
     const module_rt::AcceptedCurvatureHistory& history, const FeedbackContainer& current,
-    const module_rt::CurvatureHistoryStamp& node)
+    const module_rt::CurvatureHistoryStamp& node, const bool use_history)
 {
-    const std::size_t spin = 0;
-    const auto combined = module_rt::combine_measured_curvature_hamiltonian(history, current, node, spin);
     module_rt::AcceptedCurvatureFoldedJets jets;
-    jets.hamiltonian.total_derivatives = {{feedback_dense(*combined.midpoint),
-        feedback_dense(*combined.first_derivative), feedback_dense(*combined.second_derivative)}};
+    Matrix midpoint;
+    Matrix first(4, Complex(0.0, 0.0));
+    Matrix second(4, Complex(0.0, 0.0));
+    if (use_history)
+    {
+        const std::size_t spin = 0;
+        const auto combined = module_rt::combine_measured_curvature_hamiltonian(history, current, node, spin);
+        midpoint = feedback_dense(*combined.midpoint);
+        first = feedback_dense(*combined.first_derivative);
+        second = feedback_dense(*combined.second_derivative);
+    }
+    else
+    {
+        midpoint = feedback_dense(current);
+    }
+    jets.hamiltonian.total_derivatives = {{midpoint, first, second}};
     // One R=0 block, E=A=0: native Ha blocks are their zero-phase folded
     // values. H derivatives above come only from the causal accepted history.
     jets.hamiltonian.fixed_phase_second_derivative = jets.hamiltonian.total_derivatives[2];
@@ -875,7 +887,8 @@ module_rt::AcceptedCurvatureFoldedJets feedback_causal_jets(
 
 FeedbackTrace feedback_run(const FeedbackModel& model, const double h, const double seed,
                           const bool imaginary_seed, const bool compensate, const int steps,
-                          const bool adaptive = false)
+                          const bool adaptive = false, const bool use_history = true,
+                          const bool inject_defect = true)
 {
     // Model outer tolerances are explicit Frobenius norms, not ABACUS scf_thr.
     // Every accepted node must meet BOTH; no acceptance is inferred from a
@@ -930,9 +943,10 @@ FeedbackTrace feedback_run(const FeedbackModel& model, const double h, const dou
                     if (compensate && step >= 3)
                     {
                         const auto trial_block = feedback_container(trial_h);
-                        const auto jets = feedback_causal_jets(history, trial_block, node);
+                        const auto jets = feedback_causal_jets(history, trial_block, node, use_history);
                         input = module_rt::prepare_shg_compensation_dense(2, jets, metric,
                             stage_ry, metric, metric, h, settings);
+                        if (!inject_defect) { input.physical_defect.assign(4, Complex(0.0, 0.0)); }
                     }
                     else
                     {
@@ -1179,6 +1193,43 @@ TEST(ShgCompensationStep, AdaptiveCorrectionContinuationCompletesSeededHistoryDi
     }
 }
 
+TEST(ShgCompensationStep, SeededHistoryAndDefectInjectionSplitDiagnostic)
+{
+    const double h = 0.04 / ModuleBase::AU_to_FS;
+    const double occupied_energy = -64.02772058 / (2.0 * ModuleBase::Ry_to_eV);
+    const double gap = 2.0 / h;
+    const FeedbackModel model{occupied_energy, gap, 0.1 * gap};
+    const double seed = 1e-4;
+    const int steps = 12;
+    struct SplitCase
+    {
+        const char* name;
+        bool use_history;
+        bool inject_defect;
+    };
+    const SplitCase cases[] = {
+        {"history_plus_defect", true, true},
+        {"history_only", true, false},
+        {"defect_only", false, true},
+        {"raw_stage", false, false},
+    };
+    for (const auto& split : cases)
+    {
+        const auto trace = feedback_run(model, h, seed, false, true, steps, true,
+                                        split.use_history, split.inject_defect);
+        report_feedback_trace(trace, model, h, seed, false, true);
+        ASSERT_TRUE(trace.complete) << split.name << ": " << trace.failure;
+        ASSERT_EQ(trace.samples.size(), static_cast<std::size_t>(steps + 1));
+        double maximum_amplitude = 0.0;
+        for (const auto& sample : trace.samples)
+        {
+            EXPECT_TRUE(std::isfinite(sample.density_amplitude));
+            maximum_amplitude = std::max(maximum_amplitude, sample.density_amplitude);
+        }
+        std::cout << "split-case=" << split.name
+                  << " max_density_amplitude=" << maximum_amplitude << '\n';
+    }
+}
 TEST(ShgCompensationStep, ZeroOccupiedEnergyAnalyticGrowthControlKeepsJointClosureGates)
 {
     // This separate control matches the independently derived r=4, beta=1/2
