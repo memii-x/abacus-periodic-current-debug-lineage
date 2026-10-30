@@ -1410,6 +1410,22 @@ SequentialReference sequential_reference(const FeedbackModel& model, const doubl
     return result;
 }
 
+double sequential_reference_max_difference(const SequentialReference& first, const SequentialReference& second)
+{
+    if (first.endpoint.size() != second.endpoint.size())
+    {
+        throw std::logic_error("Independent sequential reference extent mismatch");
+    }
+    double maximum = 0.0;
+    for (std::size_t step = 0; step < first.endpoint.size(); ++step)
+    {
+        const Matrix first_p = sequential_bloch_density(first.endpoint[step]);
+        const Matrix second_p = sequential_bloch_density(second.endpoint[step]);
+        maximum = std::max(maximum, distance(first_p, second_p));
+    }
+    return maximum;
+}
+
 module_rt::AcceptedCurvatureFoldedJets sequential_exact_jets(const FeedbackModel& model,
                                                           const BlochVector& r)
 {
@@ -1448,6 +1464,8 @@ struct SequentialResult
     int failed_step = -1;
     std::string failure;
     double projector_error = 0.0;
+    // Maximum on accepted electronic nodes, not a continuous-time supremum.
+    double maximum_reference_projector_error = 0.0;
     double maximum_energy_drift = 0.0;
     double maximum_amplitude = 0.0;
     double maximum_density_closure = 0.0;
@@ -1473,6 +1491,7 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
     const Matrix ground{1.0, 0.0, 0.0, 0.0};
     Matrix q{std::sqrt(1.0 - seed * seed), seed};
     Matrix p = feedback_density(q);
+    const Matrix initial_density = p;
     Matrix previous_trial = model.hamiltonian(p);
     Matrix previous_output = previous_trial;
     const double initial_energy = model.excitation_energy(p);
@@ -1641,6 +1660,10 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
         trace.maximum_energy_drift = std::max(trace.maximum_energy_drift,
             std::abs(model.excitation_energy(p) - initial_energy));
         trace.maximum_amplitude = std::max(trace.maximum_amplitude, distance(p, ground));
+        Matrix reference_p = initial_density;
+        if (step > 0) { reference_p = sequential_bloch_density(reference.endpoint[step - 1]); }
+        trace.maximum_reference_projector_error = std::max(
+            trace.maximum_reference_projector_error, distance(p, reference_p));
     }
     const Matrix exact = sequential_bloch_density(reference.final);
     trace.projector_error = distance(p, exact);
@@ -1948,9 +1971,10 @@ TEST(ShgCompensationStep, SameCandidateDefectMatchesIndependentJointEndpointRoot
 
 namespace
 {
-double report_candidate_sequence(const char* prefix, const FeedbackModel& model, const double seed,
+std::array<double, 2> report_candidate_sequence(const char* prefix, const FeedbackModel& model, const double seed,
     const double duration, const int steps, const char* midpoint, const char* mode,
-    const double oracle_difference, const SequentialResult& result, const double previous_error)
+    const double oracle_difference, const SequentialResult& result, const double previous_error,
+    const double previous_path_error)
 {
     std::cout.precision(17);
     std::cout << prefix << " midpoint=" << midpoint << " mode=" << mode
@@ -1958,6 +1982,7 @@ double report_candidate_sequence(const char* prefix, const FeedbackModel& model,
               << " response=" << model.response << " seed=" << seed << " T_au=" << duration
               << " steps=" << steps << " h_au=" << duration / steps << " complete=" << result.complete;
     double order = 0.0;
+    double path_order = 0.0;
     if (result.complete)
     {
         std::cout << " error=" << result.projector_error;
@@ -1966,17 +1991,26 @@ double report_candidate_sequence(const char* prefix, const FeedbackModel& model,
             order = std::log(previous_error / result.projector_error) / std::log(2.0);
             std::cout << " observed_order=" << order;
         }
+        if (previous_path_error > 0.0)
+        {
+            path_order = std::log(previous_path_error / result.maximum_reference_projector_error) / std::log(2.0);
+            std::cout << " observed_path_order=" << path_order;
+        }
     }
     else { std::cout << " error=unavailable"; }
     std::cout << " oracle_refinement=" << oracle_difference
+              << " max_reference_projector_error=" << result.maximum_reference_projector_error
               << " max_energy_drift=" << result.maximum_energy_drift
               << " max_density_amplitude=" << result.maximum_amplitude
               << " max_rho_closure=" << result.maximum_density_closure
               << " max_h_closure=" << result.maximum_h_closure
               << " max_inner_fresh_map_closure=" << result.maximum_inner_closure
               << " successful_inner_K_calls=" << result.candidate_defect_evaluations
-              << " correction_scale=1 failed_step=" << result.failed_step << " failure=" << result.failure << '\n';
-    return order;
+              << " correction_scale=1";
+    if (result.complete) { std::cout << " reference_error_scope=complete_node_grid"; }
+    else { std::cout << " reference_error_scope=accepted_node_prefix"; }
+    std::cout << " failed_step=" << result.failed_step << " failure=" << result.failure << '\n';
+    return {{order, path_order}};
 }
 }
 
@@ -1994,13 +2028,12 @@ TEST(ShgCompensationStep, SameCandidateDefectHasFixedProblemFourthOrderAgainstIn
         module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned}};
     const std::array<const char*, 2> midpoint_names{{"orbital_chord", "occupied_phase_aligned"}};
     std::array<std::array<double, 2>, 2> previous_errors{};
+    std::array<std::array<double, 2>, 2> previous_path_errors{};
     for (const int steps : {16, 32, 64, 128})
     {
         const auto reference = sequential_reference(model, seed, duration, steps, 512);
         const auto refined = sequential_reference(model, seed, duration, steps, 1024);
-        const Matrix reference_density = sequential_bloch_density(reference.final);
-        const Matrix refined_density = sequential_bloch_density(refined.final);
-        const double oracle_difference = distance(reference_density, refined_density);
+        const double oracle_difference = sequential_reference_max_difference(reference, refined);
         ASSERT_LT(oracle_difference, 2e-13);
         for (std::size_t midpoint = 0; midpoint < midpoint_policies.size(); ++midpoint)
         {
@@ -2008,14 +2041,25 @@ TEST(ShgCompensationStep, SameCandidateDefectHasFixedProblemFourthOrderAgainstIn
             {
                 const auto result = sequential_feedback_run(model, seed, duration, steps, reference,
                     jet_policies[mode], midpoint_policies[midpoint]);
-                const double order = report_candidate_sequence("same-cs-reference", model, seed, duration,
+                const auto orders = report_candidate_sequence("same-cs-reference", model, seed, duration,
                     steps, midpoint_names[midpoint], names[mode], oracle_difference, result,
-                    previous_errors[midpoint][mode]);
+                    previous_errors[midpoint][mode], previous_path_errors[midpoint][mode]);
                 EXPECT_TRUE(result.complete) << result.failure;
-                if (!result.complete) { previous_errors[midpoint][mode] = 0.0; continue; }
+                if (!result.complete)
+                {
+                    previous_errors[midpoint][mode] = 0.0;
+                    previous_path_errors[midpoint][mode] = 0.0;
+                    continue;
+                }
                 EXPECT_GT(result.candidate_defect_evaluations, 0);
-                if (previous_errors[midpoint][mode] > 0.0) { EXPECT_GT(order, 3.6); }
+                EXPECT_GE(result.maximum_reference_projector_error, result.projector_error);
+                if (previous_errors[midpoint][mode] > 0.0)
+                {
+                    EXPECT_GT(orders[0], 3.6);
+                    EXPECT_GT(orders[1], 3.6);
+                }
                 previous_errors[midpoint][mode] = result.projector_error;
+                previous_path_errors[midpoint][mode] = result.maximum_reference_projector_error;
             }
         }
     }
@@ -2039,13 +2083,12 @@ TEST(ShgCompensationStep, CoarseSameCandidateDefectRetainsFailuresAndStartupMatc
     {
         const FeedbackModel model{occupied_energy, 1.0, 0.1};
         std::array<std::array<double, 4>, 2> previous_errors{};
+        std::array<std::array<double, 4>, 2> previous_path_errors{};
         for (const int steps : {8, 16, 32, 64})
         {
             const auto reference = sequential_reference(model, seed, duration, steps, 512);
             const auto refined = sequential_reference(model, seed, duration, steps, 1024);
-            const Matrix reference_density = sequential_bloch_density(reference.final);
-            const Matrix refined_density = sequential_bloch_density(refined.final);
-            const double oracle_difference = distance(reference_density, refined_density);
+            const double oracle_difference = sequential_reference_max_difference(reference, refined);
             ASSERT_LT(oracle_difference, 2e-12);
             for (std::size_t midpoint = 0; midpoint < midpoint_policies.size(); ++midpoint)
             {
@@ -2055,14 +2098,160 @@ TEST(ShgCompensationStep, CoarseSameCandidateDefectRetainsFailuresAndStartupMatc
                         jet_policies[mode], midpoint_policies[midpoint]);
                     report_candidate_sequence("coarse-same-cs-reference", model, seed, duration, steps,
                         midpoint_names[midpoint], names[mode], oracle_difference, result,
-                        previous_errors[midpoint][mode]);
+                        previous_errors[midpoint][mode], previous_path_errors[midpoint][mode]);
                     // Deliberately retain failed inner/outer solves and all
                     // finite-but-inaccurate paths; closure is not accuracy.
                     if (mode == 0) { EXPECT_TRUE(result.complete) << result.failure; }
-                    if (result.complete) { previous_errors[midpoint][mode] = result.projector_error; }
-                    else { previous_errors[midpoint][mode] = 0.0; }
+                    if (result.complete)
+                    {
+                        EXPECT_GE(result.maximum_reference_projector_error, result.projector_error);
+                        previous_errors[midpoint][mode] = result.projector_error;
+                        previous_path_errors[midpoint][mode] = result.maximum_reference_projector_error;
+                    }
+                    else
+                    {
+                        previous_errors[midpoint][mode] = 0.0;
+                        previous_path_errors[midpoint][mode] = 0.0;
+                    }
                 }
             }
         }
+    }
+}
+
+TEST(ShgCompensationStep, FrozenJointRootStageSeparatesSolutionExistenceFromNestedSolverReachability)
+{
+    const FeedbackModel model{-2.35, 1.0, 0.1};
+    const double h = 2.0;
+    const double seed = 0.01;
+    const Matrix left{std::sqrt(1.0 - seed * seed), seed};
+    // Independent Python joint-root receipt and phase convention are the
+    // same as SameCandidateDefectMatchesIndependentJointEndpointRootsWithoutRephasing.
+    const Matrix known_root{Complex(-0.6934141018046385, 0.7204797192736276),
+                            Complex(-0.006653127039102412, -0.006449297206843501)};
+    const Matrix initial_p = feedback_density(left);
+    const Matrix root_p = feedback_density(known_root);
+    const Matrix initial_h = model.hamiltonian(initial_p);
+    const Matrix root_h = model.hamiltonian(root_p);
+    const Matrix metric = identity();
+    module_rt::ActualMapFrames frames;
+    frames.left_root = metric;
+    frames.left_inverse_root = metric;
+    frames.stage_root = metric;
+    frames.stage_inverse_root = metric;
+    frames.right_root = metric;
+    frames.right_inverse_root = metric;
+    module_rt::ShgCompensationPreparationSettings settings;
+    settings.solve.solver = module_rt::ActualMapDefectSolver::DenseReference;
+    settings.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+    settings.solve.midpoint_policy = module_rt::ActualMapMidpointPolicy::OrbitalChord;
+    for (const bool freeze_known_root : {false, true})
+    {
+        Matrix frozen_p = initial_p;
+        Matrix frozen_h = initial_h;
+        const char* stage_name = "cold_guess";
+        if (freeze_known_root)
+        {
+            frozen_p = root_p;
+            frozen_h = root_h;
+            stage_name = "known_joint_root";
+        }
+        const Matrix stage_ry = add(initial_h, frozen_h);
+        const Matrix generator = scale(stage_ry, -imaginary / 2.0);
+        const Matrix generator_before = generator;
+        const Matrix left_before = left;
+        int calls = 0;
+        const auto evaluate = [&](const Matrix& cs) {
+            ++calls;
+            const Matrix p = feedback_density(cs);
+            const BlochVector r{{2.0 * p[1].real(), 2.0 * p[1].imag(), p[0].real() - p[3].real()}};
+            const auto jets = sequential_exact_jets(model, r);
+            const auto prepared = module_rt::prepare_shg_compensation_dense(
+                2, jets, metric, stage_ry, metric, metric, h, settings);
+            return prepared.physical_defect;
+        };
+        bool closed = false;
+        std::string failure;
+        module_rt::ActualMapDefectStep result;
+        try
+        {
+            result = module_rt::actual_map_defect_step_with_candidate_defect(
+                2, 1, left, generator, evaluate, frames, h, settings.solve);
+            closed = true;
+        }
+        catch (const std::exception& error) { failure = error.what(); }
+        const int api_callback_evaluations = calls;
+        EXPECT_EQ(left, left_before);
+        EXPECT_EQ(generator, generator_before);
+
+        // Independently apply the explicit 2x2 CN equation at the known
+        // candidate, even if the nested solver threw. This does not turn a
+        // failed API call into an accepted endpoint or change its cold path.
+        const Matrix cs = module_rt::actual_map_projection_midpoint(
+            2, 1, left, known_root, settings.solve.midpoint_policy, settings.solve.gram_floor);
+        const Matrix k = evaluate(cs);
+        const Matrix p = feedback_density(cs);
+        const Matrix complement = add(metric, p, -1.0);
+        const Matrix kh{std::conj(k[0]), std::conj(k[2]), std::conj(k[1]), std::conj(k[3])};
+        const Matrix first_left = product(complement, k);
+        const Matrix first = product(first_left, p);
+        const Matrix second_left = product(p, kh);
+        const Matrix second = product(second_left, complement);
+        const Matrix x = add(second, first, -1.0);
+        Matrix exponent = scale(generator, h);
+        const double h3 = h * h * h;
+        exponent = add(exponent, x, h3);
+        const Matrix denominator = add(metric, exponent, -0.5);
+        const Matrix numerator = add(metric, exponent, 0.5);
+        const Matrix inverse_denominator = inverse(denominator);
+        const Matrix cayley = product(inverse_denominator, numerator);
+        Matrix fresh{cayley[0] * left[0] + cayley[2] * left[1],
+                     cayley[1] * left[0] + cayley[3] * left[1]};
+        const double magnitude = feedback_norm(fresh);
+        for (auto& value : fresh) { value /= magnitude; }
+        const Matrix fresh_p = feedback_density(fresh);
+        const Matrix fresh_h = model.hamiltonian(fresh_p);
+        const double root_fresh_q = distance(fresh, known_root);
+        const double root_fresh_rho = distance(fresh_p, root_p);
+        const double root_fresh_h = distance(fresh_h, root_h);
+        const Matrix endpoint_sum{known_root[0] + left[0], known_root[1] + left[1]};
+        const Matrix equation_residual{
+            known_root[0] - left[0] - 0.5 * (exponent[0] * endpoint_sum[0] + exponent[2] * endpoint_sum[1]),
+            known_root[1] - left[1] - 0.5 * (exponent[1] * endpoint_sum[0] + exponent[3] * endpoint_sum[1])};
+        const double equation_scale = std::max(1.0, feedback_norm(left) + feedback_norm(known_root));
+        const double root_equation_residual = feedback_norm(equation_residual) / equation_scale;
+        std::cout.precision(17);
+        std::cout << "frozen-root-stage stage=" << stage_name
+                  << " occupied_energy=" << model.occupied_energy << " gap=" << model.gap
+                  << " response=" << model.response << " h_au=" << h << " seed=" << seed
+                  << " midpoint=orbital_chord correction_scale=1 inner_complete=" << closed
+                  << " api_callback_evaluations=" << api_callback_evaluations;
+        if (closed)
+        {
+            const Matrix output_p = feedback_density(result.endpoint);
+            const Matrix output_h = model.hamiltonian(output_p);
+            std::cout << " q_to_joint_root=" << distance(result.endpoint, known_root)
+                      << " rho_to_joint_root=" << distance(output_p, root_p)
+                      << " native_h_to_joint_root=" << distance(output_h, root_h)
+                      << " rho_to_frozen_state=" << distance(output_p, frozen_p)
+                      << " native_h_to_frozen_state=" << distance(output_h, frozen_h)
+                      << " inner_fresh_map_closure=" << result.closure_residual;
+            EXPECT_LE(result.closure_residual, settings.solve.relative_tolerance);
+        }
+        else { std::cout << " q_to_joint_root=unavailable rho_to_joint_root=unavailable native_h_to_joint_root=unavailable"; }
+        std::cout << " known_root_fresh_q_residual=" << root_fresh_q
+                  << " known_root_fresh_rho_residual=" << root_fresh_rho
+                  << " known_root_fresh_h_residual=" << root_fresh_h
+                  << " known_root_cn_equation_residual=" << root_equation_residual
+                  << " failure=" << failure << '\n';
+        if (freeze_known_root)
+        {
+            EXPECT_LT(root_fresh_q, 2e-12);
+            EXPECT_LT(root_fresh_rho, 2e-12);
+            EXPECT_LT(root_fresh_h, 2e-12);
+            EXPECT_LT(root_equation_residual, 2e-12);
+        }
+        // A known-root stage is an oracle diagnostic, never a physical
+        // predictor or evidence that the original outer path can reach it.
     }
 }
