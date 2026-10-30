@@ -228,3 +228,51 @@ shards. Four changed implementation/test translation units also compile into
 objects with explicit C++11. Focused runtime binaries use the existing CMake
 GNU++14 configuration. No INPUT, runtime caller, material run or scientific
 accuracy acceptance is introduced by this engineering leaf.
+
+## Pure PT affine-action derivatives (2026-10-31)
+
+The new `pt_affine_rhs`, `pt_affine_first`, and `pt_affine_second` leaves accept
+already evaluated raw generator actions. They implement pure equal-occupation
+PT geometry in a fixed S=I/common physical frame, with the original full-rank,
+unnormalized Q. For Q(s)=Q+sV, callers supply actual derivatives
+A0=F0Q, A1=F1Q+F0V, and A2=F2Q+2F1V. They must not supply Taylor half-coefficients
+or include a Q-acceleration in this straight path. Unrequested derivatives are
+empty and must not be interpreted as computed zero values.
+
+One Cholesky factorization of G0=Q^dagger Q supports the ordered small solves:
+G0K0=M0, G0K1=M1-G1K0, G0K2=M2-2G1K1-G2K0. The API returns
+f0=A0-QK0, f1=A1-VK0-QK1, and f2=A2-2VK1-QK2, without an explicit inverse,
+normalization or derivative repair. LAPACK zpocon provides an estimated
+reciprocal 1-norm condition number; the minimum-rcond control defines a
+supported domain and is not a minimum-eigenvalue claim. Original action
+compatibility, fresh solve residuals and full complex horizontal derivative
+identities are independently checked, with finite numerator/scale gates.
+
+Eight focused tests pass natively and in two independently launched process
+copies; the latter does not claim collective MPI behavior for this pure module.
+The two implementation/test translation units also compile as C++11 objects.
+A complex nonidentity-Gram, noncommuting dense-generator oracle uses an
+independent 2x2 adjugate projector. Its central-difference errors decrease by
+about four per halved epsilon: first errors 4.90771e-5 to 7.66873e-7 and second
+errors 4.62305e-5 to 7.22401e-7 over epsilon .02 to .0025. A nonlinear generator
+with an explicit t*density coupling separately constructs a=f_t+f_q f,
+b=f_tt+2f_tq f+f_qq[f,f], Ja=f_q a and D=Ja/12-b/24. Its independent value-only
+FD D errors are 3.35315e-7, 8.38293e-8, 2.09582e-8. D is Gram tangent
+(residual 9.96523e-18) but not horizontal (norm(Q^dagger D)=.0393022); it is not
+projected again. Full occupation, occupied-unitary covariance, owned lifetime,
+zero response, positive-definite ill-conditioned Gram, invalid controls/shapes
+and finite-input overflow are covered.
+
+Missing cross terms and a Taylor-half error are rejected for the chosen test
+fixture. A deliberately erroneous A2+.7A0 remains action-compatible and passes
+all geometry gates, yet changes f2 by .7f0. This negative control documents why
+geometry checks cannot prove the provenance of supplied physical derivatives;
+an independent straight-path oracle remains necessary. No INPUT/runtime caller,
+real B/finite-A phase assembly, material run or propagated accuracy claim is
+introduced in this packet.
+
+The new header's explicit standard includes are required by its public API:
+`<array>` owns fixed-size report metrics, `<complex>` defines matrix elements,
+and `<vector>` owns returned arrays. Forward declaring these standard-library
+types would be inappropriate; the three governance dependency warnings are
+reviewed and intentional.
