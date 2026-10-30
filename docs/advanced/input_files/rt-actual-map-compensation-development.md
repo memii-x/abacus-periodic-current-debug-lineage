@@ -86,6 +86,42 @@ endpoints from an independent joint-endpoint equation also check the nested
 inner/outer solve without rephasing. These tests distinguish asymptotic order,
 finite-step accuracy, and solver closure; none implies material acceptance.
 
+## Independent PBE density-potential snapshot bridge
+
+`source_estate/module_pot/density_potential_snapshot` provides an isolated
+forward Hxc evaluation, not a propagation or output-H/JVP implementation.
+`evaluate_pbe_hxc_snapshot` accepts an allocated candidate Charge on a fixed
+cell/grid and returns owned local-grid Hartree, XC and Hxc matrices plus the
+production Ry energy terms and the unmodified valence-density integral.
+Its initial domain is CPU double complex PW, nspin=1, NCPP, the configured
+PBE exchange/correlation ID pair, and `gga_grad=0`. Other configurations are
+rejected collectively before backend FFTs. It does not select or restore XC.
+
+The helper uses a separate vector-backed scratch Charge and copies real rho
+and rho_core without clipping, normalization, electron-count matching or
+mixing. This is necessary even though v_xc takes const Charge: built-in PBE
+gradcorr writes reciprocal-density caches through its pointer members.
+Hartree uses only valence rho and the nonpublishing evaluate_hartree entry;
+core density enters XC only. The borrowed PW object still supplies mutable
+FFT scratch, so calls must be sequential on the same grid, collectively
+ordered on its pool, with identical stable XC configuration. Known local
+shape/nonfinite/scope errors are reduced before any FFT. This is not a
+general recovery protocol for allocation or backend failures.
+
+The focused fixture links real Charge, PW FFT, Hartree and PBE/gradcorr
+objects; only geometry construction/destruction is stubbed. It checks a
+nonuniform density with nonzero core, two integrals below 0.1 unrelated to
+nelec, an analytic Fourier Hartree oracle, production-XC primitive agreement,
+input reciprocal/core/ELF-cache sentinels, static Hartree-energy and public XC
+configuration preservation, result lifetime, repeated calls and rank-local
+MPI input rejection. This is lower-layer noninterference evidence, not a
+running-solver or material acceptance test. The cached build exercises the
+built-in PBE branch; a LibXC-enabled target links its real library but that
+runtime branch has not been verified in this experiment. No Gint/solver
+dependency, INPUT option, active Potential/vnew/HR update, ionic/nonlocal
+Hamiltonian or field term is introduced. Finite-difference response versus
+an independent LR-JVP remains a separate next gate.
+
 ## Low-rank path and cost boundaries
 
 DenseReference remains default. Explicit LowRank reuses one physical CN LU
