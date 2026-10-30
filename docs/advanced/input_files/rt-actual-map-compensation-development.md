@@ -72,6 +72,20 @@ the existing MPI wrapper, leave that counter zero. This does not add a dynamic
 MPI evaluator, INPUT switch, material provider, or runtime activation, and does
 not establish correctness for changing nonorthogonal metrics.
 
+The sequential two-state verification uses $S=I$ and evaluates
+$P_s=Q_sQ_s^\dagger$, $\dot P_s=-i[H[P_s],P_s]$, and
+$\ddot P_s=-i[\dot H_s,P_s]-i[H[P_s],\dot P_s]$ at the callback's actual
+$Q_s$. Its linear density functional gives $\dot H_s=DH[\dot P_s]$ and
+$\ddot H_s=DH[\ddot P_s]$. These jets pass through the existing preparation
+kernel to form K; the outer density/output-H SCF still uses its original
+endpoint-average stage. No oracle trajectory supplies these candidate-local
+jets. An independently integrated scalar Bloch ODE supplies only the accuracy
+reference. Separate startup-matched controls compare causal history against
+candidate-local jets after the same two refined intervals. Frozen complex
+endpoints from an independent joint-endpoint equation also check the nested
+inner/outer solve without rephasing. These tests distinguish asymptotic order,
+finite-step accuracy, and solver closure; none implies material acceptance.
+
 ## Low-rank path and cost boundaries
 
 DenseReference remains default. Explicit LowRank reuses one physical CN LU

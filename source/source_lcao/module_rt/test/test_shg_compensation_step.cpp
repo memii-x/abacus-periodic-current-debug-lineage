@@ -1437,7 +1437,9 @@ enum class SequentialJetPolicy
     ExactAfterTwoRawSteps,
     AcceptedCausalAfterTwoRawSteps,
     AcceptedCausalAfterTwoOracleSteps,
-    AcceptedCausalAfterTwoRefinedSteps
+    AcceptedCausalAfterTwoRefinedSteps,
+    CandidateInstantaneousFromFirstStep,
+    CandidateInstantaneousAfterTwoRefinedSteps
 };
 
 struct SequentialResult
@@ -1450,7 +1452,12 @@ struct SequentialResult
     double maximum_amplitude = 0.0;
     double maximum_density_closure = 0.0;
     double maximum_h_closure = 0.0;
+    double maximum_inner_closure = 0.0;
+    // Counts only inner invocations which returned successfully, including
+    // outer trials subsequently rejected by the physical closure gate.
+    int candidate_defect_evaluations = 0;
     Matrix final_projector;
+    Matrix final_orbitals;
 };
 
 SequentialResult sequential_feedback_run(const FeedbackModel& model, const double seed,
@@ -1485,7 +1492,8 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
         double accepted_density_closure = 0.0;
         double accepted_h_closure = 0.0;
         const bool oracle_startup = policy == SequentialJetPolicy::AcceptedCausalAfterTwoOracleSteps;
-        const bool refined_startup = policy == SequentialJetPolicy::AcceptedCausalAfterTwoRefinedSteps;
+        const bool refined_startup = policy == SequentialJetPolicy::AcceptedCausalAfterTwoRefinedSteps
+            || policy == SequentialJetPolicy::CandidateInstantaneousAfterTwoRefinedSteps;
         if (step > 0 && step < 3 && (oracle_startup || refined_startup))
         {
             // Oracle startup uses the independently integrated exact path.
@@ -1518,10 +1526,13 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
                 {
                     const Matrix trial = model.hamiltonian(guess);
                     const Matrix stage_ry = add(previous_trial, trial);
+                    const bool candidate_defect = policy == SequentialJetPolicy::CandidateInstantaneousFromFirstStep
+                        || policy == SequentialJetPolicy::CandidateInstantaneousAfterTwoRefinedSteps;
                     const bool use_correction = policy == SequentialJetPolicy::ExactFromFirstStep
+                        || policy == SequentialJetPolicy::CandidateInstantaneousFromFirstStep
                         || (step >= 3 && policy != SequentialJetPolicy::Raw);
                     module_rt::ActualMapDefectParallelInput input;
-                    if (use_correction)
+                    if (use_correction && !candidate_defect)
                     {
                         module_rt::AcceptedCurvatureFoldedJets jets;
                         if (policy == SequentialJetPolicy::AcceptedCausalAfterTwoRawSteps
@@ -1556,8 +1567,30 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
                         input.timestep_ha = h;
                         input.settings = settings.solve;
                     }
-                    const auto result = module_rt::actual_map_defect_step(2, 1, q,
-                        input.coefficient_generator, input.physical_defect, input.frames, h, input.settings);
+                    module_rt::ActualMapDefectStep result;
+                    if (use_correction && candidate_defect)
+                    {
+                        const auto evaluate = [&](const Matrix& cs) {
+                            const Matrix candidate_p = feedback_density(cs);
+                            const BlochVector r{{2.0 * candidate_p[1].real(), 2.0 * candidate_p[1].imag(),
+                                                 candidate_p[0].real() - candidate_p[3].real()}};
+                            const auto jets = sequential_exact_jets(model, r);
+                            // The defect uses the same Cs as the inner Y/X.
+                            // The actual generator still uses this outer
+                            // trial's unchanged endpoint-averaged stage_ry.
+                            const auto prepared = module_rt::prepare_shg_compensation_dense(
+                                2, jets, metric, stage_ry, metric, metric, h, settings);
+                            return prepared.physical_defect;
+                        };
+                        result = module_rt::actual_map_defect_step_with_candidate_defect(
+                            2, 1, q, input.coefficient_generator, evaluate, input.frames, h, input.settings);
+                        trace.candidate_defect_evaluations += result.candidate_defect_evaluations;
+                    }
+                    else
+                    {
+                        result = module_rt::actual_map_defect_step(2, 1, q,
+                            input.coefficient_generator, input.physical_defect, input.frames, h, input.settings);
+                    }
                     const Matrix output = feedback_density(result.endpoint);
                     const Matrix output_h = model.hamiltonian(output);
                     const double density_closure = distance(output, guess);
@@ -1572,6 +1605,7 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
                         accepted_iteration = iteration;
                         accepted_density_closure = density_closure;
                         accepted_h_closure = h_closure;
+                        trace.maximum_inner_closure = std::max(trace.maximum_inner_closure, result.closure_residual);
                         accepted = true;
                         break;
                     }
@@ -1611,6 +1645,7 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
     const Matrix exact = sequential_bloch_density(reference.final);
     trace.projector_error = distance(p, exact);
     trace.final_projector = p;
+    trace.final_orbitals = q;
     trace.complete = true;
     return trace;
 }
@@ -1812,6 +1847,218 @@ TEST(ShgCompensationStep, CoarseSequentialMidpointPoliciesKeepTheSameRawStageAnd
                             EXPECT_LT(distance(raw_projector, result.final_projector), 1e-14);
                         }
                     }
+                    if (result.complete) { previous_errors[midpoint][mode] = result.projector_error; }
+                    else { previous_errors[midpoint][mode] = 0.0; }
+                }
+            }
+        }
+    }
+}
+
+TEST(ShgCompensationStep, CandidateBlochJetsAgreeWithIndependentMatrixChainRule)
+{
+    const FeedbackModel model{-2.35, 1.0, 0.1};
+    const Matrix q{std::sqrt(0.91), Complex(0.18, -0.24)};
+    const Matrix p = feedback_density(q);
+    const BlochVector r{{2.0 * p[1].real(), 2.0 * p[1].imag(), p[0].real() - p[3].real()}};
+    const auto jets = sequential_exact_jets(model, r);
+    const Matrix h = model.hamiltonian(p);
+    const Matrix hp = product(h, p);
+    const Matrix ph = product(p, h);
+    const Matrix pdot = scale(add(hp, ph, -1.0), -imaginary);
+    const Complex hd_offdiagonal = model.response * (pdot[1] + pdot[2]);
+    const Matrix hdot{0.0, hd_offdiagonal, hd_offdiagonal, 0.0};
+    const Matrix hdp = product(hdot, p);
+    const Matrix phd = product(p, hdot);
+    const Matrix hpd = product(h, pdot);
+    const Matrix pdh = product(pdot, h);
+    const Matrix first_commutator = add(hdp, phd, -1.0);
+    const Matrix second_commutator = add(hpd, pdh, -1.0);
+    const Matrix pddot = scale(add(first_commutator, second_commutator), -imaginary);
+    const Complex hdd_offdiagonal = model.response * (pddot[1] + pddot[2]);
+    const Matrix hddot{0.0, hdd_offdiagonal, hdd_offdiagonal, 0.0};
+    EXPECT_LT(distance(jets.hamiltonian.total_derivatives[0], h), 2e-15);
+    EXPECT_LT(distance(jets.hamiltonian.total_derivatives[1], hdot), 2e-15);
+    EXPECT_LT(distance(jets.hamiltonian.total_derivatives[2], hddot), 2e-15);
+}
+
+TEST(ShgCompensationStep, SameCandidateDefectMatchesIndependentJointEndpointRootsWithoutRephasing)
+{
+    // Frozen by the independent SciPy joint full-endpoint equations in
+    // analysis/quasistatic-defect-theory/verify_aligned_response_compensation.py.
+    // Receipt candidate-local-independent-python.json SHA256:
+    // 57ebcb807da7ac8dea867f366b50e45a4be7df9b9e676abf1f41eeb692283321.
+    // These complex values retain the returned phase; no rephasing is allowed.
+    struct FrozenCase
+    {
+        double occupied_energy;
+        double h;
+        double seed;
+        Matrix chord;
+        Matrix aligned;
+    };
+    const std::array<FrozenCase, 2> cases{{
+        {-0.7, 0.125, 0.1,
+         {Complex(0.9911887942768177, 0.08664873172671235),
+          Complex(0.09999044671789065, -0.00621948192192365)},
+         {Complex(0.9911887952925893, 0.08664872147497563),
+          Complex(0.09999044757059371, -0.006219449156457691)}},
+        {-2.35, 1.0, 0.01,
+         {Complex(-0.15997827781235055, 0.9870546573134518),
+          Complex(0.010898128553332305, 0.003359300232702151)},
+         {Complex(-0.15987672071068795, 0.9870787259069603),
+          Complex(0.008574738735344253, 0.006441808155278116)}}}};
+    for (const auto& sample : cases)
+    {
+        const FeedbackModel model{sample.occupied_energy, 1.0, 0.1};
+        const auto reference = sequential_reference(model, sample.seed, sample.h, 1, 512);
+        for (const auto midpoint : {module_rt::ActualMapMidpointPolicy::OrbitalChord,
+                                    module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned})
+        {
+            const auto result = sequential_feedback_run(model, sample.seed, sample.h, 1, reference,
+                SequentialJetPolicy::CandidateInstantaneousFromFirstStep, midpoint);
+            ASSERT_TRUE(result.complete) << result.failure;
+            const Matrix* expected = &sample.chord;
+            const char* name = "orbital_chord";
+            if (midpoint == module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned)
+            {
+                expected = &sample.aligned;
+                name = "occupied_phase_aligned";
+            }
+            const double endpoint_error = distance(result.final_orbitals, *expected);
+            std::cout.precision(17);
+            std::cout << "same-cs-joint-root midpoint=" << name
+                      << " occupied_energy=" << sample.occupied_energy << " h_au=" << sample.h
+                      << " seed=" << sample.seed << " endpoint_error=" << endpoint_error
+                      << " endpoint_re=[" << result.final_orbitals[0].real() << ','
+                      << result.final_orbitals[1].real() << "] endpoint_im=["
+                      << result.final_orbitals[0].imag() << ',' << result.final_orbitals[1].imag() << ']'
+                      << " max_rho_closure=" << result.maximum_density_closure
+                      << " max_h_closure=" << result.maximum_h_closure
+                      << " max_inner_fresh_map_closure=" << result.maximum_inner_closure
+                      << " successful_inner_K_calls=" << result.candidate_defect_evaluations << '\n';
+            EXPECT_LT(endpoint_error, 2e-12);
+            EXPECT_LE(result.maximum_density_closure, 1e-12);
+            EXPECT_LE(result.maximum_h_closure, 1e-10);
+            EXPECT_LE(result.maximum_inner_closure, 2e-14);
+            EXPECT_GT(result.candidate_defect_evaluations, 1);
+        }
+    }
+}
+
+namespace
+{
+double report_candidate_sequence(const char* prefix, const FeedbackModel& model, const double seed,
+    const double duration, const int steps, const char* midpoint, const char* mode,
+    const double oracle_difference, const SequentialResult& result, const double previous_error)
+{
+    std::cout.precision(17);
+    std::cout << prefix << " midpoint=" << midpoint << " mode=" << mode
+              << " occupied_energy=" << model.occupied_energy << " gap=" << model.gap
+              << " response=" << model.response << " seed=" << seed << " T_au=" << duration
+              << " steps=" << steps << " h_au=" << duration / steps << " complete=" << result.complete;
+    double order = 0.0;
+    if (result.complete)
+    {
+        std::cout << " error=" << result.projector_error;
+        if (previous_error > 0.0)
+        {
+            order = std::log(previous_error / result.projector_error) / std::log(2.0);
+            std::cout << " observed_order=" << order;
+        }
+    }
+    else { std::cout << " error=unavailable"; }
+    std::cout << " oracle_refinement=" << oracle_difference
+              << " max_energy_drift=" << result.maximum_energy_drift
+              << " max_density_amplitude=" << result.maximum_amplitude
+              << " max_rho_closure=" << result.maximum_density_closure
+              << " max_h_closure=" << result.maximum_h_closure
+              << " max_inner_fresh_map_closure=" << result.maximum_inner_closure
+              << " successful_inner_K_calls=" << result.candidate_defect_evaluations
+              << " correction_scale=1 failed_step=" << result.failed_step << " failure=" << result.failure << '\n';
+    return order;
+}
+}
+
+TEST(ShgCompensationStep, SameCandidateDefectHasFixedProblemFourthOrderAgainstIndependentBlochReference)
+{
+    const FeedbackModel model{-0.7, 1.0, 0.1};
+    const double seed = 0.1;
+    const double duration = 2.0;
+    const std::array<SequentialJetPolicy, 2> jet_policies{{
+        SequentialJetPolicy::CandidateInstantaneousFromFirstStep,
+        SequentialJetPolicy::CandidateInstantaneousAfterTwoRefinedSteps}};
+    const std::array<const char*, 2> names{{"candidate_local_from_step1", "candidate_local_after_refined2"}};
+    const std::array<module_rt::ActualMapMidpointPolicy, 2> midpoint_policies{{
+        module_rt::ActualMapMidpointPolicy::OrbitalChord,
+        module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned}};
+    const std::array<const char*, 2> midpoint_names{{"orbital_chord", "occupied_phase_aligned"}};
+    std::array<std::array<double, 2>, 2> previous_errors{};
+    for (const int steps : {16, 32, 64, 128})
+    {
+        const auto reference = sequential_reference(model, seed, duration, steps, 512);
+        const auto refined = sequential_reference(model, seed, duration, steps, 1024);
+        const Matrix reference_density = sequential_bloch_density(reference.final);
+        const Matrix refined_density = sequential_bloch_density(refined.final);
+        const double oracle_difference = distance(reference_density, refined_density);
+        ASSERT_LT(oracle_difference, 2e-13);
+        for (std::size_t midpoint = 0; midpoint < midpoint_policies.size(); ++midpoint)
+        {
+            for (std::size_t mode = 0; mode < jet_policies.size(); ++mode)
+            {
+                const auto result = sequential_feedback_run(model, seed, duration, steps, reference,
+                    jet_policies[mode], midpoint_policies[midpoint]);
+                const double order = report_candidate_sequence("same-cs-reference", model, seed, duration,
+                    steps, midpoint_names[midpoint], names[mode], oracle_difference, result,
+                    previous_errors[midpoint][mode]);
+                EXPECT_TRUE(result.complete) << result.failure;
+                if (!result.complete) { previous_errors[midpoint][mode] = 0.0; continue; }
+                EXPECT_GT(result.candidate_defect_evaluations, 0);
+                if (previous_errors[midpoint][mode] > 0.0) { EXPECT_GT(order, 3.6); }
+                previous_errors[midpoint][mode] = result.projector_error;
+            }
+        }
+    }
+}
+
+TEST(ShgCompensationStep, CoarseSameCandidateDefectRetainsFailuresAndStartupMatchedHistoryControl)
+{
+    const double seed = 0.01;
+    const double duration = 16.0;
+    const std::array<SequentialJetPolicy, 4> jet_policies{{SequentialJetPolicy::Raw,
+        SequentialJetPolicy::CandidateInstantaneousFromFirstStep,
+        SequentialJetPolicy::CandidateInstantaneousAfterTwoRefinedSteps,
+        SequentialJetPolicy::AcceptedCausalAfterTwoRefinedSteps}};
+    const std::array<const char*, 4> names{{"raw", "candidate_local_from_step1",
+        "candidate_local_after_refined2", "accepted_causal_after_refined2"}};
+    const std::array<module_rt::ActualMapMidpointPolicy, 2> midpoint_policies{{
+        module_rt::ActualMapMidpointPolicy::OrbitalChord,
+        module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned}};
+    const std::array<const char*, 2> midpoint_names{{"orbital_chord", "occupied_phase_aligned"}};
+    for (const double occupied_energy : {-0.7, -2.35})
+    {
+        const FeedbackModel model{occupied_energy, 1.0, 0.1};
+        std::array<std::array<double, 4>, 2> previous_errors{};
+        for (const int steps : {8, 16, 32, 64})
+        {
+            const auto reference = sequential_reference(model, seed, duration, steps, 512);
+            const auto refined = sequential_reference(model, seed, duration, steps, 1024);
+            const Matrix reference_density = sequential_bloch_density(reference.final);
+            const Matrix refined_density = sequential_bloch_density(refined.final);
+            const double oracle_difference = distance(reference_density, refined_density);
+            ASSERT_LT(oracle_difference, 2e-12);
+            for (std::size_t midpoint = 0; midpoint < midpoint_policies.size(); ++midpoint)
+            {
+                for (std::size_t mode = 0; mode < jet_policies.size(); ++mode)
+                {
+                    const auto result = sequential_feedback_run(model, seed, duration, steps, reference,
+                        jet_policies[mode], midpoint_policies[midpoint]);
+                    report_candidate_sequence("coarse-same-cs-reference", model, seed, duration, steps,
+                        midpoint_names[midpoint], names[mode], oracle_difference, result,
+                        previous_errors[midpoint][mode]);
+                    // Deliberately retain failed inner/outer solves and all
+                    // finite-but-inaccurate paths; closure is not accuracy.
+                    if (mode == 0) { EXPECT_TRUE(result.complete) << result.failure; }
                     if (result.complete) { previous_errors[midpoint][mode] = result.projector_error; }
                     else { previous_errors[midpoint][mode] = 0.0; }
                 }
