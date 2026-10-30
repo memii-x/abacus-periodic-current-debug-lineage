@@ -1364,3 +1364,211 @@ TEST(ActualMapProjectionMidpoint, PhaseAlignedRejectsRankDeficientOverlap)
                      module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned, 1.0e-12),
                  std::runtime_error);
 }
+
+TEST(ActualMapCandidateDefect, ConstantEvaluatorPreservesFixedKernelAndCounters)
+{
+    const Model model(4);
+    const Matrix left = initial_pair();
+    const double h = 0.25;
+    const auto frames = model.frames(0.0, h);
+    const Matrix generator = model.generator(frames);
+    for (const auto solver : {module_rt::ActualMapDefectSolver::DenseReference,
+                               module_rt::ActualMapDefectSolver::LowRank})
+    {
+        for (const auto inner : {module_rt::ActualMapDefectInnerSolver::RelaxedPicard,
+                                 module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson})
+        {
+            for (const auto midpoint : {module_rt::ActualMapMidpointPolicy::OrbitalChord,
+                                        module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned})
+            {
+                module_rt::ActualMapDefectSettings settings;
+                settings.solver = solver;
+                settings.inner_solver = inner;
+                settings.midpoint_policy = midpoint;
+                int calls = 0;
+                const auto evaluate = [&](const Matrix& cs) {
+                    ++calls;
+                    EXPECT_EQ(cs.size(), 8u);
+                    for (int column = 0; column < 2; ++column)
+                    {
+                        for (int row = 0; row < 2; ++row)
+                        {
+                            Complex gram = 0.0;
+                            for (int i = 0; i < 4; ++i)
+                            {
+                                gram += std::conj(cs[i + row * 4]) * cs[i + column * 4];
+                            }
+                            const double target = row == column ? 1.0 : 0.0;
+                            EXPECT_LT(std::abs(gram - target), 2e-12);
+                        }
+                    }
+                    return model.k;
+                };
+                const auto fixed = module_rt::actual_map_defect_step(
+                    4, 2, left, generator, model.k, frames, h, settings);
+                const auto dynamic = module_rt::actual_map_defect_step_with_candidate_defect(
+                    4, 2, left, generator, evaluate, frames, h, settings);
+                EXPECT_LT(distance(fixed.endpoint, dynamic.endpoint), 2e-13);
+                EXPECT_EQ(fixed.candidate_defect_evaluations, 0);
+                EXPECT_EQ(calls, dynamic.map_evaluations);
+                EXPECT_EQ(dynamic.candidate_defect_evaluations, dynamic.map_evaluations);
+                EXPECT_GE(calls, 2);
+                EXPECT_EQ(dynamic.correction_scale_used, 1.0);
+            }
+        }
+    }
+}
+
+TEST(ActualMapCandidateDefect, ZeroEvaluatorStillReevaluatesFreshClosure)
+{
+    const Model model(4);
+    const Matrix left = initial_pair();
+    const double h = 0.25;
+    const auto frames = model.frames(0.0, h);
+    const Matrix generator = model.generator(frames);
+    const Matrix zero(16);
+    for (const auto solver : {module_rt::ActualMapDefectSolver::DenseReference,
+                               module_rt::ActualMapDefectSolver::LowRank})
+    {
+        for (const auto inner : {module_rt::ActualMapDefectInnerSolver::RelaxedPicard,
+                                 module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson})
+        {
+            module_rt::ActualMapDefectSettings settings;
+            settings.solver = solver;
+            settings.inner_solver = inner;
+            int calls = 0;
+            const auto evaluate = [&](const Matrix&) { ++calls; return zero; };
+            const auto raw = module_rt::actual_map_defect_step(
+                4, 2, left, generator, zero, frames, h, settings);
+            const auto dynamic = module_rt::actual_map_defect_step_with_candidate_defect(
+                4, 2, left, generator, evaluate, frames, h, settings);
+            EXPECT_LT(distance(raw.endpoint, dynamic.endpoint), 2e-13);
+            EXPECT_EQ(raw.map_evaluations, 0);
+            EXPECT_EQ(dynamic.iterations, 1);
+            EXPECT_EQ(calls, 2);
+            EXPECT_EQ(dynamic.candidate_defect_evaluations, 2);
+            EXPECT_EQ(dynamic.map_evaluations, 2);
+        }
+    }
+}
+
+TEST(ActualMapCandidateDefect, StateDependentEvaluatorUsesTheReturnedCandidateMidpoint)
+{
+    const Model model(4);
+    const Matrix left = initial_pair();
+    const double h = 0.25;
+    const auto frames = model.frames(0.0, h);
+    const Matrix generator = model.generator(frames);
+    Matrix dense_endpoint;
+    for (const auto solver : {module_rt::ActualMapDefectSolver::DenseReference,
+                               module_rt::ActualMapDefectSolver::LowRank})
+    {
+        module_rt::ActualMapDefectSettings settings;
+        settings.solver = solver;
+        settings.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+        int calls = 0;
+        Matrix first_cs;
+        Matrix last_cs;
+        Matrix first_k;
+        double maximum_change = 0.0;
+        const auto evaluate = [&](const Matrix& cs) {
+            ++calls;
+            const Matrix p = projector(4, 2, cs);
+            const double response = 0.2 * p[1].real() + 0.3 * p[8].imag();
+            Matrix k = model.k;
+            k[2] += Complex(0.0, response);
+            k[8] -= Complex(0.0, response);
+            if (first_cs.empty()) { first_cs = cs; first_k = k; }
+            maximum_change = std::max(maximum_change, distance(first_cs, cs));
+            last_cs = cs;
+            return k;
+        };
+        const auto result = module_rt::actual_map_defect_step_with_candidate_defect(
+            4, 2, left, generator, evaluate, frames, h, settings);
+        const auto frozen = module_rt::actual_map_defect_step(
+            4, 2, left, generator, first_k, frames, h, settings);
+        const Matrix returned_cs = module_rt::actual_map_projection_midpoint(
+            4, 2, left, result.endpoint, settings.midpoint_policy, settings.gram_floor);
+        EXPECT_LT(distance(last_cs, returned_cs), 2e-13);
+        EXPECT_GT(maximum_change, 1e-8);
+        EXPECT_GT(distance(frozen.endpoint, result.endpoint), 1e-9);
+        EXPECT_EQ(result.candidate_defect_evaluations, calls);
+        EXPECT_EQ(result.candidate_defect_evaluations, result.map_evaluations);
+        if (dense_endpoint.empty()) { dense_endpoint = result.endpoint; }
+        else { EXPECT_LT(distance(dense_endpoint, result.endpoint), 2e-12); }
+    }
+}
+
+TEST(ActualMapCandidateDefect, InvalidCallbacksAndFreshThrowsPreserveLibraryInputs)
+{
+    const Model model(4);
+    const Matrix left = initial_pair();
+    const Matrix before = left;
+    const double h = 0.25;
+    const auto frames = model.frames(0.0, h);
+    const auto before_frames = frames;
+    const Matrix generator = model.generator(frames);
+    const Matrix before_generator = generator;
+    const Matrix before_k = model.k;
+    Matrix nonfinite = model.k;
+    nonfinite[3] = std::numeric_limits<double>::quiet_NaN();
+    const std::array<module_rt::ActualMapCandidateDefectEvaluator, 4> invalid{{
+        module_rt::ActualMapCandidateDefectEvaluator(),
+        [](const Matrix&) { return Matrix(15); },
+        [nonfinite](const Matrix&) { return nonfinite; },
+        [](const Matrix&) -> Matrix { throw std::logic_error("Candidate defect test failure"); }}};
+    for (const auto solver : {module_rt::ActualMapDefectSolver::DenseReference,
+                               module_rt::ActualMapDefectSolver::LowRank})
+    {
+        for (const auto inner : {module_rt::ActualMapDefectInnerSolver::RelaxedPicard,
+                                 module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson})
+        {
+            module_rt::ActualMapDefectSettings settings;
+            settings.solver = solver;
+            settings.inner_solver = inner;
+            for (const auto& evaluate : invalid)
+            {
+                EXPECT_THROW(module_rt::actual_map_defect_step_with_candidate_defect(
+                    4, 2, left, generator, evaluate, frames, h, settings), std::exception);
+            }
+            int calls = 0;
+            const auto throws_on_fresh = [&](const Matrix&) -> Matrix {
+                ++calls;
+                if (calls == 2) { throw std::logic_error("Fresh candidate defect test failure"); }
+                return Matrix(16);
+            };
+            EXPECT_THROW(module_rt::actual_map_defect_step_with_candidate_defect(
+                4, 2, left, generator, throws_on_fresh, frames, h, settings), std::logic_error);
+            EXPECT_EQ(calls, 2);
+            EXPECT_EQ(left, before);
+            EXPECT_EQ(generator, before_generator);
+            EXPECT_EQ(model.k, before_k);
+            EXPECT_EQ(frames.left_root, before_frames.left_root);
+            EXPECT_EQ(frames.left_inverse_root, before_frames.left_inverse_root);
+            EXPECT_EQ(frames.stage_root, before_frames.stage_root);
+            EXPECT_EQ(frames.stage_inverse_root, before_frames.stage_inverse_root);
+            EXPECT_EQ(frames.right_root, before_frames.right_root);
+            EXPECT_EQ(frames.right_inverse_root, before_frames.right_inverse_root);
+        }
+    }
+}
+
+TEST(ActualMapCandidateDefect, RejectsAdaptiveOrScaledCorrectionBeforeCallingEvaluator)
+{
+    const Model model(4);
+    const Matrix left = initial_pair();
+    const double h = 0.25;
+    const auto frames = model.frames(0.0, h);
+    const Matrix generator = model.generator(frames);
+    int calls = 0;
+    const auto evaluate = [&](const Matrix&) { ++calls; return model.k; };
+    module_rt::ActualMapDefectSettings settings;
+    settings.adaptive_correction = true;
+    EXPECT_THROW(module_rt::actual_map_defect_step_with_candidate_defect(
+        4, 2, left, generator, evaluate, frames, h, settings), std::runtime_error);
+    settings.adaptive_correction = false;
+    settings.correction_scale = 0.5;
+    EXPECT_THROW(module_rt::actual_map_defect_step_with_candidate_defect(
+        4, 2, left, generator, evaluate, frames, h, settings), std::runtime_error);
+    EXPECT_EQ(calls, 0);
+}

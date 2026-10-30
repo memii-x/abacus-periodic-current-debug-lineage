@@ -188,7 +188,8 @@ Matrix phase_aligned_right(const int n, const int m, const Matrix& left,
 }
 
 Factors factors(const int n, const int m, const Matrix& left, const Matrix& endpoint,
-                const Matrix& k, const double floor, const ActualMapMidpointPolicy policy)
+                const Matrix& k, const double floor, const ActualMapMidpointPolicy policy,
+                const ActualMapCandidateDefectEvaluator* evaluate_defect, int& evaluations)
 {
     Matrix midpoint;
     if (policy == ActualMapMidpointPolicy::OrbitalChord)
@@ -202,8 +203,18 @@ Factors factors(const int n, const int m, const Matrix& left, const Matrix& endp
     }
     Factors result;
     result.cs = normalize(n, m, midpoint, floor);
+    Matrix candidate_defect;
+    const Matrix* applied_defect = &k;
+    if (evaluate_defect != nullptr)
+    {
+        count_work(evaluations);
+        candidate_defect = (*evaluate_defect)(result.cs);
+        const std::size_t square = static_cast<std::size_t>(n) * n;
+        validate(candidate_defect, square);
+        applied_defect = &candidate_defect;
+    }
     const Matrix csh = adjoint(n, m, result.cs);
-    const Matrix kc = multiply(n, m, n, k, result.cs);
+    const Matrix kc = multiply(n, m, n, *applied_defect, result.cs);
     const Matrix occupied_action = multiply(m, m, n, csh, kc);
     const Matrix occupied = multiply(n, m, m, result.cs, occupied_action);
     result.y = difference(occupied, kc);
@@ -689,7 +700,8 @@ std::vector<std::complex<double>> actual_map_projection_midpoint(
 
 ActualMapDefectStep actual_map_defect_step_once(const int n, const int m, const Matrix& left,
     const Matrix& generator, const Matrix& defect, const ActualMapFrames& frames,
-    const double h, const ActualMapDefectSettings& settings)
+    const double h, const ActualMapDefectSettings& settings,
+    const ActualMapCandidateDefectEvaluator* evaluate_defect)
 {
     require(n > 0 && m > 0 && m <= n && m <= std::numeric_limits<int>::max() / 3,
             "Invalid actual-map dimensions");
@@ -722,7 +734,7 @@ ActualMapDefectStep actual_map_defect_step_once(const int n, const int m, const 
     }
     validate(left, packed);
     validate(generator, square);
-    validate(defect, square);
+    if (evaluate_defect == nullptr) { validate(defect, square); }
     validate_pair(n, frames.left_root, frames.left_inverse_root, settings.frame_tolerance);
     validate_pair(n, frames.right_root, frames.right_inverse_root, settings.frame_tolerance);
     validate_pair(n, frames.stage_root, frames.stage_inverse_root, settings.frame_tolerance);
@@ -756,7 +768,7 @@ ActualMapDefectStep actual_map_defect_step_once(const int n, const int m, const 
     const Matrix raw_q = multiply(n, m, n, frames.right_root, raw);
     Matrix endpoint = normalize(n, m, raw_q, settings.gram_floor);
     result.max_cn_backward_error = backward_error;
-    bool exact_zero_defect = true;
+    bool exact_zero_defect = evaluate_defect == nullptr;
     for (const Complex& value : defect)
     {
         if (value != Complex(0.0, 0.0))
@@ -803,7 +815,8 @@ ActualMapDefectStep actual_map_defect_step_once(const int n, const int m, const 
         const auto evaluate = [&](const Matrix& point) {
             count_work(result.map_evaluations);
             const Factors factor = factors(n, m, left, point, defect, settings.gram_floor,
-                                          settings.midpoint_policy);
+                                          settings.midpoint_policy, evaluate_defect,
+                                          result.candidate_defect_evaluations);
             return candidate_for(factor);
         };
         anderson_solve(n, m, endpoint, tolerance, settings, evaluate, result);
@@ -813,14 +826,16 @@ ActualMapDefectStep actual_map_defect_step_once(const int n, const int m, const 
     {
         count_work(result.map_evaluations);
         const Factors trial = factors(n, m, left, endpoint, defect, settings.gram_floor,
-                                     settings.midpoint_policy);
+                                     settings.midpoint_policy, evaluate_defect,
+                                     result.candidate_defect_evaluations);
         const Matrix candidate = candidate_for(trial);
         const Matrix delta = difference(candidate, endpoint);
         if (norm(delta) <= tolerance)
         {
             count_work(result.map_evaluations);
             const Factors accepted = factors(n, m, left, candidate, defect, settings.gram_floor,
-                                            settings.midpoint_policy);
+                                            settings.midpoint_policy, evaluate_defect,
+                                            result.candidate_defect_evaluations);
             const Matrix independent = candidate_for(accepted);
             const Matrix check_delta = difference(independent, candidate);
             const double accepted_residual = norm(check_delta);
@@ -852,7 +867,7 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
 {
     if (!settings.adaptive_correction)
     {
-        return actual_map_defect_step_once(n, m, left, generator, defect, frames, h, settings);
+        return actual_map_defect_step_once(n, m, left, generator, defect, frames, h, settings, nullptr);
     }
     if (!std::isfinite(settings.correction_scale) || settings.correction_scale <= 0.0
         || settings.correction_scale > 1.0 || !std::isfinite(settings.minimum_correction_scale)
@@ -871,7 +886,7 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
         try
         {
             ActualMapDefectStep result = actual_map_defect_step_once(
-                n, m, left, generator, defect, frames, h, attempt);
+                n, m, left, generator, defect, frames, h, attempt, nullptr);
             result.correction_retries = retry;
             result.correction_scale_used = scale;
             return result;
@@ -889,5 +904,17 @@ ActualMapDefectStep actual_map_defect_step(const int n, const int m, const Matri
     }
     if (last_error) { std::rethrow_exception(last_error); }
     throw std::runtime_error("Adaptive actual-map correction produced no attempt");
+}
+
+ActualMapDefectStep actual_map_defect_step_with_candidate_defect(const int n, const int m,
+    const Matrix& left, const Matrix& generator, const ActualMapCandidateDefectEvaluator& evaluate_defect,
+    const ActualMapFrames& frames, const double h, const ActualMapDefectSettings& settings)
+{
+    require(static_cast<bool>(evaluate_defect), "Empty actual-map candidate defect evaluator");
+    require(!settings.adaptive_correction && settings.correction_scale == 1.0,
+            "Candidate defect requires fixed full correction; adaptive correction is unsupported");
+    const Matrix no_fixed_defect;
+    return actual_map_defect_step_once(
+        n, m, left, generator, no_fixed_defect, frames, h, settings, &evaluate_defect);
 }
 }

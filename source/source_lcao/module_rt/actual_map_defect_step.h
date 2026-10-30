@@ -2,6 +2,7 @@
 #define MODULE_RT_ACTUAL_MAP_DEFECT_STEP_H
 
 #include <complex>
+#include <functional>
 #include <vector>
 
 namespace module_rt
@@ -83,6 +84,8 @@ struct ActualMapDefectStep
     // Actual work, including rejected Anderson/backtracking evaluations and
     // the independent closure check. The initial raw CN is not a map call.
     int map_evaluations = 0;
+    // Candidate-defect entry point only; fixed-K/MPI paths leave this zero.
+    int candidate_defect_evaluations = 0;
     int svd_factorizations = 0;
     int last_svd_rank = 0;
     int anderson_attempts = 0;
@@ -135,6 +138,32 @@ ActualMapDefectStep actual_map_defect_step(
     const std::vector<std::complex<double>>& left_q,
     const std::vector<std::complex<double>>& coefficient_generator,
     const std::vector<std::complex<double>>& physical_defect,
+    const ActualMapFrames& frames,
+    double timestep,
+    const ActualMapDefectSettings& settings);
+
+// Synchronous exploratory CPU callback. Its read-only argument is the exact
+// normalized physical/common-frame Cs used for this map's Y/X projection.
+// Return a finite, column-major basis_size^2 physical cubic defect K(Cs), in
+// the fixed-K API's units, without h^3 or correction scaling. The evaluator
+// must be deterministic, must not mutate inputs/history, and may throw.
+// The library cannot roll back side effects owned by an external callback.
+using ActualMapCandidateDefectEvaluator = std::function<std::vector<std::complex<double>>(
+    const std::vector<std::complex<double>>&)>;
+
+// This explicit opt-in rebuilds K and X on the same Cs at every map call,
+// including the independent returned-endpoint closure check. The CN stage
+// generator stays fixed. Both dense and low-rank solvers use the same factors;
+// no dynamic MPI/provider/runtime activation or varying-metric validation is
+// implied. Empty callbacks, adaptive correction, and correction_scale != 1
+// fail closed. A zero callback still runs midpoint/closure checks, because a
+// zero value on one candidate cannot justify the fixed-K raw shortcut.
+ActualMapDefectStep actual_map_defect_step_with_candidate_defect(
+    int basis_size,
+    int occupied_count,
+    const std::vector<std::complex<double>>& left_q,
+    const std::vector<std::complex<double>>& coefficient_generator,
+    const ActualMapCandidateDefectEvaluator& evaluate_defect,
     const ActualMapFrames& frames,
     double timestep,
     const ActualMapDefectSettings& settings);

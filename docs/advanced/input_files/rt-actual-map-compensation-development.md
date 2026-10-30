@@ -43,6 +43,35 @@ This does not prove that a caller supplied the physically correct endpoints.
 Units for h, L, K and supplied frames must be consistent: $hL$ and $h^3K$
 dimensionless. K extraction remains external, not inferred from raw history.
 
+## Explicit candidate-defect experiment
+
+`actual_map_defect_step_with_candidate_defect` is a separate CPU-only entry
+point; the fixed-K API and its default behavior are unchanged. Its synchronous
+evaluator receives the exact normalized physical/common-frame $Q_s$ used by
+that map evaluation. It returns a finite column-major $N\times N$ cubic defect
+$K(Q_s)$ in the fixed-K contract's units, without multiplication by $h^3$.
+The kernel then constructs $Y$ and $X$ from that same $Q_s$ and $K(Q_s)$.
+The supplied endpoint-average CN stage generator remains fixed throughout the
+inner solve; this callback does not replace it with a state-dependent stage.
+
+Every map call, including the independent returned-endpoint check, calls the
+evaluator afresh and validates shape and finiteness. A zero returned K still
+requires the candidate midpoint and fresh closure: one zero evaluation does
+not establish that K vanishes at all candidates. Empty callbacks, adaptive
+correction, and `correction_scale != 1` are rejected explicitly in this first
+experiment. The fixed-K adaptive path is unchanged. Dense and LowRank both use
+the same candidate factors; LowRank can therefore retain its fixed-stage CN LU
+while rebuilding the rank-$2N_{occ}$ correction at every map call.
+
+The evaluator must be deterministic and must not mutate inputs or history.
+Exceptions propagate without a returned endpoint or library input mutation;
+the library cannot undo side effects owned by an external callback. Successful
+results count evaluator calls separately in `candidate_defect_evaluations`,
+which equals `map_evaluations` on this entry point. The fixed-K paths, including
+the existing MPI wrapper, leave that counter zero. This does not add a dynamic
+MPI evaluator, INPUT switch, material provider, or runtime activation, and does
+not establish correctness for changing nonorthogonal metrics.
+
 ## Low-rank path and cost boundaries
 
 DenseReference remains default. Explicit LowRank reuses one physical CN LU
