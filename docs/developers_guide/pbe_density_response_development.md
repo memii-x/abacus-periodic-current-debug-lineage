@@ -42,7 +42,55 @@ with second-order epsilon error. An independent noncollinear signed Fourier
 direction gave additivity error `1.88207e-11` at epsilon `1e-4`.
 
 These observations support an oracle over this smooth branch region; an
-epsilon plateau alone is not a proof of the exact derivative. The next step
-is a same-builtin directional kernel for production LDA v and GGA v1/v2,
-compared to this independent production-potential oracle. Existing Libxc fxc
-does not establish derivative consistency with builtin PBE's thresholds.
+epsilon plateau alone is not a proof of the exact derivative. Existing Libxc
+fxc does not establish derivative consistency with builtin PBE's thresholds.
+
+## Same-builtin analytic directional response
+
+`evaluate_pbe_hxc_response` now evaluates the first response without perturbed
+potential calls. It uses a private, first-order real dual of the actual
+Slater/PW0/PBEx0/PBEc0 potential expressions, preserving the production
+constants, including PW's rounded `a=0.031091`. It is intentionally a narrow
+PBE probe, not a generic alternative XC architecture. The matching source
+expressions live in `xc_lda_exch.cpp`, `xc_lda_corr.cpp`, `xc_gga_exch.cpp`, and
+`xc_gga_corr.cpp`; independent production snapshot differences test the copy.
+
+Let $n=\rho+\rho_{core}$, $g=G_h n$, and
+$\delta g=G_h\delta\rho$. Core is fixed. The dual uses
+$\delta|n|=\operatorname{sign}(n)\delta\rho$ for local scalar expressions,
+while $g$ and $\delta g$ retain their signed-density convention. The response is
+
+$$
+\delta V_{xc}^{Ry}=2\delta v_{LDA}+2\delta v_1
+-D_h\left[2\delta v_2 g+2v_2\delta g\right].
+$$
+
+The base-gradient construction follows production's operation order: separate
+rho/core FFTs, followed by a reciprocal sum. All FFT buffers are independently
+owned. Hartree uses the non-publishing `evaluate_hartree` on the signed
+direction. Local/GGA branches match builtin PBE; exact density/gradient cutoff
+boundaries are outside the analytic probe's scope and rejected collectively.
+No density clipping, charge normalization, or Libxc backend change is made.
+The new wrapper repeats the supported snapshot input checks rather than
+editing the existing snapshot or evaluating an unnecessary primal potential.
+
+The same focused executable now has seven tests; native and two-rank CTest
+entries passed. The three new XC/response/test TUs again passed C++11 syntax
+checking; the runtime executable retains the project's GNU C++14 build setting.
+Analytic XC versus independent production FD errors at epsilon
+`0.1, 0.05, 0.025, 0.0125` were respectively
+`9.32957e-5, 2.33079e-5, 5.82597e-6, 1.45643e-6` in global-grid L2 norm.
+At epsilon `1e-4`, the error was `9.22737e-11`; spatially varying NLCC core
+gave `9.69267e-11`, and the production negative-total-density extension gave
+`8.46491e-11`. Analytic noncollinear-direction additivity error was
+`1.48462e-16`. Independent Fourier Hartree and nonzero direction-charge
+assertions also pass for the analytic entry.
+
+Tests cover exact zero direction, fixed/spatial NLCC, signed base and direction,
+scope/cutoff failures agreed over the pool, invalid low-level rho pointers,
+configuration/energy/cache noninterference, repeated calls, and analytic owned
+results outliving their inputs. This is evidence for the isolated density-to-
+potential first response only. It does not validate C-to-rho/Gint integration,
+the complete PT/CN propagator, moving S, multi-spin/hybrid response, or material
+accuracy. No INPUT/runtime caller is added, so parameter documentation is
+unchanged.

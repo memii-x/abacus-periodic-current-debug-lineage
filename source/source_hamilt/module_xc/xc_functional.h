@@ -107,6 +107,11 @@ class XC_Functional
     // Read-only backend guard for the isolated nspin=1 PBE response probe.
     static bool is_builtin_pbe();
 
+    // First derivative of the ACTUAL builtin nspin=1 PBE potential graph.
+    // The core density is fixed; delta_rho is signed and is not normalized.
+    static ModuleBase::matrix pbe_vxc_directional(
+        const Charge& base, const UnitCell& cell, const std::vector<double>& delta_rho);
+
     // For hybrid functional
     static void set_hybrid_alpha(const double alpha_in);
 

@@ -125,6 +125,11 @@ Response evaluate(const Inputs& in, const std::vector<double>& direction, const 
     return elecstate::evaluate_pbe_hxc_response_fd(in.charge, direction, in.cell, Pp::NormConserving, 0, epsilon);
 }
 
+Response analytic(const Inputs& in, const std::vector<double>& direction)
+{
+    return elecstate::evaluate_pbe_hxc_response(in.charge, direction, in.cell, Pp::NormConserving, 0);
+}
+
 double distance(const ModuleBase::matrix& first, const ModuleBase::matrix& second)
 {
     double sum = 0.0;
@@ -147,9 +152,12 @@ void expect_fixed_branches(const Inputs& in, const std::vector<double>& directio
         total[ir] = in.charge.rho[0][ir] + in.charge.rho_core[ir];
     }
     std::vector<Complex> reciprocal(in.pw.npw);
+    std::vector<Complex> core_reciprocal(in.pw.npw);
     std::vector<ModuleBase::Vector3<double>> gradient(in.pw.nrxx);
     std::vector<ModuleBase::Vector3<double>> delta_gradient(in.pw.nrxx);
-    in.pw.real2recip(total.data(), reciprocal.data());
+    in.pw.real2recip(in.charge.rho[0], reciprocal.data());
+    in.pw.real2recip(in.charge.rho_core, core_reciprocal.data());
+    for (int ig = 0; ig < in.pw.npw; ++ig) { reciprocal[ig] += core_reciprocal[ig]; }
     XC_Functional::grad_rho(reciprocal.data(), gradient.data(), &in.pw, in.cell.tpiba);
     in.pw.real2recip(direction.data(), reciprocal.data());
     XC_Functional::grad_rho(reciprocal.data(), delta_gradient.data(), &in.pw, in.cell.tpiba);
@@ -282,6 +290,7 @@ TEST(DensityPotentialResponse, FixedEpsilonScanShowsSecondOrderAndSignedLinearit
 TEST(DensityPotentialResponse, CoreIsFixedAndOwnedResultsOutliveInputs)
 {
     Response owned;
+    Response owned_analytic;
     {
         Inputs in;
         const Response with_core = evaluate(in, in.direction, 0.001);
@@ -290,6 +299,7 @@ TEST(DensityPotentialResponse, CoreIsFixedAndOwnedResultsOutliveInputs)
         EXPECT_LT(distance(with_core.hartree_ry, no_core.hartree_ry), 1e-14);
         EXPECT_GT(distance(with_core.xc_ry, no_core.xc_ry), 1e-5);
         owned = evaluate(in, in.direction, 0.001);
+        owned_analytic = analytic(in, in.direction);
         const Response repeat = evaluate(in, in.direction, 0.001);
         EXPECT_DOUBLE_EQ(distance(owned.hxc_ry, repeat.hxc_ry), 0.0);
     }
@@ -297,6 +307,10 @@ TEST(DensityPotentialResponse, CoreIsFixedAndOwnedResultsOutliveInputs)
     EXPECT_TRUE(std::isfinite(owned.hxc_ry(0, 0)));
     ModuleBase::matrix copy(owned.hxc_ry);
     EXPECT_NE(copy.c, owned.hxc_ry.c);
+    ASSERT_GT(owned_analytic.hxc_ry.nc, 0);
+    EXPECT_TRUE(std::isfinite(owned_analytic.hxc_ry(0, 0)));
+    ModuleBase::matrix analytic_copy(owned_analytic.hxc_ry);
+    EXPECT_NE(analytic_copy.c, owned_analytic.hxc_ry.c);
 }
 
 TEST(DensityPotentialResponse, CollectiveInvalidInputAndBackendFailBeforeResponse)
@@ -316,9 +330,149 @@ TEST(DensityPotentialResponse, CollectiveInvalidInputAndBackendFailBeforeRespons
     XC_Functional::set_xc_type("PZ");
     const auto ids = XC_Functional::get_func_id();
     EXPECT_THROW(evaluate(in, in.direction, 0.01), std::invalid_argument);
+    EXPECT_THROW(analytic(in, in.direction), std::invalid_argument);
     EXPECT_EQ(XC_Functional::get_func_id(), ids);
     EXPECT_FALSE(XC_Functional::is_builtin_pbe());
     XC_Functional::set_xc_type("PBE");
+}
+
+TEST(DensityPotentialResponse, AnalyticBuiltinMatchesSnapshotOracleAndNoncollinearLinearity)
+{
+    Inputs in;
+    const InputCopy before(in);
+    const double saved_energy = elecstate::H_Hartree_pw::hartree_energy;
+    elecstate::H_Hartree_pw::hartree_energy = 987.654;
+    const auto parameters = XC_Functional::get_runtime_parameters();
+    const auto ids = XC_Functional::get_func_id();
+    const double hybrid_alpha = XC_Functional::get_hybrid_alpha();
+    const double hse_omega = XC_Functional::get_hse_omega();
+    const Response exact = analytic(in, in.direction);
+    EXPECT_DOUBLE_EQ(exact.finite_difference_epsilon, 0.0);
+    EXPECT_NEAR(exact.direction_electrons, 0.0001 * in.cell.omega, 1e-15);
+    const double hartree_factor = ModuleBase::e2 * ModuleBase::FOUR_PI / in.cell.tpiba2;
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        const double x = ModuleBase::TWO_PI * (ir / (in.pw.ny * in.pw.nplane)) / in.pw.nx;
+        const double y = ModuleBase::TWO_PI * ((ir / in.pw.nplane) % in.pw.ny) / in.pw.ny;
+        const double expected_hartree = hartree_factor * (0.00034 * std::cos(x) + 0.00022 * std::sin(y));
+        EXPECT_NEAR(exact.hartree_ry(0, ir), expected_hartree, 2e-13);
+    }
+    EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy, 987.654);
+    elecstate::H_Hartree_pw::hartree_energy = saved_energy;
+    EXPECT_TRUE(XC_Functional::is_builtin_pbe());
+    EXPECT_EQ(XC_Functional::get_func_id(), ids);
+    EXPECT_DOUBLE_EQ(XC_Functional::get_hybrid_alpha(), hybrid_alpha);
+    EXPECT_DOUBLE_EQ(XC_Functional::get_hse_omega(), hse_omega);
+    EXPECT_EQ(XC_Functional::get_runtime_parameters().xc_temperature, parameters.xc_temperature);
+    EXPECT_EQ(XC_Functional::get_runtime_parameters().xc_exch_ext, parameters.xc_exch_ext);
+    EXPECT_EQ(XC_Functional::get_runtime_parameters().xc_corr_ext, parameters.xc_corr_ext);
+    EXPECT_EQ(XC_Functional::get_runtime_parameters().exx_fock_alpha, parameters.exx_fock_alpha);
+    EXPECT_EQ(XC_Functional::get_runtime_parameters().exx_erfc_alpha, parameters.exx_erfc_alpha);
+    before.expect_unchanged(in);
+    expect_fixed_branches(in, in.direction, 0.1);
+    const double epsilons[] = {0.1, 0.05, 0.025, 0.0125, 1e-4};
+    std::vector<double> errors;
+    for (const double epsilon : epsilons)
+    {
+        const Response oracle = evaluate(in, in.direction, epsilon);
+        const double error = distance(exact.xc_ry, oracle.xc_ry);
+        errors.push_back(error);
+        std::cout << "PBE dual/FD XC epsilon=" << epsilon << " L2_error=" << error << std::endl;
+    }
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_GT(errors[i] / errors[i + 1], 3.7);
+        EXPECT_LT(errors[i] / errors[i + 1], 4.3);
+    }
+    EXPECT_LT(errors.back(), 5e-9);
+    const Response repeat = analytic(in, in.direction);
+    EXPECT_DOUBLE_EQ(distance(exact.hxc_ry, repeat.hxc_ry), 0.0);
+
+    std::vector<double> other(in.pw.nrxx);
+    std::vector<double> combined(in.pw.nrxx);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        const double x = ModuleBase::TWO_PI * (ir / (in.pw.ny * in.pw.nplane)) / in.pw.nx;
+        const double y = ModuleBase::TWO_PI * ((ir / in.pw.nplane) % in.pw.ny) / in.pw.ny;
+        other[ir] = -0.00005 + 0.00019 * std::cos(2.0 * x) - 0.00008 * std::sin(y);
+        combined[ir] = 0.7 * in.direction[ir] - 0.4 * other[ir];
+    }
+    const Response second = analytic(in, other);
+    const Response sum = analytic(in, combined);
+    ModuleBase::matrix expected(exact.hxc_ry);
+    for (int i = 0; i < expected.nr * expected.nc; ++i)
+    {
+        expected.c[i] = 0.7 * exact.hxc_ry.c[i] - 0.4 * second.hxc_ry.c[i];
+    }
+    const double error = distance(expected, sum.hxc_ry);
+    std::cout << "PBE analytic noncollinear additivity L2_error=" << error << std::endl;
+    EXPECT_LT(error, 1e-12);
+    EXPECT_NEAR(sum.direction_electrons,
+                0.7 * exact.direction_electrons - 0.4 * second.direction_electrons, 1e-15);
+}
+
+TEST(DensityPotentialResponse, AnalyticIncludesSpatialCoreGradientAndSignedAbsoluteDensity)
+{
+    Inputs in;
+    const Response constant_core = analytic(in, in.direction);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        const double z = ModuleBase::TWO_PI * (ir % in.pw.nplane + in.pw.startz_current) / in.pw.nz;
+        in.charge.rho_core[ir] += 0.00013 * std::cos(z);
+    }
+    expect_fixed_branches(in, in.direction, 1e-4);
+    const Response spatial_core = analytic(in, in.direction);
+    const Response core_oracle = evaluate(in, in.direction, 1e-4);
+    EXPECT_LT(distance(spatial_core.hartree_ry, constant_core.hartree_ry), 1e-14);
+    EXPECT_GT(distance(spatial_core.xc_ry, constant_core.xc_ry), 1e-6);
+    const double core_error = distance(spatial_core.xc_ry, core_oracle.xc_ry);
+    std::cout << "PBE spatial-core dual/FD L2_error=" << core_error << std::endl;
+    EXPECT_LT(core_error, 5e-9);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        // Flip total n while keeping core fixed. This checks the derivative
+        // of abs(n) separately from the SIGNED gradient/divergence graph.
+        in.charge.rho[0][ir] = -in.charge.rho[0][ir] - 2.0 * in.charge.rho_core[ir];
+    }
+    expect_fixed_branches(in, in.direction, 1e-4);
+    const Response negative = analytic(in, in.direction);
+    const Response negative_oracle = evaluate(in, in.direction, 1e-4);
+    const double negative_error = distance(negative.xc_ry, negative_oracle.xc_ry);
+    std::cout << "PBE negative-base dual/FD L2_error=" << negative_error << std::endl;
+    EXPECT_LT(negative_error, 5e-9);
+}
+
+TEST(DensityPotentialResponse, AnalyticZeroDirectionAndCollectiveScopeBoundaryFailures)
+{
+    Inputs in;
+    const std::vector<double> zero(in.pw.nrxx, 0.0);
+    const Response response = analytic(in, zero);
+    EXPECT_DOUBLE_EQ(response.direction_electrons, 0.0);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir) { EXPECT_DOUBLE_EQ(response.hxc_ry(0, ir), 0.0); }
+    EXPECT_THROW(elecstate::evaluate_pbe_hxc_response(in.charge, in.direction, in.cell, Pp::Ultrasoft, 0),
+                 std::invalid_argument);
+    EXPECT_THROW(elecstate::evaluate_pbe_hxc_response(in.charge, in.direction, in.cell, Pp::NormConserving, 1),
+                 std::invalid_argument);
+    in.charge.nspin = 2;
+    EXPECT_THROW(analytic(in, in.direction), std::invalid_argument);
+    in.charge.nspin = 1;
+    double* saved_rho = in.charge.rho[0];
+    if (test_rank == test_size - 1) { in.charge.rho[0] = nullptr; }
+    EXPECT_THROW(analytic(in, in.direction), std::invalid_argument);
+    EXPECT_THROW(XC_Functional::pbe_vxc_directional(in.charge, in.cell, in.direction), std::invalid_argument);
+    in.charge.rho[0] = saved_rho;
+    const double saved_tpiba = in.cell.tpiba;
+    if (test_rank == test_size - 1) { in.cell.tpiba = -1.0; }
+    EXPECT_THROW(analytic(in, in.direction), std::invalid_argument);
+    in.cell.tpiba = saved_tpiba;
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        in.charge.rho[0][ir] = 1e-6;
+        in.charge.rho_core[ir] = 0.0;
+    }
+    EXPECT_THROW(analytic(in, in.direction), std::invalid_argument);
+    for (int ir = 0; ir < in.pw.nrxx; ++ir) { in.charge.rho[0][ir] = 1e-10; }
+    EXPECT_THROW(analytic(in, in.direction), std::invalid_argument);
 }
 
 int main(int argc, char** argv)

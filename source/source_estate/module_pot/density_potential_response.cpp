@@ -1,4 +1,5 @@
 #include "density_potential_response.h"
+#include "h_hartree_pw.h"
 
 #include "source_base/parallel_reduce.h"
 #include "source_estate/module_charge/charge.h"
@@ -6,6 +7,7 @@
 #include "source_hamilt/module_xc/xc_functional.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -21,18 +23,82 @@ void require_pool(const bool ok, const char* message)
     if (invalid != 0) { throw std::invalid_argument(message); }
 }
 
-bool valid_direction(const Charge& base, const std::vector<double>& direction, const double epsilon)
+bool valid_direction(const Charge& base, const std::vector<double>& direction)
 {
     if (!XC_Functional::is_builtin_pbe() || base.nspin != 1 || base.nrxx <= 0
-        || direction.size() != static_cast<std::size_t>(base.nrxx)
-        || !std::isfinite(epsilon) || epsilon < std::numeric_limits<double>::min()
-        || epsilon > std::numeric_limits<double>::max() / 2.0)
+        || direction.size() != static_cast<std::size_t>(base.nrxx))
     {
         return false;
     }
     for (const double value : direction)
     {
         if (!std::isfinite(value)) { return false; }
+    }
+    return true;
+}
+
+bool finite_values(const double* values, const int count)
+{
+    if (values == nullptr) { return false; }
+    for (int i = 0; i < count; ++i)
+    {
+        if (!std::isfinite(values[i])) { return false; }
+    }
+    return true;
+}
+
+bool compatible(const double first, const double second)
+{
+    const double scale = std::max(1.0, std::max(std::abs(first), std::abs(second)));
+    return std::isfinite(first) && std::isfinite(second) && std::abs(first - second) <= 1e-12 * scale;
+}
+
+// Match the snapshot's supported geometry without spending a primal potential
+// evaluation just to validate an analytic response. No input cache is touched.
+bool valid_base(const Charge& base, const UnitCell& cell,
+                const DensitySnapshotPseudopotential pseudopotential, const int gga_grad)
+{
+    if (pseudopotential != DensitySnapshotPseudopotential::NormConserving || gga_grad != 0
+        || base.nspin != 1 || base.meta_gga || !base.get_allocate_rho()
+        || !XC_Functional::is_builtin_pbe())
+    {
+        return false;
+    }
+    const auto* pw = base.rhopw;
+    if (pw == nullptr || pw->get_device() != "cpu" || pw->get_precision() != "double" || pw->gamma_only
+        || pw->nrxx <= 0 || pw->npw <= 0 || pw->nxyz <= 0 || pw->nmaxgr < pw->nrxx
+        || pw->nmaxgr < pw->npw || pw->gg == nullptr || pw->gcar == nullptr
+        || base.nrxx != pw->nrxx || base.nxyz != pw->nxyz || base.ngmc != pw->npw
+        || base.rho == nullptr || !finite_values(base.rho[0], base.nrxx)
+        || !finite_values(base.rho_core, base.nrxx))
+    {
+        return false;
+    }
+    if (!std::isfinite(cell.omega) || cell.omega <= 0.0 || !std::isfinite(cell.tpiba) || cell.tpiba <= 0.0
+        || !std::isfinite(cell.tpiba2) || cell.tpiba2 <= 0.0 || cell.ntype < 0
+        || (cell.ntype > 0 && cell.atoms == nullptr)
+        || !compatible(cell.tpiba * cell.tpiba, cell.tpiba2)
+        || !compatible(cell.omega, pw->omega) || !compatible(cell.tpiba, pw->tpiba)
+        || !compatible(cell.lat0, pw->lat0))
+    {
+        return false;
+    }
+    const std::array<double, 9> lattice{{cell.latvec.e11, cell.latvec.e12, cell.latvec.e13,
+        cell.latvec.e21, cell.latvec.e22, cell.latvec.e23, cell.latvec.e31, cell.latvec.e32, cell.latvec.e33}};
+    const std::array<double, 9> grid{{pw->latvec.e11, pw->latvec.e12, pw->latvec.e13,
+        pw->latvec.e21, pw->latvec.e22, pw->latvec.e23, pw->latvec.e31, pw->latvec.e32, pw->latvec.e33}};
+    for (std::size_t i = 0; i < lattice.size(); ++i)
+    {
+        if (!compatible(lattice[i], grid[i])) { return false; }
+    }
+    for (int type = 0; type < cell.ntype; ++type)
+    {
+        const auto& pp = cell.atoms[type].ncpp;
+        if (pp.tvanp || (!pp.pp_type.empty() && pp.pp_type != "NC")) { return false; }
+    }
+    for (int ir = 0; ir < base.nrxx; ++ir)
+    {
+        if (!std::isfinite(base.rho[0][ir] + base.rho_core[ir])) { return false; }
     }
     return true;
 }
@@ -82,12 +148,37 @@ ModuleBase::matrix difference(const ModuleBase::matrix& plus,
 }
 }
 
+DensityPotentialResponse evaluate_pbe_hxc_response(
+    const Charge& base, const std::vector<double>& delta_rho, const UnitCell& cell,
+    const DensitySnapshotPseudopotential pseudopotential, const int gga_grad)
+{
+    const bool direction_valid = valid_direction(base, delta_rho);
+    const bool base_valid = valid_base(base, cell, pseudopotential, gga_grad);
+    require_pool(direction_valid && base_valid, "Invalid analytic builtin-PBE response input on a pool rank");
+    DensityPotentialResponse result;
+    const double* direction_channels[] = {delta_rho.data()};
+    double unused_direction_energy = 0.0;
+    result.hartree_ry = H_Hartree_pw::evaluate_hartree(
+        cell, base.rhopw, 1, direction_channels, unused_direction_energy);
+    result.xc_ry = XC_Functional::pbe_vxc_directional(base, cell, delta_rho);
+    result.hxc_ry = result.hartree_ry;
+    result.hxc_ry += result.xc_ry;
+    result.direction_electrons = module_charge::cal_rho2ne(
+        delta_rho.data(), base.nrxx, cell.omega, base.nxyz);
+    const bool finite = finite_matrix(result.hartree_ry) && finite_matrix(result.xc_ry)
+        && finite_matrix(result.hxc_ry) && std::isfinite(result.direction_electrons);
+    require_pool(finite, "Nonfinite analytic builtin-PBE response output on a pool rank");
+    return result;
+}
+
 DensityPotentialResponse evaluate_pbe_hxc_response_fd(
     const Charge& base, const std::vector<double>& delta_rho, const UnitCell& cell,
     const DensitySnapshotPseudopotential pseudopotential, const int gga_grad,
     const double epsilon)
 {
-    const bool valid = valid_direction(base, delta_rho, epsilon);
+    const bool epsilon_valid = std::isfinite(epsilon) && epsilon >= std::numeric_limits<double>::min()
+        && epsilon <= std::numeric_limits<double>::max() / 2.0;
+    const bool valid = valid_direction(base, delta_rho) && epsilon_valid;
     require_pool(valid, "Invalid builtin-PBE directional response input on a pool rank");
     require_uniform_epsilon(epsilon);
     // Validate the complete base before borrowing its grid or dereferencing rho.

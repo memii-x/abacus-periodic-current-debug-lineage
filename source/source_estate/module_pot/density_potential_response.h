@@ -16,6 +16,19 @@ struct DensityPotentialResponse
     double finite_difference_epsilon = 0.0;
 };
 
+// Analytic directional derivative of the same builtin PBE potential graph.
+// Scope/ownership/collective conditions are the same as the FD oracle below.
+// This uses first-order dual local potentials and the production FFT gradient/
+// divergence; it does not call Libxc fxc or evaluate perturbed potentials.
+// Exact cutoff-boundary points are rejected collectively. The result's
+// finite_difference_epsilon is zero; finite directions are never normalized.
+DensityPotentialResponse evaluate_pbe_hxc_response(
+    const Charge& base,
+    const std::vector<double>& delta_rho,
+    const UnitCell& cell,
+    DensitySnapshotPseudopotential pseudopotential,
+    int gga_grad);
+
 // Development oracle/fallback only: same-builtin-PBE central difference of
 // evaluate_pbe_hxc_snapshot. Fixed cell/ions, NCPP, CPU double complex-PW,
 // nspin=1 and gga_grad=0 only. All pool ranks call collectively; the configured
