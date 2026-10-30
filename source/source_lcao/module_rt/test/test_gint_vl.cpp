@@ -26,6 +26,7 @@
 #include "source_lcao/module_rt/all_k_candidate_phase_density_jet.h"
 #include "source_lcao/module_rt/all_k_candidate_dmk.h"
 #include "source_lcao/module_rt/all_k_candidate_stage.h"
+#include "source_lcao/module_rt/all_k_pt_midpoint.h"
 #include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
 #include "source_lcao/rho_tau_lcao.h"
 #include "source_estate/module_charge/chg_tools.h"
@@ -391,6 +392,59 @@ struct SyntheticStageData
     hamilt::ShgFieldCacheSnapshot cache;
     module_rt::FrozenAllKCandidateReference reference;
     std::vector<std::vector<std::complex<double>>> q;
+};
+
+// The provider reads this OWNED snapshot, not the original capture argument.
+// Public Charge/matrix observers are shallow const, so check their values too.
+struct StageSourceCopy
+{
+    std::vector<double> real;
+    std::vector<std::complex<double>> reciprocal;
+    std::vector<const void*> pointers;
+    std::vector<int> dimensions;
+    hamilt::ShgFieldCacheSnapshot cache;
+
+    explicit StageSourceCopy(const SyntheticStageData& data) : cache(data.cache)
+    {
+        const auto& c=data.source.reference_charge();
+        dimensions={c.nrxx,c.ngmc};
+        pointers={c.rho,c.rho[0],c.rho_save,c.rhog,c.rhog_save,c.rho_core,c.rhog_core,
+                  c.kin_r,c.kin_r_save,c.rhopw,c.pgrid};
+        for(int ir=0;ir<c.nrxx;++ir)
+        {
+            real.push_back(c.rho[0][ir]); real.push_back(c.rho_core[ir]);
+            if(c.rho_save) { real.push_back(c.rho_save[0][ir]); }
+            if(c.kin_r) { real.push_back(c.kin_r[0][ir]); }
+            if(c.kin_r_save) { real.push_back(c.kin_r_save[0][ir]); }
+        }
+        for(int ig=0;ig<c.ngmc;++ig)
+        {
+            reciprocal.push_back(c.rhog[0][ig]); reciprocal.push_back(c.rhog_core[ig]);
+            if(c.rhog_save) { reciprocal.push_back(c.rhog_save[0][ig]); }
+        }
+        const auto& h=data.source.rebuilt_hxc();
+        const ModuleBase::matrix* matrices[]={&data.source.effective_potential_ry(),
+            &data.source.fixed_potential_ry(),&h.hartree_ry,&h.xc_ry,&h.hxc_ry};
+        for(const auto* matrix:matrices)
+        {
+            dimensions.push_back(matrix->nr); dimensions.push_back(matrix->nc);
+            pointers.push_back(matrix->c);
+            real.insert(real.end(),matrix->c,matrix->c+matrix->nr*matrix->nc);
+        }
+        real.insert(real.end(),{h.hartree_energy_ry,h.xc_energy_ry,h.xc_potential_integral_ry,
+                               h.valence_electron_count,data.source.normalized_hxc_residual()});
+    }
+
+    void expect_unchanged(const SyntheticStageData& data) const
+    {
+        const StageSourceCopy after(data);
+        EXPECT_EQ(real,after.real); EXPECT_EQ(reciprocal,after.reciprocal);
+        EXPECT_EQ(pointers,after.pointers); EXPECT_EQ(dimensions,after.dimensions);
+        EXPECT_EQ(cache.available,data.cache.available); EXPECT_EQ(cache.generation,data.cache.generation);
+        EXPECT_EQ(cache.cache_owner,data.cache.cache_owner);
+        EXPECT_EQ(cache.assembled_hr_owner,data.cache.assembled_hr_owner);
+        for(int j=0;j<3;++j) { EXPECT_EQ(cache.electric_field_ha[j],data.cache.electric_field_ha[j]); }
+    }
 };
 
 std::vector<std::complex<double>> stage_test_product(
@@ -1269,6 +1323,469 @@ class GintVlFixture : public ::testing::Test
         EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy,energy);
         if(policy==module_rt::CandidateDensityPolicy::LegacyNormalized)
             { EXPECT_NEAR(stage.density.final_electron_count,reference.target_nelec,2e-12); }
+    }
+
+    module_rt::AllKCandidateStagePoint joint_clock_point(const double time) const
+    {
+        const double s=time-.37;
+        module_rt::AllKCandidateStagePoint point;
+        point.time_ha=time;
+        const ModuleBase::Vector3<double> a0(.13,-.07,.09);
+        const ModuleBase::Vector3<double> e0(.017,.023,-.011);
+        const ModuleBase::Vector3<double> e1(.009,-.007,.005);
+        const ModuleBase::Vector3<double> e2(-.004,.003,.006);
+        point.vector_potential_ha=a0-e0*s-e1*(.5*s*s)-e2*(s*s*s/6);
+        point.electric_field_ha=e0+e1*s+e2*(.5*s*s);
+        point.field_first_ha=e1+e2*s;
+        point.field_second_ha=e2;
+        return point;
+    }
+
+    double joint_norm(const module_rt::AllKPtBlocks& values) const
+    {
+        double result=0;
+        for(const auto& block:values) for(const auto value:block) { result=std::hypot(result,std::abs(value)); }
+        return result;
+    }
+
+    std::vector<std::complex<double>> joint_gram(const std::vector<std::complex<double>>& q,const int m) const
+    {
+        std::vector<std::complex<double>> result(m*m,0.0);
+        for(int col=0;col<m;++col) for(int row=0;row<m;++row) for(int i=0;i<orbitals;++i)
+            { result[row+m*col]+=std::conj(q[i+orbitals*row])*q[i+orbitals*col]; }
+        return result;
+    }
+
+    module_rt::AllKPtBlocks joint_projector(const module_rt::AllKPtBlocks& q) const
+    {
+        module_rt::AllKPtBlocks result(q.size());
+        for(std::size_t k=0;k<q.size();++k)
+        {
+            const int m=q[k].size()/orbitals;
+            const auto g=joint_gram(q[k],m);
+            std::vector<std::complex<double>> inverse(m*m,0.0);
+            if(m==1) { inverse[0]=1.0/g[0]; }
+            else
+            {
+                const auto determinant=g[0]*g[3]-g[1]*g[2];
+                inverse[0]=g[3]/determinant; inverse[1]=-g[1]/determinant;
+                inverse[2]=-g[2]/determinant; inverse[3]=g[0]/determinant;
+            }
+            const auto qg=stage_test_product(orbitals,m,m,q[k],inverse);
+            result[k].assign(orbitals*orbitals,0.0);
+            for(int col=0;col<orbitals;++col) for(int row=0;row<orbitals;++row)
+                for(int band=0;band<m;++band)
+                    { result[k][row+orbitals*col]+=qg[row+orbitals*band]*std::conj(q[k][col+orbitals*band]); }
+        }
+        return result;
+    }
+
+    // A fresh primal observation, independent of stage-returned C/time jets.
+    // It has the physical Raw/Legacy density, not only a subspace projector.
+    std::vector<double> joint_density(const SyntheticStageData& data,const double time,
+                                     const module_rt::AllKPtBlocks& q)
+    {
+        const auto point=joint_clock_point(time);
+        const auto& ref=data.reference;
+        std::vector<std::vector<std::complex<double>>> local(2,
+            std::vector<std::complex<double>>(layout_.nrow*layout_.ncol_bands,0.0));
+        for(int k=0;k<2;++k)
+        {
+            const auto s=independent_stage_fold(*data.overlap,ref.k_direct[k],point);
+            const auto root=module_rt::metric_root_jet(orbitals,s,module_rt::MetricRootJetSettings());
+            const int m=ref.selected[k].size();
+            const auto c=stage_test_product(orbitals,orbitals,m,root.inverse_root,q[k]);
+            for(int band=0;band<m;++band)
+            {
+                const int lb=layout_.global2local_col(ref.selected[k][band]);
+                if(lb<0) { continue; }
+                for(int row=0;row<layout_.nrow;++row)
+                    { local[k][lb*layout_.nrow+row]=c[layout_.local2global_row(row)+orbitals*band]; }
+            }
+        }
+        auto density=module_rt::build_all_k_candidate_phase_density(*ref.input,cell_,data.source.reference_charge(),
+            *data.hamiltonian,grid_.get(),layout_,ref.k_direct,ref.full_weights,local,point.vector_potential_ha,
+            ref.density_policy,ref.target_nelec);
+        return std::vector<double>(density.charge->rho[0],density.charge->rho[0]+density.charge->nrxx);
+    }
+
+    double joint_rho_norm(const std::vector<double>& rho) const
+    {
+        double squared=0;
+        for(const double value:rho) { squared+=value*value; }
+        Parallel_Reduce::reduce_all(squared);
+        return std::sqrt(cell_.omega/(mesh*mesh*mesh)*squared);
+    }
+
+    double joint_error(module_rt::AllKPtBlocks left,const module_rt::AllKPtBlocks& right) const
+    {
+        for(std::size_t k=0;k<left.size();++k) for(std::size_t i=0;i<left[k].size();++i) { left[k][i]-=right[k][i]; }
+        return joint_norm(left);
+    }
+
+    struct JointObservation
+    {
+        module_rt::AllKPtBlocks q;
+        module_rt::AllKPtBlocks projector;
+        std::vector<double> rho;
+        std::array<double,3> scale;
+    };
+
+    JointObservation joint_observe(const SyntheticStageData& data,const double time,const module_rt::AllKPtBlocks& q)
+    {
+        JointObservation out;
+        out.q=q; out.projector=joint_projector(q); out.rho=joint_density(data,time,q);
+        out.scale={{std::max(1.0,joint_norm(q)),std::max(1.0,joint_norm(out.projector)),
+                    std::max(1.0,joint_rho_norm(out.rho))}};
+        return out;
+    }
+
+    std::array<double,3> joint_observation_error(const JointObservation& a,const JointObservation& b) const
+    {
+        auto delta=a.rho;
+        for(std::size_t i=0;i<delta.size();++i) { delta[i]-=b.rho[i]; }
+        return {{joint_error(a.q,b.q),joint_error(a.projector,b.projector),joint_rho_norm(delta)}};
+    }
+
+    void joint_print_q(const char* name,const int policy,const int intervals,const int node,const double time,
+                       const module_rt::AllKPtBlocks& q) const
+    {
+        if(rank_!=0) { return; }
+        std::cout<<std::setprecision(17)<<name<<" policy="<<policy<<" N="<<intervals<<" node="<<node<<" time_au="<<time<<" q=";
+        for(std::size_t k=0;k<q.size();++k) for(const auto value:q[k])
+            { std::cout<<k<<":"<<value.real()<<","<<value.imag()<<";"; }
+        std::cout<<std::endl;
+    }
+
+    std::vector<module_rt::AllKPtBlocks> joint_rk4_reference(const SyntheticStageData& data,const int intervals)
+    {
+        const double t0=.37;
+        const double total=1.28;
+        const double h=total/intervals;
+        std::vector<module_rt::AllKPtBlocks> nodes;
+        auto q=data.q; nodes.push_back(q);
+        joint_print_q("JOINT_REFERENCE_NODE",static_cast<int>(data.reference.density_policy),intervals,0,t0,q);
+        const auto affine=[](module_rt::AllKPtBlocks state,const module_rt::AllKPtBlocks& direction,const double weight) {
+            for(std::size_t k=0;k<state.size();++k) for(std::size_t i=0;i<state[k].size();++i) { state[k][i]+=weight*direction[k][i]; }
+            return state;
+        };
+        for(int j=0;j<intervals;++j)
+        {
+            // Independent manual primal RHS; no response jets, stage solver,
+            // Gram projection/repair of the state, or oracle-seeded trajectory.
+            const double time=t0+total*j/intervals;
+            const double half=t0+total*(j+.5)/intervals;
+            const double right=t0+total*(j+1)/intervals;
+            const auto a=independent_stage_rhs(data,joint_clock_point(time),q);
+            const auto b=independent_stage_rhs(data,joint_clock_point(half),affine(q,a,.5*h));
+            const auto c=independent_stage_rhs(data,joint_clock_point(half),affine(q,b,.5*h));
+            const auto d=independent_stage_rhs(data,joint_clock_point(right),affine(q,c,h));
+            for(std::size_t k=0;k<q.size();++k) for(std::size_t i=0;i<q[k].size();++i)
+                { q[k][i]+=h*(a[k][i]+2.0*b[k][i]+2.0*c[k][i]+d[k][i])/6.0; }
+            if(!std::isfinite(joint_norm(q))) { throw std::runtime_error("Independent RK4 nonfinite state"); }
+            nodes.push_back(q);
+            joint_print_q("JOINT_REFERENCE_NODE",static_cast<int>(data.reference.density_policy),intervals,j+1,right,q);
+        }
+        return nodes;
+    }
+
+    void run_joint_global_order(const module_rt::CandidateDensityPolicy policy)
+    {
+        // Predeclared engineering gate: fixed model/T/h, sampled-node maxima.
+        // The floor is a resolution diagnostic, not a rigorous error bound.
+        const double t0=.37;
+        const double total=1.28;
+        const int counts[]={8,16,32};
+        const int ref_coarse=1024;
+        const int ref_fine=2048;
+        const double reference_quality=1e-10;
+        const double resolution_multiplier=20.0;
+        const double roundoff_factor=64.0*std::numeric_limits<double>::epsilon()*(ref_coarse+ref_fine);
+        const double lower_order[]={1.7,3.5};
+        const double upper_order[]={2.3,4.5};
+        auto data=synthetic_stage(policy);
+        const int p=static_cast<int>(policy);
+        const StageSourceCopy source_before(*data);
+        const BridgeChargeCopy charge_before(data->charges->reference);
+        const auto href_before=global_values(*data->hamiltonian);
+        const auto s_before=global_values(*data->overlap);
+        std::array<std::vector<double>,3> d_before;
+        for(int j=0;j<3;++j) { d_before[j]=global_values(*data->connection[j]); }
+        const auto ids=XC_Functional::get_func_id();
+        const double energy=elecstate::H_Hartree_pw::hartree_energy;
+        const auto coarse=joint_rk4_reference(*data,ref_coarse);
+        const auto fine=joint_rk4_reference(*data,ref_fine);
+        std::array<double,3> refinement{{0,0,0}};
+        std::array<double,3> ref_scale{{1,1,1}};
+        std::array<double,3> normalized_refinement{{0,0,0}};
+        double reference_gram_drift=0;
+        std::vector<JointObservation> matched;
+        // Check ALL matching 1025 reference nodes, not just the endpoint or
+        // the 33 nodes later used by the integration-method comparison.
+        for(int node=0;node<=ref_coarse;++node)
+        {
+            const double time=t0+total*node/ref_coarse;
+            const auto low=joint_observe(*data,time,coarse[node]);
+            auto high=joint_observe(*data,time,fine[2*node]);
+            const auto delta=joint_observation_error(low,high);
+            for(std::size_t k=0;k<high.q.size();++k)
+            {
+                const int m=data->reference.selected[k].size();
+                const auto initial=joint_gram(data->q[k],m);
+                const auto actual=joint_gram(high.q[k],m);
+                double difference=0;
+                double scale=0;
+                for(std::size_t i=0;i<initial.size();++i)
+                    { difference=std::hypot(difference,std::abs(actual[i]-initial[i])); scale=std::hypot(scale,std::abs(initial[i])); }
+                reference_gram_drift=std::max(reference_gram_drift,difference/std::max(1.0,scale));
+            }
+            for(int o=0;o<3;++o)
+            {
+                refinement[o]=std::max(refinement[o],delta[o]);
+                ref_scale[o]=std::max(ref_scale[o],high.scale[o]);
+                normalized_refinement[o]=std::max(normalized_refinement[o],delta[o]/high.scale[o]);
+            }
+            if(node%(ref_coarse/counts[2])==0) { matched.push_back(std::move(high)); }
+            if(rank_==0) { std::cout<<std::setprecision(17)<<"JOINT_REFERENCE_GAP policy="<<p<<" node="<<node
+                <<" q="<<delta[0]<<" projector="<<delta[1]<<" rho="<<delta[2]<<std::endl; }
+        }
+        std::array<double,3> floor;
+        bool reference_passed=true;
+        for(int o=0;o<3;++o)
+        {
+            floor[o]=std::max(refinement[o],roundoff_factor*ref_scale[o]);
+            reference_passed=reference_passed && std::isfinite(normalized_refinement[o])
+                && normalized_refinement[o]<=reference_quality;
+            if(rank_==0) { std::cout<<std::setprecision(17)<<"JOINT_REFERENCE_QUALITY policy="<<p<<" observable="<<o
+                <<" max_gap="<<refinement[o]<<" normalized_gap="<<normalized_refinement[o]<<" scale="<<ref_scale[o]
+                <<" floor="<<floor[o]<<" quality_tolerance="<<reference_quality<<std::endl; }
+        }
+        ASSERT_TRUE(reference_passed)<<"Reference gate failed; do not run/accept method orders";
+        if(rank_==0) { std::cout<<std::setprecision(17)<<"JOINT_REFERENCE_GRAM policy="<<p
+            <<" max_initial_gram_drift="<<reference_gram_drift<<" repair=0"<<std::endl; }
+        ASSERT_EQ(matched.size(),33u);
+        std::vector<int> occupied;
+        for(const auto& selected:data->reference.selected) { occupied.push_back(selected.size()); }
+        module_rt::AllKCandidateStageSettings stage_settings;
+        module_rt::AllKPtMidpointSettings solver_settings;
+        std::array<std::array<std::array<double,3>,3>,2> errors{};
+        std::array<std::array<bool,3>,2> complete{};
+        for(int method=0;method<2;++method) for(int level=0;level<3;++level)
+        {
+            const int intervals=counts[level]; const double h=total/intervals;
+            auto left=data->q;
+            int calls=0;
+            int failed_step=0;
+            int accepted=0;
+            std::array<double,3> maximum{{0,0,0}};
+            std::array<double,3> last{{0,0,0}};
+            double max_equation=0;
+            double max_gram=0;
+            const char* label=method==0?"raw_pt":"full_d";
+            const char* node_label=method==0?"JOINT_RAW_NODE":"JOINT_FULL_D_NODE";
+            joint_print_q(node_label,p,intervals,0,t0,left);
+            for(int step=1;step<=intervals;++step)
+            {
+                const auto point=joint_clock_point(t0+total*(step-.5)/intervals);
+                const module_rt::AllKPtStageCallback provider=[&](const module_rt::AllKPtBlocks& midpoint) {
+                    ++calls;
+                    auto stage=module_rt::evaluate_all_k_candidate_stage(data->reference,point,midpoint,h,
+                        1000+32*calls,stage_settings);
+                    module_rt::AllKPtStageResult result; result.success=true;
+                    // Both methods use the SAME positive h stage; raw selects f.
+                    result.modified_velocity=method==0?std::move(stage.f):std::move(stage.modified);
+                    return result;
+                };
+                try
+                {
+                    const auto solved=module_rt::solve_all_k_pt_midpoint(layout_,orbitals,occupied,left,h,provider,solver_settings);
+                    auto midpoint=left;
+                    for(std::size_t k=0;k<left.size();++k) for(std::size_t i=0;i<left[k].size();++i)
+                        { midpoint[k][i]=.5*left[k][i]+.5*solved.endpoint[k][i]; }
+                    const auto fresh=module_rt::evaluate_all_k_candidate_stage(data->reference,point,midpoint,h,2000000,stage_settings);
+                    const auto& velocity=method==0?fresh.f:fresh.modified;
+                    auto residual=left;
+                    for(std::size_t k=0;k<left.size();++k) for(std::size_t i=0;i<left[k].size();++i)
+                        { residual[k][i]=solved.endpoint[k][i]-left[k][i]-h*velocity[k][i]; }
+                    const double equation=joint_norm(residual)/std::max(1.0,joint_norm(left)+joint_norm(solved.endpoint)+h*joint_norm(velocity));
+                    double gram_error=0;
+                    for(std::size_t k=0;k<left.size();++k)
+                    {
+                        auto g=joint_gram(solved.endpoint[k],occupied[k]);
+                        const auto initial=joint_gram(data->q[k],occupied[k]);
+                        double delta=0;
+                        double scale=0;
+                        for(std::size_t i=0;i<g.size();++i)
+                            { delta=std::hypot(delta,std::abs(g[i]-initial[i])); scale=std::hypot(scale,std::abs(initial[i])); }
+                        gram_error=std::max(gram_error,delta/std::max(1.0,scale));
+                    }
+                    if(!solved.report.fresh_verified || !std::isfinite(equation) || equation>solver_settings.equation_tolerance
+                        || !std::isfinite(gram_error) || gram_error>solver_settings.gram_tolerance)
+                        { throw std::runtime_error("Independent fresh original-equation/Gram gate failed"); }
+                    left=solved.endpoint; ++accepted;
+                    const double time=t0+total*step/intervals;
+                    // Preserve the accepted state even if a later observation
+                    // fails; observation failure must not erase its prefix.
+                    joint_print_q(node_label,p,intervals,step,time,left);
+                    const auto observation=joint_observe(*data,time,left);
+                    last=joint_observation_error(observation,matched[step*(counts[2]/intervals)]);
+                    for(int o=0;o<3;++o) { maximum[o]=std::max(maximum[o],last[o]); }
+                    max_equation=std::max(max_equation,equation); max_gram=std::max(max_gram,gram_error);
+                    if(rank_==0) { std::cout<<std::setprecision(17)<<"JOINT_NODE_METRICS policy="<<p<<" method="<<label
+                        <<" N="<<intervals<<" node="<<step<<" q="<<last[0]<<" projector="<<last[1]<<" rho="<<last[2]
+                        <<" q_norm="<<joint_norm(left)<<" equation="<<equation<<" gram="<<gram_error
+                        <<" calls="<<calls<<std::endl; }
+                    const auto& reference_node=matched[step*(counts[2]/intervals)];
+                    if(rank_==0) for(std::size_t k=0;k<left.size();++k)
+                    {
+                        std::cout<<std::setprecision(17)<<"JOINT_K_NODE_METRICS policy="<<p<<" method="<<label
+                            <<" N="<<intervals<<" node="<<step<<" k="<<k
+                            <<" projector="<<joint_error({observation.projector[k]},{reference_node.projector[k]})
+                            <<" q_norm="<<joint_norm({left[k]})<<" reference_q_norm="<<joint_norm({reference_node.q[k]})<<std::endl;
+                    }
+                }
+                catch(const std::exception& error)
+                {
+                    failed_step=step;
+                    if(rank_==0) { std::cout<<"JOINT_TRACE_FAILURE policy="<<p<<" method="<<label<<" N="<<intervals
+                        <<" failed_step="<<step<<" accepted_prefix="<<accepted<<" calls="<<calls<<" error="<<error.what()<<std::endl; }
+                    ADD_FAILURE()<<"Joint trace failed; accepted prefix retained: "<<label<<" policy="<<p<<" N="<<intervals<<" step="<<step;
+                    break;
+                }
+            }
+            complete[method][level]=failed_step==0;
+            errors[method][level]=maximum;
+            if(rank_==0) { std::cout<<std::setprecision(17)<<"JOINT_TRACE_SUMMARY policy="<<p<<" method="<<label
+                <<" N="<<intervals<<" h_au="<<h<<" T_au="<<total<<" complete="<<(failed_step==0)
+                <<" accepted_nodes="<<accepted+1<<" failed_step="<<failed_step<<" scope="<<(failed_step==0?"full_sampled_grid":"accepted_prefix")
+                <<" max_q="<<maximum[0]<<" max_projector="<<maximum[1]<<" max_rho="<<maximum[2]
+                <<" final_q="<<last[0]<<" final_projector="<<last[1]<<" final_rho="<<last[2]
+                <<" max_equation="<<max_equation<<" max_gram="<<max_gram<<" calls="<<calls<<std::endl; }
+        }
+        int resolved_count=0;
+        int unresolved_count=0;
+        for(int method=0;method<2;++method) for(int level=1;level<3;++level) for(int o=0;o<3;++o)
+        {
+            const double old=errors[method][level-1][o];
+            const double fine_error=errors[method][level][o];
+            const bool resolved=complete[method][level-1] && complete[method][level]
+                && std::isfinite(old) && std::isfinite(fine_error) && old>resolution_multiplier*floor[o]
+                && fine_error>resolution_multiplier*floor[o];
+            const double order=resolved?std::log(old/fine_error)/std::log(2.0):std::numeric_limits<double>::quiet_NaN();
+            if(resolved) { ++resolved_count; } else { ++unresolved_count; }
+            if(rank_==0) { std::cout<<std::setprecision(17)<<"JOINT_ORDER policy="<<p<<" method="<<(method==0?"raw_pt":"full_d")
+                <<" observable="<<o<<" N_coarse="<<counts[level-1]<<" N_fine="<<counts[level]
+                <<" old_error="<<old<<" fine_error="<<fine_error<<" floor="<<floor[o]
+                <<" resolved="<<resolved<<" order="<<order<<" lower="<<lower_order[method]<<" upper="<<upper_order[method]<<std::endl; }
+            if(resolved) { EXPECT_GE(order,lower_order[method]); EXPECT_LE(order,upper_order[method]); }
+            // Unresolved rows stay explicit and do NOT constitute an order pass.
+        }
+        if(rank_==0) { std::cout<<"JOINT_ORDER_COVERAGE policy="<<p<<" resolved="<<resolved_count
+            <<" unresolved="<<unresolved_count<<" all_observable_pairs_accepted="<<(unresolved_count==0)<<std::endl; }
+        EXPECT_EQ(data->q,fine.front()); source_before.expect_unchanged(*data);
+        charge_before.expect_unchanged(data->charges->reference);
+        EXPECT_EQ(global_values(*data->hamiltonian),href_before); EXPECT_EQ(global_values(*data->overlap),s_before);
+        for(int j=0;j<3;++j) { EXPECT_EQ(global_values(*data->connection[j]),d_before[j]); }
+        EXPECT_EQ(XC_Functional::get_func_id(),ids); EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy,energy);
+    }
+
+    void run_joint_single_step(const module_rt::CandidateDensityPolicy policy)
+    {
+        auto data=synthetic_stage(policy);
+        const auto left=data->q;
+        const auto href_before=global_values(*data->hamiltonian);
+        const auto overlap_before=global_values(*data->overlap);
+        const BridgeChargeCopy charge_before(data->charges->reference);
+        const StageSourceCopy source_before(*data);
+        std::array<std::vector<double>,3> d_before;
+        for(int j=0;j<3;++j) { d_before[j]=global_values(*data->connection[j]); }
+        const auto ids=XC_Functional::get_func_id();
+        const double energy=elecstate::H_Hartree_pw::hartree_energy;
+        const auto point=joint_clock_point(.37); // Left .35, midpoint .37, right .39.
+        const double h=.04;
+        module_rt::AllKCandidateStageSettings stage_settings;
+        module_rt::AllKPtMidpointSettings solver_settings;
+        std::vector<int> occupied;
+        for(const auto& bands:data->reference.selected) { occupied.push_back(bands.size()); }
+        int calls=0;
+        std::string provider_error;
+        const module_rt::AllKPtStageCallback provider=[&](const module_rt::AllKPtBlocks& midpoint) {
+            ++calls;
+            module_rt::AllKPtStageResult result;
+            try
+            {
+                const int tag=1000+32*calls;
+                auto stage=module_rt::evaluate_all_k_candidate_stage(data->reference,point,midpoint,h,tag,stage_settings);
+                result.modified_velocity=std::move(stage.modified);
+                result.success=true;
+            }
+            catch(const std::exception& error) { provider_error=error.what(); throw; }
+            return result;
+        };
+        module_rt::AllKPtMidpointResult solved;
+        try { solved=module_rt::solve_all_k_pt_midpoint(layout_,orbitals,occupied,left,h,provider,solver_settings); }
+        catch(const std::exception& error)
+        {
+            ADD_FAILURE()<<"JOINT_SINGLE failed basis="<<orbitals<<" policy="<<static_cast<int>(policy)
+                <<" calls="<<calls<<" solver="<<error.what()<<" provider="<<provider_error;
+            return;
+        }
+        int least=calls;
+        int most=calls;
+        Parallel_Reduce::reduce_min(least);
+        Parallel_Reduce::reduce_max(most);
+        EXPECT_EQ(least,most);
+        EXPECT_EQ(calls,solved.report.stage_evaluations);
+        EXPECT_TRUE(solved.report.fresh_verified);
+        EXPECT_GE(solved.report.fresh_evaluations,1);
+        auto midpoint=left;
+        for(std::size_t k=0;k<left.size();++k) for(std::size_t i=0;i<left[k].size();++i)
+            { midpoint[k][i]=.5*left[k][i]+.5*solved.endpoint[k][i]; }
+        const auto fresh=module_rt::evaluate_all_k_candidate_stage(data->reference,point,midpoint,h,2000000,stage_settings);
+        auto equation=left;
+        double largest_equation=0;
+        double largest_gram=0;
+        for(std::size_t k=0;k<left.size();++k)
+        {
+            for(std::size_t i=0;i<left[k].size();++i)
+                { equation[k][i]=solved.endpoint[k][i]-left[k][i]-h*fresh.modified[k][i]; }
+            const module_rt::AllKPtBlocks l{left[k]};
+            const module_rt::AllKPtBlocks e{solved.endpoint[k]};
+            const module_rt::AllKPtBlocks v{fresh.modified[k]};
+            const module_rt::AllKPtBlocks residual{equation[k]};
+            const double scale=std::max(1.0,joint_norm(l)+joint_norm(e)+h*joint_norm(v));
+            largest_equation=std::max(largest_equation,joint_norm(residual)/scale);
+            auto g=joint_gram(solved.endpoint[k],occupied[k]);
+            const auto initial=joint_gram(left[k],occupied[k]);
+            double norm=0;
+            double reference=0;
+            for(std::size_t i=0;i<g.size();++i)
+            {
+                norm=std::hypot(norm,std::abs(g[i]-initial[i]));
+                reference=std::hypot(reference,std::abs(initial[i]));
+            }
+            largest_gram=std::max(largest_gram,norm/std::max(1.0,reference));
+        }
+        const double joint_scale=std::max(1.0,joint_norm(left)+joint_norm(solved.endpoint)+h*joint_norm(fresh.modified));
+        const double joint_equation=joint_norm(equation)/joint_scale;
+        EXPECT_LE(largest_equation,solver_settings.equation_tolerance);
+        EXPECT_LE(joint_equation,solver_settings.equation_tolerance);
+        EXPECT_LE(largest_gram,solver_settings.gram_tolerance);
+        EXPECT_LE(solved.report.map.max_scaled,solver_settings.map_tolerance);
+        EXPECT_LE(solved.report.map.joint_scaled,solver_settings.map_tolerance);
+        EXPECT_EQ(data->q,left);
+        EXPECT_EQ(global_values(*data->hamiltonian),href_before);
+        EXPECT_EQ(global_values(*data->overlap),overlap_before);
+        charge_before.expect_unchanged(data->charges->reference);
+        source_before.expect_unchanged(*data);
+        for(int j=0;j<3;++j) { EXPECT_EQ(global_values(*data->connection[j]),d_before[j]); }
+        EXPECT_EQ(XC_Functional::get_func_id(),ids);
+        EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy,energy);
+        std::cout<<std::setprecision(17)<<"JOINT_SINGLE basis="<<orbitals<<" occupied="<<orbitals-1
+            <<" policy="<<static_cast<int>(policy)<<" h="<<h<<" complete=1 calls="<<calls
+            <<" iterations="<<solved.report.iterations<<" fresh="<<solved.report.fresh_evaluations
+            <<" equation_max="<<largest_equation<<" equation_joint="<<joint_equation
+            <<" gram="<<largest_gram<<" map="<<solved.report.map.max_scaled<<std::endl;
     }
 
     Input_para stage_input_;
@@ -4385,5 +4902,24 @@ TEST_F(GintVlMultiOccupiedTest, WholeStageRejectsBadMetadataQAndTagsThenRecovers
     const auto recovered=attempt();
     EXPECT_EQ(recovered.report.matrix_replications,20);
     EXPECT_EQ(data->q,q);
+}
+
+TEST_F(GintVlTest, JointPbeSingleStepUsesActualStageAndFreshOriginalEquation)
+{
+    initialize_grid(false); initialize_stage_layout();
+    for(const auto policy:{module_rt::CandidateDensityPolicy::UnnormalizedCandidate,module_rt::CandidateDensityPolicy::LegacyNormalized})
+        { run_joint_single_step(policy); }
+}
+TEST_F(GintVlMultiOccupiedTest, JointPbeMultiOccupiedSingleStepRetainsNonidentityGram)
+{
+    initialize_grid(false); initialize_stage_layout();
+    for(const auto policy:{module_rt::CandidateDensityPolicy::UnnormalizedCandidate,module_rt::CandidateDensityPolicy::LegacyNormalized})
+        { run_joint_single_step(policy); }
+}
+TEST_F(GintVlMultiOccupiedTest, JointPbeGlobalSampledNodeOrderAgainstIndependentPrimalRk4)
+{
+    initialize_grid(false); initialize_stage_layout();
+    for(const auto policy:{module_rt::CandidateDensityPolicy::UnnormalizedCandidate,module_rt::CandidateDensityPolicy::LegacyNormalized})
+        { run_joint_global_order(policy); }
 }
 } // namespace
