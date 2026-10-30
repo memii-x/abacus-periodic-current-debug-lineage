@@ -3,6 +3,7 @@
 
 #include "actual_map_defect_step.h"
 #include "source_base/matrix_block.h"
+#include <array>
 
 class Parallel_Orbitals;
 
@@ -98,6 +99,21 @@ struct GramTangentCayleyParallelResult
 };
 
 #ifdef __MPI
+// Gather a column-major block-cyclic matrix and replicate it on all grid ranks.
+// The caller supplies an established valid layout.blacs_ctxt; arbitrary invalid
+// BLACS handles cannot be diagnosed collectively. The source descriptor may be
+// a square H/S desc or a rectangular wavefunction desc, independently of the
+// cached layout matrix dimensions. desc[0..7], global shape and call_index agree
+// across ranks; desc[8] is LOCAL LLD and is validated using numroc, not compared
+// for equality. Only active source entries must be finite; padding is ignored.
+// Empty local shards may supply an empty vector. Allocation/shape/value/tag
+// failures are agreed before redistribution; output is owned on every rank.
+// No source identity, physical frame/units, occupation or callback is inferred.
+std::vector<std::complex<double>> replicate_rt_matrix(
+    const Parallel_Orbitals& layout, int rows, int columns,
+    const std::vector<std::complex<double>>& local,
+    const std::array<int, 9>& source_descriptor, int call_index);
+
 struct ActualMapDefectStageMatrices
 {
     ModuleBase::MatrixBlock<std::complex<double>> left_overlap{};

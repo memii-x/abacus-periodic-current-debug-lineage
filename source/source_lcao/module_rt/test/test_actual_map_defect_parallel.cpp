@@ -2,6 +2,7 @@
 #include "../occupied_lowdin.h"
 #include "source_base/constants.h"
 #include "source_base/module_external/blacs_connector.h"
+#include "source_base/module_external/scalapack_connector.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
 #include <gtest/gtest.h>
@@ -1105,4 +1106,124 @@ TEST(GramTangentCayleyParallel, EmptyRowAndColumnShardsKeepZeroVelocityIdentity)
         EXPECT_EQ(actual.report.dense_factorizations, 0);
         EXPECT_NEAR(actual.report.midpoint_gram_deviation, 0.64, 2e-15);
     }
+}
+
+namespace
+{
+struct ReplicationCase
+{
+    std::array<int, 9> descriptor;
+    Matrix local;
+    Matrix dense;
+};
+
+ReplicationCase replication_case(const PackedCase& fixture, const int rows, const int columns,
+                                 const bool shifted_source, const int row_block, const int column_block)
+{
+    int nr = 0;
+    int nc = 0;
+    int ir = 0;
+    int ic = 0;
+    Cblacs_gridinfo(fixture.layout.blacs_ctxt, &nr, &nc, &ir, &ic);
+    const int source_row = shifted_source && nr > 1 ? 1 : 0;
+    const int source_column = shifted_source && nc > 1 ? 1 : 0;
+    const int local_rows = numroc_(&rows, &row_block, &ir, &source_row, &nr);
+    const int local_columns = numroc_(&columns, &column_block, &ic, &source_column, &nc);
+    const int leading = std::max(1, local_rows) + fixture.grid.rank % 2;
+    ReplicationCase result;
+    result.descriptor = {{1,fixture.layout.blacs_ctxt,rows,columns,row_block,column_block,source_row,source_column,leading}};
+    result.dense.resize(static_cast<std::size_t>(rows) * columns);
+    if (local_rows > 0 && local_columns > 0)
+    {
+        result.local.resize(static_cast<std::size_t>(leading) * local_columns);
+    }
+    for (int column = 0; column < columns; ++column)
+    {
+        for (int row = 0; row < rows; ++row)
+        {
+            const Complex value(row + 10.0*column + .25, .3*row - .7*column);
+            result.dense[row + rows*column] = value;
+            const int row_block_index = row / row_block;
+            const int column_block_index = column / column_block;
+            if ((row_block_index + source_row) % nr == ir && (column_block_index + source_column) % nc == ic)
+            {
+                const int local_row = (row_block_index / nr) * row_block + row % row_block;
+                const int local_column = (column_block_index / nc) * column_block + column % column_block;
+                result.local[local_row + leading*local_column] = value;
+            }
+        }
+    }
+    return result;
+}
+}
+
+TEST(ReplicateRtMatrix, SquareRectangularAndEmptyShardsWithShiftedSources)
+{
+    for (const bool rows : {false,true})
+    {
+        PackedCase fixture(rows);
+        for (const bool shifted : {false,true})
+        {
+            for (const auto dimensions : {std::array<int,4>{{4,4,1,1}},std::array<int,4>{{4,2,1,1}},
+                                          std::array<int,4>{{1,3,1,1}},std::array<int,4>{{5,3,2,2}},
+                                          std::array<int,4>{{5,4,2,3}}})
+            {
+                const auto input = replication_case(fixture,dimensions[0],dimensions[1],shifted,dimensions[2],dimensions[3]);
+                const Matrix saved = input.local;
+                const auto result = module_rt::replicate_rt_matrix(fixture.layout,dimensions[0],dimensions[1],
+                    input.local,input.descriptor,17);
+                EXPECT_EQ(result,input.dense);
+                EXPECT_EQ(input.local,saved);
+            }
+        }
+    }
+}
+
+TEST(ReplicateRtMatrix, LocalLeadingDimensionsAndUnusedPaddingAreNotGlobalMetadata)
+{
+    PackedCase fixture(true);
+    auto input = replication_case(fixture,4,2,false,1,1);
+    const int local_rows = fixture.layout.nrow;
+    const int local_columns = fixture.rhs.ncol;
+    for (int column = 0; column < local_columns; ++column)
+    {
+        for (int row = local_rows; row < input.descriptor[8]; ++row)
+        {
+            input.local[row + input.descriptor[8]*column] = std::numeric_limits<double>::quiet_NaN();
+        }
+    }
+    const auto result = module_rt::replicate_rt_matrix(fixture.layout,4,2,input.local,input.descriptor,18);
+    EXPECT_EQ(result,input.dense);
+}
+
+TEST(ReplicateRtMatrix, RankLocalErrorsAndIntegerOverflowRejectBeforeTransferThenRecover)
+{
+    PackedCase fixture(true);
+    const auto valid = replication_case(fixture,4,2,false,1,1);
+    const bool corrupt = fixture.grid.rank == 0;
+    auto desc = valid.descriptor;
+    if (corrupt) { desc[1] += 99; }
+    EXPECT_THROW(module_rt::replicate_rt_matrix(fixture.layout,4,2,valid.local,desc,19),std::invalid_argument);
+    desc = valid.descriptor;
+    if (corrupt) { desc[8] = 0; }
+    EXPECT_THROW(module_rt::replicate_rt_matrix(fixture.layout,4,2,valid.local,desc,19),std::invalid_argument);
+    Matrix short_values = valid.local;
+    if (corrupt) { short_values.clear(); }
+    EXPECT_THROW(module_rt::replicate_rt_matrix(fixture.layout,4,2,short_values,valid.descriptor,19),std::invalid_argument);
+    Matrix nonfinite = valid.local;
+    if (corrupt) { nonfinite[0] = std::numeric_limits<double>::infinity(); }
+    EXPECT_THROW(module_rt::replicate_rt_matrix(fixture.layout,4,2,nonfinite,valid.descriptor,19),std::invalid_argument);
+    const int negative_tag = corrupt ? -1 : 19;
+    EXPECT_THROW(module_rt::replicate_rt_matrix(fixture.layout,4,2,valid.local,valid.descriptor,negative_tag),std::invalid_argument);
+    if (fixture.grid.size > 1)
+    {
+        const int changed_tag = corrupt ? 20 : 19;
+        EXPECT_THROW(module_rt::replicate_rt_matrix(fixture.layout,4,2,valid.local,valid.descriptor,changed_tag),std::invalid_argument);
+    }
+    desc = valid.descriptor;
+    const int huge = std::numeric_limits<int>::max();
+    desc[2] = huge;
+    EXPECT_THROW(module_rt::replicate_rt_matrix(fixture.layout,huge,2,valid.local,desc,19),std::invalid_argument);
+    const auto recovered = module_rt::replicate_rt_matrix(fixture.layout,4,2,valid.local,valid.descriptor,19);
+    EXPECT_EQ(recovered,valid.dense);
 }

@@ -349,6 +349,85 @@ void actual_map_defect_require_all(const Parallel_Orbitals& layout, const bool v
     }
 }
 
+Matrix replicate_rt_matrix(const Parallel_Orbitals& layout, const int rows, const int columns,
+                           const Matrix& local, const std::array<int, 9>& source, const int call_index)
+{
+    const int context = layout.blacs_ctxt;
+    const bool owner = actual_grid_owner(layout);
+    int grid_rows = 0;
+    int grid_columns = 0;
+    int my_row = 0;
+    int my_column = 0;
+    Cblacs_gridinfo(context, &grid_rows, &grid_columns, &my_row, &my_column);
+    const std::array<int, 11> controls{{rows, columns, call_index, source[0], source[1],
+        source[2], source[3], source[4], source[5], source[6], source[7]}};
+    std::array<int, 11> agreed(controls);
+    broadcast(context, owner, 11, agreed.data());
+    bool valid = controls == agreed && rows > 0 && columns > 0 && call_index >= 0
+        && source[0] == 1 && source[1] == context && source[2] == rows && source[3] == columns
+        && source[4] > 0 && source[5] > 0
+        && source[6] >= 0 && source[6] < grid_rows && source[7] >= 0 && source[7] < grid_columns;
+    actual_map_defect_require_all(layout, valid, "Inconsistent replicated RT matrix metadata");
+    const int maximum = std::numeric_limits<int>::max();
+    valid = rows <= maximum / columns && source[4] <= maximum / grid_rows
+        && source[5] <= maximum / grid_columns;
+    actual_map_defect_require_all(layout, valid, "Replicated RT matrix extent exceeds integer interface");
+    const int local_rows = numroc_(&rows, &source[4], &my_row, &source[6], &grid_rows);
+    const int local_columns = numroc_(&columns, &source[5], &my_column, &source[7], &grid_columns);
+    const int storage_columns = std::max(1, local_columns);
+    valid = source[8] >= std::max(1, local_rows) && source[8] <= maximum / storage_columns;
+    actual_map_defect_require_all(layout, valid, "Invalid replicated RT matrix local leading dimension");
+    const std::size_t storage = static_cast<std::size_t>(source[8]) * storage_columns;
+    const bool active = local_rows > 0 && local_columns > 0;
+    valid = !active || local.size() >= storage;
+    if (valid && active)
+    {
+        for (int col = 0; col < local_columns; ++col)
+        {
+            for (int row = 0; row < local_rows; ++row)
+            {
+                const std::size_t index = static_cast<std::size_t>(col) * source[8] + row;
+                valid = valid && std::isfinite(local[index].real()) && std::isfinite(local[index].imag());
+            }
+        }
+    }
+    actual_map_defect_require_all(layout, valid, "Invalid replicated RT matrix active storage");
+    const int count = rows * columns;
+    Matrix result;
+    Matrix scratch;
+    int allocation_failed = 0;
+    try
+    {
+        result.resize(count);
+        scratch.resize(storage);
+        if (active)
+        {
+            for (int col = 0; col < local_columns; ++col)
+            {
+                const std::size_t offset = static_cast<std::size_t>(col) * source[8];
+                std::copy(local.begin() + offset, local.begin() + offset + local_rows, scratch.begin() + offset);
+            }
+        }
+    }
+    catch (...)
+    {
+        allocation_failed = 1;
+    }
+    actual_map_defect_require_all(layout, allocation_failed == 0, "Replicated RT matrix allocation failed");
+    std::array<int, 9> dense{{1, context, rows, columns, rows, columns, 0, 0, rows}};
+    std::array<int, 9> descriptor(source);
+    Cpxgemr2d(rows, columns, scratch.data(), 1, 1, descriptor.data(), result.data(),
+               1, 1, dense.data(), context);
+    broadcast(context, owner, count, result.data());
+    valid = true;
+    for (const Complex& value : result)
+    {
+        valid = valid && std::isfinite(value.real()) && std::isfinite(value.imag());
+    }
+    actual_map_defect_require_all(layout, valid, "Nonfinite replicated RT matrix result");
+    return result;
+}
+
 bool actual_map_defect_collective_enabled(const Parallel_Orbitals& layout, const bool enabled)
 {
     const int present = enabled ? 1 : 0;
