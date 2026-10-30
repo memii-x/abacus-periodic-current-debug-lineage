@@ -275,15 +275,12 @@ void require_reference_topology(const hamilt::HContainer<T>& reference,
     }
     require_world(valid, "Candidate reference HR does not cover WORLD Gint IJR blocks");
 }
-}
 
 template <typename T>
-CandidateDensityDeltaHrSnapshot evaluate_candidate_pbe_delta_hr(
+std::unique_ptr<OutputDensityHProbe> prepare_probe(
     const Input_para& input, const UnitCell& cell, const bool has_exx,
     const Charge& reference_density, const Charge& candidate_density,
-    const hamilt::HContainer<T>& full_reference_hr, const ModuleGint::GintInfo* grid,
-    const elecstate::DensitySnapshotPseudopotential pseudopotential, const int gga_grad,
-    const int electronic_step, const int iteration)
+    const hamilt::HContainer<T>& full_reference_hr, const ModuleGint::GintInfo* grid)
 {
     // Validate the probe's fixed-ion/PBE/single-pool support before any FFT.
     OutputDensityHProbeOptions options;
@@ -296,6 +293,28 @@ CandidateDensityDeltaHrSnapshot evaluate_candidate_pbe_delta_hr(
     require_world(matching_communicators(reference_density, full_reference_hr.get_paraV()),
                   "Candidate Hxc-to-HR bridge requires rank-ordered WORLD/pool/orbital communicators");
     require_reference_topology(full_reference_hr, *grid, cell);
+    return probe;
+}
+}
+
+template <typename T>
+void validate_candidate_pbe_delta_hr_reference(
+    const Input_para& input, const UnitCell& cell, const bool has_exx,
+    const Charge& reference_density, const hamilt::HContainer<T>& full_reference_hr,
+    const ModuleGint::GintInfo* grid)
+{
+    (void)prepare_probe(input, cell, has_exx, reference_density, reference_density, full_reference_hr, grid);
+}
+
+template <typename T>
+CandidateDensityDeltaHrSnapshot evaluate_candidate_pbe_delta_hr(
+    const Input_para& input, const UnitCell& cell, const bool has_exx,
+    const Charge& reference_density, const Charge& candidate_density,
+    const hamilt::HContainer<T>& full_reference_hr, const ModuleGint::GintInfo* grid,
+    const elecstate::DensitySnapshotPseudopotential pseudopotential, const int gga_grad,
+    const int electronic_step, const int iteration)
+{
+    auto probe = prepare_probe(input, cell, has_exx, reference_density, candidate_density, full_reference_hr, grid);
 
     CandidateDensityDeltaHrSnapshot result;
     result.reference_hxc = elecstate::evaluate_pbe_hxc_snapshot(reference_density, cell, pseudopotential, gga_grad);
@@ -307,6 +326,13 @@ CandidateDensityDeltaHrSnapshot evaluate_candidate_pbe_delta_hr(
                                                    grid, electronic_step, iteration, true);
     return result;
 }
+
+template void validate_candidate_pbe_delta_hr_reference<double>(
+    const Input_para&, const UnitCell&, bool, const Charge&,
+    const hamilt::HContainer<double>&, const ModuleGint::GintInfo*);
+template void validate_candidate_pbe_delta_hr_reference<std::complex<double>>(
+    const Input_para&, const UnitCell&, bool, const Charge&,
+    const hamilt::HContainer<std::complex<double>>&, const ModuleGint::GintInfo*);
 
 template CandidateDensityDeltaHrSnapshot evaluate_candidate_pbe_delta_hr<double>(
     const Input_para&, const UnitCell&, bool, const Charge&, const Charge&,

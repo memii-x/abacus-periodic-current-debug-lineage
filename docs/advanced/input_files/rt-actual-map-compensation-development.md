@@ -181,6 +181,54 @@ LR-JVP agreement and material accuracy remain separate gates. The density
 policy is intentionally external: this bridge does not choose between legacy
 CN electron-count normalization and an unnormalized PT arithmetic midpoint.
 
+### All-k coefficient to independent candidate density gate
+
+`module_rt/all_k_candidate_density` assembles the complete shared candidate
+density from ALL k-point coefficient blocks together. It first reuses the
+bridge's WORLD support, PW/Gint mapping and complete IJR-layout preflight,
+without performing an Hxc FFT. It deep-copies each local band-major C block
+into a private Psi, constructs private DMK/DMR and Charge, and copies only the
+reference core onto the borrowed PW grid. The established PW, cell/grid and
+Parallel_Orbitals must outlive those returned owners. No production Psi is
+passed to dm_from_psi, whose const interface still changes its selected-k
+cursor. No active Charge, HR, mixing or accepted history is published.
+
+The actual production sequence is dm_from_psi, cal_dmr(all_k=-1), then
+dm2rho(skip_normalize=true). The supplied global wg already contains the full
+occupation/k weights and is used exactly once; DMR contributes only its usual
+k phase. There is no extra k, spin or MPI-density factor/reduction. The first
+gate is CPU fp64 NCPP/PBE, nspin=1, fixed cell and a caller-asserted fixed NAO
+metric, with explicitly zero A. Nonzero A, moving-metric declarations and
+empty local basis/band-column layouts are rejected; this is not complete
+sHG/PT frame transport. The local wavefunction descriptor must have the same
+context/block/source distribution as the native orbital descriptor, with
+correct basis/band dimensions, local band prefix and contiguous Psi LLD.
+Complete k/wg, policy, target and frame metadata must agree across WORLD;
+the distributed local C values are not required to be identical.
+
+The caller explicitly chooses `UnnormalizedCandidate` or `LegacyNormalized`.
+Raw leaves the real-space density untouched, including off-nelec or zero
+candidates. Legacy applies only the production formula N_target/I(rho) to the
+private real rho, requiring finite raw and target counts above the existing
+sum_rho threshold 0.1. It checks the factor, scaled values and final integral,
+without clip/abs/mix or the legacy member's global log-stream effects. DMK,
+DMR, orbitals and occupations remain unchanged by this choice. This gate does
+not select which policy is appropriate for a CN or PT algorithm.
+
+Focused tests use two non-equal k weights and complex coefficients. Independent
+explicit DMK, phased DMR and orbital Bloch-sum density references check the
+conjugation/phase convention and weight once. Raw two-k density is compared
+with the sum of individual contributions and a joint (k,C,wg) reorder; scaling
+C by s gives s^2 rho, while scaling wg is linear. Legacy preserves its target
+under C scaling and is compared numerically with a separate Charge's actual
+production renormalize member (whose normal test-only IO is acknowledged).
+Raw additivity is not asserted for globally normalized single-k densities.
+The assembled density is also sent through the real Hxc/Gint bridge and its
+DeltaHR is checked by independent real-space orbital quadrature. Rank-local
+bad C/frame/layout/descriptor/weights and inconsistent k/wg/policy metadata
+are rejected collectively; recovery is checked. These are fixed-S/A0 assembly
+tests, not self-consistent propagation, moving-S, finite-A or material gates.
+
 ## Low-rank path and cost boundaries
 
 DenseReference remains default. Explicit LowRank reuses one physical CN LU

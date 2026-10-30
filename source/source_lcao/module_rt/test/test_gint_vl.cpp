@@ -18,6 +18,9 @@
 #include "source_lcao/module_rt/candidate_density_hr_snapshot.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_estate/module_pot/h_hartree_pw.h"
+#include "source_lcao/module_rt/all_k_candidate_density.h"
+#include "source_estate/module_dm/density_matrix.h"
+#include "source_psi/psi.h"
 
 #include <gtest/gtest.h>
 
@@ -176,6 +179,46 @@ struct BridgeChargeCopy
         EXPECT_EQ(reciprocal, after.reciprocal);
     }
 };
+
+std::complex<double> candidate_coefficient(const int k, const int band, const int orbital)
+{
+    return std::complex<double>(0.7 + 0.17 * k + 0.11 * band + 0.09 * orbital,
+                                0.2 * orbital - 0.13 * band + 0.07 * k);
+}
+
+std::vector<ModuleBase::Vector3<double>> candidate_kpoints()
+{
+    return {ModuleBase::Vector3<double>(0.13, 0.07, 0.0), ModuleBase::Vector3<double>(-0.21, 0.11, 0.0)};
+}
+
+ModuleBase::matrix candidate_weights()
+{
+    ModuleBase::matrix weights(2, orbitals);
+    weights(0, 0) = 0.23 * 1.3;
+    weights(0, 1) = 0.23 * 0.4;
+    weights(1, 0) = 0.77 * 0.8;
+    weights(1, 1) = 0.77 * 0.2;
+    return weights; // Complete wg, not separate wk to be multiplied later.
+}
+
+std::vector<std::vector<std::complex<double>>> candidate_blocks(const Parallel_Orbitals& layout)
+{
+    std::vector<std::vector<std::complex<double>>> blocks(2,
+        std::vector<std::complex<double>>(layout.nrow * layout.ncol_bands));
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int band = 0; band < orbitals; ++band)
+        {
+            const int local_band = layout.global2local_col(band);
+            if (local_band < 0) { continue; }
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                blocks[k][local_band * layout.nrow + row] = candidate_coefficient(k, band, layout.local2global_row(row));
+            }
+        }
+    }
+    return blocks;
+}
 
 class ProbeDirectory
 {
@@ -585,6 +628,58 @@ class GintVlTest : public ::testing::Test
                             }
                         }
                     }
+                }
+            }
+        }
+        return result;
+    }
+
+    std::vector<double> direct_candidate_density(const std::vector<ModuleBase::Vector3<double>>& points,
+                                                const ModuleBase::matrix& weights) const
+    {
+        // Independent Bloch sum of the public radial orbitals. This oracle
+        // does not use DMK/DMR, conjugation helpers, Gint or matrix transfer.
+        std::vector<double> result(mesh * mesh * mesh, 0.0);
+        const double spacing = length / mesh;
+        const auto center = cell_.atoms[0].taud[0] * length;
+        for (int x = 0; x < mesh; ++x)
+        {
+            for (int y = 0; y < mesh; ++y)
+            {
+                for (int z = 0; z < mesh; ++z)
+                {
+                    double value = 0.0;
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        for (int band = 0; band < orbitals; ++band)
+                        {
+                            std::complex<double> amplitude = 0.0;
+                            for (int tx = -1; tx <= 1; ++tx)
+                            {
+                                for (int ty = -1; ty <= 1; ++ty)
+                                {
+                                    for (int tz = -1; tz <= 1; ++tz)
+                                    {
+                                        const double dx = x * spacing - center.x - tx * length;
+                                        const double dy = y * spacing - center.y - ty * length;
+                                        const double dz = z * spacing - center.z - tz * length;
+                                        const double radius = std::sqrt(dx * dx + dy * dy + dz * dz);
+                                        if (radius > cutoff) { continue; }
+                                        const double angle = ModuleBase::TWO_PI
+                                            * (points[k].x * tx + points[k].y * ty + points[k].z * tz);
+                                        const std::complex<double> phase(std::cos(angle), std::sin(angle));
+                                        for (int orbital = 0; orbital < orbitals; ++orbital)
+                                        {
+                                            amplitude += phase * radial_value(orbital, radius)
+                                                * candidate_coefficient(k, band, orbital);
+                                        }
+                                    }
+                                }
+                            }
+                            value += weights(k, band) * std::norm(amplitude);
+                        }
+                    }
+                    result[(x * mesh + y) * mesh + z] = value;
                 }
             }
         }
@@ -2604,5 +2699,297 @@ TEST_F(GintVlTest, CandidatePbeDeltaHrCollectivelyRejectsGammaMergedReferenceAnd
     ModuleGint::Gint::set_gint_info(grid_.get());
     EXPECT_THROW(module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
         charges.candidate, *full_reference, grid_.get(), pp, 0, 5, 2), std::exception);
+}
+
+TEST_F(GintVlTest, AllKCandidateDensityMatchesIndependentBlochRhoAndFeedsRealPbeGintBridge)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    const BridgeChargeCopy reference_before(charges.reference);
+    const auto points = candidate_kpoints();
+    const auto weights = candidate_weights();
+    const auto blocks = candidate_blocks(layout_);
+    const auto blocks_before = blocks;
+    const auto pp = elecstate::DensitySnapshotPseudopotential::NormConserving;
+    const auto hxc = elecstate::evaluate_pbe_hxc_snapshot(charges.reference, cell_, pp, 0);
+    auto reference_hr = integrate(std::vector<double>(hxc.hxc_ry.c, hxc.hxc_ry.c + charges.pw.nrxx));
+    for (int i = 0; i < reference_hr->get_nnr(); ++i) { reference_hr->get_wrapper()[i] += 0.21 + 0.001 * i; }
+    const auto hr_before = global_values(*reference_hr);
+    psi::Psi<std::complex<double>> active_psi(2, layout_.ncol_bands, layout_.nrow, layout_.nrow, true);
+    for (int k = 0; k < 2; ++k)
+    {
+        active_psi.fix_k(k);
+        std::copy(blocks[k].begin(), blocks[k].end(), active_psi.get_pointer());
+    }
+    active_psi.fix_k(1);
+    const auto* active_pointer = active_psi.get_pointer();
+    const auto candidate = module_rt::build_all_k_candidate_density(input, cell_, charges.reference,
+        *reference_hr, grid_.get(), layout_, points, weights, blocks, true,
+        ModuleBase::Vector3<double>(0, 0, 0), module_rt::CandidateDensityPolicy::UnnormalizedCandidate, 2.0);
+    EXPECT_NE(candidate.orbitals->get_pointer(), active_pointer);
+    EXPECT_EQ(active_psi.get_current_k(), 1);
+    EXPECT_EQ(active_psi.get_pointer(), active_pointer);
+    EXPECT_EQ(blocks, blocks_before);
+    for (std::size_t i = 0; i < blocks[1].size(); ++i) { EXPECT_EQ(active_pointer[i], blocks[1][i]); }
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int col = 0; col < layout_.ncol; ++col)
+        {
+            for (int row = 0; row < layout_.nrow; ++row)
+            {
+                const int a = layout_.local2global_row(row);
+                const int b = layout_.local2global_col(col);
+                std::complex<double> expected = 0.0;
+                for (int band = 0; band < orbitals; ++band)
+                {
+                    expected += weights(k, band) * std::conj(candidate_coefficient(k, band, a))
+                        * candidate_coefficient(k, band, b);
+                }
+                const auto actual = candidate.density->get_dmk_vec()[k][col * layout_.nrow + row];
+                EXPECT_NEAR(std::abs(actual - expected), 0.0, 2e-13);
+            }
+        }
+    }
+    std::vector<double> expected_dmr(27 * orbitals * orbitals, 0.0);
+    for (const auto& r : translations_)
+    {
+        for (int a = 0; a < orbitals; ++a)
+        {
+            for (int b = 0; b < orbitals; ++b)
+            {
+                double expected = 0.0;
+                for (int k = 0; k < 2; ++k)
+                {
+                    const double angle = ModuleBase::TWO_PI * (points[k].x * r.x + points[k].y * r.y + points[k].z * r.z);
+                    const std::complex<double> phase(std::cos(angle), std::sin(angle));
+                    for (int band = 0; band < orbitals; ++band)
+                    {
+                        expected += (phase * weights(k, band) * std::conj(candidate_coefficient(k, band, a))
+                                     * candidate_coefficient(k, band, b)).real();
+                    }
+                }
+                expected_dmr[translation_slot(r) * orbitals * orbitals + a * orbitals + b] = expected;
+            }
+        }
+    }
+    expect_close(global_values(*candidate.density->get_dmr_vec()[0]), expected_dmr);
+    const auto expected_rho = direct_candidate_density(points, weights);
+    double expected_integral = 0.0;
+    for (const double value : expected_rho) { expected_integral += value * cell_.omega / charges.pw.nxyz; }
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        const int x = ir / (charges.pw.ny * charges.pw.nplane);
+        const int y = (ir / charges.pw.nplane) % charges.pw.ny;
+        const int z = ir % charges.pw.nplane + charges.pw.startz_current;
+        EXPECT_NEAR(candidate.charge->rho[0][ir], expected_rho[(x * mesh + y) * mesh + z], 2e-12);
+        EXPECT_DOUBLE_EQ(candidate.charge->rho_core[ir], charges.reference.rho_core[ir]);
+    }
+    EXPECT_NEAR(candidate.raw_electron_count, expected_integral, 2e-12);
+    EXPECT_DOUBLE_EQ(candidate.raw_electron_count, candidate.final_electron_count);
+    EXPECT_DOUBLE_EQ(candidate.normalization_factor, 1.0);
+    EXPECT_GT(std::abs(candidate.final_electron_count - 2.0), 1e-3);
+    const auto result = module_rt::evaluate_candidate_pbe_delta_hr(input, cell_, false, charges.reference,
+        *candidate.charge, *reference_hr, grid_.get(), pp, 0, 8, 1);
+    auto delta_v = global_grid(result.candidate_hxc.hxc_ry, charges.pw);
+    const auto reference_v = global_grid(result.reference_hxc.hxc_ry, charges.pw);
+    for (std::size_t i = 0; i < delta_v.size(); ++i) { delta_v[i] -= reference_v[i]; }
+    expect_close(global_values(*result.delta_hxc_hr.delta_hr_ry), direct_periodic_sum(delta_v));
+    EXPECT_GT(result.delta_hxc_hr.delta_hr_fro_ry, 1e-5);
+    EXPECT_NEAR(result.candidate_hxc.valence_electron_count, candidate.final_electron_count, 1e-14);
+    reference_before.expect_unchanged(charges.reference);
+    EXPECT_EQ(global_values(*reference_hr), hr_before);
+}
+
+TEST_F(GintVlTest, AllKCandidateRawDensityAddsReordersAndScalesWithoutRepeatedKWeights)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto reference_hr = integrate(local_potential(false));
+    auto points = candidate_kpoints();
+    auto weights = candidate_weights();
+    auto blocks = candidate_blocks(layout_);
+    const auto build = [&](const std::vector<ModuleBase::Vector3<double>>& k,
+                           const ModuleBase::matrix& w,
+                           const std::vector<std::vector<std::complex<double>>>& c) {
+        return module_rt::build_all_k_candidate_density(input, cell_, charges.reference, *reference_hr,
+            grid_.get(), layout_, k, w, c, true, ModuleBase::Vector3<double>(0, 0, 0),
+            module_rt::CandidateDensityPolicy::UnnormalizedCandidate, 2.0);
+    };
+    const auto full = build(points, weights, blocks);
+    std::vector<double> single_sum(charges.pw.nrxx, 0.0);
+    for (int k = 0; k < 2; ++k)
+    {
+        ModuleBase::matrix one_weight(1, orbitals);
+        for (int band = 0; band < orbitals; ++band) { one_weight(0, band) = weights(k, band); }
+        const auto one = build({points[k]}, one_weight, {blocks[k]});
+        for (int ir = 0; ir < charges.pw.nrxx; ++ir) { single_sum[ir] += one.charge->rho[0][ir]; }
+    }
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir) { EXPECT_NEAR(single_sum[ir], full.charge->rho[0][ir], 1e-13); }
+    std::swap(points[0], points[1]);
+    std::swap(blocks[0], blocks[1]);
+    for (int band = 0; band < orbitals; ++band) { std::swap(weights(0, band), weights(1, band)); }
+    const auto reordered = build(points, weights, blocks);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir) { EXPECT_NEAR(reordered.charge->rho[0][ir], full.charge->rho[0][ir], 1e-13); }
+    for (auto& block : blocks) { for (auto& value : block) { value *= 1.7; } }
+    const auto scaled_c = build(points, weights, blocks);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir) { EXPECT_NEAR(scaled_c.charge->rho[0][ir], 2.89 * full.charge->rho[0][ir], 3e-13); }
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int band = 0; band < orbitals; ++band) { weights(k, band) *= 0.4; }
+    }
+    const auto scaled_w = build(points, weights, blocks);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir) { EXPECT_NEAR(scaled_w.charge->rho[0][ir], 0.4 * scaled_c.charge->rho[0][ir], 3e-13); }
+}
+
+TEST_F(GintVlTest, AllKCandidateLegacyPolicyMatchesProductionScaleButNotRawIntegral)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    auto reference_hr = integrate(local_potential(false));
+    const auto points = candidate_kpoints();
+    const auto weights = candidate_weights();
+    auto blocks = candidate_blocks(layout_);
+    const auto build = [&](const module_rt::CandidateDensityPolicy policy) {
+        return module_rt::build_all_k_candidate_density(input, cell_, charges.reference, *reference_hr,
+            grid_.get(), layout_, points, weights, blocks, true, ModuleBase::Vector3<double>(0, 0, 0), policy, 2.0);
+    };
+    const auto raw = build(module_rt::CandidateDensityPolicy::UnnormalizedCandidate);
+    ASSERT_GT(raw.raw_electron_count, 0.1);
+    const auto legacy = build(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    EXPECT_NEAR(legacy.final_electron_count, 2.0, 2e-13);
+    EXPECT_DOUBLE_EQ(legacy.raw_electron_count, raw.raw_electron_count);
+    EXPECT_DOUBLE_EQ(legacy.normalization_factor, 2.0 / raw.raw_electron_count);
+    Charge production_oracle;
+    production_oracle.set_rhopw(&charges.pw);
+    production_oracle.allocate(1, false, false, 0);
+    std::copy(raw.charge->rho[0], raw.charge->rho[0] + raw.charge->nrxx, production_oracle.rho[0]);
+    // Only this independent test oracle invokes the legacy member, including
+    // its standard warning-stream side effects. The factory has no such call.
+    production_oracle.renormalize_rho(2.0, cell_.omega);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir) { EXPECT_NEAR(legacy.charge->rho[0][ir], production_oracle.rho[0][ir], 2e-14); }
+    for (auto& block : blocks) { for (auto& value : block) { value *= 1.7; } }
+    const auto scaled = build(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    EXPECT_NEAR(scaled.final_electron_count, 2.0, 2e-13);
+    EXPECT_NEAR(scaled.raw_electron_count, 2.89 * legacy.raw_electron_count, 2e-12);
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir) { EXPECT_NEAR(scaled.charge->rho[0][ir], legacy.charge->rho[0][ir], 3e-13); }
+    // Legacy's global normalization is nonlinear; do not sum separately
+    // normalized single-k results or assert Raw's additivity for this policy.
+}
+
+TEST_F(GintVlTest, AllKCandidateCollectivePreflightRejectsFramesShapesAndMetadataWithoutLiveWrites)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_, size_, rank_);
+    const BridgeChargeCopy before(charges.reference);
+    auto reference_hr = integrate(local_potential(false));
+    const auto href_before = global_values(*reference_hr);
+    auto points = candidate_kpoints();
+    auto weights = candidate_weights();
+    auto blocks = candidate_blocks(layout_);
+    auto policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    double target = 2.0;
+    bool fixed = true;
+    ModuleBase::Vector3<double> a(0, 0, 0);
+    const auto build = [&]() {
+        return module_rt::build_all_k_candidate_density(input, cell_, charges.reference, *reference_hr,
+            grid_.get(), layout_, points, weights, blocks, fixed, a, policy, target);
+    };
+    const auto saved = blocks;
+    if (rank_ == 0) { blocks[0].pop_back(); }
+    EXPECT_THROW(build(), std::exception);
+    blocks = saved;
+    if (rank_ == 0) { blocks[0][0] = std::complex<double>(std::numeric_limits<double>::quiet_NaN(), 0); }
+    EXPECT_THROW(build(), std::exception);
+    blocks = saved;
+    if (rank_ == 0) { a.y = 0.01; }
+    EXPECT_THROW(build(), std::exception);
+    a.y = 0;
+    if (rank_ == 0) { fixed = false; }
+    EXPECT_THROW(build(), std::exception);
+    fixed = true;
+    if (rank_ == 0) { weights(0, 0) = -0.1; }
+    EXPECT_THROW(build(), std::exception);
+    weights = candidate_weights();
+    const int descriptor_block = layout_.desc_wfc[5];
+    if (rank_ == 0) { ++layout_.desc_wfc[5]; }
+    EXPECT_THROW(build(), std::exception);
+    layout_.desc_wfc[5] = descriptor_block;
+    const int descriptor_lld = layout_.desc_wfc[8];
+    if (rank_ == 0) { ++layout_.desc_wfc[8]; }
+    EXPECT_THROW(build(), std::exception);
+    layout_.desc_wfc[8] = descriptor_lld;
+    const int local_bands = layout_.ncol_bands;
+    if (rank_ == 0) { layout_.ncol_bands = 0; }
+    EXPECT_THROW(build(), std::exception);
+    layout_.ncol_bands = local_bands;
+    const std::string pseudopotential_type = cell_.atoms[0].ncpp.pp_type;
+    if (rank_ == 0) { cell_.atoms[0].ncpp.pp_type = "PAW"; }
+    EXPECT_THROW(build(), std::exception);
+    cell_.atoms[0].ncpp.pp_type = pseudopotential_type;
+    if (size_ == 2)
+    {
+        // Each rank's local input shape is valid, but their metadata lengths
+        // differ. Reject before any variable-length collective/PBLAS call.
+        if (rank_ == 0)
+        {
+            points.resize(1);
+            blocks.resize(1);
+            ModuleBase::matrix one_k(1, orbitals);
+            for (int band = 0; band < orbitals; ++band) { one_k(0, band) = weights(0, band); }
+            weights = one_k;
+        }
+        EXPECT_THROW(build(), std::exception);
+        points = candidate_kpoints();
+        blocks = saved;
+        weights = candidate_weights();
+        const int global_bands = layout_.nbands;
+        const int descriptor_bands = layout_.desc_wfc[3];
+        if (rank_ == 0)
+        {
+            layout_.nbands = 1;
+            layout_.desc_wfc[3] = 1;
+            ModuleBase::matrix one_band(2, 1);
+            for (int k = 0; k < 2; ++k) { one_band(k, 0) = weights(k, 0); }
+            weights = one_band;
+        }
+        EXPECT_THROW(build(), std::exception);
+        layout_.nbands = global_bands;
+        layout_.desc_wfc[3] = descriptor_bands;
+        weights = candidate_weights();
+        if (rank_ == 0) { weights(0, 0) *= 1.1; }
+        EXPECT_THROW(build(), std::exception);
+        weights = candidate_weights();
+        if (rank_ == 0) { points[0].x += 0.01; }
+        EXPECT_THROW(build(), std::exception);
+        points = candidate_kpoints();
+        if (rank_ == 0) { target = 2.1; }
+        EXPECT_THROW(build(), std::exception);
+        target = 2.0;
+        if (rank_ == 0) { policy = module_rt::CandidateDensityPolicy::LegacyNormalized; }
+        EXPECT_THROW(build(), std::exception);
+        policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    }
+    for (auto& block : blocks) { std::fill(block.begin(), block.end(), std::complex<double>(0)); }
+    const auto raw_zero = build();
+    EXPECT_DOUBLE_EQ(raw_zero.raw_electron_count, 0.0);
+    EXPECT_DOUBLE_EQ(raw_zero.final_electron_count, 0.0);
+    policy = module_rt::CandidateDensityPolicy::LegacyNormalized;
+    EXPECT_THROW(build(), std::exception);
+    blocks = saved;
+    target = 0.05;
+    EXPECT_THROW(build(), std::exception); // Production final sum_rho domain.
+    target = 2.0;
+    const auto recovered = build();
+    EXPECT_NEAR(recovered.final_electron_count, 2.0, 2e-13);
+    before.expect_unchanged(charges.reference);
+    EXPECT_EQ(global_values(*reference_hr), href_before);
 }
 } // namespace

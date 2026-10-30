@@ -24,6 +24,7 @@ if(ENABLE_LCAO)
         output_density_h_closure.cpp
         output_density_h_probe.cpp
         candidate_density_hr_snapshot.cpp
+        all_k_candidate_density.cpp
         accepted_curvature_midpoint.cpp
         accepted_curvature_gate.cpp
         accepted_curvature_stencil.cpp

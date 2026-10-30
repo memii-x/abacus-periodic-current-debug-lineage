@@ -19,6 +19,15 @@ struct CandidateDensityDeltaHrSnapshot
     OutputDensityHResidual delta_hxc_hr;
 };
 
+// Reuse the bridge's WORLD support/grid/layout/IJR preflight without any
+// density-to-potential FFT or integration. This validates a finite reference
+// context, not the physical identity of Href or future candidate values.
+template <typename T>
+void validate_candidate_pbe_delta_hr_reference(
+    const Input_para& input, const UnitCell& cell, bool has_exx,
+    const Charge& reference_density, const hamilt::HContainer<T>& full_reference_hr,
+    const ModuleGint::GintInfo* grid);
+
 // Exploratory CPU fp64, fixed-ion/cell, nspin=1, NCPP/PBE/gga_grad=0 bridge.
 // Both the Gint and reference HR must retain non-gamma (unmerged R) storage.
 // All WORLD ranks participate, in the same order, with kpar=bndpar=1 and a
