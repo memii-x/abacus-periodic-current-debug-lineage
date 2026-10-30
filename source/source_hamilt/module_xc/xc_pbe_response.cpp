@@ -142,6 +142,20 @@ void require_pool(const bool ok, const char* message)
     Parallel_Reduce::reduce_pool(&invalid, 1);
     if (invalid != 0) { throw std::invalid_argument(message); }
 }
+
+bool finite_vector(const ModuleBase::Vector3<double>& vector)
+{
+    return std::isfinite(vector.x) && std::isfinite(vector.y) && std::isfinite(vector.z);
+}
+
+bool finite_reciprocal(const std::vector<std::complex<double>>& values)
+{
+    for (const auto& value : values)
+    {
+        if (!std::isfinite(value.real()) || !std::isfinite(value.imag())) { return false; }
+    }
+    return true;
+}
 }
 
 bool XC_Functional::is_builtin_pbe()
@@ -189,18 +203,27 @@ ModuleBase::matrix XC_Functional::pbe_vxc_directional(
     base.rhopw->real2recip(base.rho[0], reciprocal.data());
     base.rhopw->real2recip(base.rho_core, core_reciprocal.data());
     for (int ig = 0; ig < base.rhopw->npw; ++ig) { reciprocal[ig] += core_reciprocal[ig]; }
+    const bool base_reciprocal_finite = finite_reciprocal(reciprocal);
+    require_pool(base_reciprocal_finite, "Nonfinite builtin-PBE base reciprocal density");
     grad_rho(reciprocal.data(), gradient.data(), base.rhopw, cell.tpiba);
     base.rhopw->real2recip(delta_rho.data(), reciprocal.data());
+    const bool direction_reciprocal_finite = finite_reciprocal(reciprocal);
+    require_pool(direction_reciprocal_finite, "Nonfinite builtin-PBE reciprocal direction");
     grad_rho(reciprocal.data(), delta_gradient.data(), base.rhopw, cell.tpiba);
 
     bool smooth = true;
+    bool gradients_finite = true;
     for (int ir = 0; ir < base.nrxx; ++ir)
     {
         const double absolute = std::abs(density[ir]);
         const double sigma = gradient[ir].norm2();
+        const double delta_sigma = 2.0 * (gradient[ir] * delta_gradient[ir]);
+        gradients_finite = gradients_finite && finite_vector(gradient[ir])
+            && finite_vector(delta_gradient[ir]) && std::isfinite(sigma) && std::isfinite(delta_sigma);
         smooth = smooth && absolute != 1e-10 && absolute != 1e-6
             && !(absolute > 1e-6 && sigma == 1e-10);
     }
+    require_pool(gradients_finite, "Nonfinite builtin-PBE density gradient or sigma direction");
     require_pool(smooth, "Builtin-PBE directional response does not support an exact cutoff boundary");
 
     ModuleBase::matrix response(1, base.nrxx);
@@ -229,6 +252,12 @@ ModuleBase::matrix XC_Functional::pbe_vxc_directional(
                 * (v2.tangent * gradient[ir] + v2.value * delta_gradient[ir]);
         }
     }
+    bool flux_finite = true;
+    for (int ir = 0; ir < base.nrxx; ++ir)
+    {
+        flux_finite = flux_finite && std::isfinite(response(0, ir)) && finite_vector(delta_h[ir]);
+    }
+    require_pool(flux_finite, "Nonfinite builtin-PBE local potential or flux direction");
     std::vector<double> divergence(base.nrxx);
     grad_dot(delta_h.data(), divergence.data(), base.rhopw, cell.tpiba);
     bool finite = true;

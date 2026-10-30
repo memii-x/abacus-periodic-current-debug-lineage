@@ -475,6 +475,29 @@ TEST(DensityPotentialResponse, AnalyticZeroDirectionAndCollectiveScopeBoundaryFa
     EXPECT_THROW(analytic(in, in.direction), std::invalid_argument);
 }
 
+TEST(DensityPotentialResponse, FiniteExtremeInputsFailCollectivelyInsteadOfMaskingNanGradients)
+{
+    Inputs in;
+    for (int ir = 0; ir < in.pw.nrxx; ++ir)
+    {
+        in.charge.rho[0][ir] = 0.0008;
+        in.charge.rho_core[ir] = 0.0019;
+    }
+    // Uniform base has inactive GGA. Without intermediate finite gates a NaN
+    // direction gradient could otherwise be ignored by the cutoff branch.
+    std::vector<double> huge(in.direction);
+    if (test_rank == test_size - 1) { std::fill(huge.begin(), huge.end(), 1e306); }
+    for (const double value : huge) { ASSERT_TRUE(std::isfinite(value)); }
+    EXPECT_THROW(XC_Functional::pbe_vxc_directional(in.charge, in.cell, huge), std::invalid_argument);
+    EXPECT_THROW(analytic(in, huge), std::invalid_argument);
+    if (test_rank == test_size - 1)
+    {
+        std::fill(in.charge.rho[0], in.charge.rho[0] + in.pw.nrxx, 1e306);
+    }
+    EXPECT_THROW(XC_Functional::pbe_vxc_directional(in.charge, in.cell, in.direction), std::invalid_argument);
+    EXPECT_THROW(analytic(in, in.direction), std::invalid_argument);
+}
+
 int main(int argc, char** argv)
 {
     int threads = 1;

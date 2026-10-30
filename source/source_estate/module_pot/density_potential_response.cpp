@@ -160,6 +160,8 @@ DensityPotentialResponse evaluate_pbe_hxc_response(
     double unused_direction_energy = 0.0;
     result.hartree_ry = H_Hartree_pw::evaluate_hartree(
         cell, base.rhopw, 1, direction_channels, unused_direction_energy);
+    const bool hartree_finite = finite_matrix(result.hartree_ry);
+    require_pool(hartree_finite, "Nonfinite analytic Hartree response");
     result.xc_ry = XC_Functional::pbe_vxc_directional(base, cell, delta_rho);
     result.hxc_ry = result.hartree_ry;
     result.hxc_ry += result.xc_ry;

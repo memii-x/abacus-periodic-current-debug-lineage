@@ -74,8 +74,8 @@ No density clipping, charge normalization, or Libxc backend change is made.
 The new wrapper repeats the supported snapshot input checks rather than
 editing the existing snapshot or evaluating an unnecessary primal potential.
 
-The same focused executable now has seven tests; native and two-rank CTest
-entries passed. The three new XC/response/test TUs again passed C++11 syntax
+The initial analytic focused executable had seven tests; native and two-rank
+CTest entries passed. The three new XC/response/test TUs again passed C++11 syntax
 checking; the runtime executable retains the project's GNU C++14 build setting.
 Analytic XC versus independent production FD errors at epsilon
 `0.1, 0.05, 0.025, 0.0125` were respectively
@@ -94,3 +94,15 @@ potential first response only. It does not validate C-to-rho/Gint integration,
 the complete PT/CN propagator, moving S, multi-spin/hybrid response, or material
 accuracy. No INPUT/runtime caller is added, so parameter documentation is
 unchanged.
+
+A final fail-closed review added an eighth test and intermediate finite gates.
+Base/direction reciprocal arrays, gradients, sigma/delta-sigma, local response,
+and directional flux are checked collectively before sending a known invalid
+quantity into a subsequent FFT. This prevents a NaN gradient from silently
+selecting an inactive GGA branch. Finite but extreme (`1e306`) input on one
+pool rank is rejected collectively for both a direction and a base density.
+The final native/every-rank MPI2 suite passed all eight tests, and the three
+changed TUs again passed C++11 syntax checking. Smooth-domain numerical values
+above remain unchanged. This hardening is separate from the retained seven-
+test analytic snapshot and does not reinterpret finite overflow as a physical
+instability.
