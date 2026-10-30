@@ -288,6 +288,33 @@ real Gint. Independent primal C(s) paths provide a finite-difference oracle
 only for that test, with its truncation retained and reported. This is still a
 fixed-S/A0 engineering chain, not an activated compensation or material result.
 
+### Global erf field integration order gate
+
+The existing `td_field_test.cpp` now has a sequential fixed-T gate for the
+production TDFieldManager, without modifying integration or sampling. The
+frozen profile is a single y erf, rate 2/fs, center 0.4 fs, plateau input
+0.016 V/Angstrom, over T=1.1 fs, with N=8/16/32/64. This asymmetric interval
+avoids a forced cancellation of Simpson's leading error. Start is zero and
+the cutoff stays beyond T; there is no restart or file-A source.
+
+Each level actually calls prepare_arrival on every step and compares against
+the existing independent erf antiderivative in atomic time, including the
+production rate/time/amplitude unit conversions exactly once. Endpoints,
+stored left anchors and physical midpoint queries are all compared with
+A_exact(t)=J(0)-J(t). The stored left value is used only to isolate the local
+half-interval increment; it is never the reference for global midpoint error.
+The endpoint chord A_prop is a separate negative control, not a true midpoint.
+Queries are checked not to mutate clock or A state.
+
+All 120 interval records and per-level maxima are printed. Predeclared order
+windows are 3.5–4.5 for global endpoint/anchor/midpoint, 4.5–5.5 for local
+half-interval error, and 1.7–2.3 for the endpoint chord. A diagnostic roundoff
+floor is 32 machine eps times the actual primitive/add-subtract magnitude;
+the fine error must exceed four such floors before its ratio is accepted.
+The floor is not subtracted from or substituted for the measured error.
+This is an external-field arithmetic/order gate on a fixed sampled grid,
+not a propagator, full-time continuous supremum or material acceptance test.
+
 ## Low-rank path and cost boundaries
 
 DenseReference remains default. Explicit LowRank reuses one physical CN LU

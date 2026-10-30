@@ -4,11 +4,16 @@
 #include "source_io/module_parameter/input_parameter.h"
 
 #include "gtest/gtest.h"
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cmath>
 #include <fstream>
+#include <iomanip>
+#include <iostream>
 #include <limits>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -407,6 +412,138 @@ TEST(TDFieldManagerTest, EndpointAverageAndPhysicalMidpointHaveExpectedQuadratic
         EXPECT_NEAR(differences[level] / differences[level + 1], 4.0, 0.02);
         // The coefficient approaches -E'/8 with second-order remainder.
         EXPECT_NEAR(relative_coefficient_errors[level] / relative_coefficient_errors[level + 1], 4.0, 0.2);
+    }
+}
+
+TEST(TDFieldManagerTest, ErfPotentialHasFourthGlobalOrderWithFifthLocalHalfAndSecondChord)
+{
+    // Freeze one asymmetric physical problem while halving h. Its endpoint
+    // E''' values differ, so Simpson's leading global term need not cancel.
+    // No restart or file-A source participates, and the activation window is
+    // strictly beyond the entire measured [0,T] interval at every level.
+    const double total_fs = 1.1;
+    const double rate_per_fs = 2.0;
+    const double center_fs = 0.4;
+    const double amplitude_va = 0.016;
+    const int counts[] = {8, 16, 32, 64};
+    const char* names[] = {"endpoint", "physical_midpoint", "stored_anchor", "local_half", "endpoint_chord"};
+    struct Level
+    {
+        int steps = 0;
+        std::array<double, 5> error{{0, 0, 0, 0, 0}};
+        std::array<double, 5> floor{{0, 0, 0, 0, 0}};
+    };
+    std::vector<Level> levels;
+    const double epsilon = std::numeric_limits<double>::epsilon();
+    for (const int count : counts)
+    {
+        Input_para input;
+        input.td_vext = true;
+        input.td_stype = 2;
+        input.td_tstart = 0;
+        input.td_tend = count + 2;
+        input.td_dt = total_fs / count;
+        input.td_ttype = {5};
+        input.td_vext_dire = {2};
+        input.td_erf_rate = {rate_per_fs};
+        input.td_erf_t0 = {center_fs};
+        input.td_erf_amp = {amplitude_va};
+        const auto manager = elecstate::create_td_field_manager(input);
+        const double h = manager->dt_ha();
+        const double measured_end_fs = count * h * ModuleBase::AU_to_FS;
+        EXPECT_NEAR(measured_end_fs, total_fs, 16 * epsilon * total_fs);
+        const double primitive_zero = erf_field_primitive(input, 1, 0.0);
+        manager->prepare_arrival(0);
+        EXPECT_DOUBLE_EQ(manager->A_state_ha().y, 0.0);
+        Level level;
+        level.steps = count;
+        for (int q = 1; q <= count; ++q)
+        {
+            manager->prepare_arrival(q);
+            const double left_time = (q - 1) * h;
+            const double midpoint_time = (q - 0.5) * h;
+            const double right_time = q * h;
+            const double primitive_left = erf_field_primitive(input, 1, left_time);
+            const double primitive_midpoint = erf_field_primitive(input, 1, midpoint_time);
+            const double primitive_right = erf_field_primitive(input, 1, right_time);
+            const double exact_left = primitive_zero - primitive_left;
+            const double exact_midpoint = primitive_zero - primitive_midpoint;
+            const double exact_right = primitive_zero - primitive_right;
+            const double exact_half_increment = primitive_left - primitive_midpoint;
+            const auto stored_left = manager->A_left_ha();
+            const auto stored_right = manager->A_right_ha();
+            const auto stored_chord = manager->A_prop_ha();
+            const int clock_before = manager->current_step();
+            ModuleBase::Vector3<double> midpoint;
+            ModuleBase::Vector3<double> queried_right;
+            ASSERT_TRUE(manager->vector_potential_at_time(midpoint_time, midpoint));
+            ASSERT_TRUE(manager->vector_potential_at_time(right_time, queried_right));
+            EXPECT_EQ(queried_right, stored_right);
+            EXPECT_EQ(manager->A_left_ha(), stored_left);
+            EXPECT_EQ(manager->A_right_ha(), stored_right);
+            EXPECT_EQ(manager->A_prop_ha(), stored_chord);
+            EXPECT_EQ(manager->current_step(), clock_before);
+            const double endpoint_mean = (stored_left.y + stored_right.y) / 2.0;
+            EXPECT_DOUBLE_EQ(stored_chord.y, endpoint_mean);
+            // Only this LOCAL increment cancels the stored anchor. All three
+            // global comparisons use A(0)-integral(E), never stored-left truth.
+            const double observed_half_increment = midpoint.y - stored_left.y;
+            const double errors[] = {std::abs(stored_right.y - exact_right),
+                std::abs(midpoint.y - exact_midpoint), std::abs(stored_left.y - exact_left),
+                std::abs(observed_half_increment - exact_half_increment),
+                std::abs(stored_chord.y - exact_midpoint)};
+            const double scales[] = {
+                std::abs(stored_right.y)+std::abs(primitive_zero)+std::abs(primitive_right),
+                std::abs(midpoint.y)+std::abs(primitive_zero)+std::abs(primitive_midpoint),
+                std::abs(stored_left.y)+std::abs(primitive_zero)+std::abs(primitive_left),
+                std::abs(midpoint.y)+std::abs(stored_left.y)+std::abs(primitive_midpoint)+std::abs(primitive_left),
+                std::abs(stored_chord.y)+std::abs(primitive_zero)+std::abs(primitive_midpoint)
+                    +0.5*(std::abs(stored_left.y)+std::abs(stored_right.y))};
+            for (int metric = 0; metric < 5; ++metric)
+            {
+                ASSERT_TRUE(std::isfinite(errors[metric]));
+                ASSERT_TRUE(std::isfinite(scales[metric]));
+                level.error[metric] = std::max(level.error[metric], errors[metric]);
+                const double floor = 32.0 * epsilon * scales[metric];
+                level.floor[metric] = std::max(level.floor[metric], floor);
+            }
+            std::cout << std::setprecision(17) << "TD_ERF_GLOBAL_NODE N=" << count << " q=" << q
+                      << " t_right_fs=" << right_time * ModuleBase::AU_to_FS
+                      << " left=" << stored_left.y << " left_exact=" << exact_left
+                      << " right=" << stored_right.y << " right_exact=" << exact_right
+                      << " midpoint=" << midpoint.y << " midpoint_exact=" << exact_midpoint
+                      << " chord=" << stored_chord.y << " half_increment=" << observed_half_increment
+                      << " half_exact=" << exact_half_increment << std::endl;
+        }
+        levels.push_back(level);
+        for (int metric = 0; metric < 5; ++metric)
+        {
+            std::cout << "TD_ERF_GLOBAL_MAX N=" << count << " metric=" << names[metric]
+                      << " error=" << level.error[metric] << " roundoff_floor=" << level.floor[metric]
+                      << " signal_over_floor=" << level.error[metric] / level.floor[metric] << std::endl;
+        }
+    }
+    // Predetermined asymptotic gates. Errors/floors are printed unchanged;
+    // sub-floor data are a failed order gate, not an accepted zero error.
+    const double lower[] = {3.5, 3.5, 3.5, 4.5, 1.7};
+    const double upper[] = {4.5, 4.5, 4.5, 5.5, 2.3};
+    const double log_two = std::log(2.0);
+    for (std::size_t fine = 1; fine < levels.size(); ++fine)
+    {
+        for (int metric = 0; metric < 5; ++metric)
+        {
+            const double coarse_error = levels[fine - 1].error[metric];
+            const double fine_error = levels[fine].error[metric];
+            const double fine_floor = levels[fine].floor[metric];
+            ASSERT_GT(coarse_error, 0.0);
+            ASSERT_GT(fine_error, 0.0);
+            const double order = std::log(coarse_error / fine_error) / log_two;
+            std::cout << "TD_ERF_GLOBAL_ORDER N=" << levels[fine].steps << " metric=" << names[metric]
+                      << " order=" << order << " signal_over_floor=" << fine_error / fine_floor << std::endl;
+            EXPECT_GT(fine_error, 4.0 * fine_floor) << names[metric] << " N=" << levels[fine].steps;
+            EXPECT_GT(order, lower[metric]) << names[metric];
+            EXPECT_LT(order, upper[metric]) << names[metric];
+        }
     }
 }
 
