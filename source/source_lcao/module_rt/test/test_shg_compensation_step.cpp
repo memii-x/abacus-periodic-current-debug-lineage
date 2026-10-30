@@ -1671,3 +1671,51 @@ TEST(ShgCompensationStep, SequentialAnalyticAndCausalHistoryHaveIndependentFixed
         }
     }
 }
+
+TEST(ShgCompensationStep, CoarseSequentialOracleSeparatesStartupFromHistoryStability)
+{
+    const double seed = 0.01;
+    const double duration = 16.0;
+    const std::array<SequentialJetPolicy, 3> policies{{SequentialJetPolicy::Raw,
+        SequentialJetPolicy::ExactFromFirstStep, SequentialJetPolicy::AcceptedCausalAfterTwoRefinedSteps}};
+    const std::array<const char*, 3> names{{"raw", "oracle_exact_from_step1",
+                                         "accepted_causal_after_refined2"}};
+    // These are two explicitly recorded energy-origin models. The independent
+    // continuous density ODE is invariant under the scalar shift, whereas the
+    // finite-step CN map is not silently shifted to improve its stability.
+    for (const double occupied_energy : {-0.7, -2.35})
+    {
+        const FeedbackModel model{occupied_energy, 1.0, 0.1};
+        for (const int steps : {8, 16, 32, 64})
+        {
+            const auto reference = sequential_reference(model, seed, duration, steps, 512);
+            const auto refined = sequential_reference(model, seed, duration, steps, 1024);
+            const Matrix reference_density = sequential_bloch_density(reference.final);
+            const Matrix refined_density = sequential_bloch_density(refined.final);
+            const double oracle_difference = distance(reference_density, refined_density);
+            ASSERT_LT(oracle_difference, 2e-12);
+            for (std::size_t mode = 0; mode < policies.size(); ++mode)
+            {
+                const auto result = sequential_feedback_run(model, seed, duration, steps, reference, policies[mode]);
+                std::cout.precision(17);
+                std::cout << "coarse-sequential-reference mode=" << names[mode]
+                          << " occupied_energy=" << occupied_energy
+                          << " gap=" << model.gap << " response=" << model.response
+                          << " steps=" << steps << " T_au=" << duration << " h_au=" << duration / steps
+                          << " seed=" << seed << " complete=" << result.complete;
+                if (result.complete) { std::cout << " error=" << result.projector_error; }
+                else { std::cout << " error=unavailable"; }
+                std::cout << " oracle_refinement=" << oracle_difference
+                          << " max_energy_drift=" << result.maximum_energy_drift
+                          << " max_density_amplitude=" << result.maximum_amplitude
+                          << " max_rho_closure=" << result.maximum_density_closure
+                          << " max_h_closure=" << result.maximum_h_closure
+                          << " failed_step=" << result.failed_step << " failure=" << result.failure << '\n';
+                if (mode == 0) { EXPECT_TRUE(result.complete) << result.failure; }
+                // Deliberate coarse-step negative diagnostics retain every
+                // failed prefix. Finiteness and local closure do not establish
+                // continuum accuracy or physical stability of a returned path.
+            }
+        }
+    }
+}
