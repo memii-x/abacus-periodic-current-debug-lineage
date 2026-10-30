@@ -888,7 +888,7 @@ module_rt::AcceptedCurvatureFoldedJets feedback_causal_jets(
 FeedbackTrace feedback_run(const FeedbackModel& model, const double h, const double seed,
                           const bool imaginary_seed, const bool compensate, const int steps,
                           const bool adaptive = false, const bool use_history = true,
-                          const bool inject_defect = true)
+                          const bool inject_defect = true, const double defect_sign = 1.0)
 {
     // Model outer tolerances are explicit Frobenius norms, not ABACUS scf_thr.
     // Every accepted node must meet BOTH; no acceptance is inferred from a
@@ -946,7 +946,14 @@ FeedbackTrace feedback_run(const FeedbackModel& model, const double h, const dou
                         const auto jets = feedback_causal_jets(history, trial_block, node, use_history);
                         input = module_rt::prepare_shg_compensation_dense(2, jets, metric,
                             stage_ry, metric, metric, h, settings);
-                        if (!inject_defect) { input.physical_defect.assign(4, Complex(0.0, 0.0)); }
+                        if (!inject_defect)
+                        {
+                            input.physical_defect.assign(4, Complex(0.0, 0.0));
+                        }
+                        else if (defect_sign != 1.0)
+                        {
+                            for (auto& value : input.physical_defect) { value *= defect_sign; }
+                        }
                     }
                     else
                     {
@@ -1227,6 +1234,30 @@ TEST(ShgCompensationStep, SeededHistoryAndDefectInjectionSplitDiagnostic)
             maximum_amplitude = std::max(maximum_amplitude, sample.density_amplitude);
         }
         std::cout << "split-case=" << split.name
+                  << " max_density_amplitude=" << maximum_amplitude << '\n';
+    }
+}
+TEST(ShgCompensationStep, SeededHistoryDefectSignDiagnostic)
+{
+    const double h = 0.04 / ModuleBase::AU_to_FS;
+    const double occupied_energy = -64.02772058 / (2.0 * ModuleBase::Ry_to_eV);
+    const double gap = 2.0 / h;
+    const FeedbackModel model{occupied_energy, gap, 0.1 * gap};
+    const double seed = 1e-4;
+    const int steps = 12;
+    for (const double defect_sign : {1.0, -1.0})
+    {
+        const auto trace = feedback_run(model, h, seed, false, true, steps, true,
+                                        true, true, defect_sign);
+        ASSERT_TRUE(trace.complete) << "defect_sign=" << defect_sign << ": " << trace.failure;
+        ASSERT_EQ(trace.samples.size(), static_cast<std::size_t>(steps + 1));
+        double maximum_amplitude = 0.0;
+        for (const auto& sample : trace.samples)
+        {
+            EXPECT_TRUE(std::isfinite(sample.density_amplitude));
+            maximum_amplitude = std::max(maximum_amplitude, sample.density_amplitude);
+        }
+        std::cout << "sign-case=" << (defect_sign > 0.0 ? "+1" : "-1")
                   << " max_density_amplitude=" << maximum_amplitude << '\n';
     }
 }
