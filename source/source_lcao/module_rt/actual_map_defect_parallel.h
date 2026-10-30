@@ -67,6 +67,7 @@ struct ActualMapDefectWorkSummary
     unsigned long long fallback_steps = 0;
     unsigned long long fresh_closure_failures = 0;
     double min_correction_scale_used = 1.0;
+    int max_correction_retries = 0;
 };
 
 // Pure, no MPI and no history owner. V1 complete-report contract requires

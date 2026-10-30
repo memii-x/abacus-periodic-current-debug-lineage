@@ -580,6 +580,10 @@ void accumulate_actual_map_defect_report(ActualMapDefectWorkSummary& summary,
         throw std::invalid_argument("Invalid actual-map correction scale report");
     }
     if (summary.max_iterations < 0) { throw std::invalid_argument("Invalid actual-map work summary iterations"); }
+    if (summary.max_correction_retries < 0)
+    {
+        throw std::invalid_argument("Invalid actual-map work summary correction retries");
+    }
     ActualMapDefectWorkSummary candidate = summary;
     checked_work_sum(candidate.report_count, 1ULL);
     candidate.max_iterations = std::max(candidate.max_iterations, report.iterations);
@@ -588,6 +592,8 @@ void accumulate_actual_map_defect_report(ActualMapDefectWorkSummary& summary,
     candidate.max_cn_backward_error = std::max(candidate.max_cn_backward_error, report.max_cn_backward_error);
     candidate.min_correction_scale_used = std::min(candidate.min_correction_scale_used,
                                                     report.correction_scale_used);
+    candidate.max_correction_retries = std::max(candidate.max_correction_retries,
+                                                report.correction_retries);
     add_report_cost(candidate.full_cn_factorizations, report.full_cn_factorizations);
     add_report_cost(candidate.small_factorizations, report.small_factorizations);
     add_report_cost(candidate.root_cholesky_checks, report.root_cholesky_checks);

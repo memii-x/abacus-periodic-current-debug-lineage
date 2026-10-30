@@ -114,6 +114,9 @@ measured native-HR normalized closure. It is separate from `scf_thr` and is not
 an endpoint error bound. The independent `td_compensation.tsv` records mode,
 step/SCF iteration, physical acceptance, history/source/frame, measured closure,
 its limit, unavailable error bounds, and maximum inner-closure/Gram diagnostics.
+Adaptive rows also record the minimum correction scale used and maximum
+correction retries in the returned per-step reports. These are continuation
+diagnostics, not error estimates or accuracy guarantees.
 The old diagnostic INPUT need not be enabled. Raw startup rows have no inner
 solve, and unaccepted rows have no independent output-H measurement.
 

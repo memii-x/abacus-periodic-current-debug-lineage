@@ -760,6 +760,7 @@ void expect_summary_same(const WorkSummary& actual, const WorkSummary& expected)
     }
     const auto costs = summary_cost_members();
     for (const auto member : costs) { EXPECT_EQ(actual.*member, expected.*member); }
+    EXPECT_EQ(actual.max_correction_retries, expected.max_correction_retries);
 }
 }
 
@@ -781,6 +782,7 @@ TEST(ActualMapDefectParallel, SuccessfulPerKSummarySumsCostsAndMaxesMetricsWitho
     second.damping_backtracks = 2;
     second.fallback_steps = 4;
     second.fresh_closure_failures = 1;
+    second.correction_retries = 2;
     second.closure_residual = 7e-15;
     second.endpoint_gram_error = 9e-15;
     second.max_cn_backward_error = 4e-16;
@@ -805,6 +807,7 @@ TEST(ActualMapDefectParallel, SuccessfulPerKSummarySumsCostsAndMaxesMetricsWitho
     expected.damping_backtracks = 3;
     expected.fallback_steps = 6;
     expected.fresh_closure_failures = 2;
+    expected.max_correction_retries = 2;
     // Every MPI rank performs the same two local accumulations. These exact
     // totals must be two reports, never two times the number of grid ranks.
     expect_summary_same(actual, expected);
@@ -864,6 +867,11 @@ TEST(ActualMapDefectParallel, PerKSummaryRejectsInvalidReportsAndMaximaTransacti
     const auto before = invalid_iterations;
     EXPECT_THROW(module_rt::accumulate_actual_map_defect_report(invalid_iterations, valid), std::invalid_argument);
     expect_summary_same(invalid_iterations, before);
+    auto invalid_retries = baseline;
+    invalid_retries.max_correction_retries = -1;
+    const auto retries_before = invalid_retries;
+    EXPECT_THROW(module_rt::accumulate_actual_map_defect_report(invalid_retries, valid), std::invalid_argument);
+    expect_summary_same(invalid_retries, retries_before);
 }
 
 TEST(ActualMapDefectParallel, PerKSummaryRejectsEveryUnsignedOverflowWithoutPartialUpdate)

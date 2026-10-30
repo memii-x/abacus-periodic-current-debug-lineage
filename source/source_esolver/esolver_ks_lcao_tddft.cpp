@@ -291,7 +291,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
                     << "\tsum_k_root_cholesky_checks\tsum_k_anderson_attempts"
                     << "\tsum_k_anderson_accepted\tsum_k_anderson_rejected"
                     << "\tsum_k_history_resets\tsum_k_damping_backtracks"
-                    << "\tsum_k_fallback_steps\tsum_k_fresh_closure_failures\n";
+                    << "\tsum_k_fallback_steps\tsum_k_fresh_closure_failures"
+                    << "\tmin_correction_scale_used\tmax_correction_retries\n";
                 shg_compensation_output_.flush();
                 failed = !shg_compensation_output_;
             }
@@ -1243,7 +1244,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                     << '\t' << inner_work.root_cholesky_checks << '\t' << inner_work.anderson_attempts
                     << '\t' << inner_work.anderson_accepted << '\t' << inner_work.anderson_rejected
                     << '\t' << inner_work.history_resets << '\t' << inner_work.damping_backtracks
-                    << '\t' << inner_work.fallback_steps << '\t' << inner_work.fresh_closure_failures << '\n';
+                    << '\t' << inner_work.fallback_steps << '\t' << inner_work.fresh_closure_failures
+                    << '\t' << inner_work.min_correction_scale_used << '\t' << inner_work.max_correction_retries
+                    << '\n';
                 shg_compensation_output_.flush();
                 failed = !shg_compensation_output_;
             }
