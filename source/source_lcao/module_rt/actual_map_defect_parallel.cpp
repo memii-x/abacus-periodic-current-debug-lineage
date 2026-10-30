@@ -137,6 +137,129 @@ PackedShape validate_layout(const Parallel_Orbitals& layout,
     return local;
 }
 
+PackedShape validate_frozen_layout(const Parallel_Orbitals& layout, const int n, const int m,
+                                    const Matrix& left, const Matrix& midpoint, const Matrix& tangent,
+                                    const int call_index, const double h, const GramTangentCayleySettings& settings)
+{
+    const int context = layout.blacs_ctxt;
+    int rows = 0;
+    int cols = 0;
+    int my_row = 0;
+    int my_col = 0;
+    Cblacs_gridinfo(context, &rows, &cols, &my_row, &my_col);
+    const int* desc = layout.desc_wfc;
+    int invalid = n <= 0 || m <= 0 || m > n || desc[0] != 1 || desc[1] != context
+        || desc[2] != n || desc[3] != m || desc[4] <= 0 || desc[5] <= 0
+        || desc[6] != 0 || desc[7] != 0 || call_index < 0 || !std::isfinite(h) || h <= 0.0
+        || !std::isfinite(settings.gram_floor) || settings.gram_floor <= 0.0
+        || (settings.solver != ActualMapDefectSolver::LowRank
+            && settings.solver != ActualMapDefectSolver::DenseReference);
+    const double tolerances[] = {settings.tangent_tolerance, settings.factor_tolerance,
+                                 settings.linear_tolerance, settings.gram_tolerance};
+    for (const double tolerance : tolerances)
+    {
+        invalid = invalid || !std::isfinite(tolerance) || tolerance <= 0.0 || tolerance >= 1.0;
+    }
+    if (grid_max(context, invalid) != 0)
+    {
+        throw std::invalid_argument("Invalid frozen Cayley local metadata or controls");
+    }
+    // Agree metadata before allocating or calling any PBLAS redistribution.
+    // No local row shard is required to be Gram tangent on its own.
+    const std::array<int, 6> integers{{n, m, desc[4], desc[5], static_cast<int>(settings.solver), call_index}};
+    std::array<int, 6> agreed_integers(integers);
+    const bool owner = my_row == 0 && my_col == 0;
+    broadcast(context, owner, 6, agreed_integers.data());
+    bool identical = true;
+    for (std::size_t i = 0; i < integers.size(); ++i)
+    {
+        identical = identical && integers[i] == agreed_integers[i];
+    }
+    const std::array<double, 6> controls{{h, settings.gram_floor, settings.tangent_tolerance,
+        settings.factor_tolerance, settings.linear_tolerance, settings.gram_tolerance}};
+    std::array<double, 6> agreed_controls(controls);
+    broadcast(context, owner, 6, agreed_controls.data());
+    for (std::size_t i = 0; i < controls.size(); ++i)
+    {
+        identical = identical && controls[i] == agreed_controls[i];
+    }
+    if (grid_max(context, identical ? 0 : 1) != 0)
+    {
+        throw std::invalid_argument("Frozen Cayley metadata differs across grid ranks");
+    }
+    const int maximum = std::numeric_limits<int>::max();
+    invalid = m > maximum / 2 || n > maximum / m || desc[4] > maximum / rows
+        || desc[5] > maximum / cols;
+    if (!invalid)
+    {
+        const int rank = 2 * m;
+        invalid = n > maximum / rank || rank > maximum / rank
+            || (settings.solver == ActualMapDefectSolver::DenseReference && n > maximum / n);
+    }
+    if (grid_max(context, invalid) != 0)
+    {
+        throw std::invalid_argument("Frozen Cayley distributed extent exceeds integer-count limits");
+    }
+    const int source = 0;
+    PackedShape local;
+    local.rows = numroc_(&n, &desc[4], &my_row, &source, &rows);
+    local.cols = numroc_(&m, &desc[5], &my_col, &source, &cols);
+    invalid = desc[8] < std::max(1, local.rows) || desc[8] > maximum / std::max(1, local.cols);
+    if (!invalid)
+    {
+        local.storage = static_cast<std::size_t>(desc[8]) * std::max(1, local.cols);
+        invalid = local.storage > left.max_size() || local.storage > midpoint.max_size()
+            || local.storage > tangent.max_size();
+        if (local.rows > 0 && local.cols > 0)
+        {
+            invalid = invalid || left.size() < local.storage || midpoint.size() < local.storage
+                || tangent.size() < local.storage;
+            if (!invalid)
+            {
+                for (int col = 0; col < local.cols; ++col)
+                {
+                    for (int row = 0; row < local.rows; ++row)
+                    {
+                        const std::size_t index = row + static_cast<std::size_t>(desc[8]) * col;
+                        const Complex values[] = {left[index], midpoint[index], tangent[index]};
+                        for (const Complex value : values)
+                        {
+                            invalid = invalid || !std::isfinite(value.real()) || !std::isfinite(value.imag());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (grid_max(context, invalid) != 0)
+    {
+        throw std::invalid_argument("Invalid frozen Cayley active local data or storage");
+    }
+    return local;
+}
+
+void share_frozen_report(const int context, const bool owner, GramTangentCayleyReport& report)
+{
+    std::array<int, 3> counts{{report.gram_factorizations, report.small_factorizations, report.dense_factorizations}};
+    std::array<double, 9> errors{{report.tangent_residual_absolute, report.tangent_residual,
+        report.factor_action_residual_absolute, report.factor_action_residual, report.linear_residual_absolute,
+        report.linear_backward_error, report.gram_change_absolute, report.gram_change, report.midpoint_gram_deviation}};
+    broadcast(context, owner, 3, counts.data());
+    broadcast(context, owner, 9, errors.data());
+    report.gram_factorizations = counts[0];
+    report.small_factorizations = counts[1];
+    report.dense_factorizations = counts[2];
+    report.tangent_residual_absolute = errors[0];
+    report.tangent_residual = errors[1];
+    report.factor_action_residual_absolute = errors[2];
+    report.factor_action_residual = errors[3];
+    report.linear_residual_absolute = errors[4];
+    report.linear_backward_error = errors[5];
+    report.gram_change_absolute = errors[6];
+    report.gram_change = errors[7];
+    report.midpoint_gram_deviation = errors[8];
+}
+
 Matrix transform(const int n, const int m, const Matrix& root, const Matrix& coefficients)
 {
     const std::size_t square = static_cast<std::size_t>(n) * n;
@@ -523,6 +646,56 @@ ActualMapDefectParallelResult actual_map_defect_packed_parallel(
     share_report(context, owner, step, result.report);
     Cpxgemr2d(basis_size, occupied_count, gathered.data(), 1, 1, dense_desc.data(),
               result.coefficients.data(), 1, 1, packed_desc, context);
+    return result;
+}
+
+GramTangentCayleyParallelResult gram_tangent_cayley_packed_parallel(
+    const Parallel_Orbitals& layout, const int n, const int m,
+    const Matrix& left, const Matrix& midpoint, const Matrix& tangent,
+    const int call_index, const double h, const GramTangentCayleySettings& settings)
+{
+    const bool owner = actual_grid_owner(layout);
+    const int context = layout.blacs_ctxt;
+    const PackedShape local = validate_frozen_layout(layout, n, m, left, midpoint, tangent, call_index, h, settings);
+    GramTangentCayleyParallelResult result;
+    std::array<Matrix, 3> dense;
+    int failed = 0;
+    try
+    {
+        result.endpoint.resize(local.storage);
+        const std::size_t count = owner ? static_cast<std::size_t>(n) * m : 1;
+        for (Matrix& values : dense) { values.resize(count); }
+    }
+    catch (...) { failed = 1; }
+    if (grid_max(context, failed) != 0) { throw std::runtime_error("Frozen Cayley collective allocation failed"); }
+    std::array<int, 9> dense_desc{{1, context, n, m, n, m, 0, 0, n}};
+    Complex sentinel(0.0, 0.0);
+    const bool empty = local.rows == 0 || local.cols == 0;
+    const Matrix* inputs[] = {&left, &midpoint, &tangent};
+    int* packed_desc = const_cast<int*>(layout.desc_wfc);
+    for (int i = 0; i < 3; ++i)
+    {
+        const Complex* source = empty ? &sentinel : inputs[i]->data();
+        Cpxgemr2d(n, m, const_cast<Complex*>(source), 1, 1, packed_desc,
+                  dense[i].data(), 1, 1, dense_desc.data(), context);
+    }
+    if (owner)
+    {
+        try
+        {
+            const GramTangentCayleyResult solved = gram_tangent_cayley_step(n, m, m, dense[0], dense[1], dense[2], h, settings);
+            dense[0] = solved.endpoint;
+            result.report = solved.report;
+        }
+        catch (...) { failed = 1; }
+    }
+    if (grid_max(context, failed) != 0)
+    {
+        throw std::runtime_error("Frozen Cayley assembled validation or root solve failed");
+    }
+    share_frozen_report(context, owner, result.report);
+    Cpxgemr2d(n, m, dense[0].data(), 1, 1, dense_desc.data(),
+              result.endpoint.data(), 1, 1, packed_desc, context);
     return result;
 }
 }

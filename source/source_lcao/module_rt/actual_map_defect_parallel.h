@@ -89,6 +89,14 @@ struct ActualMapDefectParallelResult
     ActualMapDefectParallelReport report;
 };
 
+struct GramTangentCayleyParallelResult
+{
+    // Owned PHYSICAL/common-frame Qplus in desc_wfc, not transformed NAO C.
+    // Empty shards/padding have zero sentinels. No dense endpoint is retained.
+    std::vector<std::complex<double>> endpoint;
+    GramTangentCayleyReport report;
+};
+
 #ifdef __MPI
 struct ActualMapDefectStageMatrices
 {
@@ -154,6 +162,29 @@ ActualMapDefectParallelResult actual_map_defect_packed_parallel(
     int occupied_count,
     const std::vector<std::complex<double>>& left_coefficients,
     const ActualMapDefectParallelInput* root_input);
+
+// Frozen MPI adapter, rhs_count=occupied_count and desc_wfc is n-by-m.
+// Every rank supplies already computed local physical Qminus/Qmid/V on the
+// same valid BLACS grid, plus IDENTICAL dimensions/timestep/settings. Only
+// gather -> root pure algebra -> scatter occurs here; there is no callback
+// and therefore no root-only collective PBE/provider evaluation.
+// Global tangency is checked after assembly, not on individual row shards.
+// Metadata, active values and allocations are agreed before PBLAS gathers;
+// root failure is agreed before report/scatter and no partial output returns.
+// Qmid stays unnormalized; no old frames conversion or endpoint Lowdin occurs.
+// Repeated per-k calls are frozen actions, not a joint SCF or history owner.
+// frozen_call_index is a caller-owned nonnegative same-order tag. Agreement
+// checks the tag only, not whether the numerical data really belong to that k.
+GramTangentCayleyParallelResult gram_tangent_cayley_packed_parallel(
+    const Parallel_Orbitals& packed_layout,
+    int basis_size,
+    int occupied_count,
+    const std::vector<std::complex<double>>& left_q,
+    const std::vector<std::complex<double>>& physical_midpoint,
+    const std::vector<std::complex<double>>& physical_tangent,
+    int frozen_call_index,
+    double timestep,
+    const GramTangentCayleySettings& settings);
 #endif
 }
 

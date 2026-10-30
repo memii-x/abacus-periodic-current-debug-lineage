@@ -894,3 +894,215 @@ TEST(ActualMapDefectParallel, PerKSummaryRejectsEveryUnsignedOverflowWithoutPart
         expect_summary_same(actual, before);
     }
 }
+
+namespace
+{
+Matrix frozen_midpoint_parallel()
+{
+    // Full rank, deliberately non-I Gram and spread over both row fragments.
+    return {0.6, Complex(0.1, 0.2), 0.3, Complex(-0.2, 0.1),
+            Complex(0.1, -0.1), 0.8, Complex(0.2, 0.3), 0.4};
+}
+
+Matrix frozen_tangent_parallel(const Matrix& q)
+{
+    Matrix a(16);
+    a[0] = Complex(0.0, 0.3);
+    a[5] = Complex(0.0, -0.2);
+    a[10] = Complex(0.0, 0.1);
+    a[15] = Complex(0.0, -0.4);
+    a[1] = Complex(0.17, -0.09);
+    a[4] = -std::conj(a[1]);
+    a[2] = Complex(0.2, 0.1);
+    a[8] = -std::conj(a[2]);
+    a[7] = Complex(-0.3, 0.08);
+    a[13] = -std::conj(a[7]);
+    return product(a, q);
+}
+
+void expect_frozen_report(const module_rt::GramTangentCayleyReport& actual,
+                          const module_rt::GramTangentCayleyReport& expected)
+{
+    EXPECT_EQ(actual.gram_factorizations, expected.gram_factorizations);
+    EXPECT_EQ(actual.small_factorizations, expected.small_factorizations);
+    EXPECT_EQ(actual.dense_factorizations, expected.dense_factorizations);
+    EXPECT_NEAR(actual.tangent_residual_absolute, expected.tangent_residual_absolute, 2e-14);
+    EXPECT_NEAR(actual.tangent_residual, expected.tangent_residual, 2e-14);
+    EXPECT_NEAR(actual.factor_action_residual_absolute, expected.factor_action_residual_absolute, 2e-14);
+    EXPECT_NEAR(actual.factor_action_residual, expected.factor_action_residual, 2e-14);
+    EXPECT_NEAR(actual.linear_residual_absolute, expected.linear_residual_absolute, 2e-14);
+    EXPECT_NEAR(actual.linear_backward_error, expected.linear_backward_error, 2e-14);
+    EXPECT_NEAR(actual.gram_change_absolute, expected.gram_change_absolute, 2e-14);
+    EXPECT_NEAR(actual.gram_change, expected.gram_change, 2e-14);
+    EXPECT_NEAR(actual.midpoint_gram_deviation, expected.midpoint_gram_deviation, 2e-14);
+}
+}
+
+TEST(GramTangentCayleyParallel, FrozenMultiCallMatchesDenseInRowAndColumnLayouts)
+{
+    const Matrix q = frozen_midpoint_parallel();
+    const Matrix v = frozen_tangent_parallel(q);
+    const Matrix left = initial_pair();
+    for (const bool rows : {true, false})
+    {
+        PackedCase test(rows);
+        const Matrix lq = test.local(q);
+        const Matrix lv = test.local(v);
+        const Matrix ll = test.local(left);
+        if (rows && test.grid.size == 2)
+        {
+            // Global Q^H V is skew, but its individual row fragments are not.
+            double local_defect = 0.0;
+            for (int a = 0; a < 2; ++a)
+            {
+                for (int b = 0; b < 2; ++b)
+                {
+                    Complex value = 0.0;
+                    for (int r = 0; r < test.rhs.nrow; ++r)
+                    {
+                        const int ia = r + a * test.layout.desc_wfc[8];
+                        const int ib = r + b * test.layout.desc_wfc[8];
+                        value += std::conj(lq[ia]) * lv[ib] + std::conj(lv[ia]) * lq[ib];
+                    }
+                    local_defect += std::norm(value);
+                }
+            }
+            EXPECT_GT(local_defect, 1e-6);
+        }
+        for (const auto solver : {module_rt::ActualMapDefectSolver::LowRank,
+                                  module_rt::ActualMapDefectSolver::DenseReference})
+        {
+            module_rt::GramTangentCayleySettings settings;
+            settings.solver = solver;
+            for (int call = 0; call < 2; ++call)
+            {
+                const double h = call == 0 ? 0.4 : 2.7;
+                const auto expected = module_rt::gram_tangent_cayley_step(4, 2, 2, left, q, v, h, settings);
+                const auto actual = module_rt::gram_tangent_cayley_packed_parallel(
+                    test.layout, 4, 2, ll, lq, lv, call, h, settings);
+                test.expect_local(actual.endpoint, expected.endpoint, 3e-13);
+                expect_frozen_report(actual.report, expected.report);
+            }
+        }
+        EXPECT_EQ(lq, test.local(q));
+        EXPECT_EQ(lv, test.local(v));
+        EXPECT_EQ(ll, test.local(left));
+    }
+}
+
+TEST(GramTangentCayleyParallel, RankLocalMetadataAndDataErrorsRejectThenRecover)
+{
+    for (const bool rows : {false, true})
+    {
+        PackedCase test(rows);
+        const Matrix q = frozen_midpoint_parallel();
+        const Matrix v = frozen_tangent_parallel(q);
+        const Matrix left = initial_pair();
+        const Matrix lq = test.local(q);
+        const Matrix lv = test.local(v);
+        const Matrix ll = test.local(left);
+        for (int scenario = 0; scenario < 11; ++scenario)
+        {
+            SCOPED_TRACE(scenario);
+            module_rt::GramTangentCayleySettings settings;
+            Matrix bad_l(ll);
+            Matrix bad_q(lq);
+            Matrix bad_v(lv);
+            double h = 0.4;
+            int call = 3;
+            const int descriptor = test.layout.desc_wfc[8];
+            if (test.grid.rank == 0)
+            {
+                if (scenario == 0) { bad_l[0] = std::numeric_limits<double>::quiet_NaN(); }
+                if (scenario == 1) { bad_q[0] = std::numeric_limits<double>::infinity(); }
+                if (scenario == 2) { bad_v.clear(); }
+                if (scenario == 3) { h = -0.4; }
+                if (scenario == 4) { settings.linear_tolerance = 0.0; }
+                if (scenario == 5) { call = -1; }
+                if (scenario == 6) { test.layout.desc_wfc[8] = 0; }
+                if (scenario == 7) { settings.solver = static_cast<module_rt::ActualMapDefectSolver>(9); }
+                if (scenario == 8) { call = 4; }
+                if (scenario == 9) { h = 0.5; }
+                if (scenario == 10) { settings.factor_tolerance *= 2.0; }
+            }
+            // Mismatches require multiple ranks; single-rank valid variants
+            // are not failures and are skipped in this rejection test.
+            if (scenario >= 8 && test.grid.size == 1) { continue; }
+            module_rt::GramTangentCayleyParallelResult published;
+            published.endpoint.assign(1, Complex(42.0, -7.0));
+            EXPECT_THROW(published = module_rt::gram_tangent_cayley_packed_parallel(
+                test.layout, 4, 2, bad_l, bad_q, bad_v, call, h, settings), std::invalid_argument);
+            EXPECT_EQ(published.endpoint, Matrix(1, Complex(42.0, -7.0)));
+            test.layout.desc_wfc[8] = descriptor;
+            module_rt::GramTangentCayleySettings valid;
+            const auto recovered = module_rt::gram_tangent_cayley_packed_parallel(
+                test.layout, 4, 2, ll, lq, lv, 3, 0.4, valid);
+            const auto expected = module_rt::gram_tangent_cayley_step(4, 2, 2, left, q, v, 0.4, valid);
+            test.expect_local(recovered.endpoint, expected.endpoint, 3e-13);
+        }
+    }
+}
+
+TEST(GramTangentCayleyParallel, GlobalTangentAndRankFailuresPropagateWithoutPublishing)
+{
+    for (const bool rows : {false, true})
+    {
+        PackedCase test(rows);
+        const Matrix q = frozen_midpoint_parallel();
+        const Matrix v = frozen_tangent_parallel(q);
+        const Matrix left = initial_pair();
+        const Matrix lq = test.local(q);
+        const Matrix lv = test.local(v);
+        const Matrix ll = test.local(left);
+        module_rt::GramTangentCayleySettings settings;
+        for (const bool singular : {false, true})
+        {
+            Matrix bad_q(lq);
+            Matrix bad_v(lv);
+            if (singular)
+            {
+                bad_q.assign(lq.size(), 0.0);
+                bad_v.assign(lv.size(), 0.0);
+            }
+            else if (test.grid.rank == 0) { bad_v[0] += 0.1; }
+            module_rt::GramTangentCayleyParallelResult published;
+            published.endpoint.assign(1, Complex(42.0, -7.0));
+            EXPECT_THROW(published = module_rt::gram_tangent_cayley_packed_parallel(
+                test.layout, 4, 2, ll, bad_q, bad_v, 0, 0.4, settings), std::runtime_error);
+            EXPECT_EQ(published.endpoint, Matrix(1, Complex(42.0, -7.0)));
+            const auto recovered = module_rt::gram_tangent_cayley_packed_parallel(
+                test.layout, 4, 2, ll, lq, lv, 0, 0.4, settings);
+            const auto expected = module_rt::gram_tangent_cayley_step(4, 2, 2, left, q, v, 0.4, settings);
+            test.expect_local(recovered.endpoint, expected.endpoint, 3e-13);
+        }
+    }
+}
+
+TEST(GramTangentCayleyParallel, EmptyRowAndColumnShardsKeepZeroVelocityIdentity)
+{
+    for (const bool rows : {false, true})
+    {
+        Grid grid(rows);
+        Parallel_Orbitals layout;
+        layout.set(1, 1, 1, grid.context);
+        layout.nbands = 1;
+        layout.ncol_bands = layout.ncol;
+        layout.nrow_bands = layout.nrow;
+        layout.nloc_wfc = layout.nloc;
+        const int leading = std::max(1, layout.nrow);
+        layout.set_desc_wfc_Eij(1, 1, leading);
+        const bool active = layout.nrow > 0 && layout.ncol > 0;
+        const Matrix left = active ? Matrix(1, Complex(0.8, 0.2)) : Matrix();
+        const Matrix q = active ? Matrix(1, 0.6) : Matrix();
+        const Matrix v = active ? Matrix(1, 0.0) : Matrix();
+        module_rt::GramTangentCayleySettings settings;
+        const auto actual = module_rt::gram_tangent_cayley_packed_parallel(
+            layout, 1, 1, left, q, v, 0, 0.4, settings);
+        ASSERT_EQ(actual.endpoint.size(), 1u);
+        EXPECT_EQ(actual.endpoint[0], active ? Complex(0.8, 0.2) : Complex(0.0, 0.0));
+        EXPECT_EQ(actual.report.gram_factorizations, 1);
+        EXPECT_EQ(actual.report.small_factorizations, 0);
+        EXPECT_EQ(actual.report.dense_factorizations, 0);
+        EXPECT_NEAR(actual.report.midpoint_gram_deviation, 0.64, 2e-15);
+    }
+}

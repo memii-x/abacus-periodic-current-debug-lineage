@@ -344,15 +344,12 @@ PhysicalCN factor_cn(const int n, const int m, const Matrix& exponent, const Mat
     return result;
 }
 
-Matrix low_rank_candidate(const int n, const int m, const Matrix& initial, const Matrix& exponent,
-                          const PhysicalCN& physical, const Factors& factor, const ActualMapFrames& frames,
-                          const double h3, const double tolerance, double& backward_error,
-                          int& factorization_count)
+void cayley_factor_blocks(const int n, const int m, const Factors& factor, const double alpha,
+                           Matrix& uq, Matrix& vqh)
 {
     const int rank = 2 * m;
-    Matrix uq(static_cast<std::size_t>(n) * rank);
-    Matrix vqh(static_cast<std::size_t>(rank) * n);
-    const double alpha = h3 / 2.0;
+    uq.resize(static_cast<std::size_t>(n) * rank);
+    vqh.resize(static_cast<std::size_t>(rank) * n);
     for (int col = 0; col < m; ++col)
     {
         for (int row = 0; row < n; ++row)
@@ -366,9 +363,14 @@ Matrix low_rank_candidate(const int n, const int m, const Matrix& initial, const
             vqh[target + m] = std::conj(factor.y[source]);
         }
     }
-    const Matrix u = multiply(n, rank, n, frames.stage_inverse_root, uq);
-    const Matrix vh = multiply(rank, n, n, vqh, frames.stage_root);
-    const Matrix w = triangular_solve(n, rank, physical, u);
+}
+
+// Shared Woodbury algebra. Keep the original operation order/counter for the
+// old coefficient-CN path; the frozen tangent path supplies raw=initial,W=U.
+Matrix woodbury_update(const int n, const int columns, const int rank,
+                       const Matrix& initial, const Matrix& raw, const Matrix& w,
+                       const Matrix& vh, int& factorization_count)
+{
     Matrix schur = multiply(rank, rank, n, vh, w);
     for (int i = 0; i < rank; ++i)
     {
@@ -378,18 +380,80 @@ Matrix low_rank_candidate(const int n, const int m, const Matrix& initial, const
     Matrix endpoint_sum(initial);
     for (std::size_t i = 0; i < initial.size(); ++i)
     {
-        endpoint_sum[i] += physical.raw_coefficients[i];
+        endpoint_sum[i] += raw[i];
     }
-    Matrix rhs = multiply(rank, m, n, vh, endpoint_sum);
+    Matrix rhs = multiply(rank, columns, n, vh, endpoint_sum);
     std::vector<int> pivots(rank);
     int info = 0;
     count_work(factorization_count);
-    zgesv_(&rank, &m, schur.data(), &rank, pivots.data(), rhs.data(), &rank, &info);
+    zgesv_(&rank, &columns, schur.data(), &rank, pivots.data(), rhs.data(), &rank, &info);
     require(info == 0, "Actual-map small Woodbury solve failed");
-    const Matrix change = multiply(n, m, rank, w, rhs);
-    Matrix solution = difference(physical.raw_coefficients, change);
+    const Matrix change = multiply(n, columns, rank, w, rhs);
+    return difference(raw, change);
+}
+
+Matrix low_rank_candidate(const int n, const int m, const Matrix& initial, const Matrix& exponent,
+                          const PhysicalCN& physical, const Factors& factor, const ActualMapFrames& frames,
+                          const double h3, const double tolerance, double& backward_error,
+                          int& factorization_count)
+{
+    const int rank = 2 * m;
+    Matrix uq;
+    Matrix vqh;
+    const double alpha = h3 / 2.0;
+    cayley_factor_blocks(n, m, factor, alpha, uq, vqh);
+    const Matrix u = multiply(n, rank, n, frames.stage_inverse_root, uq);
+    const Matrix vh = multiply(rank, n, n, vqh, frames.stage_root);
+    const Matrix w = triangular_solve(n, rank, physical, u);
+    Matrix solution = woodbury_update(n, m, rank, initial, physical.raw_coefficients, w, vh, factorization_count);
     backward_error = verify_cn(n, m, initial, solution, exponent, u, vh, rank, frames.stage_root, tolerance);
     return solution;
+}
+
+bool valid_tangent_controls(const double h, const GramTangentCayleySettings& settings)
+{
+    const bool solver = settings.solver == ActualMapDefectSolver::LowRank
+        || settings.solver == ActualMapDefectSolver::DenseReference;
+    const double tolerances[] = {settings.tangent_tolerance, settings.factor_tolerance,
+                                 settings.linear_tolerance, settings.gram_tolerance};
+    if (!solver || !std::isfinite(h) || h <= 0.0
+        || !std::isfinite(settings.gram_floor) || settings.gram_floor <= 0.0)
+    {
+        return false;
+    }
+    for (const double tolerance : tolerances)
+    {
+        if (!std::isfinite(tolerance) || tolerance <= 0.0 || tolerance >= 1.0) { return false; }
+    }
+    return true;
+}
+
+void validate_tangent_dimensions(const int n, const int m, const int columns,
+                                  const ActualMapDefectSolver solver)
+{
+    const int maximum = std::numeric_limits<int>::max();
+    require(n > 0 && m > 0 && m <= n && columns > 0 && m <= maximum / 2,
+            "Invalid frozen Gram-tangent Cayley dimensions");
+    const int rank = 2 * m;
+    require(n <= maximum / m && n <= maximum / columns && n <= maximum / rank
+            && rank <= maximum / rank && rank <= maximum / columns && columns <= maximum / columns,
+            "Frozen Gram-tangent Cayley extent exceeds integer-count limits");
+    if (solver == ActualMapDefectSolver::DenseReference)
+    {
+        require(n <= maximum / n, "Frozen dense Cayley square exceeds integer-count limits");
+    }
+}
+
+Matrix apply_skew_factors(const int n, const int m, const int columns,
+                           const Factors& factors, const Matrix& rhs)
+{
+    const Matrix zh = adjoint(n, m, factors.cs);
+    const Matrix yh = adjoint(n, m, factors.y);
+    const Matrix zhr = multiply(m, columns, n, zh, rhs);
+    const Matrix yhr = multiply(m, columns, n, yh, rhs);
+    const Matrix first = multiply(n, columns, m, factors.y, zhr);
+    const Matrix second = multiply(n, columns, m, factors.cs, yhr);
+    return difference(first, second);
 }
 
 bool finite_proposal(const Matrix& values)
@@ -916,5 +980,114 @@ ActualMapDefectStep actual_map_defect_step_with_candidate_defect(const int n, co
     const Matrix no_fixed_defect;
     return actual_map_defect_step_once(
         n, m, left, generator, no_fixed_defect, frames, h, settings, &evaluate_defect);
+}
+
+GramTangentCayleyResult gram_tangent_cayley_step(
+    const int n, const int m, const int columns, const Matrix& left,
+    const Matrix& midpoint, const Matrix& tangent, const double h,
+    const GramTangentCayleySettings& settings)
+{
+    require(valid_tangent_controls(h, settings), "Invalid frozen Gram-tangent Cayley controls");
+    validate_tangent_dimensions(n, m, columns, settings.solver);
+    const std::size_t packed = static_cast<std::size_t>(n) * m;
+    const std::size_t rhs_size = static_cast<std::size_t>(n) * columns;
+    validate(midpoint, packed);
+    validate(tangent, packed);
+    validate(left, rhs_size);
+    GramTangentCayleyResult result;
+    const Matrix qh = adjoint(n, m, midpoint);
+    const Matrix qhv = multiply(m, m, n, qh, tangent);
+    const Matrix vhq = adjoint(m, m, qhv);
+    Matrix tangent_defect(qhv);
+    for (std::size_t i = 0; i < tangent_defect.size(); ++i) { tangent_defect[i] += vhq[i]; }
+    const double tangent_scale = norm(midpoint) * norm(tangent);
+    require(std::isfinite(tangent_scale), "Frozen tangent residual scale overflow");
+    result.report.tangent_residual_absolute = norm(tangent_defect);
+    result.report.tangent_residual = result.report.tangent_residual_absolute / std::max(1.0, tangent_scale);
+    require(result.report.tangent_residual <= settings.tangent_tolerance,
+            "Frozen velocity is not Gram tangent; no projection is applied");
+
+    const Matrix gram = multiply(m, m, n, qh, midpoint);
+    Matrix gram_deviation(gram);
+    remove_identity(m, gram_deviation);
+    result.report.midpoint_gram_deviation = norm(gram_deviation);
+    const std::vector<double> equal_weights;
+    count_work(result.report.gram_factorizations);
+    const Matrix inverse_root = occupied_metric_transform(
+        m, gram, equal_weights, settings.gram_floor, true, nullptr);
+    Factors factors;
+    factors.cs = multiply(n, m, m, midpoint, inverse_root);
+    const Matrix e = multiply(n, m, m, tangent, inverse_root);
+    const Matrix zh = adjoint(n, m, factors.cs);
+    Matrix whitened_gram = multiply(m, m, n, zh, factors.cs);
+    remove_identity(m, whitened_gram);
+    require(norm(whitened_gram) <= settings.factor_tolerance * std::sqrt(static_cast<double>(m)),
+            "Frozen midpoint Gram inverse-root factor failed");
+    // Keep the full occupied-space B, including its skew motion. Do NOT
+    // replace it by a horizontal projection or silently remove Herm(B).
+    const Matrix b = multiply(m, m, n, zh, e);
+    const Matrix zb = multiply(n, m, m, factors.cs, b);
+    factors.y = e;
+    for (std::size_t i = 0; i < factors.y.size(); ++i) { factors.y[i] -= 0.5 * zb[i]; }
+    validate(factors.y, packed);
+    const Matrix action = apply_skew_factors(n, m, m, factors, midpoint);
+    const Matrix action_defect = difference(action, tangent);
+    result.report.factor_action_residual_absolute = norm(action_defect);
+    result.report.factor_action_residual = result.report.factor_action_residual_absolute / std::max(1.0, norm(tangent));
+    require(result.report.factor_action_residual <= settings.factor_tolerance, "Frozen factors do not satisfy XQ=V");
+
+    const Matrix left_h = adjoint(n, columns, left);
+    const Matrix left_gram = multiply(columns, columns, n, left_h, left);
+    // The zero-velocity shortcut comes only after every shape, control, full-
+    // rank midpoint and finite RHS Gram check above. No endpoint normalization.
+    if (norm(tangent) == 0.0)
+    {
+        result.endpoint = left;
+        return result;
+    }
+    Matrix u;
+    Matrix vh;
+    const double alpha = h / 2.0;
+    cayley_factor_blocks(n, m, factors, alpha, u, vh);
+    validate(u, u.size());
+    validate(vh, vh.size());
+    const int rank = 2 * m;
+    if (settings.solver == ActualMapDefectSolver::LowRank)
+    {
+        result.endpoint = woodbury_update(n, columns, rank, left, left, u, vh, result.report.small_factorizations);
+    }
+    else
+    {
+        const Matrix yh = adjoint(n, m, factors.y);
+        const Matrix first = multiply(n, n, m, factors.y, zh);
+        const Matrix second = multiply(n, n, m, factors.cs, yh);
+        Matrix exponent = difference(first, second);
+        for (Complex& value : exponent) { value *= h; }
+        validate(exponent, exponent.size());
+        Matrix identity(static_cast<std::size_t>(n) * n);
+        for (int i = 0; i < n; ++i) { identity[i + static_cast<std::size_t>(n) * i] = 1.0; }
+        double dense_error = 0.0;
+        result.endpoint = cn_solve(n, columns, exponent, left, identity, settings.linear_tolerance,
+                                   dense_error, result.report.dense_factorizations);
+    }
+    // Fresh factored equation residual: UVh=-hX/2, so no square X is needed.
+    Matrix endpoint_sum(left);
+    for (std::size_t i = 0; i < endpoint_sum.size(); ++i) { endpoint_sum[i] += result.endpoint[i]; }
+    const Matrix projected_sum = multiply(rank, columns, n, vh, endpoint_sum);
+    const Matrix update = multiply(n, columns, rank, u, projected_sum);
+    Matrix residual = difference(result.endpoint, left);
+    for (std::size_t i = 0; i < residual.size(); ++i) { residual[i] += update[i]; }
+    const double linear_scale = norm(left) + norm(result.endpoint);
+    require(std::isfinite(linear_scale), "Frozen linear residual scale overflow");
+    result.report.linear_residual_absolute = norm(residual);
+    result.report.linear_backward_error = result.report.linear_residual_absolute / std::max(1.0, linear_scale);
+    require(result.report.linear_backward_error <= settings.linear_tolerance, "Frozen Cayley linear residual failed");
+    const Matrix endpoint_h = adjoint(n, columns, result.endpoint);
+    const Matrix endpoint_gram = multiply(columns, columns, n, endpoint_h, result.endpoint);
+    const Matrix gram_change = difference(endpoint_gram, left_gram);
+    result.report.gram_change_absolute = norm(gram_change);
+    result.report.gram_change = result.report.gram_change_absolute / std::max(1.0, norm(left_gram));
+    require(result.report.gram_change <= settings.gram_tolerance, "Frozen Cayley Gram preservation failed");
+    return result;
 }
 }

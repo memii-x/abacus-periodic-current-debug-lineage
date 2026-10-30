@@ -189,3 +189,42 @@ material time-step accuracy result.
 The staged governance check reports one non-blocking header-dependency warning:
 the added `<utility>` is required by the new public `std::pair` return type and
 is intentionally explicit instead of relying on an unrelated transitive include.
+
+## Frozen Gram-tangent Cayley leaf (2026-10-31)
+
+The separate `gram_tangent_cayley_step` primitive prepares a later physical
+midpoint solver; it does not replace the existing CN/defect algorithm. Its
+inputs are physical Euclidean-frame matrices, with full-rank but unnormalized
+midpoint Q and Gram-tangent velocity V. It checks the original tangent residual,
+then forms G=Q^dagger Q, Z=Q G^(-1/2), E=V G^(-1/2), B=Z^dagger E and
+Y=E-ZB/2. The anti-Hermitian X=YZ^dagger-ZY^dagger retains occupied-space skew
+motion and is checked against XQ=V. Whitening is for these factors only; no
+potential/density is evaluated on Z, no V projection is applied, and no endpoint
+Lowdin normalization is performed. The Cayley exponent is hX, rather than h^3 X.
+
+The low-rank solve shares the old Woodbury arithmetic without changing the old
+operation order, default settings or counters. Independent RHS count is allowed,
+including linearly dependent columns and more RHS than basis functions. A known
+anti-Hermitian dense-generator oracle checks the full-occupied/nonhorizontal,
+nonidentity-Gram and partial-occupied cases; a one-dimensional analytic phase
+checks h versus h^3. Zero V still passes all input/control/full-rank gates.
+
+The frozen MPI adapter receives already evaluated Q and V on every rank; it
+never invokes a density or PBE callback from its root-only solve. It agrees
+metadata and the caller-owned nonnegative call index before redistribution,
+checks active local finite data/storage collectively, gathers at actual BLACS
+(0,0), checks global tangency, and broadcasts any mathematical failure before
+scatter. Agreement of the call index does not prove physical k-point identity.
+It handles one frozen call at a time with RHS count equal to occupied count,
+without storing propagation history or claiming joint nonlinear closure.
+
+Fresh focused checks pass: dense 32 tests (27 old plus 5 new), adapter native
+15 (11 old plus 4 new), and both ranks of MPI2 pass all 15. The new MPI tests
+cover 2x1 row and 1x2 column layouts with reversed root ownership, globally
+valid tangency whose individual row fragments are non-tangent, non-I Gram,
+coarse h, sequential tags, single-rank invalid data/controls/tag mismatch,
+assembled non-tangency/singular Gram, failure-then-recovery, and empty row/column
+shards. Four changed implementation/test translation units also compile into
+objects with explicit C++11. Focused runtime binaries use the existing CMake
+GNU++14 configuration. No INPUT, runtime caller, material run or scientific
+accuracy acceptance is introduced by this engineering leaf.

@@ -99,6 +99,69 @@ struct ActualMapDefectStep
     int correction_retries = 0;
 };
 
+// Independent frozen-tangent primitive. These controls do not change any
+// ActualMapDefectSettings default or the old h^3 defect-injection algorithm.
+struct GramTangentCayleySettings
+{
+    ActualMapDefectSolver solver = ActualMapDefectSolver::LowRank;
+    double gram_floor = 1.0e-12;
+    double tangent_tolerance = 1.0e-12;
+    double factor_tolerance = 2.0e-12;
+    double linear_tolerance = 2.0e-12;
+    double gram_tolerance = 1.0e-10;
+};
+
+struct GramTangentCayleyReport
+{
+    double tangent_residual_absolute = 0.0;
+    double tangent_residual = 0.0;
+    double factor_action_residual_absolute = 0.0;
+    double factor_action_residual = 0.0;
+    double linear_residual_absolute = 0.0;
+    double linear_backward_error = 0.0;
+    double gram_change_absolute = 0.0;
+    double gram_change = 0.0;
+    // Diagnostic only; a nonidentity midpoint Gram is explicitly supported.
+    double midpoint_gram_deviation = 0.0;
+    int gram_factorizations = 0;
+    int small_factorizations = 0;
+    int dense_factorizations = 0;
+};
+
+struct GramTangentCayleyResult
+{
+    std::vector<std::complex<double>> endpoint;
+    GramTangentCayleyReport report;
+};
+
+// Column-major physical Euclidean/common-frame inputs, not NAO coefficients.
+// Qmid is FULL RANK but need not be normalized. V must satisfy Qmid^dag V+
+// V^dag Qmid=0 within the configured tolerance BEFORE any factor construction.
+// Internally Z=Qmid*G^-1/2 and E=V*G^-1/2 are factors only; Y=E-Z*(Z^dag E)/2
+// preserves occupied-space skew motion. X=Y Z^dag-Z Y^dag, X Qmid=V is checked.
+// No physical density/derivative is evaluated on Z, and no endpoint Lowdin is
+// applied. The input Qminus may have any Gram, including dependent RHS columns.
+//
+// Solve (I-hX/2) Qplus=(I+hX/2) Qminus with finite h>0: the exponent is hX,
+// NOT h^3 X. rhs_count is independent of occupied_count; this is a frozen
+// unitary action, not nonlinear midpoint/SCF closure. LowRank uses a 2m Schur
+// solve without an n-by-n LU; DenseReference uses the existing dense CN solve.
+// All sizes (including rhs_count^2 Gram storage) fit integer-count interfaces.
+// Zero V returns identity only after shape/control/full-rank Gram validation.
+//
+// Report scales are max(1,scale): tangent uses ||Qmid||F||V||F, factor action
+// ||V||F, linear ||Qplus||F+||Qminus||F, Gram change ||Qminus^dag Qminus||F.
+// Absolute norms are also returned. Failure throws without changing inputs.
+GramTangentCayleyResult gram_tangent_cayley_step(
+    int basis_size,
+    int occupied_count,
+    int rhs_count,
+    const std::vector<std::complex<double>>& left_q,
+    const std::vector<std::complex<double>>& physical_midpoint,
+    const std::vector<std::complex<double>>& physical_tangent,
+    double timestep,
+    const GramTangentCayleySettings& settings);
+
 // Form a normalized projection midpoint from two coefficient matrices in the
 // same orthonormal frame.  This helper deliberately has no nonorthogonal
 // endpoint metric argument: callers must transport S_L/S_R into this common

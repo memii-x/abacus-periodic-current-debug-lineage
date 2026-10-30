@@ -11,6 +11,9 @@
 #include <stdexcept>
 #include <string>
 
+extern "C" void zgesv_(const int*, const int*, std::complex<double>*, const int*, int*,
+                        std::complex<double>*, const int*, int*);
+
 namespace
 {
 using Complex = std::complex<double>;
@@ -1571,4 +1574,158 @@ TEST(ActualMapCandidateDefect, RejectsAdaptiveOrScaledCorrectionBeforeCallingEva
     EXPECT_THROW(module_rt::actual_map_defect_step_with_candidate_defect(
         4, 2, left, generator, evaluate, frames, h, settings), std::runtime_error);
     EXPECT_EQ(calls, 0);
+}
+
+namespace
+{
+Matrix frozen_product(const int rows, const int columns, const int inner, const Matrix& a, const Matrix& b)
+{
+    Matrix out(static_cast<std::size_t>(rows) * columns);
+    for (int col = 0; col < columns; ++col)
+    {
+        for (int row = 0; row < rows; ++row)
+        {
+            for (int k = 0; k < inner; ++k) { out[row + rows * col] += a[row + rows * k] * b[k + inner * col]; }
+        }
+    }
+    return out;
+}
+Matrix frozen_gram(const int n, const int columns, const Matrix& q)
+{
+    Matrix out(static_cast<std::size_t>(columns) * columns);
+    for (int col = 0; col < columns; ++col)
+    {
+        for (int row = 0; row < columns; ++row)
+        {
+            for (int k = 0; k < n; ++k) { out[row + columns * col] += std::conj(q[k + n * row]) * q[k + n * col]; }
+        }
+    }
+    return out;
+}
+// Independent dense CN: known anti-Hermitian X is supplied by the fixture,
+// never reconstructed using production whitening or the Y/Z factors.
+Matrix frozen_dense_oracle(const int n, const int columns, const Matrix& x, const double h, const Matrix& left)
+{
+    Matrix lhs(x);
+    Matrix rhs(x);
+    for (std::size_t i = 0; i < x.size(); ++i) { lhs[i] *= -h / 2.0; rhs[i] *= h / 2.0; }
+    for (int i = 0; i < n; ++i) { lhs[i + n * i] += 1.0; rhs[i + n * i] += 1.0; }
+    Matrix result = frozen_product(n, columns, n, rhs, left);
+    std::vector<int> pivots(n);
+    int info = 0;
+    zgesv_(&n, &columns, lhs.data(), &n, pivots.data(), result.data(), &n, &info);
+    EXPECT_EQ(info, 0);
+    return result;
+}
+Matrix frozen_full_midpoint()
+{
+    return {Complex(.6,0), Complex(.08,-.03), Complex(.08,.03), Complex(1.3,0)};
+}
+Matrix frozen_full_generator()
+{
+    return {Complex(0,.3), Complex(-.2,.1), Complex(.2,.1), Complex(0,-.4)};
+}
+}
+
+TEST(GramTangentCayley, ScalarOccupiedPhaseUsesWholeHAndUnnormalizedMidpoint)
+{
+    const double h = .4;
+    const double omega = .7;
+    const Matrix q{Complex(.6,0)};
+    const Matrix v{Complex(0,.6*omega)};
+    const Matrix left{Complex(.8,.2)};
+    const Complex expected = (Complex(1,h*omega/2) / Complex(1,-h*omega/2)) * left[0];
+    module_rt::GramTangentCayleySettings settings;
+    const auto result = module_rt::gram_tangent_cayley_step(1,1,1,left,q,v,h,settings);
+    EXPECT_LT(std::abs(result.endpoint[0]-expected), 2e-14);
+    EXPECT_GT(result.report.midpoint_gram_deviation, .6);
+    EXPECT_EQ(result.report.gram_factorizations, 1);
+    EXPECT_EQ(result.report.small_factorizations, 1);
+    EXPECT_EQ(result.report.dense_factorizations, 0);
+}
+
+TEST(GramTangentCayley, FullOccupiedNonhorizontalMotionPreservesDependentRhsGram)
+{
+    const Matrix q = frozen_full_midpoint();
+    const Matrix x = frozen_full_generator();
+    const Matrix v = frozen_product(2,2,2,x,q);
+    Matrix left{Complex(.7,.1),Complex(-.2,.4),Complex(.3,-.2),Complex(1.1,0),Complex(1,-.1),Complex(.9,.4)};
+    const Matrix old_left = left;
+    const Matrix old_q = q;
+    const Matrix old_v = v;
+    const Matrix gram = frozen_gram(2,3,left);
+    for (const double h : {.4,2.7,12.0})
+    {
+        const Matrix expected = frozen_dense_oracle(2,3,x,h,left);
+        for (const auto solver : {module_rt::ActualMapDefectSolver::LowRank,module_rt::ActualMapDefectSolver::DenseReference})
+        {
+            module_rt::GramTangentCayleySettings settings;
+            settings.solver = solver;
+            const auto result = module_rt::gram_tangent_cayley_step(2,2,3,left,q,v,h,settings);
+            EXPECT_LT(distance(result.endpoint,expected), 2e-12);
+            EXPECT_LT(distance(frozen_gram(2,3,result.endpoint),gram), 2e-12);
+            EXPECT_LT(result.report.factor_action_residual_absolute, 2e-13);
+            EXPECT_LT(result.report.linear_backward_error, 2e-12);
+            EXPECT_GT(result.report.midpoint_gram_deviation, .5);
+            EXPECT_EQ(result.report.small_factorizations, solver==module_rt::ActualMapDefectSolver::LowRank ? 1:0);
+            EXPECT_EQ(result.report.dense_factorizations, solver==module_rt::ActualMapDefectSolver::DenseReference ? 1:0);
+        }
+    }
+    EXPECT_EQ(left,old_left);
+    EXPECT_EQ(q,old_q);
+    EXPECT_EQ(v,old_v);
+}
+
+TEST(GramTangentCayley, PartialOccupiedFactorsMatchKnownDenseGeneratorForMoreRhsThanBasis)
+{
+    Matrix q(8);
+    const Matrix r = frozen_full_midpoint();
+    for (int col=0;col<2;++col) { for (int row=0;row<2;++row) { q[row+4*col]=r[row+2*col]; } }
+    Matrix x(16);
+    x[0]=Complex(0,.3); x[5]=Complex(0,-.2);
+    x[1]=Complex(.2,.07); x[4]=-std::conj(x[1]);
+    x[2]=Complex(.11,.04); x[8]=-std::conj(x[2]);
+    x[7]=Complex(-.08,.03); x[13]=-std::conj(x[7]);
+    const Matrix v = frozen_product(4,2,4,x,q);
+    Matrix left(20);
+    for (int col=0;col<5;++col) { for (int row=0;row<4;++row) { left[row+4*col]=Complex(.1*(row+1)+.03*col,.02*(row-col)); } }
+    const Matrix expected = frozen_dense_oracle(4,5,x,4.1,left);
+    module_rt::GramTangentCayleySettings settings;
+    const auto result = module_rt::gram_tangent_cayley_step(4,2,5,left,q,v,4.1,settings);
+    EXPECT_LT(distance(result.endpoint,expected), 3e-12);
+    EXPECT_LT(distance(frozen_gram(4,5,result.endpoint),frozen_gram(4,5,left)), 3e-12);
+}
+
+TEST(GramTangentCayley, ZeroVelocityStillRequiresFullRankControlsAndFiniteInputs)
+{
+    const Matrix q = frozen_full_midpoint();
+    const Matrix zero(4);
+    const Matrix left{Complex(.3,.2),Complex(.2,0),Complex(.1,0),Complex(.8,.1)};
+    module_rt::GramTangentCayleySettings settings;
+    const auto result=module_rt::gram_tangent_cayley_step(2,2,2,left,q,zero,.4,settings);
+    EXPECT_EQ(result.endpoint,left);
+    EXPECT_EQ(result.report.small_factorizations,0);
+    Matrix singular=q;
+    singular[2]=singular[0]; singular[3]=singular[1];
+    EXPECT_THROW(module_rt::gram_tangent_cayley_step(2,2,2,left,singular,zero,.4,settings),std::exception);
+    for (const double h : {0.0,-.4,std::numeric_limits<double>::quiet_NaN()})
+    { EXPECT_THROW(module_rt::gram_tangent_cayley_step(2,2,2,left,q,zero,h,settings),std::exception); }
+    Matrix bad=q; bad[0]=std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(module_rt::gram_tangent_cayley_step(2,2,2,left,bad,zero,.4,settings),std::exception);
+    EXPECT_THROW(module_rt::gram_tangent_cayley_step(2,2,50000,left,q,zero,.4,settings),std::exception);
+    settings.linear_tolerance=0;
+    EXPECT_THROW(module_rt::gram_tangent_cayley_step(2,2,2,left,q,zero,.4,settings),std::exception);
+}
+
+TEST(GramTangentCayley, NonTangentAndInvalidSolverAreRejectedWithoutRepair)
+{
+    const Matrix q=frozen_full_midpoint();
+    Matrix omega{Complex(0,.3),Complex(-.2,.1),Complex(.2,.1),Complex(0,-.4)};
+    // Q*Omega is not generally tangent when [G,Omega] is nonzero.
+    const Matrix bad=frozen_product(2,2,2,q,omega);
+    module_rt::GramTangentCayleySettings settings;
+    EXPECT_THROW(module_rt::gram_tangent_cayley_step(2,2,2,q,q,bad,.4,settings),std::exception);
+    const Matrix v=frozen_product(2,2,2,omega,q);
+    settings.solver=static_cast<module_rt::ActualMapDefectSolver>(9);
+    EXPECT_THROW(module_rt::gram_tangent_cayley_step(2,2,2,q,q,v,.4,settings),std::exception);
 }
