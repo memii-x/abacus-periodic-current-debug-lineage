@@ -288,6 +288,68 @@ real Gint. Independent primal C(s) paths provide a finite-difference oracle
 only for that test, with its truncation retained and reported. This is still a
 fixed-S/A0 engineering chain, not an activated compensation or material result.
 
+### Complex DMK and finite-A density-direction packet
+
+`all_k_candidate_phase_density_jet` adds an explicit given-C-jet path. It does
+not generate a dynamical Cjet or transport a moving metric. The caller must
+supply native physical coefficients and a common parameter point/frame. The
+phase packet encodes $A'=-e$, $A''=-\dot e$: e and dot-e are the physical
+field/time derivative only along the clock path. A fixed-time state direction
+uses zero phase derivatives even when the Hamiltonian's field value is nonzero.
+In particular the prospective frozen extended line has Q2=0; constructing its
+C1/C2 from inverse-root jets remains an upper-layer responsibility.
+
+The shared `all_k_candidate_dmk` preparer owns its Psi/DM, uses the actual
+production conj-first `dm_from_psi`, and multiplies full wg exactly once. It
+has no implicit A0 interpretation. The old density and density-jet APIs retain
+their fixed-metric/A=0 guards and use the same extracted quadratic driver.
+Their rho-valued diagnostics retain their units. The new packet evaluates the
+quadratic graph in complex DMK space, flattened as k-major, native local
+column-major element order, adjacent real/imaginary values. Its diagnostics
+are explicitly DMK-component valued, not bounds on real rho. The existing
+strict-zero-wg auxiliary exclusion, normal-product domain and cancellation
+limitations are retained; no small positive occupation is discarded.
+
+For a lattice translation $R_c=lat0\sum_jR_j a_j$ (latvec rows, bohr),
+
+$$p_0=e^{iA\cdot R_c},\quad p_1=-i(e\cdot R_c)p_0,\quad
+p_2=[-(e\cdot R_c)^2-i(\dot e\cdot R_c)]p_0.$$
+
+These maps contain only A; `cal_dmr_td` supplies its own k phase. Every actual
+local DMR translation and an R=0 sentinel occurs in all three maps. Even
+identically zero derivative maps remain nonempty because the backend gives
+an empty map identity semantics. Field/lattice metadata are WORLD-uniform and
+finite before any distributed DM work. Independent scratch folds form
+
+$$D_{R,0}=fold(D_{k,0},p_0),\quad
+D_{R,1}=fold(D_{k,1},p_0)+fold(D_{k,0},p_1),$$
+$$D_{R,2}=fold(D_{k,2},p_0)+2fold(D_{k,1},p_1)+fold(D_{k,0},p_2).$$
+
+Each backend fold clears its scratch DMR. Six folds are accumulated into three
+independent DMR owners, followed by exactly three unnormalized Gint rho calls.
+Legacy N/I derivatives are applied only to the assembled real rho jet. Core
+has no direction components. Psi, complex DMK and real DMR remain raw. No live
+Psi cursor, Potential, HR, input Charge/cache, accepted history or INPUT changes.
+
+The five new native/MPI2 gates compare with independently summed cube Bloch
+amplitude derivatives, including nonzero A/e/dot-e, generic C2, zero phase
+maps and pure phase directions. Independent primal C(s), A(s) paths use only
+manual zeroth-order phase weights and production density/PBE evaluation; their
+central differences resolve the derivative graph with the expected quadratic
+truncation. A deliberate omission of 2D1*p1 or D0*p2 gives rho2 errors about
+1.10e-4 or 2.63e-4 in the fixture. Nonorthogonal lattice/lat0!=1 is checked in
+the standalone phase-weight helper against hand Cartesian translations; the
+real PBE/Gint fixture remains cubic. k+A representation covariance is checked
+through rho0/1/2, PBE response and real Gint, not claimed as full LG/VG physical
+equivalence. Rank-local field/shape/value errors and inconsistent field/policy
+metadata reject collectively, then a valid evaluation recovers.
+
+This is an isolated CPU fp64 nspin1 NCPP/PBE engineering packet for the entire
+supplied joint k list. It supplies no star/sewing/symmetry reconstruction,
+independent moving-S compatibility proof, production caller, propagator order,
+material accuracy or speed result. Known preflight/domain failures are
+collective; general allocation/backend recovery is not guaranteed.
+
 ### Global erf field integration order gate
 
 The existing `td_field_test.cpp` now has a sequential fixed-T gate for the

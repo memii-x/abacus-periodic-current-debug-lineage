@@ -27,6 +27,17 @@ struct AllKCandidateDensityJet
     int raw_evaluations = 0;
 };
 
+// Finish an independently assembled RAW real-density jet once. This preserves
+// native Psi/DMK/DMR and applies only the common density-policy chain, without
+// global stream IO. The supplied direction vectors must match base's local PW.
+// Precondition: a supported factory's raw base with live Charge/PW owners,
+// not already finalized. This mutates only private real rho and is not an
+// idempotent conversion to be repeatedly applied to an already-normalized jet.
+void finalize_all_k_candidate_density_jet(
+    AllKCandidateDensity& base, std::vector<double>& rho1, std::vector<double>& rho2,
+    const UnitCell& cell, CandidateDensityPolicy policy, double target_nelec,
+    std::array<double, 3>& raw_integrals, std::array<double, 3>& final_integrals);
+
 // C(s)=C0+s*C1+s^2*C2/2: C2 and rho2 are actual SECOND derivatives.
 // All k points, frozen full wg and the same fixed frame are supplied together.
 // This is the full supplied joint list, with no star/sewing/charge symmetry

@@ -145,6 +145,8 @@ AddTest(
     ../actual_map_defect_parallel.cpp ../actual_map_defect_step.cpp ../occupied_lowdin.cpp
     ../middle_hamilt.cpp ../candidate_density_hr_snapshot.cpp ../all_k_candidate_density.cpp
     ../all_k_candidate_density_jet.cpp
+    ../all_k_candidate_dmk.cpp ../all_k_candidate_quadratic_jet.cpp
+    ../hybrid_translation_phase_jet.cpp ../all_k_candidate_phase_density_jet.cpp
     ../../../source_estate/module_pot/density_potential_snapshot.cpp
     ../../../source_estate/module_pot/density_potential_response.cpp
     ../../../source_estate/module_pot/h_hartree_pw.cpp

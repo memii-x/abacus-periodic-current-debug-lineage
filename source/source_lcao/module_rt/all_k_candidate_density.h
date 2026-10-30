@@ -21,6 +21,9 @@ namespace module_rt
 {
 enum class CandidateDensityPolicy { UnnormalizedCandidate, LegacyNormalized };
 
+// WORLD-uniform policy/target preflight; no density or stream state is changed.
+void validate_candidate_density_policy(CandidateDensityPolicy policy, double target_nelec);
+
 // Owned coefficient storage, DMK/DMR and real Charge. PW FFT, fixed-cell grid
 // and Parallel_Orbitals are borrowed and must outlive this owner AND any
 // downstream snapshot using it. No active Psi cursor, DM, Charge or history is

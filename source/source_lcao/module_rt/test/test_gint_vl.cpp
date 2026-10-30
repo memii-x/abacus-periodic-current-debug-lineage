@@ -23,6 +23,10 @@
 #include "source_psi/psi.h"
 #include "source_lcao/module_rt/all_k_candidate_density_jet.h"
 #include "source_estate/module_pot/density_potential_response.h"
+#include "source_lcao/module_rt/all_k_candidate_phase_density_jet.h"
+#include "source_lcao/module_rt/all_k_candidate_dmk.h"
+#include "source_lcao/rho_tau_lcao.h"
+#include "source_estate/module_charge/chg_tools.h"
 
 #include <gtest/gtest.h>
 
@@ -736,6 +740,14 @@ class GintVlTest : public ::testing::Test
         const std::vector<ModuleBase::Vector3<double>>& points, const ModuleBase::matrix& weights,
         const DenseCandidateJet& coefficients) const
     {
+        const module_rt::HybridFieldJet fixed_time_zero_a;
+        return direct_phase_candidate_jet(points, weights, coefficients, fixed_time_zero_a);
+    }
+
+    std::array<std::vector<double>, 3> direct_phase_candidate_jet(
+        const std::vector<ModuleBase::Vector3<double>>& points, const ModuleBase::matrix& weights,
+        const DenseCandidateJet& coefficients, const module_rt::HybridFieldJet& field) const
+    {
         std::array<std::vector<double>, 3> result;
         for (auto& order : result) { order.assign(mesh * mesh * mesh, 0.0); }
         const double spacing = length / mesh;
@@ -765,16 +777,30 @@ class GintVlTest : public ::testing::Test
                                         const double dz = z*spacing-center.z-tz*length;
                                         const double radius = std::sqrt(dx*dx+dy*dy+dz*dz);
                                         if (radius > cutoff) { continue; }
+                                        // Independent cube Bloch amplitudes: physical image
+                                        // coordinates are length*(tx,ty,tz), not production phase maps.
+                                        const double rx = length * tx;
+                                        const double ry = length * ty;
+                                        const double rz = length * tz;
+                                        const double a_r = field.a_ha.x*rx + field.a_ha.y*ry + field.a_ha.z*rz;
+                                        const double e_r = field.e_ha.x*rx + field.e_ha.y*ry + field.e_ha.z*rz;
+                                        const double edot_r = field.e_dot_ha_per_au_time.x*rx
+                                            +field.e_dot_ha_per_au_time.y*ry+field.e_dot_ha_per_au_time.z*rz;
                                         const double angle = ModuleBase::TWO_PI
-                                            * (points[k].x*tx+points[k].y*ty+points[k].z*tz);
+                                            * (points[k].x*tx+points[k].y*ty+points[k].z*tz) + a_r;
                                         const std::complex<double> phase(std::cos(angle), std::sin(angle));
                                         for (int orbital = 0; orbital < orbitals; ++orbital)
                                         {
                                             const double phi = radial_value(orbital, radius);
-                                            for (int order = 0; order < 3; ++order)
-                                            {
-                                                amplitude[order] += phase * phi * coefficients[order][k][band*orbitals+orbital];
-                                            }
+                                            const int index_c = band*orbitals+orbital;
+                                            const auto c0 = coefficients[0][k][index_c];
+                                            const auto c1 = coefficients[1][k][index_c];
+                                            const auto c2 = coefficients[2][k][index_c];
+                                            const std::complex<double> velocity(0.0, -e_r);
+                                            const std::complex<double> acceleration(-e_r*e_r, -edot_r);
+                                            amplitude[0] += phase * phi * c0;
+                                            amplitude[1] += phase * phi * (c1 + velocity*c0);
+                                            amplitude[2] += phase * phi * (c2 + 2.0*velocity*c1 + acceleration*c0);
                                         }
                                     }
                                 }
@@ -787,6 +813,45 @@ class GintVlTest : public ::testing::Test
                     }
                 }
             }
+        }
+        return result;
+    }
+
+    module_rt::AllKCandidateDensity independent_phase_primal(
+        const Input_para& input, const Charge& reference, const hamilt::HContainer<double>& anchor,
+        const std::vector<ModuleBase::Vector3<double>>& points, const ModuleBase::matrix& weights,
+        const DenseCandidateBlocks& coefficients, const ModuleBase::Vector3<double>& a,
+        const module_rt::CandidateDensityPolicy policy)
+    {
+        // Primal only: no phase-jet helper, no phase1/phase2, no derivative formula.
+        auto prepared = module_rt::build_all_k_candidate_dmk(input, cell_, reference, anchor,
+            grid_.get(), layout_, points, weights, coefficients);
+        std::map<Translation, std::complex<double>> phase;
+        for (const auto& r : translations_)
+        {
+            const double angle = length*(a.x*r.x+a.y*r.y+a.z*r.z);
+            const double cosine = std::cos(angle);
+            const double sine = std::sin(angle);
+            phase[r] = std::complex<double>(cosine, sine);
+        }
+        const int all_k = -1;
+        prepared.density->cal_dmr_td(phase, a, all_k);
+        module_rt::AllKCandidateDensity result;
+        result.orbitals = std::move(prepared.orbitals);
+        result.density = std::move(prepared.density);
+        result.charge.reset(new Charge());
+        result.charge->set_rhopw(reference.rhopw);
+        result.charge->allocate(1, false, false, 0);
+        std::copy(reference.rho_core, reference.rho_core+reference.nrxx, result.charge->rho_core);
+        const double target = 2.0;
+        LCAO_domain::dm2rho(result.density->get_dmr_vec(), 1, result.charge.get(), target, cell_.omega, true);
+        result.raw_electron_count = module_charge::cal_rho2ne(result.charge->rho[0], result.charge->nrxx,
+            cell_.omega, result.charge->rhopw->nxyz);
+        if (policy == module_rt::CandidateDensityPolicy::LegacyNormalized)
+        {
+            if (!(result.raw_electron_count > 0.1)) { throw std::invalid_argument("Invalid oracle normalization"); }
+            result.normalization_factor = target/result.raw_electron_count;
+            for (int ir=0;ir<result.charge->nrxx;++ir) { result.charge->rho[0][ir] *= result.normalization_factor; }
         }
         return result;
     }
@@ -3541,5 +3606,304 @@ TEST_F(GintVlTest, AllKDensityJetFeedsRealPbeSecondResponseAndIndependentCoeffic
         EXPECT_LT(last_first_error, first_budget);
         EXPECT_LT(last_second_error, second_budget);
     }
+}
+
+module_rt::HybridFieldJet finite_phase_field()
+{
+    module_rt::HybridFieldJet field;
+    field.a_ha = ModuleBase::Vector3<double>(0.13, -0.07, 0.09);
+    field.e_ha = ModuleBase::Vector3<double>(0.017, 0.023, -0.011);
+    field.e_dot_ha_per_au_time = ModuleBase::Vector3<double>(0.009, -0.007, 0.005);
+    return field;
+}
+
+TEST_F(GintVlTest, FiniteAPhaseWeightsUseRowLatticeAndNonunitLat0)
+{
+    ModuleBase::Matrix3 lattice(1, .2, -.1, .05, 1.1, .3, .12, -.08, .9);
+    const std::vector<Translation> keys{Translation(1,-2,1), Translation(-2,1,0)};
+    const auto field = finite_phase_field();
+    const auto phase = module_rt::make_hybrid_translation_phase_jet(keys, lattice, 3.4, field);
+    // Hand Cartesian values independent of the implementation's matrix contraction.
+    const double cartesian[2][3] = {{3.468, -7.072, .68}, {-6.63, 2.38, 1.7}};
+    for (int r=0;r<2;++r)
+    {
+        const double a = .13*cartesian[r][0]-.07*cartesian[r][1]+.09*cartesian[r][2];
+        const double e = .017*cartesian[r][0]+.023*cartesian[r][1]-.011*cartesian[r][2];
+        const double d = .009*cartesian[r][0]-.007*cartesian[r][1]+.005*cartesian[r][2];
+        const std::complex<double> p0(std::cos(a),std::sin(a));
+        const std::complex<double> expected[3] = {p0, std::complex<double>(0,-e)*p0,
+            std::complex<double>(-e*e,-d)*p0};
+        for (int order=0;order<3;++order)
+        {
+            EXPECT_NEAR(std::abs(phase.derivative[order].at(keys[r])-expected[order]),0.0,3e-15);
+            EXPECT_EQ(phase.derivative[order].size(),3u);
+        }
+    }
+    auto fixed = field;
+    fixed.e_ha = ModuleBase::Vector3<double>(0,0,0);
+    fixed.e_dot_ha_per_au_time = ModuleBase::Vector3<double>(0,0,0);
+    const auto zero = module_rt::make_hybrid_translation_phase_jet(keys,lattice,3.4,fixed);
+    for (int order=1;order<3;++order)
+    {
+        ASSERT_FALSE(zero.derivative[order].empty());
+        for (const auto& entry : zero.derivative[order]) { EXPECT_EQ(entry.second,std::complex<double>(0,0)); }
+    }
+}
+
+TEST_F(GintVlTest, FiniteADensityJetMatchesIndependentBlochAndPrimalPbePath)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input=probe_input();
+    BridgeCharges charges(cell_,size_,rank_);
+    const BridgeChargeCopy preserved(charges.reference);
+    auto anchor=integrate(local_potential(false));
+    const auto anchor_before=global_values(*anchor);
+    const auto points=candidate_kpoints();
+    const auto weights=candidate_weights();
+    const auto dense=dense_candidate_jet();
+    const auto c0=distribute_candidate(dense[0],layout_);
+    const auto c1=distribute_candidate(dense[1],layout_);
+    const auto c2=distribute_candidate(dense[2],layout_);
+    const auto saved=c0;
+    const auto field=finite_phase_field();
+    const auto pp=elecstate::DensitySnapshotPseudopotential::NormConserving;
+    const module_rt::CandidateDensityPolicy policies[]={module_rt::CandidateDensityPolicy::UnnormalizedCandidate,
+        module_rt::CandidateDensityPolicy::LegacyNormalized};
+    for(const auto policy:policies)
+    {
+        auto expected=direct_phase_candidate_jet(points,weights,dense,field);
+        if(policy==module_rt::CandidateDensityPolicy::LegacyNormalized)
+        {
+            double integrals[3]={0,0,0};
+            for(int j=0;j<3;++j) for(double value:expected[j]) { integrals[j]+=value*cell_.omega/(mesh*mesh*mesh); }
+            const double scale=2.0/integrals[0];
+            const double ratio1=integrals[1]/integrals[0];
+            const double ratio2=integrals[2]/integrals[0];
+            for(std::size_t ir=0;ir<expected[0].size();++ir)
+            {
+                expected[2][ir]=scale*(expected[2][ir]-2*ratio1*expected[1][ir]
+                    +(2*ratio1*ratio1-ratio2)*expected[0][ir]);
+                expected[1][ir]=scale*(expected[1][ir]-ratio1*expected[0][ir]);
+                expected[0][ir]*=scale;
+            }
+        }
+        const auto jet=module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+            *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,policy,2.0);
+        EXPECT_EQ(jet.phase_folds,6);
+        EXPECT_EQ(jet.gint_evaluations,3);
+        EXPECT_EQ(jet.dmk_diagnostics.evaluations,6);
+        for(int ir=0;ir<charges.pw.nrxx;++ir)
+        {
+            const int full=pw_global_index(charges.pw,ir);
+            EXPECT_NEAR(jet.base.charge->rho[0][ir],expected[0][full],2e-11);
+            EXPECT_NEAR(jet.rho1[ir],expected[1][full],2e-11);
+            EXPECT_NEAR(jet.rho2[ir],expected[2][full],2e-11);
+        }
+        if(policy==module_rt::CandidateDensityPolicy::LegacyNormalized)
+        {
+            EXPECT_NEAR(jet.final_integrals[0],2.0,2e-12);
+            EXPECT_NEAR(jet.final_integrals[1],0.0,2e-12);
+            EXPECT_NEAR(jet.final_integrals[2],0.0,2e-12);
+        }
+        const auto response=elecstate::evaluate_pbe_hxc_second_response(*jet.base.charge,jet.rho1,jet.rho2,cell_,pp,0);
+        const auto primal=elecstate::evaluate_pbe_hxc_snapshot(*jet.base.charge,cell_,pp,0);
+        for(const auto* matrix:{&response.first.hxc_ry,&response.second.hxc_ry})
+        {
+            std::vector<double> local(matrix->c,matrix->c+charges.pw.nrxx);
+            const auto h=integrate(local);
+            expect_close(global_values(*h),direct_periodic_sum(global_grid(*matrix,charges.pw)));
+        }
+        double last[4]={0,0,0,0};
+        const double epsilons[]={.01,.005,.0025};
+        for(double epsilon:epsilons)
+        {
+            std::array<module_rt::AllKCandidateDensity,2> states;
+            std::array<elecstate::DensityPotentialSnapshot,2> potentials;
+            for(int side=0;side<2;++side)
+            {
+                const double s=side==0?epsilon:-epsilon;
+                auto path=c0;
+                for(std::size_t k=0;k<path.size();++k) for(std::size_t i=0;i<path[k].size();++i)
+                    { path[k][i]+=s*c1[k][i]+.5*s*s*c2[k][i]; }
+                const auto a=field.a_ha-field.e_ha*s-field.e_dot_ha_per_au_time*(.5*s*s);
+                states[side]=independent_phase_primal(input,charges.reference,*anchor,points,weights,path,a,policy);
+                potentials[side]=elecstate::evaluate_pbe_hxc_snapshot(*states[side].charge,cell_,pp,0);
+            }
+            for(double& value:last) { value=0; }
+            for(int ir=0;ir<charges.pw.nrxx;++ir)
+            {
+                const double rho1=(states[0].charge->rho[0][ir]-states[1].charge->rho[0][ir])/(2*epsilon);
+                const double rho2=(states[0].charge->rho[0][ir]-2*jet.base.charge->rho[0][ir]
+                    +states[1].charge->rho[0][ir])/(epsilon*epsilon);
+                const double v1=(potentials[0].hxc_ry(0,ir)-potentials[1].hxc_ry(0,ir))/(2*epsilon);
+                const double v2=(potentials[0].hxc_ry(0,ir)-2*primal.hxc_ry(0,ir)
+                    +potentials[1].hxc_ry(0,ir))/(epsilon*epsilon);
+                last[0]=std::max(last[0],std::abs(rho1-jet.rho1[ir]));
+                last[1]=std::max(last[1],std::abs(rho2-jet.rho2[ir]));
+                last[2]=std::max(last[2],std::abs(v1-response.first.hxc_ry(0,ir)));
+                last[3]=std::max(last[3],std::abs(v2-response.second.hxc_ry(0,ir)));
+            }
+            for(double& value:last) { Parallel_Reduce::reduce_max(value); }
+            std::cout<<"FINITE_A_JET FD policy="<<static_cast<int>(policy)<<" epsilon="<<epsilon
+                <<" rho1="<<last[0]<<" rho2="<<last[1]<<" v1="<<last[2]<<" v2="<<last[3]<<std::endl;
+        }
+        for(double value:last) { EXPECT_LT(value,2e-6); }
+    }
+    preserved.expect_unchanged(charges.reference);
+    EXPECT_EQ(c0,saved);
+    EXPECT_EQ(global_values(*anchor),anchor_before);
+}
+
+TEST_F(GintVlTest, FiniteAZeroDerivativeMapsAndMissingCrossTermsAreDetectable)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input=probe_input();
+    BridgeCharges charges(cell_,size_,rank_);
+    auto anchor=integrate(local_potential(false));
+    const auto points=candidate_kpoints(); const auto weights=candidate_weights();
+    const auto dense=dense_candidate_jet();
+    const auto c0=distribute_candidate(dense[0],layout_);
+    const auto c1=distribute_candidate(dense[1],layout_);
+    const auto c2=distribute_candidate(dense[2],layout_);
+    auto field=finite_phase_field();
+    const auto raw=module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    const auto correct=module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,raw,2.0);
+    // Deliberate negative controls: remove exactly 2*D1*p1 or D0*p2 from rho2.
+    module_dm::DensityMatrix<std::complex<double>,double> scratch(&layout_,1,points,static_cast<int>(points.size()),1);
+    scratch.init_dmr(*anchor);
+    for(int omitted=0;omitted<2;++omitted)
+    {
+        scratch.get_dmk_vec()=omitted==0?correct.dmk_derivatives[0]:correct.base.density->get_dmk_vec();
+        scratch.cal_dmr_td(correct.phases.derivative[omitted==0?1:2],field.a_ha,-1);
+        Charge term; term.set_rhopw(&charges.pw); term.allocate(1,false,false,0);
+        LCAO_domain::dm2rho(scratch.get_dmr_vec(),1,&term,2.0,cell_.omega,true);
+        double omitted_norm=0;
+        for(int ir=0;ir<term.nrxx;++ir)
+            { omitted_norm=std::max(omitted_norm,std::abs(term.rho[0][ir]*(omitted==0?2:1))); }
+        Parallel_Reduce::reduce_max(omitted_norm);
+        EXPECT_GT(omitted_norm,1e-6);
+        std::cout<<"FINITE_A_JET omitted_term="<<omitted<<" rho2_error="<<omitted_norm<<std::endl;
+    }
+    field.e_ha=ModuleBase::Vector3<double>(0,0,0);
+    field.e_dot_ha_per_au_time=ModuleBase::Vector3<double>(0,0,0);
+    const auto fixed=module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,raw,2.0);
+    const auto expected=direct_phase_candidate_jet(points,weights,dense,field);
+    for(int order=1;order<3;++order)
+    {
+        EXPECT_EQ(fixed.phases.derivative[order].size(),fixed.phases.derivative[0].size());
+        for(const auto& entry:fixed.phases.derivative[order]) { EXPECT_EQ(entry.second,std::complex<double>(0,0)); }
+        const auto& actual=order==1?fixed.rho1:fixed.rho2;
+        for(int ir=0;ir<charges.pw.nrxx;++ir) { EXPECT_NEAR(actual[ir],expected[order][pw_global_index(charges.pw,ir)],2e-11); }
+    }
+    auto phase_only=dense;
+    for(int order=1;order<3;++order) for(auto& k:phase_only[order]) std::fill(k.begin(),k.end(),std::complex<double>(0,0));
+    const auto zero=distribute_candidate(phase_only[1],layout_);
+    field=finite_phase_field();
+    const auto pure=module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,c0,zero,zero,field,raw,2.0);
+    const auto pure_expected=direct_phase_candidate_jet(points,weights,phase_only,field);
+    for(int order=1;order<3;++order)
+    {
+        double signal=0;
+        const auto& actual=order==1?pure.rho1:pure.rho2;
+        for(int ir=0;ir<charges.pw.nrxx;++ir)
+        {
+            signal=std::max(signal,std::abs(actual[ir]));
+            EXPECT_NEAR(actual[ir],pure_expected[order][pw_global_index(charges.pw,ir)],2e-11);
+        }
+        Parallel_Reduce::reduce_max(signal); EXPECT_GT(signal,1e-6);
+    }
+}
+
+TEST_F(GintVlTest, FiniteAKPlusARepresentationCovarianceReachesPbeAndGint)
+{
+    initialize_grid(false); initialize_runtime_layout(layout_);
+    const auto input=probe_input(); BridgeCharges charges(cell_,size_,rank_);
+    auto anchor=integrate(local_potential(false));
+    auto points=candidate_kpoints(); const auto weights=candidate_weights();
+    const auto dense=dense_candidate_jet();
+    const auto c0=distribute_candidate(dense[0],layout_);
+    const auto c1=distribute_candidate(dense[1],layout_);
+    const auto c2=distribute_candidate(dense[2],layout_);
+    auto field=finite_phase_field();
+    const auto raw=module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    const auto left=module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,raw,2.0);
+    const ModuleBase::Vector3<double> kappa(.07,-.03,.02);
+    for(auto& point:points) { point=point+kappa; }
+    field.a_ha=field.a_ha-kappa*(ModuleBase::TWO_PI/length);
+    const auto right=module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,raw,2.0);
+    const auto pp=elecstate::DensitySnapshotPseudopotential::NormConserving;
+    const auto vl=elecstate::evaluate_pbe_hxc_second_response(*left.base.charge,left.rho1,left.rho2,cell_,pp,0);
+    const auto vr=elecstate::evaluate_pbe_hxc_second_response(*right.base.charge,right.rho1,right.rho2,cell_,pp,0);
+    for(int ir=0;ir<charges.pw.nrxx;++ir)
+    {
+        EXPECT_NEAR(left.base.charge->rho[0][ir],right.base.charge->rho[0][ir],2e-12);
+        EXPECT_NEAR(left.rho1[ir],right.rho1[ir],2e-12);
+        EXPECT_NEAR(left.rho2[ir],right.rho2[ir],2e-12);
+        EXPECT_NEAR(vl.first.hxc_ry(0,ir),vr.first.hxc_ry(0,ir),2e-11);
+        EXPECT_NEAR(vl.second.hxc_ry(0,ir),vr.second.hxc_ry(0,ir),2e-11);
+    }
+    for(int order=0;order<2;++order)
+    {
+        const auto& a=order==0?vl.first.hxc_ry:vl.second.hxc_ry;
+        const auto& b=order==0?vr.first.hxc_ry:vr.second.hxc_ry;
+        const auto ah=integrate(std::vector<double>(a.c,a.c+a.nc));
+        const auto bh=integrate(std::vector<double>(b.c,b.c+b.nc));
+        expect_close(global_values(*ah),global_values(*bh));
+    }
+}
+
+TEST_F(GintVlTest, FiniteAInvalidLocalInputAndMetadataRejectCollectivelyThenRecover)
+{
+    initialize_grid(false); initialize_runtime_layout(layout_);
+    const auto input=probe_input(); BridgeCharges charges(cell_,size_,rank_);
+    const BridgeChargeCopy saved(charges.reference);
+    auto anchor=integrate(local_potential(false));
+    const auto points=candidate_kpoints(); const auto weights=candidate_weights();
+    const auto dense=dense_candidate_jet();
+    const auto c0=distribute_candidate(dense[0],layout_);
+    auto c1=distribute_candidate(dense[1],layout_);
+    auto c2=distribute_candidate(dense[2],layout_);
+    auto field=finite_phase_field();
+    auto policy=module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    const auto evaluate=[&]() { return module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,policy,2.0); };
+    for(int part=0;part<3;++part)
+    {
+        if(rank_==0)
+        {
+            if(part==0) field.a_ha.x=std::numeric_limits<double>::quiet_NaN();
+            if(part==1) field.e_ha.y=std::numeric_limits<double>::infinity();
+            if(part==2) field.e_dot_ha_per_au_time.z=std::numeric_limits<double>::quiet_NaN();
+        }
+        EXPECT_THROW(evaluate(),std::exception); field=finite_phase_field();
+    }
+    if(rank_==0) { c2[0].pop_back(); }
+    EXPECT_THROW(evaluate(),std::exception); c2=distribute_candidate(dense[2],layout_);
+    if(rank_==0) { c1[0][0]=std::complex<double>(std::numeric_limits<double>::quiet_NaN(),0); }
+    EXPECT_THROW(evaluate(),std::exception); c1=distribute_candidate(dense[1],layout_);
+    if(size_==2)
+    {
+        for(int part=0;part<3;++part)
+        {
+            if(rank_==0)
+            {
+                if(part==0) field.a_ha.x+=.001;
+                if(part==1) field.e_ha.y+=.001;
+                if(part==2) field.e_dot_ha_per_au_time.z+=.001;
+            }
+            EXPECT_THROW(evaluate(),std::exception); field=finite_phase_field();
+        }
+        if(rank_==0) policy=module_rt::CandidateDensityPolicy::LegacyNormalized;
+        EXPECT_THROW(evaluate(),std::exception); policy=module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    }
+    const auto recovered=evaluate(); EXPECT_EQ(recovered.phase_folds,6);
+    saved.expect_unchanged(charges.reference);
 }
 } // namespace
