@@ -5,6 +5,7 @@
 #include "source_base/parallel_reduce.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/module_charge/charge.h"
+#include "source_estate/module_charge/chg_tools.h"
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_lcao/rho_tau_lcao.h"
 #include "source_psi/psi.h"
@@ -77,6 +78,76 @@ CandidateDmkBlocks unpack_dmk(const std::vector<double>& values, const Candidate
     return result;
 }
 }
+AllKCandidateDensity build_all_k_candidate_phase_density(
+    const Input_para& input, const UnitCell& cell, const Charge& reference_charge,
+    const hamilt::HContainer<double>& reference_hr, const ModuleGint::GintInfo* grid,
+    const Parallel_Orbitals& layout,
+    const std::vector<ModuleBase::Vector3<double>>& kvec_d, const ModuleBase::matrix& wg,
+    const CandidateCoefficientBlocks& coefficients, const ModuleBase::Vector3<double>& a_ha,
+    const CandidateDensityPolicy policy, const double target_nelec)
+{
+    validate_candidate_density_policy(policy,target_nelec);
+    validate_candidate_pbe_delta_hr_reference(input,cell,false,reference_charge,reference_hr,grid);
+    std::vector<ModuleBase::Vector3<int>> keys;
+    bool prepared = true;
+    try
+    {
+        for (int ip=0;ip<reference_hr.size_atom_pairs();++ip)
+        {
+            const auto& pair = reference_hr.get_atom_pair(ip);
+            for (int ir=0;ir<pair.get_R_size();++ir) { keys.push_back(pair.get_R_index(ir)); }
+        }
+    }
+    catch (...) { prepared = false; }
+    require_world(prepared,"Cannot prepare finite-A primal phase keys");
+    HybridFieldJet field;
+    field.a_ha = a_ha;
+    field.e_ha = ModuleBase::Vector3<double>(0,0,0);
+    field.e_dot_ha_per_au_time = ModuleBase::Vector3<double>(0,0,0);
+    const auto phases = make_hybrid_translation_phase_jet(keys,cell.latvec,cell.lat0,field);
+    auto dmk = build_all_k_candidate_dmk(input,cell,reference_charge,reference_hr,grid,layout,
+                                        kvec_d,wg,coefficients);
+    AllKCandidateDensity result;
+    result.orbitals = std::move(dmk.orbitals);
+    result.density = std::move(dmk.density);
+    try
+    {
+        result.charge.reset(new Charge());
+        result.charge->set_rhopw(reference_charge.rhopw);
+        result.charge->allocate(1,false,false,0);
+        result.charge->pgrid = reference_charge.pgrid;
+        std::copy(reference_charge.rho_core,reference_charge.rho_core+reference_charge.nrxx,result.charge->rho_core);
+    }
+    catch (...) { prepared = false; }
+    require_world(prepared,"Cannot allocate finite-A primal Charge");
+    const int all_k = -1;
+    result.density->cal_dmr_td(phases.derivative[0],a_ha,all_k);
+    const bool finite_dmr = finite_hr(*result.density->get_dmr_vec()[0]);
+    require_world(finite_dmr,"Nonfinite finite-A primal DMR");
+    LCAO_domain::dm2rho(result.density->get_dmr_vec(),1,result.charge.get(),target_nelec,cell.omega,true);
+    result.raw_electron_count = module_charge::cal_rho2ne(result.charge->rho[0],result.charge->nrxx,
+                                                        cell.omega,result.charge->nxyz);
+    const bool valid_integral = std::isfinite(result.raw_electron_count)
+        && (policy != CandidateDensityPolicy::LegacyNormalized || result.raw_electron_count > .1);
+    require_world(valid_integral,"Invalid finite-A primal density integral");
+    if (policy == CandidateDensityPolicy::LegacyNormalized)
+    {
+        result.normalization_factor = target_nelec/result.raw_electron_count;
+        const bool finite_scale = std::isfinite(result.normalization_factor);
+        require_world(finite_scale,"Nonfinite finite-A primal density scale");
+        for (int ir=0;ir<result.charge->nrxx;++ir) { result.charge->rho[0][ir] *= result.normalization_factor; }
+    }
+    bool finite_rho = true;
+    for (int ir=0;ir<result.charge->nrxx;++ir) { finite_rho = finite_rho && std::isfinite(result.charge->rho[0][ir]); }
+    require_world(finite_rho,"Nonfinite finite-A primal real density");
+    result.final_electron_count = module_charge::cal_rho2ne(result.charge->rho[0],result.charge->nrxx,
+                                                          cell.omega,result.charge->nxyz);
+    const bool finite_final = std::isfinite(result.final_electron_count)
+        && (policy != CandidateDensityPolicy::LegacyNormalized || result.final_electron_count > .1);
+    require_world(finite_final,"Invalid finite-A primal final density integral");
+    return result;
+}
+
 AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
     const Input_para& input, const UnitCell& cell, const Charge& reference_charge,
     const hamilt::HContainer<double>& reference_hr, const ModuleGint::GintInfo* grid,
@@ -138,6 +209,7 @@ AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
             direction_charges[i].reset(new Charge());
             direction_charges[i]->set_rhopw(reference_charge.rhopw);
             direction_charges[i]->allocate(1, false, false, 0);
+            direction_charges[i]->pgrid = reference_charge.pgrid;
             std::fill(direction_charges[i]->rho_core, direction_charges[i]->rho_core + reference_charge.nrxx, 0.0);
         }
         const int nk = static_cast<int>(kvec_d.size());
@@ -146,6 +218,7 @@ AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
         result.base.charge.reset(new Charge());
         result.base.charge->set_rhopw(reference_charge.rhopw);
         result.base.charge->allocate(1, false, false, 0);
+        result.base.charge->pgrid = reference_charge.pgrid;
         std::copy(reference_charge.rho_core, reference_charge.rho_core + reference_charge.nrxx,
                   result.base.charge->rho_core);
     }

@@ -33,6 +33,7 @@ if(ENABLE_LCAO)
         all_k_candidate_quadratic_jet.cpp
         hybrid_translation_phase_jet.cpp
         all_k_candidate_phase_density_jet.cpp
+        all_k_candidate_stage.cpp
         accepted_curvature_midpoint.cpp
         accepted_curvature_gate.cpp
         accepted_curvature_stencil.cpp

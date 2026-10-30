@@ -159,6 +159,8 @@ AddTest(
     ../all_k_candidate_density_jet.cpp
     ../all_k_candidate_dmk.cpp ../all_k_candidate_quadratic_jet.cpp
     ../hybrid_translation_phase_jet.cpp ../all_k_candidate_phase_density_jet.cpp
+    ../all_k_candidate_stage.cpp ../candidate_bs_generator.cpp ../pt_affine_action_jet.cpp
+    ../fixed_ion_folding_jet.cpp ../fixed_ion_phase_jet.cpp ../selected_band_layout.cpp
     ../../../source_estate/module_pot/density_potential_snapshot.cpp
     ../../../source_estate/module_pot/density_potential_response.cpp
     ../../../source_estate/module_pot/h_hartree_pw.cpp

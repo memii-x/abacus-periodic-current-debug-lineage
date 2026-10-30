@@ -25,6 +25,8 @@
 #include "source_estate/module_pot/density_potential_response.h"
 #include "source_lcao/module_rt/all_k_candidate_phase_density_jet.h"
 #include "source_lcao/module_rt/all_k_candidate_dmk.h"
+#include "source_lcao/module_rt/all_k_candidate_stage.h"
+#include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
 #include "source_lcao/rho_tau_lcao.h"
 #include "source_estate/module_charge/chg_tools.h"
 
@@ -378,9 +380,34 @@ void expect_probe_rows(const std::string& directory, const std::vector<int>& ste
     }
 }
 
-class GintVlTest : public ::testing::Test
+struct SyntheticStageData
+{
+    explicit SyntheticStageData(const module_rt::CandidateDensityPolicy policy) : reference(policy) {}
+    std::unique_ptr<BridgeCharges> charges;
+    elecstate::InputDensityPotentialSnapshot source;
+    std::unique_ptr<hamilt::HContainer<double>> overlap;
+    std::unique_ptr<hamilt::HContainer<double>> hamiltonian;
+    std::array<std::unique_ptr<hamilt::HContainer<double>>,3> connection;
+    hamilt::ShgFieldCacheSnapshot cache;
+    module_rt::FrozenAllKCandidateReference reference;
+    std::vector<std::vector<std::complex<double>>> q;
+};
+
+std::vector<std::complex<double>> stage_test_product(
+    const int rows,const int inner,const int columns,
+    const std::vector<std::complex<double>>& left,const std::vector<std::complex<double>>& right)
+{
+    std::vector<std::complex<double>> result(static_cast<std::size_t>(rows)*columns,0.0);
+    for (int col=0;col<columns;++col) for (int row=0;row<rows;++row) for (int i=0;i<inner;++i)
+        { result[row+rows*col]+=left[row+rows*i]*right[i+inner*col]; }
+    return result;
+}
+
+template<int BasisSize>
+class GintVlFixture : public ::testing::Test
 {
   protected:
+    static constexpr int orbitals = BasisSize;
     void SetUp() override
     {
         Cblacs_pinfo(&rank_, &size_);
@@ -455,6 +482,7 @@ class GintVlTest : public ::testing::Test
                 const double u = radial[i] / cutoff;
                 const double envelope = 1.0 - u * u;
                 values[i] = envelope * envelope * envelope * (1.0 + orbital * 0.3 * u * u);
+                if (BasisSize>2) { values[i] += envelope*envelope*envelope*orbital*orbital*.03*u*u*u*u; }
             }
             const Numerical_Orbital_Lm::Psi_Type type = Numerical_Orbital_Lm::Psi_Type::Psi;
             basis_.chi()[orbital].set_orbital_info("test", 0, 0, orbital, radial_points,
@@ -875,6 +903,375 @@ class GintVlTest : public ::testing::Test
         EXPECT_NEAR(norm(actual), norm(expected), tolerance);
     }
 
+    void initialize_stage_layout()
+    {
+        layout_.nrow_bands=layout_.nrow;
+        layout_.ncol_bands=layout_.ncol;
+        layout_.nbands=orbitals;
+        layout_.nloc_wfc=static_cast<long>(layout_.nrow)*layout_.ncol_bands;
+        layout_.nloc_Eij=layout_.nloc;
+        const int leading=std::max(1,layout_.nrow);
+        layout_.set_desc_wfc_Eij(orbitals,orbitals,leading);
+    }
+
+    std::unique_ptr<SyntheticStageData> synthetic_stage(const module_rt::CandidateDensityPolicy policy)
+    {
+        std::unique_ptr<SyntheticStageData> data(new SyntheticStageData(policy));
+        auto& reference=data->reference;
+        static_assert(BasisSize==2 || BasisSize==3,"Bounded synthetic stage fixtures");
+        data->charges.reset(new BridgeCharges(cell_,size_,rank_));
+        const auto input=probe_input();
+        const auto pp=elecstate::DensitySnapshotPseudopotential::NormConserving;
+        const auto hxc=elecstate::evaluate_pbe_hxc_snapshot(data->charges->reference,cell_,pp,0);
+        const auto fixed=local_potential(false);
+        auto effective=hxc.hxc_ry;
+        for (int ir=0;ir<effective.nc;++ir) { effective(0,ir)+=fixed[ir]; }
+        elecstate::InputPotentialStamp stamp;
+        stamp.electronic_step=3; stamp.scf_iteration=2; stamp.time_au=-.1;
+        stamp.frame="synthetic-unfolded-R"; stamp.source_version="synthetic-stage-fixture";
+        data->source=elecstate::capture_pbe_input_potential_snapshot(data->charges->reference,effective,fixed,
+            cell_,pp,0,stamp,1e-12);
+        // Real Gint overlap plus a DECLARED synthetic SPD regularizer. This is
+        // an engineering model, not a material overlap/operator validation.
+        data->overlap=integrate(std::vector<double>(fixed.size(),1.0));
+        data->hamiltonian=integrate(std::vector<double>(effective.c,effective.c+effective.nc));
+        for (int ip=0;ip<data->overlap->size_atom_pairs();++ip)
+        {
+            auto& pair=data->overlap->get_atom_pair(ip);
+            for (int ir=0;ir<pair.get_R_size();++ir)
+            {
+                if (pair.get_R_index(ir)!=Translation(0,0,0)) { continue; }
+                auto* values=pair.get_pointer(ir);
+                auto* h=data->hamiltonian->find_pair(pair.get_atom_i(),pair.get_atom_j())->get_pointer(ir);
+                for (int row=0;row<layout_.nrow;++row) for (int col=0;col<layout_.ncol;++col)
+                {
+                    const int gr=layout_.local2global_row(row);
+                    const int gc=layout_.local2global_col(col);
+                    const int local=row*layout_.ncol+col; // native HR row-major atom block.
+                    if (gr==gc) { values[local]+=.35; h[local]+=-.5+.65*gr; }
+                    else { h[local]+=.02*(gr+gc+1); }
+                }
+            }
+        }
+        for (int j=0;j<3;++j)
+        {
+            data->connection[j].reset(new hamilt::HContainer<double>(*data->overlap));
+            for (int ip=0;ip<data->overlap->size_atom_pairs();++ip)
+            {
+                const auto& pair=data->overlap->get_atom_pair(ip);
+                auto* target=data->connection[j]->find_pair(pair.get_atom_i(),pair.get_atom_j());
+                for (int ir=0;ir<pair.get_R_size();++ir)
+                {
+                    const auto r=pair.get_R_index(ir);
+                    const double cart[]={length*r.x,length*r.y,length*r.z};
+                    const auto* overlap=pair.get_pointer(ir);
+                    auto* destination=target->get_pointer(ir);
+                    for (int row=0;row<layout_.nrow;++row) for (int col=0;col<layout_.ncol;++col)
+                    {
+                        const int gr=layout_.local2global_row(row);
+                        const int gc=layout_.local2global_col(col);
+                        const int local=row*layout_.ncol+col;
+                        destination[local]=-.5*cart[j]*overlap[local];
+                        if (r==Translation(0,0,0))
+                            { destination[local]+=(j+1)*(gr==gc?.05*(gr+1):.01); }
+                    }
+                }
+            }
+        }
+        data->cache.available=true; data->cache.generation=1;
+        data->cache.electric_field_ha=ModuleBase::Vector3<double>(.004,-.003,.002);
+        data->cache.cache_owner=data->connection[0].get();
+        data->cache.assembled_hr_owner=data->hamiltonian.get();
+        for (int j=0;j<3;++j)
+            { data->hamiltonian->add_value_intersection(*data->connection[j],2*data->cache.electric_field_ha[j]); }
+        reference.input=&stage_input_; reference.cell=&cell_; reference.grid=grid_.get(); reference.layout=&layout_;
+        stage_input_=input;
+        reference.source=&data->source; reference.h_reference_ry=data->hamiltonian.get();
+        reference.overlap_r=data->overlap.get(); reference.field_cache=&data->cache;
+        reference.captured_hr_source=data->hamiltonian.get();
+        for (int j=0;j<3;++j) { reference.field_connection[j]=data->connection[j].get(); }
+        reference.k_direct=candidate_kpoints();
+        reference.full_weights.create(2,orbitals,true);
+        reference.selected.resize(2);
+        for (int band=0;band<orbitals;++band)
+        {
+            if (band!=1) { reference.selected[0].push_back(band); reference.full_weights(0,band)=.46; }
+            if (band!=0) { reference.selected[1].push_back(band); reference.full_weights(1,band)=1.54; }
+        }
+        reference.target_nelec=2.0*(orbitals-1);
+        data->q.resize(2);
+        for (int k=0;k<2;++k)
+        {
+            const int m=reference.selected[k].size();
+            data->q[k].resize(orbitals*m);
+            for (int col=0;col<m;++col) for (int row=0;row<orbitals;++row)
+            {
+                const double real=row==col?1.02+.06*k+.03*col:.08*(row+1)/(col+1);
+                const double imaginary=.035*(row-col)+.03*k;
+                data->q[k][row+orbitals*col]=std::complex<double>(real,imaginary);
+            }
+        }
+        return data;
+    }
+
+    std::array<std::vector<std::complex<double>>,4> independent_stage_fold(
+        const hamilt::HContainer<double>& hr,const ModuleBase::Vector3<double>& k,
+        const module_rt::AllKCandidateStagePoint& point) const
+    {
+        const auto real=global_values(hr);
+        std::array<std::vector<std::complex<double>>,4> out;
+        for (auto& order:out) { order.assign(orbitals*orbitals,0.0); }
+        for (const auto& r:translations_)
+        {
+            const double rx=length*r.x;
+            const double ry=length*r.y;
+            const double rz=length*r.z;
+            const double ar=point.vector_potential_ha.x*rx+point.vector_potential_ha.y*ry+point.vector_potential_ha.z*rz;
+            const double er=point.electric_field_ha.x*rx+point.electric_field_ha.y*ry+point.electric_field_ha.z*rz;
+            const double e1r=point.field_first_ha.x*rx+point.field_first_ha.y*ry+point.field_first_ha.z*rz;
+            const double e2r=point.field_second_ha.x*rx+point.field_second_ha.y*ry+point.field_second_ha.z*rz;
+            const double angle=ModuleBase::TWO_PI*(k.x*r.x+k.y*r.y+k.z*r.z)+ar;
+            const std::complex<double> p0(std::cos(angle),std::sin(angle));
+            const std::complex<double> phase[]={p0,std::complex<double>(0,-er)*p0,
+                std::complex<double>(-er*er,-e1r)*p0,
+                std::complex<double>(-3*er*e1r,er*er*er-e2r)*p0};
+            for (int order=0;order<4;++order) for (int row=0;row<orbitals;++row) for (int col=0;col<orbitals;++col)
+            {
+                out[order][row+orbitals*col]+=phase[order]
+                    *real[translation_slot(r)*orbitals*orbitals+row*orbitals+col];
+            }
+        }
+        return out;
+    }
+
+    std::vector<std::vector<std::complex<double>>> independent_stage_rhs(
+        const SyntheticStageData& data,const module_rt::AllKCandidateStagePoint& point,
+        const std::vector<std::vector<std::complex<double>>>& q)
+    {
+        const auto& reference=data.reference;
+        std::vector<module_rt::MetricRootJet> roots(2);
+        std::vector<std::vector<std::complex<double>>> global_c(2,std::vector<std::complex<double>>(orbitals*orbitals,0.0));
+        for (int k=0;k<2;++k)
+        {
+            const auto overlap=independent_stage_fold(*data.overlap,reference.k_direct[k],point);
+            roots[k]=module_rt::metric_root_jet(orbitals,overlap,module_rt::MetricRootJetSettings());
+            const int m=reference.selected[k].size();
+            const auto packed=stage_test_product(orbitals,orbitals,m,roots[k].inverse_root,q[k]);
+            for (int col=0;col<m;++col) for (int row=0;row<orbitals;++row)
+                { global_c[k][row+orbitals*reference.selected[k][col]]=packed[row+orbitals*col]; }
+        }
+        std::vector<std::vector<std::complex<double>>> local(2,std::vector<std::complex<double>>(layout_.nrow*layout_.ncol_bands,0.0));
+        for (int k=0;k<2;++k) for (int band=0;band<orbitals;++band)
+        {
+            const int lb=layout_.global2local_col(band); if(lb<0) { continue; }
+            for (int row=0;row<layout_.nrow;++row)
+                { local[k][lb*layout_.nrow+row]=global_c[k][band*orbitals+layout_.local2global_row(row)]; }
+        }
+        // Fresh primal graph at EACH sample, never a polynomial assembled from
+        // stage-returned C1/C2 or a phase-density derivative oracle.
+        auto density=module_rt::build_all_k_candidate_phase_density(*reference.input,cell_,data.source.reference_charge(),
+            *data.hamiltonian,grid_.get(),layout_,reference.k_direct,reference.full_weights,local,point.vector_potential_ha,
+            reference.density_policy,reference.target_nelec);
+        const auto pp=elecstate::DensitySnapshotPseudopotential::NormConserving;
+        const auto potential=elecstate::evaluate_pbe_hxc_snapshot(*density.charge,cell_,pp,0);
+        std::vector<double> delta(potential.hxc_ry.nc);
+        for (int ir=0;ir<potential.hxc_ry.nc;++ir)
+            { delta[ir]=potential.hxc_ry(0,ir)-data.source.effective_potential_ry()(0,ir)+data.source.fixed_potential_ry()(0,ir); }
+        auto h=integrate(delta);
+        h->add(*data.hamiltonian);
+        for (int j=0;j<3;++j)
+            { h->add_value_intersection(*data.connection[j],2*(point.electric_field_ha[j]-data.cache.electric_field_ha[j])); }
+        std::vector<std::vector<std::complex<double>>> out(2);
+        for (int k=0;k<2;++k)
+        {
+            auto b=independent_stage_fold(*h,reference.k_direct[k],point)[0];
+            for(auto& value:b) { value*=.5; }
+            auto ub=stage_test_product(orbitals,orbitals,orbitals,roots[k].inverse_root,b);
+            const auto ubu=stage_test_product(orbitals,orbitals,orbitals,ub,roots[k].inverse_root);
+            const auto ru=stage_test_product(orbitals,orbitals,orbitals,roots[k].derivatives[1],roots[k].inverse_root);
+            std::vector<std::complex<double>> f(orbitals*orbitals);
+            for(std::size_t i=0;i<f.size();++i) { f[i]=std::complex<double>(0,-1)*ubu[i]+ru[i]; }
+            const int m=reference.selected[k].size();
+            auto action=stage_test_product(orbitals,orbitals,m,f,q[k]);
+            std::vector<std::complex<double>> gram(m*m,0.0);
+            std::vector<std::complex<double>> projected(m*m,0.0);
+            for(int col=0;col<m;++col) for(int row=0;row<m;++row) for(int i=0;i<orbitals;++i)
+            {
+                gram[row+m*col]+=std::conj(q[k][i+orbitals*row])*q[k][i+orbitals*col];
+                projected[row+m*col]+=std::conj(q[k][i+orbitals*row])*action[i+orbitals*col];
+            }
+            std::vector<std::complex<double>> inverse(m*m,0.0);
+            if(m==1) { inverse[0]=1.0/gram[0]; }
+            else
+            {
+                const auto determinant=gram[0]*gram[3]-gram[1]*gram[2];
+                inverse[0]=gram[3]/determinant; inverse[3]=gram[0]/determinant;
+                inverse[1]=-gram[1]/determinant; inverse[2]=-gram[2]/determinant;
+            }
+            const auto small=stage_test_product(m,m,m,inverse,projected);
+            const auto vertical=stage_test_product(orbitals,m,m,q[k],small);
+            for(std::size_t i=0;i<action.size();++i) { action[i]-=vertical[i]; }
+            out[k]=std::move(action);
+        }
+        return out;
+    }
+
+    void run_whole_stage_fd(const module_rt::CandidateDensityPolicy policy,const bool driven)
+    {
+        auto data=synthetic_stage(policy);
+        auto& reference=data->reference;
+        module_rt::AllKCandidateStagePoint point;
+        point.time_ha=.37;
+        if(driven)
+        {
+            point.vector_potential_ha=ModuleBase::Vector3<double>(.13,-.07,.09);
+            point.electric_field_ha=ModuleBase::Vector3<double>(.017,.023,-.011);
+            point.field_first_ha=ModuleBase::Vector3<double>(.009,-.007,.005);
+            point.field_second_ha=ModuleBase::Vector3<double>(-.004,.003,.006);
+        }
+        const BridgeChargeCopy before(data->charges->reference);
+        const auto href_before=global_values(*data->hamiltonian);
+        const auto overlap_before=global_values(*data->overlap);
+        const auto q_before=data->q;
+        const auto ids=XC_Functional::get_func_id();
+        const double energy=elecstate::H_Hartree_pw::hartree_energy;
+        module_rt::AllKCandidateStageSettings settings;
+        const auto stage=module_rt::evaluate_all_k_candidate_stage(reference,point,data->q,.04,20,settings);
+        const auto f0=independent_stage_rhs(*data,point,data->q);
+        const auto norm_list=[](const std::vector<std::vector<std::complex<double>>>& values) {
+            double total=0;
+            for(const auto& k:values) for(const auto value:k) { total=std::hypot(total,std::abs(value)); }
+            return total;
+        };
+        const auto error_list=[&](const std::vector<std::vector<std::complex<double>>>& first,
+                                  const std::vector<std::vector<std::complex<double>>>& second) {
+            auto delta=first;
+            for(std::size_t k=0;k<delta.size();++k) for(std::size_t i=0;i<delta[k].size();++i) { delta[k][i]-=second[k][i]; }
+            return norm_list(delta);
+        };
+        EXPECT_LT(error_list(stage.f,f0),2e-10);
+        EXPECT_EQ(stage.report.matrix_replications,20); // 10 per k.
+        EXPECT_EQ(stage.report.density_integrations,7);
+        EXPECT_EQ(stage.report.potential_integrations,4);
+        EXPECT_LE(stage.report.primal_clock_density_residual,settings.consistency_tolerance);
+        EXPECT_LE(stage.report.primal_fixed_density_residual,settings.consistency_tolerance);
+        EXPECT_LE(stage.report.primal_clock_generator_residual,settings.consistency_tolerance);
+        for(const double residual:stage.report.defect_tangent_residual) { EXPECT_LE(residual,settings.tangent_tolerance); }
+        const std::vector<const module_rt::CandidateCoefficientBlocks*> exports{
+            &stage.full_c0,&stage.full_clock_c1,&stage.full_clock_c2,&stage.full_fixed_time_c1,&stage.full_corrected_c1};
+        for(int k=0;k<2;++k) for(int band=0;band<orbitals;++band)
+        {
+            if(reference.full_weights(k,band)>0) { continue; }
+            const int lb=layout_.global2local_col(band);
+            if(lb<0) { continue; }
+            for(const auto* packet:exports) for(int row=0;row<layout_.nrow;++row)
+                { EXPECT_EQ((*packet)[k][lb*layout_.nrow+row],std::complex<double>(0,0)); }
+        }
+        for(int k=0;k<2;++k)
+        {
+            const int m=reference.selected[k].size();
+            const auto correction=stage_test_product(orbitals,orbitals,m,stage.metric[k].inverse_root,stage.defect[k]);
+            for(int col=0;col<m;++col)
+            {
+                const int lb=layout_.global2local_col(reference.selected[k][col]);
+                if(lb<0) { continue; }
+                for(int row=0;row<layout_.nrow;++row)
+                {
+                    const int global_row=layout_.local2global_row(row);
+                    const auto expected=stage.full_clock_c1[k][lb*layout_.nrow+row]-.04*.04*correction[global_row+orbitals*col];
+                    EXPECT_NEAR(std::abs(stage.full_corrected_c1[k][lb*layout_.nrow+row]-expected),0.0,2e-12);
+                }
+            }
+        }
+        double gram_deviation=0;
+        for(int k=0;k<2;++k)
+        {
+            const int m=reference.selected[k].size();
+            for(int col=0;col<m;++col) for(int row=0;row<m;++row)
+            {
+                std::complex<double> g=0;
+                for(int i=0;i<orbitals;++i) { g+=std::conj(data->q[k][i+orbitals*row])*data->q[k][i+orbitals*col]; }
+                if(row==col) { g-=1.0; }
+                gram_deviation=std::max(gram_deviation,std::abs(g));
+            }
+        }
+        EXPECT_GT(gram_deviation,.02);
+        const auto shifted=[&](const double step,const bool clock,const std::vector<std::vector<std::complex<double>>>& direction) {
+            auto next=point;
+            if(clock)
+            {
+                next.time_ha+=step;
+                next.vector_potential_ha=point.vector_potential_ha-point.electric_field_ha*step
+                    -point.field_first_ha*(.5*step*step)-point.field_second_ha*(step*step*step/6);
+                next.electric_field_ha=point.electric_field_ha+point.field_first_ha*step+point.field_second_ha*(.5*step*step);
+                next.field_first_ha=point.field_first_ha+point.field_second_ha*step;
+            }
+            auto q=data->q;
+            for(std::size_t k=0;k<q.size();++k) for(std::size_t i=0;i<q[k].size();++i) { q[k][i]+=step*direction[k][i]; }
+            return independent_stage_rhs(*data,next,q);
+        };
+        auto no_direction=data->q;
+        for(auto& k:no_direction) { std::fill(k.begin(),k.end(),std::complex<double>(0,0)); }
+        const double signal[]={norm_list(stage.a),norm_list(stage.b),norm_list(stage.ja),norm_list(stage.defect)};
+        EXPECT_GT(signal[3],1e-6);
+        const double epsilons[]={.008,.004,.002};
+        double last[5]={0,0,0,0,0};
+        for(const double epsilon:epsilons)
+        {
+            const auto plus=shifted(epsilon,true,f0);
+            const auto minus=shifted(-epsilon,true,f0);
+            const auto ja_plus=shifted(epsilon,false,stage.a);
+            const auto ja_minus=shifted(-epsilon,false,stage.a);
+            const auto time_plus=shifted(epsilon,true,no_direction);
+            const auto time_minus=shifted(-epsilon,true,no_direction);
+            const auto space_plus=shifted(epsilon,false,f0);
+            const auto space_minus=shifted(-epsilon,false,f0);
+            auto a_fd=f0;
+            auto b_fd=f0;
+            auto ja_fd=f0;
+            auto d_fd=f0;
+            auto split_a=f0;
+            for(std::size_t k=0;k<f0.size();++k) for(std::size_t i=0;i<f0[k].size();++i)
+            {
+                a_fd[k][i]=(plus[k][i]-minus[k][i])/(2*epsilon);
+                b_fd[k][i]=(plus[k][i]-2.0*f0[k][i]+minus[k][i])/(epsilon*epsilon);
+                ja_fd[k][i]=(ja_plus[k][i]-ja_minus[k][i])/(2*epsilon);
+                d_fd[k][i]=ja_fd[k][i]/12.0-b_fd[k][i]/24.0;
+                split_a[k][i]=(time_plus[k][i]-time_minus[k][i]+space_plus[k][i]-space_minus[k][i])/(2*epsilon);
+            }
+            last[0]=error_list(a_fd,stage.a); last[1]=error_list(b_fd,stage.b);
+            last[2]=error_list(ja_fd,stage.ja); last[3]=error_list(d_fd,stage.defect);
+            last[4]=error_list(split_a,stage.a);
+            std::cout<<std::setprecision(17)<<"WHOLE_STAGE basis="<<orbitals<<" occupied="<<orbitals-1
+                <<" policy="<<static_cast<int>(policy)<<" driven="<<driven<<" epsilon="<<epsilon
+                <<" a="<<last[0]<<" b="<<last[1]<<" ja="<<last[2]<<" D="<<last[3]<<" split="<<last[4]
+                <<" signals="<<signal[0]<<","<<signal[1]<<","<<signal[2]<<","<<signal[3]<<std::endl;
+        }
+        for(int j=0;j<4;++j) { EXPECT_LT(last[j],2e-4*signal[j]+1e-8); }
+        EXPECT_LT(last[4],2e-4*signal[0]+1e-8);
+        if(driven)
+        {
+            auto only_first=stage.a;
+            std::fill(only_first[1].begin(),only_first[1].end(),std::complex<double>(0,0));
+            const double epsilon=.002;
+            const auto plus=shifted(epsilon,false,only_first);
+            const auto minus=shifted(-epsilon,false,only_first);
+            double cross=0;
+            for(std::size_t i=0;i<plus[1].size();++i) { cross=std::hypot(cross,std::abs((plus[1][i]-minus[1][i])/(2*epsilon))); }
+            std::cout<<"WHOLE_STAGE cross_k_feedback basis="<<orbitals<<" policy="<<static_cast<int>(policy)<<" norm="<<cross<<std::endl;
+            EXPECT_GT(cross,1e-8);
+        }
+        EXPECT_EQ(data->q,q_before);
+        before.expect_unchanged(data->charges->reference);
+        EXPECT_EQ(global_values(*data->hamiltonian),href_before);
+        EXPECT_EQ(global_values(*data->overlap),overlap_before);
+        EXPECT_EQ(XC_Functional::get_func_id(),ids);
+        EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy,energy);
+        if(policy==module_rt::CandidateDensityPolicy::LegacyNormalized)
+            { EXPECT_NEAR(stage.density.final_electron_count,reference.target_nelec,2e-12); }
+    }
+
+    Input_para stage_input_;
     UnitCell cell_;
     Numerical_Orbital basis_;
     Grid_Driver neighbors_;
@@ -887,6 +1284,12 @@ class GintVlTest : public ::testing::Test
     int start_big_z_ = 0;
     int local_big_z_ = 0;
 };
+
+template<int BasisSize>
+constexpr int GintVlFixture<BasisSize>::orbitals;
+
+using GintVlTest = GintVlFixture<2>;
+using GintVlMultiOccupiedTest = GintVlFixture<3>;
 
 using RuntimeComplex = std::complex<double>;
 using RuntimeMatrix = std::vector<RuntimeComplex>;
@@ -3905,5 +4308,82 @@ TEST_F(GintVlTest, FiniteAInvalidLocalInputAndMetadataRejectCollectivelyThenReco
     }
     const auto recovered=evaluate(); EXPECT_EQ(recovered.phase_folds,6);
     saved.expect_unchanged(charges.reference);
+}
+
+TEST_F(GintVlTest, WholeStagePrimalDensityEntryMatchesIndependentPhaseFold)
+{
+    initialize_grid(false); initialize_stage_layout(); const auto input=probe_input();
+    BridgeCharges charges(cell_,size_,rank_);
+    Parallel_Grid pgrid(mesh,mesh,mesh,charges.pw.nplane,charges.pw.nrxx,1,charges.pw.nplane);
+    charges.reference.pgrid=&pgrid;
+    auto anchor=integrate(local_potential(false));
+    const auto points=candidate_kpoints(); const auto weights=candidate_weights();
+    const auto dense=dense_candidate_jet(); const auto c0=distribute_candidate(dense[0],layout_);
+    for(const auto policy:{module_rt::CandidateDensityPolicy::UnnormalizedCandidate,module_rt::CandidateDensityPolicy::LegacyNormalized})
+    {
+        const ModuleBase::Vector3<double> a(.13,-.07,.09);
+        const auto actual=module_rt::build_all_k_candidate_phase_density(input,cell_,charges.reference,*anchor,grid_.get(),
+            layout_,points,weights,c0,a,policy,2.0);
+        const auto expected=independent_phase_primal(input,charges.reference,*anchor,points,weights,c0,a,policy);
+        EXPECT_EQ(actual.charge->pgrid,&pgrid);
+        for(int ir=0;ir<charges.pw.nrxx;++ir) { EXPECT_NEAR(actual.charge->rho[0][ir],expected.charge->rho[0][ir],2e-12); }
+    }
+}
+
+TEST_F(GintVlTest, WholeStageJointTwoKMatchesIndependentPrimalFrechetDifferences)
+{
+    initialize_grid(false); initialize_stage_layout();
+    for(const auto policy:{module_rt::CandidateDensityPolicy::UnnormalizedCandidate,module_rt::CandidateDensityPolicy::LegacyNormalized})
+        for(const bool driven:{false,true}) { run_whole_stage_fd(policy,driven); }
+}
+
+TEST_F(GintVlMultiOccupiedTest, WholeStageMultiOccupiedNonidentityGramMatchesIndependentPrimalDifferences)
+{
+    initialize_grid(false); initialize_stage_layout();
+    for(const auto policy:{module_rt::CandidateDensityPolicy::UnnormalizedCandidate,module_rt::CandidateDensityPolicy::LegacyNormalized})
+        for(const bool driven:{false,true}) { run_whole_stage_fd(policy,driven); }
+}
+
+TEST_F(GintVlMultiOccupiedTest, WholeStageRejectsBadMetadataQAndTagsThenRecoversWithoutPublication)
+{
+    initialize_grid(false); initialize_stage_layout();
+    auto data=synthetic_stage(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    auto reference=data->reference;
+    module_rt::AllKCandidateStagePoint point; point.time_ha=.37;
+    point.vector_potential_ha=ModuleBase::Vector3<double>(.13,-.07,.09);
+    point.electric_field_ha=ModuleBase::Vector3<double>(.017,.023,-.011);
+    auto q=data->q; module_rt::AllKCandidateStageSettings settings;
+    int tag=100; const auto original=reference;
+    const auto attempt=[&]() { return module_rt::evaluate_all_k_candidate_stage(reference,point,q,.04,tag,settings); };
+    if(rank_==0) { reference.selected[0].pop_back(); }
+    EXPECT_THROW(attempt(),std::exception); reference=original;
+    if(rank_==0) { reference.full_weights(0,reference.selected[0][0])*=.8; }
+    EXPECT_THROW(attempt(),std::exception); reference=original;
+    if(rank_==0) { reference.full_weights(0,1)=.1; }
+    EXPECT_THROW(attempt(),std::exception); reference=original;
+    if(rank_==0) { reference.captured_hr_source=&tag; }
+    EXPECT_THROW(attempt(),std::exception); reference=original;
+    if(rank_==0) { settings.affine.minimum_rcond=-1; }
+    EXPECT_THROW(attempt(),std::exception); settings=module_rt::AllKCandidateStageSettings();
+    if(rank_==0) { point.field_first_ha.x=std::numeric_limits<double>::quiet_NaN(); }
+    EXPECT_THROW(attempt(),std::exception); point.field_first_ha.x=0;
+    if(rank_==0) { q[0].pop_back(); }
+    EXPECT_THROW(attempt(),std::exception); q=data->q;
+    if(size_==2)
+    {
+        if(rank_==1) { q[0][0]+=.001; }
+        EXPECT_THROW(attempt(),std::exception); q=data->q;
+        if(rank_==1) { ++tag; }
+        EXPECT_THROW(attempt(),std::exception); tag=100;
+        if(rank_==1) { point.time_ha+=.001; }
+        EXPECT_THROW(attempt(),std::exception); point.time_ha=.37;
+        if(rank_==1) { reference.density_policy=module_rt::CandidateDensityPolicy::UnnormalizedCandidate; }
+        EXPECT_THROW(attempt(),std::exception); reference=original;
+        if(rank_==1) { reference.k_direct[0].x+=.001; }
+        EXPECT_THROW(attempt(),std::exception); reference=original;
+    }
+    const auto recovered=attempt();
+    EXPECT_EQ(recovered.report.matrix_replications,20);
+    EXPECT_EQ(data->q,q);
 }
 } // namespace

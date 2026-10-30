@@ -33,6 +33,18 @@ struct AllKCandidatePhaseDensityJet
     int gint_evaluations = 0;
 };
 
+// Actual finite-A PRIMAL graph only: private Psi/DMK, one complete-map fold,
+// and one unnormalized Gint density. Then the explicit policy acts once on
+// the real density. No coefficient derivatives or response evaluations are
+// requested; only phase0 is consumed from the shared complete-map preparer.
+AllKCandidateDensity build_all_k_candidate_phase_density(
+    const Input_para& input, const UnitCell& cell, const Charge& reference_charge,
+    const hamilt::HContainer<double>& reference_hr, const ModuleGint::GintInfo* grid,
+    const Parallel_Orbitals& layout,
+    const std::vector<ModuleBase::Vector3<double>>& kvec_d, const ModuleBase::matrix& wg,
+    const CandidateCoefficientBlocks& coefficients, const ModuleBase::Vector3<double>& a_ha,
+    CandidateDensityPolicy policy, double target_nelec);
+
 // Given C(s)=C0+s*C1+s^2*C2/2 in the same native physical-coefficient frame
 // as the supplied A path. The encoded -A'/ -A'' equal physical E/Edot only
 // along a clock path; fixed-time directions use zero phase derivatives even
