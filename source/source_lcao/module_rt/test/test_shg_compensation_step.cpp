@@ -1431,6 +1431,8 @@ module_rt::AcceptedCurvatureFoldedJets sequential_exact_jets(const FeedbackModel
 enum class SequentialJetPolicy
 {
     Raw,
+    // "Exact" here means jets on the independent reference path, not jets
+    // evaluated on the current numerical candidate's instantaneous density.
     ExactFromFirstStep,
     ExactAfterTwoRawSteps,
     AcceptedCausalAfterTwoRawSteps,
@@ -1448,12 +1450,14 @@ struct SequentialResult
     double maximum_amplitude = 0.0;
     double maximum_density_closure = 0.0;
     double maximum_h_closure = 0.0;
+    Matrix final_projector;
 };
 
 SequentialResult sequential_feedback_run(const FeedbackModel& model, const double seed,
                                         const double duration, const int steps,
                                         const SequentialReference& reference,
-                                        const SequentialJetPolicy policy)
+                                        const SequentialJetPolicy policy,
+                                        const module_rt::ActualMapMidpointPolicy midpoint_policy)
 {
     const double density_limit = 1e-12;
     const double h_limit = 1e-10;
@@ -1470,6 +1474,9 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
     module_rt::ShgCompensationPreparationSettings settings;
     settings.solve.solver = module_rt::ActualMapDefectSolver::DenseReference;
     settings.solve.inner_solver = module_rt::ActualMapDefectInnerSolver::SafeguardedAnderson;
+    // Only the correction's projection midpoint changes. The endpoint-average
+    // CN stage and the model's recorded energy origin below remain untouched.
+    settings.solve.midpoint_policy = midpoint_policy;
     SequentialResult trace;
     for (int step = 0; step <= steps; ++step)
     {
@@ -1526,8 +1533,11 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
                         }
                         else
                         {
-                            // Oracle-only diagnostic: midpoint H and its total derivatives
-                            // are supplied from the independent continuous density path.
+                            // Oracle-only reference-path jets: midpoint H and
+                            // its derivatives use the independent continuous
+                            // path, while stage_ry retains the current numeric
+                            // endpoint average. These are not local jets on
+                            // the candidate state's projection midpoint.
                             jets = sequential_exact_jets(model, reference.midpoint[step - 1]);
                         }
                         input = module_rt::prepare_shg_compensation_dense(2, jets, metric,
@@ -1600,6 +1610,7 @@ SequentialResult sequential_feedback_run(const FeedbackModel& model, const doubl
     }
     const Matrix exact = sequential_bloch_density(reference.final);
     trace.projector_error = distance(p, exact);
+    trace.final_projector = p;
     trace.complete = true;
     return trace;
 }
@@ -1638,7 +1649,8 @@ TEST(ShgCompensationStep, SequentialAnalyticAndCausalHistoryHaveIndependentFixed
         std::array<SequentialResult, 6> results;
         for (std::size_t mode = 0; mode < policies.size(); ++mode)
         {
-            const auto result = sequential_feedback_run(model, seed, duration, steps, reference, policies[mode]);
+            const auto result = sequential_feedback_run(model, seed, duration, steps, reference, policies[mode],
+                module_rt::ActualMapMidpointPolicy::OrbitalChord);
             results[mode] = result;
             std::cout.precision(17);
             std::cout << "sequential-reference mode=" << names[mode] << " steps=" << steps
@@ -1696,7 +1708,8 @@ TEST(ShgCompensationStep, CoarseSequentialOracleSeparatesStartupFromHistoryStabi
             ASSERT_LT(oracle_difference, 2e-12);
             for (std::size_t mode = 0; mode < policies.size(); ++mode)
             {
-                const auto result = sequential_feedback_run(model, seed, duration, steps, reference, policies[mode]);
+                const auto result = sequential_feedback_run(model, seed, duration, steps, reference, policies[mode],
+                    module_rt::ActualMapMidpointPolicy::OrbitalChord);
                 std::cout.precision(17);
                 std::cout << "coarse-sequential-reference mode=" << names[mode]
                           << " occupied_energy=" << occupied_energy
@@ -1715,6 +1728,93 @@ TEST(ShgCompensationStep, CoarseSequentialOracleSeparatesStartupFromHistoryStabi
                 // Deliberate coarse-step negative diagnostics retain every
                 // failed prefix. Finiteness and local closure do not establish
                 // continuum accuracy or physical stability of a returned path.
+            }
+        }
+    }
+}
+
+TEST(ShgCompensationStep, CoarseSequentialMidpointPoliciesKeepTheSameRawStageAndIndependentOracle)
+{
+    const double seed = 0.01;
+    const double duration = 16.0;
+    const std::array<SequentialJetPolicy, 3> jet_policies{{SequentialJetPolicy::Raw,
+        SequentialJetPolicy::ExactFromFirstStep, SequentialJetPolicy::AcceptedCausalAfterTwoRefinedSteps}};
+    const std::array<const char*, 3> jet_names{{"raw", "oracle_exact_from_step1",
+                                              "accepted_causal_after_refined2"}};
+    const std::array<const char*, 3> jet_states{{"none", "independent_reference_midpoint",
+                                               "accepted_history_plus_current_candidate"}};
+    const std::array<module_rt::ActualMapMidpointPolicy, 2> midpoint_policies{{
+        module_rt::ActualMapMidpointPolicy::OrbitalChord,
+        module_rt::ActualMapMidpointPolicy::OccupiedPhaseAligned}};
+    const std::array<const char*, 2> midpoint_names{{"orbital_chord", "occupied_phase_aligned"}};
+    for (const double occupied_energy : {-0.7, -2.35})
+    {
+        const FeedbackModel model{occupied_energy, 1.0, 0.1};
+        std::array<std::array<double, 3>, 2> previous_errors{};
+        const Matrix initial_q{std::sqrt(1.0 - seed * seed), seed};
+        const Matrix initial_density = feedback_density(initial_q);
+        const double initial_energy = model.excitation_energy(initial_density);
+        for (const int steps : {8, 16, 32, 64})
+        {
+            const auto reference = sequential_reference(model, seed, duration, steps, 512);
+            const auto refined = sequential_reference(model, seed, duration, steps, 1024);
+            const Matrix reference_density = sequential_bloch_density(reference.final);
+            const Matrix refined_density = sequential_bloch_density(refined.final);
+            const double oracle_difference = distance(reference_density, refined_density);
+            ASSERT_LT(oracle_difference, 2e-12);
+            const double radius_square = reference.final[0] * reference.final[0]
+                + reference.final[1] * reference.final[1] + reference.final[2] * reference.final[2];
+            EXPECT_NEAR(radius_square, 1.0, 2e-12);
+            EXPECT_NEAR(model.excitation_energy(reference_density), initial_energy, 2e-12);
+            Matrix raw_projector;
+            for (std::size_t midpoint = 0; midpoint < midpoint_policies.size(); ++midpoint)
+            {
+                for (std::size_t mode = 0; mode < jet_policies.size(); ++mode)
+                {
+                    const auto result = sequential_feedback_run(model, seed, duration, steps, reference,
+                        jet_policies[mode], midpoint_policies[midpoint]);
+                    std::cout.precision(17);
+                    std::cout << "coarse-midpoint-reference midpoint=" << midpoint_names[midpoint]
+                              << " mode=" << jet_names[mode] << " jet_state=" << jet_states[mode]
+                              << " occupied_energy=" << occupied_energy
+                              << " gap=" << model.gap << " response=" << model.response
+                              << " steps=" << steps << " T_au=" << duration << " h_au=" << duration / steps
+                              << " seed=" << seed << " complete=" << result.complete;
+                    if (result.complete) { std::cout << " error=" << result.projector_error; }
+                    else { std::cout << " error=unavailable"; }
+                    if (previous_errors[midpoint][mode] > 0.0 && result.complete)
+                    {
+                        const double order = std::log(previous_errors[midpoint][mode] / result.projector_error)
+                            / std::log(2.0);
+                        std::cout << " observed_order=" << order;
+                        // The last two levels in this lower-energy model also
+                        // check the local-cubic cancellation's convergence.
+                        // Coarser cases and the large energy-origin model are
+                        // diagnostics, without forced success or accuracy.
+                        if (occupied_energy == -0.7 && steps == 64 && mode != 0)
+                        {
+                            EXPECT_GT(order, 3.4);
+                        }
+                    }
+                    std::cout << " oracle_refinement=" << oracle_difference
+                              << " max_energy_drift=" << result.maximum_energy_drift
+                              << " max_density_amplitude=" << result.maximum_amplitude
+                              << " max_rho_closure=" << result.maximum_density_closure
+                              << " max_h_closure=" << result.maximum_h_closure
+                              << " failed_step=" << result.failed_step << " failure=" << result.failure << '\n';
+                    if (mode == 0)
+                    {
+                        EXPECT_TRUE(result.complete) << result.failure;
+                        if (midpoint == 0) { raw_projector = result.final_projector; }
+                        else if (result.complete && !raw_projector.empty())
+                        {
+                            // A policy must not alter the uncorrected CN map.
+                            EXPECT_LT(distance(raw_projector, result.final_projector), 1e-14);
+                        }
+                    }
+                    if (result.complete) { previous_errors[midpoint][mode] = result.projector_error; }
+                    else { previous_errors[midpoint][mode] = 0.0; }
+                }
             }
         }
     }
