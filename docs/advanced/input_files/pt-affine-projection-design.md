@@ -52,3 +52,20 @@ can also pass Strict. Comparison with the old CN plus Lowdin density continuum
 additionally requires a physical initial Gram of identity, equal occupied
 weights, the same density/normalization/frame, and occupied-unitary covariance.
 Nonidentity-Gram numerical tests alone do not establish that physical mapping.
+
+## Analytic implementation control
+
+The all-k midpoint test additionally propagates the geometric field with
+$F=\operatorname{diag}(0.7,-0.5,0.2)$ and
+$q_0=(0.7,0.5i,0.4+0.1i)^T$. Its independent exact solution is
+
+$$q(t)=\exp(tF)q_0\,\|q_0\|/\|\exp(tF)q_0\|.$$
+
+This is a deliberately non-Hamiltonian test: Strict rejects the raw action,
+while General is a well-defined projected flow. At $T=1.28$ and
+$h=0.16,0.08,0.04$ in model atomic time, the existing actual Cayley/midpoint
+backend gives raw orders 2.0021/2.0005 and full-defect orders 4.0010/4.0003.
+Every matching node is compared with the exponential, without normalizing the
+computed trajectory. Nonidentity initial Gram, both BLACS row/column layouts,
+native and two-rank execution are checked. These are geometry/order controls,
+not physical-field, PBE-source or material-accuracy validation.

@@ -1,5 +1,6 @@
 #include "../all_k_pt_midpoint.h"
 #include "../actual_map_defect_parallel.h"
+#include "../pt_affine_action_jet.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
@@ -599,5 +600,107 @@ TEST(AllKPtMidpoint, PicardSolvesSameJointEquationAndZeroNeedsFreshCheck)
             EXPECT_EQ(solved.report.cayley_small_factorizations,0);
         }
         else { EXPECT_LT(distance(solved.endpoint,expected),2e-11); }
+    }
+}
+
+TEST(AllKPtMidpoint, GeneralAmbientCorrectedTrajectoriesMatchAnalyticNormalizedExponential)
+{
+    // A geometric counterexample with a strongly non-anti-Hermitian ambient
+    // generator, not a physical Hamiltonian or a material-accuracy result.
+    // For constant real diagonal F, the exact projected flow is exp(tF)q0
+    // normalized to the original Gram. This reference uses no PT jets/Cayley.
+    const Matrix initial{.7,Complex(0,.5),Complex(.4,.1)};
+    const std::array<double,3> eigenvalues{{.7,-.5,.2}};
+    const double initial_gram = std::pow(norm(initial),2);
+    const double final_time = 1.28;
+    const auto action = [&](const Matrix& q) {
+        Matrix result(q);
+        for (int row = 0; row < 3; ++row) { result[row] *= eigenvalues[row]; }
+        return result;
+    };
+    const auto exact = [&](const double time) {
+        Matrix result(initial);
+        for (int row = 0; row < 3; ++row) { result[row] *= std::exp(time*eigenvalues[row]); }
+        const double scale = std::sqrt(initial_gram)/norm(result);
+        for (Complex& value : result) { value *= scale; }
+        return result;
+    };
+    module_rt::PtAffineActionSettings strict;
+    const Matrix initial_action = action(initial);
+    EXPECT_THROW(module_rt::pt_affine_rhs(3,1,initial,initial_action,strict),std::invalid_argument);
+    module_rt::PtAffineActionSettings general;
+    general.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+    for (const bool rows : {false,true})
+    {
+        Grid grid(rows);
+        for (const bool corrected : {false,true})
+        {
+            std::array<double,3> errors;
+            for (int level = 0; level < 3; ++level)
+            {
+                const int steps = 8 << level;
+                const double h = final_time/steps;
+                Blocks state{initial};
+                const auto provider = [&](const Blocks& midpoint) {
+                    const Matrix a0 = action(midpoint[0]);
+                    const auto rhs = module_rt::pt_affine_rhs(3,1,midpoint[0],a0,general);
+                    Matrix velocity(rhs.value);
+                    if (corrected)
+                    {
+                        const Matrix a1 = action(rhs.value);
+                        const Matrix zero(3,Complex(0,0));
+                        const auto clock = module_rt::pt_affine_second(3,1,midpoint[0],rhs.value,a0,a1,zero,general);
+                        const Matrix fixed1 = action(clock.first);
+                        const auto ja = module_rt::pt_affine_first(3,1,midpoint[0],clock.first,a0,fixed1,general);
+                        const Matrix d = add(ja.first,clock.second,-.5);
+                        velocity = add(velocity,d,-h*h/12.0);
+                    }
+                    module_rt::AllKPtStageResult result;
+                    result.success = true;
+                    result.modified_velocity = {velocity};
+                    return result;
+                };
+                double max_error = 0;
+                double max_gram = 0;
+                module_rt::AllKPtMidpointSettings settings;
+                for (int step = 1; step <= steps; ++step)
+                {
+                    const auto solved = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},state,h,
+                                                                         provider,settings);
+                    ASSERT_TRUE(solved.report.fresh_verified);
+                    state = solved.endpoint;
+                    const double time = step*h;
+                    const double node_error = norm(add(state[0],exact(time),-1.0));
+                    const double gram = std::abs(std::pow(norm(state[0]),2)-initial_gram);
+                    max_error = std::max(max_error,node_error);
+                    max_gram = std::max(max_gram,gram);
+                    std::ostringstream node;
+                    node << std::setprecision(17) << "ALL_K_GENERAL_NODE rank=" << grid.rank
+                         << " rows=" << rows << " corrected=" << corrected << " h=" << h
+                         << " time=" << time << " error=" << node_error << " gram=" << gram;
+                    for (const Complex value : state[0]) { node << ' ' << value.real() << ' ' << value.imag(); }
+                    node << '\n';
+                    const std::string text = node.str();
+                    std::fwrite(text.data(),1,text.size(),stderr);
+                }
+                errors[level] = max_error;
+                EXPECT_LT(max_gram,2e-12);
+                EXPECT_GT(max_error,1e-12); // Resolve the order above the endpoint-solve budget.
+                std::ostringstream row;
+                row << std::setprecision(17) << "ALL_K_GENERAL_ORDER rank=" << grid.rank
+                    << " rows=" << rows << " corrected=" << corrected << " h=" << h
+                    << " nodes=" << steps << " error=" << max_error << " gram=" << max_gram << '\n';
+                const std::string text = row.str();
+                std::fwrite(text.data(),1,text.size(),stderr);
+            }
+            for (int level = 1; level < 3; ++level)
+            {
+                const double order = std::log(errors[level-1]/errors[level])/std::log(2.0);
+                const double minimum = corrected?3.7:1.85;
+                const double maximum = corrected?4.3:2.15;
+                EXPECT_GT(order,minimum);
+                EXPECT_LT(order,maximum);
+            }
+        }
     }
 }
