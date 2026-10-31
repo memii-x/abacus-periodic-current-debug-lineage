@@ -214,8 +214,12 @@ void preflight(const FrozenAllKCandidateReference& reference,const AllKCandidate
     const auto& cache = *reference.field_cache;
     valid = valid && cache.available && cache.generation>0 && cache.cache_owner
         && cache.assembled_hr_owner==reference.captured_hr_source;
+    const bool valid_affine_policy = settings.affine.action_policy == PtAffineActionPolicy::StrictRawCompatible
+        || settings.affine.action_policy == PtAffineActionPolicy::GeneralAmbient;
+    valid = valid && valid_affine_policy;
     require_world(valid,"Invalid stage Q/selection/weights/layout/cache or controls");
     std::vector<int> integers{n,nb,static_cast<int>(nk),first_tag,static_cast<int>(reference.density_policy)};
+    integers.push_back(static_cast<int>(settings.affine.action_policy));
     const auto& stamp = reference.source->stamp();
     integers.push_back(stamp.electronic_step);
     integers.push_back(stamp.scf_iteration);

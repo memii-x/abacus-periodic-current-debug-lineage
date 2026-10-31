@@ -7,6 +7,12 @@
 
 namespace module_rt
 {
+enum class PtAffineActionPolicy
+{
+    StrictRawCompatible,
+    GeneralAmbient
+};
+
 struct PtAffineActionSettings
 {
     // Lower bound on LAPACK zpocon's estimated reciprocal 1-norm condition
@@ -15,10 +21,12 @@ struct PtAffineActionSettings
     double action_tolerance = 2.0e-12;
     double solve_tolerance = 2.0e-12;
     double horizontal_tolerance = 2.0e-12;
+    PtAffineActionPolicy action_policy = PtAffineActionPolicy::StrictRawCompatible;
 };
 
 struct PtAffineActionReport
 {
+    PtAffineActionPolicy action_policy = PtAffineActionPolicy::StrictRawCompatible;
     int order = 0;
     int gram_factorizations = 0;
     int small_solves = 0;
@@ -46,8 +54,11 @@ struct PtAffineActionJet
 // s, Q(s)=Q+sV and A(s)=F(s)Q(s), the caller supplies ACTUAL real Frechet
 // derivatives A0=F0Q, A1=F1Q+F0V, A2=F2Q+2F1V. Q''=0: an acceleration
 // contribution must not be added. All q-conjugate/time/field dependence of F
-// belongs to the caller. Action compatibility is necessary but cannot certify
-// that these supplied derivatives came from a particular physical model.
+// belongs to the caller. StrictRawCompatible additionally requires raw moment
+// anti-Hermiticity. GeneralAmbient instead accepts a general smooth ambient
+// action and reports the same raw residuals. Neither policy certifies that the
+// supplied jets came from a particular physical model; both retain all finite,
+// full-rank, solve and projected horizontal-derivative checks.
 //
 // Returns derivatives of f=A-QK, G K=Q^dag A, G=Q^dag Q. G is factored once;
 // solves are noncommutative ordered recurrences, with no explicit inverse,
@@ -55,8 +66,9 @@ struct PtAffineActionJet
 // Caller may form a=f_t+f_q f, b=f_tt+2f_tq f+f_qq[f,f], Ja=f_q a and
 // D=Ja/12-b/24 using the appropriate separate affine calls.
 //
-// Gates use original Mj+Mj^dag, fresh G0Kj-Rj and the full COMPLEX derivative
-// of Q^dag f=0. Scales divide by max(1,scale), after finite checks:
+// Strict gates the original Mj+Mj^dag; General reports it without rejection.
+// Both gate fresh G0Kj-Rj and the full COMPLEX derivative of Q^dag f=0.
+// Scales divide by max(1,scale), after finite checks:
 // action_j: 2 sum_i binomial(j,i)||Q^(i)||F ||A_(j-i)||F;
 // solve_j: ||G0||F ||Kj||F + ||Rj||F;
 // horizontal_j: sum_i binomial(j,i)||Q^(i)||F ||f_(j-i)||F,

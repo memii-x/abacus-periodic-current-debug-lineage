@@ -458,3 +458,133 @@ TEST(PtAffineActionJet, InvalidShapesControlsAndFiniteOverflowFailClosed)
     EXPECT_THROW(module_rt::pt_affine_rhs(3, 2, overflow, zero, settings), std::invalid_argument);
     EXPECT_THROW(module_rt::pt_affine_first(3, 2, q, overflow, zero, zero, settings), std::invalid_argument);
 }
+
+TEST(PtAffineActionJet, GeneralAmbientScalarGrowthProjectsToZeroWithNonidentityGram)
+{
+    const Matrix q = q_fixture();
+    const Matrix v = v_fixture();
+    const Matrix a0 = times(q, .7);
+    const Matrix a1 = times(v, .7);
+    const Matrix a2(q.size(), 0.0);
+    module_rt::PtAffineActionSettings settings;
+    EXPECT_EQ(settings.action_policy, module_rt::PtAffineActionPolicy::StrictRawCompatible);
+    EXPECT_THROW(module_rt::pt_affine_second(3, 2, q, v, a0, a1, a2, settings), std::invalid_argument);
+    settings.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+    const auto result = module_rt::pt_affine_second(3, 2, q, v, a0, a1, a2, settings);
+    EXPECT_EQ(result.report.action_policy, module_rt::PtAffineActionPolicy::GeneralAmbient);
+    EXPECT_GT(result.report.action_scaled[0], .1); // Report the rejected Strict quantity honestly.
+    EXPECT_LT(length(result.value), 1e-14);
+    EXPECT_LT(length(result.first), 1e-14);
+    EXPECT_LT(length(result.second), 1e-14);
+    for (int order = 0; order < 3; ++order)
+    {
+        EXPECT_LT(result.report.solve_scaled[order], 2e-14);
+        EXPECT_LT(result.report.horizontal_scaled[order], 2e-14);
+    }
+    EXPECT_EQ(q, q_fixture());
+}
+
+TEST(PtAffineActionJet, GeneralNonHermitianJetsMatchIndependentAdjugateProjectorDifferences)
+{
+    const Matrix q = q_fixture();
+    const Matrix v = v_fixture();
+    const Matrix hermitian{.4, .12, Complex(.07,.03), .12, -.1,
+                           Complex(.05,-.02), Complex(.07,-.03), Complex(.05,.02), .3};
+    const Matrix f0 = sum(generator(.2), hermitian, 1.0);
+    const Matrix f1 = sum(generator(-.5), hermitian, .3);
+    const Matrix f2 = sum(generator(.8), hermitian, -.2);
+    const Actions a = actions(q, v, f0, f1, f2);
+    module_rt::PtAffineActionSettings settings;
+    EXPECT_THROW(module_rt::pt_affine_second(3, 2, q, v, a.a0, a.a1, a.a2, settings), std::invalid_argument);
+    settings.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+    const auto jet = module_rt::pt_affine_second(3, 2, q, v, a.a0, a.a1, a.a2, settings);
+    const Matrix value = oracle(q, f0);
+    EXPECT_LT(error(jet.value, value), 5e-15);
+    EXPECT_GT(jet.report.action_scaled[0], 1e-3);
+    std::array<double, 4> first_error;
+    std::array<double, 4> second_error;
+    for (int index = 0; index < 4; ++index)
+    {
+        const double epsilon = .02 / std::pow(2.0, index);
+        const Matrix qp = sum(q, v, epsilon);
+        const Matrix qm = sum(q, v, -epsilon);
+        const Matrix fp = polynomial(f0, f1, f2, epsilon);
+        const Matrix fm = polynomial(f0, f1, f2, -epsilon);
+        const Matrix plus = oracle(qp, fp);
+        const Matrix minus = oracle(qm, fm);
+        const Matrix first = times(sum(plus, minus, -1.0), 1.0 / (2.0 * epsilon));
+        Matrix second = sum(plus, value, -2.0);
+        second = times(sum(second, minus, 1.0), 1.0 / (epsilon * epsilon));
+        first_error[index] = error(first, jet.first);
+        second_error[index] = error(second, jet.second);
+        std::cout << "PT_GENERAL_FD epsilon=" << epsilon << " first=" << first_error[index]
+                  << " second=" << second_error[index] << '\n';
+        if (index > 0)
+        {
+            EXPECT_GT(first_error[index - 1] / first_error[index], 3.7);
+            EXPECT_LT(first_error[index - 1] / first_error[index], 4.3);
+            EXPECT_GT(second_error[index - 1] / second_error[index], 3.6);
+            EXPECT_LT(second_error[index - 1] / second_error[index], 4.4);
+        }
+    }
+    EXPECT_LT(first_error.back(), 3e-6);
+    EXPECT_LT(second_error.back(), 4e-6);
+    for (int order = 0; order < 3; ++order)
+    {
+        EXPECT_LT(jet.report.solve_scaled[order], 2e-14);
+        EXPECT_LT(jet.report.horizontal_scaled[order], 2e-14);
+    }
+}
+
+TEST(PtAffineActionJet, GeneralScalarShiftPreservesNonlinearClockFixedTimeAndNonhorizontalDefect)
+{
+    const Matrix q = q_fixture();
+    const Nonlinear model;
+    const double t = .31;
+    const double shift = .43;
+    module_rt::PtAffineActionSettings strict;
+    module_rt::PtAffineActionSettings general;
+    general.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+    const Matrix action0 = multiply(3, 2, 3, model.physical(t, q), q);
+    const auto rhs = module_rt::pt_affine_rhs(3, 2, q, action0, strict);
+    const auto shifted_rhs = module_rt::pt_affine_rhs(3, 2, q, sum(action0, q, shift), general);
+    EXPECT_LT(error(rhs.value, shifted_rhs.value), 5e-15);
+    const Actions clock = model.affine(t, q, 1.0, rhs.value);
+    const auto base = module_rt::pt_affine_second(3, 2, q, rhs.value, clock.a0, clock.a1, clock.a2, strict);
+    const Matrix shifted0 = sum(clock.a0, q, shift);
+    const Matrix shifted1 = sum(clock.a1, rhs.value, shift);
+    const auto shifted = module_rt::pt_affine_second(3, 2, q, rhs.value, shifted0, shifted1, clock.a2, general);
+    EXPECT_LT(error(base.value, shifted.value), 5e-15);
+    EXPECT_LT(error(base.first, shifted.first), 1e-14);
+    EXPECT_LT(error(base.second, shifted.second), 2e-14);
+    const Actions fixed = model.affine(t, q, 0.0, base.first);
+    const auto ja = module_rt::pt_affine_first(3, 2, q, base.first, fixed.a0, fixed.a1, strict);
+    const Matrix fixed0 = sum(fixed.a0, q, shift);
+    const Matrix fixed1 = sum(fixed.a1, base.first, shift);
+    const auto shifted_ja = module_rt::pt_affine_first(3, 2, q, base.first, fixed0, fixed1, general);
+    EXPECT_LT(error(ja.first, shifted_ja.first), 2e-14);
+    const Matrix d = sum(times(ja.first, 1.0 / 12.0), base.second, -1.0 / 24.0);
+    const Matrix shifted_d = sum(times(shifted_ja.first, 1.0 / 12.0), shifted.second, -1.0 / 24.0);
+    EXPECT_LT(error(d, shifted_d), 5e-15);
+    const Matrix qhd = cross(3, 2, q, shifted_d);
+    const Matrix dhq = cross(3, 2, shifted_d, q);
+    EXPECT_LT(length(sum(qhd, dhq, 1.0)), 3e-14);
+    EXPECT_GT(length(qhd), 1e-5);
+}
+
+TEST(PtAffineActionJet, GeneralAmbientRetainsFiniteConditioningAndPolicyRejections)
+{
+    const Matrix q = q_fixture();
+    const Matrix zero(q.size(), 0.0);
+    module_rt::PtAffineActionSettings settings;
+    settings.action_policy = static_cast<module_rt::PtAffineActionPolicy>(999);
+    EXPECT_THROW(module_rt::pt_affine_rhs(3, 2, q, zero, settings), std::invalid_argument);
+    settings.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+    Matrix nonfinite(zero);
+    nonfinite[0] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(module_rt::pt_affine_rhs(3, 2, q, nonfinite, settings), std::invalid_argument);
+    const Matrix ill{1.0,0.0,0.0,0.0,1e-7,0.0};
+    EXPECT_THROW(module_rt::pt_affine_rhs(3, 2, ill, zero, settings), std::invalid_argument);
+    settings.action_tolerance = 0.0;
+    EXPECT_THROW(module_rt::pt_affine_rhs(3, 2, q, zero, settings), std::invalid_argument);
+}

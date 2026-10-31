@@ -92,6 +92,9 @@ PtAffineActionJet evaluate(const int n, const int m, const int order,
     const bool dimensions = n > 0 && m > 0 && m <= n && n <= maximum / m
         && m <= maximum / m && m <= maximum / 2;
     require(dimensions, "Invalid PT affine dimensions or integer extent");
+    const bool valid_policy = settings.action_policy == PtAffineActionPolicy::StrictRawCompatible
+        || settings.action_policy == PtAffineActionPolicy::GeneralAmbient;
+    require(valid_policy, "Invalid PT affine action policy");
     const double controls[] = {settings.minimum_rcond, settings.action_tolerance,
                                settings.solve_tolerance, settings.horizontal_tolerance};
     for (const double value : controls)
@@ -113,6 +116,7 @@ PtAffineActionJet evaluate(const int n, const int m, const int order,
         finite(*actions[j]);
     }
     PtAffineActionJet result;
+    result.report.action_policy = settings.action_policy;
     result.report.order = order;
     const double qnorm = norm(q);
     const double vnorm = order > 0 ? norm(v) : 0.0;
@@ -154,7 +158,7 @@ PtAffineActionJet evaluate(const int n, const int m, const int order,
         result.report.action_absolute[j] = norm(defect);
         result.report.action_scaled[j] = result.report.action_absolute[j] / denominator;
         const bool compatible = result.report.action_scaled[j] <= settings.action_tolerance;
-        if (!compatible)
+        if (!compatible && settings.action_policy == PtAffineActionPolicy::StrictRawCompatible)
         {
             std::ostringstream message;
             message << std::setprecision(17)
