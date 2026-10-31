@@ -106,7 +106,7 @@ AddTest(
   LIBS parameter psi base device
   SOURCES test_all_k_pt_midpoint.cpp ../../../source_base/test/mpi_test_main.cpp
     ../all_k_pt_midpoint.cpp ../actual_map_defect_step.cpp ../actual_map_defect_parallel.cpp
-    ../occupied_lowdin.cpp ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../occupied_lowdin.cpp ../pt_affine_action_jet.cpp ../../../source_basis/module_ao/parallel_orbitals.cpp
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )
 AddTest(
