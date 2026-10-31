@@ -3,11 +3,55 @@
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 
+#include <algorithm>
+#include <stdexcept>
+
 using namespace hamilt;
 
 template <typename T, typename Device>
 Operator<T, Device>::Operator()
 {
+}
+
+template <typename T, typename Device>
+void Operator<T, Device>::for_each_node(const std::function<void(const Operator&)>& visitor) const
+{
+    if (!visitor)
+    {
+        throw std::invalid_argument("Operator observer requires a visitor");
+    }
+    std::vector<const Operator*> pending(1, this);
+    std::vector<const Operator*> nodes;
+    while (!pending.empty())
+    {
+        const Operator* node = pending.back();
+        pending.pop_back();
+        if (std::find(nodes.begin(), nodes.end(), node) != nodes.end())
+        {
+            throw std::invalid_argument("Operator observer rejects cycles or shared nodes");
+        }
+        nodes.push_back(node);
+        if (node->next_op != nullptr)
+        {
+            pending.push_back(node->next_op);
+        }
+        if (node->next_sub_op != nullptr)
+        {
+            pending.push_back(node->next_sub_op);
+        }
+    }
+    for (const Operator* node : nodes)
+    {
+        visitor(*node);
+    }
+}
+
+template <typename T, typename Device>
+std::vector<calculation_type> Operator<T, Device>::calculation_types() const
+{
+    std::vector<calculation_type> result;
+    for_each_node([&result](const Operator& node) { result.push_back(node.get_cal_type()); });
+    return result;
 }
 
 template <typename T, typename Device>

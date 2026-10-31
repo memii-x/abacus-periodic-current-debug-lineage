@@ -4,6 +4,8 @@
 #include "source_psi/psi.h"
 
 #include <complex>
+#include <functional>
+#include <vector>
 
 namespace hamilt
 {
@@ -123,6 +125,12 @@ class Operator
     {
         return this->cal_type;
     }
+
+    // Observe every actual main/subchain node, preserving repeated types.
+    // The graph must not change during the call. Null callbacks and cycles or
+    // aliased nodes are rejected before invoking any visitor. No init/act runs.
+    void for_each_node(const std::function<void(const Operator&)>& visitor) const;
+    std::vector<calculation_type> calculation_types() const;
 
   protected:
     int ik = 0;

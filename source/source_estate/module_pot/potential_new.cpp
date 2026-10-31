@@ -90,6 +90,17 @@ void Potential::pot_register(const std::vector<std::string>& components_list)
     return;
 }
 
+std::vector<const PotBase*> Potential::component_views() const
+{
+    std::vector<const PotBase*> result;
+    result.reserve(this->components.size());
+    for (const PotBase* component : this->components)
+    {
+        result.push_back(component);
+    }
+    return result;
+}
+
 void Potential::allocate()
 {
     ModuleBase::TITLE("Potential", "allocate");

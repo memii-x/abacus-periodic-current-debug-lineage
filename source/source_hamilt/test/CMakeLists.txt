@@ -4,6 +4,12 @@ AddTest(
 )
 
 AddTest(
+  TARGET MODULE_HAMILT_operator_profile
+  LIBS parameter base device psi
+  SOURCES test_operator_profile.cpp ../operator.cpp
+)
+
+AddTest(
   TARGET MODULE_HAMILT_ewald_rgen
   LIBS parameter base device
   SOURCES rgen_test.cpp ../module_ewald/h_ewald_pw.cpp ../module_ewald/dnrm2.cpp

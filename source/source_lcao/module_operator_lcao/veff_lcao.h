@@ -52,6 +52,10 @@ class Veff<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
 
     ~Veff<OperatorLCAO<TK, TR>>(){};
 
+    // Actual potential consumed by contributeHR; borrowed until this operator
+    // is destroyed. Observing the binding never evaluates/rebuilds the HR.
+    const elecstate::Potential* potential() const { return this->pot; }
+
     /**
      * @brief contributeHR() is used to calculate the HR matrix
      * <phi_{\mu, 0}|V_{eff}|phi_{\nu, R}>

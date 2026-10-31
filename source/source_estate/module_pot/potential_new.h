@@ -79,6 +79,11 @@ class Potential : public PotBase
 
     PotBase* get_pot_type(const std::string& pot_type);
 
+    // Borrow the actual registered nodes without invoking their factory or
+    // evaluating a potential. Views expire on pot_register/destruction. This
+    // observer does not itself certify a functional/backend support domain.
+    std::vector<const PotBase*> component_views() const;
+
     /**
      * @brief Inject the shared RT-TDDFT field state before potential setup.
      *

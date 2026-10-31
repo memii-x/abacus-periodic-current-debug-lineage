@@ -36,6 +36,9 @@ class H_TDDFT_pw : public PotBase
     {
     }
 
+    // Identity only: no field publication, evaluation or time advancement.
+    const TDFieldManager* field_manager() const { return field_manager_.get(); }
+
     /**
      * @brief Add the current length-gauge external potential to the fixed part.
      *

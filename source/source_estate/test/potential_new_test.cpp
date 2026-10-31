@@ -310,6 +310,38 @@ TEST_F(PotentialNewTest, PotRegisterReplacesAndDestroysComponents)
     EXPECT_EQ(elecstate::MockPotComponent::destroyed, 3);
 }
 
+TEST_F(PotentialNewTest, ComponentViewsBorrowLiveNodesWithoutFactoryOrEvaluation)
+{
+    potential.reset(new elecstate::Potential);
+    const elecstate::Potential& observed = *potential;
+    EXPECT_TRUE(observed.component_views().empty());
+    potential->pot_register({"fixed", "dynamic", "dynamic"});
+    const auto first = observed.component_views();
+    ASSERT_EQ(first.size(), 3u);
+    EXPECT_NE(first[0], first[1]);
+    EXPECT_NE(first[1], first[2]);
+    EXPECT_TRUE(first[0]->fixed_mode);
+    EXPECT_TRUE(first[1]->dynamic_mode);
+    EXPECT_TRUE(first[2]->dynamic_mode);
+    auto independent_vector = observed.component_views();
+    EXPECT_EQ(first, independent_vector);
+    independent_vector.clear();
+    EXPECT_EQ(observed.component_views(), first);
+    EXPECT_EQ(elecstate::MockPotComponent::created, 3);
+    EXPECT_EQ(elecstate::MockPotComponent::destroyed, 0);
+    EXPECT_EQ(elecstate::MockPotComponent::fixed_calls, 0);
+    EXPECT_EQ(elecstate::MockPotComponent::dynamic_calls, 0);
+    // The old views are deliberately not dereferenced after re-registration.
+    potential->pot_register({"ramp"});
+    const auto replacement = observed.component_views();
+    ASSERT_EQ(replacement.size(), 1u);
+    EXPECT_TRUE(replacement[0]->dynamic_mode);
+    EXPECT_EQ(elecstate::MockPotComponent::created, 4);
+    EXPECT_EQ(elecstate::MockPotComponent::destroyed, 3);
+    EXPECT_EQ(elecstate::MockPotComponent::fixed_calls, 0);
+    EXPECT_EQ(elecstate::MockPotComponent::dynamic_calls, 0);
+}
+
 TEST_F(PotentialNewTest, PublicUpdateFlowsScheduleComponents)
 {
     smooth_basis->nrxx = 8;
