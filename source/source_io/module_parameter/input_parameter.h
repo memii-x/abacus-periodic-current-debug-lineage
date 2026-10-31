@@ -334,6 +334,7 @@ struct Input_para
     int td_orthonormalize_every = 1; ///< accepted electronic steps per orthonormalization
     bool td_orthonormalize_diagnostics = false; ///< log raw occupied Gram defects
     bool td_h_closure_diagnostics = false; ///< opt-in successive-H and supported accepted-output H diagnostics
+    bool td_pt_compensation = false; ///< default-off local-derivative PT compensation
     bool td_quasistatic_compensation = false; ///< unpublished measured-history compensation prototype
     bool td_compensation_adaptive = false; ///< default-off continuation for failed correction closure
     double td_compensation_h_closure_thr = 1e-10; ///< measured native-HR normalized closure, not a fixed-point bound

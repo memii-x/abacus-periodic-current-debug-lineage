@@ -404,7 +404,7 @@ Both methods check the final residual explicitly.)";
         item.annotation = "Lowdin orthonormalization of the fixed occupied block";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = R"(Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k strictly positive RT weights after the initial SCF is accepted: normally its occupations, or the requested ocp_set when ocp is true. Manual RT weights are applied before the first propagation, without changing the initial ground-state SCF density or its H/S history. Noncontiguous occupied columns are supported; nbands is not changed or extended. In sHG (td_stype=2), td_orthonormalize_every must be 1: every propagation trial is orthonormalized using the explicit arrival-endpoint overlap before constructing the density. Other gauges use the current Hamiltonian-frame overlap at the configured cadence. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and all positive smearing tails are retained. Weights must be finite and nonnegative; negative smearing tails, including possible Methfessel-Paxton tails, are rejected. The selected RT density weights remain fixed and are not changed by orthonormalization. Changed weights or a singular occupied Gram matrix are errors. Full H/S basis blocks must be nonempty on every BLACS rank; empty selected CPU RHS blocks are supported. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy, an excited-state initialization method, or restart support.)";
+        item.description = R"(Optional fixed-occupied-block propagation and orthonormalization. False retains all-band propagation and the original per-band normalization. True freezes the per-k strictly positive RT weights after the initial SCF is accepted: normally its occupations, or the requested ocp_set when ocp is true. Manual RT weights are applied before the first propagation, without changing the initial ground-state SCF density or its H/S history. Noncontiguous occupied columns are supported; nbands is not changed or extended. In sHG (td_stype=2), td_orthonormalize_every must be 1: every propagation trial is orthonormalized using the explicit arrival-endpoint overlap before constructing the density. Other gauges use the current Hamiltonian-frame overlap at the configured cadence. Equal positive occupations use Lowdin; unequal occupations use occupation-weighted orthonormalization. Exactly zero weights are excluded and all positive smearing tails are retained. Weights must be finite and nonnegative; negative smearing tails, including possible Methfessel-Paxton tails, are rejected. The selected RT density weights remain fixed and are not changed by orthonormalization. Changed weights or a singular occupied Gram matrix are errors. Full H/S basis blocks must be nonempty on every BLACS rank; empty selected CPU RHS blocks are supported. Distributed tensor propagation requires initialized GPU/cuBLASMp resources and nonempty local occupied RHS blocks. This switch does not by itself certify timestep accuracy, an excited-state initialization method, or restart support. With td_pt_compensation=True, the PT map always selects the frozen strictly positive block and preserves its Gram regardless of this legacy switch; the legacy Lowdin/weighted repair and cadence are not called, and unequal positive occupations are unsupported.)";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft");
@@ -459,6 +459,51 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_pt_compensation");
+        item.annotation = "Unpublished exploratory current-candidate PT compensation";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = R"(Unpublished exploratory local-derivative parallel-transport (PT) compensation for a single LCAO RT-TDDFT trajectory. Default False preserves the existing propagation and does not construct or call the new backend. True selects a joint all-k implicit-midpoint solve using current candidate Hartree/PBE response derivatives from the first propagation interval; it does not use the legacy accepted-history curvature or its raw startup steps. This is not a material accuracy, stability, cost or global fourth-order guarantee.
+
+Requires the CPU MPI/BLACS double-precision LCAO RT-MD sHG path (td_stype=2), consistently double Gint, nspin=1 without SOC/noncollinearity, kpar=bndpar=1, symmetry=-1 and an unreduced full MP k list. Resolved builtin PBE/NCPP, fixed ions/cell, actual Hamiltonian and potential components, compatible grids/layouts and the complete k list are checked at runtime. Every strictly positive RT occupation is selected and frozen, including noncontiguous columns and arbitrarily small positive values; each k must have a nonempty selected block with equal positive weights. Different k weights are allowed. Unequal positive occupations, empty k blocks and unsupported extensions reject rather than being truncated or silently approximated.
+
+The PT map always selects the frozen strictly positive block and preserves its Gram, independently of td_orthonormalize. A True request is satisfied by that map; no additional endpoint Lowdin operation is performed. The new method does not call the legacy propagator selected by td_propagator or its td_orthonormalize_every cadence. Existing input-domain checks still apply. Occupied-Gram diagnostics, the RT symmetry subgroup, restart, init_wfc=file and file-supplied vector potentials are unsupported. This flag is mutually exclusive with td_quasistatic_compensation and td_compensation_adaptive.
+
+Acceptance requires a fresh midpoint map and original-equation check, endpoint Gram checks, outer density convergence and independently measured output-H closure using td_compensation_h_closure_thr. The first true midpoint uses the actually prepared arrival interval, including td_tstart=1. Failed or exhausted trials cannot advance the accepted source. No fallback to the old method or extra endpoint orthogonalization is implied.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_pt_compensation);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.inp;
+            if (!inp.td_pt_compensation) { return; }
+            if (inp.td_quasistatic_compensation || inp.td_compensation_adaptive)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_compensation is mutually exclusive with legacy and adaptive compensation.");
+            }
+            if (inp.basis_type != "lcao" || inp.esolver_type != "tddft" || inp.calculation != "md"
+                || inp.device != "cpu" || inp.precision != "double" || inp.gint_precision != "double"
+                || inp.nspin != 1 || inp.lspinorb || inp.noncolin || inp.td_stype != 2
+                || inp.kpar != 1 || inp.bndpar != 1 || inp.symmetry != "-1"
+                || inp.td_orthonormalize_diagnostics || inp.td_kpoint_symmetry)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_compensation requires CPU double/double-Gint LCAO RT-MD sHG, nspin=1 without SOC/noncollinearity, kpar=bndpar=1, symmetry=-1, and no occupied-Gram diagnostics or RT subgroup.");
+            }
+            if (inp.mdp.md_restart || inp.init_wfc == "file" || inp.init_vecpot_file
+                || inp.mdp.md_type == "npt" || inp.mdp.md_type == "msst")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_compensation does not support TD restart, init_wfc=file, file vector potentials or variable-cell MD.");
+            }
+            if (inp.ml_exx || inp.dft_plus_u || inp.dft_plus_dmft || inp.deepks_scf || inp.imp_sol
+                || inp.sc_mag_switch || inp.rdmft || !inp.vl_in_h || !inp.vh_in_h
+                || !inp.xc_exch_ext.empty() || !inp.xc_corr_ext.empty())
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_compensation requires the supported local-PBE Hamiltonian without extensions or disabled local/Hartree terms; resolved backend, full-k, geometry and occupations are checked at runtime.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_quasistatic_compensation");
         item.annotation = "Unpublished exploratory single-trajectory quasistatic compensation";
         item.category = "Real-Time TDDFT (LCAO)";
@@ -475,6 +520,10 @@ Accepted-output H closure is independently measured and gated by td_compensation
         item.check_value = [](const Input_Item&, const Parameter& para) {
             const auto& inp = para.inp;
             if (!inp.td_quasistatic_compensation) { return; }
+            if (inp.td_pt_compensation)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_compensation and td_quasistatic_compensation are mutually exclusive.");
+            }
             if (inp.basis_type != "lcao" || inp.esolver_type != "tddft" || inp.calculation != "md"
                 || inp.device != "cpu" || inp.precision != "double" || inp.gint_precision != "double"
                 || inp.nspin != 1 || inp.lspinorb || inp.noncolin || inp.td_stype != 2
@@ -521,7 +570,7 @@ Accepted-output H closure is independently measured and gated by td_compensation
         item.annotation = "Independent measured output-H closure threshold for exploratory compensation";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Real";
-        item.description = R"(Finite positive threshold for the independently measured accepted-output H closure used by td_quasistatic_compensation. The numerical metric is $\|\Delta H_R\|_F/\max(1,\|H_R^{\mathrm{trial}}\|_F)$, with both Frobenius norms evaluated on the native Ry/NAO/R matrices and reduced over MPI. It is a measured residual, not a fixed-point error bound or an orthonormal-basis operator error. It is independent of the density SCF tolerance scf_thr: using the same numerical value does not prove an H error bound or authorize that value as measured closure. Default 1e-10. This unpublished exploratory parameter does not establish global fourth-order accuracy; the initial GS0/raw1/raw2 startup and later measured-history compensation require material validation.)";
+        item.description = R"(Finite positive threshold for the independently measured accepted-output H closure used by td_quasistatic_compensation or td_pt_compensation. The numerical metric is $\|\Delta H_R\|_F/\max(1,\|H_R^{\mathrm{trial}}\|_F)$, with both Frobenius norms evaluated on the native Ry/NAO/R matrices and reduced over MPI. It is a measured residual, not a fixed-point error bound or an orthonormal-basis operator error. It is independent of the density SCF tolerance scf_thr: using the same numerical value does not prove an H error bound or authorize that value as measured closure. Default 1e-10. This unpublished exploratory parameter does not establish global fourth-order accuracy; the initial GS0/raw1/raw2 startup belongs only to td_quasistatic_compensation. The independent local-derivative td_pt_compensation path has no historical warmup and also requires material validation.)";
         item.default_value = "1e-10";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft");

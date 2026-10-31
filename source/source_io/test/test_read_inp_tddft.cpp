@@ -1,4 +1,6 @@
 #include "source_io/module_parameter/read_input.h"
+#include "source_io/input_help.h"
+#include <sstream>
 #include <gtest/gtest.h>
 #include <functional>
 #include <limits>
@@ -7,6 +9,23 @@
 
 namespace
 {
+void configure_pt_compensation(Input_para& input)
+{
+    input.td_pt_compensation = true;
+    input.td_quasistatic_compensation = false;
+    input.td_compensation_adaptive = false;
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.device = "cpu";
+    input.precision = "double";
+    input.gint_precision = "double";
+    input.nspin = 1;
+    input.td_stype = 2;
+    input.kpar = 1;
+    input.bndpar = 1;
+    input.symmetry = "-1";
+}
 void configure_quasistatic_compensation(Input_para& input)
 {
     input.td_quasistatic_compensation = true;
@@ -565,4 +584,183 @@ TEST(ReadInpTDDFT, QuasistaticCompensationRejectsUnsupportedStaticCombinationsOn
         }
     }
     EXPECT_TRUE(found);
+}
+
+
+TEST(ReadInpTDDFT, PtCompensationDefaultMetadataBooleanParserAndCliHelp)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_FALSE(input.td_pt_compensation);
+    EXPECT_FALSE(input.td_quasistatic_compensation);
+    EXPECT_FALSE(input.td_compensation_adaptive);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_pt_compensation") { continue; }
+        found = true;
+        auto item = entry.second;
+        EXPECT_EQ(item.type,"Boolean");
+        EXPECT_EQ(item.category,"Real-Time TDDFT (LCAO)");
+        EXPECT_EQ(item.default_value,"False");
+        EXPECT_EQ(item.get_availability(),"basis_type==lcao and esolver_type==tddft");
+        EXPECT_NE(item.description.find("first propagation interval"),std::string::npos);
+        EXPECT_NE(item.description.find("no additional endpoint Lowdin"),std::string::npos);
+        EXPECT_NE(item.description.find("checked at runtime"),std::string::npos);
+        EXPECT_NE(item.description.find("not a material accuracy"),std::string::npos);
+        item.check_value(item,parameters);
+        item.str_values = {"true"};
+        item.read_value(item,parameters);
+        EXPECT_TRUE(input.td_pt_compensation);
+        EXPECT_FALSE(input.td_quasistatic_compensation);
+        EXPECT_FALSE(input.td_compensation_adaptive);
+        item.get_final_value(item,parameters);
+        EXPECT_EQ(item.final_value.str(),"1");
+        item.str_values = {"0"};
+        item.read_value(item,parameters);
+        EXPECT_FALSE(input.td_pt_compensation);
+        item.str_values = {"maybe"};
+        EXPECT_EXIT(item.read_value(item,parameters),testing::ExitedWithCode(1),"");
+        const auto meta = ModuleIO::ParameterHelp::get_metadata("td_pt_compensation");
+        EXPECT_EQ(meta.name,item.label);
+        EXPECT_EQ(meta.type,item.type);
+        EXPECT_EQ(meta.default_value,item.default_value);
+        EXPECT_EQ(meta.availability,item.get_availability());
+        EXPECT_EQ(meta.description,item.description);
+        std::ostringstream help;
+        ASSERT_TRUE(ModuleIO::ParameterHelp::show_parameter_help("td_pt_compensation",help));
+        EXPECT_NE(help.str().find("Parameter: td_pt_compensation"),std::string::npos);
+        EXPECT_NE(help.str().find("Default:   False"),std::string::npos);
+        EXPECT_NE(help.str().find("symmetry=-1"),std::string::npos);
+        std::cout << "PT_HELP_BEGIN\n" << help.str() << "PT_HELP_END\n";
+    }
+    EXPECT_TRUE(found);
+    EXPECT_EQ(ModuleIO::ParameterHelp::get_metadata("td_orthonormalize").category,"Real-Time TDDFT (LCAO)");
+    std::ostringstream yaml;
+    ModuleIO::ParameterHelp::generate_yaml(yaml);
+    const std::string text = yaml.str();
+    for (const std::string name : {"td_pt_compensation","td_orthonormalize","td_compensation_h_closure_thr"})
+    {
+        const std::string marker = "  - name: "+name+"\n";
+        const auto begin = text.find(marker);
+        ASSERT_NE(begin,std::string::npos);
+        const auto end = text.find("  - name: ",begin+marker.size());
+        std::cout << "PT_METADATA_YAML_BEGIN " << name << "\n"
+                  << text.substr(begin,end-begin) << "PT_METADATA_YAML_END " << name << "\n";
+    }
+}
+
+TEST(ReadInpTDDFT, PtCompensationRejectsUnsupportedEnabledDomainsButFalseAddsNoRestriction)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    configure_pt_compensation(input);
+    struct Invalid
+    {
+        const char* name;
+        std::function<void(Input_para&)> change;
+    };
+    const std::vector<Invalid> invalid = {
+        {"PW",[](Input_para& p) { p.basis_type="pw"; }},
+        {"KS",[](Input_para& p) { p.esolver_type="ksdft"; }},
+        {"SCF",[](Input_para& p) { p.calculation="scf"; }},
+        {"GPU",[](Input_para& p) { p.device="gpu"; }},
+        {"single",[](Input_para& p) { p.precision="single"; }},
+        {"single grid",[](Input_para& p) { p.gint_precision="single"; }},
+        {"spin2",[](Input_para& p) { p.nspin=2; }},
+        {"SOC",[](Input_para& p) { p.lspinorb=true; }},
+        {"noncollinear",[](Input_para& p) { p.noncolin=true; }},
+        {"velocity gauge",[](Input_para& p) { p.td_stype=1; }},
+        {"kpar",[](Input_para& p) { p.kpar=2; }},
+        {"bndpar",[](Input_para& p) { p.bndpar=2; }},
+        {"TR",[](Input_para& p) { p.symmetry="0"; }},
+        {"point symmetry",[](Input_para& p) { p.symmetry="1"; }},
+        {"orth diagnostics",[](Input_para& p) { p.td_orthonormalize_diagnostics=true; }},
+        {"subgroup",[](Input_para& p) { p.td_kpoint_symmetry=true; }},
+        {"restart",[](Input_para& p) { p.mdp.md_restart=true; }},
+        {"file psi",[](Input_para& p) { p.init_wfc="file"; }},
+        {"file A",[](Input_para& p) { p.init_vecpot_file=true; }},
+        {"npt",[](Input_para& p) { p.mdp.md_type="npt"; }},
+        {"msst",[](Input_para& p) { p.mdp.md_type="msst"; }},
+        {"ML EXX",[](Input_para& p) { p.ml_exx=true; }},
+        {"U",[](Input_para& p) { p.dft_plus_u=true; }},
+        {"DMFT",[](Input_para& p) { p.dft_plus_dmft=true; }},
+        {"DeepKS",[](Input_para& p) { p.deepks_scf=true; }},
+        {"solvent",[](Input_para& p) { p.imp_sol=true; }},
+        {"DeltaSpin",[](Input_para& p) { p.sc_mag_switch=true; }},
+        {"RDMFT",[](Input_para& p) { p.rdmft=true; }},
+        {"no local",[](Input_para& p) { p.vl_in_h=false; }},
+        {"no Hartree",[](Input_para& p) { p.vh_in_h=false; }},
+        {"exchange override",[](Input_para& p) { p.xc_exch_ext={1.0}; }},
+        {"correlation override",[](Input_para& p) { p.xc_corr_ext={1.0}; }}};
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_pt_compensation") { continue; }
+        found = true;
+        const auto& item = entry.second;
+        item.check_value(item,parameters);
+        const auto baseline = input;
+        for (const auto& test : invalid)
+        {
+            SCOPED_TRACE(test.name);
+            input=baseline;
+            test.change(input);
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+            input.td_pt_compensation=false;
+            item.check_value(item,parameters);
+        }
+        input=baseline;
+        // Old knobs retain their own domain checks but do not select the PT map.
+        for (const bool orth : {false,true})
+        {
+            input.td_orthonormalize=orth;
+            for (const int propagator : {0,1,2,3})
+            {
+                input.propagator=propagator;
+                item.check_value(item,parameters);
+            }
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ReadInpTDDFT, PtCompensationCannotCombineWithLegacyOrAdaptive)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    configure_pt_compensation(input);
+    bool found_pt = false;
+    bool found_old = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first == "td_pt_compensation")
+        {
+            found_pt=true;
+            const auto& item=entry.second;
+            input.td_quasistatic_compensation=true;
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+            input.td_quasistatic_compensation=false;
+            input.td_compensation_adaptive=true;
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+            input.td_compensation_adaptive=false;
+            item.check_value(item,parameters);
+        }
+        if (entry.first == "td_quasistatic_compensation")
+        {
+            found_old=true;
+            const auto& item=entry.second;
+            configure_quasistatic_compensation(input);
+            input.td_pt_compensation=true;
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+            input.td_pt_compensation=false;
+            item.check_value(item,parameters);
+            configure_pt_compensation(input);
+        }
+    }
+    EXPECT_TRUE(found_pt);
+    EXPECT_TRUE(found_old);
 }
