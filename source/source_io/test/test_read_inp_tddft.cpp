@@ -607,6 +607,10 @@ TEST(ReadInpTDDFT, PtCompensationDefaultMetadataBooleanParserAndCliHelp)
         EXPECT_EQ(item.get_availability(),"basis_type==lcao and esolver_type==tddft");
         EXPECT_NE(item.description.find("first propagation interval"),std::string::npos);
         EXPECT_NE(item.description.find("no additional endpoint Lowdin"),std::string::npos);
+        EXPECT_NE(item.description.find("restart_save=True is rejected"),std::string::npos);
+        EXPECT_NE(item.description.find("Berry output requires both the GS weights and future RT weights"),std::string::npos);
+        EXPECT_NE(item.description.find("explicitly selects GeneralAmbient"),std::string::npos);
+        EXPECT_NE(item.description.find("source compatibility tolerance remains 1e-10"),std::string::npos);
         EXPECT_NE(item.description.find("checked at runtime"),std::string::npos);
         EXPECT_NE(item.description.find("not a material accuracy"),std::string::npos);
         item.check_value(item,parameters);
@@ -679,6 +683,7 @@ TEST(ReadInpTDDFT, PtCompensationRejectsUnsupportedEnabledDomainsButFalseAddsNoR
         {"point symmetry",[](Input_para& p) { p.symmetry="1"; }},
         {"orth diagnostics",[](Input_para& p) { p.td_orthonormalize_diagnostics=true; }},
         {"subgroup",[](Input_para& p) { p.td_kpoint_symmetry=true; }},
+        {"general restart_save",[](Input_para& p) { p.restart_save=true; }},
         {"restart",[](Input_para& p) { p.mdp.md_restart=true; }},
         {"file psi",[](Input_para& p) { p.init_wfc="file"; }},
         {"file A",[](Input_para& p) { p.init_vecpot_file=true; }},

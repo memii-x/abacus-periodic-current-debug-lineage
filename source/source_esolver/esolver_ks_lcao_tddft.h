@@ -19,6 +19,9 @@ class berryphase;
 namespace module_rt
 {
 class OutputDensityHProbe;
+#ifdef __MPI
+class PtCompensationRuntime;
+#endif
 template <typename TR> class ShgCompensationRuntime;
 }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
@@ -105,6 +108,9 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::ofstream occupied_orth_diagnostics_;
     std::ofstream h_closure_diagnostics_;
     std::unique_ptr<module_rt::OutputDensityHProbe> output_h_probe_;
+#ifdef __MPI
+    std::unique_ptr<module_rt::PtCompensationRuntime> pt_compensation_;
+#endif
     std::unique_ptr<module_rt::ShgCompensationRuntime<TR>> shg_compensation_;
     std::ofstream shg_compensation_output_;
     // Provenance of the fixed frame, assigned only at solver initialization.

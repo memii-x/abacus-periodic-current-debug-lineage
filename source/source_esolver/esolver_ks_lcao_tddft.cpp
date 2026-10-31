@@ -8,6 +8,8 @@
 #include <iomanip>
 #include <limits>
 #include <stdexcept>
+#include <sstream>
+#include <type_traits>
 #include <string>
 #include <utility>
 
@@ -40,6 +42,9 @@
 #include "source_lcao/module_rt/actual_map_defect_parallel.h"
 #include "source_lcao/module_rt/output_density_h_probe.h"
 #include "source_lcao/module_rt/shg_compensation_runtime.h"
+#ifdef __MPI
+#include "source_lcao/module_rt/pt_compensation_runtime.h"
+#endif
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
@@ -128,6 +133,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->h_closure_diagnostics_.clear();
     this->output_h_probe_.reset();
     this->shg_compensation_.reset();
+#ifdef __MPI
+    this->pt_compensation_.reset();
+#else
+    if (inp.td_pt_compensation)
+    {
+        throw std::invalid_argument("PT compensation requires the CPU MPI/BLACS backend");
+    }
+#endif
     this->shg_compensation_output_.close();
     this->shg_compensation_output_.clear();
     if (inp.td_quasistatic_compensation)
@@ -718,6 +731,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
             // Also cover a loop that produced no accepted iteration.
             ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
         }
+        if (this->inp_->td_pt_compensation)
+        {
+#ifdef __MPI
+            int failed = !this->pt_compensation_;
+            Parallel_Reduce::reduce_max(failed);
+            if (failed) { throw std::runtime_error("PT propagation has no accepted runtime owner"); }
+            this->pt_compensation_->require_accepted_step(totstep);
+#else
+            throw std::invalid_argument("PT compensation requires the CPU MPI/BLACS backend");
+#endif
+        }
         this->after_scf(ucell, totstep, conv_esolver);
         if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0 && GlobalV::MY_RANK == 0)
         {
@@ -834,7 +858,47 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                 this->pelec->wg,
                                 this->pelec->skip_weights);
     }
-    if (propagate && this->inp_->td_orthonormalize)
+    if (this->inp_->td_pt_compensation)
+    {
+#ifdef __MPI
+        auto* actual_hamiltonian = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>,double>*>(this->p_hamilt);
+        int failed = actual_hamiltonian == nullptr || !this->td_field_manager_ || !this->psi
+            || !this->pelec || !this->pelec->pot || use_tensor || use_lapack || use_td_moving_gauge
+            || !std::is_same<Device,base_device::DEVICE_CPU>::value
+            || this->accepted_source_version_ == std::numeric_limits<unsigned long long>::max();
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { throw std::runtime_error("Unsupported actual PT compensation caller dependencies"); }
+        if (!this->pt_compensation_)
+        {
+            module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+            settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
+            settings.stage.affine.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+            const unsigned long long epoch = this->accepted_source_version_ + 1;
+            this->pt_compensation_ = module_rt::PtCompensationRuntime::create_collective(
+                *this->inp_,ucell,this->kv,this->pv,this->gint_info_.get(),
+                this->exx_info_.info_global.cal_exx,this->accepted_source_version_,epoch,settings);
+            try
+            {
+                propagation_output << "TD_PT_COMPENSATION: explicit action_policy=GeneralAmbient; raw moments diagnostic; "
+                    << "physical-generator source compatibility tolerance=1e-10 and finite/SPD/solve/horizontal/Gram/fresh gates retained; "
+                    << "continuous target requires initial Gram I, equal weights and gauge-covariant closure; "
+                    << "provider counts are logical replicas, not MPI-rank sums; "
+                    << "current-candidate local derivatives; "
+                    << "intrinsic Gram constraint, no extra legacy Lowdin; returned-stage counts "
+                    << "exclude fatal/unreturned work. H-closure diagnostics, when requested, "
+                    << "perform an additional independent measurement.\n";
+            }
+            catch (...) { failed = 1; }
+            Parallel_Reduce::reduce_max(failed);
+            if (failed) { throw std::runtime_error("Cannot write PT mode diagnostics"); }
+        }
+        this->pt_compensation_->capture_iteration(this->chr,*this->pelec->pot,*actual_hamiltonian,
+                                                  *this->td_field_manager_,this->gint_info_.get(),istep,iter);
+#else
+        throw std::invalid_argument("PT compensation requires the CPU MPI/BLACS backend");
+#endif
+    }
+    if (propagate && this->inp_->td_orthonormalize && !this->inp_->td_pt_compensation)
     {
         this->fixed_occupied_set_.validate(this->kv.get_nks(), this->inp_->nbands, this->pelec->wg.c);
     }
@@ -849,7 +913,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     {
         diagnostics_output = &this->occupied_orth_diagnostics_;
     }
-    const bool common_phase = this->inp_->td_stype == 2 && propagate;
+    const bool common_phase = this->inp_->td_stype == 2 && propagate && !this->inp_->td_pt_compensation;
     if (common_phase && iter == 1)
     {
         int failed = 0;
@@ -967,7 +1031,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         this->td_mg_->update_DR(sR_template, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get());
     }
 
-    if (active_compensation)
+    if (this->inp_->td_pt_compensation && propagate)
+    {
+#ifdef __MPI
+        this->pt_compensation_->solve_arrival(this->pelec->wg);
+        this->pt_compensation_->publish_trial(*this->psi,this->pelec->ekb);
+        this->weight_dm_rho(ucell,istep,iter);
+#else
+        throw std::invalid_argument("PT compensation requires the CPU MPI/BLACS backend");
+#endif
+    }
+    else if (active_compensation)
     {
         const auto& midpoints = this->shg_compensation_->midpoints();
         const auto& contexts = this->shg_compensation_->contexts();
@@ -1135,7 +1209,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     current_density_frame_.electronic_step = istep;
 
     // Symmetrize the charge density only for ground state
-    if (istep <= 1 && !this->inp_->td_kpoint_symmetry)
+    if (istep <= 1 && !this->inp_->td_kpoint_symmetry
+        && (!this->inp_->td_pt_compensation || istep == 0))
     {
         module_charge::symmetrize_rho(this->inp_->nspin, this->chr, this->pw_rho, ucell.symm);
     }
@@ -1158,22 +1233,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                                                     int& iter,
                                                     bool& conv_esolver)
 {
+    std::ofstream& propagation_output = GlobalV::ofs_running;
     // Print occupation of each band
     if (iter == 1 && istep <= 2)
     {
-        GlobalV::ofs_running << " k-point  State   Occupations" << std::endl;
-        GlobalV::ofs_running << std::setiosflags(std::ios::showpoint);
-        GlobalV::ofs_running << std::left;
+        propagation_output << " k-point  State   Occupations" << std::endl;
+        propagation_output << std::setiosflags(std::ios::showpoint);
+        propagation_output << std::left;
         std::setprecision(6);
         for (int ik = 0; ik < this->kv.get_nks(); ik++)
         {
             for (int ib = 0; ib < this->inp_->nbands; ib++)
             {
-                GlobalV::ofs_running << " " << std::setw(9) << ik + 1 << std::setw(8) << ib + 1 << std::setw(12) << this->pelec->wg(ik, ib)
+                propagation_output << " " << std::setw(9) << ik + 1 << std::setw(8) << ib + 1 << std::setw(12) << this->pelec->wg(ik, ib)
                                      << std::endl;
             }
         }
-        GlobalV::ofs_running << std::endl;
+        propagation_output << std::endl;
     }
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
@@ -1259,11 +1335,94 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             throw std::runtime_error("sHG compensated SCF did not converge; endpoint/history will not be force-saved");
         }
     }
+    else if (this->inp_->td_pt_compensation)
+    {
+#ifdef __MPI
+        int failed = !this->pt_compensation_ || !this->psi;
+        std::unique_ptr<ModuleBase::matrix> initial_weights;
+        const ModuleBase::matrix* rt_weights = &this->pelec->wg;
+        if (istep == 0)
+        {
+            try
+            {
+                initial_weights.reset(new ModuleBase::matrix(elecstate::initial_rt_weights(
+                    this->pelec->wg,this->inp_->ocp,this->inp_->ocp_kb,this->inp_->nbands,
+                    this->inp_->nelec,this->pelec->klist)));
+                rt_weights = initial_weights.get();
+            }
+            catch (...) { failed = 1; }
+        }
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { throw std::runtime_error("Missing PT iteration owner or initial RT occupations"); }
+        if (istep == 0 && conv_esolver && this->inp_->berry_phase)
+        {
+            // Berry consumes leading full bands, not the arbitrary propagated column list.
+            const double occupation_tolerance = 1e-12;
+            const bool valid_ground_state = ModuleRT::valid_insulating_berry_weights(
+                this->pelec->wg,this->kv.wk,this->inp_->nelec,this->inp_->nspin,occupation_tolerance);
+            const bool valid_future_rt = ModuleRT::valid_insulating_berry_weights(
+                *rt_weights,this->kv.wk,this->inp_->nelec,this->inp_->nspin,occupation_tolerance);
+            int invalid_berry = !valid_ground_state || !valid_future_rt;
+            Parallel_Reduce::reduce_max(invalid_berry);
+            if (invalid_berry)
+            {
+                throw std::invalid_argument("PT Berry output requires fully occupied leading GS and future RT bands with exactly empty remaining columns");
+            }
+        }
+        const bool density_converged = conv_esolver;
+        conv_esolver = this->pt_compensation_->finish_output(this->chr,*this->pelec->pot,*this->psi,
+            *rt_weights,density_converged,this->oscillate_esolver,this->maxniter);
+        if (density_converged && !conv_esolver) { this->pelec->vnew_exist = false; }
+        const auto& report = this->pt_compensation_->report();
+        int logging_failed = 0;
+        try
+        {
+            std::ostringstream line;
+            line << std::setprecision(17) << "TD_PT_COMPENSATION step=" << istep << " iter=" << iter
+                 << " seed=" << report.seed << " accepted_ticket=" << conv_esolver
+                 << " source_hxc=" << report.source_hxc_residual
+                 << " h_available=" << report.output_h_available << " h_closure=" << report.output_h_residual
+                 << " inner_solved=" << report.inner_solved << " fresh=" << report.inner.fresh_verified
+                 << " stage_evaluations=" << report.inner.stage_evaluations
+                 << " map=" << report.inner.map.max_scaled << " equation=" << report.inner.equation.max_scaled
+                 << " gram=" << report.inner.gram.max_scaled
+                 << " action_policy=" << (report.action_policy == module_rt::PtAffineActionPolicy::GeneralAmbient
+                     ? "GeneralAmbient" : "StrictRawCompatible")
+                 << " provider_calls=" << report.provider_calls
+                 << " provider_clock_report_calls=" << report.provider_clock_report_calls;
+            for (int order = 0; order < 3; ++order)
+            {
+                line << " clock_raw_abs_" << order << '=' << report.clock_action_absolute_max[order]
+                     << " clock_raw_scaled_" << order << '=' << report.clock_action_scaled_max[order]
+                     << " clock_strict_exceeded_calls_" << order << '=' << report.clock_strict_exceeded_calls[order];
+            }
+            line << '\n';
+            propagation_output << line.str();
+        }
+        catch (...) { logging_failed = 1; }
+        Parallel_Reduce::reduce_max(logging_failed);
+        if (logging_failed) { throw std::runtime_error("Cannot write PT iteration diagnostics"); }
+        if (!conv_esolver && (this->oscillate_esolver || iter >= this->maxniter))
+        {
+            throw std::runtime_error("PT compensated SCF did not converge; endpoint will not be force-saved");
+        }
+#else
+        throw std::invalid_argument("PT compensation requires the CPU MPI/BLACS backend");
+#endif
+    }
     else if (this->output_h_probe_)
     {
         const auto* hamilt_lcao = static_cast<const hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         this->output_h_probe_->record(this->pelec->pot->get_eff_v(), *hamilt_lcao->getHR(),
                                      this->gint_info_.get(), istep, iter, conv_esolver);
+    }
+
+    // The opt-in diagnostic retains its own file/owner and does not decide PT acceptance.
+    if (this->inp_->td_pt_compensation && this->output_h_probe_)
+    {
+        const auto* hamilt_lcao = static_cast<const hamilt::HamiltLCAO<std::complex<double>,TR>*>(this->p_hamilt);
+        this->output_h_probe_->record(this->pelec->pot->get_eff_v(),*hamilt_lcao->getHR(),
+                                     this->gint_info_.get(),istep,iter,conv_esolver);
     }
 
     if (this->inp_->td_h_closure_diagnostics)
@@ -1278,7 +1437,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         ModuleRT::require_unitary_scf_progress(conv_esolver, this->oscillate_esolver, iter, this->maxniter, this->pv);
     }
 
-    if (conv_esolver && this->inp_->td_orthonormalize && !this->fixed_occupied_set_.ready())
+    if (conv_esolver && this->inp_->td_orthonormalize && !this->inp_->td_pt_compensation
+        && !this->fixed_occupied_set_.ready())
     {
         // Keep the accepted GS weights, DM and H/S history intact. Only the
         // future RT selection is prepared from the explicitly requested weights.
@@ -1310,10 +1470,24 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
 
     // Store wave function, Hamiltonian and Overlap matrix, to be used in next time step
     // Store when converged or reach max iteration
-    bool force_save = conv_esolver || (iter == this->maxniter);
+    const bool force_save = conv_esolver || (!this->inp_->td_pt_compensation && iter == this->maxniter);
+    if (this->inp_->td_pt_compensation && conv_esolver)
+    {
+        // Generic caches must describe Cright, never the legacy A endpoint average.
+        td_p->set_A_prop(istep,td_field_manager_->A_state_ha());
+        this->p_hamilt->refresh(true);
+    }
     this->store_h_s_psi(ucell, istep, iter, force_save);
 
-    if (conv_esolver && this->inp_->td_stype == 2)
+#ifdef __MPI
+    if (conv_esolver && this->inp_->td_pt_compensation)
+    {
+        // Store/backend exceptions are fatal; only successful stores authorize the owned swap.
+        this->accepted_source_version_ = this->pt_compensation_->commit_accepted(istep,iter);
+    }
+#endif
+
+    if (conv_esolver && this->inp_->td_stype == 2 && !this->inp_->td_pt_compensation)
     {
         // store_h_s_psi updated every k/spin before the buffers are copied.
         // Do not record max-iteration force-save as accepted chronological HR.
