@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 
 extern "C" void zpotrf_(const char*, const int*, std::complex<double>*, const int*, int*);
@@ -151,8 +153,20 @@ PtAffineActionJet evaluate(const int n, const int m, const int order,
         const double denominator = checked_scale(2.0 * scale);
         result.report.action_absolute[j] = norm(defect);
         result.report.action_scaled[j] = result.report.action_absolute[j] / denominator;
-        require(result.report.action_scaled[j] <= settings.action_tolerance,
-                "PT affine raw action derivatives are not anti-Hermitian compatible");
+        const bool compatible = result.report.action_scaled[j] <= settings.action_tolerance;
+        if (!compatible)
+        {
+            std::ostringstream message;
+            message << std::setprecision(17)
+                    << "PT affine raw action derivatives are not anti-Hermitian compatible"
+                    << "; order=" << j
+                    << " absolute=" << result.report.action_absolute[j]
+                    << " scaled=" << result.report.action_scaled[j]
+                    << " denominator=" << denominator
+                    << " tolerance=" << settings.action_tolerance;
+            const std::string detail = message.str();
+            throw std::invalid_argument(detail);
+        }
     }
     Matrix factor(g[0]);
     const char triangle = 'L';
