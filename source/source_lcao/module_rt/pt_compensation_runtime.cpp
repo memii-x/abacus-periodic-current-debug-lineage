@@ -290,13 +290,15 @@ void settings_metadata(const PtCompensationRuntimeSettings& settings)
         aa.svd_relative_cutoff,aa.coefficient_l1_limit,aa.step_limit,aa.sufficient_decrease};
     bool valid=true;
     for(const double x:values) { valid=valid && std::isfinite(x) && x>0; }
+    valid=valid && (a.action_policy==PtAffineActionPolicy::StrictRawCompatible
+        || a.action_policy==PtAffineActionPolicy::GeneralAmbient);
     valid=valid && p.relaxation<=1 && p.max_iterations>0 && aa.history_depth>0 && aa.max_backtracks>=0
         && aa.sufficient_decrease<1 && aa.svd_relative_cutoff<1
         && (settings.density_policy==CandidateDensityPolicy::UnnormalizedCandidate || settings.density_policy==CandidateDensityPolicy::LegacyNormalized);
     require_all(valid,"PT runtime invalid numerical controls");
     uniform(values);
     uniform(std::vector<int>{p.max_iterations,static_cast<int>(p.inner_solver),static_cast<int>(c.solver),
-        aa.history_depth,aa.max_backtracks});
+        aa.history_depth,aa.max_backtracks,static_cast<int>(a.action_policy)});
 }
 void validate_full_mp(const K_Vectors& points,const double tolerance)
 {
@@ -555,6 +557,7 @@ void PtCompensationRuntime::capture_iteration(const Charge& charge,const elecsta
             b.reset(new Bundle(s.settings.density_policy));
             b->fields=&fields; b->potential_owner=&potential; b->h_au=fields.dt_ha();
             b->report.electronic_step=step; b->report.scf_iteration=iteration;
+            b->report.action_policy=s.settings.stage.affine.action_policy;
             b->report.input_source_version=s.version+1; b->report.accepted_source_version=s.version;
             b->time_right=step*b->h_au; b->time_left=step==0?0:(step-1)*b->h_au;
             if(!std::isfinite(b->h_au) || b->h_au<=0 || !std::isfinite(b->time_right))
@@ -680,7 +683,36 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
         const auto provider=[&](const AllKPtBlocks& midpoint) {
             try
             {
+                require_all(b.report.provider_calls<std::numeric_limits<unsigned long long>::max(),
+                    "PT provider diagnostic counter overflow");
+                ++b.report.provider_calls;
                 const auto stage=evaluate_all_k_candidate_stage(b.reference,b.report.physical_midpoint,midpoint,b.h_au,10000,s.settings.stage);
+                local_work([&]() {
+                    if(stage.report.clock_affine.size()!=s.k.size())
+                        { throw std::runtime_error("PT stage returned incomplete clock diagnostics"); }
+                    std::array<double,3> absolute{{0,0,0}};
+                    std::array<double,3> scaled{{0,0,0}};
+                    for(const auto& clock:stage.report.clock_affine)
+                    {
+                        if(clock.action_policy!=s.settings.stage.affine.action_policy || clock.order!=2)
+                            { throw std::runtime_error("PT stage clock diagnostic contract changed"); }
+                        for(int order=0;order<3;++order)
+                        {
+                            if(!std::isfinite(clock.action_absolute[order]) || !std::isfinite(clock.action_scaled[order]))
+                                { throw std::runtime_error("PT stage returned nonfinite raw clock diagnostics"); }
+                            absolute[order]=std::max(absolute[order],clock.action_absolute[order]);
+                            scaled[order]=std::max(scaled[order],clock.action_scaled[order]);
+                        }
+                    }
+                    ++b.report.provider_clock_report_calls; // <= the bounded provider call count.
+                    for(int order=0;order<3;++order)
+                    {
+                        b.report.clock_action_absolute_max[order]=std::max(b.report.clock_action_absolute_max[order],absolute[order]);
+                        b.report.clock_action_scaled_max[order]=std::max(b.report.clock_action_scaled_max[order],scaled[order]);
+                        if(scaled[order]>s.settings.stage.affine.action_tolerance)
+                            { ++b.report.clock_strict_exceeded_calls[order]; }
+                    }
+                },"Cannot retain raw PT provider clock diagnostics");
                 AllKPtStageResult out; out.success=true; out.modified_velocity=stage.modified; return out;
             }
             catch(const std::exception& error) { provider_error=error.what(); throw; }

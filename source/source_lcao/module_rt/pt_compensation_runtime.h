@@ -44,6 +44,17 @@ struct PtCompensationIterationReport
     AllKCandidateStagePoint physical_midpoint;
     AllKCandidateStagePoint physical_right;
     AllKPtMidpointReport inner;
+    PtAffineActionPolicy action_policy = PtAffineActionPolicy::StrictRawCompatible;
+    // Per captured SCF iteration, cumulative across provider calls and all k.
+    // Every rank owns the same counts; they must NOT be summed over MPI ranks.
+    // Failed stages do not return a clock report. Their original exception is
+    // retained; the maxima below cover only completed provider stage reports.
+    unsigned long long provider_calls = 0;
+    unsigned long long provider_clock_report_calls = 0;
+    std::array<double,3> clock_action_absolute_max{{0.0,0.0,0.0}};
+    std::array<double,3> clock_action_scaled_max{{0.0,0.0,0.0}};
+    // Number of provider calls with ANY k above the original Strict raw gate.
+    std::array<unsigned long long,3> clock_strict_exceeded_calls{{0,0,0}};
 };
 
 #ifdef __MPI

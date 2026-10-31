@@ -5367,12 +5367,43 @@ TEST_F(GintVlTest, PtRuntimeActualClockGeneratorFreshPrimalDiagnostic)
 {
     run_real_clock_fjet_diagnostic();
 }
-TEST_F(GintVlTest, PtRuntimeActualProducerSeedsPropagatesAndRebindsDistinctGrid)
+TEST_F(GintVlTest, PtRuntimeStrictRejectsActualFiniteFieldWithoutAdvance)
 {
     initialize_stage_layout();
     auto data=real_runtime_producer();
     module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
     settings.output_h_closure_limit=1e-10;
+    settings.stage.affine.action_policy=module_rt::PtAffineActionPolicy::StrictRawCompatible;
+    data->runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
+        data->grid.get(),false,17,29,settings);
+    data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),0,1);
+    ASSERT_TRUE(data->runtime->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
+    ASSERT_EQ(data->runtime->commit_accepted(0,1),18u);
+    data->fields->prepare_arrival(1);
+    elecstate::H_TDDFT_pw::set_field_state(*data->fields);
+    data->info->set_A_prop(1,data->fields->A_prop_ha()); TD_info::evolve_once=true;
+    data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),1,1);
+    const BridgeChargeCopy input_before(*data->input_charge);
+    DenseCandidateBlocks before(2,std::vector<std::complex<double>>(layout_.nrow*layout_.ncol_bands));
+    for(int k=0;k<2;++k) for(int col=0;col<layout_.ncol_bands;++col) for(int row=0;row<layout_.nrow;++row)
+        { before[k][row+layout_.nrow*col]=data->psi->operator()(k,col,row); }
+    EXPECT_THROW(data->runtime->solve_arrival(data->weights),std::exception);
+    EXPECT_TRUE(data->runtime->failed()); EXPECT_EQ(data->runtime->accepted_source_version(),18u);
+    EXPECT_EQ(data->runtime->accepted_step(),0);
+    EXPECT_EQ(data->runtime->report().provider_calls,1u);
+    EXPECT_EQ(data->runtime->report().provider_clock_report_calls,0u);
+    EXPECT_THROW(data->runtime->publish_trial(*data->psi,data->energies),std::exception);
+    for(int k=0;k<2;++k) for(int col=0;col<layout_.ncol_bands;++col) for(int row=0;row<layout_.nrow;++row)
+        { EXPECT_EQ(data->psi->operator()(k,col,row),before[k][row+layout_.nrow*col]); }
+    input_before.expect_unchanged(*data->input_charge);
+}
+TEST_F(GintVlTest, PtRuntimeGeneralAmbientPropagatesActualProducerAndRebindsDistinctGrid)
+{
+    initialize_stage_layout();
+    auto data=real_runtime_producer();
+    module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    settings.output_h_closure_limit=1e-10;
+    settings.stage.affine.action_policy=module_rt::PtAffineActionPolicy::GeneralAmbient;
     data->runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
         data->grid.get(),false,17,29,settings);
     const auto snapshot_psi=[&]() {
@@ -5420,6 +5451,11 @@ TEST_F(GintVlTest, PtRuntimeActualProducerSeedsPropagatesAndRebindsDistinctGrid)
                 data->grid.get(),step,iteration);
             const auto& report=data->runtime->solve_arrival(data->weights);
             ASSERT_TRUE(report.inner.fresh_verified);
+            EXPECT_EQ(report.action_policy,module_rt::PtAffineActionPolicy::GeneralAmbient);
+            EXPECT_EQ(report.provider_calls,report.provider_clock_report_calls);
+            EXPECT_EQ(report.provider_calls,static_cast<unsigned long long>(report.inner.stage_evaluations));
+            EXPECT_GT(report.clock_strict_exceeded_calls[2],0u);
+            EXPECT_GT(report.clock_action_scaled_max[2],settings.stage.affine.action_tolerance);
             data->runtime->publish_trial(*data->psi,data->energies);
             EXPECT_EQ(data->psi->get_current_k(),1);
             const auto c=snapshot_psi();
@@ -5458,6 +5494,10 @@ TEST_F(GintVlTest, PtRuntimeActualProducerSeedsPropagatesAndRebindsDistinctGrid)
                 <<" density="<<difference<<" outer="<<outer_converged<<" ready="<<accepted
                 <<" h_residual="<<data->runtime->report().output_h_residual
                 <<" inner_equation="<<report.inner.equation.max_scaled<<" inner_gram="<<report.inner.gram.max_scaled
+                <<" raw_clock_abs="<<report.clock_action_absolute_max[0]<<","<<report.clock_action_absolute_max[1]<<","<<report.clock_action_absolute_max[2]
+                <<" raw_clock_scaled="<<report.clock_action_scaled_max[0]<<","<<report.clock_action_scaled_max[1]<<","<<report.clock_action_scaled_max[2]
+                <<" raw_clock_exceeded_calls="<<report.clock_strict_exceeded_calls[0]<<","<<report.clock_strict_exceeded_calls[1]<<","<<report.clock_strict_exceeded_calls[2]
+                <<" provider_calls="<<report.provider_calls<<" action_policy=general_ambient"
                 <<" source=actual_hamilt_potential nonlocal=0 engineering_seed=1"<<std::endl; }
             std::swap(data->input_charge,data->output_charge);
             if(accepted)
@@ -5487,6 +5527,15 @@ TEST_F(GintVlTest, PtRuntimeActualGsAndRebuiltProducerHaveAcceptedOnlyVersions)
         if(rank_==0) { settings.output_h_closure_limit=2e-10; }
         EXPECT_THROW(create(),std::exception); settings.output_h_closure_limit=1e-10;
     }
+    if(size_==2)
+    {
+        if(rank_==0) { settings.stage.affine.action_policy=module_rt::PtAffineActionPolicy::GeneralAmbient; }
+        EXPECT_THROW(create(),std::exception);
+        settings.stage.affine.action_policy=module_rt::PtAffineActionPolicy::StrictRawCompatible;
+    }
+    if(rank_==0) { settings.stage.affine.action_policy=static_cast<module_rt::PtAffineActionPolicy>(91); }
+    EXPECT_THROW(create(),std::exception);
+    settings.stage.affine.action_policy=module_rt::PtAffineActionPolicy::StrictRawCompatible;
     auto ticket=create();
     ticket->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),0,1);
     ASSERT_TRUE(ticket->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
