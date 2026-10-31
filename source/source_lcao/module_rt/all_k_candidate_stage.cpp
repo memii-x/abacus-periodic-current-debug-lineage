@@ -18,7 +18,9 @@
 #include "source_psi/psi.h"
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -514,10 +516,34 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
             auto action2 = multiply(n,n,m,fjet[2],q[k]);
             const auto f1f = multiply(n,n,m,fjet[1],result.f[k]);
             add(action2,f1f,2.0);
-            auto affine = pt_affine_second(n,m,q[k],result.f[k],action0,action1,action2,settings.affine);
-            result.a[k] = std::move(affine.first);
-            result.b[k] = std::move(affine.second);
-            result.report.clock_affine[k] = affine.report;
+            try
+            {
+                auto affine = pt_affine_second(n,m,q[k],result.f[k],action0,action1,action2,settings.affine);
+                result.a[k] = std::move(affine.first);
+                result.b[k] = std::move(affine.second);
+                result.report.clock_affine[k] = affine.report;
+            }
+            catch (const std::exception& error)
+            {
+                // Failure-only context from the already evaluated clock jet.
+                // No retry, projection, tolerance change or extra collective.
+                std::ostringstream message;
+                message << std::setprecision(17) << error.what()
+                        << "; clock_k=" << k << " q_norm=" << norm(q[k])
+                        << " f_norm=" << norm(result.f[k])
+                        << " action0_norm=" << norm(action0)
+                        << " action1_norm=" << norm(action1)
+                        << " action2_norm=" << norm(action2);
+                for (int order=0;order<3;++order)
+                {
+                    message << "; F" << order << "_norm=" << norm(fjet[order])
+                            << " compatibility=" << baseline[k].generator.compatibility_residuals[order]
+                            << " antihermitian=" << baseline[k].generator.antihermitian_residuals[order]
+                            << " inverse=" << baseline[k].generator.inverse_derivative_residuals[order];
+                }
+                const std::string detail = message.str();
+                throw std::runtime_error(detail);
+            }
         }
     },"All-k affine clock action chain failed");
     Parallel_Reduce::reduce_max(result.report.primal_clock_generator_residual);
