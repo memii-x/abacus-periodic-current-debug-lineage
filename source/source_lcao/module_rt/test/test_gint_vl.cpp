@@ -4,6 +4,7 @@
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/parallel_comm.h"
+#include "source_base/parallel_common.h"
 #include "source_basis/module_ao/orb_atomic.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
@@ -26,7 +27,19 @@
 #include "source_lcao/module_rt/all_k_candidate_phase_density_jet.h"
 #include "source_lcao/module_rt/all_k_candidate_dmk.h"
 #include "source_lcao/module_rt/all_k_candidate_stage.h"
+#include "source_lcao/module_rt/candidate_bs_generator.h"
 #include "source_lcao/module_rt/all_k_pt_midpoint.h"
+#include "source_lcao/module_rt/pt_compensation_runtime.h"
+#include "source_lcao/hamilt_lcao.h"
+#include "source_lcao/setup_deepks.h"
+#include "source_lcao/setup_exx.h"
+#include "source_lcao/module_rt/td_info.h"
+#include "source_basis/module_nao/two_center_bundle.h"
+#include "source_basis/module_nao/radial_collection.h"
+#include "source_estate/module_pot/potential_new.h"
+#include "source_estate/module_pot/h_tddft_pw.h"
+#include "source_estate/module_pot/td_field_manager.h"
+#include "source_base/ylm.h"
 #include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
 #include "source_lcao/rho_tau_lcao.h"
 #include "source_estate/module_charge/chg_tools.h"
@@ -444,6 +457,57 @@ struct StageSourceCopy
         EXPECT_EQ(cache.cache_owner,data.cache.cache_owner);
         EXPECT_EQ(cache.assembled_hr_owner,data.cache.assembled_hr_owner);
         for(int j=0;j<3;++j) { EXPECT_EQ(cache.electric_field_ha[j],data.cache.electric_field_ha[j]); }
+    }
+};
+
+// Restore publication only; all numerical tables and operators below are real.
+struct RuntimeFieldPublication
+{
+    TD_info* info=TD_info::td_vel_op;
+    ModuleBase::Vector3<double> field=elecstate::H_TDDFT_pw::efield_ha;
+    ModuleBase::Vector3<double> a=TD_info::A_prop_ha;
+    int gauge=elecstate::H_TDDFT_pw::stype;
+    int current=TD_info::out_current;
+    int shift=TD_info::estep_shift;
+    bool evolve=TD_info::evolve_once;
+    RuntimeFieldPublication() { elecstate::H_TDDFT_pw::stype=0; TD_info::out_current=0; }
+    ~RuntimeFieldPublication()
+    {
+        TD_info::td_vel_op=info; elecstate::H_TDDFT_pw::efield_ha=field; TD_info::A_prop_ha=a;
+        elecstate::H_TDDFT_pw::stype=gauge; TD_info::out_current=current;
+        TD_info::estep_shift=shift; TD_info::evolve_once=evolve;
+    }
+};
+struct RealPtProducer
+{
+    RuntimeFieldPublication publication;
+    std::unique_ptr<BridgeCharges> charges;
+    Input_para input;
+    TwoCenterBundle bundle;
+    LCAO_Orbitals orbitals;
+    K_Vectors points;
+    std::shared_ptr<elecstate::TDFieldManager> fields;
+    Structure_Factor structure;
+    ModuleBase::matrix vloc;
+    double etxc=0;
+    double vtxc=0;
+    std::unique_ptr<elecstate::Potential> potential;
+    std::unique_ptr<TD_info> info;
+    Setup_DeePKS<std::complex<double>> deepks;
+    Exx_NAO<std::complex<double>> exx;
+    Exx_Info exx_info;
+    std::unique_ptr<ModuleGint::GintInfo> grid;
+    std::unique_ptr<hamilt::HamiltLCAO<std::complex<double>,double>> hamiltonian;
+    std::unique_ptr<module_rt::PtCompensationRuntime> runtime;
+    std::unique_ptr<psi::Psi<std::complex<double>>> psi;
+    ModuleBase::matrix weights;
+    ModuleBase::matrix energies;
+    Charge* input_charge=nullptr;
+    Charge* output_charge=nullptr;
+    ~RealPtProducer()
+    {
+        runtime.reset(); hamiltonian.reset(); info.reset(); potential.reset();
+        ModuleGint::Gint::set_gint_info(nullptr); grid.reset();
     }
 };
 
@@ -968,6 +1032,376 @@ class GintVlFixture : public ::testing::Test
         layout_.set_desc_wfc_Eij(orbitals,orbitals,leading);
     }
 
+    void initialize_real_runtime_grid(RealPtProducer& data,void* reserved=nullptr)
+    {
+        const int local_z=big_mesh/size_;
+        ModuleGint::GintInfo* grid=nullptr;
+        if(reserved)
+        {
+            grid=new(reserved) ModuleGint::GintInfo(big_mesh,big_mesh,big_mesh,mesh,mesh,mesh,
+                0,0,rank_*local_z,big_mesh,big_mesh,local_z,data.orbitals.Phi,cell_,neighbors_,1,false,false,false,1);
+        }
+        else
+        {
+            grid=new ModuleGint::GintInfo(big_mesh,big_mesh,big_mesh,mesh,mesh,mesh,
+                0,0,rank_*local_z,big_mesh,big_mesh,local_z,data.orbitals.Phi,cell_,neighbors_,1,false,false,false,1);
+        }
+        data.grid.reset(grid);
+        ModuleGint::Gint::set_gint_info(grid);
+    }
+
+    void initialize_real_runtime_hamiltonian(RealPtProducer& data)
+    {
+        data.hamiltonian.reset(new hamilt::HamiltLCAO<std::complex<double>,double>(cell_,neighbors_,&layout_,
+            data.potential.get(),data.points,data.bundle,data.orbitals,nullptr,nullptr,data.deepks,0,
+            data.exx,data.exx_info,data.input,false));
+        data.potential->update_from_charge(data.input_charge,&cell_);
+    }
+
+    std::unique_ptr<RealPtProducer> real_runtime_producer()
+    {
+        static_assert(BasisSize==2,"First real producer uses two spherical-Bessel s orbitals");
+        std::unique_ptr<RealPtProducer> data(new RealPtProducer());
+        data->input=probe_input();
+        auto& input=data->input;
+        input.basis_type="lcao"; input.esolver_type="tddft"; input.ks_solver="genelpa";
+        input.symmetry="-1"; input.nbands=orbitals; input.nelec=2;
+        input.t_in_h=true; input.vnl_in_h=false; input.td_h_closure_diagnostics=false;
+        input.td_vext=true; input.td_tstart=1; input.td_tend=50;
+        input.td_dt=.04*ModuleBase::AU_to_FS;
+        input.td_ttype={5}; input.td_vext_dire={2};
+        input.td_erf_rate={30}; input.td_erf_t0={.002}; input.td_erf_amp={.8};
+        input.restart_save=false;
+        data->charges.reset(new BridgeCharges(cell_,size_,rank_));
+        data->input_charge=&data->charges->reference;
+        data->output_charge=&data->charges->candidate;
+        ModuleBase::Ylm::set_coefficients();
+        data->bundle.orb_.reset(new RadialCollection());
+        data->bundle.orb_->build(0,orbitals,cutoff,.2,.01);
+        data->bundle.tabulate();
+        data->bundle.to_LCAO_Orbitals(data->orbitals,60,.04,.01,20,false,false);
+        EXPECT_EQ(data->orbitals.Phi[0].getNchi(0),orbitals);
+        initialize_real_runtime_grid(*data);
+
+        // Real parser provenance on world0 plus actual production MP generation
+        // on every rank. Ordinary mpi_k leaves nonroot parser flags unset.
+        std::string filename;
+        int file_failed=0;
+        if(rank_==0)
+        {
+            char pattern[]="/tmp/abacus-pt-runtime-kpt-XXXXXX";
+            const int descriptor=mkstemp(pattern);
+            if(descriptor<0) { file_failed=1; }
+            else
+            {
+                close(descriptor); filename=pattern;
+                std::ofstream file(filename);
+                file<<"K_POINTS\n0\nGamma\n2 1 1 0 0 0\n";
+                file_failed=!file;
+            }
+        }
+        Parallel_Reduce::reduce_max(file_failed);
+        if(file_failed) { throw std::runtime_error("Cannot prepare real MP fixture input"); }
+        Parallel_Common::bcast_string(filename);
+        std::ofstream unused;
+        const double zero[]={0,0,0};
+        const bool parsed=data->points.read_kpoints_for_testing(cell_,filename,false,zero,"gamma",zero,unused,unused,rank_);
+        EXPECT_TRUE(parsed);
+        if(rank_==0) { EXPECT_EQ(std::remove(filename.c_str()),0); }
+        data->points.nmp[0]=2; data->points.nmp[1]=1; data->points.nmp[2]=1;
+        data->points.Monkhorst_Pack(data->points.nmp,zero,0);
+        data->points.set_nks(2); data->points.set_nkstot_nospin(2); data->points.set_spin_mult(1);
+        data->points.ik2iktot={0,1}; data->points.isk={0,0}; data->points.ngk={layout_.nrow,layout_.nrow};
+        data->fields=elecstate::create_td_field_manager(input);
+        data->fields->prepare_sample(0);
+        // Same explicit Position_op initialization used by the existing real
+        // field-connection fixture; no mocked integral or hidden nlocal setup.
+        data->info.reset(new TD_info(&cell_,layout_,data->orbitals,0));
+        data->info->r_calculator.init(cell_,layout_,data->orbitals,false,orbitals);
+        TD_info::td_vel_op=data->info.get();
+        elecstate::H_TDDFT_pw::set_field_state(*data->fields);
+        data->structure.strucFac.create(1,data->charges->pw.npw);
+        for(int ig=0;ig<data->charges->pw.npw;++ig) { data->structure.strucFac(0,ig)=1.0; }
+        data->vloc.create(1,data->charges->pw.npw); // A real zero ionic local potential.
+        data->potential.reset(new elecstate::Potential(&data->charges->pw,&data->charges->pw,&cell_,
+            &data->vloc,&data->structure,nullptr,&data->etxc,&data->vtxc));
+        data->potential->set_td_field_manager(data->fields);
+        initialize_real_runtime_hamiltonian(*data);
+        TD_info::evolve_once=true;
+        data->hamiltonian->refresh(true); data->hamiltonian->updateHk(0);
+        data->weights.create(2,orbitals); data->energies.create(2,orbitals);
+        DenseCandidateBlocks full(2,std::vector<std::complex<double>>(orbitals*orbitals,0.0));
+        module_rt::AllKCandidateStagePoint initial;
+        for(int k=0;k<2;++k)
+        {
+            const int selected=k==0?1:0; data->weights(k,selected)=1.0;
+            const auto s=independent_stage_fold(*data->hamiltonian->getSR(),data->points.kvec_d[k],initial);
+            const auto root=module_rt::metric_root_jet(orbitals,s,module_rt::MetricRootJetSettings());
+            const std::vector<std::complex<double>> q=k==0
+                ?std::vector<std::complex<double>>{1.03,std::complex<double>(0,.08)}
+                :std::vector<std::complex<double>>{std::complex<double>(.11,.03),1.06};
+            const auto c=stage_test_product(orbitals,orbitals,1,root.inverse_root,q);
+            for(int row=0;row<orbitals;++row) { full[k][row+orbitals*selected]=c[row]; }
+        }
+        const auto local=distribute_candidate(full,layout_);
+        data->psi.reset(new psi::Psi<std::complex<double>>(2,layout_.ncol_bands,layout_.nrow,data->points.ngk,true));
+        for(int k=0;k<2;++k) for(int col=0;col<layout_.ncol_bands;++col) for(int row=0;row<layout_.nrow;++row)
+        {
+            data->psi->operator()(k,col,row)=local[k][row+layout_.nrow*col];
+        }
+        const auto density=module_rt::build_all_k_candidate_phase_density(input,cell_,*data->input_charge,
+            *data->hamiltonian->getHR(),data->grid.get(),layout_,data->points.kvec_d,data->weights,local,
+            data->fields->A_state_ha(),module_rt::CandidateDensityPolicy::LegacyNormalized,2.0);
+        std::copy(density.charge->rho[0],density.charge->rho[0]+density.charge->nrxx,data->input_charge->rho[0]);
+        for(int k=0;k<2;++k) for(int col=0;col<layout_.ncol_bands;++col)
+        {
+            if(data->weights(k,layout_.local2global_col(col))!=0) { continue; }
+            for(int row=0;row<layout_.nrow;++row) { data->psi->operator()(k,col,row)=std::complex<double>(4.2,-.3); }
+        }
+        data->potential->update_from_charge(data->input_charge,&cell_);
+        return data;
+    }
+
+    void run_real_clock_fjet_diagnostic()
+    {
+        using Complex=std::complex<double>;
+        using Block=std::vector<Complex>;
+        initialize_stage_layout();
+        auto data=real_runtime_producer();
+        data->fields->prepare_arrival(1);
+        elecstate::H_TDDFT_pw::set_field_state(*data->fields);
+        data->info->set_A_prop(1,data->fields->A_prop_ha());
+        TD_info::evolve_once=true;
+        data->hamiltonian->refresh(true);
+        data->hamiltonian->updateHk(0);
+        const BridgeChargeCopy input_before(*data->input_charge);
+        const auto h_before=global_values(*data->hamiltonian->getHR());
+        const auto s_before=global_values(*data->hamiltonian->getSR());
+        const auto ids=XC_Functional::get_func_id();
+        const double hartree_before=elecstate::H_Hartree_pw::hartree_energy;
+        std::vector<double> fixed(data->potential->get_fixed_v(),
+            data->potential->get_fixed_v()+data->input_charge->nrxx);
+        elecstate::InputPotentialStamp stamp;
+        stamp.electronic_step=1; stamp.scf_iteration=1; stamp.time_au=data->fields->dt_ha();
+        stamp.frame="actual-producer-clock-diagnostic"; stamp.source_version="same-runtime-first-provider";
+        const auto pp=elecstate::DensitySnapshotPseudopotential::NormConserving;
+        auto source=elecstate::capture_pbe_input_potential_snapshot(*data->input_charge,
+            data->potential->get_eff_v(),fixed,cell_,pp,0,stamp,1e-10);
+        auto connection=data->hamiltonian->copy_shg_field_connection();
+        const auto cache=data->hamiltonian->shg_field_cache_snapshot();
+        const auto sr_native=global_values(*data->hamiltonian->getSR());
+        double s_native_defect=0;
+        std::array<double,3> d_native_defect{{0,0,0}};
+        for(int j=0;j<3;++j)
+        {
+            const auto d_native=global_values(*connection[j]);
+            for(const auto r:translations_) for(int row=0;row<orbitals;++row) for(int col=0;col<orbitals;++col)
+            {
+                const int offset=translation_slot(r)*orbitals*orbitals+row*orbitals+col;
+                const Translation negative(-r.x,-r.y,-r.z);
+                const int transpose=translation_slot(negative)*orbitals*orbitals+col*orbitals+row;
+                s_native_defect=std::max(s_native_defect,std::abs(sr_native[offset]-sr_native[transpose]));
+                const double cart[]={length*r.x,length*r.y,length*r.z};
+                d_native_defect[j]=std::max(d_native_defect[j],
+                    std::abs(d_native[offset]-d_native[transpose]+cart[j]*sr_native[offset]));
+            }
+        }
+        if(rank_==0) { std::cout<<std::setprecision(17)<<"PT_REAL_NATIVE_COMPAT S_Hermitian="<<s_native_defect
+            <<" D_R_minus_DminusR_transpose_plus_RS="<<d_native_defect[0]<<","<<d_native_defect[1]<<","<<d_native_defect[2]
+            <<" diagnostic_only=1"<<std::endl; }
+        module_rt::FrozenAllKCandidateReference ref(module_rt::CandidateDensityPolicy::LegacyNormalized);
+        ref.input=&data->input; ref.cell=&cell_; ref.grid=data->grid.get(); ref.layout=&layout_; ref.source=&source;
+        ref.h_reference_ry=data->hamiltonian->getHR(); ref.overlap_r=data->hamiltonian->getSR();
+        ref.field_cache=&cache; ref.captured_hr_source=data->hamiltonian->getHR();
+        ref.k_direct=data->points.kvec_d; ref.full_weights=data->weights; ref.selected={{1},{0}}; ref.target_nelec=2.0;
+        for(int j=0;j<3;++j) { ref.field_connection[j]=connection[j].get(); }
+        const auto at=[&](const double time) {
+            module_rt::AllKCandidateStagePoint point;
+            elecstate::TDElectricFieldVectorJet field;
+            if(!data->fields->arrival_field_jet_at_time(time,field)
+                || !data->fields->arrival_vector_potential_at_time(time,point.vector_potential_ha))
+                { throw std::runtime_error("Actual producer diagnostic point is outside prepared arrival"); }
+            point.time_ha=time; point.electric_field_ha=field.value_ha;
+            point.field_first_ha=field.first_derivative_ha_per_au_time;
+            point.field_second_ha=field.second_derivative_ha_per_au_time2;
+            return point;
+        };
+        const double middle=.5*data->fields->dt_ha();
+        const auto point=at(middle);
+        auto left=at(0.0); left.vector_potential_ha=data->fields->A_left_ha();
+        module_rt::AllKPtBlocks q(2);
+        int tag=400000;
+        std::array<int,9> descriptor;
+        std::copy(layout_.desc_wfc,layout_.desc_wfc+9,descriptor.begin());
+        for(int k=0;k<2;++k)
+        {
+            Block local(layout_.nrow*layout_.ncol_bands);
+            for(int col=0;col<layout_.ncol_bands;++col) for(int row=0;row<layout_.nrow;++row)
+                { local[row+layout_.nrow*col]=data->psi->operator()(k,col,row); }
+            const auto full=module_rt::replicate_rt_matrix(layout_,orbitals,orbitals,local,descriptor,tag++);
+            Block selected(orbitals);
+            for(int row=0;row<orbitals;++row) { selected[row]=full[row+orbitals*ref.selected[k][0]]; }
+            const auto metric=module_rt::metric_root_jet(orbitals,
+                independent_stage_fold(*ref.overlap_r,ref.k_direct[k],left),module_rt::MetricRootJetSettings());
+            q[k]=stage_test_product(orbitals,orbitals,1,metric.derivatives[0],selected);
+        }
+        // First actual midpoint provider evaluates Qmid=Qleft. This uses no
+        // oracle/normalization and preserves the original h, seed and field.
+        const auto f0=independent_stage_primal(ref,point,q,false);
+        const auto primal_f=independent_stage_primal(ref,point,q,true);
+        std::vector<module_rt::MetricRootJet> metric(2);
+        DenseCandidateBlocks c0(2,Block(orbitals*orbitals,0.0));
+        DenseCandidateBlocks c1=c0;
+        DenseCandidateBlocks c2=c0;
+        for(int k=0;k<2;++k)
+        {
+            metric[k]=module_rt::metric_root_jet(orbitals,
+                independent_stage_fold(*ref.overlap_r,ref.k_direct[k],point),module_rt::MetricRootJetSettings());
+            const auto u=module_rt::inverse_metric_root_jet(orbitals,metric[k].derivatives[0],
+                metric[k].derivatives[1],metric[k].derivatives[2],metric[k].inverse_root,1e-10);
+            const auto a=stage_test_product(orbitals,orbitals,1,u.derivatives[0],q[k]);
+            auto b=stage_test_product(orbitals,orbitals,1,u.derivatives[1],q[k]);
+            const auto uf=stage_test_product(orbitals,orbitals,1,u.derivatives[0],f0[k]);
+            auto c=stage_test_product(orbitals,orbitals,1,u.derivatives[2],q[k]);
+            const auto u1f=stage_test_product(orbitals,orbitals,1,u.derivatives[1],f0[k]);
+            for(int row=0;row<orbitals;++row)
+            {
+                const int index=row+orbitals*ref.selected[k][0];
+                c0[k][index]=a[row]; c1[k][index]=b[row]+uf[row]; c2[k][index]=c[row]+2.0*u1f[row];
+            }
+        }
+        module_rt::HybridFieldJet field;
+        field.a_ha=point.vector_potential_ha; field.e_ha=point.electric_field_ha;
+        field.e_dot_ha_per_au_time=point.field_first_ha;
+        const auto local0=distribute_candidate(c0,layout_);
+        auto density=module_rt::build_all_k_candidate_phase_density_jet(data->input,cell_,source.reference_charge(),
+            *ref.h_reference_ry,ref.grid,layout_,ref.k_direct,ref.full_weights,local0,
+            distribute_candidate(c1,layout_),distribute_candidate(c2,layout_),field,ref.density_policy,2.0);
+        const auto value=elecstate::evaluate_pbe_hxc_snapshot(*density.base.charge,cell_,pp,0);
+        const auto response=elecstate::evaluate_pbe_hxc_second_response(*density.base.charge,density.rho1,density.rho2,cell_,pp,0);
+        std::vector<double> delta(value.hxc_ry.nc);
+        for(int ir=0;ir<value.hxc_ry.nc;++ir)
+            { delta[ir]=value.hxc_ry(0,ir)-source.effective_potential_ry()(0,ir)+source.fixed_potential_ry()(0,ir); }
+        auto h0=integrate(delta);
+        auto h1=integrate(std::vector<double>(response.first.hxc_ry.c,response.first.hxc_ry.c+response.first.hxc_ry.nc));
+        auto h2=integrate(std::vector<double>(response.second.hxc_ry.c,response.second.hxc_ry.c+response.second.hxc_ry.nc));
+        const std::array<const hamilt::HContainer<double>*,3> hxc{{h0.get(),h1.get(),h2.get()}};
+        std::copy(layout_.desc,layout_.desc+9,descriptor.begin()); descriptor[8]=std::max(1,layout_.nrow);
+        std::vector<module_rt::PhysicalGeneratorJet> analytic(2);
+        const auto norm=[](const Block& values) { double out=0; for(const auto v:values) { out=std::hypot(out,std::abs(v)); } return out; };
+        for(int k=0;k<2;++k)
+        {
+            module_rt::CandidateBsFrame frame;
+            frame.k_direct=ref.k_direct[k]; frame.lattice=cell_.latvec; frame.lattice_scale=cell_.lat0;
+            frame.evaluation_time_ha=point.time_ha; frame.vector_potential=point.vector_potential_ha;
+            frame.electric_field=point.electric_field_ha; frame.field_first=point.field_first_ha;
+            frame.field_second=point.field_second_ha; frame.local_rows=layout_.nrow; frame.local_columns=layout_.ncol; frame.hk_type=1;
+            const auto native=module_rt::candidate_bs_native_jet(*ref.h_reference_ry,*ref.overlap_r,
+                ref.field_connection,hxc,ref.captured_hr_source,cache,frame);
+            std::array<Block,3> b;
+            for(int j=0;j<3;++j) { b[j]=module_rt::replicate_rt_matrix(layout_,orbitals,orbitals,native.hamiltonian_ha[j],descriptor,tag++); }
+            analytic[k]=module_rt::physical_generator_jet(orbitals,metric[k].derivatives,metric[k].inverse_root,b,1e-10);
+            const auto adjoint=[&](const Block& matrix) {
+                Block result(matrix.size());
+                for(int col=0;col<orbitals;++col) for(int row=0;row<orbitals;++row)
+                    { result[row+orbitals*col]=std::conj(matrix[col+orbitals*row]); }
+                return result;
+            };
+            const auto add=[&](Block& target,const Block& value,const Complex factor) {
+                for(std::size_t i=0;i<target.size();++i) { target[i]+=factor*value[i]; }
+            };
+            const auto product=[&](const Block& a,const Block& c) { return stage_test_product(orbitals,orbitals,orbitals,a,c); };
+            const auto s_fold=independent_stage_fold(*ref.overlap_r,ref.k_direct[k],point);
+            std::array<Block,3> compatibility;
+            std::array<Block,3> f_symmetry;
+            const int binomial[4][4]={{1,0,0,0},{1,1,0,0},{1,2,1,0},{1,3,3,1}};
+            for(int order=0;order<3;++order)
+            {
+                Block root_s(orbitals*orbitals,0.0);
+                for(int j=0;j<=order+1;++j)
+                    { add(root_s,product(metric[k].derivatives[j],metric[k].derivatives[order+1-j]),double(binomial[order+1][j])); }
+                compatibility[order]=root_s;
+                auto b_anti=adjoint(b[order]); add(b_anti,b[order],-1.0);
+                add(compatibility[order],b_anti,Complex(0,1));
+                auto root_error=root_s; add(root_error,s_fold[order+1],-1.0);
+                f_symmetry[order]=analytic[k].physical_derivatives[order];
+                add(f_symmetry[order],adjoint(analytic[k].physical_derivatives[order]),1.0);
+                if(rank_==0) { std::cout<<std::setprecision(17)<<"PT_REAL_COMPAT_SPLIT k="<<k<<" order="<<order
+                    <<" K_norm="<<norm(compatibility[order])<<" root_S_derivative_error="<<norm(root_error)
+                    <<" S_derivative_norm="<<norm(root_s)<<" Banti_norm="<<norm(b_anti)<<std::endl; }
+            }
+            for(int order=0;order<3;++order)
+            {
+                Block expected(orbitals*orbitals,0.0);
+                const int factorial[]={1,1,2};
+                for(int first=0;first<=order;++first) for(int second=0;second<=order-first;++second)
+                {
+                    const int third=order-first-second;
+                    const double weight=double(factorial[order])/(factorial[first]*factorial[second]*factorial[third]);
+                    add(expected,product(product(analytic[k].inverse_root_derivatives[first],compatibility[second]),
+                        analytic[k].inverse_root_derivatives[third]),weight);
+                }
+                auto difference=f_symmetry[order]; add(difference,expected,-1.0);
+                if(rank_==0) { std::cout<<std::setprecision(17)<<"PT_REAL_FSYM_IDENTITY k="<<k<<" order="<<order
+                    <<" residual="<<norm(difference)<<" direct="<<norm(f_symmetry[order])
+                    <<" expected_from_K="<<norm(expected)<<std::endl; }
+            }
+            const auto contraction=[&](const Block& left_vector,const Block& matrix,const Block& right_vector) {
+                Complex value=0;
+                for(int row=0;row<orbitals;++row) for(int col=0;col<orbitals;++col)
+                    { value+=std::conj(left_vector[row])*matrix[row+orbitals*col]*right_vector[col]; }
+                return value;
+            };
+            const Complex direct_m2=contraction(q[k],analytic[k].physical_derivatives[2],q[k])
+                +2.0*contraction(q[k],analytic[k].physical_derivatives[1],f0[k])
+                +2.0*contraction(f0[k],analytic[k].physical_derivatives[1],q[k])
+                +2.0*contraction(f0[k],analytic[k].physical_derivatives[0],f0[k]);
+            const Complex expected_m2=contraction(q[k],f_symmetry[2],q[k])
+                +2.0*contraction(q[k],f_symmetry[1],f0[k])
+                +2.0*contraction(f0[k],f_symmetry[1],q[k])
+                +2.0*contraction(f0[k],f_symmetry[0],f0[k]);
+            if(rank_==0) { std::cout<<std::setprecision(17)<<"PT_REAL_ACTION_SPLIT k="<<k<<" order=2 direct_Hermitian="
+                <<std::abs(direct_m2+std::conj(direct_m2))<<" expected_from_Fsym="<<std::abs(expected_m2)
+                <<" residual="<<std::abs(direct_m2+std::conj(direct_m2)-expected_m2)<<std::endl; }
+            if(rank_==0) for(int j=0;j<3;++j)
+            {
+                std::cout<<std::setprecision(17)<<"PT_REAL_FJET k="<<k<<" order="<<j
+                    <<" norm="<<norm(analytic[k].physical_derivatives[j])
+                    <<" antiH="<<analytic[k].antihermitian_residuals[j]
+                    <<" compatibility="<<analytic[k].compatibility_residuals[j]<<std::endl;
+            }
+        }
+        for(const double epsilon:{.008,.004,.002,.001})
+        {
+            auto plus_q=q; auto minus_q=q;
+            for(int k=0;k<2;++k) for(int row=0;row<orbitals;++row)
+                { plus_q[k][row]+=epsilon*f0[k][row]; minus_q[k][row]-=epsilon*f0[k][row]; }
+            // Fresh REAL erf queries and fresh primal S/root/UQ/PBE at each
+            // point; no supplied C1/C2 or response jets enter this oracle.
+            const auto plus=independent_stage_primal(ref,at(middle+epsilon),plus_q,true);
+            const auto minus=independent_stage_primal(ref,at(middle-epsilon),minus_q,true);
+            for(int k=0;k<2;++k)
+            {
+                Block error0=primal_f[k]; Block error1(error0.size()); Block error2(error0.size());
+                for(std::size_t i=0;i<error0.size();++i)
+                {
+                    error0[i]-=analytic[k].physical_derivatives[0][i];
+                    error1[i]=(plus[k][i]-minus[k][i])/(2*epsilon)-analytic[k].physical_derivatives[1][i];
+                    error2[i]=(plus[k][i]-2.0*primal_f[k][i]+minus[k][i])/(epsilon*epsilon)-analytic[k].physical_derivatives[2][i];
+                }
+                ASSERT_TRUE(std::isfinite(norm(error2)));
+                if(rank_==0) { std::cout<<std::setprecision(17)<<"PT_REAL_FJET_FD k="<<k<<" epsilon="<<epsilon
+                    <<" F0_error="<<norm(error0)<<" F1_error="<<norm(error1)<<" F2_error="<<norm(error2)
+                    <<" diagnostic_only=1 original_gates_unchanged=1"<<std::endl; }
+            }
+        }
+        input_before.expect_unchanged(*data->input_charge);
+        EXPECT_EQ(global_values(*data->hamiltonian->getHR()),h_before);
+        EXPECT_EQ(global_values(*data->hamiltonian->getSR()),s_before);
+        EXPECT_EQ(XC_Functional::get_func_id(),ids);
+        EXPECT_DOUBLE_EQ(elecstate::H_Hartree_pw::hartree_energy,hartree_before);
+    }
+
     std::unique_ptr<SyntheticStageData> synthetic_stage(const module_rt::CandidateDensityPolicy policy)
     {
         std::unique_ptr<SyntheticStageData> data(new SyntheticStageData(policy));
@@ -1098,16 +1532,15 @@ class GintVlFixture : public ::testing::Test
         return out;
     }
 
-    std::vector<std::vector<std::complex<double>>> independent_stage_rhs(
-        const SyntheticStageData& data,const module_rt::AllKCandidateStagePoint& point,
-        const std::vector<std::vector<std::complex<double>>>& q)
+    std::vector<std::vector<std::complex<double>>> independent_stage_primal(
+        const module_rt::FrozenAllKCandidateReference& reference,const module_rt::AllKCandidateStagePoint& point,
+        const std::vector<std::vector<std::complex<double>>>& q, const bool generators)
     {
-        const auto& reference=data.reference;
         std::vector<module_rt::MetricRootJet> roots(2);
         std::vector<std::vector<std::complex<double>>> global_c(2,std::vector<std::complex<double>>(orbitals*orbitals,0.0));
         for (int k=0;k<2;++k)
         {
-            const auto overlap=independent_stage_fold(*data.overlap,reference.k_direct[k],point);
+            const auto overlap=independent_stage_fold(*reference.overlap_r,reference.k_direct[k],point);
             roots[k]=module_rt::metric_root_jet(orbitals,overlap,module_rt::MetricRootJetSettings());
             const int m=reference.selected[k].size();
             const auto packed=stage_test_product(orbitals,orbitals,m,roots[k].inverse_root,q[k]);
@@ -1123,18 +1556,18 @@ class GintVlFixture : public ::testing::Test
         }
         // Fresh primal graph at EACH sample, never a polynomial assembled from
         // stage-returned C1/C2 or a phase-density derivative oracle.
-        auto density=module_rt::build_all_k_candidate_phase_density(*reference.input,cell_,data.source.reference_charge(),
-            *data.hamiltonian,grid_.get(),layout_,reference.k_direct,reference.full_weights,local,point.vector_potential_ha,
+        auto density=module_rt::build_all_k_candidate_phase_density(*reference.input,cell_,reference.source->reference_charge(),
+            *reference.h_reference_ry,reference.grid,layout_,reference.k_direct,reference.full_weights,local,point.vector_potential_ha,
             reference.density_policy,reference.target_nelec);
         const auto pp=elecstate::DensitySnapshotPseudopotential::NormConserving;
         const auto potential=elecstate::evaluate_pbe_hxc_snapshot(*density.charge,cell_,pp,0);
         std::vector<double> delta(potential.hxc_ry.nc);
         for (int ir=0;ir<potential.hxc_ry.nc;++ir)
-            { delta[ir]=potential.hxc_ry(0,ir)-data.source.effective_potential_ry()(0,ir)+data.source.fixed_potential_ry()(0,ir); }
+            { delta[ir]=potential.hxc_ry(0,ir)-reference.source->effective_potential_ry()(0,ir)+reference.source->fixed_potential_ry()(0,ir); }
         auto h=integrate(delta);
-        h->add(*data.hamiltonian);
+        h->add(*reference.h_reference_ry);
         for (int j=0;j<3;++j)
-            { h->add_value_intersection(*data.connection[j],2*(point.electric_field_ha[j]-data.cache.electric_field_ha[j])); }
+            { h->add_value_intersection(*reference.field_connection[j],2*(point.electric_field_ha[j]-reference.field_cache->electric_field_ha[j])); }
         std::vector<std::vector<std::complex<double>>> out(2);
         for (int k=0;k<2;++k)
         {
@@ -1145,6 +1578,7 @@ class GintVlFixture : public ::testing::Test
             const auto ru=stage_test_product(orbitals,orbitals,orbitals,roots[k].derivatives[1],roots[k].inverse_root);
             std::vector<std::complex<double>> f(orbitals*orbitals);
             for(std::size_t i=0;i<f.size();++i) { f[i]=std::complex<double>(0,-1)*ubu[i]+ru[i]; }
+            if(generators) { out[k]=std::move(f); continue; }
             const int m=reference.selected[k].size();
             auto action=stage_test_product(orbitals,orbitals,m,f,q[k]);
             std::vector<std::complex<double>> gram(m*m,0.0);
@@ -1168,6 +1602,13 @@ class GintVlFixture : public ::testing::Test
             out[k]=std::move(action);
         }
         return out;
+    }
+
+    std::vector<std::vector<std::complex<double>>> independent_stage_rhs(
+        const SyntheticStageData& data,const module_rt::AllKCandidateStagePoint& point,
+        const std::vector<std::vector<std::complex<double>>>& q)
+    {
+        return independent_stage_primal(data.reference,point,q,false);
     }
 
     void run_whole_stage_fd(const module_rt::CandidateDensityPolicy policy,const bool driven)
@@ -4921,5 +5362,240 @@ TEST_F(GintVlMultiOccupiedTest, JointPbeGlobalSampledNodeOrderAgainstIndependent
     initialize_grid(false); initialize_stage_layout();
     for(const auto policy:{module_rt::CandidateDensityPolicy::UnnormalizedCandidate,module_rt::CandidateDensityPolicy::LegacyNormalized})
         { run_joint_global_order(policy); }
+}
+TEST_F(GintVlTest, PtRuntimeActualClockGeneratorFreshPrimalDiagnostic)
+{
+    run_real_clock_fjet_diagnostic();
+}
+TEST_F(GintVlTest, PtRuntimeActualProducerSeedsPropagatesAndRebindsDistinctGrid)
+{
+    initialize_stage_layout();
+    auto data=real_runtime_producer();
+    module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    settings.output_h_closure_limit=1e-10;
+    data->runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
+        data->grid.get(),false,17,29,settings);
+    const auto snapshot_psi=[&]() {
+        DenseCandidateBlocks values(2,std::vector<std::complex<double>>(layout_.nrow*layout_.ncol_bands));
+        for(int k=0;k<2;++k) for(int col=0;col<layout_.ncol_bands;++col) for(int row=0;row<layout_.nrow;++row)
+            { values[k][row+layout_.nrow*col]=data->psi->operator()(k,col,row); }
+        return values;
+    };
+    data->psi->fix_k(1);
+    const auto gs_psi=snapshot_psi();
+    const BridgeChargeCopy gs_density(*data->input_charge);
+    data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,
+        data->grid.get(),0,1);
+    ASSERT_TRUE(data->runtime->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
+    EXPECT_EQ(data->runtime->accepted_source_version(),17u);
+    EXPECT_EQ(snapshot_psi(),gs_psi); EXPECT_EQ(data->psi->get_current_k(),1);
+    gs_density.expect_unchanged(*data->input_charge);
+    EXPECT_EQ(data->runtime->commit_accepted(0,1),18u);
+    data->runtime->require_accepted_step(0);
+    if(rank_==0) { std::cout<<"PT_REAL_PRODUCER_SEED accepted=1 version=18 source=actual_hamilt_potential nonlocal=0 engineering_seed=1"<<std::endl; }
+    for(int step=1;step<=2;++step)
+    {
+        if(step==2)
+        {
+            // Reserve distinct storage BEFORE deleting the old complete grid.
+            // Never have two complete GintInfo/BigGrid contexts alive at once.
+            void* distinct=::operator new(sizeof(ModuleGint::GintInfo));
+            const auto* previous=data->grid.get();
+            ASSERT_NE(distinct,previous);
+            data->hamiltonian.reset();
+            ModuleGint::Gint::set_gint_info(nullptr); data->grid.reset();
+            initialize_real_runtime_grid(*data,distinct);
+            EXPECT_NE(data->grid.get(),previous);
+            initialize_real_runtime_hamiltonian(*data);
+        }
+        data->fields->prepare_arrival(step);
+        elecstate::H_TDDFT_pw::set_field_state(*data->fields);
+        data->info->set_A_prop(step,data->fields->A_prop_ha());
+        TD_info::evolve_once=true;
+        bool accepted=false;
+        for(int iteration=1;iteration<=20;++iteration)
+        {
+            const auto version=data->runtime->accepted_source_version();
+            data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,
+                data->grid.get(),step,iteration);
+            const auto& report=data->runtime->solve_arrival(data->weights);
+            ASSERT_TRUE(report.inner.fresh_verified);
+            data->runtime->publish_trial(*data->psi,data->energies);
+            EXPECT_EQ(data->psi->get_current_k(),1);
+            const auto c=snapshot_psi();
+            // Independent native-H fold at actual Aright, never Aprop or f.
+            int tag=300000;
+            for(int k=0;k<2;++k)
+            {
+                std::array<int,9> descriptor;
+                std::copy(layout_.desc_wfc,layout_.desc_wfc+9,descriptor.begin());
+                const auto global=module_rt::replicate_rt_matrix(layout_,orbitals,orbitals,c[k],descriptor,tag++);
+                const auto h=independent_stage_fold(*data->hamiltonian->getHR(),data->points.kvec_d[k],report.physical_right)[0];
+                const int band=k==0?1:0;
+                std::complex<double> expectation=0;
+                for(int row=0;row<orbitals;++row) for(int col=0;col<orbitals;++col)
+                    { expectation+=std::conj(global[row+orbitals*band])*h[row+orbitals*col]*global[col+orbitals*band]; }
+                EXPECT_NEAR(data->energies(k,band),expectation.real(),2e-11);
+            }
+            const auto density=module_rt::build_all_k_candidate_phase_density(data->input,cell_,*data->input_charge,
+                *data->hamiltonian->getHR(),data->grid.get(),layout_,data->points.kvec_d,data->weights,c,
+                data->fields->A_state_ha(),module_rt::CandidateDensityPolicy::LegacyNormalized,2.0);
+            double difference=0;
+            for(int ir=0;ir<data->input_charge->nrxx;++ir)
+            {
+                const double delta=density.charge->rho[0][ir]-data->input_charge->rho[0][ir];
+                difference+=delta*delta;
+                data->output_charge->rho[0][ir]=density.charge->rho[0][ir];
+            }
+            Parallel_Reduce::reduce_all(difference);
+            difference=std::sqrt(difference*cell_.omega/(mesh*mesh*mesh));
+            data->potential->update_from_charge(data->output_charge,&cell_);
+            const bool outer_converged=difference<=1e-10;
+            accepted=data->runtime->finish_output(*data->output_charge,*data->potential,*data->psi,
+                data->weights,outer_converged,false,20);
+            EXPECT_EQ(data->runtime->accepted_source_version(),version);
+            if(rank_==0) { std::cout<<std::setprecision(17)<<"PT_REAL_PRODUCER step="<<step<<" iter="<<iteration
+                <<" density="<<difference<<" outer="<<outer_converged<<" ready="<<accepted
+                <<" h_residual="<<data->runtime->report().output_h_residual
+                <<" inner_equation="<<report.inner.equation.max_scaled<<" inner_gram="<<report.inner.gram.max_scaled
+                <<" source=actual_hamilt_potential nonlocal=0 engineering_seed=1"<<std::endl; }
+            std::swap(data->input_charge,data->output_charge);
+            if(accepted)
+            {
+                EXPECT_EQ(data->runtime->commit_accepted(step,iteration),version+1);
+                data->runtime->require_accepted_step(step);
+                break;
+            }
+        }
+        ASSERT_TRUE(accepted);
+    }
+    EXPECT_EQ(data->runtime->accepted_step(),2);
+    EXPECT_EQ(data->runtime->accepted_source_version(),20u);
+}
+TEST_F(GintVlTest, PtRuntimeActualGsAndRebuiltProducerHaveAcceptedOnlyVersions)
+{
+    initialize_stage_layout();
+    auto data=real_runtime_producer();
+    module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    settings.output_h_closure_limit=1e-10;
+    const auto create=[&]() { return module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,
+        layout_,data->grid.get(),false,17,29,settings); };
+    if(rank_==0) { data->input.restart_save=true; }
+    EXPECT_THROW(create(),std::exception); data->input.restart_save=false;
+    if(size_==2)
+    {
+        if(rank_==0) { settings.output_h_closure_limit=2e-10; }
+        EXPECT_THROW(create(),std::exception); settings.output_h_closure_limit=1e-10;
+    }
+    auto ticket=create();
+    ticket->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),0,1);
+    ASSERT_TRUE(ticket->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
+    EXPECT_THROW(ticket->commit_accepted(1,1),std::exception);
+    EXPECT_TRUE(ticket->failed()); EXPECT_EQ(ticket->accepted_source_version(),17u);
+    EXPECT_THROW(ticket->commit_accepted(0,1),std::exception);
+    EXPECT_EQ(ticket->accepted_step(),-1);
+
+    data->runtime=create();
+    data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),0,1);
+    ASSERT_TRUE(data->runtime->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
+    EXPECT_EQ(data->runtime->commit_accepted(0,1),18u);
+    const auto* previous=data->grid.get();
+    void* reserved=::operator new(sizeof(ModuleGint::GintInfo));
+    ASSERT_NE(reserved,previous);
+    data->hamiltonian.reset(); ModuleGint::Gint::set_gint_info(nullptr); data->grid.reset();
+    initialize_real_runtime_grid(*data,reserved);
+    initialize_real_runtime_hamiltonian(*data);
+    data->fields->prepare_arrival(1);
+    elecstate::H_TDDFT_pw::set_field_state(*data->fields);
+    data->info->set_A_prop(1,data->fields->A_prop_ha()); TD_info::evolve_once=true;
+    data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),1,1);
+    EXPECT_TRUE(data->runtime->report().source_captured);
+    EXPECT_FALSE(data->runtime->report().inner_solved);
+    EXPECT_EQ(data->runtime->accepted_source_version(),18u); EXPECT_EQ(data->runtime->accepted_step(),0);
+    auto bad_grid=create();
+    EXPECT_THROW(bad_grid->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,previous,0,1),std::exception);
+    EXPECT_TRUE(bad_grid->failed()); EXPECT_EQ(bad_grid->accepted_source_version(),17u);
+    if(rank_==0) { std::cout<<"PT_REAL_REBIND source_captured=1 propagated=0 accepted_step=0 version=18 distinct_grid=1"<<std::endl; }
+}
+
+TEST_F(GintVlTest, PtRuntimeInvalidClockAndDependentGsSeedsNeverAdvance)
+{
+    initialize_stage_layout();
+    module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    settings.output_h_closure_limit=1e-10;
+    {
+        auto data=real_runtime_producer();
+        auto runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
+            data->grid.get(),false,17,29,settings);
+        if(rank_==0) { data->fields->prepare_arrival(1); }
+        EXPECT_THROW(runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,
+            *data->fields,data->grid.get(),0,1),std::exception);
+        EXPECT_TRUE(runtime->failed()); EXPECT_EQ(runtime->accepted_source_version(),17u);
+        EXPECT_EQ(runtime->accepted_step(),-1);
+    }
+    for(const bool dependent_columns:{false,true})
+    {
+        auto data=real_runtime_producer();
+        auto runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
+            data->grid.get(),false,17,29,settings);
+        runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),0,1);
+        auto future=data->weights;
+        if(dependent_columns)
+        {
+            for(int k=0;k<2;++k) for(int band=0;band<orbitals;++band) { future(k,band)=.5; }
+        }
+        for(int k=0;k<2;++k) for(int col=0;col<layout_.ncol_bands;++col) for(int row=0;row<layout_.nrow;++row)
+        {
+            const int global_row=layout_.local2global_row(row);
+            data->psi->operator()(k,col,row)=dependent_columns
+                ?(global_row==0?std::complex<double>(1,0):std::complex<double>(0,.2)):std::complex<double>(0,0);
+        }
+        EXPECT_THROW(runtime->finish_output(*data->input_charge,*data->potential,*data->psi,future,true,false,20),std::exception);
+        EXPECT_TRUE(runtime->failed()); EXPECT_EQ(runtime->accepted_source_version(),17u);
+        EXPECT_EQ(runtime->accepted_step(),-1);
+        EXPECT_THROW(runtime->commit_accepted(0,1),std::exception);
+    }
+}
+
+TEST_F(GintVlTest, PtRuntimeActualProducerRejectsWrongOwnerAndHiddenAllowedEnum)
+{
+    initialize_stage_layout();
+    auto data=real_runtime_producer();
+    module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    settings.output_h_closure_limit=1e-10;
+    const auto create=[&]() { return module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,
+        layout_,data->grid.get(),false,17,29,settings); };
+    elecstate::Potential other(&data->charges->pw,&data->charges->pw,&cell_,&data->vloc,&data->structure,
+        nullptr,&data->etxc,&data->vtxc);
+    other.set_td_field_manager(data->fields);
+    other.pot_register({"local","hartree","xc","tddft"}); other.update_from_charge(data->input_charge,&cell_);
+    for(int ir=0;ir<data->input_charge->nrxx;++ir)
+        { EXPECT_NEAR(other.get_eff_v()(0,ir),data->potential->get_eff_v()(0,ir),1e-13); }
+    auto wrong_owner=create();
+    EXPECT_THROW(wrong_owner->capture_iteration(*data->input_charge,other,*data->hamiltonian,*data->fields,data->grid.get(),0,1),std::exception);
+    EXPECT_TRUE(wrong_owner->failed()); EXPECT_EQ(wrong_owner->accepted_step(),-1);
+
+    class HiddenZeroFixed final : public hamilt::OperatorLCAO<std::complex<double>,double>
+    {
+      public:
+        HiddenZeroFixed(const std::vector<ModuleBase::Vector3<double>>& k,hamilt::HContainer<double>* h)
+            : hamilt::OperatorLCAO<std::complex<double>,double>(nullptr,k,h)
+            { this->cal_type=hamilt::calculation_type::lcao_fixed; }
+        void contributeHR() override {} // Adversarial zero node, never accepted/evaluated.
+    };
+    data->hamiltonian->getOperator()->add(new HiddenZeroFixed(data->points.kvec_d,data->hamiltonian->getHR()));
+    auto hidden=create();
+    EXPECT_THROW(hidden->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),0,1),std::exception);
+    EXPECT_TRUE(hidden->failed()); EXPECT_EQ(hidden->accepted_source_version(),17u);
+
+    data->hamiltonian.reset(); initialize_real_runtime_hamiltonian(*data);
+    const auto baseline=std::vector<double>(data->potential->get_eff_v().c,
+        data->potential->get_eff_v().c+data->potential->get_eff_v().nc);
+    data->potential->pot_register({"local","hartree","xc","tddft","gatefield"});
+    data->potential->update_from_charge(data->input_charge,&cell_);
+    for(int ir=0;ir<data->input_charge->nrxx;++ir) { EXPECT_NEAR(baseline[ir],data->potential->get_eff_v()(0,ir),1e-13); }
+    auto unknown_zero=create();
+    EXPECT_THROW(unknown_zero->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),0,1),std::exception);
+    EXPECT_TRUE(unknown_zero->failed()); EXPECT_EQ(unknown_zero->accepted_step(),-1);
 }
 } // namespace

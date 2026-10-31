@@ -1,0 +1,127 @@
+#ifndef MODULE_RT_PT_COMPENSATION_RUNTIME_H
+#define MODULE_RT_PT_COMPENSATION_RUNTIME_H
+
+#include "all_k_candidate_stage.h"
+#include "all_k_pt_midpoint.h"
+#include "source_psi/psi.h"
+#include <memory>
+
+class Charge;
+class K_Vectors;
+class Parallel_Orbitals;
+class UnitCell;
+class Input_para;
+namespace elecstate { class Potential; class TDFieldManager; }
+namespace ModuleGint { class GintInfo; }
+namespace hamilt { template<class TK,class TR> class HamiltLCAO; }
+
+namespace module_rt
+{
+struct PtCompensationRuntimeSettings
+{
+    explicit PtCompensationRuntimeSettings(CandidateDensityPolicy policy) : density_policy(policy) {}
+    CandidateDensityPolicy density_policy;
+    double source_hxc_tolerance = 1.0e-10;
+    double output_h_closure_limit = 0.0; // Caller supplies a finite positive limit.
+    AllKCandidateStageSettings stage;
+    AllKPtMidpointSettings midpoint;
+};
+
+struct PtCompensationIterationReport
+{
+    int electronic_step = -1;
+    int scf_iteration = 0;
+    unsigned long long input_source_version = 0;
+    unsigned long long accepted_source_version = 0;
+    bool source_captured = false;
+    bool seed = false;
+    bool inner_solved = false;
+    bool density_converged = false;
+    bool output_h_available = false;
+    bool ready_to_commit = false;
+    double source_hxc_residual = 0.0;
+    double output_h_residual = 0.0;
+    AllKCandidateStagePoint physical_midpoint;
+    AllKCandidateStagePoint physical_right;
+    AllKPtMidpointReport inner;
+};
+
+#ifdef __MPI
+// Exploratory MPI/CPU fp64, builtin PBE/NCPP/nspin1, full unreduced joint k
+// list and nonempty same PW/Gint slabs only. Strictly positive full wg columns
+// are all selected, including holes; positive weights are equal within each k.
+// No occupation threshold, star reconstruction, Lowdin or legacy history is
+// used. Real native H/S/D and a fixed ion/cell/basis are required. Actual atom
+// positions/lattice/layout and fixed SR/D values are checked, not merely an
+// epoch label. Borrowed input/cell/k/PW/layout owners stay live and immutable.
+// A before_scf rebuild may replace Gint/Hamilt: each capture explicitly binds
+// current_grid before any evaluation, discards old trial transients, and
+// compares owned fixed geometry/SR/D values. The current grid then stays live
+// and unchanged through finish/commit. No old Gint or Hamilt address is used
+// as a cross-block geometry certificate. Arbitrary backend recovery is not promised.
+//
+// All mutating operations are WORLD collectives. A source capture uses the
+// actual bound Potential/TD operator, refresh(true)->updateHk(0), then verifies
+// input charge/potential and observed cache identity/field before retaining
+// owned rho/core/V/H/S/D. It intentionally rebuilds active H, never active rho
+// or V. Snapshot labels alone do not certify production source identity.
+//
+// GS0: capture before the ordinary KS solve; finish_output measures the REAL
+// GS rho_out/Vout. Its rt_weights select only the future private seed from GS
+// Psi; they never replace GS weights/density for this closure. GS active Psi
+// is unchanged. RT arrivals start at step1 using the closed-interval arrival
+// field queries. Every trial starts from the same accepted native Cleft.
+//
+// finish_output returns only a pending acceptance ticket. The caller must
+// finish its ordinary stores successfully BEFORE commit_accepted's final
+// owned-state swap. Ordinary store/Psi publication is not a general rollback
+// transaction; any store failure is fatal and cannot authorize acceptance.
+// Detected support/protocol failures in collective operations are terminal.
+// A valid nonconverged SCF iteration or measured H residual above its limit
+// may retry before the outer limit, without advancing accepted state/version.
+class PtCompensationRuntime
+{
+  public:
+    static std::unique_ptr<PtCompensationRuntime> create_collective(
+        const Input_para& input, const UnitCell& cell, const K_Vectors& points,
+        const Parallel_Orbitals& layout, const ModuleGint::GintInfo* grid,
+        bool has_exx, unsigned long long initial_source_version,
+        unsigned long long frame_epoch, const PtCompensationRuntimeSettings& settings);
+    ~PtCompensationRuntime();
+    PtCompensationRuntime(const PtCompensationRuntime&) = delete;
+    PtCompensationRuntime& operator=(const PtCompensationRuntime&) = delete;
+    PtCompensationRuntime(PtCompensationRuntime&&) = delete;
+    PtCompensationRuntime& operator=(PtCompensationRuntime&&) = delete;
+
+    void capture_iteration(const Charge& input_charge, const elecstate::Potential& potential,
+        hamilt::HamiltLCAO<std::complex<double>,double>& hamiltonian,
+        const elecstate::TDFieldManager& fields, const ModuleGint::GintInfo* current_grid,
+        int electronic_step, int scf_iteration);
+    const PtCompensationIterationReport& solve_arrival(const ModuleBase::matrix& current_rt_weights);
+
+    // Validate all targets before writing. RT copies ALL coefficient columns:
+    // unselected C=0, selected C=Cright at the true Aright. Only selected ekb
+    // entries are overwritten, with Re diag(Cright^dag Hright_Ry Cright), no
+    // Gram denominator or PT generator. Three-index Psi access preserves its
+    // cursor. finish_output checks exact full-Psi equality with this pending C.
+    void publish_trial(psi::Psi<std::complex<double>>& full_state, ModuleBase::matrix& ekb_ry) const;
+    bool finish_output(const Charge& output_charge, const elecstate::Potential& output_potential,
+        const psi::Psi<std::complex<double>>& full_state, const ModuleBase::matrix& rt_weights,
+        bool density_converged, bool oscillating, int max_iterations);
+    unsigned long long commit_accepted(int electronic_step, int scf_iteration);
+    void require_accepted_step(int electronic_step) const;
+
+    // Local observers have no hidden collectives or acceptance side effects.
+    const PtCompensationIterationReport& report() const;
+    unsigned long long accepted_source_version() const;
+    int accepted_step() const;
+    bool failed() const;
+
+  private:
+    PtCompensationRuntime();
+    struct State;
+    std::unique_ptr<State> state_;
+};
+#endif
+}
+#endif

@@ -1,0 +1,867 @@
+#include "pt_compensation_runtime.h"
+
+#ifdef __MPI
+#include "accepted_curvature_error.h"
+#include "actual_map_defect_parallel.h"
+#include "candidate_bs_generator.h"
+#include "candidate_density_hr_snapshot.h"
+#include "fixed_ion_folding_jet.h"
+#include "output_density_h_probe.h"
+#include "selected_band_layout.h"
+#include "source_base/module_external/blas_connector.h"
+#include "source_base/parallel_reduce.h"
+#include "source_base/parallel_common.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
+#include "source_cell/klist.h"
+#include "source_cell/unitcell.h"
+#include "source_estate/module_charge/charge.h"
+#include "source_estate/module_pot/h_hartree_pw.h"
+#include "source_estate/module_pot/h_tddft_pw.h"
+#include "source_estate/module_pot/pot_local.h"
+#include "source_estate/module_pot/pot_xc.h"
+#include "source_estate/module_pot/potential_new.h"
+#include "source_estate/module_pot/td_field_manager.h"
+#include "source_hamilt/module_xc/xc_functional.h"
+#include "source_hamilt/module_gint/gint.h"
+#include "source_io/module_parameter/input_parameter.h"
+#include "source_lcao/hamilt_lcao.h"
+#include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
+#include "source_lcao/module_operator_lcao/veff_lcao.h"
+#include "source_lcao/module_operator_lcao/overlap.h"
+#include "source_lcao/module_operator_lcao/ekinetic.h"
+#include "source_lcao/module_operator_lcao/nonlocal.h"
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <typeinfo>
+#include <utility>
+
+namespace module_rt
+{
+namespace
+{
+using Complex = std::complex<double>;
+using Matrix = std::vector<Complex>;
+using Hr = hamilt::HContainer<double>;
+using Vector = ModuleBase::Vector3<double>;
+using Operator = hamilt::Operator<Complex>;
+using Veff = hamilt::Veff<hamilt::OperatorLCAO<Complex,double>>;
+using Op = hamilt::OperatorLCAO<Complex,double>;
+struct TerminalOnException
+{
+    explicit TerminalOnException(bool& target) : failed(target) {}
+    ~TerminalOnException() { if(std::uncaught_exception()) { failed=true; } }
+    bool& failed;
+};
+
+void require_all(const bool valid,const char* message)
+{
+    int bad=valid?0:1;
+    Parallel_Reduce::reduce_max(bad);
+    if(bad) { throw std::invalid_argument(message); }
+}
+template<typename Function> void local_work(const Function& work,const char* message)
+{
+    int bad=0;
+    std::string detail;
+    try { work(); }
+    catch(const std::exception& error) { bad=1; detail=error.what(); }
+    catch(...) { bad=1; detail="nonstandard local exception"; }
+    Parallel_Reduce::reduce_max(bad);
+    if(bad) { throw std::runtime_error(std::string(message)+": "+detail); }
+}
+template<typename T> void uniform(const std::vector<T>& value)
+{
+    require_all(value.size()<=static_cast<std::size_t>(std::numeric_limits<int>::max()),"PT runtime metadata overflow");
+    const int count=static_cast<int>(value.size());
+    int least=count;
+    int most=count;
+    Parallel_Reduce::reduce_min(least);
+    Parallel_Reduce::reduce_max(most);
+    require_all(least==most,"PT runtime metadata shape differs across ranks");
+    std::vector<T> minimum(value.size());
+    std::vector<T> maximum(value.size());
+    Parallel_Reduce::reduce_comm(value.data(),minimum.data(),count,MPI_MIN,MPI_COMM_WORLD);
+    Parallel_Reduce::reduce_comm(value.data(),maximum.data(),count,MPI_MAX,MPI_COMM_WORLD);
+    require_all(minimum==maximum,"PT runtime metadata differs across ranks");
+}
+bool same(const Vector& a,const Vector& b) { return a.x==b.x && a.y==b.y && a.z==b.z; }
+void append(std::vector<double>& out,const Vector& v) { out.insert(out.end(),{v.x,v.y,v.z}); }
+bool finite(const Matrix& values)
+{
+    for(const auto z:values) if(!std::isfinite(z.real()) || !std::isfinite(z.imag())) { return false; }
+    return true;
+}
+Matrix product(const int n,const int m,const Matrix& a,const Matrix& b)
+{
+    if(a.size()!=static_cast<std::size_t>(n)*n || b.size()!=static_cast<std::size_t>(n)*m)
+        { throw std::invalid_argument("PT runtime product shape"); }
+    Matrix result(static_cast<std::size_t>(n)*m);
+    const Complex one(1,0);
+    const Complex zero(0,0);
+    BlasConnector::gemm_cm('N','N',n,m,n,one,a.data(),n,b.data(),n,zero,result.data(),n);
+    if(!finite(result)) { throw std::invalid_argument("PT runtime nonfinite product"); }
+    return result;
+}
+std::vector<double> geometry(const UnitCell& cell)
+{
+    if(cell.nat<=0 || cell.ntype<=0 || !cell.atoms) { throw std::invalid_argument("PT runtime uninitialized geometry"); }
+    const auto& a=cell.latvec;
+    std::vector<double> result{cell.lat0,cell.omega,a.e11,a.e12,a.e13,a.e21,a.e22,a.e23,a.e31,a.e32,a.e33};
+    append(result,cell.a1); append(result,cell.a2); append(result,cell.a3);
+    for(int it=0;it<cell.ntype;++it)
+    {
+        result.push_back(cell.atoms[it].na);
+        for(int ia=0;ia<cell.atoms[it].na;++ia)
+        {
+            append(result,cell.atoms[it].tau[ia]);
+            append(result,cell.atoms[it].taud[ia]);
+        }
+    }
+    for(const double x:result) if(!std::isfinite(x)) { throw std::invalid_argument("PT runtime nonfinite geometry"); }
+    return result;
+}
+std::vector<int> layout_key(const Parallel_Orbitals& layout)
+{
+    std::vector<int> result{layout.nrow,layout.ncol,layout.ncol_bands,layout.dim0,layout.dim1,
+        layout.get_coord_row(),layout.get_coord_col(),layout.get_global_row_size(),layout.get_wfc_global_nbands()};
+    result.insert(result.end(),layout.desc,layout.desc+9);
+    result.insert(result.end(),layout.desc_wfc,layout.desc_wfc+9);
+    return result;
+}
+std::vector<double> charge_values(const Charge& c)
+{
+    std::vector<double> result;
+    for(int ir=0;ir<c.nrxx;++ir)
+    {
+        result.push_back(c.rho[0][ir]); result.push_back(c.rho_core[ir]);
+        if(c.rho_save) { result.push_back(c.rho_save[0][ir]); }
+        if(c.kin_r) { result.push_back(c.kin_r[0][ir]); }
+        if(c.kin_r_save) { result.push_back(c.kin_r_save[0][ir]); }
+    }
+    for(int ig=0;ig<c.ngmc;++ig)
+    {
+        const Complex values[]={c.rhog[0][ig],c.rhog_core[ig],c.rhog_save?c.rhog_save[0][ig]:Complex(0,0)};
+        for(const auto z:values) { result.push_back(z.real()); result.push_back(z.imag()); }
+    }
+    return result;
+}
+std::unique_ptr<Hr> copy_hr(const Hr& source)
+{
+    std::unique_ptr<Hr> result(new Hr(source)); // Topology copy starts zero.
+    result->add(source); // Explicitly freeze the matrix VALUES.
+    return result;
+}
+void unchanged_hr(const Hr& a,const Hr& b)
+{
+    const auto terms=local_hcontainer_l2_terms(a,b);
+    if(terms.squared_difference!=0) { throw std::invalid_argument("PT fixed SR/D changed"); }
+}
+
+struct Context
+{
+    explicit Context(const CandidateDensityPolicy policy) : settings(policy) {}
+    const Input_para* input=nullptr;
+    const UnitCell* cell=nullptr;
+    const K_Vectors* points=nullptr;
+    const Parallel_Orbitals* layout=nullptr;
+    const ModuleGint::GintInfo* grid=nullptr;
+    PtCompensationRuntimeSettings settings;
+    std::vector<double> geometry_key;
+    std::vector<int> descriptor_key;
+    std::vector<Vector> k;
+    unsigned long long frame_epoch=0;
+    int n=0;
+    int nb=0;
+};
+struct Bundle
+{
+    explicit Bundle(const CandidateDensityPolicy policy) : reference(policy) {}
+    elecstate::InputDensityPotentialSnapshot source;
+    std::unique_ptr<Hr> h;
+    std::unique_ptr<Hr> s;
+    std::array<std::unique_ptr<Hr>,3> d;
+    hamilt::ShgFieldCacheSnapshot cache;
+    FrozenAllKCandidateReference reference;
+    const elecstate::Potential* potential_owner=nullptr;
+    const elecstate::TDFieldManager* fields=nullptr;
+    Vector a_left;
+    Vector a_right;
+    double time_left=0;
+    double time_right=0;
+    double h_au=0;
+    AllKPtBlocks full_c;
+    ModuleBase::matrix ekb;
+    PtCompensationIterationReport report;
+    bool finished=false;
+};
+void validate_context(const Context& c)
+{
+    bool valid=false;
+    local_work([&]() {
+        valid=geometry(*c.cell)==c.geometry_key && layout_key(*c.layout)==c.descriptor_key
+            && c.points->kvec_d.size()==c.k.size() && c.points->get_nks()==static_cast<int>(c.k.size());
+        for(std::size_t k=0;k<c.k.size() && valid;++k) { valid=same(c.points->kvec_d[k],c.k[k]); }
+        valid=valid && !c.cell->cell_parameter_updated && XC_Functional::is_builtin_pbe();
+    },"Cannot inspect PT runtime fixed context");
+    require_all(valid,"PT runtime geometry/basis/k/layout/XC changed");
+}
+hamilt::ShgFieldCacheSnapshot inspect_producer(const elecstate::Potential& potential,
+    hamilt::HamiltLCAO<Complex,double>& hamiltonian,const elecstate::TDFieldManager& fields,const Input_para& input)
+{
+    int local=0;
+    int hartree=0;
+    int xc=0;
+    int td=0;
+    for(const auto* component:potential.component_views())
+    {
+        if(!component) { throw std::invalid_argument("Null PT potential component"); }
+        if(typeid(*component)==typeid(elecstate::PotLocal))
+        {
+            ++local;
+            if(!component->fixed_mode || component->dynamic_mode) { throw std::invalid_argument("PT local potential mode"); }
+        }
+        else if(typeid(*component)==typeid(elecstate::PotHartree))
+        {
+            ++hartree;
+            if(component->fixed_mode || !component->dynamic_mode) { throw std::invalid_argument("PT Hartree mode"); }
+        }
+        else if(typeid(*component)==typeid(elecstate::PotXC))
+        {
+            ++xc;
+            if(component->fixed_mode || !component->dynamic_mode) { throw std::invalid_argument("PT XC mode"); }
+        }
+        else if(typeid(*component)==typeid(elecstate::H_TDDFT_pw))
+        {
+            ++td;
+            const auto* field=static_cast<const elecstate::H_TDDFT_pw*>(component);
+            if(field->field_manager()!=&fields || fields.gauge()!=2 || !component->fixed_mode || component->dynamic_mode)
+                { throw std::invalid_argument("PT scalar TD potential manager/mode mismatch"); }
+        }
+        else { throw std::invalid_argument("Unsupported actual PT potential component"); }
+    }
+    if(local!=1 || hartree!=1 || xc!=1 || td>1) { throw std::invalid_argument("Missing/duplicate PT potential component"); }
+    const auto* chain=hamiltonian.getOperator();
+    if(!chain) { throw std::invalid_argument("Missing PT operator chain"); }
+    int bound=0;
+    int overlap=0;
+    int field=0;
+    int kinetic=0;
+    int nonlocal=0;
+    hamilt::ShgFieldCacheSnapshot visited_cache;
+    chain->for_each_node([&](const Operator& node) {
+        if(typeid(node)==typeid(hamilt::Overlap<Op>)) { ++overlap; }
+        else if(typeid(node)==typeid(hamilt::TD_pot_hybrid<Op>))
+        {
+            ++field;
+            visited_cache=static_cast<const hamilt::TD_pot_hybrid<Op>&>(node).field_cache_snapshot();
+        }
+        else if(typeid(node)==typeid(hamilt::EKinetic<Op>)) { ++kinetic; }
+        else if(typeid(node)==typeid(hamilt::Nonlocal<Op>)) { ++nonlocal; }
+        else if(typeid(node)==typeid(Veff))
+        {
+            const auto& veff=static_cast<const Veff&>(node);
+            if(veff.potential()!=&potential) { throw std::invalid_argument("PT Veff binds another Potential"); }
+            ++bound;
+        }
+        else { throw std::invalid_argument("Unsupported concrete PT operator/subchain"); }
+    });
+    if(bound!=1 || overlap!=1 || field!=1) { throw std::invalid_argument("Incomplete/duplicate PT operator chain"); }
+    if(kinetic!=static_cast<int>(input.t_in_h) || nonlocal!=static_cast<int>(input.vnl_in_h))
+        { throw std::invalid_argument("Missing/duplicate PT fixed operator"); }
+    return visited_cache;
+}
+void settings_metadata(const PtCompensationRuntimeSettings& settings)
+{
+    const auto& a=settings.stage.affine;
+    const auto& m=settings.stage.metric;
+    const auto& p=settings.midpoint;
+    const auto& c=p.cayley;
+    const auto& aa=p.anderson;
+    const std::vector<double> values{settings.source_hxc_tolerance,settings.output_h_closure_limit,
+        m.eigenvalue_floor,m.hermitian_tolerance,m.residual_tolerance,a.minimum_rcond,a.action_tolerance,
+        a.solve_tolerance,a.horizontal_tolerance,settings.stage.generator_tolerance,
+        settings.stage.consistency_tolerance,settings.stage.tangent_tolerance,
+        p.relaxation,p.map_tolerance,p.equation_tolerance,p.gram_tolerance,c.gram_floor,
+        c.tangent_tolerance,c.factor_tolerance,c.linear_tolerance,c.gram_tolerance,
+        aa.svd_relative_cutoff,aa.coefficient_l1_limit,aa.step_limit,aa.sufficient_decrease};
+    bool valid=true;
+    for(const double x:values) { valid=valid && std::isfinite(x) && x>0; }
+    valid=valid && p.relaxation<=1 && p.max_iterations>0 && aa.history_depth>0 && aa.max_backtracks>=0
+        && aa.sufficient_decrease<1 && aa.svd_relative_cutoff<1
+        && (settings.density_policy==CandidateDensityPolicy::UnnormalizedCandidate || settings.density_policy==CandidateDensityPolicy::LegacyNormalized);
+    require_all(valid,"PT runtime invalid numerical controls");
+    uniform(values);
+    uniform(std::vector<int>{p.max_iterations,static_cast<int>(p.inner_solver),static_cast<int>(c.solver),
+        aa.history_depth,aa.max_backtracks});
+}
+void validate_full_mp(const K_Vectors& points,const double tolerance)
+{
+    // Ordinary mpi_k broadcasts the mesh/offsets but NOT this root-origin
+    // parser provenance. Broadcast into private values, never modify K_Vectors.
+    bool mp=points.get_is_mp();
+    std::string kind=points.get_k_kword();
+    Parallel_Common::bcast_bool(mp);
+    Parallel_Common::bcast_string(kind);
+    require_all(mp && (kind=="Gamma" || kind=="Monkhorst-Pack" || kind=="MP" || kind=="mp"),
+        "PT runtime requires the unreduced MP parser route");
+    uniform(std::vector<int>{points.nmp[0],points.nmp[1],points.nmp[2]});
+    const int nk=points.get_nks();
+    int count=1;
+    bool valid=std::isfinite(tolerance) && tolerance>0 && tolerance<.1;
+    for(int j=0;j<3;++j)
+    {
+        const int n=points.nmp[j];
+        if(n<=0 || count>nk/n) { valid=false; break; }
+        count*=n;
+    }
+    valid=valid && count==nk && points.ik2iktot.size()==static_cast<std::size_t>(nk);
+    require_all(valid,"PT MP dimensions/global ordering are incomplete");
+    for(int k=0;k<nk;++k)
+    {
+        const int position[]={k%points.nmp[0]+1,(k/points.nmp[0])%points.nmp[1]+1,
+            k/(points.nmp[0]*points.nmp[1])+1};
+        valid=valid && points.ik2iktot[k]==k;
+        for(int j=0;j<3;++j)
+        {
+            const double offset=points.get_koffset(j);
+            const double expected=kind=="Gamma"?(offset+position[j]-1)/points.nmp[j]
+                :(offset+2.0*position[j]-points.nmp[j]-1)/(2.0*points.nmp[j]);
+            const double difference=points.kvec_d[k][j]-expected;
+            valid=valid && std::isfinite(difference) && std::abs(difference-std::round(difference))<=tolerance;
+        }
+    }
+    require_all(valid,"PT k points are not the full ordered MP mesh");
+}
+void append_point(std::vector<double>& values,const AllKCandidateStagePoint& point)
+{
+    values.push_back(point.time_ha); append(values,point.vector_potential_ha);
+    append(values,point.electric_field_ha); append(values,point.field_first_ha); append(values,point.field_second_ha);
+}
+AllKCandidateStagePoint arrival_point(const elecstate::TDFieldManager& fields,const double time)
+{
+    AllKCandidateStagePoint out;
+    elecstate::TDElectricFieldVectorJet jet;
+    const bool e=fields.arrival_field_jet_at_time(time,jet);
+    const bool a=fields.arrival_vector_potential_at_time(time,out.vector_potential_ha);
+    if(!e || !a) { throw std::invalid_argument("PT requires an analytic prepared-arrival interval"); }
+    out.time_ha=time;
+    out.electric_field_ha=jet.value_ha;
+    out.field_first_ha=jet.first_derivative_ha_per_au_time;
+    out.field_second_ha=jet.second_derivative_ha_per_au_time2;
+    return out;
+}
+CandidateBsFrame frame_for(const Context& c,const AllKCandidateStagePoint& point,const int k)
+{
+    CandidateBsFrame out;
+    out.k_direct=c.k[k]; out.lattice=c.cell->latvec; out.lattice_scale=c.cell->lat0;
+    out.evaluation_time_ha=point.time_ha; out.vector_potential=point.vector_potential_ha;
+    out.electric_field=point.electric_field_ha; out.field_first=point.field_first_ha; out.field_second=point.field_second_ha;
+    out.local_rows=c.layout->nrow; out.local_columns=c.layout->ncol; out.hk_type=1;
+    return out;
+}
+Matrix replicate(const Context& c,const int columns,const Matrix& native,const bool coefficients,int& tag)
+{
+    std::array<int,9> descriptor;
+    const int* source=coefficients?c.layout->desc_wfc:c.layout->desc;
+    std::copy(source,source+9,descriptor.begin());
+    return replicate_rt_matrix(*c.layout,c.n,columns,native,descriptor,tag++);
+}
+MetricRootJet metric_at(const Context& c,const Bundle& b,const AllKCandidateStagePoint& point,const int k,int& tag)
+{
+    std::array<Matrix,4> native;
+    local_work([&]() {
+        const auto f=frame_for(c,point,k);
+        native=fixed_ion_folding_jet(*b.s,f.k_direct,f.lattice,f.lattice_scale,f.vector_potential,
+            f.electric_field,f.field_first,f.field_second,f.local_rows,f.local_columns,f.hk_type);
+    },"Cannot fold PT endpoint metric");
+    std::array<Matrix,4> global;
+    for(int order=0;order<4;++order) { global[order]=replicate(c,c.n,native[order],false,tag); }
+    MetricRootJet result;
+    local_work([&]() { result=metric_root_jet(c.n,global,c.settings.stage.metric); },"Invalid PT endpoint metric");
+    return result;
+}
+void select_weights(Bundle& b,const Context& c,const ModuleBase::matrix& weights)
+{
+    require_all(weights.nr==static_cast<int>(c.k.size()) && weights.nc==c.nb,"PT weights shape");
+    std::vector<double> metadata(weights.c,weights.c+weights.nr*weights.nc);
+    bool valid=true;
+    for(const double x:metadata) { valid=valid && std::isfinite(x) && x>=0; }
+    require_all(valid,"PT nonfinite/negative weights"); uniform(metadata);
+    local_work([&]() {
+        b.reference.full_weights=weights;
+        b.reference.selected.assign(c.k.size(),{});
+        for(std::size_t k=0;k<c.k.size();++k)
+        {
+            double common=0;
+            for(int band=0;band<c.nb;++band) if(weights(k,band)>0)
+            {
+                const double value=weights(k,band);
+                if(common==0) { common=value; }
+                if(value!=common) { throw std::invalid_argument("PT requires equal positive occupations within each k"); }
+                b.reference.selected[k].push_back(band);
+            }
+            if(b.reference.selected[k].empty() || b.reference.selected[k].size()>static_cast<std::size_t>(c.n))
+                { throw std::invalid_argument("PT empty or excessive selected band count"); }
+        }
+    },"Cannot freeze PT positive occupations");
+}
+void validate_psi(const Context& c,const psi::Psi<Complex>& psi)
+{
+    require_all(psi.get_k_first() && psi.get_nk()==static_cast<int>(c.k.size())
+        && psi.get_nbands()==c.layout->ncol_bands && psi.get_nbasis()==c.layout->nrow,
+        "PT Psi has wrong native WFC storage");
+}
+AllKPtBlocks read_selected(const Context& c,const Bundle& b,const psi::Psi<Complex>& psi)
+{
+    validate_psi(c,psi);
+    AllKPtBlocks out;
+    local_work([&]() {
+        out.assign(c.k.size(),Matrix(static_cast<std::size_t>(c.layout->nrow)*c.layout->ncol_bands,Complex(0,0)));
+        const int block=c.layout->desc_wfc[5];
+        const int source=c.layout->desc_wfc[7];
+        for(std::size_t k=0;k<c.k.size();++k) for(const int band:b.reference.selected[k])
+        {
+            const int group=band/block;
+            if((group+source)%c.layout->dim1!=c.layout->get_coord_col()) { continue; }
+            const int col=(group/c.layout->dim1)*block+band%block;
+            for(int row=0;row<c.layout->nrow;++row) { out[k][row+c.layout->nrow*col]=psi(k,col,row); }
+        }
+        for(const auto& block_values:out) if(!finite(block_values)) { throw std::invalid_argument("PT nonfinite selected Psi"); }
+    },"Cannot copy selected PT Psi without changing cursor");
+    return out;
+}
+AllKPtBlocks expand(const Context& c,const Bundle& b,const AllKPtBlocks& selected)
+{
+    AllKPtBlocks local;
+    local_work([&]() {
+        local.assign(c.k.size(),Matrix(static_cast<std::size_t>(c.layout->nrow)*c.layout->ncol_bands,Complex(0,0)));
+        const int block=c.layout->desc_wfc[5];
+        const int source=c.layout->desc_wfc[7];
+        for(std::size_t k=0;k<c.k.size();++k) for(std::size_t i=0;i<b.reference.selected[k].size();++i)
+        {
+            const int band=b.reference.selected[k][i];
+            const int group=band/block;
+            if((group+source)%c.layout->dim1!=c.layout->get_coord_col()) { continue; }
+            const int col=(group/c.layout->dim1)*block+band%block;
+            for(int row=0;row<c.layout->nrow;++row)
+                { local[k][row+c.layout->nrow*col]=selected[k][c.layout->local2global_row(row)+c.n*i]; }
+        }
+    },"Cannot expand PT endpoint coefficients");
+    return local;
+}
+void bind_reference(Bundle& b,const Context& c)
+{
+    auto& r=b.reference;
+    r.input=c.input; r.cell=c.cell; r.grid=c.grid; r.layout=c.layout; r.source=&b.source;
+    r.h_reference_ry=b.h.get(); r.overlap_r=b.s.get(); r.field_cache=&b.cache;
+    r.captured_hr_source=b.cache.assembled_hr_owner; r.k_direct=c.k; r.target_nelec=c.input->nelec;
+    for(int j=0;j<3;++j) { r.field_connection[j]=b.d[j].get(); }
+}
+}
+
+struct PtCompensationRuntime::State : Context
+{
+    explicit State(const CandidateDensityPolicy policy) : Context(policy) {}
+    std::unique_ptr<Bundle> accepted;
+    std::unique_ptr<Bundle> pending;
+    std::unique_ptr<OutputDensityHProbe> probe;
+    unsigned long long version=0;
+    bool terminal=false;
+};
+
+PtCompensationRuntime::PtCompensationRuntime() {}
+PtCompensationRuntime::~PtCompensationRuntime() = default;
+
+std::unique_ptr<PtCompensationRuntime> PtCompensationRuntime::create_collective(
+    const Input_para& input,const UnitCell& cell,const K_Vectors& points,
+    const Parallel_Orbitals& layout,const ModuleGint::GintInfo* grid,const bool has_exx,
+    const unsigned long long initial_source_version,const unsigned long long frame_epoch,
+    const PtCompensationRuntimeSettings& settings)
+{
+    bool domain=!has_exx && grid && input.device=="cpu" && input.precision=="double" && input.nspin==1
+        && cell.get_npol()==1 && input.td_stype==2 && !input.gamma_only && input.gga_grad==0
+        && !input.td_kpoint_symmetry && input.symmetry=="-1" && input.kpar==1 && input.bndpar==1
+        && input.vl_in_h && input.vion_in_h && input.vh_in_h && !input.td_quasistatic_compensation
+        && !input.init_vecpot_file && input.init_wfc!="file" && !input.mdp.md_restart && !input.restart_save
+        && XC_Functional::is_builtin_pbe() && layout.nrow>0 && layout.ncol>0 && layout.ncol_bands>0
+        && points.get_nks()>0 && points.get_nks()==points.get_nkstot()
+        && points.get_nks()==points.get_nkstot_nospin() && points.kvec_d.size()==static_cast<std::size_t>(points.get_nks())
+        && std::isfinite(settings.source_hxc_tolerance) && settings.source_hxc_tolerance>0
+        && std::isfinite(settings.output_h_closure_limit) && settings.output_h_closure_limit>0
+        && initial_source_version<std::numeric_limits<unsigned long long>::max() && frame_epoch>0;
+    require_all(domain,"Unsupported PT runtime physical/layout/settings domain");
+    settings_metadata(settings);
+    validate_full_mp(points,input.symmetry_prec);
+    uniform(std::vector<int>{points.get_nks(),layout.get_global_row_size(),layout.get_wfc_global_nbands(),
+        static_cast<int>(settings.density_policy)});
+    uniform(std::vector<unsigned long long>{initial_source_version,frame_epoch});
+    std::unique_ptr<PtCompensationRuntime> result;
+    local_work([&]() {
+        result.reset(new PtCompensationRuntime());
+        result->state_.reset(new State(settings.density_policy));
+        auto& s=*result->state_;
+        s.input=&input; s.cell=&cell; s.points=&points; s.layout=&layout; s.grid=grid; s.settings=settings;
+        s.n=layout.get_global_row_size(); s.nb=layout.get_wfc_global_nbands();
+        s.geometry_key=geometry(cell); s.descriptor_key=layout_key(layout); s.k=points.kvec_d;
+        s.version=initial_source_version; s.frame_epoch=frame_epoch;
+    },"Cannot allocate PT runtime owner");
+    uniform(result->state_->geometry_key);
+    std::vector<double> k_metadata;
+    for(const auto& k:points.kvec_d) { append(k_metadata,k); }
+    uniform(k_metadata);
+    OutputDensityHProbeOptions options;
+    options.measurement_enabled=true; options.require_supported=true; options.write_diagnostics=false;
+    result->state_->probe=OutputDensityHProbe::create_collective(input,cell,false,false,"",options);
+    return result;
+}
+
+void PtCompensationRuntime::capture_iteration(const Charge& charge,const elecstate::Potential& potential,
+    hamilt::HamiltLCAO<Complex,double>& hamiltonian,const elecstate::TDFieldManager& fields,
+    const ModuleGint::GintInfo* current_grid,const int step,const int iteration)
+{
+    auto& s=*state_;
+    try
+    {
+        require_all(!s.terminal && step>=0 && iteration>0 && s.version<std::numeric_limits<unsigned long long>::max(),
+            "PT capture after terminal failure or invalid clock");
+        require_all(!s.pending || (s.pending->finished && !s.pending->report.ready_to_commit),"Unfinished PT trial/ticket before capture");
+        require_all(current_grid!=nullptr,"PT capture has no current Gint owner");
+        bool active_grid=false;
+        local_work([&]() { active_grid=current_grid==&ModuleGint::Gint::get_gint_info(); },
+            "Cannot inspect current PT Gint owner");
+        require_all(active_grid,"PT capture received a nonactive/stale Gint address");
+        // before_scf may replace Gint/Hamilt at an MD boundary. Nothing below
+        // may dereference an old Gint pointer. Private Charge/HContainer and
+        // probe trial destructors own arrays and borrow PW/layout only.
+        s.pending.reset();
+        s.grid=current_grid;
+        if(s.accepted) { s.accepted->reference.grid=nullptr; }
+        const int expected=s.accepted?s.accepted->report.electronic_step+1:0;
+        require_all(step==expected && fields.current_step()==step && fields.gauge()==2,"PT capture is not next accepted arrival");
+        uniform(std::vector<int>{step,iteration});
+        validate_context(s);
+        if(s.accepted)
+        {
+            s.accepted->source.validate_context(*s.cell);
+            require_all(charge.rhopw==s.accepted->source.reference_charge().rhopw,"PT PW owner replaced");
+        }
+        std::unique_ptr<Bundle> b;
+        std::vector<double> charge_before;
+        local_work([&]() {
+            b.reset(new Bundle(s.settings.density_policy));
+            b->fields=&fields; b->potential_owner=&potential; b->h_au=fields.dt_ha();
+            b->report.electronic_step=step; b->report.scf_iteration=iteration;
+            b->report.input_source_version=s.version+1; b->report.accepted_source_version=s.version;
+            b->time_right=step*b->h_au; b->time_left=step==0?0:(step-1)*b->h_au;
+            if(!std::isfinite(b->h_au) || b->h_au<=0 || !std::isfinite(b->time_right))
+                { throw std::invalid_argument("Invalid PT atomic-unit timestep"); }
+            if(potential.get_ucell()!=s.cell || potential.get_rho_basis()!=charge.rhopw)
+                { throw std::invalid_argument("PT Potential/Charge/cell owners differ"); }
+            if(!charge.rhopw || charge.nspin!=1 || charge.nrxx<=0 || charge.ngmc<=0
+                || charge.nrxx!=charge.rhopw->nrxx || charge.ngmc!=charge.rhopw->npw
+                || !charge.rho || !charge.rho[0] || !charge.rhog || !charge.rhog[0]
+                || !charge.rho_core || !charge.rhog_core)
+                { throw std::invalid_argument("PT input Charge shape/storage is invalid"); }
+            inspect_producer(potential,hamiltonian,fields,*s.input);
+            charge_before=charge_values(charge);
+            if(step==0) { b->a_left=fields.A_state_ha(); b->a_right=b->a_left; }
+            else
+            {
+                b->a_left=fields.A_left_ha(); b->a_right=fields.A_state_ha();
+                const double middle=(step-.5)*b->h_au;
+                b->report.physical_midpoint=arrival_point(fields,middle);
+                b->report.physical_right=arrival_point(fields,b->time_right);
+                b->report.physical_right.vector_potential_ha=b->a_right;
+                if(&fields!=s.accepted->fields || !same(b->a_left,s.accepted->a_right)
+                    || b->time_left!=s.accepted->time_right || b->h_au!=s.accepted->h_au)
+                    { throw std::invalid_argument("PT accepted coefficient frame is not the arrival left anchor"); }
+            }
+        },"Cannot prepare actual PT source capture");
+        uniform(std::vector<double>{b->h_au,b->time_left,b->time_right});
+        std::vector<double> interval_metadata;
+        append(interval_metadata,b->a_left); append(interval_metadata,b->a_right);
+        append(interval_metadata,fields.efield_ha());
+        append_point(interval_metadata,b->report.physical_midpoint); append_point(interval_metadata,b->report.physical_right);
+        bool interval_finite=true;
+        for(const double value:interval_metadata) { interval_finite=interval_finite && std::isfinite(value); }
+        require_all(interval_finite,"PT nonfinite field/interval metadata");
+        uniform(interval_metadata);
+        std::vector<double> fixed;
+        local_work([&]() {
+            const int nrxx=charge.nrxx;
+            if(nrxx<=0 || !potential.get_fixed_v() || potential.get_eff_v().nc!=nrxx || potential.get_eff_v().nr!=1)
+                { throw std::invalid_argument("Invalid PT actual potential shape"); }
+            fixed.assign(potential.get_fixed_v(),potential.get_fixed_v()+nrxx);
+        },"Cannot copy actual fixed PT potential");
+        elecstate::InputPotentialStamp stamp;
+        stamp.electronic_step=step; stamp.scf_iteration=iteration; stamp.time_au=b->time_right;
+        stamp.frame=std::string("pt-native-R-")+std::to_string(s.frame_epoch);
+        stamp.source_version=std::to_string(b->report.input_source_version);
+        const auto pp=elecstate::DensitySnapshotPseudopotential::NormConserving;
+        validate_candidate_pbe_delta_hr_reference(*s.input,*s.cell,false,charge,*hamiltonian.getHR(),s.grid);
+        b->source=elecstate::capture_pbe_input_potential_snapshot(charge,potential.get_eff_v(),fixed,*s.cell,pp,0,stamp,s.settings.source_hxc_tolerance);
+        // Rebuild the ACTUAL producer from the same unchanged Vin/rho_in.
+        hamiltonian.refresh(true);
+        hamiltonian.updateHk(0);
+        local_work([&]() {
+            b->h=copy_hr(*hamiltonian.getHR()); b->s=copy_hr(*hamiltonian.getSR());
+            b->d=hamiltonian.copy_shg_field_connection(); b->cache=hamiltonian.shg_field_cache_snapshot();
+            const auto visited_cache=inspect_producer(potential,hamiltonian,fields,*s.input);
+            if(!b->cache.available || b->cache.generation==0 || !b->cache.cache_owner
+                || b->cache.assembled_hr_owner!=hamiltonian.getHR() || !same(b->cache.electric_field_ha,fields.efield_ha()))
+                { throw std::invalid_argument("PT actual field cache is stale or belongs to another producer"); }
+            if(!visited_cache.available || visited_cache.cache_owner!=b->cache.cache_owner
+                || visited_cache.assembled_hr_owner!=b->cache.assembled_hr_owner || visited_cache.generation!=b->cache.generation
+                || !same(visited_cache.electric_field_ha,b->cache.electric_field_ha))
+                { throw std::invalid_argument("PT bound field observer is not the actual traversed TD node"); }
+            if(charge_values(charge)!=charge_before) { throw std::invalid_argument("PT producer changed input Charge/cache"); }
+            const auto& copied=b->source.effective_potential_ry();
+            const auto& now=potential.get_eff_v();
+            if(now.nr!=copied.nr || now.nc!=copied.nc || !std::equal(now.c,now.c+now.nr*now.nc,copied.c)
+                || !std::equal(fixed.begin(),fixed.end(),potential.get_fixed_v()))
+                { throw std::invalid_argument("PT producer changed actual input potential"); }
+            if(s.accepted)
+            {
+                unchanged_hr(*b->s,*s.accepted->s);
+                for(int j=0;j<3;++j) { unchanged_hr(*b->d[j],*s.accepted->d[j]); }
+            }
+            if(fields.current_step()!=step) { throw std::invalid_argument("PT field clock advanced during capture"); }
+            bind_reference(*b,s);
+            if(s.accepted)
+            {
+                b->reference.full_weights=s.accepted->reference.full_weights;
+                b->reference.selected=s.accepted->reference.selected;
+            }
+        },"Actual PT producer aftercheck failed");
+        validate_candidate_pbe_delta_hr_reference(*s.input,*s.cell,false,b->source.reference_charge(),*b->h,s.grid);
+        s.probe->capture(b->source.effective_potential_ry(),s.grid,step,iteration);
+        b->report.source_hxc_residual=b->source.normalized_hxc_residual(); b->report.source_captured=true;
+        s.pending=std::move(b);
+    }
+    catch(...) { s.terminal=true; throw; }
+}
+
+const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const ModuleBase::matrix& weights)
+{
+    auto& s=*state_;
+    try
+    {
+        require_all(!s.terminal && s.accepted && s.pending && !s.pending->finished && !s.pending->report.inner_solved,
+            "PT solve lacks a fresh captured arrival");
+        auto& b=*s.pending;
+        require_all(weights.nr==b.reference.full_weights.nr && weights.nc==b.reference.full_weights.nc,"PT RT weights shape changed");
+        require_all(std::equal(weights.c,weights.c+weights.nr*weights.nc,b.reference.full_weights.c),"PT RT occupations changed");
+        validate_context(s); b.source.validate_context(*s.cell);
+        AllKPtBlocks qleft(s.k.size());
+        std::vector<int> occupied;
+        int tag=100;
+        AllKCandidateStagePoint left_point;
+        local_work([&]() {
+            if(b.fields->current_step()!=b.report.electronic_step || !same(b.fields->A_left_ha(),b.a_left)
+                || !same(b.fields->A_state_ha(),b.a_right)) { throw std::invalid_argument("PT field interval changed before solve"); }
+            left_point=arrival_point(*b.fields,b.time_left);
+            left_point.vector_potential_ha=b.a_left;
+        },"Cannot query the frozen PT arrival left endpoint");
+        for(std::size_t k=0;k<s.k.size();++k)
+        {
+            const auto cglobal=replicate(s,s.nb,s.accepted->full_c[k],true,tag);
+            const auto root=metric_at(s,b,left_point,k,tag);
+            const int m=b.reference.selected[k].size(); occupied.push_back(m);
+            Matrix selected(static_cast<std::size_t>(s.n)*m);
+            for(int col=0;col<m;++col) for(int row=0;row<s.n;++row)
+                { selected[row+s.n*col]=cglobal[row+s.n*b.reference.selected[k][col]]; }
+            local_work([&]() { qleft[k]=product(s.n,m,root.derivatives[0],selected); },"Cannot form accepted Euclidean PT left state");
+        }
+        std::string provider_error;
+        const auto provider=[&](const AllKPtBlocks& midpoint) {
+            try
+            {
+                const auto stage=evaluate_all_k_candidate_stage(b.reference,b.report.physical_midpoint,midpoint,b.h_au,10000,s.settings.stage);
+                AllKPtStageResult out; out.success=true; out.modified_velocity=stage.modified; return out;
+            }
+            catch(const std::exception& error) { provider_error=error.what(); throw; }
+        };
+        AllKPtMidpointResult solved;
+        try { solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,provider,s.settings.midpoint); }
+        catch(const std::exception& error)
+            { throw std::runtime_error(std::string(error.what())+"; PT provider detail: "+provider_error); }
+        AllKPtBlocks cright(s.k.size());
+        local_work([&]() { b.ekb.create(s.k.size(),s.nb); },"Cannot allocate PT endpoint band energies");
+        std::unique_ptr<Hr> zero_delta;
+        local_work([&]() { zero_delta.reset(new Hr(*b.h)); },"Cannot allocate PT endpoint value topology");
+        for(std::size_t k=0;k<s.k.size();++k)
+        {
+            const auto root=metric_at(s,b,b.report.physical_right,k,tag);
+            CandidateBsNativeValue native;
+            local_work([&]() {
+                cright[k]=product(s.n,occupied[k],root.inverse_root,solved.endpoint[k]);
+                const auto frame=frame_for(s,b.report.physical_right,k);
+                native=candidate_bs_native_value(*b.h,*b.s,b.reference.field_connection,*zero_delta,
+                    b.reference.captured_hr_source,b.cache,frame);
+            },"Cannot form actual PT right-time coefficient/energy source");
+            const auto global_h=replicate(s,s.n,native.hamiltonian_ha,false,tag);
+            local_work([&]() {
+                const auto hc=product(s.n,occupied[k],global_h,cright[k]);
+                for(int band=0;band<occupied[k];++band)
+                {
+                    Complex value=0;
+                    for(int row=0;row<s.n;++row) { value+=std::conj(cright[k][row+s.n*band])*hc[row+s.n*band]; }
+                    const double energy=2.0*value.real();
+                    if(!std::isfinite(energy)) { throw std::invalid_argument("Nonfinite PT endpoint band energy"); }
+                    b.ekb(k,b.reference.selected[k][band])=energy;
+                }
+            },"Cannot evaluate selected PT endpoint energies");
+        }
+        b.full_c=expand(s,b,cright); b.report.inner=std::move(solved.report); b.report.inner_solved=true;
+        return b.report;
+    }
+    catch(...) { s.terminal=true; throw; }
+}
+
+void PtCompensationRuntime::publish_trial(psi::Psi<Complex>& psi,ModuleBase::matrix& ekb) const
+{
+    auto& s=*state_;
+    TerminalOnException terminal_guard(s.terminal);
+    require_all(!s.terminal && s.pending && s.pending->report.inner_solved && !s.pending->finished,"No PT trial to publish");
+    validate_psi(s,psi);
+    const auto& b=*s.pending;
+    require_all(ekb.nr==static_cast<int>(s.k.size()) && ekb.nc==s.nb,"PT target band energy shape");
+    for(std::size_t k=0;k<s.k.size();++k)
+    {
+        for(int col=0;col<s.layout->ncol_bands;++col) for(int row=0;row<s.layout->nrow;++row)
+            { psi(k,col,row)=b.full_c[k][row+s.layout->nrow*col]; }
+        for(const int band:b.reference.selected[k]) { ekb(k,band)=b.ekb(k,band); }
+    }
+}
+
+bool PtCompensationRuntime::finish_output(const Charge& output_charge,const elecstate::Potential& potential,
+    const psi::Psi<Complex>& psi,const ModuleBase::matrix& weights,const bool converged,const bool oscillating,const int max_iterations)
+{
+    auto& s=*state_;
+    try
+    {
+        require_all(!s.terminal && s.pending && !s.pending->finished,"Missing/repeated PT finish_output");
+        auto& b=*s.pending;
+        uniform(std::vector<int>{converged,oscillating,max_iterations});
+        require_all(max_iterations>0 && &potential==b.potential_owner,"PT finish owner/max-iteration mismatch");
+        validate_context(s); b.source.validate_context(*s.cell);
+        b.report.density_converged=converged;
+        require_all(!oscillating,"PT oscillating outer SCF cannot authorize acceptance");
+        if(!converged)
+        {
+            b.finished=true;
+            require_all(!oscillating && b.report.scf_iteration<max_iterations,"PT outer SCF failed; force-save is forbidden");
+            return false;
+        }
+        const bool seed=!s.accepted;
+        if(!seed)
+        {
+            require_all(b.report.inner_solved,"PT outer acceptance has no complete inner solve");
+            const auto actual=read_selected(s,b,psi);
+            require_all(actual==b.full_c,"PT output Psi differs from its pending right endpoint");
+            // Also check zero occupation columns, not merely selected values.
+            validate_psi(s,psi);
+            bool exact=true;
+            for(std::size_t k=0;k<s.k.size();++k) for(int col=0;col<s.layout->ncol_bands;++col)
+                for(int row=0;row<s.layout->nrow;++row) { exact=exact && psi(k,col,row)==b.full_c[k][row+s.layout->nrow*col]; }
+            require_all(exact,"PT output contains unpropagated/nonzero unselected coefficients");
+            require_all(weights.nr==b.reference.full_weights.nr && weights.nc==b.reference.full_weights.nc,"PT finish weights shape");
+            require_all(std::equal(weights.c,weights.c+weights.nr*weights.nc,b.reference.full_weights.c),"PT finish occupations changed");
+        }
+        // This is the ACTUAL output density, including GS occupations at step0.
+        // Future RT seed weights are never used to reconstruct GS closure.
+        std::vector<double> fixed;
+        local_work([&]() {
+            if(potential.get_rho_basis()!=output_charge.rhopw || potential.get_ucell()!=s.cell)
+                { throw std::invalid_argument("PT output density/potential context mismatch"); }
+            if(output_charge.nrxx<=0 || !potential.get_fixed_v() || !potential.get_rho_basis()
+                || output_charge.nrxx!=potential.get_rho_basis()->nrxx
+                || potential.get_eff_v().nr!=1 || potential.get_eff_v().nc!=output_charge.nrxx)
+                { throw std::invalid_argument("PT output potential shape/storage is invalid"); }
+            fixed.assign(potential.get_fixed_v(),potential.get_fixed_v()+output_charge.nrxx);
+        },"Cannot read actual PT output potential");
+        auto stamp=b.source.stamp();
+        const auto pp=elecstate::DensitySnapshotPseudopotential::NormConserving;
+        auto output=elecstate::capture_pbe_input_potential_snapshot(output_charge,potential.get_eff_v(),fixed,*s.cell,pp,0,
+            stamp,s.settings.source_hxc_tolerance);
+        auto measured=s.probe->record_with_result(output.effective_potential_ry(),*b.h,s.grid,
+            b.report.electronic_step,b.report.scf_iteration,true);
+        require_all(measured.available && measured.delta_hr_ry!=nullptr && std::isfinite(measured.normalized_residual),"PT independent output H measurement unavailable");
+        b.report.output_h_available=true; b.report.output_h_residual=measured.normalized_residual;
+        if(measured.normalized_residual>s.settings.output_h_closure_limit)
+        {
+            b.finished=true;
+            require_all(!oscillating && b.report.scf_iteration<max_iterations,"PT H closure failed at outer limit; force-save is forbidden");
+            return false;
+        }
+        if(seed)
+        {
+            select_weights(b,s,weights);
+            b.full_c=read_selected(s,b,psi); b.report.seed=true;
+            // Validate the accepted seed Gram on its true S(Astate), without
+            // changing C. Zero action requests only the pure affine Gram gate;
+            // no artificial physical Hamiltonian/clock jet is claimed here.
+            AllKCandidateStagePoint seed_point;
+            seed_point.time_ha=b.time_right; seed_point.vector_potential_ha=b.a_right;
+            int tag=300;
+            for(std::size_t k=0;k<s.k.size();++k)
+            {
+                const auto full=replicate(s,s.nb,b.full_c[k],true,tag);
+                const auto root=metric_at(s,b,seed_point,k,tag);
+                const int m=b.reference.selected[k].size();
+                local_work([&]() {
+                    Matrix selected(static_cast<std::size_t>(s.n)*m);
+                    for(int col=0;col<m;++col) for(int row=0;row<s.n;++row)
+                        { selected[row+s.n*col]=full[row+s.n*b.reference.selected[k][col]]; }
+                    const auto q=product(s.n,m,root.derivatives[0],selected);
+                    const Matrix zero(q.size(),Complex(0,0));
+                    pt_affine_rhs(s.n,m,q,zero,s.settings.stage.affine);
+                },"PT GS seed has an invalid/dependent occupied Gram");
+            }
+        }
+        b.finished=true; b.report.ready_to_commit=true;
+        return true;
+    }
+    catch(...) { s.terminal=true; throw; }
+}
+
+unsigned long long PtCompensationRuntime::commit_accepted(const int step,const int iteration)
+{
+    auto& s=*state_;
+    TerminalOnException terminal_guard(s.terminal);
+    require_all(!s.terminal && s.pending && s.pending->finished && s.pending->report.ready_to_commit
+        && s.pending->report.electronic_step==step && s.pending->report.scf_iteration==iteration
+        && s.pending->report.input_source_version==s.version+1,"Invalid/repeated PT accepted commit");
+    uniform(std::vector<int>{step,iteration});
+    uniform(std::vector<unsigned long long>{s.version,s.pending->report.input_source_version});
+    // All storage/validation completed BEFORE this nonallocating final swap.
+    s.version=s.pending->report.input_source_version;
+    s.pending->report.accepted_source_version=s.version;
+    s.pending->report.ready_to_commit=false;
+    s.accepted.swap(s.pending);
+    s.pending.reset();
+    return s.version;
+}
+void PtCompensationRuntime::require_accepted_step(const int step) const
+{
+    auto& s=*state_;
+    TerminalOnException terminal_guard(s.terminal);
+    require_all(!s.terminal && s.accepted && !s.pending && s.accepted->report.electronic_step==step,
+        "PT electronic step has no committed accepted endpoint");
+    uniform(std::vector<unsigned long long>{s.version});
+}
+const PtCompensationIterationReport& PtCompensationRuntime::report() const
+{
+    if(state_->pending) { return state_->pending->report; }
+    if(state_->accepted) { return state_->accepted->report; }
+    throw std::logic_error("PT runtime has no iteration report");
+}
+unsigned long long PtCompensationRuntime::accepted_source_version() const { return state_->version; }
+int PtCompensationRuntime::accepted_step() const { return state_->accepted?state_->accepted->report.electronic_step:-1; }
+bool PtCompensationRuntime::failed() const { return state_->terminal; }
+}
+#endif

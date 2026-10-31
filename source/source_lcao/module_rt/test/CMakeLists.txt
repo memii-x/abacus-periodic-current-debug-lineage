@@ -152,7 +152,7 @@ AddTest(
 )
 AddTest(
   TARGET MODULE_LCAO_gint_vl_real_test
-  LIBS parameter psi base device container gint hcontainer orb neighbor cell_info planewave xc_ symmetry
+  LIBS parameter psi base device container gint hcontainer orb neighbor cell_info planewave xc_ symmetry numerical_atomic_orbitals dftu surchem
   SOURCES test_gint_vl.cpp ../../../source_base/test/mpi_test_main.cpp
     ../../../source_cell/magnetism.cpp
     ../output_density_h_probe.cpp ../output_density_h_closure.cpp ../accepted_curvature_error.cpp
@@ -169,6 +169,31 @@ AddTest(
     ../hybrid_translation_phase_jet.cpp ../all_k_candidate_phase_density_jet.cpp
     ../all_k_candidate_stage.cpp ../candidate_bs_generator.cpp ../pt_affine_action_jet.cpp
     ../all_k_pt_midpoint.cpp
+    ../pt_compensation_runtime.cpp
+    ../../hamilt_lcao.cpp ../../hamilt_lcao_factory.cpp ../../setup_exx.cpp ../../setup_deepks.cpp
+    ../../module_operator_lcao/operator_lcao.cpp ../../module_operator_lcao/overlap.cpp
+    ../../module_operator_lcao/ekinetic.cpp ../../module_operator_lcao/nonlocal.cpp
+    ../../module_operator_lcao/veff_lcao.cpp ../../module_operator_lcao/td_pot_hybrid.cpp
+    ../../module_operator_lcao/td_ekinetic_lcao.cpp ../../module_operator_lcao/td_nonlocal_lcao.cpp
+    ../../module_operator_lcao/dspin_lcao.cpp
+    ../../module_deltaspin/spin_constrain.cpp ../../module_deltaspin/cal_mw.cpp
+    ../../module_deltaspin/deltaspin_state.cpp ../../spar_hsr.cpp
+    ../snap_psb_half_tddft.cpp ../snap_proj_half_tddft.cpp ../snap_pha_half_tddft.cpp ../radial_interpolation.cpp
+    ../td_info.cpp ../../../source_hamilt/operator.cpp
+    ../../center2orb.cpp ../../center2orb_orb11.cpp ../../center2orb_orb21.cpp
+    ../../../source_io/module_hs/pos_op_mat.cpp ../../../source_io/module_hs/pos_op_basis.cpp
+    ../../../source_io/module_hs/pos_op_calc.cpp ../../../source_io/module_hs/pos_op_writer.cpp
+    ../../../source_io/module_hs/lat_r_csr.cpp ../../../source_io/module_hs/pos_op_csr.cpp
+    ../../../source_cell/klist.cpp ../../../source_cell/klist_io.cpp
+    ../../../source_cell/parallel_kpoints.cpp ../../../source_cell/reciprocal_grid.cpp
+    ../../../source_pw/module_pwdft/stru_fac.cpp
+    ../../../source_estate/module_pot/potential_new.cpp ../../../source_estate/module_pot/potential_types.cpp
+    ../../../source_estate/module_pot/pot_local.cpp ../../../source_estate/module_pot/pot_xc.cpp
+    ../../../source_estate/module_pot/h_tddft_pw.cpp ../../../source_estate/module_pot/td_field_manager.cpp
+    ../../../source_estate/module_pot/td_field.cpp ../../../source_estate/module_pot/td_field_profiles.cpp
+    ../../../source_estate/module_pot/pot_sep.cpp ../../../source_estate/module_pot/efield.cpp
+    ../../../source_estate/module_pot/gatefield.cpp
+    ../../../source_estate/occ_matrix.cpp
     ../fixed_ion_folding_jet.cpp ../fixed_ion_phase_jet.cpp ../selected_band_layout.cpp
     ../../../source_estate/module_pot/density_potential_snapshot.cpp
     ../../../source_estate/module_pot/density_potential_response.cpp
@@ -189,6 +214,10 @@ AddTest(
 )
 if(ENABLE_LIBXC)
   target_link_libraries(MODULE_LCAO_gint_vl_real_test PRIVATE Libxc::xc)
+endif()
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(MODULE_LCAO_gint_vl_real_test PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(MODULE_LCAO_gint_vl_real_test PRIVATE -Wl,--gc-sections)
 endif()
 AddTest(
   TARGET MODULE_LCAO_actual_map_defect_parallel_test
