@@ -7,6 +7,8 @@
 #define EXX_LRI_HPP
 
 #include "exx_lri.h"
+#include "hybrid_image_domain.h"
+#include "source_base/parallel_reduce.h"
 #include "source_cell/unitcell.h"
 #include "ri_2d_comm.h"
 #include "ri_util.h"
@@ -230,7 +232,24 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
 
     std::map<TA,std::map<TAC,RI::Tensor<Tdata>>> Vs;
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs;
-    const bool cal_dCV = PARAM.inp.cal_force || PARAM.inp.cal_stress;
+    const bool cal_dCV = (PARAM.inp.cal_force || PARAM.inp.cal_stress) && !this->info.unfold_hybrid_images;
+    if (this->info.unfold_hybrid_images && PARAM.inp.cal_stress)
+    {
+        throw std::invalid_argument("Unfolded hybrid RI stress is not yet implemented");
+    }
+    if (this->info.unfold_hybrid_images)
+    {
+        for (const auto& setting : this->coulomb_settings)
+        {
+            for (const auto& kernel : setting.second.second)
+            {
+                if (kernel.first != Conv_Coulomb_Pot_K::Coulomb_Type::Erfc)
+                {
+                    throw std::invalid_argument("Unfolded hybrid RI validation currently supports HSE kernels only");
+                }
+            }
+        }
+    }
     for(const auto &settings_list : this->coulomb_settings)
     {
         std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>
@@ -278,7 +297,10 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     }
     if (write_cv && GlobalV::MY_RANK == 0)
         { LRI_CV_Tools::write_Vs_abf(Vs, PARAM.globalv.global_out_dir + "Vs"); }
-    this->exx_lri.set_Vs(std::move(Vs), this->info.V_threshold);
+    if (!this->info.unfold_hybrid_images)
+    {
+        this->exx_lri.set_Vs(std::move(Vs), this->info.V_threshold);
+    }
 
     if (cal_dCV)
     {
@@ -323,6 +345,27 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     }
     if (write_cv && GlobalV::MY_RANK == 0)
         { LRI_CV_Tools::write_Cs_ao(Cs, PARAM.globalv.global_out_dir + "Cs"); }
+    if (this->info.unfold_hybrid_images)
+    {
+        auto c_extent = RI_2D_Comm::retained_image_extent(Cs, this->info.C_threshold);
+        auto v_extent = RI_2D_Comm::retained_image_extent(Vs, this->info.V_threshold);
+        for (int d = 0; d < 3; ++d)
+        {
+            Parallel_Reduce::reduce_max(c_extent[d]);
+            Parallel_Reduce::reduce_max(v_extent[d]);
+        }
+        const auto image_period = RI_2D_Comm::hybrid_image_period(c_extent, v_extent);
+        if (image_period != this->hybrid_images_period_
+            && RI::MPI_Wrapper::mpi_get_rank(this->mpi_comm) == 0)
+        {
+            std::cout << "RI_HYBRID_IMAGE_PERIOD " << image_period[0] << " " << image_period[1]
+                      << " " << image_period[2] << " physical_mesh " << period[0] << " " << period[1]
+                      << " " << period[2] << std::endl;
+        }
+        this->hybrid_images_period_ = image_period;
+        this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, this->hybrid_images_period_);
+        this->exx_lri.set_Vs(Vs, this->info.V_threshold);
+    }
     this->exx_lri.set_Cs(std::move(Cs), this->info.C_threshold);
 
     if (cal_dCV)
@@ -847,6 +890,11 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
 
         this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
         this->exx_lri.cal_Hs({ "","",suffix });
+
+        if (this->info.unfold_hybrid_images)
+        {
+            RI_2D_Comm::decode_hybrid_images(this->exx_lri.Hs, this->hybrid_images_period_);
+        }
 
         if (!p_symrot)
         {
