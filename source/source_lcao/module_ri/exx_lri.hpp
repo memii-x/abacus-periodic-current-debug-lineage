@@ -232,8 +232,9 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
 
     std::map<TA,std::map<TAC,RI::Tensor<Tdata>>> Vs;
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs;
-    const bool cal_dCV = (PARAM.inp.cal_force || PARAM.inp.cal_stress) && !this->info.unfold_hybrid_images;
-    if (this->info.unfold_hybrid_images && PARAM.inp.cal_stress)
+    const bool calculate_stress = PARAM.inp.cal_stress;
+    const bool cal_dCV = (PARAM.inp.cal_force || calculate_stress) && !this->info.unfold_hybrid_images;
+    if (this->info.unfold_hybrid_images && calculate_stress)
     {
         throw std::invalid_argument("Unfolded hybrid RI stress is not yet implemented");
     }
@@ -307,7 +308,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, Ndim>
             dVs_order = LRI_CV_Tools::change_order(std::move(dVs));
         this->exx_lri.set_dVs(std::move(dVs_order), this->info.V_grad_threshold);
-        if(PARAM.inp.cal_stress)
+        if(calculate_stress)
         {
             std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dVRs = LRI_CV_Tools::cal_dMRs(ucell,dVs_order);
             this->exx_lri.set_dVRs(std::move(dVRs), this->info.V_grad_R_threshold);
@@ -373,7 +374,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, Ndim>
             dCs_order = LRI_CV_Tools::change_order(std::move(dCs));
         this->exx_lri.set_dCs(std::move(dCs_order), this->info.C_grad_threshold);
-        if(PARAM.inp.cal_stress)
+        if(calculate_stress)
         {
             std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dCRs = LRI_CV_Tools::cal_dMRs(ucell,dCs_order);
             this->exx_lri.set_dCRs(std::move(dCRs), this->info.C_grad_R_threshold);
