@@ -121,30 +121,19 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
         restored_storage = this->symrot_.restore_dm(kv, dmk, pv);
         restored = &restored_storage;
     }
+    std::vector<const std::vector<T>*> raw;
     if (source_A == nullptr)
     {
         this->mix_DMk_2D.mix(*restored, restart);
-        auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
-            ucell, *this->exx_ptr->p_kv, this->mix_DMk_2D.get_DMk_out(), pv, nspin,
-            this->exx_spacegroup_symmetry);
-        if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
-        {
-            if (this->exx_spacegroup_symmetry)
-            {
-                throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh");
-            }
-            const std::array<int, 3> physical_period{{kv.nmp[0], kv.nmp[1], kv.nmp[2]}};
-            const auto& k0 = this->exx_ptr->p_kv->kvec_d.at(0);
-            const std::array<double, 3> mesh_origin{{k0.x, k0.y, k0.z}};
-            RI_2D_Comm::unfold_hybrid_images(density, physical_period,
-                                            this->exx_ptr->hybrid_images_period(), mesh_origin);
-        }
-        return density;
+        raw = this->mix_DMk_2D.get_DMk_out();
     }
-    std::vector<const std::vector<T>*> raw;
-    for (const auto& block : *restored)
+    else
     {
-        raw.push_back(&block);
+        raw.reserve(restored->size());
+        for (const auto& block : *restored)
+        {
+            raw.push_back(&block);
+        }
     }
     auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
         ucell, *this->exx_ptr->p_kv, raw, pv, nspin, this->exx_spacegroup_symmetry);
@@ -160,7 +149,10 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
         RI_2D_Comm::unfold_hybrid_images(density, physical_period,
                                         this->exx_ptr->hybrid_images_period(), mesh_origin);
     }
-    this->mix_common_density(density, ucell, *source_A, restart);
+    if (source_A != nullptr)
+    {
+        this->mix_common_density(density, ucell, *source_A, restart);
+    }
     return density;
 }
 
