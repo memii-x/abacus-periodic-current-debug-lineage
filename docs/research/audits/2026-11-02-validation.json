@@ -3,7 +3,10 @@
   "drift": [
     "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261030-215733-bto-matched-k-point-and-field-symmetry-bias-dark.md"
   ],
-  "published_archive_recovery": [],
+  "published_archive_recovery": [
+    "20261029-174444-alas-periodic-force-diagnostic-and-estimator-sen.md",
+    "01a185ea-b217-78a3-831b-d84745d1b1e5"
+  ],
   "drift_disposition": "one concurrent append; frozen prefix unchanged, entire external input retained",
   "RUNS": {
     "old_rows_unchanged": 443,

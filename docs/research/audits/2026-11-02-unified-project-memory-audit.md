@@ -57,3 +57,5 @@ GitHub HTTPS连接失败，SSH22成功且443 publickey拒绝，见[连通性记�
 [验证结果](2026-11-02-validation.json)涵盖235条完整变化覆盖、70份delta schema、459×14 RUNS及旧行不变、inbox/claim/idea/gap唯一ID、Markdown表/链接/围栏、原文归档、冻结hash和git diff。继承的历史表格管道差异只允许旧行原样保留。独立marker核验与投稿/运行状态分离。
 
 仅固定账本分支提交和推送；最终本地/远端完整SHA及清理数量以[回执](2026-11-02-publication-receipt.json)为准。无scientific submit/resubmit/rerun/cancel，无源码修改、构建、科学测试重跑、消息派发、自动化新增或唤醒全部历史任务。
+
+完成清理：内容提交`69ef2770dce6d00db636840201b8726b7a6c80d5`已先发布并核对；候选delta/marker/transcript及169项产物hash通过后，清理1份delta和1个独立覆盖marker。剩余72份pending、334个冻结marker另加1个本轮冻结后新marker（实际队列335），全部保留；BTO追加仍排除本轮。最终回执提交继续沿同分支发布，最终tip在自动化记忆与交付中记录。

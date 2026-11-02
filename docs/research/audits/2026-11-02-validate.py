@@ -66,6 +66,7 @@ v['artifact_drift']=artifact_drift;assert not artifact_drift
 schemas=[]
 for x in m['pending_inputs']:
  p=pathlib.Path(m['pending_root'])/x['name']
+ if not p.is_file() and x['name']==candidate and candidate in recovered:p=D/'inbox'/candidate
  if p.suffix=='.md' and p.is_file():
   q=subprocess.run([sys.executable,'-X','utf8','E:/CodexData/.codex/skills/checkpoint-project-memory/scripts/project_memory.py','validate',str(p)],capture_output=True,text=True,encoding='utf8');schemas.append(dict(name=x['name'],exit=q.returncode,output=q.stdout+q.stderr))
 v['schema']={'checked':len(schemas),'failures':[x for x in schemas if x['exit']]};assert not v['schema']['failures']

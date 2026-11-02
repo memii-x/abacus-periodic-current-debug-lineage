@@ -1,15 +1,30 @@
 {
-  "status": "content-validated-awaiting-push",
+  "status": "content-published-verified-and-selective-cleanup-complete",
   "baseline": "a6e2d1d94188560b6f6b3c158e42e5a0568bf666",
   "branch": "docs/research-dialogue-ledger-20260805",
   "cleanup_candidates": [
     "20261029-174444-alas-periodic-force-diagnostic-and-estimator-sen.md",
     "01a185ea-b217-78a3-831b-d84745d1b1e5"
   ],
-  "cleaned_delta": null,
-  "cleaned_marker": null,
+  "cleaned_delta": "20261029-174444-alas-periodic-force-diagnostic-and-estimator-sen.md",
+  "cleaned_marker": "01a185ea-b217-78a3-831b-d84745d1b1e5",
   "scientific_actions": [],
   "prepared_at": "2026-11-02T13:19:37.151992+08:00",
   "checks": "235 changed items; 70 schemas; RUNS459x14; prior443 unchanged; one BTO append retained; 169 artifact hashes stable",
-  "science": "no submit/resubmit/rerun/cancel, compile or test execution"
+  "science": "no submit/resubmit/rerun/cancel, compile or test execution",
+  "content_commit": "69ef2770dce6d00db636840201b8726b7a6c80d5",
+  "remote_verified_commit": "69ef2770dce6d00db636840201b8726b7a6c80d5",
+  "remote_verification": "git ls-remote SSH22 exact match before cleanup",
+  "cleanup_at": "2026-11-02T13:21:02.347397+08:00",
+  "cleanup_gates": "exact archive reconstruction, frozen candidate/marker/transcript hashes, full scoped coverage, published full SHA, 169 selected artifact identities unchanged",
+  "remaining_pending": 72,
+  "remaining_markers": 335,
+  "retained_concurrent_append": "BTO frozen33 ->34, original prefix unchanged; whole input retained",
+  "postfreeze_new_markers_retained": [
+    {
+      "name": "abacus-periodic-current-debug--01a19aa7-02f6-75c3-bfd0-7ce7ecd34e8a.json",
+      "sha256": "4a28de5a405fc040039bb491e375cb9b6daf25d026174fca53b269ee23bc3762"
+    }
+  ],
+  "retained_frozen_markers": 334
 }
