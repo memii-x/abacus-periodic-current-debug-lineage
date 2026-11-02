@@ -190,3 +190,11 @@ HSE-enabled c899完整构建/CLI只证明构建：binary `30f28215598df9e6c9c3f2
 ## 补偿实际接线与本地后继边界
 
 10/29 GitHub HTTPS完整ref：main `06e679f01ca1727939663c2da08d580c960c60b4`；compensation develop `9f6ea6828f96c7c5f900c093ca53cdfc829eeba4`。该线实际joint-acceptance科学binary按历史回执为`1efcefedb05bbaf397bb3a9d5a5d5c284d637a292d2da239451bf8e863c0cea2`，本审未重新hash WSL executable。当前本地clean `bc76f80644fc8c6d7086f1cd988e1d6ba59dac1d`及adaptive binary仅本地报告，不能冒作远端正式版本；1370412/34159c/8df39b/bc76及C++11/gnu++14区分见AG-86和逐条分类。原97fd/36741叙述仅属历史，负结果不删除。
+
+## 当前候选与暂停节点
+
+补偿本地clean `65b03e335241e67284850c07983fff2396a493c3`暂停。旧19c350de整版binary `91fab8d9c0f321c0ee2bc52f530e30fb9dfb487c7e4a51e64179dbb8a282cd5f`不含最终runtime/caller，不能绑定为65b最终binary；PT当前态导数链与旧history路线分开。恢复顺序/负门见AG-86和frontier §17。
+
+main本审SSH22 ref `06e679f01ca1727939663c2da08d580c960c60b4`；子群集成候选 `cf44aa3690d7311e25eb9fc74916c46086854f61`已发布，Draft PR4未合入。完整PBE/HSE构建为GNU14，不称严格C++11；本地focused/MPI不替代因账户额度未启动的云matrix。角色及main→9c→8000→9d→0017见[唯一导览](../../../../studies/rt-code-maintenance/source-baselines-20261029.md)，其他分支不删除。
+
+HSE RI私有A `5f25e4cfc979c1fa5ff9fb8ec54d343552fa6518`、B `aa98c730d83429f0983c4f1860a11a1b6c6c423b`对应54626/27；build-provenance/binary SHA见[终态日志](audits/2026-11-02-remote-terminal.txt)，A parser崩溃不冒作RT结果。

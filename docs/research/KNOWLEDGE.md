@@ -123,3 +123,9 @@ pseudopotential effect.
 ## 匹配响应、初值与因果history
 
 [维护入口](../learning/matched-response-and-causal-history-boundaries.md)集中导航own-Q0、签名/三幅值拟合、PYATB截断和补偿负结果。正文保留在原分析；逐条科学状态由C-110/111、AG-86–89限定。旧C-109为历史交付，不覆盖当前Note；初值、方法、采用和物理接受分别记录。
+
+<a id="alas-periodic-force"></a>
+
+## 匹配系数、周期力与偏置谱
+
+[统一方法入口](../learning/bias-probe-and-coefficient-boundaries.md)导航原脚本与适用条件，结果正文留原分析。AlAs给定频率八组统计已复算；全窗选频/平移窗是敏感性，不是held-out验证，不替换Note系数。当前逐阶ASR见C-112；BTO原dark与paired response分开，网格、窗长、线性和程序终态分别核验。

@@ -72,4 +72,4 @@
 
 | ID | 状态 | 记录 | 证据 | 边界与下一步 |
 |---|---|---|---|---|
-| I-062 | conditional-mechanism-prestudy / no-run-authority | InSe与BTO均不再作为默认优先题目；并行保留机制、实验未解、活跃材料、既有体系加bias四入口。 | [唯一候选审查](../../../../analysis/autonomous-rt-research/candidate-review.md)；[变化来源](audits/2026-10-29-item-classification.json) | 文献重叠是原任务报告，本审未重新全文核新颖性；BTO需决定理论/实验目标及同carrier+energy参照，短固定离子力不裁决ps松弛。 |
+| I-062 | fixed-ion-pilot / mechanism-open | BTO/MoS2先固定离子偏置态→匹配探针谱，再检模式投影力如何改变光学响应；制备历史为对照，偏置弛豫非前置。 | [唯一候选审查](../../../../analysis/autonomous-rt-research/candidate-review.md)；[既有机制分解](../../../../analysis/autonomous-rt-research/bias-field-literature-20261030/mechanism-decomposition-20261030.md) | 接受版Gu/Tangney PDF身份已核，原作者阅读范围不外推为普遍文献空白；VoR/SI与新颖性未本审复核。固定光子能与同carrier+energy比较回答不同问题；C-113/AG-90网格/谱门优先。 |

@@ -1,0 +1,43 @@
+
+VARIANT=a
+ba5baf1732dc50b85a0b6c5d8d4c5b9832a5c8332f0f09539df510aeb20785b5  INPUT
+da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0  STRU
+9426d1903fbe0ee7699a6e88deb967b37f46649a1c7c2fa4701d7b316605babd  KPT
+4f2dde580ce1be459eb308135585421453f6610db4185239ff56b11617bd4dfd  build/abacus_std_para
+
+VARIANT=b
+ab7a176042553a0b61df00cf9c8fe6c587e23402a98b8e6502054f21ccb9da1d  INPUT
+da2632d7cec6da3e572cf50f7191615406ce3098db06016d44a762deecd145c0  STRU
+9426d1903fbe0ee7699a6e88deb967b37f46649a1c7c2fa4701d7b316605babd  KPT
+b6b5f85881849c33486ddb307c34d58e181d33c86ece751da858963a78d1af16  build/abacus_std_para
+bda8be5e0d963cf09b08b9183ab424261275a7a78892d9add1c5737126f4d37f  INPUT
+253515cabe7056c7eb64b3dee352b7090c37dad596708dcf7a27c63ffff8c36d  STRU
+40f147487855d00aa14c70473e3b7651d9eea44a8c7e72617ba834eda4b05447  KPT
+1c2fbf2ee7d9a04f8639180122907a62ccb68cf9f139c968fdc367b355c6261e  OUT.BTO/current_tot.txt
+4cd1526bd974b75eb4228582d27d0ce3021270a877775842fc9d4dd3026bb53e  /public/home/hlx/zya/opt/rt-response-9d50af5b/build-intel/abacus_basic_para
+
+STDERR
+Unknown option: -C
+usage: git [--version] [--help] [-c name=value]
+           [--exec-path[=<path>]] [--html-path] [--man-path] [--info-path]
+           [-p|--paginate|--no-pager] [--no-replace-objects] [--bare]
+           [--git-dir=<path>] [--work-tree=<path>] [--namespace=<name>]
+           <command> [<args>]
+Unknown option: -C
+usage: git [--version] [--help] [-c name=value]
+           [--exec-path[=<path>]] [--html-path] [--man-path] [--info-path]
+           [-p|--paginate|--no-pager] [--no-replace-objects] [--bare]
+           [--git-dir=<path>] [--work-tree=<path>] [--namespace=<name>]
+           <command> [<args>]
+Unknown option: -C
+usage: git [--version] [--help] [-c name=value]
+           [--exec-path[=<path>]] [--html-path] [--man-path] [--info-path]
+           [-p|--paginate|--no-pager] [--no-replace-objects] [--bare]
+           [--git-dir=<path>] [--work-tree=<path>] [--namespace=<name>]
+           <command> [<args>]
+Unknown option: -C
+usage: git [--version] [--help] [-c name=value]
+           [--exec-path[=<path>]] [--html-path] [--man-path] [--info-path]
+           [-p|--paginate|--no-pager] [--no-replace-objects] [--bare]
+           [--git-dir=<path>] [--work-tree=<path>] [--namespace=<name>]
+           <command> [<args>]

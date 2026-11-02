@@ -82,3 +82,9 @@
 - TF-ALP-ALAS-TIGHT-PLATFORM：AlP六轨迹23–31fs已形成条件估计，重试身份仍逐run保存；AlAs25–33fs交付不由本审推断完成。
 - TF-COMPENSATION-CAUSAL-HISTORY：raw/comp匹配zero、GS joint acceptance、跨步反馈、实际F/J稳定和局部kernel阶数分门；synthetic retry成功不代替material精度。详AG-86。
 - TF-PYATB-MATCHED-HFO2：729058母态→729059/60失败→729061；54514/15网格与54517–19频率/步长、54557细网格步长，均引用既有回执。固定矩阵、eta和optical网格分别核验，不把40eV自动当收敛。
+
+## 本次涉及测试门
+
+- TF-BTO-BIAS-PROBE：固定离子PBE/SG15-DZP100Ry、9d50、dt.01fs，dark/probe/half/zero同结构网格；8³/12³full与12³subgroup分开检网格/实现，13³/14³原始背景/尾窗之后再定谱网格（C-113/AG-90）。
+- TF-PT-CURRENT-STAGE：65b暂停；Strict与显式General各留门，vnl0实际producer种子不作KS/material。22/24合成阶数分辨、旧材料红门、最终远端clean整版和False/True caller分开验收。
+- TF-HSE-RI-REVIEW：54626/27同窗A/B，A parser Bus error、B正常终态，配对门仍缺；force缺EXX贡献warning时不验收总力。

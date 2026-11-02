@@ -1,0 +1,14 @@
+[
+  {
+    "port": 22,
+    "exit": 0,
+    "stdout": "cf44aa3690d7311e25eb9fc74916c46086854f61\trefs/heads/codex/main-subgroup-integration-20261030\na6e2d1d94188560b6f6b3c158e42e5a0568bf666\trefs/heads/docs/research-dialogue-ledger-20260805\n06e679f01ca1727939663c2da08d580c960c60b4\trefs/heads/main\n",
+    "stderr": ""
+  },
+  {
+    "port": 443,
+    "exit": 128,
+    "stdout": "",
+    "stderr": "git@ssh.github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+  }
+]

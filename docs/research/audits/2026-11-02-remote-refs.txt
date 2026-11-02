@@ -1,0 +1,5 @@
+cf44aa3690d7311e25eb9fc74916c46086854f61	refs/heads/codex/main-subgroup-integration-20261030
+a6e2d1d94188560b6f6b3c158e42e5a0568bf666	refs/heads/docs/research-dialogue-ledger-20260805
+06e679f01ca1727939663c2da08d580c960c60b4	refs/heads/main
+
+# HSE source HEAD/clean independently checked in remote-source-identity.txt; exact refs also checked by read-only ls-remote.

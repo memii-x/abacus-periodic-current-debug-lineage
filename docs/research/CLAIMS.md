@@ -131,3 +131,15 @@
 | ID | 状态 | 记录 | 证据 | 边界与下一步 |
 |---|---|---|---|---|
 | C-111 | supported-artifacts/provisional-estimate | 匹配Li18签名轨迹派生chi2=64.8077168pm/V；AlP六条23–31fs双步长派生有符号chi2=−51.445208pm/V，Al1/P1力系数+.264808/−.264843eÅ/V。当前Note采用有据，替代C-109相应旧估计；线性采用own Q0。 | [唯一方法与条件](../learning/matched-response-and-causal-history-boundaries.md)；[hash核对](audits/2026-10-29-artifact-evidence.json) | 本审验证原始来源hash与已有结果，不独立全量重拟合；两步长不证明阶数，三幅值不排除更高阶，时间SD不是误差条。AlAs未据此接受。C-109保留为10/26旧交付快照。 |
+
+<a id="C-112"></a>
+
+| ID | 状态 | 记录 | 证据 | 边界与下一步 |
+|---|---|---|---|---|
+| C-112 | supported-artifacts / conditional-fit | AlAs匹配六轨迹25–33fs、三幅值E²+E⁴及.01/.02fs假设h²外推：χ²xyz=−83.3919pm/V，Note显示幅值83.4；raw κ₂Al/As=+.52699319/−.52709606e Å/V。Note对Li/AlP/AlAs的C2/C4逐阶减完整原胞均值，位于外推后、平台/同种均值前，AlAs约±.5270446。 | [唯一分析](../../../../analysis/alp-alas-cross-force-coefficients-20261009/tight-dzp-platform/AlAs-complete-20261029/README.md)；[ASR采用](../../../../analysis/systematic-rt-manuscript-20261021/nonlinear-force-asr.json)；[核验](audits/2026-11-02-artifact-evidence.json) | 原始力/未投影系数/极化不变；三幅值不独立认证模型截断，双步长不证明阶数，缺零场/四符号。周期力敏感性不替换正式系数。C-111旧无ASR采用仅为历史。 |
+
+<a id="C-113"></a>
+
+| ID | 状态 | 记录 | 证据 | 边界与下一步 |
+|---|---|---|---|---|
+| C-113 | supported-scoped-reproduction / k-convergence-open | BTO同9d50源、PBE/DZP100Ry、E.001V/Å、dt.01fs、15fs：8³full/12³full/12³子群完整1501行，8.4–10fs加权Jz均值−1.3687668e−8/−2.9453249e−10/−2.9452720e−10au；同12³平台差5.28738e−15、全程最大差8.24923e−13。13³子群同窗+2.1338275e−10，残余变号。 | [唯一入口](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)；[12³完整比较](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/final-20261101-2330/REPORT.md)；[13³完整尾窗](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/k13-final-20261102-0129/REPORT.md) | 本审复算现有平台统计与身份hash；子群一致性不等于k收敛。14³54625本审只核远端1501行/exit0/正常收尾，尚无新增平台分析或网格选择；raw背景保留，不平滑/扣均值。 |

@@ -1,0 +1,43 @@
+{
+  "frozen_objects": 408,
+  "drift": [
+    "E:\\CodexData\\project-memory-state\\pending\\abacus-periodic-current-debug\\20261030-215733-bto-matched-k-point-and-field-symmetry-bias-dark.md"
+  ],
+  "published_archive_recovery": [],
+  "drift_disposition": "one concurrent append; frozen prefix unchanged, entire external input retained",
+  "RUNS": {
+    "old_rows_unchanged": 443,
+    "rows": 459,
+    "columns": 14
+  },
+  "CLAIMS.md_unique_IDs": 113,
+  "IDEAS.md_unique_IDs": 62,
+  "inbox_unique_IDs": 97,
+  "archive_body_equal": true,
+  "classified": 235,
+  "classification_counts": {
+    "refinement": 85,
+    "supersession": 118,
+    "conflict": 18,
+    "new": 14
+  },
+  "all_changed_bodies_covered": true,
+  "Markdown": {
+    "files": 13,
+    "links": 188,
+    "missing": [],
+    "tables": 33,
+    "unchanged_legacy_pipe_variations": [
+      "docs\\research\\TEST_FAMILIES.md",
+      "docs\\research\\CLAIMS.md"
+    ]
+  },
+  "artifact_hash_checks": 169,
+  "artifact_drift": [],
+  "schema": {
+    "checked": 70,
+    "failures": []
+  },
+  "independent_marker_candidate": "01a185ea-b217-78a3-831b-d84745d1b1e5",
+  "diff_check": 0
+}

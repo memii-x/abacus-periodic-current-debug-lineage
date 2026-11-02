@@ -116,6 +116,8 @@
 <a id="AG-83"></a>
 83. **HSE RI image与力/重启边界。** 728145/728190的14–15fs小差异仅限定该窗；共同父轨迹0–14fs缺Berry且端点归一化版本不同，不能画作两个完整修复run。冻结D(k)/EXX映射须先映射中心物理R并施加source-A phase，禁止沿用错误19.8%差异。该diagnostic源码目录Git身份未核，保留exploratory；public PR与RI prototype分开。静态psi→DM→EXX force数据流证明非冻结初始密度，不证明完整HSE移动基/Ehrenfest力正确；use_td_moving_gauge未启用的具体baseline范围保留。
 
+本审补充AG-83：RI mesh twist、RT EXX force skip带缺失贡献warning及对象编译均为有范围的工程记录，不支持总力验收。11/2私有A/B回执已核；A54626构建成功后在`--check-input` Bus error，scheduler FAILED7:0；B54627正常收尾exit0，不构成配对改善。缺A有效同窗轨迹及完整产物比较，由原负责人排障；本审不重提。[只读原始日志](audits/2026-11-02-remote-terminal.txt)。
+
 <a id="AG-84"></a>
 84. **WS2时间窗、场幅与论文比较。** 实数峰值sigma_eff=I_even/(Lx E_peak²)与论文复振幅sigma的4倍换算是条件关系；论文Fig2强度/表I电流的数值一致性线索不是已证勘误。1fs非整数周期，1T/2T精确积分改善快振荡展示但50fs慢变/下滑仍在；旧单正场五频点不是匹配正负场频谱。仍需保留二维几何、basis/PP、实际场/频率、窗口和论文定义的未决性；不以eta最佳形状拟合验收寿命或稳态。
 
@@ -123,7 +125,7 @@
 85. **补偿后继实现与科学门。** 旧36741 get_vnew更新output-density势不等于独立HR assembly；后继默认关闭trial-H/Gint、三层容差、MPI同key失效和exact-zero K修复已有记录。当前97fd74c干净但本地未发布，远端没有对应branch ref；原GTests/CTest/actual-map计数本审未重跑。它缩小工程缺口，不自动关闭AG49/54/64或证明材料稳定/误差界。旧95个MoS2 INPUT为1e-7，不能冒认1e-10材料验收。
 
 <a id="AG-86"></a>
-86. **实际补偿接线不等于稳定性。** 远端develop完整SHA `9f6ea6828f96c7c5f900c093ca53cdfc829eeba4` 已核；本地clean `bc76f80644fc8c6d7086f1cd988e1d6ba59dac1d` 领先远端。GS joint H/rho接受修复后r3进入TD，但零场F/J增长，主动取消exit1与自发失败分开。因果history合成回归保留红门；phase alignment、改stencil、冻结trial-H和缩放未证明物理稳定。adaptive/history35节点与小步长局部阶数只属条件工程证据；最新材料记录不完整且含非标准`[run/open]`尾段，保留原delta。当前方法/负结果唯一正文见[补偿入口](../../../../analysis/quasistatic-defect-theory/scf-tight-reassessment-20261023.md)，原事件/条件见[逐条覆盖](audits/2026-10-29-item-classification.json)。AG-85的97fd状态只保留为旧时点，不再作为当前阻塞描述。
+86. **补偿/PT暂停与材料门。** 本地clean `65b03e335241e67284850c07983fff2396a493c3`保持用户10/31暂停；旧bc76/9f6/adaptive启动叙述仅属历史。实际producer General原native55+5skip/MPI2每rank60日志及42源blob身份本审核对；它是vnl0工程种子/两步/重建，不是KS基态、MoS2含Nonlocal、最终False/True caller或材料F/J/P精度。Strict order2 raw moment4.32438e−12>2e−12拒绝保留；GeneralAmbient显式扩展数学域，不修D/S、不放宽generator门或隐式fallback。全D合成Q/P~4但两rho细pair低于预设floor，22/24 resolved不等于全量通过。split/sign解释已被独立projector/顺序oracle取代，不当确证history/X bug；旧材料零场增长负结果保留。唯一正文为[frontier §17](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)，[逐条历史](audits/2026-11-02-item-classification.json)。恢复先解除暂停/认领，再最终源码发布、同SHA clean整版/CLI，后材料；本审不恢复。
 
 <a id="AG-87"></a>
 87. **PYATB参照与截断。** HfO2同矩阵1.1.2/K13/eta.1的10eV/.01结果xx/zz=4.448131/4.051542，40eV/.01=5.132643/4.751867；细步长和版本对比不能替代上限收敛。当前Note K35结果5.132619/4.751847的文件hash已核；旧参考的实际Input/矩阵未知，其他材料SCF1e-7、Li K10对RT K12、MoS2真空约定继续保留。见[唯一参照分析](../../../../analysis/linear-response-convergence/bec-materials/dojo-235/hfo2-pyatb-matched/README.md)、[光学方法](../../../../studies/rt-tddft-dialogue-knowledge/10-pyatb-optical-convergence.md)。本轮125 SSH关闭，未更新作业终态。
@@ -132,4 +134,7 @@
 88. **TZDP短窗不补成平台。** LiNbO3单幅值signed有效64.378635pm/V含高偶次且两个初态独立；AlP54381/AlAs54382失败短窗原因未核。AlAs9.99fs/6.87%平台场的TZDP/DZP比.919574只支持条件预测−77.6656pm/V，不是实测平台或误差区间；设置、阈值、k和binary差异保留。原始链接和hash见[逐条覆盖](audits/2026-10-29-item-classification.json)。
 
 <a id="AG-89"></a>
-89. **续办试点与会话覆盖。** [唯一当前登记](../../../../studies/research-ops/followup-pilot-20261028.md)：F1 54373历史signal9不确定根因；F3六交付文件及PBE正文已核；F2原负责人接回不等于分析交付完成，restart endpoint一致不替代全时域影响检查。本审6项125查询unverified，未派发重复任务、改自动化或触发科学恢复。304 markers逐个记录路径/ID/hash，可读10、null256、missing38；未独立完整覆盖的全部保留，不能凭相关delta清理。
+89. **续办与独立会话覆盖。** [唯一登记](../../../../studies/research-ops/followup-pilot-20261028.md)：F1历史signal9根因未定；F2 AlAs交付及44来源已核(C-112)，F3既有交付保留。轻量单线程复算未因他人预留停止，未修改资源登记。VPN首次no_saved_server后启动已确认iWAN恢复125，不混淆iKuuu或改未知网络。335markers逐个记录路径/ID/hash/可读状态；仅10/29自身审计会话独立完整覆盖，不能以相关delta清理其他会话。见[marker覆盖](audits/2026-11-02-marker-review.json)。旧F2未分析/125不可达为被取代状态，原文留10/29报告。
+
+<a id="AG-90"></a>
+90. **偏置谱与网格门。** MoS2 early/mid/late native剩余窗不同，共同4fs/1–11eV采样alpha差<.041%、mid/half归一sigma差<.01%仅是该分辨率pilot。BTO旧8³ probe/half在24.25/25.42fs日志SIGTERM，run.exit0为shell trap，不认证完整30.28fs；zero_probe730025与729748重试关联保留，最新PBS状态未本审核实。C-113支持同12³子群恢复及明显网格依赖，13³残余变号；14³虽本审核程序完成，仍需原负责人按compare_bias_current.py/compare_subgroup_meshes.py形成完整匹配比较再定谱网格。不提前验收吸收或k收敛，不建另一套分析。

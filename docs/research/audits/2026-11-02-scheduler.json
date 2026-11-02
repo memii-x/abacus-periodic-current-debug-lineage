@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-11-02T05:07:36.518591+00:00",
+  "counts": {
+    "unverified": 6,
+    "failed": 1
+  },
+  "jobs": [
+    {
+      "job": "54610",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/data/bto-kpoint-symmetry-20261030/native9d50-125",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54611",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/data/bto-kpoint-symmetry-20261030/native9d50-125",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54612",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/data/bto-kpoint-symmetry-20261030/native9d50-125",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54624",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/data/bto-kpoint-symmetry-20261030/native9d50-125-k13k14",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54625",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/data/bto-kpoint-symmetry-20261030/native9d50-125-k13k14",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    },
+    {
+      "job": "54626",
+      "host": "125",
+      "state": "failed",
+      "scheduler": "FAILED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/hse_ri_review_20261102/a",
+      "exit": "7:0"
+    },
+    {
+      "job": "54627",
+      "host": "125",
+      "state": "unverified",
+      "scheduler": "COMPLETED",
+      "source": "sacct",
+      "scientific_acceptance": "unassessed",
+      "run_dir": "/public/home/hlx/zya/work/hse_ri_review_20261102/b",
+      "exit": "0:0",
+      "note": "scheduler complete; ABACUS log not read"
+    }
+  ],
+  "elapsed_ms": 1096
+}
