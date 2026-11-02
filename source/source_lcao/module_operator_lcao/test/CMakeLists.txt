@@ -80,6 +80,19 @@ AddTest(
   tmp_mocks.cpp ../../../source_hamilt/operator.cpp
 )
 
+if(ENABLE_LIBRI)
+  AddTest(
+    TARGET MODULE_LCAO_exx_hcontainer_test
+    LIBS parameter base device
+    SOURCES test_exx_hcontainer.cpp
+      ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+      ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+      ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+      ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+      ../../../source_basis/module_ao/parallel_orbitals.cpp
+  )
+endif()
+
 install(FILES parallel_operator_tests.sh DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 find_program(BASH bash)
 add_test(NAME MODULE_LCAO_operators_para_test
