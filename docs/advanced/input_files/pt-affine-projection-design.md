@@ -69,3 +69,22 @@ Every matching node is compared with the exponential, without normalizing the
 computed trajectory. Nonidentity initial Gram, both BLACS row/column layouts,
 native and two-rank execution are checked. These are geometry/order controls,
 not physical-field, PBE-source or material-accuracy validation.
+
+## Native overlap support with nonlocal pseudopotentials
+
+The candidate B/S assembler must not require identical H(R) and S(R) sparsity.
+An overlap integral vanishes for disjoint orbital supports, while a nonlocal
+projector can couple those orbitals through
+$\langle\phi_i|\beta\rangle d\langle\beta|\phi_j\rangle$.
+Thus the actual H container can contain additional translations. The producer
+already stores the field-connection and Hxc response blocks on the H topology.
+
+The assembler checks that every native S block belongs to H with the same
+layout owner and local row/column extent, then folds S on its own support.
+H, D and Hxc still require exact matching topology; no H term is dropped, no
+missing S value is fabricated, and physical compatibility gates are unchanged.
+The regression compares a native S subset to an explicitly zero-padded S
+control, and independently checks the H-only tail's phase derivatives through
+second order, for real/complex blocks and both dense layouts. S outside the H
+support remains rejected. This source regression is separate from material
+propagation and accuracy acceptance.

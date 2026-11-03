@@ -486,6 +486,120 @@ TEST(CandidateBsGenerator, RejectsInvalidCacheTopologyLayoutAndFiniteInputs)
 namespace
 {
 template <typename T>
+void extend_hamiltonian_support(std::unique_ptr<hamilt::HContainer<T>>& blocks,
+                                const Matrix& positive)
+{
+    std::unique_ptr<hamilt::HContainer<T>> expanded(new hamilt::HContainer<T>(*blocks));
+    const int begin[] = {0,2};
+    for (const int sign : {-2,2})
+    {
+        hamilt::AtomPair<T> pair(0,0,sign,-sign,sign,begin,begin,1);
+        expanded->insert_pair(pair);
+    }
+    expanded->allocate(nullptr,true);
+    for (const int sign : {-1,0,1})
+    {
+        const Matrix original = read_block(*blocks,sign);
+        write_block(*expanded,sign,original);
+    }
+    write_block(*expanded,2,positive);
+    const Matrix negative = adjoint(positive);
+    write_block(*expanded,-2,negative);
+    blocks = std::move(expanded);
+}
+
+template <typename T>
+void verify_overlap_subset()
+{
+    for (const int hk_type : {0,1})
+    {
+        Fixture<T> subset;
+        Fixture<T> padded;
+        subset.frame.hk_type = hk_type;
+        padded.frame.hk_type = hk_type;
+        const auto before = subset.evaluate();
+        const Matrix tail{.19,.02,-.03,-.07};
+        const Matrix zero(4);
+        for (auto* fixture : {&subset,&padded})
+        {
+            extend_hamiltonian_support(fixture->href,tail);
+            for (int direction = 0; direction < 3; ++direction)
+            {
+                extend_hamiltonian_support(fixture->connection[direction],zero);
+                extend_hamiltonian_support(fixture->hxc[direction],zero);
+            }
+            fixture->cache.assembled_hr_owner = fixture->href.get();
+            fixture->cache.cache_owner = fixture->connection[0].get();
+        }
+        extend_hamiltonian_support(padded.overlap,zero);
+        const Matrix original_s = snapshot(*subset.overlap);
+        const auto actual = subset.evaluate();
+        const auto full = padded.evaluate();
+        EXPECT_GT(distance(actual.hamiltonian_ha[0],before.hamiltonian_ha[0]),.01);
+        // Independent explicit Fourier/phase product rules for the H-only tail.
+        std::array<Matrix,3> expected = before.hamiltonian_ha;
+        for (const int sign : {-2,2})
+        {
+            const Vector direct(sign,-sign,sign);
+            const Vector cart = direct * subset.frame.lattice * subset.frame.lattice_scale;
+            const double angle = 2.0 * std::acos(-1.0) * (subset.frame.k_direct * direct)
+                + subset.frame.vector_potential * cart;
+            const Complex phase = std::exp(Complex(0,angle));
+            const double omega = subset.frame.electric_field * cart;
+            const double omega_dot = subset.frame.field_first * cart;
+            const std::array<Complex,3> factors{{.5 * phase,
+                Complex(0,-.5 * omega) * phase,
+                Complex(-.5 * omega * omega,-.5 * omega_dot) * phase}};
+            const Matrix block = sign > 0 ? tail : adjoint(tail);
+            for (int order = 0; order < 3; ++order)
+            {
+                const Matrix contribution = scale(block,factors[order]);
+                for (int row = 0; row < 2; ++row)
+                {
+                    for (int col = 0; col < 2; ++col)
+                    {
+                        const int native = hk_type == 1 ? row + 2 * col : col + 2 * row;
+                        expected[order][native] += contribution[row + 2 * col];
+                    }
+                }
+            }
+        }
+        for (int order = 0; order < 3; ++order)
+        {
+            EXPECT_LT(distance(actual.hamiltonian_ha[order],expected[order]),2e-14);
+            EXPECT_LT(distance(actual.hamiltonian_ha[order],full.hamiltonian_ha[order]),2e-14);
+        }
+        for (int order = 0; order < 4; ++order)
+        {
+            EXPECT_LT(distance(actual.overlap[order],full.overlap[order]),2e-14);
+        }
+        const std::array<const hamilt::HContainer<T>*,3> connections{{subset.connection[0].get(),
+            subset.connection[1].get(),subset.connection[2].get()}};
+        const auto value = module_rt::candidate_bs_native_value(*subset.href,*subset.overlap,connections,
+            *subset.hxc[0],subset.href.get(),subset.cache,subset.frame);
+        EXPECT_LT(distance(value.hamiltonian_ha,actual.hamiltonian_ha[0]),2e-14);
+        EXPECT_EQ(snapshot(*subset.overlap),original_s);
+    }
+}
+}
+
+TEST(CandidateBsGenerator, NativeOverlapSubsetPreservesNonlocalHamiltonianTail)
+{
+    verify_overlap_subset<double>();
+    verify_overlap_subset<Complex>();
+}
+
+TEST(CandidateBsGenerator, RejectsOverlapOutsideHamiltonianSupport)
+{
+    Fixture<double> fixture;
+    const Matrix zero(4);
+    extend_hamiltonian_support(fixture.overlap,zero);
+    EXPECT_THROW(fixture.evaluate(),std::invalid_argument);
+}
+
+namespace
+{
+template <typename T>
 module_rt::CandidateBsNativeValue value_only(const Fixture<T>& fixture)
 {
     const std::array<const hamilt::HContainer<T>*,3> d{{fixture.connection[0].get(),

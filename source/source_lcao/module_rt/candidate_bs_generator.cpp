@@ -64,12 +64,15 @@ void frame_valid(const CandidateBsFrame& frame)
 
 template <typename T, typename U>
 void matching(const hamilt::HContainer<T>& reference, const hamilt::HContainer<U>& other,
-              const CandidateBsFrame& frame)
+              const CandidateBsFrame& frame, const bool exact_topology)
 {
+    const bool pair_count = exact_topology
+        ? reference.size_atom_pairs() == other.size_atom_pairs()
+        : reference.size_atom_pairs() <= other.size_atom_pairs();
     const bool valid = reference.get_current_R() < 0 && other.get_current_R() < 0
         && !reference.is_gamma_only() && !other.is_gamma_only()
         && reference.get_paraV() == other.get_paraV()
-        && reference.size_atom_pairs() == other.size_atom_pairs();
+        && pair_count;
     require(valid, "Candidate B/S requires matching unfixed native topology/layout owners");
     for (int ip = 0; ip < reference.size_atom_pairs(); ++ip)
     {
@@ -86,7 +89,10 @@ void matching(const hamilt::HContainer<T>& reference, const hamilt::HContainer<U
             && rows <= frame.local_rows - source.get_begin_row()
             && columns <= frame.local_columns - source.get_begin_col();
         require(extent, "Candidate B/S atom pair outside native local extent");
-        const bool same = pair->get_R_size() == source.get_R_size()
+        const bool translation_count = exact_topology
+            ? pair->get_R_size() == source.get_R_size()
+            : pair->get_R_size() >= source.get_R_size();
+        const bool same = translation_count
             && pair->get_begin_row() == source.get_begin_row() && pair->get_begin_col() == source.get_begin_col()
             && pair->get_row_size() == rows && pair->get_col_size() == columns
             && pair->get_paraV() == other.get_paraV() && source.get_paraV() == reference.get_paraV();
@@ -163,16 +169,20 @@ std::array<std::unique_ptr<hamilt::HContainer<T>>, 3> assemble_blocks(
         && cache.cache_owner != nullptr && cache.assembled_hr_owner == captured_hr_source;
     require(identity, "Candidate B/S reference field cache/source identity is unavailable or mismatched");
     vector_valid(cache.electric_field_ha);
-    matching(reference, reference, frame);
-    matching(reference, overlap, frame);
+    matching(reference, reference, frame, true);
+    // Nonlocal projectors can connect disjoint NAO supports: H(R) then has
+    // more translations than S(R). Fold the native S on its own support;
+    // require every S block to belong to H, without discarding any H term.
+    matching(overlap, overlap, frame, true);
+    matching(overlap, reference, frame, false);
     for (int j = 0; j < 3; ++j)
     {
         require(connection[j] != nullptr, "Null candidate B/S connection");
-        matching(reference, *connection[j], frame);
+        matching(reference, *connection[j], frame, true);
         if (j <= highest_order)
         {
             require(hxc[j] != nullptr, "Null candidate B/S response");
-            matching(reference, *hxc[j], frame);
+            matching(reference, *hxc[j], frame, true);
         }
     }
     std::array<std::unique_ptr<hamilt::HContainer<T>>, 3> blocks;
@@ -394,7 +404,7 @@ CandidatePhysicalGenerator finish_candidate_physical_generator(const int n,
 Matrix candidate_fixed_time_delta_b(const hamilt::HContainer<double>& delta, const CandidateBsFrame& frame)
 {
     frame_valid(frame);
-    matching(delta, delta, frame);
+    matching(delta, delta, frame, true);
     Matrix result = fold_primal(delta, frame);
     for (Complex& value : result)
     {

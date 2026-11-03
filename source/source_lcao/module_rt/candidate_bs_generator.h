@@ -59,7 +59,10 @@ struct CandidateBsNativeJet
 // hxc_ry[0] is candidate-minus-reference Hxc; hxc_ry[1/2] are actual directional
 // path derivatives in the same unshifted, native frame. Core is fixed. No
 // accepted-history Hbar derivatives or phase-folded matrices may be supplied.
-// D_j are native field-free bohr connection blocks, same topology/layout as SR.
+// D_j are native field-free bohr connection blocks on the Href topology/layout.
+// Native SR may have strictly smaller support (nonlocal H can connect disjoint
+// orbitals), but every SR block must occur in Href with the same local layout.
+// Fold SR on its own support; never truncate Href or invent missing SR values.
 // All sources must retain complete unmerged R maps; gamma_only is rejected.
 // B0=.5(Href_Ry+deltaHxc0_Ry)+(E-Eref_actual).D;
 // B1=.5Hxc1_Ry+E1.D, B2=.5Hxc2_Ry+E2.D. Full phase product rules give B[0..2]
