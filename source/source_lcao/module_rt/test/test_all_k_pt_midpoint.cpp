@@ -513,6 +513,93 @@ TEST(AllKPtMidpoint, FreshProviderIsActuallyReevaluatedBeforeAcceptance)
     EXPECT_EQ(left,Blocks({{1.0}}));
 }
 
+namespace
+{
+double diagnostic_number(const std::string& text, const std::string& key)
+{
+    std::istringstream tokens(text);
+    std::string token;
+    const std::string prefix = key + '=';
+    while (tokens >> token)
+    {
+        if (token.compare(0,prefix.size(),prefix) == 0)
+        {
+            return std::stod(token.substr(prefix.size()));
+        }
+    }
+    throw std::runtime_error("Missing exhaustion diagnostic field: " + key);
+}
+}
+
+TEST(AllKPtMidpoint, ExhaustionReportsActualEquationAndGramWithoutAnotherProviderCall)
+{
+    for (const bool rows : {false,true})
+    {
+        Grid grid(rows);
+        const double omega = .2;
+        const double h = .3;
+        const Blocks left{{1.0,0.0,0.0}};
+        Blocks last_midpoint;
+        Blocks last_velocity;
+        int calls = 0;
+        const auto provider = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Failure diagnostic provider all ranks");
+            ++calls;
+            last_midpoint = midpoint;
+            last_velocity = {{-omega*midpoint[0][1],omega*midpoint[0][0],0.0}};
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = last_velocity;
+            return result;
+        };
+        module_rt::AllKPtMidpointSettings settings;
+        settings.max_iterations = 1;
+        module_rt::AllKPtMidpointResult published;
+        published.endpoint = {{Complex(42,-7)}};
+        std::string detail;
+        try { published = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,h,provider,settings); }
+        catch (const std::runtime_error& error) { detail = error.what(); }
+        ASSERT_NE(detail.find("maximum iterations exhausted; nothing published"),std::string::npos);
+        EXPECT_NE(detail.find("diagnostic_point=last_proposed"),std::string::npos);
+        EXPECT_EQ(calls,2);
+        EXPECT_EQ(diagnostic_number(detail,"provider_evaluations"),calls);
+        EXPECT_EQ(diagnostic_number(detail,"iterations"),1);
+        EXPECT_EQ(diagnostic_number(detail,"fresh_evaluations"),0);
+        EXPECT_EQ(diagnostic_number(detail,"fresh_verified"),0);
+        Matrix endpoint(3);
+        for (int i = 0; i < 3; ++i) { endpoint[i] = 2.0*last_midpoint[0][i]-left[0][i]; }
+        const Matrix delta = add(endpoint,left[0],-1.0);
+        const Matrix equation = add(delta,last_velocity[0],-h);
+        const double equation_scale = std::max(1.0,norm(left[0])+norm(endpoint)+h*norm(last_velocity[0]));
+        const double expected_equation = norm(equation)/equation_scale;
+        const Matrix endpoint_gram = cross(3,1,endpoint,endpoint);
+        const double expected_gram = std::abs(endpoint_gram[0]-1.0);
+        // Independent constant-rotation Cayley value, without invoking the map backend.
+        const double q = .5*h*omega;
+        const Matrix mapped{(1.0-q*q)/(1.0+q*q),2.0*q/(1.0+q*q),0.0};
+        const Matrix map_delta = add(mapped,endpoint,-1.0);
+        const double expected_map = norm(map_delta)/std::max(1.0,norm(left[0])+norm(endpoint));
+        const Matrix first_delta = add(mapped,left[0],-1.0);
+        const double initial_map = norm(first_delta)/2.0;
+        EXPECT_NEAR(diagnostic_number(detail,"initial_map_max"),initial_map,2e-14);
+        EXPECT_NEAR(diagnostic_number(detail,"best_checked_map_max"),initial_map,2e-14);
+        EXPECT_NEAR(diagnostic_number(detail,"map_max"),expected_map,2e-14);
+        EXPECT_NEAR(diagnostic_number(detail,"map_joint"),expected_map,2e-14);
+        EXPECT_NEAR(diagnostic_number(detail,"equation_max"),expected_equation,2e-14);
+        EXPECT_NEAR(diagnostic_number(detail,"equation_joint"),expected_equation,2e-14);
+        EXPECT_NEAR(diagnostic_number(detail,"gram_max"),expected_gram,2e-14);
+        EXPECT_NEAR(diagnostic_number(detail,"gram_joint"),expected_gram,2e-14);
+        EXPECT_GT(expected_equation,settings.equation_tolerance);
+        EXPECT_GT(expected_gram,settings.gram_tolerance);
+        EXPECT_EQ(published.endpoint,Blocks({{Complex(42,-7)}}));
+        EXPECT_EQ(left,Blocks({{1.0,0.0,0.0}}));
+        std::ostringstream row;
+        row << "ALL_K_FAILURE_DIAGNOSTIC rank=" << grid.rank << " layout=" << rows << ' ' << detail << '\n';
+        const std::string line = row.str();
+        std::fwrite(line.data(),1,line.size(),stderr);
+    }
+}
+
 TEST(AllKPtMidpoint, OriginalEquationGateRejectsMapZeroWithinFactorTolerance)
 {
     Grid grid(false);

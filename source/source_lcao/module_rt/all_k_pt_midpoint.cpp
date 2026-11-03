@@ -9,8 +9,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 extern "C" void dgesvd_(const char*, const char*, const int*, const int*, double*, const int*,
@@ -346,6 +349,30 @@ void share_report(const Parallel_Orbitals& grid, const bool owner, const std::si
         residual->joint_absolute=summary[0]; residual->joint_scaled=summary[1]; residual->max_scaled=summary[2];
     }
 }
+
+std::string exhaustion_detail(const Parallel_Orbitals& grid, const bool owner, const std::size_t nk,
+    AllKPtMidpointReport& report, std::array<double,4> trend,
+    const AllKPtMidpointSettings& settings, const char* reason, const char* point)
+{
+    share_report(grid,owner,nk,report);
+    broadcast(grid,owner,trend.data(),4);
+    std::ostringstream out;
+    out << std::setprecision(17) << reason << "; diagnostic_point=" << point
+        << " iterations=" << report.iterations << " provider_evaluations=" << report.stage_evaluations
+        << " fresh_evaluations=" << report.fresh_evaluations << " fresh_failures=" << report.fresh_failures
+        << " fresh_verified=" << report.fresh_verified
+        << " initial_map_max=" << trend[0] << " initial_map_joint=" << trend[1]
+        << " best_checked_map_max=" << trend[2] << " best_checked_map_joint=" << trend[3]
+        << " map_max=" << report.map.max_scaled << " map_joint=" << report.map.joint_scaled
+        << " equation_max=" << report.equation.max_scaled << " equation_joint=" << report.equation.joint_scaled
+        << " gram_max=" << report.gram.max_scaled << " gram_joint=" << report.gram.joint_scaled
+        << " map_limit=" << settings.map_tolerance << " equation_limit=" << settings.equation_tolerance
+        << " gram_limit=" << settings.gram_tolerance
+        << " anderson_attempts=" << report.anderson_attempts << " anderson_accepted=" << report.anderson_accepted
+        << " anderson_rejected=" << report.anderson_rejected << " picard_steps=" << report.picard_steps
+        << " backtracks=" << report.backtracks;
+    return out.str();
+}
 }
 
 AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, const int n,
@@ -506,6 +533,7 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     Matrix residual;
     std::vector<Matrix> points;
     std::vector<Matrix> residuals;
+    std::array<double,4> trend{{0,0,0,0}}; // Owner-only diagnostic scalars; never used by the solver.
     double beta = settings.relaxation;
     double previous_step = 0.0;
     const std::size_t retained = std::min(static_cast<std::size_t>(settings.anderson.history_depth),2*packed)+1;
@@ -517,6 +545,16 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
             flat_point = flatten(point);
             residual = difference(flatten(current.mapped),flat_point);
             measure(n,m,left,point,current,h,report,false);
+            if (iteration == 1)
+            {
+                trend = {{report.map.max_scaled,report.map.joint_scaled,
+                          report.map.max_scaled,report.map.joint_scaled}};
+            }
+            else
+            {
+                trend[2] = std::min(trend[2],report.map.max_scaled);
+                trend[3] = std::min(trend[3],report.map.joint_scaled);
+            }
             near = passes(report.map,settings.map_tolerance) ? 1 : 0;
         },"All-k midpoint residual measurement failed");
         broadcast(grid,owner,&near,1);
@@ -629,6 +667,16 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
                     if (owner) { count(report.picard_steps); }
                     break;
                 }
+                if (backtrack == settings.anderson.max_backtracks)
+                {
+                    // Observe the current point with its already returned provider value.
+                    // No extra provider call, fresh certificate or endpoint publication.
+                    root_task(grid,owner,[&]() { measure(n,m,left,point,current,h,report,true); },
+                        "All-k midpoint failure residual observation failed");
+                    const std::string detail = exhaustion_detail(grid,owner,m.size(),report,trend,settings,
+                        "All-k midpoint bounded backtracking exhausted; nothing published","current_before_rejected_proposal");
+                    all_require(grid,false,detail.c_str());
+                }
                 all_require(grid,backtrack < settings.anderson.max_backtracks,
                     "All-k midpoint bounded backtracking exhausted; nothing published");
                 root_task(grid,owner,[&]() {
@@ -643,7 +691,11 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
         point = std::move(proposed);
         current = std::move(proposed_evaluation);
     }
-    throw std::runtime_error("All-k midpoint maximum iterations exhausted; nothing published");
+    root_task(grid,owner,[&]() { measure(n,m,left,point,current,h,report,true); },
+        "All-k midpoint failure residual observation failed");
+    const std::string detail = exhaustion_detail(grid,owner,m.size(),report,trend,settings,
+        "All-k midpoint maximum iterations exhausted; nothing published","last_proposed");
+    throw std::runtime_error(detail);
 }
 }
 #endif

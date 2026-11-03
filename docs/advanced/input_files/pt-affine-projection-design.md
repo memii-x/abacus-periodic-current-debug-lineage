@@ -88,3 +88,18 @@ control, and independently checks the H-only tail's phase derivatives through
 second order, for real/complex blocks and both dense layouts. S outside the H
 support remains rejected. This source regression is separate from material
 propagation and accuracy acceptance.
+
+## Controlled midpoint exhaustion diagnostics
+
+Maximum-iteration and bounded-backtracking failures retain work counts, initial
+and best checked map residuals, and the actual map/equation/Gram residuals at a
+named failed point. They use the provider value already returned for that point;
+there is no extra provider evaluation, fresh certificate, endpoint return or
+change to equations/tolerances. The maxima and joint minima in the trend are
+separate statistics and need not occur at the same iteration.
+
+An independent constant-rotation test checks the reported residuals and confirms
+exactly two provider calls, unchanged left input and unchanged caller endpoint
+on failure, on both BLACS layouts. These diagnostics distinguish a loose map,
+an equation or Gram rejection, and expensive repeated work without treating a
+failure observation as an accepted/fresh endpoint.
