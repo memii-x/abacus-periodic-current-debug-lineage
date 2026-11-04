@@ -562,6 +562,9 @@ void PtCompensationRuntime::capture_iteration(const Charge& charge,const elecsta
             b->fields=&fields; b->potential_owner=&potential; b->h_au=fields.dt_ha();
             b->report.electronic_step=step; b->report.scf_iteration=iteration;
             b->report.action_policy=s.settings.stage.affine.action_policy;
+            b->report.inner_map_tolerance = s.settings.midpoint.map_tolerance;
+            b->report.inner_equation_tolerance = s.settings.midpoint.equation_tolerance;
+            b->report.inner_gram_tolerance = s.settings.midpoint.gram_tolerance;
             b->report.input_source_version=s.version+1; b->report.accepted_source_version=s.version;
             b->time_right=step*b->h_au; b->time_left=step==0?0:(step-1)*b->h_au;
             if(!std::isfinite(b->h_au) || b->h_au<=0 || !std::isfinite(b->time_right))

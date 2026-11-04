@@ -528,6 +528,46 @@ Acceptance requires a fresh midpoint map and original-equation check, endpoint G
         this->add_item(item);
     }
     {
+        Input_Item item("td_pt_inner_thr");
+        item.annotation = "Scaled joint PT midpoint residual tolerance";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Real";
+        item.description = "Dimensionless tolerance for both the PT fixed-point map residual and the original endpoint equation residual when td_pt_compensation=True. Both per-k and concatenated all-k scaled Frobenius residuals must pass after a fresh provider evaluation. Finite and strictly between 0 and 1. Default 2e-14. Density SCF, occupied Gram and independent output-H closure use their separate criteria. Select the inner tolerance using observable convergence tests.";
+        item.default_value = "2e-14";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft and td_pt_compensation==true");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            std::size_t consumed = 0;
+            try
+            {
+                if (item.str_values.size() == 1)
+                {
+                    const double value = std::stod(item.str_values[0], &consumed);
+                    if (consumed == item.str_values[0].size())
+                    {
+                        para.input.td_pt_inner_thr = value;
+                        return;
+                    }
+                }
+            }
+            catch (const std::exception&)
+            {
+            }
+            ModuleBase::WARNING_QUIT("ReadInput", "td_pt_inner_thr requires one finite real number in (0,1).");
+        };
+        sync_double(input.td_pt_inner_thr);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.inp;
+            if (!std::isfinite(inp.td_pt_inner_thr) || inp.td_pt_inner_thr <= 0.0
+                || inp.td_pt_inner_thr >= 1.0
+                || (!inp.td_pt_compensation && inp.td_pt_inner_thr != 2.0e-14))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_inner_thr must be in (0,1) and requires td_pt_compensation when changed from 2e-14.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_pt_repeat_check");
         item.annotation = "Check repeated initial PT provider evaluations";
         item.category = "Real-Time TDDFT (LCAO)";

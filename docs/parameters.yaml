@@ -2629,6 +2629,14 @@ parameters:
     default_value: "200"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft and td_pt_compensation==true
+  - name: td_pt_inner_thr
+    category: Real-Time TDDFT (LCAO)
+    type: Real
+    description: |
+      Dimensionless tolerance for both the PT fixed-point map residual and the original endpoint equation residual when td_pt_compensation=True. Both per-k and concatenated all-k scaled Frobenius residuals must pass after a fresh provider evaluation. Finite and strictly between 0 and 1. Default 2e-14. Density SCF, occupied Gram and independent output-H closure use their separate criteria. Select the inner tolerance using observable convergence tests.
+    default_value: "2e-14"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft and td_pt_compensation==true
   - name: td_pt_repeat_check
     category: Real-Time TDDFT (LCAO)
     type: Boolean

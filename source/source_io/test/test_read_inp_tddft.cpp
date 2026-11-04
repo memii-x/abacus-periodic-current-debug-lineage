@@ -732,6 +732,56 @@ TEST(ReadInpTDDFT, PtCompensationRejectsUnsupportedEnabledDomainsButFalseAddsNoR
     EXPECT_TRUE(found);
 }
 
+TEST(ReadInpTDDFT, PtInnerToleranceParsesChecksDomainAndPublishesMetadata)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_DOUBLE_EQ(input.td_pt_inner_thr, 2.0e-14);
+    configure_pt_compensation(input);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_pt_inner_thr") { continue; }
+        found = true;
+        auto item = entry.second;
+        for (const std::string value : {"1e-12", "1e-13", "2e-14"})
+        {
+            item.str_values = {value};
+            item.read_value(item, parameters);
+            item.check_value(item, parameters);
+            EXPECT_DOUBLE_EQ(input.td_pt_inner_thr, std::stod(value));
+        }
+        item.str_values = {"1e-12"};
+        item.read_value(item, parameters);
+        item.get_final_value(item, parameters);
+        EXPECT_DOUBLE_EQ(std::stod(item.final_value.str()), 1.0e-12);
+        for (const double invalid : {-1.0, 0.0, 1.0, std::numeric_limits<double>::infinity(),
+                                     std::numeric_limits<double>::quiet_NaN()})
+        {
+            input.td_pt_inner_thr = invalid;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        }
+        for (const std::vector<std::string> invalid : {std::vector<std::string>{},
+                 std::vector<std::string>{"bad"}, std::vector<std::string>{"1e-12junk"},
+                 std::vector<std::string>{"1e-12", "2e-12"}})
+        {
+            item.str_values = invalid;
+            EXPECT_EXIT(item.read_value(item, parameters), testing::ExitedWithCode(1), "");
+        }
+        input.td_pt_inner_thr = 1.0e-12;
+        input.td_pt_compensation = false;
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        input.td_pt_inner_thr = 2.0e-14;
+        item.check_value(item, parameters);
+        const auto metadata = ModuleIO::ParameterHelp::get_metadata(entry.first);
+        EXPECT_EQ(metadata.description, item.description);
+        EXPECT_EQ(metadata.default_value, "2e-14");
+        EXPECT_EQ(metadata.availability, item.get_availability());
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, PtInnerLimitAndRepeatCheckParseAndEnforceTheirDomain)
 {
     ModuleIO::ReadInput reader(0);

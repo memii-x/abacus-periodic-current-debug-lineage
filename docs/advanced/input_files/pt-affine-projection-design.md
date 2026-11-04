@@ -172,3 +172,13 @@ occupied rotations. Joint-driver tests include a stiff-spectrum control,
 ragged occupied blocks with coupled feedback and endpoint metric conversion,
 fresh original-equation acceptance, reversed BLACS owners and collective
 invalid/mismatched callbacks. Material response accuracy is a separate gate.
+
+## Inner residual tolerance calibration
+
+`td_pt_inner_thr` supplies the map and original endpoint-equation tolerances
+to the joint midpoint owner. The historical default is 2e-14. Every captured
+iteration reports the actual configured map, equation and Gram limits, including
+the GS seed. Per-k and concatenated all-k residuals must satisfy their limits
+after fresh evaluation. Density SCF, occupied Gram and output-H closure have
+independent criteria. Material P/J comparisons at explicitly chosen inner
+tolerances determine the useful precision and cost.

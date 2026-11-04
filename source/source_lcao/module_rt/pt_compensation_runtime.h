@@ -42,6 +42,9 @@ struct PtCompensationIterationReport
     double source_hxc_residual = 0.0;
     double output_h_residual = 0.0;
     double frozen_gap_maximum_phase = 0.0;
+    double inner_map_tolerance = 0.0;
+    double inner_equation_tolerance = 0.0;
+    double inner_gram_tolerance = 0.0;
     AllKCandidateStagePoint physical_midpoint;
     AllKCandidateStagePoint physical_right;
     AllKPtMidpointReport inner;

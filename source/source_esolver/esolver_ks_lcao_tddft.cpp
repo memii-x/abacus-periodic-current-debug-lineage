@@ -874,6 +874,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
             settings.stage.affine.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
             settings.midpoint.max_iterations = this->inp_->td_pt_inner_nmax;
+            settings.midpoint.map_tolerance = this->inp_->td_pt_inner_thr;
+            settings.midpoint.equation_tolerance = this->inp_->td_pt_inner_thr;
             settings.midpoint.verify_provider_repeat = this->inp_->td_pt_repeat_check;
             const unsigned long long epoch = this->accepted_source_version_ + 1;
             this->pt_compensation_ = module_rt::PtCompensationRuntime::create_collective(
@@ -1388,6 +1390,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                  << " stage_evaluations=" << report.inner.stage_evaluations
                  << " map=" << report.inner.map.max_scaled << " equation=" << report.inner.equation.max_scaled
                  << " gram=" << report.inner.gram.max_scaled
+                 << " map_limit=" << report.inner_map_tolerance
+                 << " equation_limit=" << report.inner_equation_tolerance
+                 << " gram_limit=" << report.inner_gram_tolerance
                  << " preconditioned=" << report.inner.preconditioner_enabled
                  << " preconditioner_evaluations=" << report.inner.preconditioner_evaluations
                  << " frozen_gap_maximum_phase=" << report.frozen_gap_maximum_phase

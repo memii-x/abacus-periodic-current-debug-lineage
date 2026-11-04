@@ -5528,6 +5528,9 @@ TEST_F(GintVlTest, PtRuntimeActualGsAndRebuiltProducerHaveAcceptedOnlyVersions)
     auto data=real_runtime_producer();
     module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
     settings.output_h_closure_limit=1e-10;
+    settings.midpoint.map_tolerance = 1.0e-12;
+    settings.midpoint.equation_tolerance = 1.0e-13;
+    settings.midpoint.gram_tolerance = 4.0e-11;
     const auto create=[&]() { return module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,
         layout_,data->grid.get(),false,17,29,settings); };
     if(rank_==0) { data->input.restart_save=true; }
@@ -5548,6 +5551,9 @@ TEST_F(GintVlTest, PtRuntimeActualGsAndRebuiltProducerHaveAcceptedOnlyVersions)
     settings.stage.affine.action_policy=module_rt::PtAffineActionPolicy::StrictRawCompatible;
     auto ticket=create();
     ticket->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),0,1);
+    EXPECT_DOUBLE_EQ(ticket->report().inner_map_tolerance, 1.0e-12);
+    EXPECT_DOUBLE_EQ(ticket->report().inner_equation_tolerance, 1.0e-13);
+    EXPECT_DOUBLE_EQ(ticket->report().inner_gram_tolerance, 4.0e-11);
     ASSERT_TRUE(ticket->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
     EXPECT_THROW(ticket->commit_accepted(1,1),std::exception);
     EXPECT_TRUE(ticket->failed()); EXPECT_EQ(ticket->accepted_source_version(),17u);

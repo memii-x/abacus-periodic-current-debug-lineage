@@ -336,6 +336,7 @@ struct Input_para
     bool td_h_closure_diagnostics = false; ///< opt-in successive-H and supported accepted-output H diagnostics
     bool td_pt_compensation = false; ///< default-off local-derivative PT compensation
     int td_pt_inner_nmax = 200; ///< joint PT midpoint iteration limit
+    double td_pt_inner_thr = 2.0e-14; ///< scaled PT map and original-step residual tolerance
     bool td_pt_repeat_check = false; ///< repeat the initial candidate provider before iteration
     bool td_quasistatic_compensation = false; ///< unpublished measured-history compensation prototype
     bool td_compensation_adaptive = false; ///< default-off continuation for failed correction closure

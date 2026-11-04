@@ -506,6 +506,9 @@
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
     - [td\_h\_closure\_diagnostics](#td_h_closure_diagnostics)
     - [td\_pt\_compensation](#td_pt_compensation)
+    - [td\_pt\_inner\_nmax](#td_pt_inner_nmax)
+    - [td\_pt\_inner\_thr](#td_pt_inner_thr)
+    - [td\_pt\_repeat\_check](#td_pt_repeat_check)
     - [td\_quasistatic\_compensation](#td_quasistatic_compensation)
     - [td\_compensation\_adaptive](#td_compensation_adaptive)
     - [td\_compensation\_h\_closure\_thr](#td_compensation_h_closure_thr)
@@ -4742,19 +4745,24 @@
 
 ### td_pt_inner_nmax
 
-| Type | Default | Availability |
-| --- | --- | --- |
-| Integer | 200 | `basis_type==lcao and esolver_type==tddft and td_pt_compensation==true` |
+- **Type**: Integer
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft and [`td_pt_compensation`](#td_pt_compensation)==true*
+- **Description**: Maximum number of joint PT midpoint nonlinear iterations when td_pt_compensation=True. Integer from 1 through 100000. Default 200. This limit is independent of the outer density SCF limit scf_nmax. A lower limit can be used for bounded solver diagnostics.
+- **Default**: 200
 
-Maximum number of joint PT midpoint nonlinear iterations when td_pt_compensation=True. Integer from 1 through 100000. Default 200. This limit is independent of the outer density SCF limit scf_nmax. A lower limit can be used for bounded solver diagnostics.
+### td_pt_inner_thr
+
+- **Type**: Real
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft and [`td_pt_compensation`](#td_pt_compensation)==true*
+- **Description**: Dimensionless tolerance for both the PT fixed-point map residual and the original endpoint equation residual when td_pt_compensation=True. Both per-k and concatenated all-k scaled Frobenius residuals must pass after a fresh provider evaluation. Finite and strictly between 0 and 1. Default 2e-14. Density SCF, occupied Gram and independent output-H closure use their separate criteria. Select the inner tolerance using observable convergence tests.
+- **Default**: 2e-14
 
 ### td_pt_repeat_check
 
-| Type | Default | Availability |
-| --- | --- | --- |
-| Boolean | False | `basis_type==lcao and esolver_type==tddft and td_pt_compensation==true` |
-
-Repeat the initial midpoint provider at the same frozen source, field, time and candidate in each inner solve. Compare the two Cayley maps and h times their velocity difference using the configured map and equation residual scales. A discrepancy above either existing inner tolerance stops before endpoint publication and reports repeat residuals. Default False. Enabled checks add one provider call per inner solve. Requires td_pt_compensation=True.
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft and [`td_pt_compensation`](#td_pt_compensation)==true*
+- **Description**: Repeat the initial midpoint provider at the same frozen source, field, time and candidate in each inner solve. Compare the two Cayley maps and h times their velocity difference using the configured map and equation residual scales. A discrepancy above either existing inner tolerance stops before endpoint publication and reports repeat residuals. Default False. Enabled checks add one provider call per inner solve. Requires td_pt_compensation=True.
+- **Default**: False
 
 ### td_quasistatic_compensation
 
@@ -4773,6 +4781,7 @@ Repeat the initial midpoint provider at the same frozen source, field, time and 
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
 - **Description**: Default-off stability continuation for td_quasistatic_compensation. When True, a failed corrected-endpoint/X closure retries the same accepted left endpoint with defect injection scales 1, 1/2, 1/4 and 1/8. Failed trials are discarded. This can preserve SCF completion while changing the finite-step trajectory; it is a stability diagnostic, not an accuracy or fourth-order guarantee. It has no effect unless td_quasistatic_compensation is True.
 - **Default**: False
+
 ### td_compensation_h_closure_thr
 
 - **Type**: Real
