@@ -2621,6 +2621,22 @@ parameters:
     default_value: "False"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
+  - name: td_pt_inner_nmax
+    category: Real-Time TDDFT (LCAO)
+    type: Integer
+    description: |
+      Maximum number of joint PT midpoint nonlinear iterations when td_pt_compensation=True. Integer from 1 through 100000. Default 200. This limit is independent of the outer density SCF limit scf_nmax. A lower limit can be used for bounded solver diagnostics.
+    default_value: "200"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft and td_pt_compensation==true
+  - name: td_pt_repeat_check
+    category: Real-Time TDDFT (LCAO)
+    type: Boolean
+    description: |
+      Repeat the initial midpoint provider at the same frozen source, field, time and candidate in each inner solve. Compare the two Cayley maps and h times their velocity difference using the configured map and equation residual scales. A discrepancy above either existing inner tolerance stops before endpoint publication and reports repeat residuals. Default False. Enabled checks add one provider call per inner solve. Requires td_pt_compensation=True.
+    default_value: "False"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft and td_pt_compensation==true
   - name: td_quasistatic_compensation
     category: Real-Time TDDFT (LCAO)
     type: Boolean

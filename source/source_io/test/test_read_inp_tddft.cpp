@@ -732,6 +732,69 @@ TEST(ReadInpTDDFT, PtCompensationRejectsUnsupportedEnabledDomainsButFalseAddsNoR
     EXPECT_TRUE(found);
 }
 
+TEST(ReadInpTDDFT, PtInnerLimitAndRepeatCheckParseAndEnforceTheirDomain)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_EQ(input.td_pt_inner_nmax,200);
+    EXPECT_FALSE(input.td_pt_repeat_check);
+    configure_pt_compensation(input);
+    bool found_limit = false;
+    bool found_repeat = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        auto item = entry.second;
+        if (entry.first == "td_pt_inner_nmax")
+        {
+            found_limit = true;
+            item.str_values = {"1"};
+            item.read_value(item,parameters);
+            EXPECT_EQ(input.td_pt_inner_nmax,1);
+            item.check_value(item,parameters);
+            item.get_final_value(item,parameters);
+            EXPECT_EQ(item.final_value.str(),"1");
+            for (const int invalid : {-1,0,100001})
+            {
+                input.td_pt_inner_nmax = invalid;
+                EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+            }
+            input.td_pt_inner_nmax = 1;
+            input.td_pt_compensation = false;
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+            input.td_pt_inner_nmax = 200;
+            item.check_value(item,parameters);
+            input.td_pt_compensation = true;
+        }
+        if (entry.first == "td_pt_repeat_check")
+        {
+            found_repeat = true;
+            item.str_values = {"true"};
+            item.read_value(item,parameters);
+            EXPECT_TRUE(input.td_pt_repeat_check);
+            item.check_value(item,parameters);
+            input.td_pt_compensation = false;
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+            input.td_pt_compensation = true;
+            item.str_values = {"false"};
+            item.read_value(item,parameters);
+            EXPECT_FALSE(input.td_pt_repeat_check);
+            item.check_value(item,parameters);
+            item.str_values = {"maybe"};
+            EXPECT_EXIT(item.read_value(item,parameters),testing::ExitedWithCode(1),"");
+        }
+        if (entry.first == "td_pt_inner_nmax" || entry.first == "td_pt_repeat_check")
+        {
+            const auto metadata = ModuleIO::ParameterHelp::get_metadata(entry.first);
+            EXPECT_EQ(metadata.description,item.description);
+            EXPECT_EQ(metadata.default_value,item.default_value);
+            EXPECT_EQ(metadata.availability,item.get_availability());
+        }
+    }
+    EXPECT_TRUE(found_limit);
+    EXPECT_TRUE(found_repeat);
+}
+
 TEST(ReadInpTDDFT, PtCompensationCannotCombineWithLegacyOrAdaptive)
 {
     ModuleIO::ReadInput reader(0);

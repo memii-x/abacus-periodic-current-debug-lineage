@@ -873,6 +873,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
             settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
             settings.stage.affine.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+            settings.midpoint.max_iterations = this->inp_->td_pt_inner_nmax;
+            settings.midpoint.verify_provider_repeat = this->inp_->td_pt_repeat_check;
             const unsigned long long epoch = this->accepted_source_version_ + 1;
             this->pt_compensation_ = module_rt::PtCompensationRuntime::create_collective(
                 *this->inp_,ucell,this->kv,this->pv,this->gint_info_.get(),
@@ -1386,6 +1388,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                  << " stage_evaluations=" << report.inner.stage_evaluations
                  << " map=" << report.inner.map.max_scaled << " equation=" << report.inner.equation.max_scaled
                  << " gram=" << report.inner.gram.max_scaled
+                 << " repeat_measured=" << report.inner.provider_repeat_measured
+                 << " repeat_map_max=" << report.inner.provider_repeat_map.max_scaled
+                 << " repeat_equation_max=" << report.inner.provider_repeat_equation.max_scaled
                  << " action_policy=" << (report.action_policy == module_rt::PtAffineActionPolicy::GeneralAmbient
                      ? "GeneralAmbient" : "StrictRawCompatible")
                  << " provider_calls=" << report.provider_calls

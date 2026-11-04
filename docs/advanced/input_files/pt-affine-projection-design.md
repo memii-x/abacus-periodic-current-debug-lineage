@@ -103,3 +103,25 @@ exactly two provider calls, unchanged left input and unchanged caller endpoint
 on failure, on both BLACS layouts. These diagnostics distinguish a loose map,
 an equation or Gram rejection, and expensive repeated work without treating a
 failure observation as an accepted/fresh endpoint.
+
+## Repeated-provider check
+
+`td_pt_inner_nmax` binds the existing inner iteration limit, with default 200
+and supported range 1 through 100000. `td_pt_repeat_check` enables a second
+evaluation at the identical initial candidate of each inner solve. Its default
+is False. A bounded initial-stage diagnostic uses an inner limit of 1 and an
+enabled repeat check.
+
+For each k the repeat check measures the difference between the two returned
+Cayley endpoints, divided by `max(1, norm(left)+norm(first_mapped))`. It also
+measures h times the velocity difference, divided by
+`max(1, norm(left)+norm(first_mapped)+h*norm(first_velocity))`. Joint values use
+the concatenated Frobenius norms. Both the per-k maxima and joint values must
+pass the existing map and equation tolerances. An observed mismatch produces
+an initial-probe failure with shared counters and residuals.
+
+Successful checks retain the first provider value for iteration and account for
+the extra evaluation in the work report. The deterministic test checks the
+converged joint endpoint and the extra work count. The changing-provider test
+uses an independent constant-rotation formula to check the measured discrepancy
+and failure before iteration, with both BLACS layouts and two-rank execution.

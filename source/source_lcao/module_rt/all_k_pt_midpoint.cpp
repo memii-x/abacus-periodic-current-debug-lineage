@@ -321,13 +321,13 @@ bool aa_proposal(const Matrix& point, const Matrix& residual, const double beta,
 
 void share_report(const Parallel_Orbitals& grid, const bool owner, const std::size_t nk, AllKPtMidpointReport& report)
 {
-    std::array<int,18> integers{{report.iterations,report.stage_evaluations,report.fresh_evaluations,
+    std::array<int,19> integers{{report.iterations,report.stage_evaluations,report.fresh_evaluations,
         report.fresh_failures,report.svd_factorizations,report.last_svd_rank,report.anderson_attempts,
         report.anderson_accepted,report.anderson_rejected,report.history_resets,report.picard_steps,
         report.backtracks,report.input_gram_factorizations,report.cayley_gram_factorizations,
         report.cayley_small_factorizations,report.cayley_dense_factorizations,report.replicated_blocks,
-        report.fresh_verified ? 1 : 0}};
-    broadcast(grid,owner,integers.data(),18);
+        report.fresh_verified ? 1 : 0,report.provider_repeat_measured ? 1 : 0}};
+    broadcast(grid,owner,integers.data(),19);
     report.iterations=integers[0]; report.stage_evaluations=integers[1]; report.fresh_evaluations=integers[2];
     report.fresh_failures=integers[3]; report.svd_factorizations=integers[4]; report.last_svd_rank=integers[5];
     report.anderson_attempts=integers[6]; report.anderson_accepted=integers[7]; report.anderson_rejected=integers[8];
@@ -335,7 +335,9 @@ void share_report(const Parallel_Orbitals& grid, const bool owner, const std::si
     report.input_gram_factorizations=integers[12]; report.cayley_gram_factorizations=integers[13];
     report.cayley_small_factorizations=integers[14]; report.cayley_dense_factorizations=integers[15];
     report.replicated_blocks=integers[16]; report.fresh_verified=integers[17]!=0;
-    const std::array<AllKPtResidual*,3> residuals{{&report.map,&report.equation,&report.gram}};
+    report.provider_repeat_measured=integers[18]!=0;
+    const std::array<AllKPtResidual*,5> residuals{{&report.map,&report.equation,&report.gram,
+        &report.provider_repeat_map,&report.provider_repeat_equation}};
     for (auto* residual : residuals)
     {
         bool valid = true;
@@ -361,6 +363,11 @@ std::string exhaustion_detail(const Parallel_Orbitals& grid, const bool owner, c
         << " iterations=" << report.iterations << " provider_evaluations=" << report.stage_evaluations
         << " fresh_evaluations=" << report.fresh_evaluations << " fresh_failures=" << report.fresh_failures
         << " fresh_verified=" << report.fresh_verified
+        << " repeat_measured=" << report.provider_repeat_measured
+        << " repeat_map_max=" << report.provider_repeat_map.max_scaled
+        << " repeat_map_joint=" << report.provider_repeat_map.joint_scaled
+        << " repeat_equation_max=" << report.provider_repeat_equation.max_scaled
+        << " repeat_equation_joint=" << report.provider_repeat_equation.joint_scaled
         << " initial_map_max=" << trend[0] << " initial_map_joint=" << trend[1]
         << " best_checked_map_max=" << trend[2] << " best_checked_map_joint=" << trend[3]
         << " map_max=" << report.map.max_scaled << " map_joint=" << report.map.joint_scaled
@@ -437,10 +444,11 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     }
     all_require(grid,valid,"Invalid all-k midpoint inputs/settings; provider not called");
     const int nk = static_cast<int>(m.size());
-    const std::array<int,7> local_integers{{n,nk,settings.max_iterations,static_cast<int>(settings.inner_solver),
-        settings.anderson.history_depth,settings.anderson.max_backtracks,static_cast<int>(settings.cayley.solver)}};
+    const std::array<int,8> local_integers{{n,nk,settings.max_iterations,static_cast<int>(settings.inner_solver),
+        settings.anderson.history_depth,settings.anderson.max_backtracks,static_cast<int>(settings.cayley.solver),
+        settings.verify_provider_repeat ? 1 : 0}};
     auto agreed_integers = local_integers;
-    broadcast(grid,owner,agreed_integers.data(),7);
+    broadcast(grid,owner,agreed_integers.data(),8);
     std::array<double,14> agreed_controls;
     std::copy(controls,controls+14,agreed_controls.begin());
     broadcast(grid,owner,agreed_controls.data(),14);
@@ -534,6 +542,51 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     std::vector<Matrix> points;
     std::vector<Matrix> residuals;
     std::array<double,4> trend{{0,0,0,0}}; // Owner-only diagnostic scalars; never used by the solver.
+    if (settings.verify_provider_repeat)
+    {
+        const Evaluation repeated = evaluate(point,false);
+        int repeat_passed = 0;
+        root_task(grid,owner,[&]() {
+            std::vector<double> map_difference(m.size());
+            std::vector<double> equation_difference(m.size());
+            std::vector<double> map_scale(m.size());
+            std::vector<double> equation_scale(m.size());
+            double joint_left = 0.0;
+            double joint_mapped = 0.0;
+            double joint_velocity = 0.0;
+            for (std::size_t k = 0; k < m.size(); ++k)
+            {
+                map_difference[k] = norm(difference(current.mapped[k],repeated.mapped[k]));
+                equation_difference[k] = h*norm(difference(current.velocity[k],repeated.velocity[k]));
+                const double l = norm(left[k]);
+                const double e = norm(current.mapped[k]);
+                const double v = norm(current.velocity[k]);
+                map_scale[k] = l+e;
+                equation_scale[k] = l+e+h*v;
+                joint_left = std::hypot(joint_left,l);
+                joint_mapped = std::hypot(joint_mapped,e);
+                joint_velocity = std::hypot(joint_velocity,v);
+            }
+            residual_metric(report.provider_repeat_map,map_difference,map_scale,joint_left+joint_mapped);
+            residual_metric(report.provider_repeat_equation,equation_difference,equation_scale,
+                joint_left+joint_mapped+h*joint_velocity);
+            report.provider_repeat_measured = true;
+            repeat_passed = passes(report.provider_repeat_map,settings.map_tolerance)
+                && passes(report.provider_repeat_equation,settings.equation_tolerance) ? 1 : 0;
+        },"All-k midpoint repeated-provider measurement failed");
+        broadcast(grid,owner,&repeat_passed,1);
+        if (repeat_passed == 0)
+        {
+            root_task(grid,owner,[&]() {
+                measure(n,m,left,point,current,h,report,true);
+                trend = {{report.map.max_scaled,report.map.joint_scaled,
+                          report.map.max_scaled,report.map.joint_scaled}};
+            },"All-k midpoint repeat failure observation failed");
+            const std::string detail = exhaustion_detail(grid,owner,m.size(),report,trend,settings,
+                "All-k midpoint provider repeat mismatch; nothing published","initial_repeat_probe");
+            throw std::runtime_error(detail);
+        }
+    }
     double beta = settings.relaxation;
     double previous_step = 0.0;
     const std::size_t retained = std::min(static_cast<std::size_t>(settings.anderson.history_depth),2*packed)+1;

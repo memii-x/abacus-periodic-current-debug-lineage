@@ -35,6 +35,7 @@ struct AllKPtMidpointSettings
 {
     ActualMapDefectInnerSolver inner_solver = ActualMapDefectInnerSolver::SafeguardedAnderson;
     int max_iterations = 200;
+    bool verify_provider_repeat = false;
     double relaxation = 0.5;
     double map_tolerance = 2.0e-14;
     double equation_tolerance = 2.0e-14;
@@ -72,6 +73,9 @@ struct AllKPtMidpointReport
     int cayley_dense_factorizations = 0;
     int replicated_blocks = 0;
     bool fresh_verified = false;
+    bool provider_repeat_measured = false;
+    AllKPtResidual provider_repeat_map;
+    AllKPtResidual provider_repeat_equation;
     AllKPtResidual map;
     AllKPtResidual equation;
     AllKPtResidual gram;

@@ -508,6 +508,44 @@ Acceptance requires a fresh midpoint map and original-equation check, endpoint G
         this->add_item(item);
     }
     {
+        Input_Item item("td_pt_inner_nmax");
+        item.annotation = "Joint PT midpoint iteration limit";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Integer";
+        item.description = "Maximum number of joint PT midpoint nonlinear iterations when td_pt_compensation=True. Integer from 1 through 100000. Default 200. This limit is independent of the outer density SCF limit scf_nmax. A lower limit can be used for bounded solver diagnostics.";
+        item.default_value = "200";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft and td_pt_compensation==true");
+        read_sync_int(input.td_pt_inner_nmax);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.inp;
+            if (inp.td_pt_inner_nmax < 1 || inp.td_pt_inner_nmax > 100000
+                || (!inp.td_pt_compensation && inp.td_pt_inner_nmax != 200))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_inner_nmax must be in [1,100000] and requires td_pt_compensation when changed from 200.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_pt_repeat_check");
+        item.annotation = "Check repeated initial PT provider evaluations";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = "Repeat the initial midpoint provider at the same frozen source, field, time and candidate in each inner solve. Compare the two Cayley maps and h times their velocity difference using the configured map and equation residual scales. A discrepancy above either existing inner tolerance stops before endpoint publication and reports repeat residuals. Default False. Enabled checks add one provider call per inner solve. Requires td_pt_compensation=True.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft and td_pt_compensation==true");
+        read_sync_bool(input.td_pt_repeat_check);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.inp.td_pt_repeat_check && !para.inp.td_pt_compensation)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_repeat_check requires td_pt_compensation.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_quasistatic_compensation");
         item.annotation = "Unpublished exploratory single-trajectory quasistatic compensation";
         item.category = "Real-Time TDDFT (LCAO)";

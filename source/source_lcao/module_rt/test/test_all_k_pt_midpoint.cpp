@@ -364,7 +364,7 @@ TEST(AllKPtMidpoint, PreProviderMismatchIsCollectiveAndTransactional)
 {
     Grid grid(false);
     const Blocks original = accepted_left();
-    for (int scenario = 0; scenario < 8; ++scenario)
+    for (int scenario = 0; scenario < 9; ++scenario)
     {
         auto left = original;
         std::vector<int> m{2,1};
@@ -382,6 +382,7 @@ TEST(AllKPtMidpoint, PreProviderMismatchIsCollectiveAndTransactional)
             if (scenario == 5) { settings.relaxation = .6; }
             if (scenario == 6) { left.pop_back(); m.pop_back(); }
             if (scenario == 7) { left = {original[1],original[0]}; m = {1,2}; }
+            if (scenario == 8) { settings.verify_provider_repeat = true; }
         }
         if (grid.size == 1 && scenario >= 4) { continue; }
         const auto left_before = left;
@@ -598,6 +599,86 @@ TEST(AllKPtMidpoint, ExhaustionReportsActualEquationAndGramWithoutAnotherProvide
         const std::string line = row.str();
         std::fwrite(line.data(),1,line.size(),stderr);
     }
+}
+
+TEST(AllKPtMidpoint, RepeatCheckMeasuresDeterministicAndChangedProvidersBeforePublication)
+{
+    for (const bool rows : {false,true})
+    {
+        for (const bool changed : {false,true})
+        {
+            Grid grid(rows);
+            const double h = .3;
+            const double first_omega = .2;
+            const double increment = 1e-5;
+            const Blocks left{{1.0,0.0,0.0}};
+            int calls = 0;
+            const auto provider = [&](const Blocks& midpoint) {
+                module_rt::actual_map_defect_require_all(grid.layout,true,"Repeat-check provider all ranks");
+                ++calls;
+                const double omega = changed && calls > 1 ? first_omega+increment : first_omega;
+                module_rt::AllKPtStageResult result;
+                result.success = true;
+                result.modified_velocity = {{-omega*midpoint[0][1],omega*midpoint[0][0],0.0}};
+                return result;
+            };
+            module_rt::AllKPtMidpointSettings settings;
+            settings.max_iterations = 1;
+            settings.verify_provider_repeat = true;
+            module_rt::AllKPtMidpointResult published;
+            published.endpoint = {{Complex(42,-7)}};
+            std::string detail;
+            try { published = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,h,provider,settings); }
+            catch (const std::runtime_error& error) { detail = error.what(); }
+            const std::string reason = changed ? "provider repeat mismatch" : "maximum iterations exhausted";
+            EXPECT_NE(detail.find(reason),std::string::npos);
+            const int expected_calls = changed ? 2 : 3;
+            EXPECT_EQ(calls,expected_calls);
+            EXPECT_EQ(diagnostic_number(detail,"provider_evaluations"),expected_calls);
+            EXPECT_EQ(diagnostic_number(detail,"repeat_measured"),1);
+            EXPECT_EQ(diagnostic_number(detail,"fresh_verified"),0);
+            double expected_map = 0.0;
+            double expected_equation = 0.0;
+            if (changed)
+            {
+                const double first_q = h*first_omega/2.0;
+                const double second_q = h*(first_omega+increment)/2.0;
+                const Matrix first_map{(1-first_q*first_q)/(1+first_q*first_q),2*first_q/(1+first_q*first_q)};
+                const Matrix second_map{(1-second_q*second_q)/(1+second_q*second_q),2*second_q/(1+second_q*second_q)};
+                const Matrix delta = add(first_map,second_map,-1.0);
+                expected_map = norm(delta)/2.0;
+                expected_equation = h*increment/(2.0+h*first_omega);
+            }
+            EXPECT_NEAR(diagnostic_number(detail,"repeat_map_max"),expected_map,2e-14);
+            EXPECT_NEAR(diagnostic_number(detail,"repeat_equation_max"),expected_equation,2e-14);
+            EXPECT_EQ(published.endpoint,Blocks({{Complex(42,-7)}}));
+            EXPECT_EQ(left,Blocks({{1.0,0.0,0.0}}));
+        }
+    }
+}
+
+TEST(AllKPtMidpoint, RepeatCheckRetainsTheConvergedJointEndpoint)
+{
+    Grid grid(true);
+    const Blocks left = accepted_left();
+    const Model model;
+    const auto provider = [&](const Blocks& midpoint) {
+        module_rt::actual_map_defect_require_all(grid.layout,true,"Repeat endpoint provider all ranks");
+        module_rt::AllKPtStageResult result;
+        result.success = true;
+        result.modified_velocity = model(midpoint);
+        return result;
+    };
+    module_rt::AllKPtMidpointSettings settings;
+    const auto original = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{2,1},left,.2,provider,settings);
+    settings.verify_provider_repeat = true;
+    const auto checked = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{2,1},left,.2,provider,settings);
+    EXPECT_LT(distance(original.endpoint,checked.endpoint),2e-14);
+    EXPECT_TRUE(checked.report.fresh_verified);
+    EXPECT_TRUE(checked.report.provider_repeat_measured);
+    EXPECT_EQ(checked.report.stage_evaluations,original.report.stage_evaluations+1);
+    EXPECT_EQ(checked.report.provider_repeat_map.max_scaled,0.0);
+    EXPECT_EQ(checked.report.provider_repeat_equation.max_scaled,0.0);
 }
 
 TEST(AllKPtMidpoint, OriginalEquationGateRejectsMapZeroWithinFactorTolerance)

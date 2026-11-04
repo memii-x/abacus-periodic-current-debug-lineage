@@ -4740,6 +4740,22 @@
   Acceptance requires a fresh midpoint map and original-equation check, endpoint Gram checks, outer density convergence and independently measured output-H closure using td_compensation_h_closure_thr. The first true midpoint uses the actually prepared arrival interval, including td_tstart=1. When td_h_closure_diagnostics is True, its separate diagnostic probe retains the existing files and adds an independent measurement; it does not decide acceptance. Failed or exhausted trials cannot advance the accepted source. No fallback to the old method or extra endpoint orthogonalization is implied. General restart_save=True is rejected because the base SCF path writes restart charge before this method can apply its independent acceptance checks. Ordinary SCF diagnostic outputs may contain unaccepted trials; only the accepted runtime source/version is protected.
 - **Default**: False
 
+### td_pt_inner_nmax
+
+| Type | Default | Availability |
+| --- | --- | --- |
+| Integer | 200 | `basis_type==lcao and esolver_type==tddft and td_pt_compensation==true` |
+
+Maximum number of joint PT midpoint nonlinear iterations when td_pt_compensation=True. Integer from 1 through 100000. Default 200. This limit is independent of the outer density SCF limit scf_nmax. A lower limit can be used for bounded solver diagnostics.
+
+### td_pt_repeat_check
+
+| Type | Default | Availability |
+| --- | --- | --- |
+| Boolean | False | `basis_type==lcao and esolver_type==tddft and td_pt_compensation==true` |
+
+Repeat the initial midpoint provider at the same frozen source, field, time and candidate in each inner solve. Compare the two Cayley maps and h times their velocity difference using the configured map and equation residual scales. A discrepancy above either existing inner tolerance stops before endpoint publication and reports repeat residuals. Default False. Enabled checks add one provider call per inner solve. Requires td_pt_compensation=True.
+
 ### td_quasistatic_compensation
 
 - **Type**: Boolean

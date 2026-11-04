@@ -292,13 +292,16 @@ void settings_metadata(const PtCompensationRuntimeSettings& settings)
     for(const double x:values) { valid=valid && std::isfinite(x) && x>0; }
     valid=valid && (a.action_policy==PtAffineActionPolicy::StrictRawCompatible
         || a.action_policy==PtAffineActionPolicy::GeneralAmbient);
-    valid=valid && p.relaxation<=1 && p.max_iterations>0 && aa.history_depth>0 && aa.max_backtracks>=0
+    valid=valid && p.relaxation<=1 && p.max_iterations>0 && p.max_iterations<=100000
+        && aa.history_depth>0 && aa.max_backtracks>=0
         && aa.sufficient_decrease<1 && aa.svd_relative_cutoff<1
         && (settings.density_policy==CandidateDensityPolicy::UnnormalizedCandidate || settings.density_policy==CandidateDensityPolicy::LegacyNormalized);
     require_all(valid,"PT runtime invalid numerical controls");
     uniform(values);
-    uniform(std::vector<int>{p.max_iterations,static_cast<int>(p.inner_solver),static_cast<int>(c.solver),
-        aa.history_depth,aa.max_backtracks,static_cast<int>(a.action_policy)});
+    const int verify_repeat = p.verify_provider_repeat ? 1 : 0;
+    const std::vector<int> options{p.max_iterations,static_cast<int>(p.inner_solver),static_cast<int>(c.solver),
+        aa.history_depth,aa.max_backtracks,static_cast<int>(a.action_policy),verify_repeat};
+    uniform(options);
 }
 void validate_full_mp(const K_Vectors& points,const double tolerance)
 {
