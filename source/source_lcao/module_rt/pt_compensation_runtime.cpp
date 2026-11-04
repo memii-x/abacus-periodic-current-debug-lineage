@@ -6,6 +6,7 @@
 #include "candidate_bs_generator.h"
 #include "candidate_density_hr_snapshot.h"
 #include "fixed_ion_folding_jet.h"
+#include "frozen_gap_preconditioner.h"
 #include "output_density_h_probe.h"
 #include "selected_band_layout.h"
 #include "source_base/module_external/blas_connector.h"
@@ -682,6 +683,52 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
                 { selected[row+s.n*col]=cglobal[row+s.n*b.reference.selected[k][col]]; }
             local_work([&]() { qleft[k]=product(s.n,m,root.derivatives[0],selected); },"Cannot form accepted Euclidean PT left state");
         }
+        std::vector<FrozenGapPreconditioner> gaps;
+        std::unique_ptr<Hr> preconditioner_delta;
+        local_work([&]() {
+            gaps.reserve(s.k.size());
+            preconditioner_delta.reset(new Hr(*b.h));
+        },"Cannot allocate frozen-gap source topology");
+        for (std::size_t k = 0; k < s.k.size(); ++k)
+        {
+            CandidateBsNativeValue native;
+            local_work([&]() {
+                native = candidate_bs_native_value(*b.reference.h_reference_ry,*b.reference.overlap_r,
+                    b.reference.field_connection,*preconditioner_delta,b.reference.captured_hr_source,
+                    *b.reference.field_cache,frame_for(s,b.report.physical_midpoint,k));
+            },"Cannot fold frozen-gap physical source");
+            const Matrix h0 = replicate(s,s.n,native.hamiltonian_ha,false,tag);
+            std::array<Matrix,4> overlap;
+            for (int order = 0; order < 4; ++order)
+            {
+                overlap[order] = replicate(s,s.n,native.overlap[order],false,tag);
+            }
+            local_work([&]() {
+                const auto root = metric_root_jet(s.n,overlap,s.settings.stage.metric);
+                const auto physical = candidate_physical_value(s.n,h0,root,s.settings.stage.generator_tolerance);
+                Matrix hermitian(physical.physical_value.size());
+                for (int col = 0; col < s.n; ++col)
+                {
+                    for (int row = 0; row < s.n; ++row)
+                    {
+                        hermitian[row+s.n*col] = Complex(0,0.5)*(physical.physical_value[row+s.n*col]
+                            -std::conj(physical.physical_value[col+s.n*row]));
+                    }
+                }
+                // Only the solver approximation uses the Hermitian part.
+                // The stage provider below evaluates its actual full generator.
+                gaps.emplace_back(s.n,occupied[k],hermitian,qleft[k],b.h_au,
+                    s.settings.midpoint.cayley.gram_floor,s.settings.stage.generator_tolerance);
+                b.report.frozen_gap_maximum_phase = std::max(b.report.frozen_gap_maximum_phase,
+                    gaps.back().maximum_phase());
+            },"Cannot construct frozen-gap residual inverse");
+        }
+        const auto preconditioner = [&](const AllKPtBlocks& residual) {
+            if (residual.size() != gaps.size()) { throw std::invalid_argument("PT frozen-gap residual count"); }
+            AllKPtBlocks result(gaps.size());
+            for (std::size_t k = 0; k < gaps.size(); ++k) { result[k] = gaps[k].apply(residual[k]); }
+            return result;
+        };
         std::string provider_error;
         const auto provider=[&](const AllKPtBlocks& midpoint) {
             try
@@ -721,9 +768,10 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
             catch(const std::exception& error) { provider_error=error.what(); throw; }
         };
         AllKPtMidpointResult solved;
-        try { solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,provider,s.settings.midpoint); }
+        try { solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,provider,preconditioner,s.settings.midpoint); }
         catch(const std::exception& error)
-            { throw std::runtime_error(std::string(error.what())+"; PT provider detail: "+provider_error); }
+            { throw std::runtime_error(std::string(error.what())+"; frozen_gap_maximum_phase="
+                +std::to_string(b.report.frozen_gap_maximum_phase)+"; PT provider detail: "+provider_error); }
         AllKPtBlocks cright(s.k.size());
         local_work([&]() { b.ekb.create(s.k.size(),s.nb); },"Cannot allocate PT endpoint band energies");
         std::unique_ptr<Hr> zero_delta;

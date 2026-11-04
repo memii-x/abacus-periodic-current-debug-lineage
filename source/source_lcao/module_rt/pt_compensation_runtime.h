@@ -41,6 +41,7 @@ struct PtCompensationIterationReport
     bool ready_to_commit = false;
     double source_hxc_residual = 0.0;
     double output_h_residual = 0.0;
+    double frozen_gap_maximum_phase = 0.0;
     AllKCandidateStagePoint physical_midpoint;
     AllKCandidateStagePoint physical_right;
     AllKPtMidpointReport inner;

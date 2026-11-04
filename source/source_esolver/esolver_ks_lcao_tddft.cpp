@@ -1388,6 +1388,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                  << " stage_evaluations=" << report.inner.stage_evaluations
                  << " map=" << report.inner.map.max_scaled << " equation=" << report.inner.equation.max_scaled
                  << " gram=" << report.inner.gram.max_scaled
+                 << " preconditioned=" << report.inner.preconditioner_enabled
+                 << " preconditioner_evaluations=" << report.inner.preconditioner_evaluations
+                 << " frozen_gap_maximum_phase=" << report.frozen_gap_maximum_phase
                  << " repeat_measured=" << report.inner.provider_repeat_measured
                  << " repeat_map_max=" << report.inner.provider_repeat_map.max_scaled
                  << " repeat_equation_max=" << report.inner.provider_repeat_equation.max_scaled

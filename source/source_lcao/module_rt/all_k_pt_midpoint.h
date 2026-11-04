@@ -30,6 +30,11 @@ struct AllKPtStageResult
 // For one solve, physical sources/frame/policy are fixed and equal midpoints
 // must give deterministic numerical velocities; instrumentation may count calls.
 using AllKPtStageCallback = std::function<AllKPtStageResult(const AllKPtBlocks&)>;
+// Optional fixed linear inverse-Jacobian approximation. Invoked only on the
+// BLACS owner, with no provider/MPI calls or mutable physical sources inside.
+// Every rank supplies the same enabled state. Captured operator provenance is
+// the caller's contract. Returned blocks have the input shapes and finite values.
+using AllKPtResidualPreconditioner = std::function<AllKPtBlocks(const AllKPtBlocks&)>;
 
 struct AllKPtMidpointSettings
 {
@@ -74,6 +79,8 @@ struct AllKPtMidpointReport
     int replicated_blocks = 0;
     bool fresh_verified = false;
     bool provider_repeat_measured = false;
+    bool preconditioner_enabled = false;
+    int preconditioner_evaluations = 0;
     AllKPtResidual provider_repeat_map;
     AllKPtResidual provider_repeat_equation;
     AllKPtResidual map;
@@ -112,6 +119,15 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(
     const Parallel_Orbitals& grid, int basis_size,
     const std::vector<int>& occupied_counts, const AllKPtBlocks& global_left,
     double timestep_ha, const AllKPtStageCallback& provider,
+    const AllKPtMidpointSettings& settings);
+
+// Preconditioned proposals use raw residuals for Anderson least squares and
+// merit/acceptance. The same original equation, fresh map and Gram gates apply.
+AllKPtMidpointResult solve_all_k_pt_midpoint(
+    const Parallel_Orbitals& grid, int basis_size,
+    const std::vector<int>& occupied_counts, const AllKPtBlocks& global_left,
+    double timestep_ha, const AllKPtStageCallback& provider,
+    const AllKPtResidualPreconditioner& preconditioner,
     const AllKPtMidpointSettings& settings);
 #endif
 }

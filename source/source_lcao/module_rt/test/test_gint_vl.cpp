@@ -5451,6 +5451,16 @@ TEST_F(GintVlTest, PtRuntimeGeneralAmbientPropagatesActualProducerAndRebindsDist
                 data->grid.get(),step,iteration);
             const auto& report=data->runtime->solve_arrival(data->weights);
             ASSERT_TRUE(report.inner.fresh_verified);
+            EXPECT_TRUE(report.inner.preconditioner_enabled);
+            EXPECT_GT(report.inner.preconditioner_evaluations,0);
+            EXPECT_GT(report.frozen_gap_maximum_phase,0.0);
+            if(rank_==0)
+            {
+                std::cout<<"PT_REAL_PRODUCER_PRECONDITION step="<<step
+                    <<" enabled="<<report.inner.preconditioner_enabled
+                    <<" evaluations="<<report.inner.preconditioner_evaluations
+                    <<" maximum_phase="<<std::setprecision(17)<<report.frozen_gap_maximum_phase<<std::endl;
+            }
             EXPECT_EQ(report.action_policy,module_rt::PtAffineActionPolicy::GeneralAmbient);
             EXPECT_EQ(report.provider_calls,report.provider_clock_report_calls);
             EXPECT_EQ(report.provider_calls,static_cast<unsigned long long>(report.inner.stage_evaluations));

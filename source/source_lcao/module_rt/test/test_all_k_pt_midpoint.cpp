@@ -1,6 +1,7 @@
 #include "../all_k_pt_midpoint.h"
 #include "../actual_map_defect_parallel.h"
 #include "../pt_affine_action_jet.h"
+#include "../frozen_gap_preconditioner.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
@@ -870,5 +871,157 @@ TEST(AllKPtMidpoint, GeneralAmbientCorrectedTrajectoriesMatchAnalyticNormalizedE
                 EXPECT_LT(order,maximum);
             }
         }
+    }
+}
+
+TEST(AllKPtMidpoint, FrozenGapClosesStiffSpectrumWithFreshOriginalEquation)
+{
+    for (const bool rows : {false,true})
+    {
+        Grid grid(rows);
+        const int nk = 8;
+        const double h = 1.65;
+        Blocks left(nk);
+        Blocks energies(nk);
+        std::vector<module_rt::FrozenGapPreconditioner> gaps;
+        for (int k = 0; k < nk; ++k)
+        {
+            left[k] = {0.7+0.05*k,1e-11,Complex(0,1e-11*(1+0.1*k))};
+            energies[k].resize(3);
+            Matrix diagonal(9);
+            for (int row = 1; row < 3; ++row)
+            {
+                const double gap = 8*(0.5+k+0.35*row)/(nk+0.2);
+                energies[k][row] = gap*(1+h*h*gap*gap/12);
+                // The preconditioner receives physical gaps and inserts its
+                // cubic correction once. The provider uses the modified gaps.
+                diagonal[row+3*row] = gap;
+            }
+            gaps.emplace_back(3,1,diagonal,left[k],h,1e-12,1e-11);
+        }
+        int calls = 0;
+        const auto provider = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Stiff provider all ranks");
+            ++calls;
+            auto velocity = midpoint;
+            for (int k = 0; k < nk; ++k)
+            {
+                double energy = 0.0;
+                double gram = 0.0;
+                for (int row = 0; row < 3; ++row)
+                {
+                    energy += energies[k][row].real()*std::norm(midpoint[k][row]);
+                    gram += std::norm(midpoint[k][row]);
+                }
+                for (int row = 0; row < 3; ++row)
+                {
+                    velocity[k][row] = Complex(0,-1)*(energies[k][row].real()-energy/gram)*midpoint[k][row];
+                }
+            }
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = std::move(velocity);
+            return result;
+        };
+        module_rt::AllKPtMidpointSettings settings;
+        const std::vector<int> counts(nk,1);
+        EXPECT_THROW(module_rt::solve_all_k_pt_midpoint(grid.layout,3,counts,left,h,provider,settings),std::runtime_error);
+        EXPECT_GT(calls,200);
+        calls = 0;
+        int owner_calls = 0;
+        const auto preconditioner = [&](const Blocks& residual) {
+            EXPECT_EQ(grid.layout.get_coord_row(),0);
+            EXPECT_EQ(grid.layout.get_coord_col(),0);
+            ++owner_calls;
+            Blocks output(nk);
+            for (int k = 0; k < nk; ++k) { output[k] = gaps[k].apply(residual[k]); }
+            return output;
+        };
+        const auto result = module_rt::solve_all_k_pt_midpoint(grid.layout,3,counts,left,h,provider,preconditioner,settings);
+        EXPECT_TRUE(result.report.fresh_verified);
+        EXPECT_TRUE(result.report.preconditioner_enabled);
+        EXPECT_GT(result.report.preconditioner_evaluations,0);
+        EXPECT_LT(calls,30);
+        EXPECT_EQ(calls,result.report.stage_evaluations);
+        EXPECT_LE(result.report.map.max_scaled,settings.map_tolerance);
+        EXPECT_LE(result.report.equation.max_scaled,settings.equation_tolerance);
+        EXPECT_LE(result.report.gram.max_scaled,settings.gram_tolerance);
+        const bool owner = grid.layout.get_coord_row() == 0 && grid.layout.get_coord_col() == 0;
+        EXPECT_EQ(owner_calls,owner ? result.report.preconditioner_evaluations : 0);
+    }
+}
+
+TEST(AllKPtMidpoint, PreconditionedRaggedFeedbackMatchesIndependentRootAndEndpointMetrics)
+{
+    Grid grid(true);
+    const Blocks left = accepted_left();
+    const Model model;
+    const auto expected = independent_newton(left,model,.2);
+    const Matrix hamiltonian{0.0,0.0,0.0,0.0,.3,0.0,0.0,0.0,.8};
+    std::vector<module_rt::FrozenGapPreconditioner> gaps;
+    gaps.emplace_back(3,2,hamiltonian,left[0],.2,1e-12,1e-11);
+    gaps.emplace_back(3,1,hamiltonian,left[1],.2,1e-12,1e-11);
+    const auto provider = [&](const Blocks& midpoint) {
+        module_rt::actual_map_defect_require_all(grid.layout,true,"Preconditioned joint provider all ranks");
+        module_rt::AllKPtStageResult result;
+        result.success = true;
+        result.modified_velocity = model(midpoint);
+        return result;
+    };
+    const auto preconditioner = [&](const Blocks& residual) {
+        return Blocks{gaps[0].apply(residual[0]),gaps[1].apply(residual[1])};
+    };
+    module_rt::AllKPtMidpointSettings settings;
+    const auto result = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{2,1},left,.2,provider,preconditioner,settings);
+    EXPECT_LT(distance(result.endpoint,expected),2e-12);
+    EXPECT_TRUE(result.report.fresh_verified);
+    EXPECT_TRUE(result.report.preconditioner_enabled);
+    const Matrix root_right{1.1,Complex(.03,.02),0.0,Complex(.03,-.02),.8,0.0,0.0,0.0,1.3};
+    for (int k = 0; k < 2; ++k)
+    {
+        const int m = k == 0 ? 2 : 1;
+        const auto coefficients = solve_linear(3,m,root_right,result.endpoint[k]);
+        const auto metric = multiply(3,3,3,root_right,root_right);
+        const auto sc = multiply(3,m,3,metric,coefficients);
+        EXPECT_LT(norm(add(cross(3,m,coefficients,sc),cross(3,m,left[k],left[k]),-1)),2e-12);
+    }
+}
+
+TEST(AllKPtMidpoint, InvalidPreconditionersFailCollectivelyBeforePublishing)
+{
+    Grid grid(false);
+    const Blocks left = accepted_left();
+    const Model model;
+    for (int scenario = 0; scenario < 4; ++scenario)
+    {
+        if (scenario == 3 && grid.size == 1) { continue; }
+        int calls = 0;
+        const auto provider = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Invalid-preconditioner provider all ranks");
+            ++calls;
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = model(midpoint);
+            return result;
+        };
+        module_rt::AllKPtResidualPreconditioner preconditioner;
+        if (scenario != 3 || grid.rank == 0)
+        {
+            preconditioner = [&](const Blocks& residual) {
+                Blocks output = residual;
+                if (scenario == 0) { output.pop_back(); }
+                if (scenario == 1) { output[0][0] = std::numeric_limits<double>::quiet_NaN(); }
+                if (scenario == 2) { throw std::runtime_error("Injected preconditioner failure"); }
+                return output;
+            };
+        }
+        module_rt::AllKPtMidpointResult published;
+        published.endpoint = {{42.0}};
+        module_rt::AllKPtMidpointSettings settings;
+        EXPECT_THROW(published=module_rt::solve_all_k_pt_midpoint(grid.layout,3,{2,1},left,.2,
+            provider,preconditioner,settings),std::exception);
+        EXPECT_EQ(calls,scenario == 3 ? 0 : 1);
+        EXPECT_EQ(published.endpoint,Blocks({{42.0}}));
+        EXPECT_EQ(left,accepted_left());
     }
 }

@@ -105,6 +105,7 @@ AddTest(
   TARGET MODULE_LCAO_all_k_pt_midpoint_test
   LIBS parameter psi base device
   SOURCES test_all_k_pt_midpoint.cpp ../../../source_base/test/mpi_test_main.cpp
+    test_frozen_gap_preconditioner.cpp ../frozen_gap_preconditioner.cpp
     ../all_k_pt_midpoint.cpp ../actual_map_defect_step.cpp ../actual_map_defect_parallel.cpp
     ../occupied_lowdin.cpp ../pt_affine_action_jet.cpp ../../../source_basis/module_ao/parallel_orbitals.cpp
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
@@ -170,6 +171,7 @@ AddTest(
     ../all_k_candidate_stage.cpp ../candidate_bs_generator.cpp ../pt_affine_action_jet.cpp
     ../all_k_pt_midpoint.cpp
     ../pt_compensation_runtime.cpp
+    ../frozen_gap_preconditioner.cpp
     ../../hamilt_lcao.cpp ../../hamilt_lcao_factory.cpp ../../setup_exx.cpp ../../setup_deepks.cpp
     ../../module_operator_lcao/operator_lcao.cpp ../../module_operator_lcao/overlap.cpp
     ../../module_operator_lcao/ekinetic.cpp ../../module_operator_lcao/nonlocal.cpp

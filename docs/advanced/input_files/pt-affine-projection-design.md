@@ -125,3 +125,45 @@ the extra evaluation in the work report. The deterministic test checks the
 converged joint endpoint and the extra work count. The changing-provider test
 uses an independent constant-rotation formula to check the measured discrepancy
 and failure before iteration, with both BLACS layouts and two-rank execution.
+
+## Frozen physical-gap residual preconditioner
+
+Each PT runtime inner solve constructs a fixed approximate inverse from the
+captured physical source at the actual midpoint time and the accepted left Q.
+The native B0 and true S0..3 are folded and gathered collectively. With the
+existing metric root, form F0=-i U0 B0 U0+R1 U0 and the Hermitian approximation
+Hstar=i(F0-F0^dag)/2 for this solver operator.
+
+Let G=Qleft^dag Qleft, Z=Qleft G^-1/2 and A=Z^dag Hstar Z. Diagonalize
+Hstar=V diag(e) V^dag and A=W diag(a) W^dag. For an endpoint residual R, transform
+V^dag R G^-1/2 W and divide entry (b,j) by
+1+i h (e_b-a_j) [1+h^2(e_b-a_j)^2/12]/2. Transform back with V, W^dag and
+G^1/2. The input energies are physical frozen energies. The cubic correction
+is inserted once by the preconditioner.
+
+This is the local inverse suggested by linearizing f-h^2 D at a stationary
+point, where its Jacobian is J-h^2 J^3/12. It approximates the full nonlinear
+Jacobian. Actual PBE density response, time dependence and the full projected
+generator are evaluated by the stage provider on every candidate.
+
+The optional driver callback is a fixed linear, MPI-free owner operation.
+Its enabled state is agreed before the first provider evaluation. Known
+callback failures and invalid output shapes/values fail collectively.
+Raw residuals define the real Anderson least squares, proposal merit and fresh
+acceptance. With secant matrices S and Y and coefficients gamma, the proposal
+is x-S gamma+beta P(r-Y gamma); damped fallback uses x+beta P r.
+The original equation and endpoint Gram remain explicit acceptance criteria.
+
+The runtime builds one owning operator per k for each captured outer SCF
+source, uses it within that solve, and destroys it on return or failure.
+It borrows no grid, HContainer, field, density or wavefunction owner.
+Reports count preconditioner applications and the largest dimensionless
+corrected gap phase. The existing driver overload supplies the identity
+proposal rule.
+
+Regression coverage includes analytic diagonal gaps, an independent complex
+Kronecker/LU solve with nonunit non-diagonal occupied Gram, energy shifts and
+occupied rotations. Joint-driver tests include a stiff-spectrum control,
+ragged occupied blocks with coupled feedback and endpoint metric conversion,
+fresh original-equation acceptance, reversed BLACS owners and collective
+invalid/mismatched callbacks. Material response accuracy is a separate gate.

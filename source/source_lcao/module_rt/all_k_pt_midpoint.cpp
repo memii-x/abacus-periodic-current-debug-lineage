@@ -295,6 +295,7 @@ std::vector<double> least_squares(const std::vector<Matrix>& columns, const Matr
 
 bool aa_proposal(const Matrix& point, const Matrix& residual, const double beta, const double old_step,
     const std::vector<Matrix>& points, const std::vector<Matrix>& residuals,
+    const Matrix& base_step, const std::function<Matrix(const Matrix&)>& precondition,
     const ActualMapDefectAndersonSettings& settings, AllKPtMidpointReport& report, Matrix& proposal)
 {
     std::vector<Matrix> ds;
@@ -309,25 +310,43 @@ bool aa_proposal(const Matrix& point, const Matrix& residual, const double beta,
     for (const double coefficient : gamma) { l1 += std::abs(coefficient); }
     if (report.last_svd_rank == 0 || !std::isfinite(l1) || l1 > settings.coefficient_l1_limit) { return false; }
     proposal = point;
-    for (std::size_t i = 0; i < point.size(); ++i)
+    if (precondition)
     {
-        proposal[i] += beta*residual[i];
-        for (std::size_t j = 0; j < gamma.size(); ++j) { proposal[i] -= gamma[j]*(ds[j][i]+beta*dr[j][i]); }
+        Matrix remainder = residual;
+        for (std::size_t j = 0; j < gamma.size(); ++j)
+        {
+            for (std::size_t i = 0; i < remainder.size(); ++i) { remainder[i] -= gamma[j]*dr[j][i]; }
+        }
+        const Matrix mixed_step = precondition(remainder);
+        for (std::size_t i = 0; i < point.size(); ++i)
+        {
+            proposal[i] += beta*mixed_step[i];
+            for (std::size_t j = 0; j < gamma.size(); ++j) { proposal[i] -= gamma[j]*ds[j][i]; }
+        }
+    }
+    else
+    {
+        for (std::size_t i = 0; i < point.size(); ++i)
+        {
+            proposal[i] += beta*residual[i];
+            for (std::size_t j = 0; j < gamma.size(); ++j) { proposal[i] -= gamma[j]*(ds[j][i]+beta*dr[j][i]); }
+        }
     }
     if (!finite(proposal)) { return false; }
-    const double bound = settings.step_limit * std::max(beta*norm(residual),old_step);
+    const double bound = settings.step_limit * std::max(beta*norm(base_step),old_step);
     return std::isfinite(bound) && norm(difference(proposal,point)) <= bound;
 }
 
 void share_report(const Parallel_Orbitals& grid, const bool owner, const std::size_t nk, AllKPtMidpointReport& report)
 {
-    std::array<int,19> integers{{report.iterations,report.stage_evaluations,report.fresh_evaluations,
+    std::array<int,21> integers{{report.iterations,report.stage_evaluations,report.fresh_evaluations,
         report.fresh_failures,report.svd_factorizations,report.last_svd_rank,report.anderson_attempts,
         report.anderson_accepted,report.anderson_rejected,report.history_resets,report.picard_steps,
         report.backtracks,report.input_gram_factorizations,report.cayley_gram_factorizations,
         report.cayley_small_factorizations,report.cayley_dense_factorizations,report.replicated_blocks,
-        report.fresh_verified ? 1 : 0,report.provider_repeat_measured ? 1 : 0}};
-    broadcast(grid,owner,integers.data(),19);
+        report.fresh_verified ? 1 : 0,report.provider_repeat_measured ? 1 : 0,
+        report.preconditioner_enabled ? 1 : 0,report.preconditioner_evaluations}};
+    broadcast(grid,owner,integers.data(),21);
     report.iterations=integers[0]; report.stage_evaluations=integers[1]; report.fresh_evaluations=integers[2];
     report.fresh_failures=integers[3]; report.svd_factorizations=integers[4]; report.last_svd_rank=integers[5];
     report.anderson_attempts=integers[6]; report.anderson_accepted=integers[7]; report.anderson_rejected=integers[8];
@@ -336,6 +355,8 @@ void share_report(const Parallel_Orbitals& grid, const bool owner, const std::si
     report.cayley_small_factorizations=integers[14]; report.cayley_dense_factorizations=integers[15];
     report.replicated_blocks=integers[16]; report.fresh_verified=integers[17]!=0;
     report.provider_repeat_measured=integers[18]!=0;
+    report.preconditioner_enabled=integers[19]!=0;
+    report.preconditioner_evaluations=integers[20];
     const std::array<AllKPtResidual*,5> residuals{{&report.map,&report.equation,&report.gram,
         &report.provider_repeat_map,&report.provider_repeat_equation}};
     for (auto* residual : residuals)
@@ -363,6 +384,8 @@ std::string exhaustion_detail(const Parallel_Orbitals& grid, const bool owner, c
         << " iterations=" << report.iterations << " provider_evaluations=" << report.stage_evaluations
         << " fresh_evaluations=" << report.fresh_evaluations << " fresh_failures=" << report.fresh_failures
         << " fresh_verified=" << report.fresh_verified
+        << " preconditioned=" << report.preconditioner_enabled
+        << " preconditioner_evaluations=" << report.preconditioner_evaluations
         << " repeat_measured=" << report.provider_repeat_measured
         << " repeat_map_max=" << report.provider_repeat_map.max_scaled
         << " repeat_map_joint=" << report.provider_repeat_map.joint_scaled
@@ -384,7 +407,8 @@ std::string exhaustion_detail(const Parallel_Orbitals& grid, const bool owner, c
 
 AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, const int n,
     const std::vector<int>& m, const AllKPtBlocks& supplied_left, const double h,
-    const AllKPtStageCallback& provider, const AllKPtMidpointSettings& settings)
+    const AllKPtStageCallback& provider, const AllKPtResidualPreconditioner& preconditioner,
+    const AllKPtMidpointSettings& settings)
 {
     int rows = 0;
     int columns = 0;
@@ -444,11 +468,11 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     }
     all_require(grid,valid,"Invalid all-k midpoint inputs/settings; provider not called");
     const int nk = static_cast<int>(m.size());
-    const std::array<int,8> local_integers{{n,nk,settings.max_iterations,static_cast<int>(settings.inner_solver),
+    const std::array<int,9> local_integers{{n,nk,settings.max_iterations,static_cast<int>(settings.inner_solver),
         settings.anderson.history_depth,settings.anderson.max_backtracks,static_cast<int>(settings.cayley.solver),
-        settings.verify_provider_repeat ? 1 : 0}};
+        settings.verify_provider_repeat ? 1 : 0,preconditioner ? 1 : 0}};
     auto agreed_integers = local_integers;
-    broadcast(grid,owner,agreed_integers.data(),8);
+    broadcast(grid,owner,agreed_integers.data(),9);
     std::array<double,14> agreed_controls;
     std::copy(controls,controls+14,agreed_controls.begin());
     broadcast(grid,owner,agreed_controls.data(),14);
@@ -462,6 +486,7 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     broadcast(grid,owner,agreed_m.data(),nk);
     all_require(grid,agreed_m == m,"All-k midpoint ragged dimensions differ; provider not called");
     AllKPtMidpointReport report;
+    report.preconditioner_enabled = static_cast<bool>(preconditioner);
     const AllKPtBlocks left = replicate(grid,owner,n,m,supplied_left,report);
     all_require(grid,left == supplied_left,"All-k midpoint accepted left differs across ranks; provider not called");
     root_task(grid,owner,[&]() {
@@ -588,6 +613,22 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
         }
     }
     double beta = settings.relaxation;
+    std::function<Matrix(const Matrix&)> precondition;
+    root_task(grid,owner,[&]() {
+        if (!preconditioner) { return; }
+        precondition = [&](const Matrix& input) {
+            const auto supplied = unpack(input,n,m);
+            const auto output = preconditioner(supplied);
+            require(output.size() == m.size(),"All-k midpoint preconditioner block count");
+            for (std::size_t k = 0; k < m.size(); ++k)
+            {
+                require(output[k].size() == supplied[k].size() && finite(output[k]),
+                    "All-k midpoint invalid preconditioner result");
+            }
+            count(report.preconditioner_evaluations);
+            return flatten(output);
+        };
+    },"All-k midpoint preconditioner allocation failed");
     double previous_step = 0.0;
     const std::size_t retained = std::min(static_cast<std::size_t>(settings.anderson.history_depth),2*packed)+1;
     for (int iteration = 1; iteration <= settings.max_iterations; ++iteration)
@@ -643,8 +684,10 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
         int guarded = 0;
         int accepted = 0;
         double residual_norm = 0.0;
+        Matrix base_step;
         root_task(grid,owner,[&]() {
             residual_norm = norm(residual);
+            base_step = precondition ? precondition(residual) : residual;
             if (points.size() == retained)
             {
                 points.erase(points.begin());
@@ -656,6 +699,7 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
             {
                 count(report.anderson_attempts);
                 guarded = aa_proposal(flat_point,residual,beta,previous_step,points,residuals,
+                    base_step,precondition,
                     settings.anderson,report,proposed_flat) ? 1 : 0;
             }
         },"All-k midpoint joint Anderson proposal failed");
@@ -699,7 +743,7 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
                 AllKPtBlocks root_proposed;
                 root_task(grid,owner,[&]() {
                     proposed_flat = flat_point;
-                    for (std::size_t i = 0; i < proposed_flat.size(); ++i) { proposed_flat[i] += beta*residual[i]; }
+                    for (std::size_t i = 0; i < proposed_flat.size(); ++i) { proposed_flat[i] += beta*base_step[i]; }
                     finite_proposal = finite(proposed_flat) ? 1 : 0;
                     if (finite_proposal != 0) { root_proposed = unpack(proposed_flat,n,m); }
                 },"All-k midpoint damped proposal failed");
@@ -749,6 +793,13 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     const std::string detail = exhaustion_detail(grid,owner,m.size(),report,trend,settings,
         "All-k midpoint maximum iterations exhausted; nothing published","last_proposed");
     throw std::runtime_error(detail);
+}
+
+AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, const int n,
+    const std::vector<int>& m, const AllKPtBlocks& left, const double h,
+    const AllKPtStageCallback& provider, const AllKPtMidpointSettings& settings)
+{
+    return solve_all_k_pt_midpoint(grid,n,m,left,h,provider,AllKPtResidualPreconditioner(),settings);
 }
 }
 #endif
