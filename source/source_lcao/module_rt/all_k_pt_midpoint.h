@@ -135,6 +135,20 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(
     double timestep_ha, const AllKPtStageCallback& provider,
     const AllKPtResidualPreconditioner& preconditioner,
     const AllKPtMidpointSettings& settings);
+
+// An optional explicit, non-authoritative initial right-endpoint guess.
+// Shape, finite values and exact all-rank agreement are checked before any
+// provider call. The accepted left, weights and sources are not changed.
+// Even an already converged guess needs a fresh provider evaluation and every
+// original map/equation/Gram gate. A changed provider is never accepted by reuse.
+// Existing overloads continue to start from the accepted left.
+AllKPtMidpointResult solve_all_k_pt_midpoint(
+    const Parallel_Orbitals& grid, int basis_size,
+    const std::vector<int>& occupied_counts, const AllKPtBlocks& global_left,
+    double timestep_ha, const AllKPtBlocks& initial_guess,
+    const AllKPtStageCallback& provider,
+    const AllKPtResidualPreconditioner& preconditioner,
+    const AllKPtMidpointSettings& settings);
 #endif
 }
 #endif

@@ -421,8 +421,11 @@ std::string exhaustion_detail(const Parallel_Orbitals& grid, const bool owner, c
 }
 }
 
-AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, const int n,
-    const std::vector<int>& m, const AllKPtBlocks& supplied_left, const double h,
+namespace
+{
+AllKPtMidpointResult solve_all_k_pt_midpoint_impl(const Parallel_Orbitals& grid, const int n,
+    const std::vector<int>& m, const AllKPtBlocks& supplied_left,
+    const AllKPtBlocks* initial_guess, const double h,
     const AllKPtStageCallback& provider, const AllKPtResidualPreconditioner& preconditioner,
     const AllKPtMidpointSettings& settings)
 {
@@ -439,6 +442,7 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     const int maximum = std::numeric_limits<int>::max();
     valid = valid && n > 0 && !m.empty() && m.size() <= static_cast<std::size_t>(maximum)
         && supplied_left.size() == m.size() && static_cast<bool>(provider)
+        && (!initial_guess || initial_guess->size() == m.size())
         && settings.max_iterations > 0 && settings.max_iterations <= 100000
         && (settings.inner_solver == ActualMapDefectInnerSolver::RelaxedPicard
             || settings.inner_solver == ActualMapDefectInnerSolver::SafeguardedAnderson)
@@ -469,6 +473,10 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
             valid = count_entries <= static_cast<std::size_t>(maximum/2)
                 && packed <= static_cast<std::size_t>(maximum/2)-count_entries
                 && supplied_left[k].size() == count_entries && finite(supplied_left[k]);
+            if (initial_guess)
+            {
+                valid = valid && (*initial_guess)[k].size() == count_entries && finite((*initial_guess)[k]);
+            }
             if (!valid) { break; }
             packed += count_entries;
             const int rank = 2*m[k];
@@ -484,11 +492,12 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     }
     all_require(grid,valid,"Invalid all-k midpoint inputs/settings; provider not called");
     const int nk = static_cast<int>(m.size());
-    const std::array<int,9> local_integers{{n,nk,settings.max_iterations,static_cast<int>(settings.inner_solver),
+    const std::array<int,10> local_integers{{n,nk,settings.max_iterations,static_cast<int>(settings.inner_solver),
         settings.anderson.history_depth,settings.anderson.max_backtracks,static_cast<int>(settings.cayley.solver),
-        settings.verify_provider_repeat ? 1 : 0,preconditioner ? 1 : 0}};
+        settings.verify_provider_repeat ? 1 : 0,preconditioner ? 1 : 0,initial_guess ? 1 : 0}};
     auto agreed_integers = local_integers;
-    broadcast(grid,owner,agreed_integers.data(),9);
+    const int integer_count = static_cast<int>(agreed_integers.size());
+    broadcast(grid,owner,agreed_integers.data(),integer_count);
     std::array<double,14> agreed_controls;
     std::copy(controls,controls+14,agreed_controls.begin());
     broadcast(grid,owner,agreed_controls.data(),14);
@@ -575,9 +584,17 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
 
     AllKPtBlocks point;
     valid = true;
-    try { point = left; }
-    catch (...) { valid = false; }
-    all_require(grid,valid,"All-k midpoint initial iterate allocation failed");
+    if (initial_guess)
+    {
+        point = replicate(grid,owner,n,m,*initial_guess,report);
+        all_require(grid,point == *initial_guess,"All-k midpoint initial guesses differ across ranks; provider not called");
+    }
+    else
+    {
+        try { point = left; }
+        catch (...) { valid = false; }
+        all_require(grid,valid,"All-k midpoint initial iterate allocation failed");
+    }
     Evaluation current = evaluate(point,false);
     Matrix flat_point;
     Matrix residual;
@@ -814,6 +831,23 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     const std::string detail = exhaustion_detail(grid,owner,m.size(),report,trend,settings,
         "All-k midpoint maximum iterations exhausted; nothing published","last_proposed");
     throw std::runtime_error(detail);
+}
+}
+
+AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, const int n,
+    const std::vector<int>& m, const AllKPtBlocks& left, const double h,
+    const AllKPtStageCallback& provider, const AllKPtResidualPreconditioner& preconditioner,
+    const AllKPtMidpointSettings& settings)
+{
+    return solve_all_k_pt_midpoint_impl(grid,n,m,left,nullptr,h,provider,preconditioner,settings);
+}
+
+AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, const int n,
+    const std::vector<int>& m, const AllKPtBlocks& left, const double h,
+    const AllKPtBlocks& initial_guess, const AllKPtStageCallback& provider,
+    const AllKPtResidualPreconditioner& preconditioner, const AllKPtMidpointSettings& settings)
+{
+    return solve_all_k_pt_midpoint_impl(grid,n,m,left,&initial_guess,h,provider,preconditioner,settings);
 }
 
 AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, const int n,

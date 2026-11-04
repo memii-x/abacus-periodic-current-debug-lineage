@@ -1010,6 +1010,81 @@ TEST(AllKPtMidpoint, PreconditionerActsOnOriginalEquationForFiniteRotation)
     }
 }
 
+TEST(AllKPtMidpoint, ExplicitGuessNeedsFreshEvaluationAndChangedProviderIsResolved)
+{
+    for (const bool rows : {false,true})
+    {
+        Grid grid(rows);
+        const Blocks left{{1.0,0.0,0.0}};
+        const double h = 0.5;
+        double frequency = 0.2;
+        int calls = 0;
+        const auto provider = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Explicit guess provider all ranks");
+            ++calls;
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = {{-frequency*midpoint[0][1],frequency*midpoint[0][0],0.0}};
+            return result;
+        };
+        const auto identity = [](const Blocks& residual) { return residual; };
+        module_rt::AllKPtMidpointSettings settings;
+        const auto cold = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,h,
+            provider,identity,settings);
+        const int cold_calls = calls;
+        calls = 0;
+        const auto warm = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,h,
+            cold.endpoint,provider,identity,settings);
+        EXPECT_EQ(calls,2);
+        EXPECT_GT(cold_calls,calls);
+        EXPECT_TRUE(warm.report.fresh_verified);
+        EXPECT_EQ(warm.report.fresh_evaluations,1);
+        EXPECT_LT(distance(warm.endpoint,cold.endpoint),1e-13);
+        frequency = 0.3;
+        calls = 0;
+        const auto changed = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,h,
+            cold.endpoint,provider,identity,settings);
+        const double phase = h*frequency/2;
+        const Matrix expected{(1-phase*phase)/(1+phase*phase),2*phase/(1+phase*phase),0.0};
+        const Matrix error = add(changed.endpoint[0],expected,-1);
+        EXPECT_GT(calls,2);
+        EXPECT_LT(norm(error),1e-12);
+        EXPECT_TRUE(changed.report.fresh_verified);
+        EXPECT_LE(changed.report.map.max_scaled,settings.map_tolerance);
+        EXPECT_LE(changed.report.equation.max_scaled,settings.equation_tolerance);
+        EXPECT_LE(changed.report.gram.max_scaled,settings.gram_tolerance);
+        EXPECT_EQ(left,Blocks({{1.0,0.0,0.0}}));
+    }
+}
+
+TEST(AllKPtMidpoint, ExplicitGuessInvalidityIsCollectiveBeforeProvider)
+{
+    Grid grid(true);
+    const Blocks left{{1.0,0.0,0.0}};
+    for (int scenario = 0; scenario < 4; ++scenario)
+    {
+        if (scenario == 3 && grid.size == 1) { continue; }
+        Blocks guess = left;
+        if (scenario == 0) { guess.clear(); }
+        if (scenario == 1) { guess[0].pop_back(); }
+        if (scenario == 2) { guess[0][1] = std::numeric_limits<double>::quiet_NaN(); }
+        if (scenario == 3 && grid.rank == 0) { guess[0][1] = 1e-8; }
+        int calls = 0;
+        const auto provider = [&](const Blocks& midpoint) {
+            ++calls;
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = midpoint;
+            return result;
+        };
+        const auto identity = [](const Blocks& residual) { return residual; };
+        module_rt::AllKPtMidpointSettings settings;
+        EXPECT_THROW(module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,0.5,
+            guess,provider,identity,settings),std::exception);
+        EXPECT_EQ(calls,0);
+    }
+}
+
 TEST(AllKPtMidpoint, PreconditionedRaggedFeedbackMatchesIndependentRootAndEndpointMetrics)
 {
     Grid grid(true);

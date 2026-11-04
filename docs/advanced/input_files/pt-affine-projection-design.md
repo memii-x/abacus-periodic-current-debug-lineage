@@ -168,6 +168,16 @@ A final undamped Picard update has derivative h*J_h/2 near a stationary point
 and can amplify a small residual when the corrected spectrum is stiff.
 The original driver overload retains its mapped-endpoint acceptance rule.
 
+An additional explicit-guess overload accepts a non-authoritative right-endpoint
+initial iterate. The accepted left remains fixed. Guess shape, finite values,
+enabled-state agreement and exact all-rank values are checked before calling
+the provider. Every result, including an already converged guess, requires
+the same fresh map, original equation and Gram verification. A changed provider
+is resolved from its current values; the old candidate is never a ticket.
+The existing overloads still start from the accepted left. The new leaf does
+not cache guesses or choose cross-step/history policy; that belongs to an
+explicitly scoped caller.
+
 The runtime builds one owning operator per k for each captured outer SCF
 source, uses it within that solve, and destroys it on return or failure.
 It borrows no grid, HContainer, field, density or wavefunction owner.
