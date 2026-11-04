@@ -654,7 +654,9 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
         broadcast(grid,owner,&near,1);
         if (near != 0)
         {
-            const AllKPtBlocks& endpoint = current.mapped;
+            // Verify the actual preconditioned root iterate. An additional
+            // undamped Picard step can amplify its small stiff-mode residual.
+            const AllKPtBlocks& endpoint = preconditioner ? point : current.mapped;
             const Evaluation fresh = evaluate(endpoint,true);
             int accepted = 0;
             root_task(grid,owner,[&]() {

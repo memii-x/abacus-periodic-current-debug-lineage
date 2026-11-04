@@ -730,6 +730,13 @@ TEST(AllKPtMidpoint, OriginalEquationGateRejectsMapZeroWithinFactorTolerance)
             << " map=" << observed_map << " equation=" << observed_equation << '\n';
     const std::string text = summary.str();
     std::fwrite(text.data(),1,text.size(),stderr);
+    calls = 0;
+    const auto identity = [](const Blocks& residual) { return residual; };
+    EXPECT_THROW(published=module_rt::solve_all_k_pt_midpoint(grid.layout,1,{1},left,1.0,
+        provider,identity,settings),std::exception);
+    EXPECT_GE(calls,2);
+    EXPECT_GT(observed_equation,1e-13);
+    EXPECT_EQ(published.endpoint,Blocks({{Complex(42,-7)}}));
 }
 
 TEST(AllKPtMidpoint, PicardSolvesSameJointEquationAndZeroNeedsFreshCheck)
@@ -1024,4 +1031,52 @@ TEST(AllKPtMidpoint, InvalidPreconditionersFailCollectivelyBeforePublishing)
         EXPECT_EQ(published.endpoint,Blocks({{42.0}}));
         EXPECT_EQ(left,accepted_left());
     }
+}
+
+TEST(AllKPtMidpoint, FreshChecksTheConvergedPreconditionedIterate)
+{
+    Grid grid(true);
+    const Blocks left{{1.0,1e-16,0.0}};
+    const auto velocity = [](const Blocks& midpoint) {
+        const Matrix& q = midpoint[0];
+        const double gram = std::pow(norm(q),2);
+        const double rayleigh = 100*std::norm(q[1])/gram;
+        return Blocks{{Complex(0,rayleigh)*q[0],Complex(0,rayleigh-100)*q[1],0.0}};
+    };
+    module_rt::AllKPtMidpointSettings settings;
+    settings.max_iterations = 1;
+    const auto vleft = velocity(left);
+    const auto mapped = module_rt::gram_tangent_cayley_step(3,1,1,left[0],left[0],vleft[0],1.0,settings.cayley);
+    const Blocks mapped_midpoint{{(left[0][0]+mapped.endpoint[0])/2.0,
+        (left[0][1]+mapped.endpoint[1])/2.0,0.0}};
+    Matrix mapped_equation = add(mapped.endpoint,left[0],-1);
+    mapped_equation = add(mapped_equation,velocity(mapped_midpoint)[0],-1);
+    const double mapped_error = norm(mapped_equation)/2;
+    EXPECT_GT(mapped_error,1e-13);
+    int calls = 0;
+    const auto provider = [&](const Blocks& midpoint) {
+        module_rt::actual_map_defect_require_all(grid.layout,true,"Fresh-iterate provider all ranks");
+        ++calls;
+        module_rt::AllKPtStageResult result;
+        result.success = true;
+        result.modified_velocity = velocity(midpoint);
+        return result;
+    };
+    EXPECT_THROW(module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,1.0,provider,settings),std::exception);
+    calls = 0;
+    const auto identity = [](const Blocks& residual) { return residual; };
+    const auto solved = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,1.0,provider,identity,settings);
+    EXPECT_EQ(solved.endpoint,left);
+    EXPECT_EQ(calls,2);
+    EXPECT_EQ(solved.report.fresh_evaluations,1);
+    EXPECT_TRUE(solved.report.fresh_verified);
+    EXPECT_LE(solved.report.map.max_scaled,settings.map_tolerance);
+    EXPECT_LE(solved.report.equation.max_scaled,settings.equation_tolerance);
+    EXPECT_LE(solved.report.gram.max_scaled,settings.gram_tolerance);
+    std::ostringstream summary;
+    summary << std::setprecision(17) << "ALL_K_FRESH_ITERATE rank=" << grid.rank
+        << " projected_equation=" << mapped_error << " verified_equation=" << solved.report.equation.max_scaled
+        << " provider_evaluations=" << calls << " fresh_evaluations=" << solved.report.fresh_evaluations << '\n';
+    const std::string text = summary.str();
+    std::fwrite(text.data(),1,text.size(),stderr);
 }

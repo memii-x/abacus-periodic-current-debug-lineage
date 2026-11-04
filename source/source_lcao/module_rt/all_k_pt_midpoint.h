@@ -123,6 +123,8 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(
 
 // Preconditioned proposals use raw residuals for Anderson least squares and
 // merit/acceptance. The same original equation, fresh map and Gram gates apply.
+// Fresh evaluation and return use the same converged joint iterate Y, checking
+// Phi(Y)-Y and Y-left-h*Vfresh directly. This avoids a final undamped map update.
 AllKPtMidpointResult solve_all_k_pt_midpoint(
     const Parallel_Orbitals& grid, int basis_size,
     const std::vector<int>& occupied_counts, const AllKPtBlocks& global_left,

@@ -153,6 +153,11 @@ Raw residuals define the real Anderson least squares, proposal merit and fresh
 acceptance. With secant matrices S and Y and coefficients gamma, the proposal
 is x-S gamma+beta P(r-Y gamma); damped fallback uses x+beta P r.
 The original equation and endpoint Gram remain explicit acceptance criteria.
+Fresh verification and return use the same preconditioned iterate Y. They
+measure Phi(Y)-Y, Y-left-h*Vfresh and its Gram with a new provider evaluation.
+A final undamped Picard update has derivative h*J_h/2 near a stationary point
+and can amplify a small residual when the corrected spectrum is stiff.
+The original driver overload retains its mapped-endpoint acceptance rule.
 
 The runtime builds one owning operator per k for each captured outer SCF
 source, uses it within that solve, and destroys it on return or failure.
