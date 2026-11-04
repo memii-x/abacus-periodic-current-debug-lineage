@@ -215,16 +215,19 @@ AcceptedFullStateView make_accepted_full_state_view(const UnitaryFullState& stat
     return view;
 }
 
+namespace
+{
 std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
     const UnitaryFullState& state, const Parallel_2D& ao_layout,
-    const Parallel_2D& coefficient_layout)
+    const Parallel_2D& coefficient_layout,
+    const std::vector<std::vector<std::complex<double>>>& coefficients)
 {
     ModuleBase::timer::start("RTFullState", "make_unitary_psi");
     struct FinishTimer
     {
         ~FinishTimer() { ModuleBase::timer::end("RTFullState", "make_unitary_psi"); }
     } finish_timer;
-    const int nk = state.coefficients().size();
+    const int nk = coefficients.size();
     const int local_rows = coefficient_layout.get_row_size();
     const int local_bands = coefficient_layout.get_col_size();
     const std::size_t local_size = coefficient_layout.get_local_size();
@@ -233,7 +236,7 @@ std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
         || state.weights().nr != nk || state.weights().nc != coefficient_layout.get_global_col_size()
         || coefficient_layout.get_global_row_size() != ao_layout.get_global_row_size();
     invalid |= state.coefficient_layout_key() != layout_key;
-    for (const auto& block : state.coefficients()) { invalid |= block.size() != local_size; }
+    for (const auto& block : coefficients) { invalid |= block.size() != local_size; }
 #ifdef __MPI
     invalid |= ao_layout.blacs_ctxt != coefficient_layout.blacs_ctxt;
     int rejected = 0;
@@ -250,12 +253,75 @@ std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
         for (int ik = 0; ik < nk; ++ik)
         {
             result->fix_k(ik);
-            const auto& block = state.coefficients()[ik];
+            const auto& block = coefficients[ik];
             std::copy(block.begin(), block.end(), result->get_pointer());
         }
         result->fix_k(0);
     }
     return result;
+}
+}
+
+std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
+    const UnitaryFullState& state, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout)
+{
+    return make_unitary_psi(state, ao_layout, coefficient_layout, state.coefficients());
+}
+
+std::vector<std::vector<std::complex<double>>> pack_unitary_psi(
+    psi::Psi<std::complex<double>>& source, const int nks,
+    const Parallel_2D& ao_layout, const Parallel_2D& coefficient_layout)
+{
+    const std::size_t local_size = coefficient_layout.get_local_size();
+    const std::size_t actual_size = static_cast<std::size_t>(source.get_nbasis()) * source.get_nbands();
+    int invalid = local_size != actual_size || nks != source.get_nk();
+#ifdef __MPI
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, ao_layout.comm());
+    invalid = rejected;
+#endif
+    if (invalid) { throw std::invalid_argument("Accepted Psi does not match the representative coefficient layout"); }
+    std::vector<std::vector<std::complex<double>>> result(nks);
+    const int original_k = source.get_current_k();
+    struct RestoreK
+    {
+        psi::Psi<std::complex<double>>& source;
+        int index;
+        ~RestoreK() { source.fix_k(index); }
+    } restore_k = {source, original_k};
+    for (int k = 0; k < nks; ++k)
+    {
+        source.fix_k(k);
+        if (local_size > 0)
+        {
+            const auto* data = source.get_pointer();
+            result[k].assign(data, data + local_size);
+        }
+    }
+    return result;
+}
+
+std::unique_ptr<psi::Psi<std::complex<double>>> restore_shg_accepted_psi(
+    const UnitaryFullState& state, const ModuleSymmetry::Symmetry_rotation_k& sewing,
+    const K_Vectors& representatives, const K_Vectors::UnitaryStarMap& mapping,
+    psi::Psi<std::complex<double>>& accepted_representatives,
+    const Parallel_2D& ao_layout, const Parallel_2D& coefficient_layout,
+    const ModuleSymmetry::ShgSewingSnapshot& snapshot)
+{
+    ModuleBase::timer::start("RTFullState", "restore_shg_accepted_psi");
+    struct FinishTimer
+    {
+        ~FinishTimer() { ModuleBase::timer::end("RTFullState", "restore_shg_accepted_psi"); }
+    } finish_timer;
+    state.require_accepted();
+    const auto& identity = state.identity();
+    const int nks = representatives.get_nks();
+    const auto packed = pack_unitary_psi(accepted_representatives, nks, ao_layout, coefficient_layout);
+    const auto layer = ModuleSymmetry::SewingTimeLayer::Endpoint;
+    const auto restored = sewing.restore_shg_wfc_full_order(representatives, mapping, packed,
+        ao_layout, coefficient_layout, snapshot, identity.a_ha, identity.electronic_step, layer);
+    return make_unitary_psi(state, ao_layout, coefficient_layout, restored);
 }
 
 void validate_unitary_density_source(const ModuleBase::matrix& weights,
@@ -310,7 +376,8 @@ UnitaryFullState restore_unitary_state_impl(
     const std::vector<std::vector<std::complex<double>>>& representative_coefficients,
     const std::vector<std::vector<std::complex<double>>>& representative_dmk,
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
-    const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot* snapshot)
+    const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot* snapshot,
+    const bool include_coefficients)
 {
     ModuleBase::timer::start("RTFullState", "restore_unitary_state_impl");
     struct FinishTimer
@@ -320,10 +387,11 @@ UnitaryFullState restore_unitary_state_impl(
     const int nk = representatives.kstars.size();
     const int nbands = coefficient_layout.get_global_col_size();
     const int channels = representative_weights.nr == 2 * nk ? 2 : 1;
+    const bool restore_coefficients = include_coefficients && identity.layer == UnitaryStateLayer::Accepted;
     int invalid = nk <= 0 || nbands <= 0 || representative_weights.nr != channels * nk
         || representative_weights.nc != nbands || representative_weights.c == nullptr
         || representative_dmk.size() != static_cast<std::size_t>(representative_weights.nr)
-        || (identity.layer == UnitaryStateLayer::Accepted
+        || (restore_coefficients
             && representative_coefficients.size() != static_cast<std::size_t>(representative_weights.nr))
         || identity.electronic_step < 0 || identity.scf_iteration < 0
         || !std::isfinite(identity.time) || identity.time < 0.0
@@ -348,13 +416,13 @@ UnitaryFullState restore_unitary_state_impl(
 #endif
     if (invalid) { throw std::invalid_argument("RT full-state snapshot has invalid source/weight metadata"); }
 #ifdef __MPI
-    const int metadata[6] = {identity.electronic_step, identity.scf_iteration,
-        static_cast<int>(identity.layer), nk, nbands, channels};
-    int minimum[6];
-    int maximum[6];
-    Parallel_Reduce::reduce_comm(metadata, minimum, 6, MPI_MIN, ao_layout.comm());
-    Parallel_Reduce::reduce_comm(metadata, maximum, 6, MPI_MAX, ao_layout.comm());
-    for (int i = 0; i < 6; ++i) { invalid |= minimum[i] != maximum[i]; }
+    const int metadata[7] = {identity.electronic_step, identity.scf_iteration,
+        static_cast<int>(identity.layer), nk, nbands, channels, restore_coefficients};
+    int minimum[7];
+    int maximum[7];
+    Parallel_Reduce::reduce_comm(metadata, minimum, 7, MPI_MIN, ao_layout.comm());
+    Parallel_Reduce::reduce_comm(metadata, maximum, 7, MPI_MAX, ao_layout.comm());
+    for (int i = 0; i < 7; ++i) { invalid |= minimum[i] != maximum[i]; }
     const double endpoint[4] = {identity.time, identity.a_ha.x, identity.a_ha.y, identity.a_ha.z};
     double endpoint_min[4];
     double endpoint_max[4];
@@ -386,7 +454,7 @@ UnitaryFullState restore_unitary_state_impl(
         const auto layer = ModuleSymmetry::SewingTimeLayer::Endpoint;
         result.dmk_ = sewing.restore_shg_dm_full_order(representatives, mapping, representative_dmk,
             ao_layout, *snapshot, identity.a_ha, identity.electronic_step, layer, dm_work);
-        if (identity.layer == UnitaryStateLayer::Accepted)
+        if (restore_coefficients)
         {
             result.coefficients_ = sewing.restore_shg_wfc_full_order(representatives, mapping,
                 representative_coefficients, ao_layout, coefficient_layout, *snapshot,
@@ -397,7 +465,7 @@ UnitaryFullState restore_unitary_state_impl(
     {
         result.dmk_ = sewing.restore_unitary_dm_full_order(representatives, mapping, representative_dmk,
             ao_layout, dm_work);
-        if (identity.layer == UnitaryStateLayer::Accepted)
+        if (restore_coefficients)
         {
             result.coefficients_ = sewing.restore_unitary_wfc_full_order(
                 representatives, mapping, representative_coefficients, ao_layout, coefficient_layout, wfc_work);
@@ -435,7 +503,7 @@ UnitaryFullState restore_static_unitary_state(
 {
     const ModuleSymmetry::ShgSewingSnapshot* snapshot = nullptr;
     return restore_unitary_state_impl(sewing, representatives, mapping, weights,
-        coefficients, density, identity, ao_layout, coefficient_layout, snapshot);
+        coefficients, density, identity, ao_layout, coefficient_layout, snapshot, true);
 }
 
 UnitaryFullState restore_shg_unitary_state(
@@ -446,9 +514,22 @@ UnitaryFullState restore_shg_unitary_state(
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot& snapshot)
 {
+    return restore_shg_unitary_state(sewing, representatives, mapping, weights,
+        coefficients, density, identity, ao_layout, coefficient_layout, snapshot, true);
+}
+
+UnitaryFullState restore_shg_unitary_state(
+    const ModuleSymmetry::Symmetry_rotation_k& sewing, const K_Vectors& representatives,
+    const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& weights,
+    const std::vector<std::vector<std::complex<double>>>& coefficients,
+    const std::vector<std::vector<std::complex<double>>>& density,
+    const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot& snapshot,
+    const bool include_coefficients)
+{
     const auto* view = &snapshot;
     return restore_unitary_state_impl(sewing, representatives, mapping, weights,
-        coefficients, density, identity, ao_layout, coefficient_layout, view);
+        coefficients, density, identity, ao_layout, coefficient_layout, view, include_coefficients);
 }
 
 UnitaryFullState restore_identity_full_state(

@@ -100,7 +100,7 @@ private:
         const std::vector<std::vector<std::complex<double>>>&,
         const std::vector<std::vector<std::complex<double>>>&,
         const UnitaryStateIdentity&, const Parallel_2D&, const Parallel_2D&,
-        const ModuleSymmetry::ShgSewingSnapshot*);
+        const ModuleSymmetry::ShgSewingSnapshot*, bool);
     friend UnitaryFullState restore_identity_full_state(
         const K_Vectors&, const K_Vectors::UnitaryStarMap&, const ModuleBase::matrix&,
         std::vector<std::vector<std::complex<double>>>,
@@ -153,6 +153,15 @@ UnitaryFullState restore_shg_unitary_state(
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot& snapshot);
 
+UnitaryFullState restore_shg_unitary_state(
+    const ModuleSymmetry::Symmetry_rotation_k& sewing, const K_Vectors& representatives,
+    const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& representative_weights,
+    const std::vector<std::vector<std::complex<double>>>& representative_coefficients,
+    const std::vector<std::vector<std::complex<double>>>& representative_dmk,
+    const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
+    const Parallel_2D& coefficient_layout, const ModuleSymmetry::ShgSewingSnapshot& snapshot,
+    bool include_coefficients);
+
 // Build the same owning state for an identity full-BZ map without constructing
 // per-k AO sewing matrices or issuing dense restoration GEMMs.
 // Coefficients are accepted by value so a temporary packing buffer can transfer
@@ -169,6 +178,17 @@ UnitaryFullState restore_identity_full_state(
 std::unique_ptr<psi::Psi<std::complex<double>>> make_unitary_psi(
     const UnitaryFullState& state, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout);
+
+std::vector<std::vector<std::complex<double>>> pack_unitary_psi(
+    psi::Psi<std::complex<double>>& source, int nks,
+    const Parallel_2D& ao_layout, const Parallel_2D& coefficient_layout);
+
+std::unique_ptr<psi::Psi<std::complex<double>>> restore_shg_accepted_psi(
+    const UnitaryFullState& state, const ModuleSymmetry::Symmetry_rotation_k& sewing,
+    const K_Vectors& representatives, const K_Vectors::UnitaryStarMap& mapping,
+    psi::Psi<std::complex<double>>& accepted_representatives,
+    const Parallel_2D& ao_layout, const Parallel_2D& coefficient_layout,
+    const ModuleSymmetry::ShgSewingSnapshot& snapshot);
 
 // Rank-local binary audit: explicit global index maps, no MPI gather and no
 // mutation of owners/cursors. Reassemble off-line, never assume BLACS rank order.

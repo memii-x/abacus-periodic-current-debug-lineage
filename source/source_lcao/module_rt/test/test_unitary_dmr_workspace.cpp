@@ -951,6 +951,29 @@ void check_finite_a_glide_dmr(const int channels)
             input_c,input_q,identity,layout,coefficients,snapshot);
         verify_finite_a_native_hs(cell,layout,state,snapshot,channels);
         const auto full_psi = ModuleRT::make_unitary_psi(state,layout,coefficients);
+        const std::vector<std::vector<Complex>> no_coefficients;
+        const auto density_only = ModuleRT::restore_shg_unitary_state(sewing, kv, mapping, weights,
+            no_coefficients, input_q, identity, layout, coefficients, snapshot, false);
+        EXPECT_TRUE(density_only.coefficients().empty());
+        EXPECT_EQ(density_only.restored_wfc_gemm_calls(), 0U);
+        EXPECT_EQ(density_only.dmk(), state.dmk());
+        const int nks = kv.get_nks();
+        const int local_rows = coefficients.get_row_size();
+        const int local_bands = coefficients.get_col_size();
+        psi::Psi<Complex> accepted_representatives(nks, local_bands, local_rows, local_rows, true);
+        for (int k = 0; k < nks; ++k)
+        {
+            accepted_representatives.fix_k(k);
+            if (!input_c[k].empty())
+            {
+                std::copy(input_c[k].begin(), input_c[k].end(), accepted_representatives.get_pointer());
+            }
+        }
+        auto restored_psi = ModuleRT::restore_shg_accepted_psi(density_only, sewing, kv, mapping,
+            accepted_representatives, layout, coefficients, snapshot);
+        const int full_k = restored_psi->get_nk();
+        const auto restored_c = ModuleRT::pack_unitary_psi(*restored_psi, full_k, layout, coefficients);
+        EXPECT_EQ(restored_c, state.coefficients());
         // Actual distributed WFC -> band velocity -> weighted current with
         // independent finite-A full coefficients (no sewing in the oracle).
         K_Vectors current_points;

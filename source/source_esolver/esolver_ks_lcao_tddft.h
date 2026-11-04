@@ -187,6 +187,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
     void capture_accepted_state(const UnitCell& ucell, int electronic_step, int iteration,
                                 bool accept_trial_dmr);
+    const psi::Psi<std::complex<double>>& accepted_full_psi(const UnitCell& ucell);
     void audit_accepted_sewing_operators(const UnitCell& ucell);
     void write_scc_grid_metadata(const UnitCell& ucell);
     void validate_unitary_field_state(const UnitCell& ucell) const;

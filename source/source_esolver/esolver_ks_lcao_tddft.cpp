@@ -1935,7 +1935,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             {
                 throw std::logic_error("Unknown restricted current consumer");
             }
-            if (!this->rt_accepted_state_ || !this->rt_full_psi_ || !this->rt_full_grid_
+            if (!this->rt_accepted_state_ || !this->rt_full_grid_
                 || this->rt_accepted_state_->identity().electronic_step != istep
                 || this->rt_accepted_state_->identity().source_version != this->accepted_source_version_)
             {
@@ -1949,10 +1949,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 throw std::logic_error("Current operator phase does not match the accepted endpoint");
             }
             const auto& weights = this->rt_accepted_state_->weights();
-            const auto* full_psi = this->rt_full_psi_.get();
             const auto* overlap = this->two_center_bundle_.overlap_orb.get();
             if (TD_info::out_current == 2)
             {
+                const auto* full_psi = &this->accepted_full_psi(ucell);
                 if (!this->rt_endpoint_hamilt_)
                 {
                     throw std::logic_error("Commutator current requires accepted endpoint H/S");
@@ -1982,6 +1982,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             }
             else if (TD_info::out_current_k)
             {
+                const auto* full_psi = &this->accepted_full_psi(ucell);
                 ModuleIO::write_current_eachk_with_weights<TR>(ucell, istep, full_psi, weights,
                     *this->rt_full_grid_, overlap, &this->pv, this->orb_, this->velocity_mat,
                     this->td_p, this->RA);
@@ -2004,6 +2005,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             else
             {
                 const bool sum_spin_channels = true;
+                const auto* full_psi = &this->accepted_full_psi(ucell);
                 ModuleIO::write_current_with_weights<TR>(ucell, istep, full_psi, weights,
                     *this->rt_full_grid_, overlap, &this->pv, this->orb_, this->velocity_mat,
                     this->td_p, this->RA, sum_spin_channels);
@@ -2060,7 +2062,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
         this->rt_berry_->lcao_method.set_endpoint_vector_potential(berry_a_ha);
         if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
         {
-            if (!this->rt_accepted_state_ || !this->rt_full_psi_ || !this->rt_full_grid_
+            if (!this->rt_accepted_state_ || !this->rt_full_grid_
                 || this->rt_accepted_state_->identity().electronic_step != istep
                 || this->rt_accepted_state_->identity().source_version != this->accepted_source_version_)
             {
@@ -2074,8 +2076,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 throw std::logic_error("Berry operator phase does not match the accepted endpoint");
             }
             const double occupation_tolerance = 1e-12;
+            const auto& full_psi = this->accepted_full_psi(ucell);
             const auto berry_view = ModuleRT::make_accepted_full_state_view(
-                *this->rt_accepted_state_, *this->rt_full_grid_, *this->rt_full_psi_,
+                *this->rt_accepted_state_, *this->rt_full_grid_, full_psi,
                 this->inp_->nelec, this->inp_->nspin, occupation_tolerance);
             int invalid_berry = !berry_view.valid();
             Parallel_Reduce::reduce_max(invalid_berry);
@@ -2272,7 +2275,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     const int channels = this->inp_->nspin == 2 ? 2 : 1;
     const std::size_t restored_blocks = static_cast<std::size_t>(channels) * full_points;
     const std::size_t dm_gemm_calls = this->rt_identity_full_bz_ ? 0 : 2 * restored_blocks;
-    const std::size_t wfc_gemm_calls = this->rt_identity_full_bz_ ? 0 : restored_blocks;
+    const bool pack_coefficients = this->rt_identity_full_bz_ || !this->inp_->td_fixed_sewing_frame
+        || this->inp_->td_sewing_diagnostics;
+    const std::size_t wfc_gemm_calls = this->rt_identity_full_bz_ || !pack_coefficients ? 0 : restored_blocks;
     timing.set_workload(this->kv.kstars.size(), full_points, channels,
                         this->rt_unitary_map_.permitted_operations.size(), this->rt_identity_full_bz_);
     timing.set_source(this->accepted_source_version_, this->rt_sewing_->get_sewing_generation());
@@ -2294,32 +2299,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
 #else
     coefficients.set_serial(rows, bands);
 #endif
-    const std::size_t local_size = coefficients.get_local_size();
-    const int nks = this->kv.get_nks();
-    const std::size_t actual_size = static_cast<std::size_t>(this->psi->get_nbasis()) * this->psi->get_nbands();
-    int invalid = local_size != actual_size || nks != this->psi->get_nk();
-#ifdef __MPI
-    int rejected = 0;
-    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, this->pv.comm());
-    invalid = rejected;
-#endif
-    if (invalid) { throw std::invalid_argument("Accepted Psi does not match the representative coefficient layout"); }
-    std::vector<std::vector<std::complex<double>>> representative_coefficients(nks);
-    const int original_k = this->psi->get_current_k();
-    struct RestoreK
+    std::vector<std::vector<std::complex<double>>> representative_coefficients;
+    if (pack_coefficients)
     {
-        psi::Psi<std::complex<double>>* source;
-        int index;
-        ~RestoreK() { source->fix_k(index); }
-    } restore_k = {this->psi, original_k};
-    for (int k = 0; k < nks; ++k)
-    {
-        this->psi->fix_k(k);
-        if (local_size > 0)
-        {
-            const auto* data = this->psi->get_pointer();
-            representative_coefficients[k].assign(data, data + local_size);
-        }
+        const int nks = this->kv.get_nks();
+        representative_coefficients = ModuleRT::pack_unitary_psi(*this->psi, nks, this->pv, coefficients);
     }
     ModuleRT::UnitaryStateIdentity identity;
     identity.layer = ModuleRT::UnitaryStateLayer::Accepted;
@@ -2347,7 +2331,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
                 electronic_step,ModuleSymmetry::SewingTimeLayer::Endpoint);
             timing.phase("restore_dm_wfc", dm_gemm_calls, wfc_gemm_calls);
             return ModuleRT::restore_shg_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
-                this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients,snapshot);
+                this->pelec->wg,representative_coefficients,this->dmat.dm->get_dmk_vec(),identity,this->pv,coefficients,
+                snapshot, pack_coefficients);
         }
         timing.phase("restore_dm_wfc", dm_gemm_calls, wfc_gemm_calls);
         return ModuleRT::restore_static_unitary_state(*this->rt_sewing_,this->kv,this->rt_unitary_map_,
@@ -2355,8 +2340,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     };
     auto state = restore();
     timing.set_phase_gemm_calls(state.restored_dm_gemm_calls(), state.restored_wfc_gemm_calls());
-    timing.phase("make_full_psi");
-    auto full_psi = ModuleRT::make_unitary_psi(state, this->pv, coefficients);
+    std::unique_ptr<psi::Psi<std::complex<double>>> full_psi;
+    if (pack_coefficients)
+    {
+        timing.phase("make_full_psi");
+        full_psi = ModuleRT::make_unitary_psi(state, this->pv, coefficients);
+    }
     timing.phase("phase_map");
     std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
     for (const auto* matrix : this->dmat.dm->get_dmr_vec())
@@ -2602,7 +2591,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     {
         throw std::logic_error("Restricted stress/HSE force consumers have not been validated");
     }
-    if (!this->rt_accepted_state_ || !this->rt_full_grid_ || !this->rt_full_psi_
+    if (!this->rt_accepted_state_ || !this->rt_full_grid_
         || !this->rt_accepted_density_ || !this->rt_endpoint_hamilt_
         || this->rt_accepted_state_->identity().electronic_step != this->totstep
         || this->rt_accepted_state_->identity().source_version != this->accepted_source_version_
@@ -2716,10 +2705,51 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
         };
     }
     const auto combined_observer = ModuleRT::response_force_observer(raw_force, observer);
-    this->cal_force_with_views(basecell, force, full_density, this->rt_full_psi_.get(),
+    const auto* full_psi = &this->accepted_full_psi(ucell);
+    this->cal_force_with_views(basecell, force, full_density, full_psi,
         *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging, combined_observer, overlap_observer);
     Parallel_Reduce::reduce_max(force_audit_failure);
     if (force_audit_failure) { throw std::runtime_error("Cannot write raw RT force diagnostics"); }
+}
+
+template <typename TR, typename Device>
+const psi::Psi<std::complex<double>>& ESolver_KS_LCAO_TDDFT<TR, Device>::accepted_full_psi(
+    const UnitCell& ucell)
+{
+    if (this->rt_full_psi_) { return *this->rt_full_psi_; }
+    if (!this->rt_accepted_state_ || !this->psi_laststep || !this->rt_sewing_
+        || !this->inp_->td_fixed_sewing_frame || this->rt_identity_full_bz_)
+    {
+        throw std::logic_error("No accepted representatives for full-grid wavefunction restoration");
+    }
+    const auto& identity = this->rt_accepted_state_->identity();
+    const auto& current_a = this->td_field_manager_->A_state_ha();
+    if (identity.electronic_step != this->totstep
+        || identity.source_version != this->accepted_source_version_
+        || identity.sewing_generation != this->rt_sewing_->get_sewing_generation()
+        || !this->real_space_hs_history_.ready()
+        || identity.electronic_step != this->real_space_hs_history_.electronic_step()
+        || identity.source_version != this->real_space_hs_history_.source_version()
+        || identity.a_ha.x != current_a.x || identity.a_ha.y != current_a.y || identity.a_ha.z != current_a.z)
+    {
+        throw std::logic_error("Full-grid wavefunction restoration requires the current accepted endpoint");
+    }
+    Parallel_2D coefficients;
+    const int rows = this->pv.get_global_row_size();
+    const int bands = this->inp_->nbands;
+#ifdef __MPI
+    const int block = this->pv.get_block_size();
+    coefficients.set(rows, bands, block, this->pv.blacs_ctxt);
+#else
+    coefficients.set_serial(rows, bands);
+#endif
+    const auto layer = ModuleSymmetry::SewingTimeLayer::Endpoint;
+    const auto snapshot = this->rt_sewing_->make_shg_sewing_snapshot(this->kv, ucell, this->pv,
+        this->inp_->nspin, this->rt_unitary_map_.permitted_operations, identity.a_ha,
+        identity.electronic_step, layer);
+    this->rt_full_psi_ = ModuleRT::restore_shg_accepted_psi(*this->rt_accepted_state_, *this->rt_sewing_,
+        this->kv, this->rt_unitary_map_, *this->psi_laststep, this->pv, coefficients, snapshot);
+    return *this->rt_full_psi_;
 }
 
 template class ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>;
