@@ -178,6 +178,17 @@ The existing overloads still start from the accepted left. The new leaf does
 not cache guesses or choose cross-step/history policy; that belongs to an
 explicitly scoped caller.
 
+The runtime retains the solved physical right Q from a nonaccepted outer
+iteration only for the immediately following outer iteration of the same
+electronic step. Before reuse it checks the field owner, interval, A endpoints,
+physical midpoint, selected columns, full occupations and accepted-source
+version. The next captured density/H source and the full provider remain fresh.
+It moves owning Q storage into the new trial bundle, discards the old producer
+bundle, and clears the guess after solving. Commit clears reusable Q storage,
+so the next electronic step starts from its accepted left and no candidate
+crosses an MD block. Native reports record initial_guess_used and its source
+iteration. The separate accepted-only version ticket is unchanged by a guess.
+
 The runtime builds one owning operator per k for each captured outer SCF
 source, uses it within that solve, and destroys it on return or failure.
 It borrows no grid, HContainer, field, density or wavefunction owner.

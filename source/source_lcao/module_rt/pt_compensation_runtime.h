@@ -36,6 +36,8 @@ struct PtCompensationIterationReport
     bool source_captured = false;
     bool seed = false;
     bool inner_solved = false;
+    bool initial_guess_used = false;
+    int initial_guess_iteration = 0;
     bool density_converged = false;
     bool output_h_available = false;
     bool ready_to_commit = false;

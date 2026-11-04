@@ -195,6 +195,8 @@ struct Bundle
     double time_right=0;
     double h_au=0;
     AllKPtBlocks full_c;
+    AllKPtBlocks initial_guess;
+    AllKPtBlocks right_q;
     ModuleBase::matrix ekb;
     PtCompensationIterationReport report;
     bool finished=false;
@@ -543,7 +545,7 @@ void PtCompensationRuntime::capture_iteration(const Charge& charge,const elecsta
         // before_scf may replace Gint/Hamilt at an MD boundary. Nothing below
         // may dereference an old Gint pointer. Private Charge/HContainer and
         // probe trial destructors own arrays and borrow PW/layout only.
-        s.pending.reset();
+        std::unique_ptr<Bundle> previous = std::move(s.pending);
         s.grid=current_grid;
         if(s.accepted) { s.accepted->reference.grid=nullptr; }
         const int expected=s.accepted?s.accepted->report.electronic_step+1:0;
@@ -647,6 +649,33 @@ void PtCompensationRuntime::capture_iteration(const Charge& charge,const elecsta
                 b->reference.selected=s.accepted->reference.selected;
             }
         },"Actual PT producer aftercheck failed");
+        const bool reuse_guess = previous && previous->report.inner_solved
+            && previous->report.electronic_step==step && previous->report.scf_iteration==iteration-1;
+        const int reuse_metadata = reuse_guess ? 1 : 0;
+        uniform(std::vector<int>{reuse_metadata});
+        if(reuse_guess)
+        {
+            local_work([&]() {
+                std::vector<double> old_point;
+                std::vector<double> new_point;
+                append_point(old_point,previous->report.physical_midpoint);
+                append_point(new_point,b->report.physical_midpoint);
+                const auto& old_weights=previous->reference.full_weights;
+                const auto& new_weights=b->reference.full_weights;
+                if(previous->fields!=b->fields || previous->h_au!=b->h_au
+                    || previous->time_left!=b->time_left || previous->time_right!=b->time_right
+                    || !same(previous->a_left,b->a_left) || !same(previous->a_right,b->a_right)
+                    || previous->report.input_source_version!=b->report.input_source_version
+                    || previous->reference.selected!=b->reference.selected || old_point!=new_point
+                    || old_weights.nr!=new_weights.nr || old_weights.nc!=new_weights.nc
+                    || !std::equal(old_weights.c,old_weights.c+old_weights.nr*old_weights.nc,new_weights.c)
+                    || previous->right_q.size()!=s.k.size())
+                    { throw std::invalid_argument("PT same-step initial guess frame/occupation mismatch"); }
+                b->initial_guess=std::move(previous->right_q);
+                b->report.initial_guess_used=true;
+                b->report.initial_guess_iteration=previous->report.scf_iteration;
+            },"Cannot retain the immediately previous same-step PT candidate");
+        }
         validate_candidate_pbe_delta_hr_reference(*s.input,*s.cell,false,b->source.reference_charge(),*b->h,s.grid);
         s.probe->capture(b->source.effective_potential_ry(),s.grid,step,iteration);
         b->report.source_hxc_residual=b->source.normalized_hxc_residual(); b->report.source_captured=true;
@@ -771,7 +800,19 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
             catch(const std::exception& error) { provider_error=error.what(); throw; }
         };
         AllKPtMidpointResult solved;
-        try { solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,provider,preconditioner,s.settings.midpoint); }
+        try
+        {
+            if(!b.initial_guess.empty())
+            {
+                solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,b.initial_guess,
+                    provider,preconditioner,s.settings.midpoint);
+            }
+            else
+            {
+                solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,
+                    provider,preconditioner,s.settings.midpoint);
+            }
+        }
         catch(const std::exception& error)
             { throw std::runtime_error(std::string(error.what())+"; frozen_gap_maximum_phase="
                 +std::to_string(b.report.frozen_gap_maximum_phase)+"; PT provider detail: "+provider_error); }
@@ -803,6 +844,8 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
             },"Cannot evaluate selected PT endpoint energies");
         }
         b.full_c=expand(s,b,cright); b.report.inner=std::move(solved.report); b.report.inner_solved=true;
+        b.right_q=std::move(solved.endpoint);
+        b.initial_guess.clear();
         return b.report;
     }
     catch(...) { s.terminal=true; throw; }
@@ -928,6 +971,8 @@ unsigned long long PtCompensationRuntime::commit_accepted(const int step,const i
     s.version=s.pending->report.input_source_version;
     s.pending->report.accepted_source_version=s.version;
     s.pending->report.ready_to_commit=false;
+    s.pending->right_q.clear();
+    s.pending->initial_guess.clear();
     s.accepted.swap(s.pending);
     s.pending.reset();
     return s.version;

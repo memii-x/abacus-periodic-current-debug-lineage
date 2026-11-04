@@ -5444,6 +5444,7 @@ TEST_F(GintVlTest, PtRuntimeGeneralAmbientPropagatesActualProducerAndRebindsDist
         data->info->set_A_prop(step,data->fields->A_prop_ha());
         TD_info::evolve_once=true;
         bool accepted=false;
+        unsigned long long first_iteration_calls=0;
         for(int iteration=1;iteration<=20;++iteration)
         {
             const auto version=data->runtime->accepted_source_version();
@@ -5452,13 +5453,25 @@ TEST_F(GintVlTest, PtRuntimeGeneralAmbientPropagatesActualProducerAndRebindsDist
             const auto& report=data->runtime->solve_arrival(data->weights);
             ASSERT_TRUE(report.inner.fresh_verified);
             EXPECT_TRUE(report.inner.preconditioner_enabled);
-            EXPECT_GT(report.inner.preconditioner_evaluations,0);
+            if(iteration==1)
+            {
+                EXPECT_GT(report.inner.preconditioner_evaluations,0);
+                first_iteration_calls=report.provider_calls;
+            }
+            else
+            {
+                EXPECT_LT(report.provider_calls,first_iteration_calls);
+            }
+            EXPECT_EQ(report.initial_guess_used,iteration>1);
+            EXPECT_EQ(report.initial_guess_iteration,iteration-1);
             EXPECT_GT(report.frozen_gap_maximum_phase,0.0);
             if(rank_==0)
             {
                 std::cout<<"PT_REAL_PRODUCER_PRECONDITION step="<<step
                     <<" enabled="<<report.inner.preconditioner_enabled
                     <<" evaluations="<<report.inner.preconditioner_evaluations
+                    <<" initial_guess_used="<<report.initial_guess_used
+                    <<" initial_guess_iteration="<<report.initial_guess_iteration
                     <<" maximum_phase="<<std::setprecision(17)<<report.frozen_gap_maximum_phase<<std::endl;
             }
             EXPECT_EQ(report.action_policy,module_rt::PtAffineActionPolicy::GeneralAmbient);
