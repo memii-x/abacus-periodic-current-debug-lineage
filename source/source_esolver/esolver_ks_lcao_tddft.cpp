@@ -2734,6 +2734,11 @@ const psi::Psi<std::complex<double>>& ESolver_KS_LCAO_TDDFT<TR, Device>::accepte
     {
         throw std::logic_error("Full-grid wavefunction restoration requires the current accepted endpoint");
     }
+    const bool timing_writer = sewing_timing_diagnostics_.is_open();
+    ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
+        timing_writer, "accepted_wfc", identity.electronic_step, identity.scf_iteration);
+    timing.set_source(identity.source_version, identity.sewing_generation);
+    timing.phase("restore_on_demand");
     Parallel_2D coefficients;
     const int rows = this->pv.get_global_row_size();
     const int bands = this->inp_->nbands;
@@ -2749,6 +2754,7 @@ const psi::Psi<std::complex<double>>& ESolver_KS_LCAO_TDDFT<TR, Device>::accepte
         identity.electronic_step, layer);
     this->rt_full_psi_ = ModuleRT::restore_shg_accepted_psi(*this->rt_accepted_state_, *this->rt_sewing_,
         this->kv, this->rt_unitary_map_, *this->psi_laststep, this->pv, coefficients, snapshot);
+    timing.finish();
     return *this->rt_full_psi_;
 }
 

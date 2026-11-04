@@ -19,5 +19,6 @@ identity full-BZ and static sewing paths retain their existing wavefunction
 ownership.
 
 The opt-in sewing timing records the accepted DMR promotion and any fallback
-refold. The `restore_shg_accepted_psi` timer counts actual lazy materializations.
+refold. The `accepted_wfc/restore_on_demand` phase records actual lazy
+materializations even for short runs below the aggregate timer print threshold.
 No INPUT change is required.
