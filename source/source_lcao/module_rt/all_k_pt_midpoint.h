@@ -30,8 +30,10 @@ struct AllKPtStageResult
 // For one solve, physical sources/frame/policy are fixed and equal midpoints
 // must give deterministic numerical velocities; instrumentation may count calls.
 using AllKPtStageCallback = std::function<AllKPtStageResult(const AllKPtBlocks&)>;
-// Optional fixed linear inverse-Jacobian approximation. Invoked only on the
-// BLACS owner, with no provider/MPI calls or mutable physical sources inside.
+// Optional fixed linear inverse-Jacobian approximation for the ORIGINAL
+// endpoint equation. Its input is left+h*V((left+Y)/2)-Y, not Phi(Y)-Y.
+// Invoked only on the BLACS owner, with no provider/MPI calls or mutable
+// physical sources inside.
 // Every rank supplies the same enabled state. Captured operator provenance is
 // the caller's contract. Returned blocks have the input shapes and finite values.
 using AllKPtResidualPreconditioner = std::function<AllKPtBlocks(const AllKPtBlocks&)>;
@@ -121,8 +123,10 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(
     double timestep_ha, const AllKPtStageCallback& provider,
     const AllKPtMidpointSettings& settings);
 
-// Preconditioned proposals use raw residuals for Anderson least squares and
-// merit/acceptance. The same original equation, fresh map and Gram gates apply.
+// Preconditioned proposals use original endpoint-equation residuals for
+// Anderson least squares and merit/acceptance. The same original equation,
+// fresh map and Gram gates apply. The Cayley map residual differs from the
+// equation residual by (I-h*X/2)^-1 and is retained as an independent gate.
 // Fresh evaluation and return use the same converged joint iterate Y, checking
 // Phi(Y)-Y and Y-left-h*Vfresh directly. This avoids a final undamped map update.
 AllKPtMidpointResult solve_all_k_pt_midpoint(

@@ -958,6 +958,58 @@ TEST(AllKPtMidpoint, FrozenGapClosesStiffSpectrumWithFreshOriginalEquation)
     }
 }
 
+TEST(AllKPtMidpoint, PreconditionerActsOnOriginalEquationForFiniteRotation)
+{
+    for (const bool rows : {false,true})
+    {
+        Grid grid(rows);
+        const double gap = 10.0;
+        const double h = 1.0;
+        const double modified_gap = gap*(1+h*h*gap*gap/12);
+        const double initial_norm = std::sqrt(0.7);
+        const Blocks left{{initial_norm,0.0}};
+        const Matrix physical_h{0.0,Complex(0,gap),Complex(0,-gap),0.0};
+        module_rt::FrozenGapPreconditioner frozen(2,1,physical_h,left[0],h,1e-12,1e-11);
+        int calls = 0;
+        const auto provider = [&](const Blocks& midpoint) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Finite rotation all ranks");
+            ++calls;
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = {{-modified_gap*midpoint[0][1],modified_gap*midpoint[0][0]}};
+            return result;
+        };
+        const auto preconditioner = [&](const Blocks& residual) {
+            const Matrix step = frozen.apply(residual[0]);
+            return Blocks{step};
+        };
+        module_rt::AllKPtMidpointSettings settings;
+        settings.inner_solver = module_rt::ActualMapDefectInnerSolver::RelaxedPicard;
+        settings.relaxation = 1.0;
+        settings.max_iterations = 4;
+        const auto result = module_rt::solve_all_k_pt_midpoint(grid.layout,2,{1},left,h,
+            provider,preconditioner,settings);
+        const double phase = h*modified_gap/2;
+        const Matrix expected{initial_norm*(1-phase*phase)/(1+phase*phase),
+            initial_norm*2*phase/(1+phase*phase)};
+        const Matrix error = add(result.endpoint[0],expected,-1);
+        EXPECT_LT(norm(error),1e-12);
+        EXPECT_LE(calls,4);
+        EXPECT_EQ(calls,result.report.stage_evaluations);
+        EXPECT_TRUE(result.report.fresh_verified);
+        EXPECT_LE(result.report.map.max_scaled,settings.map_tolerance);
+        EXPECT_LE(result.report.equation.max_scaled,settings.equation_tolerance);
+        EXPECT_LE(result.report.gram.max_scaled,settings.gram_tolerance);
+        std::ostringstream summary;
+        summary << std::setprecision(17) << "ALL_K_ORIGINAL_RESIDUAL rank=" << grid.rank
+            << " rows=" << rows << " provider_evaluations=" << calls
+            << " equation=" << result.report.equation.max_scaled
+            << " gram=" << result.report.gram.max_scaled << '\n';
+        const std::string text = summary.str();
+        std::fwrite(text.data(),1,text.size(),stderr);
+    }
+}
+
 TEST(AllKPtMidpoint, PreconditionedRaggedFeedbackMatchesIndependentRootAndEndpointMetrics)
 {
     Grid grid(true);

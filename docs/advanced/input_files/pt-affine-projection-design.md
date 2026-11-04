@@ -149,9 +149,18 @@ generator are evaluated by the stage provider on every candidate.
 The optional driver callback is a fixed linear, MPI-free owner operation.
 Its enabled state is agreed before the first provider evaluation. Known
 callback failures and invalid output shapes/values fail collectively.
-Raw residuals define the real Anderson least squares, proposal merit and fresh
-acceptance. With secant matrices S and Y and coefficients gamma, the proposal
+The original endpoint-equation update residual r=left+h*V-Y defines the real
+Anderson least squares and proposal merit in this preconditioned overload.
+With secant matrices S and Y and coefficients gamma, the proposal
 is x-S gamma+beta P(r-Y gamma); damped fallback uses x+beta P r.
+It is important not to substitute the Cayley map residual here. At the same
+candidate midpoint M=(left+Y)/2, the constructed skew generator satisfies
+X*M=V, and the map E=Phi(Y) obeys
+(I-h*X/2)*(E-Y)=-(Y-left-h*V). Thus the two residuals have the same root, but
+their Jacobians differ by a nontrivial left factor even at a converged root.
+The frozen physical-gap inverse approximates the original equation Jacobian.
+For finite constant real rotation, applying that inverse to the map residual
+can make the otherwise exactly solvable linear iteration arbitrarily slow.
 The original equation and endpoint Gram remain explicit acceptance criteria.
 Fresh verification and return use the same preconditioned iterate Y. They
 measure Phi(Y)-Y, Y-left-h*Vfresh and its Gram with a new provider evaluation.

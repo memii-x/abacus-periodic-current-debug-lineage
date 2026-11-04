@@ -157,6 +157,22 @@ struct Evaluation
     AllKPtBlocks velocity;
 };
 
+Matrix solver_residual(const AllKPtBlocks& left, const AllKPtBlocks& point,
+    const Evaluation& evaluation, const double h, const bool original_equation)
+{
+    const Matrix flat_point = flatten(point);
+    if (!original_equation)
+    {
+        const Matrix flat_mapped = flatten(evaluation.mapped);
+        return difference(flat_mapped,flat_point);
+    }
+    const Matrix flat_left = flatten(left);
+    Matrix result = difference(flat_left,flat_point);
+    const Matrix velocity = flatten(evaluation.velocity);
+    for (std::size_t i = 0; i < result.size(); ++i) { result[i] += h*velocity[i]; }
+    return result;
+}
+
 void residual_metric(AllKPtResidual& result, const std::vector<double>& absolute,
                      const std::vector<double>& scale, const double joint_scale)
 {
@@ -487,6 +503,7 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
     all_require(grid,agreed_m == m,"All-k midpoint ragged dimensions differ; provider not called");
     AllKPtMidpointReport report;
     report.preconditioner_enabled = static_cast<bool>(preconditioner);
+    const bool use_equation_residual = report.preconditioner_enabled;
     const AllKPtBlocks left = replicate(grid,owner,n,m,supplied_left,report);
     all_require(grid,left == supplied_left,"All-k midpoint accepted left differs across ranks; provider not called");
     root_task(grid,owner,[&]() {
@@ -637,7 +654,7 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
         root_task(grid,owner,[&]() {
             report.iterations = iteration;
             flat_point = flatten(point);
-            residual = difference(flatten(current.mapped),flat_point);
+            residual = solver_residual(left,point,current,h,use_equation_residual);
             measure(n,m,left,point,current,h,report,false);
             if (iteration == 1)
             {
@@ -714,7 +731,8 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
             proposed = replicate(grid,owner,n,m,root_proposed,report);
             proposed_evaluation = evaluate(proposed,false);
             root_task(grid,owner,[&]() {
-                const Matrix trial_residual = difference(flatten(proposed_evaluation.mapped),proposed_flat);
+                const Matrix trial_residual = solver_residual(left,proposed,proposed_evaluation,h,
+                    use_equation_residual);
                 const double limit = (1.0-settings.anderson.sufficient_decrease)*residual_norm;
                 accepted = norm(trial_residual) <= limit ? 1 : 0;
             },"All-k midpoint Anderson merit check failed");
@@ -755,7 +773,8 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, cons
                     proposed = replicate(grid,owner,n,m,root_proposed,report);
                     proposed_evaluation = evaluate(proposed,false);
                     root_task(grid,owner,[&]() {
-                        const Matrix trial_residual = difference(flatten(proposed_evaluation.mapped),proposed_flat);
+                        const Matrix trial_residual = solver_residual(left,proposed,proposed_evaluation,h,
+                            use_equation_residual);
                         const double limit = (1.0-settings.anderson.sufficient_decrease*beta)*residual_norm;
                         accepted = norm(trial_residual) <= limit ? 1 : 0;
                     },"All-k midpoint damped merit check failed");

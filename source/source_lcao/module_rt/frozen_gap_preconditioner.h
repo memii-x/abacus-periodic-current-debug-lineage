@@ -18,7 +18,8 @@ class FrozenGapPreconditioner
         const std::vector<std::complex<double>>& left,
         double timestep, double gram_floor, double validation_tolerance);
 
-    // Linear, local, MPI-free action on an n by m endpoint residual.
+    // Linear, local, MPI-free action on the original n by m endpoint-equation
+    // update residual left+h*V-Y. A Cayley map residual must not be substituted.
     // Whiten by the fixed left Gram, transform to the H and occupied Rayleigh
     // eigenbases, divide by 1+i*h*gap*(1+h^2*gap^2/12)/2, and transform back.
     // The caller must test the original nonlinear equation after each proposal.
