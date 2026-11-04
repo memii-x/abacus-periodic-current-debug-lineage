@@ -24,6 +24,14 @@ public:
     void invalidate();
     std::size_t allocation_generation() const { return allocation_generation_; }
     const UnitaryStateIdentity& identity() const;
+    // The solver calls this only after accepting the same representative
+    // coefficients and occupations that produced the last trial.
+    bool try_accept_trial(UnitaryDmrWorkspace& trial, unsigned long long trial_version,
+        const UnitaryFullState& accepted, const Parallel_Orbitals& layout,
+        const hamilt::HContainer<TR>& shape,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase);
+    const module_dm::DensityMatrix<std::complex<double>, TR>& accepted_values(
+        const UnitaryStateIdentity& expected) const;
     const module_dm::DensityMatrix<std::complex<double>, TR>& refresh(
         const UnitaryFullState& state, const Parallel_Orbitals& layout,
         const hamilt::HContainer<TR>& shape,
@@ -51,6 +59,7 @@ private:
     int channels_ = 0;
     std::size_t allocation_generation_ = 0;
     UnitaryStateIdentity identity_;
+    std::map<ModuleBase::Vector3<int>, std::complex<double>> trial_phase_;
 };
 extern template class UnitaryDmrWorkspace<double>;
 extern template class UnitaryDmrWorkspace<std::complex<double>>;

@@ -155,6 +155,27 @@ void check_workspace(const int channels)
     const auto& streamed_view = streamed.refresh_stream(source, map.full_points, channels, pv, shape, phase, produce);
     EXPECT_TRUE(streamed_view.get_dmk_vec().empty());
     verify(streamed_view, 1.0, phase1);
+    {
+        auto accepted_source = source;
+        accepted_source.layer = ModuleRT::UnitaryStateLayer::Accepted;
+        accepted_source.source_version = 10;
+        const std::vector<std::vector<Complex>> coefficients(channels, local(identity));
+        const auto accepted_state = ModuleRT::restore_static_unitary_state(
+            sewing, kv, map, weights, coefficients, dmk, accepted_source, pv, coefficient_layout);
+        ModuleRT::UnitaryDmrWorkspace<TR> accepted(ModuleRT::UnitaryStateLayer::Accepted);
+        const auto inconsistent_version = comm_rank == 0 ? 2UL : 1UL;
+        EXPECT_FALSE(accepted.try_accept_trial(streamed, inconsistent_version, accepted_state, pv, shape, phase));
+        auto wrong_phase = phase;
+        wrong_phase[r1] = std::conj(phase1);
+        EXPECT_FALSE(accepted.try_accept_trial(streamed, source.source_version, accepted_state, pv, shape, wrong_phase));
+        EXPECT_THROW(accepted.accepted_values(accepted_source), std::logic_error);
+        EXPECT_TRUE(accepted.try_accept_trial(streamed, source.source_version, accepted_state, pv, shape, phase));
+        EXPECT_EQ(&accepted.accepted_values(accepted_source), &streamed_view);
+        verify(accepted.accepted_values(accepted_source), 1.0, phase1);
+        EXPECT_FALSE(accepted.try_accept_trial(streamed, source.source_version, accepted_state, pv, shape, phase));
+        ++accepted_source.scf_iteration;
+        EXPECT_THROW(accepted.accepted_values(accepted_source), std::logic_error);
+    }
     const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer incomplete =
         [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) { consume(0, local(dense)); };
     EXPECT_THROW(streamed.refresh_stream(source, map.full_points, channels, pv, shape, phase, incomplete), std::invalid_argument);

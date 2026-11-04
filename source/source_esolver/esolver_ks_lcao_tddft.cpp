@@ -1160,7 +1160,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
         const module_charge::AtomicRhoCfg atomic_rho_cfg_response{
             this->inp_->nelec, this->inp_->test_charge, false, false, GlobalV::ofs_warning};
         this->CE.update_delta_rho(ucell, &this->chr, *this->pw_rhod, &this->sf, atomic_rho_cfg_response);
-        this->capture_accepted_state(ucell, 0, accepted_iteration);
+        this->capture_accepted_state(ucell, 0, accepted_iteration, false);
         if (this->inp_->td_kpoint_symmetry)
         {
             const auto view = this->response_state_view(ucell);
@@ -1640,7 +1640,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         this->accepted_source_version_ = next_source;
         if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
         {
-            this->capture_accepted_state(ucell, istep, iter);
+            // Converged iter_finish updates rho and the potential but leaves
+            // the propagated coefficients, frozen weights and DMK intact.
+            const bool accept_trial_dmr = istep > 0 && this->fixed_occupied_set_.ready();
+            this->capture_accepted_state(ucell, istep, iter, accept_trial_dmr);
         }
     }
 
@@ -2251,7 +2254,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
 
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& ucell,
-                                                          const int electronic_step, const int iteration)
+    const int electronic_step, const int iteration, const bool accept_trial_dmr)
 {
     ModuleBase::timer::start("RTRestore", "capture_accepted_state");
     struct FinishTimer
@@ -2361,8 +2364,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
         append_state_phase(*matrix, ucell, identity.a_ha, phase);
     }
     const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
-    timing.phase("dmr_refresh");
-    this->rt_accepted_density_->refresh(state, this->pv, shape, phase);
+    timing.phase("dmr_accept_trial");
+    const bool reused_dmr = accept_trial_dmr && !this->rt_identity_full_bz_ && this->rt_trial_density_
+        && this->rt_accepted_density_->try_accept_trial(*this->rt_trial_density_,
+            this->trial_source_version_, state, this->pv, shape, phase);
+    if (!reused_dmr)
+    {
+        timing.phase("dmr_refresh");
+        this->rt_accepted_density_->refresh(state, this->pv, shape, phase);
+    }
     timing.phase("endpoint_fold");
     auto endpoint = ModuleRT::fold_unitary_endpoint(state, *this->rt_full_grid_, this->pv,
                                                    ucell, this->real_space_hs_history_);
@@ -2616,14 +2626,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     full_density.dm->get_dmk_vec() = this->rt_accepted_state_->dmk();
     const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
     full_density.dm->init_dmr(shape);
-    // refresh is an accepted-owner allocation hit, but always folds current values.
-    std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
-    for (const auto* matrix : this->dmat.dm->get_dmr_vec())
-    {
-        append_state_phase(*matrix, ucell, accepted_a, phase);
-    }
-    const auto& accepted_density = this->rt_accepted_density_->refresh(
-        *this->rt_accepted_state_, this->pv, shape, phase);
+    const auto& accepted_density = this->rt_accepted_density_->accepted_values(
+        this->rt_accepted_state_->identity());
     full_density.dm->import_dmr_values(accepted_density, this->pv);
     module_dm::edm_tddft(this->pv, full_density, *this->rt_full_grid_, this->rt_endpoint_hamilt_.get());
     if (this->inp_->td_sewing_diagnostics)

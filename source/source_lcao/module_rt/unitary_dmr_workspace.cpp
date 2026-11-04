@@ -10,6 +10,52 @@
 
 namespace ModuleRT
 {
+namespace
+{
+bool same_dmr_endpoint(const UnitaryStateIdentity& a, const UnitaryStateIdentity& b)
+{
+    return a.electronic_step == b.electronic_step && a.scf_iteration == b.scf_iteration
+        && a.sewing_generation == b.sewing_generation && a.time == b.time
+        && a.a_ha.x == b.a_ha.x && a.a_ha.y == b.a_ha.y && a.a_ha.z == b.a_ha.z;
+}
+
+template <typename TR>
+std::vector<int> dmr_layout_key(std::vector<int> key, const Parallel_Orbitals& layout,
+                              const hamilt::HContainer<TR>& shape, const bool stores_dmk)
+{
+    key.push_back(stores_dmk ? 1 : 0);
+    key.push_back(layout.atom_begin_row.size());
+    key.insert(key.end(), layout.atom_begin_row.begin(), layout.atom_begin_row.end());
+    key.push_back(layout.atom_begin_col.size());
+    key.insert(key.end(), layout.atom_begin_col.begin(), layout.atom_begin_col.end());
+    const auto ijr = shape.get_ijr_info();
+    key.push_back(ijr.size());
+    key.insert(key.end(), ijr.begin(), ijr.end());
+    for (int pair = 0; pair < shape.size_atom_pairs(); ++pair)
+    {
+        const auto& block = shape.get_atom_pair(pair);
+        key.push_back(block.get_row_size());
+        key.push_back(block.get_col_size());
+        key.push_back(block.get_begin_row());
+        key.push_back(block.get_begin_col());
+    }
+    return key;
+}
+
+std::vector<double> dmr_points_key(const std::vector<ModuleBase::Vector3<double>>& full_points)
+{
+    std::vector<double> points;
+    points.reserve(3 * full_points.size());
+    for (const auto& point : full_points)
+    {
+        points.push_back(point.x);
+        points.push_back(point.y);
+        points.push_back(point.z);
+    }
+    return points;
+}
+}
+
 template <typename TR>
 UnitaryDmrWorkspace<TR>::UnitaryDmrWorkspace(const UnitaryStateLayer layer) : layer_(layer) {}
 
@@ -25,6 +71,8 @@ void UnitaryDmrWorkspace<TR>::invalidate()
     points_key_.clear();
     nnr_ = 0;
     channels_ = 0;
+    identity_ = UnitaryStateIdentity();
+    trial_phase_.clear();
 }
 
 template <typename TR>
@@ -32,6 +80,57 @@ const UnitaryStateIdentity& UnitaryDmrWorkspace<TR>::identity() const
 {
     if (!density_) { throw std::logic_error("Unitary DMR workspace is not initialized"); }
     return identity_;
+}
+
+template <typename TR>
+bool UnitaryDmrWorkspace<TR>::try_accept_trial(UnitaryDmrWorkspace& trial,
+    const unsigned long long trial_version, const UnitaryFullState& accepted,
+    const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase)
+{
+    const auto& endpoint = accepted.identity();
+    const auto nk = accepted.full_points().size();
+    const auto key = dmr_layout_key(accepted.ao_layout_key(), layout, shape, false);
+    int mismatch = layer_ != UnitaryStateLayer::Accepted || endpoint.layer != layer_
+        || trial.layer_ != UnitaryStateLayer::Trial || !trial.density_
+        || trial.identity_.layer != UnitaryStateLayer::Trial
+        || trial_version == 0 || trial.identity_.source_version != trial_version
+        || !same_dmr_endpoint(trial.identity_, endpoint)
+        || shape.get_paraV() != &layout || trial.layout_owner_ != &layout
+        || trial.layout_key_ != key || trial.nnr_ != shape.get_nnr()
+        || nk == 0 || accepted.dmk().size() != nk * trial.channels_
+        || trial.points_key_ != dmr_points_key(accepted.full_points())
+        || trial.trial_phase_ != phase;
+#ifdef __MPI
+    int collective_mismatch = 0;
+    Parallel_Reduce::reduce_comm(&mismatch, &collective_mismatch, 1, MPI_MAX, layout.comm());
+    mismatch = collective_mismatch;
+#endif
+    if (mismatch) { return false; }
+
+    // Exchange buffers so the next trial can reuse the previous allocation.
+    std::swap(density_, trial.density_);
+    std::swap(layout_owner_, trial.layout_owner_);
+    layout_key_.swap(trial.layout_key_);
+    points_key_.swap(trial.points_key_);
+    std::swap(nnr_, trial.nnr_);
+    std::swap(channels_, trial.channels_);
+    identity_ = endpoint;
+    trial.identity_ = UnitaryStateIdentity();
+    trial.trial_phase_.clear();
+    return true;
+}
+
+template <typename TR>
+const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR>::accepted_values(
+    const UnitaryStateIdentity& expected) const
+{
+    if (!density_ || expected.layer != UnitaryStateLayer::Accepted || identity_.layer != expected.layer
+        || identity_.source_version != expected.source_version || !same_dmr_endpoint(identity_, expected))
+    {
+        throw std::logic_error("Accepted DMR is unavailable for the requested endpoint");
+    }
+    return *density_;
 }
 
 template <typename TR>
@@ -166,29 +265,9 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     for (int i = 0; i < 4; ++i) { invalid |= ids_min[i] != ids_max[i]; }
     if (invalid) { throw std::invalid_argument("Streamed DMR has rank-inconsistent source/frame"); }
 #endif
-    std::vector<int> key = ao_key;
-    key.push_back(state ? 1 : 0);
-    key.push_back(layout.atom_begin_row.size());
-    key.insert(key.end(), layout.atom_begin_row.begin(), layout.atom_begin_row.end());
-    key.push_back(layout.atom_begin_col.size());
-    key.insert(key.end(), layout.atom_begin_col.begin(), layout.atom_begin_col.end());
-    const auto ijr = shape.get_ijr_info();
-    key.push_back(ijr.size());
-    key.insert(key.end(), ijr.begin(), ijr.end());
-    for (int pair = 0; pair < shape.size_atom_pairs(); ++pair)
-    {
-        key.push_back(shape.get_atom_pair(pair).get_row_size());
-        key.push_back(shape.get_atom_pair(pair).get_col_size());
-        key.push_back(shape.get_atom_pair(pair).get_begin_row());
-        key.push_back(shape.get_atom_pair(pair).get_begin_col());
-    }
-    std::vector<double> points;
-    for (const auto& point : full_points)
-    {
-        points.push_back(point.x);
-        points.push_back(point.y);
-        points.push_back(point.z);
-    }
+    const bool stores_dmk = state != nullptr;
+    const auto key = dmr_layout_key(ao_key, layout, shape, stores_dmk);
+    const auto points = dmr_points_key(full_points);
     int rebuild = !density_ || layout_owner_ != &layout || key != layout_key_
         || points != points_key_ || nnr_ != shape.get_nnr() || channels_ != channels;
 #ifdef __MPI
@@ -220,6 +299,7 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
         if (!state) { density_->cal_dmr_from_stream(producer, phase); }
         else if (phase.empty()) { density_->cal_dmr(all_k); }
         else { density_->cal_dmr_td(phase, identity.a_ha, all_k); }
+        if (!state) { trial_phase_ = phase; }
     }
     catch (...)
     {
