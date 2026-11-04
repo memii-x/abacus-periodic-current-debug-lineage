@@ -63,6 +63,12 @@ struct UnitaryStateIdentity
     ModuleBase::Vector3<double> a_ha; // atomic units, existing A_state_ha convention
 };
 
+// Same frozen occupation/source guard for owning and streamed restoration.
+// This validates existing weights only; it never applies a normalization.
+void validate_unitary_density_source(const ModuleBase::matrix& weights,
+    const UnitaryStateIdentity& identity, int representatives, int channels,
+    int bands, std::size_t sewing_generation, const Parallel_2D& layout);
+
 class UnitaryFullState
 {
 public:
@@ -73,6 +79,8 @@ public:
     const std::vector<ModuleBase::Vector3<double>>& full_points() const { return full_points_; }
     const std::vector<int>& coefficient_layout_key() const { return coefficient_layout_key_; }
     const std::vector<int>& ao_layout_key() const { return ao_layout_key_; }
+    std::size_t restored_dm_gemm_calls() const { return restored_dm_gemm_calls_; }
+    std::size_t restored_wfc_gemm_calls() const { return restored_wfc_gemm_calls_; }
     void require_accepted() const;
 
 private:
@@ -84,6 +92,8 @@ private:
     std::vector<ModuleBase::Vector3<double>> full_points_;
     std::vector<int> coefficient_layout_key_;
     std::vector<int> ao_layout_key_;
+    std::size_t restored_dm_gemm_calls_ = 0;
+    std::size_t restored_wfc_gemm_calls_ = 0;
     friend UnitaryFullState restore_unitary_state_impl(
         const ModuleSymmetry::Symmetry_rotation_k&, const K_Vectors&,
         const K_Vectors::UnitaryStarMap&, const ModuleBase::matrix&,
@@ -93,7 +103,7 @@ private:
         const ModuleSymmetry::ShgSewingSnapshot*);
     friend UnitaryFullState restore_identity_full_state(
         const K_Vectors&, const K_Vectors::UnitaryStarMap&, const ModuleBase::matrix&,
-        const std::vector<std::vector<std::complex<double>>>&,
+        std::vector<std::vector<std::complex<double>>>,
         const std::vector<std::vector<std::complex<double>>>&,
         const UnitaryStateIdentity&, const Parallel_2D&, const Parallel_2D&);
 };
@@ -145,10 +155,12 @@ UnitaryFullState restore_shg_unitary_state(
 
 // Build the same owning state for an identity full-BZ map without constructing
 // per-k AO sewing matrices or issuing dense restoration GEMMs.
+// Coefficients are accepted by value so a temporary packing buffer can transfer
+// its storage. Lvalue callers retain copy semantics; live DMK is always copied.
 UnitaryFullState restore_identity_full_state(
     const K_Vectors& representatives, const K_Vectors::UnitaryStarMap& mapping,
     const ModuleBase::matrix& full_weights,
-    const std::vector<std::vector<std::complex<double>>>& full_coefficients,
+    std::vector<std::vector<std::complex<double>>> full_coefficients,
     const std::vector<std::vector<std::complex<double>>>& full_dmk,
     const UnitaryStateIdentity& identity, const Parallel_2D& ao_layout,
     const Parallel_2D& coefficient_layout);

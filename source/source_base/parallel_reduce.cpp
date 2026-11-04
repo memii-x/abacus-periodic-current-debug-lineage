@@ -3,6 +3,8 @@
 #include "parallel_comm.h"
 
 #include <vector>
+#include <limits>
+#include <stdexcept>
 
 #ifdef __MPI
 const MPI_Datatype Parallel_Reduce::MPI_Type<int>::value = MPI_INT;
@@ -33,6 +35,53 @@ void Parallel_Reduce::communicator_info(const MPI_Comm communicator, int& size, 
     MPI_Comm_size(communicator, &size);
     MPI_Comm_rank(communicator, &rank);
 }
+
+template <typename T>
+std::vector<T> Parallel_Reduce::allgather_comm(const std::vector<T>& local, const MPI_Comm communicator)
+{
+    const std::size_t maximum = std::numeric_limits<int>::max();
+    const int invalid = local.size() > maximum;
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, communicator);
+    if (rejected) { throw std::overflow_error("Variable MPI exchange exceeds local count range"); }
+    int ranks = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(communicator, ranks, rank);
+    const int count = local.size();
+    std::vector<int> counts(ranks);
+    MPI_Allgather(&count, 1, MPI_INT, counts.data(), 1, MPI_INT, communicator);
+    std::vector<int> offsets(ranks);
+    std::size_t total = 0;
+    for (int peer = 0; peer < ranks; ++peer)
+    {
+        if (counts[peer] < 0 || total > maximum - static_cast<std::size_t>(counts[peer]))
+        {
+            throw std::overflow_error("Variable MPI exchange exceeds displacement range");
+        }
+        offsets[peer] = total;
+        total += counts[peer];
+    }
+    std::vector<T> gathered(total);
+    const T dummy = T();
+    T receive_dummy = T();
+    const T* source = local.empty() ? &dummy : local.data();
+    T* target = gathered.empty() ? &receive_dummy : gathered.data();
+    MPI_Allgatherv(source, count, MPI_Type<T>::value, target, counts.data(), offsets.data(),
+                   MPI_Type<T>::value, communicator);
+    return gathered;
+}
+
+template <typename T>
+void Parallel_Reduce::reduce_comm_in_place(T* values, const int count,
+    const MPI_Op operation, const MPI_Comm communicator)
+{
+    MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_Type<T>::value, operation, communicator);
+}
+
+template std::vector<int> Parallel_Reduce::allgather_comm(const std::vector<int>&, MPI_Comm);
+template std::vector<std::complex<double>> Parallel_Reduce::allgather_comm(
+    const std::vector<std::complex<double>>&, MPI_Comm);
+template void Parallel_Reduce::reduce_comm_in_place(std::complex<double>*, int, MPI_Op, MPI_Comm);
 
 template void Parallel_Reduce::reduce_comm<double>(const double*, double*, int, MPI_Op, MPI_Comm);
 template void Parallel_Reduce::reduce_comm<int>(const int*, int*, int, MPI_Op, MPI_Comm);

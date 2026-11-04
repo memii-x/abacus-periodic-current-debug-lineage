@@ -1,6 +1,8 @@
 #include "source_pw/module_pwdft/setup_pwrho.h"
 #include "source_io/module_output/print_info.h" // use print_rhofft
 #include "source_base/parallel_comm.h" // use POOL_WORLD
+#include "rt_grid_setup.h"
+#include <sstream>
 
 void pw::setup_pwrho(
         UnitCell& ucell, // unitcell 
@@ -89,6 +91,24 @@ void pw::setup_pwrho(
     else
     {
         pw_rho->initgrids(inp.ref_cell_factor * ucell.lat0, ucell.latvec, inp.nx, inp.ny, inp.nz);
+    }
+
+    const bool report_grid = GlobalV::MY_RANK == 0;
+    std::ostringstream grid_report;
+    auto& base_grid = *static_cast<ModulePW::PW_Basis_Big*>(pw_rho);
+    try
+    {
+        pw::apply_rt_grid_policy(base_grid, ucell, inp, report_grid, grid_report);
+    }
+    catch (const pw::RtGridError& error)
+    {
+        if (report_grid) { GlobalV::ofs_running << error.what() << '\n'; }
+        throw;
+    }
+    if (report_grid && !grid_report.str().empty())
+    {
+        std::cout << grid_report.str();
+        GlobalV::ofs_running << grid_report.str();
     }
 
     pw_rho->initparameters(false, 4.0 * inp.ecutwfc);

@@ -1,13 +1,18 @@
 #include "source_lcao/module_rt/occupied_lowdin_parallel.h"
 #include "source_lcao/module_rt/occupied_lowdin.h"
+#include "source_lcao/module_rt/sewing_timing.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/parallel_2d.h"
+#include "source_base/parallel_global.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -130,6 +135,44 @@ void check_grid(const int requested_rows, const int block_size)
                                                          + wfc_layout.local2global_row(row)]), 0.0, 2e-14);
             }
         }
+        const auto weighted_unprofiled = c;
+        auto weighted_profiled = before_skip;
+        std::ostringstream profile_output;
+        const bool writer = rank == 0;
+        ModuleRT::SewingTiming timing(true, profile_output, orbitals, writer, "hamilt2rho", 1, 1);
+        timing.phase("propagate_psi");
+        module_rt::occupied_orthonormalize_parallel(orbitals, 2, 3, s.data(), selection,
+                                                    weights, 1e-12, true, nullptr,
+                                                    weighted_profiled.data(), &timing);
+        timing.finish();
+        EXPECT_EQ(weighted_profiled, weighted_unprofiled);
+        if (writer)
+        {
+            bool measured_svd = false;
+            int measured_children = 0;
+            std::istringstream rows(profile_output.str());
+            std::string line;
+            while (std::getline(rows, line))
+            {
+                const bool parent = line.find("end\thamilt2rho\tpropagation.weighted_svd\t") == 0;
+                const bool child = line.find("end\thamilt2rho\tpropagation.weighted_svd.") == 0;
+                if (!parent && !child)
+                {
+                    continue;
+                }
+                std::istringstream fields(line);
+                std::string value;
+                for (int field = 0; field <= 12; ++field)
+                {
+                    std::getline(fields, value, '\t');
+                }
+                EXPECT_GT(std::stod(value), 0.0);
+                measured_svd = measured_svd || parent;
+                if (child) { ++measured_children; }
+            }
+            EXPECT_TRUE(measured_svd);
+            EXPECT_EQ(measured_children, 5);
+        }
         // An arbitrarily small positive tail stays in the weighted polar
         // problem. Compare the distributed SVD with the independent LAPACK path.
         for (const double tail : {1e-30, 1e-300})
@@ -211,4 +254,294 @@ TEST(OccupiedLowdinParallel, BlockLargerThanSelectedSet)
 {
     check_grid(1, 3);
     check_grid(0, 3);
+}
+
+TEST(OccupiedLowdinParallel, AllSelectedWithDifferentCoefficientBlocking)
+{
+    using Complex = std::complex<double>;
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    std::vector<int> mapping(size);
+    for (int index = 0; index < size; ++index)
+    {
+        mapping[index] = size - index - 1;
+    }
+    Cblacs_gridmap(&context, mapping.data(), 1, 1, size);
+    {
+        Parallel_Orbitals orbitals;
+        orbitals.set(2, 2, 1, context);
+        Parallel_2D wfc;
+        wfc.set(2, 2, 3, context);
+        std::copy(wfc.desc, wfc.desc + 9, orbitals.desc_wfc);
+        const std::vector<Complex> dense_s = {2.0, 0.1, 0.1, 1.5};
+        const std::vector<Complex> dense_c = {1.0, 0.2, 0.3, 0.9};
+        std::vector<Complex> s(std::max<long>(1, orbitals.get_local_size()));
+        std::vector<Complex> c(std::max<long>(1, wfc.get_local_size()));
+        for (int col = 0; col < orbitals.ncol; ++col)
+        {
+            for (int row = 0; row < orbitals.nrow; ++row)
+            {
+                const int index = orbitals.local2global_col(col) * 2 + orbitals.local2global_row(row);
+                s[col * orbitals.desc[8] + row] = dense_s[index];
+            }
+        }
+        for (int col = 0; col < wfc.ncol; ++col)
+        {
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                const int index = wfc.local2global_col(col) * 2 + wfc.local2global_row(row);
+                c[col * wfc.desc[8] + row] = dense_c[index];
+            }
+        }
+        const std::vector<int> selected = {0, 1};
+        auto expected = dense_c;
+        module_rt::occupied_lowdin(2, 2, dense_s, selected, 1e-12, expected);
+        module_rt::occupied_lowdin_parallel(orbitals, 2, 2, s.data(), selected, 1e-12, c.data());
+        for (int col = 0; col < wfc.ncol; ++col)
+        {
+            for (int row = 0; row < wfc.nrow; ++row)
+            {
+                const int index = wfc.local2global_col(col) * 2 + wfc.local2global_row(row);
+                EXPECT_NEAR(std::abs(c[col * wfc.desc[8] + row] - expected[index]), 0.0, 2e-14);
+            }
+        }
+    }
+    Cblacs_gridexit(context);
+}
+
+namespace
+{
+void check_workspace_reuse(const int requested_rows)
+{
+    using Complex = std::complex<double>;
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    std::vector<int> mapping(size);
+    for (int i = 0; i < size; ++i)
+    {
+        mapping[i] = size - 1 - i;
+    }
+    const int rows = requested_rows == 0 ? size : requested_rows;
+    Cblacs_gridmap(&context, mapping.data(), rows, rows, size / rows);
+    {
+        const int basis = 3;
+        const int bands = 4;
+        std::unique_ptr<module_rt::OccupiedLowdinWorkspace> workspace;
+        workspace.reset(new module_rt::OccupiedLowdinWorkspace);
+        int weighted_successes = 0;
+        int preserved_rejections = 0;
+        for (const int block : {1, 4})
+        {
+            Parallel_Orbitals orbitals;
+            orbitals.set(basis, basis, block, context);
+            Parallel_2D wfc;
+            wfc.set(basis, bands, block + 1, context);
+            std::copy(wfc.desc, wfc.desc + 9, orbitals.desc_wfc);
+            for (const int count : {2, 3, 2})
+            {
+                std::vector<int> selection = {3, 0};
+                if (count == 3)
+                {
+                    selection.push_back(2);
+                }
+                std::size_t warmed_growths = 0;
+                std::size_t warmed_eigen_queries = 0;
+                std::size_t warmed_svd_queries = 0;
+                bool warmed = false;
+                for (int sample = 0; sample < 6; ++sample)
+                {
+                    SCOPED_TRACE("rows=" + std::to_string(rows) + " block=" + std::to_string(block)
+                        + " count=" + std::to_string(count) + " sample=" + std::to_string(sample));
+                    const double change = 0.01 * sample;
+                    std::vector<Complex> dense_s = {
+                        1.8 + change, Complex(0.1, -0.02), 0.03,
+                        Complex(0.1, 0.02), 1.5, 0.04,
+                        0.03, 0.04, 1.2 + change};
+                    std::vector<Complex> dense_c = {
+                        1.0, Complex(0.1, change), 0.02,
+                        7.0, 8.0, 9.0,
+                        0.1, 0.2, 1.0,
+                        0.03, 0.9, Complex(0.2, -change)};
+                    if (sample == 5)
+                    {
+                        // A diagonal positive control must succeed even on
+                        // backends that reject some nontrivial matrices below.
+                        dense_s = {1.8 + change, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 1.2 + change};
+                        dense_c = {1.0, 0.0, 0.0, 7.0, 8.0, 9.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0};
+                    }
+                    std::vector<double> weights(count, 1.0);
+                    const std::vector<double> tails = {0.2, 1.0, 1e-30, 1e-300, 0.1, 0.3};
+                    weights.back() = tails[sample];
+                    std::vector<Complex> s(std::max<long>(1, orbitals.get_local_size()));
+                    std::vector<Complex> input(std::max<long>(1, wfc.get_local_size()));
+                    for (int col = 0; col < orbitals.ncol; ++col)
+                    {
+                        for (int row = 0; row < orbitals.nrow; ++row)
+                        {
+                            const int global = orbitals.local2global_col(col) * basis
+                                               + orbitals.local2global_row(row);
+                            s[col * orbitals.desc[8] + row] = dense_s[global];
+                        }
+                    }
+                    for (int col = 0; col < wfc.ncol; ++col)
+                    {
+                        for (int row = 0; row < wfc.nrow; ++row)
+                        {
+                            const int global = wfc.local2global_col(col) * basis + wfc.local2global_row(row);
+                            input[col * wfc.desc[8] + row] = dense_c[global];
+                        }
+                    }
+                    auto cold = input;
+                    auto reused = input;
+                    auto expected = dense_c;
+                    module_rt::occupied_orthonormalize(basis, bands, dense_s, selection, weights,
+                                                       1e-12, true, nullptr, expected);
+                    bool cold_rejected = false;
+                    try
+                    {
+                        module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands, s.data(), selection,
+                            weights, 1e-12, true, nullptr, cold.data(), nullptr);
+                    }
+                    catch (const std::runtime_error& error)
+                    {
+                        // The exact frozen 6ae kernel independently reproduces
+                        // PZGESVD INFO=N+1 on the four-rank nontrivial fixture.
+                        // Reuse must preserve this strict transactional rejection,
+                        // not turn it into an accepted or partially written state.
+                        const std::string expected_error = "Occupied PZGESVD failed: local INFO="
+                                                           + std::to_string(count + 1);
+                        ASSERT_EQ(error.what(), expected_error);
+                        cold_rejected = true;
+                    }
+                    if (cold_rejected)
+                    {
+                        ++preserved_rejections;
+                        EXPECT_EQ(cold, input);
+                        EXPECT_THROW(module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands, s.data(), selection,
+                            weights, 1e-12, true, nullptr, reused.data(), nullptr, workspace.get()), std::runtime_error);
+                        EXPECT_EQ(reused, input);
+                        continue;
+                    }
+                    ASSERT_NO_THROW(module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands, s.data(), selection,
+                        weights, 1e-12, true, nullptr, reused.data(), nullptr, workspace.get()));
+                    EXPECT_EQ(reused, cold);
+                    for (int col = 0; col < wfc.ncol; ++col)
+                    {
+                        for (int row = 0; row < wfc.nrow; ++row)
+                        {
+                            const int global = wfc.local2global_col(col) * basis + wfc.local2global_row(row);
+                            EXPECT_NEAR(std::abs(reused[col * wfc.desc[8] + row] - expected[global]), 0.0, 2e-13);
+                        }
+                    }
+                    if (!warmed && weights.back() != 1.0)
+                    {
+                        warmed = true;
+                        warmed_growths = workspace->buffer_growths();
+                        warmed_eigen_queries = workspace->eigensystem_workspace_queries();
+                        warmed_svd_queries = workspace->svd_workspace_queries();
+                    }
+                    if (weights.back() != 1.0)
+                    {
+                        ++weighted_successes;
+                    }
+                    if (warmed)
+                    {
+                        EXPECT_EQ(workspace->buffer_growths(), warmed_growths);
+                        EXPECT_EQ(workspace->eigensystem_workspace_queries(), warmed_eigen_queries);
+                        EXPECT_EQ(workspace->svd_workspace_queries(), warmed_svd_queries);
+                    }
+                    module_rt::OccupiedGramDiagnostics repaired;
+                    auto diagnostic = reused;
+                    module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands, s.data(), selection,
+                        weights, 1e-12, false, &repaired, diagnostic.data(), nullptr, workspace.get());
+                    EXPECT_EQ(diagnostic, reused);
+                    EXPECT_LT(repaired.frobenius_error, 3e-13);
+                    EXPECT_LT(std::abs(repaired.electron_count_error), 3e-13);
+                    if (warmed)
+                    {
+                        EXPECT_EQ(workspace->eigensystem_workspace_queries(), warmed_eigen_queries);
+                        EXPECT_EQ(workspace->svd_workspace_queries(), warmed_svd_queries);
+                    }
+                    if (sample == 2)
+                    {
+                        auto failing = input;
+                        EXPECT_THROW(module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands,
+                            s.data(), selection, weights, 1e6, true, nullptr, failing.data(), nullptr, workspace.get()),
+                            std::runtime_error);
+                        EXPECT_EQ(failing, input);
+                    }
+                    if (sample == 5)
+                    {
+                        // Only the non-world BLACS root loses its cache. Query
+                        // agreement must still prevent divergent collectives.
+                        if (rank == size - 1)
+                        {
+                            workspace.reset(new module_rt::OccupiedLowdinWorkspace);
+                        }
+                        reused = input;
+                        module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands, s.data(), selection,
+                            weights, 1e-12, true, nullptr, reused.data(), nullptr, workspace.get());
+                        EXPECT_EQ(reused, cold);
+                    }
+                }
+            }
+        }
+        EXPECT_GT(weighted_successes, 0);
+        if (rank == 0)
+        {
+            std::cout << "WORKSPACE_REUSE rows=" << rows << " weighted_successes=" << weighted_successes
+                      << " preserved_rejections=" << preserved_rejections << '\n';
+        }
+    }
+    Cblacs_gridexit(context);
+}
+}
+
+TEST(OccupiedLowdinParallel, WorkspaceReuseReversedColumnGrid)
+{
+    check_workspace_reuse(1);
+}
+
+TEST(OccupiedLowdinParallel, WorkspaceReuseReversedRowGrid)
+{
+    check_workspace_reuse(0);
+}
+
+TEST(OccupiedLowdinParallel, WorkspaceReuseReversedSquareGrid)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    const int rows = static_cast<int>(std::sqrt(size));
+    if (rows * rows != size)
+    {
+        GTEST_SKIP() << "Requires a square process count";
+    }
+    check_workspace_reuse(rows);
+}
+
+// The shared historical test main omits MPI finalization. Use the normal
+// guarded lifecycle so a passing multi-rank test also exits cleanly.
+int main(int argc, char** argv)
+{
+    int size = 0;
+    int threads = 0;
+    int rank = 0;
+    Parallel_Global::read_pal_param(argc, argv, size, threads, rank);
+    POOL_WORLD = MPI_COMM_NULL;
+    KP_WORLD = MPI_COMM_NULL;
+    INT_BGROUP = MPI_COMM_NULL;
+    BP_WORLD = MPI_COMM_NULL;
+    GRID_WORLD = MPI_COMM_NULL;
+    DIAG_WORLD = MPI_COMM_NULL;
+    testing::InitGoogleTest(&argc, argv);
+    const int result = RUN_ALL_TESTS();
+    Parallel_Global::finalize_mpi();
+    return result;
 }

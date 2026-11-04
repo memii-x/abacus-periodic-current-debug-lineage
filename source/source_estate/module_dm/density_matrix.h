@@ -1,6 +1,7 @@
 #ifndef DENSITY_MATRIX_H
 #define DENSITY_MATRIX_H
 
+#include <functional>
 #include <complex>
 #include <map>
 #include <string>
@@ -167,6 +168,8 @@ struct ShiftRealComplex<std::complex<double>>
                             const int col_stride,
                             std::vector<TR*>& dmr_mats);
 
+enum class DmkAllocation { Full, None };
+
 template <typename TK, typename TR>
 class DensityMatrix
 {
@@ -196,6 +199,16 @@ class DensityMatrix
             const std::vector<ModuleBase::Vector3<double>>& kvec_d,
             const int nk,
             const int nspin = 0);
+
+    // DMR-only workspaces can stream one restored member without allocating
+    // a full-grid DMK buffer. Existing constructors retain owning DMK behavior.
+    DensityMatrix(const Parallel_Orbitals* pv, int spin_mult,
+        const std::vector<ModuleBase::Vector3<double>>& points, int nk,
+        int nspin, DmkAllocation allocation);
+    using DmrMemberConsumer = std::function<void(int, const std::vector<TK>&)>;
+    using DmrMemberProducer = std::function<void(const DmrMemberConsumer&)>;
+    void cal_dmr_from_stream(const DmrMemberProducer& produce,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase);
 
     /**
      * @brief Constructor of class DensityMatrix for gamma-only calculation, where kvector is not required

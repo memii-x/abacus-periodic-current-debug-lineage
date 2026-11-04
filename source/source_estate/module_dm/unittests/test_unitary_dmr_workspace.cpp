@@ -9,6 +9,8 @@
 #include <cmath>
 #include <algorithm>
 #include <limits>
+#include <chrono>
+#include <cstdlib>
 
 namespace
 {
@@ -121,6 +123,51 @@ void check_workspace(const int channels)
         }
     };
     verify(first, 1.0, phase1);
+    ModuleRT::UnitaryDmrWorkspace<TR> streamed(ModuleRT::UnitaryStateLayer::Trial);
+    ModuleSymmetry::RestorationWorkCounts streamed_work;
+    const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer produce =
+        [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) {
+            sewing.visit_unitary_dm_blocks(kv, map, dmk, pv, consume, streamed_work);
+        };
+    EXPECT_NO_THROW(ModuleRT::validate_unitary_density_source(weights, source, 1, channels, 2,
+        sewing.get_sewing_generation(), pv));
+    auto bad_weights = weights;
+    bad_weights(0, 0) = -1.0;
+    EXPECT_THROW(ModuleRT::validate_unitary_density_source(bad_weights, source, 1, channels, 2,
+        sewing.get_sewing_generation(), pv), std::invalid_argument);
+    int comm_size = 0;
+    int comm_rank = 0;
+    Parallel_Reduce::communicator_info(pv.comm(), comm_size, comm_rank);
+    if (comm_size > 1)
+    {
+        bad_weights = weights;
+        if (comm_rank == 0) { bad_weights(0, 0) += 0.1; }
+        EXPECT_THROW(ModuleRT::validate_unitary_density_source(bad_weights, source, 1, channels, 2,
+            sewing.get_sewing_generation(), pv), std::invalid_argument);
+        const int inconsistent_channels = comm_rank == 0 ? 3 - channels : channels;
+        EXPECT_THROW(streamed.refresh_stream(source, map.full_points, inconsistent_channels,
+            pv, shape, phase, produce), std::invalid_argument);
+        auto inconsistent_points = map.full_points;
+        if (comm_rank == 0) { inconsistent_points.push_back({0.3, 0, 0}); }
+        EXPECT_THROW(streamed.refresh_stream(source, inconsistent_points, channels,
+            pv, shape, phase, produce), std::invalid_argument);
+    }
+    const auto& streamed_view = streamed.refresh_stream(source, map.full_points, channels, pv, shape, phase, produce);
+    EXPECT_TRUE(streamed_view.get_dmk_vec().empty());
+    verify(streamed_view, 1.0, phase1);
+    const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer incomplete =
+        [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) { consume(0, local(dense)); };
+    EXPECT_THROW(streamed.refresh_stream(source, map.full_points, channels, pv, shape, phase, incomplete), std::invalid_argument);
+    EXPECT_THROW(streamed.identity(), std::logic_error);
+    auto invalid_points = map.full_points;
+    invalid_points[0].x = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(streamed.refresh_stream(source, invalid_points, channels, pv, shape, phase, produce), std::invalid_argument);
+    const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer duplicate =
+        [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) {
+            consume(0, local(dense)); consume(0, local(dense));
+        };
+    EXPECT_THROW(streamed.refresh_stream(source, map.full_points, channels, pv, shape, phase, duplicate), std::invalid_argument);
+
     for (auto& block : dmk) { for (auto& value : block) { value *= 3.0; } }
     source.source_version = 2;
     const auto changed = ModuleRT::restore_static_unitary_state(
@@ -458,4 +505,188 @@ TEST(UnitaryStoredDm, RestrictedBasicConsumersDoNotAdmitUnadaptedBackends)
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,true), nullptr);
     input.cal_stress = true;
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input,false), nullptr);
+}
+
+
+TEST(UnitaryDmrWorkspace, DISABLED_SyntheticBlockStreamDmrBenchmark)
+{
+    const auto setting = [](const char* name, const int fallback) {
+        const char* value = std::getenv(name);
+        return value ? std::atoi(value) : fallback;
+    };
+    const int n = setting("ABACUS_RESTORE_BENCH_BASIS", 436);
+    const int reps = setting("ABACUS_RESTORE_BENCH_REPS", 84);
+    const int extra = setting("ABACUS_RESTORE_BENCH_EXTRA", 56);
+    const int repeats = setting("ABACUS_RESTORE_BENCH_REPEATS", 2);
+    ASSERT_GT(n, 0);
+    ASSERT_GT(reps, 0);
+    ASSERT_GE(extra, 0);
+    ASSERT_LE(extra, reps);
+    ASSERT_GT(repeats, 0);
+    const int full_nk = reps + extra;
+    Parallel_Orbitals layout;
+    layout.init(n, n, 1, MPI_COMM_WORLD);
+    const int atoms = std::min(n, 28);
+    std::vector<int> trace(atoms);
+    for (int atom = 0; atom < atoms; ++atom) { trace[atom] = atom * n / atoms; }
+    layout.set_atomic_trace(trace.data(), atoms, n);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(), size, rank);
+    const auto local_matrix = [&](const std::vector<Complex>& dense) {
+        std::vector<Complex> result(layout.get_local_size());
+        for (int col = 0; col < layout.get_col_size(); ++col)
+        {
+            for (int row = 0; row < layout.get_row_size(); ++row)
+            {
+                result[row + col * layout.get_row_size()]
+                    = dense[layout.local2global_row(row) + n * layout.local2global_col(col)];
+            }
+        }
+        return result;
+    };
+    std::vector<Complex> identity(n * n, 0.0);
+    std::vector<Complex> rotation(n * n, 0.0);
+    std::vector<Complex> q(n * n);
+    for (int col = 0; col < n; ++col)
+    {
+        identity[col + n * col] = 1.0;
+        for (int row = 0; row < n; ++row)
+        {
+            const int difference = row - col;
+            q[row + n * col] = std::polar(std::exp(-std::abs(difference) / 20.0), 0.01 * difference);
+        }
+    }
+    for (int begin = 0, shell = 0; begin < n; ++shell)
+    {
+        const int width = std::min(shell % 2 == 0 ? 3 : 5, n - begin);
+        const double normalization = 1.0 / std::sqrt(static_cast<double>(width));
+        for (int col = 0; col < width; ++col)
+        {
+            for (int row = 0; row < width; ++row)
+            {
+                const double angle = 2.0 * ModuleBase::PI * row * col / width + 0.17 * row;
+                rotation[begin + row + n * (begin + col)] = std::polar(normalization, angle);
+            }
+        }
+        begin += width;
+    }
+    const auto local_q = local_matrix(q);
+    const auto local_i = local_matrix(identity);
+    const auto local_m = local_matrix(rotation);
+    K_Vectors kv;
+    kv.para_k.kpar = 1;
+    kv.set_nks(reps);
+    kv.set_nkstot(reps);
+    K_Vectors::UnitaryStarMap map;
+    map.permitted_operations = {0, 1};
+    ModuleSymmetry::SewingMatrices matrices(reps);
+    std::vector<std::vector<Complex>> representative_q;
+    for (int rep = 0; rep < reps; ++rep)
+    {
+        const ModuleBase::Vector3<double> point((rep + 1.0) / (2 * reps + 1.0), 0.13, 0.07);
+        const int star_size = rep < extra ? 2 : 1;
+        kv.ik2iktot.push_back(rep);
+        kv.kstars.push_back({{0, point}});
+        if (star_size == 2) { kv.kstars.back()[1] = point * -1.0; }
+        map.representative_points.push_back(point);
+        map.star_sizes.push_back(star_size);
+        matrices[rep][0] = local_i;
+        if (star_size == 2) { matrices[rep][1] = local_m; }
+        representative_q.push_back(local_q);
+        for (auto& value : representative_q.back()) { value *= static_cast<double>(star_size) / full_nk; }
+        for (int operation = 0; operation < star_size; ++operation)
+        {
+            map.full_points.push_back(operation == 0 ? point : point * -1.0);
+            map.full_weights.push_back(1.0 / full_nk);
+            map.representative_indices.push_back(rep);
+            map.member_operations.push_back(operation);
+            map.restoration_indices.push_back(map.restoration_indices.size());
+        }
+    }
+    ModuleSymmetry::Symmetry_rotation_k sewing;
+    sewing.set_density_rotations_for_testing(matrices, {}, 2, 1);
+    hamilt::HContainer<Complex> shape(&layout);
+    const ModuleBase::Vector3<int> translations[] = {{0, 0, 0}, {1, 1, 0}, {-1, -1, 0}};
+    for (int first = 0; first < atoms; ++first)
+    {
+        for (int second = 0; second < atoms; ++second)
+        {
+            if (layout.is_invalid_atom_pair(first, second)) { continue; }
+            for (const auto& r : translations)
+            {
+                hamilt::AtomPair<Complex> pair(first, second, r, &layout);
+                shape.insert_pair(pair);
+            }
+        }
+    }
+    shape.allocate(nullptr, true);
+    std::map<ModuleBase::Vector3<int>, Complex> phase;
+    for (const auto& r : translations) { phase[r] = std::polar(1.0, 0.07 * r.x + 0.03 * r.y); }
+    module_dm::DensityMatrix<Complex, Complex> dense_owner(&layout, 1, map.full_points, full_nk, 1);
+    dense_owner.init_dmr(shape);
+    ModuleRT::UnitaryDmrWorkspace<Complex> streamed(ModuleRT::UnitaryStateLayer::Trial);
+    ModuleRT::UnitaryStateIdentity identity_source;
+    identity_source.source_version = 1;
+    identity_source.sewing_generation = sewing.get_sewing_generation();
+    identity_source.a_ha = {0.07, 0.03, 0};
+    ModuleSymmetry::RestorationWorkCounts work;
+    const ModuleRT::UnitaryDmrWorkspace<Complex>::MemberProducer producer =
+        [&](const ModuleRT::UnitaryDmrWorkspace<Complex>::MemberConsumer& consume) {
+            sewing.visit_unitary_dm_blocks(kv, map, representative_q, layout, consume, work);
+        };
+    dense_owner.get_dmk_vec() = sewing.restore_unitary_dm_full_order(kv, map, representative_q, layout);
+    dense_owner.cal_dmr_td(phase, identity_source.a_ha, -1);
+    const auto& stream_view = streamed.refresh_stream(identity_source, map.full_points, 1, layout, shape, phase, producer);
+    ASSERT_TRUE(stream_view.get_dmk_vec().empty());
+    double max_abs_error = 0.0;
+    double max_reference = 0.0;
+    const auto* reference = dense_owner.get_dmr_ptr(1);
+    const auto* actual = stream_view.get_dmr_ptr(1);
+    ASSERT_EQ(actual->get_nnr(), reference->get_nnr());
+    for (int element = 0; element < reference->get_nnr(); ++element)
+    {
+        max_abs_error = std::max(max_abs_error,
+            std::abs(actual->get_wrapper()[element] - reference->get_wrapper()[element]));
+        max_reference = std::max(max_reference, std::abs(reference->get_wrapper()[element]));
+    }
+    Parallel_Reduce::reduce_max(max_abs_error);
+    Parallel_Reduce::reduce_max(max_reference);
+    const double relative_error = max_abs_error / std::max(max_reference, 1e-300);
+    ASSERT_LT(max_abs_error, 1e-12);
+    ASSERT_LT(relative_error, 1e-12);
+    const auto measure = [&](const bool use_stream) {
+        double total = 0.0;
+        for (int repeat = 0; repeat < repeats; ++repeat)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            if (use_stream)
+            {
+                streamed.refresh_stream(identity_source, map.full_points, 1, layout, shape, phase, producer);
+            }
+            else
+            {
+                dense_owner.get_dmk_vec() = sewing.restore_unitary_dm_full_order(kv, map, representative_q, layout);
+                dense_owner.cal_dmr_td(phase, identity_source.a_ha, -1);
+            }
+            const auto end = std::chrono::steady_clock::now();
+            double elapsed = std::chrono::duration<double>(end - start).count();
+            Parallel_Reduce::reduce_max(elapsed);
+            total += elapsed;
+        }
+        return total / repeats;
+    };
+    const double dense_seconds = measure(false);
+    const double stream_seconds = measure(true);
+    if (rank == 0)
+    {
+        std::cout << "SyntheticBlockStreamDmrBenchmark basis=" << n << " ranks=" << size
+                  << " representatives=" << reps << " full_members=" << full_nk
+                  << " translations=3 repeats=" << repeats << " max_abs_error=" << max_abs_error
+                  << " relative_error=" << relative_error << " dense_seconds=" << dense_seconds
+                  << " stream_seconds=" << stream_seconds << " ratio=" << dense_seconds / stream_seconds
+                  << " q_gathers=" << work.representative_gathers
+                  << " nonzeros=" << work.sewing_nonzeros
+                  << " density_scratch_complex=" << work.peak_density_elements << std::endl;
+    }
 }

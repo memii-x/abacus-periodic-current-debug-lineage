@@ -2,6 +2,8 @@
 
 #include "evolve_psi.h"
 #include "fixed_sewing_frame.h"
+#include "occupied_lowdin_parallel.h"
+#include "sewing_timing.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include <stdexcept>
@@ -44,8 +46,9 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                     const bool orthonormalization_diagnostics,
                                     const int scf_iteration,
                                     std::ostream* diagnostic_output,
-                                    const std::vector<EndpointMatrices>* endpoints,
-                                    const FixedSewingStep* fixed_frame)
+                                    EndpointMatrixProvider* endpoint_provider,
+                                    const FixedSewingStep* fixed_frame,
+                                    ModuleRT::SewingTiming* timing)
 {
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
@@ -54,7 +57,7 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     const int print_matrix = 0;
     int invalid_frame_backend = fixed_frame != nullptr
         && (use_tensor || use_lapack || ct_device_type != ct::DeviceType::CpuDevice
-            || propagator != 3 || use_td_moving_gauge || !orthonormalize || endpoints == nullptr);
+            || propagator != 3 || use_td_moving_gauge || !orthonormalize || endpoint_provider == nullptr);
     Parallel_Reduce::reduce_all(invalid_frame_backend);
     if (invalid_frame_backend)
     { throw std::invalid_argument("Fixed sewing frame requires CPU distributed CN and occupied endpoint matrices"); }
@@ -64,20 +67,25 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
         throw std::invalid_argument("Missing fixed per-k RT occupied sets");
     }
     const std::vector<int> disabled_selection;
-    if (endpoints != nullptr && endpoints->size() != static_cast<std::size_t>(nks))
-    {
-        throw std::invalid_argument("Missing per-k endpoint RT matrix pairs");
-    }
 
     // Multi-GPU support
     CublasMpResources cublas_res;
+#ifdef __MPI
+    // Scratch/query reuse stops at this invocation, before the next SCF trial.
+    OccupiedLowdinWorkspace occupied_workspace;
+#endif
 #ifdef __CUBLASMP
     init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, para_orb.desc);
 #endif
 
     for (int ik = 0; ik < nks; ik++)
     {
-        phm->updateHk(ik);
+        EndpointMatrices endpoint_matrices = prepare_propagation_endpoint(*phm, ik, endpoint_provider, timing);
+        const EndpointMatrices* endpoint = nullptr;
+        if (endpoint_provider != nullptr)
+        {
+            endpoint = &endpoint_matrices;
+        }
 
         ModuleBase::timer::start("TD_Efficiency", "evolve_k");
         psi->fix_k(ik);
@@ -90,6 +98,10 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
         orth_settings.scf_iteration = scf_iteration;
         orth_settings.k_index = ik;
         orth_settings.diagnostic_output = diagnostic_output;
+        orth_settings.timing = timing;
+#ifdef __MPI
+        orth_settings.workspace = &occupied_workspace;
+#endif
         if (orthonormalize)
         {
             orth_settings.weights = occupied_weights[ik];
@@ -98,7 +110,6 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                 throw std::invalid_argument("Missing frozen per-band RT occupation weights");
             }
         }
-        const EndpointMatrices* endpoint = endpoints == nullptr ? nullptr : &(*endpoints)[ik];
         if (orthonormalize)
         {
             ofs_running << "RT_OCCUPIED_LOWDIN step=" << istep << " k=" << ik

@@ -560,7 +560,14 @@ add_library(
   driver
   OBJECT
   source_main/driver.cpp
+  source_main/driver_grid.cpp
+  source_main/response_worker_request.cpp
+  source_main/response_worker.cpp
   source_main/driver_run.cpp)
+
+if(BUILD_TESTING)
+  add_subdirectory(source_main/test)
+endif()
 
 # __USE_NVTX gates the NVTX code in source_base/timer.cpp (target base) and
 # source_main/driver.cpp (target driver), so it must be defined on those

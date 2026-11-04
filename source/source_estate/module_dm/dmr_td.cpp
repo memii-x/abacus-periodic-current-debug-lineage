@@ -6,9 +6,99 @@
 #include "source_base/constants.h"
 #include "source_base/timer.h"
 #include "source_cell/klist.h"
+#include "source_base/parallel_reduce.h"
+#include <cmath>
+#include <stdexcept>
 
 namespace module_dm
 {
+
+template <typename TK, typename TR>
+void DensityMatrix<TK, TR>::cal_dmr_from_stream(
+    const DmrMemberProducer& produce,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase)
+{
+    this->_dmr_ready = false;
+    int invalid = !produce || (this->nspin != 1 && this->nspin != 2)
+        || this->_nk <= 0 || this->dmr.size() != static_cast<std::size_t>(this->spin_mult);
+    for (const auto& entry : phase)
+    {
+        invalid |= !std::isfinite(entry.second.real()) || !std::isfinite(entry.second.imag());
+    }
+    for (const auto* container : this->dmr)
+    {
+        for (int pair = 0; pair < container->size_atom_pairs(); ++pair)
+        {
+            const auto& atom_pair = container->get_atom_pair(pair);
+            if (atom_pair.get_row_size() > 0 && atom_pair.get_col_size() > 0)
+            {
+                invalid |= atom_pair.get_begin_row() < 0 || atom_pair.get_begin_col() < 0
+                    || atom_pair.get_begin_row() + atom_pair.get_row_size() > this->pv->get_row_size()
+                    || atom_pair.get_begin_col() + atom_pair.get_col_size() > this->pv->get_col_size();
+            }
+            for (int ir = 0; ir < atom_pair.get_R_size(); ++ir)
+            {
+                const int index = ir;
+                invalid |= !phase.empty() && phase.count(atom_pair.get_R_index(index)) != 1;
+            }
+        }
+    }
+    const auto reject_collectively = [&]() {
+#ifdef __MPI
+        int rejected = 0;
+        Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, this->pv->comm());
+        invalid = rejected;
+#endif
+        if (invalid) { throw std::invalid_argument("Streamed DMR has invalid layout, phase or member"); }
+    };
+    reject_collectively();
+    for (auto* container : this->dmr) { container->set_zero(); }
+    std::vector<unsigned char> seen(this->_nk * this->spin_mult, 0);
+    const DmrMemberConsumer consume = [&](const int index, const std::vector<TK>& local) {
+        invalid = index < 0 || index >= static_cast<int>(seen.size())
+            || local.size() != static_cast<std::size_t>(this->pv->get_local_size());
+        if (!invalid) { invalid |= seen[index] != 0; }
+        for (const auto& value : local)
+        {
+            invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag());
+        }
+        reject_collectively();
+        seen[index] = 1;
+        const int spin = index / this->_nk;
+        const int point = index % this->_nk;
+        auto& container = *this->dmr[spin];
+        for (int pair = 0; pair < container.size_atom_pairs(); ++pair)
+        {
+            auto& atom_pair = container.get_atom_pair(pair);
+            const DmrBlock block = get_dmr_block(this->pv, atom_pair.get_atom_i(), atom_pair.get_atom_j());
+            if (block.size() == 0) { continue; }
+            std::vector<TK> row_major(block.size());
+            const TK* source = local.data() + block.col0 * this->pv->get_row_size() + block.row0;
+            transpose_dmk_block(source, this->pv->get_row_size(), block, row_major.data());
+            for (int ir = 0; ir < atom_pair.get_R_size(); ++ir)
+            {
+                const int r_index = ir;
+                const auto r = atom_pair.get_R_index(r_index);
+                const ModuleBase::Vector3<double> vector(r.x, r.y, r.z);
+                const double angle = ModuleBase::TWO_PI * (this->_kvec_d[point] * vector);
+                TK factor(std::cos(angle), std::sin(angle));
+                if (!phase.empty()) { factor *= phase.at(r); }
+                auto* target = atom_pair.find_matrix(r)->get_pointer();
+                exp_mul_dmk(factor, row_major, target);
+            }
+        }
+    };
+    produce(consume);
+    invalid = std::find(seen.begin(), seen.end(), 0) != seen.end();
+    reject_collectively();
+    // Q already includes normalized occupation/k weights. No 1/Nk here.
+    this->_dmr_ready = true;
+}
+
+template void DensityMatrix<std::complex<double>, double>::cal_dmr_from_stream(
+    const DmrMemberProducer&, const std::map<ModuleBase::Vector3<int>, std::complex<double>>&);
+template void DensityMatrix<std::complex<double>, std::complex<double>>::cal_dmr_from_stream(
+    const DmrMemberProducer&, const std::map<ModuleBase::Vector3<int>, std::complex<double>>&);
 
 template <typename TK, typename TR_in, typename TR_out>
 void cal_dmr_td(

@@ -169,7 +169,7 @@ if(COMMIT_INFO)
   else()
     message(STATUS "Found git: attempting to get commit info...")
     execute_process(
-      COMMAND ${GIT_EXECUTABLE} log -1 --pretty=format:%h
+      COMMAND ${GIT_EXECUTABLE} log -1 --pretty=format:%H
       OUTPUT_VARIABLE GIT_COMMIT_HASH
       OUTPUT_STRIP_TRAILING_WHITESPACE
       WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -182,7 +182,7 @@ if(COMMIT_INFO)
       RESULT_VARIABLE GIT_COMMIT_DATE_RESULT)
     if(GIT_COMMIT_HASH_RESULT EQUAL 0 AND GIT_COMMIT_DATE_RESULT EQUAL 0)
       file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/commit.h"
-           "#define COMMIT \"${GIT_COMMIT_HASH} (${GIT_COMMIT_DATE})\"\n")
+           "#define COMMIT \"${GIT_COMMIT_HASH} (${GIT_COMMIT_DATE})\"\n#define ABACUS_SOURCE_COMMIT \"${GIT_COMMIT_HASH}\"\n")
       set(ABACUS_COMMIT_INFO_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
       message(STATUS "Current commit hash: ${GIT_COMMIT_HASH}")
       message(STATUS "Last commit date: ${GIT_COMMIT_DATE}")
@@ -369,6 +369,15 @@ elseif(NOT USE_SW)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Intel|Clang")
     message(WARNING "Cannot determine the required Fortran runtime.")
   endif()
+endif()
+
+if(ENABLE_ELPA)
+  include(cmake/ElpaMathCompatibility.cmake)
+  set(_elpa_mkl_libraries "")
+  if(MKL_FOUND)
+    set(_elpa_mkl_libraries "${MKL_LIBRARIES}")
+  endif()
+  abacus_configure_elpa_math(ELPA::ELPA "${ELPA_LIBRARY}" "${_elpa_mkl_libraries}")
 endif()
 
 if(NOT USE_KML AND NOT MKL_FOUND AND NOT USE_SW)

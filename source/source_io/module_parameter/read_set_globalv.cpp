@@ -80,6 +80,11 @@ void ReadInput::set_globalv(const Input_para& inp, System_para& sys)
 ///       So we need to broadcast the results to all ranks.
 void ReadInput::set_global_dir(const Input_para& inp, System_para& sys)
 {
+    set_global_dir(inp, sys, StructureSource::NativeMdRestart);
+}
+
+void ReadInput::set_global_dir(const Input_para& inp, System_para& sys, const StructureSource structure_source)
+{
     /// caculate the global output directory
     const std::string prefix = "OUT.";
     sys.global_out_dir = prefix + inp.suffix + "/";
@@ -110,7 +115,8 @@ void ReadInput::set_global_dir(const Input_para& inp, System_para& sys)
     sys.global_readin_dir = to_dir(sys.global_readin_dir);
 
     /// get the stru file for md restart case
-    if (inp.calculation == "md" && inp.mdp.md_restart)
+    if (inp.calculation == "md" && inp.mdp.md_restart
+        && structure_source == StructureSource::NativeMdRestart)
     {
         int istep = current_md_step(sys.global_readin_dir);
 

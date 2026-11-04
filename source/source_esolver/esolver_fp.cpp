@@ -105,6 +105,15 @@ void ESolver_FP::before_all_runners(BaseCell& basecell, const Input_para& inp)
                               inp.cal_cond);
     GlobalV::ofs_running << XC_Functional::output_info() << std::endl;
 
+    // TD grid selection needs the actual field-preserving operations before
+    // FFT/charge allocation. Other solvers retain their historical ordering.
+    if (inp.td_kpoint_symmetry)
+    {
+        const int cal_symm_repr[2] = {inp.cal_symm_repr[0], inp.cal_symm_repr[1]};
+        ucell.symm.analy_sys(ucell.lat, ucell.st, ucell.atoms, GlobalV::ofs_running,
+                             inp.symmetry_prec, inp.nspin, inp.calculation, cal_symm_repr);
+    }
+
     //! 2) setup pw_rho, pw_rhod, pw_big, sf, and read_pseudopotentials
     pw::setup_pwrho(ucell, PARAM.globalv.double_grid, this->pw_rho_flag, 
       this->pw_rho, this->pw_rhod, this->pw_big, this->classname, inp);
@@ -116,7 +125,7 @@ void ESolver_FP::before_all_runners(BaseCell& basecell, const Input_para& inp)
     this->CE.Init_CE(inp.nspin, ucell.nat, this->pw_rhod->nrxx, inp.chg_extrap);
 
     //! 5) symmetry analysis should be performed every time the cell is changed
-    if (ModuleSymmetry::Symmetry::symm_flag == 1)
+    if (ModuleSymmetry::Symmetry::symm_flag == 1 && !inp.td_kpoint_symmetry)
     {
         const int cal_symm_repr[2] = {this->inp_->cal_symm_repr[0], this->inp_->cal_symm_repr[1]};
         ucell.symm.analy_sys(ucell.lat, ucell.st, ucell.atoms, GlobalV::ofs_running,

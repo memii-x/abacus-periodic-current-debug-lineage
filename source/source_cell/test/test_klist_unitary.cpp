@@ -1,7 +1,9 @@
 #include "source_cell/klist.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
 #include <gtest/gtest.h>
+#include <array>
 #include <cmath>
+#include <cstdint>
 
 namespace
 {
@@ -30,6 +32,179 @@ void make_operations(ModuleSymmetry::Symmetry& symm)
     symm.kgmatrix[1] = ModuleBase::Matrix3(-1,0,0,0,-1,0,0,0,-1);
     symm.kgmatrix[2] = ModuleBase::Matrix3(-1,0,0,0,1,0,0,0,1);
 }
+
+void make_gamma_mesh(K_Vectors& kv, const int dimension)
+{
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        kv.nmp[axis] = dimension;
+    }
+    const double offset[3] = {0.0, 0.0, 0.0};
+    kv.Monkhorst_Pack(kv.nmp, offset, 0);
+    kv.is_mp = true;
+    kv.set_nks(kv.get_nkstot());
+    kv.set_nkstot_nospin(kv.get_nkstot());
+}
+
+void check_gamma_mirror_route(const int dimension, const int expected_representatives,
+                              const bool permute_points)
+{
+    SCOPED_TRACE(::testing::Message() << "Gamma " << dimension << "^3, permuted=" << permute_points);
+    K_Vectors kv;
+    make_gamma_mesh(kv, dimension);
+    const int full_count = dimension * dimension * dimension;
+    if (permute_points)
+    {
+        const auto generated = kv.kvec_d;
+        // Five is coprime to both tested mesh sizes; the first point also moves.
+        for (int index = 0; index < full_count; ++index)
+        {
+            kv.kvec_d[index] = generated[(5 * index + 7) % full_count];
+        }
+    }
+    const auto full_points = kv.kvec_d;
+    const auto full_weights = kv.wk;
+    ModuleSymmetry::Symmetry symm;
+    make_operations(symm);
+    const std::vector<int> permitted = {0, 2}; // I and Mx both preserve a field along z.
+    K_Vectors::UnitaryStarMap mapping;
+    ASSERT_TRUE(kv.reduce_by_unitary_operations(symm, 1, permitted, mapping));
+    ASSERT_EQ(kv.get_nkstot(), expected_representatives);
+    EXPECT_EQ(kv.get_nks(), expected_representatives);
+    EXPECT_EQ(kv.get_nkstot_nospin(), full_count);
+    EXPECT_EQ(mapping.permitted_operations, permitted);
+    ASSERT_EQ(mapping.full_points.size(), full_count);
+    ASSERT_EQ(mapping.full_weights.size(), full_count);
+    ASSERT_EQ(mapping.representative_indices.size(), full_count);
+    ASSERT_EQ(mapping.member_operations.size(), full_count);
+    ASSERT_EQ(mapping.restoration_indices.size(), full_count);
+    ASSERT_EQ(mapping.representative_points.size(), expected_representatives);
+    ASSERT_EQ(mapping.star_sizes.size(), expected_representatives);
+    ASSERT_EQ(kv.kstars.size(), expected_representatives);
+    std::vector<int> members(expected_representatives, 0);
+    std::vector<int> identity_members(expected_representatives, 0);
+    std::vector<int> source_full_indices(expected_representatives, -1);
+    std::vector<bool> packed_used(full_count, false);
+    std::vector<ModuleBase::Vector3<double>> packed_points;
+    for (const auto& star : kv.kstars)
+    {
+        for (const auto& member : star)
+        {
+            packed_points.push_back(member.second);
+        }
+    }
+    ASSERT_EQ(packed_points.size(), full_count);
+    long double restored_weight = 0.0L;
+    for (int full = 0; full < full_count; ++full)
+    {
+        SCOPED_TRACE(::testing::Message() << "full index " << full);
+        EXPECT_DOUBLE_EQ(mapping.full_points[full].x, full_points[full].x);
+        EXPECT_DOUBLE_EQ(mapping.full_points[full].y, full_points[full].y);
+        EXPECT_DOUBLE_EQ(mapping.full_points[full].z, full_points[full].z);
+        EXPECT_DOUBLE_EQ(mapping.full_weights[full], full_weights[full]);
+        const double coordinates[3] = {full_points[full].x, full_points[full].y, full_points[full].z};
+        for (const double coordinate : coordinates)
+        {
+            EXPECT_GE(coordinate, 0.0);
+            EXPECT_LT(coordinate, 1.0);
+        }
+        const int representative = mapping.representative_indices[full];
+        ASSERT_GE(representative, 0);
+        ASSERT_LT(representative, expected_representatives);
+        ++members[representative];
+        const int operation = mapping.member_operations[full];
+        ASSERT_TRUE(operation == 0 || operation == 2);
+        if (operation == 0)
+        {
+            ++identity_members[representative];
+            source_full_indices[representative] = full;
+        }
+        const auto difference = full_points[full] * symm.kgmatrix[operation] - kv.kvec_d[representative];
+        EXPECT_NEAR(difference.x, std::round(difference.x), 1e-12);
+        EXPECT_NEAR(difference.y, std::round(difference.y), 1e-12);
+        EXPECT_NEAR(difference.z, std::round(difference.z), 1e-12);
+        const int packed = mapping.restoration_indices[full];
+        ASSERT_GE(packed, 0);
+        ASSERT_LT(packed, full_count);
+        EXPECT_FALSE(packed_used[packed]);
+        packed_used[packed] = true;
+        EXPECT_DOUBLE_EQ(packed_points[packed].x, full_points[full].x);
+        EXPECT_DOUBLE_EQ(packed_points[packed].y, full_points[full].y);
+        EXPECT_DOUBLE_EQ(packed_points[packed].z, full_points[full].z);
+        ASSERT_GT(mapping.star_sizes[representative], 0);
+        const double weight = kv.wk[representative] / mapping.star_sizes[representative];
+        EXPECT_NEAR(weight, full_weights[full], 1e-12 * full_weights[full]);
+        restored_weight += weight;
+    }
+    EXPECT_NEAR(static_cast<double>(restored_weight), 1.0, 1e-12);
+    int shifted_representatives = 0;
+    int covered_members = 0;
+    for (int representative = 0; representative < expected_representatives; ++representative)
+    {
+        SCOPED_TRACE(::testing::Message() << "representative " << representative);
+        // Invert the actual native operation route, never full_to_rep's index direction.
+        ASSERT_EQ(identity_members[representative], 1);
+        const int source = source_full_indices[representative];
+        ASSERT_GE(source, 0);
+        EXPECT_EQ(mapping.representative_indices[source], representative);
+        EXPECT_EQ(mapping.member_operations[source], 0);
+        EXPECT_EQ(mapping.star_sizes[representative], members[representative]);
+        EXPECT_EQ(kv.kstars[representative].size(), members[representative]);
+        covered_members += members[representative];
+        const auto identity = kv.kstars[representative].find(0);
+        ASSERT_NE(identity, kv.kstars[representative].end());
+        EXPECT_DOUBLE_EQ(identity->second.x, full_points[source].x);
+        EXPECT_DOUBLE_EQ(identity->second.y, full_points[source].y);
+        EXPECT_DOUBLE_EQ(identity->second.z, full_points[source].z);
+        const auto& target = kv.kvec_d[representative];
+        EXPECT_DOUBLE_EQ(mapping.representative_points[representative].x, target.x);
+        EXPECT_DOUBLE_EQ(mapping.representative_points[representative].y, target.y);
+        EXPECT_DOUBLE_EQ(mapping.representative_points[representative].z, target.z);
+        const double target_coordinates[3] = {target.x, target.y, target.z};
+        const double source_coordinates[3] = {full_points[source].x, full_points[source].y, full_points[source].z};
+        std::array<std::int64_t, 3> shift;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            EXPECT_GT(target_coordinates[axis], -0.5 - 1e-12);
+            EXPECT_LE(target_coordinates[axis], 0.5 + 1e-12);
+            shift[axis] = std::llround(target_coordinates[axis] - source_coordinates[axis]);
+            EXPECT_NEAR(target_coordinates[axis], source_coordinates[axis] + shift[axis], 1e-12);
+        }
+        shifted_representatives += shift != (std::array<std::int64_t, 3>{{0, 0, 0}});
+    }
+    EXPECT_EQ(covered_members, full_count);
+    EXPECT_GT(shifted_representatives, 0);
+
+    // Exercise the native independent normalizations too: 1/27 and 1/1728
+    // are nonbinary weights, so a target/source ratio need not equal an integer bitwise.
+    K_Vectors mother;
+    make_gamma_mesh(mother, dimension);
+    mother.normalize_wk(2);
+    kv.normalize_wk(2);
+    long double normalized_weight = 0.0L;
+    for (int representative = 0; representative < expected_representatives; ++representative)
+    {
+        const double source_weight = mother.wk[source_full_indices[representative]];
+        EXPECT_NEAR(kv.wk[representative] / source_weight, mapping.star_sizes[representative], 1e-12);
+        normalized_weight += kv.wk[representative];
+    }
+    EXPECT_NEAR(static_cast<double>(normalized_weight), 2.0, 1e-12);
+}
+}
+
+TEST(KlistUnitary, GammaThreeMirrorStarsHaveUniqueModuloGSource)
+{
+    check_gamma_mirror_route(3, 18, false);
+}
+
+TEST(KlistUnitary, GammaTwelveMirrorStarsHaveUniqueModuloGSource)
+{
+    check_gamma_mirror_route(12, 1008, false);
+}
+
+TEST(KlistUnitary, PermutedGammaThreeMirrorStarsRetainSourceStorageOrder)
+{
+    check_gamma_mirror_route(3, 18, true);
 }
 
 TEST(KlistUnitary, RetainsOriginalOrderAndOperationIdsWithWeights)

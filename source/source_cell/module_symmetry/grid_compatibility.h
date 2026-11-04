@@ -76,6 +76,18 @@ GridCandidateSearch recommend_uniform_grids(
     int max_increment,
     double max_volume_ratio,
     double tolerance);
+
+// Runtime policy: nearest index-space L1 distance, then maximum axis change,
+// then lexicographic dimensions. Original compatible mesh is always retained.
+// At most 8 indices either way and 5% downward per axis, volume ratio [0.85,1.25].
+// Backend blocks are checked without mutating a live mesh or dropping operations.
+GridCandidateSearch nearest_uniform_grids(
+    const std::array<int, 3>& base_dimensions,
+    const std::function<std::array<int, 3>(const std::array<int, 3>&)>& block_policy,
+    const ModuleBase::Vector3<double>& origin,
+    const std::vector<ModuleBase::Matrix3>& rotations,
+    const std::vector<ModuleBase::Vector3<double>>& translations,
+    double tolerance);
 }
 
 #endif

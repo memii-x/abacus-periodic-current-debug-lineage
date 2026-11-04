@@ -12,6 +12,11 @@
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_psi/psi.h"
 
+namespace ModuleRT
+{
+class SewingTiming;
+}
+
 namespace ModuleESolver
 {
 template <typename TK, typename TR>
@@ -136,6 +141,7 @@ inline void print_tensor_data<std::complex<double>>(const ct::Tensor& tensor, co
 namespace module_rt
 {
 struct EndpointMatrices;
+class EndpointMatrixProvider;
 struct FixedSewingStep;
 template <typename Device = base_device::DEVICE_CPU>
 class Evolve_elec
@@ -177,8 +183,9 @@ class Evolve_elec
                           const bool orthonormalization_diagnostics,
                           const int scf_iteration,
                           std::ostream* diagnostic_output,
-                          const std::vector<EndpointMatrices>* endpoints,
-                          const FixedSewingStep* fixed_frame);
+                          EndpointMatrixProvider* endpoint_provider,
+                          const FixedSewingStep* fixed_frame,
+                          ModuleRT::SewingTiming* timing);
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     static ct::DeviceType ct_device_type;

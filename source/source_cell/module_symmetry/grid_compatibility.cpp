@@ -190,4 +190,81 @@ GridCandidateSearch recommend_uniform_grids(
         });
     return search;
 }
+
+GridCandidateSearch nearest_uniform_grids(
+    const std::array<int, 3>& base,
+    const std::function<std::array<int, 3>(const std::array<int, 3>&)>& block_policy,
+    const ModuleBase::Vector3<double>& origin,
+    const std::vector<ModuleBase::Matrix3>& rotations,
+    const std::vector<ModuleBase::Vector3<double>>& translations,
+    const double tolerance)
+{
+    // Validate metadata using the existing diagnostic; incompatibility is not
+    // invalid metadata. One-point search also keeps already-compatible bases.
+    const auto initial = recommend_uniform_grids(base, block_policy, origin,
+        rotations, translations, 0, 1.0, tolerance);
+    if (!initial.input_valid || !initial.candidates.empty()) { return initial; }
+    GridCandidateSearch result;
+    std::array<int, 3> lower;
+    long double original_volume = 1.0L;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (base[axis] > std::numeric_limits<int>::max() - 8) { return result; }
+        // Integer arithmetic avoids floor/ceil disagreement near a 5% bound.
+        lower[axis] = base[axis] - std::min(8, base[axis] / 20);
+        original_volume *= base[axis];
+    }
+    result.input_valid = true;
+    for (int x = lower[0]; x <= base[0] + 8; ++x)
+    {
+        for (int y = lower[1]; y <= base[1] + 8; ++y)
+        {
+            for (int z = lower[2]; z <= base[2] + 8; ++z)
+            {
+                const std::array<int, 3> dimensions = {{x, y, z}};
+                const long double volume = static_cast<long double>(x) * y * z;
+                if (volume > std::numeric_limits<int>::max()
+                    || volume * 100 < original_volume * 85
+                    || volume * 100 > original_volume * 125) { continue; }
+                // Reuse the exact same node/bound/backend predicate as the
+                // read-only diagnostic, with this candidate as a one-point box.
+                const auto candidate = recommend_uniform_grids(dimensions, block_policy,
+                    origin, rotations, translations, 0, 1.0, tolerance);
+                if (!candidate.input_valid)
+                {
+                    result.input_valid = false;
+                    result.candidates.clear();
+                    return result;
+                }
+                if (!candidate.candidates.empty())
+                {
+                    GridCandidate accepted = candidate.candidates.front();
+                    accepted.volume_ratio = static_cast<double>(volume / original_volume);
+                    result.candidates.push_back(accepted);
+                }
+            }
+        }
+    }
+    std::sort(result.candidates.begin(), result.candidates.end(),
+        [&base](const GridCandidate& left, const GridCandidate& right)
+        {
+            int distance_left = 0;
+            int distance_right = 0;
+            int maximum_left = 0;
+            int maximum_right = 0;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const int dl = std::abs(left.dimensions[axis] - base[axis]);
+                const int dr = std::abs(right.dimensions[axis] - base[axis]);
+                distance_left += dl;
+                distance_right += dr;
+                maximum_left = std::max(maximum_left, dl);
+                maximum_right = std::max(maximum_right, dr);
+            }
+            if (distance_left != distance_right) { return distance_left < distance_right; }
+            if (maximum_left != maximum_right) { return maximum_left < maximum_right; }
+            return left.dimensions < right.dimensions;
+        });
+    return result;
+}
 }

@@ -2,6 +2,53 @@
 # under MODULE_ESTATE_dm_cal_DMR_test, which supplies the production DMR chain
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
+# This native-owner integration test needs the production object's complete
+# link closure, but excludes the executable's main.cpp. The property is
+# resolved after source/CMakeLists.txt has assembled that closure.
+AddTest(
+  TARGET MODULE_LCAO_response_solver_state_test
+  LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
+  SOURCES test_response_solver_state.cpp
+)
+set_tests_properties(MODULE_LCAO_response_solver_state_test PROPERTIES
+  ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+add_test(NAME MODULE_LCAO_response_solver_state_test_parallel
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+    $<TARGET_FILE:MODULE_LCAO_response_solver_state_test>)
+set_tests_properties(MODULE_LCAO_response_solver_state_test_parallel PROPERTIES
+  PROCESSORS 2 TIMEOUT 60 ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+AddTest(
+  TARGET MODULE_LCAO_response_memory_image_test
+  SOURCES test_response_memory_image.cpp ../response_memory_image.cpp
+)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  AddTest(
+    TARGET MODULE_LCAO_response_k_branch_test
+    LIBS rt
+    SOURCES test_response_k_branch.cpp ../response_k_branch.cpp ../response_shared_memory.cpp ../response_memory_image.cpp
+  )
+  AddTest(
+    TARGET MODULE_LCAO_response_shared_memory_test
+    LIBS rt
+    SOURCES test_response_shared_memory.cpp ../response_shared_memory.cpp ../response_memory_image.cpp
+  )
+endif()
+AddTest(
+  TARGET MODULE_LCAO_propagation_endpoint_test
+  LIBS parameter psi base device
+  SOURCES test_propagation_endpoint.cpp ../propagation_endpoint.cpp ../td_folding.cpp
+    ../sewing_timing.cpp
+    ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+    ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+    ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+    ../../../source_basis/module_ao/parallel_orbitals.cpp
+    ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+)
+AddTest(
+  TARGET MODULE_LCAO_selected_band_transfer_test
+  LIBS parameter base device
+  SOURCES test_selected_band_transfer.cpp ../selected_band_transfer.cpp
+)
 AddTest(
   TARGET MODULE_LCAO_sewing_timing_test
   LIBS parameter base device
@@ -41,6 +88,8 @@ AddTest(
     ../propagator_taylor.cpp ../propagator_etrs.cpp ../upsi.cpp
     ../band_energy.cpp ../solve_propagation.cpp
     ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
+    ../selected_band_transfer.cpp
+    ../sewing_timing.cpp
     ../../../source_basis/module_ao/parallel_orbitals.cpp
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )
@@ -51,6 +100,8 @@ if(ENABLE_MPI)
     LIBS parameter base device ${math_libs}
     SOURCES test_solve_propagation.cpp ../solve_propagation.cpp
       ../fixed_sewing_frame.cpp ../occupied_lowdin.cpp ../occupied_lowdin_parallel.cpp
+      ../selected_band_transfer.cpp
+      ../sewing_timing.cpp
       ../../../source_basis/module_ao/parallel_orbitals.cpp
   )
 endif()
@@ -71,6 +122,8 @@ AddTest(
   TARGET MODULE_LCAO_occupied_lowdin_parallel_test
   LIBS parameter psi base device tddft_test_lib
   SOURCES test_occupied_lowdin_parallel.cpp ../occupied_lowdin_parallel.cpp ../occupied_lowdin.cpp
+    ../selected_band_transfer.cpp
+    ../sewing_timing.cpp
     ../../../source_basis/module_ao/parallel_orbitals.cpp
     ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
 )

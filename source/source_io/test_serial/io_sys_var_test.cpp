@@ -52,11 +52,29 @@ class TestParameters
     {
         readinput.set_globalv(inp, sys);
     }
+    static void set_response_restart_dir(ModuleIO::ReadInput& readinput, const Input_para& inp, System_para& sys)
+    {
+        const auto source = ModuleIO::ReadInput::StructureSource::FixedInputForResponseRestart;
+        readinput.set_global_dir(inp, sys, source);
+    }
 };
 ModuleIO::ReadInput readinput(0);
 Input_para input;
 System_para sys;
 std::string output = "";
+
+TEST_F(InputTest, ResponseElectronicRestartUsesFixedInputStructureWithoutMdCheckpoint)
+{
+    Input_para restart_input;
+    System_para restart_system;
+    restart_input.calculation = "md";
+    restart_input.mdp.md_restart = true;
+    restart_input.stru_file = "fixed-input-STRU";
+    restart_input.read_file_dir = "/no-ionic-checkpoint-needed/native-restart/";
+    TestParameters::set_response_restart_dir(readinput, restart_input, restart_system);
+    EXPECT_EQ(restart_system.global_in_stru, "fixed-input-STRU");
+    EXPECT_EQ(restart_system.global_readin_dir, "/no-ionic-checkpoint-needed/native-restart/");
+}
 
 TEST_F(InputTest, Item_test)
 {

@@ -28,7 +28,12 @@ TEST(SewingTiming, DisabledNeedsNeitherLayoutNorWritableStream)
     std::ostringstream output;
     output.setstate(std::ios::badbit);
     ModuleRT::SewingTiming timing(false, output, layout, true, "disabled", 0, 0);
+    const auto detail_phase = ModuleRT::SewingTiming::PropagationPhase::Solve;
+    ModuleRT::SewingTiming::PropagationScope detail(&timing, detail_phase);
+    detail.stop();
+    detail.stop();
     timing.phase("unused");
+    timing.set_phase_gemm_calls(3, 2);
     EXPECT_NO_THROW(timing.finish());
     EXPECT_TRUE(output.str().empty());
 }
@@ -83,6 +88,36 @@ TEST(SewingTiming, FlushesProgressAndReducesSlowRankToExplicitWriter)
     EXPECT_THROW(timing.finish(), std::logic_error);
 }
 
+TEST(SewingTiming, ReportsExecutedWorkloadWithoutChangingTheProgressMarker)
+{
+    Parallel_2D layout;
+    layout.init(8, 8, 2, MPI_COMM_WORLD);
+    std::ostringstream output;
+    ModuleRT::SewingTiming timing(true, output, layout, true, "accepted", 1, 1);
+    EXPECT_THROW(timing.set_phase_gemm_calls(0, 0), std::logic_error);
+    timing.phase("restore_dm_wfc", 280, 140);
+    timing.set_phase_gemm_calls(112, 56);
+    timing.phase("dmr_refresh");
+    timing.finish();
+    std::istringstream rows(output.str());
+    std::string row;
+    int matched = 0;
+    while (std::getline(rows, row))
+    {
+        const auto columns = fields(row);
+        ASSERT_EQ(columns.size(), 15U);
+        if (columns[2] != "restore_dm_wfc") { continue; }
+        ++matched;
+        const bool begin = columns[0] == "begin";
+        const char* expected_dm = begin ? "280" : "112";
+        const char* expected_wfc = begin ? "140" : "56";
+        EXPECT_EQ(columns[13], expected_dm);
+        EXPECT_EQ(columns[14], expected_wfc);
+    }
+    EXPECT_EQ(matched, 2);
+    EXPECT_THROW(timing.set_phase_gemm_calls(0, 0), std::logic_error);
+}
+
 TEST(SewingTiming, WriteFailureIsRejectedOnEveryRank)
 {
     Parallel_2D layout;
@@ -96,6 +131,128 @@ TEST(SewingTiming, WriteFailureIsRejectedOnEveryRank)
     timing.phase("copy");
     if (writer) { output.setstate(std::ios::badbit); }
     EXPECT_THROW(timing.finish(), std::runtime_error);
+}
+
+TEST(SewingTiming, FixedDetailSuffixAllowsScopesOnOnlyOneRank)
+{
+    Parallel_2D layout;
+    layout.init(8, 8, 2, MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(), size, rank);
+    const bool writer = rank == size - 1;
+    std::ostringstream output;
+    ModuleRT::SewingTiming timing(true, output, layout, writer, "hamilt2rho", 1, 1);
+    timing.phase("propagate_psi");
+    if (rank == 0)
+    {
+        const auto solve = ModuleRT::SewingTiming::PropagationPhase::Solve;
+        ModuleRT::SewingTiming::PropagationScope solve_scope(&timing, solve);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        solve_scope.stop();
+        solve_scope.stop();
+        const auto gram = ModuleRT::SewingTiming::PropagationPhase::Gram;
+        ModuleRT::SewingTiming::PropagationScope gram_scope(&timing, gram);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    timing.phase("density");
+    timing.finish();
+    if (!writer)
+    {
+        EXPECT_TRUE(output.str().empty());
+        return;
+    }
+    std::istringstream rows(output.str());
+    std::string row;
+    int detail_rows = 0;
+    while (std::getline(rows, row))
+    {
+        const auto columns = fields(row);
+        ASSERT_EQ(columns.size(), 15U);
+        if (columns[0] != "end" || columns[2].find("propagation.") != 0)
+        {
+            continue;
+        }
+        ++detail_rows;
+        const double elapsed = std::stod(columns[12]);
+        if (columns[2] == "propagation.solve")
+        {
+            EXPECT_GE(elapsed, 8.0);
+        }
+        else if (columns[2] == "propagation.gram")
+        {
+            EXPECT_GE(elapsed, 1.0);
+        }
+        else
+        {
+            EXPECT_DOUBLE_EQ(elapsed, 0.0);
+        }
+    }
+    const int expected = static_cast<int>(ModuleRT::SewingTiming::PropagationPhase::Count);
+    EXPECT_EQ(detail_rows, expected);
+}
+
+TEST(SewingTiming, InvalidOrFinishedDetailScopeIsRejected)
+{
+    Parallel_2D layout;
+    layout.init(8, 8, 2, MPI_COMM_WORLD);
+    std::ostringstream output;
+    ModuleRT::SewingTiming timing(true, output, layout, false, "hamilt2rho", 0, 0);
+    const auto invalid = ModuleRT::SewingTiming::PropagationPhase::Count;
+    EXPECT_THROW(ModuleRT::SewingTiming::PropagationScope scope(&timing, invalid), std::logic_error);
+    timing.finish();
+    const auto valid = ModuleRT::SewingTiming::PropagationPhase::Solve;
+    EXPECT_THROW(ModuleRT::SewingTiming::PropagationScope scope(&timing, valid), std::logic_error);
+}
+
+TEST(SewingTiming, NestedSvdDetailsAreInclusiveAndAllowRankLocalScopes)
+{
+    Parallel_2D layout;
+    layout.init(8, 8, 2, MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(), size, rank);
+    const bool writer = rank == size - 1;
+    std::ostringstream output;
+    ModuleRT::SewingTiming timing(true, output, layout, writer, "hamilt2rho", 2, 3);
+    if (rank == 0)
+    {
+        const auto parent = ModuleRT::SewingTiming::PropagationPhase::WeightedSvd;
+        const auto child = ModuleRT::SewingTiming::PropagationPhase::WeightedSvdDecomposition;
+        ModuleRT::SewingTiming::PropagationScope outer(&timing, parent);
+        {
+            ModuleRT::SewingTiming::PropagationScope inner(&timing, child);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    timing.finish();
+    if (!writer)
+    {
+        EXPECT_TRUE(output.str().empty());
+        return;
+    }
+    double parent_ms = 0.0;
+    double child_ms = 0.0;
+    int detail_rows = 0;
+    std::istringstream rows(output.str());
+    std::string row;
+    while (std::getline(rows, row))
+    {
+        const auto columns = fields(row);
+        ASSERT_EQ(columns.size(), 15U);
+        if (columns[2].find("propagation.") != 0) { continue; }
+        ++detail_rows;
+        if (columns[2] == "propagation.weighted_svd") { parent_ms = std::stod(columns[12]); }
+        if (columns[2] == "propagation.weighted_svd.decomposition") { child_ms = std::stod(columns[12]); }
+    }
+    EXPECT_GE(child_ms, 3.0);
+    EXPECT_GE(parent_ms, child_ms + 3.0);
+    const int expected = static_cast<int>(ModuleRT::SewingTiming::PropagationPhase::Count);
+    EXPECT_EQ(detail_rows, expected);
+    std::ostringstream header;
+    ModuleRT::SewingTiming::write_header(header);
+    EXPECT_NE(header.str().find("do not add parent and child"), std::string::npos);
 }
 
 int main(int argc, char** argv)

@@ -19,7 +19,8 @@ namespace ModuleIO
  * of the program , After that till argv[argc-1] every element is command -line 
  * arguments.
  */
-void parse_args(int argc, char** argv);
+// Returns true only for the lightweight --check-rt-grid execution path.
+bool parse_args(int argc, char** argv);
 void print_build_info();
 } // namespace ModuleIO
 

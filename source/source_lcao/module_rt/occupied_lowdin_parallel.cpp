@@ -1,6 +1,8 @@
 #include "occupied_lowdin_parallel.h"
 
 #include "occupied_lowdin.h"
+#include "selected_band_transfer.h"
+#include "sewing_timing.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_2d.h"
@@ -11,6 +13,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace module_rt
 {
@@ -18,6 +21,8 @@ namespace module_rt
 namespace
 {
 using Complex = std::complex<double>;
+using ProfileScope = ModuleRT::SewingTiming::PropagationScope;
+using ProfilePhase = ModuleRT::SewingTiming::PropagationPhase;
 
 int grid_max(const int context, int value)
 {
@@ -37,6 +42,25 @@ int workspace_size(const double query)
         return 0;
     }
     return static_cast<int>(std::ceil(query));
+}
+
+void validate_gram_eigensystem(const int context,
+                               const int info,
+                               const std::vector<double>& eigenvalues,
+                               const double eigenvalue_floor)
+{
+    int failed = info != 0;
+    for (const double eigenvalue : eigenvalues)
+    {
+        if (!std::isfinite(eigenvalue) || eigenvalue <= eigenvalue_floor)
+        {
+            failed = 1;
+        }
+    }
+    if (grid_max(context, failed) != 0)
+    {
+        throw std::runtime_error("Occupied PZHEEVD failed or Gram matrix is singular");
+    }
 }
 
 void measure_gram(const Parallel_2D& layout,
@@ -97,62 +121,231 @@ void measure_gram(const Parallel_2D& layout,
     diagnostics->electron_count_error = sums[2];
 }
 
-std::vector<Complex> distributed_transform(const Parallel_2D& layout,
-                                           std::vector<Complex>& gram,
+}
+
+struct OccupiedLowdinWorkspace::Storage
+{
+    struct Query
+    {
+        std::array<int, 13> key{};
+        int complex_size = 0;
+        int real_size = 0;
+        int integer_size = 0;
+
+        bool matches(const std::array<int, 13>& candidate) const
+        {
+            return complex_size > 0 && key == candidate;
+        }
+    };
+
+    struct QueryRequest
+    {
+        std::array<int, 13> key{};
+        std::array<int, 2> missing{};
+    };
+
+    Query eigen_query;
+    Query svd_query;
+    std::size_t eigen_queries = 0;
+    std::size_t svd_queries = 0;
+    std::size_t growths = 0;
+    std::vector<Complex> occupied;
+    std::vector<Complex> sc;
+    std::vector<Complex> corrected;
+    std::vector<Complex> gram;
+    std::vector<Complex> adjoint;
+    std::vector<Complex> eigenvectors;
+    std::vector<Complex> scaled;
+    std::vector<Complex> inverse_half;
+    std::vector<Complex> weighted_half;
+    std::vector<Complex> left;
+    std::vector<Complex> right_adjoint;
+    std::vector<Complex> rotation;
+    std::vector<Complex> transform;
+    std::vector<Complex> eigen_work;
+    std::vector<Complex> svd_work;
+    std::vector<double> eigenvalues;
+    std::vector<double> eigen_real_work;
+    std::vector<double> singular_values;
+    std::vector<double> svd_real_work;
+    std::vector<int> eigen_integer_work;
+
+    template <typename T>
+    void reset(std::vector<T>& buffer, const std::size_t size)
+    {
+        if (size > buffer.capacity())
+        {
+            ++growths;
+        }
+        // Preserve the cold path's initialized padding/sentinels and prevent
+        // stale values from a different k point or local block shape.
+        buffer.assign(size, T{});
+    }
+
+    const std::vector<Complex>& distributed_transform(const Parallel_2D& layout,
+        const std::vector<double>& weights, double largest_weight,
+        double smallest_weight, double eigenvalue_floor, ModuleRT::SewingTiming* timing);
+    QueryRequest workspace_queries(const Parallel_2D& layout, bool equal_weights) const;
+    void prepare_eigen_workspace(const Parallel_2D& layout, const QueryRequest& request);
+    void prepare_svd_workspace(const Parallel_2D& layout, const QueryRequest& request);
+};
+
+OccupiedLowdinWorkspace::OccupiedLowdinWorkspace()
+{
+    storage_.reset(new Storage);
+}
+
+OccupiedLowdinWorkspace::~OccupiedLowdinWorkspace() = default;
+
+std::size_t OccupiedLowdinWorkspace::eigensystem_workspace_queries() const
+{
+    return storage_->eigen_queries;
+}
+
+std::size_t OccupiedLowdinWorkspace::svd_workspace_queries() const
+{
+    return storage_->svd_queries;
+}
+
+std::size_t OccupiedLowdinWorkspace::buffer_growths() const
+{
+    return storage_->growths;
+}
+
+OccupiedLowdinWorkspace::Storage::QueryRequest
+OccupiedLowdinWorkspace::Storage::workspace_queries(const Parallel_2D& layout, const bool equal_weights) const
+{
+    QueryRequest request;
+    std::copy(layout.desc, layout.desc + 9, request.key.begin());
+    request.key[9] = layout.get_dim0();
+    request.key[10] = layout.get_dim1();
+    request.key[11] = layout.get_coord_row();
+    request.key[12] = layout.get_coord_col();
+    request.missing[0] = eigen_query.matches(request.key) ? 0 : 1;
+    request.missing[1] = equal_weights || svd_query.matches(request.key) ? 0 : 1;
+    char scope[] = "All";
+    char topology[] = " ";
+    int row = 0;
+    int col = 0;
+    // A rank-local cold/cleared cache must not split collective query order.
+    Cigamx2d(layout.blacs_ctxt, scope, topology, 1, 2, request.missing.data(), 1,
+              &row, &col, -1, -1, -1);
+    return request;
+}
+
+void OccupiedLowdinWorkspace::Storage::prepare_eigen_workspace(const Parallel_2D& layout,
+                                                               const QueryRequest& request)
+{
+    if (request.missing[0] != 0)
+    {
+        const int count = layout.get_global_row_size();
+        const int context = layout.blacs_ctxt;
+        Complex work_query(0.0, 0.0);
+        double real_query = 0.0;
+        int integer_query = 0;
+        int info = 0;
+        ++eigen_queries;
+        ScalapackConnector::heevd(count, gram.data(), layout.desc, eigenvalues.data(), eigenvectors.data(),
+                                  &work_query, -1, &real_query, -1, &integer_query, -1, info);
+        int queried_complex = workspace_size(work_query.real());
+        int queried_real = workspace_size(real_query);
+        int queried_integer = integer_query;
+        const int query_failed = info != 0 || queried_complex == 0
+                                 || queried_real == 0 || queried_integer < 1;
+        if (grid_max(context, query_failed) != 0)
+        {
+            throw std::runtime_error("Occupied PZHEEVD workspace query failed");
+        }
+        // Preserve the legacy global-workspace fix: all grid ranks use maxima.
+        queried_complex = grid_max(context, queried_complex);
+        queried_real = grid_max(context, queried_real);
+        queried_integer = grid_max(context, queried_integer);
+        eigen_query.key = request.key;
+        eigen_query.complex_size = queried_complex;
+        eigen_query.real_size = queried_real;
+        eigen_query.integer_size = queried_integer;
+    }
+    reset(eigen_work, eigen_query.complex_size);
+    reset(eigen_real_work, eigen_query.real_size);
+    reset(eigen_integer_work, eigen_query.integer_size);
+}
+
+void OccupiedLowdinWorkspace::Storage::prepare_svd_workspace(const Parallel_2D& layout,
+                                                             const QueryRequest& request)
+{
+    const int count = layout.get_global_row_size();
+    const std::size_t local_size = gram.size();
+    reset(left, local_size);
+    reset(right_adjoint, local_size);
+    reset(singular_values, count);
+    // PZGESVD requires RWORK(1 + 4*max(M,N)), including during its query.
+    const int real_size = 1 + 4 * count;
+    reset(svd_real_work, real_size);
+    if (request.missing[1] != 0)
+    {
+        Complex work_query(0.0, 0.0);
+        int info = 0;
+        const int context = layout.blacs_ctxt;
+        ++svd_queries;
+        ScalapackConnector::gesvd(count, weighted_half.data(), layout.desc, singular_values.data(),
+                                  left.data(), right_adjoint.data(), &work_query, -1,
+                                  svd_real_work.data(), info);
+        int queried_complex = workspace_size(work_query.real());
+        const int query_failed = info != 0 || queried_complex == 0;
+        if (grid_max(context, query_failed) != 0)
+        {
+            throw std::runtime_error("Occupied PZGESVD workspace query failed");
+        }
+        queried_complex = grid_max(context, queried_complex);
+        svd_query.key = request.key;
+        svd_query.complex_size = queried_complex;
+    }
+    reset(svd_work, svd_query.complex_size);
+}
+
+const std::vector<Complex>& OccupiedLowdinWorkspace::Storage::distributed_transform(const Parallel_2D& layout,
                                            const std::vector<double>& weights,
                                            const double largest_weight,
                                            const double smallest_weight,
-                                           const double eigenvalue_floor)
+                                           const double eigenvalue_floor,
+                                           ModuleRT::SewingTiming* timing)
 {
+    ProfileScope eigensystem_scope(timing, ProfilePhase::Eigensystem);
     const int count = static_cast<int>(weights.size());
     const int context = layout.blacs_ctxt;
     const int* desc = layout.desc;
     const std::size_t local_size = gram.size();
-    std::vector<Complex> adjoint(local_size);
+    reset(adjoint, local_size);
     ScalapackConnector::tranc(count, count, 1.0, gram.data(), 1, 1, desc,
                               0.0, adjoint.data(), 1, 1, desc);
     ScalapackConnector::geadd('N', count, count, 0.5, adjoint.data(), 1, 1, desc,
                               0.5, gram.data(), 1, 1, desc);
 
-    std::vector<double> eigenvalues(count);
-    std::vector<Complex> eigenvectors(local_size);
-    Complex work_query(0.0, 0.0);
-    double real_query = 0.0;
-    int integer_query = 0;
+    reset(eigenvalues, count);
+    reset(eigenvectors, local_size);
+    const bool equal_weights = largest_weight - smallest_weight
+                               <= 16.0 * std::numeric_limits<double>::epsilon() * largest_weight;
+    ProfileScope agreement_scope(timing, ProfilePhase::WorkspaceAgreement);
+    const QueryRequest request = workspace_queries(layout, equal_weights);
+    agreement_scope.stop();
+    ProfileScope eigen_workspace_scope(timing, ProfilePhase::EigenWorkspace);
+    prepare_eigen_workspace(layout, request);
+    eigen_workspace_scope.stop();
     int info = 0;
+    const int lwork = eigen_query.complex_size;
+    const int lrwork = eigen_query.real_size;
+    const int liwork = eigen_query.integer_size;
+    ProfileScope eigen_solve_scope(timing, ProfilePhase::EigenDecomposition);
     ScalapackConnector::heevd(count, gram.data(), desc, eigenvalues.data(), eigenvectors.data(),
-                              &work_query, -1, &real_query, -1, &integer_query, -1, info);
-    int lwork = workspace_size(work_query.real());
-    int lrwork = workspace_size(real_query);
-    int liwork = integer_query;
-    const int query_failed = info != 0 || lwork == 0 || lrwork == 0 || liwork < 1;
-    if (grid_max(context, query_failed) != 0)
-    {
-        throw std::runtime_error("Occupied PZHEEVD workspace query failed");
-    }
-    // Preserve the legacy global-workspace fix: all grid ranks use the maxima.
-    lwork = grid_max(context, lwork);
-    lrwork = grid_max(context, lrwork);
-    liwork = grid_max(context, liwork);
-    std::vector<Complex> work(lwork);
-    std::vector<double> real_work(lrwork);
-    std::vector<int> integer_work(liwork);
-    ScalapackConnector::heevd(count, gram.data(), desc, eigenvalues.data(), eigenvectors.data(),
-                              work.data(), lwork, real_work.data(), lrwork,
-                              integer_work.data(), liwork, info);
-    int failed = info != 0;
-    for (const double eigenvalue : eigenvalues)
-    {
-        if (!std::isfinite(eigenvalue) || eigenvalue <= eigenvalue_floor)
-        {
-            failed = 1;
-        }
-    }
-    if (grid_max(context, failed) != 0)
-    {
-        throw std::runtime_error("Occupied PZHEEVD failed or Gram matrix is singular");
-    }
-    std::vector<Complex> scaled(eigenvectors);
+                              eigen_work.data(), lwork, eigen_real_work.data(), lrwork,
+                              eigen_integer_work.data(), liwork, info);
+    eigen_solve_scope.stop();
+    ProfileScope eigen_check_scope(timing, ProfilePhase::EigenChecks);
+    validate_gram_eigensystem(context, info, eigenvalues, eigenvalue_floor);
+    eigen_check_scope.stop();
+    ProfileScope inverse_half_scope(timing, ProfilePhase::EigenInverseHalf);
+    reset(scaled, local_size);
+    std::copy(eigenvectors.begin(), eigenvectors.end(), scaled.begin());
     for (int col = 0; col < layout.ncol; ++col)
     {
         const int eigen = layout.local2global_col(col);
@@ -162,16 +355,18 @@ std::vector<Complex> distributed_transform(const Parallel_2D& layout,
             scaled[col * desc[8] + row] *= scale;
         }
     }
-    std::vector<Complex> inverse_half(local_size);
+    reset(inverse_half, local_size);
     ScalapackConnector::gemm('N', 'C', count, count, count, 1.0,
                              scaled.data(), 1, 1, desc, eigenvectors.data(), 1, 1, desc,
                              0.0, inverse_half.data(), 1, 1, desc);
-    const bool equal_weights = largest_weight - smallest_weight
-                               <= 16.0 * std::numeric_limits<double>::epsilon() * largest_weight;
+    inverse_half_scope.stop();
+    eigensystem_scope.stop();
     if (equal_weights)
     {
         return inverse_half;
     }
+    ProfileScope svd_scope(timing, ProfilePhase::WeightedSvd);
+    ProfileScope svd_build_scope(timing, ProfilePhase::WeightedSvdBuild);
     for (int col = 0; col < layout.ncol; ++col)
     {
         const int eigen = layout.local2global_col(col);
@@ -180,7 +375,7 @@ std::vector<Complex> distributed_transform(const Parallel_2D& layout,
             scaled[col * desc[8] + row] *= eigenvalues[eigen];
         }
     }
-    std::vector<Complex> weighted_half(local_size);
+    reset(weighted_half, local_size);
     ScalapackConnector::gemm('N', 'C', count, count, count, 1.0,
                              scaled.data(), 1, 1, desc, eigenvectors.data(), 1, 1, desc,
                              0.0, weighted_half.data(), 1, 1, desc);
@@ -193,32 +388,26 @@ std::vector<Complex> distributed_transform(const Parallel_2D& layout,
             weighted_half[col * desc[8] + row] *= weight;
         }
     }
-    std::vector<Complex> left(local_size);
-    std::vector<Complex> right_adjoint(local_size);
-    std::vector<double> singular_values(count);
-    // PZGESVD requires RWORK(1 + 4*max(M,N)), including during its query.
-    std::vector<double> svd_real_work(1 + 4 * count);
-    ScalapackConnector::gesvd(count, weighted_half.data(), desc, singular_values.data(),
-                              left.data(), right_adjoint.data(), &work_query, -1,
-                              svd_real_work.data(), info);
-    int svd_lwork = workspace_size(work_query.real());
-    const int svd_query_failed = info != 0 || svd_lwork == 0;
-    if (grid_max(context, svd_query_failed) != 0)
-    {
-        throw std::runtime_error("Occupied PZGESVD workspace query failed");
-    }
-    svd_lwork = grid_max(context, svd_lwork);
-    std::vector<Complex> svd_work(svd_lwork);
+    svd_build_scope.stop();
+    ProfileScope svd_workspace_scope(timing, ProfilePhase::WeightedSvdWorkspace);
+    prepare_svd_workspace(layout, request);
+    svd_workspace_scope.stop();
+    const int svd_lwork = svd_query.complex_size;
+    ProfileScope svd_solve_scope(timing, ProfilePhase::WeightedSvdDecomposition);
     ScalapackConnector::gesvd(count, weighted_half.data(), desc, singular_values.data(),
                               left.data(), right_adjoint.data(), svd_work.data(), svd_lwork,
                               svd_real_work.data(), info);
+    svd_solve_scope.stop();
+    ProfileScope svd_check_scope(timing, ProfilePhase::WeightedSvdChecks);
     const int svd_failed = info != 0;
     if (grid_max(context, svd_failed) != 0)
     {
-        throw std::runtime_error("Occupied PZGESVD failed");
+        throw std::runtime_error("Occupied PZGESVD failed: local INFO=" + std::to_string(info));
     }
-    std::vector<Complex> rotation(local_size);
-    std::vector<Complex> transform(local_size);
+    svd_check_scope.stop();
+    ProfileScope svd_rotation_scope(timing, ProfilePhase::WeightedSvdRotation);
+    reset(rotation, local_size);
+    reset(transform, local_size);
     ScalapackConnector::gemm('N', 'N', count, count, count, 1.0,
                              left.data(), 1, 1, desc, right_adjoint.data(), 1, 1, desc,
                              0.0, rotation.data(), 1, 1, desc);
@@ -226,7 +415,6 @@ std::vector<Complex> distributed_transform(const Parallel_2D& layout,
                              inverse_half.data(), 1, 1, desc, rotation.data(), 1, 1, desc,
                              0.0, transform.data(), 1, 1, desc);
     return transform;
-}
 }
 
 void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
@@ -240,6 +428,49 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
                                       OccupiedGramDiagnostics* diagnostics,
                                       std::complex<double>* coefficients)
 {
+    occupied_orthonormalize_parallel(orbitals, basis_size, band_count, overlap, selected_bands,
+                                      weights, eigenvalue_floor, apply, diagnostics, coefficients, nullptr);
+}
+
+void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
+                                      const int basis_size,
+                                      const int band_count,
+                                      const std::complex<double>* overlap,
+                                      const std::vector<int>& selected_bands,
+                                      const std::vector<double>& weights,
+                                      const double eigenvalue_floor,
+                                      const bool apply,
+                                      OccupiedGramDiagnostics* diagnostics,
+                                      std::complex<double>* coefficients,
+                                      ModuleRT::SewingTiming* timing)
+{
+    occupied_orthonormalize_parallel(orbitals, basis_size, band_count, overlap, selected_bands,
+                                      weights, eigenvalue_floor, apply, diagnostics, coefficients, timing, nullptr);
+}
+
+void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
+                                      const int basis_size,
+                                      const int band_count,
+                                      const std::complex<double>* overlap,
+                                      const std::vector<int>& selected_bands,
+                                      const std::vector<double>& weights,
+                                      const double eigenvalue_floor,
+                                      const bool apply,
+                                      OccupiedGramDiagnostics* diagnostics,
+                                      std::complex<double>* coefficients,
+                                      ModuleRT::SewingTiming* timing,
+                                      OccupiedLowdinWorkspace* workspace)
+{
+    if (workspace == nullptr)
+    {
+        OccupiedLowdinWorkspace local_workspace;
+        occupied_orthonormalize_parallel(orbitals, basis_size, band_count, overlap, selected_bands,
+                                          weights, eigenvalue_floor, apply, diagnostics, coefficients,
+                                          timing, &local_workspace);
+        return;
+    }
+    OccupiedLowdinWorkspace::Storage& scratch = *workspace->storage_;
+    ProfileScope preparation_scope(timing, ProfilePhase::Validation);
     using Complex = std::complex<double>;
     const int context = orbitals.desc[1];
     if (basis_size <= 0 || band_count <= 0 || orbitals.nb <= 0 || !overlap || !coefficients
@@ -300,45 +531,60 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
                                        * std::max(1, occupied_layout.ncol);
     const std::size_t gram_size = static_cast<std::size_t>(gram_layout.desc[8])
                                    * std::max(1, gram_layout.ncol);
-    std::vector<Complex> occupied(occupied_size);
-    std::vector<Complex> sc(occupied_size);
-    std::vector<Complex> corrected(occupied_size);
-    std::vector<Complex> gram(gram_size);
+    bool all_columns = count == band_count;
     for (int col = 0; col < count; ++col)
     {
-        const int source_col = selected_bands[col] + 1;
-        const int target_col = col + 1;
-        Cpxgemr2d(basis_size, 1, coefficients, 1, source_col,
-                  const_cast<int*>(orbitals.desc_wfc), occupied.data(), 1, target_col,
-                  occupied_layout.desc, context);
+        all_columns = all_columns && selected_bands[col] == col;
     }
+    for (const int field : {0, 1, 2, 3, 4, 5, 6, 7})
+    {
+        all_columns = all_columns && orbitals.desc_wfc[field] == occupied_layout.desc[field];
+    }
+    std::vector<Complex>& occupied = scratch.occupied;
+    std::vector<Complex>& sc = scratch.sc;
+    std::vector<Complex>& corrected = scratch.corrected;
+    std::vector<Complex>& gram = scratch.gram;
+    scratch.reset(sc, occupied_size);
+    scratch.reset(corrected, occupied_size);
+    scratch.reset(gram, gram_size);
+    const Complex* occupied_data = coefficients;
+    const int* occupied_descriptor = orbitals.desc_wfc;
+    preparation_scope.stop();
+    if (!all_columns)
+    {
+        ProfileScope transfer_scope(timing, ProfilePhase::SelectedTransfer);
+        scratch.reset(occupied, occupied_size);
+        transfer_selected_band_columns(basis_size, selected_bands, coefficients,
+                                         orbitals.desc_wfc, occupied.data(), occupied_layout.desc, true);
+        occupied_data = occupied.data();
+        occupied_descriptor = occupied_layout.desc;
+    }
+    ProfileScope gram_scope(timing, ProfilePhase::Gram);
     ScalapackConnector::gemm('N', 'N', basis_size, count, basis_size, 1.0,
                              overlap, 1, 1, orbitals.desc,
-                             occupied.data(), 1, 1, occupied_layout.desc, 0.0,
+                             occupied_data, 1, 1, occupied_descriptor, 0.0,
                              sc.data(), 1, 1, occupied_layout.desc);
     ScalapackConnector::gemm('C', 'N', count, count, basis_size, 1.0,
-                             occupied.data(), 1, 1, occupied_layout.desc,
+                             occupied_data, 1, 1, occupied_descriptor,
                              sc.data(), 1, 1, occupied_layout.desc, 0.0,
                              gram.data(), 1, 1, gram_layout.desc);
     measure_gram(gram_layout, gram, occupations, largest_weight, diagnostics);
+    gram_scope.stop();
     if (!apply)
     {
         return;
     }
-    const std::vector<Complex> transform = distributed_transform(
-        gram_layout, gram, occupations, largest_weight, smallest_weight, eigenvalue_floor);
+    const std::vector<Complex>& transform = scratch.distributed_transform(
+        gram_layout, occupations, largest_weight, smallest_weight, eigenvalue_floor, timing);
+    ProfileScope apply_scope(timing, ProfilePhase::Orthogonalize);
     ScalapackConnector::gemm('N', 'N', basis_size, count, count, 1.0,
-                             occupied.data(), 1, 1, occupied_layout.desc,
+                             occupied_data, 1, 1, occupied_descriptor,
                              transform.data(), 1, 1, gram_layout.desc, 0.0,
                              corrected.data(), 1, 1, occupied_layout.desc);
-    for (int col = 0; col < count; ++col)
-    {
-        const int source_col = col + 1;
-        const int target_col = selected_bands[col] + 1;
-        Cpxgemr2d(basis_size, 1, corrected.data(), 1, source_col,
-                  occupied_layout.desc, coefficients, 1, target_col,
-                  const_cast<int*>(orbitals.desc_wfc), context);
-    }
+    apply_scope.stop();
+    ProfileScope transfer_scope(timing, ProfilePhase::SelectedTransfer);
+    transfer_selected_band_columns(basis_size, selected_bands, coefficients,
+                                     orbitals.desc_wfc, corrected.data(), occupied_layout.desc, false);
 }
 
 void occupied_lowdin_parallel(const Parallel_Orbitals& orbitals,

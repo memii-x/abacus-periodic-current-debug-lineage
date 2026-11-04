@@ -7,6 +7,39 @@
 
 namespace ModuleRT
 {
+SewingTiming::PropagationScope::PropagationScope(SewingTiming* timing, const PropagationPhase phase)
+    : phase_(phase)
+{
+    if (timing != nullptr && timing->enabled_ && timing->scope_ == "hamilt2rho")
+    {
+        const std::size_t index = static_cast<std::size_t>(phase);
+        if (index >= timing->propagation_ms_.size() || timing->finished_)
+        {
+            throw std::logic_error("Invalid RT propagation profiling scope");
+        }
+        timing_ = timing;
+        start_ = Clock::now();
+    }
+}
+
+SewingTiming::PropagationScope::~PropagationScope()
+{
+    stop();
+}
+
+void SewingTiming::PropagationScope::stop()
+{
+    if (timing_ == nullptr)
+    {
+        return;
+    }
+    const auto elapsed = Clock::now() - start_;
+    const double milliseconds = std::chrono::duration<double, std::milli>(elapsed).count();
+    const std::size_t index = static_cast<std::size_t>(phase_);
+    timing_->propagation_ms_[index] += milliseconds;
+    timing_ = nullptr;
+}
+
 SewingTiming::SewingTiming(const bool enabled, std::ostream& output, const Parallel_2D& layout,
                          const bool writer, const char* scope, const int step, const int iteration)
     : enabled_(enabled), output_(output), layout_(layout), writer_(writer)
@@ -22,6 +55,7 @@ void SewingTiming::write_header(std::ostream& output)
 {
     output << "# end rows: componentwise MPI-maximum wall milliseconds on the AO communicator\n"
            << "# begin rows: root progress markers only; total includes local logging overhead; phase maxima need not sum to total\n"
+           << "# dotted subphases are included in their parent: do not add parent and child timings\n"
            << "event\tscope\tphase\tstep\titer\tsource_version\tsewing_generation\tidentity_map"
            << "\tnrep\tnfull\tchannels\toperations\telapsed_ms\tdm_gemm_calls_est\twfc_gemm_calls_est\n";
     output.flush();
@@ -83,11 +117,50 @@ void SewingTiming::phase(const char* name, const std::size_t dm_gemm_calls, cons
     phase_start_ = Clock::now();
 }
 
+void SewingTiming::set_phase_gemm_calls(const std::size_t dm_gemm_calls,
+                                      const std::size_t wfc_gemm_calls)
+{
+    if (!enabled_) { return; }
+    if (finished_ || samples_.empty())
+    {
+        throw std::logic_error("RT timing workload requires an active phase");
+    }
+    samples_.back().dm_gemm_calls = dm_gemm_calls;
+    samples_.back().wfc_gemm_calls = wfc_gemm_calls;
+}
+
 void SewingTiming::finish()
 {
     if (!enabled_) { return; }
     if (finished_) { throw std::logic_error("RT timing already finished"); }
     stop_phase();
+    if (scope_ == "hamilt2rho")
+    {
+        static const char* names[] = {
+            "propagation.validation", "propagation.selected_transfer", "propagation.hamiltonian_fold",
+            "propagation.frame_transform", "propagation.solve", "propagation.gram",
+            "propagation.eigensystem", "propagation.weighted_svd", "propagation.orthogonalize",
+            "propagation.band_energy", "propagation.history_fold",
+            "propagation.endpoint_phase_table", "propagation.endpoint_fold",
+            "propagation.validation.fixed_frame", "propagation.buffers",
+            "propagation.frame_transform.setup", "propagation.frame_transform.current_operators",
+            "propagation.frame_transform.history_operators", "propagation.frame_transform.endpoint_operators",
+            "propagation.frame_transform.to_fixed", "propagation.frame_transform.to_physical",
+            "propagation.eigensystem.workspace_agreement", "propagation.eigensystem.workspace",
+            "propagation.eigensystem.decomposition", "propagation.eigensystem.checks",
+            "propagation.eigensystem.inverse_half", "propagation.weighted_svd.build",
+            "propagation.weighted_svd.workspace", "propagation.weighted_svd.decomposition",
+            "propagation.weighted_svd.checks", "propagation.weighted_svd.rotation"};
+        static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(PropagationPhase::Count),
+                      "Propagation phase names must match the fixed profile length");
+        for (std::size_t index = 0; index < propagation_ms_.size(); ++index)
+        {
+            Sample sample;
+            sample.name = names[index];
+            sample.milliseconds = propagation_ms_[index];
+            samples_.push_back(sample);
+        }
+    }
     Sample total;
     total.name = "total";
     total.milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - total_start_).count();
