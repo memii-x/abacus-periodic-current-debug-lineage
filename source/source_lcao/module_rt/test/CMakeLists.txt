@@ -139,7 +139,7 @@ AddTest(
 AddTest(
   TARGET MODULE_LCAO_real_space_hs_history_test
   LIBS parameter psi base device
-  SOURCES test_real_space_hs_history.cpp ../td_folding.cpp
+  SOURCES test_real_space_hs_history.cpp test_native_endpoint_hs.cpp ../td_folding.cpp
     ../image_transport.cpp
     ../../../source_hamilt/module_hcontainer/base_matrix.cpp
     ../../../source_hamilt/module_hcontainer/hcontainer.cpp

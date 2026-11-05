@@ -48,6 +48,7 @@
 #include "source_lcao/module_rt/response_solver_state.h"
 #include "source_lcao/module_rt/response_memory_image.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
+#include "source_lcao/module_rt/native_endpoint_hs.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
 #include "source_cell/module_symmetry/rt_field_operations.h"
@@ -843,6 +844,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         {
             this->exx_nao.exc->write_native_endpoint(endpoint_directory, ucell, this->kv,
                 this->pv, this->exx_density_frame(), this->pelec->f_en.exx);
+            const auto h = this->real_space_hs_history_.copy_hamiltonian(0, totstep, this->accepted_source_version_);
+            const auto s = this->real_space_hs_history_.copy_overlap(totstep, this->accepted_source_version_);
+            module_rt::write_native_endpoint_hs(endpoint_directory, totstep, *h, *s);
         }
 #endif
         if (GlobalV::MY_RANK == 0) { td_field_manager_->write_restart(endpoint_directory); }
@@ -1654,6 +1658,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // Store wave function, Hamiltonian and Overlap matrix, to be used in next time step
     // Store when converged or reach max iteration
     bool force_save = conv_esolver || (iter == this->maxniter);
+#ifdef __EXX
+    if (conv_esolver && this->exx_info_.info_global.cal_exx
+        && ModuleRT::native_fixed_frame_restart(*this->inp_) && istep == TD_info::estep_shift)
+    {
+        auto* hamiltonian = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+        hamiltonian->updateHk(0);
+        module_rt::restore_native_endpoint_hs(this->inp_->read_file_dir, istep,
+            *hamiltonian->getHR(), *hamiltonian->getSR());
+        hamiltonian->refresh(false);
+    }
+#endif
     this->store_h_s_psi(ucell, istep, iter, force_save);
 
     if (conv_esolver && this->inp_->td_stype == 2)

@@ -58,6 +58,10 @@ API remains semilocal. Standard disk IO supports `chg_extrap none`,
 
 At the same `out_freq_td` cadence as `Restart_td.txt`, HSE writes
 `RT_EXX_ENDPOINT_<q>_<BLACS-row>_<BLACS-col>.bin` for each matrix process.
+It also saves `RT_HS_ENDPOINT_<q>_<BLACS-row>_<BLACS-col>.bin`, containing
+the actual accepted real-space H/S blocks and their full atom/image topology.
+Restore both companions: rebuilding the semilocal part can also introduce a
+small finite-SCF assembly difference, even with an exact exchange payload.
 Copy the files for the saved step q with the matching WFC, field/MD restart and
 STRU generation. Generation-specific filenames retain the previous payload if a
 write is interrupted before the field restart marker advances.
