@@ -2,6 +2,11 @@ abacus_disable_feature_definitions(__MLALGO)
 abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
 AddTest(
+  TARGET MODULE_RI_native_exx_endpoint_test
+  LIBS base device parameter
+  SOURCES test_native_exx_endpoint.cpp
+)
+AddTest(
   TARGET MODULE_RI_rt_unitary_density_test
   LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
   SOURCES test_rt_unitary_density.cpp

@@ -166,6 +166,12 @@ public:
         this->accepted_rt_density_.capture(dmk, frame);
     }
     const ExxDensitySnapshot<T>& accepted_rt_density() const { return accepted_rt_density_; }
+    void write_native_endpoint(const std::string& directory, const UnitCell& cell,
+                               const K_Vectors& grid, const Parallel_Orbitals& layout,
+                               const ExxDensityFrame& frame, double exchange_energy) const;
+    void read_native_endpoint(const std::string& directory, const UnitCell& cell,
+                              const K_Vectors& grid, const Parallel_Orbitals& layout,
+                              const ExxDensityFrame& frame);
     // The caller prepares and validates the complete image transaction first.
     void commit_rt_density(ExxDensitySnapshot<T>&& prepared) noexcept
     {
@@ -203,6 +209,9 @@ private:
 
     Mix_DMk_2D<T> mix_DMk_2D;
     ExxDensitySnapshot<T> accepted_rt_density_;
+    // Label of the restored physical endpoint; subsequent steps build fresh EXX.
+    ExxDensityFrame native_endpoint_frame_;
+    double native_endpoint_energy_ = 0.0;
     Mix_DMk_2D<std::complex<double>> mix_common_density_;
     RI_2D_Comm::HybridDensityLayout common_density_layout_;
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> latest_common_density_;

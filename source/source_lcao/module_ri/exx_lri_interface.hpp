@@ -2,6 +2,8 @@
 #define EXX_LRI_INTERFACE_HPP
 #include "exx_lri_interface.h"
 #include "hybrid_image_domain.h"
+#include "native_exx_endpoint.h"
+#include "source_base/parallel_reduce.h"
 #include "source_cell/unitcell.h"
 #include "source_base/formatter.h"
 #include "source_base/parallel_common.h"
@@ -18,6 +20,101 @@
 #include <stdexcept>
 #include <string>
 #include <sys/time.h>
+#include <cstdio>
+#include <fstream>
+
+namespace RI_2D_Comm
+{
+inline NativeExxIdentity native_exx_identity(const UnitCell& cell, const K_Vectors& grid,
+                                            const Parallel_Orbitals& pv, const ExxDensityFrame& frame,
+                                            const double alpha, const double omega)
+{
+    NativeExxIdentity key;
+    key.layout = {frame.electronic_step, pv.get_global_row_size(), pv.get_global_col_size(),
+                  pv.get_row_size(), pv.get_col_size(), pv.get_block_size(), pv.get_dim0(), pv.get_dim1(),
+                  pv.get_coord_row(), pv.get_coord_col(), grid.get_nks(), cell.nat};
+    for (int i = 0; i < pv.get_row_size(); ++i) { key.layout.push_back(pv.local2global_row(i)); }
+    for (int i = 0; i < pv.get_col_size(); ++i) { key.layout.push_back(pv.local2global_col(i)); }
+    key.geometry_field = {frame.source_A_ha.x, frame.source_A_ha.y, frame.source_A_ha.z, alpha, omega, cell.lat0,
+        cell.latvec.e11, cell.latvec.e12, cell.latvec.e13,
+        cell.latvec.e21, cell.latvec.e22, cell.latvec.e23,
+        cell.latvec.e31, cell.latvec.e32, cell.latvec.e33};
+    for (const auto& k : grid.kvec_d)
+    {
+        key.geometry_field.insert(key.geometry_field.end(), {k.x, k.y, k.z});
+    }
+    for (int it = 0; it < cell.ntype; ++it)
+    {
+        key.layout.push_back(cell.atoms[it].na);
+        key.layout.push_back(cell.atoms[it].nw);
+        for (int ia = 0; ia < cell.atoms[it].na; ++ia)
+        {
+            const auto& tau = cell.atoms[it].tau[ia];
+            key.geometry_field.insert(key.geometry_field.end(), {tau.x, tau.y, tau.z});
+        }
+    }
+    return key;
+}
+}
+
+template<typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::write_native_endpoint(
+    const std::string& directory, const UnitCell& cell, const K_Vectors& grid,
+    const Parallel_Orbitals& layout, const ExxDensityFrame& frame,
+    const double exchange_energy) const
+{
+    const std::string path = directory + "/RT_EXX_ENDPOINT_" + std::to_string(frame.electronic_step)
+        + "_" + std::to_string(layout.get_coord_row())
+        + "_" + std::to_string(layout.get_coord_col()) + ".bin";
+    const std::string temporary = path + ".tmp";
+    int failed = 0;
+    try
+    {
+        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+        stream.exceptions(std::ios::failbit | std::ios::badbit);
+        RI_2D_Comm::NativeExxEndpoint<Tdata> endpoint;
+        endpoint.identity = RI_2D_Comm::native_exx_identity(cell, grid, layout, frame,
+            this->info_global.hybrid_alpha, this->info_global.hse_omega);
+        endpoint.energy = exchange_energy / this->info_global.hybrid_alpha;
+        // LibRI tensors share immutable storage while the synchronous writer runs.
+        endpoint.exchange = this->get_Hexxs();
+        endpoint.write(stream);
+        stream.close();
+        if (std::rename(temporary.c_str(), path.c_str()) != 0) { failed = 1; }
+    }
+    catch (const std::exception&) { failed = 1; }
+    Parallel_Reduce::reduce_all(failed);
+    if (failed) { throw std::runtime_error("Cannot write HSE endpoint checkpoint"); }
+}
+
+template<typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::read_native_endpoint(
+    const std::string& directory, const UnitCell& cell, const K_Vectors& grid,
+    const Parallel_Orbitals& layout, const ExxDensityFrame& frame)
+{
+    const std::string path = directory + "/RT_EXX_ENDPOINT_" + std::to_string(frame.electronic_step)
+        + "_" + std::to_string(layout.get_coord_row())
+        + "_" + std::to_string(layout.get_coord_col()) + ".bin";
+    RI_2D_Comm::NativeExxEndpoint<Tdata> endpoint;
+    int failed = 0;
+    try
+    {
+        std::ifstream stream(path, std::ios::binary);
+        const auto expected = RI_2D_Comm::native_exx_identity(cell, grid, layout, frame,
+            this->info_global.hybrid_alpha, this->info_global.hse_omega);
+        endpoint = RI_2D_Comm::NativeExxEndpoint<Tdata>::read(stream, expected);
+    }
+    catch (const std::exception&) { failed = 1; }
+    Parallel_Reduce::reduce_all(failed);
+    if (failed)
+    {
+        throw std::runtime_error("Missing, damaged or mismatched RT_EXX_ENDPOINT checkpoint; use matching HSE files and MPI layout");
+    }
+    this->get_Hexxs().swap(endpoint.exchange);
+    this->exx_ptr->Eexx = endpoint.energy;
+    this->native_endpoint_energy_ = endpoint.energy;
+    this->native_endpoint_frame_ = frame;
+}
 
 template<typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::init(const MPI_Comm &mpi_comm,
@@ -344,6 +441,13 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                                                    const ExxDensityFrame& density_frame)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","exx_eachiterinit");
+    if (density_frame.hybrid && this->native_endpoint_frame_.hybrid
+        && istep == this->native_endpoint_frame_.electronic_step)
+    {
+        // Replay the saved endpoint with its actual K, not K rebuilt from C_out.
+        this->exx_ptr->Eexx = this->native_endpoint_energy_;
+        return;
+    }
     if (this->info_global.cal_exx)
     {
         if (!this->info_global.separate_loop

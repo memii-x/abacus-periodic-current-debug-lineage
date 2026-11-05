@@ -835,9 +835,17 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
     }
     this->after_scf(ucell, totstep, conv_esolver);
-    if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0 && GlobalV::MY_RANK == 0)
+    if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0)
     {
-        td_field_manager_->write_restart(PARAM.globalv.global_out_dir);
+        const std::string& endpoint_directory = PARAM.globalv.global_out_dir;
+#ifdef __EXX
+        if (this->exx_info_.info_global.cal_exx && this->inp_->td_fixed_sewing_frame)
+        {
+            this->exx_nao.exc->write_native_endpoint(endpoint_directory, ucell, this->kv,
+                this->pv, this->exx_density_frame(), this->pelec->f_en.exx);
+        }
+#endif
+        if (GlobalV::MY_RANK == 0) { td_field_manager_->write_restart(endpoint_directory); }
     }
     return conv_esolver;
 }
@@ -2171,6 +2179,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_restart_exx_density(UnitCell& uc
     else
     {
         this->exx_nao.exc->capture_rt_density(dmk, frame);
+        if (ModuleRT::native_fixed_frame_restart(*this->inp_))
+        {
+            this->exx_nao.exc->read_native_endpoint(this->inp_->read_file_dir,
+                ucell, this->kv, this->pv, frame);
+        }
     }
 #endif
 }
