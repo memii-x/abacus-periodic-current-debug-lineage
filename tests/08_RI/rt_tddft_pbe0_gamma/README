@@ -1,1 +1,11 @@
 Si PBE0/hybrid-gauge RT regression for input-density and periodic-image phases on a Gamma-centered 2x1x1 mesh.
+
+The golden files use this lineage's accepted-endpoint field clock, not the
+upstream PR #8170 clock. Upstream integrates an interval when its left endpoint
+reaches td_tstart; this lineage's ordinary RT path activates at the arrival
+endpoint. With td_tstart=1 these produce different first A increments.
+References were generated at bdc3c18d380e7c87a3d8f17139466cff6a285bdd, GNU 11.4,
+OpenMPI, LibRI 2.1.1, Libxc 5.1.7, MPI=1/OMP=1, with no tolerance changes.
+The unchanged upstream references and failed cross-clock comparisons are kept
+in the R03 hse-exx-20261105 report. Independent phase/image unit tests and
+continuous/fresh-process restart controls validate the correction separately.

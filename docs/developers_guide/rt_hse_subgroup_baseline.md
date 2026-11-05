@@ -28,6 +28,17 @@ control, and continuous versus fresh-process HSE and PBE0 restart seams at
 nonzero A. Printed current, energy, field and endpoint times are compared;
 successful process exit alone is insufficient.
 
+The two imported RT integration fixtures need lineage-native golden files.
+The inspected upstream field manager activates A integration using the left
+endpoint of an interval; this main's ordinary RT path uses its arrival endpoint.
+For td_tstart=1, identical text inputs therefore do not give identical A(t).
+The original PR references fail the unchanged 1e-10 absolute current check on
+both main and this repaired branch. The archived cross-clock failure is retained
+in the R03 report. Native references are adapted without changing tolerances;
+their agreement is not counted as independent acceptance. Independent Si
+spin-exchange, image/phase unit tests and fresh-process restart seams provide
+the correctness evidence. No field-clock or propagation formula is modified.
+
 HSE/EXX fixed-sewing and subgroup guards remain enabled in this slice.
 RT hybrid forces still lack their EXX contribution, as in PR #8170; their
 warning must remain visible. No supported physical-force claim follows from
