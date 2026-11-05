@@ -37,3 +37,9 @@ AddTest(
   SOURCES abfs_vec3_order_test.cpp
 )
 install(DIRECTORY support DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+
+AddTest(
+  TARGET MODULE_RI_rt_sector_test
+  LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
+  SOURCES test_symm_rotation.cpp
+)

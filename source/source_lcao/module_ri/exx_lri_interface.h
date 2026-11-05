@@ -108,14 +108,16 @@ public:
                                const bool use_spacegroup_symmetry);
 
     // One initialization-time binding; geometry, map and full-grid owner outlive RI.
-    void connect_rt_full_density(const K_Vectors& full_grid, const ExxDensityRestorer<T>& restore)
+    void connect_rt_full_density(const K_Vectors& full_grid, const ExxDensityRestorer<T>& restore,
+                                 const std::vector<int>& permitted_operations)
     {
         if (this->rt_density_restoration_ || !restore || this->exx_spacegroup_symmetry
-            || full_grid.get_nks() <= 0 || !this->exx_ptr->info.unfold_hybrid_images)
+            || full_grid.get_nks() <= 0 || !this->exx_ptr->info.unfold_hybrid_images
+            || permitted_operations.empty())
         {
             throw std::invalid_argument("Invalid RT full-density RI binding");
         }
-        this->rt_density_restoration_.reset(new RtDensityRestoration(full_grid, restore));
+        this->rt_density_restoration_.reset(new RtDensityRestoration(full_grid, restore, permitted_operations));
     }
 
     /// @brief in beforescf: set xc type, opt_orb, do DM mixing
@@ -187,12 +189,17 @@ private:
 
     struct RtDensityRestoration
     {
-        RtDensityRestoration(const K_Vectors& grid, const ExxDensityRestorer<T>& adapter)
-            : full_grid(grid), restore(adapter) {}
+        RtDensityRestoration(const K_Vectors& grid, const ExxDensityRestorer<T>& adapter,
+                             const std::vector<int>& operations)
+            : full_grid(grid), restore(adapter), permitted_operations(operations) {}
         const K_Vectors& full_grid;
         const ExxDensityRestorer<T> restore;
+        const std::vector<int> permitted_operations;
     };
     std::unique_ptr<const RtDensityRestoration> rt_density_restoration_;
+    // Geometry and subgroup are immutable in the fixed-ion RT binding. The
+    // actual RI image period is the remaining key for the real-space cache.
+    std::array<int, 3> rt_sector_period_{{0, 0, 0}};
 
     Mix_DMk_2D<T> mix_DMk_2D;
     ExxDensitySnapshot<T> accepted_rt_density_;

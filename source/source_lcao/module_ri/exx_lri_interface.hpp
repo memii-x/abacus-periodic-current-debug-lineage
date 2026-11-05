@@ -37,6 +37,33 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const bool
     if(!this->flag_finish.init)
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
     this->exx_ptr->cal_exx_ions(ucell, write_cv);
+    if (this->rt_density_restoration_ && this->exx_ptr->info.exx_symmetry_realspace
+        && this->rt_density_restoration_->permitted_operations.size() > 1)
+    {
+        const auto& period = this->exx_ptr->hybrid_images_period();
+        if (this->rt_sector_period_ != period)
+        {
+            this->symrot_.prepare_unitary_realspace(ucell, period,
+                this->rt_density_restoration_->permitted_operations);
+            this->rt_sector_period_ = period;
+            std::size_t irreducible_count = 0;
+            for (const auto& entry : this->symrot_.get_irreducible_sector())
+            {
+                irreducible_count += entry.second.size();
+            }
+            int rank_count = 0;
+            int rank = 0;
+            Parallel_Reduce::communicator_info(this->exx_ptr->mpi_comm, rank_count, rank);
+            if (rank == 0)
+            {
+                const std::size_t atom_pairs = static_cast<std::size_t>(ucell.nat) * ucell.nat;
+                const std::size_t full_count = atom_pairs * period[0] * period[1] * period[2];
+                std::cout << "RT_EXX_SECTOR operations=" << this->rt_density_restoration_->permitted_operations.size()
+                          << " full_objects=" << full_count << " representatives=" << irreducible_count
+                          << " image_period=" << period[0] << "," << period[1] << "," << period[2] << std::endl;
+            }
+        }
+    }
     this->flag_finish.ions = true;
 }
 
@@ -50,7 +77,17 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_elec(const std::vector<std::map<TA, st
     if(!this->flag_finish.init || !this->flag_finish.ions)
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
 
-    this->exx_ptr->cal_exx_elec(Ds, ucell, pv, p_symrot);
+    const ModuleSymmetry::Symmetry_rotation* contraction_symmetry = p_symrot;
+    if (this->rt_density_restoration_ && this->exx_ptr->info.exx_symmetry_realspace
+        && this->rt_density_restoration_->permitted_operations.size() > 1)
+    {
+        if (this->rt_sector_period_ != this->exx_ptr->hybrid_images_period())
+        {
+            throw std::logic_error("RT exchange sector does not match the actual image domain");
+        }
+        contraction_symmetry = &this->symrot_;
+    }
+    this->exx_ptr->cal_exx_elec(Ds, ucell, pv, contraction_symmetry);
     this->flag_finish.elec = true;
 }
 
@@ -166,6 +203,7 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     const int nspin,
     const bool restart)
 {
+    ModuleBase::timer::start("Exx_LRI_Interface", "prepare_exx_density");
     std::vector<std::vector<T>> restored;
     const K_Vectors* density_grid = this->exx_ptr->p_kv;
     if (this->rt_density_restoration_)
@@ -201,6 +239,7 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
             RI_2D_Comm::unfold_hybrid_images(density, physical_period,
                                             this->exx_ptr->hybrid_images_period(), mesh_origin, input_phase);
         }
+        ModuleBase::timer::end("Exx_LRI_Interface", "prepare_exx_density");
         return density;
     }
     std::vector<const std::vector<T>*> raw;
@@ -213,6 +252,7 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     this->mix_common_density(density, frame, ucell, restart);
     this->latest_common_density_ = density;
     this->latest_density_is_common_ = true;
+    ModuleBase::timer::end("Exx_LRI_Interface", "prepare_exx_density");
     return density;
 }
 

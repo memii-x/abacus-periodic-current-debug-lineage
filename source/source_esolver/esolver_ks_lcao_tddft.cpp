@@ -271,7 +271,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             }
             const auto restore = RI_2D_Comm::make_rt_unitary_density_restorer(*this->rt_sewing_,
                 this->kv, this->rt_unitary_map_, this->pv, ucell, inp.nspin, this->rt_identity_full_bz_);
-            this->exx_nao.exc->connect_rt_full_density(*this->rt_full_grid_, restore);
+            this->exx_nao.exc->connect_rt_full_density(*this->rt_full_grid_, restore,
+                this->rt_unitary_map_.permitted_operations);
         }
 #endif
     }

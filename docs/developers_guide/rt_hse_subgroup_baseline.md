@@ -111,3 +111,17 @@ The optional sewing snapshot audit does not request natural SCC increments
 when cal_force=0. Such runs still export accepted WFC/DMK/H/S snapshots; no
 missing force buffer is fabricated and the propagation is unchanged. Runtime
 regression compares diagnostics on/off with the same HSE physical inputs.
+
+## Field-preserving RI contraction sector
+
+With the fixed-ion RT density binding, exx_symmetry_realspace=true now selects
+only the planner's immutable unitary operation IDs. Identity bindings bypass
+this reduction. False retains the full RI contraction reference. The finite
+real-image domain uses hybrid_images_period (from retained C/V integrals), not
+the smaller physical k mesh. Its sector is cached by that period within the
+fixed-geometry binding; original symmetry indices and return lattices are kept.
+The RI input remains a full density in its common ordinary-NAO frame. Existing
+LibRI sector filtering and real-space H restoration are reused; the propagator
+and exchange formula are unchanged. No antiunitary or field-changing operation
+is admitted. This branch requires runtime full/reduced and sector-on/off matrix,
+J/P, energy and timing tests before claiming an exchange speedup.

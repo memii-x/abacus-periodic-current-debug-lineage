@@ -22,6 +22,9 @@ namespace ModuleSymmetry
         //--------------------------------------------------------------------------------
         // setters
         void set_Cs_rotation(const std::vector<std::vector<int>>& abfs_l_nchi);
+        // Fixed-ion scalar RT: finite actual-image cells and original unitary ids.
+        void prepare_unitary_realspace(const UnitCell& cell, const TC& image_period,
+            const std::vector<int>& permitted_operations);
         //--------------------------------------------------------------------------------
 
         //--------------------------------------------------------------------------------
