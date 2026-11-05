@@ -1,0 +1,9 @@
+[
+  {
+    "kind": "pending",
+    "file": "20261016-140631-full-k-and-reduced-sewing-restoration-workspace-.md",
+    "frozen": "ec988bdb5a33750a478b666959980774dc70b977fb8c0d88f06389e0029a568d",
+    "current": "14d3d5921ffeda3999db453d409063c45b4fabb0c6278720c87803bd9347d5b0",
+    "action": "retain; exclude concurrent additions from this audit"
+  }
+]

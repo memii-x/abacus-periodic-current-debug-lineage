@@ -73,3 +73,7 @@
 | ID | 状态 | 记录 | 证据 | 边界与下一步 |
 |---|---|---|---|---|
 | I-062 | fixed-ion-pilot / mechanism-open | BTO/MoS2先固定离子偏置态→匹配探针谱，再检模式投影力如何改变光学响应；制备历史为对照，偏置弛豫非前置。 | [唯一候选审查](../../../../analysis/autonomous-rt-research/candidate-review.md)；[既有机制分解](../../../../analysis/autonomous-rt-research/bias-field-literature-20261030/mechanism-decomposition-20261030.md) | 接受版Gu/Tangney PDF身份已核，原作者阅读范围不外推为普遍文献空白；VoR/SI与新颖性未本审复核。固定光子能与同carrier+energy比较回答不同问题；C-113/AG-90网格/谱门优先。 |
+
+## I-062 后继范围
+
+全文与Pro意见综合入口为[原综合稿](../../../../analysis/autonomous-rt-research/bias-field-literature-20261030/fulltext-cycle-20261104/synthesis-draft.md)：A保留待修模型干预，B优先理论基准，TPA当前重叠H1/H2停止推进。作者全文/勘误/近邻证据与Pro意见分开，13篇入库不等于本审独立完成全文科学复核；不据模型意见提交科学作业。用户要求解释论文同时交代计算方法和偏置耦合，复用现有paper-evidence约定。

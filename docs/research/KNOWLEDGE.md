@@ -129,3 +129,11 @@ pseudopotential effect.
 ## 匹配系数、周期力与偏置谱
 
 [统一方法入口](../learning/bias-probe-and-coefficient-boundaries.md)导航原脚本与适用条件，结果正文留原分析。AlAs给定频率八组统计已复算；全窗选频/平移窗是敏感性，不是held-out验证，不替换Note系数。当前逐阶ASR见C-112；BTO原dark与paired response分开，网格、窗长、线性和程序终态分别核验。
+
+## 当前方法入口补充
+
+- 保持阶跃的离散Laplace电导转介电采用同一$s=\gamma-i\omega$：$\epsilon(s)=1+\sigma(s)/(\epsilon_0s)$；有限脉冲必须使用实际有限场分母。唯一[脚本及报告](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/matched-k14-final-20261103-laplace/REPORT.md)，旧实频分母版本已被取代。
+- 不默认追加完全无场dark或扣背景；零偏置加脉冲对照与dark不同。用户要求、first-order和14/20fs母态条件统一在BTO PLAN，不另建流程。
+- PT相同候选fresh/原方程/Gram/H门与材料P/J误差分开；same-step previous-SCF猜测只作初值，跨源码比较须显式身份过渡及相同实际场。脚本和结果只维护在frontier原入口。
+- Note选用MoS2图B（轴标倍率），未据此替换unsuffixed主图；benchmark文稿不能将斜场+对称重构写成逐分量相除，两个步长不证明普遍h²，O(dt⁴)余项需额外假设。复用[Note原目录](../../../../analysis/systematic-rt-manuscript-20261021/)。
+- WSL独立监督与资源终态释放见[唯一方法](../../../../studies/research-ops/local-wsl-runs.md)。本轮旧6核预留消失后新4核预留再次残留，原负责人实查后释放；不能仅用消息送达证明修复有效。

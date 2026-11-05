@@ -198,3 +198,11 @@ HSE-enabled c899完整构建/CLI只证明构建：binary `30f28215598df9e6c9c3f2
 main本审SSH22 ref `06e679f01ca1727939663c2da08d580c960c60b4`；子群集成候选 `cf44aa3690d7311e25eb9fc74916c46086854f61`已发布，Draft PR4未合入。完整PBE/HSE构建为GNU14，不称严格C++11；本地focused/MPI不替代因账户额度未启动的云matrix。角色及main→9c→8000→9d→0017见[唯一导览](../../../../studies/rt-code-maintenance/source-baselines-20261029.md)，其他分支不删除。
 
 HSE RI私有A `5f25e4cfc979c1fa5ff9fb8ec54d343552fa6518`、B `aa98c730d83429f0983c4f1860a11a1b6c6c423b`对应54626/27；build-provenance/binary SHA见[终态日志](audits/2026-11-02-remote-terminal.txt)，A parser崩溃不冒作RT结果。
+
+## 后继版本与被撤回候选
+
+私有baf201aed结构整理经54637后由用户撤回，aa98配对及历史结果保留；公开PR8170后继96a1统一direct Center2镜像、0cb2修两自旋HR/hRS2存储、55a099样式更新。更晚7c4头仅原负责人报告；本审不宣称当前CI全绿。新731199绑定96a1，不追认后来spin修复。
+
+PT：65b→ecb overlap support→438诊断→01d repeat→37ce frozen-gap→1a632 fresh Y→fb383显式内阈值→4e288原方程残差→7479猜测core→aa13 same-step猜测。完整SHA/二进制/INPUT沿原[frontier](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)及回执；本审独立重哈aa13 binary f0ec885fe891e1ecafb774892c8a6c4a7e8562934b59e8230918e21e7acf6acf一致。当前暂停。
+
+main远端仍06e679f01ca1727939663c2da08d580c960c60b4。本地子群集成候选未合并，普通路径计时参数、HSE构建中断、续算接缝比较仍未完成；负责人已确认暂停并释放资源。唯一[候选入口](../../../../analysis/full-field-subgroup/main-integration-20261105.md)，不以局部Si文件一致认定合并完成。

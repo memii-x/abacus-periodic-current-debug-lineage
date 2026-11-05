@@ -1,0 +1,176 @@
+{
+  "old_rows_unchanged": 459,
+  "new_rows": 34,
+  "rows": [
+    {
+      "run_key": "BTO-54631",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-125-20261102\\submission-receipt.json",
+      "receipt_sha256": "5956a34a0cebcfbe9893cd71ea57f5efa6a0dd72d8f18b30584be87d91417f91"
+    },
+    {
+      "run_key": "BTO-54632",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-125-20261102\\submission-receipt.json",
+      "receipt_sha256": "5956a34a0cebcfbe9893cd71ea57f5efa6a0dd72d8f18b30584be87d91417f91"
+    },
+    {
+      "run_key": "BTO-54633",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-125-20261102\\submission-receipt.json",
+      "receipt_sha256": "5956a34a0cebcfbe9893cd71ea57f5efa6a0dd72d8f18b30584be87d91417f91"
+    },
+    {
+      "run_key": "BTO-54634",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-125-20261102\\submission-receipt.json",
+      "receipt_sha256": "5956a34a0cebcfbe9893cd71ea57f5efa6a0dd72d8f18b30584be87d91417f91"
+    },
+    {
+      "run_key": "BTO-54635",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-125-20261102\\submission-receipt.json",
+      "receipt_sha256": "5956a34a0cebcfbe9893cd71ea57f5efa6a0dd72d8f18b30584be87d91417f91"
+    },
+    {
+      "run_key": "BTO-54636",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-125-20261102\\submission-receipt.json",
+      "receipt_sha256": "5956a34a0cebcfbe9893cd71ea57f5efa6a0dd72d8f18b30584be87d91417f91"
+    },
+    {
+      "run_key": "BTO-54717",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\branch-submission-receipt-firstorder-view.json",
+      "receipt_sha256": "71ee7c706e4a48fb8c89279b0bfff0597e433b5c10468d90efe4e3def71aad92"
+    },
+    {
+      "run_key": "BTO-54718",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\branch-submission-receipt-firstorder-view.json",
+      "receipt_sha256": "71ee7c706e4a48fb8c89279b0bfff0597e433b5c10468d90efe4e3def71aad92"
+    },
+    {
+      "run_key": "BTO-54719",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\branch-submission-receipt-firstorder-view.json",
+      "receipt_sha256": "71ee7c706e4a48fb8c89279b0bfff0597e433b5c10468d90efe4e3def71aad92"
+    },
+    {
+      "run_key": "BTO-54720",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\branch-submission-receipt-firstorder-view.json",
+      "receipt_sha256": "71ee7c706e4a48fb8c89279b0bfff0597e433b5c10468d90efe4e3def71aad92"
+    },
+    {
+      "run_key": "BTO-54721",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\branch-submission-receipt-firstorder-view.json",
+      "receipt_sha256": "71ee7c706e4a48fb8c89279b0bfff0597e433b5c10468d90efe4e3def71aad92"
+    },
+    {
+      "run_key": "BTO-54695",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "72e54f0e1567290fb87486f9d454fc3e9cfb8ce5c8c6db258e8487e3817c2862"
+    },
+    {
+      "run_key": "BTO-54696",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "72e54f0e1567290fb87486f9d454fc3e9cfb8ce5c8c6db258e8487e3817c2862"
+    },
+    {
+      "run_key": "BTO-54697",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "72e54f0e1567290fb87486f9d454fc3e9cfb8ce5c8c6db258e8487e3817c2862"
+    },
+    {
+      "run_key": "BTO-54698",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "72e54f0e1567290fb87486f9d454fc3e9cfb8ce5c8c6db258e8487e3817c2862"
+    },
+    {
+      "run_key": "BTO-54699",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-block50-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "72e54f0e1567290fb87486f9d454fc3e9cfb8ce5c8c6db258e8487e3817c2862"
+    },
+    {
+      "run_key": "BTO-54650",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-pulse-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "b96cd23b24e936b291fa5c9995f567e200b9e94d76bb607e9bc6c7b7f7ce4800"
+    },
+    {
+      "run_key": "BTO-54651",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-pulse-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "b96cd23b24e936b291fa5c9995f567e200b9e94d76bb607e9bc6c7b7f7ce4800"
+    },
+    {
+      "run_key": "BTO-54654",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-pulse-eta4-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "455a49d5602bcbb16017b0cd323e4485c23f64829393b88a35be9bae0634b0ef"
+    },
+    {
+      "run_key": "BTO-54655",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-pulse-eta4-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "455a49d5602bcbb16017b0cd323e4485c23f64829393b88a35be9bae0634b0ef"
+    },
+    {
+      "run_key": "BTO-54658",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-pulse-eta4-125-20261103-retry1\\submission-receipt.json",
+      "receipt_sha256": "7a731b032b5fe4466604cd540a595a27a2521529a52cdb921bba6c8d872dd85c"
+    },
+    {
+      "run_key": "BTO-54659",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-pulse-eta4-125-20261103-retry1\\submission-receipt.json",
+      "receipt_sha256": "7a731b032b5fe4466604cd540a595a27a2521529a52cdb921bba6c8d872dd85c"
+    },
+    {
+      "run_key": "BTO-54678",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-zero-direct-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "7bb75ebe3149c64dce2c481447bf2c77d4dea225fe9765113a8fa9b02115cc74"
+    },
+    {
+      "run_key": "BTO-54679",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-zero-direct-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "7bb75ebe3149c64dce2c481447bf2c77d4dea225fe9765113a8fa9b02115cc74"
+    },
+    {
+      "run_key": "BTO-54680",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-zero-direct-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "7bb75ebe3149c64dce2c481447bf2c77d4dea225fe9765113a8fa9b02115cc74"
+    },
+    {
+      "run_key": "BTO-54681",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-zero-direct-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "7bb75ebe3149c64dce2c481447bf2c77d4dea225fe9765113a8fa9b02115cc74"
+    },
+    {
+      "run_key": "BTO-54686",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-zero-t0-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "70206d70ba38f04e8da2db87a257f2de0fbac05f915cc18791e6bfecf9344334"
+    },
+    {
+      "run_key": "BTO-54687",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-zero-t0-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "70206d70ba38f04e8da2db87a257f2de0fbac05f915cc18791e6bfecf9344334"
+    },
+    {
+      "run_key": "BTO-54688",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-zero-t0-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "70206d70ba38f04e8da2db87a257f2de0fbac05f915cc18791e6bfecf9344334"
+    },
+    {
+      "run_key": "BTO-54689",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\bto-bias-probe-20261029\\native9d50-k14-zero-t0-125-20261103\\submission-receipt.json",
+      "receipt_sha256": "70206d70ba38f04e8da2db87a257f2de0fbac05f915cc18791e6bfecf9344334"
+    },
+    {
+      "run_key": "HSE-RI-54628",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\hse-bvk-mos2-comparison-20261019\\review-20261102\\a-retry1\\submission.json",
+      "receipt_sha256": "12efccf999d9adaef51583d8b5f3731aa6732280849ede2b19dabb46febb827d"
+    },
+    {
+      "run_key": "HSE-STRUCTURE-54637-before",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\hse-bvk-mos2-comparison-20261019\\structure-20261102\\submission.json",
+      "receipt_sha256": "1c2c59861c7cc7bd4f78dd4968103245d02c494afa737840454869054b2d041f"
+    },
+    {
+      "run_key": "HSE-STRUCTURE-54637-after",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\hse-bvk-mos2-comparison-20261019\\structure-20261102\\submission.json",
+      "receipt_sha256": "1c2c59861c7cc7bd4f78dd4968103245d02c494afa737840454869054b2d041f"
+    },
+    {
+      "run_key": "HSE-PR8170-731199",
+      "receipt": "E:\\agent projects\\codex\\abacus代码检查\\submissions\\hse-bvk-mos2-comparison-20261019\\pr8170-20261103\\submission-receipt.json",
+      "receipt_sha256": "d67976c9b911ffc3637c4fa6d48bc8a8fcb5effa96e34a047f395a382ae91e48"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+[100%] Building CXX object source/source_pw/module_dfpt/CMakeFiles/module_dfpt.dir/dfpt_metal.cpp.o
+[100%] Building CXX object source/source_pw/module_dfpt/CMakeFiles/module_dfpt.dir/dfpt_hamilt_shift.cpp.o
+[100%] Building CXX object source/source_pw/module_dfpt/CMakeFiles/module_dfpt.dir/dfpt_xc_analytic.cpp.o
+[100%] Linking CXX static library libmodule_dfpt.a
+[100%] Built target module_dfpt
+[100%] Building CXX object source/CMakeFiles/abacus_std_para.dir/source_main/main.cpp.o
+[100%] Linking CXX executable ../abacus_std_para
+[100%] Built target abacus_std_para
+gmake[2]: 警告：检测到时钟错误。您的创建可能是不完整的。
+gmake[2]: Warning: File `source/source_base/CMakeFiles/base.dir/assoc_laguerre.cpp.o' has modification time 1790 s in the future
+gmake[2]: 警告：检测到时钟错误。您的创建可能是不完整的。
+gmake[2]: Warning: File `source/source_esolver/CMakeFiles/esolver.dir/esolver_factory.cpp.o' has modification time 1253 s in the future
+gmake[2]: 警告：检测到时钟错误。您的创建可能是不完整的。
+gmake[1]: 警告：检测到时钟错误。您的创建可能是不完整的。
+gmake: 警告：检测到时钟错误。您的创建可能是不完整的。
+=>> PBS: job killed: walltime 86445 exceeded limit 86400

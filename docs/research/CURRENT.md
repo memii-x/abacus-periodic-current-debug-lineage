@@ -1,17 +1,17 @@
 # 当前研究状态
 
-更新：2026-11-02。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
+更新：2026-11-05。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
 
 ## 科学主线
 
 - HSE/sHG 的 density/history frame 与 cached-left EXX 缺陷已有版本和运行证据；固定离子 49283 完整结束，但 projection 文件不直接给出 $N_\mathrm{exc}(t)$，不能以固定离子结果认证 TD+MD。见 C-036、C-059 与 [版本谱系](VERSION_LINEAGE.md)。
-- 当前传播方向为 occupied-only、精确 sHG 中点相位与 endpoint H/S 一致性。准静态补偿仅有探索性原型；AG-49/54的历史门保留；PT候选已进入实际producer/GeneralAmbient工程fixture，最终本地65b03处于用户暂停；旧history材料负结果保留，最终整版/FalseTrue caller与材料门未过（AG-86）。
+- 当前传播方向为 occupied-only、精确 sHG 中点相位与 endpoint H/S 一致性。准静态补偿已有受限短窗材料结果；AG-49/54的历史门保留；用户恢复后，PT已发布aa13并取得MoS2同INPUT 1.12fs材料对照，随后再次暂停；旧history负结果保留，Si后段Hermitian门失败及闭环预测精度/成本仍open（AG-86）。
 - $J$ 与 $dP/dt$ 的幅值、波形、残差和积分闭合须分别验收；TZDP k12 改善幅值比，k24 仍有约 0.78% 差异。不能套统一缩放或据此改电流单位。见 [可复用方法](KNOWLEDGE.md)。
 - 弱场、Born 电荷、二阶响应和吸收谱必须按对应的零场、符号、幅值、时间步、k 网格及运行身份门解释。HfO₂ Dojo 横向 $\Delta P_z$ 的两步长结果仅强烈指示 $h^2$ 离散误差（C-079）；AlP 正号交叉场与 AlAs 失败作业的上升沿/力值只作筛选（C-080、C-081、C-083）。
 - LiNbO₃ Dojo order-2 jobs 53756–53758 已核实 exit 0、436 个电子步与 88 个力帧，运行日志报告 `BERRY_LINK_ORDER active=2`；单幅值奇偶分解和 E²+E⁴ ramp fit 仍是探索性诊断，不验收静态张量（C-082；AG-51）。
 - Berry order-2/3 与 q-cache 保持 opt-in 候选；局部 link 精度或矩阵等价不等于完整 P/J 精度、端到端净加速或生产放行。见 C-078、[缺口](AUDIT_GAPS.md)和[谱系](VERSION_LINEAGE.md)。
 
-- 正式main当前为`06e679f01ca1727939663c2da08d580c960c60b4`，clean checkout与GitHub完整ref匹配（本轮复核）。完整finite-A fixed-frame子群在独立develop9c8f发布，source-bound消费者、空行/列与MoS2干净短窗计时已有工程证据；补偿旧远端9f6ea682与本地65b03暂停节点分开；集成候选cf44已发布但未进入main，旧36741/97fd状态仅属历史快照。详见 [谱系](VERSION_LINEAGE.md)、C-090/091/092；发布和局部工程门不代表材料精度。
+- 正式main当前为`06e679f01ca1727939663c2da08d580c960c60b4`，GitHub完整ref本轮匹配；clean checkout为此前核验。完整finite-A fixed-frame子群在独立develop9c8f发布，source-bound消费者、空行/列与MoS2干净短窗计时已有工程证据；补偿旧65b暂停快照与后继aa13材料结果分开，当前仍暂停；集成候选cf44已发布但未进入main，旧36741/97fd状态仅属历史快照。详见 [谱系](VERSION_LINEAGE.md)、C-090/091/092；发布和局部工程门不代表材料精度。
 
 ## 共享工作状态
 
@@ -20,7 +20,7 @@
 - 科学后处理入口为 `abacus-rt-analysis` skill；J/P/F、零场差分、力/Born 稳定性、频谱和多例图集是模块，真实材料/频谱适用边界按 [知识索引](KNOWLEDGE.md) 和 [审计缺口](AUDIT_GAPS.md) 查询。
 - Pending delta 使用 topic 与单条 `@route` 提示归属；统一审计逐条核证后立即按主题整理。运行提交的轻量记录为作业号、目的、关键参数、运行目录，分析后再补结果与问题。见 [协议](PROJECT_MEMORY_PROTOCOL.md)。
 - 检索已支持紧凑作业事实、待审补充、问题到脚本索引及配置历史页回查；后续审计可用正文哈希定位变化。六项真实查询已验证，跨聊天自主复用率尚未评估。见 [检索改进](audits/2026-09-29-retrieval-improvement.md)。
-- 旧 Berry 身份/精度冲突、部分会话 transcript 缺失、AlAs缺四符号/零场与h²假设、BTO网格/光谱及新工具的广泛真实算例验证仍未闭合；对应外部队列保持待审。见 [本轮审计](audits/2026-11-02-unified-project-memory-audit.md)。
+- 旧 Berry 身份/精度冲突、部分会话 transcript 缺失、AlAs缺四符号/零场与h²假设、BTO网格/光谱及新工具的广泛真实算例验证仍未闭合；对应外部队列保持待审。见 [本轮审计](audits/2026-11-05-unified-project-memory-audit.md)。
 
 ## 按需查找
 
@@ -37,11 +37,11 @@
 ## 当前主题与下一步
 
 - **E01 / R01 RT-BEC**：原生母态复用、约简、native WFC/Restart_td和稀疏采样已有真实运行；C-104旧“无真实SCF/RT”边界已被后继证据取代。Dojo235七材料/十四分支本地终态和196文件hash核对通过；半程反射+双步长估计仍是方法假设，FD匹配、MoS2面外ASR敏感性和介电差异保持open（C-108、AG-81）。复用 [技术说明](../../../../analysis/linear-response-convergence/bec-materials/METHOD.md)，不要新建另一套分析。
-- **R02 J/P与HSE**：51895 HSE/SG15/TZDP615点从raw复算，严格峰差+0.0339895%、积分+0.0178703%、RMS0.0352376%；PBEsol/Dojo/TZDP728467完整14.4fs则为−3.08783%/−5.11970%/4.38007%。不同泛函/场/基组/网格不能作单变量归因（C-107）。NaClK12重试728607仅有提交证据；HSE RI修复的一段1fs比较与重启接缝/移动离子力分别待验（AG-83）。
+- **R02 J/P与HSE**：51895 HSE/SG15/TZDP615点从raw复算，严格峰差+0.0339895%、积分+0.0178703%、RMS0.0352376%；PBEsol/Dojo/TZDP728467完整14.4fs则为−3.08783%/−5.11970%/4.38007%。不同泛函/场/基组/网格不能作单变量归因（C-107）。NaClK12重试728607仅有提交证据；HSE RI的一段1fs配对已交付；新鲜进程重启缺陷、EXX力与新731199截断分别open（AG-83）。
 - **R05非线性与E03稿件**：当前Li匹配18签名轨迹与AlP完整六轨迹派生结果见C-111，旧mean3初值改为own native Q0；旧C-109只作10/26快照。AlAs六轨迹已交付，χ²有符号−83.3919pm/V；Note力采用逐阶ASR、raw保留，TZDP短窗预测仍open（C-112、AG-88）。
-- **当前调度核查**：本审启动已确认iWAN后125可达；BTO54610/11/12/24本地完整快照及54625远端程序终态已核。HSE A54626在check-input Bus error，B54627正常收尾，尚无配对科学结论（AG-83/90）。
-- **R03/R04/R06**：R03同网格/逐原子量门保留；补偿65b03保持暂停，GeneralAmbient为显式域扩展而非精度修复，Strict负门及最终整版/材料门仍open（AG-86）；WS2窗与场幅约定仍按AG-84。
-- **R07规划**：BTO/MoS2固定离子bias→probe已有pilot；先收敛原始dark电流与匹配谱再裁决机制，制备历史作对照、偏置弛豫不作前置。同carrier+energy及新颖性待核（I-062、C-113、AG-90）。
+- **本轮运行核查**：HSE54628/54627配对已交付，54637结构优化无明显提速且被用户撤回；新235作业731199超过24h被杀，日志停在电子125，14fs目标未完成。BTO54697/98/54717调度完成但产物待原负责人验；54699/54718运行，54719–21排队。见AG-83/90及本轮只读回执。
+- **R03/R04/R06**：R03同网格/逐原子量门保留；补偿aa13再次暂停，GeneralAmbient边界及短窗外精度/成本、Si后段拒绝仍open（AG-86）；WS2窗与场幅约定仍按AG-84。
+- **R07规划**：BTO/MoS2固定离子bias→probe已有pilot；保持阶跃谱已有交付，用户要求的有限脉冲三幅值/母态分叉仍在续办；完全无场dark不再默认必需，保留raw再裁决机制，制备历史作对照、偏置弛豫不作前置。同carrier+energy及新颖性待核（I-062、C-113、AG-90）。
 - **治理与导航**：用户明确E01/R01/R03/R04/R06五条主线，既有10方向和canonical位置保持；中央74条分析路径在891029ed已定向同步。当前来源/重试事件见 [运行事件](history/rt-response-run-events-20261026.md)，旧启动叙事见 [历史快照](history/CURRENT-before-2026-10-26.md)。
 
 

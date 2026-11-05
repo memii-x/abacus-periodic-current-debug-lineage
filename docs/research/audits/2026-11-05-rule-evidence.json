@@ -1,0 +1,15 @@
+{
+  "observed_at": "2026-11-05T12:20:45.376033+08:00",
+  "root_edit": {
+    "only_change": "- 服务器提交脚本不得主动添加 `--time`、`walltime` 等运行时限；仅集群强制要求或用户明确指定时填写。省略字段不代表无限时，提交前核实站点默认/强制时限是否满足任务；限制不够时按站点允许的方式处理，不自行套用24小时或其他任意上限。日常工程测试“预计不超过24小时”的授权边界不是服务器调度时限。\r\n",
+    "preserved_original_bytes": true,
+    "new_sha256": "371f8c83013c20640f9d4100051264744fd44f49e87d02267bedc44a26cb5f28"
+  },
+  "reservation_after": {
+    "registered_cpus": 0,
+    "version": 1,
+    "reservations": []
+  },
+  "owner_result": "01a05dd1 completed closeout, remains paused; canonical main-integration entry records failures and remaining gates",
+  "hse_new_failure": "731199 owner01a1392d active; new failure plus user no-walltime correction delivered, no completed remediation yet"
+}

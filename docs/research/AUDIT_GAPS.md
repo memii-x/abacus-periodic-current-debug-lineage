@@ -138,3 +138,13 @@
 
 <a id="AG-90"></a>
 90. **偏置谱与网格门。** MoS2 early/mid/late native剩余窗不同，共同4fs/1–11eV采样alpha差<.041%、mid/half归一sigma差<.01%仅是该分辨率pilot。BTO旧8³ probe/half在24.25/25.42fs日志SIGTERM，run.exit0为shell trap，不认证完整30.28fs；zero_probe730025与729748重试关联保留，最新PBS状态未本审核实。C-113支持同12³子群恢复及明显网格依赖，13³残余变号；14³虽本审核程序完成，仍需原负责人按compare_bias_current.py/compare_subgroup_meshes.py形成完整匹配比较再定谱网格。不提前验收吸收或k收敛，不建另一套分析。
+
+## 受影响缺口的现行覆盖
+
+- **AG-83**：54626→54628唯一修复重提与B54627的14–15fs配对已完成，37份raw哈希复核一致；共同J−dP/dt残差仍在。54637同节点结构改动仅−0.24%墙钟，用户撤回该优化，保留历史。新731199.mu01在235被PBS 86400s时限终止，日志电子125/GV2，缺应用退出回执，未完成14fs。原负责人01a1392d已收到本轮证据和用户不主动添加服务器时限的纠正；待实际处理/明确重试门。HSE/PBE0新进程restart exit139已报告8280，无有效接缝轨迹；不由CI通过关闭。证据：[HSE配对](../../../../analysis/hse-bvk-boundary-audit-20261018/review-20261102/README.md)、[结构对照](../../../../analysis/hse-bvk-boundary-audit-20261018/structure-20261102/README.md)、[超时](audits/2026-11-05-pbs-terminal.txt)。
+- **AG-86**：旧65b未发布/无材料结果为历史。恢复后正式构建与本地短窗材料链推进至aa13；同INPUT r6/r7均28步1.12fs，provider1654→724，outer109不变，墙钟背景不同。短窗结果不证明普遍高阶/稳定提速；Si全PT在.68fs后被Hermitian门拒绝，.64fs误差改善只属已接受前缀，闭环预测仍未实现验收。当前目标再次暂停，不派发或恢复。正文复用[frontier](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)§26–30，负结果与所有修复链留原处。
+- **AG-90**：14³15fs尾窗仍不认证k收敛。54631–36保持阶跃20fs谱已交付（有限展宽须同s转换）；用户明确原目标是脉冲回偏置，故阶跃完成不能关闭有限脉冲任务。当前有效54695母态→54717–21 first-order派生restart-view；原STRU损坏及修复条件留[PLAN](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。完全无场54696已取消不补跑，零偏置脉冲54697–99仍必需；本审scheduler终态不替代实际接点/20fs谱验收。
+
+<a id="AG-91"></a>
+
+- **AG-91 / spin-current**：nspin2 out_current2自旋标签交换复现1.5529%末端Jz差，issue8285；SOC nspin4短Si旋转/零场控制通过并不证明绝对电流完整或电连接项抵消。out_current1遗漏通道为源码发现，未本审数值复现。复用[自旋回归](../../../../analysis/hse-bvk-boundary-audit-20261018/spin-current-20261104/README.md)与[SOC](../../../../analysis/hse-bvk-boundary-audit-20261018/soc-current-20261104/README.md)；此前“无SOC runtime”仅历史，不能据nspin2缺陷外推SOC。

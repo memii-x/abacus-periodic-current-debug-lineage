@@ -88,3 +88,9 @@
 - TF-BTO-BIAS-PROBE：固定离子PBE/SG15-DZP100Ry、9d50、dt.01fs，dark/probe/half/zero同结构网格；8³/12³full与12³subgroup分开检网格/实现，13³/14³原始背景/尾窗之后再定谱网格（C-113/AG-90）。
 - TF-PT-CURRENT-STAGE：65b暂停；Strict与显式General各留门，vnl0实际producer种子不作KS/material。22/24合成阶数分辨、旧材料红门、最终远端clean整版和False/True caller分开验收。
 - TF-HSE-RI-REVIEW：54626/27同窗A/B，A parser Bus error、B正常终态，配对门仍缺；force缺EXX贡献warning时不验收总力。
+
+## 后继验收门
+
+- TF-HSE-RI：54628/B54627为1fs实现回归，54637仅结构对照；新731199为不同fresh14fs目标且被时限截断；restart8280和spin8285分开。
+- TF-PT-MATERIAL：MoS2同INPUT 1.12fs短窗、显式inner/outer阈值与same-step猜测条件；Si.68fs后拒绝保留。模型阶数不替代材料门。
+- TF-BTO-BIAS-PROBE：保持阶跃谱与有限矩形脉冲分开；后者0.05fs、三幅1e-4/1e-3/1e-2、关后20fs、first-order及14/20fs母态身份，以PLAN最新协议为准。

@@ -1,0 +1,14 @@
+{
+  "checks": {
+    "classified": 140,
+    "nonstandard_explicit": 1,
+    "runs_rows": 493,
+    "old_rows_unchanged": 459,
+    "anchor_ids_unique": true,
+    "new_links_checked": 23,
+    "drift_retained": 1
+  },
+  "errors": [],
+  "cleanup_authorized": false,
+  "reason": "partial evidence / independent session coverage unresolved; no input cleared"
+}
