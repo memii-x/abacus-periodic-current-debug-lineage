@@ -31,7 +31,7 @@ class Driver
      * This function read the parameter in "INPUT", "STRU" etc,
      * and split the MPI world into different groups.
      */
-    void reading(bool check_grid, const ModuleRT::ResponseWorkerRequest* request = nullptr);
+    void reading(bool check_grid, const ModuleRT::ResponseWorkerRequest* request);
     void initialize_unitcell(UnitCell& cell);
 
     /**

@@ -15,7 +15,7 @@ void Driver::check_rt_grid()
     // Keep the existing readers' verbose stdout in memory, not a new log file.
     // INPUT errors still use the legacy reader's immediate exit path, so do
     // not hide its stdout (exit does not unwind a stream-buffer guard).
-    this->reading(true);
+    this->reading(true, nullptr);
     const auto& parameter = PARAM;
     const auto& input = parameter.inp;
     if (!input.td_kpoint_symmetry)
