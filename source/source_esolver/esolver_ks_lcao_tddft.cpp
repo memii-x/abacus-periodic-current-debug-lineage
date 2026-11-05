@@ -1567,9 +1567,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         GlobalV::ofs_running << std::endl;
     }
 
+    // Natural SCC increments exist only for a requested force calculation.
+    // State/H/S diagnostics remain available for no-force hybrid propagation.
+    const bool capture_scc = this->inp_->td_sewing_diagnostics && this->inp_->cal_force;
     ModuleBase::matrix potential_before;
     ModuleBase::matrix charge_before;
-    if (this->inp_->td_sewing_diagnostics)
+    if (capture_scc)
     {
         potential_before = this->pelec->pot->get_eff_v();
         charge_before.create(this->inp_->nspin, this->chr.nrxx);
@@ -1677,7 +1680,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // cal_converged() has already produced the natural vnew = V(new)-V(old)
     // used by force_scc().  Capture that exact buffer after the accepted
     // source identity is committed; do not call get_vnew() again here.
-    if (conv_esolver && this->inp_->td_sewing_diagnostics)
+    if (conv_esolver && capture_scc)
     {
         int snapshot_failure = 0;
         try

@@ -106,3 +106,8 @@ it does not promise identical predictor guesses or SCF iteration counts. Test
 both full/reduced maps, checkpoint after at least three MD histories, and carry
 the restarted tail past its own three-step warmup. Mobile-ion/native HSE IO
 restrictions are separate and remain unchanged.
+
+The optional sewing snapshot audit does not request natural SCC increments
+when cal_force=0. Such runs still export accepted WFC/DMK/H/S snapshots; no
+missing force buffer is fabricated and the propagation is unchanged. Runtime
+regression compares diagnostics on/off with the same HSE physical inputs.
