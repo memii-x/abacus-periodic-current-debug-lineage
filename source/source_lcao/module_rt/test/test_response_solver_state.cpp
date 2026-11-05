@@ -532,8 +532,7 @@ TEST(ResponseSolverState, UnsupportedFractionalOccupationsAndPhysicsAreRejected)
     source.input.chg_extrap = "first-order";
     EXPECT_NO_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, true, false));
     source.input.chg_extrap = "second-order";
-    EXPECT_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, true, false),
-                 std::invalid_argument);
+    EXPECT_NO_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, false, true, false));
     source.input.chg_extrap = "none";
     EXPECT_THROW(ModuleRT::require_response_memory_input(source.input, source.cell, true, true, false),
                  std::invalid_argument);

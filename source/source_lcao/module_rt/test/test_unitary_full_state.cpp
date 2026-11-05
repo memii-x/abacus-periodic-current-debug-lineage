@@ -43,9 +43,12 @@ TEST(NativeFixedFrameRestart, BinaryWavefunctionsAndNativeFieldCanUseFullOrReduc
         EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
         EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
     }
-    input.chg_extrap = "none";
-    EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
-    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    for (const std::string method : {"none", "first-order", "second-order"})
+    {
+        input.chg_extrap = method;
+        EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+        EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    }
 }
 
 TEST(NativeFixedFrameRestart, IncompleteOrLowPrecisionRestartCannotPassTheConsumerGate)
@@ -75,7 +78,7 @@ TEST(NativeFixedFrameRestart, IncompleteOrLowPrecisionRestartCannotPassTheConsum
     input.init_vecpot_file = true;
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
     input = native_restart_input();
-    input.chg_extrap = "second-order";
+    input.chg_extrap = "unsupported-order";
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
 }
 

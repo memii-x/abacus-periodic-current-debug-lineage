@@ -8,6 +8,11 @@
 
 namespace ModuleRT
 {
+inline bool native_fixed_frame_charge_extrapolation_supported(const std::string& method)
+{
+    return method == "none" || method == "first-order" || method == "second-order";
+}
+
 // Native binary WFC/Restart_td IO is connected only for this fixed-ion,
 // semilocal subset. Geometry and NC pseudopotentials are checked against the
 // actual UnitCell at solver initialization, not guessed from input flags.
@@ -23,7 +28,7 @@ inline bool native_fixed_frame_io_supported(const Input_para& input)
         || input.cal_stress || input.ocp || input.lspinorb || input.noncolin
         || input.efield_flag || input.dip_cor_flag || input.gate_flag || input.assume_isolated != "none"
         || input.vdw_method != "none" || input.mdp.md_type == "npt" || input.mdp.md_type == "msst"
-        || (input.chg_extrap != "none" && input.chg_extrap != "first-order"))
+        || !native_fixed_frame_charge_extrapolation_supported(input.chg_extrap))
     {
         return false;
     }

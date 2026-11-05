@@ -78,3 +78,25 @@ driver still asks the solver for a force buffer; only in that frozen-ion,
 no-force-output case it receives a zero buffer and an explicit unavailable-force
 message. That buffer is not a physical force result. A force request or an ion
 with a mobility flag remains rejected.
+
+The MD INPUT reset also preserves this explicitly disabled HSE force request.
+All ordinary MD modes retain automatic force activation, as does a requested
+force output. The runtime crystal check remains authoritative for frozen ions.
+
+## Second-order charge extrapolation and native checkpoints
+
+The shared fixed-frame native IO and response-input gates admit
+chg_extrap=second-order alongside none/first-order. This reuses Charge_Extra's
+existing safe startup: the available history determines the active order,
+with its three density/displacement buffers initialized before use. In a fresh
+process, pre-checkpoint predictor buffers are not present in the binary-WFC
+checkpoint; they warm up again, as they already do for first-order. A restored
+accepted wavefunction or H/S endpoint is never extrapolated or replaced by this
+SCF guess. For fixed ions, the mature zero-displacement fit gives alpha=beta=0.
+
+Acceptance therefore compares the fixed saved endpoint and subsequent converged
+J/P/density against continuous trajectories, allowing SCF-roundoff differences;
+it does not promise identical predictor guesses or SCF iteration counts. Test
+both full/reduced maps, checkpoint after at least three MD histories, and carry
+the restarted tail past its own three-step warmup. Mobile-ion/native HSE IO
+restrictions are separate and remain unchanged.
