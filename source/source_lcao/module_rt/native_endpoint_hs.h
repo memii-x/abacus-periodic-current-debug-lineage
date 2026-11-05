@@ -3,7 +3,10 @@
 
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_base/parallel_reduce.h"
+#include "source_estate/module_charge/charge.h"
+#include "source_basis/module_pw/pw_basis.h"
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
@@ -12,6 +15,47 @@
 
 namespace module_rt
 {
+struct NativeEndpointGrid
+{
+    std::array<int, 9> layout;
+    std::vector<double> values;
+
+    NativeEndpointGrid(const Charge& charge, const ModuleBase::matrix& potential,
+                       const ModulePW::PW_Basis& basis)
+    {
+        layout = {{charge.nrxx, charge.nspin, potential.nr, potential.nc,
+                   basis.nx, basis.ny, basis.nz, basis.startz_current, basis.nplane}};
+        for (int spin = 0; spin < charge.nspin; ++spin)
+        { values.insert(values.end(), charge.rho[spin], charge.rho[spin] + charge.nrxx); }
+        values.insert(values.end(), potential.c, potential.c + potential.nr * potential.nc);
+    }
+
+    void write(std::ostream& stream) const
+    {
+        stream.write(reinterpret_cast<const char*>(layout.data()), sizeof(int) * layout.size());
+        stream.write(reinterpret_cast<const char*>(values.data()), sizeof(double) * values.size());
+    }
+
+    void read(std::istream& stream)
+    {
+        std::array<int, 9> saved;
+        stream.read(reinterpret_cast<char*>(saved.data()), sizeof(int) * saved.size());
+        if (saved != layout) { throw std::runtime_error("Native endpoint FFT-grid ownership mismatch"); }
+        stream.read(reinterpret_cast<char*>(values.data()), sizeof(double) * values.size());
+    }
+
+    void apply(Charge& charge, ModuleBase::matrix& potential) const
+    {
+        std::size_t offset = 0;
+        for (int spin = 0; spin < charge.nspin; ++spin)
+        {
+            std::copy(values.begin() + offset, values.begin() + offset + charge.nrxx, charge.rho[spin]);
+            offset += charge.nrxx;
+        }
+        std::copy(values.begin() + offset, values.end(), potential.c);
+    }
+};
+
 // Native H/S companion to the labelled EXX checkpoint. The EXX reader validates
 // geometry, field and actual BLACS distribution before this payload is consumed.
 template <typename T>
@@ -87,7 +131,9 @@ std::string native_endpoint_hs_path(const std::string& directory, const int step
 
 template <typename T>
 void write_native_endpoint_hs(const std::string& directory, const int step,
-                              const hamilt::HContainer<T>& h, const hamilt::HContainer<T>& s)
+                              const hamilt::HContainer<T>& h, const hamilt::HContainer<T>& s,
+                              const Charge& charge, const ModuleBase::matrix& potential,
+                              const ModulePW::PW_Basis& basis)
 {
     const std::string path = native_endpoint_hs_path(directory, step, h);
     const std::string temporary = path + ".tmp";
@@ -97,13 +143,15 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
         std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
         stream.exceptions(std::ios::badbit | std::ios::failbit);
         const int scalar_bytes = sizeof(T);
-        stream.write("RTHSEND1", 8);
+        stream.write("RTHSEND2", 8);
         stream.write(reinterpret_cast<const char*>(&step), sizeof(step));
         stream.write(reinterpret_cast<const char*>(&scalar_bytes), sizeof(scalar_bytes));
         const NativeEndpointMatrix<T> hs(h);
         const NativeEndpointMatrix<T> ss(s);
         hs.write(stream);
         ss.write(stream);
+        const NativeEndpointGrid grid(charge, potential, basis);
+        grid.write(stream);
         stream.close();
         if (std::rename(temporary.c_str(), path.c_str()) != 0) { failed = 1; }
     }
@@ -114,10 +162,13 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
 
 template <typename T>
 void restore_native_endpoint_hs(const std::string& directory, const int step,
-                                hamilt::HContainer<T>& h, hamilt::HContainer<T>& s)
+                                hamilt::HContainer<T>& h, hamilt::HContainer<T>& s,
+                                Charge& charge, ModuleBase::matrix& potential,
+                                const ModulePW::PW_Basis& basis)
 {
     NativeEndpointMatrix<T> hs(h);
     NativeEndpointMatrix<T> ss(s);
+    NativeEndpointGrid grid(charge, potential, basis);
     int failed = 0;
     try
     {
@@ -130,16 +181,18 @@ void restore_native_endpoint_hs(const std::string& directory, const int step,
         stream.read(magic, 8);
         stream.read(reinterpret_cast<char*>(&saved_step), sizeof(saved_step));
         stream.read(reinterpret_cast<char*>(&scalar_bytes), sizeof(scalar_bytes));
-        if (std::string(magic, 8) != "RTHSEND1" || step != saved_step || scalar_bytes != sizeof(T))
+        if (std::string(magic, 8) != "RTHSEND2" || step != saved_step || scalar_bytes != sizeof(T))
         { throw std::runtime_error("Native endpoint H/S identity mismatch"); }
         hs.read(stream);
         ss.read(stream);
+        grid.read(stream);
     }
     catch (const std::exception&) { failed = 1; }
     Parallel_Reduce::reduce_all(failed);
     if (failed) { throw std::runtime_error("Missing, damaged or mismatched RT_HS_ENDPOINT checkpoint"); }
     hs.apply(h);
     ss.apply(s);
+    grid.apply(charge, potential);
 }
 }
 #endif

@@ -846,7 +846,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
                 this->pv, this->exx_density_frame(), this->pelec->f_en.exx);
             const auto h = this->real_space_hs_history_.copy_hamiltonian(0, totstep, this->accepted_source_version_);
             const auto s = this->real_space_hs_history_.copy_overlap(totstep, this->accepted_source_version_);
-            module_rt::write_native_endpoint_hs(endpoint_directory, totstep, *h, *s);
+            module_rt::write_native_endpoint_hs(endpoint_directory, totstep, *h, *s,
+                this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho);
         }
 #endif
         if (GlobalV::MY_RANK == 0) { td_field_manager_->write_restart(endpoint_directory); }
@@ -1665,7 +1666,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         auto* hamiltonian = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         hamiltonian->updateHk(0);
         module_rt::restore_native_endpoint_hs(this->inp_->read_file_dir, istep,
-            *hamiltonian->getHR(), *hamiltonian->getSR());
+            *hamiltonian->getHR(), *hamiltonian->getSR(),
+            this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho);
         hamiltonian->refresh(false);
     }
 #endif
