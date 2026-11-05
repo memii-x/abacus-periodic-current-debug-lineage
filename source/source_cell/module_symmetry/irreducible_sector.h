@@ -61,6 +61,10 @@ namespace ModuleSymmetry
         ///                    module_parameter link dependency.
         void find_irreducible_sector(const Symmetry& symm, const Atom* atoms, const Statistics& st,
             const std::vector<TC>& Rs, const TC& period, const Lattice& lat, const std::string& output_dir = "");
+        // Finite real-image domain, with original unit-cell operation indices.
+        // No BvK wrapping or antiunitary operations are introduced.
+        void find_unitary_sector(const Symmetry& symm, const Atom* atoms, const Statistics& st,
+            const std::vector<TC>& cells, const std::vector<int>& permitted_operations);
         const std::map<Tap, std::set<TC>>& get_irreducible_sector()const { return this->irreducible_sector_; }
         // const std::map<int, std::set<std::pair<int, TC>>> convirt_irreducible_sector() {};
         //--------------------------------------------------------------------------------
@@ -91,6 +95,8 @@ namespace ModuleSymmetry
         }
     protected:
         void cal_return_lattice_all(const Symmetry& symm, const Atom* atoms, const Statistics& st);
+        void build_sector(const Symmetry& symm, const Atom* atoms, const Statistics& st,
+            const std::vector<TC>& cells, const std::vector<int>& operations, const std::string& output_dir);
 
         //--------------------------------------------------------------------------------
         /// The sub functions to find irreducible sector: {abR}

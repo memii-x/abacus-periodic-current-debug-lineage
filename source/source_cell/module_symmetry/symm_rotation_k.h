@@ -89,6 +89,11 @@ namespace ModuleSymmetry
         {
             this->irs_.find_irreducible_sector(symm, atoms, st, Rs, period, lat, output_dir);
         }
+        void find_unitary_sector(const Symmetry& symm, const Atom* atoms, const Statistics& st,
+            const std::vector<TC>& cells, const std::vector<int>& permitted_operations)
+        {
+            this->irs_.find_unitary_sector(symm, atoms, st, cells, permitted_operations);
+        }
         void set_abfs_Lmax(const int l) { this->abfs_Lmax_ = l; }
         //--------------------------------------------------------------------------------
         /// functions  to contruct rotation matrix in AO-representation
