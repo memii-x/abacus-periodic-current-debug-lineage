@@ -30,8 +30,9 @@ inline std::complex<double> hybrid_input_phase(
     return std::exp(std::complex<double>(0.0, argument));
 }
 
-using HybridGaugeComplexDensity = std::vector<
-    std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<std::complex<double>>>>>;
+using HybridDensityRow = std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<std::complex<double>>>;
+using HybridSpinDensity = std::map<int, HybridDensityRow>;
+using HybridGaugeComplexDensity = std::vector<HybridSpinDensity>;
 
 using HybridDensityBlock = std::tuple<int, int, std::array<int, 3>, std::vector<std::size_t>>;
 using HybridDensityLayout = std::vector<std::vector<HybridDensityBlock>>;
