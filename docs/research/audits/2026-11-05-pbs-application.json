@@ -1,0 +1,13 @@
+{
+  "observation": "2026-11-05 approximately12:12 +08:00",
+  "source": "successful read-only SSH tool output; later redundant capture timed out after35s",
+  "application_tail": [
+    "STEP OF ELECTRON EVOLVE : 125",
+    "GV1 ETOT=-2.42304509e+03 DRHO=1.6915e-06",
+    "GV2 ETOT=-2.42304509e+03 DRHO=3.3366e-07"
+  ],
+  "application_exit_file": "not present in successful conditional listing",
+  "build_source": "96a1bea575ed2f336fcd743dea80841bc63ada76",
+  "binary_sha256": "13f834d77e8e9590dffd3a718c9f857a1b15483be53899ea83d5b3a949f355c9",
+  "scope": "transcribed bounded observation, not full raw trajectory"
+}

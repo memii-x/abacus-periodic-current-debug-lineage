@@ -49,3 +49,5 @@ RUNS保持14列，原459行逐字段不变，增加34条回执支持记录（含
 本轮安全部分已整理，7份变化输入仍混合未独立验证内容或当前open项，未将整份标merged；所有349个marker缺独立完整覆盖。因此不归档为merged、不清任何冻结队列对象。新并发追加及本审自己的规则delta留下一轮，不借冻结前缀覆盖整份。
 
 验证包括分类完整性、Markdown本轮链接/围栏、TSV14列/旧行不变/唯一run_key、ID与diff、workflow validate、检索入口和冻结漂移。固定账本分支提交推送后核完整SHA；结果见validation/publication回执。审计没有submit/resubmit/rerun/cancel科学作业，没有恢复暂停任务。
+
+发布核对：内容提交`ace1086459ca6b085dc33b0f20d54bc8ad5f9957`已通过SSH22推送且远端完整SHA一致。默认origin push使用HTTPS超时后改显式SSH URL成功，永久配置未动。后续重复235日志捕获35秒超时，不推翻先前成功只读事实；转录范围见[应用观察](2026-11-05-pbs-application.json)。[发布回执](2026-11-05-publication-receipt.json)记录零清理。

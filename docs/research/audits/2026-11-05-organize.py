@@ -40,7 +40,7 @@ add(D/'AUDIT_GAPS.md','''## 受影响缺口的现行覆盖
 
 - **AG-91 / spin-current**：nspin2 out_current2自旋标签交换复现1.5529%末端Jz差，issue8285；SOC nspin4短Si旋转/零场控制通过并不证明绝对电流完整或电连接项抵消。out_current1遗漏通道为源码发现，未本审数值复现。复用[自旋回归](../../../../analysis/hse-bvk-boundary-audit-20261018/spin-current-20261104/README.md)与[SOC](../../../../analysis/hse-bvk-boundary-audit-20261018/soc-current-20261104/README.md)；此前“无SOC runtime”仅历史，不能据nspin2缺陷外推SOC。
 ''')
-add(D/'KNOWLEDGE.md','''## 当前方法入口补充
+add(D/'KNOWLEDGE.md',r'''## 当前方法入口补充
 
 - 保持阶跃的离散Laplace电导转介电采用同一$s=\gamma-i\omega$：$\epsilon(s)=1+\sigma(s)/(\epsilon_0s)$；有限脉冲必须使用实际有限场分母。唯一[脚本及报告](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/matched-k14-final-20261103-laplace/REPORT.md)，旧实频分母版本已被取代。
 - 不默认追加完全无场dark或扣背景；零偏置加脉冲对照与dark不同。用户要求、first-order和14/20fs母态条件统一在BTO PLAN，不另建流程。

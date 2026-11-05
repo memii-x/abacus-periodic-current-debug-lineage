@@ -1,0 +1,13 @@
+{
+  "published_at": "2026-11-05T12:23:15.282999+08:00",
+  "repository": "git@github.com:memii-x/abacus-periodic-current-debug-lineage.git",
+  "branch": "docs/research-dialogue-ledger-20260805",
+  "content_commit": "ace1086459ca6b085dc33b0f20d54bc8ad5f9957",
+  "remote_full_sha_verified": "ace1086459ca6b085dc33b0f20d54bc8ad5f9957",
+  "transport": "explicit SSH22 URL; origin push HTTPS timed out; SSH443 publickey denied; no permanent config changed",
+  "cleared_pending": 0,
+  "cleared_markers": 0,
+  "reason": "partial item evidence and independent session coverage unresolved; retain all inputs",
+  "validation": "2026-11-05-validation.json",
+  "receipt_commit": "final receipt commit SHA recorded in automation memory and user delivery"
+}
