@@ -776,6 +776,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     //----------------------------------------------------------------
     // 2) SCF iterations
     //----------------------------------------------------------------
+    this->prepare_restart_exx_density(ucell);
     const bool initial_ground_state = (istep == 0 && estep == 0 && this->inp_->init_wfc != "file");
     this->scf_thr = initial_ground_state || this->inp_->td_scf_thr <= 0.0
                         ? this->inp_->scf_thr
@@ -2110,6 +2111,38 @@ ExxDensityFrame ESolver_KS_LCAO_TDDFT<TR, Device>::exx_density_frame() const
     auto frame = current_density_frame_;
     frame.hybrid = this->inp_->td_stype == 2;
     return frame;
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_restart_exx_density(UnitCell& ucell)
+{
+#ifdef __EXX
+    if (!this->exx_info_.info_global.cal_exx || this->inp_->td_stype != 2
+        || !this->inp_->mdp.md_restart || this->inp_->init_wfc != "file"
+        || this->restart_done || this->totstep != TD_info::estep_shift)
+    {
+        return;
+    }
+    // WFC_q belongs to the saved accepted endpoint. Rebuild its density before
+    // the first EXX iteration; no preceding-process DM pointer exists here.
+    const auto& saved_a = this->td_field_manager_->A_state_ha();
+    this->td_p->set_A_prop(this->totstep, saved_a);
+    this->weight_dm_rho(ucell, this->totstep, 0);
+    this->pelec->pot->update_from_charge(&this->chr, &ucell);
+    this->pelec->f_en.descf = this->pelec->cal_delta_escf();
+    this->current_density_frame_.source_A_ha = saved_a;
+    this->current_density_frame_.electronic_step = this->totstep;
+    const auto frame = this->exx_density_frame();
+    const auto& dmk = this->dmat.dm->get_dmk_vec();
+    if (this->exx_info_.info_ri.real_number)
+    {
+        this->exx_nao.exd->capture_rt_density(dmk, frame);
+    }
+    else
+    {
+        this->exx_nao.exc->capture_rt_density(dmk, frame);
+    }
+#endif
 }
 
 template <typename TR, typename Device>

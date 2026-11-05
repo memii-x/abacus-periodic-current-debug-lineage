@@ -1,6 +1,8 @@
 #ifndef EXX_LRI_INTERFACE_HPP
 #define EXX_LRI_INTERFACE_HPP
 #include "exx_lri_interface.h"
+#include "hybrid_image_domain.h"
+#include "source_cell/unitcell.h"
 #include "source_base/formatter.h"
 #include "source_base/parallel_common.h"
 #include "source_estate/elecstate_lcao.h"
@@ -119,8 +121,27 @@ void Exx_LRI_Interface<T, Tdata>::mix_common_density(
     const UnitCell& ucell,
     const bool restart)
 {
-    RI_2D_Comm::mix_hybrid_density(ucell.latvec, ucell.lat0, frame.source_A_ha, restart,
-                                 this->mix_common_density_, this->common_density_layout_, density);
+    if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
+    {
+        if (this->exx_spacegroup_symmetry)
+        {
+            throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh without space-group reconstruction");
+        }
+        const auto& kv = *this->exx_ptr->p_kv;
+        const std::array<int, 3> physical_period{{kv.nmp[0], kv.nmp[1], kv.nmp[2]}};
+        const auto& k0 = kv.kvec_d.at(0);
+        const std::array<double, 3> mesh_origin{{k0.x, k0.y, k0.z}};
+        const auto input_phase = RI_2D_Comm::hybrid_input_phase_per_cell(ucell.latvec, ucell.lat0, frame.source_A_ha);
+        RI_2D_Comm::unfold_hybrid_images(density, physical_period,
+                                        this->exx_ptr->hybrid_images_period(), mesh_origin, input_phase);
+        RI_2D_Comm::mix_common_frame_density(restart, this->mix_common_density_,
+                                            this->common_density_layout_, density);
+    }
+    else
+    {
+        RI_2D_Comm::mix_hybrid_density(ucell.latvec, ucell.lat0, frame.source_A_ha, restart,
+                                     this->mix_common_density_, this->common_density_layout_, density);
+    }
 }
 
 template<typename T, typename Tdata>
@@ -150,9 +171,23 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     {
         this->mix_DMk_2D.mix(restored, restart);
         this->latest_density_is_common_ = false;
-        return RI_2D_Comm::split_m2D_ktoR<Tdata>(
+        auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
             ucell, *this->exx_ptr->p_kv, this->mix_DMk_2D.get_DMk_out(), pv, nspin,
             this->exx_spacegroup_symmetry);
+        if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
+        {
+            if (this->exx_spacegroup_symmetry)
+            {
+                throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh");
+            }
+            const std::array<int, 3> physical_period{{kv.nmp[0], kv.nmp[1], kv.nmp[2]}};
+            const auto& k0 = this->exx_ptr->p_kv->kvec_d.at(0);
+            const std::array<double, 3> mesh_origin{{k0.x, k0.y, k0.z}};
+            const std::array<double, 3> input_phase{{0.0, 0.0, 0.0}};
+            RI_2D_Comm::unfold_hybrid_images(density, physical_period,
+                                            this->exx_ptr->hybrid_images_period(), mesh_origin, input_phase);
+        }
+        return density;
     }
     std::vector<const std::vector<T>*> raw;
     for (const auto& block : restored)
@@ -303,7 +338,11 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                 cal(this->accepted_rt_density_.dmk(), this->accepted_rt_density_.frame());
             }
             else if (!density_frame.hybrid && istep > 0 && flag_restart)
-                { cal(this->dm_last_step->get_dmk_vec(), density_frame); }
+            {
+                if (this->dm_last_step == nullptr)
+                { throw std::runtime_error("Missing accepted EXX density before propagation"); }
+                cal(this->dm_last_step->get_dmk_vec(), density_frame);
+            }
             else
                 { cal(dm.get_dmk_vec(), density_frame); }
         }

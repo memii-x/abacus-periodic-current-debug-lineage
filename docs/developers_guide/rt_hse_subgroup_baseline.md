@@ -1,0 +1,41 @@
+# HSE subgroup prerequisite repairs
+
+Base: private main `a40863a18748c7839926da826c8c574e5ffcb10b`.
+Development: `codex/rt-hse-subgroup-20261105`.
+
+This first slice ports the functional RI input/image corrections from upstream
+PR #8170 (inspected head `502ff1ed94a96cc1a82d71a1d34a8541cab79648`),
+including direct HSE/PBE0/HF kernel selection and two-spin HR growth handling.
+It does not merge upstream's unrelated Parallel_Orbitals composition refactor.
+Tests are registered under this lineage's `module_ri/test/` directory.
+The existing source-tagged `ExxDensityFrame` and accepted-density owner remain
+the source of the input phase; no field-manager lookup is added in RI.
+
+Two additional prerequisite defects are addressed independently of k reduction:
+
+- #8280: a fresh hybrid-gauge restart builds DMK/DMR/rho from saved WFC_q,
+  updates the semilocal potential, and seeds the accepted EXX density with the
+  saved endpoint q and A_q before the first EXX iteration. The joining solve
+  remains a fixed-wavefunction replay, not a new ground-state eigensolve.
+  A legacy nonhybrid history pointer is initialized and checked before use.
+- #8285: ordinary commutator-current output passes all Hamiltonian spin blocks
+  to the existing spin-aware contraction, choosing each k point's operator by
+  its spin label. Fixed-sewing consumers retain their accepted history path.
+
+Verification must include the existing RI phase/image and HContainer tests,
+the upstream two-spin HR-growth fixture, the matched +/- spin-label current
+control, and continuous versus fresh-process HSE and PBE0 restart seams at
+nonzero A. Printed current, energy, field and endpoint times are compared;
+successful process exit alone is insufficient.
+
+HSE/EXX fixed-sewing and subgroup guards remain enabled in this slice.
+RT hybrid forces still lack their EXX contribution, as in PR #8170; their
+warning must remain visible. No supported physical-force claim follows from
+these prerequisite repairs. No INPUT syntax or default changes are intended.
+
+After this baseline passes, first connect restored full-order density to the
+existing complex RI builder and establish fixed-full versus reduced H/S,
+propagation and J/P equivalence. Then adapt RI's existing real-space symmetry
+sector to the same field-preserving subgroup, checking actual images, auxiliary
+basis rotations, thresholds and source-bound cache reuse. EXX contraction
+savings are a separate measured objective from reducing propagated k points.
