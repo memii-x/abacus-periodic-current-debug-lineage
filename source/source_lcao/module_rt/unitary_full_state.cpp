@@ -131,6 +131,29 @@ void require_unitary_scf_progress(const bool converged, const bool oscillating,
     { throw std::runtime_error("Restricted RT SCF did not converge; refusing to advance an unaccepted endpoint"); }
 }
 
+bool unitary_exx_outer_restart(const bool exact_exchange, const int completed_iteration,
+    const int next_iteration, const bool converged, const int maximum_iterations,
+    const Parallel_2D& layout)
+{
+    const bool reset = next_iteration == 0;
+    const bool invalid = reset && (!exact_exchange || converged || completed_iteration <= 0
+        || maximum_iterations <= 0 || completed_iteration > maximum_iterations);
+    const int local[3] = {reset, !reset, invalid};
+    int global[3] = {local[0], local[1], local[2]};
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm(local, global, 3, MPI_MAX, layout.comm());
+#endif
+    if (global[2])
+    {
+        throw std::invalid_argument("Invalid restricted EXX outer-loop restart");
+    }
+    if (global[0] && global[1])
+    {
+        throw std::logic_error("Restricted EXX outer-loop restart differs across ranks");
+    }
+    return global[0] != 0;
+}
+
 bool valid_insulating_berry_weights(const ModuleBase::matrix& weights,
     const std::vector<double>& k_weights, const double electrons,
     const int nspin, const double tolerance)

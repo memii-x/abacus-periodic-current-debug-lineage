@@ -39,6 +39,12 @@ their agreement is not counted as independent acceptance. Independent Si
 spin-exchange, image/phase unit tests and fresh-process restart seams provide
 the correctness evidence. No field-clock or propagation formula is modified.
 
+EXX can reset the inner SCF counter to zero when entering its next outer loop.
+The restricted driver validates that transition collectively and continues the
+existing EXX loop without accepting a physical endpoint or storing PBE-only
+history. Ordinary nonconvergence still goes through the unchanged strict SCF
+acceptance gate. No functional, mixing or propagation equation is changed.
+
 HSE/EXX fixed-sewing and subgroup guards remain enabled in this slice.
 RT hybrid forces still lack their EXX contribution, as in PR #8170; their
 warning must remain visible. No supported physical-force claim follows from

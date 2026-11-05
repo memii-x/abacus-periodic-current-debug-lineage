@@ -1586,11 +1586,24 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     timing.set_workload(this->kv.kstars.size(), this->rt_unitary_map_.full_points.size(), spin_channels,
                         this->rt_unitary_map_.permitted_operations.size(), this->rt_identity_full_bz_);
     timing.phase("mixing_potential_output");
+    const int completed_iteration = iter;
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
     timing.finish();
 
     if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
     {
+        if (this->exx_info_.info_global.cal_exx)
+        {
+            const bool restart_outer = ModuleRT::unitary_exx_outer_restart(
+                this->exx_info_.info_global.cal_exx, completed_iteration, iter,
+                conv_esolver, this->maxniter, this->pv);
+            if (restart_outer)
+            {
+                // Keep the trial state while the existing EXX outer loop
+                // switches functional/updates K; do not commit PBE-only history.
+                return;
+            }
+        }
         // Reject before force_save overwrites last-step Psi/H/S and before
         // accepted history capture or the runner's observable/restart output.
         ModuleRT::require_unitary_scf_progress(conv_esolver, this->oscillate_esolver, iter, this->maxniter, this->pv);

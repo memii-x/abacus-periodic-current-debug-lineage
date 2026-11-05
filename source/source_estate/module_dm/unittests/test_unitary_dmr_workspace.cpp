@@ -478,6 +478,28 @@ TEST(UnitaryStoredDm, UnacceptedScfCannotAdvanceChronologicalEndpoint)
     { EXPECT_THROW(ModuleRT::require_unitary_scf_progress(rank==0,false,1,3,layout), std::logic_error); }
 }
 
+TEST(UnitaryStoredDm, ExxOuterLoopRestartsWithoutAcceptingAnEndpoint)
+{
+    Parallel_2D layout;
+    layout.init(2, 2, 1, MPI_COMM_WORLD);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout.comm(), size, rank);
+    EXPECT_FALSE(ModuleRT::unitary_exx_outer_restart(true, 1, 1, false, 3, layout));
+    EXPECT_FALSE(ModuleRT::unitary_exx_outer_restart(true, 3, 3, true, 3, layout));
+    EXPECT_TRUE(ModuleRT::unitary_exx_outer_restart(true, 2, 0, false, 3, layout));
+    EXPECT_TRUE(ModuleRT::unitary_exx_outer_restart(true, 3, 0, false, 3, layout));
+    EXPECT_THROW(ModuleRT::unitary_exx_outer_restart(false, 2, 0, false, 3, layout), std::invalid_argument);
+    EXPECT_THROW(ModuleRT::unitary_exx_outer_restart(true, 2, 0, true, 3, layout), std::invalid_argument);
+    EXPECT_THROW(ModuleRT::unitary_exx_outer_restart(true, 0, 0, false, 3, layout), std::invalid_argument);
+    EXPECT_THROW(ModuleRT::unitary_exx_outer_restart(true, 4, 0, false, 3, layout), std::invalid_argument);
+    if (size > 1)
+    {
+        const int next = rank == 0 ? 0 : 1;
+        EXPECT_THROW(ModuleRT::unitary_exx_outer_restart(true, 2, next, false, 3, layout), std::logic_error);
+    }
+}
+
 TEST(UnitaryStoredDm, RestrictedBasicConsumersDoNotAdmitUnadaptedBackends)
 {
     Input_para input;
