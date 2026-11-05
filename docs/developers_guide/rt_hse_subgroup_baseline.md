@@ -75,7 +75,7 @@ objects. It is not an EXX contraction speedup claim.
 
 Initial support is CPU, fixed ions, scalar HSE, complex RI and kpar=1 under the
 existing fixed-frame requirements. EXX forces, SOC, two-spin reduction, PBE0/HF
-reduction and fixed-frame hybrid checkpoint IO remain rejected. Native legacy
+reduction remain rejected. Standard fixed-frame HSE disk checkpoint IO is described below. Native legacy
 HSE restart support is unchanged. The source-frame, full/reduced observables
 and exchange-Hamiltonian inclusion require fresh engineering validation.
 
@@ -105,7 +105,7 @@ J/P/density against continuous trajectories, allowing SCF-roundoff differences;
 it does not promise identical predictor guesses or SCF iteration counts. Test
 both full/reduced maps, checkpoint after at least three MD histories, and carry
 the restarted tail past its own three-step warmup. Mobile-ion/native HSE IO
-restrictions are separate and remain unchanged.
+restrictions are separate from charge-predictor order; mobile-ion IO remains unsupported.
 
 The optional sewing snapshot audit does not request natural SCC increments
 when cal_force=0. Such runs still export accepted WFC/DMK/H/S snapshots; no
@@ -125,3 +125,23 @@ LibRI sector filtering and real-space H restoration are reused; the propagator
 and exchange formula are unchanged. No antiunitary or field-changing operation
 is admitted. This branch requires runtime full/reduced and sector-on/off matrix,
 J/P, energy and timing tests before claiming an exchange speedup.
+
+## Native fixed-frame HSE disk restart
+
+The standard binary-WFC + Restart_td path admits fixed-ion scalar complex HSE
+with cal_force=dump_force=0. It uses the same CPU/double, NC, field, geometry,
+k mapping and solver restrictions as the semilocal path; none, first-order and
+second-order charge prediction are accepted. A native restart does not import
+an EXX owner from a ResponseMemoryImage. The in-memory response-image API and
+its native-worker entry remain semilocal until their EXX state is serialized.
+
+At the joining electronic endpoint q, Restart_td restores the integrated field
+and binary WFC restores the saved representative/full coefficients and weights.
+The solver reconstructs DMK/rho at fixed saved C, tags the EXX density with q
+and accepted A(q), and rebuilds RI exchange before the first resumed iteration.
+No initial eigensolve or propagation to q+1 is allowed during this reconstruction.
+The existing source-tagged full-density RI binding and permitted real-space
+sector are reused. This deliberately cold-starts mixing/predictor histories;
+acceptance compares q and the subsequent native endpoints with a continuous
+trajectory and records finite SCF differences instead of promising identical
+iteration counts. Finite-field checkpoints must include A_left != A_right.

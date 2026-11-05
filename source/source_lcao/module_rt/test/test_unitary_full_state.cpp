@@ -403,3 +403,31 @@ TEST(UnitaryFullState, IdentityTransferRejectsNonidentityRoutingAndInvalidBlockS
     EXPECT_THROW(ModuleRT::restore_identity_full_state(representatives, mapping,
         weights, std::move(packed), density, identity, ao, coefficients), std::invalid_argument);
 }
+
+
+TEST(NativeFixedFrameRestart, ScalarNoForceHseSupportsNativeDiskIoOnly)
+{
+    auto input = native_restart_input();
+    input.dft_functional = "hse";
+    input.exx_real_number = "0";
+    input.cal_force = false;
+    input.mdp.dump_force = false;
+    for (const bool reduced : {false, true})
+    {
+        input.td_kpoint_symmetry = reduced;
+        for (const std::string order : {"none", "first-order", "second-order"})
+        {
+            input.chg_extrap = order;
+            EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+            EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+        }
+    }
+    input.exx_real_number = "1";
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
+    input.exx_real_number = "0";
+    input.mdp.dump_force = true;
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
+    input.mdp.dump_force = false;
+    input.dft_functional = "pbe0";
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
+}

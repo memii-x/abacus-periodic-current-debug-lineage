@@ -253,7 +253,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         if (invalid) { throw std::invalid_argument("Fixed sewing frame requires all STRU atom mobility flags zero"); }
         if (inp.mdp.md_restart || inp.init_wfc == "file" || inp.out_freq_td > 0 || inp.out_wfc_lcao)
         {
-            ModuleRT::require_response_memory_input(inp, ucell,
+            ModuleRT::require_native_fixed_frame_io_input(inp, ucell,
                 this->exx_info_.info_global.cal_exx, this->rt_identity_full_bz_, this->use_tensor);
         }
     }

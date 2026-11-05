@@ -77,6 +77,8 @@ bool is_identity_full_bz_map(const K_Vectors& representatives,
 const char* unitary_consumer_rejection(const Input_para& input, const bool exact_exchange)
 {
     if (!input.td_kpoint_symmetry && !input.td_fixed_sewing_frame) { return nullptr; }
+    const bool hse_functional = input.dft_functional == "hse" || input.dft_functional == "HSE";
+    if (hse_functional && !exact_exchange) { return "Fixed-frame HSE requires an active EXX adapter"; }
     if (exact_exchange)
     {
         if (!input.td_fixed_sewing_frame || input.nspin != 1 || input.cal_force || input.mdp.dump_force

@@ -103,6 +103,11 @@ void require_response_memory_input(const Input_para& input, const UnitCell& cell
                                    bool exact_exchange, bool full_bz,
                                    bool tensor_backend);
 
+// Native disk IO reconstructs EXX from the saved WFC and integrated field.
+// It does not imply that EXX owners are serialized in a ResponseMemoryImage.
+void require_native_fixed_frame_io_input(const Input_para& input, const UnitCell& cell,
+                                        bool exact_exchange, bool full_bz, bool tensor_backend);
+
 ResponseKMeshDescriptor response_native_kmesh(const K_Vectors& kpoints);
 void set_response_identity_full_indices(ResponseBranchLayout& evidence);
 void set_response_native_representatives(ResponseBranchLayout& evidence,

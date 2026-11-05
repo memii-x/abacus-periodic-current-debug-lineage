@@ -1020,3 +1020,43 @@ int main(int argc, char** argv)
 #endif
     return result;
 }
+
+
+TEST(ResponseSolverState, NativeHseDiskIoDoesNotEnableHybridMemoryImages)
+{
+    NativeStateFixture owner;
+    auto& input = owner.input;
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.symmetry = "1";
+    input.dft_functional = "hse";
+    input.exx_real_number = "0";
+    input.cal_force = false;
+    input.mdp.dump_force = false;
+    input.init_wfc = "file";
+    input.init_wfc_file_format = "binary";
+    input.mdp.md_restart = true;
+    for (const bool reduced : {false, true})
+    {
+        input.td_kpoint_symmetry = reduced;
+        const bool full_bz = !reduced;
+        for (const std::string order : {"none", "first-order", "second-order"})
+        {
+            input.chg_extrap = order;
+            EXPECT_NO_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, true, full_bz, false));
+            EXPECT_THROW(ModuleRT::require_response_memory_input(input, owner.cell, true, full_bz, false),
+                         std::invalid_argument);
+        }
+    }
+    input.td_kpoint_symmetry = false;
+    EXPECT_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, false, true, false), std::invalid_argument);
+    input.cal_force = true;
+    EXPECT_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, true, true, false), std::invalid_argument);
+    input.cal_force = false;
+    owner.cell.atoms[0].mbl[0].x = 1;
+    EXPECT_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, true, true, false), std::invalid_argument);
+    owner.cell.atoms[0].mbl[0].x = 0;
+    owner.cell.atoms[0].ncpp.tvanp = true;
+    EXPECT_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, true, true, false), std::invalid_argument);
+}

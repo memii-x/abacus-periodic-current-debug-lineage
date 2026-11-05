@@ -14,7 +14,7 @@ inline bool native_fixed_frame_charge_extrapolation_supported(const std::string&
 }
 
 // Native binary WFC/Restart_td IO is connected only for this fixed-ion,
-// semilocal subset. Geometry and NC pseudopotentials are checked against the
+// semilocal/scalar-HSE subset. Geometry and NC pseudopotentials are checked against the
 // actual UnitCell at solver initialization, not guessed from input flags.
 inline bool native_fixed_frame_io_supported(const Input_para& input)
 {
@@ -42,8 +42,11 @@ inline bool native_fixed_frame_io_supported(const Input_para& input)
     {
         letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
     }
-    return functional == "pbe" || functional == "pbesol" || functional == "lda"
+    const bool semilocal = functional == "pbe" || functional == "pbesol" || functional == "lda"
         || functional == "pz" || functional == "pw";
+    const bool scalar_hse = functional == "hse" && input.exx_real_number != "1"
+        && !input.cal_force && !input.mdp.dump_force;
+    return semilocal || scalar_hse;
 }
 
 inline bool native_fixed_frame_restart(const Input_para& input)
