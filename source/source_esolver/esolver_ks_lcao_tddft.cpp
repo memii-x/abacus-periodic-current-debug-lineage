@@ -59,6 +59,7 @@
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
 #include "source_lcao/module_ri/exx_lri_interface.h"
+#include "source_lcao/module_ri/rt_unitary_density.h"
 #endif
 
 namespace ModuleESolver
@@ -261,6 +262,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         this->rt_sewing_.reset(new ModuleSymmetry::Symmetry_rotation_k());
         this->rt_trial_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Trial));
         this->rt_accepted_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Accepted));
+#ifdef __EXX
+        if (this->exx_info_.info_global.cal_exx)
+        {
+            if (this->exx_info_.info_ri.real_number || !this->exx_nao.exc || !this->rt_full_grid_)
+            {
+                throw std::invalid_argument("Fixed-frame HSE requires complex RI and a full density grid");
+            }
+            const auto restore = RI_2D_Comm::make_rt_unitary_density_restorer(*this->rt_sewing_,
+                this->kv, this->rt_unitary_map_, this->pv, ucell, inp.nspin, this->rt_identity_full_bz_);
+            this->exx_nao.exc->connect_rt_full_density(*this->rt_full_grid_, restore);
+        }
+#endif
     }
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 
@@ -2620,6 +2633,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     }
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    if (this->exx_info_.info_global.cal_exx && !this->inp_->cal_force && !this->inp_->mdp.dump_force
+        && module_rt::fixed_sewing_atoms_are_frozen(ucell))
+    {
+        // The MD driver requests a force buffer even when every ion is frozen.
+        // No physical force is calculated or output in this restricted branch.
+        force.create(ucell.nat, 3);
+        if (this->pv.get_coord_row() == 0 && this->pv.get_coord_col() == 0)
+        {
+            std::cout << "RT_HSE_FORCES disabled: fixed ions; EXX force is unavailable" << std::endl;
+        }
+        return;
+    }
     if (this->inp_->cal_stress || this->exx_info_.info_global.cal_exx)
     {
         throw std::logic_error("Restricted stress/HSE force consumers have not been validated");

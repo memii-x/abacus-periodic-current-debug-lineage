@@ -104,7 +104,19 @@ public:
     /// @brief in before_all_runners: set symmetry according to irreducible k-points
     /// since k-points are not reduced again after the variation of the cell and exx-symmetry must be consistent with k-points.
     /// In the future, we will reduce k-points again during cell-relax, then this setting can be moved to `exx_beforescf`.
-    void exx_before_all_runners(const K_Vectors& kv, const UnitCell& ucell, const Parallel_2D& pv);
+    void exx_before_all_runners(const K_Vectors& kv, const UnitCell& ucell, const Parallel_2D& pv,
+                               const bool use_spacegroup_symmetry);
+
+    // One initialization-time binding; geometry, map and full-grid owner outlive RI.
+    void connect_rt_full_density(const K_Vectors& full_grid, const ExxDensityRestorer<T>& restore)
+    {
+        if (this->rt_density_restoration_ || !restore || this->exx_spacegroup_symmetry
+            || full_grid.get_nks() <= 0 || !this->exx_ptr->info.unfold_hybrid_images)
+        {
+            throw std::invalid_argument("Invalid RT full-density RI binding");
+        }
+        this->rt_density_restoration_.reset(new RtDensityRestoration(full_grid, restore));
+    }
 
     /// @brief in beforescf: set xc type, opt_orb, do DM mixing
     void exx_beforescf(const int istep, const K_Vectors& kv, const Charge_Mixing& chgmix, const UnitCell& ucell, const LCAO_Orbitals& orb);
@@ -172,6 +184,15 @@ public:
     std::shared_ptr<Exx_LRI<Tdata>> exx_ptr;
 
 private:
+
+    struct RtDensityRestoration
+    {
+        RtDensityRestoration(const K_Vectors& grid, const ExxDensityRestorer<T>& adapter)
+            : full_grid(grid), restore(adapter) {}
+        const K_Vectors& full_grid;
+        const ExxDensityRestorer<T> restore;
+    };
+    std::unique_ptr<const RtDensityRestoration> rt_density_restoration_;
 
     Mix_DMk_2D<T> mix_DMk_2D;
     ExxDensitySnapshot<T> accepted_rt_density_;

@@ -108,6 +108,38 @@ TEST(NativeFixedFrameRestart, WavefunctionOutputIsNarrowAndOtherUnsupportedPhysi
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
 }
 
+TEST(UnitaryExxConsumer, ScalarFixedFrameHseIsNarrowlyAdmitted)
+{
+    Input_para input;
+    input.td_fixed_sewing_frame = true;
+    input.dft_functional = "hse";
+    input.nspin = 1;
+    input.cal_force = false;
+    input.mdp.dump_force = false;
+    for (const bool reduced : {false, true})
+    {
+        input.td_kpoint_symmetry = reduced;
+        EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    }
+    input.cal_force = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.cal_force = false;
+    input.mdp.dump_force = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.mdp.dump_force = false;
+    input.nspin = 2;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.nspin = 1;
+    input.exx_real_number = "1";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.exx_real_number = "0";
+    input.dft_functional = "pbe0";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.dft_functional = "hse";
+    input.td_fixed_sewing_frame = false;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+}
+
 TEST(BerryOccupationCompatibility, RecordedAlAsAndMoS2WeightsRemainUnchanged)
 {
     for (const int spin : {1, 2})

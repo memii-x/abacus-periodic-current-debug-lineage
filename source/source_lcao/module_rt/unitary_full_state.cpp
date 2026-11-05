@@ -77,7 +77,15 @@ bool is_identity_full_bz_map(const K_Vectors& representatives,
 const char* unitary_consumer_rejection(const Input_para& input, const bool exact_exchange)
 {
     if (!input.td_kpoint_symmetry && !input.td_fixed_sewing_frame) { return nullptr; }
-    if (exact_exchange) { return "EXX density and real-space symmetry adapters are not connected"; }
+    if (exact_exchange)
+    {
+        if (!input.td_fixed_sewing_frame || input.nspin != 1 || input.cal_force || input.mdp.dump_force
+            || (input.dft_functional != "hse" && input.dft_functional != "HSE")
+            || input.exx_real_number == "1")
+        {
+            return "Restricted EXX requires fixed-frame scalar complex HSE with cal_force=dump_force=0";
+        }
+    }
     if (input.dft_plus_u) { return "DFT+U full-grid trial projection is not connected"; }
     if (input.deepks_scf || input.deepks_out_labels || input.deepks_out_unittest
         || input.deepks_out_base != "none") { return "DeepKS full-grid density/label adapters are not connected"; }

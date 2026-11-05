@@ -50,3 +50,31 @@ propagation and J/P equivalence. Then adapt RI's existing real-space symmetry
 sector to the same field-preserving subgroup, checking actual images, auxiliary
 basis rotations, thresholds and source-bound cache reuse. EXX contraction
 savings are a separate measured objective from reducing propagated k points.
+
+## Full-density reference adapter (development)
+
+The next slice connects scalar complex HSE with fixed-sewing propagation.
+`make_rt_unitary_density_restorer` restores weighted DMK on the original full
+k order with the input density's own endpoint A and step. The existing RI
+input phase, actual-image expansion, mixing and exchange contraction remain
+unchanged. Accepted EXX snapshots still own representative DMK and their source
+frame; restoration occurs when that snapshot is consumed, not at the currently
+requested Hamiltonian frame. Identity maps retain the existing full weights.
+
+The RI interface receives one immutable full-grid/restorer binding at setup.
+Whole-crystal static IBZ/real-space symmetry is disabled for fixed-frame RT;
+using it on a field-driven density would restore operations the RT planner did
+not permit. This reference slice still contracts all real-space exchange
+objects. It is not an EXX contraction speedup claim.
+
+Initial support is CPU, fixed ions, scalar HSE, complex RI and kpar=1 under the
+existing fixed-frame requirements. EXX forces, SOC, two-spin reduction, PBE0/HF
+reduction and fixed-frame hybrid checkpoint IO remain rejected. Native legacy
+HSE restart support is unchanged. The source-frame, full/reduced observables
+and exchange-Hamiltonian inclusion require fresh engineering validation.
+
+The fixed-ion HSE adapter requires both cal_force=0 and dump_force=0. The MD
+driver still asks the solver for a force buffer; only in that frozen-ion,
+no-force-output case it receives a zero buffer and an explicit unavailable-force
+message. That buffer is not a physical force result. A force request or an ion
+with a mobility flag remains rejected.

@@ -166,13 +166,27 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     const int nspin,
     const bool restart)
 {
-    const auto restored = this->exx_spacegroup_symmetry ? this->symrot_.restore_dm(kv, dmk, pv) : dmk;
+    std::vector<std::vector<T>> restored;
+    const K_Vectors* density_grid = this->exx_ptr->p_kv;
+    if (this->rt_density_restoration_)
+    {
+        restored = this->rt_density_restoration_->restore(dmk, frame);
+        density_grid = &this->rt_density_restoration_->full_grid;
+        if (restored.size() != static_cast<std::size_t>(density_grid->get_nks()))
+        {
+            throw std::invalid_argument("RT restored EXX density does not cover the full k grid");
+        }
+    }
+    else
+    {
+        restored = this->exx_spacegroup_symmetry ? this->symrot_.restore_dm(kv, dmk, pv) : dmk;
+    }
     if (!frame.hybrid)
     {
         this->mix_DMk_2D.mix(restored, restart);
         this->latest_density_is_common_ = false;
         auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
-            ucell, *this->exx_ptr->p_kv, this->mix_DMk_2D.get_DMk_out(), pv, nspin,
+            ucell, *density_grid, this->mix_DMk_2D.get_DMk_out(), pv, nspin,
             this->exx_spacegroup_symmetry);
         if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
         {
@@ -181,7 +195,7 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
                 throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh");
             }
             const std::array<int, 3> physical_period{{kv.nmp[0], kv.nmp[1], kv.nmp[2]}};
-            const auto& k0 = this->exx_ptr->p_kv->kvec_d.at(0);
+            const auto& k0 = density_grid->kvec_d.at(0);
             const std::array<double, 3> mesh_origin{{k0.x, k0.y, k0.z}};
             const std::array<double, 3> input_phase{{0.0, 0.0, 0.0}};
             RI_2D_Comm::unfold_hybrid_images(density, physical_period,
@@ -195,7 +209,7 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
         raw.push_back(&block);
     }
     auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
-        ucell, *this->exx_ptr->p_kv, raw, pv, nspin, this->exx_spacegroup_symmetry);
+        ucell, *density_grid, raw, pv, nspin, this->exx_spacegroup_symmetry);
     this->mix_common_density(density, frame, ucell, restart);
     this->latest_common_density_ = density;
     this->latest_density_is_common_ = true;
@@ -206,11 +220,12 @@ template<typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::exx_before_all_runners(
     const K_Vectors& kv,
     const UnitCell& ucell,
-    const Parallel_2D& pv)
+    const Parallel_2D& pv,
+    const bool use_spacegroup_symmetry)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","exx_before_all_runners");
     // initialize the rotation matrix in AO representation
-    this->exx_spacegroup_symmetry = (ModuleSymmetry::Symmetry::symm_flag == 1);
+    this->exx_spacegroup_symmetry = use_spacegroup_symmetry;
     if (this->exx_spacegroup_symmetry)
     {
         const std::array<int, 3>& period = RI_Util::get_Born_vonKarmen_period(kv);
