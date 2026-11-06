@@ -328,6 +328,14 @@ void validate_unitary_density_source(const ModuleBase::matrix& weights,
     const UnitaryStateIdentity& identity, const int representatives, const int channels,
     const int bands, const std::size_t sewing_generation, const Parallel_2D& layout)
 {
+    UnitaryDensitySourceValidator validator;
+    validator.validate(weights, identity, representatives, channels, bands, sewing_generation, layout);
+}
+
+void UnitaryDensitySourceValidator::validate(const ModuleBase::matrix& weights,
+    const UnitaryStateIdentity& identity, const int representatives, const int channels,
+    const int bands, const std::size_t sewing_generation, const Parallel_2D& layout)
+{
     int invalid = representatives <= 0 || bands <= 0 || (channels != 1 && channels != 2)
         || representatives > std::numeric_limits<int>::max() / 2
         || weights.nr != channels * representatives || weights.nc != bands || !weights.c
@@ -336,17 +344,6 @@ void validate_unitary_density_source(const ModuleBase::matrix& weights,
         || identity.scf_iteration < 0 || !std::isfinite(identity.time) || identity.time < 0.0
         || !std::isfinite(identity.a_ha.x) || !std::isfinite(identity.a_ha.y) || !std::isfinite(identity.a_ha.z)
         || identity.sewing_generation != sewing_generation;
-    if (!invalid)
-    {
-        for (int row = 0; row < weights.nr; ++row)
-        {
-            for (int band = 0; band < bands; ++band)
-            {
-                const double value = weights(row, band);
-                invalid |= !std::isfinite(value) || value < 0.0;
-            }
-        }
-    }
 #ifdef __MPI
     int rejected = 0;
     Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, layout.comm());
@@ -361,13 +358,37 @@ void validate_unitary_density_source(const ModuleBase::matrix& weights,
     Parallel_Reduce::reduce_comm(metadata, metadata_max, 5, MPI_MAX, layout.comm());
     for (int i = 0; i < 5; ++i) { invalid |= metadata_min[i] != metadata_max[i]; }
     if (invalid) { throw std::invalid_argument("Streamed density weights have rank-inconsistent shape"); }
+#endif
     const int count = weights.nr * bands;
+    int changed = weights_.size() != static_cast<std::size_t>(count);
+    if (!changed)
+    {
+        changed = !std::equal(weights_.begin(), weights_.end(), weights.c);
+    }
+#ifdef __MPI
+    int any_changed = 0;
+    Parallel_Reduce::reduce_comm(&changed, &any_changed, 1, MPI_MAX, layout.comm());
+    changed = any_changed;
+#endif
+    if (!changed) { return; }
+    for (int i = 0; i < count; ++i)
+    {
+        invalid |= !std::isfinite(weights.c[i]) || weights.c[i] < 0.0;
+    }
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, layout.comm());
+    invalid = rejected;
+#endif
+    if (invalid) { throw std::invalid_argument("Streamed density source has invalid weights"); }
+#ifdef __MPI
+
     std::vector<double> minimum(count);
     std::vector<double> maximum(count);
     Parallel_Reduce::reduce_comm(weights.c, minimum.data(), count, MPI_MIN, layout.comm());
     Parallel_Reduce::reduce_comm(weights.c, maximum.data(), count, MPI_MAX, layout.comm());
     if (minimum != maximum) { throw std::invalid_argument("Streamed density frozen weights differ across ranks"); }
 #endif
+    weights_.assign(weights.c, weights.c + count);
 }
 
 UnitaryFullState restore_unitary_state_impl(

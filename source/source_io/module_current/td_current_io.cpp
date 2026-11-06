@@ -298,20 +298,21 @@ void ModuleIO::write_current_eachk_with_weights(const UnitCell& ucell, const int
 
     const int nspin0 = PARAM.inp.nspin;
     const int nspin_dm = std::map<int, int>({{1, 1}, {2, 2}, {4, 1}})[nspin0];
-    module_dm::DensityMatrix<std::complex<double>, std::complex<double>> tmp_dm(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
+    using CurrentDensity = module_dm::DensityMatrix<std::complex<double>, std::complex<double>>;
+    const auto allocation = accepted_dmk ? module_dm::DmkAllocation::None : module_dm::DmkAllocation::Full;
+    CurrentDensity tmp_dm(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm, nspin_dm, allocation);
     // module_dm::DensityMatrix<std::complex<double>, double> DM_real(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
     // module_dm::DensityMatrix<std::complex<double>, double> DM_imag(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
     //  calculate DMK
     if (accepted_dmk)
     {
-        int invalid = accepted_dmk->size() != tmp_dm.get_dmk_vec().size();
+        int invalid = accepted_dmk->size() != static_cast<std::size_t>(kv.get_nks());
         for (const auto& block : *accepted_dmk)
         {
             invalid |= block.size() != static_cast<std::size_t>(pv->get_local_size());
         }
         Parallel_Reduce::reduce_all(invalid);
         if (invalid) { throw std::invalid_argument("Per-k current requires matching accepted DMK layout"); }
-        tmp_dm.get_dmk_vec() = *accepted_dmk;
     }
     else
     {
@@ -321,13 +322,20 @@ void ModuleIO::write_current_eachk_with_weights(const UnitCell& ucell, const int
     // init DMR
     tmp_dm.init_dmr(ra, &ucell);
 
-    int nks = tmp_dm.get_dmk_nks() / nspin_dm;
+    const int nks = kv.get_nks() / nspin_dm;
+    const bool hybrid_gauge = PARAM.inp.td_stype == 2;
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>> no_phase;
     double current_total[3] = {0.0, 0.0, 0.0};
     for (int is = 1; is <= nspin_dm; ++is)
     {
         for (int ik = 0; ik < nks; ++ik)
         {
-            if (PARAM.inp.td_stype != 2)
+            if (accepted_dmk)
+            {
+                const auto& phase = hybrid_gauge ? td_p->get_phase_hybrid() : no_phase;
+                tmp_dm.cal_dmr_from_blocks(*accepted_dmk, phase, ik);
+            }
+            else if (!hybrid_gauge)
             {
                 tmp_dm.cal_dmr(ik);
             }

@@ -100,6 +100,38 @@ template void DensityMatrix<std::complex<double>, double>::cal_dmr_from_stream(
 template void DensityMatrix<std::complex<double>, std::complex<double>>::cal_dmr_from_stream(
     const DmrMemberProducer&, const std::map<ModuleBase::Vector3<int>, std::complex<double>>&);
 
+// The caller validates the source layout once before repeated per-k folds.
+// Shape checks here are local and do not scan matrix contents or copy DMK.
+template <typename TK, typename TR>
+void DensityMatrix<TK, TR>::cal_dmr_from_blocks(
+    const std::vector<std::vector<TK>>& source_dmk,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase, const int ik)
+{
+    ModuleBase::timer::start("DensityMatrix", "cal_dmr_from_blocks");
+    if (ik < 0 || ik >= this->_nk || source_dmk.size() != this->_nk * this->spin_mult
+        || this->dmr.size() != this->spin_mult)
+    {
+        throw std::invalid_argument("Borrowed DMK fold has incompatible k/spin layout");
+    }
+    for (int spin = 0; spin < this->spin_mult; ++spin)
+    {
+        if (source_dmk[ik + spin * this->_nk].size() != this->pv->get_local_size())
+        {
+            throw std::invalid_argument("Borrowed DMK fold has incompatible local matrix size");
+        }
+    }
+    accumulate_dmr(*this, this->dmr, phase, ik, "cal_dmr_from_blocks", source_dmk);
+    this->_dmr_ready = true;
+    ModuleBase::timer::end("DensityMatrix", "cal_dmr_from_blocks");
+}
+
+template void DensityMatrix<std::complex<double>, double>::cal_dmr_from_blocks(
+    const std::vector<std::vector<std::complex<double>>>&,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>&, int);
+template void DensityMatrix<std::complex<double>, std::complex<double>>::cal_dmr_from_blocks(
+    const std::vector<std::vector<std::complex<double>>>&,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>&, int);
+
 template <typename TK, typename TR_in, typename TR_out>
 void cal_dmr_td(
     DensityMatrix<TK, TR_in>& dm,
@@ -119,7 +151,7 @@ void cal_dmr_td(
     }
 
     ModuleBase::timer::start("DensityMatrix", "cal_dmr_td");
-    accumulate_dmr(dm, dmR_out, phase_hybrid, ik_in, "module_dm::cal_dmr_td");
+    accumulate_dmr(dm, dmR_out, phase_hybrid, ik_in, "module_dm::cal_dmr_td", dm.get_dmk_vec());
     dm._dmr_ready = true;
     ModuleBase::timer::end("DensityMatrix", "cal_dmr_td");
 }

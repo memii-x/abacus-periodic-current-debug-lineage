@@ -183,6 +183,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->use_lapack = false;
     this->real_space_hs_history_ = module_rt::RealSpaceHSHistory<TR>();
     this->rt_trial_density_.reset();
+    this->rt_density_source_validator_.reset();
     this->rt_sewing_.reset();
     this->rt_full_grid_.reset();
     this->rt_accepted_state_.reset();
@@ -2226,7 +2227,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     identity.a_ha = this->td_field_manager_->A_state_ha();
     timing.set_source(identity.source_version, identity.sewing_generation);
     const int representatives = this->kv.kstars.size();
-    ModuleRT::validate_unitary_density_source(this->pelec->wg, identity, representatives, channels,
+    if (!this->rt_density_source_validator_)
+    {
+        this->rt_density_source_validator_.reset(new ModuleRT::UnitaryDensitySourceValidator);
+    }
+    this->rt_density_source_validator_->validate(this->pelec->wg, identity, representatives, channels,
         this->inp_->nbands, this->rt_sewing_->get_sewing_generation(), this->pv);
     ModuleSymmetry::RestorationWorkCounts work;
     const typename ModuleRT::UnitaryDmrWorkspace<double>::MemberProducer produce =

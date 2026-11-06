@@ -69,6 +69,18 @@ void validate_unitary_density_source(const ModuleBase::matrix& weights,
     const UnitaryStateIdentity& identity, int representatives, int channels,
     int bands, std::size_t sewing_generation, const Parallel_2D& layout);
 
+// Caches validated weight values, never a time-layer acceptance decision.
+// One instance belongs to one solver/communicator lifetime.
+class UnitaryDensitySourceValidator
+{
+public:
+    void validate(const ModuleBase::matrix& weights,
+        const UnitaryStateIdentity& identity, int representatives, int channels,
+        int bands, std::size_t sewing_generation, const Parallel_2D& layout);
+private:
+    std::vector<double> weights_;
+};
+
 class UnitaryFullState
 {
 public:

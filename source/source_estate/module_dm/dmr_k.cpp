@@ -17,7 +17,8 @@ void accumulate_dmr(
     std::vector<hamilt::HContainer<TR_out>*>& dmR_out,
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
     const int ik_in,
-    const char* func_name)
+    const char* func_name,
+    const std::vector<std::vector<TK>>& source_dmk)
 {
     const int ld_hk = dm.pv->nrow;
     for (int is = 1; is <= dm.spin_mult; ++is)
@@ -53,7 +54,7 @@ void accumulate_dmr(
             {
                 // nspin=1/2: DMR_ij(R) += Re[ e^{ik·R} * DMK_ij(k) ]
                 // (sum over ik when ik_in < 0, single ik when ik_in >= 0)
-                add_dmr_real(dm, block, ik_begin, kphase_vec, ld_hk, ik_in, dmr_mats);
+                add_dmr_real(source_dmk, dm._nk, block, ik_begin, kphase_vec, ld_hk, ik_in, dmr_mats);
             }
             else if (dm.nspin == 4)
             {
@@ -64,7 +65,7 @@ void accumulate_dmr(
                 //   rho_x = rho_updown + rho_downup
                 //   rho_y = Im(rho_updown) - Im(rho_downup)   (sign for conjugated stored DM)
                 //   rho_z = rho_upup - rho_downdown
-                add_dmr_soc(dm, block, ik_begin, kphase_vec, ld_hk, ik_in,
+                add_dmr_soc(source_dmk, dm._nk, block, ik_begin, kphase_vec, ld_hk, ik_in,
                             atom_pair.get_col_size(), dmr_mats);
             }
             else
@@ -100,7 +101,7 @@ void cal_dmr(
     }
 
     const std::map<ModuleBase::Vector3<int>, std::complex<double>> no_hybrid_phase;
-    accumulate_dmr(dm, dmR_out, no_hybrid_phase, ik_in, "module_dm::cal_dmr");
+    accumulate_dmr(dm, dmR_out, no_hybrid_phase, ik_in, "module_dm::cal_dmr", dm.get_dmk_vec());
     dm._dmr_ready = true;
     ModuleBase::timer::end("DensityMatrix", "cal_dmr");
 }
@@ -125,13 +126,15 @@ template void accumulate_dmr<std::complex<double>, double, double>(
     std::vector<hamilt::HContainer<double>*>&,
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>&,
     const int,
-    const char*);
+    const char*,
+    const std::vector<std::vector<std::complex<double>>>&);
 
 template void accumulate_dmr<std::complex<double>, std::complex<double>, std::complex<double>>(
     DensityMatrix<std::complex<double>, std::complex<double>>&,
     std::vector<hamilt::HContainer<std::complex<double>>*>&,
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>&,
     const int,
-    const char*);
+    const char*,
+    const std::vector<std::vector<std::complex<double>>>&);
 
 } // namespace module_dm

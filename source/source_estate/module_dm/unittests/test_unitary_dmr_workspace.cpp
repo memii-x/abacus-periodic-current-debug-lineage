@@ -95,6 +95,42 @@ void check_workspace(const int channels)
     shape.allocate(nullptr, zero_initialize);
     const Complex phase1 = std::polar(1.0,0.2);
     const std::map<ModuleBase::Vector3<int>,Complex> phase = {{r0,1.0}, {r1,phase1}};
+    // Exercise borrowed DMK against the owning fold for every k/spin,
+    // with and without finite-A phases. The source remains unchanged.
+    using Density = module_dm::DensityMatrix<Complex, TR>;
+    Density borrowed(&pv, channels, map.full_points, 2, channels, module_dm::DmkAllocation::None);
+    Density owning(&pv, channels, map.full_points, 2);
+    borrowed.init_dmr(shape);
+    owning.init_dmr(shape);
+    owning.get_dmk_vec() = state.dmk();
+    const auto saved_dmk = state.dmk();
+    const std::map<ModuleBase::Vector3<int>, Complex> empty_phase;
+    for (int hybrid = 0; hybrid < 2; ++hybrid)
+    {
+        const auto& selected_phase = hybrid ? phase : empty_phase;
+        for (int ik = 0; ik < 2; ++ik)
+        {
+            borrowed.cal_dmr_from_blocks(state.dmk(), selected_phase, ik);
+            owning.cal_dmr_td(selected_phase, source.a_ha, ik);
+            for (int spin = 1; spin <= channels; ++spin)
+            {
+                for (int ir = 0; ir < 2; ++ir)
+                {
+                    const auto* actual = borrowed.get_dmr_ptr(spin)->find_matrix(0, 0, ir, ir, 0);
+                    const auto* expected = owning.get_dmr_ptr(spin)->find_matrix(0, 0, ir, ir, 0);
+                    for (int row = 0; row < pv.get_row_size(); ++row)
+                    {
+                        for (int col = 0; col < pv.get_col_size(); ++col)
+                        {
+                            EXPECT_NEAR(std::abs(actual->get_value(row, col) - expected->get_value(row, col)), 0.0, 1e-14);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(borrowed.get_dmk_vec().empty());
+    EXPECT_EQ(state.dmk(), saved_dmk);
     ModuleRT::UnitaryDmrWorkspace<TR> workspace(ModuleRT::UnitaryStateLayer::Trial);
     const auto& first = workspace.refresh(state, pv, shape, phase);
     ASSERT_TRUE(first.is_dmr_ready());
@@ -131,6 +167,16 @@ void check_workspace(const int channels)
         };
     EXPECT_NO_THROW(ModuleRT::validate_unitary_density_source(weights, source, 1, channels, 2,
         sewing.get_sewing_generation(), pv));
+    ModuleRT::UnitaryDensitySourceValidator validator;
+    EXPECT_NO_THROW(validator.validate(weights, source, 1, channels, 2, source.sewing_generation, pv));
+    EXPECT_NO_THROW(validator.validate(weights, source, 1, channels, 2, source.sewing_generation, pv));
+    auto changed_weights = weights;
+    changed_weights(0, 0) += 0.1;
+    EXPECT_NO_THROW(validator.validate(changed_weights, source, 1, channels, 2, source.sewing_generation, pv));
+    EXPECT_NO_THROW(validator.validate(weights, source, 1, channels, 2, source.sewing_generation, pv));
+    auto invalid_source = source;
+    invalid_source.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    EXPECT_THROW(validator.validate(weights, invalid_source, 1, channels, 2, source.sewing_generation, pv), std::invalid_argument);
     auto bad_weights = weights;
     bad_weights(0, 0) = -1.0;
     EXPECT_THROW(ModuleRT::validate_unitary_density_source(bad_weights, source, 1, channels, 2,
@@ -144,6 +190,10 @@ void check_workspace(const int channels)
         if (comm_rank == 0) { bad_weights(0, 0) += 0.1; }
         EXPECT_THROW(ModuleRT::validate_unitary_density_source(bad_weights, source, 1, channels, 2,
             sewing.get_sewing_generation(), pv), std::invalid_argument);
+        EXPECT_THROW(validator.validate(bad_weights, source, 1, channels, 2,
+            source.sewing_generation, pv), std::invalid_argument);
+        EXPECT_NO_THROW(validator.validate(weights, source, 1, channels, 2,
+            source.sewing_generation, pv));
         const int inconsistent_channels = comm_rank == 0 ? 3 - channels : channels;
         EXPECT_THROW(streamed.refresh_stream(source, map.full_points, inconsistent_channels,
             pv, shape, phase, produce), std::invalid_argument);

@@ -75,7 +75,8 @@ struct ShiftRealComplex<std::complex<double>>
         std::vector<hamilt::HContainer<TR_out>*> &dmR_out,
         const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
         const int ik_in,
-        const char* func_name);
+        const char* func_name,
+        const std::vector<std::vector<TK>>& source_dmk);
 
     template <typename TR>
     extern void exp_mul_dmk(const std::complex<double> kphase,
@@ -136,7 +137,8 @@ struct ShiftRealComplex<std::complex<double>>
      * If ik_in >= 0, only that k-point contributes; if ik_in < 0, sum over all k-points.
      */
     template <typename TK, typename TR>
-    extern void add_dmr_real(const DensityMatrix<TK, TR>& dm,
+    extern void add_dmr_real(const std::vector<std::vector<TK>>& source_dmk,
+                             const int nk,
                              const DmrBlock& block,
                              const int ik_begin,
                              const std::vector<std::vector<TK>>& kphase_vec,
@@ -159,7 +161,8 @@ struct ShiftRealComplex<std::complex<double>>
      * If ik_in >= 0, only that k-point contributes; if ik_in < 0, sum over all k-points.
      */
     template <typename TK, typename TR>
-    extern void add_dmr_soc(const DensityMatrix<TK, TR>& dm,
+    extern void add_dmr_soc(const std::vector<std::vector<TK>>& source_dmk,
+                             const int nk,
                             const DmrBlock& block,
                             const int ik_begin,
                             const std::vector<std::vector<TK>>& kphase_vec,
@@ -205,6 +208,9 @@ class DensityMatrix
     DensityMatrix(const Parallel_Orbitals* pv, int spin_mult,
         const std::vector<ModuleBase::Vector3<double>>& points, int nk,
         int nspin, DmkAllocation allocation);
+    // Borrow DMK for this fold only; no source pointer is retained.
+    void cal_dmr_from_blocks(const std::vector<std::vector<TK>>& source_dmk,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase, int ik);
     using DmrMemberConsumer = std::function<void(int, const std::vector<TK>&)>;
     using DmrMemberProducer = std::function<void(const DmrMemberConsumer&)>;
     void cal_dmr_from_stream(const DmrMemberProducer& produce,
@@ -493,25 +499,9 @@ class DensityMatrix
         std::vector<hamilt::HContainer<TR>*>& dmR_out,
         const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid,
         const int ik_in,
-        const char* func_name);
-    friend void module_dm::add_dmr_real<TK, TR>(
-        const DensityMatrix<TK, TR>& dm,
-        const DmrBlock& block,
-        const int ik_begin,
-        const std::vector<std::vector<TK>>& kphase_vec,
-        const int ld_hk,
-        const int ik_in,
-        std::vector<TR*>& dmr_mats);
+        const char* func_name,
+        const std::vector<std::vector<TK>>& source_dmk);
 
-    friend void module_dm::add_dmr_soc<TK, TR>(
-        const DensityMatrix<TK, TR>& dm,
-        const DmrBlock& block,
-        const int ik_begin,
-        const std::vector<std::vector<TK>>& kphase_vec,
-        const int ld_hk,
-        const int ik_in,
-        const int col_stride,
-        std::vector<TR*>& dmr_mats);
 };
 
 } // namespace module_dm

@@ -136,7 +136,8 @@ void transpose_dmk_block(
 
 template <typename TK, typename TR>
 void add_dmr_real(
-    const DensityMatrix<TK, TR>& dm,
+    const std::vector<std::vector<TK>>& source_dmk,
+    const int nk,
     const DmrBlock& block,
     const int ik_begin,
     const std::vector<std::vector<TK>>& kphase_vec,
@@ -149,7 +150,7 @@ void add_dmr_real(
     if (ik_in >= 0)
     {
         // single k-point
-        const TK* const dmk_col = dm.dmk[ik_in + ik_begin].data() + block.col0 * ld_hk + block.row0;
+        const TK* const dmk_col = source_dmk[ik_in + ik_begin].data() + block.col0 * ld_hk + block.row0;
         transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
         for (int iR = 0; iR < R_size; ++iR)
         {
@@ -159,9 +160,9 @@ void add_dmr_real(
     else
     {
         // all k-points
-        for (int ik = 0; ik < dm._nk; ++ik)
+        for (int ik = 0; ik < nk; ++ik)
         {
-            const TK* const dmk_col = dm.dmk[ik + ik_begin].data() + block.col0 * ld_hk + block.row0;
+            const TK* const dmk_col = source_dmk[ik + ik_begin].data() + block.col0 * ld_hk + block.row0;
             transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
             for (int iR = 0; iR < R_size; ++iR)
             {
@@ -173,7 +174,8 @@ void add_dmr_real(
 
 template <typename TK, typename TR>
 void add_dmr_soc(
-    const DensityMatrix<TK, TR>& dm,
+    const std::vector<std::vector<TK>>& source_dmk,
+    const int nk,
     const DmrBlock& block,
     const int ik_begin,
     const std::vector<std::vector<TK>>& kphase_vec,
@@ -191,7 +193,7 @@ void add_dmr_soc(
     if (ik_in >= 0)
     {
         // single k-point
-        const TK* const dmk_col = dm.dmk[ik_in + ik_begin].data() + block.col0 * ld_hk + block.row0;
+        const TK* const dmk_col = source_dmk[ik_in + ik_begin].data() + block.col0 * ld_hk + block.row0;
         transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
         for (int iR = 0; iR < R_size; ++iR)
         {
@@ -206,9 +208,9 @@ void add_dmr_soc(
     else
     {
         // all k-points
-        for (int ik = 0; ik < dm._nk; ++ik)
+        for (int ik = 0; ik < nk; ++ik)
         {
-            const TK* const dmk_col = dm.dmk[ik + ik_begin].data() + block.col0 * ld_hk + block.row0;
+            const TK* const dmk_col = source_dmk[ik + ik_begin].data() + block.col0 * ld_hk + block.row0;
             transpose_dmk_block(dmk_col, ld_hk, block, dmk_row.data());
             for (int iR = 0; iR < R_size; ++iR)
             {
@@ -281,7 +283,8 @@ template void transpose_dmk_block<std::complex<double>>(
 
 // explicit instantiations for add_dmr_real
 template void add_dmr_real<std::complex<double>, double>(
-    const DensityMatrix<std::complex<double>, double>&,
+    const std::vector<std::vector<std::complex<double>>>&,
+    const int,
     const DmrBlock&,
     const int,
     const std::vector<std::vector<std::complex<double>>>&,
@@ -290,7 +293,8 @@ template void add_dmr_real<std::complex<double>, double>(
     std::vector<double*>&);
 
 template void add_dmr_real<std::complex<double>, std::complex<double>>(
-    const DensityMatrix<std::complex<double>, std::complex<double>>&,
+    const std::vector<std::vector<std::complex<double>>>&,
+    const int,
     const DmrBlock&,
     const int,
     const std::vector<std::vector<std::complex<double>>>&,
@@ -300,7 +304,8 @@ template void add_dmr_real<std::complex<double>, std::complex<double>>(
 
 // explicit instantiations for add_dmr_soc
 template void add_dmr_soc<std::complex<double>, double>(
-    const DensityMatrix<std::complex<double>, double>&,
+    const std::vector<std::vector<std::complex<double>>>&,
+    const int,
     const DmrBlock&,
     const int,
     const std::vector<std::vector<std::complex<double>>>&,
@@ -310,7 +315,8 @@ template void add_dmr_soc<std::complex<double>, double>(
     std::vector<double*>&);
 
 template void add_dmr_soc<std::complex<double>, std::complex<double>>(
-    const DensityMatrix<std::complex<double>, std::complex<double>>&,
+    const std::vector<std::vector<std::complex<double>>>&,
+    const int,
     const DmrBlock&,
     const int,
     const std::vector<std::vector<std::complex<double>>>&,

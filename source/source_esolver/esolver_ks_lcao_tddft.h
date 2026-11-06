@@ -21,6 +21,7 @@ namespace ModuleRT
 {
 template <typename TR> class UnitaryDmrWorkspace;
 class UnitaryFullState;
+class UnitaryDensitySourceValidator;
 class UnitaryEndpointHamilt;
 class ResponseMemoryImage;
 struct ResponseMemoryIdentity;
@@ -172,6 +173,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     bool rt_identity_full_bz_ = false;
     std::unique_ptr<ModuleSymmetry::Symmetry_rotation_k> rt_sewing_;
     std::unique_ptr<ModuleRT::UnitaryDmrWorkspace<double>> rt_trial_density_;
+    std::unique_ptr<ModuleRT::UnitaryDensitySourceValidator> rt_density_source_validator_;
     unsigned long long trial_source_version_ = 0;
     std::unique_ptr<K_Vectors> rt_full_grid_;
     std::unique_ptr<ModuleRT::UnitaryFullState> rt_accepted_state_;
