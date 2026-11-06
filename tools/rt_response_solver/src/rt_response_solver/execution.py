@@ -268,7 +268,8 @@ class Resources:
         # shared pages can coexist with native solver storage. Budget four wire
         # copies for every resident worker group, in addition to its configured
         # solver estimate; measured native peak RSS remains a separate gate.
-        if self.estimated_peak_bytes(resident_producer=resident_producer) > self.memory_budget_bytes:
+        if (self.allocation_scope == 'local'
+                and self.estimated_peak_bytes(resident_producer=resident_producer) > self.memory_budget_bytes):
             raise ExecutionError('memory budget does not cover the snapshot and private branches')
 
     def estimated_peak_bytes(self, *, resident_producer=False):
@@ -718,7 +719,9 @@ def _worker_request_text(path, manifest, role, branch):
               'propagation_steps': str(branch['propagation_steps'] if branch else 0),
               'mpi_ranks': str(mpi_ranks),
               'timeout_seconds': str(manifest['timeout_seconds']), 'output_path': str(output),
-              'max_snapshot_bytes': str(manifest['resources']['max_snapshot_bytes']),
+              'max_snapshot_bytes': str(manifest['resources']['max_snapshot_bytes']
+                                       if manifest['resources'].get('allocation_scope', 'local') == 'local'
+                                       else (2**63 - 1) // manifest['resources']['mpi_ranks']),
               'kpoint_mode': branch['kpoint_mode'] if branch else 'full_bz'}
     if branch is not None:
         if manifest.get('checkpoint_final') is True:
@@ -818,7 +821,8 @@ def _verify_ready(path, manifest):
         raise ExecutionError('producer readiness identity mismatch')
     total = ready.get('snapshot_bytes_total')
     cap = manifest['resources']['max_snapshot_bytes'] * manifest['resources']['mpi_ranks']
-    if (type(total) is not int or not 0 < total <= cap
+    server = manifest['resources'].get('allocation_scope', 'local') == 'single-node'
+    if (type(total) is not int or total <= 0 or (not server and total > cap)
             or not isinstance(ready.get('layout_id'), str) or not ready['layout_id'].strip()
             or type(ready.get('mpi_ranks')) is not int):
         raise ExecutionError('producer readiness has invalid snapshot size or layout identity')
@@ -1055,6 +1059,19 @@ def _cpu_affinity_count():
 
 
 def _admit_resources(resources, *, stage, wire_bytes=None):
+    if resources.allocation_scope == 'single-node':
+        requested = (resources.effective_producer_mpi_ranks * resources.effective_producer_omp_threads
+                     if stage == 'before_producer' else resources.mpi_ranks * resources.omp_threads
+                     * (resources.max_concurrent if stage == 'snapshot_ready' else 1))
+        affinity = len(os.sched_getaffinity(0))
+        snapshot = {'stage': stage, 'cpu_affinity_count': affinity,
+                    'required_cpu_affinity_count': requested, 'available_memory_bytes': None,
+                    'memory_policy': 'scheduler_managed', 'admitted': affinity >= requested}
+        if not snapshot['admitted']:
+            error = ExecutionError('runtime CPU affinity does not cover the requested worker phase')
+            error.resource_snapshot = snapshot
+            raise error
+        return snapshot
     snapshot = _resource_snapshot()
     snapshot['stage'] = stage
     wire = resources.mpi_ranks * resources.max_snapshot_bytes if wire_bytes is None else wire_bytes
@@ -1114,6 +1131,8 @@ def _verify_worker_affinity(cwd, stem, cpus, resources, *, mpi_ranks=None, omp_t
 
 
 def _monitor_workers(resources, allocation, state, wire_bytes, *, headroom=False):
+    if resources.allocation_scope == 'single-node':
+        return
     sample = sample_session_memory(allocation.record['sessions'], snapshot_bytes=wire_bytes)
     kernel = cgroup_memory(allocation)
     if kernel is not None:
@@ -1138,6 +1157,8 @@ def _monitor_workers(resources, allocation, state, wire_bytes, *, headroom=False
 
 def _reserve_startup_memory(snapshot, active, resources, wire_bytes):
     """Charge still-unallocated worker estimates before another async launch."""
+    if resources.allocation_scope == 'single-node':
+        return snapshot
     per_worker = 4 * wire_bytes + resources.branch_memory_bytes
     inflight = 0
     for process, _, _ in active:
@@ -1572,7 +1593,7 @@ def execute(prepared_path, *, backend=None, poll_seconds=0.05):
                 worker_cpus=resources.effective_producer_mpi_ranks * resources.effective_producer_omp_threads,
                 resident_groups=1 if detached_snapshot else resources.max_concurrent + 1,
                 cpu_budget=resources.cpu_budget,
-                memory_budget_bytes=resources.memory_budget_bytes,
+                memory_budget_bytes=(resources.memory_budget_bytes if resources.allocation_scope == 'local' else None),
                 available_memory_bytes=admitted['available_memory_bytes'])
             state['allocation'] = {'id': allocation.record['id'],
                                    'cpu_sets': allocation.cpu_sets,

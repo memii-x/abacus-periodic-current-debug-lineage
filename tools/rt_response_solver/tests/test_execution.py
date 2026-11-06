@@ -1295,3 +1295,25 @@ def test_matrix_exports_belong_only_to_ground_state_producer(prepared_case, hs, 
     for relative, expected in manifest['staged_files'].items():
         assert file_sha256(root / relative) == expected
     assert (template / 'INPUT').read_bytes() == original
+
+
+def test_server_worker_snapshot_size_is_not_configured_memory_cap(prepared_case):
+    from rt_response_solver.execution import _worker_request_text, _verify_ready, READY_SCHEMA
+    template, create = prepared_case
+    resources = Resources(cpu_budget=3, max_concurrent=2, allocation_scope='single-node',
+                          memory_budget_bytes=1, max_snapshot_bytes=1, branch_memory_bytes=1)
+    root, manifest, _ = create(backend_bound=False, resources_override=resources)
+    request = _worker_request_text(root / 'control' / 'producer.request', manifest, 'producer', None)
+    assert f'max_snapshot_bytes={2**63-1}\n' in request
+    ready = dict(schema=READY_SCHEMA, status='ready', snapshot_prefix=manifest['snapshot_prefix'],
+                 source_id=manifest['source_id'], mpi_ranks=1, snapshot_bytes_total=10**9,
+                 layout_id='native-layout', full_k_count_spin_free=8, representative_k_count_spin_free=8)
+    import math
+    ready['full_k_count_spin_free'] = math.prod(manifest['plan']['grid']['mesh'])
+    ready['representative_k_count_spin_free'] = ready['full_k_count_spin_free']
+    path = root / 'control' / 'ready.json'
+    path.write_text(json.dumps(ready))
+    assert _verify_ready(path, manifest)['snapshot_bytes_total'] == 10**9
+    manifest['resources']['allocation_scope'] = 'local'
+    with pytest.raises(ExecutionError, match='snapshot size'):
+        _verify_ready(path, manifest)

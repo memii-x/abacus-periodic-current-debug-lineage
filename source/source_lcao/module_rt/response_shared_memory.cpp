@@ -96,9 +96,7 @@ ModuleRT::ResponseMemoryImage read_response_image(
     {
         throw system_error("response shm stat");
     }
-    const std::uint64_t hard_max_bytes = UINT64_C(64) * 1024 * 1024 * 1024;
     if (status.st_size < 24 || static_cast<std::uint64_t>(status.st_size) > max_bytes
-        || static_cast<std::uint64_t>(status.st_size) > hard_max_bytes
         || static_cast<std::uint64_t>(status.st_size) > std::numeric_limits<std::size_t>::max())
     {
         throw std::invalid_argument("response shm payload length is unsupported");
@@ -180,12 +178,7 @@ void response_shm_publish(const std::string& name, const ResponseMemoryImage& im
 
 ResponseMemoryImage response_shm_read(const std::string& name, const ResponseMemoryIdentity& expected)
 {
-    const std::uint64_t ceiling = UINT64_C(64) * 1024 * 1024 * 1024;
-    std::size_t max_bytes = std::numeric_limits<std::size_t>::max();
-    if (ceiling < max_bytes)
-    {
-        max_bytes = static_cast<std::size_t>(ceiling);
-    }
+    const std::size_t max_bytes = std::numeric_limits<std::size_t>::max();
     return response_shm_read(name, expected, max_bytes);
 }
 

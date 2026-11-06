@@ -13,7 +13,7 @@ const std::size_t max_fields = 1024 * 1024;
 const std::size_t max_dimensions = 16;
 const std::size_t max_name_bytes = 1024;
 const std::size_t max_identity_bytes = 64 * 1024 * 1024;
-const std::uint64_t max_wire_bytes = UINT64_C(64) * 1024 * 1024 * 1024;
+const std::uint64_t max_wire_bytes = std::numeric_limits<std::size_t>::max();
 // A zero-dimensional, zero-byte record is not valid, but this conservative
 // lower bound still safely bounds record count before any per-record allocation.
 const std::size_t min_field_bytes = 8 + 1 + 8 + 8 + 8 + 8;

@@ -362,11 +362,11 @@ TEST(ResponseMemoryImage, RejectsFieldCountBeyondActualWireBudgetAndOversizedNam
     const double value = 1.0;
     const std::string oversized_name(1025, 'n');
     EXPECT_THROW(builder.add_real64(oversized_name, {1}, &value, 1), std::invalid_argument);
-    const std::uint64_t elements = UINT64_C(8) * 1024 * 1024 * 1024;
+    const std::uint64_t elements = std::numeric_limits<std::size_t>::max() / sizeof(double) + 1;
     if (std::numeric_limits<std::size_t>::max() >= elements)
     {
         const std::size_t count = static_cast<std::size_t>(elements);
-        // The wire-byte cap is checked before reserve or dereferencing value.
+        // Byte-count overflow is checked before reserve or dereferencing value.
         EXPECT_THROW(builder.add_real64("overwire", {elements}, &value, count), std::overflow_error);
     }
 }

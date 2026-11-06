@@ -487,3 +487,22 @@ completed and cleaned up using main a40863a18748c7839926da826c8c574e5ffcb10b.
 Only the producer wrote HR/SR/rR; both branches wrote none. Initial branch
 polarizations differed from the producer by at most 4.9e-15 C/m2. This is
 an export/import smoke test, not material response convergence validation.
+
+### Server memory policy
+
+`--allocation-scope single-node` leaves memory management to the scheduler:
+no controller memory-admission budget, memory cgroup, memory-pressure termination,
+or configured per-rank snapshot capacity limit is imposed. CPU allocations,
+worker identity, snapshot integrity, and native allocation errors remain checked.
+The legacy worker protocol receives only its representable signed-size bound,
+not a RAM budget. The memory CLI estimates apply to `local` mode, whose existing
+checks remain unchanged. This does not change scheduler or operating-system limits.
+
+The native wire reader also no longer imposes its former fixed 64 GiB ceiling;
+size arithmetic, buffer-length, checksum and identity validation remain enabled.
+Validation: Python suite 525 passed plus the added server snapshot test;
+C++11 image tests 12 passed and shared-memory tests 4 passed (two helper tests
+are invoked by the parent tests). A single-node-policy Si2 smoke using the
+published a40863a backend completed with a deliberately tiny 1 MiB configured
+budget, no memory cgroup, and complete cleanup. Native ceiling removal was
+verified by component tests; deployment requires rebuilding the executable.
