@@ -471,3 +471,19 @@ claiming a new full-mother projection check. All scientific acceptance stays
 `unassessed`. This route chooses no center-reflection estimator and certifies
 no plateau value. Continuous-versus-native-restart material comparisons remain
 necessary to assess restart transients and useful numerical tolerances.
+
+### Ground-state matrices for PYATB
+
+Set `out_mat_hs2 1 12` and `out_mat_r 1 12` in the template to export
+HR/SR and position matrices from the producer's initial SCF. Preparation
+preserves these values only in `producer/INPUT` and explicitly disables both
+outputs in every RT branch. The producer executes the initial endpoint only;
+branches import its native snapshot without repeating the initial SCF.
+The output switches remain off by default. No ABACUS INPUT semantics change.
+
+Validation (2026-11-06): 522 Python tests passed under WSL. A Si2 native
+producer and two field-subgroup branches (0.05/0.10 fs, through 0.2 fs)
+completed and cleaned up using main a40863a18748c7839926da826c8c574e5ffcb10b.
+Only the producer wrote HR/SR/rR; both branches wrote none. Initial branch
+polarizations differed from the producer by at most 4.9e-15 C/m2. This is
+an export/import smoke test, not material response convergence validation.

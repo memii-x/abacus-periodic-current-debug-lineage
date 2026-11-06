@@ -612,7 +612,7 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
                 branch_id = family + f'_h{dt_index:02d}'
                 cwd = root / 'branches' / branch_id
                 cwd.mkdir(parents=True)
-                updates = {**common, 'suffix': 'response_' + run_id[:12] + '_' + branch_id,
+                updates = {**common, 'out_mat_hs2': '0', 'out_mat_r': '0', 'suffix': 'response_' + run_id[:12] + '_' + branch_id,
                            'td_kpoint_symmetry': str(int(mode == 'field_subgroup')),
                            'td_dt': format(dt, '.17g'), 'md_nstep': str(count + 1),
                            'td_vext': '1', 'td_ttype': ' '.join('5' for _ in nonzero),
@@ -640,7 +640,9 @@ def prepare(plan_path, template_dir, output_dir, *, resources=None, backend=None
     producer.mkdir()
     producer_values = read_input(root / branches[0]['cwd'] / 'INPUT')
     producer_updates = {**common, 'suffix': 'response_' + run_id[:12] + '_producer',
-                        'md_nstep': '0', 'td_kpoint_symmetry': '0'}
+                        'md_nstep': '0', 'td_kpoint_symmetry': '0',
+                        'out_mat_hs2': values.get('out_mat_hs2', '0'),
+                        'out_mat_r': values.get('out_mat_r', '0')}
     first_input = (root / branches[0]['cwd'] / 'INPUT').read_text(encoding='utf-8')
     (producer / 'INPUT').write_text(_input_text(first_input, producer_updates), encoding='utf-8', newline='\n')
     shutil.copyfile(stru, producer / 'STRU')
