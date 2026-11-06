@@ -30,7 +30,8 @@ void write_current_comm_with_weights(const UnitCell& ucell, const Grid_Driver& G
     const int istep, const psi::Psi<std::complex<double>>* psi,
     const ModuleBase::matrix& weights, const K_Vectors& kv, const Parallel_Orbitals* pv,
     const LCAO_Orbitals& orb, TD_info* td_p, const hamilt::HContainer<TR>& sR,
-    const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr);
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
+    const std::vector<std::vector<std::complex<double>>>* accepted_dmk);
 template <typename TR>
 void write_current_with_weights(const UnitCell& ucell, const int istep,
     const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
@@ -42,7 +43,7 @@ void write_current_eachk_with_weights(const UnitCell& ucell, const int istep,
     const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
     const K_Vectors& kv, const TwoCenterIntegrator* intor, const Parallel_Orbitals* pv,
     const LCAO_Orbitals& orb, const Velocity_op<TR>* cal_current, TD_info* td_p,
-    Record_adj& ra);
+    Record_adj& ra, const std::vector<std::vector<std::complex<double>>>* accepted_dmk);
 template <typename TR>
 void write_current_eachk(const UnitCell& ucell,
                         const int istep,
@@ -140,6 +141,10 @@ void cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
 void contract_current_comm_weights(const ModuleBase::matrix& weights,
     const std::vector<std::array<ModuleBase::ComplexMatrix, 3>>& velocity_k,
     std::vector<ModuleBase::Vector3<double>>& current_k);
+void contract_current_comm_density(
+    const std::vector<std::vector<std::complex<double>>>& dmk,
+    const std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k,
+    std::vector<ModuleBase::Vector3<double>>& current_k);
 void write_current_comm_values(const std::string& output_dir, const int writer_rank,
     const int electronic_step, const double volume, const K_Vectors& kv,
     const std::vector<ModuleBase::Vector3<double>>& current_k,
@@ -171,7 +176,8 @@ void cal_current_comm_k_with_weights(const UnitCell& ucell,
     const hamilt::HContainer<TR>& sR,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
     const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
-    std::vector<ModuleBase::Vector3<double>>& current_k);
+    std::vector<ModuleBase::Vector3<double>>& current_k,
+    const std::vector<std::vector<std::complex<double>>>* accepted_dmk);
 template <typename TR>
 void cal_current_comm_k(const UnitCell& ucell,
                         const Grid_Driver& GridD,

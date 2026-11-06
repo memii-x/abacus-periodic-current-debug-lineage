@@ -1950,9 +1950,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             }
             const auto& weights = this->rt_accepted_state_->weights();
             const auto* overlap = this->two_center_bundle_.overlap_orb.get();
+            const bool use_accepted_dmk = this->inp_->td_fixed_sewing_frame && this->inp_->td_stype == 2;
+            const auto* accepted_dmk = use_accepted_dmk ? &this->rt_accepted_state_->dmk() : nullptr;
             if (TD_info::out_current == 2)
             {
-                const auto* full_psi = &this->accepted_full_psi(ucell);
+                const psi::Psi<std::complex<double>>* full_psi = nullptr;
+                if (!accepted_dmk) { full_psi = &this->accepted_full_psi(ucell); }
                 if (!this->rt_endpoint_hamilt_)
                 {
                     throw std::logic_error("Commutator current requires accepted endpoint H/S");
@@ -1978,14 +1981,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 // or endpoint phase is added before the actual sHG folding.
                 ModuleIO::write_current_comm_with_weights(ucell, this->gd, istep,
                     full_psi, weights, *this->rt_full_grid_, &this->pv, this->orb_,
-                    this->td_p, *sr, spin_hr);
+                    this->td_p, *sr, spin_hr, accepted_dmk);
             }
             else if (TD_info::out_current_k)
             {
-                const auto* full_psi = &this->accepted_full_psi(ucell);
+                const psi::Psi<std::complex<double>>* full_psi = nullptr;
+                if (!accepted_dmk) { full_psi = &this->accepted_full_psi(ucell); }
                 ModuleIO::write_current_eachk_with_weights<TR>(ucell, istep, full_psi, weights,
                     *this->rt_full_grid_, overlap, &this->pv, this->orb_, this->velocity_mat,
-                    this->td_p, this->RA);
+                    this->td_p, this->RA, accepted_dmk);
             }
             else if (this->inp_->td_fixed_sewing_frame && this->inp_->td_stype == 2)
             {

@@ -1484,6 +1484,12 @@ TEST(UnitaryCacheChain, FiniteAThirdTranslationAuditsCoefficientAnchoredOperator
         }
         ModuleIO::cal_velocity_matrix(restored_psi.get(),&layout,full,velocity_pointers,band_velocity);
         ModuleIO::contract_current_comm_weights(state.weights(),band_velocity,current);
+        std::vector<ModuleBase::Vector3<double>> density_current(1);
+        ModuleIO::contract_current_comm_density(state.dmk(), velocity_pointers, density_current);
+        for (int direction = 0; direction < 3; ++direction)
+        {
+            EXPECT_NEAR(density_current[0][direction], current[0][direction], 3e-14);
+        }
         double current_error=0.0;
         for (int direction=0; direction<3; ++direction)
         {

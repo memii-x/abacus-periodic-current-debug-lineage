@@ -258,7 +258,7 @@ void ModuleIO::write_current_eachk(const UnitCell& ucell,
                                    Record_adj& ra)
 {
     write_current_eachk_with_weights<TR>(ucell, istep, psi, pelec->wg, kv, intor, pv,
-                                         orb, cal_current, td_p, ra);
+                                         orb, cal_current, td_p, ra, nullptr);
 }
 
 template <typename TR>
@@ -266,7 +266,7 @@ void ModuleIO::write_current_eachk_with_weights(const UnitCell& ucell, const int
     const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
     const K_Vectors& kv, const TwoCenterIntegrator* intor, const Parallel_Orbitals* pv,
     const LCAO_Orbitals& orb, const Velocity_op<TR>* cal_current, TD_info* td_p,
-    Record_adj& ra)
+    Record_adj& ra, const std::vector<std::vector<std::complex<double>>>* accepted_dmk)
 {
 
     ModuleBase::TITLE("ModuleIO", "write_current_eachk_with_weights");
@@ -302,7 +302,21 @@ void ModuleIO::write_current_eachk_with_weights(const UnitCell& ucell, const int
     // module_dm::DensityMatrix<std::complex<double>, double> DM_real(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
     // module_dm::DensityMatrix<std::complex<double>, double> DM_imag(pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm);
     //  calculate DMK
-    module_dm::dm_from_psi(pv, weights, psi[0], tmp_dm);
+    if (accepted_dmk)
+    {
+        int invalid = accepted_dmk->size() != tmp_dm.get_dmk_vec().size();
+        for (const auto& block : *accepted_dmk)
+        {
+            invalid |= block.size() != static_cast<std::size_t>(pv->get_local_size());
+        }
+        Parallel_Reduce::reduce_all(invalid);
+        if (invalid) { throw std::invalid_argument("Per-k current requires matching accepted DMK layout"); }
+        tmp_dm.get_dmk_vec() = *accepted_dmk;
+    }
+    else
+    {
+        module_dm::dm_from_psi(pv, weights, psi[0], tmp_dm);
+    }
 
     // init DMR
     tmp_dm.init_dmr(ra, &ucell);
@@ -511,9 +525,11 @@ template void ModuleIO::write_current_with_weights<std::complex<double>>(const U
 template void ModuleIO::write_current_eachk_with_weights<double>(const UnitCell&, const int,
     const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
     const TwoCenterIntegrator*, const Parallel_Orbitals*, const LCAO_Orbitals&,
-    const Velocity_op<double>*, TD_info*, Record_adj&);
+    const Velocity_op<double>*, TD_info*, Record_adj&,
+    const std::vector<std::vector<std::complex<double>>>*);
 template void ModuleIO::write_current_eachk_with_weights<std::complex<double>>(const UnitCell&, const int,
     const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
     const TwoCenterIntegrator*, const Parallel_Orbitals*, const LCAO_Orbitals&,
-    const Velocity_op<std::complex<double>>*, TD_info*, Record_adj&);
+    const Velocity_op<std::complex<double>>*, TD_info*, Record_adj&,
+    const std::vector<std::vector<std::complex<double>>>*);
 #endif //__LCAO

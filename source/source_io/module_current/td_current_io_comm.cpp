@@ -698,7 +698,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
                                   std::vector<ModuleBase::Vector3<double>>& current_k)
 {
     const std::vector<const hamilt::HContainer<std::complex<double>>*> spin_hr = {&hR};
-    cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k);
+    cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k, nullptr);
 }
 
 template <typename TR>
@@ -708,7 +708,8 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     const hamilt::HContainer<TR>& sR,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
     const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
-    std::vector<ModuleBase::Vector3<double>>& current_k)
+    std::vector<ModuleBase::Vector3<double>>& current_k,
+    const std::vector<std::vector<std::complex<double>>>* accepted_dmk)
 {
     ModuleBase::TITLE("ModuleIO", "cal_current_comm_k_with_weights");
     ModuleBase::timer::start("ModuleIO", "cal_current_comm_k_with_weights");
@@ -718,6 +719,14 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     int invalid = weights.nr != kv.get_nks() || weights.nc != nbands
         || current_k.size() != static_cast<std::size_t>(kv.get_nks())
         || (spin_hr.size() != 1 && spin_hr.size() != 2);
+    if (accepted_dmk)
+    {
+        invalid |= accepted_dmk->size() != current_k.size();
+        for (const auto& block : *accepted_dmk)
+        {
+            invalid |= block.size() != static_cast<std::size_t>(pv->get_local_size());
+        }
+    }
     for (const auto* matrix : spin_hr)
     {
         invalid |= matrix == nullptr;
@@ -738,7 +747,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     std::vector<ModuleBase::Vector3<std::complex<double>*>> velocity_basis_k;
     std::vector<std::array<ModuleBase::ComplexMatrix, 3>> velocity_k;
     velocity_basis_k.resize(kv.get_nks());
-    velocity_k.resize(kv.get_nks());
+    if (!accepted_dmk) { velocity_k.resize(kv.get_nks()); }
     for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
     {
         rR[i_alpha] = new hamilt::HContainer<double>(pv);
@@ -746,17 +755,22 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
         {
             velocity_basis_k[ik][i_alpha] = new std::complex<double>[pv->nloc];
             ModuleBase::GlobalFunc::ZEROS(velocity_basis_k[ik][i_alpha], pv->nloc);
-            velocity_k[ik][i_alpha].create(nbands, nbands);
+            if (!accepted_dmk) { velocity_k[ik][i_alpha].create(nbands, nbands); }
         }
     }
     // set rR
     set_rR_from_hR(ucell, GridD, orb, pv, td_p->r_calculator, spin_hr.front(), rR);
     // set velocity_basis_k
     cal_velocity_basis_k(ucell, td_p, orb, pv, kv, rR, sR, spin_hr, velocity_basis_k);
-    // set velocity_k
-    cal_velocity_matrix(psi, pv, kv, velocity_basis_k, velocity_k);
-
-    contract_current_comm_weights(weights, velocity_k, current_k);
+    if (accepted_dmk)
+    {
+        ModuleIO::contract_current_comm_density(*accepted_dmk, velocity_basis_k, current_k);
+    }
+    else
+    {
+        cal_velocity_matrix(psi, pv, kv, velocity_basis_k, velocity_k);
+        contract_current_comm_weights(weights, velocity_k, current_k);
+    }
     for (size_t i_alpha = 0; i_alpha < 3; ++i_alpha)
     {
         delete rR[i_alpha];
@@ -767,6 +781,28 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     }
 
     ModuleBase::timer::end("ModuleIO", "cal_current_comm_k_with_weights");
+}
+
+void ModuleIO::contract_current_comm_density(
+    const std::vector<std::vector<std::complex<double>>>& dmk,
+    const std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k,
+    std::vector<ModuleBase::Vector3<double>>& current_k)
+{
+    for (std::size_t ik = 0; ik < dmk.size(); ++ik)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            double local = 0.0;
+            // DMK stores sum_b w_b conj(C_mu,b) C_nu,b in the same
+            // AO layout as v_mu,nu. Occupations and k weights are included.
+            for (std::size_t entry = 0; entry < dmk[ik].size(); ++entry)
+            {
+                local += (dmk[ik][entry] * velocity_basis_k[ik][axis][entry]).real();
+            }
+            current_k[ik][axis] -= 0.5 * local; // Same units and charge sign as the band contraction.
+            Parallel_Reduce::reduce_all(current_k[ik][axis]);
+        }
+    }
 }
 
 void ModuleIO::contract_current_comm_weights(const ModuleBase::matrix& weights,
@@ -836,7 +872,7 @@ void ModuleIO::write_current(const UnitCell& ucell,
             new hamilt::HContainer<std::complex<double>>(pv));
         sum_HR(ucell, *pv, kv, hR, full_hR.get(), exx_nao, exx_info);
         const std::vector<const hamilt::HContainer<std::complex<double>>*> spin_hr = {full_hR.get()};
-        write_current_comm_with_weights(ucell, GridD, istep, psi, pelec->wg, kv, pv, orb, td_p, *sR, spin_hr);
+        write_current_comm_with_weights(ucell, GridD, istep, psi, pelec->wg, kv, pv, orb, td_p, *sR, spin_hr, nullptr);
     }
     catch (...)
     {
@@ -851,14 +887,15 @@ void ModuleIO::write_current_comm_with_weights(const UnitCell& ucell, const Grid
     const int istep, const psi::Psi<std::complex<double>>* psi,
     const ModuleBase::matrix& weights, const K_Vectors& kv, const Parallel_Orbitals* pv,
     const LCAO_Orbitals& orb, TD_info* td_p, const hamilt::HContainer<TR>& sR,
-    const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr)
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
+    const std::vector<std::vector<std::complex<double>>>* accepted_dmk)
 {
     ModuleBase::timer::start("ModuleIO", "write_current_comm_with_weights");
     try
     {
         const double omega = ucell.omega;
         std::vector<ModuleBase::Vector3<double>> current_k(kv.get_nks());
-        cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k);
+        cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k, accepted_dmk);
 
         int nspin0 = 1;
         if (PARAM.inp.nspin == 2)
@@ -937,11 +974,13 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
 template void ModuleIO::write_current_comm_with_weights<double>(const UnitCell&, const Grid_Driver&,
     const int, const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
     const Parallel_Orbitals*, const LCAO_Orbitals&, TD_info*, const hamilt::HContainer<double>&,
-    const std::vector<const hamilt::HContainer<std::complex<double>>*>&);
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>&,
+    const std::vector<std::vector<std::complex<double>>>*);
 template void ModuleIO::write_current_comm_with_weights<std::complex<double>>(const UnitCell&, const Grid_Driver&,
     const int, const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
     const Parallel_Orbitals*, const LCAO_Orbitals&, TD_info*, const hamilt::HContainer<std::complex<double>>&,
-    const std::vector<const hamilt::HContainer<std::complex<double>>*>&);
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>&,
+    const std::vector<std::vector<std::complex<double>>>*);
 template void ModuleIO::write_current<double>(const UnitCell& ucell,
                                               const Grid_Driver& GridD,
                                               const int istep,

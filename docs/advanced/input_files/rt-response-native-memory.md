@@ -200,11 +200,17 @@ cells. Time, E, A, energy and accepted source version remain dense.
 
 All MPI ranks verify a common selection before propagation and verify the
 actual accepted electronic step before entering selected force collectives.
-Only selected endpoints call `response_cal_force`. Propagation, accepted-state
-current consumers and dense native Berry output remain unchanged; the Berry
-sequence is retained for polarization branch reconstruction. No INPUT key is
-added. This extension has source review and authored parser tests only at this
-checkpoint; it has not been compiled or executed.
+Only selected endpoints call `response_cal_force`. Set
+`berry_sample_on_force_steps=1` in the same worker request to evaluate Berry
+polarization at the selected force endpoints. Without that option, enabled Berry
+polarization is evaluated at every accepted endpoint.
+
+The reduced fixed-frame hybrid-gauge path materializes full-grid coefficients
+on demand and shares them between force and Berry at each accepted endpoint.
+Standard current, per-k standard current, and commutator current use the
+accepted density matrix in this path. Current output retains its electronic-step
+cadence independently of the force/Berry sampling. `td_sewing_diagnostics`
+explicitly requests full coefficients for auditing and materializes them eagerly.
 The request header includes `<vector>` because it owns the integer selection
 by value and exposes a const view; the complete standard-library type is required.
 
