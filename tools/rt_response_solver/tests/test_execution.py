@@ -11,7 +11,7 @@ import time
 import pytest
 
 from rt_response_solver.execution import (
-    BackendNotSupported, ExecutionError, Resources, _branch_schedule, execute, explain, prepare, probe_backend, read_input,
+    BackendNotSupported, ExecutionError, Resources, _branch_schedule, execute, explain, prepare, probe_backend, read_input, file_sha256,
 )
 from rt_response_solver.material import digest, read_material
 
@@ -1274,3 +1274,24 @@ def test_sigterm_during_allocation_acquire_does_not_leak_reservation(prepared_ca
     assert not (root / 'control' / 'producer.started').exists()
     registry = Path(os.environ['RT_RESPONSE_RESOURCE_REGISTRY']) / 'allocations.json'
     assert json.loads(registry.read_text()) == []
+
+
+@pytest.mark.parametrize("hs,r", [("1 12", "1 12"), ("0", "0"), ("1 8", "0")])
+def test_matrix_exports_belong_only_to_ground_state_producer(prepared_case, hs, r):
+    template, create = prepared_case
+    with (template / 'INPUT').open('a') as stream:
+        stream.write(f'\nout_mat_hs2 {hs}\nout_mat_r {r}\n')
+    original = (template / 'INPUT').read_bytes()
+    root, manifest, _ = create(backend_bound=False)
+    producer = read_input(root / 'producer' / 'INPUT')
+    assert producer['out_mat_hs2'] == hs
+    assert producer['out_mat_r'] == r
+    assert producer['md_nstep'] == '0'
+    assert producer['td_kpoint_symmetry'] == '0'
+    for branch in manifest['branches']:
+        values = read_input(root / branch['cwd'] / 'INPUT')
+        assert values['out_mat_hs2'] == '0'
+        assert values['out_mat_r'] == '0'
+    for relative, expected in manifest['staged_files'].items():
+        assert file_sha256(root / relative) == expected
+    assert (template / 'INPUT').read_bytes() == original
