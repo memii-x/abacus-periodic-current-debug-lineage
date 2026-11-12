@@ -148,3 +148,5 @@
 <a id="AG-91"></a>
 
 - **AG-91 / spin-current**：nspin2 out_current2自旋标签交换复现1.5529%末端Jz差，issue8285；SOC nspin4短Si旋转/零场控制通过并不证明绝对电流完整或电连接项抵消。out_current1遗漏通道为源码发现，未本审数值复现。复用[自旋回归](../../../../analysis/hse-bvk-boundary-audit-20261018/spin-current-20261104/README.md)与[SOC](../../../../analysis/hse-bvk-boundary-audit-20261018/soc-current-20261104/README.md)；此前“无SOC runtime”仅历史，不能据nspin2缺陷外推SOC。
+
+**11/12 更新**　AG-90 六谱交付完成；偏置/零偏置的制备、外推、分块与首点相位限制归因，k 收敛仍开放。AG-83 截断处置已交付，731199 的14fs目标仍缺。K22 54814/54815 三个成员发生 OOM，完整轨迹及根因待补。[审计及原始证据](audits/2026-11-12-unified-project-memory-audit.md)

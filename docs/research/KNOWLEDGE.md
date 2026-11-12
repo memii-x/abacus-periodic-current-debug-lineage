@@ -137,3 +137,5 @@ pseudopotential effect.
 - PT相同候选fresh/原方程/Gram/H门与材料P/J误差分开；same-step previous-SCF猜测只作初值，跨源码比较须显式身份过渡及相同实际场。脚本和结果只维护在frontier原入口。
 - Note选用MoS2图B（轴标倍率），未据此替换unsuffixed主图；benchmark文稿不能将斜场+对称重构写成逐分量相除，两个步长不证明普遍h²，O(dt⁴)余项需额外假设。复用[Note原目录](../../../../analysis/systematic-rt-manuscript-20261021/)。
 - WSL独立监督与资源终态释放见[唯一方法](../../../../studies/research-ops/local-wsl-runs.md)。本轮旧6核预留消失后新4核预留再次残留，原负责人实查后释放；不能仅用消息送达证明修复有效。
+
+三篇实验论文的 2×2 阅读盲评与窗口交接见[11/12 审计](audits/2026-11-12-unified-project-memory-audit.md)；模型观察限于本组论文和提示。
