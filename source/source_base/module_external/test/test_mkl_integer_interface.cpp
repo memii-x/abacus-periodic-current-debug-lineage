@@ -5,6 +5,7 @@
 #include "source_base/module_container/base/third_party/lapack.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include <cmath>
+#include <cstdlib>
 #include <complex>
 #include <iostream>
 #include <limits>
@@ -44,7 +45,9 @@ void serial_algebra()
     {
         int value;
         int guard;
-    } iw = {0, 0x12345678}, info = {0, 0x23456789};
+    };
+    GuardedInteger iw = {0, 0x12345678};
+    GuardedInteger info = {0, 0x23456789};
     dsygvd_(&type, &vectors, &upper, &n, h, &n, s, &n, w, &work_query, &query, &iw.value, &query, &info.value);
     require(info.value == 0 && iw.value > 0, "dsygvd workspace query");
     require(iw.guard == 0x12345678 && info.guard == 0x23456789, "integer output overwrite");
@@ -56,7 +59,7 @@ void serial_algebra()
     require(info.value == 0 && std::abs(w[0] - 2) < 1e-12 && std::abs(w[1] - 3) < 1e-12, "generalized eigenvalues");
 }
 
-void communication(int context, int row, int col, int size)
+void communication(int context, int row, int col, int size, int rank)
 {
     char scope[] = "A";
     char top[] = " ";
@@ -78,8 +81,6 @@ void communication(int context, int row, int col, int size)
                 && values[3] == std::numeric_limits<int>::max() && values[4] == -3,
             "integer broadcast payload");
     require(values[2] == sentinel && values[5] == sentinel, "broadcast padding");
-    int rank = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     int maxima[] = {rank + 1, sentinel, 2 * rank + 1, sentinel};
     int rows[] = {-1, sentinel, -1, sentinel};
     int cols[] = {-1, sentinel, -1, sentinel};
@@ -282,7 +283,8 @@ void distributed_algebra(int context, int row, int col, int rows, int cols)
             integers[j * lld + i] = 100 * global_index(i, block, row, rows) + global_index(j, block, col, cols);
         }
     }
-    Cpigemr2d(n - 1, n - 1, integers.data(), 2, 2, desc, moved.data(), 1, 1, dest_desc, context);
+    const int submatrix_size = n - 1;
+    Cpigemr2d(submatrix_size, submatrix_size, integers.data(), 2, 2, desc, moved.data(), 1, 1, dest_desc, context);
     for (int j = 0; j < dest_cols; ++j)
     {
         for (int i = 0; i < dest_lld; ++i)
@@ -297,13 +299,11 @@ void distributed_algebra(int context, int row, int col, int rows, int cols)
 }
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
-    MPI_Init(&argc, &argv);
     int rank = 0;
     int size = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    Cblacs_pinfo(&rank, &size);
     try
     {
         serial_algebra();
@@ -322,7 +322,7 @@ int main(int argc, char** argv)
         int actual_cols = 0;
         Cblacs_gridinfo(context, &actual_rows, &actual_cols, &myrow, &mycol);
         require(actual_rows == rows && actual_cols == cols, "BLACS grid mapping");
-        communication(context, myrow, mycol, size);
+        communication(context, myrow, mycol, size, rank);
         distributed_algebra(context, myrow, mycol, rows, cols);
         Cblacs_gridexit(context);
         if (rank == 0)
@@ -333,8 +333,8 @@ int main(int argc, char** argv)
     catch (const std::exception& error)
     {
         std::cerr << "rank " << rank << ": " << error.what() << '\n';
-        MPI_Abort(MPI_COMM_WORLD, 1);
+        std::abort();
     }
-    MPI_Finalize();
+    Cblacs_exit(0);
     return 0;
 }

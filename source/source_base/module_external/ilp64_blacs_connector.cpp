@@ -95,7 +95,8 @@ extern "C"
 
 void abacus_ilp64_Cblacs_pinfo(int* myid, int* nprocs)
 {
-    MKL_INT myid64 = 0, nprocs64 = 0;
+    MKL_INT myid64 = 0;
+    MKL_INT nprocs64 = 0;
     abacus_mkl_Cblacs_pinfo(&myid64, &nprocs64);
     *myid = static_cast<int>(myid64);
     *nprocs = static_cast<int>(nprocs64);
@@ -104,14 +105,17 @@ void abacus_ilp64_Cblacs_pinfo(int* myid, int* nprocs)
 void abacus_ilp64_Cblacs_get(int icontxt, int what, int* val)
 {
     MKL_INT val64 = 0;
-    abacus_mkl_Cblacs_get(static_cast<MKL_INT>(icontxt), static_cast<MKL_INT>(what), &val64);
+    abacus_mkl_Cblacs_get(icontxt, what, &val64);
     *val = static_cast<int>(val64);
 }
 
 void abacus_ilp64_Cblacs_gridinfo(int icontxt, int* nprow, int* npcol, int* myprow, int* mypcol)
 {
-    MKL_INT nprow64 = 0, npcol64 = 0, myprow64 = 0, mypcol64 = 0;
-    abacus_mkl_Cblacs_gridinfo(static_cast<MKL_INT>(icontxt), &nprow64, &npcol64, &myprow64, &mypcol64);
+    MKL_INT nprow64 = 0;
+    MKL_INT npcol64 = 0;
+    MKL_INT myprow64 = 0;
+    MKL_INT mypcol64 = 0;
+    abacus_mkl_Cblacs_gridinfo(icontxt, &nprow64, &npcol64, &myprow64, &mypcol64);
     *nprow = static_cast<int>(nprow64);
     *npcol = static_cast<int>(npcol64);
     *myprow = static_cast<int>(myprow64);
@@ -121,37 +125,38 @@ void abacus_ilp64_Cblacs_gridinfo(int icontxt, int* nprow, int* npcol, int* mypr
 void abacus_ilp64_Cblacs_gridinit(int* icontxt, char* layout, int nprow, int npcol)
 {
     MKL_INT context64 = static_cast<MKL_INT>(*icontxt);
-    abacus_mkl_Cblacs_gridinit(&context64, layout, static_cast<MKL_INT>(nprow), static_cast<MKL_INT>(npcol));
+    abacus_mkl_Cblacs_gridinit(&context64, layout, nprow, npcol);
     *icontxt = static_cast<int>(context64);
 }
 
 void abacus_ilp64_Cblacs_gridexit(int icontxt)
 {
-    abacus_mkl_Cblacs_gridexit(static_cast<MKL_INT>(icontxt));
+    abacus_mkl_Cblacs_gridexit(icontxt);
 }
 
 void abacus_ilp64_Cblacs_exit(int icontxt)
 {
-    abacus_mkl_Cblacs_exit(static_cast<MKL_INT>(icontxt));
+    abacus_mkl_Cblacs_exit(icontxt);
 }
 
 int abacus_ilp64_Cblacs_pnum(int icontxt, int prow, int pcol)
 {
     return static_cast<int>(
-        abacus_mkl_Cblacs_pnum(static_cast<MKL_INT>(icontxt), static_cast<MKL_INT>(prow), static_cast<MKL_INT>(pcol)));
+        abacus_mkl_Cblacs_pnum(icontxt, prow, pcol));
 }
 
 void abacus_ilp64_Cblacs_pcoord(int icontxt, int pnum, int* prow, int* pcol)
 {
-    MKL_INT prow64 = 0, pcol64 = 0;
-    abacus_mkl_Cblacs_pcoord(static_cast<MKL_INT>(icontxt), static_cast<MKL_INT>(pnum), &prow64, &pcol64);
+    MKL_INT prow64 = 0;
+    MKL_INT pcol64 = 0;
+    abacus_mkl_Cblacs_pcoord(icontxt, pnum, &prow64, &pcol64);
     *prow = static_cast<int>(prow64);
     *pcol = static_cast<int>(pcol64);
 }
 
 void abacus_ilp64_Cblacs_barrier(int icontxt, char* scope)
 {
-    abacus_mkl_Cblacs_barrier(static_cast<MKL_INT>(icontxt), scope);
+    abacus_mkl_Cblacs_barrier(icontxt, scope);
 }
 
 int abacus_ilp64_Csys2blacs_handle(MPI_Comm sys_ctxt)
@@ -161,7 +166,7 @@ int abacus_ilp64_Csys2blacs_handle(MPI_Comm sys_ctxt)
 
 MPI_Comm abacus_ilp64_Cblacs2sys_handle(int blacs_ctxt)
 {
-    return abacus_mkl_Cblacs2sys_handle(static_cast<MKL_INT>(blacs_ctxt));
+    return abacus_mkl_Cblacs2sys_handle(blacs_ctxt);
 }
 
 void abacus_ilp64_Cigebs2d(int ctxt, char* scope, char* top, int m, int n, int* a, int lda)
@@ -171,27 +176,27 @@ void abacus_ilp64_Cigebs2d(int ctxt, char* scope, char* top, int m, int n, int* 
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < m; ++i)
             buffer[static_cast<std::size_t>(j) * m + i] = a[static_cast<std::size_t>(j) * lda + i];
-    abacus_mkl_Cigebs2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Cigebs2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         buffer.data(),
-                        static_cast<MKL_INT>(m));
+                        m);
 }
 
 void abacus_ilp64_Cigebr2d(int ctxt, char* scope, char* top, int m, int n, int* a, int lda, int rsrc, int csrc)
 {
     std::vector<MKL_INT> buffer(static_cast<std::size_t>(m) * n);
-    abacus_mkl_Cigebr2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Cigebr2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         buffer.data(),
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(rsrc),
-                        static_cast<MKL_INT>(csrc));
+                        m,
+                        rsrc,
+                        csrc);
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < m; ++i)
             a[static_cast<std::size_t>(j) * lda + i] = static_cast<int>(buffer[static_cast<std::size_t>(j) * m + i]);
@@ -199,61 +204,61 @@ void abacus_ilp64_Cigebr2d(int ctxt, char* scope, char* top, int m, int n, int* 
 
 void abacus_ilp64_Csgebs2d(int ctxt, char* scope, char* top, int m, int n, float* a, int lda)
 {
-    abacus_mkl_Csgebs2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Csgebs2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         a,
-                        static_cast<MKL_INT>(lda));
+                        lda);
 }
 
 void abacus_ilp64_Csgebr2d(int ctxt, char* scope, char* top, int m, int n, float* a, int lda, int rsrc, int csrc)
 {
-    abacus_mkl_Csgebr2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Csgebr2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         a,
-                        static_cast<MKL_INT>(lda),
-                        static_cast<MKL_INT>(rsrc),
-                        static_cast<MKL_INT>(csrc));
+                        lda,
+                        rsrc,
+                        csrc);
 }
 
 void abacus_ilp64_Cdgebs2d(int ctxt, char* scope, char* top, int m, int n, double* a, int lda)
 {
-    abacus_mkl_Cdgebs2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Cdgebs2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         a,
-                        static_cast<MKL_INT>(lda));
+                        lda);
 }
 
 void abacus_ilp64_Cdgebr2d(int ctxt, char* scope, char* top, int m, int n, double* a, int lda, int rsrc, int csrc)
 {
-    abacus_mkl_Cdgebr2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Cdgebr2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         a,
-                        static_cast<MKL_INT>(lda),
-                        static_cast<MKL_INT>(rsrc),
-                        static_cast<MKL_INT>(csrc));
+                        lda,
+                        rsrc,
+                        csrc);
 }
 
 void abacus_ilp64_Ccgebs2d(int ctxt, char* scope, char* top, int m, int n, std::complex<float>* a, int lda)
 {
-    abacus_mkl_Ccgebs2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Ccgebs2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         a,
-                        static_cast<MKL_INT>(lda));
+                        lda);
 }
 
 void abacus_ilp64_Ccgebr2d(int ctxt,
@@ -266,26 +271,26 @@ void abacus_ilp64_Ccgebr2d(int ctxt,
                            int rsrc,
                            int csrc)
 {
-    abacus_mkl_Ccgebr2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Ccgebr2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         a,
-                        static_cast<MKL_INT>(lda),
-                        static_cast<MKL_INT>(rsrc),
-                        static_cast<MKL_INT>(csrc));
+                        lda,
+                        rsrc,
+                        csrc);
 }
 
 void abacus_ilp64_Czgebs2d(int ctxt, char* scope, char* top, int m, int n, std::complex<double>* a, int lda)
 {
-    abacus_mkl_Czgebs2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Czgebs2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         a,
-                        static_cast<MKL_INT>(lda));
+                        lda);
 }
 
 void abacus_ilp64_Czgebr2d(int ctxt,
@@ -298,15 +303,15 @@ void abacus_ilp64_Czgebr2d(int ctxt,
                            int rsrc,
                            int csrc)
 {
-    abacus_mkl_Czgebr2d(static_cast<MKL_INT>(ctxt),
+    abacus_mkl_Czgebr2d(ctxt,
                         scope,
                         top,
-                        static_cast<MKL_INT>(m),
-                        static_cast<MKL_INT>(n),
+                        m,
+                        n,
                         a,
-                        static_cast<MKL_INT>(lda),
-                        static_cast<MKL_INT>(rsrc),
-                        static_cast<MKL_INT>(csrc));
+                        lda,
+                        rsrc,
+                        csrc);
 }
 
 void abacus_ilp64_Cblacs_gridmap(int* context, int* map, int ld, int rows, int cols)

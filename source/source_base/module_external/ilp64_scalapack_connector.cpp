@@ -57,7 +57,10 @@ std::size_t workspace_size(const int* length)
 std::size_t cluster_size(const int* desc)
 {
     MKL_INT context = static_cast<MKL_INT>(desc ? desc[1] : 0);
-    MKL_INT nprow = 0, npcol = 0, myprow = 0, mypcol = 0;
+    MKL_INT nprow = 0;
+    MKL_INT npcol = 0;
+    MKL_INT myprow = 0;
+    MKL_INT mypcol = 0;
     extern void abacus_mkl_scalapack_Cblacs_gridinfo(MKL_INT, MKL_INT*, MKL_INT*, MKL_INT*, MKL_INT*) __asm__(
         "Cblacs_gridinfo");
     abacus_mkl_scalapack_Cblacs_gridinfo(context, &nprow, &npcol, &myprow, &mypcol);
@@ -659,7 +662,10 @@ MKL_INT pzgetri_iwork_size(const MKL_INT ja, const int* desc)
         return 1;
     }
 
-    MKL_INT nprow = 0, npcol = 0, myprow = 0, mypcol = 0;
+    MKL_INT nprow = 0;
+    MKL_INT npcol = 0;
+    MKL_INT myprow = 0;
+    MKL_INT mypcol = 0;
     extern void abacus_mkl_scalapack_Cblacs_gridinfo(MKL_INT, MKL_INT*, MKL_INT*, MKL_INT*, MKL_INT*) __asm__(
         "Cblacs_gridinfo");
     abacus_mkl_scalapack_Cblacs_gridinfo(ctxt, &nprow, &npcol, &myprow, &mypcol);
@@ -797,7 +803,11 @@ void abacus_ilp64_pzgesvd_(const char* jobu,
 
 int abacus_ilp64_numroc_(const int* n, const int* nb, const int* iproc, const int* srcproc, const int* nprocs)
 {
-    const MKL_INT n64 = *n, nb64 = *nb, iproc64 = *iproc, srcproc64 = *srcproc, nprocs64 = *nprocs;
+    const MKL_INT n64 = *n;
+    const MKL_INT nb64 = *nb;
+    const MKL_INT iproc64 = *iproc;
+    const MKL_INT srcproc64 = *srcproc;
+    const MKL_INT nprocs64 = *nprocs;
     return static_cast<int>(abacus_mkl_scalapack_numroc_(&n64, &nb64, &iproc64, &srcproc64, &nprocs64));
 }
 
@@ -843,7 +853,13 @@ void abacus_ilp64_pddot_(int* n,
                          int* descy,
                          int* incy)
 {
-    const MKL_INT n64 = *n, ix64 = *ix, jx64 = *jx, incx64 = *incx, iy64 = *iy, jy64 = *jy, incy64 = *incy;
+    const MKL_INT n64 = *n;
+    const MKL_INT ix64 = *ix;
+    const MKL_INT jx64 = *jx;
+    const MKL_INT incx64 = *incx;
+    const MKL_INT iy64 = *iy;
+    const MKL_INT jy64 = *jy;
+    const MKL_INT incy64 = *incy;
     std::vector<MKL_INT> descx64 = abacus_ilp64_scalapack_detail::copy_in(descx, 9);
     std::vector<MKL_INT> descy64 = abacus_ilp64_scalapack_detail::copy_in(descy, 9);
     abacus_mkl_scalapack_pddot_(&n64,
@@ -873,7 +889,13 @@ void abacus_ilp64_pzdotc_(int* n,
                           int* descy,
                           int* incy)
 {
-    const MKL_INT n64 = *n, ix64 = *ix, jx64 = *jx, incx64 = *incx, iy64 = *iy, jy64 = *jy, incy64 = *incy;
+    const MKL_INT n64 = *n;
+    const MKL_INT ix64 = *ix;
+    const MKL_INT jx64 = *jx;
+    const MKL_INT incx64 = *incx;
+    const MKL_INT iy64 = *iy;
+    const MKL_INT jy64 = *jy;
+    const MKL_INT incy64 = *incy;
     std::vector<MKL_INT> descx64 = abacus_ilp64_scalapack_detail::copy_in(descx, 9);
     std::vector<MKL_INT> descy64 = abacus_ilp64_scalapack_detail::copy_in(descy, 9);
     abacus_mkl_scalapack_pzdotc_(&n64,
@@ -892,7 +914,9 @@ void abacus_ilp64_pzdotc_(int* n,
 
 void abacus_ilp64_pdpotrf_(char* uplo, int* n, double* a, int* ia, int* ja, int* desca, int* info)
 {
-    const MKL_INT n64 = *n, ia64 = *ia, ja64 = *ja;
+    const MKL_INT n64 = *n;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     MKL_INT info64 = 0;
     abacus_mkl_scalapack_pdpotrf_(uplo, &n64, a, &ia64, &ja64, desca64.data(), &info64);
@@ -901,7 +925,9 @@ void abacus_ilp64_pdpotrf_(char* uplo, int* n, double* a, int* ia, int* ja, int*
 
 void abacus_ilp64_pzpotrf_(char* uplo, int* n, std::complex<double>* a, int* ia, int* ja, int* desca, int* info)
 {
-    const MKL_INT n64 = *n, ia64 = *ia, ja64 = *ja;
+    const MKL_INT n64 = *n;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     MKL_INT info64 = 0;
     abacus_mkl_scalapack_pzpotrf_(uplo, &n64, a, &ia64, &ja64, desca64.data(), &info64);
@@ -921,7 +947,12 @@ void abacus_ilp64_pdtran_(const int* m,
                           const int* jc,
                           const int* descc)
 {
-    const MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja, ic64 = *ic, jc64 = *jc;
+    const MKL_INT m64 = *m;
+    const MKL_INT n64 = *n;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
+    const MKL_INT ic64 = *ic;
+    const MKL_INT jc64 = *jc;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descc64 = abacus_ilp64_scalapack_detail::copy_in(descc, 9);
     abacus_mkl_scalapack_pdtran_(&m64,
@@ -951,7 +982,12 @@ void abacus_ilp64_pztranu_(const int* m,
                            const int* jc,
                            const int* descc)
 {
-    const MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja, ic64 = *ic, jc64 = *jc;
+    const MKL_INT m64 = *m;
+    const MKL_INT n64 = *n;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
+    const MKL_INT ic64 = *ic;
+    const MKL_INT jc64 = *jc;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descc64 = abacus_ilp64_scalapack_detail::copy_in(descc, 9);
     abacus_mkl_scalapack_pztranu_(&m64,
@@ -981,7 +1017,12 @@ void abacus_ilp64_pztranc_(const int* m,
                            const int* jc,
                            const int* descc)
 {
-    const MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja, ic64 = *ic, jc64 = *jc;
+    const MKL_INT m64 = *m;
+    const MKL_INT n64 = *n;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
+    const MKL_INT ic64 = *ic;
+    const MKL_INT jc64 = *jc;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descc64 = abacus_ilp64_scalapack_detail::copy_in(descc, 9);
     abacus_mkl_scalapack_pztranc_(&m64,
@@ -1007,7 +1048,10 @@ double abacus_ilp64_pdlange_(const char* norm,
                              const int* desca,
                              double* work)
 {
-    const MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja;
+    const MKL_INT m64 = *m;
+    const MKL_INT n64 = *n;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     return abacus_mkl_scalapack_pdlange_(norm, &m64, &n64, a, &ia64, &ja64, desca64.data(), work);
 }
@@ -1021,7 +1065,10 @@ double abacus_ilp64_pzlange_(const char* norm,
                              const int* desca,
                              double* work)
 {
-    const MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja;
+    const MKL_INT m64 = *m;
+    const MKL_INT n64 = *n;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     return abacus_mkl_scalapack_pzlange_(norm, &m64, &n64, a, &ia64, &ja64, desca64.data(), work);
 }
@@ -1138,7 +1185,15 @@ void abacus_ilp64_pdgemm_(const char* transa,
                           const int* JC,
                           const int* DESCC)
 {
-    const MKL_INT M64 = *M, N64 = *N, K64 = *K, IA64 = *IA, JA64 = *JA, IB64 = *IB, JB64 = *JB, IC64 = *IC, JC64 = *JC;
+    const MKL_INT M64 = *M;
+    const MKL_INT N64 = *N;
+    const MKL_INT K64 = *K;
+    const MKL_INT IA64 = *IA;
+    const MKL_INT JA64 = *JA;
+    const MKL_INT IB64 = *IB;
+    const MKL_INT JB64 = *JB;
+    const MKL_INT IC64 = *IC;
+    const MKL_INT JC64 = *JC;
     std::vector<MKL_INT> DESCA64 = abacus_ilp64_scalapack_detail::copy_in(DESCA, 9);
     std::vector<MKL_INT> DESCB64 = abacus_ilp64_scalapack_detail::copy_in(DESCB, 9);
     std::vector<MKL_INT> DESCC64 = abacus_ilp64_scalapack_detail::copy_in(DESCC, 9);
@@ -1183,7 +1238,15 @@ void abacus_ilp64_pzgemm_(const char* transa,
                           const int* JC,
                           const int* DESCC)
 {
-    const MKL_INT M64 = *M, N64 = *N, K64 = *K, IA64 = *IA, JA64 = *JA, IB64 = *IB, JB64 = *JB, IC64 = *IC, JC64 = *JC;
+    const MKL_INT M64 = *M;
+    const MKL_INT N64 = *N;
+    const MKL_INT K64 = *K;
+    const MKL_INT IA64 = *IA;
+    const MKL_INT JA64 = *JA;
+    const MKL_INT IB64 = *IB;
+    const MKL_INT JB64 = *JB;
+    const MKL_INT IC64 = *IC;
+    const MKL_INT JC64 = *JC;
     std::vector<MKL_INT> DESCA64 = abacus_ilp64_scalapack_detail::copy_in(DESCA, 9);
     std::vector<MKL_INT> DESCB64 = abacus_ilp64_scalapack_detail::copy_in(DESCB, 9);
     std::vector<MKL_INT> DESCC64 = abacus_ilp64_scalapack_detail::copy_in(DESCC, 9);
@@ -1227,7 +1290,14 @@ void abacus_ilp64_pdsymm_(char* side,
                           int* jc,
                           int* descc)
 {
-    MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja, ib64 = *ib, jb64 = *jb, ic64 = *ic, jc64 = *jc;
+    MKL_INT m64 = *m;
+    MKL_INT n64 = *n;
+    MKL_INT ia64 = *ia;
+    MKL_INT ja64 = *ja;
+    MKL_INT ib64 = *ib;
+    MKL_INT jb64 = *jb;
+    MKL_INT ic64 = *ic;
+    MKL_INT jc64 = *jc;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     std::vector<MKL_INT> descc64 = abacus_ilp64_scalapack_detail::copy_in(descc, 9);
@@ -1267,7 +1337,12 @@ void abacus_ilp64_pdtrmm_(char* side,
                           int* jb,
                           int* descb)
 {
-    MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja, ib64 = *ib, jb64 = *jb;
+    MKL_INT m64 = *m;
+    MKL_INT n64 = *n;
+    MKL_INT ia64 = *ia;
+    MKL_INT ja64 = *ja;
+    MKL_INT ib64 = *ib;
+    MKL_INT jb64 = *jb;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     abacus_mkl_scalapack_pdtrmm_(side,
@@ -1303,7 +1378,12 @@ void abacus_ilp64_pztrmm_(char* side,
                           int* jb,
                           int* descb)
 {
-    MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja, ib64 = *ib, jb64 = *jb;
+    MKL_INT m64 = *m;
+    MKL_INT n64 = *n;
+    MKL_INT ia64 = *ia;
+    MKL_INT ja64 = *ja;
+    MKL_INT ib64 = *ib;
+    MKL_INT jb64 = *jb;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     abacus_mkl_scalapack_pztrmm_(side,
@@ -1342,7 +1422,14 @@ void abacus_ilp64_pzhemm_(char* side,
                           int* jc,
                           int* descc)
 {
-    MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja, ib64 = *ib, jb64 = *jb, ic64 = *ic, jc64 = *jc;
+    MKL_INT m64 = *m;
+    MKL_INT n64 = *n;
+    MKL_INT ia64 = *ia;
+    MKL_INT ja64 = *ja;
+    MKL_INT ib64 = *ib;
+    MKL_INT jb64 = *jb;
+    MKL_INT ic64 = *ic;
+    MKL_INT jc64 = *jc;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     std::vector<MKL_INT> descc64 = abacus_ilp64_scalapack_detail::copy_in(descc, 9);
@@ -1375,7 +1462,10 @@ void abacus_ilp64_pzgetrf_(const int* M,
                            int* ipiv,
                            int* info)
 {
-    const MKL_INT M64 = *M, N64 = *N, IA64 = *IA, JA64 = *JA;
+    const MKL_INT M64 = *M;
+    const MKL_INT N64 = *N;
+    const MKL_INT IA64 = *IA;
+    const MKL_INT JA64 = *JA;
     std::vector<MKL_INT> DESCA64 = abacus_ilp64_scalapack_detail::copy_in(DESCA, 9);
     std::vector<MKL_INT> ipiv64 = std::vector<MKL_INT>(abacus_ilp64_scalapack_detail::pivot_size(DESCA));
     MKL_INT info64 = 0;
@@ -1397,7 +1487,12 @@ void abacus_ilp64_pzgesv_(const int* n,
                           const int* descb,
                           int* info)
 {
-    const MKL_INT n64 = *n, nrhs64 = *nrhs, ia64 = *ia, ja64 = *ja, ib64 = *ib, jb64 = *jb;
+    const MKL_INT n64 = *n;
+    const MKL_INT nrhs64 = *nrhs;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
+    const MKL_INT ib64 = *ib;
+    const MKL_INT jb64 = *jb;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     std::vector<MKL_INT> ipiv64 = std::vector<MKL_INT>(abacus_ilp64_scalapack_detail::pivot_size(desca));
@@ -1430,7 +1525,10 @@ void abacus_ilp64_pzgetri_(const int* n,
                            const int* liwork,
                            int* info)
 {
-    const MKL_INT n64 = *n, ia64 = *ia, ja64 = *ja, lwork64 = *lwork;
+    const MKL_INT n64 = *n;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
+    const MKL_INT lwork64 = *lwork;
     const bool query_iwork = *liwork < 0;
     MKL_INT liwork64 = query_iwork ? abacus_ilp64_scalapack_detail::pzgetri_iwork_size(ja64, desca) : *liwork;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
@@ -1472,7 +1570,12 @@ void abacus_ilp64_pzgeadd_(const char* transa,
                            const int* jc,
                            const int* descc)
 {
-    const MKL_INT m64 = *m, n64 = *n, ia64 = *ia, ja64 = *ja, ic64 = *ic, jc64 = *jc;
+    const MKL_INT m64 = *m;
+    const MKL_INT n64 = *n;
+    const MKL_INT ia64 = *ia;
+    const MKL_INT ja64 = *ja;
+    const MKL_INT ic64 = *ic;
+    const MKL_INT jc64 = *jc;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descc64 = abacus_ilp64_scalapack_detail::copy_in(descc, 9);
     abacus_mkl_scalapack_pzgeadd_(transa,
@@ -1502,7 +1605,13 @@ void abacus_ilp64_pdgemr2d_(const int* M,
                             const int* DESCB,
                             const int* ICTXT)
 {
-    const MKL_INT M64 = *M, N64 = *N, IA64 = *IA, JA64 = *JA, IB64 = *IB, JB64 = *JB, ICTXT64 = *ICTXT;
+    const MKL_INT M64 = *M;
+    const MKL_INT N64 = *N;
+    const MKL_INT IA64 = *IA;
+    const MKL_INT JA64 = *JA;
+    const MKL_INT IB64 = *IB;
+    const MKL_INT JB64 = *JB;
+    const MKL_INT ICTXT64 = *ICTXT;
     std::vector<MKL_INT> DESCA64 = abacus_ilp64_scalapack_detail::copy_in(DESCA, 9);
     std::vector<MKL_INT> DESCB64 = abacus_ilp64_scalapack_detail::copy_in(DESCB, 9);
     abacus_mkl_scalapack_pdgemr2d_(&M64,
@@ -1530,7 +1639,13 @@ void abacus_ilp64_pzgemr2d_(const int* M,
                             const int* DESCB,
                             const int* ICTXT)
 {
-    const MKL_INT M64 = *M, N64 = *N, IA64 = *IA, JA64 = *JA, IB64 = *IB, JB64 = *JB, ICTXT64 = *ICTXT;
+    const MKL_INT M64 = *M;
+    const MKL_INT N64 = *N;
+    const MKL_INT IA64 = *IA;
+    const MKL_INT JA64 = *JA;
+    const MKL_INT IB64 = *IB;
+    const MKL_INT JB64 = *JB;
+    const MKL_INT ICTXT64 = *ICTXT;
     std::vector<MKL_INT> DESCA64 = abacus_ilp64_scalapack_detail::copy_in(DESCA, 9);
     std::vector<MKL_INT> DESCB64 = abacus_ilp64_scalapack_detail::copy_in(DESCB, 9);
     abacus_mkl_scalapack_pzgemr2d_(&M64,
@@ -1632,7 +1747,13 @@ void abacus_ilp64_Cpdgemr2d(int m,
                             int* descb,
                             int ictxt)
 {
-    const MKL_INT m64 = m, n64 = n, ia64 = ia, ja64 = ja, ib64 = ib, jb64 = jb, ictxt64 = ictxt;
+    const MKL_INT m64 = m;
+    const MKL_INT n64 = n;
+    const MKL_INT ia64 = ia;
+    const MKL_INT ja64 = ja;
+    const MKL_INT ib64 = ib;
+    const MKL_INT jb64 = jb;
+    const MKL_INT ictxt64 = ictxt;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     abacus_mkl_scalapack_Cpdgemr2d(m64, n64, A, ia64, ja64, desca64.data(), B, ib64, jb64, descb64.data(), ictxt64);
@@ -1650,7 +1771,13 @@ void abacus_ilp64_Cpzgemr2d(int m,
                             int* descb,
                             int ictxt)
 {
-    const MKL_INT m64 = m, n64 = n, ia64 = ia, ja64 = ja, ib64 = ib, jb64 = jb, ictxt64 = ictxt;
+    const MKL_INT m64 = m;
+    const MKL_INT n64 = n;
+    const MKL_INT ia64 = ia;
+    const MKL_INT ja64 = ja;
+    const MKL_INT ib64 = ib;
+    const MKL_INT jb64 = jb;
+    const MKL_INT ictxt64 = ictxt;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     abacus_mkl_scalapack_Cpzgemr2d(m64, n64, A, ia64, ja64, desca64.data(), B, ib64, jb64, descb64.data(), ictxt64);
@@ -1668,7 +1795,13 @@ void abacus_ilp64_Cpsgemr2d(int m,
                             int* descb,
                             int ictxt)
 {
-    const MKL_INT m64 = m, n64 = n, ia64 = ia, ja64 = ja, ib64 = ib, jb64 = jb, ictxt64 = ictxt;
+    const MKL_INT m64 = m;
+    const MKL_INT n64 = n;
+    const MKL_INT ia64 = ia;
+    const MKL_INT ja64 = ja;
+    const MKL_INT ib64 = ib;
+    const MKL_INT jb64 = jb;
+    const MKL_INT ictxt64 = ictxt;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     abacus_mkl_scalapack_Cpsgemr2d(m64, n64, A, ia64, ja64, desca64.data(), B, ib64, jb64, descb64.data(), ictxt64);
@@ -1686,7 +1819,13 @@ void abacus_ilp64_Cpcgemr2d(int m,
                             int* descb,
                             int ictxt)
 {
-    const MKL_INT m64 = m, n64 = n, ia64 = ia, ja64 = ja, ib64 = ib, jb64 = jb, ictxt64 = ictxt;
+    const MKL_INT m64 = m;
+    const MKL_INT n64 = n;
+    const MKL_INT ia64 = ia;
+    const MKL_INT ja64 = ja;
+    const MKL_INT ib64 = ib;
+    const MKL_INT jb64 = jb;
+    const MKL_INT ictxt64 = ictxt;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     abacus_mkl_scalapack_Cpcgemr2d(m64, n64, A, ia64, ja64, desca64.data(), B, ib64, jb64, descb64.data(), ictxt64);
@@ -1729,7 +1868,10 @@ void abacus_ilp64_pdsygvx_(const int* itype,
 {
     const MKL_INT itype64 = *itype, n64 = *n, ia64 = *ia, ja64 = *ja, ib64 = *ib, jb64 = *jb, il64 = *il, iu64 = *iu,
                   iz64 = *iz, jz64 = *jz, lwork64 = *lwork;
-    MKL_INT m64 = 0, nz64 = 0, liwork64 = *liwork, info64 = 0;
+    MKL_INT m64 = 0;
+    MKL_INT nz64 = 0;
+    MKL_INT liwork64 = *liwork;
+    MKL_INT info64 = 0;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     std::vector<MKL_INT> descz64 = abacus_ilp64_scalapack_detail::copy_in(descz, 9);
@@ -1818,7 +1960,10 @@ void abacus_ilp64_pzhegvx_(const int* itype,
 {
     const MKL_INT itype64 = *itype, n64 = *n, ia64 = *ia, ja64 = *ja, ib64 = *ib, jb64 = *jb, il64 = *il, iu64 = *iu,
                   iz64 = *iz, jz64 = *jz, lwork64 = *lwork, lrwork64 = *lrwork;
-    MKL_INT m64 = 0, nz64 = 0, liwork64 = *liwork, info64 = 0;
+    MKL_INT m64 = 0;
+    MKL_INT nz64 = 0;
+    MKL_INT liwork64 = *liwork;
+    MKL_INT info64 = 0;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     std::vector<MKL_INT> descz64 = abacus_ilp64_scalapack_detail::copy_in(descz, 9);
@@ -1907,7 +2052,10 @@ void abacus_ilp64_pssygvx_(const int* itype,
 {
     const MKL_INT itype64 = *itype, n64 = *n, ia64 = *ia, ja64 = *ja, ib64 = *ib, jb64 = *jb, il64 = *il, iu64 = *iu,
                   iz64 = *iz, jz64 = *jz, lwork64 = *lwork;
-    MKL_INT m64 = 0, nz64 = 0, liwork64 = *liwork, info64 = 0;
+    MKL_INT m64 = 0;
+    MKL_INT nz64 = 0;
+    MKL_INT liwork64 = *liwork;
+    MKL_INT info64 = 0;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     std::vector<MKL_INT> descz64 = abacus_ilp64_scalapack_detail::copy_in(descz, 9);
@@ -1996,7 +2144,10 @@ void abacus_ilp64_pchegvx_(const int* itype,
 {
     const MKL_INT itype64 = *itype, n64 = *n, ia64 = *ia, ja64 = *ja, ib64 = *ib, jb64 = *jb, il64 = *il, iu64 = *iu,
                   iz64 = *iz, jz64 = *jz, lwork64 = *lwork, lrwork64 = *lrwork;
-    MKL_INT m64 = 0, nz64 = 0, liwork64 = *liwork, info64 = 0;
+    MKL_INT m64 = 0;
+    MKL_INT nz64 = 0;
+    MKL_INT liwork64 = *liwork;
+    MKL_INT info64 = 0;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> descb64 = abacus_ilp64_scalapack_detail::copy_in(descb, 9);
     std::vector<MKL_INT> descz64 = abacus_ilp64_scalapack_detail::copy_in(descz, 9);
