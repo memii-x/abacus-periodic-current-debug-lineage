@@ -20,7 +20,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   target_link_libraries(mkl_interface_adapters INTERFACE abacus::mkl_scalapack MPI::MPI_CXX)
 else()
   add_library(mkl_interface_adapters INTERFACE)
-  target_link_libraries(mkl_interface_adapters INTERFACE base MPI::MPI_CXX)
+  target_link_libraries(mkl_interface_adapters INTERFACE base parameter abacus::linalg_libs MPI::MPI_CXX)
 endif()
 
 add_executable(MODULE_BASE_mkl_integer_interface mkl_integer_interface_test.cpp)
