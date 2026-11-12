@@ -971,6 +971,13 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
     Parallel_Reduce::reduce_all(failed);
     if (failed != 0) { throw std::runtime_error("Cannot write commutator current output files"); }
 }
+template void ModuleIO::init_from_hR<double, std::complex<double>>(
+    const hamilt::HContainer<double>*, hamilt::HContainer<std::complex<double>>*);
+template void ModuleIO::init_from_hR<std::complex<double>, std::complex<double>>(
+    const hamilt::HContainer<std::complex<double>>*, hamilt::HContainer<std::complex<double>>*);
+template void ModuleIO::add_HR<double, std::complex<double>>(
+    const hamilt::HContainer<double>*, hamilt::HContainer<std::complex<double>>*);
+
 template void ModuleIO::write_current_comm_with_weights<double>(const UnitCell&, const Grid_Driver&,
     const int, const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
     const Parallel_Orbitals*, const LCAO_Orbitals&, TD_info*, const hamilt::HContainer<double>&,
