@@ -1528,8 +1528,9 @@ void abacus_ilp64_pzgetri_(const int* n,
     const MKL_INT n64 = *n;
     const MKL_INT ia64 = *ia;
     const MKL_INT ja64 = *ja;
-    const MKL_INT lwork64 = *lwork;
     const bool query_iwork = *liwork < 0;
+    const bool workspace_query = *lwork < 0 || query_iwork;
+    const MKL_INT lwork64 = workspace_query ? -1 : *lwork;
     MKL_INT liwork64 = query_iwork ? abacus_ilp64_scalapack_detail::pzgetri_iwork_size(ja64, desca) : *liwork;
     std::vector<MKL_INT> desca64 = abacus_ilp64_scalapack_detail::copy_in(desca, 9);
     std::vector<MKL_INT> ipiv64
@@ -1549,7 +1550,7 @@ void abacus_ilp64_pzgetri_(const int* n,
                                   iwork64.data(),
                                   &liwork64,
                                   &info64);
-    if (query_iwork)
+    if (workspace_query)
     {
         *iwork = static_cast<int>(iwork64[0]);
     }

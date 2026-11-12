@@ -245,6 +245,19 @@ void distributed_algebra(int context, int row, int col, int rows, int cols)
     const int inverse_lwork = static_cast<int>(work_query.real());
     work.resize(inverse_lwork);
     iwork.resize(iwork_query);
+    const std::vector<std::complex<double>> factors = a;
+    int integer_query = 0;
+    pzgetri_(&n, a.data(), &first, &first, desc, pivots.data(), work.data(), &inverse_lwork,
+             &integer_query, &query, &info);
+    require(info == 0 && integer_query == iwork_query && a == factors,
+            "integer-only inverse workspace query changed matrix");
+    const int expected_iwork = iwork_query;
+    iwork_query = 0;
+    pzgetri_(&n, a.data(), &first, &first, desc, pivots.data(), &work_query, &query,
+             iwork.data(), &expected_iwork, &info);
+    require(info == 0 && iwork[0] == expected_iwork && a == factors,
+            "complex-only inverse workspace query");
+    iwork_query = expected_iwork;
     pzgetri_(&n,
              a.data(),
              &first,
