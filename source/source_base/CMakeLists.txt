@@ -88,6 +88,17 @@ add_library(
     ${LIBM_SRC}
 )
 
+if(NOT USE_KML AND MKL_FOUND AND _abacus_mkl_interface STREQUAL "ilp64")
+  target_sources(base PRIVATE
+    module_external/ilp64_blas_connector.cpp
+    module_external/ilp64_lapack_connector.cpp)
+  if(ENABLE_MPI)
+    target_sources(base PRIVATE
+      module_external/ilp64_blacs_connector.cpp
+      module_external/ilp64_scalapack_connector.cpp)
+  endif()
+endif()
+
 target_link_libraries(base PUBLIC container)
 add_subdirectory(module_container)
 
@@ -96,6 +107,9 @@ if(ENABLE_COVERAGE)
 endif()
 
 if(BUILD_TESTING)
+  if(ENABLE_MPI AND MKL_FOUND AND NOT USE_KML)
+    add_subdirectory(module_external/test)
+  endif()
   if(ENABLE_MPI) #Zhang Xiaoyang: A temporary solution. Please classify the serial and parrallel tests later. 2024-7-8
     add_subdirectory(test)
     add_subdirectory(test_parallel)
