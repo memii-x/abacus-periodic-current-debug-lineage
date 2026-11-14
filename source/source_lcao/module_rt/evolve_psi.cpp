@@ -837,29 +837,56 @@ void evolve_psi_tensor(const int nband,
         }
     }
 
-    ct::Tensor U_operator(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({len_HS}));
-    U_operator.zero();
-
-    // (2) Compute U_operator
-    Propagator prop(propagator, pv, PARAM.inp.td_dt);
-    prop.compute_propagator_tensor<Device>(nlocal,
-                                           Stmp,
-                                           Htmp,
-                                           H_laststep,
-                                           U_operator,
-                                           ofs_running,
-                                           print_matrix,
-                                           use_lapack,
-                                           cublas_res);
-
-    // (3) Apply U_operator (psi_k = U * psi_last)
-    if (!use_lapack)
+    const double dt = PARAM.inp.td_dt;
+    if (propagator == 3)
     {
-        upsi_tensor(pv, nband, nlocal, U_operator, psi_k_laststep, psi_k, ofs_running, print_matrix, cublas_res);
+        if (!use_lapack)
+        {
+            throw std::invalid_argument("Direct tensor propagation requires the gathered LAPACK layout");
+        }
+        int solve_failed = 0;
+        if (myid == root_proc)
+        {
+            try
+            {
+                solve_propagation_tensor<Device>(nband, nlocal, dt, Stmp, Htmp, psi_k_laststep, psi_k);
+            }
+            catch (const std::exception& error)
+            {
+                ofs_running << "Direct tensor propagation failed: " << error.what() << std::endl;
+                solve_failed = 1;
+            }
+        }
+        Parallel_Reduce::reduce_all(solve_failed);
+        if (solve_failed != 0)
+        {
+            throw std::runtime_error("Direct tensor propagation failed on the solver rank");
+        }
     }
-    else if (myid == root_proc)
+    else
     {
-        upsi_tensor_lapack<Device>(pv, nband, nlocal, U_operator, psi_k_laststep, psi_k, ofs_running, print_matrix);
+        ct::Tensor U_operator(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({len_HS}));
+        U_operator.zero();
+        Propagator prop(propagator, pv, dt);
+        prop.compute_propagator_tensor<Device>(nlocal,
+                                               Stmp,
+                                               Htmp,
+                                               H_laststep,
+                                               U_operator,
+                                               ofs_running,
+                                               print_matrix,
+                                               use_lapack,
+                                               cublas_res);
+
+        // Apply the explicitly constructed evolution matrix.
+        if (!use_lapack)
+        {
+            upsi_tensor(pv, nband, nlocal, U_operator, psi_k_laststep, psi_k, ofs_running, print_matrix, cublas_res);
+        }
+        else if (myid == root_proc)
+        {
+            upsi_tensor_lapack<Device>(pv, nband, nlocal, U_operator, psi_k_laststep, psi_k, ofs_running, print_matrix);
+        }
     }
 
     // (4) Normalize psi_k

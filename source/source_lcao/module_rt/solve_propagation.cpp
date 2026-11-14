@@ -4,6 +4,9 @@
 #include "source_base/global_function.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_base/module_container/ATen/kernels/blas.h"
+#include "source_base/module_container/ATen/kernels/lapack.h"
+#include "source_base/timer.h"
 
 #include <iostream>
 #include <algorithm>
@@ -12,6 +15,59 @@
 namespace module_rt
 {
 #ifdef __MPI
+template <typename Device>
+void solve_propagation_tensor(const int nband,
+                              const int nlocal,
+                              const double dt,
+                              const ct::Tensor& Stmp,
+                              const ct::Tensor& Htmp,
+                              const ct::Tensor& psi_k_laststep,
+                              ct::Tensor& psi_k)
+{
+    ModuleBase::timer::start("Evolve_elec", "solve_propagation_tensor");
+    using Complex = std::complex<double>;
+    using ContainerDevice = typename ct::PsiToContainer<Device>::type;
+    const ct::DeviceType device = ct::DeviceTypeToEnum<Device>::value;
+    const int matrix_size = nlocal * nlocal;
+    const double dt_au = dt / ModuleBase::AU_to_FS;
+    const Complex plus(0.0, 0.25 * dt_au);
+    const Complex minus(0.0, -0.25 * dt_au);
+    const Complex one(1.0, 0.0);
+    const Complex zero(0.0, 0.0);
+    const ct::TensorShape matrix_shape({matrix_size});
+    const ct::TensorShape pivot_shape({nlocal});
+    ct::Tensor denominator(ct::DataType::DT_COMPLEX_DOUBLE, device, matrix_shape);
+    ct::Tensor numerator(ct::DataType::DT_COMPLEX_DOUBLE, device, matrix_shape);
+    ct::Tensor pivots(ct::DataType::DT_INT, device, pivot_shape);
+
+    ct::kernels::blas_copy<Complex, ContainerDevice>()(
+        matrix_size, Stmp.data<Complex>(), 1, denominator.data<Complex>(), 1);
+    ct::kernels::blas_axpy<Complex, ContainerDevice>()(
+        matrix_size, &plus, Htmp.data<Complex>(), 1, denominator.data<Complex>(), 1);
+    ct::kernels::blas_copy<Complex, ContainerDevice>()(
+        matrix_size, Stmp.data<Complex>(), 1, numerator.data<Complex>(), 1);
+    ct::kernels::blas_axpy<Complex, ContainerDevice>()(
+        matrix_size, &minus, Htmp.data<Complex>(), 1, numerator.data<Complex>(), 1);
+
+    ct::kernels::blas_gemm<Complex, ContainerDevice>()('N', 'N', nlocal, nband, nlocal,
+        &one, numerator.data<Complex>(), nlocal, psi_k_laststep.data<Complex>(), nlocal,
+        &zero, psi_k.data<Complex>(), nlocal);
+    ct::kernels::lapack_getrf<Complex, ContainerDevice>()(
+        nlocal, nlocal, denominator.data<Complex>(), nlocal, pivots.data<int>());
+    ct::kernels::lapack_getrs<Complex, ContainerDevice>()('N', nlocal, nband,
+        denominator.data<Complex>(), nlocal, pivots.data<int>(), psi_k.data<Complex>(), nlocal);
+    ModuleBase::timer::end("Evolve_elec", "solve_propagation_tensor");
+}
+
+template void solve_propagation_tensor<base_device::DEVICE_CPU>(
+    const int, const int, const double, const ct::Tensor&, const ct::Tensor&,
+    const ct::Tensor&, ct::Tensor&);
+#ifdef __CUDA
+template void solve_propagation_tensor<base_device::DEVICE_GPU>(
+    const int, const int, const double, const ct::Tensor&, const ct::Tensor&,
+    const ct::Tensor&, ct::Tensor&);
+#endif
+
 void solve_propagation(const Parallel_Orbitals* pv,
                         const int nband,
                         const int nlocal,

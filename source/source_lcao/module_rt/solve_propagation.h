@@ -4,6 +4,11 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include <complex>
 
+namespace container
+{
+class Tensor;
+}
+
 namespace module_rt
 {
 #ifdef __MPI
@@ -42,6 +47,17 @@ void solve_propagation(const Parallel_Orbitals* pv,
                        const std::complex<double>* P_k,
                        const std::complex<double>* psi_k_laststep,
                        std::complex<double>* psi_k);
+
+// Solve the gathered, column-major CN system directly for the band columns.
+// dt is in fs; H retains the ABACUS Ry convention. Inputs are not overwritten.
+template <typename Device>
+void solve_propagation_tensor(const int nband,
+                              const int nlocal,
+                              const double dt,
+                              const container::Tensor& Stmp,
+                              const container::Tensor& Htmp,
+                              const container::Tensor& psi_k_laststep,
+                              container::Tensor& psi_k);
 #endif
 } // namespace module_rt
 

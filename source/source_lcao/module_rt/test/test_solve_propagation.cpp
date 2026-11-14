@@ -7,6 +7,12 @@
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_lcao/module_rt/occupied_lowdin_parallel.h"
+#include "source_base/module_container/ATen/core/tensor.h"
+#include "source_base/module_container/ATen/kernels/blas.h"
+#include "source_base/module_container/ATen/kernels/lapack.h"
+#ifdef __CUDA
+#include <cuda_runtime.h>
+#endif
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <array>
@@ -572,3 +578,107 @@ int main(int argc, char** argv)
     Parallel_Global::finalize_mpi();
     return result;
 }
+
+namespace
+{
+using Complex = std::complex<double>;
+
+ct::Tensor host_tensor(const std::vector<Complex>& values)
+{
+    const int size = static_cast<int>(values.size());
+    const ct::TensorShape shape({size});
+    ct::Tensor tensor(ct::DataType::DT_COMPLEX_DOUBLE, shape);
+    std::copy(values.begin(), values.end(), tensor.data<Complex>());
+    return tensor;
+}
+
+template <typename Device>
+std::vector<Complex> check_direct_solve(const double dt)
+{
+    const int rows = 3;
+    const int bands = 2;
+    const std::vector<Complex> overlap = {
+        {4.0, 0.0}, {0.2, -0.1}, {-0.1, 0.2},
+        {0.2, 0.1}, {3.0, 0.0}, {0.1, -0.2},
+        {-0.1, -0.2}, {0.1, 0.2}, {2.0, 0.0}};
+    const std::vector<Complex> hamiltonian = {
+        {0.5, 0.0}, {0.3, -0.4}, {0.2, 0.1},
+        {0.3, 0.4}, {-0.6, 0.0}, {-0.2, 0.3},
+        {0.2, -0.1}, {-0.2, -0.3}, {0.8, 0.0}};
+    const std::vector<Complex> previous = {
+        {0.2, 0.1}, {0.4, -0.2}, {-0.1, 0.5},
+        {0.3, -0.4}, {-0.2, 0.1}, {0.5, 0.2}};
+    using ContainerDevice = typename ct::PsiToContainer<Device>::type;
+    ct::Tensor s = host_tensor(overlap).to_device<ContainerDevice>();
+    ct::Tensor h = host_tensor(hamiltonian).to_device<ContainerDevice>();
+    ct::Tensor old_psi = host_tensor(previous).to_device<ContainerDevice>();
+    const ct::DeviceType device = ct::DeviceTypeToEnum<Device>::value;
+    const int coefficients = rows * bands;
+    const ct::TensorShape shape({coefficients});
+    ct::Tensor next(ct::DataType::DT_COMPLEX_DOUBLE, device, shape);
+    module_rt::solve_propagation_tensor<Device>(bands, rows, dt, s, h, old_psi, next);
+    const ct::Tensor result = next.to_device<ct::DEVICE_CPU>();
+    const Complex* output = result.data<Complex>();
+    const Complex factor(0.0, 0.25 * dt / ModuleBase::AU_to_FS);
+    for (int band = 0; band < bands; ++band)
+    {
+        for (int row = 0; row < rows; ++row)
+        {
+            Complex residual(0.0, 0.0);
+            for (int column = 0; column < rows; ++column)
+            {
+                const int index = column * rows + row;
+                residual += (overlap[index] + factor * hamiltonian[index]) * output[band * rows + column];
+                residual -= (overlap[index] - factor * hamiltonian[index]) * previous[band * rows + column];
+            }
+            EXPECT_NEAR(std::abs(residual), 0.0, 2e-12);
+        }
+    }
+    const ct::Tensor unchanged_s = s.to_device<ct::DEVICE_CPU>();
+    const ct::Tensor unchanged_h = h.to_device<ct::DEVICE_CPU>();
+    const ct::Tensor unchanged_psi = old_psi.to_device<ct::DEVICE_CPU>();
+    for (int index = 0; index < rows * rows; ++index)
+    {
+        EXPECT_EQ(unchanged_s.data<Complex>()[index], overlap[index]);
+        EXPECT_EQ(unchanged_h.data<Complex>()[index], hamiltonian[index]);
+    }
+    for (int index = 0; index < coefficients; ++index)
+    {
+        EXPECT_EQ(unchanged_psi.data<Complex>()[index], previous[index]);
+    }
+    return std::vector<Complex>(output, output + coefficients);
+}
+}
+
+TEST(DirectTensorPropagation, CpuResidualAndInputPreservation)
+{
+    const double dt = 0.037;
+    check_direct_solve<base_device::DEVICE_CPU>(dt);
+    const double zero_dt = 0.0;
+    check_direct_solve<base_device::DEVICE_CPU>(zero_dt);
+}
+
+#ifdef __CUDA
+TEST(DirectTensorPropagation, GpuMatchesCpuForRectangularBandBlock)
+{
+    int count = 0;
+    const cudaError_t status = cudaGetDeviceCount(&count);
+    if (status != cudaSuccess || count == 0)
+    {
+        GTEST_SKIP() << "CUDA device unavailable";
+    }
+    ct::kernels::createGpuBlasHandle();
+    ct::kernels::createGpuSolverHandle();
+    const double dt = 0.037;
+    const std::vector<Complex> cpu = check_direct_solve<base_device::DEVICE_CPU>(dt);
+    const std::vector<Complex> gpu = check_direct_solve<base_device::DEVICE_GPU>(dt);
+    for (std::size_t index = 0; index < cpu.size(); ++index)
+    {
+        EXPECT_NEAR(std::abs(gpu[index] - cpu[index]), 0.0, 2e-12);
+    }
+    const double zero_dt = 0.0;
+    check_direct_solve<base_device::DEVICE_GPU>(zero_dt);
+    ct::kernels::destroyGpuSolverHandle();
+    ct::kernels::destroyGpuBlasHandle();
+}
+#endif

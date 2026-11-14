@@ -389,7 +389,7 @@ Both methods check the final residual explicitly.)";
 * 2: Enforced time-reversal symmetry (ETRS), $U(t+\Delta t,t)=\exp\left[-\mathrm{i}S^{-1}H(t+\Delta t)\Delta t/2\right]\exp\left[-\mathrm{i}S^{-1}H(t)\Delta t/2\right]$. In the implementation, each exponential is replaced by the fourth-order Taylor polynomial from method 1 evaluated with a half time step.
 * 3: Crank-Nicolson by directly solving $\left[S+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[S-\mathrm{i}H\Delta t/2\right]\psi(t)$.
 
-[NOTE] GPU execution currently supports only method 0 in both single-GPU and multi-GPU solver configurations. CPU execution supports methods 0 through 3.)";
+[NOTE] The gathered GPU tensor backend (ks_solver=cusolver) supports methods 0 and 3. The distributed multi-GPU backend (ks_solver=cusolvermp) supports method 0 only. CPU execution supports methods 0 through 3.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft");
