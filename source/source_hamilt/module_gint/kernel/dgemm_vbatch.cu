@@ -2,6 +2,26 @@
 #include "gemm_nn_vbatch.cuh"
 #include "dgemm_vbatch.h"
 #include "source_base/module_device/device.h"
+#include <type_traits>
+
+namespace
+{
+// Orbital blocks just above 16, 32 or 64 occupy only part of the
+// 32/48-wide default tiles. Keep the old ladder when it covers the
+// dimension more tightly or when more than three tiles would be needed.
+int compact_orbital_tile(int size)
+{
+    if ((size > 16 && size <= 24) || (size > 48 && size <= 72))
+    {
+        return 24;
+    }
+    if (size > 32 && size <= 40)
+    {
+        return 40;
+    }
+    return 0;
+}
+}
 
 // Tile ladder
 // -----------
@@ -40,6 +60,23 @@ void gemm_nn_vbatch(
             m, n, k,                                                    \
             A_array_d, lda_d, B_array_d, ldb_d,                         \
             C_array_d, ldc_d, batchCount, stream, alpha)
+
+    if (std::is_same<T, double>::value)
+    {
+        const int tile = compact_orbital_tile(n);
+        if (tile == 24)
+        {
+            if (m <= 32) { NN_DISPATCH(8, 8, 24, 32); }
+            else         { NN_DISPATCH(8, 8, 24, 64); }
+            return;
+        }
+        if (tile == 40)
+        {
+            if (m <= 32) { NN_DISPATCH(8, 8, 40, 32); }
+            else         { NN_DISPATCH(8, 8, 40, 64); }
+            return;
+        }
+    }
 
     // BLK_M bracket -- smallest tile in {8,16,32,48} covering nw2.
     const int blk_m_tag = (n <=  8) ? 0
@@ -91,6 +128,16 @@ void gemm_tn_vbatch(
             m, n, k,                                                    \
             A_array_d, lda_d, B_array_d, ldb_d,                         \
             C_array_d, ldc_d, batchCount, stream, alpha)
+
+    if (std::is_same<T, double>::value)
+    {
+        const int rows = compact_orbital_tile(n);
+        const int cols = compact_orbital_tile(m);
+        if (rows == 24 && cols == 24) { TN_DISPATCH(8, 4, 24, 24); return; }
+        if (rows == 24 && cols == 40) { TN_DISPATCH(8, 8, 24, 40); return; }
+        if (rows == 40 && cols == 24) { TN_DISPATCH(8, 8, 40, 24); return; }
+        if (rows == 40 && cols == 40) { TN_DISPATCH(8, 8, 40, 40); return; }
+    }
 
     auto bracket = [](int x) {
         return (x <=  8) ? 0
