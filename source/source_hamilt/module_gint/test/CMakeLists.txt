@@ -34,6 +34,12 @@ AddTest(
 
 if(USE_CUDA)
   AddTest(
+    TARGET MODULE_LCAO_folded_density_kernel_test
+    LIBS base device
+    SOURCES test_folded_density_kernel.cpp ../kernel/folded_density_kernel.cu
+  )
+  target_compile_definitions(MODULE_LCAO_folded_density_kernel_test PRIVATE __CUDA)
+  AddTest(
     TARGET MODULE_LCAO_gint_vbatch_stride_test
     LIBS base device
     SOURCES test_dgemm_vbatch.cpp ../kernel/dgemm_vbatch.cu

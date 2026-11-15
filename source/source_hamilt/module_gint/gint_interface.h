@@ -10,6 +10,8 @@ class LCAO_HS_Arrays;
 
 namespace ModuleGint
 {
+struct GridOrbitals;
+void cal_gint_rho_orbitals(const GridOrbitals& orbitals, double* rho);
 
 void cal_gint_vl(
     const double* vr_eff,

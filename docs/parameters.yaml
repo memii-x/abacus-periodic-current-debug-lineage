@@ -2549,6 +2549,14 @@ parameters:
     default_value: "-1"
     unit: "Ry if scf_thr_type=1, dimensionless if scf_thr_type=2"
     availability: basis_type==lcao and esolver_type==tddft
+  - name: td_density_method
+    category: Real-Time TDDFT (LCAO)
+    type: String
+    description: |
+      TD SCF density reconstruction. dm uses the real-space density matrix. orbitals uses FP64 CUDA Bloch-folded occupied orbitals. check also computes the density-matrix result and logs the maximum grid error before normalization. The initial ground-state density uses dm. Requires CUDA grids, nspin=1 and full explicit k points.
+    default_value: "dm"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft
   - name: td_edm
     category: Real-Time TDDFT (LCAO)
     type: Integer

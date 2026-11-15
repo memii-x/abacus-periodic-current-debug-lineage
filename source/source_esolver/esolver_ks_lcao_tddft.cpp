@@ -39,6 +39,7 @@
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
+#include <sstream>
 #include "source_lcao/module_rt/propagation_endpoint.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
@@ -1306,6 +1307,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::print_step()
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
+    std::ostream& propagation_log = GlobalV::ofs_running;
     const bool timing_writer = sewing_timing_diagnostics_.is_open();
     ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
                                  timing_writer, "hamilt2rho", istep, iter);
@@ -1409,7 +1411,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       previous_h,
                                                       previous_s,
                                                       this->pelec->ekb,
-                                                      GlobalV::ofs_running,
+                                                      propagation_log,
                                                       this->inp_->propagator,
                                                       use_tensor,
                                                       use_lapack,
@@ -1445,7 +1447,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   previous_h,
                                                   previous_s,
                                                   this->pelec->ekb,
-                                                  GlobalV::ofs_running,
+                                                  propagation_log,
                                                   this->inp_->propagator,
                                                   use_tensor,
                                                   use_lapack,
@@ -2153,7 +2155,26 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
 
     // get the real-space charge density, mohan add 2025-10-24
     timing.phase("dm2rho");
-    LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
+    if (this->inp_->td_density_method == "dm")
+    {
+        LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
+    }
+    else
+    {
+        const bool check_density = this->inp_->td_density_method == "check";
+        ModuleBase::Vector3<double> field_phase;
+        if (this->inp_->td_stype == 2) { field_phase = td_field_manager_->A_state_ha(); }
+        const double error = LCAO_domain::orbitals2rho(this->pv, this->psi[0], this->pelec->wg,
+            this->kv.kvec_d, ucell, field_phase, this->dmat.dm->get_dmr_vec(), &this->chr,
+            this->inp_->nelec, check_density);
+        if (check_density)
+        {
+            std::ostringstream message;
+            message << "GRID_RHO_CHECK step=" << electronic_step << " iteration=" << iteration
+                    << " max_abs=" << std::scientific << error;
+            GlobalV::ofs_running << message.str() << std::endl;
+        }
+    }
     timing.finish();
 }
 

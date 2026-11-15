@@ -44,6 +44,8 @@ if(USE_CUDA)
       gint_tau_gpu.cpp
       gint_fvl_meta_gpu.cpp
       kernel/dgemm_vbatch.cu
+      kernel/folded_density_gpu.cpp
+      kernel/folded_density_kernel.cu
   )
 endif()
 

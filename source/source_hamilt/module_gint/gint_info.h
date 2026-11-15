@@ -150,6 +150,7 @@ class GintInfo
     #ifdef __CUDA
     public:
     std::vector<std::shared_ptr<BatchBigGrid>>& get_bgrid_batches() { return bgrid_batches_; };
+    const std::vector<std::shared_ptr<BatchBigGrid>>& get_bgrid_batches() const { return bgrid_batches_; }
     int get_bgrid_batches_num() const { return static_cast<int>(bgrid_batches_.size()); };
     std::shared_ptr<const GintGpuVars> get_gpu_vars() const { return gpu_vars_; };
     GridGpuWorkspaces& get_gpu_workspaces() const { return *gpu_workspaces_; }

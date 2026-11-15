@@ -1,6 +1,7 @@
 #pragma once
 
 #include "phi_operator_gpu.h"
+#include "folded_density_gpu.h"
 #include <mutex>
 #ifdef _OPENMP
 #include <omp.h>
@@ -41,6 +42,7 @@ public:
         int previous_device;
         CHECK_CUDA(cudaGetDevice(&previous_device));
         CHECK_CUDA(cudaSetDevice(vars_->dev_id_));
+        folded_density_.reset();
         slots_.clear();
         CHECK_CUDA(cudaSetDevice(previous_device));
     }
@@ -48,6 +50,15 @@ public:
     // Hold this lock outside the OpenMP region until all streams have
     // completed. Concurrent callers may use different OpenMP teams.
     std::unique_lock<std::mutex> lock() { return std::unique_lock<std::mutex>(mutex_); }
+
+    FoldedDensityGpu& folded_density(const GintInfo& info)
+    {
+        if (!folded_density_)
+        {
+            folded_density_.reset(new FoldedDensityGpu(info, *this));
+        }
+        return *folded_density_;
+    }
 
     template<typename Real>
     Workspace<Real>& local()
@@ -72,5 +83,6 @@ private:
     std::shared_ptr<const GintGpuVars> vars_;
     std::vector<std::unique_ptr<Stream>> slots_;
     std::mutex mutex_;
+    std::unique_ptr<FoldedDensityGpu> folded_density_;
 };
 }

@@ -499,6 +499,7 @@
     - [out\_current\_k](#out_current_k)
     - [out\_efield](#out_efield)
   - [Real-Time TDDFT (LCAO)](#real-time-tddft-lcao)
+    - [td\_density\_method](#td_density_method)
     - [td\_edm](#td_edm)
     - [td\_print\_eij](#td_print_eij)
     - [td\_propagator](#td_propagator)
@@ -4674,6 +4675,13 @@
 [back to top](#full-list-of-input-keywords)
 
 ## Real-Time TDDFT (LCAO)
+
+### td_density_method
+
+- **Type**: String
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: TD SCF density reconstruction. dm uses the real-space density matrix. orbitals uses FP64 CUDA Bloch-folded occupied orbitals. check also computes the density-matrix result and logs the maximum grid error before normalization. The initial ground-state density uses dm. Requires CUDA grids, nspin=1 and full explicit k points.
+- **Default**: dm
 
 ### td_edm
 

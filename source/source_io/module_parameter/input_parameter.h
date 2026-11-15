@@ -330,6 +330,7 @@ struct Input_para
     bool init_vecpot_file = false;   ///< initialize the vector potential, though file or integral
     double td_print_eij = -1.0;      ///< threshold to output Eij elements
     int td_edm = 0;                  ///< 0: new edm method   1: old edm method
+    std::string td_density_method = "dm"; ///< TD grid density: dm, orbitals, or check
     int propagator = 0;              ///< method of propagator
     bool td_orthonormalize = false;  ///< optional fixed-occupied-block Lowdin
     bool td_kpoint_symmetry = false; ///< experimental conservative static-unitary RT grid

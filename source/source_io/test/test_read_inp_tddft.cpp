@@ -2,6 +2,25 @@
 #include <gtest/gtest.h>
 #include <string>
 
+TEST(ReadInpTDDFT, OrbitalDensityDefaultsAndInvalidMethod)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_EQ(input.td_density_method, "dm");
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_density_method") { continue; }
+        found = true;
+        const auto& item = entry.second;
+        item.check_value(item, parameters);
+        input.td_density_method = "unknown";
+        EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, BerryAllowsLcaoRealTimeMdAndStaticNscf)
 {
     ModuleIO::ReadInput reader(0);

@@ -1,4 +1,5 @@
 #include "gint_interface.h"
+#include "grid_orbitals.h"
 #include "source_base/timer.h"
 #include "gint_vl.h"
 #include "gint_vl_metagga.h"
@@ -20,10 +21,25 @@
 #include "gint_vl_mgga_n4_gpu.h"
 #include "gint_tau_gpu.h"
 #include "gint_fvl_meta_gpu.h"
+#include "kernel/grid_gpu_workspaces.h"
 #endif
 
 namespace ModuleGint
 {
+void cal_gint_rho_orbitals(const GridOrbitals& orbitals, double* rho)
+{
+#ifdef __CUDA
+    const auto& info = Gint::get_gint_info();
+    if (info.use_gpu())
+    {
+        auto& workspaces = info.get_gpu_workspaces();
+        auto lock = workspaces.lock();
+        workspaces.folded_density(info).cal_gint(orbitals, rho);
+        return;
+    }
+#endif
+    ModuleBase::WARNING_QUIT("cal_gint_rho_orbitals", "Orbital grid density requires CUDA grid integration");
+}
 
 void cal_gint_vl(
     const double* vr_eff,

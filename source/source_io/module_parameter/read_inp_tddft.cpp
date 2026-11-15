@@ -351,6 +351,35 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_density_method");
+        item.annotation = "TD grid density reconstruction";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "String";
+        item.description = "TD SCF density reconstruction. dm uses the real-space density matrix. orbitals uses FP64 CUDA Bloch-folded occupied orbitals. check also computes the density-matrix result and logs the maximum grid error before normalization. The initial ground-state density uses dm. Requires CUDA grids, nspin=1 and full explicit k points.";
+        item.default_value = "dm";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_string(input.td_density_method);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& method = para.inp.td_density_method;
+            if (method != "dm" && method != "orbitals" && method != "check")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_density_method must be dm, orbitals or check");
+            }
+            if (method == "dm") { return; }
+#ifndef __CUDA
+            ModuleBase::WARNING_QUIT("ReadInput", "td_density_method orbitals/check requires CUDA");
+#endif
+            if (para.inp.esolver_type != "tddft" || para.inp.basis_type != "lcao"
+                || para.inp.nspin != 1 || para.inp.gamma_only
+                || para.inp.td_kpoint_symmetry || para.inp.gint_precision != "double"
+                || (para.inp.device != "gpu" && !para.inp.gint_gpu))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "Orbital TD density requires CUDA grids, double precision, nspin=1 and explicit full-BZ k points");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_edm");
         item.annotation = "the method to calculate the energy density matrix";
         item.category = "Real-Time TDDFT (LCAO)";
