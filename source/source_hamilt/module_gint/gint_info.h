@@ -21,6 +21,10 @@
 namespace ModuleGint
 {
 
+#ifdef __CUDA
+class GridGpuWorkspaces;
+#endif
+
 class GintInfo
 {
     public:
@@ -148,6 +152,7 @@ class GintInfo
     std::vector<std::shared_ptr<BatchBigGrid>>& get_bgrid_batches() { return bgrid_batches_; };
     int get_bgrid_batches_num() const { return static_cast<int>(bgrid_batches_.size()); };
     std::shared_ptr<const GintGpuVars> get_gpu_vars() const { return gpu_vars_; };
+    GridGpuWorkspaces& get_gpu_workspaces() const { return *gpu_workspaces_; }
     int get_dev_id() const { return gpu_vars_->dev_id_; };
     int get_streams_num() const { return streams_num_; };
     
@@ -155,6 +160,7 @@ class GintInfo
     void init_bgrid_batches_(int batch_size);
     std::vector<std::shared_ptr<BatchBigGrid>> bgrid_batches_;
     std::shared_ptr<const GintGpuVars> gpu_vars_;
+    std::shared_ptr<GridGpuWorkspaces> gpu_workspaces_;
     // More streams can improve parallelism and may speed up grid integration, at the cost of higher GPU memory usage.
     int streams_num_;
     #endif

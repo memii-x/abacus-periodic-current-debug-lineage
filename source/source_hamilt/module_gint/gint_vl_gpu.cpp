@@ -2,7 +2,7 @@
 #include "gint_common.h"
 #include "gint_helper.h"
 #include "batch_biggrid.h"
-#include "kernel/phi_operator_gpu.h"
+#include "kernel/grid_gpu_workspaces.h"
 #include "source_base/module_device/device_check.h"
 
 #include <algorithm>
@@ -58,15 +58,17 @@ void Gint_vl_gpu::cal_gint_impl_()
     }
 
     // 2. Calculate hr_gint on GPU
+    auto& workspaces = gint_info_->get_gpu_workspaces();
+    auto lock = workspaces.lock();
 #pragma omp parallel num_threads(gint_info_->get_streams_num())
     {
         // 20240620 Note that it must be set again here because
         // cuda's device is not safe in a multi-threaded environment.
         CHECK_CUDA(cudaSetDevice(gint_info_->get_dev_id()));
-        cudaStream_t stream;
-        CHECK_CUDA(cudaStreamCreate(&stream));
-        PhiOperatorGpu<Real> phi_op(gint_info_->get_gpu_vars(), stream);
-        CudaMemWrapper<Real> phi(BatchBigGrid::get_max_phi_len(), stream, false);
+        auto& workspace = workspaces.local<Real>();
+        auto stream = workspace.stream;
+        auto& phi_op = workspace.phi_op;
+        auto& phi = workspace.phi;
         CudaMemWrapper<Real> phi_vldr3(BatchBigGrid::get_max_phi_len(), stream, false);
         #pragma omp for schedule(dynamic)
         for (int i = 0; i < gint_info_->get_bgrid_batches_num(); ++i)
@@ -84,7 +86,6 @@ void Gint_vl_gpu::cal_gint_impl_()
                  hr_gint, hr_gint_d.get_device_ptr());
         }
         CHECK_CUDA(cudaStreamSynchronize(stream));
-        CHECK_CUDA(cudaStreamDestroy(stream));
     }
 
     // 3. Transfer hr_gint back to CPU

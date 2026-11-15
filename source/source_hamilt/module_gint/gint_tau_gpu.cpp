@@ -2,7 +2,7 @@
 #include "gint_common.h"
 #include "gint_helper.h"
 #include "batch_biggrid.h"
-#include "kernel/phi_operator_gpu.h"
+#include "kernel/grid_gpu_workspaces.h"
 #include "source_base/module_device/device_check.h"
 
 namespace ModuleGint
@@ -52,15 +52,17 @@ void Gint_tau_gpu::transfer_gpu_to_cpu_()
 void Gint_tau_gpu::cal_tau_()
 {
     transfer_cpu_to_gpu_();
+    auto& workspaces = gint_info_->get_gpu_workspaces();
+    auto lock = workspaces.lock();
 #pragma omp parallel num_threads(gint_info_->get_streams_num())
     {
         // 20240620 Note that it must be set again here because 
         // cuda's device is not safe in a multi-threaded environment.
         CHECK_CUDA(cudaSetDevice(gint_info_->get_dev_id()));
-        cudaStream_t stream;
-        CHECK_CUDA(cudaStreamCreate(&stream));
-        PhiOperatorGpu<double> phi_op(gint_info_->get_gpu_vars(), stream);
-        CudaMemWrapper<double> dphi_x(BatchBigGrid::get_max_phi_len(), stream, false);
+        auto& workspace = workspaces.local<double>();
+        auto stream = workspace.stream;
+        auto& phi_op = workspace.phi_op;
+        auto& dphi_x = workspace.phi;
         CudaMemWrapper<double> dphi_y(BatchBigGrid::get_max_phi_len(), stream, false);
         CudaMemWrapper<double> dphi_z(BatchBigGrid::get_max_phi_len(), stream, false);
         CudaMemWrapper<double> dphi_x_dm(BatchBigGrid::get_max_phi_len(), stream, false);
@@ -92,7 +94,6 @@ void Gint_tau_gpu::cal_tau_()
             }
        }
        CHECK_CUDA(cudaStreamSynchronize(stream));
-       CHECK_CUDA(cudaStreamDestroy(stream));
     }
     transfer_gpu_to_cpu_();
 }

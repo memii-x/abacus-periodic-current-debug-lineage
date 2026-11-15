@@ -3,6 +3,9 @@
 #include "source_base/timer.h"
 #include "source_cell/cal_nelec_nband.h"
 #include "gint_info.h"
+#ifdef __CUDA
+#include "kernel/grid_gpu_workspaces.h"
+#endif
 #include "gint_type.h"
 #include "source_base/memory_recorder.h"
 
@@ -60,6 +63,7 @@ GintInfo::GintInfo(
         const int batch_size = nbz_local;
         init_bgrid_batches_(batch_size);
         gpu_vars_ = std::make_shared<GintGpuVars>(biggrid_info_, ucell, Phi);
+        gpu_workspaces_ = std::make_shared<GridGpuWorkspaces>(gpu_vars_, streams_num_);
     }
     #endif
 }
