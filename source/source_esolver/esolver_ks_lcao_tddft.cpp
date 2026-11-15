@@ -2123,6 +2123,7 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
                                                 const int electronic_step, const int iteration)
 {
+    ModuleBase::timer::start("ESolver_KS", "weight_dm_rho");
     const bool timing_writer = sewing_timing_diagnostics_.is_open();
     ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
                                  timing_writer, "density", electronic_step, iteration);
@@ -2176,6 +2177,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
         }
     }
     timing.finish();
+    ModuleBase::timer::end("ESolver_KS", "weight_dm_rho");
 }
 
 template <typename TR, typename Device>
