@@ -23,9 +23,7 @@ atoms_bgrids_rcoords_(BatchBigGrid::get_max_atoms_num(), stream_, true),
 atom_phi_start_(BatchBigGrid::get_max_atoms_num(), stream_, true),
 batch_mgrid_lidx_(BatchBigGrid::get_max_batch_size()
     * BatchBigGrid::get_bgrid_info()->get_mgrids_num(), stream_, true),
-gemm_lda_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-gemm_ldb_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
-gemm_ldc_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
+grid_stride_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
 gemm_A_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
 gemm_B_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
 gemm_C_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true),
@@ -297,7 +295,7 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
     // pair_cache_ populated in set_bgrid_batch().
     //   Pass 1: HContainer lookup -> stash hr_offset, count items per shape.
     //   Prefix sum: build the list of non-empty buckets + their flat offsets.
-    //   Pass 2: scatter A/B/C pointers + lda/ldb/ldc into the flat host arrays
+    //   Pass 2: scatter A/B/C pointers and the grid stride into host arrays
     //           at each bucket's slot, then one H2D copy per array and one
     //           vbatch launch per bucket. (m/n/k arrays are no longer
     //           scattered -- the wrapper fills them on-device from the
@@ -334,9 +332,7 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
     auto* h_A   = gemm_A_.get_host_ptr();
     auto* h_B   = gemm_B_.get_host_ptr();
     auto* h_C   = gemm_C_.get_host_ptr();
-    auto* h_lda = gemm_lda_.get_host_ptr();
-    auto* h_ldb = gemm_ldb_.get_host_ptr();
-    auto* h_ldc = gemm_ldc_.get_host_ptr();
+    auto* grid_stride = grid_stride_.get_host_ptr();
 
     CHECK_CUDA(cudaEventSynchronize(event_));
 
@@ -353,17 +349,13 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
         h_A[pos]   = phi_d + p.phi_1_offset;
         h_B[pos]   = phi_vldr3_d + p.phi_2_offset;
         h_C[pos]   = hr_d + hr;
-        h_lda[pos] = p.phi_len_mgrid;
-        h_ldb[pos] = p.phi_len_mgrid;
-        h_ldc[pos] = p.nw2;
+        grid_stride[pos] = p.phi_len_mgrid;
     }
 
     gemm_A_.copy_host_to_device_async(ap_num);
     gemm_B_.copy_host_to_device_async(ap_num);
     gemm_C_.copy_host_to_device_async(ap_num);
-    gemm_lda_.copy_host_to_device_async(ap_num);
-    gemm_ldb_.copy_host_to_device_async(ap_num);
-    gemm_ldc_.copy_host_to_device_async(ap_num);
+    grid_stride_.copy_host_to_device_async(ap_num);
     CHECK_CUDA(cudaEventRecord(event_, stream_));
 
     for (const auto& b : buckets)
@@ -374,11 +366,11 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
                         nw2,
                         mgrids_num_,
                         gemm_A_.get_device_ptr() + b.off,
-                        gemm_lda_.get_device_ptr() + b.off,
+                        grid_stride_.get_device_ptr() + b.off,
                         gemm_B_.get_device_ptr() + b.off,
-                        gemm_ldb_.get_device_ptr() + b.off,
+                        grid_stride_.get_device_ptr() + b.off,
                         gemm_C_.get_device_ptr() + b.off,
-                        gemm_ldc_.get_device_ptr() + b.off,
+                        nullptr,
                         b.cnt,
                         stream_,
                         nullptr);
@@ -432,9 +424,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
     auto* h_A     = gemm_A_.get_host_ptr();
     auto* h_B     = gemm_B_.get_host_ptr();
     auto* h_C     = gemm_C_.get_host_ptr();
-    auto* h_lda   = gemm_lda_.get_host_ptr();
-    auto* h_ldb   = gemm_ldb_.get_host_ptr();
-    auto* h_ldc   = gemm_ldc_.get_host_ptr();
+    auto* grid_stride = grid_stride_.get_host_ptr();
     auto* h_alpha = gemm_alpha_.get_host_ptr();
 
     CHECK_CUDA(cudaEventSynchronize(event_));
@@ -452,9 +442,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
         h_A[pos]   = phi_d + p.phi_1_offset;
         h_B[pos]   = dm_d + dm_offset;
         h_C[pos]   = phi_dm_d + p.phi_2_offset;
-        h_lda[pos] = p.phi_len_mgrid;
-        h_ldb[pos] = p.nw2;
-        h_ldc[pos] = p.phi_len_mgrid;
+        grid_stride[pos] = p.phi_len_mgrid;
         if (is_symm)
         {
             h_alpha[pos] = p.is_diag ? Real(1.0) : Real(2.0);
@@ -464,9 +452,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
     gemm_A_.copy_host_to_device_async(ap_num);
     gemm_B_.copy_host_to_device_async(ap_num);
     gemm_C_.copy_host_to_device_async(ap_num);
-    gemm_lda_.copy_host_to_device_async(ap_num);
-    gemm_ldb_.copy_host_to_device_async(ap_num);
-    gemm_ldc_.copy_host_to_device_async(ap_num);
+    grid_stride_.copy_host_to_device_async(ap_num);
     if (is_symm)
     {
         // if is_symm == false, gemm_alpha_ is always 1.0 and is skipped on device
@@ -483,11 +469,11 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
                         nw2,
                         nw1,
                         gemm_A_.get_device_ptr() + b.off,
-                        gemm_lda_.get_device_ptr() + b.off,
+                        grid_stride_.get_device_ptr() + b.off,
                         gemm_B_.get_device_ptr() + b.off,
-                        gemm_ldb_.get_device_ptr() + b.off,
+                        nullptr,
                         gemm_C_.get_device_ptr() + b.off,
-                        gemm_ldc_.get_device_ptr() + b.off,
+                        grid_stride_.get_device_ptr() + b.off,
                         b.cnt,
                         stream_,
                         alpha_ptr);

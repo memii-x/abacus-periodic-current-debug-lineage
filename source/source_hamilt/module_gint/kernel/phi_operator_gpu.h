@@ -143,9 +143,8 @@ private:
     // Mapping of the index of meshgrid in the batch of biggrids to the index of meshgrid in the local cell
     CudaMemWrapper<int> batch_mgrid_lidx_;
 
-    mutable CudaMemWrapper<int> gemm_lda_;
-    mutable CudaMemWrapper<int> gemm_ldb_;
-    mutable CudaMemWrapper<int> gemm_ldc_;
+    // Both Phi operands share the per-pair grid stride; the atomic block stride is the bucket width.
+    mutable CudaMemWrapper<int> grid_stride_;
     mutable CudaMemWrapper<const Real*> gemm_A_;
     mutable CudaMemWrapper<const Real*> gemm_B_;
     // C accumulator pointers are always double*: both phi_mul_phi (hr) and

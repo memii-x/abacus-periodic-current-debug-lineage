@@ -17,6 +17,7 @@
 // hr_gint / phi_dm element does not drift. For T=double, A, B and C are all
 // double.
 
+// A null ldb_d uses n for the contiguous atomic block in every B matrix.
 // C(batch) = alpha * A(batch) * B(batch) + C(batch)
 template<typename T>
 void gemm_nn_vbatch(
@@ -27,6 +28,7 @@ void gemm_nn_vbatch(
     int batchCount, cudaStream_t stream,
     const T* alpha = nullptr);
 
+// A null ldc_d uses n for the contiguous atomic block in every C matrix.
 // C(batch) = alpha * A(batch)^T * B(batch) + C(batch)
 template<typename T>
 void gemm_tn_vbatch(

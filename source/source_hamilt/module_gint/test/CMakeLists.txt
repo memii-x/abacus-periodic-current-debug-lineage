@@ -32,4 +32,13 @@ AddTest(
     ../gint_prec_ctrl.cpp
 )
 
+if(USE_CUDA)
+  AddTest(
+    TARGET MODULE_LCAO_gint_vbatch_stride_test
+    LIBS base device
+    SOURCES test_dgemm_vbatch.cpp ../kernel/dgemm_vbatch.cu
+  )
+  target_compile_definitions(MODULE_LCAO_gint_vbatch_stride_test PRIVATE __CUDA)
+endif()
+
 endif()

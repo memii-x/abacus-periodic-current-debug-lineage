@@ -343,6 +343,8 @@ static __global__ void vbatched_gemm_nn_kernel(int M,
     int shared_ldb = BLK_K + PAD;
     T* shared_A = (T*)shared_mem;
     T* shared_B = shared_A + BLK_M * shared_lda;
+    // The row-major B operand is A in this transposed kernel.
+    const int lda = global_lda == nullptr ? M : global_lda[batchid];
     T alpha_tmp = T(1.0);
     if (alpha != nullptr)
     {
@@ -363,7 +365,7 @@ static __global__ void vbatched_gemm_nn_kernel(int M,
                                             N,
                                             K,
                                             global_A_array[batchid],
-                                            (int)global_lda[batchid],
+                                            lda,
                                             global_B_array[batchid],
                                             (int)global_ldb[batchid],
                                             global_C_array[batchid],
@@ -458,6 +460,7 @@ void vbatched_gemm_nn_impl(int m,
             alpha_tmp = alpha + i;
         }
 
+        const int* batch_ldb = global_ldb == nullptr ? nullptr : global_ldb + i;
         vbatched_gemm_nn_kernel<T,
                                 DIM_X,
                                 DIM_Y,
@@ -470,7 +473,7 @@ void vbatched_gemm_nn_impl(int m,
                                 DIM_YB>
             <<<dimGrid, dimBlock, shared_mem_size, stream>>>(
                 n, m, k,
-                global_B_array + i, global_ldb + i,
+                global_B_array + i, batch_ldb,
                 global_A_array + i, global_lda + i,
                 global_C_array + i, global_ldc + i,
                 alpha_tmp);

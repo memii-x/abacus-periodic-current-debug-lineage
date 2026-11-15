@@ -335,6 +335,7 @@ static __global__ void vbatched_gemm_nt_kernel(int M,
     int shared_ldb = BLK_K + PAD;
     T* shared_A = (T*)shared_mem;
     T* shared_B = shared_A + BLK_M * shared_lda;
+    const int ldc = global_ldc == nullptr ? M : global_ldc[batchid];
     T alpha_tmp = T(1.0);
     if (alpha != nullptr)
     {
@@ -359,7 +360,7 @@ static __global__ void vbatched_gemm_nt_kernel(int M,
                                             global_B_array[batchid],
                                             (int)global_ldb[batchid],
                                             global_C_array[batchid],
-                                            (int)global_ldc[batchid],
+                                            ldc,
                                             shared_A,
                                             shared_lda,
                                             shared_B,
@@ -475,6 +476,7 @@ void vbatched_gemm_tn_impl(int m,
             alpha_tmp = alpha + i;
         }
 
+        const int* batch_ldc = global_ldc == nullptr ? nullptr : global_ldc + i;
         vbatched_gemm_nt_kernel<T,
                                 DIM_X,
                                 DIM_Y,
@@ -489,7 +491,7 @@ void vbatched_gemm_tn_impl(int m,
                 n, m, k,
                 global_B_array + i, global_ldb + i,
                 global_A_array + i, global_lda + i,
-                global_C_array + i, global_ldc + i,
+                global_C_array + i, batch_ldc,
                 alpha_tmp);
         CHECK_LAST_CUDA_ERROR("kernel launch");
     }
