@@ -34,6 +34,7 @@
     - [device](#device)
     - [precision](#precision)
     - [gint\_precision](#gint_precision)
+    - [gint\_gpu](#gint_gpu)
     - [timer\_enable\_nvtx](#timer_enable_nvtx)
     - [cell\_factor](#cell_factor)
     - [dm\_to\_rho](#dm_to_rho)
@@ -920,6 +921,13 @@
   - double: double precision
   - mix: mixed precision, starting from single precision and switching to double precision when the SCF residual becomes small enough
 - **Default**: double
+
+### gint_gpu
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Enable CUDA grid integration for LCAO RT-TDDFT while retaining the selected eigensolver and propagation backend. The default follows device. Grid precision is controlled by gint_precision.
+- **Default**: False
 
 ### timer_enable_nvtx
 

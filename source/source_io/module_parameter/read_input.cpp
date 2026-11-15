@@ -257,9 +257,13 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
     // 6. Initialize GPU device context (unified entry point)
     // This must be after bcastfunc to ensure param.inp.device is synchronized across all ranks
     // This replaces scattered cudaSetDevice/hipSetDevice calls throughout the codebase
-    if (param.inp.device == "gpu")
+    if (param.inp.device == "gpu" || param.inp.gint_gpu)
     {
         base_device::DeviceContext::instance().init();
+        if (param.inp.gint_gpu && this->rank == 0)
+        {
+            std::cout << "LCAO grid integration: CUDA, solver device: " << param.inp.device << std::endl;
+        }
     }
 
     if (this->check_mode)

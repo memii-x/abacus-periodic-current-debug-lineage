@@ -983,6 +983,30 @@ Available options are:
         this->add_item(item);
     }
     {
+        Input_Item item("gint_gpu");
+        item.annotation = "Offload LCAO RT grid integrals to CUDA";
+        item.category = "System variables";
+        item.type = "Boolean";
+        item.description = "Enable CUDA grid integration for LCAO RT-TDDFT while retaining the selected eigensolver and propagation backend. The default follows device. Grid precision is controlled by gint_precision.";
+        item.default_value = "False";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.gint_gpu);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (!para.inp.gint_gpu)
+            {
+                return;
+            }
+            if (para.inp.basis_type != "lcao" || para.inp.esolver_type != "tddft")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "gint_gpu requires LCAO RT-TDDFT.");
+            }
+#ifndef __CUDA
+            ModuleBase::WARNING_QUIT("ReadInput", "gint_gpu requires a CUDA build.");
+#endif
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("timer_enable_nvtx");
         item.annotation = "enable NVTX labeling for profiling or not";
         item.category = "System variables";

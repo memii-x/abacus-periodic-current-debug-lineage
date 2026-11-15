@@ -49,6 +49,29 @@ class InputTest : public testing::Test
     }
 };
 
+TEST_F(InputTest, CudaGridWithCpuRtSolver)
+{
+    ModuleIO::ReadInput readinput(0);
+    Parameter param;
+    TestParameters::input(param).basis_type = "lcao";
+    TestParameters::input(param).esolver_type = "tddft";
+    TestParameters::input(param).device = "cpu";
+    auto item = find_label("gint_gpu", readinput.input_lists);
+    ASSERT_NE(item, readinput.input_lists.end());
+    EXPECT_FALSE(param.inp.gint_gpu);
+    item->second.str_values = {"1"};
+    item->second.read_value(item->second, param);
+    EXPECT_TRUE(param.inp.gint_gpu);
+    EXPECT_EQ(param.inp.device, "cpu");
+#ifdef __CUDA
+    item->second.check_value(item->second, param);
+#else
+    EXPECT_EXIT(item->second.check_value(item->second, param), ::testing::ExitedWithCode(1), "");
+#endif
+    TestParameters::input(param).basis_type = "pw";
+    EXPECT_EXIT(item->second.check_value(item->second, param), ::testing::ExitedWithCode(1), "");
+}
+
 TEST_F(InputTest, RelaxMethod)
 {
     ModuleIO::ReadInput readinput(0);

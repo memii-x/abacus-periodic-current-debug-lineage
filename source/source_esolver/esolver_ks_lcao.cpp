@@ -145,6 +145,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
 
     //! 4) initialize NAO basis set
     // here new is a unique pointer, which will be deleted automatically
+    const bool use_gpu_grid = this->inp_->device == "gpu" || this->inp_->gint_gpu;
     gint_info_.reset(
         new ModuleGint::GintInfo(
         this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbz,
@@ -155,7 +156,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
         this->inp_->nspin,
         PARAM.globalv.gamma_only_local,
         PARAM.globalv.domag,
-        this->inp_->device == "gpu",
+        use_gpu_grid,
         this->inp_->nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
 

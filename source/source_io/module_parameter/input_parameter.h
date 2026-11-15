@@ -76,6 +76,7 @@ struct Input_para
     std::string device = "cpu";
     std::string precision = "double";
     std::string gint_precision = "double";
+    bool gint_gpu = false; ///< Use CUDA grid integration with the CPU LCAO RT solver.
     bool timer_enable_nvtx = false;
 
     // ==============   #Parameters (2.Electronic structure) ===========================

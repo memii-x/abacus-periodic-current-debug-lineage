@@ -340,6 +340,14 @@ parameters:
     default_value: double
     unit: ""
     availability: basis_type==lcao
+  - name: gint_gpu
+    category: System variables
+    type: Boolean
+    description: |
+      Enable CUDA grid integration for LCAO RT-TDDFT while retaining the selected eigensolver and propagation backend. The default follows device. Grid precision is controlled by gint_precision.
+    default_value: "False"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft
   - name: timer_enable_nvtx
     category: System variables
     type: Boolean
