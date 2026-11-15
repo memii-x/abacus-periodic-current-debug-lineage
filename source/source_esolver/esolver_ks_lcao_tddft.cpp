@@ -1307,7 +1307,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::print_step()
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
-    std::ostream& propagation_log = GlobalV::ofs_running;
+    std::ofstream& propagation_log = GlobalV::ofs_running;
     const bool timing_writer = sewing_timing_diagnostics_.is_open();
     ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
                                  timing_writer, "hamilt2rho", istep, iter);
