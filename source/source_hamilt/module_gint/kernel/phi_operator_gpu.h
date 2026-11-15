@@ -21,6 +21,7 @@ struct PairInfo
     int phi_1_offset;
     int phi_2_offset;
     int phi_len_mgrid;
+    int shape_key;
     int iat_1;
     int iat_2;
     Vec3i r_diff;
@@ -48,7 +49,11 @@ public:
     PhiOperatorGpu(std::shared_ptr<const GintGpuVars> gint_gpu_vars, cudaStream_t stream = 0);
     ~PhiOperatorGpu();
 
-    void set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_batch);
+    void set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_batch)
+    {
+        set_bgrid_batch(bgrid_batch, nullptr);
+    }
+    void set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_batch, const std::vector<MeshPairWindow>* windows);
 
     void set_phi(Real* phi_d) const;
 

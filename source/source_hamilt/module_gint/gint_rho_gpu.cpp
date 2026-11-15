@@ -73,7 +73,7 @@ void Gint_rho_gpu::cal_gint_impl_()
             {
                 continue;
             }
-            phi_op.set_bgrid_batch(bgrid_batch);
+            phi_op.set_bgrid_batch(bgrid_batch, &bgrid_batch->pair_windows());
             phi_op.set_phi(phi.get_device_ptr());
             for(int is = 0; is < nspin_; is++)
             {

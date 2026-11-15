@@ -78,7 +78,7 @@ void Gint_vl_gpu::cal_gint_impl_()
             {
                 continue;
             }
-            phi_op.set_bgrid_batch(bgrid_batch);
+            phi_op.set_bgrid_batch(bgrid_batch, &bgrid_batch->pair_windows());
             phi_op.set_phi(phi.get_device_ptr());
             phi_op.phi_mul_vldr3(vr_eff_d.get_device_ptr(), static_cast<Real>(dr3_),
                  phi.get_device_ptr(), phi_vldr3.get_device_ptr());

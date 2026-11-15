@@ -35,9 +35,9 @@ gemm_alpha_(BatchBigGrid::get_max_atom_pairs_num(), stream_, true)
     // with no artificial cap. Allocate the bucketing scratch once here; the hot
     // path only re-zeroes it.
     nw_stride_ = gint_gpu_vars_->nwmax + 1;
-    bucket_counts_.assign(nw_stride_ * nw_stride_, 0);
-    bucket_base_.assign(nw_stride_ * nw_stride_, 0);
-    bucket_cursor_.assign(nw_stride_ * nw_stride_, 0);
+    bucket_counts_.assign(2 * nw_stride_ * nw_stride_, 0);
+    bucket_base_.assign(2 * nw_stride_ * nw_stride_, 0);
+    bucket_cursor_.assign(2 * nw_stride_ * nw_stride_, 0);
     buckets_.reserve(32);
 }
 
@@ -48,7 +48,8 @@ PhiOperatorGpu<Real>::~PhiOperatorGpu()
 }
 
 template<typename Real>
-void PhiOperatorGpu<Real>::set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_batch)
+void PhiOperatorGpu<Real>::set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_batch,
+                                          const std::vector<MeshPairWindow>* windows)
 {
     bgrid_batch_ = bgrid_batch;
     auto atoms_num_info_h = atoms_num_info_.get_host_ptr();
@@ -103,6 +104,7 @@ void PhiOperatorGpu<Real>::set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_b
     // per-bgrid filters stay in the hot path since they depend on the
     // specific caller (hRGint vs dm, symmetric vs not).
     pair_cache_.clear();
+    size_t pair_index = 0;
     for (int i = 0; i < bgrid_batch->get_batch_size(); ++i)
     {
         const auto& bgrid = bgrid_batch->get_bgrids()[i];
@@ -116,9 +118,12 @@ void PhiOperatorGpu<Real>::set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_b
             for (int ia_2 = 0; ia_2 < atoms_num; ++ia_2)
             {
                 const auto& atom_2 = atoms[ia_2];
+                const MeshPairWindow window = windows ? (*windows)[pair_index++] : MeshPairWindow{0, mgrids_num_};
+                if (window.count == 0) { continue; }
+                const int offset = window.first * phi_len_mgrid;
                 PairInfo p;
-                p.phi_1_offset  = atom_phi_start_h[pre_atoms + ia_1];
-                p.phi_2_offset  = atom_phi_start_h[pre_atoms + ia_2];
+                p.phi_1_offset  = atom_phi_start_h[pre_atoms + ia_1] + offset;
+                p.phi_2_offset  = atom_phi_start_h[pre_atoms + ia_2] + offset;
                 p.phi_len_mgrid = phi_len_mgrid;
                 p.iat_1         = atom_1->get_iat();
                 p.iat_2         = atom_2->get_iat();
@@ -131,6 +136,8 @@ void PhiOperatorGpu<Real>::set_bgrid_batch(std::shared_ptr<BatchBigGrid> bgrid_b
                 // in the cell, so this can only trip on an upstream
                 // inconsistency rather than an undersized cap.
                 assert(p.nw1 < nw_stride_ && p.nw2 < nw_stride_);
+                p.shape_key = p.nw1 * nw_stride_ + p.nw2;
+                if (window.count < mgrids_num_) { p.shape_key += nw_stride_ * nw_stride_; }
                 p.ia_le         = static_cast<uint8_t>(ia_1 <= ia_2);
                 p.is_diag       = static_cast<uint8_t>(ia_1 == ia_2);
                 pair_cache_.push_back(p);
@@ -284,23 +291,8 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
     HContainer<double>& hRGint,
     double* hr_d) const
 {
-    // Shape-exact bucketing: group atom pairs by (nw1, nw2). K = mgrids_num_
-    // is already batch-wide constant, so (nw1, nw2) fully determines the GEMM
-    // shape. Each bucket hands gemm_tn_vbatch scalar (nw1, nw2, mgrids_num_),
-    // so the tile ladder picks the tightest tile for every shape and the
-    // wrapper sizes the grid exactly -- no cross-shape tile waste, no
-    // over-launched blocks.
-    //
-    // Algorithm: counting-sort-style two-pass over the pre-enumerated
-    // pair_cache_ populated in set_bgrid_batch().
-    //   Pass 1: HContainer lookup -> stash hr_offset, count items per shape.
-    //   Prefix sum: build the list of non-empty buckets + their flat offsets.
-    //   Pass 2: scatter A/B/C pointers and the grid stride into host arrays
-    //           at each bucket's slot, then one H2D copy per array and one
-    //           vbatch launch per bucket. (m/n/k arrays are no longer
-    //           scattered -- the wrapper fills them on-device from the
-    //           scalar bucket shape.)
-
+    // Bucket by orbital dimensions and mesh window. Each launch has a
+    // uniform shape. Pointers carry each pair's starting mesh offset.
     auto& counts = bucket_counts_;
     std::fill(counts.begin(), counts.end(), 0);
 
@@ -312,7 +304,7 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
         const int hr = hRGint.find_matrix_offset(p.iat_1, p.iat_2, p.r_diff);
         pair_scratch_offset_[i] = hr;
         if (hr == -1) { continue; }
-        counts[p.nw1 * nw_stride_ + p.nw2]++;
+        counts[p.shape_key]++;
     }
 
     // Prefix sum over dense keys -> compact bucket list.
@@ -321,7 +313,7 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
     auto& key_to_base = bucket_base_;
     std::fill(key_to_base.begin(), key_to_base.end(), 0);
     int ap_num = 0;
-    for (int k = 0; k < nw_stride_ * nw_stride_; ++k)
+    for (int k = 0; k < static_cast<int>(counts.size()); ++k)
     {
         if (counts[k] == 0) { continue; }
         buckets.push_back({k, ap_num, counts[k]});
@@ -344,7 +336,7 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
         const int hr = pair_scratch_offset_[i];
         if (hr == -1) { continue; }
         const auto& p = pair_cache_[i];
-        const int key = p.nw1 * nw_stride_ + p.nw2;
+        const int key = p.shape_key;
         const int pos = key_to_base[key] + cursor[key]++;
         h_A[pos]   = phi_d + p.phi_1_offset;
         h_B[pos]   = phi_vldr3_d + p.phi_2_offset;
@@ -360,11 +352,13 @@ void PhiOperatorGpu<Real>::phi_mul_phi(
 
     for (const auto& b : buckets)
     {
-        const int nw1 = b.key / nw_stride_;
+        const int shape_count = nw_stride_ * nw_stride_;
+        const int mesh = b.key >= shape_count ? bgrid_batch_->short_mesh_size() : mgrids_num_;
+        const int nw1 = (b.key % shape_count) / nw_stride_;
         const int nw2 = b.key % nw_stride_;
         gemm_tn_vbatch<Real>(nw1,
                         nw2,
-                        mgrids_num_,
+                        mesh,
                         gemm_A_.get_device_ptr() + b.off,
                         grid_stride_.get_device_ptr() + b.off,
                         gemm_B_.get_device_ptr() + b.off,
@@ -387,12 +381,9 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
 {
     CHECK_CUDA(cudaMemsetAsync(phi_dm_d, 0, phi_len_ * sizeof(double), stream_));
 
-    // Shape-exact bucketing: same structure as phi_mul_phi, but NN-flavored.
-    //   M = mgrids_num_ (batch-wide constant), N = nw2, K = nw1.
-    // Shape key is still (nw1, nw2); M is absent from the key since it's
-    // identical across every pair in the batch. is_symm selects the
-    // upper-triangle (ia_1 <= ia_2) subset and fills per-pair alpha.
-
+    // For scalar rho, the final dot product also contains the second
+    // orbital. The temporary only needs the mesh window of their product.
+    // Derivative callers use the full mesh and receive a complete temporary.
     auto& counts = bucket_counts_;
     std::fill(counts.begin(), counts.end(), 0);
 
@@ -404,7 +395,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
         const int dm_offset = dm.find_matrix_offset(p.iat_1, p.iat_2, p.r_diff);
         pair_scratch_offset_[i] = dm_offset;
         if (dm_offset == -1) { continue; }
-        counts[p.nw1 * nw_stride_ + p.nw2]++;
+        counts[p.shape_key]++;
     }
 
     // Prefix sum over dense keys -> compact bucket list.
@@ -413,7 +404,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
     auto& key_to_base = bucket_base_;
     std::fill(key_to_base.begin(), key_to_base.end(), 0);
     int ap_num = 0;
-    for (int k = 0; k < nw_stride_ * nw_stride_; ++k)
+    for (int k = 0; k < static_cast<int>(counts.size()); ++k)
     {
         if (counts[k] == 0) { continue; }
         buckets.push_back({k, ap_num, counts[k]});
@@ -437,7 +428,7 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
         const int dm_offset = pair_scratch_offset_[i];
         if (dm_offset == -1) { continue; }
         const auto& p = pair_cache_[i];
-        const int key = p.nw1 * nw_stride_ + p.nw2;
+        const int key = p.shape_key;
         const int pos = key_to_base[key] + cursor[key]++;
         h_A[pos]   = phi_d + p.phi_1_offset;
         h_B[pos]   = dm_d + dm_offset;
@@ -462,10 +453,12 @@ void PhiOperatorGpu<Real>::phi_mul_dm(
 
     for (const auto& b : buckets)
     {
-        const int nw1 = b.key / nw_stride_;
+        const int shape_count = nw_stride_ * nw_stride_;
+        const int mesh = b.key >= shape_count ? bgrid_batch_->short_mesh_size() : mgrids_num_;
+        const int nw1 = (b.key % shape_count) / nw_stride_;
         const int nw2 = b.key % nw_stride_;
         auto alpha_ptr = is_symm ? (gemm_alpha_.get_device_ptr() + b.off) : nullptr;
-        gemm_nn_vbatch<Real>(mgrids_num_,
+        gemm_nn_vbatch<Real>(mesh,
                         nw2,
                         nw1,
                         gemm_A_.get_device_ptr() + b.off,

@@ -1,4 +1,5 @@
 #include "../kernel/dgemm_vbatch.h"
+#include "../mesh_pair_window.h"
 #include "gtest/gtest.h"
 #include <algorithm>
 
@@ -66,6 +67,30 @@ void compare_strides(bool transpose)
     }
     EXPECT_EQ(cudaFree(batch), cudaSuccess);
 }
+}
+
+TEST(GintVbatch, PairWindowContainsEveryCommonMeshPoint)
+{
+    constexpr int mesh = 100;
+    for (int first = 0; first < mesh; ++first)
+    {
+        for (int last = first; last < mesh; ++last)
+        {
+            std::uint64_t a[2] = {};
+            std::uint64_t b[2] = {};
+            a[first / 64] |= std::uint64_t(1) << (first % 64);
+            b[last / 64] |= std::uint64_t(1) << (last % 64);
+            const auto disjoint = ModuleGint::mesh_pair_window(a, b, mesh, 64);
+            if (first != last) { ASSERT_EQ(disjoint.count, 0); }
+            a[last / 64] |= b[last / 64];
+            b[first / 64] |= a[first / 64];
+            const auto window = ModuleGint::mesh_pair_window(a, b, mesh, 64);
+            ASSERT_EQ(window.count, last - first < 64 ? 64 : mesh);
+            ASSERT_LE(window.first, first);
+            ASSERT_GT(window.first + window.count, last);
+            ASSERT_LE(window.first + window.count, mesh);
+        }
+    }
 }
 
 TEST(GintVbatch, CompactAtomicStride)
