@@ -176,6 +176,7 @@ AddTest(
     ../all_k_candidate_stage.cpp ../candidate_bs_generator.cpp ../pt_affine_action_jet.cpp
     ../all_k_pt_midpoint.cpp
     ../pt_compensation_runtime.cpp
+    ../frozen_pt_model.cpp
     ../frozen_gap_preconditioner.cpp
     ../../hamilt_lcao.cpp ../../hamilt_lcao_factory.cpp ../../setup_exx.cpp ../../setup_deepks.cpp
     ../../module_operator_lcao/operator_lcao.cpp ../../module_operator_lcao/overlap.cpp

@@ -1207,3 +1207,45 @@ TEST(AllKPtMidpoint, FreshChecksTheConvergedPreconditionedIterate)
     const std::string text = summary.str();
     std::fwrite(text.data(),1,text.size(),stderr);
 }
+
+TEST(AllKPtMidpoint, SharedRealLeastSquaresUsesBothComplexComponentsAndTruncatesRank)
+{
+    const Matrix first{Complex(1,2),Complex(-.5,.3)};
+    const Matrix second{Complex(.2,-.4),Complex(.7,.8)};
+    Matrix residual(first.size());
+    for(std::size_t i=0;i<residual.size();++i)
+    {
+        residual[i]=1.3*first[i]-.6*second[i];
+    }
+    const Blocks columns{first,second};
+    const module_rt::ActualMapDefectAndersonSettings settings;
+    module_rt::AllKPtMidpointReport report;
+    const std::vector<double> coefficients=module_rt::all_k_pt_real_least_squares(columns,residual,settings,report);
+    ASSERT_EQ(coefficients.size(),2u);
+    EXPECT_NEAR(coefficients[0],1.3,1e-14);
+    EXPECT_NEAR(coefficients[1],-.6,1e-14);
+    EXPECT_EQ(report.svd_factorizations,1);
+    EXPECT_EQ(report.last_svd_rank,2);
+    const Blocks dependent{first,first};
+    const std::vector<double> rank_one=module_rt::all_k_pt_real_least_squares(dependent,first,settings,report);
+    EXPECT_EQ(report.last_svd_rank,1);
+    EXPECT_NEAR(rank_one[0]+rank_one[1],1.0,1e-14);
+}
+
+TEST(AllKPtMidpoint, SharedRealLeastSquaresRejectsBadInputBeforeFactorization)
+{
+    const Matrix residual{Complex(1,.2),Complex(.3,-.4)};
+    const Blocks columns{residual};
+    module_rt::ActualMapDefectAndersonSettings settings;
+    module_rt::AllKPtMidpointReport report;
+    const Blocks empty;
+    const Blocks wrong{{1.0}};
+    EXPECT_THROW(module_rt::all_k_pt_real_least_squares(empty,residual,settings,report),std::exception);
+    EXPECT_THROW(module_rt::all_k_pt_real_least_squares(wrong,residual,settings,report),std::exception);
+    Matrix invalid(residual);
+    invalid[0]=std::numeric_limits<double>::infinity();
+    EXPECT_THROW(module_rt::all_k_pt_real_least_squares(columns,invalid,settings,report),std::exception);
+    settings.svd_relative_cutoff=0.0;
+    EXPECT_THROW(module_rt::all_k_pt_real_least_squares(columns,residual,settings,report),std::exception);
+    EXPECT_EQ(report.svd_factorizations,0);
+}

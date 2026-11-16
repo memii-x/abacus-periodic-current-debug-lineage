@@ -17,18 +17,29 @@ namespace hamilt { template<class TK,class TR> class HamiltLCAO; }
 
 namespace module_rt
 {
+enum class PtCompensationEvaluation
+{
+    Full,
+    AuditedModel
+};
+
 struct PtCompensationRuntimeSettings
 {
     explicit PtCompensationRuntimeSettings(CandidateDensityPolicy policy) : density_policy(policy) {}
     CandidateDensityPolicy density_policy;
     double source_hxc_tolerance = 1.0e-10;
     double output_h_closure_limit = 0.0; // Caller supplies a finite positive limit.
+    PtCompensationEvaluation evaluation = PtCompensationEvaluation::Full;
+    // Scaled local endpoint-increment difference, separate from inner/SCF gates.
+    double model_stage_tolerance = 1.0e-9;
+    int model_max_updates = 20;
     AllKCandidateStageSettings stage;
     AllKPtMidpointSettings midpoint;
 };
 
 struct PtCompensationIterationReport
 {
+    PtCompensationEvaluation evaluation = PtCompensationEvaluation::Full;
     int electronic_step = -1;
     int scf_iteration = 0;
     unsigned long long input_source_version = 0;
@@ -57,6 +68,15 @@ struct PtCompensationIterationReport
     // retained; the maxima below cover only completed provider stage reports.
     unsigned long long provider_calls = 0;
     unsigned long long provider_clock_report_calls = 0;
+    unsigned long long full_stage_evaluations = 0;
+    int model_updates = 0;
+    int model_svd_factorizations = 0;
+    int model_seed_step = -1;
+    int model_seed_iteration = 0;
+    bool model_full_checked = false;
+    double model_stage_tolerance = 0.0;
+    double model_stage_max_scaled = 0.0;
+    double model_stage_joint_scaled = 0.0;
     std::array<double,3> clock_action_absolute_max{{0.0,0.0,0.0}};
     std::array<double,3> clock_action_scaled_max{{0.0,0.0,0.0}};
     // Number of provider calls with ANY k above the original Strict raw gate.
@@ -96,6 +116,10 @@ struct PtCompensationIterationReport
 // Detected support/protocol failures in collective operations are terminal.
 // A valid nonconverged SCF iteration or measured H residual above its limit
 // may retry before the outer limit, without advancing accepted state/version.
+// AuditedModel keeps its frozen source only within one electronic interval.
+// Its K warm start comes from the previous same-step trial or the last accepted
+// bundle, never from an uncommitted different step. Every final SCF candidate
+// needs a fresh complete stage at its actual midpoint before a commit ticket.
 class PtCompensationRuntime
 {
   public:

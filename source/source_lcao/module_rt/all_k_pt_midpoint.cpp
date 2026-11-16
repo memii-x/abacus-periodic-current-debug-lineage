@@ -834,6 +834,26 @@ AllKPtMidpointResult solve_all_k_pt_midpoint_impl(const Parallel_Orbitals& grid,
 }
 }
 
+std::vector<double> all_k_pt_real_least_squares(
+    const AllKPtBlocks& columns, const Matrix& residual,
+    const ActualMapDefectAndersonSettings& settings, AllKPtMidpointReport& report)
+{
+    const std::size_t maximum = static_cast<std::size_t>(std::numeric_limits<int>::max());
+    require(!residual.empty() && residual.size() <= maximum/2 && finite(residual),
+        "Invalid PT real least-squares residual");
+    const std::size_t rows = 2*residual.size();
+    require(!columns.empty() && columns.size() <= rows && columns.size() <= maximum/rows,
+        "Invalid PT real least-squares extent");
+    require(std::isfinite(settings.svd_relative_cutoff) && settings.svd_relative_cutoff > 0.0
+        && settings.svd_relative_cutoff < 1.0,"Invalid PT real least-squares cutoff");
+    for (const Matrix& column : columns)
+    {
+        require(column.size() == residual.size() && finite(column),
+            "Invalid PT real least-squares column");
+    }
+    return least_squares(columns,residual,settings,report);
+}
+
 AllKPtMidpointResult solve_all_k_pt_midpoint(const Parallel_Orbitals& grid, const int n,
     const std::vector<int>& m, const AllKPtBlocks& left, const double h,
     const AllKPtStageCallback& provider, const AllKPtResidualPreconditioner& preconditioner,

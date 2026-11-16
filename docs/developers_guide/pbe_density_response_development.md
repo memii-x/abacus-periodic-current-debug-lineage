@@ -538,3 +538,32 @@ finite differences to check both explicit clock derivatives at nonidentity
 Gram. They also check the skew action on one and multiple occupied columns,
 step-squared scaling, input ownership, and rejection of invalid data. These
 tests establish the local mathematical API, not material or timing acceptance.
+
+## Audited-model runtime settings
+
+`PtCompensationRuntimeSettings::evaluation` explicitly selects the original
+complete stage or the frozen-source model; `Full` remains the default. The model
+keeps L/Ldot/Lddot only across SCF iterations of the same electronic interval.
+Its initial K comes from the previous same-step trial or the last committed
+bundle. At a new interval the field-driven source is folded again; a replaced
+Gint owner is rebound using the existing capture protocol.
+
+The model solves the same constrained midpoint equation with the existing
+inner map/equation/Gram gates. A fresh complete stage measures
+`h^3 ||D_full+(f_model-f_full)/h^2-D_L-KQ||/max(1,||Q||)` at its current midpoint.
+Both per-k and concatenated all-k differences must satisfy the explicit model
+stage tolerance. Calibration reuses the existing real SVD AA backend, with
+bounded updates and separate counts. These local differences are neither the
+inner equation residual nor a global physical-error bound.
+
+Every converged outer SCF candidate gets another fresh complete-stage check
+before its ordinary output-H closure and commit ticket. A failed check retries
+only within the existing outer budget; exhaustion cannot publish an accepted
+endpoint. The measured K stays in the pending bundle until the original final
+nonallocating accepted-state swap, so rejected trials never seed a later step.
+No cross-step source cache or separate mutable accepted-anchor container exists.
+The report distinguishes model provider calls, complete-stage evaluations,
+calibration updates, and the last full-check residual. Its inner report belongs
+to the final midpoint solve; provider/full-stage counts cover the whole captured
+SCF iteration. This step changes the explicit C++ API only; INPUT selection and
+whole-application accuracy/cost verification follow separately.

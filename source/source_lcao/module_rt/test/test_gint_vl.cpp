@@ -5721,6 +5721,221 @@ TEST_F(GintVlTest, PtRuntimeGeneralAmbientPropagatesActualProducerAndRebindsDist
     EXPECT_EQ(data->runtime->accepted_step(),2);
     EXPECT_EQ(data->runtime->accepted_source_version(),20u);
 }
+TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTrialHistory)
+{
+    initialize_stage_layout();
+    DenseCandidateBlocks full_endpoint;
+    for(int mode=0;mode<2;++mode)
+    {
+        auto data=real_runtime_producer();
+        module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+        settings.output_h_closure_limit=1e-10;
+        settings.stage.affine.action_policy=module_rt::PtAffineActionPolicy::GeneralAmbient;
+        settings.model_stage_tolerance=1e-12;
+        if(mode==1)
+        {
+            settings.evaluation=module_rt::PtCompensationEvaluation::AuditedModel;
+        }
+        data->runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
+            data->grid.get(),false,17,29,settings);
+        data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,
+            data->grid.get(),0,1);
+        ASSERT_TRUE(data->runtime->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
+        ASSERT_EQ(data->runtime->commit_accepted(0,1),18u);
+        for(int step=1;step<=2;++step)
+        {
+            if(step==2)
+            {
+                void* distinct=::operator new(sizeof(ModuleGint::GintInfo));
+                const ModuleGint::GintInfo* previous=data->grid.get();
+                ASSERT_NE(distinct,previous);
+                data->hamiltonian.reset();
+                ModuleGint::Gint::set_gint_info(nullptr);
+                data->grid.reset();
+                initialize_real_runtime_grid(*data,distinct);
+                initialize_real_runtime_hamiltonian(*data);
+            }
+            data->fields->prepare_arrival(step);
+            elecstate::H_TDDFT_pw::set_field_state(*data->fields);
+            data->info->set_A_prop(step,data->fields->A_prop_ha());
+            TD_info::evolve_once=true;
+            bool accepted=false;
+            for(int iteration=1;iteration<=20;++iteration)
+            {
+                const unsigned long long version=data->runtime->accepted_source_version();
+                data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,
+                    data->grid.get(),step,iteration);
+                const module_rt::PtCompensationIterationReport& report=data->runtime->solve_arrival(data->weights);
+                ASSERT_TRUE(report.inner.fresh_verified);
+                EXPECT_EQ(report.evaluation,settings.evaluation);
+                if(mode==1)
+                {
+                    if(iteration>1)
+                    {
+                        EXPECT_EQ(report.model_seed_step,step);
+                        EXPECT_EQ(report.model_seed_iteration,iteration-1);
+                    }
+                    else if(step==2)
+                    {
+                        EXPECT_EQ(report.model_seed_step,1);
+                    }
+                    else
+                    {
+                        EXPECT_EQ(report.model_seed_step,-1);
+                    }
+                }
+                data->runtime->publish_trial(*data->psi,data->energies);
+                DenseCandidateBlocks c(2,std::vector<std::complex<double>>(layout_.nrow*layout_.ncol_bands));
+                for(int k=0;k<2;++k) for(int col=0;col<layout_.ncol_bands;++col) for(int row=0;row<layout_.nrow;++row)
+                {
+                    c[k][row+layout_.nrow*col]=data->psi->operator()(k,col,row);
+                }
+                const module_rt::AllKCandidateDensity density=module_rt::build_all_k_candidate_phase_density(
+                    data->input,cell_,*data->input_charge,*data->hamiltonian->getHR(),data->grid.get(),layout_,
+                    data->points.kvec_d,data->weights,c,data->fields->A_state_ha(),
+                    module_rt::CandidateDensityPolicy::LegacyNormalized,2.0);
+                double difference=0.0;
+                for(int ir=0;ir<data->input_charge->nrxx;++ir)
+                {
+                    const double delta=density.charge->rho[0][ir]-data->input_charge->rho[0][ir];
+                    difference+=delta*delta;
+                    data->output_charge->rho[0][ir]=density.charge->rho[0][ir];
+                }
+                Parallel_Reduce::reduce_all(difference);
+                difference=std::sqrt(difference*cell_.omega/(mesh*mesh*mesh));
+                data->potential->update_from_charge(data->output_charge,&cell_);
+                const bool converged=difference<=1e-10;
+                accepted=data->runtime->finish_output(*data->output_charge,*data->potential,*data->psi,
+                    data->weights,converged,false,20);
+                EXPECT_EQ(data->runtime->accepted_source_version(),version);
+                EXPECT_EQ(data->runtime->accepted_step(),step-1);
+                if(accepted && mode==1)
+                {
+                    EXPECT_TRUE(report.model_full_checked);
+                    EXPECT_LE(report.model_stage_max_scaled,settings.model_stage_tolerance);
+                    EXPECT_LE(report.model_stage_joint_scaled,settings.model_stage_tolerance);
+                    EXPECT_GT(report.full_stage_evaluations,0u);
+                    EXPECT_LE(report.model_updates,settings.model_max_updates);
+                    if(rank_==0)
+                    {
+                        std::cout<<std::setprecision(17)<<"PT_AUDITED_MODEL step="<<step
+                            <<" iter="<<iteration<<" full="<<report.full_stage_evaluations
+                            <<" model="<<report.provider_calls<<" updates="<<report.model_updates
+                            <<" stage="<<report.model_stage_max_scaled
+                            <<" equation="<<report.inner.equation.max_scaled<<std::endl;
+                    }
+                }
+                std::swap(data->input_charge,data->output_charge);
+                if(accepted)
+                {
+                    EXPECT_EQ(data->runtime->commit_accepted(step,iteration),version+1);
+                    if(step==2)
+                    {
+                        if(mode==0)
+                        {
+                            full_endpoint=c;
+                        }
+                        else
+                        {
+                            ASSERT_EQ(c.size(),full_endpoint.size());
+                            for(std::size_t k=0;k<c.size();++k) for(std::size_t i=0;i<c[k].size();++i)
+                            {
+                                EXPECT_LT(std::abs(c[k][i]-full_endpoint[k][i]),5e-11);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+            ASSERT_TRUE(accepted);
+        }
+        EXPECT_EQ(data->runtime->accepted_source_version(),20u);
+    }
+}
+
+TEST_F(GintVlTest, PtRuntimeModelExhaustionNeverPublishesOrAdvancesAcceptedSeed)
+{
+    initialize_stage_layout();
+    auto data=real_runtime_producer();
+    module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    settings.output_h_closure_limit=1e-10;
+    settings.stage.affine.action_policy=module_rt::PtAffineActionPolicy::GeneralAmbient;
+    settings.evaluation=module_rt::PtCompensationEvaluation::AuditedModel;
+    settings.model_stage_tolerance=1e-30;
+    settings.model_max_updates=1;
+    data->runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
+        data->grid.get(),false,17,29,settings);
+    data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),0,1);
+    ASSERT_TRUE(data->runtime->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
+    ASSERT_EQ(data->runtime->commit_accepted(0,1),18u);
+    data->fields->prepare_arrival(1);
+    elecstate::H_TDDFT_pw::set_field_state(*data->fields);
+    data->info->set_A_prop(1,data->fields->A_prop_ha());
+    TD_info::evolve_once=true;
+    data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,data->grid.get(),1,1);
+    const BridgeChargeCopy input_before(*data->input_charge);
+    bool failed=false;
+    try
+    {
+        data->runtime->solve_arrival(data->weights);
+    }
+    catch(const std::exception& error)
+    {
+        failed=true;
+        const std::string detail(error.what());
+        EXPECT_NE(detail.find("full-stage calibration exhausted"),std::string::npos)<<detail;
+    }
+    EXPECT_TRUE(failed);
+    EXPECT_TRUE(data->runtime->failed());
+    EXPECT_EQ(data->runtime->report().model_updates,1);
+    EXPECT_EQ(data->runtime->report().full_stage_evaluations,2u);
+    EXPECT_EQ(data->runtime->accepted_step(),0);
+    EXPECT_EQ(data->runtime->accepted_source_version(),18u);
+    EXPECT_THROW(data->runtime->publish_trial(*data->psi,data->energies),std::exception);
+    input_before.expect_unchanged(*data->input_charge);
+}
+
+TEST_F(GintVlTest, PtRuntimeModelControlsRejectInvalidOrRankLocalDifferences)
+{
+    initialize_stage_layout();
+    auto data=real_runtime_producer();
+    for(int fault=0;fault<6;++fault)
+    {
+        if(fault>=4 && size_==1)
+        {
+            continue;
+        }
+        module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+        settings.output_h_closure_limit=1e-10;
+        if(fault==0)
+        {
+            settings.evaluation=static_cast<module_rt::PtCompensationEvaluation>(999);
+        }
+        if(fault==1)
+        {
+            settings.model_stage_tolerance=0.0;
+        }
+        if(fault==2)
+        {
+            settings.model_stage_tolerance=std::numeric_limits<double>::quiet_NaN();
+        }
+        if(fault==3)
+        {
+            settings.model_max_updates=0;
+        }
+        if(fault==4 && rank_==1)
+        {
+            settings.evaluation=module_rt::PtCompensationEvaluation::AuditedModel;
+        }
+        if(fault==5 && rank_==1)
+        {
+            settings.model_stage_tolerance=1e-10;
+        }
+        EXPECT_THROW(module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
+            data->grid.get(),false,17,29,settings),std::exception);
+    }
+}
+
 TEST_F(GintVlTest, PtRuntimeActualGsAndRebuiltProducerHaveAcceptedOnlyVersions)
 {
     initialize_stage_layout();

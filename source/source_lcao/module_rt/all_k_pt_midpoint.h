@@ -97,6 +97,14 @@ struct AllKPtMidpointResult
 };
 
 #ifdef __MPI
+// Pure local real least-squares coefficients used by the midpoint AA backend
+// and frozen-model calibration. Complex entries are packed into real/imaginary
+// rows; no complex coefficients, normal equations or new LAPACK ABI are used.
+// Inputs must be finite and equally sized. No MPI or acceptance occurs here.
+std::vector<double> all_k_pt_real_least_squares(
+    const AllKPtBlocks& columns, const std::vector<std::complex<double>>& residual,
+    const ActualMapDefectAndersonSettings& settings, AllKPtMidpointReport& report);
+
 // New opt-in numerical leaf; no old caller/default is changed. Every rank
 // supplies the SAME already replicated accepted left state and metadata on an
 // established valid BLACS grid. Positive ragged 1<=m_k<=n are supported. Hidden
