@@ -78,6 +78,20 @@ CandidateBsNativeJet candidate_bs_native_jet(
     const hamilt::ShgFieldCacheSnapshot& reference_field_cache,
     const CandidateBsFrame& frame);
 
+// Joint-k overload: frames must be nonempty and differ only in k_direct.
+// Assemble the common immutable native-R blocks once, then use the same
+// folding kernels for each frame. Every result owns its matrices; no cache
+// or source pointer is retained beyond the scalar ownership contract above.
+template <typename T>
+std::vector<CandidateBsNativeJet> candidate_bs_native_jet(
+    const hamilt::HContainer<T>& reference_hr_ry,
+    const hamilt::HContainer<T>& overlap_r,
+    const std::array<const hamilt::HContainer<T>*, 3>& field_connection,
+    const std::array<const hamilt::HContainer<double>*, 3>& hxc_ry,
+    const void* captured_hr_source,
+    const hamilt::ShgFieldCacheSnapshot& reference_field_cache,
+    const std::vector<CandidateBsFrame>& frames);
+
 struct CandidateBsNativeValue
 {
     std::vector<std::complex<double>> hamiltonian_ha; // B0 only; no H1/H2.
@@ -100,6 +114,18 @@ CandidateBsNativeValue candidate_bs_native_value(
     const void* captured_hr_source,
     const hamilt::ShgFieldCacheSnapshot& reference_field_cache,
     const CandidateBsFrame& frame);
+
+// Same joint-k frame/ownership contract as the jet overload, requesting only
+// the actual Hxc value. True S0..3 are folded independently at every k.
+template <typename T>
+std::vector<CandidateBsNativeValue> candidate_bs_native_value(
+    const hamilt::HContainer<T>& reference_hr_ry,
+    const hamilt::HContainer<T>& overlap_r,
+    const std::array<const hamilt::HContainer<T>*, 3>& field_connection,
+    const hamilt::HContainer<double>& delta_hxc0_ry,
+    const void* captured_hr_source,
+    const hamilt::ShgFieldCacheSnapshot& reference_field_cache,
+    const std::vector<CandidateBsFrame>& frames);
 
 struct CandidatePhysicalValue
 {

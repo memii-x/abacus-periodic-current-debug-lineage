@@ -472,3 +472,26 @@ again. Independent parsing finds18 cases/222 provider events per rank,444 in
 MPI2 total, contiguous call indices, and exact equality of every submitted
 raw candidate between rank0 and rank1. Earlier cout-only snapshots remain
 separate; they are not relabeled as complete per-rank trace evidence.
+
+## Shared native assembly for a joint-k candidate
+
+The vector-frame overloads of `candidate_bs_native_value` and
+`candidate_bs_native_jet` assemble the common real-space blocks once and fold
+them independently at every requested k. Frames must be nonempty and differ
+only in `k_direct`; lattice, time, field jets and local layout must agree
+exactly. The scalar overloads retain the same interface and share the folding
+implementation. Both real and complex native blocks retain their existing
+support, including zero-volume local partitions.
+
+The all-k candidate stage uses these overloads for its source, primal and clock
+groups. It still evaluates the complete joint candidate density, PBE responses,
+H/S jets and all original consistency/tangency gates. No k point is removed,
+no response order is omitted and no INPUT behavior changes. The assembled
+blocks are local temporaries destroyed on return; every folded result owns its
+matrices. There is no reuse across candidates, SCF iterations or time steps.
+
+Focused tests compare both layouts and native types against the scalar APIs
+and independent primal Fourier sums, reject mixed frames and invalid sources,
+and check source noninterference and result ownership. Whole-program accuracy
+and speed remain separate material checks; these API contracts do not validate
+a predicted compensation term or broaden the stage's supported physical domain.

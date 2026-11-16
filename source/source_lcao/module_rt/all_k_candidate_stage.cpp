@@ -358,15 +358,17 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     const auto& layout = *reference.layout;
     std::unique_ptr<Hr> zero_delta;
     std::vector<CandidateBsNativeValue> source_values(nk);
+    std::vector<CandidateBsFrame> frames;
     result.metric.resize(nk);
     local_work([&]() {
         zero_delta.reset(new Hr(*reference.h_reference_ry)); // topology copy starts ZERO.
+        frames.resize(nk);
         for (std::size_t k=0;k<nk;++k)
         {
-            const auto frame = frame_for(reference,point,static_cast<int>(k));
-            source_values[k] = candidate_bs_native_value(*reference.h_reference_ry,*reference.overlap_r,
-                reference.field_connection,*zero_delta,reference.captured_hr_source,*reference.field_cache,frame);
+            frames[k] = frame_for(reference,point,static_cast<int>(k));
         }
+        source_values = candidate_bs_native_value(*reference.h_reference_ry,*reference.overlap_r,
+            reference.field_connection,*zero_delta,reference.captured_hr_source,*reference.field_cache,frames);
     },"Invalid all-k stage native source/cache/frame before density evaluation");
     std::vector<std::array<Matrix,4>> overlap(nk);
     for (std::size_t k=0;k<nk;++k)
@@ -406,12 +408,8 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     auto delta0 = integrate(*probe,reference,captured_hxc,candidate_v.hxc_ry,result.report);
     std::vector<CandidateBsNativeValue> primal_native(nk);
     local_work([&]() {
-        for (std::size_t k=0;k<nk;++k)
-        {
-            const auto frame = frame_for(reference,point,static_cast<int>(k));
-            primal_native[k] = candidate_bs_native_value(*reference.h_reference_ry,*reference.overlap_r,
-                reference.field_connection,*delta0,reference.captured_hr_source,*reference.field_cache,frame);
-        }
+        primal_native = candidate_bs_native_value(*reference.h_reference_ry,*reference.overlap_r,
+            reference.field_connection,*delta0,reference.captured_hr_source,*reference.field_cache,frames);
     },"Cannot assemble all-k current primal B0");
     Matrices b0(nk);
     for (std::size_t k=0;k<nk;++k)
@@ -480,11 +478,10 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     const std::array<const Hr*,3> hxc{{delta0.get(),h1.get(),h2.get()}};
     std::vector<CandidateBsNativeJet> clock_native(nk);
     local_work([&]() {
+        clock_native = candidate_bs_native_jet(*reference.h_reference_ry,*reference.overlap_r,
+            reference.field_connection,hxc,reference.captured_hr_source,*reference.field_cache,frames);
         for (std::size_t k=0;k<nk;++k)
         {
-            const auto frame = frame_for(reference,point,static_cast<int>(k));
-            clock_native[k] = candidate_bs_native_jet(*reference.h_reference_ry,*reference.overlap_r,
-                reference.field_connection,hxc,reference.captured_hr_source,*reference.field_cache,frame);
             for (int order=0;order<4;++order)
             {
                 const double residual = relative_difference(source_values[k].overlap[order],clock_native[k].overlap[order]);

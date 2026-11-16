@@ -299,17 +299,36 @@ Matrix fold_primal(const hamilt::HContainer<T>& source, const CandidateBsFrame& 
     for (const Complex value : result) { require(finite_value(value), "Candidate primal fold overflow"); }
     return result;
 }
+
+void validate_batch_frames(const std::vector<CandidateBsFrame>& frames)
+{
+    require(!frames.empty(), "Candidate B/S batch requires at least one frame");
+    const CandidateBsFrame& first = frames.front();
+    for (const CandidateBsFrame& frame : frames)
+    {
+        frame_valid(frame);
+        const double first_lattice[] = {first.lattice.e11, first.lattice.e12, first.lattice.e13,
+            first.lattice.e21, first.lattice.e22, first.lattice.e23,
+            first.lattice.e31, first.lattice.e32, first.lattice.e33};
+        const double lattice[] = {frame.lattice.e11, frame.lattice.e12, frame.lattice.e13,
+            frame.lattice.e21, frame.lattice.e22, frame.lattice.e23,
+            frame.lattice.e31, frame.lattice.e32, frame.lattice.e33};
+        const bool same = first.lattice_scale == frame.lattice_scale
+            && first.evaluation_time_ha == frame.evaluation_time_ha
+            && first.local_rows == frame.local_rows && first.local_columns == frame.local_columns
+            && first.hk_type == frame.hk_type && first.vector_potential == frame.vector_potential
+            && first.electric_field == frame.electric_field && first.field_first == frame.field_first
+            && first.field_second == frame.field_second && std::equal(first_lattice, first_lattice + 9, lattice);
+        require(same, "Candidate B/S batch frames must differ only in k");
+    }
 }
 
 template <typename T>
-CandidateBsNativeJet candidate_bs_native_jet(
+CandidateBsNativeJet fold_native_jet(
     const hamilt::HContainer<T>& reference, const hamilt::HContainer<T>& overlap,
-    const std::array<const hamilt::HContainer<T>*, 3>& connection,
-    const std::array<const hamilt::HContainer<double>*, 3>& hxc,
-    const void* captured_hr_source, const hamilt::ShgFieldCacheSnapshot& cache,
-    const CandidateBsFrame& frame)
+    const std::array<std::unique_ptr<hamilt::HContainer<T>>, 3>& blocks,
+    const hamilt::ShgFieldCacheSnapshot& cache, const CandidateBsFrame& frame)
 {
-    const auto blocks = assemble_blocks(reference, overlap, connection, hxc, captured_hr_source, cache, frame, 2);
     const std::array<const hamilt::HContainer<T>*, 3> raw{{blocks[0].get(), blocks[1].get(), blocks[2].get()}};
     const auto folded = time_dependent_folding_jet(raw, frame.k_direct, frame.lattice, frame.lattice_scale,
         frame.vector_potential, frame.electric_field, frame.field_first,
@@ -324,6 +343,54 @@ CandidateBsNativeJet candidate_bs_native_jet(
 }
 
 template <typename T>
+CandidateBsNativeValue fold_native_value(
+    const hamilt::HContainer<T>& reference, const hamilt::HContainer<T>& overlap,
+    const hamilt::HContainer<T>& block, const hamilt::ShgFieldCacheSnapshot& cache,
+    const CandidateBsFrame& frame)
+{
+    CandidateBsNativeValue result;
+    result.frame = frame;
+    result.layout_owner = reference.get_paraV();
+    result.field_cache_generation = cache.generation;
+    result.hamiltonian_ha = fold_primal(block, frame);
+    result.overlap = fold_geometry(overlap, frame);
+    return result;
+}
+}
+
+template <typename T>
+CandidateBsNativeJet candidate_bs_native_jet(
+    const hamilt::HContainer<T>& reference, const hamilt::HContainer<T>& overlap,
+    const std::array<const hamilt::HContainer<T>*, 3>& connection,
+    const std::array<const hamilt::HContainer<double>*, 3>& hxc,
+    const void* captured_hr_source, const hamilt::ShgFieldCacheSnapshot& cache,
+    const CandidateBsFrame& frame)
+{
+    const auto blocks = assemble_blocks(reference, overlap, connection, hxc, captured_hr_source, cache, frame, 2);
+    return fold_native_jet(reference, overlap, blocks, cache, frame);
+}
+
+template <typename T>
+std::vector<CandidateBsNativeJet> candidate_bs_native_jet(
+    const hamilt::HContainer<T>& reference, const hamilt::HContainer<T>& overlap,
+    const std::array<const hamilt::HContainer<T>*, 3>& connection,
+    const std::array<const hamilt::HContainer<double>*, 3>& hxc,
+    const void* captured_hr_source, const hamilt::ShgFieldCacheSnapshot& cache,
+    const std::vector<CandidateBsFrame>& frames)
+{
+    validate_batch_frames(frames);
+    const CandidateBsFrame& first = frames.front();
+    const auto blocks = assemble_blocks(reference, overlap, connection, hxc, captured_hr_source, cache, first, 2);
+    std::vector<CandidateBsNativeJet> result(frames.size());
+    for (std::size_t k = 0; k < frames.size(); ++k)
+    {
+        const CandidateBsFrame& frame = frames[k];
+        result[k] = fold_native_jet(reference, overlap, blocks, cache, frame);
+    }
+    return result;
+}
+
+template <typename T>
 CandidateBsNativeValue candidate_bs_native_value(
     const hamilt::HContainer<T>& reference, const hamilt::HContainer<T>& overlap,
     const std::array<const hamilt::HContainer<T>*, 3>& connection,
@@ -332,12 +399,26 @@ CandidateBsNativeValue candidate_bs_native_value(
 {
     const std::array<const hamilt::HContainer<double>*, 3> hxc{{&delta_hxc0, nullptr, nullptr}};
     const auto blocks = assemble_blocks(reference, overlap, connection, hxc, captured_hr_source, cache, frame, 0);
-    CandidateBsNativeValue result;
-    result.frame = frame;
-    result.layout_owner = reference.get_paraV();
-    result.field_cache_generation = cache.generation;
-    result.hamiltonian_ha = fold_primal(*blocks[0], frame);
-    result.overlap = fold_geometry(overlap, frame);
+    return fold_native_value(reference, overlap, *blocks[0], cache, frame);
+}
+
+template <typename T>
+std::vector<CandidateBsNativeValue> candidate_bs_native_value(
+    const hamilt::HContainer<T>& reference, const hamilt::HContainer<T>& overlap,
+    const std::array<const hamilt::HContainer<T>*, 3>& connection,
+    const hamilt::HContainer<double>& delta_hxc0, const void* captured_hr_source,
+    const hamilt::ShgFieldCacheSnapshot& cache, const std::vector<CandidateBsFrame>& frames)
+{
+    validate_batch_frames(frames);
+    const CandidateBsFrame& first = frames.front();
+    const std::array<const hamilt::HContainer<double>*, 3> hxc{{&delta_hxc0, nullptr, nullptr}};
+    const auto blocks = assemble_blocks(reference, overlap, connection, hxc, captured_hr_source, cache, first, 0);
+    std::vector<CandidateBsNativeValue> result(frames.size());
+    for (std::size_t k = 0; k < frames.size(); ++k)
+    {
+        const CandidateBsFrame& frame = frames[k];
+        result[k] = fold_native_value(reference, overlap, *blocks[0], cache, frame);
+    }
     return result;
 }
 
@@ -455,4 +536,24 @@ template CandidateBsNativeValue candidate_bs_native_value<Complex>(
     const hamilt::HContainer<Complex>&, const hamilt::HContainer<Complex>&,
     const std::array<const hamilt::HContainer<Complex>*, 3>&,
     const hamilt::HContainer<double>&, const void*, const hamilt::ShgFieldCacheSnapshot&, const CandidateBsFrame&);
+template std::vector<CandidateBsNativeJet> candidate_bs_native_jet<double>(
+    const hamilt::HContainer<double>&, const hamilt::HContainer<double>&,
+    const std::array<const hamilt::HContainer<double>*, 3>&,
+    const std::array<const hamilt::HContainer<double>*, 3>&,
+    const void*, const hamilt::ShgFieldCacheSnapshot&, const std::vector<CandidateBsFrame>&);
+template std::vector<CandidateBsNativeJet> candidate_bs_native_jet<Complex>(
+    const hamilt::HContainer<Complex>&, const hamilt::HContainer<Complex>&,
+    const std::array<const hamilt::HContainer<Complex>*, 3>&,
+    const std::array<const hamilt::HContainer<double>*, 3>&,
+    const void*, const hamilt::ShgFieldCacheSnapshot&, const std::vector<CandidateBsFrame>&);
+template std::vector<CandidateBsNativeValue> candidate_bs_native_value<double>(
+    const hamilt::HContainer<double>&, const hamilt::HContainer<double>&,
+    const std::array<const hamilt::HContainer<double>*, 3>&,
+    const hamilt::HContainer<double>&, const void*, const hamilt::ShgFieldCacheSnapshot&,
+    const std::vector<CandidateBsFrame>&);
+template std::vector<CandidateBsNativeValue> candidate_bs_native_value<Complex>(
+    const hamilt::HContainer<Complex>&, const hamilt::HContainer<Complex>&,
+    const std::array<const hamilt::HContainer<Complex>*, 3>&,
+    const hamilt::HContainer<double>&, const void*, const hamilt::ShgFieldCacheSnapshot&,
+    const std::vector<CandidateBsFrame>&);
 }

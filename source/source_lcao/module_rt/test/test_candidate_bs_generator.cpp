@@ -795,6 +795,19 @@ void check_empty_local_value()
             const auto value = module_rt::candidate_bs_native_value(*href,*overlap,d,*delta,href.get(),cache,frame);
             EXPECT_TRUE(value.hamiltonian_ha.empty());
             for (const auto& derivative : value.overlap) { EXPECT_TRUE(derivative.empty()); }
+            std::vector<module_rt::CandidateBsFrame> frames(2,frame);
+            frames[1].k_direct = Vector(.2,-.1,.3);
+            const std::array<const hamilt::HContainer<double>*,3> hxc{{delta.get(),delta.get(),delta.get()}};
+            const auto values = module_rt::candidate_bs_native_value(*href,*overlap,d,*delta,href.get(),cache,frames);
+            const auto jets = module_rt::candidate_bs_native_jet(*href,*overlap,d,hxc,href.get(),cache,frames);
+            ASSERT_EQ(values.size(),frames.size());
+            ASSERT_EQ(jets.size(),frames.size());
+            for (std::size_t k = 0; k < frames.size(); ++k)
+            {
+                EXPECT_TRUE(values[k].hamiltonian_ha.empty());
+                for (const auto& derivative : jets[k].hamiltonian_ha) { EXPECT_TRUE(derivative.empty()); }
+                for (const auto& derivative : jets[k].overlap) { EXPECT_TRUE(derivative.empty()); }
+            }
         }
     }
 }
@@ -906,4 +919,167 @@ TEST(CandidateBsGenerator, FixedTimeDeltaBHandlesNullEmptyAndMixedPairsInBothLay
         }
     }
     EXPECT_EQ(snapshot(*fixture.hxc[1]),source_before);
+}
+
+namespace
+{
+template <typename T>
+void check_joint_k_batch(const bool mixed_empty_pairs)
+{
+    Fixture<T> fixture;
+    if (mixed_empty_pairs)
+    {
+        fixture.href = with_empty_pairs(*fixture.href);
+        fixture.overlap = with_empty_pairs(*fixture.overlap);
+        for (int j = 0; j < 3; ++j)
+        {
+            fixture.connection[j] = with_empty_pairs(*fixture.connection[j]);
+            fixture.hxc[j] = with_empty_pairs(*fixture.hxc[j]);
+        }
+        fixture.cache.assembled_hr_owner = fixture.href.get();
+        fixture.cache.cache_owner = fixture.connection[0].get();
+    }
+    const std::array<const hamilt::HContainer<T>*,3> connection{{fixture.connection[0].get(),
+        fixture.connection[1].get(),fixture.connection[2].get()}};
+    const std::array<const hamilt::HContainer<double>*,3> hxc{{fixture.hxc[0].get(),
+        fixture.hxc[1].get(),fixture.hxc[2].get()}};
+    const Matrix source_before = snapshot(*fixture.href);
+    const Matrix overlap_before = snapshot(*fixture.overlap);
+    std::array<Matrix,3> connection_before;
+    std::array<Matrix,3> hxc_before;
+    for (int j = 0; j < 3; ++j)
+    {
+        connection_before[j] = snapshot(*fixture.connection[j]);
+        hxc_before[j] = snapshot(*fixture.hxc[j]);
+    }
+    for (const int layout : {0,1})
+    {
+        fixture.frame.hk_type = layout;
+        std::vector<module_rt::CandidateBsFrame> frames(3,fixture.frame);
+        frames[1].k_direct = Vector(-.21,.15,.02);
+        frames[2].k_direct = Vector(.37,.02,-.14);
+        const auto jets = module_rt::candidate_bs_native_jet(*fixture.href,*fixture.overlap,connection,
+            hxc,fixture.href.get(),fixture.cache,frames);
+        const auto values = module_rt::candidate_bs_native_value(*fixture.href,*fixture.overlap,connection,
+            *fixture.hxc[0],fixture.href.get(),fixture.cache,frames);
+        ASSERT_EQ(jets.size(),frames.size());
+        ASSERT_EQ(values.size(),frames.size());
+        for (std::size_t k = 0; k < frames.size(); ++k)
+        {
+            fixture.frame = frames[k];
+            const auto scalar = fixture.evaluate();
+            const auto scalar_value = value_only(fixture);
+            EXPECT_EQ(jets[k].hamiltonian_ha,scalar.hamiltonian_ha);
+            EXPECT_EQ(jets[k].overlap,scalar.overlap);
+            EXPECT_EQ(values[k].hamiltonian_ha,scalar_value.hamiltonian_ha);
+            EXPECT_EQ(values[k].overlap,scalar_value.overlap);
+            EXPECT_EQ(jets[k].frame.k_direct,frames[k].k_direct);
+            EXPECT_EQ(values[k].frame.vector_potential,frames[k].vector_potential);
+            EXPECT_EQ(jets[k].layout_owner,scalar.layout_owner);
+            EXPECT_EQ(values[k].field_cache_generation,scalar_value.field_cache_generation);
+            const auto primal = fixture.primal(0.0);
+            const Matrix ordinary = native_to_column(values[k].hamiltonian_ha,layout);
+            EXPECT_LT(distance(ordinary,primal[0]),2e-15);
+        }
+        EXPECT_GT(distance(values[0].hamiltonian_ha,values[1].hamiltonian_ha),.01);
+        const std::vector<module_rt::CandidateBsFrame> singleton(1,frames[0]);
+        const auto single = module_rt::candidate_bs_native_value(*fixture.href,*fixture.overlap,connection,
+            *fixture.hxc[0],fixture.href.get(),fixture.cache,singleton);
+        EXPECT_EQ(single[0].hamiltonian_ha,values[0].hamiltonian_ha);
+    }
+    EXPECT_EQ(snapshot(*fixture.href),source_before);
+    EXPECT_EQ(snapshot(*fixture.overlap),overlap_before);
+    for (int j = 0; j < 3; ++j)
+    {
+        EXPECT_EQ(snapshot(*fixture.connection[j]),connection_before[j]);
+        EXPECT_EQ(snapshot(*fixture.hxc[j]),hxc_before[j]);
+    }
+}
+}
+
+TEST(CandidateBsGenerator, JointKBatchMatchesScalarAndIndependentPrimalInBothLayouts)
+{
+    check_joint_k_batch<double>(false);
+    check_joint_k_batch<Complex>(false);
+    check_joint_k_batch<double>(true);
+    check_joint_k_batch<Complex>(true);
+}
+
+TEST(CandidateBsGenerator, JointKBatchRejectsMixedFramesAndInvalidSources)
+{
+    Fixture<double> fixture;
+    const std::array<const hamilt::HContainer<double>*,3> connection{{fixture.connection[0].get(),
+        fixture.connection[1].get(),fixture.connection[2].get()}};
+    const std::array<const hamilt::HContainer<double>*,3> hxc{{fixture.hxc[0].get(),
+        fixture.hxc[1].get(),fixture.hxc[2].get()}};
+    const auto reject = [&](const std::vector<module_rt::CandidateBsFrame>& frames) {
+        EXPECT_THROW(module_rt::candidate_bs_native_value(*fixture.href,*fixture.overlap,connection,
+            *fixture.hxc[0],fixture.href.get(),fixture.cache,frames),std::invalid_argument);
+        EXPECT_THROW(module_rt::candidate_bs_native_jet(*fixture.href,*fixture.overlap,connection,
+            hxc,fixture.href.get(),fixture.cache,frames),std::invalid_argument);
+    };
+    const std::vector<module_rt::CandidateBsFrame> empty;
+    reject(empty);
+    for (int scenario = 0; scenario < 12; ++scenario)
+    {
+        SCOPED_TRACE(scenario);
+        std::vector<module_rt::CandidateBsFrame> frames(2,fixture.frame);
+        auto& changed = frames[1];
+        if (scenario == 0) { changed.evaluation_time_ha += .01; }
+        if (scenario == 1) { changed.vector_potential.x += .01; }
+        if (scenario == 2) { changed.electric_field.y += .01; }
+        if (scenario == 3) { changed.field_first.z += .01; }
+        if (scenario == 4) { changed.field_second.x += .01; }
+        if (scenario == 5) { changed.lattice.e12 += .01; }
+        if (scenario == 6) { changed.lattice_scale += .01; }
+        if (scenario == 7) { changed.local_rows += 1; }
+        if (scenario == 8) { changed.local_columns += 1; }
+        if (scenario == 9) { changed.hk_type = 0; }
+        if (scenario == 10) { changed.k_direct.x = std::numeric_limits<double>::quiet_NaN(); }
+        if (scenario == 11) { changed.electric_field.y = std::nextafter(changed.electric_field.y,1.0); }
+        reject(frames);
+    }
+    const std::vector<module_rt::CandidateBsFrame> valid(2,fixture.frame);
+    fixture.cache.available = false;
+    reject(valid);
+    fixture.cache.available = true;
+    fixture.cache.assembled_hr_owner = fixture.hxc[0].get();
+    reject(valid);
+    fixture.cache.assembled_hr_owner = fixture.href.get();
+    fixture.hxc[2]->get_atom_pair(0).get_pointer(0)[0] = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(module_rt::candidate_bs_native_jet(*fixture.href,*fixture.overlap,connection,
+        hxc,fixture.href.get(),fixture.cache,valid),std::invalid_argument);
+    EXPECT_NO_THROW(module_rt::candidate_bs_native_value(*fixture.href,*fixture.overlap,connection,
+        *fixture.hxc[0],fixture.href.get(),fixture.cache,valid));
+}
+
+TEST(CandidateBsGenerator, JointKBatchOwnsResultsAndDoesNotRetainPreviousSource)
+{
+    Fixture<Complex> fixture;
+    const std::array<const hamilt::HContainer<Complex>*,3> connection{{fixture.connection[0].get(),
+        fixture.connection[1].get(),fixture.connection[2].get()}};
+    std::vector<module_rt::CandidateBsFrame> frames(2,fixture.frame);
+    frames[1].k_direct = Vector(-.2,.1,.3);
+    const auto first = module_rt::candidate_bs_native_value(*fixture.href,*fixture.overlap,connection,
+        *fixture.hxc[0],fixture.href.get(),fixture.cache,frames);
+    const Matrix saved = first[0].hamiltonian_ha;
+    const Matrix changed{.3,.02,.02,-.2};
+    write_block(*fixture.hxc[0],0,changed);
+    for (auto& frame : frames)
+    {
+        frame.evaluation_time_ha += .1;
+        frame.vector_potential.x += .07;
+        frame.electric_field.z -= .08;
+    }
+    const auto second = module_rt::candidate_bs_native_value(*fixture.href,*fixture.overlap,connection,
+        *fixture.hxc[0],fixture.href.get(),fixture.cache,frames);
+    fixture.frame = frames[0];
+    const auto scalar = value_only(fixture);
+    EXPECT_EQ(second[0].hamiltonian_ha,scalar.hamiltonian_ha);
+    EXPECT_GT(distance(second[0].hamiltonian_ha,first[0].hamiltonian_ha),.01);
+    fixture.href->set_zero();
+    fixture.overlap->set_zero();
+    fixture.hxc[0]->set_zero();
+    EXPECT_EQ(first[0].hamiltonian_ha,saved);
+    EXPECT_EQ(second[0].hamiltonian_ha,scalar.hamiltonian_ha);
 }
