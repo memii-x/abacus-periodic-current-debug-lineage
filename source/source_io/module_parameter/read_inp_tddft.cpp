@@ -463,7 +463,7 @@ Both methods check the final residual explicitly.)";
         item.annotation = "Unpublished exploratory current-candidate PT compensation";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = R"(Unpublished exploratory local-derivative parallel-transport (PT) compensation for a single LCAO RT-TDDFT trajectory. Default False preserves the existing propagation and does not construct or call the new backend. True selects a joint all-k implicit-midpoint solve using current candidate Hartree/PBE response derivatives from the first propagation interval; it does not use the legacy accepted-history curvature or its raw startup steps. This is not a material accuracy, stability, cost or global fourth-order guarantee.
+        item.description = R"(Unpublished exploratory local-derivative parallel-transport (PT) compensation for a single LCAO RT-TDDFT trajectory. Default False preserves the existing propagation and does not construct or call the new backend. True selects a joint all-k implicit-midpoint solve from the first propagation interval; it does not use the legacy accepted-history curvature or its raw startup steps. The default td_pt_evaluation=full evaluates complete current-candidate Hartree/PBE response derivatives at every provider call; model uses a frozen-source candidate-dependent model with fresh complete-stage checks before acceptance. This is not a material accuracy, stability, cost or global fourth-order guarantee.
 
 Requires the CPU MPI/BLACS double-precision LCAO RT-MD sHG path (td_stype=2), consistently double Gint, nspin=1 without SOC/noncollinearity, kpar=bndpar=1, symmetry=-1 and an unreduced full MP k list. Resolved builtin PBE/NCPP, fixed ions/cell, actual Hamiltonian and potential components, compatible grids/layouts and the complete k list are checked at runtime. Every strictly positive RT occupation is selected and frozen, including noncontiguous columns and arbitrarily small positive values; each k must have a nonempty selected block with equal positive weights. Different k weights are allowed. Unequal positive occupations, empty k blocks and unsupported extensions reject rather than being truncated or silently approximated. Berry output requires both the GS weights and future RT weights to describe the same set of completely filled leading bands with exactly empty remaining columns at every k. Propagation of nonleading positive columns does not adapt the Berry algorithm; use berry_phase=False for such supported propagation states.
 
@@ -503,6 +503,113 @@ Acceptance requires a fresh midpoint map and original-equation check, endpoint G
                 || !inp.xc_exch_ext.empty() || !inp.xc_corr_ext.empty())
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "td_pt_compensation requires the supported local-PBE Hamiltonian without extensions or disabled local/Hartree terms; resolved backend, full-k, geometry and occupations are checked at runtime.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_pt_evaluation");
+        item.annotation = "Complete or freshly audited frozen-model PT evaluation";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "String";
+        item.description = "PT provider evaluation: full (default) evaluates complete current-candidate Hartree/PBE derivatives on every call; model retains candidate-dependent PT geometry for a source frozen within one electronic interval and calibrates its remainder against fresh complete stages. Every final outer-SCF candidate requires a new complete-stage check using td_pt_model_thr, in addition to the unchanged inner equation/Gram, density SCF and output-H closure gates. Only committed measured corrections may warm-start a later interval. No startup-only extrapolation, silent fallback or global physical-error bound is implied. model requires td_pt_compensation=True and the same restricted physical domain as full.";
+        item.default_value = "full";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft and td_pt_compensation==true");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            if (item.str_values.size() != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_evaluation requires one value: full or model.");
+            }
+            para.input.td_pt_evaluation = item.str_values[0];
+        };
+        sync_string(input.td_pt_evaluation);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const Input_para& inp = para.inp;
+            if ((inp.td_pt_evaluation != "full" && inp.td_pt_evaluation != "model")
+                || (!inp.td_pt_compensation && inp.td_pt_evaluation != "full"))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_evaluation must be full or model; model requires td_pt_compensation.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_pt_model_thr");
+        item.annotation = "Fresh complete-stage local PT model tolerance";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Real";
+        item.description = "Dimensionless local endpoint-increment tolerance for td_pt_evaluation=model: compare h times the model/complete modified-velocity difference at the same current midpoint, scaled by max(1,||Q||F), both per k and over the concatenated k list. The complete comparison includes any primal-velocity difference caused by a frozen model source. Finite and strictly between 0 and 1; default 1e-9. This is separate from td_pt_inner_thr, scf_thr and td_compensation_h_closure_thr, and is not an accumulated physical-error bound. Select using observable and model-threshold convergence. A nondefault value requires td_pt_compensation=True and td_pt_evaluation=model.";
+        item.default_value = "1e-9";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft and td_pt_compensation==true and td_pt_evaluation==model");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            std::size_t consumed = 0;
+            try
+            {
+                if (item.str_values.size() == 1)
+                {
+                    const double value = std::stod(item.str_values[0], &consumed);
+                    if (consumed == item.str_values[0].size())
+                    {
+                        para.input.td_pt_model_thr = value;
+                        return;
+                    }
+                }
+            }
+            catch (const std::exception&)
+            {
+            }
+            ModuleBase::WARNING_QUIT("ReadInput", "td_pt_model_thr requires one finite real number in (0,1).");
+        };
+        sync_double(input.td_pt_model_thr);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const Input_para& inp = para.inp;
+            const bool enabled = inp.td_pt_compensation && inp.td_pt_evaluation == "model";
+            if (!std::isfinite(inp.td_pt_model_thr) || inp.td_pt_model_thr <= 0.0
+                || inp.td_pt_model_thr >= 1.0 || (!enabled && inp.td_pt_model_thr != 1.0e-9))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_model_thr must be in (0,1); a changed value requires td_pt_compensation and td_pt_evaluation=model.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_pt_model_nmax");
+        item.annotation = "Maximum PT model calibration updates";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Integer";
+        item.description = "Maximum number of frozen-model remainder updates in one captured SCF iteration for td_pt_evaluation=model. Integer in [1,100000]; default 20. Each update requires a new constrained midpoint solve and fresh complete-stage check. Exhaustion stops without an accepted endpoint. This budget is separate from td_pt_inner_nmax and scf_nmax. A nondefault value requires td_pt_compensation=True and td_pt_evaluation=model.";
+        item.default_value = "20";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft and td_pt_compensation==true and td_pt_evaluation==model");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            std::size_t consumed = 0;
+            try
+            {
+                if (item.str_values.size() == 1)
+                {
+                    const int value = std::stoi(item.str_values[0], &consumed);
+                    if (consumed == item.str_values[0].size())
+                    {
+                        para.input.td_pt_model_nmax = value;
+                        return;
+                    }
+                }
+            }
+            catch (const std::exception&)
+            {
+            }
+            ModuleBase::WARNING_QUIT("ReadInput", "td_pt_model_nmax requires one integer in [1,100000].");
+        };
+        sync_int(input.td_pt_model_nmax);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const Input_para& inp = para.inp;
+            const bool enabled = inp.td_pt_compensation && inp.td_pt_evaluation == "model";
+            if (inp.td_pt_model_nmax < 1 || inp.td_pt_model_nmax > 100000
+                || (!enabled && inp.td_pt_model_nmax != 20))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_model_nmax must be in [1,100000]; a changed value requires td_pt_compensation and td_pt_evaluation=model.");
             }
         };
         this->add_item(item);

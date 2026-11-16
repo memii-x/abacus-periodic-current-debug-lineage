@@ -565,5 +565,15 @@ No cross-step source cache or separate mutable accepted-anchor container exists.
 The report distinguishes model provider calls, complete-stage evaluations,
 calibration updates, and the last full-check residual. Its inner report belongs
 to the final midpoint solve; provider/full-stage counts cover the whole captured
-SCF iteration. This step changes the explicit C++ API only; INPUT selection and
-whole-application accuracy/cost verification follow separately.
+SCF iteration. Clock diagnostics describe the selected provider; complete-stage
+checks retain their own physical gates and evaluation count.
+
+The exploratory runtime is selected with `td_pt_compensation=True` and
+`td_pt_evaluation=full|model` (default full). `td_pt_model_thr` (default 1e-9)
+sets the local complete-stage difference gate; `td_pt_model_nmax` (default 20)
+bounds calibration updates independently of the inner midpoint and outer SCF
+budgets. Nondefault model controls require explicit model selection. No
+environment variable selects or tunes this source implementation. The caller
+prints the selected mode, complete-stage count, calibration work, seed step and
+fresh-check residual alongside its original midpoint diagnostics. Whole-program
+observable accuracy, stability and cost still require matched material runs.

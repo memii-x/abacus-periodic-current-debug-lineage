@@ -871,6 +871,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         if (!this->pt_compensation_)
         {
             module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+            if (this->inp_->td_pt_evaluation == "model")
+            {
+                settings.evaluation = module_rt::PtCompensationEvaluation::AuditedModel;
+            }
+            settings.model_stage_tolerance = this->inp_->td_pt_model_thr;
+            settings.model_max_updates = this->inp_->td_pt_model_nmax;
             settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
             settings.stage.affine.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
             settings.midpoint.max_iterations = this->inp_->td_pt_inner_nmax;
@@ -887,7 +893,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                     << "physical-generator source compatibility tolerance=1e-10 and finite/SPD/solve/horizontal/Gram/fresh gates retained; "
                     << "continuous target requires initial Gram I, equal weights and gauge-covariant closure; "
                     << "provider counts are logical replicas, not MPI-rank sums; "
-                    << "current-candidate local derivatives; "
+                    << "evaluation=" << this->inp_->td_pt_evaluation << "; "
+                    << "model stage threshold=" << settings.model_stage_tolerance << "; "
+                    << "current-candidate PT geometry; "
                     << "intrinsic Gram constraint, no extra legacy Lowdin; returned-stage counts "
                     << "exclude fatal/unreturned work. H-closure diagnostics, when requested, "
                     << "perform an additional independent measurement.\n";
@@ -1382,6 +1390,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         try
         {
             std::ostringstream line;
+            const char* evaluation = "full";
+            if (report.evaluation == module_rt::PtCompensationEvaluation::AuditedModel)
+            {
+                evaluation = "model";
+            }
             line << std::setprecision(17) << "TD_PT_COMPENSATION step=" << istep << " iter=" << iter
                  << " seed=" << report.seed << " accepted_ticket=" << conv_esolver
                  << " source_hxc=" << report.source_hxc_residual
@@ -1404,7 +1417,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                  << " action_policy=" << (report.action_policy == module_rt::PtAffineActionPolicy::GeneralAmbient
                      ? "GeneralAmbient" : "StrictRawCompatible")
                  << " provider_calls=" << report.provider_calls
-                 << " provider_clock_report_calls=" << report.provider_clock_report_calls;
+                 << " provider_clock_report_calls=" << report.provider_clock_report_calls
+                 << " evaluation=" << evaluation
+                 << " full_stage_evaluations=" << report.full_stage_evaluations
+                 << " model_updates=" << report.model_updates
+                 << " model_svd_factorizations=" << report.model_svd_factorizations
+                 << " model_seed_step=" << report.model_seed_step
+                 << " model_seed_iteration=" << report.model_seed_iteration
+                 << " model_full_checked=" << report.model_full_checked
+                 << " model_stage_limit=" << report.model_stage_tolerance
+                 << " model_stage_max=" << report.model_stage_max_scaled
+                 << " model_stage_joint=" << report.model_stage_joint_scaled;
             for (int order = 0; order < 3; ++order)
             {
                 line << " clock_raw_abs_" << order << '=' << report.clock_action_absolute_max[order]

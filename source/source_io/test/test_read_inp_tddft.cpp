@@ -845,6 +845,151 @@ TEST(ReadInpTDDFT, PtInnerLimitAndRepeatCheckParseAndEnforceTheirDomain)
     EXPECT_TRUE(found_repeat);
 }
 
+TEST(ReadInpTDDFT, PtEvaluationModeDefaultsToFullAndRequiresExplicitModelEnablement)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    Input_para& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_EQ(input.td_pt_evaluation,"full");
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_pt_evaluation") { continue; }
+        found = true;
+        auto item = entry.second;
+        item.check_value(item,parameters);
+        item.str_values = {"model"};
+        item.read_value(item,parameters);
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        configure_pt_compensation(input);
+        item.check_value(item,parameters);
+        item.get_final_value(item,parameters);
+        EXPECT_EQ(item.final_value.str(),"model");
+        for (const std::string invalid : {"bad","FULL","Model",""})
+        {
+            input.td_pt_evaluation = invalid;
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        }
+        for (const std::vector<std::string> invalid : {std::vector<std::string>{},
+                 std::vector<std::string>{"full","model"}})
+        {
+            item.str_values = invalid;
+            EXPECT_EXIT(item.read_value(item,parameters),testing::ExitedWithCode(1),"");
+        }
+        const auto metadata = ModuleIO::ParameterHelp::get_metadata(entry.first);
+        EXPECT_EQ(metadata.default_value,"full");
+        EXPECT_EQ(metadata.description,item.description);
+        EXPECT_EQ(metadata.availability,item.get_availability());
+        std::ostringstream help;
+        ASSERT_TRUE(ModuleIO::ParameterHelp::show_parameter_help(entry.first,help));
+        EXPECT_NE(help.str().find("td_pt_model_thr"),std::string::npos);
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ReadInpTDDFT, PtModelToleranceParsesRejectsMalformedTokensAndEnforcesMode)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    Input_para& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_DOUBLE_EQ(input.td_pt_model_thr,1e-9);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_pt_model_thr") { continue; }
+        found = true;
+        auto item = entry.second;
+        item.check_value(item,parameters);
+        configure_pt_compensation(input);
+        input.td_pt_evaluation = "model";
+        for (const std::string value : {"1e-8","1e-9","1e-10"})
+        {
+            item.str_values = {value};
+            item.read_value(item,parameters);
+            item.check_value(item,parameters);
+            EXPECT_DOUBLE_EQ(input.td_pt_model_thr,std::stod(value));
+        }
+        item.get_final_value(item,parameters);
+        EXPECT_DOUBLE_EQ(std::stod(item.final_value.str()),1e-10);
+        for (const double invalid : {-1.0,0.0,1.0,std::numeric_limits<double>::infinity(),
+                                     std::numeric_limits<double>::quiet_NaN()})
+        {
+            input.td_pt_model_thr = invalid;
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        }
+        for (const std::vector<std::string> invalid : {std::vector<std::string>{},
+                 std::vector<std::string>{"bad"},std::vector<std::string>{"1e-9junk"},
+                 std::vector<std::string>{"1e-9","1e-10"}})
+        {
+            item.str_values = invalid;
+            EXPECT_EXIT(item.read_value(item,parameters),testing::ExitedWithCode(1),"");
+        }
+        input.td_pt_model_thr = 1e-10;
+        input.td_pt_evaluation = "full";
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.td_pt_evaluation = "model";
+        input.td_pt_compensation = false;
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.td_pt_model_thr = 1e-9;
+        item.check_value(item,parameters);
+        const auto metadata = ModuleIO::ParameterHelp::get_metadata(entry.first);
+        EXPECT_EQ(metadata.default_value,"1e-9");
+        EXPECT_EQ(metadata.description,item.description);
+        EXPECT_EQ(metadata.availability,item.get_availability());
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ReadInpTDDFT, PtModelBudgetRejectsMalformedIntegersAndEnforcesMode)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    Input_para& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_EQ(input.td_pt_model_nmax,20);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_pt_model_nmax") { continue; }
+        found = true;
+        auto item = entry.second;
+        item.check_value(item,parameters);
+        configure_pt_compensation(input);
+        input.td_pt_evaluation = "model";
+        item.str_values = {"1"};
+        item.read_value(item,parameters);
+        EXPECT_EQ(input.td_pt_model_nmax,1);
+        item.check_value(item,parameters);
+        item.get_final_value(item,parameters);
+        EXPECT_EQ(item.final_value.str(),"1");
+        for (const int invalid : {-1,0,100001})
+        {
+            input.td_pt_model_nmax = invalid;
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        }
+        for (const std::vector<std::string> invalid : {std::vector<std::string>{},
+                 std::vector<std::string>{"bad"},std::vector<std::string>{"1junk"},
+                 std::vector<std::string>{"1.2"},std::vector<std::string>{"99999999999999999999999"},
+                 std::vector<std::string>{"1","2"}})
+        {
+            item.str_values = invalid;
+            EXPECT_EXIT(item.read_value(item,parameters),testing::ExitedWithCode(1),"");
+        }
+        input.td_pt_model_nmax = 2;
+        input.td_pt_evaluation = "full";
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.td_pt_evaluation = "model";
+        input.td_pt_compensation = false;
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.td_pt_model_nmax = 20;
+        item.check_value(item,parameters);
+        const auto metadata = ModuleIO::ParameterHelp::get_metadata(entry.first);
+        EXPECT_EQ(metadata.default_value,"20");
+        EXPECT_EQ(metadata.description,item.description);
+        EXPECT_EQ(metadata.availability,item.get_availability());
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, PtCompensationCannotCombineWithLegacyOrAdaptive)
 {
     ModuleIO::ReadInput reader(0);

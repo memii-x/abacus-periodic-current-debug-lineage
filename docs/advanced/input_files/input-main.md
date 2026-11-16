@@ -506,6 +506,9 @@
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
     - [td\_h\_closure\_diagnostics](#td_h_closure_diagnostics)
     - [td\_pt\_compensation](#td_pt_compensation)
+    - [td\_pt\_evaluation](#td_pt_evaluation)
+    - [td\_pt\_model\_thr](#td_pt_model_thr)
+    - [td\_pt\_model\_nmax](#td_pt_model_nmax)
     - [td\_pt\_inner\_nmax](#td_pt_inner_nmax)
     - [td\_pt\_inner\_thr](#td_pt_inner_thr)
     - [td\_pt\_repeat\_check](#td_pt_repeat_check)
@@ -4734,7 +4737,7 @@
 
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
-- **Description**: Unpublished exploratory local-derivative parallel-transport (PT) compensation for a single LCAO RT-TDDFT trajectory. Default False preserves the existing propagation and does not construct or call the new backend. True selects a joint all-k implicit-midpoint solve using current candidate Hartree/PBE response derivatives from the first propagation interval; it does not use the legacy accepted-history curvature or its raw startup steps. This is not a material accuracy, stability, cost or global fourth-order guarantee.
+- **Description**: Unpublished exploratory local-derivative parallel-transport (PT) compensation for a single LCAO RT-TDDFT trajectory. Default False preserves the existing propagation and does not construct or call the new backend. True selects a joint all-k implicit-midpoint solve from the first propagation interval; it does not use the legacy accepted-history curvature or its raw startup steps. The default td_pt_evaluation=full evaluates complete current-candidate Hartree/PBE response derivatives at every provider call; model uses a frozen-source candidate-dependent model with fresh complete-stage checks before acceptance. This is not a material accuracy, stability, cost or global fourth-order guarantee.
 
   Requires the CPU MPI/BLACS double-precision LCAO RT-MD sHG path (td_stype=2), consistently double Gint, nspin=1 without SOC/noncollinearity, kpar=bndpar=1, symmetry=-1 and an unreduced full MP k list. Resolved builtin PBE/NCPP, fixed ions/cell, actual Hamiltonian and potential components, compatible grids/layouts and the complete k list are checked at runtime. Every strictly positive RT occupation is selected and frozen, including noncontiguous columns and arbitrarily small positive values; each k must have a nonempty selected block with equal positive weights. Different k weights are allowed. Unequal positive occupations, empty k blocks and unsupported extensions reject rather than being truncated or silently approximated. Berry output requires both the GS weights and future RT weights to describe the same set of completely filled leading bands with exactly empty remaining columns at every k. Propagation of nonleading positive columns does not adapt the Berry algorithm; use berry_phase=False for such supported propagation states.
 
@@ -4742,6 +4745,27 @@
 
   Acceptance requires a fresh midpoint map and original-equation check, endpoint Gram checks, outer density convergence and independently measured output-H closure using td_compensation_h_closure_thr. The first true midpoint uses the actually prepared arrival interval, including td_tstart=1. When td_h_closure_diagnostics is True, its separate diagnostic probe retains the existing files and adds an independent measurement; it does not decide acceptance. Failed or exhausted trials cannot advance the accepted source. No fallback to the old method or extra endpoint orthogonalization is implied. General restart_save=True is rejected because the base SCF path writes restart charge before this method can apply its independent acceptance checks. Ordinary SCF diagnostic outputs may contain unaccepted trials; only the accepted runtime source/version is protected.
 - **Default**: False
+
+### td_pt_evaluation
+
+- **Type**: String
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft and [`td_pt_compensation`](#td_pt_compensation)==true*
+- **Description**: PT provider evaluation: full (default) evaluates complete current-candidate Hartree/PBE derivatives on every call; model retains candidate-dependent PT geometry for a source frozen within one electronic interval and calibrates its remainder against fresh complete stages. Every final outer-SCF candidate requires a new complete-stage check using td_pt_model_thr, in addition to the unchanged inner equation/Gram, density SCF and output-H closure gates. Only committed measured corrections may warm-start a later interval. No startup-only extrapolation, silent fallback or global physical-error bound is implied. model requires td_pt_compensation=True and the same restricted physical domain as full.
+- **Default**: full
+
+### td_pt_model_thr
+
+- **Type**: Real
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft and [`td_pt_compensation`](#td_pt_compensation)==true and [`td_pt_evaluation`](#td_pt_evaluation)==model*
+- **Description**: Dimensionless local endpoint-increment tolerance for td_pt_evaluation=model: compare h times the model/complete modified-velocity difference at the same current midpoint, scaled by max(1,||Q||F), both per k and over the concatenated k list. The complete comparison includes any primal-velocity difference caused by a frozen model source. Finite and strictly between 0 and 1; default 1e-9. This is separate from td_pt_inner_thr, scf_thr and td_compensation_h_closure_thr, and is not an accumulated physical-error bound. Select using observable and model-threshold convergence. A nondefault value requires td_pt_compensation=True and td_pt_evaluation=model.
+- **Default**: 1e-9
+
+### td_pt_model_nmax
+
+- **Type**: Integer
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft and [`td_pt_compensation`](#td_pt_compensation)==true and [`td_pt_evaluation`](#td_pt_evaluation)==model*
+- **Description**: Maximum number of frozen-model remainder updates in one captured SCF iteration for td_pt_evaluation=model. Integer in [1,100000]; default 20. Each update requires a new constrained midpoint solve and fresh complete-stage check. Exhaustion stops without an accepted endpoint. This budget is separate from td_pt_inner_nmax and scf_nmax. A nondefault value requires td_pt_compensation=True and td_pt_evaluation=model.
+- **Default**: 20
 
 ### td_pt_inner_nmax
 
