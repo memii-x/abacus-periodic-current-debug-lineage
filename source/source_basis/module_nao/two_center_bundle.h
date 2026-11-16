@@ -22,6 +22,9 @@ class TwoCenterBundle
 
     void tabulate();
 
+    // FFT tables: target radial spacing in Bohr; tabulate() retains 0.02.
+    void tabulate(const double fft_dr);
+
     // Unlike the tabulate() above, this overload function computes
     // two-center integration table by direct integration with Simpson's
     // rule, which was the algorithm used prior to v3.3.4.

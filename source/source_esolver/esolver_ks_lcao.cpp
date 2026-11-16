@@ -81,7 +81,7 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
 
     // 4) read LCAO orbitals/projectors and construct the interpolation tables.
     LCAO_domain::init_basis_lcao(this->pv, inp.onsite_radius, inp.lcao_ecut,
-      inp.lcao_dk, inp.lcao_dr, inp.lcao_rmax, ucell, two_center_bundle_, orb_);
+      inp.lcao_dk, inp.lcao_dr, inp.lcao_fft_dr, inp.lcao_rmax, ucell, two_center_bundle_, orb_);
 
     // 5) setup EXX calculations
     if (inp.calculation == "gen_opt_abfs")

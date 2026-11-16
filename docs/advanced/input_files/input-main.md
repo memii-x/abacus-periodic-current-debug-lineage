@@ -74,6 +74,7 @@
     - [lcao\_ecut](#lcao_ecut)
     - [lcao\_dk](#lcao_dk)
     - [lcao\_dr](#lcao_dr)
+    - [lcao\_fft\_dr](#lcao_fft_dr)
     - [lcao\_rmax](#lcao_rmax)
     - [search\_radius](#search_radius)
     - [bx](#bx)
@@ -1202,6 +1203,13 @@
 - **Type**: Real
 - **Description**: r spacing of the integration table of two-center integrals.
 - **Default**: 0.01
+- **Unit**: Bohr
+
+### lcao_fft_dr
+
+- **Type**: Real
+- **Description**: Target radial spacing in Bohr for FFT two-center integration tables. The default 0.02 preserves the original grid. Smaller values refine overlap, kinetic and projector tables together. Independent of lcao_dr, which controls legacy Simpson and position-operator tables. Effective only when FFT_TWO_CENTER is enabled; this numerical-grid parameter does not change time-propagation or compensation tolerances.
+- **Default**: 0.02
 - **Unit**: Bohr
 
 ### lcao_rmax

@@ -12,6 +12,7 @@ void init_basis_lcao(Parallel_Orbitals& pv,
         const double &lcao_ecut,
         const double &lcao_dk,
         const double &lcao_dr,
+        const double &lcao_fft_dr,
         const double &lcao_rmax,
         UnitCell& ucell,
         TwoCenterBundle& two_center_bundle,
@@ -64,7 +65,7 @@ void init_basis_lcao(Parallel_Orbitals& pv,
     }
 
 #ifdef __FFT_TWO_CENTER
-    two_center_bundle.tabulate();
+    two_center_bundle.tabulate(lcao_fft_dr);
 #else
     two_center_bundle.tabulate(lcao_ecut, lcao_dk, lcao_dr, lcao_rmax);
 #endif

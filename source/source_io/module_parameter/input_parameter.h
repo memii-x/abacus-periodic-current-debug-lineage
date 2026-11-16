@@ -143,6 +143,7 @@ struct Input_para
     double lcao_ecut = 0.0;                    ///< ecut of two center integral
     double lcao_dk = 0.01;                     ///< delta k used in two center integral
     double lcao_dr = 0.01;                     ///< dr used in two center integral
+    double lcao_fft_dr = 0.02;                 ///< target spacing of the FFT two-center radial grid (Bohr)
     double lcao_rmax = 30.0;                   ///< rmax(a.u.) to make table.
     double search_radius = -1.0;               ///< 11.1
     int bx = 0, by = 0, bz = 0;                ///< big mesh ball. 0: auto set bx/by/bz

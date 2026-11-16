@@ -7,6 +7,9 @@
 #include "source_basis/module_nao/real_gaunt_table.h"
 
 #include <memory>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
 
 void TwoCenterBundle::build_orb(int ntype, const std::string* file_orb0, const std::string& orbital_dir)
 {
@@ -60,15 +63,15 @@ void TwoCenterBundle::build_orb_onsite(const double& radius)
 
 void TwoCenterBundle::tabulate()
 {
-    ModuleBase::SphericalBesselTransformer sbt(true);
-    orb_->set_transformer(sbt);
-    if (beta_) { beta_->set_transformer(sbt); }
-    if (alpha_) {
-        alpha_->set_transformer(sbt);
+    tabulate(0.02);
 }
-    if (orb_onsite_) {
-        orb_onsite_->set_transformer(sbt);
-}
+
+void TwoCenterBundle::tabulate(const double fft_dr)
+{
+    if (!std::isfinite(fft_dr) || fft_dr <= 0.0 || !orb_)
+    {
+        throw std::invalid_argument("FFT two-center tables require orbitals and finite positive spacing");
+    }
 
     //================================================================
     //              build two-center integration tables
@@ -77,9 +80,22 @@ void TwoCenterBundle::tabulate()
     double rmax = orb_->rcut_max();
     if (beta_) { rmax = std::max(rmax, beta_->rcut_max()); }
     if (alpha_) { rmax = std::max(rmax, alpha_->rcut_max()); }
-    double dr = 0.01;
     double cutoff = 2.0 * rmax;
-    int nr = static_cast<int>(rmax / dr) + 1;
+    const double intervals = cutoff / fft_dr;
+    if (!std::isfinite(intervals) || intervals < 1.0
+        || intervals > static_cast<double>(std::numeric_limits<int>::max() - 1))
+    {
+        throw std::invalid_argument("FFT two-center radial grid size is outside the supported range");
+    }
+    // The previous grid had floor(rmax/0.01)+1 points over [0,2*rmax].
+    // Thus a target spacing of 0.02 preserves that mesh exactly.
+    int nr = static_cast<int>(intervals) + 1;
+
+    ModuleBase::SphericalBesselTransformer sbt(true);
+    orb_->set_transformer(sbt);
+    if (beta_) { beta_->set_transformer(sbt); }
+    if (alpha_) { alpha_->set_transformer(sbt); }
+    if (orb_onsite_) { orb_onsite_->set_transformer(sbt); }
 
     orb_->set_uniform_grid(true, nr, cutoff, 'i', true);
     if (beta_) { beta_->set_uniform_grid(true, nr, cutoff, 'i', true); }

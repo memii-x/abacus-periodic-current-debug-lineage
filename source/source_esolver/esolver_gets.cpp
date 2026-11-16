@@ -121,6 +121,7 @@ void ESolver_GetS::before_all_runners(BaseCell& basecell, const Input_para& inp)
                                  inp.lcao_ecut,
                                  inp.lcao_dk,
                                  inp.lcao_dr,
+                                 inp.lcao_fft_dr,
                                  inp.lcao_rmax,
                                  ucell,
                                  two_center_bundle_,

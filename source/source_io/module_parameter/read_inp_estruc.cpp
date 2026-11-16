@@ -3,6 +3,9 @@
 #include "read_input.h"
 #include "read_input_tool.h"
 
+#include <cmath>
+#include <exception>
+
 namespace ModuleIO
 {
 void ReadInput::item_elec_stru()
@@ -1204,6 +1207,44 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.default_value = "0.01";
         item.unit = "Bohr";
         read_sync_double(input.lcao_dr);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("lcao_fft_dr");
+        item.annotation = "FFT two-center radial grid spacing (Bohr)";
+        item.category = "Numerical atomic orbitals related variables";
+        item.type = "Real";
+        item.description = "Target radial spacing in Bohr for FFT two-center integration tables. The default 0.02 preserves the original grid. Smaller values refine overlap, kinetic and projector tables together. Independent of lcao_dr, which controls legacy Simpson and position-operator tables. Effective only when FFT_TWO_CENTER is enabled; this numerical-grid parameter does not change time-propagation or compensation tolerances.";
+        item.default_value = "0.02";
+        item.unit = "Bohr";
+        sync_double(input.lcao_fft_dr);
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            if (item.str_values.size() != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "lcao_fft_dr requires one real value.");
+            }
+            std::size_t used = 0;
+            double value = 0.0;
+            try
+            {
+                value = std::stod(item.str_values[0], &used);
+            }
+            catch (const std::exception&)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "lcao_fft_dr requires one real value.");
+            }
+            if (used != item.str_values[0].size())
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "lcao_fft_dr contains trailing input.");
+            }
+            para.input.lcao_fft_dr = value;
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (!std::isfinite(para.inp.lcao_fft_dr) || para.inp.lcao_fft_dr <= 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "lcao_fft_dr must be finite and positive.");
+            }
+        };
         this->add_item(item);
     }
     {

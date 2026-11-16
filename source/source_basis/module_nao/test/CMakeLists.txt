@@ -137,6 +137,7 @@ AddTest(
   TARGET MODULE_NAO_two_center_bundle
   SOURCES
     two_center_bundle_test.cpp
+    test_two_center_bundle.cpp
     ../two_center_bundle.cpp
     ../two_center_integrator.cpp
     ../two_center_table.cpp

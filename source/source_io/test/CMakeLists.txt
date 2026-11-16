@@ -189,7 +189,7 @@ AddTest(
 AddTest(
   TARGET MODULE_IO_input_help_test
   LIBS parameter  base device io_input
-  SOURCES input_help_test.cpp test_read_inp_tddft.cpp ../input_help.cpp
+  SOURCES input_help_test.cpp test_read_inp_tddft.cpp test_read_inp_estruc.cpp ../input_help.cpp
 )
 
 AddTest(

@@ -596,3 +596,20 @@ SCF iterations must be available. `running_md.log` marks each selected first
 trial; its inherited drho value is not a newly measured convergence residual,
 and that trial is never accepted as converged. Accuracy/cost comparisons must
 use the same option for both the raw and compensated trajectories.
+
+## Explicit FFT two-center grid convergence
+
+`lcao_fft_dr` controls the target FFT two-center radial spacing in Bohr. Its
+default of 0.02 retains the historical grid: `floor(rcut_max/0.01)+1` points
+on `[0, 2*rcut_max]`. Explicit 0.01 gives the previously explored finer mesh
+without changing the default or any propagation/physical acceptance tolerance.
+The existing `lcao_dr` still controls the legacy Simpson and position-operator
+tables; the two settings are independent. The FFT setting is passed through
+basis initialization, with no per-step update or retained compensation history.
+
+Refinement changes overlap, kinetic and projector tables together and therefore
+requires matching raw/Full/Model controls at the same grid. It does not impose
+the continuous metric/connection identity on independently tabulated operators.
+A successful refined-grid trajectory is numerical-convergence evidence, not an
+algebraic repair of that identity. Check the actual fixed-time compatibility,
+source-clock, SCF, endpoint and fresh model gates at every accepted step.

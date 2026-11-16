@@ -1112,6 +1112,14 @@ parameters:
     default_value: "0.01"
     unit: Bohr
     availability: ""
+  - name: lcao_fft_dr
+    category: Numerical atomic orbitals related variables
+    type: Real
+    description: |
+      Target radial spacing in Bohr for FFT two-center integration tables. The default 0.02 preserves the original grid. Smaller values refine overlap, kinetic and projector tables together. Independent of lcao_dr, which controls legacy Simpson and position-operator tables. Effective only when FFT_TWO_CENTER is enabled; this numerical-grid parameter does not change time-propagation or compensation tolerances.
+    default_value: "0.02"
+    unit: Bohr
+    availability: ""
   - name: lcao_rmax
     category: Numerical atomic orbitals related variables
     type: Real
