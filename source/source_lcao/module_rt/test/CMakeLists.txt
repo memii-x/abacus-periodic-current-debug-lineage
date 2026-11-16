@@ -102,6 +102,11 @@ AddTest(
   SOURCES test_pt_affine_action_jet.cpp ../pt_affine_action_jet.cpp
 )
 AddTest(
+  TARGET MODULE_LCAO_frozen_pt_model_test
+  LIBS parameter base device
+  SOURCES test_frozen_pt_model.cpp ../frozen_pt_model.cpp ../pt_affine_action_jet.cpp ../occupied_lowdin.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_all_k_pt_midpoint_test
   LIBS parameter psi base device
   SOURCES test_all_k_pt_midpoint.cpp ../../../source_base/test/mpi_test_main.cpp

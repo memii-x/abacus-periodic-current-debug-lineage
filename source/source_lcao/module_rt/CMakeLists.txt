@@ -18,6 +18,7 @@ if(ENABLE_LCAO)
         candidate_bs_generator.cpp
         all_k_pt_midpoint.cpp
         frozen_gap_preconditioner.cpp
+        frozen_pt_model.cpp
         pt_affine_action_jet.cpp
         time_dependent_folding_jet.cpp
         accepted_curvature_history.cpp

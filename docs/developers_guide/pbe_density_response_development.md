@@ -515,3 +515,26 @@ second DMR folds and Gint, and return empty second derivatives. The complete
 candidate stage reuses its primal for both clock and fixed-time responses; only
 the clock requires second derivatives. Four density integrations replace seven
 without changing the full candidate equation, occupations or acceptance gates.
+
+## Frozen-source PT model kernel
+
+`evaluate_frozen_pt_model` evaluates the candidate-dependent PT geometry for a
+frozen physical generator and its two explicit clock derivatives. It retains
+the full-rank candidate Gram rather than assuming orthonormal columns. With
+`a=f_t+f_Q f`, `b=f_tt+2 f_tQ f+f_QQ[f,f]`, and `Ja=f_Q a`, the frozen defect is
+`D_L=Ja/12-b/24`; a supplied skew generator contributes `KQ` to the defect.
+The returned modified vector field is `f-h^2(D_L+KQ)`, with h in atomic units.
+
+`frozen_pt_remainder_generator` constructs a skew representation of a supplied
+Gram-tangent remainder. Its internal inverse Gram square root changes only
+the representation, never the candidate state. It rejects nontangent and
+rank-deficient input instead of projecting or regularizing it. Both functions
+own their outputs and have no density, MPI, history or acceptance state.
+Runtime selection, fresh complete-stage checks and accepted-only calibration
+remain the caller's responsibility; this kernel does not enable a model path.
+
+The focused tests use an independent complex 2x2 adjugate projector and real
+finite differences to check both explicit clock derivatives at nonidentity
+Gram. They also check the skew action on one and multiple occupied columns,
+step-squared scaling, input ownership, and rejection of invalid data. These
+tests establish the local mathematical API, not material or timing acceptance.
