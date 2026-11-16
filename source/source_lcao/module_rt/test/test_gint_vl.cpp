@@ -1646,7 +1646,7 @@ class GintVlFixture : public ::testing::Test
         };
         EXPECT_LT(error_list(stage.f,f0),2e-10);
         EXPECT_EQ(stage.report.matrix_replications,20); // 10 per k.
-        EXPECT_EQ(stage.report.density_integrations,7);
+        EXPECT_EQ(stage.report.density_integrations,4);
         EXPECT_EQ(stage.report.potential_integrations,4);
         EXPECT_LE(stage.report.primal_clock_density_residual,settings.consistency_tolerance);
         EXPECT_LE(stage.report.primal_fixed_density_residual,settings.consistency_tolerance);
@@ -5114,6 +5114,192 @@ TEST_F(GintVlTest, FiniteADensityJetMatchesIndependentBlochAndPrimalPbePath)
     preserved.expect_unchanged(charges.reference);
     EXPECT_EQ(c0,saved);
     EXPECT_EQ(global_values(*anchor),anchor_before);
+}
+
+TEST_F(GintVlTest, FiniteAPrimalReuseAndFirstOrderMatchFreshIndependentOwners)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_,size_,rank_);
+    const BridgeChargeCopy preserved(charges.reference);
+    auto anchor = integrate(local_potential(false));
+    const auto anchor_before = global_values(*anchor);
+    const auto points = candidate_kpoints();
+    const auto weights = candidate_weights();
+    const auto dense = dense_candidate_jet();
+    const auto c0 = distribute_candidate(dense[0],layout_);
+    const auto c1 = distribute_candidate(dense[1],layout_);
+    const auto c2 = distribute_candidate(dense[2],layout_);
+    const auto field = finite_phase_field();
+    for (const auto policy : {module_rt::CandidateDensityPolicy::UnnormalizedCandidate,
+                             module_rt::CandidateDensityPolicy::LegacyNormalized})
+    {
+        std::vector<double> raw;
+        const auto primal = module_rt::build_all_k_candidate_phase_density(input,cell_,charges.reference,
+            *anchor,grid_.get(),layout_,points,weights,c0,field.a_ha,policy,2.0,&raw);
+        const auto raw_before = raw;
+        const auto fresh = module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+            *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,policy,2.0);
+        module_rt::CandidatePrimalDensityView hint;
+        hint.base = &primal;
+        hint.raw_rho = &raw;
+        hint.grid = grid_.get();
+        const auto shared = module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+            *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,policy,2.0,
+            module_rt::CandidatePhaseDensityOrder::Second,&hint);
+        const auto first = module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+            *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,policy,2.0,
+            module_rt::CandidatePhaseDensityOrder::First,&hint);
+        EXPECT_TRUE(shared.reused_primal_density);
+        EXPECT_TRUE(first.reused_primal_density);
+        EXPECT_EQ(shared.gint_evaluations,2);
+        EXPECT_EQ(first.gint_evaluations,1);
+        EXPECT_EQ(shared.phase_folds,6);
+        EXPECT_EQ(first.phase_folds,3);
+        EXPECT_EQ(shared.rho1,fresh.rho1);
+        EXPECT_EQ(shared.rho2,fresh.rho2);
+        EXPECT_EQ(first.rho1,fresh.rho1);
+        EXPECT_TRUE(first.rho2.empty());
+        EXPECT_TRUE(first.dmk_derivatives[1].empty());
+        EXPECT_EQ(first.dmr_derivatives[1],nullptr);
+        EXPECT_EQ(first.raw_integrals[2],0.0);
+        EXPECT_EQ(first.final_integrals[2],0.0);
+        EXPECT_NE(shared.base.charge.get(),primal.charge.get());
+        EXPECT_NE(shared.base.charge->rho[0],primal.charge->rho[0]);
+        for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+        {
+            EXPECT_EQ(shared.base.charge->rho[0][ir],fresh.base.charge->rho[0][ir]);
+            EXPECT_EQ(first.base.charge->rho[0][ir],fresh.base.charge->rho[0][ir]);
+        }
+        EXPECT_EQ(raw,raw_before);
+    }
+    preserved.expect_unchanged(charges.reference);
+    EXPECT_EQ(global_values(*anchor),anchor_before);
+}
+
+TEST_F(GintVlTest, FiniteAPrimalReuseFallbackAndDerivativeOrderAreCollective)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_,size_,rank_);
+    auto anchor = integrate(local_potential(false));
+    const auto points = candidate_kpoints();
+    const auto weights = candidate_weights();
+    const auto dense = dense_candidate_jet();
+    const auto c0 = distribute_candidate(dense[0],layout_);
+    const auto c1 = distribute_candidate(dense[1],layout_);
+    const auto c2 = distribute_candidate(dense[2],layout_);
+    const auto field = finite_phase_field();
+    const auto policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    std::vector<double> raw;
+    const auto primal = module_rt::build_all_k_candidate_phase_density(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,c0,field.a_ha,policy,2.0,&raw);
+    const auto original_raw = raw;
+    const auto fresh = module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,policy,2.0);
+    module_rt::CandidatePrimalDensityView hint;
+    hint.base = &primal;
+    hint.raw_rho = &raw;
+    hint.grid = grid_.get();
+    auto order = module_rt::CandidatePhaseDensityOrder::Second;
+    const auto evaluate = [&]() {
+        return module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+            *anchor,grid_.get(),layout_,points,weights,c0,c1,c2,field,policy,2.0,order,&hint);
+    };
+    for (int invalid = 0; invalid < 4; ++invalid)
+    {
+        if (rank_ == 0)
+        {
+            if (invalid == 0) { raw[0] += 1e-5; }
+            if (invalid == 1) { raw.pop_back(); }
+            if (invalid == 2) { hint.grid = nullptr; }
+            if (invalid == 3) { hint.base = nullptr; }
+        }
+        const auto fallback = evaluate();
+        EXPECT_FALSE(fallback.reused_primal_density);
+        EXPECT_EQ(fallback.gint_evaluations,3);
+        EXPECT_EQ(fallback.rho1,fresh.rho1);
+        EXPECT_EQ(fallback.rho2,fresh.rho2);
+        for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+        {
+            EXPECT_EQ(fallback.base.charge->rho[0][ir],fresh.base.charge->rho[0][ir]);
+        }
+        raw = original_raw;
+        hint.base = &primal;
+        hint.grid = grid_.get();
+    }
+    auto other_c0 = c0;
+    for (auto& block : other_c0)
+    {
+        for (auto& value : block) { value *= 1.01; }
+    }
+    std::vector<double> other_raw;
+    const auto other = module_rt::build_all_k_candidate_phase_density(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,other_c0,field.a_ha,policy,2.0,&other_raw);
+    hint.base = &other;
+    hint.raw_rho = &other_raw;
+    const auto changed_dmr = evaluate();
+    EXPECT_FALSE(changed_dmr.reused_primal_density);
+    EXPECT_EQ(changed_dmr.rho1,fresh.rho1);
+    hint.base = &primal;
+    hint.raw_rho = &raw;
+    order = static_cast<module_rt::CandidatePhaseDensityOrder>(0);
+    EXPECT_THROW(evaluate(),std::exception);
+    order = module_rt::CandidatePhaseDensityOrder::Second;
+    if (size_ == 2)
+    {
+        if (rank_ == 0) { order = module_rt::CandidatePhaseDensityOrder::First; }
+        EXPECT_THROW(evaluate(),std::exception);
+        order = module_rt::CandidatePhaseDensityOrder::Second;
+    }
+    const auto recovered = evaluate();
+    EXPECT_TRUE(recovered.reused_primal_density);
+    EXPECT_EQ(recovered.rho1,fresh.rho1);
+}
+
+TEST_F(GintVlTest, FiniteAPrimalReuseRejectsNonzeroDmrWhoseSquaredNormUnderflows)
+{
+    initialize_grid(false);
+    initialize_runtime_layout(layout_);
+    const auto input = probe_input();
+    BridgeCharges charges(cell_,size_,rank_);
+    auto anchor = integrate(local_potential(false));
+    const auto points = candidate_kpoints();
+    const auto weights = candidate_weights();
+    const auto dense = dense_candidate_jet();
+    auto tiny = distribute_candidate(dense[0],layout_);
+    auto zero = tiny;
+    for (std::size_t k = 0; k < tiny.size(); ++k)
+    {
+        for (std::size_t i = 0; i < tiny[k].size(); ++i)
+        {
+            tiny[k][i] *= 1e-100;
+            zero[k][i] = std::complex<double>(0.0,0.0);
+        }
+    }
+    const auto field = finite_phase_field();
+    const auto policy = module_rt::CandidateDensityPolicy::UnnormalizedCandidate;
+    std::vector<double> raw;
+    const auto primal = module_rt::build_all_k_candidate_phase_density(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,zero,field.a_ha,policy,2.0,&raw);
+    module_rt::CandidatePrimalDensityView hint;
+    hint.base = &primal;
+    hint.raw_rho = &raw;
+    hint.grid = grid_.get();
+    const auto actual = module_rt::build_all_k_candidate_phase_density_jet(input,cell_,charges.reference,
+        *anchor,grid_.get(),layout_,points,weights,tiny,zero,zero,field,policy,2.0,
+        module_rt::CandidatePhaseDensityOrder::First,&hint);
+    EXPECT_FALSE(actual.reused_primal_density);
+    EXPECT_EQ(actual.gint_evaluations,2);
+    double maximum = 0.0;
+    for (int ir = 0; ir < charges.pw.nrxx; ++ir)
+    {
+        maximum = std::max(maximum,std::abs(actual.base.charge->rho[0][ir]));
+    }
+    Parallel_Reduce::reduce_max(maximum);
+    EXPECT_GT(maximum,0.0);
 }
 
 TEST_F(GintVlTest, FiniteAZeroDerivativeMapsAndMissingCrossTermsAreDetectable)

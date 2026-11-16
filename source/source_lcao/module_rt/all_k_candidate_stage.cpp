@@ -391,9 +391,14 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
         }
         result.full_c0 = expand(reference,c0);
     },"Cannot prepare current candidate metric and full local C0");
+    std::vector<double> raw_primal_rho;
     auto primal = build_all_k_candidate_phase_density(input,cell,source,*reference.h_reference_ry,reference.grid,
         layout,reference.k_direct,reference.full_weights,result.full_c0,point.vector_potential_ha,
-        reference.density_policy,reference.target_nelec);
+        reference.density_policy,reference.target_nelec,&raw_primal_rho);
+    CandidatePrimalDensityView primal_view;
+    primal_view.base = &primal;
+    primal_view.raw_rho = &raw_primal_rho;
+    primal_view.grid = reference.grid;
     ++result.report.density_integrations;
     const auto pp = elecstate::DensitySnapshotPseudopotential::NormConserving;
     const auto candidate_v = elecstate::evaluate_pbe_hxc_snapshot(*primal.charge,cell,pp,0);
@@ -452,7 +457,7 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     clock_field.e_dot_ha_per_au_time = point.field_first_ha;
     auto clock_density = build_all_k_candidate_phase_density_jet(input,cell,source,*reference.h_reference_ry,reference.grid,
         layout,reference.k_direct,reference.full_weights,result.full_c0,result.full_clock_c1,result.full_clock_c2,
-        clock_field,reference.density_policy,reference.target_nelec);
+        clock_field,reference.density_policy,reference.target_nelec,CandidatePhaseDensityOrder::Second,&primal_view);
     result.report.density_integrations += clock_density.gint_evaluations;
     const auto density_error = [&](const Charge& other) {
         double numerator = 0;
@@ -567,7 +572,7 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     fixed_field.e_dot_ha_per_au_time = ModuleBase::Vector3<double>(0,0,0);
     auto fixed_density = build_all_k_candidate_phase_density_jet(input,cell,source,*reference.h_reference_ry,reference.grid,
         layout,reference.k_direct,reference.full_weights,result.full_c0,result.full_fixed_time_c1,zero_c2,
-        fixed_field,reference.density_policy,reference.target_nelec);
+        fixed_field,reference.density_policy,reference.target_nelec,CandidatePhaseDensityOrder::First,&primal_view);
     result.report.density_integrations += fixed_density.gint_evaluations;
     result.report.primal_fixed_density_residual = density_error(*fixed_density.base.charge);
     const bool same_fixed = std::isfinite(result.report.primal_fixed_density_residual)

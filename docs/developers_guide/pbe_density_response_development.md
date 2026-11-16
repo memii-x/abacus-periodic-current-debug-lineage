@@ -495,3 +495,23 @@ and independent primal Fourier sums, reject mixed frames and invalid sources,
 and check source noninterference and result ownership. Whole-program accuracy
 and speed remain separate material checks; these API contracts do not validate
 a predicted compensation term or broaden the stage's supported physical domain.
+
+## Primal density reuse within one candidate
+
+The finite-A primal overload can return its raw real density before policy
+normalization. `CandidatePrimalDensityView` borrows that buffer and its matching
+primal owner only while the grid and basis remain unchanged in the same stage.
+The density-jet overload accepts an explicit first- or second-derivative order;
+the original API still requests the complete second jet without reuse.
+
+Reuse requires the same grid/PW ownership, a raw buffer consistent with the
+primal normalized density, and exactly equal finite DMR on every rank. Exact
+element comparisons cover squared-norm underflow. A missing or invalid hint on
+any rank makes all ranks use ordinary Gint. No borrowed pointer is retained and
+the result owns an independent Charge and DMR. This is not a cross-stage cache.
+
+First-order requests retain the same rho0/rho1 operations, omit the unused
+second DMR folds and Gint, and return empty second derivatives. The complete
+candidate stage reuses its primal for both clock and fixed-time responses; only
+the clock requires second derivatives. Four density integrations replace seven
+without changing the full candidate equation, occupations or acceptance gates.

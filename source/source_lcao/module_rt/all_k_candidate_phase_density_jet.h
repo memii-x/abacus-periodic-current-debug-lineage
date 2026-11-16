@@ -8,6 +8,17 @@
 namespace module_rt
 {
 using CandidateDmkBlocks = std::vector<std::vector<std::complex<double>>>;
+enum class CandidatePhaseDensityOrder { First = 1, Second = 2 };
+
+// Borrowed only within one candidate evaluation with unchanged grid/basis.
+// raw_rho is the pre-normalization output paired with base's own DMR.
+struct CandidatePrimalDensityView
+{
+    const AllKCandidateDensity* base = nullptr;
+    const std::vector<double>* raw_rho = nullptr;
+    const ModuleGint::GintInfo* grid = nullptr;
+};
+
 struct AllKCandidatePhaseDensityJet
 {
     AllKCandidatePhaseDensityJet();
@@ -31,6 +42,7 @@ struct AllKCandidatePhaseDensityJet
     CandidateQuadraticDiagnostics dmk_diagnostics;
     int phase_folds = 0;
     int gint_evaluations = 0;
+    bool reused_primal_density = false;
 };
 
 // Actual finite-A PRIMAL graph only: private Psi/DMK, one complete-map fold,
@@ -44,6 +56,16 @@ AllKCandidateDensity build_all_k_candidate_phase_density(
     const std::vector<ModuleBase::Vector3<double>>& kvec_d, const ModuleBase::matrix& wg,
     const CandidateCoefficientBlocks& coefficients, const ModuleBase::Vector3<double>& a_ha,
     CandidateDensityPolicy policy, double target_nelec);
+
+// The optional output receives raw rho BEFORE the requested normalization.
+// Its storage and the returned density must remain unchanged while borrowed.
+AllKCandidateDensity build_all_k_candidate_phase_density(
+    const Input_para& input, const UnitCell& cell, const Charge& reference_charge,
+    const hamilt::HContainer<double>& reference_hr, const ModuleGint::GintInfo* grid,
+    const Parallel_Orbitals& layout,
+    const std::vector<ModuleBase::Vector3<double>>& kvec_d, const ModuleBase::matrix& wg,
+    const CandidateCoefficientBlocks& coefficients, const ModuleBase::Vector3<double>& a_ha,
+    CandidateDensityPolicy policy, double target_nelec, std::vector<double>* raw_rho);
 
 // Given C(s)=C0+s*C1+s^2*C2/2 in the same native physical-coefficient frame
 // as the supplied A path. The encoded -A'/ -A'' equal physical E/Edot only
@@ -68,5 +90,19 @@ AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
     const CandidateCoefficientBlocks& c0, const CandidateCoefficientBlocks& c1,
     const CandidateCoefficientBlocks& c2, const HybridFieldJet& field,
     CandidateDensityPolicy policy, double target_nelec);
+
+// All ranks request the same order. First returns rho0/rho1 and empty second
+// derivatives. A reuse hint is consumed only after exact local DMR and raw
+// payload checks pass on EVERY rank; otherwise all ranks run ordinary Gint.
+// The borrowed hint is not retained. Returned Charge/DMR owners are independent.
+AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
+    const Input_para& input, const UnitCell& cell, const Charge& reference_charge,
+    const hamilt::HContainer<double>& reference_hr, const ModuleGint::GintInfo* grid,
+    const Parallel_Orbitals& layout,
+    const std::vector<ModuleBase::Vector3<double>>& kvec_d, const ModuleBase::matrix& wg,
+    const CandidateCoefficientBlocks& c0, const CandidateCoefficientBlocks& c1,
+    const CandidateCoefficientBlocks& c2, const HybridFieldJet& field,
+    CandidateDensityPolicy policy, double target_nelec, CandidatePhaseDensityOrder order,
+    const CandidatePrimalDensityView* primal);
 }
 #endif

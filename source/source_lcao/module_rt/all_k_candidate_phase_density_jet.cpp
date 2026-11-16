@@ -2,6 +2,7 @@
 #include "all_k_candidate_density_jet.h"
 #include "all_k_candidate_dmk.h"
 #include "candidate_density_hr_snapshot.h"
+#include "accepted_curvature_error.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/module_charge/charge.h"
@@ -77,6 +78,64 @@ CandidateDmkBlocks unpack_dmk(const std::vector<double>& values, const Candidate
     if (cursor != values.size()) { throw std::invalid_argument("Excess complex DMK jet data"); }
     return result;
 }
+
+bool reusable_primal(const CandidatePrimalDensityView* primal,
+                     const AllKCandidateDensity& candidate, const Charge& reference,
+                     const ModuleGint::GintInfo* grid)
+{
+    if (!primal || !primal->base || !primal->raw_rho || primal->grid != grid)
+    {
+        return false;
+    }
+    const AllKCandidateDensity& base = *primal->base;
+    if (!base.charge || !base.density || !base.charge->rho || !base.charge->rho[0]
+        || base.charge->rhopw != reference.rhopw
+        || base.charge->pgrid != reference.pgrid || base.charge->nrxx != reference.nrxx
+        || primal->raw_rho->size() != static_cast<std::size_t>(reference.nrxx)
+        || !std::isfinite(base.normalization_factor))
+    {
+        return false;
+    }
+    for (int ir = 0; ir < reference.nrxx; ++ir)
+    {
+        const double raw = (*primal->raw_rho)[ir];
+        if (!std::isfinite(raw) || raw * base.normalization_factor != base.charge->rho[0][ir])
+        {
+            return false;
+        }
+    }
+    try
+    {
+        const auto& base_dmr = base.density->get_dmr_vec();
+        const auto& candidate_dmr = candidate.density->get_dmr_vec();
+        if (base_dmr.size() != 1 || candidate_dmr.size() != 1 || !base_dmr[0] || !candidate_dmr[0])
+        {
+            return false;
+        }
+        const HContainerL2Terms difference = local_hcontainer_l2_terms(
+            *base_dmr[0], *candidate_dmr[0]);
+        if (difference.squared_difference != 0.0) { return false; }
+        // A squared norm can underflow: exact reuse also compares each value.
+        for (int ip = 0; ip < base_dmr[0]->size_atom_pairs(); ++ip)
+        {
+            const auto& pair = base_dmr[0]->get_atom_pair(ip);
+            const auto* other = candidate_dmr[0]->find_pair(pair.get_atom_i(), pair.get_atom_j());
+            const int count = pair.get_row_size() * pair.get_col_size();
+            for (int ir = 0; ir < pair.get_R_size(); ++ir)
+            {
+                const int match = other->find_R(pair.get_R_index(ir));
+                const double* first = pair.get_pointer(ir);
+                const double* second = other->get_pointer(match);
+                for (int i = 0; i < count; ++i)
+                {
+                    if (first[i] != second[i]) { return false; }
+                }
+            }
+        }
+        return true;
+    }
+    catch (...) { return false; }
+}
 }
 AllKCandidateDensity build_all_k_candidate_phase_density(
     const Input_para& input, const UnitCell& cell, const Charge& reference_charge,
@@ -84,7 +143,7 @@ AllKCandidateDensity build_all_k_candidate_phase_density(
     const Parallel_Orbitals& layout,
     const std::vector<ModuleBase::Vector3<double>>& kvec_d, const ModuleBase::matrix& wg,
     const CandidateCoefficientBlocks& coefficients, const ModuleBase::Vector3<double>& a_ha,
-    const CandidateDensityPolicy policy, const double target_nelec)
+    const CandidateDensityPolicy policy, const double target_nelec, std::vector<double>* raw_rho)
 {
     validate_candidate_density_policy(policy,target_nelec);
     validate_candidate_pbe_delta_hr_reference(input,cell,false,reference_charge,reference_hr,grid);
@@ -125,6 +184,15 @@ AllKCandidateDensity build_all_k_candidate_phase_density(
     const bool finite_dmr = finite_hr(*result.density->get_dmr_vec()[0]);
     require_world(finite_dmr,"Nonfinite finite-A primal DMR");
     LCAO_domain::dm2rho(result.density->get_dmr_vec(),1,result.charge.get(),target_nelec,cell.omega,true);
+    try
+    {
+        if (raw_rho)
+        {
+            raw_rho->assign(result.charge->rho[0],result.charge->rho[0]+reference_charge.nrxx);
+        }
+    }
+    catch (...) { prepared = false; }
+    require_world(prepared,"Cannot retain raw finite-A primal density");
     result.raw_electron_count = module_charge::cal_rho2ne(result.charge->rho[0],result.charge->nrxx,
                                                         cell.omega,result.charge->nxyz);
     const bool valid_integral = std::isfinite(result.raw_electron_count)
@@ -155,8 +223,19 @@ AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
     const std::vector<ModuleBase::Vector3<double>>& kvec_d, const ModuleBase::matrix& wg,
     const CandidateCoefficientBlocks& c0, const CandidateCoefficientBlocks& c1,
     const CandidateCoefficientBlocks& c2, const HybridFieldJet& field,
-    const CandidateDensityPolicy policy, const double target_nelec)
+    const CandidateDensityPolicy policy, const double target_nelec,
+    const CandidatePhaseDensityOrder order, const CandidatePrimalDensityView* primal)
 {
+    const bool valid_order = order == CandidatePhaseDensityOrder::First
+        || order == CandidatePhaseDensityOrder::Second;
+    require_world(valid_order, "Invalid finite-A density derivative order");
+    int minimum_order = static_cast<int>(order);
+    int maximum_order = minimum_order;
+    Parallel_Reduce::reduce_min(minimum_order);
+    Parallel_Reduce::reduce_max(maximum_order);
+    const bool same_order = minimum_order == maximum_order;
+    require_world(same_order, "Finite-A density derivative orders differ between ranks");
+    const bool first_only = order == CandidatePhaseDensityOrder::First;
     validate_candidate_density_policy(policy, target_nelec);
     validate_candidate_pbe_delta_hr_reference(input, cell, false, reference_charge, reference_hr, grid);
     std::vector<ModuleBase::Vector3<int>> keys;
@@ -231,6 +310,7 @@ AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
     const int all_k = -1;
     for (const auto& term : terms)
     {
+        if (first_only && term.output == 2) { continue; }
         if (term.dmk == 0) { scratch->get_dmk_vec() = result.base.density->get_dmk_vec(); }
         else { scratch->get_dmk_vec() = result.dmk_derivatives[term.dmk - 1]; }
         // cal_dmr_td clears its output on every call. At is compatibility
@@ -245,12 +325,27 @@ AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
         && finite_hr(*result.dmr_derivatives[0]) && finite_hr(*result.dmr_derivatives[1]);
     require_world(valid, "Nonfinite folded candidate DMR jet");
     // No extra k weights, spin factors, or rho reductions are applied here.
-    LCAO_domain::dm2rho(result.base.density->get_dmr_vec(), 1, result.base.charge.get(), target_nelec, cell.omega, true);
-    ++result.gint_evaluations;
-    for (int order = 0; order < 2; ++order)
+    int reuse = reusable_primal(primal, result.base, reference_charge, grid) ? 1 : 0;
+    Parallel_Reduce::reduce_min(reuse);
+    if (reuse)
     {
-        std::vector<hamilt::HContainer<double>*> view{result.dmr_derivatives[order].get()};
-        LCAO_domain::dm2rho(view, 1, direction_charges[order].get(), target_nelec, cell.omega, true);
+        std::copy(primal->raw_rho->begin(), primal->raw_rho->end(), result.base.charge->rho[0]);
+        result.reused_primal_density = true;
+    }
+    else
+    {
+        LCAO_domain::dm2rho(result.base.density->get_dmr_vec(), 1, result.base.charge.get(), target_nelec, cell.omega, true);
+        ++result.gint_evaluations;
+    }
+    if (first_only)
+    {
+        std::fill(direction_charges[1]->rho[0], direction_charges[1]->rho[0]+reference_charge.nrxx, 0.0);
+    }
+    const int direction_count = static_cast<int>(order);
+    for (int direction = 0; direction < direction_count; ++direction)
+    {
+        std::vector<hamilt::HContainer<double>*> view{result.dmr_derivatives[direction].get()};
+        LCAO_domain::dm2rho(view, 1, direction_charges[direction].get(), target_nelec, cell.omega, true);
         ++result.gint_evaluations;
     }
     const int nrxx = result.base.charge->nrxx;
@@ -260,6 +355,39 @@ AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
     direction_charges[1].reset();
     finalize_all_k_candidate_density_jet(result.base, result.rho1, result.rho2, cell, policy,
         target_nelec, result.raw_integrals, result.final_integrals);
+    if (first_only)
+    {
+        result.rho2.clear();
+        result.dmk_derivatives[1].clear();
+        result.dmr_derivatives[1].reset();
+        result.raw_integrals[2] = 0.0;
+        result.final_integrals[2] = 0.0;
+    }
     return result;
+}
+
+AllKCandidateDensity build_all_k_candidate_phase_density(
+    const Input_para& input, const UnitCell& cell, const Charge& reference_charge,
+    const hamilt::HContainer<double>& reference_hr, const ModuleGint::GintInfo* grid,
+    const Parallel_Orbitals& layout,
+    const std::vector<ModuleBase::Vector3<double>>& kvec_d, const ModuleBase::matrix& wg,
+    const CandidateCoefficientBlocks& coefficients, const ModuleBase::Vector3<double>& a_ha,
+    const CandidateDensityPolicy policy, const double target_nelec)
+{
+    return build_all_k_candidate_phase_density(input,cell,reference_charge,reference_hr,grid,
+        layout,kvec_d,wg,coefficients,a_ha,policy,target_nelec,nullptr);
+}
+
+AllKCandidatePhaseDensityJet build_all_k_candidate_phase_density_jet(
+    const Input_para& input, const UnitCell& cell, const Charge& reference_charge,
+    const hamilt::HContainer<double>& reference_hr, const ModuleGint::GintInfo* grid,
+    const Parallel_Orbitals& layout,
+    const std::vector<ModuleBase::Vector3<double>>& kvec_d, const ModuleBase::matrix& wg,
+    const CandidateCoefficientBlocks& c0, const CandidateCoefficientBlocks& c1,
+    const CandidateCoefficientBlocks& c2, const HybridFieldJet& field,
+    const CandidateDensityPolicy policy, const double target_nelec)
+{
+    return build_all_k_candidate_phase_density_jet(input,cell,reference_charge,reference_hr,grid,
+        layout,kvec_d,wg,c0,c1,c2,field,policy,target_nelec,CandidatePhaseDensityOrder::Second,nullptr);
 }
 }
