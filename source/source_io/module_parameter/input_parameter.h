@@ -335,6 +335,7 @@ struct Input_para
     bool td_orthonormalize_diagnostics = false; ///< log raw occupied Gram defects
     bool td_h_closure_diagnostics = false; ///< opt-in successive-H and supported accepted-output H diagnostics
     bool td_pt_compensation = false; ///< default-off local-derivative PT compensation
+    bool td_endpoint_predictor = false; ///< unmixed first RT endpoint density followed by a mandatory corrector
     std::string td_pt_evaluation = "full"; ///< complete derivatives or freshly audited frozen model
     double td_pt_model_thr = 1.0e-9; ///< scaled local model/complete-stage increment tolerance
     int td_pt_model_nmax = 20; ///< bounded frozen-model calibration updates

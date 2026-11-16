@@ -577,3 +577,22 @@ environment variable selects or tunes this source implementation. The caller
 prints the selected mode, complete-stage count, calibration work, seed step and
 fresh-check residual alongside its original midpoint diagnostics. Whole-program
 observable accuracy, stability and cost still require matched material runs.
+
+## First endpoint-density predictor in LCAO TDDFT
+
+The default-off `td_endpoint_predictor` option overrides the existing virtual
+`density_stage` only in the LCAO TDDFT subclass. On electronic steps after GS0,
+its first SCF trial returns `predictor`: the common stage handler uses the full
+computed endpoint density to update the potential, skips density mixing, and
+forces a corrector trial before checking convergence. Subsequent trials keep
+the ordinary mixing and all existing PT acceptance gates. This is the same
+stage mechanism already used by PW TDDFT; the common KS implementation and PW
+behavior are unchanged.
+
+The option is available equally to original propagation, Full and AuditedModel
+within its explicit PBE/sHG support domain. It has no environment-variable
+control, new history buffer or startup compensation extrapolation. At least two
+SCF iterations must be available. `running_md.log` marks each selected first
+trial; its inherited drho value is not a newly measured convergence residual,
+and that trial is never accepted as converged. Accuracy/cost comparisons must
+use the same option for both the raw and compensated trajectories.

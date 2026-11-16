@@ -459,6 +459,32 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_endpoint_predictor");
+        item.annotation = "Use the first RT endpoint density as an unmixed predictor";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = "Default-off exploratory LCAO RT-SCF option, equally available to original propagation and td_pt_evaluation=full/model. On the first SCF trial of each propagated electronic interval, use its complete computed endpoint density directly to update the potential, without mixing it with the previous endpoint density. That trial cannot satisfy SCF convergence: at least one corrector trial is mandatory. Later trials use the ordinary density mixing and unchanged convergence criteria; PT compensation retains its original map/equation/Gram, full-stage and output-H checks. GS0 is unchanged. This does not predict wavefunctions, extrapolate compensation from startup steps, or skip propagation. Requires CPU double/double-Gint LCAO RT-MD sHG, nspin=1 without SOC/noncollinearity, kpar=bndpar=1 and scf_nmax>=2, without the legacy/adaptive compensation, RT symmetry subgroup, file initial states or restart. The resolved builtin-PBE backend without EXX is checked at runtime. Actual first-stage selections are marked in running_md.log. Accuracy and cost require matched controls; this is not a material acceptance guarantee.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_endpoint_predictor);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const Input_para& inp = para.inp;
+            if (!inp.td_endpoint_predictor) { return; }
+            if (inp.basis_type != "lcao" || inp.esolver_type != "tddft" || inp.calculation != "md"
+                || inp.device != "cpu" || inp.precision != "double" || inp.gint_precision != "double"
+                || inp.nspin != 1 || inp.lspinorb || inp.noncolin || inp.td_stype != 2
+                || inp.kpar != 1 || inp.bndpar != 1 || inp.scf_nmax < 2
+                || inp.td_quasistatic_compensation || inp.td_compensation_adaptive || inp.td_kpoint_symmetry
+                || inp.init_wfc == "file" || inp.init_vecpot_file || inp.mdp.md_restart
+                || inp.mdp.md_type == "npt" || inp.mdp.md_type == "msst")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_endpoint_predictor requires the supported CPU double LCAO sHG RT-MD domain, scf_nmax>=2, and no legacy/adaptive compensation, RT subgroup, file initial states or restart.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_pt_compensation");
         item.annotation = "Unpublished exploratory current-candidate PT compensation";
         item.category = "Real-Time TDDFT (LCAO)";

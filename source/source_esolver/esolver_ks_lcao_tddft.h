@@ -55,6 +55,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void setup_k_points(UnitCell& ucell, const Input_para& inp,
                         const std::string& global_out_dir) override;
     ExxDensityFrame exx_density_frame() const override;
+    ESolver_KS::DensityStage density_stage(const int istep, const int iter) const override;
     virtual void runner(BaseCell& basecell, const int istep) override;
 
     virtual void hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr) override;

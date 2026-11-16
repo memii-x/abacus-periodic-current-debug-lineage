@@ -505,6 +505,7 @@
     - [td\_orthonormalize\_every](#td_orthonormalize_every)
     - [td\_orthonormalize\_diagnostics](#td_orthonormalize_diagnostics)
     - [td\_h\_closure\_diagnostics](#td_h_closure_diagnostics)
+    - [td\_endpoint\_predictor](#td_endpoint_predictor)
     - [td\_pt\_compensation](#td_pt_compensation)
     - [td\_pt\_evaluation](#td_pt_evaluation)
     - [td\_pt\_model\_thr](#td_pt_model_thr)
@@ -4731,6 +4732,13 @@
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
 - **Description**: Opt-in diagnostics written to OUT.&lt;suffix&gt;/. td_h_closure_diagnostics.tsv records successive assembled real-space H(R) differences, globally MPI-reduced reference norms and normalized residuals, with the SCF convergence flag. The first iteration of each electronic step has no preceding same-step comparison. A separate td_output_h_closure.tsv measures the accepted-output potential minus an explicit pre-propagation trial-potential snapshot using independent real-space grid integration. This second probe requires fixed-ion fixed-cell PBE/NCPP, nspin=1, td_stype=2, CPU double precision and consistently double Gint precision, kpar=bndpar=1, and no density-dependent extensions; unsupported configurations are recorded in its header without measurement. Neither diagnostic is a certified fixed-point error bound. The probe does not update SCF acceptance, production Hamiltonian caches, accepted H/S history or observables. Default-off runs do not construct the probe.
+- **Default**: False
+
+### td_endpoint_predictor
+
+- **Type**: Boolean
+- **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
+- **Description**: Default-off exploratory LCAO RT-SCF option, equally available to original propagation and td_pt_evaluation=full/model. On the first SCF trial of each propagated electronic interval, use its complete computed endpoint density directly to update the potential, without mixing it with the previous endpoint density. That trial cannot satisfy SCF convergence: at least one corrector trial is mandatory. Later trials use the ordinary density mixing and unchanged convergence criteria; PT compensation retains its original map/equation/Gram, full-stage and output-H checks. GS0 is unchanged. This does not predict wavefunctions, extrapolate compensation from startup steps, or skip propagation. Requires CPU double/double-Gint LCAO RT-MD sHG, nspin=1 without SOC/noncollinearity, kpar=bndpar=1 and scf_nmax&gt;=2, without the legacy/adaptive compensation, RT symmetry subgroup, file initial states or restart. The resolved builtin-PBE backend without EXX is checked at runtime. Actual first-stage selections are marked in running_md.log. Accuracy and cost require matched controls; this is not a material acceptance guarantee.
 - **Default**: False
 
 ### td_pt_compensation

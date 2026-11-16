@@ -2607,6 +2607,14 @@ parameters:
     default_value: "False"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
+  - name: td_endpoint_predictor
+    category: Real-Time TDDFT (LCAO)
+    type: Boolean
+    description: |
+      Default-off exploratory LCAO RT-SCF option, equally available to original propagation and td_pt_evaluation=full/model. On the first SCF trial of each propagated electronic interval, use its complete computed endpoint density directly to update the potential, without mixing it with the previous endpoint density. That trial cannot satisfy SCF convergence: at least one corrector trial is mandatory. Later trials use the ordinary density mixing and unchanged convergence criteria; PT compensation retains its original map/equation/Gram, full-stage and output-H checks. GS0 is unchanged. This does not predict wavefunctions, extrapolate compensation from startup steps, or skip propagation. Requires CPU double/double-Gint LCAO RT-MD sHG, nspin=1 without SOC/noncollinearity, kpar=bndpar=1 and scf_nmax>=2, without the legacy/adaptive compensation, RT symmetry subgroup, file initial states or restart. The resolved builtin-PBE backend without EXX is checked at runtime. Actual first-stage selections are marked in running_md.log. Accuracy and cost require matched controls; this is not a material acceptance guarantee.
+    default_value: "False"
+    unit: ""
+    availability: basis_type==lcao and esolver_type==tddft
   - name: td_pt_compensation
     category: Real-Time TDDFT (LCAO)
     type: Boolean

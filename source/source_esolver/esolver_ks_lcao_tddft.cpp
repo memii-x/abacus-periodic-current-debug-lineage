@@ -36,6 +36,7 @@
 #include "source_estate/module_pot/potential_new.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
@@ -89,6 +90,16 @@ ESolver_KS_LCAO_TDDFT<TR, Device>::ESolver_KS_LCAO_TDDFT()
 {
     this->classname = "ESolver_rtTDDFT";
     this->basisname = "LCAO";
+}
+
+template <typename TR, typename Device>
+ESolver_KS::DensityStage ESolver_KS_LCAO_TDDFT<TR, Device>::density_stage(const int istep, const int iter) const
+{
+    if (this->inp_->td_endpoint_predictor && istep > 0 && iter == 1)
+    {
+        return ESolver_KS::DensityStage::predictor;
+    }
+    return ESolver_KS::DensityStage::standard;
 }
 
 template <typename TR, typename Device>
@@ -220,6 +231,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 
     // Run before_all_runners in ESolver_KS_LCAO
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
+    if (inp.td_endpoint_predictor)
+    {
+        int rejected = this->exx_info_.info_global.cal_exx || !XC_Functional::is_builtin_pbe()
+            || !std::is_same<Device,base_device::DEVICE_CPU>::value;
+        Parallel_Reduce::reduce_max(rejected);
+        if (rejected)
+        {
+            throw std::invalid_argument("td_endpoint_predictor requires the CPU builtin-PBE backend without EXX");
+        }
+    }
     if (inp.td_kpoint_symmetry)
     {
         const char* rejection = ModuleRT::unitary_consumer_rejection(inp, this->exx_info_.info_global.cal_exx);
@@ -786,6 +807,11 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
     std::ofstream& propagation_output = GlobalV::ofs_running;
+    if (this->density_stage(istep,iter) == ESolver_KS::DensityStage::predictor)
+    {
+        propagation_output << "TD_ENDPOINT_PREDICTOR step=" << istep << " iter=" << iter
+            << " stage=unmixed_endpoint mandatory_corrector=1\n";
+    }
     if (this->output_h_probe_)
     {
         this->output_h_probe_->capture(this->pelec->pot->get_eff_v(), this->gint_info_.get(), istep, iter);

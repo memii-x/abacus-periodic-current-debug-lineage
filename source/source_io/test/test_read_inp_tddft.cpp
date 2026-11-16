@@ -845,6 +845,92 @@ TEST(ReadInpTDDFT, PtInnerLimitAndRepeatCheckParseAndEnforceTheirDomain)
     EXPECT_TRUE(found_repeat);
 }
 
+TEST(ReadInpTDDFT, EndpointDensityPredictorDefaultOffMetadataAndBooleanParser)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    Input_para& input = const_cast<Input_para&>(parameters.inp);
+    EXPECT_FALSE(input.td_endpoint_predictor);
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_endpoint_predictor") { continue; }
+        found = true;
+        auto item = entry.second;
+        item.check_value(item,parameters);
+        configure_pt_compensation(input);
+        input.td_pt_compensation = false;
+        input.scf_nmax = 2;
+        item.str_values = {"true"};
+        item.read_value(item,parameters);
+        EXPECT_TRUE(input.td_endpoint_predictor);
+        item.check_value(item,parameters);
+        item.get_final_value(item,parameters);
+        EXPECT_EQ(item.final_value.str(),"1");
+        input.td_pt_compensation = true;
+        item.check_value(item,parameters);
+        input.td_pt_evaluation = "model";
+        item.check_value(item,parameters);
+        item.str_values = {"false"};
+        item.read_value(item,parameters);
+        EXPECT_FALSE(input.td_endpoint_predictor);
+        item.str_values = {"invalid"};
+        EXPECT_EXIT(item.read_value(item,parameters),testing::ExitedWithCode(1),"");
+        const auto metadata = ModuleIO::ParameterHelp::get_metadata(entry.first);
+        EXPECT_EQ(metadata.default_value,"False");
+        EXPECT_EQ(metadata.description,item.description);
+        EXPECT_EQ(metadata.availability,item.get_availability());
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ReadInpTDDFT, EndpointDensityPredictorRequiresCorrectorBudgetAndSupportedDomain)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    Input_para& input = const_cast<Input_para&>(parameters.inp);
+    const std::vector<std::function<void(Input_para&)>> faults{
+        [](Input_para& i) { i.scf_nmax = 1; },
+        [](Input_para& i) { i.basis_type = "pw"; },
+        [](Input_para& i) { i.esolver_type = "ksdft"; },
+        [](Input_para& i) { i.calculation = "scf"; },
+        [](Input_para& i) { i.device = "gpu"; },
+        [](Input_para& i) { i.precision = "single"; },
+        [](Input_para& i) { i.gint_precision = "single"; },
+        [](Input_para& i) { i.nspin = 2; },
+        [](Input_para& i) { i.lspinorb = true; },
+        [](Input_para& i) { i.noncolin = true; },
+        [](Input_para& i) { i.td_stype = 1; },
+        [](Input_para& i) { i.kpar = 2; },
+        [](Input_para& i) { i.bndpar = 2; },
+        [](Input_para& i) { i.td_quasistatic_compensation = true; },
+        [](Input_para& i) { i.td_compensation_adaptive = true; },
+        [](Input_para& i) { i.td_kpoint_symmetry = true; },
+        [](Input_para& i) { i.init_wfc = "file"; },
+        [](Input_para& i) { i.init_vecpot_file = true; },
+        [](Input_para& i) { i.mdp.md_restart = true; },
+        [](Input_para& i) { i.mdp.md_type = "npt"; },
+    };
+    bool found = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "td_endpoint_predictor") { continue; }
+        found = true;
+        const auto item = entry.second;
+        for (const auto& fault : faults)
+        {
+            configure_pt_compensation(input);
+            input.td_endpoint_predictor = true;
+            fault(input);
+            EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+            input.td_endpoint_predictor = false;
+            item.check_value(item,parameters);
+            input = Input_para();
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(ReadInpTDDFT, PtEvaluationModeDefaultsToFullAndRequiresExplicitModelEnablement)
 {
     ModuleIO::ReadInput reader(0);
