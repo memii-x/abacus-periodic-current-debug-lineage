@@ -110,6 +110,7 @@ FrozenGapPreconditioner::FrozenGapPreconditioner(const int n, const int m,
     gram_inverse_root_ = occupied_metric_transform(m,gram,{},gram_floor,true,nullptr);
     gram_root_ = product(m,m,m,gram,gram_inverse_root_);
     const Matrix z = product(n,m,m,left,gram_inverse_root_);
+    orthonormal_left_ = z;
     const Matrix hz = product(n,m,n,hamiltonian,z);
     const Matrix occupied = cross(n,m,m,z,hz);
     const auto energies = eigensystem(n,hamiltonian,full_vectors_,tolerance);
@@ -135,6 +136,14 @@ Matrix FrozenGapPreconditioner::apply(const Matrix& residual) const
     const int m = occupied_count_;
     validate(residual,static_cast<std::size_t>(n)*m);
     const Matrix white = product(n,m,m,residual,gram_inverse_root_);
+    const Matrix output = apply_whitened(white);
+    return product(n,m,m,output,gram_root_);
+}
+
+Matrix FrozenGapPreconditioner::apply_whitened(const Matrix& white) const
+{
+    const int n = basis_size_;
+    const int m = occupied_count_;
     const Matrix full_basis = cross(n,n,m,full_vectors_,white);
     Matrix spectral = product(n,m,m,full_basis,occupied_vectors_);
     for (std::size_t i = 0; i < spectral.size(); ++i) { spectral[i] *= inverse_denominator_[i]; }
@@ -143,6 +152,23 @@ Matrix FrozenGapPreconditioner::apply(const Matrix& residual) const
     BlasConnector::gemm_cm('N','C',n,m,m,Complex(1,0),left_basis.data(),n,
         occupied_vectors_.data(),m,Complex(0,0),occupied_basis.data(),n);
     validate(occupied_basis,occupied_basis.size());
-    return product(n,m,m,occupied_basis,gram_root_);
+    return occupied_basis;
+}
+
+Matrix FrozenGapPreconditioner::apply_geometry_split(const Matrix& residual) const
+{
+    const int n = basis_size_;
+    const int m = occupied_count_;
+    validate(residual,static_cast<std::size_t>(n)*m);
+    const Matrix white = product(n,m,m,residual,gram_inverse_root_);
+    const Matrix coefficients = cross(n,m,m,orthonormal_left_,white);
+    const Matrix parallel = product(n,m,m,orthonormal_left_,coefficients);
+    Matrix transverse = white;
+    for (std::size_t i = 0; i < transverse.size(); ++i) { transverse[i] -= parallel[i]; }
+    Matrix output = apply_whitened(transverse);
+    const Matrix leakage_coefficients = cross(n,m,m,orthonormal_left_,output);
+    const Matrix leakage = product(n,m,m,orthonormal_left_,leakage_coefficients);
+    for (std::size_t i = 0; i < output.size(); ++i) { output[i] += parallel[i]-leakage[i]; }
+    return product(n,m,m,output,gram_root_);
 }
 }

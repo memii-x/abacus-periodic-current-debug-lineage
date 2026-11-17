@@ -985,7 +985,10 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
         const auto preconditioner = [&](const AllKPtBlocks& residual) {
             if (residual.size() != gaps.size()) { throw std::invalid_argument("PT frozen-gap residual count"); }
             AllKPtBlocks result(gaps.size());
-            for (std::size_t k = 0; k < gaps.size(); ++k) { result[k] = gaps[k].apply(residual[k]); }
+            for (std::size_t k = 0; k < gaps.size(); ++k)
+            {
+                result[k] = gaps[k].apply_geometry_split(residual[k]);
+            }
             return result;
         };
         std::string provider_error;

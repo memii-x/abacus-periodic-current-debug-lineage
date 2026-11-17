@@ -44,9 +44,9 @@ struct AllKPtMidpointSettings
     int max_iterations = 200;
     bool verify_provider_repeat = false;
     double relaxation = 0.5;
-    double map_tolerance = 2.0e-14;
+    double map_tolerance = 2.0e-14; // Diagnostic reference and optional provider-repeat check.
     double equation_tolerance = 2.0e-14;
-    double gram_tolerance = 1.0e-10;
+    double gram_tolerance = 1.0e-10; // Diagnostic reference, not an endpoint acceptance gate.
     ActualMapDefectAndersonSettings anderson;
     GramTangentCayleySettings cayley;
 };
@@ -117,9 +117,10 @@ std::vector<double> all_k_pt_real_least_squares(
 // provider is NEVER called within a root-only callback.
 //
 // Success returns E=Phi(Y) only after FRESH provider evaluation at (left+E)/2.
-// Check both Phi(E)-E and ORIGINAL E-left-h*Vfresh, plus Gram(E)-Gram(left),
-// globally and for every k. The original equation uses returned Vfresh directly,
-// not X*mid. No endpoint Lowdin, velocity projection, history/Psi/Charge publish.
+// The sole convergence criterion is ORIGINAL E-left-h*Vfresh, globally and
+// for every k. Phi(E)-E and Gram(E)-Gram(left) are measured diagnostics.
+// The original equation uses returned Vfresh directly, not X*mid. No endpoint
+// Lowdin, velocity projection, history/Psi/Charge publish.
 // Failure throws without returning an endpoint or changing caller-owned input.
 //
 // Map scales max(1,||left||F+||E||F), equation adds h||Vfresh||F, Gram uses
@@ -133,8 +134,8 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(
 
 // Preconditioned proposals use original endpoint-equation residuals for
 // Anderson least squares and merit/acceptance. The same original equation,
-// fresh map and Gram gates apply. The Cayley map residual differs from the
-// equation residual by (I-h*X/2)^-1 and is retained as an independent gate.
+// acceptance criterion applies after a fresh provider evaluation. The Cayley
+// map residual differs from the equation residual by (I-h*X/2)^-1 and is diagnostic.
 // Fresh evaluation and return use the same converged joint iterate Y, checking
 // Phi(Y)-Y and Y-left-h*Vfresh directly. This avoids a final undamped map update.
 AllKPtMidpointResult solve_all_k_pt_midpoint(
@@ -147,8 +148,8 @@ AllKPtMidpointResult solve_all_k_pt_midpoint(
 // An optional explicit, non-authoritative initial right-endpoint guess.
 // Shape, finite values and exact all-rank agreement are checked before any
 // provider call. The accepted left, weights and sources are not changed.
-// Even an already converged guess needs a fresh provider evaluation and every
-// original map/equation/Gram gate. A changed provider is never accepted by reuse.
+// Even an already converged guess needs a fresh original-equation check.
+// Map/Gram diagnostics are retained. A changed provider is never accepted by reuse.
 // Existing overloads continue to start from the accepted left.
 AllKPtMidpointResult solve_all_k_pt_midpoint(
     const Parallel_Orbitals& grid, int basis_size,

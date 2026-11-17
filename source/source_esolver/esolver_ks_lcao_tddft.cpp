@@ -1426,6 +1426,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                  << " source_hxc=" << report.source_hxc_residual
                  << " h_available=" << report.output_h_available << " h_closure=" << report.output_h_residual
                  << " inner_solved=" << report.inner_solved << " fresh=" << report.inner.fresh_verified
+                 << " inner_acceptance=equation_only"
+                 << " inner_inverse=geometry_split"
                  << " initial_guess_used=" << report.initial_guess_used
                  << " initial_guess_iteration=" << report.initial_guess_iteration
                  << " stage_evaluations=" << report.inner.stage_evaluations

@@ -1057,6 +1057,88 @@ TEST(AllKPtMidpoint, ExplicitGuessNeedsFreshEvaluationAndChangedProviderIsResolv
     }
 }
 
+TEST(AllKPtMidpoint, EquationConvergenceKeepsMapAndGramAsDiagnostics)
+{
+    for (const bool rows : {false,true})
+    {
+        Grid grid(rows);
+        const Blocks left{{1.0,0.0,0.0}};
+        const Blocks guess{{1.0+1e-8,0.0,0.0}};
+        int calls = 0;
+        const auto provider = [&](const Blocks&) {
+            module_rt::actual_map_defect_require_all(grid.layout,true,"Equation-only provider all ranks");
+            ++calls;
+            module_rt::AllKPtStageResult result;
+            result.success = true;
+            result.modified_velocity = {{0.0,0.0,0.0}};
+            return result;
+        };
+        const auto identity = [](const Blocks& residual) { return residual; };
+        module_rt::AllKPtMidpointSettings settings;
+        settings.max_iterations = 1;
+        settings.equation_tolerance = 1e-7;
+        settings.map_tolerance = 1e-14;
+        settings.gram_tolerance = 1e-14;
+        const auto solved = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,0.5,
+            guess,provider,identity,settings);
+        EXPECT_TRUE(solved.report.fresh_verified);
+        EXPECT_EQ(calls,2);
+        EXPECT_EQ(solved.report.iterations,1);
+        EXPECT_LE(solved.report.equation.max_scaled,settings.equation_tolerance);
+        EXPECT_LE(solved.report.equation.joint_scaled,settings.equation_tolerance);
+        EXPECT_GT(solved.report.map.max_scaled,settings.map_tolerance);
+        EXPECT_GT(solved.report.gram.max_scaled,settings.gram_tolerance);
+        EXPECT_EQ(solved.endpoint,guess);
+        EXPECT_EQ(left,Blocks({{1.0,0.0,0.0}}));
+    }
+}
+
+TEST(AllKPtMidpoint, TinyDampedUpdateDoesNotReplaceEquationConvergence)
+{
+    Grid grid(true);
+    const Blocks left{{1.0,0.0,0.0}};
+    Blocks first_midpoint;
+    Blocks last_midpoint;
+    int calls = 0;
+    const auto provider = [&](const Blocks& midpoint) {
+        module_rt::actual_map_defect_require_all(grid.layout,true,"Damped-update provider all ranks");
+        ++calls;
+        if (calls == 1) { first_midpoint = midpoint; }
+        last_midpoint = midpoint;
+        module_rt::AllKPtStageResult result;
+        result.success = true;
+        result.modified_velocity = {{-0.2*midpoint[0][1],0.2*midpoint[0][0],0.0}};
+        return result;
+    };
+    const auto tiny_inverse = [](const Blocks& residual) {
+        Blocks step = residual;
+        for (Matrix& block : step)
+        {
+            for (Complex& value : block) { value *= 1e-12; }
+        }
+        return step;
+    };
+    module_rt::AllKPtMidpointSettings settings;
+    settings.max_iterations = 1;
+    settings.anderson.max_backtracks = 0;
+    settings.equation_tolerance = 1e-10;
+    module_rt::AllKPtMidpointResult published;
+    published.endpoint = {{Complex(42,-7)}};
+    std::string failure;
+    try
+    {
+        published = module_rt::solve_all_k_pt_midpoint(grid.layout,3,{1},left,1.0,
+            provider,tiny_inverse,settings);
+    }
+    catch (const std::exception& error) { failure = error.what(); }
+    ASSERT_FALSE(failure.empty());
+    EXPECT_GE(calls,2);
+    EXPECT_LT(distance(first_midpoint,last_midpoint),1e-12);
+    EXPECT_GT(diagnostic_number(failure,"equation_max"),settings.equation_tolerance);
+    EXPECT_EQ(published.endpoint,Blocks({{Complex(42,-7)}}));
+    EXPECT_EQ(left,Blocks({{1.0,0.0,0.0}}));
+}
+
 TEST(AllKPtMidpoint, ExplicitGuessInvalidityIsCollectiveBeforeProvider)
 {
     Grid grid(true);
@@ -1206,6 +1288,95 @@ TEST(AllKPtMidpoint, FreshChecksTheConvergedPreconditionedIterate)
         << " provider_evaluations=" << calls << " fresh_evaluations=" << solved.report.fresh_evaluations << '\n';
     const std::string text = summary.str();
     std::fwrite(text.data(),1,text.size(),stderr);
+}
+
+TEST(AllKPtMidpoint, GeometrySplitRecoversTheExactStationaryMultioccupiedRoot)
+{
+    const int n = 8;
+    const int m = 6;
+    const double h = 4.13;
+    const std::vector<double> energy{-3.0,-2.5,-1.3,0.7,3.0,9.0,13.0,23.0};
+    Matrix physical_h(n*n);
+    Matrix qleft(n*m);
+    Matrix guess(n*m);
+    for (int row = 0; row < n; ++row) { physical_h[row+n*row] = energy[row]; }
+    for (int column = 0; column < m; ++column)
+    {
+        qleft[column+n*column] = 1.0;
+        for (int row = 0; row < m; ++row)
+        {
+            guess[row+n*column] = 0.02/(1.0+row+column);
+        }
+        guess[column+n*column] += 1.0;
+    }
+    for (const bool rows : {false,true})
+    {
+        Grid grid(rows);
+        grid.layout.set(n,n,1,grid.context);
+        const module_rt::FrozenGapPreconditioner gap(n,m,physical_h,qleft,h,1e-12,1e-11);
+        for (const bool split : {false,true})
+        {
+            int calls = 0;
+            const auto provider = [&](const Blocks& midpoint) {
+                module_rt::actual_map_defect_require_all(grid.layout,true,"Stationary multioccupied provider all ranks");
+                ++calls;
+                Matrix action = midpoint[0];
+                for (int column = 0; column < m; ++column)
+                {
+                    for (int row = 0; row < n; ++row)
+                    {
+                        action[row+n*column] *= Complex(0,-energy[row]);
+                    }
+                }
+                module_rt::PtAffineActionSettings affine;
+                affine.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+                const auto rhs = module_rt::pt_affine_rhs(n,m,midpoint[0],action,affine);
+                module_rt::AllKPtStageResult result;
+                result.success = true;
+                result.modified_velocity = {rhs.value};
+                return result;
+            };
+            const auto inverse = [&](const Blocks& residual) {
+                Blocks output(1);
+                if (split) { output[0] = gap.apply_geometry_split(residual[0]); }
+                else { output[0] = gap.apply(residual[0]); }
+                return output;
+            };
+            module_rt::AllKPtMidpointSettings settings;
+            settings.max_iterations = 80;
+            settings.equation_tolerance = 1e-11;
+            module_rt::AllKPtMidpointResult solved;
+            std::string failure;
+            try
+            {
+                solved = module_rt::solve_all_k_pt_midpoint(grid.layout,n,{m},{qleft},h,
+                    {guess},provider,inverse,settings);
+            }
+            catch (const std::exception& error) { failure = error.what(); }
+            if (split)
+            {
+                ASSERT_TRUE(failure.empty()) << failure;
+                EXPECT_TRUE(solved.report.fresh_verified);
+                EXPECT_LE(solved.report.iterations,5);
+                EXPECT_LT(distance(solved.endpoint,Blocks({qleft})),1e-9);
+            }
+            else if (failure.empty())
+            {
+                EXPECT_LT(distance(solved.endpoint,Blocks({qleft})),1e-9);
+            }
+            std::ostringstream row;
+            row << "ALL_K_GEOMETRY_SPLIT rank=" << grid.rank << " rows=" << rows
+                << " split=" << split << " success=" << failure.empty() << " calls=" << calls;
+            if (failure.empty())
+            {
+                row << " iterations=" << solved.report.iterations
+                    << " equation=" << solved.report.equation.max_scaled;
+            }
+            row << '\n';
+            const std::string text = row.str();
+            std::fwrite(text.data(),1,text.size(),stderr);
+        }
+    }
 }
 
 TEST(AllKPtMidpoint, SharedRealLeastSquaresUsesBothComplexComponentsAndTruncatesRank)

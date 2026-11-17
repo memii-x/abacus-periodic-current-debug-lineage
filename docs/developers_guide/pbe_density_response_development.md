@@ -418,13 +418,14 @@ coefficient-L1 and step guards; rejected AA resets history and falls back to
 bounded damped Picard/backtracking. All decisions are broadcast. This is a new
 leaf and additive build registration, with no changed legacy call/default.
 
-A near fixed point is not sufficient for success. The returned candidate is
-Phi(Y), and a fresh all-rank stage is evaluated at its OWN midpoint. Acceptance
-requires fresh map residual, ORIGINAL endpoint-left-h*Vfresh and every k's
-Gram change from the accepted left, both joint and max-per-k scales. The raw
-fresh V is used in the equation check rather than its approximate X*mid factor
-action. Absolute and scaled endpoint residuals are returned, not mislabeled
-velocity errors. Only a successful solve returns owned endpoint/report; no
+A small mixed update is not sufficient for success. A fresh all-rank stage is
+evaluated at the returned candidate's OWN midpoint. The sole inner convergence
+criterion is ORIGINAL endpoint-left-h*Vfresh, both joint and max-per-k scales.
+Map residuals and Gram changes from the accepted left remain reported
+diagnostics and do not veto endpoint acceptance. The raw fresh V is used in the
+equation check rather than its approximate X*mid factor action. Absolute and
+scaled endpoint residuals are returned, not mislabeled velocity errors. Only a
+successful solve returns owned endpoint/report; no
 Psi/Charge/accepted-history state is published. Failure reports do not return
 through exceptions; diagnostic callers must retain their own stage/cost trace.
 
@@ -516,6 +517,21 @@ candidate stage reuses its primal for both clock and fixed-time responses; only
 the clock requires second derivatives. Four density integrations replace seven
 without changing the full candidate equation, occupations or acceptance gates.
 
+## Geometric split inverse proposal
+
+`FrozenGapPreconditioner::apply_geometry_split` is an explicit alternative to
+the existing spectral inverse. Let `G=left^dag left`, `Z=left G^(-1/2)`,
+`P=Z Z^dag`, and `w=residual G^(-1/2)`. The proposal is
+`[P w + (I-P) B_gap (I-P) w] G^(1/2)`, where `B_gap` acts in whitened coordinates.
+The occupied part is unchanged; only the transverse part receives spectral
+gap filtering. This is consistent with the identity residual-Jacobian block
+on occupied directions at a frozen stationary PT subspace. Away from that
+case it remains an approximate inverse, not a full density-response Jacobian.
+The PT runtime selects this split proposal; the original `apply` remains
+available for controlled comparisons.
+No physical velocity, accepted state, timestep or convergence criterion is
+changed by constructing either inverse.
+
 ## Frozen-source PT model kernel
 
 `evaluate_frozen_pt_model` evaluates the candidate-dependent PT geometry for a
@@ -548,8 +564,8 @@ Its initial K comes from the previous same-step trial or the last committed
 bundle. At a new interval the field-driven source is folded again; a replaced
 Gint owner is rebound using the existing capture protocol.
 
-The model solves the same constrained midpoint equation with the existing
-inner map/equation/Gram gates. A fresh complete stage measures
+The model solves the same midpoint equation with fresh original-equation
+convergence and map/Gram diagnostics. A fresh complete stage measures
 `h^3 ||D_full+(f_model-f_full)/h^2-D_L-KQ||/max(1,||Q||)` at its current midpoint.
 Both per-k and concatenated all-k differences must satisfy the explicit model
 stage tolerance. Calibration reuses the existing real SVD AA backend, with

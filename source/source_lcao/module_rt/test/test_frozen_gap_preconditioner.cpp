@@ -129,6 +129,56 @@ TEST(FrozenGapPreconditioner, ComplexNonunitGramMatchesIndependentKroneckerSolve
         product(n,m,m,actual,rotation)),2e-12);
 }
 
+TEST(FrozenGapPreconditioner, GeometrySplitLeavesStationaryOccupiedDirectionsUnscaled)
+{
+    const Matrix diagonal{-.7,0.0,0.0,0.0,.4,0.0,0.0,0.0,6.0};
+    const Matrix q = left();
+    const Matrix mixing{0.0,1.0,1.0,0.0};
+    const Matrix direction = product(3,2,2,q,mixing);
+    const module_rt::FrozenGapPreconditioner inverse(3,2,diagonal,q,4.13,1e-12,1e-11);
+    EXPECT_GT(distance(inverse.apply(direction),direction),0.1);
+    EXPECT_LT(distance(inverse.apply_geometry_split(direction),direction),3e-13);
+    const Matrix transverse{0.0,0.0,Complex(.2,.1),0.0,0.0,Complex(-.3,.2)};
+    EXPECT_LT(distance(inverse.apply_geometry_split(transverse),inverse.apply(transverse)),3e-13);
+}
+
+TEST(FrozenGapPreconditioner, GeometrySplitPreservesOccupiedBlockAndCovariance)
+{
+    const Matrix h = hamiltonian();
+    const Matrix q = left();
+    const Matrix input = residual();
+    const module_rt::FrozenGapPreconditioner inverse(3,2,h,q,1.65,1e-12,1e-11);
+    const Matrix output = inverse.apply_geometry_split(input);
+    for (int column = 0; column < 2; ++column)
+    {
+        for (int row = 0; row < 2; ++row)
+        {
+            EXPECT_NEAR(std::abs(output[row+3*column]-input[row+3*column]),0.0,3e-13);
+        }
+    }
+    Matrix shifted = h;
+    for (int i = 0; i < 3; ++i) { shifted[i+3*i] -= 2.35; }
+    const module_rt::FrozenGapPreconditioner shifted_inverse(3,2,shifted,q,1.65,1e-12,1e-11);
+    EXPECT_LT(distance(output,shifted_inverse.apply_geometry_split(input)),3e-13);
+    const double c = 1/std::sqrt(2.0);
+    const Matrix rotation{c,Complex(0,c),Complex(0,c),c};
+    const Matrix rotated_q = product(3,2,2,q,rotation);
+    const Matrix rotated_input = product(3,2,2,input,rotation);
+    const module_rt::FrozenGapPreconditioner rotated(3,2,h,rotated_q,1.65,1e-12,1e-11);
+    const Matrix expected = product(3,2,2,output,rotation);
+    EXPECT_LT(distance(rotated.apply_geometry_split(rotated_input),expected),3e-13);
+}
+
+TEST(FrozenGapPreconditioner, GeometrySplitIsIdentityForACompleteOccupiedSpace)
+{
+    const Matrix q{1.2,Complex(0,-.1),Complex(0,.1),.8};
+    const Matrix h{-.7,Complex(.1,-.2),Complex(.1,.2),.4};
+    const Matrix input{Complex(.2,.1),Complex(-.4,.2),Complex(.3,-.2),Complex(.2,-.1)};
+    const module_rt::FrozenGapPreconditioner inverse(2,2,h,q,4.13,1e-12,1e-11);
+    EXPECT_LT(distance(inverse.apply_geometry_split(input),input),3e-13);
+    EXPECT_EQ(q,Matrix({1.2,Complex(0,-.1),Complex(0,.1),.8}));
+}
+
 TEST(FrozenGapPreconditioner, InvalidInputsAndApplyFailurePreserveTheInput)
 {
     const auto h = hamiltonian();
@@ -142,9 +192,11 @@ TEST(FrozenGapPreconditioner, InvalidInputsAndApplyFailurePreserveTheInput)
     EXPECT_THROW(module_rt::FrozenGapPreconditioner(3,2,changed,q,1,1e-12,1e-11),std::invalid_argument);
     const module_rt::FrozenGapPreconditioner inverse(3,2,h,q,1,1e-12,1e-11);
     EXPECT_THROW(inverse.apply(Matrix(5)),std::invalid_argument);
+    EXPECT_THROW(inverse.apply_geometry_split(Matrix(5)),std::invalid_argument);
     changed = residual();
     changed[0] = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(inverse.apply(changed),std::invalid_argument);
+    EXPECT_THROW(inverse.apply_geometry_split(changed),std::invalid_argument);
     EXPECT_EQ(h,hamiltonian());
     EXPECT_EQ(q,left());
 }

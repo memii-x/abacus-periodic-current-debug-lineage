@@ -25,9 +25,15 @@ class FrozenGapPreconditioner
     // The caller must test the original nonlinear equation after each proposal.
     std::vector<std::complex<double>> apply(
         const std::vector<std::complex<double>>& residual) const;
+    // Preserve the occupied part of the whitened residual. Apply the spectral
+    // inverse only between transverse projections in the fixed left frame.
+    std::vector<std::complex<double>> apply_geometry_split(
+        const std::vector<std::complex<double>>& residual) const;
     double maximum_phase() const { return maximum_phase_; }
 
   private:
+    std::vector<std::complex<double>> apply_whitened(
+        const std::vector<std::complex<double>>& white) const;
     int basis_size_;
     int occupied_count_;
     double maximum_phase_ = 0.0;
@@ -35,6 +41,7 @@ class FrozenGapPreconditioner
     std::vector<std::complex<double>> occupied_vectors_;
     std::vector<std::complex<double>> gram_root_;
     std::vector<std::complex<double>> gram_inverse_root_;
+    std::vector<std::complex<double>> orthonormal_left_;
     std::vector<std::complex<double>> inverse_denominator_;
 };
 }

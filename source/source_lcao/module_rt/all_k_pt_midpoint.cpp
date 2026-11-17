@@ -214,7 +214,6 @@ void measure(const int n, const std::vector<int>& m, const AllKPtBlocks& left,
         left_norm = std::hypot(left_norm,l);
         endpoint_norm = std::hypot(endpoint_norm,e);
         map_scale[k] = l + e;
-        if (!complete) { continue; }
         const double v = norm(evaluation.velocity[k]);
         velocity_norm = std::hypot(velocity_norm,v);
         Matrix residual = difference(endpoint[k],left[k]);
@@ -223,6 +222,7 @@ void measure(const int n, const std::vector<int>& m, const AllKPtBlocks& left,
         require(finite(residual), "All-k midpoint original equation overflow");
         equation[k] = norm(residual);
         equation_scale[k] = l + e + h*v;
+        if (!complete) { continue; }
         const Matrix gleft = gram(n,m[k],left[k]);
         const Matrix gend = gram(n,m[k],endpoint[k]);
         gram_error[k] = norm(difference(gend,gleft));
@@ -230,9 +230,9 @@ void measure(const int n, const std::vector<int>& m, const AllKPtBlocks& left,
         left_gram_norm = std::hypot(left_gram_norm,gram_scale[k]);
     }
     residual_metric(report.map,map,map_scale,left_norm+endpoint_norm);
+    residual_metric(report.equation,equation,equation_scale,left_norm+endpoint_norm+h*velocity_norm);
     if (complete)
     {
-        residual_metric(report.equation,equation,equation_scale,left_norm+endpoint_norm+h*velocity_norm);
         residual_metric(report.gram,gram_error,gram_scale,left_gram_norm);
     }
 }
@@ -683,7 +683,7 @@ AllKPtMidpointResult solve_all_k_pt_midpoint_impl(const Parallel_Orbitals& grid,
                 trend[2] = std::min(trend[2],report.map.max_scaled);
                 trend[3] = std::min(trend[3],report.map.joint_scaled);
             }
-            near = passes(report.map,settings.map_tolerance) ? 1 : 0;
+            near = passes(report.equation,settings.equation_tolerance) ? 1 : 0;
         },"All-k midpoint residual measurement failed");
         broadcast(grid,owner,&near,1);
         if (near != 0)
@@ -695,9 +695,9 @@ AllKPtMidpointResult solve_all_k_pt_midpoint_impl(const Parallel_Orbitals& grid,
             int accepted = 0;
             root_task(grid,owner,[&]() {
                 measure(n,m,left,endpoint,fresh,h,report,true);
-                accepted = passes(report.map,settings.map_tolerance)
-                    && passes(report.equation,settings.equation_tolerance)
-                    && passes(report.gram,settings.gram_tolerance) ? 1 : 0;
+                // Map and Gram defects remain diagnostics; convergence uses
+                // the original equation evaluated at this endpoint's midpoint.
+                accepted = passes(report.equation,settings.equation_tolerance) ? 1 : 0;
                 if (accepted != 0) { report.fresh_verified = true; }
                 else { count(report.fresh_failures); }
             },"All-k midpoint fresh equation/Gram measurement failed");
