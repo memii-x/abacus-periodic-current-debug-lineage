@@ -629,3 +629,27 @@ the continuous metric/connection identity on independently tabulated operators.
 A successful refined-grid trajectory is numerical-convergence evidence, not an
 algebraic repair of that identity. Check the actual fixed-time compatibility,
 source-clock, SCF, endpoint and fresh model gates at every accepted step.
+
+## Absolute occupied-orbital orthogonality diagnostic
+
+The PT runtime reports `orth_measured`, `orth_diag_max`, `orth_offdiag_max`, and
+`orth_frob_max`. These measure the actual selected coefficient columns against
+the actual right-time overlap: `G = Cright^dag S(Aright) Cright`. The three
+numbers are the maximum diagonal error `abs(Gii-1)`, maximum off-diagonal
+element `abs(Gij)`, and maximum Frobenius norm `norm(G-I)`, respectively, over
+all k blocks. The seed is measured against its own physical overlap as well.
+The existing `gram` field continues to mean the scaled change from the previous
+endpoint Gram. None of these diagnostics applies Lowdin or an acceptance gate.
+
+The runtime measures G directly with BLAS after converting the returned
+Euclidean endpoint back to physical coefficients. It reuses the owned overlap
+already folded for that endpoint metric; it does not substitute the midpoint
+overlap or infer absolute orthogonality from successive Gram differences.
+
+For the implicit midpoint equation `Y-L=h V(M)`, `M=(Y+L)/2`, a Gram-tangent
+velocity satisfies `M^dag V+V^dag M=0`. Consequently,
+`Y^dag Y-L^dag L=h(M^dag V+V^dag M)=0`: an orthonormal seed remains orthonormal
+for an exact solve. A nonidentity seed Gram is preserved rather than repaired.
+With endpoint residual `r=Y-L-h V`, the exact defect identity is
+`Gright-Gleft=h(M^dag V+V^dag M)+M^dag r+r^dag M`. Actual absolute diagnostics
+are therefore needed when interpreting finite-tolerance trajectories.

@@ -109,6 +109,39 @@ Matrix product(const int n,const int m,const Matrix& a,const Matrix& b)
     if(!finite(result)) { throw std::invalid_argument("PT runtime nonfinite product"); }
     return result;
 }
+void measure_occupied_gram(const int n, const int m, const Matrix& coefficients,
+    const Matrix& overlap, PtCompensationIterationReport& report)
+{
+    const Matrix sc = product(n,m,overlap,coefficients);
+    Matrix gram(static_cast<std::size_t>(m)*m);
+    const Complex one(1,0);
+    const Complex zero(0,0);
+    BlasConnector::gemm_cm('C','N',m,m,n,one,coefficients.data(),n,sc.data(),n,zero,gram.data(),m);
+    if (!finite(gram))
+    {
+        throw std::invalid_argument("Nonfinite PT occupied Gram diagnostic");
+    }
+    double frobenius = 0.0;
+    for (int col = 0; col < m; ++col)
+    {
+        for (int row = 0; row < m; ++row)
+        {
+            Complex difference = gram[row+m*col];
+            if (row == col)
+            {
+                difference -= one;
+                report.occupied_gram_diagonal_max = std::max(report.occupied_gram_diagonal_max,std::abs(difference));
+            }
+            else
+            {
+                report.occupied_gram_offdiagonal_max = std::max(report.occupied_gram_offdiagonal_max,std::abs(difference));
+            }
+            frobenius = std::hypot(frobenius,std::abs(difference));
+        }
+    }
+    report.occupied_gram_frobenius_max = std::max(report.occupied_gram_frobenius_max,frobenius);
+    report.occupied_gram_measured = true;
+}
 std::vector<double> geometry(const UnitCell& cell)
 {
     if(cell.nat<=0 || cell.ntype<=0 || !cell.atoms) { throw std::invalid_argument("PT runtime uninitialized geometry"); }
@@ -540,7 +573,8 @@ Matrix replicate(const Context& c,const int columns,const Matrix& native,const b
     std::copy(source,source+9,descriptor.begin());
     return replicate_rt_matrix(*c.layout,c.n,columns,native,descriptor,tag++);
 }
-MetricRootJet metric_at(const Context& c,const Bundle& b,const AllKCandidateStagePoint& point,const int k,int& tag)
+MetricRootJet metric_at(const Context& c,const Bundle& b,const AllKCandidateStagePoint& point,
+    const int k,int& tag,Matrix* physical_overlap = nullptr)
 {
     std::array<Matrix,4> native;
     local_work([&]() {
@@ -551,7 +585,13 @@ MetricRootJet metric_at(const Context& c,const Bundle& b,const AllKCandidateStag
     std::array<Matrix,4> global;
     for(int order=0;order<4;++order) { global[order]=replicate(c,c.n,native[order],false,tag); }
     MetricRootJet result;
-    local_work([&]() { result=metric_root_jet(c.n,global,c.settings.stage.metric); },"Invalid PT endpoint metric");
+    local_work([&]() {
+        result=metric_root_jet(c.n,global,c.settings.stage.metric);
+        if (physical_overlap != nullptr)
+        {
+            *physical_overlap = std::move(global[0]);
+        }
+    },"Invalid PT endpoint metric");
     return result;
 }
 void select_weights(Bundle& b,const Context& c,const ModuleBase::matrix& weights)
@@ -1106,10 +1146,12 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
         local_work([&]() { zero_delta.reset(new Hr(*b.h)); },"Cannot allocate PT endpoint value topology");
         for(std::size_t k=0;k<s.k.size();++k)
         {
-            const auto root=metric_at(s,b,b.report.physical_right,k,tag);
+            Matrix physical_overlap;
+            const auto root=metric_at(s,b,b.report.physical_right,k,tag,&physical_overlap);
             CandidateBsNativeValue native;
             local_work([&]() {
                 cright[k]=product(s.n,occupied[k],root.inverse_root,solved.endpoint[k]);
+                measure_occupied_gram(s.n,occupied[k],cright[k],physical_overlap,b.report);
                 const auto frame=frame_for(s,b.report.physical_right,k);
                 native=candidate_bs_native_value(*b.h,*b.s,b.reference.field_connection,*zero_delta,
                     b.reference.captured_hr_source,b.cache,frame);
@@ -1233,7 +1275,8 @@ bool PtCompensationRuntime::finish_output(const Charge& output_charge,const elec
             for(std::size_t k=0;k<s.k.size();++k)
             {
                 const auto full=replicate(s,s.nb,b.full_c[k],true,tag);
-                const auto root=metric_at(s,b,seed_point,k,tag);
+                Matrix physical_overlap;
+                const auto root=metric_at(s,b,seed_point,k,tag,&physical_overlap);
                 const int m=b.reference.selected[k].size();
                 local_work([&]() {
                     Matrix selected(static_cast<std::size_t>(s.n)*m);
@@ -1242,6 +1285,7 @@ bool PtCompensationRuntime::finish_output(const Charge& output_charge,const elec
                     const auto q=product(s.n,m,root.derivatives[0],selected);
                     const Matrix zero(q.size(),Complex(0,0));
                     pt_affine_rhs(s.n,m,q,zero,s.settings.stage.affine);
+                    measure_occupied_gram(s.n,m,selected,physical_overlap,b.report);
                 },"PT GS seed has an invalid/dependent occupied Gram");
             }
         }

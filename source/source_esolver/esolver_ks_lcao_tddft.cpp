@@ -916,7 +916,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             try
             {
                 propagation_output << "TD_PT_COMPENSATION: explicit action_policy=GeneralAmbient; raw moments diagnostic; "
-                    << "physical-generator source compatibility tolerance=1e-10 and finite/SPD/solve/horizontal/Gram/fresh gates retained; "
+                    << "physical-generator source compatibility tolerance=1e-10 and finite/SPD/solve/horizontal/fresh checks retained; "
                     << "continuous target requires initial Gram I, equal weights and gauge-covariant closure; "
                     << "provider counts are logical replicas, not MPI-rank sums; "
                     << "evaluation=" << this->inp_->td_pt_evaluation << "; "
@@ -1433,6 +1433,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                  << " stage_evaluations=" << report.inner.stage_evaluations
                  << " map=" << report.inner.map.max_scaled << " equation=" << report.inner.equation.max_scaled
                  << " gram=" << report.inner.gram.max_scaled
+                 << " orth_measured=" << report.occupied_gram_measured
+                 << " orth_diag_max=" << report.occupied_gram_diagonal_max
+                 << " orth_offdiag_max=" << report.occupied_gram_offdiagonal_max
+                 << " orth_frob_max=" << report.occupied_gram_frobenius_max
                  << " map_limit=" << report.inner_map_tolerance
                  << " equation_limit=" << report.inner_equation_tolerance
                  << " gram_limit=" << report.inner_gram_tolerance

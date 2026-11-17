@@ -5604,6 +5604,9 @@ TEST_F(GintVlTest, PtRuntimeGeneralAmbientPropagatesActualProducerAndRebindsDist
     data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,
         data->grid.get(),0,1);
     ASSERT_TRUE(data->runtime->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
+    ASSERT_TRUE(data->runtime->report().occupied_gram_measured);
+    EXPECT_NEAR(data->runtime->report().occupied_gram_diagonal_max,0.1366,2e-12);
+    EXPECT_EQ(data->runtime->report().occupied_gram_offdiagonal_max,0.0);
     EXPECT_EQ(data->runtime->accepted_source_version(),17u);
     EXPECT_EQ(snapshot_psi(),gs_psi); EXPECT_EQ(data->psi->get_current_k(),1);
     gs_density.expect_unchanged(*data->input_charge);
@@ -5670,18 +5673,29 @@ TEST_F(GintVlTest, PtRuntimeGeneralAmbientPropagatesActualProducerAndRebindsDist
             const auto c=snapshot_psi();
             // Independent native-H fold at actual Aright, never Aprop or f.
             int tag=300000;
+            double measured_diagonal = 0.0;
             for(int k=0;k<2;++k)
             {
                 std::array<int,9> descriptor;
                 std::copy(layout_.desc_wfc,layout_.desc_wfc+9,descriptor.begin());
                 const auto global=module_rt::replicate_rt_matrix(layout_,orbitals,orbitals,c[k],descriptor,tag++);
                 const auto h=independent_stage_fold(*data->hamiltonian->getHR(),data->points.kvec_d[k],report.physical_right)[0];
+                const auto s=independent_stage_fold(*data->hamiltonian->getSR(),data->points.kvec_d[k],report.physical_right)[0];
                 const int band=k==0?1:0;
                 std::complex<double> expectation=0;
+                std::complex<double> gram = 0.0;
                 for(int row=0;row<orbitals;++row) for(int col=0;col<orbitals;++col)
-                    { expectation+=std::conj(global[row+orbitals*band])*h[row+orbitals*col]*global[col+orbitals*band]; }
+                {
+                    expectation+=std::conj(global[row+orbitals*band])*h[row+orbitals*col]*global[col+orbitals*band];
+                    gram+=std::conj(global[row+orbitals*band])*s[row+orbitals*col]*global[col+orbitals*band];
+                }
+                measured_diagonal = std::max(measured_diagonal,std::abs(gram-1.0));
                 EXPECT_NEAR(data->energies(k,band),expectation.real(),2e-11);
             }
+            EXPECT_TRUE(report.occupied_gram_measured);
+            EXPECT_NEAR(report.occupied_gram_diagonal_max,measured_diagonal,2e-12);
+            EXPECT_EQ(report.occupied_gram_offdiagonal_max,0.0);
+            EXPECT_NEAR(report.occupied_gram_frobenius_max,measured_diagonal,2e-12);
             const auto density=module_rt::build_all_k_candidate_phase_density(data->input,cell_,*data->input_charge,
                 *data->hamiltonian->getHR(),data->grid.get(),layout_,data->points.kvec_d,data->weights,c,
                 data->fields->A_state_ha(),module_rt::CandidateDensityPolicy::LegacyNormalized,2.0);
@@ -5767,6 +5781,9 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                     data->grid.get(),step,iteration);
                 const module_rt::PtCompensationIterationReport& report=data->runtime->solve_arrival(data->weights);
                 ASSERT_TRUE(report.inner.fresh_verified);
+                EXPECT_TRUE(report.occupied_gram_measured);
+                EXPECT_NEAR(report.occupied_gram_diagonal_max,0.1366,2e-10);
+                EXPECT_EQ(report.occupied_gram_offdiagonal_max,0.0);
                 EXPECT_EQ(report.evaluation,settings.evaluation);
                 if(mode==1)
                 {
@@ -5995,6 +6012,94 @@ TEST_F(GintVlTest, PtRuntimeActualGsAndRebuiltProducerHaveAcceptedOnlyVersions)
     EXPECT_THROW(bad_grid->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,previous,0,1),std::exception);
     EXPECT_TRUE(bad_grid->failed()); EXPECT_EQ(bad_grid->accepted_source_version(),17u);
     if(rank_==0) { std::cout<<"PT_REAL_REBIND source_captured=1 propagated=0 accepted_step=0 version=18 distinct_grid=1"<<std::endl; }
+}
+
+TEST_F(GintVlTest, PtRuntimeAbsoluteGramMeasuresNonorthogonalMultiOccupiedSeedWithoutRepair)
+{
+    initialize_stage_layout();
+    auto data = real_runtime_producer();
+    DenseCandidateBlocks full(2,std::vector<std::complex<double>>(orbitals*orbitals));
+    module_rt::AllKCandidateStagePoint initial;
+    double expected_diagonal = 0.0;
+    double expected_offdiagonal = 0.0;
+    double expected_frobenius = 0.0;
+    for (int k = 0; k < 2; ++k)
+    {
+        data->weights(k,0) = 0.5;
+        data->weights(k,1) = 0.5;
+        const auto overlap = independent_stage_fold(*data->hamiltonian->getSR(),data->points.kvec_d[k],initial);
+        const auto root = module_rt::metric_root_jet(orbitals,overlap,module_rt::MetricRootJetSettings());
+        const std::vector<std::complex<double>> q{1.1,std::complex<double>(0.1,-0.05),
+            std::complex<double>(0.2,0.1),0.9};
+        full[k] = stage_test_product(orbitals,orbitals,orbitals,root.inverse_root,q);
+        double frobenius = 0.0;
+        for (int col = 0; col < orbitals; ++col)
+        {
+            for (int row = 0; row < orbitals; ++row)
+            {
+                std::complex<double> gram = 0.0;
+                for (int i = 0; i < orbitals; ++i)
+                {
+                    for (int j = 0; j < orbitals; ++j)
+                    {
+                        gram += std::conj(full[k][i+orbitals*row])*overlap[0][i+orbitals*j]*full[k][j+orbitals*col];
+                    }
+                }
+                if (row == col)
+                {
+                    gram -= 1.0;
+                    expected_diagonal = std::max(expected_diagonal,std::abs(gram));
+                }
+                else
+                {
+                    expected_offdiagonal = std::max(expected_offdiagonal,std::abs(gram));
+                }
+                frobenius = std::hypot(frobenius,std::abs(gram));
+            }
+        }
+        expected_frobenius = std::max(expected_frobenius,frobenius);
+    }
+    const auto local = distribute_candidate(full,layout_);
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int col = 0; col < layout_.ncol_bands; ++col)
+        {
+            for (int row = 0; row < layout_.nrow; ++row)
+            {
+                data->psi->operator()(k,col,row) = local[k][row+layout_.nrow*col];
+            }
+        }
+    }
+    const auto density = module_rt::build_all_k_candidate_phase_density(data->input,cell_,*data->input_charge,
+        *data->hamiltonian->getHR(),data->grid.get(),layout_,data->points.kvec_d,data->weights,local,
+        data->fields->A_state_ha(),module_rt::CandidateDensityPolicy::LegacyNormalized,2.0);
+    std::copy(density.charge->rho[0],density.charge->rho[0]+density.charge->nrxx,data->input_charge->rho[0]);
+    data->potential->update_from_charge(data->input_charge,&cell_);
+    module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    settings.output_h_closure_limit = 1e-10;
+    settings.stage.affine.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+    data->runtime = module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
+        data->grid.get(),false,17,29,settings);
+    data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,
+        data->grid.get(),0,1);
+    ASSERT_TRUE(data->runtime->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
+    const auto& report = data->runtime->report();
+    EXPECT_TRUE(report.occupied_gram_measured);
+    EXPECT_GT(expected_diagonal,0.1);
+    EXPECT_GT(expected_offdiagonal,0.1);
+    EXPECT_NEAR(report.occupied_gram_diagonal_max,expected_diagonal,2e-12);
+    EXPECT_NEAR(report.occupied_gram_offdiagonal_max,expected_offdiagonal,2e-12);
+    EXPECT_NEAR(report.occupied_gram_frobenius_max,expected_frobenius,2e-12);
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int col = 0; col < layout_.ncol_bands; ++col)
+        {
+            for (int row = 0; row < layout_.nrow; ++row)
+            {
+                EXPECT_EQ(data->psi->operator()(k,col,row),local[k][row+layout_.nrow*col]);
+            }
+        }
+    }
 }
 
 TEST_F(GintVlTest, PtRuntimeInvalidClockAndDependentGsSeedsNeverAdvance)

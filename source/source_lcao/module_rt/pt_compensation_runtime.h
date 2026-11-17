@@ -58,6 +58,12 @@ struct PtCompensationIterationReport
     double inner_map_tolerance = 0.0;
     double inner_equation_tolerance = 0.0;
     double inner_gram_tolerance = 0.0;
+    // Absolute Cright^dag S(Aright) Cright - I, over all selected bands/k.
+    // Diagnostic only; no normalization or endpoint-acceptance threshold.
+    bool occupied_gram_measured = false;
+    double occupied_gram_diagonal_max = 0.0;
+    double occupied_gram_offdiagonal_max = 0.0;
+    double occupied_gram_frobenius_max = 0.0;
     AllKCandidateStagePoint physical_midpoint;
     AllKCandidateStagePoint physical_right;
     AllKPtMidpointReport inner;
