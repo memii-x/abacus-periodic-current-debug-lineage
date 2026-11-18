@@ -5940,7 +5940,7 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
 {
     initialize_stage_layout();
     DenseCandidateBlocks full_endpoint;
-    for(int mode=0;mode<4;++mode)
+    for(int mode=0;mode<5;++mode)
     {
         auto data=real_runtime_producer();
         module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
@@ -5955,11 +5955,14 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
         {
             settings.evaluation=module_rt::PtCompensationEvaluation::SingleStage;
         }
-        const bool orbital = mode == 3;
+        const bool coupled = mode == 4;
+        const bool orbital = mode == 3 || coupled;
+        int midpoint_only_rejections = 0;
         const int intervals = orbital ? 7 : 2;
         if (orbital)
         {
-            settings.evaluation = module_rt::PtCompensationEvaluation::InteractionPicture;
+            settings.evaluation = coupled ? module_rt::PtCompensationEvaluation::InteractionLobatto
+                                          : module_rt::PtCompensationEvaluation::InteractionPicture;
         }
         data->runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
             data->grid.get(),false,17,29,settings);
@@ -5996,8 +5999,9 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                 {
                     EXPECT_FALSE(report.inner.fresh_verified);
                     EXPECT_FALSE(report.interaction_output_checked);
-                    EXPECT_EQ(report.interaction_left_sources, std::min(step, 3));
-                    const int anchor = step < 3 ? step-1 : 2 + 4*((step-3)/4);
+                    EXPECT_EQ(report.interaction_left_sources, coupled ? 1 : std::min(step, 3));
+                    EXPECT_EQ(report.midpoint_pbe_evaluations, coupled ? 1 : 0);
+                    const int anchor = coupled ? 4*((step-1)/4) : (step < 3 ? step-1 : 2 + 4*((step-3)/4));
                     EXPECT_EQ(report.interaction_reference_step, anchor);
                     EXPECT_EQ(report.interaction_startup_evaluations > 0, step == 1 && iteration == 1);
                     EXPECT_EQ(report.full_stage_evaluations, 0u);
@@ -6041,13 +6045,21 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                 if (orbital && iteration == 1)
                 {
                     first_trial = c;
+                    const bool check_interior = coupled && report.midpoint_input_residual > settings.midpoint.equation_tolerance;
                     EXPECT_FALSE(data->runtime->finish_output(*data->input_charge, *data->potential,
-                                 *data->psi, data->weights, false, false, 20));
+                                 *data->psi, data->weights, check_interior, false, 20));
+                    if (check_interior)
+                    {
+                        EXPECT_TRUE(report.interaction_output_checked);
+                        EXPECT_LE(report.inner.equation.max_scaled, settings.midpoint.equation_tolerance);
+                        EXPECT_GT(report.midpoint_output_residual.max_scaled, settings.midpoint.equation_tolerance);
+                        ++midpoint_only_rejections;
+                    }
                     EXPECT_EQ(data->runtime->accepted_step(), step-1);
                     EXPECT_EQ(data->runtime->accepted_source_version(), version);
                     continue;
                 }
-                if (orbital && iteration == 2)
+                if (orbital && !coupled && iteration == 2)
                 {
                     EXPECT_EQ(first_trial, c);
                 }
@@ -6076,12 +6088,19 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                     EXPECT_TRUE(report.inner.fresh_verified);
                     EXPECT_LE(report.inner.equation.max_scaled, settings.midpoint.equation_tolerance);
                     EXPECT_LE(report.inner.equation.joint_scaled, settings.midpoint.equation_tolerance);
+                    if (coupled)
+                    {
+                        EXPECT_LE(report.midpoint_output_residual.max_scaled, settings.midpoint.equation_tolerance);
+                        EXPECT_LE(report.midpoint_output_residual.joint_scaled, settings.midpoint.equation_tolerance);
+                    }
                     if (rank_ == 0)
                     {
-                        std::cout << std::setprecision(17) << "ORBITAL_ACCEPT step=" << step << " iter=" << iteration
+                        std::cout << std::setprecision(17) << (coupled ? "LOBATTO_ACCEPT" : "ORBITAL_ACCEPT")
+                                  << " step=" << step << " iter=" << iteration
                                   << " reference=" << report.interaction_reference_step
                                   << " left_sources=" << report.interaction_left_sources
-                                  << " output_equation=" << report.inner.equation.max_scaled << std::endl;
+                                  << " output_equation=" << report.inner.equation.max_scaled
+                                  << " mid_equation=" << report.midpoint_output_residual.max_scaled << std::endl;
                     }
                 }
                 if(accepted && mode==1)
@@ -6125,6 +6144,7 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
             ASSERT_TRUE(accepted);
         }
         EXPECT_EQ(data->runtime->accepted_source_version(),18u + intervals);
+        if (coupled) EXPECT_GT(midpoint_only_rejections, 0);
     }
 }
 

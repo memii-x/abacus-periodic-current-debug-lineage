@@ -232,6 +232,42 @@ Matrix cayley_update(int n, int bands, double timestep, const Matrix& vectors, c
 
 }
 
+double project_orbital_hamiltonian(int n, Matrix& h, double relative_tolerance)
+{
+    if (n <= 0 || !std::isfinite(relative_tolerance) || relative_tolerance <= 0 || relative_tolerance >= 1)
+    {
+        throw std::invalid_argument("Invalid orbital source projection dimension or tolerance");
+    }
+    check_matrix(h, n, n);
+    double norm = 0;
+    double defect = 0;
+    for (int j = 0; j < n; ++j)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const auto v = h[i + static_cast<std::size_t>(j)*n];
+            norm = std::hypot(norm, std::abs(v));
+            defect = std::hypot(defect, std::abs(v-std::conj(h[j + static_cast<std::size_t>(i)*n])));
+        }
+    }
+    if (!std::isfinite(norm) || !std::isfinite(defect) || defect > relative_tolerance * std::max(1., norm))
+    {
+        throw std::invalid_argument("Moving-frame H exceeds its Hermitian compatibility tolerance");
+    }
+    for (int j = 0; j < n; ++j)
+    {
+        h[j + static_cast<std::size_t>(j)*n] = h[j + static_cast<std::size_t>(j)*n].real();
+        for (int i = 0; i < j; ++i)
+        {
+            const auto ij = i + static_cast<std::size_t>(j)*n;
+            const auto ji = j + static_cast<std::size_t>(i)*n;
+            h[ij] = 0.5*h[ij] + 0.5*std::conj(h[ji]);
+            h[ji] = std::conj(h[ij]);
+        }
+    }
+    return defect/2;
+}
+
 InteractionPictureBasis::InteractionPictureBasis(int n, double timestep_au, const Matrix& reference,
                                                  InteractionSourceRule rule)
     : size_(n), timestep_(timestep_au)

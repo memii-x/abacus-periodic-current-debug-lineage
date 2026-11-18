@@ -723,5 +723,17 @@ endpoint. Both maps integrate the quadratic interpolant through the accepted
 left, trial midpoint and trial endpoint Hamiltonians, starting from the same
 left orbitals. Their limits of integration are $h/2$ and $h$. Self-consistency
 requires testing both mapped states against the states used to construct their
-PBE Hamiltonians. The Gint fixture exercises this pair with all k points on
-one and two MPI ranks. The existing INPUT mode still uses cubic history.
+PBE Hamiltonians. Select the time-local scheme with
+`td_pt_evaluation=interaction_lobatto` and `td_pt_compensation=true`.
+Each outer trial evaluates the joint midpoint PBE potential once. The first
+midpoint guess uses the accepted left source; a retry takes the previous
+same-interval midpoint map. Before commit, the measured output-density
+Hamiltonian must reproduce both the midpoint used to build its PBE source
+and the published right orbitals. The log records both maximum per-k and
+joint residuals. Only the closed right source enters the next interval.
+A spectral reference can span four steps without mixing their source values.
+
+In this scheme the moving-frame Hamiltonian is projected to its Hermitian
+part after the generator compatibility checks. The same relative Frobenius
+tolerance limits the skew before projection. The log records the largest
+$h\,\|H-H^\dagger\|_F/2$ among sources projected in the current trial.

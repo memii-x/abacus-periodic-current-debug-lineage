@@ -8,6 +8,10 @@
 namespace module_rt
 {
 
+// Make a checked moving-frame source exactly Hermitian. Returns the absolute
+// Frobenius norm of the part removed (Hartree). A rejected source is unchanged.
+double project_orbital_hamiltonian(int n, std::vector<std::complex<double>>& h, double relative_tolerance);
+
 enum class InteractionSourceRule
 {
     LinearEndpoints,        // nodes 0, 1

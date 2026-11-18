@@ -228,7 +228,20 @@ struct InteractionTrial
     InteractionHistory history;
     std::vector<InteractionPictureStep> steps;
     std::vector<MetricRootJet> right_metrics;
+    struct Coupled
+    {
+        std::vector<InteractionPictureCoupledStep> steps;
+        AllKPtBlocks midpoint_trial;
+        AllKPtBlocks midpoint_source;
+        AllKPtBlocks next_midpoint;
+    };
+    std::unique_ptr<Coupled> coupled;
 };
+
+bool uses_orbital_source(PtCompensationEvaluation mode)
+{
+    return mode == PtCompensationEvaluation::InteractionPicture || mode == PtCompensationEvaluation::InteractionLobatto;
+}
 struct Bundle
 {
     explicit Bundle(const CandidateDensityPolicy policy) : reference(policy) {}
@@ -584,7 +597,7 @@ void settings_metadata(const PtCompensationRuntimeSettings& settings)
     valid=valid && (settings.evaluation==PtCompensationEvaluation::Full
         || settings.evaluation==PtCompensationEvaluation::AuditedModel
         || settings.evaluation==PtCompensationEvaluation::SingleStage
-        || settings.evaluation==PtCompensationEvaluation::InteractionPicture)
+        || uses_orbital_source(settings.evaluation))
         && settings.model_stage_tolerance<1.0 && settings.model_max_updates>0
         && settings.model_max_updates<=100000;
     valid=valid && p.relaxation<=1 && p.max_iterations>0 && p.max_iterations<=100000
@@ -771,6 +784,12 @@ Matrix orbital_hamiltonian(int n, const Matrix& native, const MetricRootJet& met
     return h;
 }
 
+void project_stage_source(const Context& s, Bundle& b, Matrix& h)
+{
+    const double removed = project_orbital_hamiltonian(s.n, h, s.settings.stage.generator_tolerance);
+    b.report.orbital_projection_step_bound = std::max(b.report.orbital_projection_step_bound, b.h_au * removed);
+}
+
 AllKPtResidual orbital_residual(const AllKPtBlocks& mapped, const AllKPtBlocks& state)
 {
     AllKPtResidual result;
@@ -841,10 +860,12 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
                                   const std::vector<int>& occupied)
 {
     const int step = b.report.electronic_step;
+    const bool coupled = s.settings.evaluation == PtCompensationEvaluation::InteractionLobatto;
     if (!b.interaction)
     {
         local_work([&]() {
             b.interaction.reset(new InteractionTrial);
+            if (coupled) b.interaction->coupled.reset(new InteractionTrial::Coupled);
             if (accepted.interaction) b.interaction->history = accepted.interaction->history;
         }, "Cannot bind accepted orbital history");
         auto& work = *b.interaction;
@@ -858,7 +879,19 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
             auto evaluate = prepare_all_k_orbital_hamiltonian(b.reference, left, b.h_au, 10000, s.settings.stage);
             auto initial = evaluate(qleft);
             ++b.report.interaction_startup_evaluations;
-            middle = startup_midpoint(s, b, initial, qleft, occupied);
+            if (coupled)
+            {
+                local_work([&]() {
+                    for (auto& h : initial)
+                    {
+                        project_stage_source(s, b, h);
+                    }
+                }, "Invalid initial moving-frame orbital Hamiltonian");
+            }
+            else
+            {
+                middle = startup_midpoint(s, b, initial, qleft, occupied);
+            }
             local_work([&]() {
                 history.sources.push_back(std::make_shared<const AllKPtBlocks>(std::move(initial)));
                 history.last_step = 0;
@@ -869,10 +902,12 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
         {
             rule = InteractionSourceRule::QuadraticHistory;
         }
+        if (coupled) rule = InteractionSourceRule::CoupledMidpointEndpoints;
+        const int expected_sources = coupled ? 1 : std::min(3, step);
         require_all(history.last_step == step - 1
-                    && history.sources.size() == static_cast<std::size_t>(std::min(3, step)),
+                    && history.sources.size() == static_cast<std::size_t>(expected_sources),
                     "Missing consecutive accepted orbital sources");
-        const bool rebuild = step <= 3 || step - 1 - history.reference_step >= 4;
+        const bool rebuild = history.bases.empty() || (!coupled && step <= 3) || step - 1 - history.reference_step >= 4;
         local_work([&]() {
             if (rebuild)
             {
@@ -886,6 +921,14 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
                     history.bases.push_back(std::make_shared<InteractionPictureBasis>(
                         s.n, b.h_au, history.sources.back()->at(k), rule));
                 }
+                if (coupled)
+                {
+                    const Matrix& hleft = history.sources.back()->at(k);
+                    auto& stage = *work.coupled;
+                    stage.steps.emplace_back(history.bases.at(k), occupied[k], qleft[k], hleft);
+                    stage.midpoint_trial.push_back(stage.steps.back().apply(hleft,hleft).midpoint);
+                    continue;
+                }
                 std::vector<Matrix> known;
                 for (const auto& source : history.sources) known.push_back(source->at(k));
                 if (step == 1) known.push_back(middle.at(k));
@@ -893,11 +936,30 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
             }
         }, "Cannot prepare orbital endpoint interpolation");
     }
-    const auto& work = *b.interaction;
-    require_all(work.history.last_step == step-1 && work.steps.size() == qleft.size(),
+    auto& work = *b.interaction;
+    const std::size_t count = coupled ? work.coupled->steps.size() : work.steps.size();
+    require_all(work.history.last_step == step-1 && count == qleft.size(),
                 "Orbital interval belongs to another step");
     b.report.interaction_left_sources = static_cast<int>(work.history.sources.size());
     b.report.interaction_reference_step = work.history.reference_step;
+    if (coupled)
+    {
+        auto& stage = *work.coupled;
+        require_all(stage.midpoint_trial.size() == qleft.size(), "Missing same-interval midpoint candidate");
+        // This PBE source belongs to midpoint_trial. It remains valid for the
+        // later output-density check even after publishing the right orbitals.
+        auto evaluate = prepare_all_k_orbital_hamiltonian(b.reference, b.report.physical_midpoint,
+                                                          b.h_au, 10000, s.settings.stage);
+        stage.midpoint_source = evaluate(stage.midpoint_trial);
+        ++b.report.midpoint_pbe_evaluations;
+        local_work([&]() {
+            stage.next_midpoint.resize(qleft.size());
+            for (auto& h : stage.midpoint_source)
+            {
+                project_stage_source(s, b, h);
+            }
+        }, "Invalid moving-frame midpoint source");
+    }
 }
 
 // Use the measured delta HR from the actual output density. The returned map
@@ -905,7 +967,8 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
 bool verify_interaction_output(const Context& s, Bundle& b, const Hr& delta)
 {
     auto& work = *b.interaction;
-    require_all(work.steps.size() == s.k.size() && work.right_metrics.size() == s.k.size(),
+    const std::size_t count = work.coupled ? work.coupled->steps.size() : work.steps.size();
+    require_all(count == s.k.size() && work.right_metrics.size() == s.k.size(),
                 "Missing prepared orbital endpoint for output verification");
     std::vector<CandidateBsNativeValue> native;
     local_work([&]() {
@@ -925,19 +988,40 @@ bool verify_interaction_output(const Context& s, Bundle& b, const Hr& delta)
         const auto h = replicate(s, s.n, native[k].hamiltonian_ha, false, tag);
         local_work([&]() {
             output.push_back(orbital_hamiltonian(s.n, h, work.right_metrics[k], s.settings.stage.generator_tolerance));
-            mapped.push_back(work.steps[k].apply(output.back()));
+            if (work.coupled)
+            {
+                project_stage_source(s, b, output.back());
+                auto& stage = *work.coupled;
+                auto actual = stage.steps[k].apply(stage.midpoint_source[k], output.back());
+                stage.next_midpoint[k] = std::move(actual.midpoint);
+                mapped.push_back(std::move(actual.endpoint));
+            }
+            else
+            {
+                mapped.push_back(work.steps[k].apply(output.back()));
+            }
         }, "Cannot verify orbital endpoint with output density");
     }
     b.report.inner.equation = orbital_residual(mapped, b.right_q);
     b.report.inner.map = b.report.inner.equation;
     b.report.interaction_output_checked = true;
     const double tol = s.settings.midpoint.equation_tolerance;
+    if (work.coupled)
+    {
+        auto& stage = *work.coupled;
+        b.report.midpoint_output_residual = orbital_residual(stage.next_midpoint, stage.midpoint_trial);
+        if (b.report.midpoint_output_residual.max_scaled > tol || b.report.midpoint_output_residual.joint_scaled > tol)
+        {
+            return false;
+        }
+    }
     if (b.report.inner.equation.max_scaled > tol || b.report.inner.equation.joint_scaled > tol) return false;
     // This extends only the pending bundle. The actual history swap is in commit_accepted.
     local_work([&]() {
         auto& history = work.history;
         history.sources.push_back(std::make_shared<const AllKPtBlocks>(std::move(output)));
-        if (history.sources.size() > 3) history.sources.erase(history.sources.begin());
+        const std::size_t retained = work.coupled ? 1 : 3;
+        if (history.sources.size() > retained) history.sources.erase(history.sources.begin());
         history.last_step = b.report.electronic_step;
     }, "Cannot stage the measured output for orbital history");
     b.report.inner.fresh_verified = true;
@@ -1367,10 +1451,15 @@ void PtCompensationRuntime::capture_iteration(const Charge& charge,const elecsta
                     || !std::equal(old_weights.c,old_weights.c+old_weights.nr*old_weights.nc,new_weights.c)
                     || previous->right_q.size()!=s.k.size())
                     { throw std::invalid_argument("PT same-step initial guess frame/occupation mismatch"); }
-                if (s.settings.evaluation == PtCompensationEvaluation::InteractionPicture)
+                if (uses_orbital_source(s.settings.evaluation))
                 {
                     b->interaction = std::move(previous->interaction);
                     b->interaction->right_metrics.clear();
+                    if (b->interaction->coupled)
+                    {
+                        auto& stage = *b->interaction->coupled;
+                        stage.midpoint_trial = std::move(stage.next_midpoint);
+                    }
                 }
                 else
                 {
@@ -1440,7 +1529,7 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
                 { selected[row+s.n*col]=cglobal[row+s.n*b.reference.selected[k][col]]; }
             local_work([&]() { qleft[k]=product(s.n,m,root.derivatives[0],selected); },"Cannot form accepted Euclidean PT left state");
         }
-        const bool interaction = s.settings.evaluation == PtCompensationEvaluation::InteractionPicture;
+        const bool interaction = uses_orbital_source(s.settings.evaluation);
         AllKPtMidpointResult solved;
         if (interaction)
         {
@@ -1471,8 +1560,19 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
                 {
                     try
                     {
-                        const auto orbital_h = orbital_hamiltonian(s.n, global_h, root, s.settings.stage.generator_tolerance);
-                        solved.endpoint[k] = b.interaction->steps[k].apply(orbital_h);
+                        auto orbital_h = orbital_hamiltonian(s.n, global_h, root, s.settings.stage.generator_tolerance);
+                        if (b.interaction->coupled)
+                        {
+                            project_stage_source(s, b, orbital_h);
+                            auto& stage = *b.interaction->coupled;
+                            auto trial = stage.steps[k].apply(stage.midpoint_source[k],orbital_h);
+                            stage.next_midpoint[k] = std::move(trial.midpoint);
+                            solved.endpoint[k] = std::move(trial.endpoint);
+                        }
+                        else
+                        {
+                            solved.endpoint[k] = b.interaction->steps[k].apply(orbital_h);
+                        }
                     }
                     catch (const std::exception& error)
                     {
@@ -1494,6 +1594,12 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
                     b.ekb(k,b.reference.selected[k][band])=energy;
                 }
             },"Cannot form selected right endpoint or its energies");
+        }
+        if (interaction && b.interaction->coupled)
+        {
+            const auto& stage = *b.interaction->coupled;
+            const auto r = orbital_residual(stage.next_midpoint,stage.midpoint_trial);
+            b.report.midpoint_input_residual = r.max_scaled;
         }
         b.full_c=expand(s,b,cright); b.report.inner=std::move(solved.report); b.report.inner_solved=true;
         b.right_q=std::move(solved.endpoint);
@@ -1588,7 +1694,7 @@ bool PtCompensationRuntime::finish_output(const Charge& output_charge,const elec
             require_all(!oscillating && b.report.scf_iteration<max_iterations,"PT H closure failed at outer limit; force-save is forbidden");
             return false;
         }
-        if (!seed && s.settings.evaluation == PtCompensationEvaluation::InteractionPicture
+        if (!seed && uses_orbital_source(s.settings.evaluation)
             && !verify_interaction_output(s, b, *measured.delta_hr_ry))
         {
             b.finished = true;
@@ -1647,12 +1753,13 @@ unsigned long long PtCompensationRuntime::commit_accepted(const int step,const i
             "PT model commit lacks a fresh complete-stage certificate");
     }
     // All storage/validation completed BEFORE this nonallocating final swap.
-    if (step > 0 && s.settings.evaluation == PtCompensationEvaluation::InteractionPicture)
+    if (step > 0 && uses_orbital_source(s.settings.evaluation))
     {
         require_all(s.pending->interaction && s.pending->interaction->history.last_step == step
                     && s.pending->report.interaction_output_checked && s.pending->report.inner.fresh_verified,
                     "Orbital history commit lacks a closed output-density endpoint");
         s.pending->interaction->steps.clear();
+        s.pending->interaction->coupled.reset();
         s.pending->interaction->right_metrics.clear();
     }
     s.version=s.pending->report.input_source_version;

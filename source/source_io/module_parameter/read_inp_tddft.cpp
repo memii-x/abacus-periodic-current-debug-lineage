@@ -538,7 +538,7 @@ Inner acceptance requires only a fresh original endpoint-equation check. Endpoin
         item.annotation = "Time propagation method with independent endpoint checks";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "String";
-        item.description = "full (default) evaluates complete current-candidate Hartree/PBE derivatives on every call. model calibrates a frozen-source approximation and audits each final outer-SCF candidate with td_pt_model_thr. Its next interval can use the last committed measured correction. single_stage evaluates the complete defect once at the self-consistent uncompensated PT predictor in each electronic interval. Its corrector updates the PBE primal and static-source curvature at every candidate and uses the predictor remainder for that interval. interaction_picture integrates the physical orbital Hamiltonian using accepted endpoint history and a self-consistent first half-step. td_pt_inner_thr bounds the orbital endpoint residual evaluated with the output density. All modes require density SCF and output-H closure. Nondefault modes require td_pt_compensation=True.";
+        item.description = "full (default) evaluates complete current-candidate Hartree/PBE derivatives on every call. model calibrates a frozen-source approximation and audits each final outer-SCF candidate with td_pt_model_thr. Its next interval can use the last committed measured correction. single_stage evaluates the complete defect once at the self-consistent uncompensated PT predictor in each electronic interval. Its corrector updates the PBE primal and static-source curvature at every candidate and uses the predictor remainder for that interval. interaction_picture integrates the physical orbital Hamiltonian using accepted endpoint history and a self-consistent first half-step. td_pt_inner_thr bounds the orbital endpoint residual evaluated with the output density. interaction_lobatto uses a joint PBE midpoint trial and the actual endpoint SCF. Both orbital equations must close with their own densities, per k and jointly, within td_pt_inner_thr. All modes require density SCF and output-H closure. Nondefault modes require td_pt_compensation=True.";
         item.default_value = "full";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft and td_pt_compensation==true");
@@ -553,10 +553,10 @@ Inner acceptance requires only a fresh original endpoint-equation check. Endpoin
         item.check_value = [](const Input_Item&, const Parameter& para) {
             const Input_para& inp = para.inp;
             if ((inp.td_pt_evaluation != "full" && inp.td_pt_evaluation != "model" && inp.td_pt_evaluation != "single_stage"
-                 && inp.td_pt_evaluation != "interaction_picture")
+                 && inp.td_pt_evaluation != "interaction_picture" && inp.td_pt_evaluation != "interaction_lobatto")
                 || (!inp.td_pt_compensation && inp.td_pt_evaluation != "full"))
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "Use full, model, single_stage or interaction_picture. Nondefault values require td_pt_compensation.");
+                ModuleBase::WARNING_QUIT("ReadInput", "Use full, model, single_stage, interaction_picture or interaction_lobatto. Nondefault values require td_pt_compensation.");
             }
         };
         this->add_item(item);

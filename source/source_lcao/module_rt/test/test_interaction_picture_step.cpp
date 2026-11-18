@@ -204,4 +204,19 @@ TEST(InteractionPictureStep, CoupledHalfAndEndIntegrateTheSameQuadraticSource)
     auto single = std::make_shared<InteractionPictureBasis>(2, h, zero, InteractionSourceRule::CubicHistory);
     EXPECT_THROW(module_rt::InteractionPictureCoupledStep(single, 2, left, zero), std::invalid_argument);
 }
+
+TEST(InteractionPictureStep, CheckedMovingFrameProjectionMeasuresOnlyTheSkewPart)
+{
+    const double e = 2e-12;
+    Matrix h = {Complex(3, e), Complex(.4, .2), Complex(.4+2*e,-.2), -2.};
+    const Matrix unmodified = h;
+    EXPECT_THROW(module_rt::project_orbital_hamiltonian(2, h, 1e-14), std::invalid_argument);
+    EXPECT_EQ(h, unmodified);
+    const double removed = module_rt::project_orbital_hamiltonian(2, h, 1e-10);
+    EXPECT_EQ(h[1], std::conj(h[2]));
+    EXPECT_EQ(h[0], Complex(3,0));
+    EXPECT_NEAR(removed, distance(unmodified,h), 2e-16);
+    EXPECT_GT(removed,e);
+    EXPECT_EQ(module_rt::project_orbital_hamiltonian(2,h,1e-10),0.);
+}
 }

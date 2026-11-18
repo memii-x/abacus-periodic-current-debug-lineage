@@ -963,6 +963,13 @@ TEST(ReadInpTDDFT, PtEvaluationModeDefaultsToFullAndRequiresExplicitModelEnablem
         EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
         input.td_pt_compensation = true;
         item.check_value(item,parameters);
+        item.str_values = {"interaction_lobatto"};
+        item.read_value(item,parameters);
+        EXPECT_EQ(input.td_pt_evaluation,"interaction_lobatto");
+        item.check_value(item,parameters);
+        input.td_pt_compensation = false;
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.td_pt_compensation = true;
         for (const std::string invalid : {"bad","FULL","Model",""})
         {
             input.td_pt_evaluation = invalid;

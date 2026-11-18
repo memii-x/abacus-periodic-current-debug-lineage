@@ -909,6 +909,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             {
                 settings.evaluation = module_rt::PtCompensationEvaluation::InteractionPicture;
             }
+            else if (this->inp_->td_pt_evaluation == "interaction_lobatto")
+            {
+                settings.evaluation = module_rt::PtCompensationEvaluation::InteractionLobatto;
+            }
             settings.model_stage_tolerance = this->inp_->td_pt_model_thr;
             settings.model_max_updates = this->inp_->td_pt_model_nmax;
             settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
@@ -1437,14 +1441,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             {
                 evaluation = "interaction_picture";
             }
+            const bool lobatto = report.evaluation == module_rt::PtCompensationEvaluation::InteractionLobatto;
+            if (lobatto) evaluation = "interaction_lobatto";
+            const bool orbital = lobatto || report.evaluation == module_rt::PtCompensationEvaluation::InteractionPicture;
             line << std::setprecision(17) << "TD_PT_COMPENSATION step=" << istep << " iter=" << iter
                  << " seed=" << report.seed << " accepted_ticket=" << conv_esolver
                  << " source_hxc=" << report.source_hxc_residual
                  << " h_available=" << report.output_h_available << " h_closure=" << report.output_h_residual
                  << " inner_solved=" << report.inner_solved << " fresh=" << report.inner.fresh_verified
                  << " inner_acceptance=equation_only"
-                 << " inner_inverse=" << (report.evaluation == module_rt::PtCompensationEvaluation::InteractionPicture
-                                            ? "interaction_cayley" : "geometry_split")
+                 << " inner_inverse=" << (orbital ? "interaction_cayley" : "geometry_split")
                  << " initial_guess_used=" << report.initial_guess_used
                  << " initial_guess_iteration=" << report.initial_guess_iteration
                  << " stage_evaluations=" << report.inner.stage_evaluations
@@ -1481,13 +1487,21 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             {
                 line << " predictor_stage_evaluations=" << report.predictor_stage_evaluations;
             }
-            if (report.evaluation == module_rt::PtCompensationEvaluation::InteractionPicture)
+            if (orbital)
             {
                 line << " orbital_startup_evaluations=" << report.interaction_startup_evaluations
                      << " orbital_left_sources=" << report.interaction_left_sources
                      << " orbital_reference_step=" << report.interaction_reference_step
                      << " orbital_output_checked=" << report.interaction_output_checked
                      << " orbital_output_joint=" << report.inner.equation.joint_scaled;
+            }
+            if (lobatto)
+            {
+                line << " midpoint_pbe_evaluations=" << report.midpoint_pbe_evaluations
+                     << " midpoint_input_equation=" << report.midpoint_input_residual
+                     << " midpoint_output_equation=" << report.midpoint_output_residual.max_scaled
+                     << " midpoint_output_joint=" << report.midpoint_output_residual.joint_scaled
+                     << " orbital_projection_step_bound=" << report.orbital_projection_step_bound;
             }
             for (int order = 0; order < 3; ++order)
             {
