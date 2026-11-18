@@ -905,6 +905,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             {
                 settings.evaluation = module_rt::PtCompensationEvaluation::SingleStage;
             }
+            else if (this->inp_->td_pt_evaluation == "interaction_picture")
+            {
+                settings.evaluation = module_rt::PtCompensationEvaluation::InteractionPicture;
+            }
             settings.model_stage_tolerance = this->inp_->td_pt_model_thr;
             settings.model_max_updates = this->inp_->td_pt_model_nmax;
             settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
@@ -1429,6 +1433,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             {
                 evaluation = "single_stage";
             }
+            else if (report.evaluation == module_rt::PtCompensationEvaluation::InteractionPicture)
+            {
+                evaluation = "interaction_picture";
+            }
             line << std::setprecision(17) << "TD_PT_COMPENSATION step=" << istep << " iter=" << iter
                  << " seed=" << report.seed << " accepted_ticket=" << conv_esolver
                  << " source_hxc=" << report.source_hxc_residual
@@ -1471,6 +1479,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             if (report.evaluation == module_rt::PtCompensationEvaluation::SingleStage)
             {
                 line << " predictor_stage_evaluations=" << report.predictor_stage_evaluations;
+            }
+            if (report.evaluation == module_rt::PtCompensationEvaluation::InteractionPicture)
+            {
+                line << " orbital_startup_evaluations=" << report.interaction_startup_evaluations
+                     << " orbital_left_sources=" << report.interaction_left_sources
+                     << " orbital_reference_step=" << report.interaction_reference_step
+                     << " orbital_output_checked=" << report.interaction_output_checked
+                     << " orbital_output_joint=" << report.inner.equation.joint_scaled;
             }
             for (int order = 0; order < 3; ++order)
             {

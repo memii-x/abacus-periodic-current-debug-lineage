@@ -8,6 +8,7 @@
 #include "fixed_ion_folding_jet.h"
 #include "frozen_gap_preconditioner.h"
 #include "frozen_pt_model.h"
+#include "interaction_picture_step.h"
 #include "output_density_h_probe.h"
 #include "physical_generator_jet.h"
 #include "selected_band_layout.h"
@@ -213,6 +214,21 @@ struct Context
     int n=0;
     int nb=0;
 };
+// Owned Euclidean matrices survive a Gint rebind. Each accepted bundle holds
+// the last three closed endpoints and, at most, one group of spectral bases.
+struct InteractionHistory
+{
+    std::vector<std::shared_ptr<const AllKPtBlocks>> sources;
+    int last_step = -1;
+    int reference_step = -1;
+    std::vector<std::shared_ptr<const InteractionPictureBasis>> bases;
+};
+struct InteractionTrial
+{
+    InteractionHistory history;
+    std::vector<InteractionPictureStep> steps;
+    std::vector<MetricRootJet> right_metrics;
+};
 struct Bundle
 {
     explicit Bundle(const CandidateDensityPolicy policy) : reference(policy) {}
@@ -233,6 +249,7 @@ struct Bundle
     AllKPtBlocks initial_guess;
     AllKPtBlocks right_q;
     std::vector<PtSingleStageCorrection> single_stage;
+    std::unique_ptr<InteractionTrial> interaction;
     struct Model
     {
         std::vector<std::array<Matrix,3>> source;
@@ -566,7 +583,8 @@ void settings_metadata(const PtCompensationRuntimeSettings& settings)
         || a.action_policy==PtAffineActionPolicy::GeneralAmbient);
     valid=valid && (settings.evaluation==PtCompensationEvaluation::Full
         || settings.evaluation==PtCompensationEvaluation::AuditedModel
-        || settings.evaluation==PtCompensationEvaluation::SingleStage)
+        || settings.evaluation==PtCompensationEvaluation::SingleStage
+        || settings.evaluation==PtCompensationEvaluation::InteractionPicture)
         && settings.model_stage_tolerance<1.0 && settings.model_max_updates>0
         && settings.model_max_updates<=100000;
     valid=valid && p.relaxation<=1 && p.max_iterations>0 && p.max_iterations<=100000
@@ -743,6 +761,400 @@ AllKPtBlocks expand(const Context& c,const Bundle& b,const AllKPtBlocks& selecte
     },"Cannot expand PT endpoint coefficients");
     return local;
 }
+Matrix orbital_hamiltonian(int n, const Matrix& native, const MetricRootJet& metric, double tolerance)
+{
+    auto h = candidate_physical_value(n, native, metric, tolerance).physical_value;
+    for (auto& value : h)
+    {
+        value *= Complex(0, 1);
+    }
+    return h;
+}
+
+AllKPtResidual orbital_residual(const AllKPtBlocks& mapped, const AllKPtBlocks& state)
+{
+    AllKPtResidual result;
+    double joint_norm = 0;
+    local_work([&]() {
+        if (mapped.size() != state.size()) throw std::invalid_argument("Orbital residual k count");
+        for (std::size_t k = 0; k < state.size(); ++k)
+        {
+            if (mapped[k].size() != state[k].size()) throw std::invalid_argument("Orbital residual band count");
+            double error = 0;
+            double norm = 0;
+            for (std::size_t i = 0; i < state[k].size(); ++i)
+            {
+                error = std::hypot(error, std::abs(mapped[k][i] - state[k][i]));
+                norm = std::hypot(norm, std::abs(state[k][i]));
+            }
+            if (!std::isfinite(error) || !std::isfinite(norm)) throw std::invalid_argument("Nonfinite orbital residual");
+            result.absolute.push_back(error);
+            result.scaled.push_back(error / std::max(1.0, norm));
+            result.max_scaled = std::max(result.max_scaled, result.scaled.back());
+            result.joint_absolute = std::hypot(result.joint_absolute, error);
+            joint_norm = std::hypot(joint_norm, norm);
+        }
+        result.joint_scaled = result.joint_absolute / std::max(1.0, joint_norm);
+    }, "Cannot measure joint orbital endpoint residual");
+    // Blocks are replicated. Only use world maxima to synchronize decisions.
+    Parallel_Reduce::reduce_max(result.max_scaled);
+    Parallel_Reduce::reduce_max(result.joint_scaled);
+    return result;
+}
+
+AllKPtBlocks startup_midpoint(const Context& s, Bundle& b, const AllKPtBlocks& left_h,
+                              const AllKPtBlocks& qleft, const std::vector<int>& occupied)
+{
+    std::vector<InteractionPictureStep> half;
+    local_work([&]() {
+        for (std::size_t k = 0; k < qleft.size(); ++k)
+        {
+            auto basis = std::make_shared<InteractionPictureBasis>(s.n, b.h_au/2, left_h[k],
+                                                                    InteractionSourceRule::LinearEndpoints);
+            half.emplace_back(basis, occupied[k], qleft[k], std::vector<Matrix>{left_h[k]});
+        }
+    }, "Cannot prepare temporary orbital half-step");
+    auto evaluate = prepare_all_k_orbital_hamiltonian(b.reference, b.report.physical_midpoint,
+                                                       b.h_au/2, 10000, s.settings.stage);
+    AllKPtBlocks trial = qleft;
+    for (int iter = 0; iter < s.settings.midpoint.max_iterations; ++iter)
+    {
+        auto middle_h = evaluate(trial);
+        ++b.report.interaction_startup_evaluations;
+        AllKPtBlocks next;
+        local_work([&]() {
+            for (std::size_t k = 0; k < qleft.size(); ++k) next.push_back(half[k].apply(middle_h[k]));
+        }, "Cannot propagate temporary orbital half-step");
+        const auto residual = orbital_residual(next, trial);
+        if (residual.max_scaled <= s.settings.midpoint.equation_tolerance
+            && residual.joint_scaled <= s.settings.midpoint.equation_tolerance)
+        {
+            return middle_h;
+        }
+        trial.swap(next);
+    }
+    throw std::runtime_error("Temporary PBE half-step exhausted its endpoint iterations");
+}
+
+void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& accepted,
+                                  const AllKCandidateStagePoint& left, const AllKPtBlocks& qleft,
+                                  const std::vector<int>& occupied)
+{
+    const int step = b.report.electronic_step;
+    if (!b.interaction)
+    {
+        local_work([&]() {
+            b.interaction.reset(new InteractionTrial);
+            if (accepted.interaction) b.interaction->history = accepted.interaction->history;
+        }, "Cannot bind accepted orbital history");
+        auto& work = *b.interaction;
+        auto& history = work.history;
+        AllKPtBlocks middle;
+        auto rule = InteractionSourceRule::CubicHistory;
+        if (step == 1)
+        {
+            // The earliest arrival clock belongs to step 1. Reconstruct G0
+            // using its actual left field and the frozen accepted GS orbitals.
+            auto evaluate = prepare_all_k_orbital_hamiltonian(b.reference, left, b.h_au, 10000, s.settings.stage);
+            auto initial = evaluate(qleft);
+            ++b.report.interaction_startup_evaluations;
+            middle = startup_midpoint(s, b, initial, qleft, occupied);
+            local_work([&]() {
+                history.sources.push_back(std::make_shared<const AllKPtBlocks>(std::move(initial)));
+                history.last_step = 0;
+            }, "Cannot retain the ground-state orbital source");
+            rule = InteractionSourceRule::QuadraticWithMidpoint;
+        }
+        else if (step == 2)
+        {
+            rule = InteractionSourceRule::QuadraticHistory;
+        }
+        require_all(history.last_step == step - 1
+                    && history.sources.size() == static_cast<std::size_t>(std::min(3, step)),
+                    "Missing consecutive accepted orbital sources");
+        const bool rebuild = step <= 3 || step - 1 - history.reference_step >= 4;
+        local_work([&]() {
+            if (rebuild)
+            {
+                history.bases.clear();
+                history.reference_step = step - 1;
+            }
+            for (std::size_t k = 0; k < qleft.size(); ++k)
+            {
+                if (rebuild)
+                {
+                    history.bases.push_back(std::make_shared<InteractionPictureBasis>(
+                        s.n, b.h_au, history.sources.back()->at(k), rule));
+                }
+                std::vector<Matrix> known;
+                for (const auto& source : history.sources) known.push_back(source->at(k));
+                if (step == 1) known.push_back(middle.at(k));
+                work.steps.emplace_back(history.bases.at(k), occupied[k], qleft[k], known);
+            }
+        }, "Cannot prepare orbital endpoint interpolation");
+    }
+    const auto& work = *b.interaction;
+    require_all(work.history.last_step == step-1 && work.steps.size() == qleft.size(),
+                "Orbital interval belongs to another step");
+    b.report.interaction_left_sources = static_cast<int>(work.history.sources.size());
+    b.report.interaction_reference_step = work.history.reference_step;
+}
+
+// Use the measured delta HR from the actual output density. The returned map
+// defect checks the published Q against this Hout, separately from the HR norm.
+bool verify_interaction_output(const Context& s, Bundle& b, const Hr& delta)
+{
+    auto& work = *b.interaction;
+    require_all(work.steps.size() == s.k.size() && work.right_metrics.size() == s.k.size(),
+                "Missing prepared orbital endpoint for output verification");
+    std::vector<CandidateBsNativeValue> native;
+    local_work([&]() {
+        std::vector<CandidateBsFrame> frames;
+        for (std::size_t k = 0; k < s.k.size(); ++k)
+        {
+            frames.push_back(frame_for(s, b.report.physical_right, k));
+        }
+        native = candidate_bs_native_value(*b.h, *b.s, b.reference.field_connection, delta,
+                                           b.reference.captured_hr_source, b.cache, frames);
+    }, "Cannot assemble measured orbital output Hamiltonians");
+    int tag = 100;
+    AllKPtBlocks output;
+    AllKPtBlocks mapped;
+    for (std::size_t k = 0; k < s.k.size(); ++k)
+    {
+        const auto h = replicate(s, s.n, native[k].hamiltonian_ha, false, tag);
+        local_work([&]() {
+            output.push_back(orbital_hamiltonian(s.n, h, work.right_metrics[k], s.settings.stage.generator_tolerance));
+            mapped.push_back(work.steps[k].apply(output.back()));
+        }, "Cannot verify orbital endpoint with output density");
+    }
+    b.report.inner.equation = orbital_residual(mapped, b.right_q);
+    b.report.inner.map = b.report.inner.equation;
+    b.report.interaction_output_checked = true;
+    const double tol = s.settings.midpoint.equation_tolerance;
+    if (b.report.inner.equation.max_scaled > tol || b.report.inner.equation.joint_scaled > tol) return false;
+    // This extends only the pending bundle. The actual history swap is in commit_accepted.
+    local_work([&]() {
+        auto& history = work.history;
+        history.sources.push_back(std::make_shared<const AllKPtBlocks>(std::move(output)));
+        if (history.sources.size() > 3) history.sources.erase(history.sources.begin());
+        history.last_step = b.report.electronic_step;
+    }, "Cannot stage the measured output for orbital history");
+    b.report.inner.fresh_verified = true;
+    return true;
+}
+
+AllKPtMidpointResult solve_pt_interval(const Context& s, Bundle& b, const AllKPtBlocks& qleft,
+                                       const std::vector<int>& occupied, int& tag)
+{
+    std::vector<FrozenGapPreconditioner> gaps;
+    std::unique_ptr<Hr> preconditioner_delta;
+    local_work([&]() {
+        gaps.reserve(s.k.size());
+        preconditioner_delta.reset(new Hr(*b.h));
+        if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel)
+        {
+            b.model.source.resize(s.k.size());
+        }
+    },"Cannot allocate frozen-gap source topology");
+    for (std::size_t k = 0; k < s.k.size(); ++k)
+    {
+        CandidateBsNativeValue native;
+        local_work([&]() {
+            native = candidate_bs_native_value(*b.reference.h_reference_ry,*b.reference.overlap_r,
+                b.reference.field_connection,*preconditioner_delta,b.reference.captured_hr_source,
+                *b.reference.field_cache,frame_for(s,b.report.physical_midpoint,k));
+        },"Cannot fold frozen-gap physical source");
+        const Matrix h0 = replicate(s,s.n,native.hamiltonian_ha,false,tag);
+        std::array<Matrix,4> overlap;
+        for (int order = 0; order < 4; ++order)
+        {
+            overlap[order] = replicate(s,s.n,native.overlap[order],false,tag);
+        }
+        local_work([&]() {
+            const auto root = metric_root_jet(s.n,overlap,s.settings.stage.metric);
+            const auto physical = candidate_physical_value(s.n,h0,root,s.settings.stage.generator_tolerance);
+            if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel && b.model.source[k][0].empty())
+            {
+                b.model.source[k][0]=physical.physical_value;
+            }
+            Matrix hermitian(physical.physical_value.size());
+            for (int col = 0; col < s.n; ++col)
+            {
+                for (int row = 0; row < s.n; ++row)
+                {
+                    hermitian[row+s.n*col] = Complex(0,0.5)*(physical.physical_value[row+s.n*col]
+                        -std::conj(physical.physical_value[col+s.n*row]));
+                }
+            }
+            // Only the solver approximation uses the Hermitian part.
+            // The stage provider below evaluates its actual full generator.
+            gaps.emplace_back(s.n,occupied[k],hermitian,qleft[k],b.h_au,
+                s.settings.midpoint.cayley.gram_floor,s.settings.stage.generator_tolerance);
+            b.report.frozen_gap_maximum_phase = std::max(b.report.frozen_gap_maximum_phase,
+                gaps.back().maximum_phase());
+        },"Cannot construct frozen-gap residual inverse");
+        if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel && b.model.source[k][1].empty())
+        {
+            CandidateBsNativeJet native_jet;
+            const std::array<const Hr*,3> fixed_hxc{{preconditioner_delta.get(),
+                preconditioner_delta.get(),preconditioner_delta.get()}};
+            local_work([&]() {
+                const CandidateBsFrame frame=frame_for(s,b.report.physical_midpoint,k);
+                native_jet=candidate_bs_native_jet(*b.reference.h_reference_ry,*b.reference.overlap_r,
+                    b.reference.field_connection,fixed_hxc,b.reference.captured_hr_source,*b.reference.field_cache,frame);
+            },"Cannot fold explicit-clock frozen PT source");
+            std::array<Matrix,3> folded;
+            for(int order=0;order<3;++order)
+            {
+                folded[order]=replicate(s,s.n,native_jet.hamiltonian_ha[order],false,tag);
+            }
+            local_work([&]() {
+                const MetricRootJet root=metric_root_jet(s.n,overlap,s.settings.stage.metric);
+                const PhysicalGeneratorJet jet=physical_generator_jet(s.n,root.derivatives,
+                    root.inverse_root,folded,s.settings.stage.generator_tolerance);
+                double difference=0.0;
+                double scale=0.0;
+                for(std::size_t i=0;i<b.model.source[k][0].size();++i)
+                {
+                    difference=std::hypot(difference,std::abs(jet.physical_derivatives[0][i]-b.model.source[k][0][i]));
+                    scale=std::hypot(scale,std::abs(b.model.source[k][0][i]));
+                }
+                const double residual=difference/std::max(1.0,scale);
+                if(!std::isfinite(residual) || residual>s.settings.stage.consistency_tolerance)
+                {
+                    throw std::runtime_error("Frozen PT source zero-order jet disagrees with its primal");
+                }
+                b.model.source[k][1]=jet.physical_derivatives[1];
+                b.model.source[k][2]=jet.physical_derivatives[2];
+            },"Cannot construct explicit-clock frozen PT generator");
+        }
+    }
+    const auto preconditioner = [&](const AllKPtBlocks& residual) {
+        if (residual.size() != gaps.size()) { throw std::invalid_argument("PT frozen-gap residual count"); }
+        AllKPtBlocks result(gaps.size());
+        for (std::size_t k = 0; k < gaps.size(); ++k)
+        {
+            result[k] = gaps[k].apply_geometry_split(residual[k]);
+        }
+        return result;
+    };
+    std::string provider_error;
+    const auto provider=[&](const AllKPtBlocks& midpoint) {
+        try
+        {
+            require_all(b.report.provider_calls<std::numeric_limits<unsigned long long>::max(),
+                "PT provider diagnostic counter overflow");
+            ++b.report.provider_calls;
+            AllKCandidateStageResult stage;
+            if(s.settings.evaluation==PtCompensationEvaluation::Full)
+            {
+                stage=evaluate_all_k_candidate_stage(b.reference,b.report.physical_midpoint,midpoint,b.h_au,10000,s.settings.stage);
+                count_full_stage(b);
+            }
+            else
+            {
+                local_work([&]() {
+                    stage.modified.resize(s.k.size());
+                    b.model.midpoint=midpoint;
+                    b.model.f.resize(s.k.size());
+                    b.model.frozen_defect.resize(s.k.size());
+                    for(std::size_t k=0;k<s.k.size();++k)
+                    {
+                        const int m=b.reference.selected[k].size();
+                        FrozenPtModelValue value=evaluate_frozen_pt_model(s.n,m,midpoint[k],
+                            b.model.source[k],b.model.generator[k],b.h_au,s.settings.stage.affine,
+                            s.settings.stage.generator_tolerance);
+                        b.model.f[k]=std::move(value.f);
+                        b.model.frozen_defect[k]=std::move(value.frozen_defect);
+                        stage.modified[k]=std::move(value.modified);
+                        stage.report.clock_affine.push_back(value.clock);
+                    }
+                },"Cannot evaluate the current-candidate frozen PT model");
+            }
+            local_work([&]() {
+                if(stage.report.clock_affine.size()!=s.k.size())
+                    { throw std::runtime_error("PT stage returned incomplete clock diagnostics"); }
+                std::array<double,3> absolute{{0,0,0}};
+                std::array<double,3> scaled{{0,0,0}};
+                for(const auto& clock:stage.report.clock_affine)
+                {
+                    if(clock.action_policy!=s.settings.stage.affine.action_policy || clock.order!=2)
+                        { throw std::runtime_error("PT stage clock diagnostic contract changed"); }
+                    for(int order=0;order<3;++order)
+                    {
+                        if(!std::isfinite(clock.action_absolute[order]) || !std::isfinite(clock.action_scaled[order]))
+                            { throw std::runtime_error("PT stage returned nonfinite raw clock diagnostics"); }
+                        absolute[order]=std::max(absolute[order],clock.action_absolute[order]);
+                        scaled[order]=std::max(scaled[order],clock.action_scaled[order]);
+                    }
+                }
+                ++b.report.provider_clock_report_calls; // <= the bounded provider call count.
+                for(int order=0;order<3;++order)
+                {
+                    b.report.clock_action_absolute_max[order]=std::max(b.report.clock_action_absolute_max[order],absolute[order]);
+                    b.report.clock_action_scaled_max[order]=std::max(b.report.clock_action_scaled_max[order],scaled[order]);
+                    if(scaled[order]>s.settings.stage.affine.action_tolerance)
+                        { ++b.report.clock_strict_exceeded_calls[order]; }
+                }
+            },"Cannot retain raw PT provider clock diagnostics");
+            AllKPtStageResult out; out.success=true; out.modified_velocity=stage.modified; return out;
+        }
+        catch(const std::exception& error) { provider_error=error.what(); throw; }
+    };
+    AllKPtMidpointResult solved;
+    try
+    {
+        if(s.settings.evaluation==PtCompensationEvaluation::SingleStage)
+        {
+            solved = solve_single_stage(s,b,qleft,occupied,gaps,preconditioner);
+        }
+        else if(!b.initial_guess.empty())
+        {
+            solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,b.initial_guess,
+                provider,preconditioner,s.settings.midpoint);
+        }
+        else
+        {
+            solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,
+                provider,preconditioner,s.settings.midpoint);
+        }
+        if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel)
+        {
+            std::vector<Matrix> images;
+            std::vector<Matrix> residuals;
+            AllKPtMidpointReport calibration_report;
+            while(!b.model.calibrated)
+            {
+                if(audit_model(s,b))
+                {
+                    b.model.calibrated=true;
+                    break;
+                }
+                require_all(b.report.model_updates<s.settings.model_max_updates,
+                    "PT model full-stage calibration exhausted; nothing published");
+                update_model(b,images,residuals,calibration_report);
+                solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,solved.endpoint,
+                    provider,preconditioner,s.settings.midpoint);
+            }
+            bool actual_midpoint=solved.report.fresh_verified && b.model.midpoint.size()==qleft.size();
+            for(std::size_t k=0;actual_midpoint && k<qleft.size();++k)
+            {
+                actual_midpoint=b.model.midpoint[k].size()==qleft[k].size();
+                for(std::size_t i=0;actual_midpoint && i<qleft[k].size();++i)
+                {
+                    actual_midpoint=b.model.midpoint[k][i]==0.5*qleft[k][i]+0.5*solved.endpoint[k][i];
+                }
+            }
+            require_all(actual_midpoint,"PT model audit candidate is not the returned endpoint midpoint");
+        }
+    }
+    catch(const std::exception& error)
+        { throw std::runtime_error(std::string(error.what())+"; frozen_gap_maximum_phase="
+            +std::to_string(b.report.frozen_gap_maximum_phase)+"; PT provider detail: "+provider_error); }
+    return solved;
+}
+
 void bind_reference(Bundle& b,const Context& c)
 {
     auto& r=b.reference;
@@ -955,7 +1367,17 @@ void PtCompensationRuntime::capture_iteration(const Charge& charge,const elecsta
                     || !std::equal(old_weights.c,old_weights.c+old_weights.nr*old_weights.nc,new_weights.c)
                     || previous->right_q.size()!=s.k.size())
                     { throw std::invalid_argument("PT same-step initial guess frame/occupation mismatch"); }
-                b->initial_guess=std::move(previous->right_q);
+                if (s.settings.evaluation == PtCompensationEvaluation::InteractionPicture)
+                {
+                    b->interaction = std::move(previous->interaction);
+                    b->interaction->right_metrics.clear();
+                }
+                else
+                {
+                    b->initial_guess=std::move(previous->right_q);
+                    b->report.initial_guess_used=true;
+                    b->report.initial_guess_iteration=previous->report.scf_iteration;
+                }
                 b->single_stage=std::move(previous->single_stage);
                 if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel)
                 {
@@ -965,8 +1387,6 @@ void PtCompensationRuntime::capture_iteration(const Charge& charge,const elecsta
                     b->report.model_seed_step=step;
                     b->report.model_seed_iteration=previous->report.scf_iteration;
                 }
-                b->report.initial_guess_used=true;
-                b->report.initial_guess_iteration=previous->report.scf_iteration;
             },"Cannot retain the immediately previous same-step PT candidate");
         }
         if(step>0 && s.settings.evaluation==PtCompensationEvaluation::AuditedModel && !reuse_guess)
@@ -1020,211 +1440,17 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
                 { selected[row+s.n*col]=cglobal[row+s.n*b.reference.selected[k][col]]; }
             local_work([&]() { qleft[k]=product(s.n,m,root.derivatives[0],selected); },"Cannot form accepted Euclidean PT left state");
         }
-        std::vector<FrozenGapPreconditioner> gaps;
-        std::unique_ptr<Hr> preconditioner_delta;
-        local_work([&]() {
-            gaps.reserve(s.k.size());
-            preconditioner_delta.reset(new Hr(*b.h));
-            if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel)
-            {
-                b.model.source.resize(s.k.size());
-            }
-        },"Cannot allocate frozen-gap source topology");
-        for (std::size_t k = 0; k < s.k.size(); ++k)
-        {
-            CandidateBsNativeValue native;
-            local_work([&]() {
-                native = candidate_bs_native_value(*b.reference.h_reference_ry,*b.reference.overlap_r,
-                    b.reference.field_connection,*preconditioner_delta,b.reference.captured_hr_source,
-                    *b.reference.field_cache,frame_for(s,b.report.physical_midpoint,k));
-            },"Cannot fold frozen-gap physical source");
-            const Matrix h0 = replicate(s,s.n,native.hamiltonian_ha,false,tag);
-            std::array<Matrix,4> overlap;
-            for (int order = 0; order < 4; ++order)
-            {
-                overlap[order] = replicate(s,s.n,native.overlap[order],false,tag);
-            }
-            local_work([&]() {
-                const auto root = metric_root_jet(s.n,overlap,s.settings.stage.metric);
-                const auto physical = candidate_physical_value(s.n,h0,root,s.settings.stage.generator_tolerance);
-                if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel && b.model.source[k][0].empty())
-                {
-                    b.model.source[k][0]=physical.physical_value;
-                }
-                Matrix hermitian(physical.physical_value.size());
-                for (int col = 0; col < s.n; ++col)
-                {
-                    for (int row = 0; row < s.n; ++row)
-                    {
-                        hermitian[row+s.n*col] = Complex(0,0.5)*(physical.physical_value[row+s.n*col]
-                            -std::conj(physical.physical_value[col+s.n*row]));
-                    }
-                }
-                // Only the solver approximation uses the Hermitian part.
-                // The stage provider below evaluates its actual full generator.
-                gaps.emplace_back(s.n,occupied[k],hermitian,qleft[k],b.h_au,
-                    s.settings.midpoint.cayley.gram_floor,s.settings.stage.generator_tolerance);
-                b.report.frozen_gap_maximum_phase = std::max(b.report.frozen_gap_maximum_phase,
-                    gaps.back().maximum_phase());
-            },"Cannot construct frozen-gap residual inverse");
-            if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel && b.model.source[k][1].empty())
-            {
-                CandidateBsNativeJet native_jet;
-                const std::array<const Hr*,3> fixed_hxc{{preconditioner_delta.get(),
-                    preconditioner_delta.get(),preconditioner_delta.get()}};
-                local_work([&]() {
-                    const CandidateBsFrame frame=frame_for(s,b.report.physical_midpoint,k);
-                    native_jet=candidate_bs_native_jet(*b.reference.h_reference_ry,*b.reference.overlap_r,
-                        b.reference.field_connection,fixed_hxc,b.reference.captured_hr_source,*b.reference.field_cache,frame);
-                },"Cannot fold explicit-clock frozen PT source");
-                std::array<Matrix,3> folded;
-                for(int order=0;order<3;++order)
-                {
-                    folded[order]=replicate(s,s.n,native_jet.hamiltonian_ha[order],false,tag);
-                }
-                local_work([&]() {
-                    const MetricRootJet root=metric_root_jet(s.n,overlap,s.settings.stage.metric);
-                    const PhysicalGeneratorJet jet=physical_generator_jet(s.n,root.derivatives,
-                        root.inverse_root,folded,s.settings.stage.generator_tolerance);
-                    double difference=0.0;
-                    double scale=0.0;
-                    for(std::size_t i=0;i<b.model.source[k][0].size();++i)
-                    {
-                        difference=std::hypot(difference,std::abs(jet.physical_derivatives[0][i]-b.model.source[k][0][i]));
-                        scale=std::hypot(scale,std::abs(b.model.source[k][0][i]));
-                    }
-                    const double residual=difference/std::max(1.0,scale);
-                    if(!std::isfinite(residual) || residual>s.settings.stage.consistency_tolerance)
-                    {
-                        throw std::runtime_error("Frozen PT source zero-order jet disagrees with its primal");
-                    }
-                    b.model.source[k][1]=jet.physical_derivatives[1];
-                    b.model.source[k][2]=jet.physical_derivatives[2];
-                },"Cannot construct explicit-clock frozen PT generator");
-            }
-        }
-        const auto preconditioner = [&](const AllKPtBlocks& residual) {
-            if (residual.size() != gaps.size()) { throw std::invalid_argument("PT frozen-gap residual count"); }
-            AllKPtBlocks result(gaps.size());
-            for (std::size_t k = 0; k < gaps.size(); ++k)
-            {
-                result[k] = gaps[k].apply_geometry_split(residual[k]);
-            }
-            return result;
-        };
-        std::string provider_error;
-        const auto provider=[&](const AllKPtBlocks& midpoint) {
-            try
-            {
-                require_all(b.report.provider_calls<std::numeric_limits<unsigned long long>::max(),
-                    "PT provider diagnostic counter overflow");
-                ++b.report.provider_calls;
-                AllKCandidateStageResult stage;
-                if(s.settings.evaluation==PtCompensationEvaluation::Full)
-                {
-                    stage=evaluate_all_k_candidate_stage(b.reference,b.report.physical_midpoint,midpoint,b.h_au,10000,s.settings.stage);
-                    count_full_stage(b);
-                }
-                else
-                {
-                    local_work([&]() {
-                        stage.modified.resize(s.k.size());
-                        b.model.midpoint=midpoint;
-                        b.model.f.resize(s.k.size());
-                        b.model.frozen_defect.resize(s.k.size());
-                        for(std::size_t k=0;k<s.k.size();++k)
-                        {
-                            const int m=b.reference.selected[k].size();
-                            FrozenPtModelValue value=evaluate_frozen_pt_model(s.n,m,midpoint[k],
-                                b.model.source[k],b.model.generator[k],b.h_au,s.settings.stage.affine,
-                                s.settings.stage.generator_tolerance);
-                            b.model.f[k]=std::move(value.f);
-                            b.model.frozen_defect[k]=std::move(value.frozen_defect);
-                            stage.modified[k]=std::move(value.modified);
-                            stage.report.clock_affine.push_back(value.clock);
-                        }
-                    },"Cannot evaluate the current-candidate frozen PT model");
-                }
-                local_work([&]() {
-                    if(stage.report.clock_affine.size()!=s.k.size())
-                        { throw std::runtime_error("PT stage returned incomplete clock diagnostics"); }
-                    std::array<double,3> absolute{{0,0,0}};
-                    std::array<double,3> scaled{{0,0,0}};
-                    for(const auto& clock:stage.report.clock_affine)
-                    {
-                        if(clock.action_policy!=s.settings.stage.affine.action_policy || clock.order!=2)
-                            { throw std::runtime_error("PT stage clock diagnostic contract changed"); }
-                        for(int order=0;order<3;++order)
-                        {
-                            if(!std::isfinite(clock.action_absolute[order]) || !std::isfinite(clock.action_scaled[order]))
-                                { throw std::runtime_error("PT stage returned nonfinite raw clock diagnostics"); }
-                            absolute[order]=std::max(absolute[order],clock.action_absolute[order]);
-                            scaled[order]=std::max(scaled[order],clock.action_scaled[order]);
-                        }
-                    }
-                    ++b.report.provider_clock_report_calls; // <= the bounded provider call count.
-                    for(int order=0;order<3;++order)
-                    {
-                        b.report.clock_action_absolute_max[order]=std::max(b.report.clock_action_absolute_max[order],absolute[order]);
-                        b.report.clock_action_scaled_max[order]=std::max(b.report.clock_action_scaled_max[order],scaled[order]);
-                        if(scaled[order]>s.settings.stage.affine.action_tolerance)
-                            { ++b.report.clock_strict_exceeded_calls[order]; }
-                    }
-                },"Cannot retain raw PT provider clock diagnostics");
-                AllKPtStageResult out; out.success=true; out.modified_velocity=stage.modified; return out;
-            }
-            catch(const std::exception& error) { provider_error=error.what(); throw; }
-        };
+        const bool interaction = s.settings.evaluation == PtCompensationEvaluation::InteractionPicture;
         AllKPtMidpointResult solved;
-        try
+        if (interaction)
         {
-            if(s.settings.evaluation==PtCompensationEvaluation::SingleStage)
-            {
-                solved = solve_single_stage(s,b,qleft,occupied,gaps,preconditioner);
-            }
-            else if(!b.initial_guess.empty())
-            {
-                solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,b.initial_guess,
-                    provider,preconditioner,s.settings.midpoint);
-            }
-            else
-            {
-                solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,
-                    provider,preconditioner,s.settings.midpoint);
-            }
-            if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel)
-            {
-                std::vector<Matrix> images;
-                std::vector<Matrix> residuals;
-                AllKPtMidpointReport calibration_report;
-                while(!b.model.calibrated)
-                {
-                    if(audit_model(s,b))
-                    {
-                        b.model.calibrated=true;
-                        break;
-                    }
-                    require_all(b.report.model_updates<s.settings.model_max_updates,
-                        "PT model full-stage calibration exhausted; nothing published");
-                    update_model(b,images,residuals,calibration_report);
-                    solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,solved.endpoint,
-                        provider,preconditioner,s.settings.midpoint);
-                }
-                bool actual_midpoint=solved.report.fresh_verified && b.model.midpoint.size()==qleft.size();
-                for(std::size_t k=0;actual_midpoint && k<qleft.size();++k)
-                {
-                    actual_midpoint=b.model.midpoint[k].size()==qleft[k].size();
-                    for(std::size_t i=0;actual_midpoint && i<qleft[k].size();++i)
-                    {
-                        actual_midpoint=b.model.midpoint[k][i]==0.5*qleft[k][i]+0.5*solved.endpoint[k][i];
-                    }
-                }
-                require_all(actual_midpoint,"PT model audit candidate is not the returned endpoint midpoint");
-            }
+            prepare_interaction_interval(s, b, *s.accepted, left_point, qleft, occupied);
+            solved.endpoint.resize(s.k.size());
         }
-        catch(const std::exception& error)
-            { throw std::runtime_error(std::string(error.what())+"; frozen_gap_maximum_phase="
-                +std::to_string(b.report.frozen_gap_maximum_phase)+"; PT provider detail: "+provider_error); }
+        else
+        {
+            solved = solve_pt_interval(s, b, qleft, occupied, tag);
+        }
         AllKPtBlocks cright(s.k.size());
         local_work([&]() { b.ekb.create(s.k.size(),s.nb); },"Cannot allocate PT endpoint band energies");
         std::unique_ptr<Hr> zero_delta;
@@ -1232,17 +1458,23 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
         for(std::size_t k=0;k<s.k.size();++k)
         {
             Matrix physical_overlap;
-            const auto root=metric_at(s,b,b.report.physical_right,k,tag,&physical_overlap);
+            auto root=metric_at(s,b,b.report.physical_right,k,tag,&physical_overlap);
             CandidateBsNativeValue native;
             local_work([&]() {
-                cright[k]=product(s.n,occupied[k],root.inverse_root,solved.endpoint[k]);
-                measure_occupied_gram(s.n,occupied[k],cright[k],physical_overlap,b.report);
                 const auto frame=frame_for(s,b.report.physical_right,k);
                 native=candidate_bs_native_value(*b.h,*b.s,b.reference.field_connection,*zero_delta,
                     b.reference.captured_hr_source,b.cache,frame);
             },"Cannot form actual PT right-time coefficient/energy source");
             const auto global_h=replicate(s,s.n,native.hamiltonian_ha,false,tag);
             local_work([&]() {
+                if (interaction)
+                {
+                    const auto orbital_h = orbital_hamiltonian(s.n, global_h, root, s.settings.stage.generator_tolerance);
+                    solved.endpoint[k] = b.interaction->steps[k].apply(orbital_h);
+                }
+                cright[k]=product(s.n,occupied[k],root.inverse_root,solved.endpoint[k]);
+                measure_occupied_gram(s.n,occupied[k],cright[k],physical_overlap,b.report);
+                if (interaction) b.interaction->right_metrics.push_back(std::move(root));
                 const auto hc=product(s.n,occupied[k],global_h,cright[k]);
                 for(int band=0;band<occupied[k];++band)
                 {
@@ -1347,6 +1579,14 @@ bool PtCompensationRuntime::finish_output(const Charge& output_charge,const elec
             require_all(!oscillating && b.report.scf_iteration<max_iterations,"PT H closure failed at outer limit; force-save is forbidden");
             return false;
         }
+        if (!seed && s.settings.evaluation == PtCompensationEvaluation::InteractionPicture
+            && !verify_interaction_output(s, b, *measured.delta_hr_ry))
+        {
+            b.finished = true;
+            require_all(b.report.scf_iteration < max_iterations,
+                        "Orbital output-density endpoint equation failed at the outer limit");
+            return false;
+        }
         if(seed)
         {
             select_weights(b,s,weights);
@@ -1398,6 +1638,14 @@ unsigned long long PtCompensationRuntime::commit_accepted(const int step,const i
             "PT model commit lacks a fresh complete-stage certificate");
     }
     // All storage/validation completed BEFORE this nonallocating final swap.
+    if (step > 0 && s.settings.evaluation == PtCompensationEvaluation::InteractionPicture)
+    {
+        require_all(s.pending->interaction && s.pending->interaction->history.last_step == step
+                    && s.pending->report.interaction_output_checked && s.pending->report.inner.fresh_verified,
+                    "Orbital history commit lacks a closed output-density endpoint");
+        s.pending->interaction->steps.clear();
+        s.pending->interaction->right_metrics.clear();
+    }
     s.version=s.pending->report.input_source_version;
     s.pending->report.accepted_source_version=s.version;
     s.pending->report.ready_to_commit=false;

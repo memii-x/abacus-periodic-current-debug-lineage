@@ -5890,7 +5890,7 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
 {
     initialize_stage_layout();
     DenseCandidateBlocks full_endpoint;
-    for(int mode=0;mode<3;++mode)
+    for(int mode=0;mode<4;++mode)
     {
         auto data=real_runtime_producer();
         module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
@@ -5905,13 +5905,19 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
         {
             settings.evaluation=module_rt::PtCompensationEvaluation::SingleStage;
         }
+        const bool orbital = mode == 3;
+        const int intervals = orbital ? 7 : 2;
+        if (orbital)
+        {
+            settings.evaluation = module_rt::PtCompensationEvaluation::InteractionPicture;
+        }
         data->runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
             data->grid.get(),false,17,29,settings);
         data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,
             data->grid.get(),0,1);
         ASSERT_TRUE(data->runtime->finish_output(*data->input_charge,*data->potential,*data->psi,data->weights,true,false,20));
         ASSERT_EQ(data->runtime->commit_accepted(0,1),18u);
-        for(int step=1;step<=2;++step)
+        for(int step=1;step<=intervals;++step)
         {
             if(step==2)
             {
@@ -5929,13 +5935,27 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
             data->info->set_A_prop(step,data->fields->A_prop_ha());
             TD_info::evolve_once=true;
             bool accepted=false;
+            DenseCandidateBlocks first_trial;
             for(int iteration=1;iteration<=20;++iteration)
             {
                 const unsigned long long version=data->runtime->accepted_source_version();
                 data->runtime->capture_iteration(*data->input_charge,*data->potential,*data->hamiltonian,*data->fields,
                     data->grid.get(),step,iteration);
                 const module_rt::PtCompensationIterationReport& report=data->runtime->solve_arrival(data->weights);
-                ASSERT_TRUE(report.inner.fresh_verified);
+                if (orbital)
+                {
+                    EXPECT_FALSE(report.inner.fresh_verified);
+                    EXPECT_FALSE(report.interaction_output_checked);
+                    EXPECT_EQ(report.interaction_left_sources, std::min(step, 3));
+                    const int anchor = step < 3 ? step-1 : 2 + 4*((step-3)/4);
+                    EXPECT_EQ(report.interaction_reference_step, anchor);
+                    EXPECT_EQ(report.interaction_startup_evaluations > 0, step == 1 && iteration == 1);
+                    EXPECT_EQ(report.full_stage_evaluations, 0u);
+                }
+                else
+                {
+                    ASSERT_TRUE(report.inner.fresh_verified);
+                }
                 EXPECT_TRUE(report.occupied_gram_measured);
                 EXPECT_NEAR(report.occupied_gram_diagonal_max,0.1366,2e-10);
                 EXPECT_EQ(report.occupied_gram_offdiagonal_max,0.0);
@@ -5968,6 +5988,19 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                 {
                     c[k][row+layout_.nrow*col]=data->psi->operator()(k,col,row);
                 }
+                if (orbital && iteration == 1)
+                {
+                    first_trial = c;
+                    EXPECT_FALSE(data->runtime->finish_output(*data->input_charge, *data->potential,
+                                 *data->psi, data->weights, false, false, 20));
+                    EXPECT_EQ(data->runtime->accepted_step(), step-1);
+                    EXPECT_EQ(data->runtime->accepted_source_version(), version);
+                    continue;
+                }
+                if (orbital && iteration == 2)
+                {
+                    EXPECT_EQ(first_trial, c);
+                }
                 const module_rt::AllKCandidateDensity density=module_rt::build_all_k_candidate_phase_density(
                     data->input,cell_,*data->input_charge,*data->hamiltonian->getHR(),data->grid.get(),layout_,
                     data->points.kvec_d,data->weights,c,data->fields->A_state_ha(),
@@ -5987,6 +6020,20 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                     data->weights,converged,false,20);
                 EXPECT_EQ(data->runtime->accepted_source_version(),version);
                 EXPECT_EQ(data->runtime->accepted_step(),step-1);
+                if (orbital && accepted)
+                {
+                    EXPECT_TRUE(report.interaction_output_checked);
+                    EXPECT_TRUE(report.inner.fresh_verified);
+                    EXPECT_LE(report.inner.equation.max_scaled, settings.midpoint.equation_tolerance);
+                    EXPECT_LE(report.inner.equation.joint_scaled, settings.midpoint.equation_tolerance);
+                    if (rank_ == 0)
+                    {
+                        std::cout << std::setprecision(17) << "ORBITAL_ACCEPT step=" << step << " iter=" << iteration
+                                  << " reference=" << report.interaction_reference_step
+                                  << " left_sources=" << report.interaction_left_sources
+                                  << " output_equation=" << report.inner.equation.max_scaled << std::endl;
+                    }
+                }
                 if(accepted && mode==1)
                 {
                     EXPECT_TRUE(report.model_full_checked);
@@ -6007,7 +6054,7 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                 if(accepted)
                 {
                     EXPECT_EQ(data->runtime->commit_accepted(step,iteration),version+1);
-                    if(step==2)
+                    if(step==2 && !orbital)
                     {
                         if(mode==0)
                         {
@@ -6027,7 +6074,7 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
             }
             ASSERT_TRUE(accepted);
         }
-        EXPECT_EQ(data->runtime->accepted_source_version(),20u);
+        EXPECT_EQ(data->runtime->accepted_source_version(),18u + intervals);
     }
 }
 

@@ -701,5 +701,18 @@ and the trial right endpoint. A self-consistent auxiliary half-step supplies
 the midpoint for a quadratic first interval. The second interval uses three
 consecutive endpoint times. The standalone kernel also supports reuse of one
 spectral reference across a bounded number of equal steps in a common frame.
-These entry points are exercised by numerical fixtures. The production SCF
-driver and its INPUT modes still select the previously released methods.
+Select the orbital method with `td_pt_compensation=true` and
+`td_pt_evaluation=interaction_picture`. The arrival uses the accepted native
+left orbitals at every outer SCF trial. Its initial right Hamiltonian comes
+from the current input density. On density convergence, the existing output-H
+probe supplies the measured potential difference. The driver folds the output
+Hamiltonian at the same right field and reapplies the orbital step. The output
+map must reproduce the published state within `td_pt_inner_thr` per k and
+jointly. Only the final store commit makes this measured Hamiltonian available
+to the next step. The startup uses the frozen RT occupations on the accepted
+GS orbitals. Retry state owns only dense matrices, so a Gint rebuild can
+replace the old grid. The spectral basis is refreshed for each startup
+stencil and every four cubic steps. In the diagnostic record,
+`orbital_left_sources` counts the accepted times available at the start,
+`orbital_reference_step` identifies the spectral reference, and
+`orbital_output_checked` identifies measured output-density equation errors.

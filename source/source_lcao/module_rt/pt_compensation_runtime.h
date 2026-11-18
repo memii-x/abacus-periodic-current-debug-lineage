@@ -21,7 +21,8 @@ enum class PtCompensationEvaluation
 {
     Full,
     AuditedModel,
-    SingleStage
+    SingleStage,
+    InteractionPicture
 };
 
 struct PtCompensationRuntimeSettings
@@ -75,6 +76,10 @@ struct PtCompensationIterationReport
     // retained; the maxima below cover only completed provider stage reports.
     unsigned long long provider_calls = 0;
     int predictor_stage_evaluations = 0;
+    int interaction_startup_evaluations = 0;
+    int interaction_left_sources = 0;
+    int interaction_reference_step = -1;
+    bool interaction_output_checked = false;
     unsigned long long provider_clock_report_calls = 0;
     unsigned long long full_stage_evaluations = 0;
     int model_updates = 0;

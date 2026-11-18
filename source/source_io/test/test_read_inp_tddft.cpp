@@ -957,7 +957,12 @@ TEST(ReadInpTDDFT, PtEvaluationModeDefaultsToFullAndRequiresExplicitModelEnablem
         EXPECT_EQ(input.td_pt_evaluation,"single_stage");
         input.td_pt_compensation = false;
         EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        item.str_values = {"interaction_picture"};
+        item.read_value(item,parameters);
+        EXPECT_EQ(input.td_pt_evaluation,"interaction_picture");
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
         input.td_pt_compensation = true;
+        item.check_value(item,parameters);
         for (const std::string invalid : {"bad","FULL","Model",""})
         {
             input.td_pt_evaluation = invalid;
