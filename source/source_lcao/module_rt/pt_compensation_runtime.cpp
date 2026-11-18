@@ -232,6 +232,7 @@ struct Bundle
     AllKPtBlocks full_c;
     AllKPtBlocks initial_guess;
     AllKPtBlocks right_q;
+    std::vector<PtSingleStageCorrection> single_stage;
     struct Model
     {
         std::vector<std::array<Matrix,3>> source;
@@ -252,6 +253,84 @@ void count_full_stage(Bundle& b)
     const unsigned long long maximum = std::numeric_limits<unsigned long long>::max();
     require_all(b.report.full_stage_evaluations < maximum,"PT full-stage counter overflow");
     ++b.report.full_stage_evaluations;
+}
+
+AllKPtMidpointResult solve_single_stage(const Context& s, Bundle& b, const AllKPtBlocks& left,
+    const std::vector<int>& occupied, const std::vector<FrozenGapPreconditioner>& gaps,
+    const AllKPtResidualPreconditioner& corrector_inverse)
+{
+    const auto& point = b.report.physical_midpoint;
+    const auto& settings = s.settings.stage;
+    const bool first_trial = b.report.scf_iteration == 1;
+    require_all(first_trial == b.single_stage.empty(), "PT correction must belong to the current electronic interval");
+    const auto evaluate_primal = prepare_all_k_candidate_primal(b.reference,point,b.h_au,10000,settings);
+    const auto primal = [&](const AllKPtBlocks& mid) {
+        ++b.report.provider_calls;
+        AllKPtStageResult stage;
+        stage.modified_velocity = evaluate_primal(mid);
+        stage.success = true;
+        return stage;
+    };
+    AllKPtBlocks guess;
+    if (first_trial)
+    {
+        const auto predictor_inverse = [&](const AllKPtBlocks& residual) {
+            AllKPtBlocks result(residual.size());
+            for (std::size_t k = 0; k < result.size(); ++k)
+            {
+                result[k] = gaps.at(k).apply_primal_geometry_split(residual[k]);
+            }
+            return result;
+        };
+        auto predictor = solve_all_k_pt_midpoint(*s.layout, s.n, occupied, left, b.h_au, primal,
+                                                predictor_inverse, s.settings.midpoint);
+        require_all(predictor.report.fresh_verified, "PT predictor lacks a fresh endpoint equation");
+        b.report.predictor_stage_evaluations = predictor.report.stage_evaluations;
+        guess = std::move(predictor.endpoint);
+        AllKPtBlocks mid;
+        local_work([&]() {
+            mid = left;
+            for (std::size_t k = 0; k < mid.size(); ++k)
+            {
+                for (std::size_t i = 0; i < mid[k].size(); ++i)
+                {
+                    mid[k][i] = 0.5*left[k][i] + 0.5*guess[k][i];
+                }
+            }
+        }, "Cannot form the predicted PT midpoint");
+        AllKPtBlocks generators;
+        const auto anchor = evaluate_all_k_candidate_anchor(b.reference, point, mid, b.h_au, 10000, settings, generators);
+        ++b.report.provider_calls;
+        count_full_stage(b);
+        local_work([&]() {
+            for (std::size_t k = 0; k < mid.size(); ++k)
+            {
+                auto correction = prepare_pt_single_stage_correction(s.n, occupied[k], mid[k], generators[k],
+                    anchor.defect[k], b.h_au, settings.affine, settings.generator_tolerance,
+                    s.settings.midpoint.cayley.gram_floor, settings.tangent_tolerance);
+                b.single_stage.push_back(std::move(correction));
+            }
+        }, "Cannot prepare the single-stage PT correction");
+    }
+    else
+    {
+        require_all(b.single_stage.size() == left.size() && b.initial_guess.size() == left.size(),
+                    "Missing same-interval PT correction or endpoint guess");
+        guess = std::move(b.initial_guess);
+    }
+    const auto corrected = [&](const AllKPtBlocks& mid) {
+        auto stage = primal(mid);
+        local_work([&]() {
+            for (std::size_t k = 0; k < mid.size(); ++k)
+            {
+                stage.modified_velocity[k] = pt_single_stage_velocity(s.n, occupied[k], mid[k],
+                    stage.modified_velocity[k], b.single_stage[k], b.h_au, settings.affine, settings.generator_tolerance);
+            }
+        }, "Cannot apply the single-stage PT correction");
+        return stage;
+    };
+    return solve_all_k_pt_midpoint(*s.layout, s.n, occupied, left, b.h_au, guess, corrected,
+                                   corrector_inverse, s.settings.midpoint);
 }
 
 bool audit_model(const Context& c, Bundle& b)
@@ -486,7 +565,8 @@ void settings_metadata(const PtCompensationRuntimeSettings& settings)
     valid=valid && (a.action_policy==PtAffineActionPolicy::StrictRawCompatible
         || a.action_policy==PtAffineActionPolicy::GeneralAmbient);
     valid=valid && (settings.evaluation==PtCompensationEvaluation::Full
-        || settings.evaluation==PtCompensationEvaluation::AuditedModel)
+        || settings.evaluation==PtCompensationEvaluation::AuditedModel
+        || settings.evaluation==PtCompensationEvaluation::SingleStage)
         && settings.model_stage_tolerance<1.0 && settings.model_max_updates>0
         && settings.model_max_updates<=100000;
     valid=valid && p.relaxation<=1 && p.max_iterations>0 && p.max_iterations<=100000
@@ -876,6 +956,7 @@ void PtCompensationRuntime::capture_iteration(const Charge& charge,const elecsta
                     || previous->right_q.size()!=s.k.size())
                     { throw std::invalid_argument("PT same-step initial guess frame/occupation mismatch"); }
                 b->initial_guess=std::move(previous->right_q);
+                b->single_stage=std::move(previous->single_stage);
                 if(s.settings.evaluation==PtCompensationEvaluation::AuditedModel)
                 {
                     b->model.source=std::move(previous->model.source);
@@ -1097,7 +1178,11 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
         AllKPtMidpointResult solved;
         try
         {
-            if(!b.initial_guess.empty())
+            if(s.settings.evaluation==PtCompensationEvaluation::SingleStage)
+            {
+                solved = solve_single_stage(s,b,qleft,occupied,gaps,preconditioner);
+            }
+            else if(!b.initial_guess.empty())
             {
                 solved=solve_all_k_pt_midpoint(*s.layout,s.n,occupied,qleft,b.h_au,b.initial_guess,
                     provider,preconditioner,s.settings.midpoint);
@@ -1317,6 +1402,7 @@ unsigned long long PtCompensationRuntime::commit_accepted(const int step,const i
     s.pending->report.accepted_source_version=s.version;
     s.pending->report.ready_to_commit=false;
     s.pending->right_q.clear();
+    s.pending->single_stage.clear();
     s.pending->initial_guess.clear();
     s.accepted.swap(s.pending);
     s.pending.reset();

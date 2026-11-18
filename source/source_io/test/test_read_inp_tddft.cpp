@@ -951,6 +951,13 @@ TEST(ReadInpTDDFT, PtEvaluationModeDefaultsToFullAndRequiresExplicitModelEnablem
         item.check_value(item,parameters);
         item.get_final_value(item,parameters);
         EXPECT_EQ(item.final_value.str(),"model");
+        item.str_values = {"single_stage"};
+        item.read_value(item,parameters);
+        item.check_value(item,parameters);
+        EXPECT_EQ(input.td_pt_evaluation,"single_stage");
+        input.td_pt_compensation = false;
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.td_pt_compensation = true;
         for (const std::string invalid : {"bad","FULL","Model",""})
         {
             input.td_pt_evaluation = invalid;

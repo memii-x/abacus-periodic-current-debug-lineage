@@ -535,27 +535,27 @@ Inner acceptance requires only a fresh original endpoint-equation check. Endpoin
     }
     {
         Input_Item item("td_pt_evaluation");
-        item.annotation = "Complete or freshly audited frozen-model PT evaluation";
+        item.annotation = "Complete, audited-model or single-stage PT evaluation";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "String";
-        item.description = "PT provider evaluation: full (default) evaluates complete current-candidate Hartree/PBE derivatives on every call; model retains candidate-dependent PT geometry for a source frozen within one electronic interval and calibrates its remainder against fresh complete stages. Every final outer-SCF candidate requires a new complete-stage check using td_pt_model_thr, in addition to the unchanged inner equation/Gram, density SCF and output-H closure gates. Only committed measured corrections may warm-start a later interval. No startup-only extrapolation, silent fallback or global physical-error bound is implied. model requires td_pt_compensation=True and the same restricted physical domain as full.";
+        item.description = "full (default) evaluates complete current-candidate Hartree/PBE derivatives on every call. model calibrates a frozen-source approximation and audits each final outer-SCF candidate with td_pt_model_thr. Its next interval can use the last committed measured correction. single_stage evaluates the complete defect once at the self-consistent uncompensated PT predictor in each electronic interval. Its corrector updates the PBE primal and static-source curvature at every candidate and uses the predictor remainder for that interval. All three modes use the selected inner equation residual, density SCF and output-H closure. model and single_stage require td_pt_compensation=True.";
         item.default_value = "full";
         item.unit = "";
         item.set_availability("basis_type==lcao and esolver_type==tddft and td_pt_compensation==true");
         item.read_value = [](const Input_Item& item, Parameter& para) {
             if (item.str_values.size() != 1)
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_evaluation requires one value: full or model.");
+                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_evaluation requires one value from full, model and single_stage.");
             }
             para.input.td_pt_evaluation = item.str_values[0];
         };
         sync_string(input.td_pt_evaluation);
         item.check_value = [](const Input_Item&, const Parameter& para) {
             const Input_para& inp = para.inp;
-            if ((inp.td_pt_evaluation != "full" && inp.td_pt_evaluation != "model")
+            if ((inp.td_pt_evaluation != "full" && inp.td_pt_evaluation != "model" && inp.td_pt_evaluation != "single_stage")
                 || (!inp.td_pt_compensation && inp.td_pt_evaluation != "full"))
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "td_pt_evaluation must be full or model; model requires td_pt_compensation.");
+                ModuleBase::WARNING_QUIT("ReadInput", "Use full, model or single_stage for td_pt_evaluation. Enable td_pt_compensation for model or single_stage.");
             }
         };
         this->add_item(item);

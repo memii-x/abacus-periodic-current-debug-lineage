@@ -20,7 +20,8 @@ namespace module_rt
 enum class PtCompensationEvaluation
 {
     Full,
-    AuditedModel
+    AuditedModel,
+    SingleStage
 };
 
 struct PtCompensationRuntimeSettings
@@ -73,6 +74,7 @@ struct PtCompensationIterationReport
     // Failed stages do not return a clock report. Their original exception is
     // retained; the maxima below cover only completed provider stage reports.
     unsigned long long provider_calls = 0;
+    int predictor_stage_evaluations = 0;
     unsigned long long provider_clock_report_calls = 0;
     unsigned long long full_stage_evaluations = 0;
     int model_updates = 0;

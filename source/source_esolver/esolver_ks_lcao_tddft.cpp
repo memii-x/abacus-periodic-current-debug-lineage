@@ -901,6 +901,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             {
                 settings.evaluation = module_rt::PtCompensationEvaluation::AuditedModel;
             }
+            else if (this->inp_->td_pt_evaluation == "single_stage")
+            {
+                settings.evaluation = module_rt::PtCompensationEvaluation::SingleStage;
+            }
             settings.model_stage_tolerance = this->inp_->td_pt_model_thr;
             settings.model_max_updates = this->inp_->td_pt_model_nmax;
             settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
@@ -1421,6 +1425,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             {
                 evaluation = "model";
             }
+            else if (report.evaluation == module_rt::PtCompensationEvaluation::SingleStage)
+            {
+                evaluation = "single_stage";
+            }
             line << std::setprecision(17) << "TD_PT_COMPENSATION step=" << istep << " iter=" << iter
                  << " seed=" << report.seed << " accepted_ticket=" << conv_esolver
                  << " source_hxc=" << report.source_hxc_residual
@@ -1460,6 +1468,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                  << " model_stage_limit=" << report.model_stage_tolerance
                  << " model_stage_max=" << report.model_stage_max_scaled
                  << " model_stage_joint=" << report.model_stage_joint_scaled;
+            if (report.evaluation == module_rt::PtCompensationEvaluation::SingleStage)
+            {
+                line << " predictor_stage_evaluations=" << report.predictor_stage_evaluations;
+            }
             for (int order = 0; order < 3; ++order)
             {
                 line << " clock_raw_abs_" << order << '=' << report.clock_action_absolute_max[order]

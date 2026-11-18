@@ -20,6 +20,7 @@
 #include <cmath>
 #include <iomanip>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -339,11 +340,11 @@ std::array<int,9> native_descriptor(const FrozenAllKCandidateReference& referenc
     result[8]=std::max(1,reference.layout->nrow); // assembler outputs contiguous local columns.
     return result;
 }
-}
 
-AllKCandidateStageResult evaluate_all_k_candidate_stage(
+AllKCandidateStageResult evaluate_stage(
     const FrozenAllKCandidateReference& reference,const AllKCandidateStagePoint& point,
-    const Matrices& global_q,const double h,const int first_call_index,const AllKCandidateStageSettings& settings)
+    const Matrices& global_q,const double h,const int first_call_index,const AllKCandidateStageSettings& settings,
+    std::vector<MetricRootJet>* primal_metrics, Matrices* generators)
 {
     preflight(reference,point,global_q,h,first_call_index,settings);
     AllKCandidateStageResult result;
@@ -356,38 +357,48 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     const auto& cell = *reference.cell;
     const auto& input = *reference.input;
     const auto& layout = *reference.layout;
-    std::unique_ptr<Hr> zero_delta;
+    const bool have_metrics = primal_metrics && !primal_metrics->empty();
     std::vector<CandidateBsNativeValue> source_values(nk);
     std::vector<CandidateBsFrame> frames;
-    result.metric.resize(nk);
     local_work([&]() {
-        zero_delta.reset(new Hr(*reference.h_reference_ry)); // topology copy starts ZERO.
         frames.resize(nk);
         for (std::size_t k=0;k<nk;++k)
         {
             frames[k] = frame_for(reference,point,static_cast<int>(k));
         }
-        source_values = candidate_bs_native_value(*reference.h_reference_ry,*reference.overlap_r,
-            reference.field_connection,*zero_delta,reference.captured_hr_source,*reference.field_cache,frames);
+        if (!have_metrics)
+        {
+            Hr zero_delta(*reference.h_reference_ry);
+            source_values = candidate_bs_native_value(*reference.h_reference_ry,*reference.overlap_r,
+                reference.field_connection,zero_delta,reference.captured_hr_source,*reference.field_cache,frames);
+            result.metric.resize(nk);
+        }
     },"Invalid all-k stage native source/cache/frame before density evaluation");
     std::vector<std::array<Matrix,4>> overlap(nk);
-    for (std::size_t k=0;k<nk;++k)
+    if (!have_metrics)
     {
-        for (int order=0;order<4;++order)
+        for (std::size_t k=0;k<nk;++k)
         {
-            overlap[k][order] = replicate(reference,n,n,source_values[k].overlap[order],descriptor,tag,result.report);
+            for (int order=0;order<4;++order)
+            {
+                overlap[k][order] = replicate(reference,n,n,source_values[k].overlap[order],descriptor,tag,result.report);
+            }
         }
     }
+    const auto& metrics = have_metrics ? *primal_metrics : result.metric;
     std::vector<InverseMetricRootJet> inverse(nk);
     Matrices c0(nk);
     local_work([&]() {
         for (std::size_t k=0;k<nk;++k)
         {
-            result.metric[k] = metric_root_jet(n,overlap[k],settings.metric);
-            inverse[k] = inverse_metric_root_jet(n,result.metric[k].derivatives[0],result.metric[k].derivatives[1],
-                result.metric[k].derivatives[2],result.metric[k].inverse_root,settings.generator_tolerance);
+            if (!have_metrics)
+            {
+                result.metric[k] = metric_root_jet(n,overlap[k],settings.metric);
+                inverse[k] = inverse_metric_root_jet(n,metrics[k].derivatives[0],metrics[k].derivatives[1],
+                    metrics[k].derivatives[2],metrics[k].inverse_root,settings.generator_tolerance);
+            }
             const int m = static_cast<int>(reference.selected[k].size());
-            c0[k] = multiply(n,n,m,inverse[k].derivatives[0],q[k]);
+            c0[k] = multiply(n,n,m,metrics[k].inverse_root,q[k]);
         }
         result.full_c0 = expand(reference,c0);
     },"Cannot prepare current candidate metric and full local C0");
@@ -427,7 +438,7 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     local_work([&]() {
         for (std::size_t k=0;k<nk;++k)
         {
-            physical[k] = candidate_physical_value(n,b0[k],result.metric[k],settings.generator_tolerance);
+            physical[k] = candidate_physical_value(n,b0[k],metrics[k],settings.generator_tolerance);
             const int m = static_cast<int>(reference.selected[k].size());
             const auto action = multiply(n,n,m,physical[k].physical_value,q[k]);
             auto rhs = pt_affine_rhs(n,m,q[k],action,settings.affine);
@@ -435,6 +446,25 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
             result.report.primal_affine[k] = rhs.report;
         }
     },"Current all-k primal F/PT construction failed");
+    if (primal_metrics)
+    {
+        reference.source->validate_context(cell);
+        if (!have_metrics)
+        {
+            primal_metrics->swap(result.metric);
+        }
+        return result;
+    }
+    if (generators)
+    {
+        local_work([&]() {
+            generators->resize(nk);
+            for (std::size_t k = 0; k < nk; ++k)
+            {
+                (*generators)[k] = physical[k].physical_value;
+            }
+        },"Cannot retain predictor midpoint generator");
+    }
     Matrices clock_c1(nk);
     Matrices clock_c2(nk);
     local_work([&]() {
@@ -636,6 +666,35 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     reference.source->validate_context(cell);
     result.density = std::move(clock_density.base);
     return result;
+}
+} // namespace
+
+AllKCandidateStageResult evaluate_all_k_candidate_stage(
+    const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
+    const Matrices& q, const double h, const int tag, const AllKCandidateStageSettings& settings)
+{
+    return evaluate_stage(reference, point, q, h, tag, settings, nullptr, nullptr);
+}
+
+AllKCandidatePrimal prepare_all_k_candidate_primal(
+    const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
+    const double h, const int tag, const AllKCandidateStageSettings& settings)
+{
+    auto metrics = std::make_shared<std::vector<MetricRootJet>>();
+    return [&reference, point, h, tag, settings, metrics](const Matrices& q) {
+        return evaluate_stage(reference, point, q, h, tag, settings, metrics.get(), nullptr).f;
+    };
+}
+
+AllKCandidateStageResult evaluate_all_k_candidate_anchor(
+    const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
+    const Matrices& q, const double h, const int tag, const AllKCandidateStageSettings& settings,
+    Matrices& generators)
+{
+    Matrices fresh;
+    auto stage = evaluate_stage(reference, point, q, h, tag, settings, nullptr, &fresh);
+    generators.swap(fresh);
+    return stage;
 }
 }
 #endif

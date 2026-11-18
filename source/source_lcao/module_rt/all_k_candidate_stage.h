@@ -6,6 +6,7 @@
 #include "pt_affine_action_jet.h"
 #include "source_base/matrix.h"
 #include <array>
+#include <functional>
 
 namespace elecstate { class InputDensityPotentialSnapshot; }
 namespace hamilt { struct ShgFieldCacheSnapshot; }
@@ -124,6 +125,23 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
     const std::vector<CandidateStageMatrix>& global_q, double h_au,
     int first_call_index, const AllKCandidateStageSettings& settings);
+
+// Same candidate-dependent PBE primal as the full stage, without its response jets.
+using AllKCandidatePrimal = std::function<std::vector<CandidateStageMatrix>(
+    const std::vector<CandidateStageMatrix>&)>;
+
+// The borrowed reference must remain frozen for the callable's lifetime.
+// Overlap factors depend only on this reference and point. Density and Hxc
+// are recalculated even if a solver asks to verify the same midpoint twice.
+AllKCandidatePrimal prepare_all_k_candidate_primal(
+    const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
+    double h_au, int first_call_index, const AllKCandidateStageSettings& settings);
+
+// Also retain L from this exact candidate for the implicit static-source defect.
+AllKCandidateStageResult evaluate_all_k_candidate_anchor(
+    const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
+    const std::vector<CandidateStageMatrix>& q, double h_au, int first_call_index,
+    const AllKCandidateStageSettings& settings, std::vector<CandidateStageMatrix>& generators);
 #endif
 }
 #endif

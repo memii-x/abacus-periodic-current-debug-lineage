@@ -179,4 +179,33 @@ Matrix frozen_pt_remainder_generator(
             "Frozen PT remainder generator does not reproduce its action");
     return result;
 }
+
+PtSingleStageCorrection prepare_pt_single_stage_correction(
+    const int n, const int m, const Matrix& midpoint, const Matrix& generator, const Matrix& full_defect,
+    const double h, const PtAffineActionSettings& affine, const double generator_tolerance,
+    const double gram_floor, const double tangent_tolerance)
+{
+    PtSingleStageCorrection result;
+    const Matrix zero(generator.size(), Complex(0,0));
+    result.static_source = {{generator, zero, zero}};
+    const auto intrinsic = evaluate_frozen_pt_model(n, m, midpoint, result.static_source, zero,
+                                                   h, affine, generator_tolerance);
+    Matrix remainder = full_defect;
+    add(remainder, intrinsic.frozen_defect, -1.0);
+    result.remainder_generator = frozen_pt_remainder_generator(n, m, midpoint, remainder,
+                                                              gram_floor, tangent_tolerance);
+    return result;
+}
+
+Matrix pt_single_stage_velocity(
+    const int n, const int m, const Matrix& midpoint, const Matrix& primal,
+    const PtSingleStageCorrection& correction, const double h, const PtAffineActionSettings& affine,
+    const double generator_tolerance)
+{
+    const auto local = evaluate_frozen_pt_model(n, m, midpoint, correction.static_source,
+                                               correction.remainder_generator, h, affine, generator_tolerance);
+    Matrix velocity = primal;
+    add(velocity, local.defect, -h*h);
+    return velocity;
+}
 }

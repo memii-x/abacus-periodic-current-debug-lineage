@@ -653,3 +653,24 @@ for an exact solve. A nonidentity seed Gram is preserved rather than repaired.
 With endpoint residual `r=Y-L-h V`, the exact defect identity is
 `Gright-Gleft=h(M^dag V+V^dag M)+M^dag r+r^dag M`. Actual absolute diagnostics
 are therefore needed when interpreting finite-tolerance trajectories.
+
+### Single-stage correction
+
+With `td_pt_evaluation=single_stage`, the first trial in each electronic
+interval solves the uncompensated PT midpoint equation with the current PBE
+density. At the resulting midpoint $M_p$, the full stage supplies its defect
+$D_p$ and physical skew generator $L_p$. Let $D_s(M)$ denote the PT defect
+calculated using the constant generator $L_p$ and candidate $M$. The existing
+Gram-tangent construction gives a skew matrix $K$ satisfying
+$K M_p=D_p-D_s(M_p)$ for each k point.
+
+The corrector solves $Y-Q_n=h[f(M)-h^2(D_s(M)+KM)]$ with
+$M=(Q_n+Y)/2$. Each evaluation rebuilds the joint PBE density and primal $f(M)$.
+The static term retains the dependence of the fast occupied-to-empty rotations
+on the current midpoint. Only the remainder uses the action calibrated at the
+predictor. The constant source and remainder stay with this electronic interval
+through outer SCF iterations and are discarded at commit. The final residual
+measures the corrector equation at the returned midpoint. The first trial logs
+the predictor evaluation count and one full stage. Later trials log zero for
+both. The actual endpoint density and output-H closure still decide outer
+acceptance.

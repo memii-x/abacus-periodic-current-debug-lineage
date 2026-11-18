@@ -27,6 +27,7 @@
 #include "source_lcao/module_rt/all_k_candidate_phase_density_jet.h"
 #include "source_lcao/module_rt/all_k_candidate_dmk.h"
 #include "source_lcao/module_rt/all_k_candidate_stage.h"
+#include "source_lcao/module_rt/frozen_pt_model.h"
 #include "source_lcao/module_rt/candidate_bs_generator.h"
 #include "source_lcao/module_rt/all_k_pt_midpoint.h"
 #include "source_lcao/module_rt/pt_compensation_runtime.h"
@@ -5549,6 +5550,38 @@ TEST_F(GintVlMultiOccupiedTest, JointPbeGlobalSampledNodeOrderAgainstIndependent
     for(const auto policy:{module_rt::CandidateDensityPolicy::UnnormalizedCandidate,module_rt::CandidateDensityPolicy::LegacyNormalized})
         { run_joint_global_order(policy); }
 }
+TEST_F(GintVlMultiOccupiedTest, SingleStageAnchorMatchesFullDefectAtNonorthogonalPredictor)
+{
+    initialize_grid(false);
+    initialize_stage_layout();
+    auto data = synthetic_stage(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    const auto point = joint_clock_point(.37);
+    const double h = .04;
+    module_rt::AllKCandidateStageSettings settings;
+    settings.affine.action_policy = module_rt::PtAffineActionPolicy::GeneralAmbient;
+    module_rt::AllKPtBlocks generators;
+    const auto anchor = module_rt::evaluate_all_k_candidate_anchor(data->reference, point, data->q, h, 20,
+                                                                  settings, generators);
+    const auto evaluate_primal = module_rt::prepare_all_k_candidate_primal(data->reference,point,h,20,settings);
+    const auto primal = evaluate_primal(data->q);
+    const auto independent = independent_stage_rhs(*data,point,data->q);
+    EXPECT_EQ(primal,anchor.f);
+    EXPECT_LT(joint_error(primal,independent),1e-10);
+    auto perturbed = data->q;
+    perturbed.front().front() += std::complex<double>(.021,-.013);
+    const auto full = module_rt::evaluate_all_k_candidate_stage(data->reference,point,perturbed,h,20,settings);
+    EXPECT_EQ(evaluate_primal(perturbed),full.f);
+    EXPECT_EQ(evaluate_primal(data->q),primal);
+    for (std::size_t k = 0; k < primal.size(); ++k)
+    {
+        const int m = data->reference.selected[k].size();
+        const auto correction = module_rt::prepare_pt_single_stage_correction(orbitals,m,data->q[k],generators[k],
+            anchor.defect[k],h,settings.affine,settings.generator_tolerance,1e-12,settings.tangent_tolerance);
+        const auto actual = module_rt::pt_single_stage_velocity(orbitals,m,data->q[k],primal[k],correction,
+            h,settings.affine,settings.generator_tolerance);
+        EXPECT_LT(joint_error({actual},{anchor.modified[k]}),1e-12);
+    }
+}
 TEST_F(GintVlTest, PtRuntimeActualClockGeneratorFreshPrimalDiagnostic)
 {
     run_real_clock_fjet_diagnostic();
@@ -5739,7 +5772,7 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
 {
     initialize_stage_layout();
     DenseCandidateBlocks full_endpoint;
-    for(int mode=0;mode<2;++mode)
+    for(int mode=0;mode<3;++mode)
     {
         auto data=real_runtime_producer();
         module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
@@ -5749,6 +5782,10 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
         if(mode==1)
         {
             settings.evaluation=module_rt::PtCompensationEvaluation::AuditedModel;
+        }
+        if(mode==2)
+        {
+            settings.evaluation=module_rt::PtCompensationEvaluation::SingleStage;
         }
         data->runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
             data->grid.get(),false,17,29,settings);
@@ -5785,6 +5822,12 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                 EXPECT_NEAR(report.occupied_gram_diagonal_max,0.1366,2e-10);
                 EXPECT_EQ(report.occupied_gram_offdiagonal_max,0.0);
                 EXPECT_EQ(report.evaluation,settings.evaluation);
+                if(mode==2)
+                {
+                    EXPECT_EQ(report.full_stage_evaluations,iteration == 1 ? 1u : 0u);
+                    EXPECT_EQ(report.predictor_stage_evaluations > 0,iteration == 1);
+                    EXPECT_FALSE(report.model_full_checked);
+                }
                 if(mode==1)
                 {
                     if(iteration>1)

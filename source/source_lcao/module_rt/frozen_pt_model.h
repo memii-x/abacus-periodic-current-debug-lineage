@@ -39,5 +39,23 @@ FrozenPtModelValue evaluate_frozen_pt_model(
 FrozenPtMatrix frozen_pt_remainder_generator(
     int basis_size, int occupied_count, const FrozenPtMatrix& q,
     const FrozenPtMatrix& remainder, double eigenvalue_floor, double tangent_tolerance);
+
+struct PtSingleStageCorrection
+{
+    std::array<FrozenPtMatrix,3> static_source;
+    FrozenPtMatrix remainder_generator;
+};
+
+// Match the complete defect at a converged predictor using its physical L.
+PtSingleStageCorrection prepare_pt_single_stage_correction(
+    int n, int m, const FrozenPtMatrix& midpoint, const FrozenPtMatrix& generator,
+    const FrozenPtMatrix& full_defect, double h, const PtAffineActionSettings& affine,
+    double generator_tolerance, double gram_floor, double tangent_tolerance);
+
+// primal is the current self-consistent PBE velocity, including density feedback.
+FrozenPtMatrix pt_single_stage_velocity(
+    int n, int m, const FrozenPtMatrix& midpoint, const FrozenPtMatrix& primal,
+    const PtSingleStageCorrection& correction, double h, const PtAffineActionSettings& affine,
+    double generator_tolerance);
 }
 #endif

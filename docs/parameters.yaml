@@ -2641,7 +2641,7 @@ parameters:
     category: Real-Time TDDFT (LCAO)
     type: String
     description: |
-      PT provider evaluation: full (default) evaluates complete current-candidate Hartree/PBE derivatives on every call; model retains candidate-dependent PT geometry for a source frozen within one electronic interval and calibrates its remainder against fresh complete stages. Every final outer-SCF candidate requires a new complete-stage check using td_pt_model_thr, in addition to the unchanged inner equation/Gram, density SCF and output-H closure gates. Only committed measured corrections may warm-start a later interval. No startup-only extrapolation, silent fallback or global physical-error bound is implied. model requires td_pt_compensation=True and the same restricted physical domain as full.
+      full (default) evaluates complete current-candidate Hartree/PBE derivatives on every call. model calibrates a frozen-source approximation and audits each final outer-SCF candidate with td_pt_model_thr. Its next interval can use the last committed measured correction. single_stage evaluates the complete defect once at the self-consistent uncompensated PT predictor in each electronic interval. Its corrector updates the PBE primal and static-source curvature at every candidate and uses the predictor remainder for that interval. All three modes use the selected inner equation residual, density SCF and output-H closure. model and single_stage require td_pt_compensation=True.
     default_value: full
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft and td_pt_compensation==true

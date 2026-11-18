@@ -116,11 +116,13 @@ FrozenGapPreconditioner::FrozenGapPreconditioner(const int n, const int m,
     const auto energies = eigensystem(n,hamiltonian,full_vectors_,tolerance);
     const auto occupied_energies = eigensystem(m,occupied,occupied_vectors_,tolerance);
     inverse_denominator_.resize(static_cast<std::size_t>(n)*m);
+    gap_phase_.resize(inverse_denominator_.size());
     for (int col = 0; col < m; ++col)
     {
         for (int row = 0; row < n; ++row)
         {
             const double phase = 0.5*h*(energies[row]-occupied_energies[col]);
+            gap_phase_[row+n*col] = phase;
             const double corrected_phase = phase*(1.0+phase*phase/3.0);
             require(std::isfinite(corrected_phase),"Frozen-gap phase overflow");
             inverse_denominator_[row+n*col] = Complex(1,0)/Complex(1,corrected_phase);
@@ -136,17 +138,24 @@ Matrix FrozenGapPreconditioner::apply(const Matrix& residual) const
     const int m = occupied_count_;
     validate(residual,static_cast<std::size_t>(n)*m);
     const Matrix white = product(n,m,m,residual,gram_inverse_root_);
-    const Matrix output = apply_whitened(white);
+    const Matrix output = apply_whitened(white,false);
     return product(n,m,m,output,gram_root_);
 }
 
-Matrix FrozenGapPreconditioner::apply_whitened(const Matrix& white) const
+Matrix FrozenGapPreconditioner::apply_whitened(const Matrix& white, const bool primal) const
 {
     const int n = basis_size_;
     const int m = occupied_count_;
     const Matrix full_basis = cross(n,n,m,full_vectors_,white);
     Matrix spectral = product(n,m,m,full_basis,occupied_vectors_);
-    for (std::size_t i = 0; i < spectral.size(); ++i) { spectral[i] *= inverse_denominator_[i]; }
+    if (primal)
+    {
+        for (std::size_t i = 0; i < spectral.size(); ++i) { spectral[i] /= Complex(1,gap_phase_[i]); }
+    }
+    else
+    {
+        for (std::size_t i = 0; i < spectral.size(); ++i) { spectral[i] *= inverse_denominator_[i]; }
+    }
     const Matrix left_basis = product(n,m,n,full_vectors_,spectral);
     Matrix occupied_basis(static_cast<std::size_t>(n)*m);
     BlasConnector::gemm_cm('N','C',n,m,m,Complex(1,0),left_basis.data(),n,
@@ -157,6 +166,16 @@ Matrix FrozenGapPreconditioner::apply_whitened(const Matrix& white) const
 
 Matrix FrozenGapPreconditioner::apply_geometry_split(const Matrix& residual) const
 {
+    return apply_split(residual,false);
+}
+
+Matrix FrozenGapPreconditioner::apply_primal_geometry_split(const Matrix& residual) const
+{
+    return apply_split(residual,true);
+}
+
+Matrix FrozenGapPreconditioner::apply_split(const Matrix& residual, const bool primal) const
+{
     const int n = basis_size_;
     const int m = occupied_count_;
     validate(residual,static_cast<std::size_t>(n)*m);
@@ -165,7 +184,7 @@ Matrix FrozenGapPreconditioner::apply_geometry_split(const Matrix& residual) con
     const Matrix parallel = product(n,m,m,orthonormal_left_,coefficients);
     Matrix transverse = white;
     for (std::size_t i = 0; i < transverse.size(); ++i) { transverse[i] -= parallel[i]; }
-    Matrix output = apply_whitened(transverse);
+    Matrix output = apply_whitened(transverse,primal);
     const Matrix leakage_coefficients = cross(n,m,m,orthonormal_left_,output);
     const Matrix leakage = product(n,m,m,orthonormal_left_,leakage_coefficients);
     for (std::size_t i = 0; i < output.size(); ++i) { output[i] += parallel[i]-leakage[i]; }

@@ -29,11 +29,15 @@ class FrozenGapPreconditioner
     // inverse only between transverse projections in the fixed left frame.
     std::vector<std::complex<double>> apply_geometry_split(
         const std::vector<std::complex<double>>& residual) const;
+    std::vector<std::complex<double>> apply_primal_geometry_split(
+        const std::vector<std::complex<double>>& residual) const;
     double maximum_phase() const { return maximum_phase_; }
 
   private:
     std::vector<std::complex<double>> apply_whitened(
-        const std::vector<std::complex<double>>& white) const;
+        const std::vector<std::complex<double>>& white, bool primal) const;
+    std::vector<std::complex<double>> apply_split(
+        const std::vector<std::complex<double>>& residual, bool primal) const;
     int basis_size_;
     int occupied_count_;
     double maximum_phase_ = 0.0;
@@ -43,6 +47,7 @@ class FrozenGapPreconditioner
     std::vector<std::complex<double>> gram_inverse_root_;
     std::vector<std::complex<double>> orthonormal_left_;
     std::vector<std::complex<double>> inverse_denominator_;
+    std::vector<double> gap_phase_;
 };
 }
 #endif
