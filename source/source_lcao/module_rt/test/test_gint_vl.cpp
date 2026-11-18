@@ -6001,7 +6001,7 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                     EXPECT_FALSE(report.interaction_output_checked);
                     EXPECT_EQ(report.interaction_left_sources, coupled ? 1 : std::min(step, 3));
                     EXPECT_EQ(report.midpoint_pbe_evaluations, coupled ? 1 : 0);
-                    const int anchor = coupled ? 4*((step-1)/4) : (step < 3 ? step-1 : 2 + 4*((step-3)/4));
+                    const int anchor = coupled || step < 3 ? step-1 : 2 + 4*((step-3)/4);
                     EXPECT_EQ(report.interaction_reference_step, anchor);
                     EXPECT_EQ(report.interaction_startup_evaluations > 0, step == 1 && iteration == 1);
                     EXPECT_EQ(report.full_stage_evaluations, 0u);

@@ -731,7 +731,10 @@ same-interval midpoint map. Before commit, the measured output-density
 Hamiltonian must reproduce both the midpoint used to build its PBE source
 and the published right orbitals. The log records both maximum per-k and
 joint residuals. Only the closed right source enters the next interval.
-A spectral reference can span four steps without mixing their source values.
+Each interval uses its measured left Hamiltonian as the spectral reference.
+The midpoint, endpoint and all SCF retries within the interval share this
+diagonalization. Reusing a spectral reference across intervals in the coupled
+scheme introduced a periodic current error in a frozen-density sHG replay.
 
 In this scheme the moving-frame Hamiltonian is projected to its Hermitian
 part after the generator compatibility checks. The same relative Frobenius

@@ -907,7 +907,10 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
         require_all(history.last_step == step - 1
                     && history.sources.size() == static_cast<std::size_t>(expected_sources),
                     "Missing consecutive accepted orbital sources");
-        const bool rebuild = history.bases.empty() || (!coupled && step <= 3) || step - 1 - history.reference_step >= 4;
+        // The coupled maps expand around the measured left Hamiltonian of this
+        // interval. A stale reference produces a periodic commutator-current
+        // error even at fixed density. Same-interval SCF retries retain this basis.
+        const bool rebuild = coupled || history.bases.empty() || step <= 3 || step - 1 - history.reference_step >= 4;
         local_work([&]() {
             if (rebuild)
             {
