@@ -736,6 +736,18 @@ The midpoint, endpoint and all SCF retries within the interval share this
 diagonalization. Reusing a spectral reference across intervals in the coupled
 scheme introduced a periodic current error in a frozen-density sHG replay.
 
+With `td_pt_evaluation=interaction_lobatto_predict` and
+`td_endpoint_predictor=true`, the first interval uses the ordinary coupled
+startup. Each later interval uses up to four consecutive accepted orbital
+Hamiltonians to predict its first midpoint and endpoint sources. Both
+trial orbital blocks are propagated from the same accepted left state.
+The predicted endpoint seeds the unmixed density update and cannot be
+accepted. The next trial evaluates the real midpoint PBE potential and
+the real endpoint potential. The usual density, output-H and two orbital
+residual checks govern acceptance. The record `orbital_predictor_nodes`
+counts history sources used only on the first trial; rejected trials
+cannot enter the history.
+
 In this scheme the moving-frame Hamiltonian is projected to its Hermitian
 part after the generator compatibility checks. The same relative Frobenius
 tolerance limits the skew before projection. The log records the largest

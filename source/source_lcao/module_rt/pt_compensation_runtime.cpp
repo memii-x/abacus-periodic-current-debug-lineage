@@ -215,7 +215,7 @@ struct Context
     int nb=0;
 };
 // Owned Euclidean matrices survive a Gint rebind. Each accepted bundle holds
-// the last three closed endpoints and, at most, one group of spectral bases.
+// at most four closed endpoints and one group of spectral bases.
 struct InteractionHistory
 {
     std::vector<std::shared_ptr<const AllKPtBlocks>> sources;
@@ -234,13 +234,15 @@ struct InteractionTrial
         AllKPtBlocks midpoint_trial;
         AllKPtBlocks midpoint_source;
         AllKPtBlocks next_midpoint;
+        AllKPtBlocks predicted_endpoint;
     };
     std::unique_ptr<Coupled> coupled;
 };
 
 bool uses_orbital_source(PtCompensationEvaluation mode)
 {
-    return mode == PtCompensationEvaluation::InteractionPicture || mode == PtCompensationEvaluation::InteractionLobatto;
+    return mode == PtCompensationEvaluation::InteractionPicture || mode == PtCompensationEvaluation::InteractionLobatto
+           || mode == PtCompensationEvaluation::InteractionLobattoPredict;
 }
 struct Bundle
 {
@@ -860,7 +862,8 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
                                   const std::vector<int>& occupied)
 {
     const int step = b.report.electronic_step;
-    const bool coupled = s.settings.evaluation == PtCompensationEvaluation::InteractionLobatto;
+    const bool predict = s.settings.evaluation == PtCompensationEvaluation::InteractionLobattoPredict;
+    const bool coupled = predict || s.settings.evaluation == PtCompensationEvaluation::InteractionLobatto;
     if (!b.interaction)
     {
         local_work([&]() {
@@ -903,7 +906,7 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
             rule = InteractionSourceRule::QuadraticHistory;
         }
         if (coupled) rule = InteractionSourceRule::CoupledMidpointEndpoints;
-        const int expected_sources = coupled ? 1 : std::min(3, step);
+        const int expected_sources = predict ? std::min(4,step) : (coupled ? 1 : std::min(3,step));
         require_all(history.last_step == step - 1
                     && history.sources.size() == static_cast<std::size_t>(expected_sources),
                     "Missing consecutive accepted orbital sources");
@@ -929,7 +932,19 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
                     const Matrix& hleft = history.sources.back()->at(k);
                     auto& stage = *work.coupled;
                     stage.steps.emplace_back(history.bases.at(k), occupied[k], qleft[k], hleft);
-                    stage.midpoint_trial.push_back(stage.steps.back().apply(hleft,hleft).midpoint);
+                    if (predict && step > 1)
+                    {
+                        std::vector<const Matrix*> sources;
+                        for (const auto& source : history.sources) sources.push_back(&source->at(k));
+                        auto guess = stage.steps.back().predict(sources);
+                        stage.next_midpoint.push_back(std::move(guess.midpoint));
+                        stage.predicted_endpoint.push_back(std::move(guess.endpoint));
+                        b.report.orbital_predictor_nodes = expected_sources;
+                    }
+                    else
+                    {
+                        stage.midpoint_trial.push_back(stage.steps.back().apply(hleft,hleft).midpoint);
+                    }
                     continue;
                 }
                 std::vector<Matrix> known;
@@ -943,8 +958,9 @@ void prepare_interaction_interval(const Context& s, Bundle& b, const Bundle& acc
     const std::size_t count = coupled ? work.coupled->steps.size() : work.steps.size();
     require_all(work.history.last_step == step-1 && count == qleft.size(),
                 "Orbital interval belongs to another step");
-    b.report.interaction_left_sources = static_cast<int>(work.history.sources.size());
+    b.report.interaction_left_sources = coupled ? 1 : static_cast<int>(work.history.sources.size());
     b.report.interaction_reference_step = work.history.reference_step;
+    if (b.report.orbital_predictor_nodes > 0) return;
     if (coupled)
     {
         auto& stage = *work.coupled;
@@ -1023,7 +1039,8 @@ bool verify_interaction_output(const Context& s, Bundle& b, const Hr& delta)
     local_work([&]() {
         auto& history = work.history;
         history.sources.push_back(std::make_shared<const AllKPtBlocks>(std::move(output)));
-        const std::size_t retained = work.coupled ? 1 : 3;
+        const std::size_t retained = s.settings.evaluation == PtCompensationEvaluation::InteractionLobattoPredict
+                                     ? 4 : (work.coupled ? 1 : 3);
         if (history.sources.size() > retained) history.sources.erase(history.sources.begin());
         history.last_step = b.report.electronic_step;
     }, "Cannot stage the measured output for orbital history");
@@ -1559,7 +1576,11 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
             },"Cannot form actual PT right-time coefficient/energy source");
             const auto global_h=replicate(s,s.n,native.hamiltonian_ha,false,tag);
             local_work([&]() {
-                if (interaction)
+                if (b.report.orbital_predictor_nodes > 0)
+                {
+                    solved.endpoint[k] = std::move(b.interaction->coupled->predicted_endpoint.at(k));
+                }
+                else if (interaction)
                 {
                     try
                     {
@@ -1598,7 +1619,7 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
                 }
             },"Cannot form selected right endpoint or its energies");
         }
-        if (interaction && b.interaction->coupled)
+        if (interaction && b.interaction->coupled && b.report.orbital_predictor_nodes == 0)
         {
             const auto& stage = *b.interaction->coupled;
             const auto r = orbital_residual(stage.next_midpoint,stage.midpoint_trial);
@@ -1641,7 +1662,7 @@ bool PtCompensationRuntime::finish_output(const Charge& output_charge,const elec
         validate_context(s); b.source.validate_context(*s.cell);
         b.report.density_converged=converged;
         require_all(!oscillating,"PT oscillating outer SCF cannot authorize acceptance");
-        if(!converged)
+        if(!converged || b.report.orbital_predictor_nodes > 0)
         {
             b.finished=true;
             require_all(!oscillating && b.report.scf_iteration<max_iterations,"PT outer SCF failed; force-save is forbidden");

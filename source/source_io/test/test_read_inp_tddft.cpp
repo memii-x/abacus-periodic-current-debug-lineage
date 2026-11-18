@@ -967,6 +967,12 @@ TEST(ReadInpTDDFT, PtEvaluationModeDefaultsToFullAndRequiresExplicitModelEnablem
         item.read_value(item,parameters);
         EXPECT_EQ(input.td_pt_evaluation,"interaction_lobatto");
         item.check_value(item,parameters);
+        item.str_values = {"interaction_lobatto_predict"};
+        item.read_value(item,parameters);
+        input.td_endpoint_predictor = false;
+        EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
+        input.td_endpoint_predictor = true;
+        item.check_value(item,parameters);
         input.td_pt_compensation = false;
         EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
         input.td_pt_compensation = true;

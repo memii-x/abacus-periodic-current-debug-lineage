@@ -176,6 +176,30 @@ TEST(InteractionPictureStep, RejectsWrongSourceCountAndNonHermitianBasis)
     }
 }
 
+TEST(InteractionPictureStep, PredictorReproducesPolynomialStageSourcesDuringHistoryStartup)
+{
+    const Matrix h = {1.,0.,0.,-1.};
+    auto basis = std::make_shared<InteractionPictureBasis>(2,.8,h,InteractionSourceRule::CoupledMidpointEndpoints);
+    module_rt::InteractionPictureCoupledStep interval(basis,1,{.3,.7},h);
+    for (int degree=0; degree<=3; ++degree)
+    {
+        const auto source = [&](double t) {
+            const double f = degree == 0 ? 0. : .03*std::pow(t,degree);
+            return Matrix{1.+f,Complex(f,-f),Complex(f,f),-1.-f};
+        };
+        std::vector<Matrix> history;
+        for (int i=-degree; i<=0; ++i) history.push_back(source(i));
+        std::vector<const Matrix*> points;
+        for (const auto& m : history) points.push_back(&m);
+        const auto trial = interval.predict(points);
+        const auto exact = interval.apply(source(.5),source(1.));
+        EXPECT_LT(distance(trial.midpoint,exact.midpoint),1e-14);
+        EXPECT_LT(distance(trial.endpoint,exact.endpoint),1e-14);
+    }
+    EXPECT_THROW(interval.predict({}),std::invalid_argument);
+    EXPECT_THROW(interval.predict({&h,nullptr}),std::invalid_argument);
+}
+
 TEST(InteractionPictureStep, CoupledHalfAndEndIntegrateTheSameQuadraticSource)
 {
     const double h = 0.8;

@@ -377,4 +377,37 @@ InteractionPictureStages InteractionPictureCoupledStep::apply(const Matrix& midp
     return result;
 }
 
+InteractionPictureStages InteractionPictureCoupledStep::predict(const std::vector<const Matrix*>& accepted) const
+{
+    const std::size_t count = accepted.size();
+    if (count == 0 || count > 4)
+    {
+        throw std::invalid_argument("Orbital predictor needs one to four accepted sources");
+    }
+    for (const auto* h : accepted)
+    {
+        if (!h) throw std::invalid_argument("Missing orbital predictor source");
+        check_matrix(*h, basis_->size_, basis_->size_);
+    }
+    const auto interpolate = [&](double x) {
+        // Newton backward polynomial about the most recent endpoint. Accumulate
+        // adjacent differences so a large static Hamiltonian cancels exactly.
+        const double quadratic = count >= 3 ? x * (x + 1) / 2 : 0;
+        const double cubic = count == 4 ? x * (x + 1) * (x + 2) / 6 : 0;
+        const double weights[] = {x + quadratic + cubic, -quadratic - 2*cubic, cubic};
+        Matrix h = *accepted.back();
+        for (std::size_t lag = 0; lag + 1 < count; ++lag)
+        {
+            const Matrix& newer = *accepted[count-1-lag];
+            const Matrix& older = *accepted[count-2-lag];
+            for (std::size_t i = 0; i < h.size(); ++i)
+            {
+                h[i] += weights[lag] * (newer[i] - older[i]);
+            }
+        }
+        return h;
+    };
+    return apply(interpolate(0.5), interpolate(1.0));
+}
+
 }

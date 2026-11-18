@@ -80,6 +80,8 @@ class InteractionPictureCoupledStep
     InteractionPictureCoupledStep(std::shared_ptr<const InteractionPictureBasis> basis, int bands,
                                   const Matrix& left_orbitals, const Matrix& left_hamiltonian);
     InteractionPictureStages apply(const Matrix& midpoint_hamiltonian, const Matrix& right_hamiltonian) const;
+    // Chronological, consecutive accepted sources on the same uniform physical clock.
+    InteractionPictureStages predict(const std::vector<const Matrix*>& accepted) const;
 
   private:
     std::shared_ptr<const InteractionPictureBasis> basis_;

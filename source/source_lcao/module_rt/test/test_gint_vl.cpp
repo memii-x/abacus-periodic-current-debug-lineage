@@ -5940,7 +5940,8 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
 {
     initialize_stage_layout();
     DenseCandidateBlocks full_endpoint;
-    for(int mode=0;mode<5;++mode)
+    DenseCandidateBlocks coupled_endpoint;
+    for(int mode=0;mode<6;++mode)
     {
         auto data=real_runtime_producer();
         module_rt::PtCompensationRuntimeSettings settings(module_rt::CandidateDensityPolicy::LegacyNormalized);
@@ -5955,7 +5956,8 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
         {
             settings.evaluation=module_rt::PtCompensationEvaluation::SingleStage;
         }
-        const bool coupled = mode == 4;
+        const bool predicted = mode == 5;
+        const bool coupled = mode == 4 || predicted;
         const bool orbital = mode == 3 || coupled;
         int midpoint_only_rejections = 0;
         const int intervals = orbital ? 7 : 2;
@@ -5963,6 +5965,11 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
         {
             settings.evaluation = coupled ? module_rt::PtCompensationEvaluation::InteractionLobatto
                                           : module_rt::PtCompensationEvaluation::InteractionPicture;
+            if (predicted)
+            {
+                data->input.td_endpoint_predictor = true;
+                settings.evaluation = module_rt::PtCompensationEvaluation::InteractionLobattoPredict;
+            }
         }
         data->runtime=module_rt::PtCompensationRuntime::create_collective(data->input,cell_,data->points,layout_,
             data->grid.get(),false,17,29,settings);
@@ -6000,7 +6007,9 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                     EXPECT_FALSE(report.inner.fresh_verified);
                     EXPECT_FALSE(report.interaction_output_checked);
                     EXPECT_EQ(report.interaction_left_sources, coupled ? 1 : std::min(step, 3));
-                    EXPECT_EQ(report.midpoint_pbe_evaluations, coupled ? 1 : 0);
+                    const bool first_guess = predicted && step > 1 && iteration == 1;
+                    EXPECT_EQ(report.midpoint_pbe_evaluations, coupled && !first_guess ? 1 : 0);
+                    EXPECT_EQ(report.orbital_predictor_nodes, first_guess ? std::min(step,4) : 0);
                     const int anchor = coupled || step < 3 ? step-1 : 2 + 4*((step-3)/4);
                     EXPECT_EQ(report.interaction_reference_step, anchor);
                     EXPECT_EQ(report.interaction_startup_evaluations > 0, step == 1 && iteration == 1);
@@ -6042,7 +6051,7 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                 {
                     c[k][row+layout_.nrow*col]=data->psi->operator()(k,col,row);
                 }
-                if (orbital && iteration == 1)
+                if (orbital && iteration == 1 && report.orbital_predictor_nodes == 0)
                 {
                     first_trial = c;
                     const bool check_interior = coupled && report.midpoint_input_residual > settings.midpoint.equation_tolerance;
@@ -6079,7 +6088,12 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                 data->potential->update_from_charge(data->output_charge,&cell_);
                 const bool converged=difference<=1e-10;
                 accepted=data->runtime->finish_output(*data->output_charge,*data->potential,*data->psi,
-                    data->weights,converged,false,20);
+                    data->weights,converged || report.orbital_predictor_nodes>0,false,20);
+                if (report.orbital_predictor_nodes > 0)
+                {
+                    EXPECT_FALSE(accepted);
+                    EXPECT_FALSE(report.interaction_output_checked);
+                }
                 EXPECT_EQ(data->runtime->accepted_source_version(),version);
                 EXPECT_EQ(data->runtime->accepted_step(),step-1);
                 if (orbital && accepted)
@@ -6095,7 +6109,7 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                     }
                     if (rank_ == 0)
                     {
-                        std::cout << std::setprecision(17) << (coupled ? "LOBATTO_ACCEPT" : "ORBITAL_ACCEPT")
+                        std::cout << std::setprecision(17) << (predicted ? "PREDICT_ACCEPT" : coupled ? "LOBATTO_ACCEPT" : "ORBITAL_ACCEPT")
                                   << " step=" << step << " iter=" << iteration
                                   << " reference=" << report.interaction_reference_step
                                   << " left_sources=" << report.interaction_left_sources
@@ -6123,6 +6137,17 @@ TEST_F(GintVlTest, PtRuntimeAuditedModelMatchesFullAndRebindsWithoutAdvancingTri
                 if(accepted)
                 {
                     EXPECT_EQ(data->runtime->commit_accepted(step,iteration),version+1);
+                    if (step == intervals && mode == 4) coupled_endpoint = c;
+                    if (step == intervals && predicted)
+                    {
+                        ASSERT_EQ(c.size(),coupled_endpoint.size());
+                        for (std::size_t k=0; k<c.size(); ++k)
+                        {
+                            ASSERT_EQ(c[k].size(),coupled_endpoint[k].size());
+                            for (std::size_t i=0; i<c[k].size(); ++i)
+                                EXPECT_LT(std::abs(c[k][i]-coupled_endpoint[k][i]),1e-9);
+                        }
+                    }
                     if(step==2 && !orbital)
                     {
                         if(mode==0)

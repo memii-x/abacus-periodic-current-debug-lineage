@@ -913,6 +913,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             {
                 settings.evaluation = module_rt::PtCompensationEvaluation::InteractionLobatto;
             }
+            else if (this->inp_->td_pt_evaluation == "interaction_lobatto_predict")
+            {
+                settings.evaluation = module_rt::PtCompensationEvaluation::InteractionLobattoPredict;
+            }
             settings.model_stage_tolerance = this->inp_->td_pt_model_thr;
             settings.model_max_updates = this->inp_->td_pt_model_nmax;
             settings.output_h_closure_limit = this->inp_->td_compensation_h_closure_thr;
@@ -1441,8 +1445,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             {
                 evaluation = "interaction_picture";
             }
-            const bool lobatto = report.evaluation == module_rt::PtCompensationEvaluation::InteractionLobatto;
-            if (lobatto) evaluation = "interaction_lobatto";
+            const bool predicted = report.evaluation == module_rt::PtCompensationEvaluation::InteractionLobattoPredict;
+            const bool lobatto = predicted || report.evaluation == module_rt::PtCompensationEvaluation::InteractionLobatto;
+            if (lobatto) evaluation = predicted ? "interaction_lobatto_predict" : "interaction_lobatto";
             const bool orbital = lobatto || report.evaluation == module_rt::PtCompensationEvaluation::InteractionPicture;
             line << std::setprecision(17) << "TD_PT_COMPENSATION step=" << istep << " iter=" << iter
                  << " seed=" << report.seed << " accepted_ticket=" << conv_esolver
@@ -1497,6 +1502,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             }
             if (lobatto)
             {
+                if (predicted) line << " orbital_predictor_nodes=" << report.orbital_predictor_nodes;
                 line << " midpoint_pbe_evaluations=" << report.midpoint_pbe_evaluations
                      << " midpoint_input_equation=" << report.midpoint_input_residual
                      << " midpoint_output_equation=" << report.midpoint_output_residual.max_scaled

@@ -23,7 +23,8 @@ enum class PtCompensationEvaluation
     AuditedModel,
     SingleStage,
     InteractionPicture,
-    InteractionLobatto
+    InteractionLobatto,
+    InteractionLobattoPredict
 };
 
 struct PtCompensationRuntimeSettings
@@ -82,6 +83,7 @@ struct PtCompensationIterationReport
     int interaction_reference_step = -1;
     bool interaction_output_checked = false;
     int midpoint_pbe_evaluations = 0;
+    int orbital_predictor_nodes = 0;
     double midpoint_input_residual = 0.0;
     AllKPtResidual midpoint_output_residual;
     double orbital_projection_step_bound = 0.0;
