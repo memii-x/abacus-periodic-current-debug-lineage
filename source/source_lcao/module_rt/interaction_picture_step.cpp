@@ -89,6 +89,7 @@ std::vector<double> nodes_for(InteractionSourceRule rule)
     switch (rule)
     {
         case InteractionSourceRule::LinearEndpoints: return {0, 1};
+        case InteractionSourceRule::CoupledMidpointEndpoints:
         case InteractionSourceRule::QuadraticWithMidpoint: return {0, 0.5, 1};
         case InteractionSourceRule::QuadraticHistory: return {-1, 0, 1};
         case InteractionSourceRule::CubicHistory: return {-2, -1, 0, 1};
@@ -145,6 +146,90 @@ std::array<Complex, 4> moments(double x, int degree)
     }
     return values;
 }
+
+void prepare_quadrature(const std::vector<double>& energies, double timestep, const std::vector<double>& nodes,
+                        Matrix& phase, std::vector<Matrix>& weights)
+{
+    const int n = static_cast<int>(energies.size());
+    std::vector<std::array<double, 4>> polynomials;
+    for (std::size_t j = 0; j < nodes.size(); ++j)
+    {
+        polynomials.push_back(lagrange_polynomial(nodes, j));
+    }
+    weights.resize(nodes.size(), Matrix(static_cast<std::size_t>(n) * n));
+    phase.resize(n);
+    for (int col = 0; col < n; ++col)
+    {
+        phase[col] = std::exp(Complex(0, -timestep * energies[col]));
+        for (int row = 0; row <= col; ++row)
+        {
+            const double x = timestep * (energies[row] - energies[col]);
+            if (!std::isfinite(x))
+            {
+                throw std::overflow_error("Nonfinite interaction picture gap phase");
+            }
+            const auto integrals = moments(x, static_cast<int>(nodes.size()) - 1);
+            for (std::size_t j = 0; j < nodes.size(); ++j)
+            {
+                Complex weight(0);
+                for (std::size_t degree = 0; degree < nodes.size(); ++degree)
+                {
+                    weight += polynomials[j][degree] * integrals[degree];
+                }
+                weights[j][row + static_cast<std::size_t>(col) * n] = weight;
+                weights[j][col + static_cast<std::size_t>(row) * n] = std::conj(weight);
+            }
+        }
+    }
+    check_matrix(phase, n, 1);
+}
+
+Matrix cayley_update(int n, int bands, double timestep, const Matrix& vectors, const Matrix& phase,
+                     const Matrix& left, Matrix matrix)
+{
+    // I - Omega/2 forms the left hand side. Solve for the increment rather than
+    // adding a second near-identity matrix to the right hand side.
+    for (int j = 0; j < n; ++j)
+    {
+        for (int i = 0; i <= j; ++i)
+        {
+            const std::size_t ij = i + static_cast<std::size_t>(j) * n;
+            const std::size_t ji = j + static_cast<std::size_t>(i) * n;
+            const Complex value = Complex(0, 0.25 * timestep)
+                                * (matrix[ij] + std::conj(matrix[ji]));
+            matrix[ij] = value;
+            matrix[ji] = -std::conj(value);
+        }
+    }
+    Matrix increment = product(matrix, 'N', left, n, bands);
+    for (auto& value : increment)
+    {
+        value *= -2;
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        matrix[i + static_cast<std::size_t>(i) * n] += 1;
+    }
+    std::vector<int> pivot(n);
+    int info = 0;
+    zgesv_(&n, &bands, matrix.data(), &n, pivot.data(), increment.data(), &n, &info);
+    if (info != 0)
+    {
+        throw std::runtime_error("Interaction picture Cayley solve failed");
+    }
+    for (int j = 0; j < bands; ++j)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const std::size_t ij = i + static_cast<std::size_t>(n) * j;
+            increment[ij] = phase[i] * (left[ij] + increment[ij]);
+        }
+    }
+    Matrix result = product(vectors, 'N', increment, n, bands);
+    check_matrix(result, n, bands);
+    return result;
+}
+
 }
 
 InteractionPictureBasis::InteractionPictureBasis(int n, double timestep_au, const Matrix& reference,
@@ -169,38 +254,13 @@ InteractionPictureBasis::InteractionPictureBasis(int n, double timestep_au, cons
     {
         throw std::runtime_error("Interaction picture reference diagonalization failed");
     }
-    const std::vector<double> nodes = nodes_for(rule);
-    std::vector<std::array<double, 4>> polynomials;
-    for (std::size_t j = 0; j < nodes.size(); ++j)
+    prepare_quadrature(energies, timestep_, nodes_for(rule), free_phase_, weights_);
+    if (rule == InteractionSourceRule::CoupledMidpointEndpoints)
     {
-        polynomials.push_back(lagrange_polynomial(nodes, j));
+        // With half a step as the time unit the common nodes 0, 1/2, 1
+        // have coordinates 0, 1, 2. The last source lies beyond this stage.
+        prepare_quadrature(energies, timestep_/2, {0., 1., 2.}, half_phase_, half_weights_);
     }
-    weights_.resize(nodes.size(), Matrix(reference_.size()));
-    free_phase_.resize(n);
-    for (int col = 0; col < n; ++col)
-    {
-        free_phase_[col] = std::exp(Complex(0, -timestep_ * energies[col]));
-        for (int row = 0; row <= col; ++row)
-        {
-            const double x = timestep_ * (energies[row] - energies[col]);
-            if (!std::isfinite(x))
-            {
-                throw std::overflow_error("Nonfinite interaction picture gap phase");
-            }
-            const auto integrals = moments(x, static_cast<int>(nodes.size()) - 1);
-            for (std::size_t j = 0; j < nodes.size(); ++j)
-            {
-                Complex weight(0);
-                for (std::size_t degree = 0; degree < nodes.size(); ++degree)
-                {
-                    weight += polynomials[j][degree] * integrals[degree];
-                }
-                weights_[j][row + static_cast<std::size_t>(col) * n] = weight;
-                weights_[j][col + static_cast<std::size_t>(row) * n] = std::conj(weight);
-            }
-        }
-    }
-    check_matrix(free_phase_, n, 1);
 }
 
 Matrix InteractionPictureBasis::transform_difference(const Matrix& hamiltonian) const
@@ -244,46 +304,41 @@ Matrix InteractionPictureStep::apply(const Matrix& right_hamiltonian) const
     {
         matrix[i] = known_integral_[i] + weight[i] * matrix[i];
     }
-    // I - Omega/2 forms the left hand side. Solve for the increment rather than
-    // adding a second near-identity matrix to the right hand side.
-    for (int j = 0; j < n; ++j)
+    return cayley_update(n, bands_, basis_->timestep_, basis_->vectors_, basis_->free_phase_,
+                         left_, std::move(matrix));
+}
+InteractionPictureCoupledStep::InteractionPictureCoupledStep(std::shared_ptr<const InteractionPictureBasis> basis,
+                                                             int bands, const Matrix& left_orbitals,
+                                                             const Matrix& left_hamiltonian)
+    : basis_(std::move(basis)), bands_(bands)
+{
+    if (!basis_ || bands < 1 || bands > basis_->size_ || basis_->half_weights_.size() != 3)
     {
-        for (int i = 0; i <= j; ++i)
+        throw std::invalid_argument("Invalid coupled orbital interval");
+    }
+    const int n = basis_->size_;
+    check_matrix(left_orbitals, n, bands);
+    left_ = product(basis_->vectors_, 'C', left_orbitals, n, bands);
+    left_difference_ = basis_->transform_difference(left_hamiltonian);
+}
+
+InteractionPictureStages InteractionPictureCoupledStep::apply(const Matrix& midpoint_hamiltonian,
+                                                              const Matrix& right_hamiltonian) const
+{
+    const Matrix middle = basis_->transform_difference(midpoint_hamiltonian);
+    const Matrix right = basis_->transform_difference(right_hamiltonian);
+    const auto stage = [&](double timestep, const Matrix& phase, const std::vector<Matrix>& weight) {
+        Matrix integral(middle.size());
+        for (std::size_t j = 0; j < integral.size(); ++j)
         {
-            const std::size_t ij = i + static_cast<std::size_t>(j) * n;
-            const std::size_t ji = j + static_cast<std::size_t>(i) * n;
-            const Complex value = Complex(0, 0.25 * basis_->timestep_)
-                                * (matrix[ij] + std::conj(matrix[ji]));
-            matrix[ij] = value;
-            matrix[ji] = -std::conj(value);
+            integral[j] = weight[0][j] * left_difference_[j] + weight[1][j] * middle[j] + weight[2][j] * right[j];
         }
-    }
-    Matrix increment = product(matrix, 'N', left_, n, bands_);
-    for (auto& value : increment)
-    {
-        value *= -2;
-    }
-    for (int i = 0; i < n; ++i)
-    {
-        matrix[i + static_cast<std::size_t>(i) * n] += 1;
-    }
-    std::vector<int> pivot(n);
-    int info = 0;
-    zgesv_(&n, &bands_, matrix.data(), &n, pivot.data(), increment.data(), &n, &info);
-    if (info != 0)
-    {
-        throw std::runtime_error("Interaction picture Cayley solve failed");
-    }
-    for (int j = 0; j < bands_; ++j)
-    {
-        for (int i = 0; i < n; ++i)
-        {
-            const std::size_t ij = i + static_cast<std::size_t>(n) * j;
-            increment[ij] = basis_->free_phase_[i] * (left_[ij] + increment[ij]);
-        }
-    }
-    Matrix result = product(basis_->vectors_, 'N', increment, n, bands_);
-    check_matrix(result, n, bands_);
+        return cayley_update(basis_->size_, bands_, timestep, basis_->vectors_, phase, left_, std::move(integral));
+    };
+    InteractionPictureStages result;
+    result.midpoint = stage(basis_->timestep_/2, basis_->half_phase_, basis_->half_weights_);
+    result.endpoint = stage(basis_->timestep_, basis_->free_phase_, basis_->weights_);
     return result;
 }
+
 }

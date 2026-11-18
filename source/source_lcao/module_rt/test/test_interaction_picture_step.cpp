@@ -175,4 +175,33 @@ TEST(InteractionPictureStep, RejectsWrongSourceCountAndNonHermitianBasis)
         EXPECT_NE(std::string(error.what()).find("relative_skew=0.5, limit=1e-12"), std::string::npos);
     }
 }
+
+TEST(InteractionPictureStep, CoupledHalfAndEndIntegrateTheSameQuadraticSource)
+{
+    const double h = 0.8;
+    const Matrix zero(4);
+    const Matrix right = {0., Complex(0, 1), Complex(0, -1), 0.};
+    const Matrix middle = {0., Complex(0, .25), Complex(0, -.25), 0.};
+    const Matrix left = {1., 0., .2, .7};
+    auto basis = std::make_shared<InteractionPictureBasis>(2, h, zero, InteractionSourceRule::CoupledMidpointEndpoints);
+    const module_rt::InteractionPictureCoupledStep step(basis, 2, left, zero);
+    const auto states = step.apply(middle, right);
+    const auto exact = [&](double integral) {
+        const double angle = 2 * std::atan(integral / 2);
+        Matrix result = left;
+        for (int j = 0; j < 2; ++j)
+        {
+            result[2*j] = std::cos(angle)*left[2*j] - std::sin(angle)*left[2*j+1];
+            result[2*j+1] = std::sin(angle)*left[2*j] + std::cos(angle)*left[2*j+1];
+        }
+        return result;
+    };
+    // For H(t)=(t/h)^2 sigma_y the two integrals are h/24 and h/3.
+    EXPECT_LT(distance(exact(h/24), states.midpoint), 2e-14);
+    EXPECT_LT(distance(exact(h/3), states.endpoint), 2e-14);
+    EXPECT_GT(distance(step.apply(middle, zero).midpoint, states.midpoint), 1e-3);
+    EXPECT_EQ(step.apply(middle, right).endpoint, states.endpoint);
+    auto single = std::make_shared<InteractionPictureBasis>(2, h, zero, InteractionSourceRule::CubicHistory);
+    EXPECT_THROW(module_rt::InteractionPictureCoupledStep(single, 2, left, zero), std::invalid_argument);
+}
 }

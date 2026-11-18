@@ -716,3 +716,12 @@ stencil and every four cubic steps. In the diagnostic record,
 `orbital_left_sources` counts the accepted times available at the start,
 `orbital_reference_step` identifies the spectral reference, and
 `orbital_output_checked` identifies measured output-density equation errors.
+
+`InteractionPictureCoupledStep` provides a time-local alternative for numerical
+tests. A single reference diagonalization serves both the midpoint and the
+endpoint. Both maps integrate the quadratic interpolant through the accepted
+left, trial midpoint and trial endpoint Hamiltonians, starting from the same
+left orbitals. Their limits of integration are $h/2$ and $h$. Self-consistency
+requires testing both mapped states against the states used to construct their
+PBE Hamiltonians. The Gint fixture exercises this pair with all k points on
+one and two MPI ranks. The existing INPUT mode still uses cubic history.

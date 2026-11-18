@@ -527,6 +527,7 @@ template<int BasisSize>
 class GintVlFixture : public ::testing::Test
 {
   protected:
+    void check_interaction_orbital_interval(bool coupled);
     static constexpr int orbitals = BasisSize;
     void SetUp() override
     {
@@ -5583,7 +5584,8 @@ TEST_F(GintVlMultiOccupiedTest, SingleStageAnchorMatchesFullDefectAtNonorthogona
         EXPECT_LT(joint_error({actual},{anchor.modified[k]}),1e-12);
     }
 }
-TEST_F(GintVlMultiOccupiedTest, InteractionPictureStartupUsesJointPbeAtActualHalfAndRightTimes)
+template<int BasisSize>
+void GintVlFixture<BasisSize>::check_interaction_orbital_interval(bool coupled)
 {
     using module_rt::InteractionPictureBasis;
     using module_rt::InteractionPictureStep;
@@ -5641,10 +5643,49 @@ TEST_F(GintVlMultiOccupiedTest, InteractionPictureStartupUsesJointPbeAtActualHal
         }
         throw std::runtime_error("Interaction picture PBE endpoint failed to converge");
     };
-    DenseCandidateBlocks middle;
-    advance(h / 2, nullptr, middle);
-    DenseCandidateBlocks right;
-    const auto numerical = advance(h, &middle, right);
+    DenseCandidateBlocks numerical;
+    if (coupled)
+    {
+        const auto half_h = h_at(t0 + h/2);
+        const auto right_h = h_at(t0 + h);
+        std::vector<module_rt::InteractionPictureCoupledStep> steps;
+        for (std::size_t k = 0; k < q0.size(); ++k)
+        {
+            auto basis = std::make_shared<InteractionPictureBasis>(orbitals, h, left[k],
+                                                                   InteractionSourceRule::CoupledMidpointEndpoints);
+            steps.emplace_back(basis, data->reference.selected[k].size(), q0[k], left[k]);
+        }
+        auto middle = q0;
+        auto right = q0;
+        for (int iteration = 0; iteration < 30; ++iteration)
+        {
+            const auto hm = half_h(middle);
+            const auto hr = right_h(right);
+            DenseCandidateBlocks next_mid;
+            DenseCandidateBlocks next_end;
+            for (std::size_t k = 0; k < q0.size(); ++k)
+            {
+                auto next = steps[k].apply(hm[k], hr[k]);
+                next_mid.push_back(std::move(next.midpoint));
+                next_end.push_back(std::move(next.endpoint));
+            }
+            if (std::max(joint_error(next_mid,middle),joint_error(next_end,right)) <= 2e-13)
+            {
+                numerical = right;
+                break;
+            }
+            middle.swap(next_mid);
+            right.swap(next_end);
+        }
+        ASSERT_EQ(numerical.size(), q0.size());
+    }
+    else
+    {
+        DenseCandidateBlocks middle;
+        advance(h / 2, nullptr, middle);
+        DenseCandidateBlocks right;
+        numerical = advance(h, &middle, right);
+    }
     before.expect_unchanged(data->charges->reference);
 
     // Independently folded orbital RHS in the same scalar-phase convention.
@@ -5696,9 +5737,18 @@ TEST_F(GintVlMultiOccupiedTest, InteractionPictureStartupUsesJointPbeAtActualHal
     EXPECT_LT(error, 1e-5 * signal);
     if (rank_ == 0)
     {
-        std::cout << std::setprecision(17) << "PBE_INTERACTION_STARTUP signal=" << signal
+        std::cout << std::setprecision(17) << (coupled ? "PBE_INTERACTION_COUPLED" : "PBE_INTERACTION_STARTUP")
+                  << " signal=" << signal
                   << " orbital_error=" << error << " rk4_refinement=" << refinement << std::endl;
     }
+}
+TEST_F(GintVlMultiOccupiedTest, InteractionPictureStartupUsesJointPbeAtActualHalfAndRightTimes)
+{
+    check_interaction_orbital_interval(false);
+}
+TEST_F(GintVlMultiOccupiedTest, CoupledInteractionPictureRebuildsBothPbeStages)
+{
+    check_interaction_orbital_interval(true);
 }
 TEST_F(GintVlTest, PtRuntimeActualClockGeneratorFreshPrimalDiagnostic)
 {

@@ -13,7 +13,8 @@ enum class InteractionSourceRule
     LinearEndpoints,        // nodes 0, 1
     QuadraticWithMidpoint,  // nodes 0, 1/2, 1
     QuadraticHistory,       // nodes -1, 0, 1
-    CubicHistory            // nodes -2, -1, 0, 1
+    CubicHistory,           // nodes -2, -1, 0, 1
+    CoupledMidpointEndpoints // nodes 0, 1/2, 1, integrated to both 1/2 and 1
 };
 
 // Column-major physical Hamiltonians (Hartree), in the same orthonormal frame.
@@ -27,6 +28,7 @@ class InteractionPictureBasis
 
   private:
     friend class InteractionPictureStep;
+    friend class InteractionPictureCoupledStep;
     using Matrix = std::vector<std::complex<double>>;
     Matrix transform_difference(const Matrix& hamiltonian) const;
 
@@ -36,6 +38,8 @@ class InteractionPictureBasis
     Matrix vectors_;
     Matrix free_phase_;
     std::vector<Matrix> weights_;
+    Matrix half_phase_;
+    std::vector<Matrix> half_weights_;
 };
 
 // Retains the accepted inputs for one interval. Sources are ordered as the
@@ -55,6 +59,29 @@ class InteractionPictureStep
     int bands_;
     Matrix left_;
     Matrix known_integral_;
+};
+
+struct InteractionPictureStages
+{
+    std::vector<std::complex<double>> midpoint;
+    std::vector<std::complex<double>> endpoint;
+};
+
+// Both stages start from the same accepted left orbitals. The caller supplies
+// physical Hamiltonians built from the trial mid- and endpoint densities.
+class InteractionPictureCoupledStep
+{
+  public:
+    using Matrix = std::vector<std::complex<double>>;
+    InteractionPictureCoupledStep(std::shared_ptr<const InteractionPictureBasis> basis, int bands,
+                                  const Matrix& left_orbitals, const Matrix& left_hamiltonian);
+    InteractionPictureStages apply(const Matrix& midpoint_hamiltonian, const Matrix& right_hamiltonian) const;
+
+  private:
+    std::shared_ptr<const InteractionPictureBasis> basis_;
+    int bands_;
+    Matrix left_;
+    Matrix left_difference_;
 };
 
 }
