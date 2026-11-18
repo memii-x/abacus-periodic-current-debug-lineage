@@ -6,6 +6,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace
@@ -164,7 +165,14 @@ TEST(InteractionPictureStep, RejectsWrongSourceCountAndNonHermitianBasis)
     const Matrix h = {0.,1.,1.,2.};
     auto basis = std::make_shared<InteractionPictureBasis>(2,0.1,h,InteractionSourceRule::QuadraticHistory);
     EXPECT_THROW(InteractionPictureStep(basis,1,{0.,1.},{h}),std::invalid_argument);
-    EXPECT_THROW(InteractionPictureBasis(2,0.1,Matrix({0.,1.,2.,2.}),InteractionSourceRule::LinearEndpoints),
-                 std::invalid_argument);
+    try
+    {
+        InteractionPictureBasis invalid(2,0.1,Matrix({0.,1.,2.,2.}),InteractionSourceRule::LinearEndpoints);
+        FAIL() << "Expected the non-Hermitian matrix to be rejected";
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("relative_skew=0.5, limit=1e-12"), std::string::npos);
+    }
 }
 }

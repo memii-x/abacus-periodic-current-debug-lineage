@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -52,7 +54,11 @@ Matrix remove_trace(const Matrix& a, int n)
     }
     if (skew > 1e-12 * scale)
     {
-        throw std::invalid_argument("Interaction picture requires a Hermitian physical Hamiltonian");
+        std::ostringstream detail;
+        detail << std::setprecision(17) << "Interaction picture requires a Hermitian physical Hamiltonian"
+               << " (max_skew=" << skew << ", scale=" << scale
+               << ", relative_skew=" << skew / scale << ", limit=1e-12)";
+        throw std::invalid_argument(detail.str());
     }
     Matrix result(a);
     for (int j = 0; j < n; ++j)

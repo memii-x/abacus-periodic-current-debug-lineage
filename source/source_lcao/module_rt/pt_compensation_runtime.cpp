@@ -1469,8 +1469,17 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
             local_work([&]() {
                 if (interaction)
                 {
-                    const auto orbital_h = orbital_hamiltonian(s.n, global_h, root, s.settings.stage.generator_tolerance);
-                    solved.endpoint[k] = b.interaction->steps[k].apply(orbital_h);
+                    try
+                    {
+                        const auto orbital_h = orbital_hamiltonian(s.n, global_h, root, s.settings.stage.generator_tolerance);
+                        solved.endpoint[k] = b.interaction->steps[k].apply(orbital_h);
+                    }
+                    catch (const std::exception& error)
+                    {
+                        throw std::runtime_error("Orbital input H at step " + std::to_string(b.report.electronic_step)
+                            + ", SCF iteration " + std::to_string(b.report.scf_iteration) + ", k (1-based) "
+                            + std::to_string(k + 1) + ": " + error.what());
+                    }
                 }
                 cright[k]=product(s.n,occupied[k],root.inverse_root,solved.endpoint[k]);
                 measure_occupied_gram(s.n,occupied[k],cright[k],physical_overlap,b.report);
@@ -1484,7 +1493,7 @@ const PtCompensationIterationReport& PtCompensationRuntime::solve_arrival(const 
                     if(!std::isfinite(energy)) { throw std::invalid_argument("Nonfinite PT endpoint band energy"); }
                     b.ekb(k,b.reference.selected[k][band])=energy;
                 }
-            },"Cannot evaluate selected PT endpoint energies");
+            },"Cannot form selected right endpoint or its energies");
         }
         b.full_c=expand(s,b,cright); b.report.inner=std::move(solved.report); b.report.inner_solved=true;
         b.right_q=std::move(solved.endpoint);
