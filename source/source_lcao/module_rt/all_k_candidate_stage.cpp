@@ -158,8 +158,11 @@ CandidateBsFrame frame_for(const FrozenAllKCandidateReference& reference,const A
     frame.hk_type = 1;
     return frame;
 }
+enum class StageRequest { Full, FullWithGenerator, PtVelocity, OrbitalHamiltonian };
+
 void preflight(const FrozenAllKCandidateReference& reference,const AllKCandidateStagePoint& point,
-               const Matrices& q,const double h,const int first_tag,const AllKCandidateStageSettings& settings)
+               const Matrices& q,const double h,const int first_tag,const AllKCandidateStageSettings& settings,
+               StageRequest request, bool have_metrics)
 {
     bool pointers = reference.input && reference.cell && reference.grid && reference.layout && reference.source
         && reference.h_reference_ry && reference.overlap_r && reference.field_cache && reference.captured_hr_source;
@@ -219,7 +222,8 @@ void preflight(const FrozenAllKCandidateReference& reference,const AllKCandidate
         || settings.affine.action_policy == PtAffineActionPolicy::GeneralAmbient;
     valid = valid && valid_affine_policy;
     require_world(valid,"Invalid stage Q/selection/weights/layout/cache or controls");
-    std::vector<int> integers{n,nb,static_cast<int>(nk),first_tag,static_cast<int>(reference.density_policy)};
+    std::vector<int> integers{n,nb,static_cast<int>(nk),first_tag,static_cast<int>(reference.density_policy),
+                              static_cast<int>(request),static_cast<int>(have_metrics)};
     integers.push_back(static_cast<int>(settings.affine.action_policy));
     const auto& stamp = reference.source->stamp();
     integers.push_back(stamp.electronic_step);
@@ -344,9 +348,10 @@ std::array<int,9> native_descriptor(const FrozenAllKCandidateReference& referenc
 AllKCandidateStageResult evaluate_stage(
     const FrozenAllKCandidateReference& reference,const AllKCandidateStagePoint& point,
     const Matrices& global_q,const double h,const int first_call_index,const AllKCandidateStageSettings& settings,
-    std::vector<MetricRootJet>* primal_metrics, Matrices* generators)
+    StageRequest request, std::vector<MetricRootJet>* primal_metrics, Matrices* source_matrices)
 {
-    preflight(reference,point,global_q,h,first_call_index,settings);
+    const bool have_metrics = primal_metrics && !primal_metrics->empty();
+    preflight(reference,point,global_q,h,first_call_index,settings,request,have_metrics);
     AllKCandidateStageResult result;
     int tag = first_call_index;
     const int n = reference.layout->get_global_row_size();
@@ -357,7 +362,6 @@ AllKCandidateStageResult evaluate_stage(
     const auto& cell = *reference.cell;
     const auto& input = *reference.input;
     const auto& layout = *reference.layout;
-    const bool have_metrics = primal_metrics && !primal_metrics->empty();
     std::vector<CandidateBsNativeValue> source_values(nk);
     std::vector<CandidateBsFrame> frames;
     local_work([&]() {
@@ -394,8 +398,11 @@ AllKCandidateStageResult evaluate_stage(
             if (!have_metrics)
             {
                 result.metric[k] = metric_root_jet(n,overlap[k],settings.metric);
-                inverse[k] = inverse_metric_root_jet(n,metrics[k].derivatives[0],metrics[k].derivatives[1],
-                    metrics[k].derivatives[2],metrics[k].inverse_root,settings.generator_tolerance);
+                if (request != StageRequest::OrbitalHamiltonian)
+                {
+                    inverse[k] = inverse_metric_root_jet(n,metrics[k].derivatives[0],metrics[k].derivatives[1],
+                        metrics[k].derivatives[2],metrics[k].inverse_root,settings.generator_tolerance);
+                }
             }
             const int m = static_cast<int>(reference.selected[k].size());
             c0[k] = multiply(n,n,m,metrics[k].inverse_root,q[k]);
@@ -433,12 +440,35 @@ AllKCandidateStageResult evaluate_stage(
         b0[k] = replicate(reference,n,n,primal_native[k].hamiltonian_ha,descriptor,tag,result.report);
     }
     std::vector<CandidatePhysicalValue> physical(nk);
-    result.f.resize(nk);
-    result.report.primal_affine.resize(nk);
     local_work([&]() {
+        if (source_matrices)
+        {
+            source_matrices->resize(nk);
+        }
+        if (request != StageRequest::OrbitalHamiltonian)
+        {
+            result.f.resize(nk);
+            result.report.primal_affine.resize(nk);
+        }
         for (std::size_t k=0;k<nk;++k)
         {
             physical[k] = candidate_physical_value(n,b0[k],metrics[k],settings.generator_tolerance);
+            if (request == StageRequest::OrbitalHamiltonian)
+            {
+                auto& orbital_h = (*source_matrices)[k];
+                orbital_h = std::move(physical[k].physical_value);
+                // L acts on Q=S^(1/2) C. The orbital Hamiltonian is i L and
+                // includes i (d/dt S^(1/2)) S^(-1/2) from the moving frame.
+                for (auto& value : orbital_h)
+                {
+                    value *= Complex(0, 1);
+                }
+                continue;
+            }
+            if (source_matrices)
+            {
+                (*source_matrices)[k] = physical[k].physical_value;
+            }
             const int m = static_cast<int>(reference.selected[k].size());
             const auto action = multiply(n,n,m,physical[k].physical_value,q[k]);
             auto rhs = pt_affine_rhs(n,m,q[k],action,settings.affine);
@@ -454,16 +484,6 @@ AllKCandidateStageResult evaluate_stage(
             primal_metrics->swap(result.metric);
         }
         return result;
-    }
-    if (generators)
-    {
-        local_work([&]() {
-            generators->resize(nk);
-            for (std::size_t k = 0; k < nk; ++k)
-            {
-                (*generators)[k] = physical[k].physical_value;
-            }
-        },"Cannot retain predictor midpoint generator");
     }
     Matrices clock_c1(nk);
     Matrices clock_c2(nk);
@@ -673,7 +693,7 @@ AllKCandidateStageResult evaluate_all_k_candidate_stage(
     const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
     const Matrices& q, const double h, const int tag, const AllKCandidateStageSettings& settings)
 {
-    return evaluate_stage(reference, point, q, h, tag, settings, nullptr, nullptr);
+    return evaluate_stage(reference, point, q, h, tag, settings, StageRequest::Full, nullptr, nullptr);
 }
 
 AllKCandidatePrimal prepare_all_k_candidate_primal(
@@ -682,7 +702,20 @@ AllKCandidatePrimal prepare_all_k_candidate_primal(
 {
     auto metrics = std::make_shared<std::vector<MetricRootJet>>();
     return [&reference, point, h, tag, settings, metrics](const Matrices& q) {
-        return evaluate_stage(reference, point, q, h, tag, settings, metrics.get(), nullptr).f;
+        return evaluate_stage(reference, point, q, h, tag, settings, StageRequest::PtVelocity, metrics.get(), nullptr).f;
+    };
+}
+
+AllKOrbitalHamiltonian prepare_all_k_orbital_hamiltonian(
+    const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
+    const double h, const int tag, const AllKCandidateStageSettings& settings)
+{
+    auto metrics = std::make_shared<std::vector<MetricRootJet>>();
+    return [&reference, point, h, tag, settings, metrics](const Matrices& q) {
+        Matrices hamiltonians;
+        evaluate_stage(reference, point, q, h, tag, settings, StageRequest::OrbitalHamiltonian,
+                       metrics.get(), &hamiltonians);
+        return hamiltonians;
     };
 }
 
@@ -692,7 +725,7 @@ AllKCandidateStageResult evaluate_all_k_candidate_anchor(
     Matrices& generators)
 {
     Matrices fresh;
-    auto stage = evaluate_stage(reference, point, q, h, tag, settings, nullptr, &fresh);
+    auto stage = evaluate_stage(reference, point, q, h, tag, settings, StageRequest::FullWithGenerator, nullptr, &fresh);
     generators.swap(fresh);
     return stage;
 }

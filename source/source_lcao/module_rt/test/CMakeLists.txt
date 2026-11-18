@@ -102,6 +102,11 @@ AddTest(
   SOURCES test_pt_affine_action_jet.cpp ../pt_affine_action_jet.cpp
 )
 AddTest(
+  TARGET MODULE_LCAO_interaction_picture_step_test
+  LIBS parameter base device
+  SOURCES test_interaction_picture_step.cpp ../interaction_picture_step.cpp
+)
+AddTest(
   TARGET MODULE_LCAO_frozen_pt_model_test
   LIBS parameter base device
   SOURCES test_frozen_pt_model.cpp ../frozen_pt_model.cpp ../pt_affine_action_jet.cpp ../occupied_lowdin.cpp
@@ -174,6 +179,7 @@ AddTest(
     ../all_k_candidate_dmk.cpp ../all_k_candidate_quadratic_jet.cpp
     ../hybrid_translation_phase_jet.cpp ../all_k_candidate_phase_density_jet.cpp
     ../all_k_candidate_stage.cpp ../candidate_bs_generator.cpp ../pt_affine_action_jet.cpp
+    ../interaction_picture_step.cpp
     ../all_k_pt_midpoint.cpp
     ../pt_compensation_runtime.cpp
     ../frozen_pt_model.cpp

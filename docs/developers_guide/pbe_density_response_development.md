@@ -674,3 +674,32 @@ measures the corrector equation at the returned midpoint. The first trial logs
 the predictor evaluation count and one full stage. Later trials log zero for
 both. The actual endpoint density and output-H closure still decide outer
 acceptance.
+
+### Interaction-picture orbital step
+
+`InteractionPictureStep` evolves the occupied columns in the coordinates
+$Q=S^{1/2}C$. Given the native equation $iS\dot C=BC$, its Hermitian
+Hamiltonian in Hartree is
+
+$$
+H_Q=S^{-1/2}BS^{-1/2}+i(\partial_t S^{1/2})S^{-1/2}.
+$$
+
+`prepare_all_k_orbital_hamiltonian` computes this matrix for every k from
+one joint trial density and the field at the requested time. Repeated calls
+reuse the metric factors at that time and rebuild the PBE potential. The
+reference and the underlying grid/layout must outlive the callable. The source
+retains the existing all-k PBE occupation and layout requirements.
+
+The step diagonalizes a Hermitian reference, evolves its free phase exactly
+after trace removal, and integrates the interpolated difference in its
+interaction picture using energy-gap-dependent weights. A unitary Cayley
+update applies the integrated difference. `apply` takes a fresh right
+Hamiltonian on each trial and leaves the accepted input matrices untouched.
+Cubic interpolation uses the two previous accepted times, the left endpoint
+and the trial right endpoint. A self-consistent auxiliary half-step supplies
+the midpoint for a quadratic first interval. The second interval uses three
+consecutive endpoint times. The standalone kernel also supports reuse of one
+spectral reference across a bounded number of equal steps in a common frame.
+These entry points are exercised by numerical fixtures. The production SCF
+driver and its INPUT modes still select the previously released methods.

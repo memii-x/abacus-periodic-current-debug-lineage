@@ -778,6 +778,7 @@ OBJS_LCAO=evolve_elec.o\
       band_energy.o\
       middle_hamilt.o\
       norm_psi.o\
+      interaction_picture_step.o\
       propagator.o\
       propagator_cn2.o\
       propagator_taylor.o\

@@ -137,6 +137,15 @@ AllKCandidatePrimal prepare_all_k_candidate_primal(
     const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
     double h_au, int first_call_index, const AllKCandidateStageSettings& settings);
 
+// One full Hermitian orbital Hamiltonian (Hartree) per k in the common
+// Q=S^(1/2) C frame. Each call reconstructs the PBE potential from all trial
+// orbitals. Only the metric factors at this frozen time and reference are reused.
+using AllKOrbitalHamiltonian = std::function<std::vector<CandidateStageMatrix>(
+    const std::vector<CandidateStageMatrix>&)>;
+AllKOrbitalHamiltonian prepare_all_k_orbital_hamiltonian(
+    const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,
+    double h_au, int first_call_index, const AllKCandidateStageSettings& settings);
+
 // Also retain L from this exact candidate for the implicit static-source defect.
 AllKCandidateStageResult evaluate_all_k_candidate_anchor(
     const FrozenAllKCandidateReference& reference, const AllKCandidateStagePoint& point,

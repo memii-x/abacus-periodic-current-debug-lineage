@@ -27,6 +27,7 @@
 #include "source_lcao/module_rt/all_k_candidate_phase_density_jet.h"
 #include "source_lcao/module_rt/all_k_candidate_dmk.h"
 #include "source_lcao/module_rt/all_k_candidate_stage.h"
+#include "source_lcao/module_rt/interaction_picture_step.h"
 #include "source_lcao/module_rt/frozen_pt_model.h"
 #include "source_lcao/module_rt/candidate_bs_generator.h"
 #include "source_lcao/module_rt/all_k_pt_midpoint.h"
@@ -5580,6 +5581,123 @@ TEST_F(GintVlMultiOccupiedTest, SingleStageAnchorMatchesFullDefectAtNonorthogona
         const auto actual = module_rt::pt_single_stage_velocity(orbitals,m,data->q[k],primal[k],correction,
             h,settings.affine,settings.generator_tolerance);
         EXPECT_LT(joint_error({actual},{anchor.modified[k]}),1e-12);
+    }
+}
+TEST_F(GintVlMultiOccupiedTest, InteractionPictureStartupUsesJointPbeAtActualHalfAndRightTimes)
+{
+    using module_rt::InteractionPictureBasis;
+    using module_rt::InteractionPictureStep;
+    using module_rt::InteractionSourceRule;
+    using Matrix = std::vector<std::complex<double>>;
+
+    initialize_grid(false);
+    initialize_stage_layout();
+    auto data = synthetic_stage(module_rt::CandidateDensityPolicy::LegacyNormalized);
+    const auto& q0 = data->q;
+    const double t0 = .37;
+    const double h = .04; // Atomic units in this numerical fixture.
+    const module_rt::AllKCandidateStageSettings settings;
+    const auto h_at = [&](double t) {
+        return module_rt::prepare_all_k_orbital_hamiltonian(data->reference, joint_clock_point(t), h, 20, settings);
+    };
+    const BridgeChargeCopy before(data->charges->reference);
+    const auto initial = h_at(t0);
+    const auto left = initial(q0);
+    ASSERT_EQ(left.size(), 2u);
+    auto independent_h = independent_stage_primal(data->reference, joint_clock_point(t0), q0, true);
+    for (auto& hk : independent_h)
+    {
+        for (auto& v : hk) v *= std::complex<double>(0, 1);
+    }
+    EXPECT_LT(joint_error(left, independent_h), 1e-10);
+    auto perturbed = q0;
+    perturbed[0][0] += std::complex<double>(.021, -.013);
+    const auto changed = initial(perturbed);
+    EXPECT_GT(joint_error({left[1]}, {changed[1]}), 1e-10);
+    EXPECT_EQ(initial(q0), left);
+
+    // Each pass updates the joint density of both k points. The half-step
+    // midpoint is private and the full interval starts from q0 again.
+    const auto advance = [&](double dt, const DenseCandidateBlocks* middle,
+                             DenseCandidateBlocks& endpoint_h) {
+        const auto rule = middle ? InteractionSourceRule::QuadraticWithMidpoint : InteractionSourceRule::LinearEndpoints;
+        const auto evaluate = h_at(t0 + dt);
+        std::vector<InteractionPictureStep> steps;
+        for (std::size_t k = 0; k < q0.size(); ++k)
+        {
+            auto basis = std::make_shared<InteractionPictureBasis>(orbitals, dt, left[k], rule);
+            std::vector<Matrix> known{left[k]};
+            if (middle) known.push_back((*middle)[k]);
+            steps.emplace_back(basis, data->reference.selected[k].size(), q0[k], known);
+        }
+        auto trial = q0;
+        for (int iter = 0; iter < 30; ++iter)
+        {
+            endpoint_h = evaluate(trial);
+            DenseCandidateBlocks next;
+            for (std::size_t k = 0; k < steps.size(); ++k) next.push_back(steps[k].apply(endpoint_h[k]));
+            if (joint_error(next, trial) <= 2e-13) return trial;
+            trial.swap(next);
+        }
+        throw std::runtime_error("Interaction picture PBE endpoint failed to converge");
+    };
+    DenseCandidateBlocks middle;
+    advance(h / 2, nullptr, middle);
+    DenseCandidateBlocks right;
+    const auto numerical = advance(h, &middle, right);
+    before.expect_unchanged(data->charges->reference);
+
+    // Independently folded orbital RHS in the same scalar-phase convention.
+    const auto rhs = [&](double t, const DenseCandidateBlocks& q) {
+        auto generators = independent_stage_primal(data->reference, joint_clock_point(t), q, true);
+        DenseCandidateBlocks actions;
+        for (std::size_t k = 0; k < q.size(); ++k)
+        {
+            auto& l = generators[k];
+            std::complex<double> mean(0);
+            for (int i = 0; i < orbitals; ++i) mean += l[i + orbitals*i] / double(orbitals);
+            for (int i = 0; i < orbitals; ++i) l[i + orbitals*i] -= mean;
+            actions.push_back(stage_test_product(orbitals, orbitals, data->reference.selected[k].size(), l, q[k]));
+        }
+        return actions;
+    };
+    const auto add = [](DenseCandidateBlocks q, const DenseCandidateBlocks& v, double weight) {
+        for (std::size_t k = 0; k < q.size(); ++k)
+            for (std::size_t i = 0; i < q[k].size(); ++i) q[k][i] += weight * v[k][i];
+        return q;
+    };
+    const auto reference = [&](int intervals) {
+        auto q = q0;
+        const double dt = h / intervals;
+        for (int j = 0; j < intervals; ++j)
+        {
+            const double t = t0 + j*dt;
+            const auto a = rhs(t, q);
+            const auto b = rhs(t + dt/2, add(q, a, dt/2));
+            const auto c = rhs(t + dt/2, add(q, b, dt/2));
+            const auto d = rhs(t + dt, add(q, c, dt));
+            for (std::size_t k = 0; k < q.size(); ++k)
+            {
+                for (std::size_t i = 0; i < q[k].size(); ++i)
+                {
+                    q[k][i] += (dt/6) * (a[k][i] + 2.*b[k][i] + 2.*c[k][i] + d[k][i]);
+                }
+            }
+        }
+        return q;
+    };
+    const auto coarse = reference(4);
+    const auto fine = reference(8);
+    const double refinement = joint_error(fine, coarse);
+    const double error = joint_error(numerical, fine);
+    const double signal = joint_error(q0, fine);
+    EXPECT_GT(signal, 1e-6);
+    EXPECT_LT(refinement, 1e-8 * signal);
+    EXPECT_LT(error, 1e-5 * signal);
+    if (rank_ == 0)
+    {
+        std::cout << std::setprecision(17) << "PBE_INTERACTION_STARTUP signal=" << signal
+                  << " orbital_error=" << error << " rk4_refinement=" << refinement << std::endl;
     }
 }
 TEST_F(GintVlTest, PtRuntimeActualClockGeneratorFreshPrimalDiagnostic)
