@@ -23,6 +23,7 @@ public:
     double max(double value) const;
     std::string gather_text(const std::string& value, int maximum_count) const;
     void sum(int* values, int count) const;
+    void sum(double* values, int count) const;
 
 private:
 #ifdef __MPI

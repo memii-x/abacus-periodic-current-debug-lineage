@@ -343,7 +343,7 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
         {
             backing_velocities[static_cast<std::size_t>(it)] = ucell.atoms[it].vel;
         }
-        mdcell.sync_backing_unitcell();
+        mdcell.sync_backing_unitcell(istep > 0);
         for (int it = 0; it < ucell.ntype; ++it)
         {
             std::copy(backing_velocities[static_cast<std::size_t>(it)].begin(),

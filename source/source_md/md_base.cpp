@@ -108,6 +108,7 @@ void MD_base::update_pos()
             }
         }
         pos = pos * mdcell.GT();
+        atom.displacement = pos;
         atom.frac += pos;
     }
     mdcell.wrap_owned_positions();

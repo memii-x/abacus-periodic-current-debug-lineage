@@ -24,6 +24,7 @@ TEST(MDCellImages, ExactImagesRepeatedSyncAndNextUpdate)
     std::vector<LocalAtom> atoms(2);
     atoms[0].frac.set(-0.1, 2.2, 0.4);
     atoms[1].frac.set(-1e-18, -2.3, 1.0);
+    atoms[0].displacement.y = 0.75;
     atoms[1].type_index = 1;
     const ModuleBase::CommunicationDomain domain = ModuleBase::world_comm_domain();
     MDCell cell;
@@ -36,7 +37,8 @@ TEST(MDCellImages, ExactImagesRepeatedSyncAndNextUpdate)
     cell.refresh_cart_from_frac(); // A barostat refresh follows drift before the electronic step.
     for (int repeat = 0; repeat < 2; ++repeat)
     {
-        cell.sync_backing_unitcell();
+        cell.sync_backing_unitcell(false);
+        EXPECT_DOUBLE_EQ(species.dis[0].y, 0.75);
         EXPECT_EQ(species.boundary_shift[0].x, 1);
         EXPECT_EQ(species.boundary_shift[0].y, -2);
         EXPECT_EQ(species.boundary_shift[1].x, 0);
@@ -47,7 +49,7 @@ TEST(MDCellImages, ExactImagesRepeatedSyncAndNextUpdate)
         EXPECT_NEAR(species.taud[1].y, 0.7, 1e-14);
     }
     cell.wrap_owned_positions();
-    cell.sync_backing_unitcell();
+    cell.sync_backing_unitcell(false);
     for (const auto& shift : species.boundary_shift)
     {
         EXPECT_EQ(shift.x, 0);
