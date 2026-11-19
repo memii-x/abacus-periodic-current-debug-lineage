@@ -979,3 +979,14 @@ remain outside this verification record.
 No formal scientific release is established until the candidate has the required
 tests, a pushed commit with verified remote SHA, and a separately identified
 binary. Remote scientific jobs require separate authorization.
+
+### Moving-ion periodic boundaries and finite-temperature runs
+
+The MD drift stores the net integer image with the wrapped fractional coordinate.
+A subsequent lattice dilation preserves that image until the electronic update.
+The non-hybrid path updates distributed wavefunction blocks by k and treats gathered
+H/S as full matrices on their owning rank. The private sHG path continues to
+transport its real-space history and coefficient/density frames together.
+
+These changes concern image changes. The velocity-dependent moving-basis
+connection is a separate feature under test. It is disabled in this version.

@@ -1,6 +1,8 @@
 #ifndef PARALLEL_CELL_H
 #define PARALLEL_CELL_H
 
+#include <string>
+
 #ifdef __MPI
 #include <mpi.h>
 #endif
@@ -19,6 +21,7 @@ public:
     int size() const;
     int max(int value) const;
     double max(double value) const;
+    std::string gather_text(const std::string& value, int maximum_count) const;
     void sum(int* values, int count) const;
 
 private:

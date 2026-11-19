@@ -3,6 +3,9 @@ if (ENABLE_LIBRI)
   add_subdirectory(module_exx_symmetry)
 
   list(APPEND objects
+        invmat_ri.cpp
+        lri_cv.cpp
+        lri_cv_tools.cpp
         matrix_orbs11.cpp
         matrix_orbs21.cpp
         matrix_orbs22.cpp

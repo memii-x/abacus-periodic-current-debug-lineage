@@ -138,12 +138,9 @@ void MDCell::set_lattice_vectors(const ModuleBase::Matrix3& latvec)
 
 void MDCell::refresh_cart_from_frac()
 {
-    wrap_owned_positions();
+    // Lattice dilation keeps fractional coordinates and the preceding drift's image.
     for (std::size_t i = 0; i < owned_atoms_.size(); ++i)
     {
-        owned_atoms_[i].frac.x = wrap_fractional_(owned_atoms_[i].frac.x);
-        owned_atoms_[i].frac.y = wrap_fractional_(owned_atoms_[i].frac.y);
-        owned_atoms_[i].frac.z = wrap_fractional_(owned_atoms_[i].frac.z);
         owned_atoms_[i].cart = owned_atoms_[i].frac * latvec_;
     }
     neighbor_layout_valid_ = false;
@@ -167,7 +164,14 @@ void MDCell::wrap_owned_positions()
     {
         for (int axis = 0; axis < 3; ++axis)
         {
-            const double image = -std::floor(atom.frac[axis]);
+            double image = -std::floor(atom.frac[axis]);
+            double wrapped = atom.frac[axis] + image;
+            if (wrapped == 1.0)
+            {
+                // A tiny negative displacement can round up to the periodic face.
+                wrapped = 0.0;
+                image -= 1.0;
+            }
             if (!std::isfinite(image) || image < std::numeric_limits<int>::min()
                 || image > std::numeric_limits<int>::max())
             {
@@ -178,7 +182,7 @@ void MDCell::wrap_owned_positions()
                 const int iat = offsets.at(atom.type) + atom.type_index;
                 position_image_shifts_.at(3 * iat + axis) = static_cast<int>(image);
             }
-            atom.frac[axis] += image;
+            atom.frac[axis] = wrapped;
         }
         atom.cart = atom.frac * latvec_;
     }

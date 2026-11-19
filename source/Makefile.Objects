@@ -826,6 +826,9 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       abfs_construct_pca.o\
       exx_opt_orb_print.o\
       exx_opt_orb.o\
+      invmat_ri.o\
+      lri_cv.o\
+      lri_cv_tools.o\
       matrix_orbs11.o\
       matrix_orbs21.o\
       matrix_orbs22.o\

@@ -1,4 +1,5 @@
 #include "boundary_fix.h"
+#include "source_base/parallel_cell.h"
 #include "source_base/libm/libm.h"
 #include "source_base/constants.h"
 #include "source_base/vector3.h"
@@ -11,10 +12,25 @@ void reset_matrix_boundary(const UnitCell& ucell,
                            ct::Tensor& hk_last,
                            ct::Tensor& sk_last,
                            psi::Psi<std::complex<double>>* psi_last,
-                           const size_t len_hs)
+                           const size_t len_hs,
+                           const bool gathered_on_root)
 {
     ModuleBase::TITLE("module_rt", "reset_matrix_boundary");
     ModuleBase::timer::start("module_rt", "reset_matrix_boundary");
+    // Tensor-LAPACK keeps full H/S matrices on rank zero, while psi stays distributed.
+    const bool gathered_matrices = gathered_on_root;
+    Parallel_Orbitals full_distribution;
+    const Parallel_Orbitals* matrix_distribution = pv;
+    bool update_matrices = true;
+    if (gathered_matrices)
+    {
+        const int basis_size = pv->get_global_row_size();
+        full_distribution.set_serial(basis_size, basis_size);
+        full_distribution.set_atomic_trace(ucell.get_iat2iwt(), ucell.nat, basis_size);
+        matrix_distribution = &full_distribution;
+        const ModuleBase::CommunicationDomain domain = ModuleBase::world_comm_domain();
+        update_matrices = domain.rank() == 0;
+    }
     const ModuleBase::Vector3<int> zero = {0, 0, 0};
     for(size_t iat = 0; iat < ucell.nat; iat++)
     {
@@ -37,10 +53,20 @@ void reset_matrix_boundary(const UnitCell& ucell,
                 ModuleBase::libm::sincos(arg, &sinp, &cosp);
                 const std::complex<double> phase = std::complex<double>(cosp, sinp);
                 //phase correction for Hamiltionian, overlap matrix and c vec.
-                module_rt::boundary_shift_mat(phase, hk_last.template data<std::complex<double>>() + ik * len_hs, pv, iat);
-                module_rt::boundary_shift_mat(phase, sk_last.template data<std::complex<double>>() + ik * len_hs, pv, iat);
-                psi_last->fix_k(ik);
-                module_rt::boundary_shift_c(phase, psi_last[0].get_pointer(), pv, iat);
+                if (update_matrices)
+                {
+                    std::complex<double>* h = hk_last.template data<std::complex<double>>() + ik * len_hs;
+                    std::complex<double>* s = sk_last.template data<std::complex<double>>() + ik * len_hs;
+                    module_rt::boundary_shift_mat(phase, h, matrix_distribution, iat);
+                    module_rt::boundary_shift_mat(phase, s, matrix_distribution, iat);
+                }
+                if (pv->nrow > 0 && pv->ncol_bands > 0)
+                {
+                    // Saved LCAO coefficients use k-first storage. Index it without
+                    // changing the shared Psi cursor in this OpenMP loop.
+                    std::complex<double>* psi_k = &(*psi_last)(ik, 0, 0);
+                    module_rt::boundary_shift_c(phase, psi_k, pv, iat);
+                }
             }
         }
     }

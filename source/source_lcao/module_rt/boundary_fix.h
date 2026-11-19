@@ -32,7 +32,8 @@ void reset_matrix_boundary(const UnitCell& ucell,
                            ct::Tensor& hk_last,
                            ct::Tensor& sk_last,
                            psi::Psi<std::complex<double>>* psi_last,
-                           const size_t len_hs);
+                           const size_t len_hs,
+                           const bool gathered_on_root);
 
 /**
 *  @brief Add extra phase to the matrix element belong to iat

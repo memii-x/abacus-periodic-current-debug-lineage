@@ -1262,7 +1262,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     if (this->inp_->td_stype != 2)
     {
         module_rt::reset_matrix_boundary(ucell, this->kv, &(this->pv), this->Hk_laststep,
-                                         this->Sk_laststep, this->psi_laststep, len_hs_ik);
+                                         this->Sk_laststep, this->psi_laststep, len_hs_ik, use_tensor && use_lapack);
     }
 
     for (int estep = 0; estep < estep_max; estep++)
