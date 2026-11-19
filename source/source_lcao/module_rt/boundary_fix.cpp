@@ -80,26 +80,19 @@ void boundary_shift_mat(const std::complex<double>& phase,
                         const size_t iat)
 {
     const std::complex<double> phase_conj = std::conj(phase);
-    size_t row0 = pv->atom_begin_row[iat];
-    size_t col0 = pv->atom_begin_col[iat];
-    std::complex<double>* p_matkc = matk + col0 * pv->get_row_size();
-    for(size_t nu = 0; nu < pv->get_ncol_atom(iat); ++nu)
+    const int rows = pv->get_row_size();
+    const int columns = pv->get_col_size();
+    const int atom_columns = pv->get_ncol_atom(iat);
+    const int atom_rows = pv->get_nrow_atom(iat);
+    for (int index = 0; index < atom_columns; ++index)
     {
-        
-        BlasConnector::scal(pv->get_row_size(),
-                            phase,
-                            p_matkc,
-                            1);
-        p_matkc += pv->get_row_size();
+        const auto column = static_cast<size_t>(pv->atom_begin_col[iat] + index);
+        BlasConnector::scal(rows, phase, matk + column * rows, 1);
     }
-    std::complex<double>* p_matkr = matk + row0;
-    for(size_t mu = 0; mu < pv->get_nrow_atom(iat); ++mu)
+    for (int index = 0; index < atom_rows; ++index)
     {
-        BlasConnector::scal(pv->get_col_size(),
-                            phase_conj,
-                            p_matkr,
-                            pv->get_row_size());
-        p_matkr += 1;
+        const int row = pv->atom_begin_row[iat] + index;
+        BlasConnector::scal(columns, phase_conj, matk + row, rows);
     }
     return;
 }
@@ -110,15 +103,11 @@ void boundary_shift_c(const std::complex<double>& phase,
                       const size_t iat)
 {
     const std::complex<double> phase_conj = std::conj(phase);
-    size_t row0 = pv->atom_begin_row[iat];
-    std::complex<double>* p_ck = psi_k_last + row0;
-    for(size_t nu = 0; nu < pv->get_nrow_atom(iat); ++nu)
+    const int atom_rows = pv->get_nrow_atom(iat);
+    for (int index = 0; index < atom_rows; ++index)
     {
-        BlasConnector::scal(pv->ncol_bands,
-                            phase_conj,
-                            p_ck,
-                            pv->get_row_size());
-        p_ck+=1;
+        const int row = pv->atom_begin_row[iat] + index;
+        BlasConnector::scal(pv->ncol_bands, phase_conj, psi_k_last + row, pv->get_row_size());
     }
     return;
 }

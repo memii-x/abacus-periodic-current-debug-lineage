@@ -218,3 +218,16 @@ if(USE_CUDA)
     SOURCES rad_interp_cuda_test.cu ../radial_interpolation.cpp
   )
 endif()
+
+if(ENABLE_MPI)
+  AddTest(
+    TARGET MODULE_LCAO_md_boundary_layout
+    LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
+    SOURCES test_md_boundary_layout.cpp
+  )
+  add_test(NAME MODULE_LCAO_md_boundary_layout_np4
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_LCAO_md_boundary_layout> ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(MODULE_LCAO_md_boundary_layout MODULE_LCAO_md_boundary_layout_np4
+    PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;OPENBLAS_NUM_THREADS=1")
+endif()
