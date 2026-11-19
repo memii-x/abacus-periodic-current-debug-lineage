@@ -1,8 +1,8 @@
 # 当前研究状态
 
-更新：2026-11-12。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
+更新：2026-11-19。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
 
-[11/12 审计与交付入口](audits/2026-11-12-unified-project-memory-audit.md)。
+[11/19 审计及逐项处置](audits/2026-11-19-unified-project-memory-audit.md)。
 
 ## 科学主线
 
@@ -40,9 +40,9 @@
 
 - **E01 / R01 RT-BEC**：原生母态复用、约简、native WFC/Restart_td和稀疏采样已有真实运行；C-104旧“无真实SCF/RT”边界已被后继证据取代。Dojo235七材料/十四分支本地终态和196文件hash核对通过；半程反射+双步长估计仍是方法假设，FD匹配、MoS2面外ASR敏感性和介电差异保持open（C-108、AG-81）。复用 [技术说明](../../../../analysis/linear-response-convergence/bec-materials/METHOD.md)，不要新建另一套分析。
 - **R02 J/P与HSE**：51895 HSE/SG15/TZDP615点从raw复算，严格峰差+0.0339895%、积分+0.0178703%、RMS0.0352376%；PBEsol/Dojo/TZDP728467完整14.4fs则为−3.08783%/−5.11970%/4.38007%。不同泛函/场/基组/网格不能作单变量归因（C-107）。NaClK12重试728607仅有提交证据；HSE RI的一段1fs配对已交付；新鲜进程重启缺陷、EXX力与新731199截断分别open（AG-83）。
-- **R05非线性与E03稿件**：当前Li匹配18签名轨迹与AlP完整六轨迹派生结果见C-111，旧mean3初值改为own native Q0；旧C-109只作10/26快照。AlAs六轨迹已交付，χ²有符号−83.3919pm/V；Note力采用逐阶ASR、raw保留，TZDP短窗预测仍open（C-112、AG-88）。
-- **本轮运行核查**：HSE54628/54627配对已交付，54637结构优化无明显提速且被用户撤回；新235作业731199超过24h被杀，日志停在电子125，14fs目标未完成。截至11/08，BTO三个幅值六谱及匹配暗态已交付。见AG-83/90及本轮只读回执。
-- **R03/R04/R06**：R03同网格/逐原子量门保留；补偿aa13再次暂停，GeneralAmbient边界及短窗外精度/成本、Si后段拒绝仍open（AG-86）；WS2窗与场幅约定仍按AG-84。
+- **R05非线性与E03稿件**（观察11/18）[K16新三幅值双步长结果](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)完整交付。AlAs外推χ²均值−83.45989pm/V，但峰峰/均值13.29%，Al二阶力系数对应37.14%；沿用h²假设，保留旧C-111/C-112条件。[稿件光学网格文字与交付](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/pyatb-mesh-wording-update.json)已核；半程法仍需同设置完整轨迹检验。
+- **运行与交付**（观察11/18）[AlP54935/AlAs54936快场12/12及慢场54944分析](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)已交付；[旧22³批次12支全失败](../../../../data/fd-matched-linear-20261106/nonlinear-k22/failure-audit-20261116-final.json)、0完整科学对照，部分signal9原因未核。[MoS₂54805/6→54841/2新配对](../../../../analysis/hse-bvk-boundary-audit-20261018/fresh-pair-20261108/continue-to14fs-20261112/README.md)已覆盖0–14fs，旧731199截断保留。BTO六谱已交付。
+- **R03/R04/R06**（观察11/19 12:39）R04原负责人01a004fc已按用户要求暂停；MoS₂补偿长轨迹在5.42fs中点拒绝，已接受至5.40fs，两条原始参考先按用户要求SIGSTOP，12:39核实进程丢失、内存态中断；原owner已释放两份预留，恢复需用户指示及磁盘重启核查。[中断回执](../../../../analysis/quasistatic-defect-theory/history/pt-material-20261104/mos2-raw-9p6fs-post-pause-interruption-20261119.json)。[frontier §32.72–32.74](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)；R03同网格/逐原子门与R06旧约定继续保留。
 - **R07规划**：BTO/MoS2固定离子bias→probe已有pilot；保持阶跃谱已有交付，有限脉冲三幅值已交付，14fs母态已复用，20fs视图仅发布；完全无场dark不再默认必需，保留raw再裁决机制，制备历史作对照、偏置弛豫不作前置。同carrier+energy及新颖性待核（I-062、C-113、AG-90）。
 - **治理与导航**：用户明确E01/R01/R03/R04/R06五条主线，既有10方向和canonical位置保持；中央74条分析路径在891029ed已定向同步。当前来源/重试事件见 [运行事件](history/rt-response-run-events-20261026.md)，旧启动叙事见 [历史快照](history/CURRENT-before-2026-10-26.md)。
 
@@ -50,3 +50,7 @@
 - **R01 PYATB**：HfO2同矩阵10/40eV截断改变epsilon；40eV上限收敛与旧参考身份未核，不直接归因RT（AG-87）。
 - **R02 Note示例**：PBE/SG15/TZDP强场377点raw复算及英/双语替换已核实（C-110），旧HSE保留。
 - **E03续办**：F3已落实、F2 AlAs产物及来源已核，F1原因未定；本审不重复派发。Note ASR采用及图件A/B选择见C-112。
+
+- **E02加速与移动离子**（观察11/19）GPU owner01a1da8e用户暂停，build020为最后测试版、021仅准备；[原任务入口](../../../../studies/rt-code-maintenance/gpu-local-20261114.md)。[移动离子源码审查](../../../../studies/rt-code-maintenance/rt-md-audit-20261119.md)列明接口缺修和基组连接门，尚缺材料动力学验证。
+- **R02上游修复**（观察11/19 12:37）PR8321同head58c797f9的11条workflow记录及两个文档检查均成功，ASE attempt2通过，PR仍待维护者评审；[本次CI回执](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/ase-ci-20261117/ci-final-20261119.json)；[原修复与CI入口](../../../../analysis/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/README.md)。
+- **R08** 七点静态力已交付，数值标尺敏感，后继见[原分析](../../../../analysis/ta2nise5-shear-force/README.md)。

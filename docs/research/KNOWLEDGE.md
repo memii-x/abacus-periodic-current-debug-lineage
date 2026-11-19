@@ -139,3 +139,5 @@ pseudopotential effect.
 - WSL独立监督与资源终态释放见[唯一方法](../../../../studies/research-ops/local-wsl-runs.md)。本轮旧6核预留消失后新4核预留再次残留，原负责人实查后释放；不能仅用消息送达证明修复有效。
 
 三篇实验论文的 2×2 阅读盲评与窗口交接见[11/12 审计](audits/2026-11-12-unified-project-memory-audit.md)；模型观察限于本组论文和提示。
+
+11/19受影响方法入口包括 [移动离子源码审查](../../../../studies/rt-code-maintenance/rt-md-audit-20261119.md)、[CPU/GPU逐步与整段计时](../../../../analysis/rt-code-maintenance/gpu-local/CPU-GPU-general-acceleration.md)、[PYATB约0.05Å⁻¹网格措辞](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/pyatb-mesh-wording-update.json)。PYATB官方floor与项目ceil来源差异留原审查；半程误差须用同设置完整轨迹验证，旧跨批0.3%不再作协议误差界。查账摘要仅定位，缺条件时展开原入口，token节省仍未实测。

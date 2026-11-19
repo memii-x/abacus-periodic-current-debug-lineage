@@ -143,3 +143,5 @@
 | ID | 状态 | 记录 | 证据 | 边界与下一步 |
 |---|---|---|---|---|
 | C-113 | supported-scoped-reproduction / k-convergence-open | BTO同9d50源、PBE/DZP100Ry、E.001V/Å、dt.01fs、15fs：8³full/12³full/12³子群完整1501行，8.4–10fs加权Jz均值−1.3687668e−8/−2.9453249e−10/−2.9452720e−10au；同12³平台差5.28738e−15、全程最大差8.24923e−13。13³子群同窗+2.1338275e−10，残余变号。 | [唯一入口](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)；[12³完整比较](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/final-20261101-2330/REPORT.md)；[13³完整尾窗](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/k13-final-20261102-0129/REPORT.md) | 本审复算现有平台统计与身份hash；子群一致性不等于k收敛。14³54625本审只核远端1501行/exit0/正常收尾，尚无新增平台分析或网格选择；raw背景保留，不平滑/扣均值。 |
+
+C-111/C-112 的 K16 后继对照（11/18）见[AlAs完整原生结果](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/AlAs-full-extrapolation.json)。25–33fs共同401点、三档正场与.01/.02fs的h²响应外推给出χ²均值−83.4598929pm/V、Al C2=0.531732584eÅ/V；峰峰/均值分别13.2858%和37.1409%。本审从CSV独立复算一致。该批参数、窗口及统计口径独立保留，双步长与三正场仍不足以独立验证渐近阶及奇偶分离。

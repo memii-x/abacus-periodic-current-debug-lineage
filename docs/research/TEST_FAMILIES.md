@@ -94,3 +94,8 @@
 - TF-HSE-RI：54628/B54627为1fs实现回归，54637仅结构对照；新731199为不同fresh14fs目标且被时限截断；restart8280和spin8285分开。
 - TF-PT-MATERIAL：MoS2同INPUT 1.12fs短窗、显式inner/outer阈值与same-step猜测条件；Si.68fs后拒绝保留。模型阶数不替代材料门。
 - TF-BTO-BIAS-PROBE：保持阶跃谱与有限矩形脉冲分开；后者0.05fs、三幅1e-4/1e-3/1e-2、关后20fs、first-order及14/20fs母态身份，以PLAN最新协议为准。
+
+- TF-HSE-RI 后继54805/6→54841/2覆盖14fs，配对一致性与共同J−dP/dt残差分列；见[配对结果](../../../../analysis/hse-bvk-boundary-audit-20261018/fresh-pair-20261108/continue-to14fs-20261112/README.md)。
+- K16三幅值双步长对照54935/54936已齐；慢场54944为两幅/.01fs，54980另列常规胞10³控制，旧K22全失败。见[统一分析](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)。
+- TF-PT-MATERIAL 新MoS₂短窗只覆盖早期开场；5.42fs相容门和暂停状态见[frontier](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)。
+- GPU各材料、FP64、布局、步数和whole/step计时分别保留；build021待用户恢复后验证。见[对照矩阵](../../../../analysis/rt-code-maintenance/gpu-local/CPU-GPU-general-acceleration.md)。

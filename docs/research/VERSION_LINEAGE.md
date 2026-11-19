@@ -205,6 +205,8 @@ HSE RI私有A `5f25e4cfc979c1fa5ff9fb8ec54d343552fa6518`、B `aa98c730d83429f098
 
 PT：65b→ecb overlap support→438诊断→01d repeat→37ce frozen-gap→1a632 fresh Y→fb383显式内阈值→4e288原方程残差→7479猜测core→aa13 same-step猜测。完整SHA/二进制/INPUT沿原[frontier](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)及回执；本审独立重哈aa13 binary f0ec885fe891e1ecafb774892c8a6c4a7e8562934b59e8230918e21e7acf6acf一致。当前暂停。
 
-main远端仍06e679f01ca1727939663c2da08d580c960c60b4。本地子群集成候选未合并，普通路径计时参数、HSE构建中断、续算接缝比较仍未完成；负责人已确认暂停并释放资源。唯一[候选入口](../../../../analysis/full-field-subgroup/main-integration-20261105.md)，不以局部Si文件一致认定合并完成。
+11/05历史快照的main为06e679f01ca1727939663c2da08d580c960c60b4。本地子群集成候选未合并，普通路径计时参数、HSE构建中断、续算接缝比较仍未完成；负责人已确认暂停并释放资源。唯一[候选入口](../../../../analysis/full-field-subgroup/main-integration-20261105.md)，不以局部Si文件一致认定合并完成。
 
 11/06 固定框架 Si PBE 配对（8→4 k 点、2 MPI）验证稠密电流和稀疏力/Berry，恢复次数5→3。后继 6f779a8b7987f42fb9fc7b1ab762ef25ca52dc27 集成权重校验缓存与逐 k DMK 读取，材料性能待测。[回归及版本记录](audits/2026-11-12-unified-project-memory-audit.md)
+
+11/19版本入口更新。main aab242d84047a2ca6a2e65c65e501a01d535ba5d 的ILP64构建及6项接口验证沿用[原构建回执](../../../../data/mkl-ilp64/20261112/receipt.json)，同版移动离子范围见[源码审查](../../../../studies/rt-code-maintenance/rt-md-audit-20261119.md)。PR8321发布至58c797f99a5e4dee71a503c78616ce1a0b6f9923，生产与collector修复关系见[发布记录](../../../../analysis/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/README.md)。GPU build020属探索性测试版，021未构建；R04多轮正式/探索版本均按[原逐版本回执](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)引用，不能从最新分支反推历史轨迹。

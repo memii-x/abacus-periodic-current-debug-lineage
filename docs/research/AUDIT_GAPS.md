@@ -141,12 +141,14 @@
 
 ## 受影响缺口的现行覆盖
 
-- **AG-83**：54626→54628唯一修复重提与B54627的14–15fs配对已完成，37份raw哈希复核一致；共同J−dP/dt残差仍在。54637同节点结构改动仅−0.24%墙钟，用户撤回该优化，保留历史。新731199.mu01在235被PBS 86400s时限终止，日志电子125/GV2，缺应用退出回执，未完成14fs。原负责人01a1392d已收到本轮证据和用户不主动添加服务器时限的纠正；待实际处理/明确重试门。HSE/PBE0新进程restart exit139已报告8280，无有效接缝轨迹；不由CI通过关闭。证据：[HSE配对](../../../../analysis/hse-bvk-boundary-audit-20261018/review-20261102/README.md)、[结构对照](../../../../analysis/hse-bvk-boundary-audit-20261018/structure-20261102/README.md)、[超时](audits/2026-11-05-pbs-terminal.txt)。
-- **AG-86**：旧65b未发布/无材料结果为历史。恢复后正式构建与本地短窗材料链推进至aa13；同INPUT r6/r7均28步1.12fs，provider1654→724，outer109不变，墙钟背景不同。短窗结果不证明普遍高阶/稳定提速；Si全PT在.68fs后被Hermitian门拒绝，.64fs误差改善只属已接受前缀，闭环预测仍未实现验收。当前目标再次暂停，不派发或恢复。正文复用[frontier](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)§26–30，负结果与所有修复链留原处。
-- **AG-90**：14³15fs尾窗仍不认证k收敛。54631–36保持阶跃20fs谱已交付（有限展宽须同s转换）；用户明确原目标是脉冲回偏置，故阶跃完成不能关闭有限脉冲任务。当前有效54695母态→54717–21 first-order派生restart-view；原STRU损坏及修复条件留[PLAN](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。完全无场54696已取消不补跑，零偏置脉冲54697–99仍必需；本审scheduler终态不替代实际接点/20fs谱验收。
+- **AG-83**（观察11/18）新配对54805/6→54841/2已完整覆盖0–14fs，J差0.0074493%、ΔP差0.000113831%，共同J−dP/dt残差17.7242%仍开放；原731199保留截断记录及restart限制。[结果](../../../../analysis/hse-bvk-boundary-audit-20261018/fresh-pair-20261108/continue-to14fs-20261112/README.md)。spin8285已发布8321，11/19同head的ASE attempt2及其余已列检查均通过；[CI回执](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/ase-ci-20261117/ci-final-20261119.json)。原失败原因仍未定，历史见[诊断](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/ase-ci-20261117/diagnosis.json)。
+- **AG-86**（观察11/19 12:39）R04有新的同二进制MoS₂短窗对照，长.04fs在5.42fs中点相容门拒绝。已接受5.40fs内相对有限.005参考，P/J/MoF误差较raw.01的比值为0.4383/0.5896/0.2453。平台未完成。用户暂停后两条raw进程丢失、缺原生退出，已由owner核实释放预留；[中断回执](../../../../analysis/quasistatic-defect-theory/history/pt-material-20261104/mos2-raw-9p6fs-post-pause-interruption-20261119.json)；[原方法与暂停回执](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)。
+- **AG-90**（观察11/17）六谱有限脉冲已交付；制备、外推、分块及首点相位限制保留，k收敛仍开放。rt-charge-relax输入中心单位、场类型和文件名与main错配，包不保存连续bias→probe电子态。可动离子RT尚未验收。[制备审查与下一步](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/rt-charge-relax-review-20261117/REPORT.md)。
 
 <a id="AG-91"></a>
 
 - **AG-91 / spin-current**：nspin2 out_current2自旋标签交换复现1.5529%末端Jz差，issue8285；SOC nspin4短Si旋转/零场控制通过并不证明绝对电流完整或电连接项抵消。out_current1遗漏通道为源码发现，未本审数值复现。复用[自旋回归](../../../../analysis/hse-bvk-boundary-audit-20261018/spin-current-20261104/README.md)与[SOC](../../../../analysis/hse-bvk-boundary-audit-20261018/soc-current-20261104/README.md)；此前“无SOC runtime”仅历史，不能据nspin2缺陷外推SOC。
 
-**11/12 更新**　AG-90 六谱交付完成；偏置/零偏置的制备、外推、分块与首点相位限制归因，k 收敛仍开放。AG-83 截断处置已交付，731199 的14fs目标仍缺。K22 54814/54815 三个成员发生 OOM，完整轨迹及根因待补。[审计及原始证据](audits/2026-11-12-unified-project-memory-audit.md)
+**11/12 历史快照** 已由上方现行覆盖及11/19审计更新，原记录见[11/12审计](audits/2026-11-12-unified-project-memory-audit.md)。
+
+移动离子审查（11/19）包括wrap浮点边界、MD输出排序、旧非sHG并行路径及条件RI导数缺修，基组连接项尚未启用。[源码证据及适用条件](../../../../studies/rt-code-maintenance/rt-md-audit-20261119.md)。旧22³12支失败已收尾，其中末支及两条AlAs的signal9原因未证实；[终态证据](../../../../data/fd-matched-linear-20261106/nonlinear-k22/failure-audit-20261116-final.json)。

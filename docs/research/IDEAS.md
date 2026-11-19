@@ -79,3 +79,5 @@
 全文与Pro意见综合入口为[原综合稿](../../../../analysis/autonomous-rt-research/bias-field-literature-20261030/fulltext-cycle-20261104/synthesis-draft.md)：A保留待修模型干预，B优先理论基准，TPA当前重叠H1/H2停止推进。作者全文/勘误/近邻证据与Pro意见分开，13篇入库不等于本审独立完成全文科学复核；不据模型意见提交科学作业。用户要求解释论文同时交代计算方法和偏置耦合，复用现有paper-evidence约定。
 
 I-062 后续从全文中尚未解释的现象、关键引用及判别对照形成候选。三幅值有限脉冲已交付，物理归因限制见 [AG-90](AUDIT_GAPS.md#AG-90)。
+
+I-062制备补充（11/17）保持上升沿释放、平台后释放、有场弛豫/阻尼三路候选，保留相干声子与有限温问题。六谱长期偏置均.001V/Å，.01V/Å为短探针上限。[软件包审查与时序问题](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/rt-charge-relax-review-20261117/REPORT.md)。
