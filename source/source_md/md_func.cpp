@@ -138,6 +138,7 @@ void rand_vel(const int& natom,
               const double& temperature,
               const double* allmass,
               const int& frozen_freedom,
+              const bool constrain_com,
               const ModuleBase::Vector3<int> frozen,
               const ModuleBase::Vector3<int>* ionmbl,
               const int& my_rank,
@@ -162,7 +163,7 @@ void rand_vel(const int& natom,
                     vel[i][k] = gaussrand() * sigma;
                 }
 
-                if (frozen[k] == 0)
+                if (constrain_com && frozen[k] == 0)
                 {
                     tot_momentum[k] += allmass[i] * vel[i][k];
                 }
@@ -171,7 +172,7 @@ void rand_vel(const int& natom,
 
         for (int k = 0; k < 3; ++k)
         {
-            if (frozen[k] == 0)
+            if (constrain_com && frozen[k] == 0)
             {
                 for (int i = 0; i < natom; i++)
                 {
@@ -191,9 +192,28 @@ void rand_vel(const int& natom,
     return;
 }
 
+namespace
+{
+template <typename T>
+std::int64_t frozen_degrees(const ModuleBase::Vector3<T>& frozen, const bool constrain_com)
+{
+    std::int64_t count = 0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        count += frozen[axis];
+        if (constrain_com && frozen[axis] == 0)
+        {
+            ++count;
+        }
+    }
+    return count;
+}
+}
+
 void init_vel(MDCell& mdcell,
               const bool& init_vel,
               const bool& restart,
+              const bool constrain_com,
               double& temperature,
               std::int64_t& frozen_freedom)
 {
@@ -205,10 +225,7 @@ void init_vel(MDCell& mdcell,
         std::vector<ModuleBase::Vector3<double> > velocities(static_cast<std::size_t>(unit.nat));
         ModuleBase::Vector3<int> frozen;
         get_mass_mbl(unit, masses.data(), frozen, mobile.data());
-        frozen_freedom = frozen.x + frozen.y + frozen.z;
-        if (frozen.x == 0) ++frozen_freedom;
-        if (frozen.y == 0) ++frozen_freedom;
-        if (frozen.z == 0) ++frozen_freedom;
+        frozen_freedom = frozen_degrees(frozen, constrain_com);
 
         if (init_vel)
         {
@@ -235,6 +252,7 @@ void init_vel(MDCell& mdcell,
                      temperature,
                      masses.data(),
                      static_cast<int>(frozen_freedom),
+                     constrain_com,
                      frozen,
                      mobile.data(),
                      rank,
@@ -255,18 +273,24 @@ void init_vel(MDCell& mdcell,
 
     std::vector<LocalAtom>& atoms = mdcell.owned_atoms();
     ModuleBase::Vector3<std::int64_t> frozen(0, 0, 0);
-    for (std::size_t i = 0; i < atoms.size(); ++i)
-        for (int k = 0; k < 3; ++k) if (!atoms[i].mbl[k]) ++frozen[k];
+    for (LocalAtom& atom : atoms)
+    {
+        for (int k = 0; k < 3; ++k)
+        {
+            if (atom.mbl[k] == 0)
+            {
+                ++frozen[k];
+                atom.vel[k] = 0.0;
+            }
+        }
+    }
 #ifdef __MPI
     if (mdcell.mpi_size() > 1)
     {
         MPI_Allreduce(MPI_IN_PLACE, &frozen.x, 3, MPI_INT64_T, MPI_SUM, mdcell.communicator());
     }
 #endif
-    frozen_freedom = frozen.x + frozen.y + frozen.z;
-    if (!frozen.x) ++frozen_freedom;
-    if (!frozen.y) ++frozen_freedom;
-    if (!frozen.z) ++frozen_freedom;
+    frozen_freedom = frozen_degrees(frozen, constrain_com);
     if (init_vel)
     {
         double kinetic = 0.0;
@@ -275,6 +299,10 @@ void init_vel(MDCell& mdcell,
         {
             const double factor = sqrt(temperature / current);
             for (LocalAtom& atom : atoms) atom.vel *= factor;
+        }
+        else if (!restart && temperature < 0.0)
+        {
+            temperature = current;
         }
         return;
     }
@@ -287,7 +315,7 @@ void init_vel(MDCell& mdcell,
         for (int k = 0; k < 3; ++k)
         {
             atom.vel[k] = atom.mbl[k] ? gaussrand() * sqrt(temperature / atom.mass) : 0.0;
-            if (frozen[k] == 0) momentum[k] += atom.mass * atom.vel[k];
+            if (constrain_com && frozen[k] == 0) momentum[k] += atom.mass * atom.vel[k];
         }
     }
 #ifdef __MPI
@@ -296,7 +324,7 @@ void init_vel(MDCell& mdcell,
 #endif
     for (int k = 0; k < 3; ++k)
     {
-        if (frozen[k] == 0 && local_mass > 0.0)
+        if (constrain_com && frozen[k] == 0 && local_mass > 0.0)
         {
             for (LocalAtom& atom : atoms) atom.vel[k] -= momentum[k] / local_mass;
         }

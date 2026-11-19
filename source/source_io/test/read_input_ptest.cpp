@@ -487,6 +487,25 @@ TEST_F(InputParaTest, ParaRead)
     EXPECT_DOUBLE_EQ(param.inp.rdmft_power_alpha, 0.656);
 }
 
+TEST_F(InputParaTest, SmearingTemperatureInKelvinSetsWidthInRydbergs)
+{
+    ModuleIO::ReadInput reader(0);
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first == "smearing_sigma_temp")
+        {
+            Parameter param;
+            ModuleIO::Input_Item item(entry.second);
+            item.str_values = {"300"};
+            item.read_value(item, param);
+            // k_B T at 300 K is 0.025852 eV, or 0.00190009 Ry.
+            EXPECT_NEAR(param.inp.smearing_sigma, 0.00190009, 1.0e-8);
+            return;
+        }
+    }
+    FAIL() << "smearing_sigma_temp keyword is missing";
+}
+
 TEST_F(InputParaTest, GgaGradAcceptedRange)
 {
     ModuleIO::ReadInput readinput(0);

@@ -32,6 +32,7 @@ double gaussrand();
 void init_vel(MDCell& mdcell,
               const bool& init_vel,
               const bool& restart,
+              const bool constrain_com,
               double& temperature,
               std::int64_t& frozen_freedom);
 
@@ -50,6 +51,7 @@ void read_vel(const UnitCell& unit_in, ModuleBase::Vector3<double>* vel);
  * @param temperature ion temperature
  * @param allmass atomic mass
  * @param frozen_freedom the fixed freedom
+ * @param constrain_com remove center-of-mass motion along wholly mobile axes
  * @param frozen the fixed freedom along three directions
  * @param ionmbl determine whether the atomic freedom is fixed
  * @param my_rank MPI rank of the processor
@@ -59,6 +61,7 @@ void rand_vel(const int& natom,
               const double& temperature,
               const double* allmass,
               const int& frozen_freedom,
+              const bool constrain_com,
               const ModuleBase::Vector3<int> frozen,
               const ModuleBase::Vector3<int>* ionmbl,
               const int& my_rank,

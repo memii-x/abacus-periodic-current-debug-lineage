@@ -77,7 +77,7 @@ void ReadInput::item_md()
         item.description = R"(Specify the temperature control method used in NVT ensemble.
 
 * nhc: Nose-Hoover chain, see md_tfreq and md_tchain in detail.
-* anderson: Anderson thermostat, see md_nraise in detail.
+* anderson: Andersen thermostat. Each colliding atom independently draws its mobile velocity components from the Maxwell distribution at the current interpolated bath temperature. The kinetic temperature includes every mobile component, including center-of-mass motion. See md_nraise for the collision frequency.
 * berendsen: Berendsen thermostat, see md_nraise in detail.
 * rescaling: velocity Rescaling method 1, see md_tolerance in detail.
 * rescale_v: velocity Rescaling method 2, see md_nraise in detail.
@@ -92,13 +92,7 @@ void ReadInput::item_md()
         item.annotation = "temperature first";
         item.category = "Molecular dynamics";
         item.type = "Real";
-        item.description = R"(The temperature used in molecular dynamics calculations.
-
-If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init_vel is true, the initial temperature will be determined by the velocities read from STRU. In this case, if velocities are unspecified in STRU, the initial temperature is set to zero.
-
-If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
-
-Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
+        item.description = R"(Initial temperature for molecular dynamics. When md_tfirst is omitted or negative, ABACUS reads the initial velocities from STRU and determines the temperature from their kinetic energy. Missing velocities give zero initial temperature. On a fresh run with init_vel=true and a positive md_tfirst, nonzero input velocities are rescaled to the specified temperature. A restarted run restores its initial temperature from Restart_md.txt.)";
         item.default_value = "No default";
         item.unit = "K";
         read_sync_double(input.mdp.md_tfirst);
@@ -109,17 +103,11 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or 
         item.annotation = "temperature last";
         item.category = "Molecular dynamics";
         item.type = "Real";
-        item.description = R"(The temperature used in molecular dynamics calculations.
-
-If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init_vel is true, the initial temperature will be determined by the velocities read from STRU. In this case, if velocities are unspecified in STRU, the initial temperature is set to zero.
-
-If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
-
-Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
-        item.default_value = "No default";
+        item.description = R"(Final bath temperature for NVT, NPT, and Langevin dynamics. An omitted or negative value keeps the bath at the resolved initial temperature, including a temperature inferred from STRU velocities or restored from Restart_md.txt. An explicit nonnegative value sets the endpoint of the linear temperature schedule.)";
+        item.default_value = "Resolved initial temperature";
         item.unit = "K";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.mdp.md_tlast < 0)
+            if (para.mdp.md_tlast < 0 && !para.mdp.md_restart)
             {
                 para.input.mdp.md_tlast = para.mdp.md_tfirst;
             }
@@ -707,7 +695,7 @@ Note: It is a system-dependent empirical parameter. An improper choice might lea
         item.annotation = "parameters used when md_type=nvt";
         item.category = "Molecular dynamics";
         item.type = "Integer";
-        item.description = R"(* Anderson: The "collision frequency" parameter is given as 1/md_nraise.
+        item.description = R"(* Andersen (anderson): Each atom collides with the bath with probability 1/md_nraise per MD step.
 * Berendsen: The "rise time" parameter is given in units of the time step: tau = md_nraise*md_dt, so md_dt/tau = 1/md_nraise.
 * Rescale_v: Every md_nraise steps the current temperature is rescaled to the target temperature.)";
         item.default_value = "1";

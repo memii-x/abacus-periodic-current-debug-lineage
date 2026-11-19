@@ -751,8 +751,8 @@ parameters:
     category: Electronic structure
     type: Real
     description: |
-      Energy range for smearing, smearing_sigma = 1/2 kB smearing_sigma_temp.
-    default_value: "2 * smearing_sigma / kB."
+      Sets smearing_sigma to k_B T in Ry using the temperature T in kelvin. With Fermi-Dirac smearing, T is the electronic temperature. For example, 300 K gives approximately 0.00190009 Ry.
+    default_value: Uses smearing_sigma.
     unit: K
     availability: ""
   - name: mixing_type
@@ -1437,7 +1437,7 @@ parameters:
       Specify the temperature control method used in NVT ensemble.
 
       * nhc: Nose-Hoover chain, see md_tfreq and md_tchain in detail.
-      * anderson: Anderson thermostat, see md_nraise in detail.
+      * anderson: Andersen thermostat. Each colliding atom independently draws its mobile velocity components from the Maxwell distribution at the current interpolated bath temperature. The kinetic temperature includes every mobile component, including center-of-mass motion. See md_nraise for the collision frequency.
       * berendsen: Berendsen thermostat, see md_nraise in detail.
       * rescaling: velocity Rescaling method 1, see md_tolerance in detail.
       * rescale_v: velocity Rescaling method 2, see md_nraise in detail.
@@ -1449,13 +1449,7 @@ parameters:
     category: Molecular dynamics
     type: Real
     description: |
-      The temperature used in molecular dynamics calculations.
-
-      If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init_vel is true, the initial temperature will be determined by the velocities read from STRU. In this case, if velocities are unspecified in STRU, the initial temperature is set to zero.
-
-      If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
-
-      Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.
+      Initial temperature for molecular dynamics. When md_tfirst is omitted or negative, ABACUS reads the initial velocities from STRU and determines the temperature from their kinetic energy. Missing velocities give zero initial temperature. On a fresh run with init_vel=true and a positive md_tfirst, nonzero input velocities are rescaled to the specified temperature. A restarted run restores its initial temperature from Restart_md.txt.
     default_value: No default
     unit: K
     availability: ""
@@ -1463,14 +1457,8 @@ parameters:
     category: Molecular dynamics
     type: Real
     description: |
-      The temperature used in molecular dynamics calculations.
-
-      If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init_vel is true, the initial temperature will be determined by the velocities read from STRU. In this case, if velocities are unspecified in STRU, the initial temperature is set to zero.
-
-      If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
-
-      Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.
-    default_value: No default
+      Final bath temperature for NVT, NPT, and Langevin dynamics. An omitted or negative value keeps the bath at the resolved initial temperature, including a temperature inferred from STRU velocities or restored from Restart_md.txt. An explicit nonnegative value sets the endpoint of the linear temperature schedule.
+    default_value: Resolved initial temperature
     unit: K
     availability: ""
   - name: md_prec_level
@@ -1785,7 +1773,7 @@ parameters:
     category: Molecular dynamics
     type: Integer
     description: |
-      * Anderson: The "collision frequency" parameter is given as 1/md_nraise.
+      * Andersen (anderson): Each atom collides with the bath with probability 1/md_nraise per MD step.
       * Berendsen: The "rise time" parameter is given in units of the time step: tau = md_nraise*md_dt, so md_dt/tau = 1/md_nraise.
       * Rescale_v: Every md_nraise steps the current temperature is rescaled to the target temperature.
     default_value: "1"

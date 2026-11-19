@@ -39,7 +39,8 @@ MD_base::MD_base(const MD_para& mdp_in,
     step_ = 0;
     step_rst_ = 0;
 
-    MD_func::init_vel(mdcell, init_vel, mdp.md_restart, md_tfirst, frozen_freedom_);
+    const bool constrain_com = !(mdp.md_type == "nvt" && mdp.md_thermostat == "anderson");
+    MD_func::init_vel(mdcell, init_vel, mdp.md_restart, constrain_com, md_tfirst, frozen_freedom_);
     t_current = MD_func::current_temp(kinetic, mdcell, frozen_freedom_);
 }
 
@@ -52,6 +53,11 @@ void MD_base::setup(ModuleESolver::ESolver* p_esolver, const std::string& global
     if (mdp.md_restart)
     {
         restart(global_readin_dir);
+    }
+    // The initial temperature is now known from INPUT, STRU velocities, or Restart_md.txt.
+    if (mdp.md_tlast < 0.0)
+    {
+        md_tlast = md_tfirst;
     }
 
     // mohan add 2026-01-04

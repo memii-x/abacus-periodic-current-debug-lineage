@@ -1,3 +1,4 @@
+#include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/tool_quit.h"
 #include "read_input.h"
@@ -550,17 +551,18 @@ Mode 2 also uses this local map for the LDA contribution. Other spin configurati
         this->add_item(item);
     }
     {
-        // Energy range for smearing,
-        //`smearing_sigma` = 1/2 *kB* `smearing_sigma_temp`.
-        // NOTE: Use 'item' as the variable name for automatic documentation generation.
         Input_Item item("smearing_sigma_temp");
         item.category = "Electronic structure";
         item.type = "Real";
-        item.description = "Energy range for smearing, smearing_sigma = 1/2 kB smearing_sigma_temp.";
-        item.default_value = "2 * smearing_sigma / kB.";
+        item.description = "Sets smearing_sigma to k_B T in Ry using the temperature T in kelvin. "
+                           "With Fermi-Dirac smearing, T is the electronic temperature. "
+                           "For example, 300 K gives approximately 0.00190009 Ry.";
+        item.default_value = "Uses smearing_sigma.";
         item.unit = "K";
-        item.read_value
-            = [](const Input_Item& item, Parameter& para) { para.input.smearing_sigma = 3.166815e-6 * doublevalue; };
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const double temperature_kelvin = doublevalue;
+            para.input.smearing_sigma = 2.0 * temperature_kelvin / ModuleBase::Hartree_to_K;
+        };
         // only to set smearing_sigma, so no need to write to output INPUT file
         // or bcast.
         this->add_item(item);

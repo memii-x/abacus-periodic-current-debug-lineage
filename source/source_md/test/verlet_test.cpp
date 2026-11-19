@@ -180,6 +180,82 @@ TEST_F(Verlet_test, Anderson)
     EXPECT_NEAR(mdcell.owned_atoms()[static_cast<std::size_t>(3)].vel.z, -2.83313122596e-05, doublethreshold);
 }
 
+TEST_F(Verlet_test, AndersenCountsMobileVelocityComponentsWhenInferringTemperature)
+{
+    // A uniform drift is a sampled mode of the independent collision thermostat.
+    // Leave one component frozen and give it a nonzero STRU velocity to check masking.
+    const double drift = 1.0e-4;
+    const int count = ucell.atoms[0].na;
+    for (int atom = 0; atom < count; ++atom)
+    {
+        ucell.atoms[0].vel[atom].set(drift, 0.0, 0.0);
+    }
+    ucell.atoms[0].mbl[0].z = 0;
+    ucell.atoms[0].vel[0].z = 0.1;
+    inp.mdp.md_type = "nvt";
+    inp.mdp.md_thermostat = "anderson";
+    inp.mdp.md_tfirst = -1.0;
+    inp.mdp.md_tlast = -1.0;
+    const double mass = ucell.atoms[0].mass / ModuleBase::AU_to_MASS;
+    const double expected_temperature = count * mass * drift * drift / (3 * count - 1);
+
+    for (bool use_backing_cell : {false, true})
+    {
+        MDCell cell = Setcell::setup_mdcell(ucell);
+        if (use_backing_cell)
+        {
+            cell.set_backing_unitcell(ucell);
+        }
+        const Verlet integrator(inp.mdp, false, true, 0, cell);
+        EXPECT_EQ(integrator.frozen_freedom_, 1);
+        EXPECT_NEAR(integrator.t_current, expected_temperature, 1.0e-15);
+        EXPECT_DOUBLE_EQ(cell.owned_atoms()[0].vel.z, 0.0);
+    }
+}
+
+TEST_F(Verlet_test, AndersenCollisionsSampleScheduledTemperatureAndCenterOfMass)
+{
+    inp.mdp.md_type = "nvt";
+    inp.mdp.md_thermostat = "anderson";
+    inp.mdp.md_tfirst = 200.0;
+    inp.mdp.md_tlast = 600.0;
+    inp.mdp.md_nstep = 10;
+    inp.mdp.md_nraise = 1;
+    inp.mdp.md_seed = 73;
+    MDCell cell = Setcell::setup_mdcell(ucell);
+    Verlet integrator(inp.mdp, false, false, 0, cell);
+    MD_base& runner = integrator;
+    runner.step_ = 2;
+    runner.step_rst_ = 3;
+    ASSERT_EQ(runner.frozen_freedom_, 0);
+
+    const int samples = 4096;
+    const int count = ucell.nat;
+    double total_mass = 0.0;
+    for (const LocalAtom& atom : cell.owned_atoms())
+    {
+        total_mass += atom.mass;
+    }
+    double sum_twice_kinetic = 0.0;
+    double sum_twice_cm_kinetic = 0.0;
+    for (int sample = 0; sample < samples; ++sample)
+    {
+        runner.second_half();
+        ModuleBase::Vector3<double> momentum;
+        for (const LocalAtom& atom : cell.owned_atoms())
+        {
+            sum_twice_kinetic += atom.mass * atom.vel.norm2();
+            momentum += atom.mass * atom.vel;
+        }
+        sum_twice_cm_kinetic += momentum.norm2() / total_mass;
+    }
+    // At step 5 of 10 each of the 3N independent Maxwell components has kBT=400 K.
+    const double measured = sum_twice_kinetic * ModuleBase::Hartree_to_K / (3 * count * samples);
+    const double center_of_mass = sum_twice_cm_kinetic * ModuleBase::Hartree_to_K / (3 * samples);
+    EXPECT_NEAR(measured, 400.0, 15.0);
+    EXPECT_NEAR(center_of_mass, 400.0, 25.0);
+}
+
 TEST_F(Verlet_test, Berendsen)
 {
     mdrun->first_half(GlobalV::ofs_running);
