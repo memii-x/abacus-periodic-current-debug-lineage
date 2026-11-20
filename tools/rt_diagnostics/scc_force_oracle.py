@@ -85,15 +85,16 @@ def read_snapshot(path):
     frames = {}
     while r.offset < len(r.data):
         tag = r.take(8)
-        if tag not in (b'SCCNAT01', b'SCCUSE01'):
+        native = tag in (b'SCCNATF1', b'SCCUSEF1')
+        if not native and tag not in (b'SCCNAT01', b'SCCUSE01'):
             raise ValueError('Unknown record type')
         ident = tuple(r.integer() for _ in range(4)) + tuple(r.doubles(4))
-        if ident[0] < 0 or any(v <= 0 for v in ident[1:4]):
+        if ident[0] < int(native) or min(ident[1:3]) <= 0 or (ident[3] != 0 if native else ident[3] <= 0):
             raise ValueError('Invalid accepted identity')
         shape = (r.integer(), r.integer())
         if shape != (grid['nspin'], grid['nx'] * grid['ny'] * grid['nplane']):
             raise ValueError('Potential/force grid mismatch')
-        names = ('before', 'after', 'vnew', 'rho_before', 'rho_after') if tag == b'SCCNAT01' else ('consumer',)
+        names = ('before', 'after', 'vnew', 'rho_before', 'rho_after') if tag in (b'SCCNAT01', b'SCCNATF1') else ('consumer',)
         frame = frames.setdefault(ident, {})
         for name in names:
             if name in frame:
@@ -167,8 +168,10 @@ def validate_layout(shards):
     return first, gd, gc, g2
 
 
-def audit(outdir):
-    files = sorted(outdir.glob('td_scc_vnew_r*_c*.bin'))
+def audit(outdir, *, native_trial=False):
+    file_glob = 'td_trial_scc_r*_c*.bin' if native_trial else 'td_scc_vnew_r*_c*.bin'
+    raw_glob = 'td_trial_force_r*_c*.tsv' if native_trial else 'td_raw_force_r*_c*.tsv'
+    files = sorted(outdir.glob(file_glob))
     if not files:
         raise ValueError('No SCC snapshot files')
     shards = [read_snapshot(p) for p in files]
@@ -176,7 +179,7 @@ def audit(outdir):
     q, inverse = np.unique(grid['tpiba'] * np.sqrt(g2), return_inverse=True)
     radial_g = [radial_transform(q, s)[inverse] for s in grid['species']]
     raw = None
-    raw_files = sorted(outdir.glob('td_raw_force_r*_c*.tsv'))
+    raw_files = sorted(outdir.glob(raw_glob))
     if len(raw_files) != grid['size']:
         raise ValueError('Missing raw force ranks')
     for file in raw_files:
@@ -197,6 +200,8 @@ def audit(outdir):
         raw = selected
     steps = []
     for identity in sorted(shards[0][1]):
+        if (identity[3] == 0) != native_trial:
+            raise ValueError('Unexpected native or sewing SCC identity')
         # A consumer record need not exist at electronic substeps without force.
         consumed = ['consumer' in frames[identity] for _, frames in shards]
         if any(consumed) != all(consumed):
@@ -241,8 +246,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('outdir', type=Path)
     parser.add_argument('report', type=Path)
+    parser.add_argument('--native-trial', action='store_true',
+                        help='Audit an ordinary full-k native trial acceptance')
     args = parser.parse_args()
-    result = audit(args.outdir)
+    result = audit(args.outdir, native_trial=args.native_trial)
     args.report.write_text(json.dumps(result, indent=2, allow_nan=False)+'\n', encoding='utf-8')
     print(json.dumps({'report': str(args.report), 'steps': result['steps']}, allow_nan=False))
 

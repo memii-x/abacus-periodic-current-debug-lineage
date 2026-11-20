@@ -10,5 +10,12 @@ struct OverlapForceView;
 void write_overlap_force_snapshot(std::ostream& output,
     const ModuleRT::UnitaryStateIdentity& identity, int atom_count,
     const OverlapForceView& view);
+
+// Ordinary sHG, at the arrival phase. source_version identifies the left
+// history for both records; sewing_generation is zero. Trial records carry
+// H, S and stored DMK. Accepted force records additionally carry Bz and Yz.
+void write_trial_overlap_snapshot(std::ostream& output,
+    const ModuleRT::UnitaryStateIdentity& identity, int atom_count,
+    const OverlapForceView& view);
 }
 #endif

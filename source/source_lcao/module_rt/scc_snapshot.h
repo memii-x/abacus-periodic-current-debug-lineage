@@ -50,5 +50,20 @@ void write_scc_natural_snapshot(std::ostream& output, const UnitaryStateIdentity
     const ModuleBase::matrix& charge_after);
 void write_scc_consumer_snapshot(std::ostream& output, const UnitaryStateIdentity& identity,
     const ModuleBase::matrix& vnew);
+
+// In the full-k trial record, source_version identifies the shared left history.
+struct NativeSccIdentity
+{
+    int step;
+    int iteration;
+    unsigned long long left_version;
+    double time_fs;
+    std::array<double, 3> a_state;
+};
+void write_scc_natural_snapshot(std::ostream& output, const NativeSccIdentity& identity,
+    const ModuleBase::matrix& before, const ModuleBase::matrix& after,
+    const ModuleBase::matrix& vnew, const ModuleBase::matrix& rho_in, const ModuleBase::matrix& rho_out);
+void write_scc_consumer_snapshot(std::ostream& output, const NativeSccIdentity& identity,
+    const ModuleBase::matrix& vnew);
 }
 #endif

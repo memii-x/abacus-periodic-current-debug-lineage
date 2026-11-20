@@ -4,6 +4,9 @@
 #include <cmath>
 #include <algorithm>
 #include <complex>
+#include <cstdint>
+#include <cerrno>
+#include <cstdlib>
 #include <iomanip>
 #include <map>
 #include <limits>
@@ -43,6 +46,7 @@
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
+#include "source_lcao/module_rt/rt_trial_scc.h"
 #include "source_lcao/module_rt/sewing_timing.h"
 #include "source_lcao/module_rt/image_transport.h"
 #include "source_lcao/module_rt/response_solver_state.h"
@@ -66,6 +70,68 @@ namespace ModuleESolver
 using ModuleSymmetry::select_rt_field_operations;
 namespace
 {
+void write_raw_force_terms(std::ostream& out, const int nat, const ModuleRT::UnitaryStateIdentity& id,
+                           const LCAOForceParts& parts, const ModuleBase::matrix& raw)
+{
+    const std::pair<const char*,const ModuleBase::matrix*> terms[] = {
+        {"overlap",&parts.foverlap}, {"tvnl_dphi",&parts.ftvnl_dphi},
+        {"vnl_dbeta",&parts.fvnl_dbeta}, {"vl_dphi",&parts.fvl_dphi},
+        {"vl_dvl",&parts.fvl_dvl}, {"ewald",&parts.fewalds},
+        {"nlcc",&parts.fcc}, {"scc",&parts.fscc}, {"hybrid_pulay",&parts.fpothybrid},
+        {"deepks",&parts.fvnl_dalpha}, {"u",&parts.force_u},
+        {"dspin",&parts.force_dspin}, {"exx",&parts.force_exx},
+        {"vdw",&parts.force_vdw}, {"efield",&parts.fefield},
+        {"efield_tddft",&parts.fefield_tddft}, {"gate",&parts.fgate},
+        {"solvent",&parts.fsol}, {"raw_total",&raw}};
+    for (const auto& term : terms)
+    {
+        const auto& values = *term.second;
+        if (values.nr == 0 && values.nc == 0) { continue; }
+        if (values.nr != nat || values.nc != 3)
+        { throw std::invalid_argument("Raw force audit term shape mismatch"); }
+        for (int atom = 0; atom < values.nr; ++atom)
+        {
+            out << std::scientific << std::setprecision(17)
+                << id.electronic_step << '\t' << id.scf_iteration << '\t' << id.source_version
+                << '\t' << id.sewing_generation << '\t' << id.time
+                << '\t' << id.a_ha.x << '\t' << id.a_ha.y << '\t' << id.a_ha.z
+                << '\t' << term.first << '\t' << atom
+                << '\t' << values(atom,0) << '\t' << values(atom,1) << '\t' << values(atom,2) << '\n';
+        }
+    }
+}
+
+// Private instrumented build: both variables are required, and the entire world
+// must agree before entering any diagnostic collectives or changing a threshold.
+void read_trial_force_selection(int& step, double& threshold)
+{
+    const char* s = std::getenv("ABACUS_RT_FORCE_DIAG_STEP");
+    const char* t = std::getenv("ABACUS_RT_FORCE_DIAG_THR");
+    step = -1;
+    threshold = 0.0;
+    int invalid = (s == nullptr) != (t == nullptr);
+    if (s && t)
+    {
+        char* end = nullptr;
+        errno = 0;
+        const long target = std::strtol(s, &end, 10);
+        invalid = errno || end == s || *end || target <= 0 || target > std::numeric_limits<int>::max();
+        if (!invalid) { step = static_cast<int>(target); }
+        errno = 0;
+        threshold = std::strtod(t, &end);
+        invalid |= errno || end == t || *end || !std::isfinite(threshold) || threshold <= 0;
+    }
+    Parallel_Reduce::reduce_max(invalid);
+    if (invalid) { throw std::invalid_argument("Invalid RT force diagnostic step/threshold pair"); }
+    int first_step = step;
+    double first_threshold = threshold;
+    Parallel_Reduce::reduce_min(first_step);
+    Parallel_Reduce::reduce_min(first_threshold);
+    invalid = first_step != step || first_threshold != threshold;
+    Parallel_Reduce::reduce_max(invalid);
+    if (invalid) { throw std::invalid_argument("RT force diagnostic selection differs across ranks"); }
+}
+
 std::array<int, 3> rt_candidate_grid_blocks(const std::array<int, 3>& dimensions,
     const std::array<int, 3>& configured_blocks, const int pool_processes)
 {
@@ -166,6 +232,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->sewing_timing_diagnostics_.clear();
     this->overlap_force_diagnostics_.close();
     this->overlap_force_diagnostics_.clear();
+    this->trial_left_path_.clear();
+    this->trial_iterations_diagnostics_.close();
+    this->trial_iterations_diagnostics_.clear();
+    this->trial_updates_diagnostics_.close();
+    this->trial_updates_diagnostics_.clear();
+    read_trial_force_selection(this->trial_force_step_, this->trial_force_threshold_);
     delete this->psi_laststep;
     this->psi_laststep = nullptr;
     if (TD_info::td_vel_op == this->td_p) { TD_info::td_vel_op = nullptr; }
@@ -235,6 +307,32 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 
     // Run before_all_runners in ESolver_KS_LCAO
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
+    if (this->trial_force_step_ >= 0)
+    {
+        if (inp.td_stype != 2 || inp.symmetry != "-1" || inp.nspin != 1 || inp.device != "cpu"
+            || inp.td_kpoint_symmetry || inp.td_fixed_sewing_frame || !inp.fixed_atoms || !inp.cal_force
+            || !inp.td_vext || inp.kpar != 1 || inp.bndpar != 1 || this->exx_info_.info_global.cal_exx
+            || inp.scf_ene_thr > 0.0 || inp.mdp.md_restart || inp.init_wfc != "atomic")
+        {
+            throw std::invalid_argument("Force trial capture requires ordinary full-k, frozen-ion, scalar CPU sHG");
+        }
+        const std::string rank = "_r" + std::to_string(this->pv.get_coord_row()) + "_c"
+                                 + std::to_string(this->pv.get_coord_col());
+        trial_left_path_ = output_dir+"td_trial_left"+rank+".bin";
+        trial_iterations_diagnostics_.open(output_dir+"td_trial_iterations"+rank+".tsv");
+        trial_updates_diagnostics_.open(output_dir+"td_trial_updates"+rank+".bin", std::ios::binary);
+        overlap_force_diagnostics_.open(output_dir+"td_trial_overlap"+rank+".bin", std::ios::binary);
+        scc_vnew_diagnostics_.open(output_dir+"td_trial_scc"+rank+".bin", std::ios::binary);
+        accepted_force_diagnostics_.open(output_dir+"td_trial_force"+rank+".tsv");
+        accepted_force_diagnostics_ << "# pre-symmetry pre-net-removal pre-test-clipping; values in Ry/bohr\n"
+            << "step\titer\tsource_version\tsewing_generation\ttime_fs\tAx\tAy\tAz\tterm\tatom\tFx\tFy\tFz\n";
+        trial_iterations_diagnostics_ << "step\titeration\tdrho\tthreshold\taccepted\n";
+        int bad = !trial_iterations_diagnostics_ || !trial_updates_diagnostics_ || !overlap_force_diagnostics_
+                  || !scc_vnew_diagnostics_ || !accepted_force_diagnostics_;
+        bad |= this->pelec->pot->get_rho_basis() != this->pw_rho;
+        Parallel_Reduce::reduce_max(bad);
+        if (bad) { throw std::runtime_error("Cannot initialize RT force trial streams or SCC grid"); }
+    }
     if (inp.td_kpoint_symmetry || inp.td_fixed_sewing_frame)
     {
         const char* rejection = ModuleRT::unitary_consumer_rejection(inp, this->exx_info_.info_global.cal_exx);
@@ -781,6 +879,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     this->scf_thr = initial_ground_state || this->inp_->td_scf_thr <= 0.0
                         ? this->inp_->scf_thr
                         : this->inp_->td_scf_thr;
+    if (totstep == this->trial_force_step_)
+    {
+        if (estep != estep_max - 1) { throw std::invalid_argument("Force diagnostic step must have an MD force evaluation"); }
+        this->scf_thr = this->trial_force_threshold_;
+        this->trial_left_version_ = this->accepted_source_version_;
+    }
     GlobalV::ofs_running << "RT SCF threshold = " << std::scientific << std::setprecision(16)
                          << this->scf_thr << (initial_ground_state ? " (initial)" : " (propagation)")
                          << std::endl;
@@ -811,6 +915,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
             break;
         }
     } // end SCF iterations
+    if (totstep == trial_force_step_ && !conv_esolver)
+    {
+        throw std::runtime_error("Selected RT force diagnostic endpoint did not converge");
+    }
 
     //----------------------------------------------------------------
     // 7) after_scf
@@ -1356,6 +1464,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     }
     ct::Tensor& previous_h = common_phase ? this->common_phase_h_history_ : this->Hk_laststep;
     ct::Tensor& previous_s = common_phase ? this->common_phase_s_history_ : this->Sk_laststep;
+    if (istep == trial_force_step_ && iter == 1)
+    {
+        int failed = 0;
+        try
+        {
+            if (!common_phase || !this->psi_laststep) { throw std::logic_error("Missing RT left state"); }
+            ModuleRT::write_trial_left(trial_left_path_, istep, this->kv, this->pv, *this->psi_laststep,
+                previous_h, previous_s, this->chr, this->pelec->pot->get_eff_v(), this->pelec->wg, *td_field_manager_);
+        }
+        catch (const std::exception&) { failed = 1; }
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { throw std::runtime_error("Failed to capture RT left propagation inputs"); }
+    }
     std::unique_ptr<module_rt::EndpointMatrixProvider> endpoint_provider;
     if (common_phase)
     {
@@ -1556,6 +1677,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
 
     ModuleBase::matrix potential_before;
     ModuleBase::matrix charge_before;
+    ModuleBase::matrix trial_rho_in;
+    const bool trial_step = istep == trial_force_step_;
+    if (trial_step)
+    {
+        potential_before = this->pelec->pot->get_eff_v();
+        trial_rho_in.create(1, this->chr.nrxx);
+        charge_before.create(1, this->chr.nrxx);
+        std::copy_n(this->chr.rho_save[0], this->chr.nrxx, trial_rho_in.c);
+        std::copy_n(this->chr.rho[0], this->chr.nrxx, charge_before.c);
+        this->write_trial_matrices(ucell, istep, iter);
+    }
     if (this->inp_->td_sewing_diagnostics)
     {
         potential_before = this->pelec->pot->get_eff_v();
@@ -1575,6 +1707,38 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     timing.phase("mixing_potential_output");
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
     timing.finish();
+    if (trial_step)
+    {
+        trial_iterations_diagnostics_ << std::scientific << std::setprecision(17) << istep << '\t'
+            << iter << '\t' << this->drho << '\t' << this->scf_thr << '\t' << int(conv_esolver) << std::endl;
+        // RTUPD001: five int64 fields then four rank-local float64 slabs.
+        // A rejected update is the actual mixed potential, NOT a natural SCC increment.
+        const std::int64_t header[] = {istep, iter, conv_esolver ? 1 : 0, 1, this->chr.nrxx};
+        const std::streamsize bytes = static_cast<std::streamsize>(this->chr.nrxx)*sizeof(double);
+        const auto& next_potential = this->pelec->pot->get_eff_v();
+        trial_updates_diagnostics_.write("RTUPD001",8);
+        trial_updates_diagnostics_.write(reinterpret_cast<const char*>(header),sizeof(header));
+        for (const double* values : {potential_before.c,next_potential.c,trial_rho_in.c,charge_before.c})
+        {
+            trial_updates_diagnostics_.write(reinterpret_cast<const char*>(values),bytes);
+        }
+        trial_updates_diagnostics_.flush();
+        int failed = !trial_iterations_diagnostics_ || !trial_updates_diagnostics_;
+        if (conv_esolver)
+        {
+            try
+            {
+                if (!this->pelec->vnew_exist) { throw std::logic_error("Missing physical SCC increment"); }
+                const double time_fs = istep*this->inp_->td_dt;
+                ModuleRT::write_trial_scc_natural(scc_vnew_diagnostics_, ucell, *this->pw_rho, istep, iter, trial_left_version_, time_fs,
+                    td_field_manager_->A_state_ha(), potential_before, this->pelec->pot->get_eff_v(),
+                    this->pelec->vnew, trial_rho_in, charge_before);
+            }
+            catch (const std::exception&) { failed = 1; }
+        }
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { throw std::runtime_error("Cannot record RT trial SCF iteration or its natural SCC source"); }
+    }
 
     if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
     {
@@ -2490,39 +2654,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::write_scc_grid_metadata(const UnitCell& 
     const auto& pw = *this->pw_rho;
     if (this->pelec->pot->get_rho_basis()!=this->pw_rho)
     { throw std::logic_error("SCC diagnostics require the actual potential/force mesh"); }
-    ModuleRT::SccGridSnapshot grid;
-    grid.dimensions = {{pw.nx,pw.ny,pw.nz}};
-    grid.startz = pw.startz_current;
-    grid.nplane = pw.nplane;
-    grid.poolrank = pw.poolrank;
-    grid.poolsize = pw.poolnproc;
-    grid.nspin = this->inp_->nspin;
-    grid.total_g = pw.npwtot;
-    grid.ig0 = pw.ig_gge0;
-    grid.gamma_only = pw.gamma_only;
-    grid.tpiba = ucell.tpiba;
-    for (int ig=0; ig<pw.npw; ++ig)
-    {
-        grid.gdirect.push_back({{pw.gdirect[ig].x,pw.gdirect[ig].y,pw.gdirect[ig].z}});
-        grid.gcar.push_back({{pw.gcar[ig].x,pw.gcar[ig].y,pw.gcar[ig].z}});
-        grid.gsquared.push_back(pw.gg_uniq[pw.ig2igg[ig]]);
-    }
-    for (int type=0; type<ucell.ntype; ++type)
-    {
-        const auto& atoms = ucell.atoms[type];
-        const auto& pp = atoms.ncpp;
-        ModuleRT::SccRadialSnapshot radial;
-        radial.r.assign(pp.r.begin(),pp.r.begin()+pp.msh);
-        radial.rab.assign(pp.rab.begin(),pp.rab.begin()+pp.msh);
-        radial.rho_at.assign(pp.rho_at.begin(),pp.rho_at.begin()+pp.msh);
-        grid.species.push_back(std::move(radial));
-        for (int atom=0; atom<atoms.na; ++atom)
-        {
-            grid.atom_types.push_back(type);
-            grid.tau.push_back({{atoms.tau[atom].x,atoms.tau[atom].y,atoms.tau[atom].z}});
-        }
-    }
-    ModuleRT::write_scc_grid_snapshot(scc_vnew_diagnostics_,grid);
+    ModuleRT::write_trial_scc_grid(scc_vnew_diagnostics_, ucell, pw, this->inp_->nspin);
 }
 
 template <typename TR, typename Device>
@@ -2580,6 +2712,82 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::validate_unitary_field_state(const UnitC
 }
 
 template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::write_trial_matrices(const UnitCell& cell, const int step, const int iteration)
+{
+    int failed = 0;
+    try
+    {
+        auto* hamiltonian = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+        const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
+        if (!column_major) { throw std::logic_error("RT trial capture requires column-major AO blocks"); }
+        const auto& a = td_field_manager_->A_state_ha();
+        const auto field_ry = td_field_manager_->efield_ha()*2.0;
+        // Single spin: these are the already built HR/SR used for this candidate.
+        // prepare() folds into its own storage and does not update the live Hamiltonian.
+        module_rt::RealSpaceEndpointMatrices<TR> endpoint(*hamiltonian->getHR(), *hamiltonian->getSR(),
+            cell, this->pv, this->kv.kvec_d, a, column_major, nullptr);
+        ModuleRT::UnitaryStateIdentity id;
+        id.layer = ModuleRT::UnitaryStateLayer::Trial;
+        id.electronic_step = step;
+        id.scf_iteration = iteration;
+        id.source_version = trial_left_version_;
+        id.time = step*this->inp_->td_dt;
+        id.a_ha = a;
+        const int nks = this->kv.get_nks();
+        const std::size_t local = this->pv.nloc;
+        for (int ik = 0; ik < nks; ++ik)
+        {
+            const auto blocks = endpoint.prepare(ik);
+            const auto* dmk = this->dmat.dm->get_dmk_ptr(ik);
+            const module_rt::OverlapForceView view{ik,nks,0,2,this->pv,this->kv.kvec_d[ik],a,field_ry,
+                local,blocks.h.p,blocks.s.p,dmk,nullptr,nullptr};
+            module_rt::write_trial_overlap_snapshot(overlap_force_diagnostics_, id, cell.nat, view);
+        }
+        overlap_force_diagnostics_.flush();
+        failed = !overlap_force_diagnostics_;
+    }
+    catch (const std::exception&) { failed = 1; }
+    Parallel_Reduce::reduce_max(failed);
+    if (failed) { throw std::runtime_error("Cannot write RT force candidate H/S/DMK"); }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::observed_trial_force(UnitCell& cell, ModuleBase::matrix& force)
+{
+    ModuleRT::UnitaryStateIdentity id;
+    id.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    id.electronic_step = this->totstep;
+    id.scf_iteration = this->niter;
+    id.source_version = trial_left_version_;
+    id.time = this->totstep*this->inp_->td_dt;
+    id.a_ha = td_field_manager_->A_state_ha();
+    int failed = 0;
+    try
+    {
+        if (!this->pelec->vnew_exist) { throw std::logic_error("Missing accepted SCC consumer increment"); }
+        ModuleRT::write_trial_scc_consumer(scc_vnew_diagnostics_,id.electronic_step,id.scf_iteration,
+            id.source_version,id.time,id.a_ha,this->pelec->vnew);
+    }
+    catch (const std::exception&) { failed = 1; }
+    Parallel_Reduce::reduce_max(failed);
+    if (failed) { throw std::runtime_error("Cannot capture accepted SCC consumer"); }
+    const LCAOForceObserver terms = [&](const LCAOForceParts& parts, const ModuleBase::matrix& raw) {
+        try { write_raw_force_terms(accepted_force_diagnostics_,cell.nat,id,parts,raw); }
+        catch (const std::exception&) { failed = 1; }
+    };
+    const module_rt::OverlapForceObserver overlap = [&](const module_rt::OverlapForceView& view) {
+        if (view.direction == 2) { module_rt::write_trial_overlap_snapshot(overlap_force_diagnostics_,id,cell.nat,view); }
+    };
+    auto* h = static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt);
+    this->cal_force_with_views(cell, force, this->dmat, this->psi, this->kv, h, &cell.symm, terms, overlap);
+    overlap_force_diagnostics_.flush();
+    accepted_force_diagnostics_.flush();
+    failed |= !accepted_force_diagnostics_ || !overlap_force_diagnostics_;
+    Parallel_Reduce::reduce_max(failed);
+    if (failed) { throw std::runtime_error("Cannot capture accepted RT force observations"); }
+}
+
+template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force(BaseCell& basecell, ModuleBase::matrix& force)
 {
     this->cal_force_accepted(basecell, force, nullptr);
@@ -2591,6 +2799,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
 {
     if (!this->inp_->td_kpoint_symmetry && !this->inp_->td_fixed_sewing_frame)
     {
+        if (this->trial_force_step_ >= 0 && this->totstep == this->trial_force_step_)
+        {
+            basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+            this->observed_trial_force(static_cast<UnitCell&>(basecell), force);
+            return;
+        }
         ESolver_KS_LCAO<std::complex<double>, TR>::cal_force(basecell, force);
         return;
     }
@@ -2681,32 +2895,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
             try
             {
                 const auto& id = this->rt_accepted_state_->identity();
-                const std::pair<const char*,const ModuleBase::matrix*> terms[] = {
-                    {"overlap",&parts.foverlap}, {"tvnl_dphi",&parts.ftvnl_dphi},
-                    {"vnl_dbeta",&parts.fvnl_dbeta}, {"vl_dphi",&parts.fvl_dphi},
-                    {"vl_dvl",&parts.fvl_dvl}, {"ewald",&parts.fewalds},
-                    {"nlcc",&parts.fcc}, {"scc",&parts.fscc}, {"hybrid_pulay",&parts.fpothybrid},
-                    {"deepks",&parts.fvnl_dalpha}, {"u",&parts.force_u},
-                    {"dspin",&parts.force_dspin}, {"exx",&parts.force_exx},
-                    {"vdw",&parts.force_vdw}, {"efield",&parts.fefield},
-                    {"efield_tddft",&parts.fefield_tddft}, {"gate",&parts.fgate},
-                    {"solvent",&parts.fsol}, {"raw_total",&raw}};
-                for (const auto& term : terms)
-                {
-                    const auto& values = *term.second;
-                    if (values.nr == 0 && values.nc == 0) { continue; }
-                    if (values.nr != ucell.nat || values.nc != 3)
-                    { throw std::invalid_argument("Raw force audit term shape mismatch"); }
-                    for (int atom = 0; atom < values.nr; ++atom)
-                    {
-                        accepted_force_diagnostics_ << std::scientific << std::setprecision(17)
-                            << id.electronic_step << '\t' << id.scf_iteration << '\t' << id.source_version
-                            << '\t' << id.sewing_generation << '\t' << id.time
-                            << '\t' << id.a_ha.x << '\t' << id.a_ha.y << '\t' << id.a_ha.z
-                            << '\t' << term.first << '\t' << atom
-                            << '\t' << values(atom,0) << '\t' << values(atom,1) << '\t' << values(atom,2) << '\n';
-                    }
-                }
+                write_raw_force_terms(accepted_force_diagnostics_, ucell.nat, id, parts, raw);
                 accepted_force_diagnostics_.flush();
                 if (!accepted_force_diagnostics_) { force_audit_failure = 1; }
             }

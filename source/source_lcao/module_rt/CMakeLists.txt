@@ -14,6 +14,7 @@ if(ENABLE_LCAO)
         unitary_full_state.cpp
         sewing_timing.cpp
         scc_snapshot.cpp
+        rt_trial_scc.cpp
         overlap_force_snapshot.cpp
         unitary_dmr_workspace.cpp
         unitary_endpoint_hamilt.cpp

@@ -8,7 +8,7 @@ import numpy as np
 from scc_force_oracle import audit, radial_transform, read_snapshot, replay_force, validate_layout
 
 
-def fixture(path, rank, endian='<', wrong_consumer=False):
+def fixture(path, rank, endian='<', wrong_consumer=False, native=False):
     # Two ranks deliberately own reverse-ordered z slabs. G ownership is also
     # independent of the slab, and must be reconstructed from recorded values.
     startz = 2 if rank == 0 else 0
@@ -33,14 +33,15 @@ def fixture(path, rank, endian='<', wrong_consumer=False):
     integer(1)
     integer(3)
     doubles([[0,0.5,1], [0.5,0.5,0.5], [0,1,0]])
-    for tag in (b'SCCNAT01',b'SCCUSE01'):
+    tags = (b'SCCNATF1', b'SCCUSEF1') if native else (b'SCCNAT01', b'SCCUSE01')
+    for tag in tags:
         stream.write(tag)
-        for v in (0,7,1,1):
+        for v in (int(native), 7, 1, int(not native)):
             integer(v)
         doubles([0,0,0,0])
         integer(1)
         integer(8)
-        if tag == b'SCCNAT01':
+        if tag == tags[0]:
             for v in (np.zeros_like(slab),slab,slab,np.ones_like(slab),np.ones_like(slab)):
                 doubles(v)
         else:
@@ -49,6 +50,18 @@ def fixture(path, rank, endian='<', wrong_consumer=False):
 
 
 class SccOracleTests(unittest.TestCase):
+    def test_native_accepted_full_grid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            force = -4/3*np.sin(0.5)/0.5
+            raw = 'step\titer\tsource_version\tsewing_generation\ttime_fs\tAx\tAy\tAz\tterm\tatom\tFx\tFy\tFz\n'
+            raw += f'1\t7\t1\t0\t0\t0\t0\t0\tscc\t0\t0\t0\t{force:.17e}\n'
+            for rank in (0,1):
+                fixture(root/f'td_trial_scc_r0_c{rank}.bin', rank, native=True)
+                (root/f'td_trial_force_r0_c{rank}.tsv').write_text(raw)
+            result = audit(root, native_trial=True)
+            self.assertLess(result['steps'][0]['max_abs_residual_Ry_bohr'], 1e-15)
+
     def test_analytic_sine_force_and_spin_average(self):
         radial = np.array([[0,0.5,1], [0.5,0.5,0.5], [0,1,0]])
         transform = radial_transform(np.array([1.0]),radial)[0]

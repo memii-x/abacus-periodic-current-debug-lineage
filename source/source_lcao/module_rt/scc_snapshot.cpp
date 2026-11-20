@@ -44,6 +44,22 @@ void identity(std::ostream& out, const UnitaryStateIdentity& id)
     scalar(out, id.a_ha.y);
     scalar(out, id.a_ha.z);
 }
+void check_identity(const NativeSccIdentity& id)
+{
+    if (id.step <= 0 || id.iteration <= 0 || id.left_version == 0)
+    { throw std::invalid_argument("Invalid native RT step, iteration or left history"); }
+    finite(id.time_fs);
+    for (const double x : id.a_state) { finite(x); }
+}
+void identity(std::ostream& out, const NativeSccIdentity& id)
+{
+    integer(out,id.step);
+    integer(out,id.iteration);
+    scalar<std::uint64_t>(out,id.left_version);
+    integer(out,0);
+    scalar(out,id.time_fs);
+    for (const double x : id.a_state) { scalar(out,x); }
+}
 void check_matrix(const ModuleBase::matrix& value, const int rows, const int columns)
 {
     if (value.nr != rows || value.nc != columns || rows <= 0 || columns < 0
@@ -136,7 +152,10 @@ void write_scc_grid_snapshot(std::ostream& out, const SccGridSnapshot& grid)
     finish(out);
 }
 
-void write_scc_natural_snapshot(std::ostream& out, const UnitaryStateIdentity& id,
+namespace
+{
+template <typename Identity>
+void natural(std::ostream& out, const char* tag, const Identity& id,
     const ModuleBase::matrix& before, const ModuleBase::matrix& after,
     const ModuleBase::matrix& vnew, const ModuleBase::matrix& charge_before,
     const ModuleBase::matrix& charge_after)
@@ -150,7 +169,7 @@ void write_scc_natural_snapshot(std::ostream& out, const UnitaryStateIdentity& i
         if (vnew.c[i] != after.c[i]-before.c[i])
         { throw std::invalid_argument("Natural SCC increment differs from captured potential update"); }
     }
-    out.write("SCCNAT01",8);
+    out.write(tag,8);
     identity(out,id);
     integer(out,vnew.nr);
     integer(out,vnew.nc);
@@ -158,16 +177,38 @@ void write_scc_natural_snapshot(std::ostream& out, const UnitaryStateIdentity& i
     finish(out);
 }
 
-void write_scc_consumer_snapshot(std::ostream& out, const UnitaryStateIdentity& id,
+template <typename Identity>
+void consumer(std::ostream& out, const char* tag, const Identity& id,
     const ModuleBase::matrix& vnew)
 {
     check_identity(id);
     check_matrix(vnew,vnew.nr,vnew.nc);
-    out.write("SCCUSE01",8);
+    out.write(tag,8);
     identity(out,id);
     integer(out,vnew.nr);
     integer(out,vnew.nc);
     matrix(out,vnew);
     finish(out);
+}
+}
+void write_scc_natural_snapshot(std::ostream& out, const UnitaryStateIdentity& id,
+    const ModuleBase::matrix& before, const ModuleBase::matrix& after, const ModuleBase::matrix& vnew,
+    const ModuleBase::matrix& charge_before, const ModuleBase::matrix& charge_after)
+{
+    natural(out,"SCCNAT01",id,before,after,vnew,charge_before,charge_after);
+}
+void write_scc_consumer_snapshot(std::ostream& out, const UnitaryStateIdentity& id, const ModuleBase::matrix& vnew)
+{
+    consumer(out,"SCCUSE01",id,vnew);
+}
+void write_scc_natural_snapshot(std::ostream& out, const NativeSccIdentity& id,
+    const ModuleBase::matrix& before, const ModuleBase::matrix& after, const ModuleBase::matrix& vnew,
+    const ModuleBase::matrix& rho_in, const ModuleBase::matrix& rho_out)
+{
+    natural(out,"SCCNATF1",id,before,after,vnew,rho_in,rho_out);
+}
+void write_scc_consumer_snapshot(std::ostream& out, const NativeSccIdentity& id, const ModuleBase::matrix& vnew)
+{
+    consumer(out,"SCCUSEF1",id,vnew);
 }
 }

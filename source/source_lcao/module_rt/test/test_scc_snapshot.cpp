@@ -52,6 +52,23 @@ TEST(SccSnapshot, CapturesExactNaturalIncrementAndConsumerWithoutMutation)
     EXPECT_EQ(std::memcmp(delta.c,original.c,6*8),0);
 }
 
+TEST(SccSnapshot, NativeFullKUsesLeftSourceWithoutSewing)
+{
+    ModuleRT::NativeSccIdentity id = {2, 3, 2, 0.02, {{0, 0, 0.1}}};
+    ModuleBase::matrix zero(1, 1);
+    std::ostringstream out;
+    ModuleRT::write_scc_natural_snapshot(out, id, zero, zero, zero, zero, zero);
+    const auto natural = out.str();
+    EXPECT_EQ(natural.substr(0, 8), "SCCNATF1");
+    unsigned long long generation = 1;
+    std::memcpy(&generation, natural.data() + 8 + 3 * 8, 8);
+    EXPECT_EQ(generation, 0u);
+    ModuleRT::write_scc_consumer_snapshot(out, id, zero);
+    EXPECT_EQ(out.str().substr(natural.size(), 8), "SCCUSEF1");
+    id.left_version = 0;
+    EXPECT_THROW(ModuleRT::write_scc_consumer_snapshot(out, id, zero), std::invalid_argument);
+}
+
 TEST(SccSnapshot, RejectsWrongSourceIncrementShapeNonfiniteAndFailedStream)
 {
     ModuleBase::matrix zero(1,3);

@@ -22,6 +22,58 @@ template <typename T> T take(const std::string& data, std::size_t& offset)
     offset += sizeof(T);
     return value;
 }
+
+void check_ordinary_snapshot(ModuleRT::UnitaryStateIdentity id,
+                             const module_rt::OverlapForceView& view,
+                             const std::string& legacy)
+{
+    // The ordinary formats change the magic and the sewing-generation field only.
+    std::string expected = legacy;
+    const std::uint64_t no_sewing = 0;
+    const std::size_t generation_offset = 8 + 4 * sizeof(std::uint64_t);
+    std::memcpy(&expected[generation_offset], &no_sewing, sizeof(no_sewing));
+    expected.replace(0, 8, "RTOVL002");
+    id.sewing_generation = 0;
+    std::ostringstream accepted;
+    module_rt::write_trial_overlap_snapshot(accepted, id, 2, view);
+    EXPECT_EQ(accepted.str(), expected);
+
+    auto trial_view = view;
+    const std::complex<double> marker(-2.0, 3.5);
+    const std::vector<std::complex<double>> candidate_dmk(view.local_size, marker);
+    trial_view.dmk = candidate_dmk.data();
+    trial_view.b = nullptr;
+    trial_view.y = nullptr;
+    id.layer = ModuleRT::UnitaryStateLayer::Trial;
+    expected.replace(0, 8, "RTQHS001");
+    const std::size_t block_bytes = view.local_size * sizeof(std::complex<double>);
+    const std::size_t trial_size = expected.size() - 2 * block_bytes;
+    expected.resize(trial_size);
+    if (block_bytes)
+    {
+        const std::size_t q_offset = trial_size - block_bytes;
+        std::memcpy(&expected[q_offset], candidate_dmk.data(), block_bytes);
+    }
+    std::ostringstream trial;
+    module_rt::write_trial_overlap_snapshot(trial, id, 2, trial_view);
+    EXPECT_EQ(trial.str(), expected);
+
+    std::ostringstream rejected;
+    EXPECT_THROW(module_rt::write_overlap_force_snapshot(rejected, id, 2, view), std::invalid_argument);
+    id.sewing_generation = 1;
+    EXPECT_THROW(module_rt::write_trial_overlap_snapshot(rejected, id, 2, trial_view), std::invalid_argument);
+    id.sewing_generation = 0;
+    trial_view.direction = 1;
+    EXPECT_THROW(module_rt::write_trial_overlap_snapshot(rejected, id, 2, trial_view), std::invalid_argument);
+    trial_view.direction = 2;
+    id.layer = ModuleRT::UnitaryStateLayer::Accepted;
+    if (view.local_size != 0)
+    {
+        EXPECT_THROW(module_rt::write_trial_overlap_snapshot(rejected, id, 2, trial_view), std::invalid_argument);
+    }
+    EXPECT_TRUE(rejected.str().empty());
+}
+
 void check_snapshot(const bool distribute_rows)
 {
     int rank = 0;
@@ -102,6 +154,7 @@ void check_snapshot(const bool distribute_rows)
             }
         }
         EXPECT_EQ(offset,data.size());
+        check_ordinary_snapshot(id, view, data);
         std::ostringstream rejected;
         id.a_ha.x += 0.001;
         EXPECT_THROW(module_rt::write_overlap_force_snapshot(rejected,id,2,view),std::invalid_argument);

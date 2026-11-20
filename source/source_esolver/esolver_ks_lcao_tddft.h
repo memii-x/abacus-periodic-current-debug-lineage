@@ -13,6 +13,7 @@
 
 #include <fstream>
 #include <memory>
+#include <string>
 
 class berryphase;
 namespace ModuleIO { class AcceptedCurrentDensity; }
@@ -160,6 +161,14 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     // enough for queue-constrained profiling runs.
     std::ofstream sewing_timing_diagnostics_;
     std::ofstream overlap_force_diagnostics_;
+    int trial_force_step_ = -1;
+    double trial_force_threshold_ = 0.0;
+    unsigned long long trial_left_version_ = 0;
+    std::string trial_left_path_;
+    std::ofstream trial_iterations_diagnostics_;
+    std::ofstream trial_updates_diagnostics_;
+    void write_trial_matrices(const UnitCell& cell, const int step, const int iteration);
+    void observed_trial_force(UnitCell& cell, ModuleBase::matrix& force);
     // Reuse only while the explicit geometry, basis and layout checks pass.
     std::unique_ptr<berryphase> rt_berry_;
     std::ofstream rt_berry_output_;

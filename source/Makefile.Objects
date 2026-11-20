@@ -772,6 +772,8 @@ OBJS_IO_LCAO=module_hs/pos_op_mat.o\
       module_hs/vxc_op_lip.o\
 
 OBJS_LCAO=evolve_elec.o\
+      scc_snapshot.o\
+      rt_trial_scc.o\
       force_rt_overlap.o\
       td_moving_gauge.o\
       evolve_psi.o\
