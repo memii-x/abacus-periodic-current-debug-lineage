@@ -226,6 +226,14 @@ TEST(MDCellReaderTest, RestartStruPreservesAtomRecordsAcrossRanks)
                   ModuleBase::world_comm_domain());
     StruMeta metadata;
     metadata.species.resize(2);
+    // As in RT-MD, optional STRU filenames may only be populated on the writer.
+    if (rank == 0)
+    {
+        metadata.species[0].pseudo_file = "A.upf";
+        metadata.species[0].pseudo_type = "upf201";
+        metadata.species[1].start_mag = -12.5;
+        metadata.descriptor_file = "restart_descriptor.orb";
+    }
     const std::string output_file = "distributed_mdcell_restart.STRU";
     mdcell::print_stru_file(mdcell, metadata, output_file);
 
@@ -234,6 +242,12 @@ TEST(MDCellReaderTest, RestartStruPreservesAtomRecordsAcrossRanks)
                                                  std::vector<int>{1, 1, 1},
                                                  0.0,
                                                  ModuleBase::world_comm_domain(), reader_decomp);
+    if (rank == 0)
+    {
+        EXPECT_EQ(round_trip.stru_meta().species[0].pseudo_file, "A.upf");
+        EXPECT_EQ(round_trip.stru_meta().descriptor_file, "restart_descriptor.orb");
+        EXPECT_DOUBLE_EQ(round_trip.stru_meta().species[1].start_mag, -12.5);
+    }
     double local_positions[4] = {0.0, 0.0, 0.0, 0.0};
     double local_velocities[4] = {0.0, 0.0, 0.0, 0.0};
     int local_mbl_x[4] = {0, 0, 0, 0};

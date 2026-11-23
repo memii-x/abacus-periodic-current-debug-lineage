@@ -15,6 +15,7 @@
 #include "source_base/output.h"
 
 #ifdef __MPI
+#include "source_base/parallel_reduce.h"
 #include <mpi.h>
 #endif
 
@@ -373,28 +374,30 @@ void print_stru_file(const MDCell& cell, const StruMeta& stru_meta, const std::s
     {
         throw std::runtime_error("MDCell STRU metadata does not match the MDCell type data.");
     }
-    const std::string header = mdcell_stru_header(cell, stru_meta);
 #ifdef __MPI
     int rank = 0;
     const MPI_Comm comm = cell.communicator();
     MPI_Comm_rank(comm, &rank);
-    int header_ok = 1;
+    unsigned long long local_header_bytes = 0;
     if (rank == 0)
     {
         const int header_file = open(fn.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0666);
-        if (header_file < 0)
+        if (header_file >= 0)
         {
-            header_ok = 0;
-        }
-        else
-        {
+            const std::string header = mdcell_stru_header(cell, stru_meta);
             const bool header_written = write_at(header_file, header, 0);
             const bool header_closed = close(header_file) == 0;
-            header_ok = header_written && header_closed;
+            if (header_written && header_closed)
+            {
+                local_header_bytes = header.size();
+            }
         }
     }
-    MPI_Bcast(&header_ok, 1, MPI_INT, 0, comm);
-    if (header_ok == 0)
+    // Optional STRU metadata can differ by rank. Start every rank just past
+    // the header actually written by rank zero. A zero length indicates failure.
+    unsigned long long header_bytes = 0;
+    Parallel_Reduce::reduce_comm(&local_header_bytes, &header_bytes, 1, MPI_SUM, comm);
+    if (header_bytes == 0)
     {
         throw std::runtime_error("Unable to create MDCell restart STRU file: " + fn + ": " + std::strerror(errno));
     }
@@ -410,21 +413,16 @@ void print_stru_file(const MDCell& cell, const StruMeta& stru_meta, const std::s
         throw std::runtime_error("Unable to open MDCell restart STRU file: " + fn + ": " + std::strerror(errno));
     }
 
-    MPI_Offset offset = static_cast<MPI_Offset>(header.size());
+    MPI_Offset offset = static_cast<MPI_Offset>(header_bytes);
     for (std::size_t it = 0; it < stru_meta.species.size(); ++it)
     {
-        const std::string type_header = mdcell_type_header(cell, stru_meta, it);
-        int type_header_ok = 1;
-        if (rank == 0) type_header_ok = write_at(file, type_header, offset) ? 1 : 0;
-        MPI_Bcast(&type_header_ok, 1, MPI_INT, 0, comm);
-        if (type_header_ok == 0)
+        std::string local_block = local_mdcell_atoms(cell, it);
+        if (rank == 0)
         {
-            close(file);
-            throw std::runtime_error("Unable to write MDCell restart STRU type header: " + fn + ": " + std::strerror(errno));
+            const std::string type_header = mdcell_type_header(cell, stru_meta, it);
+            local_block.insert(0, type_header);
         }
-        offset += static_cast<MPI_Offset>(type_header.size());
-        const std::string local_atoms = local_mdcell_atoms(cell, it);
-        const MPI_Offset local_size = static_cast<MPI_Offset>(local_atoms.size());
+        const MPI_Offset local_size = static_cast<MPI_Offset>(local_block.size());
         MPI_Offset type_size = 0;
         MPI_Offset rank_offset = 0;
         MPI_Allreduce(&local_size, &type_size, 1, MPI_OFFSET, MPI_SUM, comm);
@@ -433,7 +431,7 @@ void print_stru_file(const MDCell& cell, const StruMeta& stru_meta, const std::s
         int atom_data_ok = 1;
         if (local_size > 0)
         {
-            atom_data_ok = write_at(file, local_atoms, offset + rank_offset) ? 1 : 0;
+            atom_data_ok = write_at(file, local_block, offset + rank_offset) ? 1 : 0;
         }
         int all_atom_data_ok = 0;
         MPI_Allreduce(&atom_data_ok, &all_atom_data_ok, 1, MPI_INT, MPI_MIN, comm);
@@ -451,7 +449,7 @@ void print_stru_file(const MDCell& cell, const StruMeta& stru_meta, const std::s
     }
 #else
     std::ofstream output(fn.c_str());
-    output << header;
+    output << mdcell_stru_header(cell, stru_meta);
     for (std::size_t it = 0; it < stru_meta.species.size(); ++it)
         output << mdcell_type_header(cell, stru_meta, it) << local_mdcell_atoms(cell, it);
 #endif
