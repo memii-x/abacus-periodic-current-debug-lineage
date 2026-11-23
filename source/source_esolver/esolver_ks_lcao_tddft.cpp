@@ -1962,6 +1962,8 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
     UnitCell& ucell, const int istep, const bool conv_esolver)
 {
+    const std::string& output_dir = PARAM.globalv.global_out_dir;
+    std::ostream& running_log = GlobalV::ofs_running;
     if (use_td_moving_gauge && !conv_esolver)
     {
         throw std::runtime_error("Unconverged moving-gauge electronic step " + std::to_string(istep));
@@ -2081,7 +2083,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                  this->exx_info_);
     }
 
-    // In the isolated full-ramp build, save all accepted plateau coefficients.
+    // Checkpoint indices follow the absolute electronic clock across restarts.
     const char* first_wfc = std::getenv("ABACUS_RT_PLATEAU_WFC_FIRST");
     const char* wfc_stride_text = std::getenv("ABACUS_RT_PLATEAU_WFC_STRIDE");
     const int wfc_stride = wfc_stride_text == nullptr ? 1 : std::stoi(wfc_stride_text);
@@ -2095,11 +2097,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
     {
         const int binary_wfc = 2;
         const bool append = false;
-        ModuleIO::write_wfc_nao_to_dir(PARAM.globalv.global_out_dir, binary_wfc, append, *this->psi,
+        ModuleIO::write_wfc_nao_to_dir(output_dir, binary_wfc, append, *this->psi,
             this->pelec->ekb, this->pelec->wg, this->kv.kvec_c, this->kv.ik2iktot,
             this->kv.get_nkstot(), this->pv, this->inp_->nspin, istep);
         const auto& vector_potential = td_field_manager_->A_state_ha();
-        GlobalV::ofs_running << std::scientific << std::setprecision(16)
+        running_log << std::scientific << std::setprecision(16)
                              << "RT_PLATEAU_WFC step=" << istep
                              << " a_state_ha=" << vector_potential.x << " " << vector_potential.y
                              << " " << vector_potential.z << '\n';
@@ -2114,7 +2116,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
         {
             if (!rt_berry_output_.is_open())
             {
-                rt_berry_output_.open(PARAM.globalv.global_out_dir + "berry_pol.log");
+                rt_berry_output_.open(output_dir + "berry_pol.log");
                 if (!rt_berry_output_)
                 {
                     ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Cannot open berry_pol.log");
@@ -2161,7 +2163,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             this->rt_berry_->lcao_method.set_endpoint_vector_potential(accepted_a);
             if (istep == 0 && berry_view.occupation.kind == ModuleRT::BerryOccupationKind::LeadingBandManifold)
             {
-                GlobalV::ofs_running << "RT_BERRY_OCCUPATION: " << berry_view.occupation.reason
+                running_log << "RT_BERRY_OCCUPATION: " << berry_view.occupation.reason
                                      << "; occupied_bands=" << berry_view.occupation.occupied_bands << std::endl;
             }
             this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,

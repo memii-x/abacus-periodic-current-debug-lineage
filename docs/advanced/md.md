@@ -36,6 +36,20 @@ For examlpe, `INPUT_0` shows how to employ the NVE simulation.
 
 To run any of the fix cases, users may enter the directory, copy the corresponding input file to `INPUT`, and run ABACUS.
 
+## Moving-ion real-time TDDFT checkpoints
+
+The experimental CPU LCAO moving-basis correction is enabled with the environment variable `ABACUS_RT_MOVING_GAUGE_PROBE=1`. The tested case uses PBE, `nspin 1`, a fixed cell, mobile ions, `md_type nve`, the full k mesh (`symmetry -1`), `td_stype 2`, `td_propagator 3` and `estep_per_md 1`. Set `init_vel 1` to use the velocities in STRU. To preserve their magnitude on a fresh run, use `md_tfirst -1`.
+
+Set `ABACUS_RT_PLATEAU_WFC_FIRST` to the first absolute electronic step to save, and `ABACUS_RT_PLATEAU_WFC_STRIDE` to the interval in steps. At a time step of 0.04 fs, a stride of 125 saves a state every 5 fs. The program writes one binary coefficient file per k point after convergence and logs its endpoint vector potential with `RT_PLATEAU_WFC`.
+
+For a restart at step `s`, collect the following files for that same step in the directory selected by `read_file_dir`:
+
+- `WFC/wfk<k>g<s+1>_nao.dat` for every k point, copied from the checkpoint output.
+- `STRU_MD_<s>` including positions and velocities, and the corresponding `Restart_md.txt`.
+- `Restart_td.txt` with the absolute electronic clock and both interval endpoint vector potentials.
+
+Align the native `md_restartfreq` and `out_freq_td` outputs with the selected checkpoint and retain the restart text files before later output overwrites them. Set `md_restart 1` and `init_wfc file binary`. Keep the basis, cell, k mesh, time step and field history consistent, and extend `td_tend` through the new final step for a continuing plateau. The joining SCF reconstructs the density and the H/S matrices at fixed saved coefficients. Charge extrapolation and mixing histories start fresh.
+
 ## FIRE
 [FIRE](https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.97.170201) (fast inertial relaxation engine) is a MD-based minimization algorithm. It is based on conventional molecular dynamics with additional velocity modifications and adaptive time steps. The MD trajectory will descend to an energy-minimum.
 
