@@ -99,3 +99,7 @@
 - K16三幅值双步长对照54935/54936已齐；慢场54944为两幅/.01fs，54980另列常规胞10³控制，旧K22全失败。见[统一分析](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)。
 - TF-PT-MATERIAL 新MoS₂短窗只覆盖早期开场；5.42fs相容门和暂停状态见[frontier](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)。
 - GPU各材料、FP64、布局、步数和whole/step计时分别保留；build021待用户恢复后验证。见[对照矩阵](../../../../analysis/rt-code-maintenance/gpu-local/CPU-GPU-general-acceleration.md)。
+
+- TF-FORCE-THRESHOLD：AlAs/GaP全K4两原子、初始1e-10、传播1e-7/1e-10；HfO₂/MoS₂逐原子同一步诊断另列；完成、截断和取消记录各按原生输出核对。[完整矩阵](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/README.md)。
+- TF-RT-MOVING-IONS：有限温回补H₂控制与MoS₂移动连接短窗/全ramp/接缝分别验收，电子流与总流分开比较。[有限温对照](../../../../data/rt-md-audit/20261119/temperature-fixes/REPORT.md)；[实验轨迹](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/mos2-finite-t-ey-ramp/moving-gauge-full/733798.mu01/README.md)。
+- TF-BTO-BIAS-PROBE后继：125的候选力门与R0/RE谱、235的三档NVE可动离子20fs及终点接缝独立记录。[现行矩阵](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。

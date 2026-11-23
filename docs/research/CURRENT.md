@@ -1,8 +1,8 @@
 # 当前研究状态
 
-更新：2026-11-19。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
+更新：2026-11-23。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
 
-[11/19 审计及逐项处置](audits/2026-11-19-unified-project-memory-audit.md)。
+[11/23 审计及逐项处置](audits/2026-11-23-unified-project-memory-audit.md)。
 
 ## 科学主线
 
@@ -43,7 +43,7 @@
 - **R05非线性与E03稿件**（观察11/18）[K16新三幅值双步长结果](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)完整交付。AlAs外推χ²均值−83.45989pm/V，但峰峰/均值13.29%，Al二阶力系数对应37.14%；沿用h²假设，保留旧C-111/C-112条件。[稿件光学网格文字与交付](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/pyatb-mesh-wording-update.json)已核；半程法仍需同设置完整轨迹检验。
 - **运行与交付**（观察11/18）[AlP54935/AlAs54936快场12/12及慢场54944分析](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)已交付；[旧22³批次12支全失败](../../../../data/fd-matched-linear-20261106/nonlinear-k22/failure-audit-20261116-final.json)、0完整科学对照，部分signal9原因未核。[MoS₂54805/6→54841/2新配对](../../../../analysis/hse-bvk-boundary-audit-20261018/fresh-pair-20261108/continue-to14fs-20261112/README.md)已覆盖0–14fs，旧731199截断保留。BTO六谱已交付。
 - **R03/R04/R06**（观察11/19 12:39）R04原负责人01a004fc已按用户要求暂停；MoS₂补偿长轨迹在5.42fs中点拒绝，已接受至5.40fs，两条原始参考先按用户要求SIGSTOP，12:39核实进程丢失、内存态中断；原owner已释放两份预留，恢复需用户指示及磁盘重启核查。[中断回执](../../../../analysis/quasistatic-defect-theory/history/pt-material-20261104/mos2-raw-9p6fs-post-pause-interruption-20261119.json)。[frontier §32.72–32.74](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)；R03同网格/逐原子门与R06旧约定继续保留。
-- **R07规划**：BTO/MoS2固定离子bias→probe已有pilot；保持阶跃谱已有交付，有限脉冲三幅值已交付，14fs母态已复用，20fs视图仅发布；完全无场dark不再默认必需，保留raw再裁决机制，制备历史作对照、偏置弛豫不作前置。同carrier+energy及新颖性待核（I-062、C-113、AG-90）。
+- **R07制备与光谱**（观察11/23）MoS₂ .06V/Å新构型已过双步长验力，四条同偏置光谱轨迹齐，见C-114及[原结果](../../../../analysis/excitation-spectra/history/mos2-strong-bias-20261120/REPORT.md)。BTO125批55086仍待RE暗/探针配对，55087/8验力失败的数值检查由原owner01a1ac3e接办。235新增733803/4/5为可动离子三档20fs试算，尚待轨迹和续算接缝；[唯一进展入口](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。旧11/08六谱另作历史。
 - **治理与导航**：用户明确E01/R01/R03/R04/R06五条主线，既有10方向和canonical位置保持；中央74条分析路径在891029ed已定向同步。当前来源/重试事件见 [运行事件](history/rt-response-run-events-20261026.md)，旧启动叙事见 [历史快照](history/CURRENT-before-2026-10-26.md)。
 
 
@@ -51,6 +51,9 @@
 - **R02 Note示例**：PBE/SG15/TZDP强场377点raw复算及英/双语替换已核实（C-110），旧HSE保留。
 - **E03续办**：F3已落实、F2 AlAs产物及来源已核，F1原因未定；本审不重复派发。Note ASR采用及图件A/B选择见C-112。
 
-- **E02加速与移动离子**（观察11/19）GPU owner01a1da8e用户暂停，build020为最后测试版、021仅准备；[原任务入口](../../../../studies/rt-code-maintenance/gpu-local-20261114.md)。[移动离子源码审查](../../../../studies/rt-code-maintenance/rt-md-audit-20261119.md)列明接口缺修和基组连接门，尚缺材料动力学验证。
-- **R02上游修复**（观察11/19 12:37）PR8321同head58c797f9的11条workflow记录及两个文档检查均成功，ASE attempt2通过，PR仍待维护者评审；[本次CI回执](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/ase-ci-20261117/ci-final-20261119.json)；[原修复与CI入口](../../../../analysis/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/README.md)。
+- **E02加速与移动离子**（观察11/23）GPU任务保持暂停。移动离子回补及有限温修复已在独立分支8af72b9交付，70项对照与10项CTest通过；[修复范围](../../../../data/rt-md-audit/20261119/temperature-fixes/REPORT.md)。后继运动基组/续算为实验补丁，MoS₂733798已完成15.04fs，电流—极化导数残差仍明显；[原生轨迹](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/mos2-finite-t-ey-ramp/moving-gauge-full/733798.mu01/README.md)；733802续算状态按[提交回执](../../../../submissions/primitive-force-threshold-screen-20261120/mos2-finite-t-ey-ramp/restart-plus20fs/733802.mu01/submission.json)跟进。
+- **R02上游修复**（观察11/20）PR8321最终head b361de08已合入官方develop，合并f9e35837，9条工作流和2个文档检查通过，评审/CI等待关闭。[完整版本与合并回执](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/hse-threshold-20261119/pr8321-merged.json)。私有main及既有运行二进制按各自回执核对。
 - **R08** 七点静态力已交付，数值标尺敏感，后继见[原分析](../../../../analysis/ta2nise5-shear-force/README.md)。
+
+- **E03附件**（观察11/22）教师基组及PYATB网格包已交付，内含PDF和两份TeX，[下载原包](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/basis-and-pyatb.zip)。
+- **逐原子力与运动对照**（观察11/22）AlAs/GaP原胞阈值、HfO₂/MoS₂同一步拆分及本机无外推配对已交付；[原问题入口](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/README.md)，不同算例和截断历史分列。

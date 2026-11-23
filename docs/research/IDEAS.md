@@ -81,3 +81,5 @@
 I-062 后续从全文中尚未解释的现象、关键引用及判别对照形成候选。三幅值有限脉冲已交付，物理归因限制见 [AG-90](AUDIT_GAPS.md#AG-90)。
 
 I-062制备补充（11/17）保持上升沿释放、平台后释放、有场弛豫/阻尼三路候选，保留相干声子与有限温问题。六谱长期偏置均.001V/Å，.01V/Å为短探针上限。[软件包审查与时序问题](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/rt-charge-relax-review-20261117/REPORT.md)。
+
+I-062后继制备试算（11/23）已从软件包审查进入用户授权计算。MoS₂ .06V/Å构型修正及同偏置谱已交付，BTO固定离子预弛豫和直接可动离子两条路线分别记录。[结构对照](../../../../analysis/excitation-spectra/history/mos2-strong-bias-20261120/REPORT.md)；[BTO制备时序与力门](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。

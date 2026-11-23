@@ -141,9 +141,9 @@
 
 ## 受影响缺口的现行覆盖
 
-- **AG-83**（观察11/18）新配对54805/6→54841/2已完整覆盖0–14fs，J差0.0074493%、ΔP差0.000113831%，共同J−dP/dt残差17.7242%仍开放；原731199保留截断记录及restart限制。[结果](../../../../analysis/hse-bvk-boundary-audit-20261018/fresh-pair-20261108/continue-to14fs-20261112/README.md)。spin8285已发布8321，11/19同head的ASE attempt2及其余已列检查均通过；[CI回执](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/ase-ci-20261117/ci-final-20261119.json)。原失败原因仍未定，历史见[诊断](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/ase-ci-20261117/diagnosis.json)。
+- **AG-83**（观察11/23）HSE14fs新配对及共同J−dP/dt残差17.7242%沿用原处置。spin8285的PR8321最终版本已合入上游，[合并回执](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/hse-threshold-20261119/pr8321-merged.json)；首次ASE偶发失败原因未据重跑通过认定修复，原731199截断保持历史。
 - **AG-86**（观察11/19 12:39）R04有新的同二进制MoS₂短窗对照，长.04fs在5.42fs中点相容门拒绝。已接受5.40fs内相对有限.005参考，P/J/MoF误差较raw.01的比值为0.4383/0.5896/0.2453。平台未完成。用户暂停后两条raw进程丢失、缺原生退出，已由owner核实释放预留；[中断回执](../../../../analysis/quasistatic-defect-theory/history/pt-material-20261104/mos2-raw-9p6fs-post-pause-interruption-20261119.json)；[原方法与暂停回执](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)。
-- **AG-90**（观察11/17）六谱有限脉冲已交付；制备、外推、分块及首点相位限制保留，k收敛仍开放。rt-charge-relax输入中心单位、场类型和文件名与main错配，包不保存连续bias→probe电子态。可动离子RT尚未验收。[制备审查与下一步](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/rt-charge-relax-review-20261117/REPORT.md)。
+- **AG-90**（观察11/23）旧有限脉冲六谱已交付。新125偏置弛豫55086过候选力门、光谱未齐；55087候选净力−.001338eV/Å越门，待同候选.005fs验证步长解释；55088移位后零场净力−.002229，待同构型网格检查。55085净力达标但逐原子网格差未过门。235三档可动离子另待20fs及接缝。[证据、原owner和触发条件](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。
 
 <a id="AG-91"></a>
 
@@ -151,4 +151,4 @@
 
 **11/12 历史快照** 已由上方现行覆盖及11/19审计更新，原记录见[11/12审计](audits/2026-11-12-unified-project-memory-audit.md)。
 
-移动离子审查（11/19）包括wrap浮点边界、MD输出排序、旧非sHG并行路径及条件RI导数缺修，基组连接项尚未启用。[源码证据及适用条件](../../../../studies/rt-code-maintenance/rt-md-audit-20261119.md)。旧22³12支失败已收尾，其中末支及两条AlAs的signal9原因未证实；[终态证据](../../../../data/fd-matched-linear-20261106/nonlinear-k22/failure-audit-20261116-final.json)。
+移动离子审查的若干缺修已由独立分支回补，有限温四项修复有匹配对照，[版本和局限](../../../../data/rt-md-audit/20261119/temperature-fixes/REPORT.md)。变胞sHG和非规则k下RI失败继续列明。后继移动基实验已跑MoS₂短窗及15.04fs，但仍有电流与极化导数差异，[原结果](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/mos2-finite-t-ey-ramp/moving-gauge-full/733798.mu01/README.md)；实验分支的局部验证不足以覆盖全部动力学条件。
