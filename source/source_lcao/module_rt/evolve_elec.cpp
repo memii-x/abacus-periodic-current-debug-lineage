@@ -4,8 +4,12 @@
 #include "fixed_sewing_frame.h"
 #include "occupied_lowdin_parallel.h"
 #include "sewing_timing.h"
+#include "source_base/constants.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace module_rt
@@ -38,6 +42,7 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                                     module_rt::TD_MovingGauge* td_mg,
                                     const UnitCell* ucell,
                                     const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                                    const ModuleBase::Vector3<double>& stage_a_ha,
                                     const bool use_td_moving_gauge,
                                     const bool orthonormalize,
                                     const std::vector<std::vector<int>>& occupied_bands,
@@ -78,6 +83,27 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, para_orb.desc);
 #endif
 
+    double moving_gauge_scale = 0.0;
+    if (use_td_moving_gauge)
+    {
+        const char* probe = std::getenv("ABACUS_RT_MOVING_GAUGE_PROBE");
+        if (probe == nullptr)
+        {
+            throw std::logic_error("Missing moving gauge probe scale");
+        }
+        moving_gauge_scale = probe[0] == '1' ? 1.0 : 0.0;
+    }
+    const bool report_moving_gauge = use_td_moving_gauge && scf_iteration == 1;
+    double moving_gauge_max_ry = 0.0;
+    ModuleBase::Vector3<double> moving_gauge_k_shift;
+    if (use_td_moving_gauge)
+    {
+        // In sHG the bare orbital derivative folds with exp[i(k+A).R].
+        const double a_to_fraction = ucell->lat0 / ModuleBase::TWO_PI;
+        moving_gauge_k_shift.set((stage_a_ha * ucell->a1) * a_to_fraction,
+                                (stage_a_ha * ucell->a2) * a_to_fraction,
+                                (stage_a_ha * ucell->a3) * a_to_fraction);
+    }
     for (int ik = 0; ik < nks; ik++)
     {
         EndpointMatrices endpoint_matrices = prepare_propagation_endpoint(*phm, ik, endpoint_provider, timing);
@@ -124,7 +150,17 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
             std::vector<std::complex<double>> P_k_local(para_orb.nloc, {0.0, 0.0});
             if (use_td_moving_gauge && td_mg != nullptr)
             {
-                td_mg->get_P_k(ucell, kvec_d[ik], P_k_local.data(), para_orb.nloc, para_orb.ncol);
+                const int leading_dimension = para_orb.desc[8];
+                const auto connection_k = kvec_d[ik] + moving_gauge_k_shift;
+                td_mg->get_P_k(ucell, connection_k, P_k_local.data(), para_orb.nloc, leading_dimension);
+                for (auto& value : P_k_local)
+                {
+                    if (report_moving_gauge)
+                    {
+                        moving_gauge_max_ry = std::max(moving_gauge_max_ry, std::abs(value));
+                    }
+                    value *= moving_gauge_scale;
+                }
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : para_orb.nloc;
@@ -325,6 +361,27 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
         ModuleBase::timer::end("TD_Efficiency", "evolve_k");
     } // end k
 
+    if (report_moving_gauge)
+    {
+        Parallel_Reduce::reduce_max(moving_gauge_max_ry);
+        if (!std::isfinite(moving_gauge_max_ry) || moving_gauge_max_ry <= 0.0)
+        {
+            throw std::runtime_error("Moving gauge probe expected a finite nonzero candidate");
+        }
+        ofs_running << "RT_MOVING_GAUGE_PROBE step=" << istep << " scale=" << moving_gauge_scale
+                    << " p_max_ry=" << moving_gauge_max_ry
+                    << " applied_max_ry=" << moving_gauge_scale * moving_gauge_max_ry
+                    << " local_rows=" << para_orb.nrow << " local_cols=" << para_orb.ncol
+                    << " stage_a_y_ha=" << stage_a_ha.y << '\n';
+        for (int iat = 0; iat < ucell->nat; ++iat)
+        {
+            const int it = ucell->iat2it[iat];
+            const int ia = ucell->iat2ia[iat];
+            const auto& velocity = ucell->atoms[it].vel[ia];
+            ofs_running << "RT_MOVING_GAUGE_VELOCITY step=" << istep << " atom=" << iat
+                        << " vx_au=" << velocity.x << " vy_au=" << velocity.y << " vz_au=" << velocity.z << '\n';
+        }
+    }
     if (orthonormalization_diagnostics)
     {
         int write_failure = 0;

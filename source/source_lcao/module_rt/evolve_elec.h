@@ -175,6 +175,7 @@ class Evolve_elec
                           module_rt::TD_MovingGauge* td_mg,
                           const UnitCell* ucell,
                           const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                          const ModuleBase::Vector3<double>& stage_a_ha,
                           const bool use_td_moving_gauge,
                           const bool orthonormalize,
                           const std::vector<std::vector<int>>& occupied_bands,

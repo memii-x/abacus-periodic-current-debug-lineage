@@ -7,6 +7,7 @@
 #include "source_io/module_output/output_log.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -372,11 +373,13 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
             backing_velocities[static_cast<std::size_t>(it)] = ucell.atoms[it].vel;
         }
         mdcell.sync_backing_unitcell(istep > 0);
-        for (int it = 0; it < ucell.ntype; ++it)
+        if (std::getenv("ABACUS_RT_MOVING_GAUGE_PROBE") == nullptr)
         {
-            std::copy(backing_velocities[static_cast<std::size_t>(it)].begin(),
-                      backing_velocities[static_cast<std::size_t>(it)].end(),
-                      ucell.atoms[it].vel.begin());
+            for (int it = 0; it < ucell.ntype; ++it)
+            {
+                const auto& velocity = backing_velocities[static_cast<std::size_t>(it)];
+                std::copy(velocity.begin(), velocity.end(), ucell.atoms[it].vel.begin());
+            }
         }
         p_esolver->runner(ucell, istep); potential = 0.5 * p_esolver->cal_energy();
         ModuleBase::matrix full_force(ucell.nat, 3); p_esolver->cal_force(ucell, full_force); full_force *= 0.5;

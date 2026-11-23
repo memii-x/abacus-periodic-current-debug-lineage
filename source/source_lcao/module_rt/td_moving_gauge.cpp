@@ -87,7 +87,12 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
         for (int ir = 0; ir < ap.get_R_size(); ++ir)
         {
             auto R_idx = ap.get_R_index(ir);
-            ModuleBase::Vector3<double> dtau = ucell->cal_dtau(iat1, iat2, R_idx);
+            // Use the midpoint of the unwrapped ionic drift, represented in the
+            // arriving image of each orbital. dis is fractional in the fixed cell.
+            const int local_atom1 = ucell->iat2ia[iat1];
+            const int local_atom2 = ucell->iat2ia[iat2];
+            const auto relative_drift = (atom2.dis[local_atom2] - atom1.dis[local_atom1]) * ucell->latvec;
+            const auto dtau = ucell->cal_dtau(iat1, iat2, R_idx) - relative_drift * 0.5;
 
             int R_arr[3] = {R_idx.x, R_idx.y, R_idx.z};
             double* dx = DR_x_[iat2]->data(iat1, iat2, R_arr);

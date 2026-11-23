@@ -4,6 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include <complex>
+#include <cstdlib>
 #include <iomanip>
 #include <map>
 #include <limits>
@@ -205,6 +206,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         if (inp.ks_solver != "cusolvermp")
         {
             use_lapack = true;
+        }
+    }
+
+    const char* moving_gauge_probe = std::getenv("ABACUS_RT_MOVING_GAUGE_PROBE");
+    this->use_td_moving_gauge = moving_gauge_probe != nullptr;
+    if (this->use_td_moving_gauge)
+    {
+        const std::string scale(moving_gauge_probe);
+        if ((scale != "0" && scale != "1") || use_tensor || use_lapack || inp.td_stype != 2
+            || inp.propagator != 3 || inp.td_fixed_sewing_frame || inp.td_kpoint_symmetry
+            || inp.estep_per_md != 1 || inp.calculation != "md" || inp.fixed_atoms
+            || inp.mdp.md_type != "nve"
+            || (inp.mdp.md_restart && (inp.init_wfc != "file"
+                || inp.init_wfc_file_format != "binary" || inp.init_vecpot_file
+                || inp.nspin != 1 || inp.dft_functional != "pbe")))
+        {
+            throw std::invalid_argument("Moving gauge probe requires scale 0/1 and CPU full-k sHG NVE CN with one electronic step per ionic step");
         }
     }
 
@@ -436,7 +454,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     td_p = new TD_info(&ucell, this->pv, this->orb_, restart_step);
     TD_info::td_vel_op = td_p;
     totstep += TD_info::estep_shift;
-    if (ModuleRT::native_fixed_frame_restart(inp))
+    if (ModuleRT::native_fixed_frame_restart(inp) || (use_td_moving_gauge && inp.mdp.md_restart))
     {
         td_p->set_A_prop(restart_step, td_field_manager_->A_state_ha());
     }
@@ -660,12 +678,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
     td_p->initialize_phase_hybrid(ucell, dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt)->getHR());
     td_p->calculate_grad_overlap(this->pv, ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
     // Initialize the moving spatial gauge
-    if (use_td_moving_gauge && this->td_mg_ == nullptr)
+    if (use_td_moving_gauge && istep > 0)
     {
-        this->td_mg_ = new module_rt::TD_MovingGauge();
-        auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+        // Each ionic move can change the sparse pair/image topology.
+        std::unique_ptr<module_rt::TD_MovingGauge> next(new module_rt::TD_MovingGauge());
+        auto* hamilt_lcao = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         const hamilt::HContainer<TR>* sR_template = hamilt_lcao->getSR();
-        this->td_mg_->init_DR(sR_template, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get());
+        next->init_DR(sR_template, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get());
+        delete this->td_mg_;
+        this->td_mg_ = next.release();
     }
 
     if (this->inp_->td_kpoint_symmetry)
@@ -1372,7 +1393,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             endpoint_provider.reset(stored);
         }
     }
-    // Update the moving spatial gauge
     module_rt::FixedSewingStep fixed_step;
     const module_rt::FixedSewingStep* fixed_frame = nullptr;
     if (propagate && this->inp_->td_fixed_sewing_frame)
@@ -1386,11 +1406,28 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             this->td_field_manager_->A_state_ha(),this->td_field_manager_->efield_ha(),historical_e);
         fixed_frame = &fixed_step;
     }
-    if (use_td_moving_gauge)
+    if (use_td_moving_gauge && propagate)
     {
-        auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
-        const hamilt::HContainer<TR>* sR_template = hamilt_lcao->getSR();
-        this->td_mg_->update_DR(sR_template, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get());
+        if (!std::isfinite(td_field_manager_->A_prop_ha().norm()) || this->td_mg_ == nullptr)
+        {
+            throw std::invalid_argument("Moving gauge propagation requires a finite stage vector potential and a connection");
+        }
+        if (iter == 1)
+        {
+            const double dt_au = this->inp_->td_dt / ModuleBase::AU_to_FS;
+            const double drift_to_velocity = ucell.lat0 / dt_au;
+            for (int iat = 0; iat < ucell.nat; ++iat)
+            {
+                const int it = ucell.iat2it[iat];
+                const int ia = ucell.iat2ia[iat];
+                const auto& velocity = ucell.atoms[it].vel[ia];
+                const auto expected = (ucell.atoms[it].dis[ia] * ucell.latvec) * drift_to_velocity;
+                if ((velocity - expected).norm() > 1e-11)
+                {
+                    throw std::runtime_error("Moving gauge velocity differs from the MD drift velocity");
+                }
+            }
+        }
     }
 
     if (this->inp_->init_wfc == "file")
@@ -1416,6 +1453,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                       this->td_mg_,
                                                       &ucell,
                                                       this->kv.kvec_d,
+                                                      td_field_manager_->A_prop_ha(),
                                                       use_td_moving_gauge,
                                                       this->inp_->td_orthonormalize,
                                                       this->fixed_occupied_set_.bands(),
@@ -1452,6 +1490,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                                   this->td_mg_,
                                                   &ucell,
                                                   this->kv.kvec_d,
+                                                  td_field_manager_->A_prop_ha(),
                                                   use_td_moving_gauge,
                                                   this->inp_->td_orthonormalize,
                                                   this->fixed_occupied_set_.bands(),
@@ -1923,6 +1962,10 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
     UnitCell& ucell, const int istep, const bool conv_esolver)
 {
+    if (use_td_moving_gauge && !conv_esolver)
+    {
+        throw std::runtime_error("Unconverged moving-gauge electronic step " + std::to_string(istep));
+    }
     // Output energy for sub-loop (electronic step)
     std::cout << " Potential (Ry): " << std::setprecision(15) << this->pelec->f_en.etot << std::endl;
 
@@ -2036,6 +2079,30 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                  this->td_p,
                                  this->exx_nao,
                                  this->exx_info_);
+    }
+
+    // In the isolated full-ramp build, save all accepted plateau coefficients.
+    const char* first_wfc = std::getenv("ABACUS_RT_PLATEAU_WFC_FIRST");
+    const char* wfc_stride_text = std::getenv("ABACUS_RT_PLATEAU_WFC_STRIDE");
+    const int wfc_stride = wfc_stride_text == nullptr ? 1 : std::stoi(wfc_stride_text);
+    if (wfc_stride < 1)
+    {
+        throw std::invalid_argument("Plateau wavefunction stride must be positive");
+    }
+    const int first_step = first_wfc == nullptr ? -1 : std::stoi(first_wfc);
+    if (use_td_moving_gauge && conv_esolver && first_step >= 0 && istep >= first_step
+        && (istep - first_step) % wfc_stride == 0)
+    {
+        const int binary_wfc = 2;
+        const bool append = false;
+        ModuleIO::write_wfc_nao_to_dir(PARAM.globalv.global_out_dir, binary_wfc, append, *this->psi,
+            this->pelec->ekb, this->pelec->wg, this->kv.kvec_c, this->kv.ik2iktot,
+            this->kv.get_nkstot(), this->pv, this->inp_->nspin, istep);
+        const auto& vector_potential = td_field_manager_->A_state_ha();
+        GlobalV::ofs_running << std::scientific << std::setprecision(16)
+                             << "RT_PLATEAU_WFC step=" << istep
+                             << " a_state_ha=" << vector_potential.x << " " << vector_potential.y
+                             << " " << vector_potential.z << '\n';
     }
 
     if (this->rt_berry_ && conv_esolver
