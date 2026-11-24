@@ -491,7 +491,7 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
     }
     else
     {
-        norm_psi(pv, nband, nlocal, endpoint ? endpoint->s.p : Stmp, psi_k, ofs_running, print_matrix);
+        norm_psi(pv, nband, nlocal, orthogonalization_overlap, psi_k, ofs_running, print_matrix);
     }
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -865,7 +865,7 @@ void evolve_psi_tensor(const int nband,
     // (4) Normalize psi_k
     // The propagation above already consumed its private averaged Stmp.
     // Replace only this post-propagation temporary, never the input H/S.
-    if (endpoint != nullptr && (!use_lapack || myid == root_proc))
+    if (post_s != nullptr && (!use_lapack || myid == root_proc))
     {
         syncmem_complex_h2d_op()(Stmp.data<std::complex<double>>(), post_s, len_HS);
     }

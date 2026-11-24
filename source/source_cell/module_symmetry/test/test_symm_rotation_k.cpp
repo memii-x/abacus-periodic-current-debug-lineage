@@ -951,6 +951,18 @@ TEST(SymmetryDensityRestoration, ConstructsAndRefreshesGeometryReturnPhase)
             EXPECT_NEAR(std::abs(sewing.get_Ms()[0].at(1)[index] - Complex(1.0)), 0.0, 1e-12);
         }
     }
+    // A center just inside the right face has a different lattice image from x=0.
+    atom.taud[0].x = 1.0 - 1.0e-9;
+    sewing.cal_Ms_for_operations(kv, cell, pv, nspin, permitted);
+    EXPECT_DOUBLE_EQ(sewing.get_return_lattice(0,1).x, -2.0);
+    for (int diagonal = 0; diagonal < 2; ++diagonal)
+    {
+        if (pv.in_this_processor(diagonal,diagonal))
+        {
+            const int index = pv.global2local_row(diagonal) + pv.global2local_col(diagonal) * pv.get_row_size();
+            EXPECT_NEAR(std::abs(sewing.get_Ms()[0].at(1)[index] - Complex(-1.0)), 0.0, 1e-12);
+        }
+    }
     symm.nrotk = 1;
     ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symm, &atom);
     kv.kstars = {{{0,{0.25,0.0,0.0}}}};

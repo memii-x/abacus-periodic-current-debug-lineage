@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <fstream>
+#include <iomanip>
 #include <mpi.h>
 #include <set>
 #include <sstream>
@@ -24,26 +25,38 @@ static_assert(std::is_move_constructible<MDCell>::value, "MDCell must be move co
 
 namespace
 {
-void write_cartesian_stru_case(const std::string& stru_file)
+constexpr double cartesian_case_lat0 = 2.5;
+
+void write_cartesian_stru_case(const std::string& stru_file, const std::string& units)
 {
     std::ofstream ofs(stru_file.c_str());
+    ofs << std::setprecision(17);
+    double scale = 1.0;
+    if (units == "Cartesian_angstrom")
+    {
+        scale = cartesian_case_lat0 * ModuleBase::BOHR_TO_A;
+    }
+    else if (units == "Cartesian_au")
+    {
+        scale = cartesian_case_lat0;
+    }
     ofs << "ATOMIC_SPECIES\n";
     ofs << "He 4.0026 auto auto\n\n";
     ofs << "LATTICE_CONSTANT\n";
-    ofs << "1.0\n\n";
+    ofs << cartesian_case_lat0 << "\n\n";
     ofs << "LATTICE_VECTORS\n";
     ofs << "4.0 0.0 0.0\n";
     ofs << "0.0 4.0 0.0\n";
     ofs << "0.0 0.0 4.0\n\n";
     ofs << "ATOMIC_POSITIONS\n";
-    ofs << "Cartesian\n\n";
+    ofs << units << "\n\n";
     ofs << "He\n";
     ofs << "0.0\n";
     ofs << "4\n";
-    ofs << "0.40 0.40 0.40 m 1 1 1 v 0.01 0.00 0.00\n";
-    ofs << "2.40 0.40 0.40 m 1 0 1 v 0.02 0.00 0.00\n";
-    ofs << "0.40 2.40 0.40 m 0 1 1 v 0.03 0.00 0.00\n";
-    ofs << "2.40 2.40 0.40 m 1 1 0 v 0.04 0.00 0.00\n";
+    ofs << 0.4 * scale << ' ' << 0.4 * scale << ' ' << 0.4 * scale << " m 1 1 1 v 0.01 0 0\n";
+    ofs << 2.4 * scale << ' ' << 0.4 * scale << ' ' << 0.4 * scale << " m 1 0 1 v 0.02 0 0\n";
+    ofs << 0.4 * scale << ' ' << 2.4 * scale << ' ' << 0.4 * scale << " m 0 1 1 v 0.03 0 0\n";
+    ofs << 2.4 * scale << ' ' << 2.4 * scale << ' ' << 0.4 * scale << " m 1 1 0 v 0.04 0 0\n";
 }
 
 ModuleBase::Matrix3 make_lattice()
@@ -62,15 +75,18 @@ ModuleBase::Matrix3 make_lattice()
 }
 } // namespace
 
-TEST(MDCellReaderTest, ReadOwnedAtomsFromSTRUWithoutUnitCell)
+class MDCellReaderCartesianTest : public testing::TestWithParam<const char*> {};
+
+TEST_P(MDCellReaderCartesianTest, ReadOwnedAtomsFromSTRUWithoutUnitCell)
 {
     int world_rank = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
 
-    const std::string stru_file = "mdcell_reader_cartesian.STRU";
+    const std::string units = GetParam();
+    const std::string stru_file = "mdcell_reader_" + units + ".STRU";
     if (world_rank == 0)
     {
-        write_cartesian_stru_case(stru_file);
+        write_cartesian_stru_case(stru_file, units);
     }
     MPI_Barrier(MPI_COMM_WORLD);
 
@@ -97,7 +113,7 @@ TEST(MDCellReaderTest, ReadOwnedAtomsFromSTRUWithoutUnitCell)
     EXPECT_EQ(mdcell.nat(), 4);
 
     DomainDecomposition decomp;
-    decomp.init(comm_domain, make_lattice(), 1.0, 1.0 * ModuleBase::ANGSTROM_AU, 0.0);
+    decomp.init(comm_domain, make_lattice(), cartesian_case_lat0, ModuleBase::ANGSTROM_AU, 0.0);
 
     long long local_count = static_cast<long long>(mdcell.owned_atoms().size());
     long long global_count = 0;
@@ -112,6 +128,11 @@ TEST(MDCellReaderTest, ReadOwnedAtomsFromSTRUWithoutUnitCell)
         local_ids.insert(std::make_pair(atom.type, atom.type_index));
         EXPECT_GE(atom.type, 0);
         EXPECT_DOUBLE_EQ(atom.force.x, 0.0);
+        const double expected_x = (atom.type_index % 2 == 0) ? 0.1 : 0.6;
+        const double expected_y = (atom.type_index < 2) ? 0.1 : 0.6;
+        EXPECT_NEAR(atom.frac.x, expected_x, 1e-12);
+        EXPECT_NEAR(atom.frac.y, expected_y, 1e-12);
+        EXPECT_NEAR(atom.frac.z, 0.1, 1e-12);
         EXPECT_DOUBLE_EQ(atom.force.y, 0.0);
         EXPECT_DOUBLE_EQ(atom.force.z, 0.0);
     }
@@ -149,6 +170,9 @@ TEST(MDCellReaderTest, ReadOwnedAtomsFromSTRUWithoutUnitCell)
 
     MPI_Comm_free(&md_comm);
 }
+
+INSTANTIATE_TEST_SUITE_P(CartesianUnits, MDCellReaderCartesianTest,
+                         testing::Values("Cartesian", "Cartesian_angstrom", "Cartesian_au"));
 
 TEST(MDCellReaderTest, RestartStruPreservesAtomRecordsAcrossRanks)
 {

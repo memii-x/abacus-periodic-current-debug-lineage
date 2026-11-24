@@ -390,17 +390,18 @@ void check_selected_propagation(const bool distribute_rows, const bool use_endpo
                      h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, true, selected, &invalid_endpoint),
                      std::invalid_argument);
         EXPECT_EQ(c, after);
-        if (use_endpoint && size == 1)
+        if (size == 1)
         {
             previous = dense_c;
-            const auto diagonal_expected = diagonal_normalized(basis, endpoint_dense_s, dense_c);
+            const auto& arrival_overlap = use_endpoint ? endpoint_dense_s : dense_s;
+            const auto diagonal_expected = diagonal_normalized(basis, arrival_overlap, dense_c);
             module_rt::evolve_psi(bands, basis, &layout, &hamilt, c.data(), previous.data(),
                 h.data(), old_s.data(), nullptr, false, energies, 3, log, 0, false, {}, pair);
             for (std::size_t i = 0; i < c.size(); ++i)
             {
                 EXPECT_NEAR(std::abs(c[i] - diagonal_expected[i]), 0.0, 5e-13);
             }
-            for (const auto energy : energies) { EXPECT_NEAR(energy, 2.0, 5e-13); }
+            for (const auto energy : energies) { EXPECT_NEAR(energy, expected_energy, 5e-13); }
         }
     }
     Cblacs_gridexit(context);
@@ -634,17 +635,17 @@ void check_tensor_endpoint(const bool use_endpoint)
             current, previous, old_h, old_s, energies, 0, log, 0, true, resources, true, invalid, pair),
             std::invalid_argument);
         EXPECT_EQ(std::vector<Complex>(current.data<Complex>(), current.data<Complex>() + 12), after);
-        if (use_endpoint)
         {
             std::copy(initial.begin(), initial.end(), previous.data<Complex>());
-            const auto diagonal_expected = diagonal_normalized(4, endpoint_s, initial);
+            const auto& arrival_overlap = use_endpoint ? endpoint_s : s;
+            const auto diagonal_expected = diagonal_normalized(4, arrival_overlap, initial);
             module_rt::evolve_psi_tensor<base_device::DEVICE_CPU>(3, 4, &layout, &hamilt,
                 current, previous, old_h, old_s, energies, 0, log, 0, true, resources, false, {}, pair);
             for (int i = 0; rank == 0 && i < 12; ++i)
             {
                 EXPECT_NEAR(std::abs(current.data<Complex>()[i] - diagonal_expected[i]), 0.0, 5e-13);
             }
-            for (int i = 0; rank == 0 && i < 3; ++i) { EXPECT_NEAR(energies.data<double>()[i], 2.0, 5e-13); }
+            for (int i = 0; rank == 0 && i < 3; ++i) { EXPECT_NEAR(energies.data<double>()[i], expected_energy, 5e-13); }
         }
     }
     Cblacs_gridexit(context);

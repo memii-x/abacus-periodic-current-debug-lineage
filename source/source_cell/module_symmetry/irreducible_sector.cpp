@@ -61,44 +61,22 @@ namespace ModuleSymmetry
         }
     }
 
-    // Perfoming {R|t} to atom position r in the R=0 lattice, we get Rr+t, which may get out of R=0 lattice,
-    // whose image in R=0 lattice is r'=Rr+t-O. This function is to get O for each atom and each symmetry operation.
-    // the range of direct position is [-0.5, 0.5).
+    // The lattice return maps each rotated center back to its actual AO representative.
     TCdouble Irreducible_Sector::get_return_lattice(const Symmetry& symm,
         const ModuleBase::Matrix3& gmatd, const TCdouble gtransd,
         const TCdouble& posd_a1, const TCdouble& posd_a2)const
     {
-        // auto restrict_center = [&symm](const TCdouble& v) -> TCdouble {
-        //     // in [-0.5, 0.5)
-        //     TCdouble vr;
-        //     vr.x = fmod(v.x + 100.5 + 0.5 * symm.epsilon, 1) - 0.5 - 0.5 * symm.epsilon;
-        //     vr.y = fmod(v.y + 100.5 + 0.5 * symm.epsilon, 1) - 0.5 - 0.5 * symm.epsilon;
-        //     vr.z = fmod(v.z + 100.5 + 0.5 * symm.epsilon, 1) - 0.5 - 0.5 * symm.epsilon;
-        //     if (std::abs(vr.x) < symm.epsilon) vr.x = 0.0;
-        //     if (std::abs(vr.y) < symm.epsilon) vr.y = 0.0;
-        //     if (std::abs(vr.z) < symm.epsilon) vr.z = 0.0;
-        //     return vr;
-        //     };
-        auto restrict_center = [&symm](const TCdouble& v) -> TCdouble {
-            // in [0,1)
-            TCdouble vr;
-            vr.x = fmod(v.x + 100 + symm.epsilon, 1) - symm.epsilon;
-            vr.y = fmod(v.y + 100 + symm.epsilon, 1) - symm.epsilon;
-            vr.z = fmod(v.z + 100 + symm.epsilon, 1) - symm.epsilon;
-            if (std::abs(vr.x) < symm.epsilon) vr.x = 0.0;
-            if (std::abs(vr.y) < symm.epsilon) vr.y = 0.0;
-            if (std::abs(vr.z) < symm.epsilon) vr.z = 0.0;
-            return vr;
-            };
-        auto check_integer = [&symm](const double x) -> void {
-            assert(symm.equal(x, std::round(x)));
-            };
-        TCdouble rotpos1 = restrict_center(posd_a1) * gmatd + restrict_center(gtransd);  // row vector
-        TCdouble return_lattice_double = rotpos1 - restrict_center(posd_a2);
+        const TCdouble rotpos1 = posd_a1 * gmatd + gtransd;  // row vector
+        const TCdouble return_lattice_double = rotpos1 - posd_a2;
 #ifdef __DEBUG
+        const auto check_integer = [&symm](const double x) {
+            assert(symm.equal(x, std::round(x)));
+        };
         check_integer(return_lattice_double.x);
         check_integer(return_lattice_double.y);
         check_integer(return_lattice_double.z);
+#else
+        (void)symm;
 #endif
         return TCdouble(std::round(return_lattice_double.x), std::round(return_lattice_double.y), std::round(return_lattice_double.z));
     }
