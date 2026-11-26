@@ -103,3 +103,6 @@
 - TF-FORCE-THRESHOLD：AlAs/GaP全K4两原子、初始1e-10、传播1e-7/1e-10；HfO₂/MoS₂逐原子同一步诊断另列；完成、截断和取消记录各按原生输出核对。[完整矩阵](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/README.md)。
 - TF-RT-MOVING-IONS：有限温回补H₂控制与MoS₂移动连接短窗/全ramp/接缝分别验收，电子流与总流分开比较。[有限温对照](../../../../data/rt-md-audit/20261119/temperature-fixes/REPORT.md)；[实验轨迹](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/mos2-finite-t-ey-ramp/moving-gauge-full/733798.mu01/README.md)。
 - TF-BTO-BIAS-PROBE后继：125的候选力门与R0/RE谱、235的三档NVE可动离子20fs及终点接缝独立记录。[现行矩阵](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。
+
+- TF-BTO-BIAS-PROBE后继55086弱场四谱完成；.01构型谱55204使用已验力旧候选、共同96³；.10更新55178未过门，55214补场致力。[方案及数值门](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。
+- TF-RT-MOVING-IONS旧三档BTO失败→正式ILP64734333/4/5，原输入一致并记录rank RSS；MoS₂两初速已至85.04fs，734310–327制备/释放矩阵按每项验力门推进，超门分支跳过释放。[制备矩阵](../../../../submissions/primitive-force-threshold-screen-20261120/mos2-finite-t-ey-ramp/bias-preparation-20261124/submission.json)。

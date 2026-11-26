@@ -143,3 +143,5 @@ pseudopotential effect.
 11/19受影响方法入口包括 [移动离子源码审查](../../../../studies/rt-code-maintenance/rt-md-audit-20261119.md)、[CPU/GPU逐步与整段计时](../../../../analysis/rt-code-maintenance/gpu-local/CPU-GPU-general-acceleration.md)、[PYATB约0.05Å⁻¹网格措辞](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/pyatb-mesh-wording-update.json)。PYATB官方floor与项目ceil来源差异留原审查；半程误差须用同设置完整轨迹验证，旧跨批0.3%不再作协议误差界。查账摘要仅定位，缺条件时展开原入口，token节省仍未实测。
 
 11/23受影响入口。逐原子同一步比较保留SCC/重叠力及原始净力，跨机器/前缀差异单列；[传播阈值诊断](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/README.md)、[电荷外推配对](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/coarse-hfo2-mos2/mos2-force-stability/733621.mu01/no-extrap-local/README.md)。基组与网格附件见[教师交付包](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/basis-and-pyatb.zip)。文件定位与WSL操作按[当前项目规则](../../../../AGENTS.md)和[后台任务专题](../../../../studies/research-ops/local-wsl-runs.md)按需查阅。
+
+近期任务看板复用集群队列和独立监督回执，区分运行状态、明确待分析和分析证据缺失。125补查近30天历史，235未登记且未被观察的短作业可能遗漏；前台刷新、离线快照和证据链接见[原使用入口](../../../../studies/rt-run-monitor/README.md)。本审核4项刷新/证据回归通过，未重开桌面服务。

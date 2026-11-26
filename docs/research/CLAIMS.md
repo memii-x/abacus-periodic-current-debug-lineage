@@ -151,3 +151,7 @@ C-111/C-112 的 K16 后继对照（11/18）见[AlAs完整原生结果](../../../
 | ID | 状态 | 记录 | 证据 | 边界与下一步 |
 |---|---|---|---|---|
 | C-114 | supported-scoped-comparison | MoS₂固定晶胞+x偏置0.06V/Å、K8、PBE/SG15/DZP，新构型双步长验力最大原子力含波动0.000379114eV/Å；四条.05fs光学轨迹退出0。16fs后窗1–8eV片电导相对L2差0.0322386%，主峰同在3.054eV采样点，峰高降0.0464730%。 | [力验收](../../../../data/mos2-bias-geometry-20261120/e060-relax-optical-20261122/accepted/acceptance.json)；[谱统计](../../../../data/mos2-bias-geometry-20261120/e060-relax-optical-20261122/spectra/optical-comparison.json)；[唯一完整结果](../../../../analysis/excitation-spectra/history/mos2-strong-bias-20261120/REPORT.md) | 比较原.06V/Å初猜与一次新构型，固定展宽.12eV；本审由谱CSV复算L2一致。两个步长的外推和12/16fs窗仅支持本次范围；旧.10V/Å构型仍未过力门。 |
+
+C-114 后继（11/23）新增原始零场内部坐标与验力构型的同偏置.025fs四谱，16fs后窗1–8eV相对L2差0.4665829%，主峰同在3.058737eV采样点，峰高增加0.5484894%；本审逐CSV独立复算相符、四分支run.exit=0。先前.0322%以预位移初猜作参照，保留其范围。时间步敏感性限制定量归因。[数值与构型身份](../../../../data/mos2-bias-geometry-20261120/e060-original-geometry-0p025fs-20261123/spectra/optical-comparison.json)。
+
+C-113后继弱偏置构型对照（11/24）55086的R0/RE四谱完成，3–10eV在16/18/20fs与两档展宽下相对差0.43–0.51%，8–13eV约0.21–0.24%。本审在系统临时目录从归档时序重算，整个metrics与已交付JSON一致。细小峰移未分辨，k收敛未据此关闭。[完整条件与图谱](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/weak-bias-55086/REPORT.md)。
