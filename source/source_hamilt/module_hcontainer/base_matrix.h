@@ -119,6 +119,19 @@ class BaseMatrix
         }
     }
 
+    // Accumulate a view of a padded product, including a transposed view.
+    void add_strided_block_ts(const T* block, const int row_stride, const int col_stride)
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        for (int row = 0; row < nrow_local; ++row)
+        {
+            for (int col = 0; col < ncol_local; ++col)
+            {
+                value_begin[row * ncol_local + col] += block[row * row_stride + col * col_stride];
+            }
+        }
+    }
+
     // Cross-type variant: cast each element of `array` to T before accumulating.
     // Selected by overload resolution only when TSrc != T (the non-template
     // overload is preferred when types match).

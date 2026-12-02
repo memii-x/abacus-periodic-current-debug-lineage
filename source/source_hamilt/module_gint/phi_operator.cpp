@@ -36,7 +36,6 @@ void PhiOperator::integrate_pauli_potential(const double* phi, const std::vector
         }
     }
     std::vector<double> product;
-    std::vector<double> block;
     for (int i = 0; i < biggrid_->get_atoms_num(); ++i)
     {
         const auto* first = biggrid_->get_atom(i);
@@ -45,9 +44,15 @@ void PhiOperator::integrate_pauli_potential(const double* phi, const std::vector
             const auto* second = biggrid_->get_atom(j);
             const int ia = first->get_iat();
             const int ja = second->get_iat();
-            if (ia > ja) { continue; }
+            // Images of the same atom share the spatial AO ordering. Each
+            // real Pauli potential gives V(j,i) = transpose(V(i,j)).
+            if (ia > ja || (ia == ja && j < i)) { continue; }
+            const bool paired_images = ia == ja && i != j;
             const auto R = first->get_R() - second->get_R();
-            if (!integrals[0].find_matrix(ia, ja, R)) { continue; }
+            const auto opposite = -R;
+            const auto* forward = integrals[0].find_matrix(ia, ja, R);
+            const auto* reverse = paired_images ? integrals[0].find_matrix(ia, ja, opposite) : nullptr;
+            if (!forward && !reverse) { continue; }
             const auto& range = get_atom_pair_start_end_idx_(i, j);
             const int count = range.second - range.first + 1;
             if (count <= 0) { continue; }
@@ -60,15 +65,18 @@ void PhiOperator::integrate_pauli_potential(const double* phi, const std::vector
             product.resize(ni * columns);
             BlasConnector::gemm('T', 'N', ni, columns, count, 1.0, lhs, cols_, rhs, stride,
                                 0.0, product.data(), columns, base_device::AbacusDevice_t::CpuDevice);
-            block.resize(ni * nj);
             for (int channel = 0; channel < channels; ++channel)
             {
-                for (int row = 0; row < ni; ++row)
+                auto& integral = integrals[component[channel]];
+                const double* part = product.data() + channel * nj;
+                if (forward)
                 {
-                    const double* part = product.data() + row * columns + channel * nj;
-                    std::copy_n(part, nj, block.data() + row * nj);
+                    integral.find_matrix(ia, ja, R)->add_strided_block_ts(part, columns, 1);
                 }
-                integrals[component[channel]].find_matrix(ia, ja, R)->add_array_ts(block.data());
+                if (reverse)
+                {
+                    integral.find_matrix(ja, ia, opposite)->add_strided_block_ts(part, 1, columns);
+                }
             }
         }
     }

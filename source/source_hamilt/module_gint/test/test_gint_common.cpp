@@ -122,6 +122,33 @@ TEST_F(GintCommonTest, TransferDm2dToGintSupportsDoubleToFloat)
     }
 }
 
+TEST(GintPauliImages, AccumulatesPaddedChannelAndItsTranspose)
+{
+    const double gemm_rows[] = {-8, 1, 2, 3, -9, -8, 4, 5, 6, -9};
+    const double* channel = gemm_rows + 1;
+    hamilt::BaseMatrix<double> forward(2, 3);
+    hamilt::BaseMatrix<double> reverse(3, 2);
+    forward.allocate(nullptr, true);
+    reverse.allocate(nullptr, true);
+    forward.add_strided_block_ts(channel, 5, 1);
+    reverse.add_strided_block_ts(channel, 1, 5);
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+        {
+            EXPECT_EQ(forward.get_value(i,j), 1 + 3*i + j);
+            EXPECT_EQ(reverse.get_value(j,i), forward.get_value(i,j));
+        }
+    }
+    // Gamma-only storage can accumulate both image orders into one block.
+    hamilt::BaseMatrix<double> gamma(2, 2);
+    gamma.allocate(nullptr, true);
+    gamma.add_strided_block_ts(channel, 5, 1);
+    gamma.add_strided_block_ts(channel, 1, 5);
+    EXPECT_EQ(gamma.get_value(0,1), 6);
+    EXPECT_EQ(gamma.get_value(1,0), 6);
+}
+
 TEST_F(GintCommonTest, SpinorPauliBlocksAndConjugateTransposeAtOppositeImage)
 {
     using Complex = std::complex<double>;
