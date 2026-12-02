@@ -38,7 +38,7 @@ TEST(NativeEndpointHS, ExactValuesAndTopologyValidationBeforeCommit)
 
 TEST(NativeEndpointHS, SpinorPredictorAndSccPayload)
 {
-    module_rt::NativeSocEndpointHistory saved;
+    module_rt::NativeEndpointScfHistory saved;
     saved.layout = {{4, 2, 3, 1, 1}};
     saved.step = 7;
     for (std::size_t age = 0; age < saved.delta.size(); ++age)
@@ -71,4 +71,13 @@ TEST(NativeEndpointHS, SpinorPredictorAndSccPayload)
     std::stringstream truncated(stream.str().substr(0,stream.str().size()-1));
     truncated.exceptions(std::ios::failbit | std::ios::badbit);
     EXPECT_THROW(restored.read(truncated), std::ios_base::failure);
+}
+
+TEST(NativeEndpointHS, NewScalarAndSpinorIncludeHistoryAndOldScalarCanWarmUp)
+{
+    EXPECT_TRUE(module_rt::native_endpoint_has_scf_history("RTHSEND3", 1));
+    EXPECT_TRUE(module_rt::native_endpoint_has_scf_history("RTHSEND3", 4));
+    EXPECT_FALSE(module_rt::native_endpoint_has_scf_history("RTHSEND2", 1));
+    EXPECT_THROW(module_rt::native_endpoint_has_scf_history("RTHSEND2", 4), std::runtime_error);
+    EXPECT_THROW(module_rt::native_endpoint_has_scf_history("badmagic", 1), std::runtime_error);
 }

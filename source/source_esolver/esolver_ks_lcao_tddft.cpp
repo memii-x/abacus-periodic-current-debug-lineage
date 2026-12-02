@@ -866,13 +866,6 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         {
             this->exx_nao.exc->write_native_endpoint(endpoint_directory, ucell, this->kv,
                 this->pv, this->exx_density_frame(), this->pelec->f_en.exx);
-            if (this->inp_->nspin != 4)
-            {
-                const auto h = this->real_space_hs_history_.copy_hamiltonian(0, totstep, this->accepted_source_version_);
-                const auto s = this->real_space_hs_history_.copy_overlap(totstep, this->accepted_source_version_);
-                module_rt::write_native_endpoint_hs(endpoint_directory, totstep, *h, *s, this->chr,
-                    this->pelec->pot->get_eff_v(), *this->pw_rho, nullptr, nullptr);
-            }
         }
 #endif
         if (GlobalV::MY_RANK == 0) { td_field_manager_->write_restart(endpoint_directory); }
@@ -1628,12 +1621,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // Natural SCC increments exist only for a requested force calculation.
     // State/H/S diagnostics remain available for no-force hybrid propagation.
     const bool capture_scc = this->inp_->td_sewing_diagnostics && this->inp_->cal_force;
-    const bool spinor_frame = this->inp_->nspin == 4 && this->inp_->td_fixed_sewing_frame;
-    const bool save_spinor = spinor_frame && this->inp_->out_freq_td > 0 && istep % this->inp_->out_freq_td == 0;
+    const bool endpoint_history = this->inp_->td_fixed_sewing_frame
+        && (this->inp_->nspin == 4 || this->exx_info_.info_global.cal_exx);
+    const bool save_endpoint = endpoint_history && this->inp_->out_freq_td > 0 && istep % this->inp_->out_freq_td == 0;
     const bool replay = ModuleRT::native_fixed_frame_restart(*this->inp_) && istep == TD_info::estep_shift;
     ModuleBase::matrix potential_before;
     ModuleBase::matrix charge_before;
-    if (capture_scc || (this->inp_->cal_force && (save_spinor || (spinor_frame && replay))))
+    if (capture_scc || (this->inp_->cal_force && (save_endpoint || (endpoint_history && replay))))
     {
         potential_before = this->pelec->pot->get_eff_v();
         charge_before.create(this->inp_->nspin, this->chr.nrxx);
@@ -1644,7 +1638,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         }
     }
     module_rt::NativeEndpointSccView scc_view{this->pelec->vnew, potential_before, charge_before};
-    auto* scc = spinor_frame && this->inp_->cal_force ? &scc_view : nullptr;
+    auto* scc = endpoint_history && this->inp_->cal_force ? &scc_view : nullptr;
     const bool timing_writer = sewing_timing_diagnostics_.is_open();
     ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
                                  timing_writer, "scf_finish", istep, iter);
@@ -1708,8 +1702,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // Store wave function, Hamiltonian and Overlap matrix, to be used in next time step
     // Store when converged or reach max iteration
     bool force_save = conv_esolver || (iter == this->maxniter);
-    if (conv_esolver && (this->inp_->nspin == 4 || this->exx_info_.info_global.cal_exx)
-        && replay)
+    if (conv_esolver && endpoint_history && replay)
     {
         auto* hamiltonian = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         hamiltonian->updateHk(0);
@@ -1778,12 +1771,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
 
     // after_scf shifts the charge predictor. Store its input at the very
     // same point where a replay restores it; otherwise the joined step shifts it twice.
-    if (conv_esolver && save_spinor)
+    if (conv_esolver && save_endpoint)
     {
         const auto h = this->real_space_hs_history_.copy_hamiltonian(0, istep, this->accepted_source_version_);
         const auto s = this->real_space_hs_history_.copy_overlap(istep, this->accepted_source_version_);
         module_rt::write_native_endpoint_hs(endpoint_directory, istep, *h, *s,
-            this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho, &this->CE, scc);
+            this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho, this->CE, scc);
     }
 
     // Calculate energy-density matrix for RT-TDDFT

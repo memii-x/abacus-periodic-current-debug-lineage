@@ -70,7 +70,7 @@ struct NativeEndpointSccView
 // The density history is sampled before after_scf(), which shifts delta_rho
 // once at the saved endpoint. Replay restores this pre-shift state so that the
 // normal shift runs exactly once, including at internal electronic steps.
-struct NativeSocEndpointHistory
+struct NativeEndpointScfHistory
 {
     std::array<int, 5> layout;
     int step = 0;
@@ -249,7 +249,7 @@ template <typename T>
 void write_native_endpoint_hs(const std::string& directory, const int step,
                               const hamilt::HContainer<T>& h, const hamilt::HContainer<T>& s,
                               const Charge& charge, const ModuleBase::matrix& potential,
-                              const ModulePW::PW_Basis& basis, module_charge::Charge_Extra* ce,
+                              const ModulePW::PW_Basis& basis, module_charge::Charge_Extra& ce,
                               const NativeEndpointSccView* scc)
 {
     const std::string path = native_endpoint_hs_path(directory, step, h);
@@ -260,8 +260,7 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
         std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
         stream.exceptions(std::ios::badbit | std::ios::failbit);
         const int scalar_bytes = sizeof(T);
-        const char* format = ce ? "RTHSEND3" : "RTHSEND2";
-        stream.write(format, 8);
+        stream.write("RTHSEND3", 8);
         stream.write(reinterpret_cast<const char*>(&step), sizeof(step));
         stream.write(reinterpret_cast<const char*>(&scalar_bytes), sizeof(scalar_bytes));
         const NativeEndpointMatrix<T> hs(h);
@@ -270,18 +269,24 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
         ss.write(stream);
         const NativeEndpointGrid grid(charge, potential, basis);
         grid.write(stream);
-        if (ce)
-        {
-            NativeSocEndpointHistory history;
-            history.capture(*ce, charge.nrxx, scc);
-            history.write(stream);
-        }
+        NativeEndpointScfHistory history;
+        history.capture(ce, charge.nrxx, scc);
+        history.write(stream);
         stream.close();
         if (std::rename(temporary.c_str(), path.c_str()) != 0) { failed = 1; }
     }
     catch (const std::exception&) { failed = 1; }
     Parallel_Reduce::reduce_all(failed);
     if (failed) { throw std::runtime_error("Cannot write native endpoint H/S"); }
+}
+
+// The first scalar HSE format predates predictor persistence. A V2 scalar
+// restart keeps the predictor initialized by the new process; SOC requires V3.
+inline bool native_endpoint_has_scf_history(const std::string& format, const int nspin)
+{
+    if (format == "RTHSEND3") { return true; }
+    if (format == "RTHSEND2" && nspin == 1) { return false; }
+    throw std::runtime_error("Unsupported native endpoint H/S format");
 }
 
 template <typename T>
@@ -291,7 +296,7 @@ void restore_native_endpoint_hs(const std::string& directory, const int step,
                                 const ModulePW::PW_Basis& basis, module_charge::Charge_Extra& ce,
                                 NativeEndpointSccView* scc)
 {
-    std::unique_ptr<NativeSocEndpointHistory> history;
+    std::unique_ptr<NativeEndpointScfHistory> history;
     NativeEndpointMatrix<T> hs(h);
     NativeEndpointMatrix<T> ss(s);
     NativeEndpointGrid grid(charge, potential, basis);
@@ -307,16 +312,16 @@ void restore_native_endpoint_hs(const std::string& directory, const int step,
         stream.read(magic, 8);
         stream.read(reinterpret_cast<char*>(&saved_step), sizeof(saved_step));
         stream.read(reinterpret_cast<char*>(&scalar_bytes), sizeof(scalar_bytes));
-        const bool spinor = charge.nspin == 4;
-        const char* format = spinor ? "RTHSEND3" : "RTHSEND2";
-        if (std::string(magic, 8) != format || step != saved_step || scalar_bytes != sizeof(T))
+        const std::string format(magic, 8);
+        const bool has_history = native_endpoint_has_scf_history(format, charge.nspin);
+        if (step != saved_step || scalar_bytes != sizeof(T))
         { throw std::runtime_error("Native endpoint H/S identity mismatch"); }
         hs.read(stream);
         ss.read(stream);
         grid.read(stream);
-        if (spinor)
+        if (has_history)
         {
-            history.reset(new NativeSocEndpointHistory);
+            history.reset(new NativeEndpointScfHistory);
             history->capture(ce, charge.nrxx, scc);
             history->read(stream);
         }
