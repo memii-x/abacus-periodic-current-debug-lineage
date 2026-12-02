@@ -81,11 +81,11 @@ const char* unitary_consumer_rejection(const Input_para& input, const bool exact
     if (hse_functional && !exact_exchange) { return "Fixed-frame HSE requires an active EXX adapter"; }
     if (exact_exchange)
     {
-        if (!input.td_fixed_sewing_frame || input.nspin != 1 || input.cal_force || input.mdp.dump_force
+        if (!input.td_fixed_sewing_frame || (input.nspin != 1 && input.nspin != 4) || input.cal_force || input.mdp.dump_force
             || (input.dft_functional != "hse" && input.dft_functional != "HSE")
             || input.exx_real_number == "1")
         {
-            return "Restricted EXX requires fixed-frame scalar complex HSE with cal_force=dump_force=0";
+            return "Restricted EXX requires fixed-frame scalar or spinor complex HSE with cal_force=dump_force=0";
         }
     }
     if (input.dft_plus_u) { return "DFT+U full-grid trial projection is not connected"; }

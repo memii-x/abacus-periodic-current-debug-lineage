@@ -21,7 +21,8 @@ namespace ModuleSymmetry
         }
         const auto cells = RI_Util::get_Born_von_Karmen_cells(image_period);
         this->find_unitary_sector(cell.symm, cell.atoms, cell.st, cells, permitted_operations);
-        this->nspin_ = 1;
+        const bool spinor = cell.get_npol() == 2;
+        this->nspin_ = spinor ? 4 : 1;
         this->nsym_ = cell.symm.nrotk;
         this->nanti_ = 0;
         this->eps_ = cell.symm.epsilon;
@@ -29,6 +30,14 @@ namespace ModuleSymmetry
         for (int i = 0; i < this->nsym_; ++i)
         {
             cartesian_rotations[i] = this->irs_.direct_to_cartesian(cell.symm.gmatrix[i], cell.latvec);
+        }
+        if (spinor)
+        {
+            this->spin_U_.resize(this->nsym_);
+            for (int op = 0; op < this->nsym_; ++op)
+            {
+                this->spin_U_[op] = SpinRotation::so3_to_su2(cartesian_rotations[op]);
+            }
         }
         const int lmax = std::max(this->abfs_Lmax_, cell.lmax);
         this->cal_rotmat_Slm(cartesian_rotations.data(), lmax, this->nsym_);

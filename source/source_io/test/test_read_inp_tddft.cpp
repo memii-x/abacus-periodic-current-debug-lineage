@@ -277,6 +277,8 @@ TEST(ReadInpTDDFT, FixedSewingFrameIsExplicitExperimentalOptIn)
         item.check_value(item,parameters);
         input.nspin = 2;
         item.check_value(item,parameters);
+        input.nspin = 4;
+        item.check_value(item,parameters);
         input.mdp.md_type = "npt";
         EXPECT_EXIT(item.check_value(item,parameters),testing::ExitedWithCode(1),"");
         input.mdp.md_type = "msst";

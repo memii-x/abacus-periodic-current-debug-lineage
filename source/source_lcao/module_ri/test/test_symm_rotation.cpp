@@ -88,6 +88,44 @@ TEST(RtExchangeSector, FiniteFieldComplexPBlocksAndIdentityCacheRebuild)
             for (int j = 0; j < 3; ++j) { EXPECT_NEAR(std::abs(actual(i, j)-entry.second(i, j)), 0, 2e-14); }
         }
     }
+    // A C2 about z reverses both transverse spin components. The off-diagonal
+    // complex field below changes sign under the same image permutation.
+    cell.set_iat2iwt_for_test({0}, 2);
+    rotation.prepare_unitary_realspace(cell, period, operations);
+    std::array<Blocks, 4> expected_spin;
+    std::array<Blocks, 4> irreducible_spin;
+    for (const auto& entry : complete.at(0))
+    {
+        const auto& image = entry.first.second;
+        const Complex transverse(image[0], image[1]);
+        const Complex factors[4] = {1., transverse, std::conj(transverse), .7};
+        for (int channel = 0; channel < 4; ++channel)
+        {
+            expected_spin[channel][0][entry.first] = factors[channel] * entry.second;
+        }
+    }
+    for (const auto& image : rotation.get_irreducible_sector().at({0,0}))
+    {
+        for (int channel = 0; channel < 4; ++channel)
+        {
+            irreducible_spin[channel][0][{0,image}] = expected_spin[channel].at(0).at({0,image});
+        }
+    }
+    const auto spin_blocks = rotation.restore_HR_nspin4(symmetry, &atom, cell.st, 'H', irreducible_spin);
+    for (int channel = 0; channel < 4; ++channel)
+    {
+        for (const auto& item : expected_spin[channel].at(0))
+        {
+            const auto& actual = spin_blocks[channel].at(0).at(item.first);
+            for (int row = 0; row < 3; ++row)
+            {
+                for (int col = 0; col < 3; ++col)
+                {
+                    EXPECT_NEAR(std::abs(actual(row,col) - item.second(row,col)),0.0,3e-14);
+                }
+            }
+        }
+    }
     const std::vector<int> identity = {0};
     rotation.prepare_unitary_realspace(cell, period, identity);
     EXPECT_EQ(rotation.get_irreducible_sector().at({0, 0}).size(), 27U);

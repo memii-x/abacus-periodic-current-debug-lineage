@@ -10,9 +10,9 @@ ExxDensityRestorer<std::complex<double>> make_rt_unitary_density_restorer(
     const K_Vectors::UnitaryStarMap& mapping, const Parallel_Orbitals& layout,
     const UnitCell& cell, const int nspin, const bool identity)
 {
-    if (nspin != 1 || mapping.full_points.empty())
+    if ((nspin != 1 && nspin != 4) || mapping.full_points.empty())
     {
-        throw std::invalid_argument("RT EXX restoration requires a scalar full-grid map");
+        throw std::invalid_argument("RT EXX restoration requires a scalar or spinor full-grid map");
     }
     return [&sewing, &representatives, &mapping, &layout, &cell, nspin, identity](
         const std::vector<std::vector<std::complex<double>>>& density, const ExxDensityFrame& frame)

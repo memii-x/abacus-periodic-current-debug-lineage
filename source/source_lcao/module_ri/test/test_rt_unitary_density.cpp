@@ -35,7 +35,7 @@ TEST(RtUnitaryExxDensity, IdentityRetainsFullWeightsAndRequiresLabelledSource)
     EXPECT_EQ(density[0][0], std::complex<double>(0.2, 0.4));
 }
 
-TEST(RtUnitaryExxDensity, SpinorOrMissingMapCannotBind)
+TEST(RtUnitaryExxDensity, SpinorRetainsOneKSlotAndRejectsUnsupportedMaps)
 {
     ModuleSymmetry::Symmetry_rotation_k sewing;
     K_Vectors representatives;
@@ -45,6 +45,14 @@ TEST(RtUnitaryExxDensity, SpinorOrMissingMapCannotBind)
     EXPECT_THROW(RI_2D_Comm::make_rt_unitary_density_restorer(
         sewing, representatives, mapping, layout, cell, 1, true), std::invalid_argument);
     mapping.full_points = {{0, 0, 0}};
+    const auto restore = RI_2D_Comm::make_rt_unitary_density_restorer(
+        sewing, representatives, mapping, layout, cell, 4, true);
+    ExxDensityFrame frame;
+    frame.hybrid = true;
+    frame.electronic_step = 1;
+    using Complex = std::complex<double>;
+    const std::vector<std::vector<Complex>> spinor = {{0.5, Complex(0,-0.5), Complex(0,0.5), 0.5}};
+    EXPECT_EQ(restore(spinor, frame), spinor);
     EXPECT_THROW(RI_2D_Comm::make_rt_unitary_density_restorer(
         sewing, representatives, mapping, layout, cell, 2, true), std::invalid_argument);
 }

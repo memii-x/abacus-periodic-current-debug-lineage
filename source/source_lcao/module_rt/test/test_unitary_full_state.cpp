@@ -111,7 +111,7 @@ TEST(NativeFixedFrameRestart, WavefunctionOutputIsNarrowAndOtherUnsupportedPhysi
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
 }
 
-TEST(UnitaryExxConsumer, ScalarFixedFrameHseIsNarrowlyAdmitted)
+TEST(UnitaryExxConsumer, FixedFrameHseSupportsScalarAndSpinorComplexExchange)
 {
     Input_para input;
     input.td_fixed_sewing_frame = true;
@@ -124,6 +124,8 @@ TEST(UnitaryExxConsumer, ScalarFixedFrameHseIsNarrowlyAdmitted)
         input.td_kpoint_symmetry = reduced;
         EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
     }
+    input.nspin = 4;
+    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
     input.cal_force = true;
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
     input.cal_force = false;

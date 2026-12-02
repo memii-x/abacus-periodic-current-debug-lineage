@@ -898,6 +898,10 @@ void Exx_LRI<Tdata>::cal_exx_elec_soc(
         suffix[is] = std::to_string(is);
         this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix[is]);
         this->exx_lri.cal_Hs({ "","",suffix[is] });
+        if (this->info.unfold_hybrid_images)
+        {
+            RI_2D_Comm::decode_hybrid_images(this->exx_lri.Hs, this->hybrid_images_period_);
+        }
         Hs_irr[is] = this->exx_lri.post_2D.set_tensors_map2(this->exx_lri.Hs);
     }
 
