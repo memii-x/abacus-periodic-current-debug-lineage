@@ -33,6 +33,7 @@
 #include "source_lcao/module_operator_lcao/td_pot_hybrid.h"
 #include "source_lcao/pulay_fs.h"
 #include "source_lcao/module_rt/force_rt_overlap.h"
+#include "source_lcao/module_rt/td_info.h"
 
 
 // mohan add 2025-11-04
@@ -324,7 +325,10 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
         hamilt::Overlap<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>> tmp_overlap(
             nullptr, kv.kvec_d, nullptr, nullptr, &ucell, orb.cutoffs(), &gd,
             two_center_bundle.overlap_orb.get());
-        tmp_overlap.cal_force_stress(isforce, isstress, edm.get_dmr_ptr(1), parts.foverlap, sparts.soverlap);
+        if (td_stype != 2)
+        {
+            tmp_overlap.cal_force_stress(isforce, isstress, edm.get_dmr_ptr(1), parts.foverlap, sparts.soverlap);
+        }
 
         // For nspin=4 (non-collinear), need complex DMR
         // Create temporary complex DMR for DM
@@ -332,7 +336,24 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
         std::vector<int> ijrs = dmat.dm->get_dmr_ptr(1)->get_ijr_info();
         tmp_dmr.insert_ijrs(&ijrs);
         tmp_dmr.allocate();
-        dmat.dm->cal_dmr_full(&tmp_dmr, -1);
+        if (td_stype == 2)
+        {
+            // Both nonlocal SOC and dipole forces contract full spin blocks.
+            // Dress once, using the same endpoint phase as the Pauli DMR.
+            const auto& phase = TD_info::td_vel_op->get_phase_hybrid();
+            dmat.dm->cal_dmr_full(&tmp_dmr, -1, phase);
+            if (isforce)
+            {
+                hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>> tmp_hybrid(
+                    nullptr, &kv, nullptr, nullptr, orb, &ucell, orb.cutoffs(), &gd, nullptr);
+                tmp_hybrid.cal_force_stress(isforce, &tmp_dmr, parts.fpothybrid);
+                cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, cfg.overlap_observer);
+            }
+        }
+        else
+        {
+            dmat.dm->cal_dmr_full(&tmp_dmr, -1);
+        }
         // Nonlocal force/stress from the temporary complex DMR
         hamilt::Nonlocal<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>> tmp_nonlocal(
             nullptr, kv.kvec_d, nullptr, &ucell, orb.cutoffs(), &gd,

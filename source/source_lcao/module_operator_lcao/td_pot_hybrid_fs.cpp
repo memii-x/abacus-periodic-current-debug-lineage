@@ -101,18 +101,6 @@ void TD_pot_hybrid<OperatorLCAO<TK, TR>>::cal_force_stress(const bool cal_force,
         // }
     }
 }
-template <>
-void TD_pot_hybrid<OperatorLCAO<std::complex<double>, std::complex<double>>>::cal_force_IJR(const int& iat1,
-                                                                            const int& iat2,
-                                                                            const Parallel_Orbitals* paraV,
-                                                                            const ModuleBase::Vector3<double>& dtau,
-                                                                            const ModuleBase::Vector3<double>& dR,
-                                                                            std::complex<double>* dmR_pointer,
-                                                                            double* force1,
-                                                                            double* force2)
-{
-    ModuleBase::WARNING_QUIT("TD_pot_hybrid", "Force calculation for noncollinear spin-polarized systems is not yet supported by the hybrid gauge.");
-}
 template <typename TK, typename TR>
 void TD_pot_hybrid<OperatorLCAO<TK, TR>>::cal_force_IJR(const int& iat1,
                                                         const int& iat2,
@@ -126,9 +114,11 @@ void TD_pot_hybrid<OperatorLCAO<TK, TR>>::cal_force_IJR(const int& iat1,
     // ---------------------------------------------
     // get info of orbitals of atom1 and atom2 from ucell
     // ---------------------------------------------
-    int T1, I1;
+    int T1;
+    int I1;
     this->ucell->iat2iait(iat1, &I1, &T1);
-    int T2, I2;
+    int T2;
+    int I2;
     this->ucell->iat2iait(iat2, &I2, &T2);
     Atom& atom1 = this->ucell->atoms[T1];
     Atom& atom2 = this->ucell->atoms[T2];
@@ -143,23 +133,31 @@ void TD_pot_hybrid<OperatorLCAO<TK, TR>>::cal_force_IJR(const int& iat1,
     // ---------------------------------------------
     // calculate the Ekinetic matrix for each pair of orbitals
     // ---------------------------------------------
-    double olm[3] = {0, 0, 0};
     auto row_indexes = paraV->get_indexes_row(iat1);
     auto col_indexes = paraV->get_indexes_col(iat2);
-    const int step_trace = col_indexes.size() + 1;
-    ModuleBase::Vector3<double> shift = {0.0, 0.0, 1.0};
+    const int npol = this->ucell->get_npol();
     const ModuleBase::Vector3<double>& tau1 = this->ucell->get_tau(iat1);
     const ModuleBase::Vector3<double> tau2 = tau1 + dtau;
     for (int iw1l = 0; iw1l < row_indexes.size(); iw1l++)
     {
-        const int iw1 = row_indexes[iw1l];
+        const int iw1 = row_indexes[iw1l] / npol;
         const int L1 = iw2l1[iw1];
         const int N1 = iw2n1[iw1];
         const int m1 = iw2m1[iw1];
 
         for (int iw2l = 0; iw2l < col_indexes.size(); iw2l++)
         {
-            const int iw2 = col_indexes[iw2l];
+            // The electric dipole operator is spin diagonal. For spinors the
+            // input is the full, phase-dressed spin block, not Pauli components.
+            const int spin1 = row_indexes[iw1l] % npol;
+            const int spin2 = col_indexes[iw2l] % npol;
+            const int offset = iw1l * col_indexes.size() + iw2l;
+            if (spin1 != spin2)
+            {
+                continue;
+            }
+            const double charge = std::real(dmR_pointer[offset]);
+            const int iw2 = col_indexes[iw2l] / npol;
             const int L2 = iw2l2[iw2];
             const int N2 = iw2n2[iw2];
             const int m2 = iw2m2[iw2];
@@ -169,10 +167,9 @@ void TD_pot_hybrid<OperatorLCAO<TK, TR>>::cal_force_IJR(const int& iat1,
 
             for(int i = 0; i < 3; i++)
             {
-                force1[i] -= dmR_pointer[0] * tmp_grad[i];
-                force2[i] -= dmR_pointer[0] * tmp_grad1[i];
+                force1[i] -= charge * tmp_grad[i];
+                force2[i] -= charge * tmp_grad1[i];
             }
-            dmR_pointer++;
         }
     }
 }
@@ -184,8 +181,7 @@ template void TD_pot_hybrid<OperatorLCAO<std::complex<double>, double>>::cal_for
 template void TD_pot_hybrid<OperatorLCAO<std::complex<double>, std::complex<double>>>::cal_force_stress(
     const bool cal_force, const HContainer<std::complex<double>>* dmR, ModuleBase::matrix& force);
 
-// explicit member function instantiations for cal_force_IJR (generic template, TR=double cases)
-// Note: <complex<double>,complex<double>> has a template<> specialization above
+// Explicit member function instantiations for the supported density types.
 template void TD_pot_hybrid<OperatorLCAO<double, double>>::cal_force_IJR(
     const int& iat1, const int& iat2,
     const Parallel_Orbitals* paraV,
@@ -199,6 +195,14 @@ template void TD_pot_hybrid<OperatorLCAO<std::complex<double>, double>>::cal_for
     const ModuleBase::Vector3<double>& dtau,
     const ModuleBase::Vector3<double>& dR,
     double* dmR_pointer,
+    double* force1, double* force2);
+
+template void TD_pot_hybrid<OperatorLCAO<std::complex<double>, std::complex<double>>>::cal_force_IJR(
+    const int& iat1, const int& iat2,
+    const Parallel_Orbitals* paraV,
+    const ModuleBase::Vector3<double>& dtau,
+    const ModuleBase::Vector3<double>& dR,
+    std::complex<double>* dmR_pointer,
     double* force1, double* force2);
 
 }// namespace hamilt

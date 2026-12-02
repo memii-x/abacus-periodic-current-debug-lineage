@@ -156,6 +156,70 @@ TEST_F(DMTest, cal_dmr_full)
     delete kv;
 }
 
+TEST_F(DMTest, FullSpinBlocksRetainCoherencesAndApplyHybridPhaseOnce)
+{
+    using Complex = std::complex<double>;
+    const std::vector<ModuleBase::Vector3<double>> points = {{0.13, 0.0, 0.0}, {-0.21, 0.0, 0.0}};
+    module_dm::DensityMatrix<Complex, double> density(paraV, 1, points, 2, 4);
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int col = 0; col < paraV->ncol; ++col)
+        {
+            for (int row = 0; row < paraV->nrow; ++row)
+            {
+                const int gr = paraV->local2global_row(row);
+                const int gc = paraV->local2global_col(col);
+                density.get_dmk_vec()[k][row + col * paraV->nrow]
+                    = Complex(0.1 * (1 + gr + 2 * gc), 0.07 * (gr - gc)) * double(k + 1);
+            }
+        }
+    }
+    hamilt::HContainer<Complex> full(ucell, paraV);
+    const int pairs = full.size_atom_pairs();
+    for (int i = 0; i < pairs; ++i)
+    {
+        const auto& pair = full.get_atom_pair(i);
+        hamilt::AtomPair<Complex> translated(pair.get_atom_i(), pair.get_atom_j(), 1, 0, 0, paraV);
+        full.insert_pair(translated);
+    }
+    full.allocate();
+    std::map<ModuleBase::Vector3<int>, Complex> phase;
+    phase[{0, 0, 0}] = 1.0;
+    phase[{1, 0, 0}] = std::polar(1.0, 0.43);
+    const auto original = density.get_dmk_vec();
+    for (int selected : {-1, 1})
+    {
+        density.cal_dmr_full(&full, selected, phase);
+        for (int i = 0; i < full.size_atom_pairs(); ++i)
+        {
+            const auto& pair = full.get_atom_pair(i);
+            for (int ir = 0; ir < pair.get_R_size(); ++ir)
+            {
+                const auto r = pair.get_R_index(ir);
+                const Complex* values = pair.get_pointer(ir);
+                for (int row = 0; row < pair.get_row_size(); ++row)
+                {
+                    for (int col = 0; col < pair.get_col_size(); ++col)
+                    {
+                        const int local_row = pair.get_begin_row() + row;
+                        const int local_col = pair.get_begin_col() + col;
+                        Complex expected = 0.0;
+                        for (int k = 0; k < 2; ++k)
+                        {
+                            if (selected >= 0 && k != selected) { continue; }
+                            const double angle = ModuleBase::TWO_PI * points[k].x * r.x;
+                            expected += std::polar(1.0, angle) * phase.at(r)
+                                * original[k][local_row + local_col * paraV->nrow];
+                        }
+                        EXPECT_NEAR(std::abs(values[row * pair.get_col_size() + col] - expected), 0.0, 1e-12);
+                    }
+                }
+            }
+        }
+    }
+    EXPECT_EQ(density.get_dmk_vec(), original);
+}
+
 TEST_F(DMTest, cal_DMR_blas_double)
 {
     // get my rank of this process

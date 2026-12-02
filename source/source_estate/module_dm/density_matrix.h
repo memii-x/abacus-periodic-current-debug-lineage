@@ -62,7 +62,8 @@ struct ShiftRealComplex<std::complex<double>>
     extern void cal_dmr_full(
         const DensityMatrix<TK, TR_in> &dm,
         hamilt::HContainer<TR_out>* dmR_out,
-        const int ik_in);
+        const int ik_in,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid);
 
     /**
      * @brief shared inner loop of cal_dmr / cal_dmr_td: for each spin channel,
@@ -391,6 +392,10 @@ class DensityMatrix
      */
     void cal_dmr_full(hamilt::HContainer<std::complex<double>>* dmR_out, const int ik_in) const;
 
+    // Full spin blocks with an explicit lattice phase; no Pauli transform.
+    void cal_dmr_full(hamilt::HContainer<std::complex<double>>* dmR_out, const int ik_in,
+                     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid) const;
+
     /**
      * @brief (Only nspin=2) switch DMR to total density matrix or magnetization density matrix
      * @param mode 0 - original density matrix; 1 - total density matrix; 2 - magnetization density matrix
@@ -493,7 +498,8 @@ class DensityMatrix
     friend void module_dm::cal_dmr_full<TK, TR>(
         const DensityMatrix<TK, TR>& dm,
         hamilt::HContainer<std::complex<double>>* dmR_out,
-        const int ik_in);
+        const int ik_in,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid);
     friend void module_dm::accumulate_dmr<TK, TR>(
         DensityMatrix<TK, TR>& dm,
         std::vector<hamilt::HContainer<TR>*>& dmR_out,

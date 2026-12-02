@@ -16,7 +16,8 @@ template <typename TK, typename TR_in, typename TR_out>
 void cal_dmr_full(
     const DensityMatrix<TK, TR_in>& dm,
     hamilt::HContainer<TR_out>* dmR_out,
-    const int ik_in)
+    const int ik_in,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid)
 {
     ModuleBase::TITLE("DensityMatrix", "cal_dmr_full");
 
@@ -31,7 +32,6 @@ void cal_dmr_full(
     const int ld_hk = dm.pv->nrow;
     hamilt::HContainer<TR_out>* const dmr_full = dmR_out;
     dmr_full->set_zero();
-    const std::map<ModuleBase::Vector3<int>, std::complex<double>> no_hybrid_phase;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
@@ -44,7 +44,7 @@ void cal_dmr_full(
         // precompute k-phase factors and collect DMR block pointers
         std::vector<std::vector<TK>> kphase_vec;
         std::vector<TR_out*> dmr_mats;
-        build_kphase(atom_pair, dm._kvec_d, dm._nk, no_hybrid_phase, kphase_vec, dmr_mats);
+        build_kphase(atom_pair, dm._kvec_d, dm._nk, phase_hybrid, kphase_vec, dmr_mats);
 
         // transpose DMK block to row-major, then axpy into each R-vector block
         // DMR_ij(R) += e^{ik·R} * DMK_ij(k)
@@ -98,7 +98,25 @@ void DensityMatrix<std::complex<double>, double>::cal_dmr_full(
     hamilt::HContainer<std::complex<double>>* dmR_out,
     const int ik_in) const
 {
-    module_dm::cal_dmr_full(*this, dmR_out, ik_in);
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>> no_phase;
+    module_dm::cal_dmr_full(*this, dmR_out, ik_in, no_phase);
+}
+
+template <>
+void DensityMatrix<double, double>::cal_dmr_full(
+    hamilt::HContainer<std::complex<double>>* dmR_out,
+    const int ik_in,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid) const
+{
+}
+
+template <>
+void DensityMatrix<std::complex<double>, double>::cal_dmr_full(
+    hamilt::HContainer<std::complex<double>>* dmR_out,
+    const int ik_in,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase_hybrid) const
+{
+    module_dm::cal_dmr_full(*this, dmR_out, ik_in, phase_hybrid);
 }
 
 } // namespace module_dm

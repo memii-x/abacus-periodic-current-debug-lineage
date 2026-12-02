@@ -64,7 +64,7 @@ private:
     int active_ = 0;
 };
 
-void check_overlap_force(const int channels, const bool distribute_rows)
+void check_overlap_force(const int channels, const bool distribute_rows, const bool spinor)
 {
     int rank = 0;
     int size = 0;
@@ -110,9 +110,12 @@ void check_overlap_force(const int channels, const bool distribute_rows)
         cell.st.iat2it = new int[1]{0};
         cell.st.iat2ia = new int[1]{0};
         atom.na = 1;
-        atom.nw = 2;
+        atom.nw = spinor ? 1 : 2;
+        const int npol = spinor ? 2 : 1;
+        cell.set_iat2iwt_for_test({0}, npol);
         atom.tau = {{0.2,0.3,0.1}};
-        const Dense s = {1.4,Complex(0.2,0.1),Complex(0.2,-0.1),1.1};
+        Dense s = {1.4,Complex(0.2,0.1),Complex(0.2,-0.1),1.1};
+        if (spinor) { s = {1.4,0.0,0.0,1.4}; }
         const Complex determinant = s[0]*s[3]-s[1]*s[2];
         const Dense inverse = {s[3]/determinant,-s[1]/determinant,-s[2]/determinant,s[0]/determinant};
         const int translations[3] = {-1,0,1};
@@ -132,7 +135,8 @@ void check_overlap_force(const int channels, const bool distribute_rows)
                     {
                         const int gr = layout.local2global_row(row);
                         const int gc = layout.local2global_col(col);
-                        const double value = (dir+1)*0.07*(1+gr+2*gc)*(r+2);
+                        double value = (dir+1)*0.07*(1+gr+2*gc)*(r+2);
+                        if (spinor) { value = gr == gc ? (dir+1)*0.07*(r+2) : 0.0; }
                         pair.get_pointer(0)[row*layout.get_col_size()+col] = value;
                     } }
                     block->insert_pair(pair);
@@ -160,7 +164,8 @@ void check_overlap_force(const int channels, const bool distribute_rows)
                 points.isk.push_back(spin);
             }
             module_dm::Setup_DM<Complex> density;
-            density.dm = new module_dm::DensityMatrix<Complex,double>(&layout,channels,points.kvec_d,2,channels);
+            const int nspin = spinor ? 4 : channels;
+            density.dm = new module_dm::DensityMatrix<Complex,double>(&layout,channels,points.kvec_d,2,nspin);
             Endpoint endpoint(layout);
             double expected[3] = {};
             std::vector<Dense> expected_h;
@@ -193,7 +198,8 @@ void check_overlap_force(const int channels, const bool distribute_rows)
                         for (int col = 0; col < 2; ++col)
                         { for (int row = 0; row < 2; ++row)
                         {
-                            const double value = (dir+1)*0.07*(1+row+2*col)*(r+2);
+                            double value = (dir+1)*0.07*(1+row+2*col)*(r+2);
+                            if (spinor) { value = row == col ? (dir+1)*0.07*(r+2) : 0.0; }
                             d[row+2*col] += factor*value;
                             dot[row+2*col] += factor*(value*e_dot_r*r);
                         } }
@@ -412,7 +418,16 @@ TEST(ForceRtOverlapKernel, ZeroFieldGradientDefectIsNotAStationarityDefect)
 {
     check_zero_field_stationarity(true,false);
 }
-TEST(ForceRtOverlapKernel, FiniteEndpointDenseOracleAndEmptyColumns) { check_overlap_force(1,false); }
-TEST(ForceRtOverlapKernel, SpinChannelsSummedExactlyOnce) { check_overlap_force(2,false); }
-TEST(ForceRtOverlapKernel, FiniteEndpointDenseOracleAndEmptyRows) { check_overlap_force(1,true); }
-TEST(ForceRtOverlapKernel, SpinChannelsWithEmptyRows) { check_overlap_force(2,true); }
+TEST(ForceRtOverlapKernel, FiniteEndpointDenseOracleAndEmptyColumns) { check_overlap_force(1,false,false); }
+TEST(ForceRtOverlapKernel, SpinChannelsSummedExactlyOnce) { check_overlap_force(2,false,false); }
+TEST(ForceRtOverlapKernel, FiniteEndpointDenseOracleAndEmptyRows) { check_overlap_force(1,true,false); }
+TEST(ForceRtOverlapKernel, SpinChannelsWithEmptyRows) { check_overlap_force(2,true,false); }
+
+TEST(ForceRtOverlapKernel, SpinorCoherencesFinitePhaseAndEmptyColumns)
+{
+    check_overlap_force(1, false, true);
+}
+TEST(ForceRtOverlapKernel, SpinorCoherencesFinitePhaseAndEmptyRows)
+{
+    check_overlap_force(1, true, true);
+}

@@ -88,3 +88,15 @@ add_test(NAME MODULE_LCAO_operators_para_test
 )
 
 endif() 
+
+if(ENABLE_LCAO)
+AddTest(
+  TARGET MODULE_LCAO_td_pot_hybrid_force_test
+  LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
+  SOURCES test_td_pot_hybrid_fs.cpp
+)
+target_compile_definitions(MODULE_LCAO_td_pot_hybrid_force_test PRIVATE
+  HYBRID_TEST_ORBITAL_DIR="${PROJECT_SOURCE_DIR}/tests/PP_ORB/")
+set_tests_properties(MODULE_LCAO_td_pot_hybrid_force_test PROPERTIES
+  ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+endif()
