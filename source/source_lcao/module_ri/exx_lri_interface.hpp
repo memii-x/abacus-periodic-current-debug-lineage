@@ -303,24 +303,27 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     const bool restart)
 {
     ModuleBase::timer::start("Exx_LRI_Interface", "prepare_exx_density");
-    std::vector<std::vector<T>> restored;
+    std::vector<std::vector<T>> restored_storage;
+    const std::vector<std::vector<T>>* density_dmk = &dmk;
     const K_Vectors* density_grid = this->exx_ptr->p_kv;
     if (this->rt_density_restoration_)
     {
-        restored = this->rt_density_restoration_->restore(dmk, frame);
+        restored_storage = this->rt_density_restoration_->restore(dmk, frame);
+        density_dmk = &restored_storage;
         density_grid = &this->rt_density_restoration_->full_grid;
-        if (restored.size() != static_cast<std::size_t>(density_grid->get_nks()))
+        if (density_dmk->size() != static_cast<std::size_t>(density_grid->get_nks()))
         {
             throw std::invalid_argument("RT restored EXX density does not cover the full k grid");
         }
     }
-    else
+    else if (this->exx_spacegroup_symmetry)
     {
-        restored = this->exx_spacegroup_symmetry ? this->symrot_.restore_dm(kv, dmk, pv) : dmk;
+        restored_storage = this->symrot_.restore_dm(kv, dmk, pv);
+        density_dmk = &restored_storage;
     }
     if (!frame.hybrid)
     {
-        this->mix_DMk_2D.mix(restored, restart);
+        this->mix_DMk_2D.mix(*density_dmk, restart);
         this->latest_density_is_common_ = false;
         auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
             ucell, *density_grid, this->mix_DMk_2D.get_DMk_out(), pv, nspin,
@@ -342,7 +345,8 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
         return density;
     }
     std::vector<const std::vector<T>*> raw;
-    for (const auto& block : restored)
+    raw.reserve(density_dmk->size());
+    for (const std::vector<T>& block : *density_dmk)
     {
         raw.push_back(&block);
     }
