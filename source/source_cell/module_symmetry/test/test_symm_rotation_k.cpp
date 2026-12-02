@@ -1886,29 +1886,36 @@ TEST(SymmetryDensityRestoration, FiniteAGlideRestoresOwningWavefunctionsAndDensi
 TEST(SymmetryDensityRestoration, FiniteAGlideRestoresBothCollinearSpinChannels)
 { check_finite_center_snapshot(true,2); }
 
-TEST(SymmetryDensityRestoration, FullAuditC3RoutingUsesProductionMemberToRepresentativeConvention)
+static void check_c3_sewing(const int spin)
 {
+    const int centers = spin == 4 ? 3 : 1;
+    const int basis = spin == 4 ? 6 : 1;
     UnitCell cell;
     Atom atom;
     cell.atoms=&atom;
     cell.ntype=1;
-    cell.nat=1;
+    cell.nat=centers;
     cell.lmax=0;
     cell.lat0=1.0;
     cell.latvec=ModuleBase::Matrix3();
-    cell.st.iat2it=new int[1]{0};
-    cell.st.iat2ia=new int[1]{0};
-    atom.na=1;
+    cell.st.iat2it=new int[centers]{};
+    cell.st.iat2ia=new int[centers]{};
+    atom.na=centers;
     atom.nw=1;
     atom.stapos_wf=0;
     atom.iw2l={0};
-    atom.taud={{0,0,0}};
-    int counts[1]={1};
+    for (int atom_index = 0; atom_index < centers; ++atom_index)
+    {
+        cell.st.iat2ia[atom_index] = atom_index;
+        const double x = atom_index / 3.0;
+        atom.taud.emplace_back(x, x, x);
+    }
+    int counts[1]={centers};
     int starts[1]={0};
-    double positions[3]={};
-    double rotated[3]={};
+    double positions[9]={};
+    double rotated[9]={};
     auto& symmetry=cell.symm;
-    symmetry.nat=1;
+    symmetry.nat=centers;
     symmetry.ntype=1;
     symmetry.na=counts;
     symmetry.istart=starts;
@@ -1922,11 +1929,12 @@ TEST(SymmetryDensityRestoration, FullAuditC3RoutingUsesProductionMemberToReprese
     for (int op=0; op<3; ++op)
     {
         symmetry.kgmatrix[op]=symmetry.gmatrix[op];
-        symmetry.gtrans[op]={0,0,0};
+        const double shift = spin == 4 ? op / 3.0 : 0.0;
+        symmetry.gtrans[op]={shift,shift,shift};
     }
     ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry,&atom);
     Parallel_2D layout;
-    layout.init(1,1,1,MPI_COMM_WORLD);
+    layout.init(basis,basis,1,MPI_COMM_WORLD);
     int ranks=0;
     int rank=0;
     Parallel_Reduce::communicator_info(layout.comm(),ranks,rank);
@@ -1934,7 +1942,6 @@ TEST(SymmetryDensityRestoration, FullAuditC3RoutingUsesProductionMemberToReprese
     int spatial=3;
     const int pools=1;
     const int pool=0;
-    const int spin=1;
     full.para_k.kinfo(spatial,pools,pool,rank,ranks,spin);
     full.set_nks(3);
     full.set_nkstot(3);
@@ -1964,6 +1971,51 @@ TEST(SymmetryDensityRestoration, FullAuditC3RoutingUsesProductionMemberToReprese
         if (pair.source==0 && pair.operation==1)
         { EXPECT_EQ(pair.target,2); } // Forward rotation would incorrectly pick 1.
     }
+
+    if (spin != 4) { return; }
+    // Analytic lift of the 120-degree rotation about (1,1,1).
+    const Complex u[2][2] = {{Complex(.5,-.5), Complex(-.5,-.5)},
+                             {Complex(.5,-.5), Complex(.5,.5)}};
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        for (int op = 1; op <= 2; ++op)
+        {
+            const auto& matrix = audit.snapshot.matrices[frame].at(op);
+            for (int col = 0; col < layout.ncol; ++col)
+            {
+                const int input = layout.local2global_col(col);
+                const int initial_atom = input / 2;
+                const int final_atom = (initial_atom + op) % 3;
+                const int image = (initial_atom + op) / 3;
+                const double angle = .12 * (final_atom-initial_atom)
+                                     - 2.0 * ModuleBase::PI * .81 * image;
+                const Complex phase = std::polar(1.0,angle);
+                for (int row = 0; row < layout.nrow; ++row)
+                {
+                    const int output = layout.local2global_row(row);
+                    Complex expected = 0.0;
+                    if (output / 2 == final_atom)
+                    {
+                        // Principal lift of g^2 is U^dagger = -U^2.
+                        const Complex lift = op == 1 ? u[output%2][input%2]
+                                                     : std::conj(u[input%2][output%2]);
+                        expected = phase * lift;
+                    }
+                    EXPECT_NEAR(std::abs(matrix[row+layout.nrow*col]-expected),0.0,1e-12);
+                }
+            }
+        }
+    }
+}
+
+TEST(SymmetryDensityRestoration, FullAuditC3RoutingUsesProductionMemberToRepresentativeConvention)
+{
+    check_c3_sewing(1);
+}
+
+TEST(SymmetryDensityRestoration, SpinorScrewC3LiftWithWrappedMember)
+{
+    check_c3_sewing(4);
 }
 
 TEST(SymmetryDensityRestoration, FiniteANoncommutingAffineCompositionWithReciprocalWraps)

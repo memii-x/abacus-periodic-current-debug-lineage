@@ -190,7 +190,7 @@ FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, const int basis_siz
     const ModuleBase::Vector3<double>& propagation_e_ha,
     const ModuleBase::Vector3<double>& historical_e_ha)
 {
-    if (basis_size <= 0 || (nspin != 1 && nspin != 2) || cell.ntype <= 0
+    if (basis_size <= 0 || (nspin != 1 && nspin != 2 && nspin != 4) || cell.ntype <= 0
         || cell.atoms == nullptr || !std::isfinite(cell.lat0) || cell.lat0 <= 0.0)
     { throw std::invalid_argument("Invalid fixed sewing AO geometry or spin"); }
     for (const auto* field : {&initial_a_ha,&propagation_a_ha,&endpoint_a_ha,&propagation_e_ha,&historical_e_ha})
@@ -206,6 +206,7 @@ FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, const int basis_siz
     result.history_connection_ry.resize(basis_size);
     std::vector<bool> assigned(basis_size,false);
     int atom_count = 0;
+    const int npol = nspin == 4 ? 2 : 1;
     for (int type = 0; type < cell.ntype; ++type)
     {
         const auto& atom = cell.atoms[type];
@@ -213,6 +214,7 @@ FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, const int basis_siz
             || atom.stapos_wf < 0)
         { throw std::invalid_argument("Invalid fixed sewing atom AO metadata"); }
         atom_count += atom.na;
+        const long long rows_per_atom = static_cast<long long>(atom.nw) * npol;
         for (int center = 0; center < atom.na; ++center)
         {
             const auto position = atom.taud[center]*cell.latvec*cell.lat0;
@@ -224,9 +226,9 @@ FixedSewingStep make_fixed_sewing_step(const UnitCell& cell, const int basis_siz
             if (!std::isfinite(initial_phase) || !std::isfinite(propagation_phase)
                 || !std::isfinite(endpoint_phase) || !std::isfinite(connection) || !std::isfinite(history_connection))
             { throw std::invalid_argument("Nonfinite fixed sewing AO position"); }
-            for (int orbital = 0; orbital < atom.nw; ++orbital)
+            for (long long row = 0; row < rows_per_atom; ++row)
             {
-                const long index = static_cast<long>(atom.stapos_wf)+static_cast<long>(center)*atom.nw+orbital;
+                const long long index = atom.stapos_wf + center * rows_per_atom + row;
                 if (index < 0 || index >= basis_size || assigned[index])
                 { throw std::invalid_argument("Invalid or overlapping fixed sewing AO ordering"); }
                 assigned[index] = true;
@@ -269,10 +271,12 @@ std::vector<std::complex<double>> make_center_sewing_connection(
                 || target_center<0 || target_center>=cell.atoms[type].na)
             { throw std::invalid_argument("Invalid sewing connection atom ownership"); }
             const auto& species = cell.atoms[type];
-            const int first = species.stapos_wf+center*species.nw;
-            const int target = species.stapos_wf+target_center*species.nw;
+            const int npol = nspin == 4 ? 2 : 1;
+            const int rows_per_atom = species.nw * npol;
+            const int first = species.stapos_wf + center * rows_per_atom;
+            const int target = species.stapos_wf + target_center * rows_per_atom;
             const double difference = frame.connection_ry[target]-frame.connection_ry[first];
-            for (int orbital=0; orbital<species.nw; ++orbital)
+            for (int orbital = 0; orbital < rows_per_atom; ++orbital)
             {
                 const int ao = target+orbital;
                 if (layout.in_this_processor(ao,ao))

@@ -296,7 +296,7 @@ TEST(KlistUnitary, RejectsIncompatibleOffsetWithoutChangingGridOrMap)
     }
 }
 
-TEST(KlistUnitary, RejectsUnequalWeightsAndSpinorMode)
+TEST(KlistUnitary, RejectsUnequalWeightsAndUnsupportedSpin)
 {
     K_Vectors kv;
     make_mesh(kv, 0.0);
@@ -304,7 +304,7 @@ TEST(KlistUnitary, RejectsUnequalWeightsAndSpinorMode)
     make_operations(symm);
     const std::vector<int> permitted = {0, 2};
     K_Vectors::UnitaryStarMap mapping;
-    EXPECT_FALSE(kv.reduce_by_unitary_operations(symm, 4, permitted, mapping));
+    EXPECT_FALSE(kv.reduce_by_unitary_operations(symm, 3, permitted, mapping));
     kv.wk[1] = 0.3;
     EXPECT_FALSE(kv.reduce_by_unitary_operations(symm, 1, permitted, mapping));
     EXPECT_EQ(kv.get_nkstot(), 4);

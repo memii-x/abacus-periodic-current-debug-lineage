@@ -258,6 +258,7 @@ namespace ModuleSymmetry
         const int basis = pv.get_global_row_size();
         std::vector<std::complex<double>> phases(basis, 0.0);
         const ModuleBase::Vector3<double> origin;
+        const int npol = nspin == 4 ? 2 : 1;
         const double scale = std::max(std::abs(a.x), std::max(std::abs(a.y), std::abs(a.z)));
         const auto direction = scale == 0.0 ? a : a / scale;
         try
@@ -271,13 +272,14 @@ namespace ModuleSymmetry
             for (int type = 0; type < ucell.ntype; ++type)
             {
                 const auto& atom = ucell.atoms[type];
+                const long long rows_per_atom = static_cast<long long>(atom.nw) * npol;
                 for (int center = 0; center < atom.na; ++center)
                 {
                     const auto phase = FieldSymmetry::shg_center_sewing_phase(
                         origin, atom.taud[center], ucell.latvec, ucell.lat0, a);
-                    for (int orbital = 0; orbital < atom.nw; ++orbital)
+                    for (long long row = 0; row < rows_per_atom; ++row)
                     {
-                        const int index = atom.stapos_wf + center * atom.nw + orbital;
+                        const long long index = atom.stapos_wf + center * rows_per_atom + row;
                         if (index < 0 || index >= basis || phases[index] != std::complex<double>(0.0,0.0))
                         { throw std::invalid_argument("Invalid finite-A sewing AO ownership"); }
                         phases[index] = phase;
@@ -445,7 +447,7 @@ namespace ModuleSymmetry
         const int channels = nspin == 2 ? 2 : 1;
         const int count = full_grid.get_nkstot_nospin();
         const double tolerance = ucell.symm.epsilon;
-        int invalid = (nspin != 1 && nspin != 2) || count <= 0
+        int invalid = (nspin != 1 && nspin != 2 && nspin != 4) || count <= 0
             || count > std::numeric_limits<int>::max()/channels
             || ucell.symm.nrotk <= 0 || ucell.symm.nrotk > 48
             || full_grid.para_k.kpar != 1 || full_grid.para_k.nks_np != count
@@ -663,7 +665,7 @@ namespace ModuleSymmetry
         const int channels = this->nspin_ == 2 ? 2 : 1;
         const std::size_t nk = kv.kstars.size();
         const std::size_t full_nk = mapping.full_points.size();
-        int invalid = (this->nspin_ != 1 && this->nspin_ != 2)
+        int invalid = (this->nspin_ != 1 && this->nspin_ != 2 && this->nspin_ != 4)
             || pv.get_global_row_size() <= 0 || pv.get_global_row_size() != pv.get_global_col_size()
             || kv.para_k.kpar != 1 || nk == 0 || full_nk == 0
             || matrices.size() != nk || kv.get_nks() != channels * nk

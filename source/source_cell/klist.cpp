@@ -71,7 +71,7 @@ bool K_Vectors::reduce_by_unitary_operations(const ModuleSymmetry::Symmetry& sym
 {
     // This primitive operates on the complete spin-free mesh only. It does
     // not read launcher globals or perform rank-local collective operations.
-    if (!this->is_mp || !this->kd_done || (nspin != 1 && nspin != 2)
+    if (!this->is_mp || !this->kd_done || (nspin != 1 && nspin != 2 && nspin != 4)
         || this->nkstot <= 0 || this->nkstot != this->nkstot_nospin
         || this->nks != this->nkstot || this->kvec_d.size() < this->nkstot
         || this->wk.size() < this->nkstot || symm.nrotk <= 0 || symm.nrotk > 48)
@@ -245,7 +245,7 @@ void K_Vectors::set_full_unitary_view(const K_Vectors& representatives,
     const int channels = nspin == 2 ? 2 : 1;
     const int full_count = mapping.full_points.size();
     const int rep_count = mapping.representative_points.size();
-    int invalid = this == &representatives || (nspin != 1 && nspin != 2)
+    int invalid = this == &representatives || (nspin != 1 && nspin != 2 && nspin != 4)
         || representatives.para_k.kpar != 1 || !representatives.is_mp
         || full_count <= 0 || rep_count <= 0 || mapping.full_weights.size() != mapping.full_points.size()
         // In MPI, get_nks() is pool-local while the unitary map is a global

@@ -810,6 +810,16 @@ void check_finite_a_glide_dmr(const int channels)
     atom.stapos_wf = original_start;
     EXPECT_THROW(module_rt::make_fixed_sewing_step(cell,2,4,
         initial_a,midpoint_a,endpoint_a,midpoint_e,midpoint_e),std::invalid_argument);
+    const auto spinor_frame = module_rt::make_fixed_sewing_step(cell,4,4,
+        initial_a,midpoint_a,endpoint_a,midpoint_e,midpoint_e);
+    for (int row = 0; row < 4; ++row)
+    {
+        const int scalar_row = row / 2;
+        EXPECT_EQ(spinor_frame.initial_phases[row], field_frame.initial_phases[scalar_row]);
+        EXPECT_EQ(spinor_frame.propagation_phases[row], field_frame.propagation_phases[scalar_row]);
+        EXPECT_EQ(spinor_frame.endpoint_phases[row], field_frame.endpoint_phases[scalar_row]);
+        EXPECT_EQ(spinor_frame.connection_ry[row], field_frame.connection_ry[scalar_row]);
+    }
     const auto original_position = atom.taud[1];
     atom.taud[1] = {0.2,0.5,0.3};
     cell.lat0 = 2.0;

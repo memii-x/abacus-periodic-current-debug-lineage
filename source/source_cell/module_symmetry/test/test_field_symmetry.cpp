@@ -329,7 +329,7 @@ TEST(FieldSymmetryTest, RestrictedSewingRejectsExcludedAndAntiunitaryStarMembers
     EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, allowed, antiunitary));
 }
 
-TEST(FieldSymmetryTest, RestrictedSewingRejectsMalformedSubsetAndSpinorMode)
+TEST(FieldSymmetryTest, RestrictedSewingRejectsMalformedSubsetAndInvalidSpin)
 {
     const std::vector<int> members = {0};
     const std::vector<int> no_identity = {3};
@@ -339,7 +339,8 @@ TEST(FieldSymmetryTest, RestrictedSewingRejectsMalformedSubsetAndSpinorMode)
     EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, no_identity, members));
     EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, duplicates, members));
     EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 1, invalid, members));
-    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 4, allowed, members));
+    EXPECT_TRUE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 4, allowed, members));
+    EXPECT_FALSE(ModuleSymmetry::FieldSymmetry::valid_unitary_star_operations(4, 3, allowed, members));
 }
 
 TEST(FieldSymmetryTest, CombinedStaticSelectionUsesAllFieldsAndCenterPermutation)

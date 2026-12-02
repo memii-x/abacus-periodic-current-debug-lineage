@@ -51,7 +51,7 @@ bool valid_unitary_star_operations(const int operation_count, const int nspin,
     const std::vector<int>& permitted_operations,
     const std::vector<int>& star_operations)
 {
-    if ((nspin != 1 && nspin != 2) || operation_count <= 0 || permitted_operations.empty())
+    if ((nspin != 1 && nspin != 2 && nspin != 4) || operation_count <= 0 || permitted_operations.empty())
     {
         return false;
     }
