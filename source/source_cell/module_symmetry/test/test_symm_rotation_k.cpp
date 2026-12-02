@@ -26,22 +26,6 @@ public:
 };
 }
 
-// K-point generation is outside this test: use explicit stars, but provide
-// the virtual symbols needed by the existing lightweight rotation test target.
-void ModuleCell::ReciprocalGrid::renew(const int&)
-{
-    ADD_FAILURE() << "Unexpected k-point generation";
-}
-void K_Vectors::renew(const int&)
-{
-    ADD_FAILURE() << "Unexpected k-point generation";
-}
-void K_Vectors::reduce_by_symmetry(const UnitCell&, const ModuleSymmetry::Symmetry&,
-                                  bool, std::string&, bool&, const int, std::ofstream&)
-{
-    ADD_FAILURE() << "Unexpected k-point reduction";
-}
-
 namespace
 {
 using Complex = std::complex<double>;
@@ -2152,6 +2136,45 @@ TEST(SymmetryDensityRestoration, FiniteANoncommutingAffineCompositionWithRecipro
                     EXPECT_NEAR(std::abs(matrices[frame][op][i+n*j]-expected),0.0,1e-12);
                 }
             }
+        }
+    }
+    // A mirror in y followed by half a z translation squares to one full
+    // z translation. The spin lift of its axial pi rotation contributes -I.
+    Parallel_2D spin_layout;
+    const int spin_basis = 2 * n;
+    spin_layout.init(spin_basis, spin_basis, 2, layout.comm());
+    ModuleSymmetry::Symmetry_rotation_k spin_sewing;
+    const auto spin_snapshot = spin_sewing.make_shg_sewing_snapshot(
+        kv, cell, spin_layout, 4, permitted, a, 7, ModuleSymmetry::SewingTimeLayer::Endpoint);
+    std::vector<std::vector<Complex>> glide(2);
+    const int frames[2] = {4, 0};
+    for (int step = 0; step < 2; ++step)
+    {
+        const auto& local = spin_snapshot.matrices[frames[step]].at(12);
+        std::vector<Complex> tile(spin_basis * spin_basis);
+        for (int col = 0; col < spin_layout.ncol; ++col)
+        {
+            for (int row = 0; row < spin_layout.nrow; ++row)
+            {
+                const int global = spin_layout.local2global_row(row) + spin_basis * spin_layout.local2global_col(col);
+                tile[global] = local[row + spin_layout.nrow * col];
+            }
+        }
+        glide[step].resize(tile.size());
+        Parallel_Reduce::reduce_comm(tile.data(), glide[step].data(), tile.size(), MPI_SUM, layout.comm());
+    }
+    const Complex glide_phase = -std::polar(1.0, -2.0 * ModuleBase::PI * k.z);
+    for (int row = 0; row < spin_basis; ++row)
+    {
+        for (int col = 0; col < spin_basis; ++col)
+        {
+            Complex twice = 0.0;
+            for (int mid = 0; mid < spin_basis; ++mid)
+            {
+                twice += glide[1][row + mid * spin_basis] * glide[0][mid + col * spin_basis];
+            }
+            const Complex expected = row == col ? glide_phase : Complex(0.0);
+            EXPECT_NEAR(std::abs(twice - expected), 0.0, 1e-12);
         }
     }
     int noncommuting_pairs = 0;
