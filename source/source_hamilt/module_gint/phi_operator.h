@@ -27,6 +27,11 @@ class PhiOperator
     // set the big grid that the phiOperator is associated with
     void set_bgrid(std::shared_ptr<const BigGrid> biggrid);
 
+    // Integrate the requested Pauli potentials against the same spatial AO table.
+    void integrate_pauli_potential(const double* phi, const std::vector<const double*>& potential,
+                                   double dr3, bool transverse, std::vector<double>& weighted,
+                                   std::vector<HContainer<double>>& integrals) const;
+
     // getter
     int get_rows() const {return rows_;}
     int get_cols() const {return cols_;}

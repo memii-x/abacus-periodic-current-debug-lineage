@@ -3,9 +3,76 @@
 #include "source_base/matrix.h"
 
 #include <cassert>
+#include <algorithm>
 
 namespace ModuleGint
 {
+
+void PhiOperator::integrate_pauli_potential(const double* phi, const std::vector<const double*>& potential,
+                                            const double dr3, const bool transverse, std::vector<double>& weighted,
+                                            std::vector<HContainer<double>>& integrals) const
+{
+    const int channels = transverse ? 4 : 2;
+    const int component[4] = {0, transverse ? 1 : 3, 2, 3};
+    const int stride = channels * cols_;
+    weighted.resize(static_cast<size_t>(rows_) * stride);
+    for (int mesh = 0; mesh < rows_; ++mesh)
+    {
+        double v[4];
+        for (int channel = 0; channel < channels; ++channel)
+        {
+            v[channel] = potential[component[channel]][mgrid_lidx_[mesh]] * dr3;
+        }
+        for (int j = 0; j < biggrid_->get_atoms_num(); ++j)
+        {
+            const int start = atoms_startidx_[j];
+            const int width = atoms_phi_len_[j];
+            const double* spatial = phi + mesh * cols_ + start;
+            double* tile = weighted.data() + mesh * stride + channels * start;
+            for (int channel = 0; channel < channels; ++channel)
+            {
+                for (int orb = 0; orb < width; ++orb) { tile[channel*width+orb] = spatial[orb] * v[channel]; }
+            }
+        }
+    }
+    std::vector<double> product;
+    std::vector<double> block;
+    for (int i = 0; i < biggrid_->get_atoms_num(); ++i)
+    {
+        const auto* first = biggrid_->get_atom(i);
+        for (int j = 0; j < biggrid_->get_atoms_num(); ++j)
+        {
+            const auto* second = biggrid_->get_atom(j);
+            const int ia = first->get_iat();
+            const int ja = second->get_iat();
+            if (ia > ja) { continue; }
+            const auto R = first->get_R() - second->get_R();
+            if (!integrals[0].find_matrix(ia, ja, R)) { continue; }
+            const auto& range = get_atom_pair_start_end_idx_(i, j);
+            const int count = range.second - range.first + 1;
+            if (count <= 0) { continue; }
+
+            const int ni = atoms_phi_len_[i];
+            const int nj = atoms_phi_len_[j];
+            const int columns = channels * nj;
+            const double* lhs = phi + range.first * cols_ + atoms_startidx_[i];
+            const double* rhs = weighted.data() + range.first * stride + channels * atoms_startidx_[j];
+            product.resize(ni * columns);
+            BlasConnector::gemm('T', 'N', ni, columns, count, 1.0, lhs, cols_, rhs, stride,
+                                0.0, product.data(), columns, base_device::AbacusDevice_t::CpuDevice);
+            block.resize(ni * nj);
+            for (int channel = 0; channel < channels; ++channel)
+            {
+                for (int row = 0; row < ni; ++row)
+                {
+                    const double* part = product.data() + row * columns + channel * nj;
+                    std::copy_n(part, nj, block.data() + row * nj);
+                }
+                integrals[component[channel]].find_matrix(ia, ja, R)->add_array_ts(block.data());
+            }
+        }
+    }
+}
 
 void PhiOperator::set_bgrid(std::shared_ptr<const BigGrid> biggrid)
 {

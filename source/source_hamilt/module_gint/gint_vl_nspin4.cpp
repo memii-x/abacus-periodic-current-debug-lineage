@@ -22,7 +22,10 @@ void Gint_vl_nspin4::init_hr_gint_()
     hr_gint_part_.resize(nspin_);
     for(int i = 0; i < nspin_; i++)
     {
-        hr_gint_part_[i] = gint_info_->get_hr<double>();
+        if (i == 0 || i == 3 || gint_info_->get_domag())
+        {
+            hr_gint_part_[i] = gint_info_->get_hr<double>();
+        }
     }
 }
 
@@ -30,6 +33,7 @@ void Gint_vl_nspin4::cal_hr_gint_()
 {
 #pragma omp parallel
     {
+        const bool transverse = gint_info_->get_domag();
         PhiOperator phi_op;
         std::vector<double> phi;
         std::vector<double> phi_vldr3;
@@ -44,13 +48,8 @@ void Gint_vl_nspin4::cal_hr_gint_()
             phi_op.set_bgrid(biggrid);
             const int phi_len = phi_op.get_rows() * phi_op.get_cols();
             phi.resize(phi_len);
-            phi_vldr3.resize(phi_len);
             phi_op.set_phi(phi.data());
-            for(int is = 0; is < nspin_; is++)
-            {
-                phi_op.phi_mul_vldr3(vr_eff_[is], dr3_, phi.data(), phi_vldr3.data());
-                phi_op.phi_mul_phi(phi.data(), phi_vldr3.data(), hr_gint_part_[is], PhiOperator::TriPart::Upper);
-            }
+            phi_op.integrate_pauli_potential(phi.data(), vr_eff_, dr3_, transverse, phi_vldr3, hr_gint_part_);
         }
     }
 }
