@@ -145,3 +145,5 @@ pseudopotential effect.
 11/23受影响入口。逐原子同一步比较保留SCC/重叠力及原始净力，跨机器/前缀差异单列；[传播阈值诊断](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/README.md)、[电荷外推配对](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/coarse-hfo2-mos2/mos2-force-stability/733621.mu01/no-extrap-local/README.md)。基组与网格附件见[教师交付包](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/basis-and-pyatb.zip)。文件定位与WSL操作按[当前项目规则](../../../../AGENTS.md)和[后台任务专题](../../../../studies/research-ops/local-wsl-runs.md)按需查阅。
 
 近期任务看板复用集群队列和独立监督回执，区分运行状态、明确待分析和分析证据缺失。125补查近30天历史，235未登记且未被观察的短作业可能遗漏；前台刷新、离线快照和证据链接见[原使用入口](../../../../studies/rt-run-monitor/README.md)。本审核4项刷新/证据回归通过，未重开桌面服务。
+
+12/2按源用户授权同步11/30已核证结果及新增动态，解决旧主表停在11/26的交接。写者认领的年龄只作定位信息；归档以原任务交付、后台进程/作业终态及用户授权为据，暂停范围保留。逐项证据见[本次同步与认领报告](audits/2026-12-02-authorized-sync-and-claims.md)。

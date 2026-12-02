@@ -1,0 +1,234 @@
+{
+  "observed_at": "2026-12-02T17:00:08.480661+08:00",
+  "authority": {
+    "source_session": "1334932b-a4a5-44b3-b2f8-27fe46be0cc7",
+    "visible_user_index": 64,
+    "handoff_id": "1334932b-a4a5-44b3-b2f8-27fe46be0cc7-dispatch-dec02",
+    "delivery_id": "dec02-ledger-sync-and-claims-audit",
+    "quote": "然后第三条我不知道是什么，反正处理一下。",
+    "verified_read_cursor": 90
+  },
+  "claims": {
+    "topic-linbo3-nonlinear-dt001-sweep": {
+      "original_files": {
+        "claim.md": "6da9b531da142193f8bd9e5bc558b2f98eff9d708f265d8b46fc6c409f3997a6"
+      },
+      "disposition": "archive-after-publish",
+      "result": "archived",
+      "history": "tmp\\writer-claims\\history\\topic-linbo3-nonlinear-dt001-sweep-authorized-audit-20261202"
+    },
+    "topic-mos2-bias-spectrum": {
+      "original_files": {
+        "claim.txt": "7522a20ce434053bb66ad7bf339235ecbaaeb6e115f7ce02e32def67e969872e"
+      },
+      "disposition": "archive-after-publish",
+      "result": "archived",
+      "history": "tmp\\writer-claims\\history\\topic-mos2-bias-spectrum-authorized-audit-20261202"
+    },
+    "topic-nonlinear-cross-response": {
+      "original_files": {
+        "BACKGROUND-ACTIVE.md": "d495e7fed778a9ac859eee929fde791a91a514295fcb7c8b9db0e3a5c77d6b64",
+        "owner.md": "7d0aa75a2bd10b11b046009c23a958f955d57954325eb25ae908dbd08c666dde"
+      },
+      "disposition": "archive-after-publish",
+      "result": "archived",
+      "history": "tmp\\writer-claims\\history\\topic-nonlinear-cross-response-authorized-audit-20261202"
+    },
+    "topic-quasistatic-compensation": {
+      "original_files": {
+        "claim.json": "c76934b9d486e5216510cc7c8fc7c3ea4887a73751d98a2abe28cdd428a12783",
+        "interaction_pbe_scope_20261118.json": "8db5bfb714b1eb69b82587b8034f798f08385412505a7c208c22d950b6aa988f",
+        "interaction_picture_scope_20261118.json": "be799c2072dedce3f5ff00933beebb057f70c04c08ae2d8bdd74fc90da2597c6",
+        "interaction_runtime_scope_20261118.json": "c81caf7170bc80ebc2fa6596d1086e11010952479d6ea5e6b2afec0b3b092c87",
+        "lobatto_kernel_scope_20261118.json": "4ab45acf501ecf05aeadc5a0965192eb3ac9e73395788eb1ac32765345ff6c64",
+        "lobatto_runtime_scope_20261118.json": "9990048de650e00754e42798d4da2d8ae330a8a0795a7a8c6da40ee08a7ec074",
+        "OWNER.md": "31ec5d7eb035bf431ae2deb3c48e8580f746de92e90a6e4d358755063037682b",
+        "single_stage_scope_20261118.json": "b9d4c2f57c23dac16fb875699e4c42d5a1a9968a3b562784a17a81a96eefe35e"
+      },
+      "disposition": "retain-paused",
+      "result": "retained original bytes unchanged"
+    }
+  },
+  "host125": {
+    "watchdog_receipt": {
+      "pid": 18205,
+      "started_at": "2026-10-26T15:35:58.996166+00:00",
+      "script": "/public/home/hlx/zya/work/Systematic_RT_systematic-test/alp-alas-dzp-tight-platform-20261024/auto-recovery-alas/watchdog.py",
+      "proc_start_ticks": "5100685913"
+    },
+    "pid18205_present": false,
+    "matching_processes": [],
+    "watchdog_status": {
+      "time": "2026-10-28T16:22:28.511321+00:00",
+      "all_completed": true,
+      "eligible": [],
+      "trajectories": [
+        {
+          "key": "AlAs_dt001/d00_field_subgroup_h00",
+          "job_id": "54500",
+          "completed": true,
+          "time_fs": 33.0,
+          "blocked": null
+        },
+        {
+          "key": "AlAs_dt001/d01_field_subgroup_h00",
+          "job_id": "54501",
+          "completed": true,
+          "time_fs": 33.0,
+          "blocked": null
+        },
+        {
+          "key": "AlAs_dt001/d02_field_subgroup_h00",
+          "job_id": "54502",
+          "completed": true,
+          "time_fs": 33.0,
+          "blocked": null
+        },
+        {
+          "key": "AlAs_dt002/d00_field_subgroup_h00",
+          "job_id": "54424",
+          "completed": true,
+          "time_fs": 33.0,
+          "blocked": null
+        },
+        {
+          "key": "AlAs_dt002/d01_field_subgroup_h00",
+          "job_id": "54424",
+          "completed": true,
+          "time_fs": 33.0,
+          "blocked": null
+        },
+        {
+          "key": "AlAs_dt002/d02_field_subgroup_h00",
+          "job_id": "54424",
+          "completed": true,
+          "time_fs": 33.0,
+          "blocked": null
+        }
+      ]
+    },
+    "last_event": {
+      "time": "2026-10-28T16:22:28.553355+00:00",
+      "kind": "all_completed"
+    }
+  },
+  "scheduler125": {
+    "checked_at": "2026-12-02T09:00:10.892498+00:00",
+    "jobs": [
+      {
+        "job": "54370",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54371",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54372",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54402",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54409",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54410",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54411",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54412",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54413",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54414",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54424",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54500",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54501",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54502",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54590",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      },
+      {
+        "job": "54592",
+        "host": "125",
+        "scheduler": "COMPLETED",
+        "exit": "0:0"
+      }
+    ]
+  },
+  "host235": {
+    "cleanup": "complete",
+    "errors": [],
+    "state": "completed_unassessed",
+    "matching_processes": []
+  },
+  "linbo3_worktree_clean": true,
+  "owners_last_visible": {
+    "linbo3": "01a0c837-5a57-7823-901d-d453fdfb587f; completed manuscript handoff; read latest2turns",
+    "mos2": "01a1152f-6f9f-7c91-be20-44a211bc94b8; last turn delegated literature, completed platform report exists",
+    "nonlinear": "01a0e648-54f8-7ba3-a90e-38dafb95e851; idle, last completed teacher explanation; owner.md explicitly stopped writing",
+    "R04": "01a004fc-81fc-7e43-83e5-e6e208d0326c; last final explicitly goal paused; preserve"
+  },
+  "result_entries": [
+    "analysis/linbo3-sg15-dojo-field-zero-20260929/nonlinear-parity/dt001-amplitude-sweep/README.md",
+    "analysis/excitation-spectra/mos2-bias-platform-20261030/README.md",
+    "analysis/alp-alas-cross-force-coefficients-20261009/tight-dzp-platform/AlAs-complete-20261029/README.md"
+  ]
+}

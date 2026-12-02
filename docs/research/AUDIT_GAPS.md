@@ -143,7 +143,7 @@
 
 - **AG-83**（观察11/23）HSE14fs新配对及共同J−dP/dt残差17.7242%沿用原处置。spin8285的PR8321最终版本已合入上游，[合并回执](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/hse-threshold-20261119/pr8321-merged.json)；首次ASE偶发失败原因未据重跑通过认定修复，原731199截断保持历史。
 - **AG-86**（观察11/19 12:39）R04有新的同二进制MoS₂短窗对照，长.04fs在5.42fs中点相容门拒绝。已接受5.40fs内相对有限.005参考，P/J/MoF误差较raw.01的比值为0.4383/0.5896/0.2453。平台未完成。用户暂停后两条raw进程丢失、缺原生退出，已由owner核实释放预留；[中断回执](../../../../analysis/quasistatic-defect-theory/history/pt-material-20261104/mos2-raw-9p6fs-post-pause-interruption-20261119.json)；[原方法与暂停回执](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)。
-- **AG-90**（观察11/25）55086弱场四谱已齐。55177旧候选力门通过，追加构型初始态异常由平移/全k对照定位到回格矢坐标代表；main已回补，原坐标修复版55212待原生验证。55178内部力仍大，55214补场致力，强场构型尚未接受。235旧三档均无20fs/WFC/接缝，两条已核OOM、另一节点中断；734333/4/5正式ILP64重跑按逐rank RSS及checkpoint核证。[原证据和原owner下一步](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。
+- **AG-90**（观察12/2）中场配对谱和55212初态短段已交付。BTO20fs主轨迹、保存包及原接缝失败分列；坐标表示修正后734858/860/861三档一步接缝通过，仅734859强场续至50fs在途，30fs状态已核。固定离子55412/55427/55512/56060各诊断保留，56060原始净力−.00106598eV/Å超门，内部力仍约.34，未产生独立有场验力候选或强场弛豫谱。用户12/2暂缓处理该阻塞。[原owner与完整后继](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。
 
 <a id="AG-91"></a>
 
@@ -154,3 +154,5 @@
 移动离子审查的若干缺修已由独立分支回补，有限温四项修复有匹配对照，[版本和局限](../../../../data/rt-md-audit/20261119/temperature-fixes/REPORT.md)。变胞sHG和非规则k下RI失败继续列明。后继移动基实验已跑MoS₂短窗及15.04fs，但仍有电流与极化导数差异，[原结果](../../../../analysis/alas-threshold-20261022/primitive-screen-20261120/mos2-finite-t-ey-ramp/moving-gauge-full/733798.mu01/README.md)；实验分支的局部验证不足以覆盖全部动力学条件。
 
 MoS₂构型光谱（11/23）同初猜.10/.05fs实部谱差约33.95%；新.025fs原始构型对照支持当前步长的差异，定量构型归因仍需时间步收敛。[不同对照及数值限制](../../../../analysis/excitation-spectra/history/mos2-strong-bias-20261120/REPORT.md)。扭转双层模型的独立层反例、键能分摊及电荷转移加密敏感性见[停止判据](../../../../analysis/autonomous-rt-research/tbg-thz-layer-energy/REPORT.md)。
+
+R02 J−dP/dt幅值差（12/2用户判断）轨道截断/基组规模为用户当前主要解释，保留原控制条件与未决证据，未以本次同步宣布科学根因验收。SOC对称性推导和代码落地分别等待后续工作。

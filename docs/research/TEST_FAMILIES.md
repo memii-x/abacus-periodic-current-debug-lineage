@@ -106,3 +106,7 @@
 
 - TF-BTO-BIAS-PROBE后继55086弱场四谱完成；.01构型谱55204使用已验力旧候选、共同96³；.10更新55178未过门，55214补场致力。[方案及数值门](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。
 - TF-RT-MOVING-IONS旧三档BTO失败→正式ILP64734333/4/5，原输入一致并记录rank RSS；MoS₂两初速已至85.04fs，734310–327制备/释放矩阵按每项验力门推进，超门分支跳过释放。[制备矩阵](../../../../submissions/primitive-force-threshold-screen-20261120/mos2-finite-t-ey-ramp/bias-preparation-20261124/submission.json)。
+
+- TF-BTO-BIAS-PROBE中场四谱完成；强场原始构型谱完成但弛豫构型仍缺独立力门。
+- TF-RT-MOVING-IONS三档20fs连续输出与19.99→20fs接缝分开核；原接缝失败保留，周期像修正三档通过，仅强场50fs续算获当前实施授权。[原矩阵](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。
+- TF-HSE-RI新增d8629ce9集成回归为固定离子、标量复RI、严格SCF/out_current2、2MPI；SOC不在该验收内。[测试表](../../../../analysis/full-field-subgroup/hse-exx-20261105/main-integration-20261202/README.md)。

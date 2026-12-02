@@ -85,3 +85,5 @@ I-062制备补充（11/17）保持上升沿释放、平台后释放、有场弛�
 I-062后继制备试算（11/23）已从软件包审查进入用户授权计算。MoS₂ .06V/Å构型修正及同偏置谱已交付，BTO固定离子预弛豫和直接可动离子两条路线分别记录。[结构对照](../../../../analysis/excitation-spectra/history/mos2-strong-bias-20261120/REPORT.md)；[BTO制备时序与力门](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。
 
 R07扭转双层1THz首轮模型（11/24）85kV/cm、100fs动量弛豫下约12–13%暗态空穴可达混合区，但匹配独立层复现吸收层反转，泵后层能排序依赖层间键能分摊；模型加密维持停止判断。是否扩大范围由用户决定。[原方案与计算结果](../../../../analysis/autonomous-rt-research/tbg-thz-layer-energy/REPORT.md)。
+
+12/2源用户方向判断。轨道截断和基组完备性为J/P幅值差的当前主要解释，后续按原研究问题检验；SOC对称性应用先完成推导，再交实施窗口。当前提示词交付见[原入口](../../../../studies/shg-kpoint-symmetry/soc-rt-symmetry-pro-prompt-20261202.md)，未登记为SOC实现或材料验收。

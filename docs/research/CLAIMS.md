@@ -155,3 +155,7 @@ C-111/C-112 的 K16 后继对照（11/18）见[AlAs完整原生结果](../../../
 C-114 后继（11/23）新增原始零场内部坐标与验力构型的同偏置.025fs四谱，16fs后窗1–8eV相对L2差0.4665829%，主峰同在3.058737eV采样点，峰高增加0.5484894%；本审逐CSV独立复算相符、四分支run.exit=0。先前.0322%以预位移初猜作参照，保留其范围。时间步敏感性限制定量归因。[数值与构型身份](../../../../data/mos2-bias-geometry-20261120/e060-original-geometry-0p025fs-20261123/spectra/optical-comparison.json)。
 
 C-113后继弱偏置构型对照（11/24）55086的R0/RE四谱完成，3–10eV在16/18/20fs与两档展宽下相对差0.43–0.51%，8–13eV约0.21–0.24%。本审在系统临时目录从归档时序重算，整个metrics与已交付JSON一致。细小峰移未分辨，k收敛未据此关闭。[完整条件与图谱](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/weak-bias-55086/REPORT.md)。
+
+C-113中场后继（11/26已核，12/2同步）BTO.01V/Å同偏置R0/已验力构型55204_0–3各4101点正常退出；16–20fs、两档展宽的3–10eV相对谱差3.02–3.51%，最大变化约3.55eV，主峰位移未分辨。11/30审计已从原生归档复算全部metrics一致，本轮复用该核证。[数据与范围](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/medium-bias-55204/REPORT.md)。
+
+正文数值核查（11/26）Nb RT/FD差为.00888707e，报告.009；四立方材料分组低于.006。LiNbO₃同设16³两个M135外推对相差.383%，低两场M13对.20V/Å留出预测有约9.63%的系统低估，三点三参数限制继续保留。[原生复算和文稿审查](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/main-text-benchmark-audit-20261126.md)。
