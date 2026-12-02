@@ -4,11 +4,13 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_base/parallel_reduce.h"
 #include "source_estate/module_charge/charge.h"
+#include "source_estate/module_charge/chg_extra.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -53,6 +55,120 @@ struct NativeEndpointGrid
             offset += charge.nrxx;
         }
         std::copy(values.begin() + offset, values.end(), potential.c);
+    }
+};
+
+// Preserve both actual SCC inputs when saving the force increment. The natural
+// force audit can then compare against the original converged potential change.
+struct NativeEndpointSccView
+{
+    ModuleBase::matrix& increment;
+    ModuleBase::matrix& input_potential;
+    ModuleBase::matrix& input_charge;
+};
+
+// The density history is sampled before after_scf(), which shifts delta_rho
+// once at the saved endpoint. Replay restores this pre-shift state so that the
+// normal shift runs exactly once, including at internal electronic steps.
+struct NativeSocEndpointHistory
+{
+    std::array<int, 5> layout;
+    int step = 0;
+    std::array<std::vector<std::vector<double>>, 3> delta;
+    std::array<std::vector<ModuleBase::Vector3<double>>, 3> displacement;
+    std::array<std::vector<double>, 3> scc_fields;
+
+    void capture(module_charge::Charge_Extra& ce, const int nrxx, const NativeEndpointSccView* scc)
+    {
+        step = ce.get_istep();
+        layout = {{ce.get_nspin(), nrxx, ce.get_pot_order(),
+                   static_cast<int>(ce.get_dis_now().size()), scc != nullptr}};
+        delta = {{ce.get_delta_rho1(), ce.get_delta_rho2(), ce.get_delta_rho3()}};
+        displacement = {{ce.get_dis_now(), ce.get_dis_old1(), ce.get_dis_old2()}};
+        if (scc)
+        {
+            const ModuleBase::matrix* fields[] = {&scc->increment, &scc->input_potential, &scc->input_charge};
+            for (std::size_t i = 0; i < scc_fields.size(); ++i)
+            {
+                const auto& field = *fields[i];
+                if (field.nr != layout[0] || field.nc != nrxx)
+                { throw std::runtime_error("Native SCC grid shape mismatch"); }
+                if (nrxx != 0) { scc_fields[i].assign(field.c, field.c + field.nr * nrxx); }
+            }
+        }
+    }
+
+    void apply(module_charge::Charge_Extra& ce, NativeEndpointSccView* scc)
+    {
+        ce.set_istep(step);
+        ce.get_delta_rho1().swap(delta[0]);
+        ce.get_delta_rho2().swap(delta[1]);
+        ce.get_delta_rho3().swap(delta[2]);
+        ce.get_dis_now().swap(displacement[0]);
+        ce.get_dis_old1().swap(displacement[1]);
+        ce.get_dis_old2().swap(displacement[2]);
+        if (scc)
+        {
+            ModuleBase::matrix* fields[] = {&scc->increment, &scc->input_potential, &scc->input_charge};
+            for (std::size_t i = 0; i < scc_fields.size(); ++i)
+            {
+                std::copy(scc_fields[i].begin(), scc_fields[i].end(), fields[i]->c);
+            }
+        }
+    }
+
+    void write(std::ostream& stream) const
+    {
+        stream.write(reinterpret_cast<const char*>(layout.data()), sizeof(int) * layout.size());
+        stream.write(reinterpret_cast<const char*>(&step), sizeof(step));
+        for (const auto& age : delta)
+        {
+            for (const auto& spin : age) { write_values(stream, spin); }
+        }
+        for (const auto& age : displacement)
+        {
+            for (const auto& atom : age)
+            {
+                const double xyz[] = {atom.x, atom.y, atom.z};
+                stream.write(reinterpret_cast<const char*>(xyz), sizeof(xyz));
+            }
+        }
+        for (const auto& field : scc_fields) { write_values(stream, field); }
+    }
+
+    void read(std::istream& stream)
+    {
+        std::array<int, 5> saved;
+        stream.read(reinterpret_cast<char*>(saved.data()), sizeof(int) * saved.size());
+        stream.read(reinterpret_cast<char*>(&step), sizeof(step));
+        if (saved != layout || step < 0)
+        { throw std::runtime_error("Native charge predictor configuration mismatch"); }
+        for (auto& age : delta)
+        {
+            for (auto& spin : age) { read_values(stream, spin); }
+        }
+        for (auto& age : displacement)
+        {
+            for (auto& atom : age)
+            {
+                double xyz[3];
+                stream.read(reinterpret_cast<char*>(xyz), sizeof(xyz));
+                atom = {xyz[0], xyz[1], xyz[2]};
+            }
+        }
+        for (auto& field : scc_fields) { read_values(stream, field); }
+    }
+
+  private:
+    static void write_values(std::ostream& stream, const std::vector<double>& values)
+    {
+        if (!values.empty())
+        { stream.write(reinterpret_cast<const char*>(values.data()), sizeof(double) * values.size()); }
+    }
+    static void read_values(std::istream& stream, std::vector<double>& values)
+    {
+        if (!values.empty())
+        { stream.read(reinterpret_cast<char*>(values.data()), sizeof(double) * values.size()); }
     }
 };
 
@@ -133,7 +249,8 @@ template <typename T>
 void write_native_endpoint_hs(const std::string& directory, const int step,
                               const hamilt::HContainer<T>& h, const hamilt::HContainer<T>& s,
                               const Charge& charge, const ModuleBase::matrix& potential,
-                              const ModulePW::PW_Basis& basis)
+                              const ModulePW::PW_Basis& basis, module_charge::Charge_Extra* ce,
+                              const NativeEndpointSccView* scc)
 {
     const std::string path = native_endpoint_hs_path(directory, step, h);
     const std::string temporary = path + ".tmp";
@@ -143,7 +260,8 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
         std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
         stream.exceptions(std::ios::badbit | std::ios::failbit);
         const int scalar_bytes = sizeof(T);
-        stream.write("RTHSEND2", 8);
+        const char* format = ce ? "RTHSEND3" : "RTHSEND2";
+        stream.write(format, 8);
         stream.write(reinterpret_cast<const char*>(&step), sizeof(step));
         stream.write(reinterpret_cast<const char*>(&scalar_bytes), sizeof(scalar_bytes));
         const NativeEndpointMatrix<T> hs(h);
@@ -152,6 +270,12 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
         ss.write(stream);
         const NativeEndpointGrid grid(charge, potential, basis);
         grid.write(stream);
+        if (ce)
+        {
+            NativeSocEndpointHistory history;
+            history.capture(*ce, charge.nrxx, scc);
+            history.write(stream);
+        }
         stream.close();
         if (std::rename(temporary.c_str(), path.c_str()) != 0) { failed = 1; }
     }
@@ -164,8 +288,10 @@ template <typename T>
 void restore_native_endpoint_hs(const std::string& directory, const int step,
                                 hamilt::HContainer<T>& h, hamilt::HContainer<T>& s,
                                 Charge& charge, ModuleBase::matrix& potential,
-                                const ModulePW::PW_Basis& basis)
+                                const ModulePW::PW_Basis& basis, module_charge::Charge_Extra& ce,
+                                NativeEndpointSccView* scc)
 {
+    std::unique_ptr<NativeSocEndpointHistory> history;
     NativeEndpointMatrix<T> hs(h);
     NativeEndpointMatrix<T> ss(s);
     NativeEndpointGrid grid(charge, potential, basis);
@@ -181,11 +307,19 @@ void restore_native_endpoint_hs(const std::string& directory, const int step,
         stream.read(magic, 8);
         stream.read(reinterpret_cast<char*>(&saved_step), sizeof(saved_step));
         stream.read(reinterpret_cast<char*>(&scalar_bytes), sizeof(scalar_bytes));
-        if (std::string(magic, 8) != "RTHSEND2" || step != saved_step || scalar_bytes != sizeof(T))
+        const bool spinor = charge.nspin == 4;
+        const char* format = spinor ? "RTHSEND3" : "RTHSEND2";
+        if (std::string(magic, 8) != format || step != saved_step || scalar_bytes != sizeof(T))
         { throw std::runtime_error("Native endpoint H/S identity mismatch"); }
         hs.read(stream);
         ss.read(stream);
         grid.read(stream);
+        if (spinor)
+        {
+            history.reset(new NativeSocEndpointHistory);
+            history->capture(ce, charge.nrxx, scc);
+            history->read(stream);
+        }
     }
     catch (const std::exception&) { failed = 1; }
     Parallel_Reduce::reduce_all(failed);
@@ -193,6 +327,7 @@ void restore_native_endpoint_hs(const std::string& directory, const int step,
     hs.apply(h);
     ss.apply(s);
     grid.apply(charge, potential);
+    if (history) { history->apply(ce, scc); }
 }
 }
 #endif

@@ -35,3 +35,40 @@ TEST(NativeEndpointHS, ExactValuesAndTopologyValidationBeforeCommit)
     for (int i = 0; i < 4; ++i)
     { EXPECT_EQ(original.get_atom_pair(0).get_pointer(0)[i], target.get_atom_pair(0).get_pointer(0)[i]); }
 }
+
+TEST(NativeEndpointHS, SpinorPredictorAndSccPayload)
+{
+    module_rt::NativeSocEndpointHistory saved;
+    saved.layout = {{4, 2, 3, 1, 1}};
+    saved.step = 7;
+    for (std::size_t age = 0; age < saved.delta.size(); ++age)
+    {
+        saved.delta[age].resize(4);
+        for (int spin = 0; spin < 4; ++spin)
+        {
+            saved.delta[age][spin] = {static_cast<double>(1 + spin + 4*age), -1e-25};
+        }
+        saved.displacement[age].push_back({0.0, static_cast<double>(age), 0.0});
+        saved.scc_fields[age].assign(8, 1.5e-10 * (age + 1));
+    }
+    std::stringstream stream;
+    saved.write(stream);
+    auto restored = saved;
+    restored.step = 0;
+    restored.delta[1][2][1] = 5.;
+    restored.displacement[2][0].y = 0.;
+    restored.scc_fields[0][2] = -1.;
+    restored.read(stream);
+    EXPECT_EQ(restored.step, saved.step);
+    EXPECT_EQ(restored.delta, saved.delta);
+    EXPECT_EQ(restored.displacement[2][0].y, saved.displacement[2][0].y);
+    EXPECT_EQ(restored.scc_fields, saved.scc_fields);
+
+    restored.layout[2] = 2;
+    std::stringstream different_order(stream.str());
+    EXPECT_THROW(restored.read(different_order), std::runtime_error);
+    restored.layout = saved.layout;
+    std::stringstream truncated(stream.str().substr(0,stream.str().size()-1));
+    truncated.exceptions(std::ios::failbit | std::ios::badbit);
+    EXPECT_THROW(restored.read(truncated), std::ios_base::failure);
+}
