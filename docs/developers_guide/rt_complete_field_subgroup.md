@@ -13,8 +13,12 @@ the velocity-operator consumer contracts the original spin matrix.
 
 The [Si engineering inputs](../../examples/22_rt-tddft/03_Si_spinor_fixed_frame/README.md)
 exercise PBE full/reduced forces, both currents and Berry polarization, and HSE
-complex RI with the commutator current. Spinor HSE force and spinor native disk
-continuation remain outside the implementation. For a finite field, check the
+complex RI with the commutator current. Both full and reduced spinor runs support
+native binary continuation on a compatible MPI layout. Each rank saves its
+accepted real-space H/S, four charge and potential components, density predictor
+history and the SCC potential increment used by semilocal forces. Complex HSE
+also saves the four actual exchange blocks. Spinor HSE forces remain outside
+this path. For a finite field, check the
 operator covariance of the full-grid reference as well as the trajectory
 difference. The dated sections below record earlier scalar development stages.
 
