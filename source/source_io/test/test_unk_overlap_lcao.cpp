@@ -265,6 +265,54 @@ TEST_F(UnkOverlapLcaoTest, SpinorLinkRepeatsTheSpatialKernelOnBothSpinDiagonals)
     }
 }
 
+TEST_F(UnkOverlapLcaoTest, SpinorOccupiedGaugeCancelsAroundWrappedString)
+{
+    const int dim = 2 * n;
+    TestParameters::set_dimension(dim);
+    cell.set_iat2iwt_for_test({0,4}, 2);
+    Parallel_Orbitals layout;
+    layout.init(dim, dim, 1, DIAG_WORLD);
+    const std::vector<int> ngk(2, layout.nrow);
+    psi::Psi<C> states(2, layout.ncol, layout.nrow, ngk, true);
+    const V field(.17, -.21, .09);
+    link.set_endpoint_vector_potential(field);
+    const V reciprocal(1., 0., 0.);
+    const V interior = kv.kvec_c[1] - kv.kvec_c[0];
+    const V closure = reciprocal - interior;
+    C phases[2][3];
+    for (int gauge = 0; gauge < 2; ++gauge)
+    {
+        for (int point = 0; point < 2; ++point)
+        {
+            const double angle = gauge * (.27 + .16 * point);
+            const C phase = std::polar(1.0, gauge * (.13 + .48 * point));
+            for (int col = 0; col < layout.ncol; ++col)
+            {
+                const int band = layout.local2global_col(col);
+                for (int row = 0; row < layout.nrow; ++row)
+                {
+                    const int basis = layout.local2global_row(row);
+                    // Two independent occupied spinors; each mixes spin and spatial AO.
+                    const C first = basis == 0 ? C(1.) : (basis == 3 ? C(0., .3) : C(0.));
+                    const C second = basis == 1 ? C(.9) : (basis == 2 ? C(.2, .1) : C(0.));
+                    C value(0.);
+                    if (band == 0) { value = phase * (std::cos(angle) * first + std::sin(angle) * second); }
+                    if (band == 1) { value = -std::sin(angle) * first + std::cos(angle) * second; }
+                    states(point,col,row) = value;
+                }
+            }
+        }
+        phases[gauge][0] = link.det_berryphase(cell,0,1,interior,2,layout,&states,kv);
+        phases[gauge][1] = link.det_berryphase(cell,1,0,closure,2,layout,&states,kv);
+        phases[gauge][2] = link.det_berryphase(cell,0,0,reciprocal,2,layout,&states,kv);
+    }
+    const C gauge_ratio = std::polar(1.0, .48);
+    EXPECT_NEAR(std::abs(phases[1][0] - gauge_ratio * phases[0][0]), 0., 2e-12);
+    EXPECT_NEAR(std::abs(phases[1][1] - std::conj(gauge_ratio) * phases[0][1]), 0., 2e-12);
+    EXPECT_NEAR(std::abs(phases[1][0] * phases[1][1] - phases[0][0] * phases[0][1]), 0., 2e-12);
+    EXPECT_NEAR(std::abs(phases[1][2] - phases[0][2]), 0., 2e-12);
+}
+
 TEST_F(UnkOverlapLcaoTest, ActualMatrixMatchesIndependentOracleAndLegacy)
 {
     check_matrix();
