@@ -3,7 +3,13 @@
 #include "../gint_common.h"
 #include "../gint_info.h"
 
+#include <memory>
 #include <vector>
+
+// This isolated target omits the production memory-accounting destructor.
+ModuleGint::GintInfo::~GintInfo() = default;
+Numerical_Orbital::~Numerical_Orbital() = default;
+Numerical_Orbital_Lm::~Numerical_Orbital_Lm() = default;
 
 class GintCommonTest : public ::testing::Test
 {
@@ -36,6 +42,7 @@ class GintCommonTest : public ::testing::Test
 
     void TearDown() override
     {
+        delete gint_info_;
     }
 
     template<typename T>
@@ -112,5 +119,58 @@ TEST_F(GintCommonTest, TransferDm2dToGintSupportsDoubleToFloat)
     for (size_t i = 0; i < dm.get_nnr(); ++i)
     {
         EXPECT_FLOAT_EQ(dm_gint[0].get_wrapper()[i], static_cast<float>(dm.get_wrapper()[i]));
+    }
+}
+
+TEST_F(GintCommonTest, SpinorPauliBlocksAndConjugateTransposeAtOppositeImage)
+{
+    using Complex = std::complex<double>;
+    ucell_.set_iat2iwt(2);
+    // Only the forward atom pair is integrated. Test a nonzero lattice return.
+    const std::vector<int> images{2, 0,1,1, 1,0,0, 1,0,1, -1,0,0};
+    const ModuleBase::Vector3<int> R(1,0,0);
+    for (const bool transverse : {false, true})
+    {
+        std::unique_ptr<ModuleGint::GintInfo> info(
+            ModuleGint::GintInfo::make_test_instance_ptr(ucell_, images, 4, transverse));
+        std::vector<hamilt::HContainer<double>> pauli;
+        for (int channel = 0; channel < 4; ++channel)
+        {
+            pauli.push_back(info->get_hr<double>());
+            pauli.back().find_matrix(0,1,R)->get_value(0,1) = channel+1;
+        }
+        auto spin = info->get_hr<Complex>(2);
+        const Complex existing(5., 1.);
+        spin.find_matrix(0,1,R)->get_value(0,3) = existing;
+        ModuleGint::merge_hr_part_to_hR(pauli, &spin, *info);
+        const auto* upper = spin.find_matrix(0,1,R);
+        const auto* lower = spin.find_matrix(1,0,-R);
+        EXPECT_EQ(upper->get_value(0,2), Complex(5.,0.));
+        EXPECT_EQ(upper->get_value(1,3), Complex(-3.,0.));
+        if (transverse)
+        {
+            EXPECT_EQ(upper->get_value(0,3), Complex(2.,-3.));
+            EXPECT_EQ(upper->get_value(1,2), Complex(2.,3.));
+            for (int row = 0; row < 4; ++row)
+            {
+                for (int col = 0; col < 4; ++col)
+                {
+                    EXPECT_EQ(lower->get_value(col,row), std::conj(upper->get_value(row,col)));
+                }
+            }
+        }
+        else { EXPECT_EQ(upper->get_value(0,3), existing); }
+
+        auto density = info->get_hr<double>(2);
+        fill_values(density);
+        std::vector<hamilt::HContainer<double>*> input{&density};
+        std::vector<hamilt::HContainer<float>> split;
+        for (int channel = 0; channel < 4; ++channel) { split.push_back(info->get_hr<float>()); }
+        ModuleGint::dm_2d_to_gint(*info, input, split);
+        for (int channel = 0; channel < 4; ++channel)
+        {
+            const double expected = density.find_matrix(0,1,R)->get_value(channel/2,2+channel%2);
+            EXPECT_FLOAT_EQ(split[channel].find_matrix(0,1,R)->get_value(0,1), expected);
+        }
     }
 }

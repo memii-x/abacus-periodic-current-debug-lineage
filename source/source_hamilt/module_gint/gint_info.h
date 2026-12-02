@@ -46,7 +46,15 @@ class GintInfo
 
     static GintInfo* make_test_instance_ptr(const UnitCell& ucell, std::vector<int> ijr_info)
     {
+        return make_test_instance_ptr(ucell, std::move(ijr_info), 1, false);
+    }
+
+    static GintInfo* make_test_instance_ptr(const UnitCell& ucell, std::vector<int> ijr_info,
+                                           const int nspin, const bool domag)
+    {
         GintInfo* info = new GintInfo();
+        info->nspin_ = nspin;
+        info->domag_ = domag;
         info->ucell_ = &ucell;
         info->ijr_info_ = std::move(ijr_info);
         return info;
