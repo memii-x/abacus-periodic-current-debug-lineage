@@ -169,7 +169,7 @@ BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& w
     const int nspin, const double tolerance)
 {
     BerryOccupationDescriptor result;
-    if ((nspin != 1 && nspin != 2) || weights.nr <= 0 || weights.nc <= 0
+    if ((nspin != 1 && nspin != 2 && nspin != 4) || weights.nr <= 0 || weights.nc <= 0
         || weights.c == nullptr || k_weights.size() != static_cast<std::size_t>(weights.nr)
         || !std::isfinite(electrons) || electrons <= 0.0
         || !std::isfinite(tolerance) || tolerance <= 0.0)
@@ -177,9 +177,7 @@ BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& w
         result.reason = "invalid Berry occupation metadata";
         return result;
     }
-    // berryphase::get_occupation_bands uses nelec/2 for both supported spins.
-    // Do not round fractional electron counts into a fictitious full band.
-    const double occupied = electrons / 2.0;
+    const double occupied = nspin == 4 ? electrons : electrons / 2.0;
     if (occupied != std::floor(occupied) || occupied > weights.nc)
     {
         result.reason = "electron count does not define an integer occupied manifold";
@@ -233,9 +231,10 @@ AcceptedFullStateView make_accepted_full_state_view(const UnitaryFullState& stat
     const double electrons, const int nspin, const double tolerance)
 {
     state.require_accepted();
+    const int channels = nspin == 2 ? 2 : 1;
     if (state.full_points().size() != static_cast<std::size_t>(grid.get_nkstot())
         || psi.get_nk() != grid.get_nkstot()
-        || state.weights().nr != nspin * grid.get_nkstot())
+        || state.weights().nr != channels * grid.get_nkstot())
     {
         throw std::invalid_argument("Accepted Berry view has incompatible full-grid dimensions");
     }

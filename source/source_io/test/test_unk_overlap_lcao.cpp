@@ -227,6 +227,44 @@ void UnkOverlapLcaoTest::check_invalidations()
     EXPECT_THROW(link.set_endpoint_vector_potential(V(std::numeric_limits<double>::quiet_NaN(),0.,0.)),std::invalid_argument);
 }
 
+TEST_F(UnkOverlapLcaoTest, SpinorLinkRepeatsTheSpatialKernelOnBothSpinDiagonals)
+{
+    const V field(.17,-.21,.09);
+    const V dk(.14,.07,-.23);
+    link.set_endpoint_vector_potential(field);
+    const auto local = evaluate(dk, 1);
+    std::vector<C> reference(n*n);
+    for (int col = 0; col < pv.ncol; ++col)
+    {
+        for (int row = 0; row < pv.nrow; ++row)
+        {
+            reference[pv.local2global_row(row) + n*pv.local2global_col(col)] = local[row+pv.nrow*col];
+        }
+    }
+    Parallel_Reduce::reduce_comm_in_place(reference.data(), n*n, MPI_SUM, pv.comm());
+    const int dim = 2*n;
+    TestParameters::set_dimension(dim);
+    cell.set_iat2iwt_for_test({0,4}, 2);
+    Parallel_Orbitals spinor;
+    spinor.init(dim, dim, 1, DIAG_WORLD);
+    for (const bool legacy : {false,true})
+    {
+        if (legacy) { setenv("ABACUS_BERRY_PREPARE_LEGACY","1",1); }
+        std::vector<C> result(spinor.nloc);
+        link.prepare_midmatrix_pblas(cell, 0, 1, dk, result.data(), spinor, kv);
+        for (int col = 0; col < spinor.ncol; ++col)
+        {
+            const int j = spinor.local2global_col(col);
+            for (int row = 0; row < spinor.nrow; ++row)
+            {
+                const int i = spinor.local2global_row(row);
+                const C wanted = i%2 == j%2 ? reference[i/2+n*(j/2)] : C(0);
+                EXPECT_NEAR(std::abs(result[row+spinor.nrow*col]-wanted),0.0,1e-13);
+            }
+        }
+    }
+}
+
 TEST_F(UnkOverlapLcaoTest, ActualMatrixMatchesIndependentOracleAndLegacy)
 {
     check_matrix();

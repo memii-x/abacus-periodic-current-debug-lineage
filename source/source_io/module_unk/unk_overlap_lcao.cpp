@@ -80,7 +80,7 @@ bool unkOverlap_lcao::can_reuse_integrals(const UnitCell& ucell,
         || kpoints_number != nkstot || basis_kmesh_ != orb.get_kmesh()
         || basis_dk_ != orb.get_dk() || basis_dr_ != orb.get_dR()
         || basis_rmax_ != orb.get_Rmax() || !layout_matches(pv)
-        || orbital_info_.size() != static_cast<std::size_t>(pv.get_global_row_size()))
+        || orbital_info_.size() * ucell.get_npol() != static_cast<std::size_t>(pv.get_global_row_size()))
     {
         return false;
     }
@@ -625,7 +625,8 @@ void unkOverlap_lcao::cal_R_number(const UnitCell& ucell, const Grid_Driver& gd)
     // layout.  Rebuild this compact index at the structural rebuild boundary,
     // even when the total number of orbitals happens to be unchanged.
     this->build_orbital_index(ucell);
-    const std::size_t nlocal = static_cast<std::size_t>(PARAM.globalv.nlocal);
+    const int npol = ucell.get_npol();
+    const std::size_t nlocal = PARAM.globalv.nlocal / npol;
     orb1_orb2_R.assign(nlocal, std::vector<std::vector<ModuleBase::Vector3<double>>>(nlocal));
 
     ModuleBase::Vector3<double> tau1, tau2, dtau;
@@ -658,10 +659,10 @@ void unkOverlap_lcao::cal_R_number(const UnitCell& ucell, const Grid_Driver& gd)
 
                     for (int iw1 = 0; iw1 < atom1->nw; iw1++)
                     {
-                        int orb_index_in_NLOCAL_1 = ucell.itiaiw2iwt(T1, I1, iw1);
+                        const int orb_index_in_NLOCAL_1 = ucell.itiaiw2iwt(T1, I1, 0) / npol + iw1;
                         for (int iw2 = 0; iw2 < atom2->nw; iw2++)
                         {
-                            int orb_index_in_NLOCAL_2 = ucell.itiaiw2iwt(T2, I2, iw2);
+                            const int orb_index_in_NLOCAL_2 = ucell.itiaiw2iwt(T2, I2, 0) / npol + iw2;
                             orb1_orb2_R[orb_index_in_NLOCAL_1][orb_index_in_NLOCAL_2].push_back(R_car);
                         } // end iw2
 
@@ -683,7 +684,8 @@ void unkOverlap_lcao::cal_orb_overlap(const UnitCell& ucell)
     // pointers into the old vectors before replacing them, then capture the
     // geometry that makes the resulting R/integral data valid.
     this->invalidate_overlap_cache();
-    const std::size_t nlocal = static_cast<std::size_t>(PARAM.globalv.nlocal);
+    const int npol = ucell.get_npol();
+    const std::size_t nlocal = PARAM.globalv.nlocal / npol;
     this->build_orbital_index(ucell);
     psi_psi.assign(nlocal, std::vector<std::vector<double>>(nlocal));
     psi_r_psi.assign(nlocal, std::vector<std::vector<ModuleBase::Vector3<double>>>(nlocal));
@@ -722,9 +724,9 @@ void unkOverlap_lcao::cal_orb_overlap(const UnitCell& ucell)
     static bool moment_probe_zero_emitted = false;
 #endif
 
-    for (int iw1 = 0; iw1 < PARAM.globalv.nlocal; iw1++)
+    for (std::size_t iw1 = 0; iw1 < nlocal; ++iw1)
     {
-        for (int iw2 = 0; iw2 < PARAM.globalv.nlocal; iw2++)
+        for (std::size_t iw2 = 0; iw2 < nlocal; ++iw2)
         {
             // if ( !pv.in_this_processor(iw1,iw2) ) continue;
 
@@ -869,7 +871,8 @@ void unkOverlap_lcao::BerryWorkspace::resize(const std::size_t local_size,
 
 void unkOverlap_lcao::build_orbital_index(const UnitCell& ucell)
 {
-    const std::size_t nlocal = static_cast<std::size_t>(PARAM.globalv.nlocal);
+    const int npol = ucell.get_npol();
+    const std::size_t nlocal = PARAM.globalv.nlocal / npol;
     orbital_info_.assign(nlocal, OrbitalInfo());
 
     std::size_t iw = 0;
@@ -1027,7 +1030,8 @@ bool unkOverlap_lcao::build_local_element_cache(const UnitCell& ucell, const Par
     phase_cache_valid_ = false;
     field_phase_cache_valid_ = false;
 
-    const std::size_t nlocal = static_cast<std::size_t>(PARAM.globalv.nlocal);
+    const int npol = ucell.get_npol();
+    const std::size_t nlocal = PARAM.globalv.nlocal / npol;
     if (orbital_info_.size() != nlocal || pv.nrow < 0 || pv.ncol < 0 || pv.nloc < 0
         || static_cast<long long>(pv.nrow) * static_cast<long long>(pv.ncol) != static_cast<long long>(pv.nloc)
         || orb1_orb2_R.size() != nlocal || psi_psi.size() != nlocal || psi_r_psi.size() != nlocal
@@ -1041,7 +1045,8 @@ bool unkOverlap_lcao::build_local_element_cache(const UnitCell& ucell, const Par
     std::map<PhaseKey, std::size_t> phase_ids;
     for (int ilc = 0; ilc < pv.ncol; ++ilc)
     {
-        const int global_column = pv.local2global_col(ilc);
+        const int spinor_column = pv.local2global_col(ilc);
+        const int global_column = spinor_column / npol;
         if (global_column < 0 || static_cast<std::size_t>(global_column) >= nlocal)
         {
             local_cache_valid_ = false;
@@ -1049,7 +1054,9 @@ bool unkOverlap_lcao::build_local_element_cache(const UnitCell& ucell, const Par
         }
         for (int ilr = 0; ilr < pv.nrow; ++ilr)
         {
-            const int global_row = pv.local2global_row(ilr);
+            const int spinor_row = pv.local2global_row(ilr);
+            if (spinor_row % npol != spinor_column % npol) { continue; }
+            const int global_row = spinor_row / npol;
             if (global_row < 0 || static_cast<std::size_t>(global_row) >= nlocal)
             {
                 local_cache_valid_ = false;
@@ -1084,8 +1091,8 @@ bool unkOverlap_lcao::build_local_element_cache(const UnitCell& ucell, const Par
             }
 
             LocalElement element;
-            element.global_row = global_row;
-            element.global_column = global_column;
+            element.global_row = spinor_row;
+            element.global_column = spinor_column;
             element.local_index = ilc * pv.nrow + ilr;
             element.translations = &translations;
             element.overlaps = &overlaps;
@@ -1197,21 +1204,24 @@ void unkOverlap_lcao::prepare_midmatrix_legacy(const UnitCell& ucell,
     {
         return;
     }
-    if (orbital_info_.size() != static_cast<std::size_t>(PARAM.globalv.nlocal))
+    const int npol = ucell.get_npol();
+    if (orbital_info_.size() * npol != static_cast<std::size_t>(PARAM.globalv.nlocal))
     {
         this->build_orbital_index(ucell);
     }
     std::fill(midmatrix, midmatrix + pv.nloc, std::complex<double>(0.0, 0.0));
     const ModuleBase::Vector3<double> q = dk * ucell.tpiba;
-    for (int iw_row = 0; iw_row < PARAM.globalv.nlocal; ++iw_row)
+    for (int row = 0; row < pv.nrow; ++row)
     {
-        for (int iw_col = 0; iw_col < PARAM.globalv.nlocal; ++iw_col)
+        for (int col = 0; col < pv.ncol; ++col)
         {
-            const int ir = pv.global2local_row(iw_row);
-            const int ic = pv.global2local_col(iw_col);
-            if (ir >= 0 && ic >= 0)
+            const int spinor_row = pv.local2global_row(row);
+            const int spinor_col = pv.local2global_col(col);
+            const int iw_row = spinor_row / npol;
+            const int iw_col = spinor_col / npol;
+            if (spinor_row % npol == spinor_col % npol)
             {
-                const int index = ic * pv.nrow + ir;
+                const int index = col * pv.nrow + row;
                 const ModuleBase::Vector3<double>& tau1
                     = ucell.atoms[orbital_info_[iw_row].atom_type].tau[orbital_info_[iw_row].atom_index];
                 const std::vector<ModuleBase::Vector3<double>>& translations = orb1_orb2_R[iw_row][iw_col];

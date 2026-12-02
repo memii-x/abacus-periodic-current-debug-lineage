@@ -26,7 +26,9 @@ berryphase::~berryphase()
 
 void berryphase::get_occupation_bands()
 {
-    double occupied_bands = static_cast<double>(PARAM.inp.nelec / ModuleBase::DEGSPIN);
+    const bool spinor_lcao = PARAM.inp.basis_type == "lcao" && PARAM.inp.nspin == 4;
+    const double degeneracy = spinor_lcao ? 1.0 : ModuleBase::DEGSPIN;
+    double occupied_bands = PARAM.inp.nelec / degeneracy;
     if ((occupied_bands - std::floor(occupied_bands)) > 0.0)
     {
         occupied_bands = std::floor(occupied_bands) + 1.0;
@@ -344,13 +346,7 @@ double berryphase::stringPhase(const UnitCell& ucell,
 #ifdef __LCAO
         else if (PARAM.inp.basis_type == "lcao")
         {
-            if (PARAM.inp.nspin != 4)
-            {
-                zeta = zeta * lcao_method.det_berryphase(ucell,ik_1, ik_2, dk, nbands, *(this->paraV), psi_in, kv);
-            }
-            else
-            {
-            }
+            zeta *= lcao_method.det_berryphase(ucell, ik_1, ik_2, dk, nbands, *this->paraV, psi_in, kv);
         }
 #endif
     }
