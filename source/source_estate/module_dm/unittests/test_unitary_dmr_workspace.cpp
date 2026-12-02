@@ -131,7 +131,7 @@ void check_workspace(const int channels)
     }
     EXPECT_TRUE(borrowed.get_dmk_vec().empty());
     EXPECT_EQ(state.dmk(), saved_dmk);
-    ModuleRT::UnitaryDmrWorkspace<TR> workspace(ModuleRT::UnitaryStateLayer::Trial);
+    ModuleRT::UnitaryDmrWorkspace<TR> workspace(ModuleRT::UnitaryStateLayer::Trial, channels);
     const auto& first = workspace.refresh(state, pv, shape, phase);
     ASSERT_TRUE(first.is_dmr_ready());
     const std::size_t generation = workspace.allocation_generation();
@@ -159,7 +159,7 @@ void check_workspace(const int channels)
         }
     };
     verify(first, 1.0, phase1);
-    ModuleRT::UnitaryDmrWorkspace<TR> streamed(ModuleRT::UnitaryStateLayer::Trial);
+    ModuleRT::UnitaryDmrWorkspace<TR> streamed(ModuleRT::UnitaryStateLayer::Trial, channels);
     ModuleSymmetry::RestorationWorkCounts streamed_work;
     const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer produce =
         [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) {
@@ -212,7 +212,7 @@ void check_workspace(const int channels)
         const std::vector<std::vector<Complex>> coefficients(channels, local(identity));
         const auto accepted_state = ModuleRT::restore_static_unitary_state(
             sewing, kv, map, weights, coefficients, dmk, accepted_source, pv, coefficient_layout);
-        ModuleRT::UnitaryDmrWorkspace<TR> accepted(ModuleRT::UnitaryStateLayer::Accepted);
+        ModuleRT::UnitaryDmrWorkspace<TR> accepted(ModuleRT::UnitaryStateLayer::Accepted, channels);
         const auto inconsistent_version = comm_rank == 0 ? 2UL : 1UL;
         EXPECT_FALSE(accepted.try_accept_trial(streamed, inconsistent_version, accepted_state, pv, shape, phase));
         auto wrong_phase = phase;
@@ -274,7 +274,7 @@ void check_workspace(const int channels)
     expanded_phase[r2] = 1.0;
     workspace.refresh(changed, pv, shape, expanded_phase);
     EXPECT_GT(workspace.allocation_generation(), generation);
-    ModuleRT::UnitaryDmrWorkspace<TR> accepted(ModuleRT::UnitaryStateLayer::Accepted);
+    ModuleRT::UnitaryDmrWorkspace<TR> accepted(ModuleRT::UnitaryStateLayer::Accepted, channels);
     EXPECT_THROW(accepted.refresh(changed, pv, shape, expanded_phase), std::invalid_argument);
     // A consistent two-band Cholesky factor of the original dense DMK.
     const double root2 = std::sqrt(2.0);
@@ -718,7 +718,7 @@ TEST(UnitaryDmrWorkspace, DISABLED_SyntheticBlockStreamDmrBenchmark)
     for (const auto& r : translations) { phase[r] = std::polar(1.0, 0.07 * r.x + 0.03 * r.y); }
     module_dm::DensityMatrix<Complex, Complex> dense_owner(&layout, 1, map.full_points, full_nk, 1);
     dense_owner.init_dmr(shape);
-    ModuleRT::UnitaryDmrWorkspace<Complex> streamed(ModuleRT::UnitaryStateLayer::Trial);
+    ModuleRT::UnitaryDmrWorkspace<Complex> streamed(ModuleRT::UnitaryStateLayer::Trial, 1);
     ModuleRT::UnitaryStateIdentity identity_source;
     identity_source.source_version = 1;
     identity_source.sewing_generation = sewing.get_sewing_generation();

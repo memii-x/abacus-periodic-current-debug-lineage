@@ -17,7 +17,7 @@ template <typename TR>
 class UnitaryDmrWorkspace
 {
 public:
-    explicit UnitaryDmrWorkspace(const UnitaryStateLayer layer);
+    UnitaryDmrWorkspace(UnitaryStateLayer layer, int nspin);
     ~UnitaryDmrWorkspace();
     UnitaryDmrWorkspace(const UnitaryDmrWorkspace&) = delete;
     UnitaryDmrWorkspace& operator=(const UnitaryDmrWorkspace&) = delete;
@@ -51,6 +51,7 @@ private:
         const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
         const MemberProducer& producer);
     const UnitaryStateLayer layer_;
+    const int nspin_;
     std::unique_ptr<module_dm::DensityMatrix<std::complex<double>, TR>> density_;
     const Parallel_Orbitals* layout_owner_ = nullptr;
     std::vector<int> layout_key_;

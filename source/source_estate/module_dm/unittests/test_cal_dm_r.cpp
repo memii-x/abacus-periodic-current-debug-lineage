@@ -446,6 +446,77 @@ TEST_F(DMTest, cal_DMR_soc_pauli_branch)
 #endif
 }
 
+#ifdef __MPI
+TEST_F(DMTest, StreamedSpinorDensityRetainsPositiveYMagnetization)
+{
+    const int orbital_rows = 2 * test_size * test_nw;
+    Parallel_Orbitals layout;
+    layout.init(orbital_rows, orbital_rows, 2, MPI_COMM_WORLD);
+    std::vector<int> starts(test_size);
+    for (int atom = 0; atom < test_size; ++atom) { starts[atom] = atom * 2 * test_nw; }
+    layout.set_atomic_trace(starts.data(), test_size, orbital_rows);
+    const std::vector<ModuleBase::Vector3<double>> points = {{0,0,0}, {.25,0,0}};
+    using Complex = std::complex<double>;
+    using Density = module_dm::DensityMatrix<Complex, double>;
+    Density density(&layout, 1, points, 2, 4);
+    // Q = conj(C) C^T for spin +y, with half the total weight in each k slot.
+    const Complex spinor[2] = {0.5, Complex(0,0.5)};
+    for (auto& block : density.get_dmk_vec())
+    {
+        for (int col = 0; col < layout.ncol; ++col)
+        {
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                const int s = layout.local2global_row(row) % 2;
+                const int t = layout.local2global_col(col) % 2;
+                block[row + col*layout.nrow] = std::conj(spinor[s]) * spinor[t];
+            }
+        }
+    }
+    hamilt::HContainer<double> shape(&layout);
+    for (int atom = 0; atom < test_size; ++atom)
+    {
+        if (layout.is_invalid_atom_pair(atom,atom)) { continue; }
+        for (int r = 0; r < 2; ++r)
+        {
+            const ModuleBase::Vector3<int> image(r,0,0);
+            hamilt::AtomPair<double> pair(atom, atom, image, &layout);
+            shape.insert_pair(pair);
+        }
+    }
+    shape.allocate(nullptr, true);
+    density.init_dmr(shape);
+    const std::map<ModuleBase::Vector3<int>,Complex> phases = {
+        {{0,0,0}, Complex(1)}, {{1,0,0}, std::polar(1.0,0.17)}};
+    Density streamed(&layout, 1, points, 2, 4, module_dm::DmkAllocation::None);
+    streamed.init_dmr(shape);
+    streamed.cal_dmr_from_stream([&](const Density::DmrMemberConsumer& consume) {
+        consume(1, density.get_dmk_vec()[1]);
+        consume(0, density.get_dmk_vec()[0]);
+    }, phases);
+    density.cal_dmr_td(phases, {.17,0,0}, -1);
+    for (int a = 0; a < shape.size_atom_pairs(); ++a)
+    {
+        const auto& actual = streamed.get_dmr_ptr(1)->get_atom_pair(a);
+        const auto& expected = density.get_dmr_ptr(1)->get_atom_pair(a);
+        for (int r = 0; r < actual.get_R_size(); ++r)
+        {
+            const double* value = actual.get_HR_values(r).get_pointer();
+            const double* reference = expected.get_HR_values(r).get_pointer();
+            for (int i = 0; i < actual.get_row_size()*actual.get_col_size(); ++i)
+            {
+                EXPECT_NEAR(value[i], reference[i], 1e-14);
+            }
+            if (actual.get_R_index(r).x == 0)
+            {
+                EXPECT_NEAR(value[0], 1.0, 1e-14);
+                EXPECT_NEAR(value[actual.get_col_size()], 1.0, 1e-14);
+            }
+        }
+    }
+}
+#endif
+
 int main(int argc, char** argv)
 {
 #ifdef __MPI

@@ -19,8 +19,26 @@ void DensityMatrix<TK, TR>::cal_dmr_from_stream(
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase)
 {
     this->_dmr_ready = false;
-    int invalid = !produce || (this->nspin != 1 && this->nspin != 2)
+    int invalid = !produce || (this->nspin != 1 && this->nspin != 2 && this->nspin != 4)
         || this->_nk <= 0 || this->dmr.size() != static_cast<std::size_t>(this->spin_mult);
+    // The ordinary SOC LCAO integral layout co-locates both spins of each AO.
+    // Catch unsupported split pairs before indexing the four entries locally.
+    if (this->nspin == 4)
+    {
+        const int rows = this->pv->get_row_size();
+        const int cols = this->pv->get_col_size();
+        invalid |= rows % 2 != 0 || cols % 2 != 0;
+        for (int row = 0; row + 1 < rows; row += 2)
+        {
+            const int up = this->pv->local2global_row(row);
+            invalid |= up % 2 != 0 || this->pv->local2global_row(row + 1) != up + 1;
+        }
+        for (int col = 0; col + 1 < cols; col += 2)
+        {
+            const int up = this->pv->local2global_col(col);
+            invalid |= up % 2 != 0 || this->pv->local2global_col(col + 1) != up + 1;
+        }
+    }
     for (const auto& entry : phase)
     {
         invalid |= !std::isfinite(entry.second.real()) || !std::isfinite(entry.second.imag());
@@ -32,6 +50,11 @@ void DensityMatrix<TK, TR>::cal_dmr_from_stream(
             const auto& atom_pair = container->get_atom_pair(pair);
             if (atom_pair.get_row_size() > 0 && atom_pair.get_col_size() > 0)
             {
+                if (this->nspin == 4)
+                {
+                    invalid |= atom_pair.get_row_size() % 2 != 0 || atom_pair.get_col_size() % 2 != 0
+                        || atom_pair.get_begin_row() % 2 != 0 || atom_pair.get_begin_col() % 2 != 0;
+                }
                 invalid |= atom_pair.get_begin_row() < 0 || atom_pair.get_begin_col() < 0
                     || atom_pair.get_begin_row() + atom_pair.get_row_size() > this->pv->get_row_size()
                     || atom_pair.get_begin_col() + atom_pair.get_col_size() > this->pv->get_col_size();
@@ -75,6 +98,21 @@ void DensityMatrix<TK, TR>::cal_dmr_from_stream(
             std::vector<TK> row_major(block.size());
             const TK* source = local.data() + block.col0 * this->pv->get_row_size() + block.row0;
             transpose_dmk_block(source, this->pv->get_row_size(), block, row_major.data());
+            if (this->nspin == 4)
+            {
+                // The complex Pauli transform is linear and commutes with each
+                // lattice phase. Apply it once per member before the R loop.
+                const int offsets[4] = {0, 1, block.ncols, block.ncols + 1};
+                for (int row = 0; row < block.nrows; row += 2)
+                {
+                    for (int col = 0; col < block.ncols; col += 2)
+                    {
+                        auto* tile = row_major.data() + row * block.ncols + col;
+                        const TK spin_block[4] = {tile[0], tile[1], tile[block.ncols], tile[block.ncols + 1]};
+                        xyz_to_updown(spin_block, 0, offsets, tile);
+                    }
+                }
+            }
             for (int ir = 0; ir < atom_pair.get_R_size(); ++ir)
             {
                 const int r_index = ir;

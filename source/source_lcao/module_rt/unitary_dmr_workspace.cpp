@@ -57,7 +57,8 @@ std::vector<double> dmr_points_key(const std::vector<ModuleBase::Vector3<double>
 }
 
 template <typename TR>
-UnitaryDmrWorkspace<TR>::UnitaryDmrWorkspace(const UnitaryStateLayer layer) : layer_(layer) {}
+UnitaryDmrWorkspace<TR>::UnitaryDmrWorkspace(const UnitaryStateLayer layer, const int nspin)
+    : layer_(layer), nspin_(nspin) {}
 
 template <typename TR>
 UnitaryDmrWorkspace<TR>::~UnitaryDmrWorkspace() = default;
@@ -97,7 +98,7 @@ bool UnitaryDmrWorkspace<TR>::try_accept_trial(UnitaryDmrWorkspace& trial,
         || trial_version == 0 || trial.identity_.source_version != trial_version
         || !same_dmr_endpoint(trial.identity_, endpoint)
         || shape.get_paraV() != &layout || trial.layout_owner_ != &layout
-        || trial.layout_key_ != key || trial.nnr_ != shape.get_nnr()
+        || trial.nspin_ != nspin_ || trial.layout_key_ != key || trial.nnr_ != shape.get_nnr()
         || nk == 0 || accepted.dmk().size() != nk * trial.channels_
         || trial.points_key_ != dmr_points_key(accepted.full_points())
         || trial.trial_phase_ != phase;
@@ -180,7 +181,8 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
 #ifdef __MPI
     ao_key.insert(ao_key.end(), layout.desc, layout.desc + 9);
 #endif
-    int invalid = nk <= 0 || (channels != 1 && channels != 2)
+    const int expected_channels = nspin_ == 2 ? 2 : 1;
+    int invalid = nk <= 0 || (nspin_ != 1 && nspin_ != 2 && nspin_ != 4) || channels != expected_channels
         || identity.layer != layer_ || shape.get_paraV() != &layout
         || (!state && !producer) || identity.electronic_step < 0 || identity.scf_iteration < 0
         || !std::isfinite(identity.time) || identity.time < 0.0
@@ -231,7 +233,7 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
 #endif
     if (invalid) { throw std::invalid_argument("Unitary DMR has incompatible layer/layout/source"); }
 #ifdef __MPI
-    const int dimensions[] = {nk, channels};
+    const int dimensions[] = {nk, nspin_};
     int dimension_min[2];
     int dimension_max[2];
     Parallel_Reduce::reduce_comm(dimensions, dimension_min, 2, MPI_MIN, layout.comm());
@@ -279,7 +281,7 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     {
         this->invalidate();
         std::unique_ptr<module_dm::DensityMatrix<std::complex<double>, TR>> next(
-            new module_dm::DensityMatrix<std::complex<double>, TR>(&layout, channels, full_points, nk, channels,
+            new module_dm::DensityMatrix<std::complex<double>, TR>(&layout, channels, full_points, nk, nspin_,
                 state ? module_dm::DmkAllocation::Full : module_dm::DmkAllocation::None));
         next->init_dmr(shape);
         density_ = std::move(next);

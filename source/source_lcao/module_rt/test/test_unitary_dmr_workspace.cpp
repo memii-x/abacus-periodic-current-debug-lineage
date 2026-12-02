@@ -934,8 +934,8 @@ void check_finite_a_glide_dmr(const int channels)
         }
     }
     shape.allocate(nullptr,true);
-    ModuleRT::UnitaryDmrWorkspace<TR> workspace(ModuleRT::UnitaryStateLayer::Accepted);
-    ModuleRT::UnitaryDmrWorkspace<TR> streamed_workspace(ModuleRT::UnitaryStateLayer::Accepted);
+    ModuleRT::UnitaryDmrWorkspace<TR> workspace(ModuleRT::UnitaryStateLayer::Accepted, channels);
+    ModuleRT::UnitaryDmrWorkspace<TR> streamed_workspace(ModuleRT::UnitaryStateLayer::Accepted, channels);
     module_dm::DensityMatrix<Complex,TR> imported(&layout,channels,mapping.representative_points,1,channels);
     imported.init_dmr(shape);
     imported.get_dmk_vec() = input_q;
@@ -1347,7 +1347,7 @@ TEST(UnitaryCacheChain, FiniteAThirdTranslationAuditsCoefficientAnchoredOperator
         }
     } }
     shape.allocate(nullptr,true);
-    ModuleRT::UnitaryDmrWorkspace<Complex> workspace(ModuleRT::UnitaryStateLayer::Accepted);
+    ModuleRT::UnitaryDmrWorkspace<Complex> workspace(ModuleRT::UnitaryStateLayer::Accepted, spin);
     std::size_t allocation=0;
     int trial=0;
     const double steps[]={0.2,0.1,0.05};
@@ -1645,8 +1645,8 @@ TEST(UnitaryCacheChain, StaticGeometrySurvivesFieldAndBlockChangesWhileDensityRe
     ModuleBase::matrix weights(2, 2);
     for (int spin = 0; spin < 2; ++spin)
     { for (int band = 0; band < 2; ++band) { weights(spin, band) = 0.25 * (spin + 1); } }
-    ModuleRT::UnitaryDmrWorkspace<Complex> trial(ModuleRT::UnitaryStateLayer::Trial);
-    ModuleRT::UnitaryDmrWorkspace<Complex> accepted(ModuleRT::UnitaryStateLayer::Accepted);
+    ModuleRT::UnitaryDmrWorkspace<Complex> trial(ModuleRT::UnitaryStateLayer::Trial, channels);
+    ModuleRT::UnitaryDmrWorkspace<Complex> accepted(ModuleRT::UnitaryStateLayer::Accepted, channels);
     const ModuleBase::Vector3<int> r1(2, 1, 0);
     auto shape = make_shape(layout, r1);
     const auto initial_ijr = shape->get_ijr_info();

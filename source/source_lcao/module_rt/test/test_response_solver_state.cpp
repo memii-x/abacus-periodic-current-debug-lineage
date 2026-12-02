@@ -790,7 +790,7 @@ TEST(ResponseSolverState, NativeGammaThreeFoldedImportRestoresFullNumericalOwner
         target.electronic.wg, coefficients, target.density->get_dmk_vec(), accepted_identity,
         target.layout, coefficient_layout, snapshot);
     const auto full_psi = ModuleRT::make_unitary_psi(accepted, target.layout, coefficient_layout);
-    ModuleRT::UnitaryDmrWorkspace<double> workspace(ModuleRT::UnitaryStateLayer::Accepted);
+    ModuleRT::UnitaryDmrWorkspace<double> workspace(ModuleRT::UnitaryStateLayer::Accepted, 1);
     const auto& full_density = workspace.refresh(accepted, target.layout,
         *target.density->get_dmr_ptr(1), target.phase);
     auto endpoint = ModuleRT::fold_unitary_endpoint(accepted, full, target.layout, target.cell, target.history);

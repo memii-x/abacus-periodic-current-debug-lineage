@@ -280,8 +280,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     if (inp.td_kpoint_symmetry || inp.td_fixed_sewing_frame)
     {
         this->rt_sewing_.reset(new ModuleSymmetry::Symmetry_rotation_k());
-        this->rt_trial_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Trial));
-        this->rt_accepted_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Accepted));
+        this->rt_trial_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Trial, inp.nspin));
+        this->rt_accepted_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Accepted, inp.nspin));
 #ifdef __EXX
         if (this->exx_info_.info_global.cal_exx)
         {
@@ -2104,8 +2104,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 expected.source_version = this->accepted_source_version_;
                 expected.time = istep * this->inp_->td_dt;
                 expected.a_ha = this->td_field_manager_->A_state_ha();
+                const int channels = this->inp_->nspin == 2 ? 2 : 1;
                 ModuleIO::write_current_accepted<TR>(ucell, istep, *this->rt_accepted_state_, expected,
-                    weights, *this->rt_full_grid_, this->inp_->nspin, this->pv, *this->velocity_mat, this->RA,
+                    weights, *this->rt_full_grid_, channels, this->pv, *this->velocity_mat, this->RA,
                     this->td_p->get_phase_hybrid(), *this->rt_accepted_current_density_);
             }
             else
@@ -2790,11 +2791,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     {
         throw std::logic_error("Total-force phase does not match the accepted endpoint");
     }
-    const int channels = this->inp_->nspin;
+    const int channels = this->inp_->nspin == 2 ? 2 : 1;
     const int nk = this->rt_accepted_state_->full_points().size();
     module_dm::Setup_DM<std::complex<double>> full_density;
     full_density.dm = new module_dm::DensityMatrix<std::complex<double>, double>(
-        &this->pv, channels, this->rt_accepted_state_->full_points(), nk, channels);
+        &this->pv, channels, this->rt_accepted_state_->full_points(), nk, this->inp_->nspin);
     full_density.dm->get_dmk_vec() = this->rt_accepted_state_->dmk();
     const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
     full_density.dm->init_dmr(shape);
