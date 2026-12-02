@@ -407,6 +407,28 @@ TEST(UnitaryFullState, IdentityTransferRejectsNonidentityRoutingAndInvalidBlockS
 }
 
 
+TEST(NativeFixedFrameRestart, SpinorDiskIoUsesOneKSlotWithTwoSpinComponents)
+{
+    auto input = native_restart_input();
+    input.nspin = 4;
+    input.lspinorb = true;
+    input.noncolin = true;
+    for (const bool reduced : {false, true})
+    {
+        input.td_kpoint_symmetry = reduced;
+        EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+        input.dft_functional = "hse";
+        input.exx_real_number = "0";
+        input.cal_force = false;
+        input.mdp.dump_force = false;
+        EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+        EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+        input.dft_functional = "pbe";
+    }
+    input.nspin = 1;
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
+}
+
 TEST(NativeFixedFrameRestart, ScalarNoForceHseSupportsNativeDiskIoOnly)
 {
     auto input = native_restart_input();

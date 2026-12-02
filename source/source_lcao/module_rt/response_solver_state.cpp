@@ -296,9 +296,10 @@ void require_native_fixed_frame_io_input(const Input_para& input, const UnitCell
         letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
     }
     const bool hybrid = functional == "hse";
+    const int spin_components = input.nspin == 4 ? 2 : 1;
     const bool from_file = input.mdp.md_restart || input.init_wfc == "file";
     if (!native_fixed_frame_io_supported(input) || tensor_backend
-        || (!input.td_kpoint_symmetry && !full_bz) || cell.get_npol() != 1
+        || (!input.td_kpoint_symmetry && !full_bz) || cell.get_npol() != spin_components
         || exact_exchange != hybrid || !module_rt::fixed_sewing_atoms_are_frozen(cell)
         || cell.ntype <= 0 || (from_file && !native_fixed_frame_restart(input)))
     {

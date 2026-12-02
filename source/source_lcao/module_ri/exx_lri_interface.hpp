@@ -103,6 +103,8 @@ void Exx_LRI_Interface<T, Tdata>::read_native_endpoint(
         const auto expected = RI_2D_Comm::native_exx_identity(cell, grid, layout, frame,
             this->info_global.hybrid_alpha, this->info_global.hse_omega);
         endpoint = RI_2D_Comm::NativeExxEndpoint<Tdata>::read(stream, expected);
+        const int spin_blocks = cell.get_npol() * cell.get_npol();
+        if (endpoint.exchange.size() != static_cast<std::size_t>(spin_blocks)) { failed = 1; }
     }
     catch (const std::exception&) { failed = 1; }
     Parallel_Reduce::reduce_all(failed);
