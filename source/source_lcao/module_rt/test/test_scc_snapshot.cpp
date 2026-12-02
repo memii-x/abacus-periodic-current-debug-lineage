@@ -35,7 +35,8 @@ TEST(SccSnapshot, CapturesExactNaturalIncrementAndConsumerWithoutMutation)
     }
     const ModuleBase::matrix original(delta);
     std::ostringstream out(std::ios::binary);
-    const auto id=accepted();
+    auto id=accepted();
+    id.sewing_generation = 0; // Identity full grid has no generated sewing matrix.
     ModuleRT::write_scc_natural_snapshot(out,id,before,after,delta,rho,rho);
     const std::string natural=out.str();
     EXPECT_EQ(natural.substr(0,8),"SCCNAT01");

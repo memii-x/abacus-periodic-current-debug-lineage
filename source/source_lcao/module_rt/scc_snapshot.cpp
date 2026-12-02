@@ -26,7 +26,7 @@ void finish(std::ostream& output)
 void check_identity(const UnitaryStateIdentity& id)
 {
     if (id.layer != UnitaryStateLayer::Accepted || id.electronic_step < 0
-        || id.scf_iteration <= 0 || id.source_version == 0 || id.sewing_generation == 0)
+        || id.scf_iteration <= 0 || id.source_version == 0)
     { throw std::invalid_argument("SCC snapshot requires accepted source identity"); }
     finite(id.time);
     finite(id.a_ha.x);

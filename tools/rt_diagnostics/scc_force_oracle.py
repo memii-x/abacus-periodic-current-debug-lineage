@@ -88,7 +88,7 @@ def read_snapshot(path):
         if tag not in (b'SCCNAT01', b'SCCUSE01'):
             raise ValueError('Unknown record type')
         ident = tuple(r.integer() for _ in range(4)) + tuple(r.doubles(4))
-        if ident[0] < 0 or any(v <= 0 for v in ident[1:4]):
+        if ident[0] < 0 or any(v <= 0 for v in ident[1:3]) or ident[3] < 0:
             raise ValueError('Invalid accepted identity')
         shape = (r.integer(), r.integer())
         if shape != (grid['nspin'], grid['nx'] * grid['ny'] * grid['nplane']):

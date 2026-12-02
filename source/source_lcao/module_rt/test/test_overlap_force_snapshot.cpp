@@ -68,7 +68,7 @@ void check_snapshot(const bool distribute_rows)
         id.electronic_step = 2;
         id.scf_iteration = 5;
         id.source_version = 8;
-        id.sewing_generation = 3;
+        id.sewing_generation = 0; // Identity full-k path.
         id.time = 0.02;
         id.a_ha = a;
         std::ostringstream out;
@@ -77,7 +77,7 @@ void check_snapshot(const bool distribute_rows)
         EXPECT_EQ(data.substr(0,8),"RTOVL001");
         std::size_t offset = 8;
         EXPECT_EQ(take<std::uint64_t>(data,offset),UINT64_C(0x0102030405060708));
-        for (const std::int64_t value : {2,5,8,3})
+        for (const std::int64_t value : {2,5,8,0})
         { EXPECT_EQ(take<std::int64_t>(data,offset),value); }
         EXPECT_DOUBLE_EQ(take<double>(data,offset),id.time);
         for (int d=0; d<3; ++d) { EXPECT_DOUBLE_EQ(take<double>(data,offset),a[d]); }

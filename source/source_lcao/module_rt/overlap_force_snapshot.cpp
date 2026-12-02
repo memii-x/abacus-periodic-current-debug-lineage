@@ -30,7 +30,7 @@ void write_overlap_force_snapshot(std::ostream& out,
     const int nc = p.get_col_size();
     const int leading = std::max(1, nr);
     if (id.layer != ModuleRT::UnitaryStateLayer::Accepted || id.electronic_step < 0
-        || id.scf_iteration <= 0 || id.source_version == 0 || id.sewing_generation == 0
+        || id.scf_iteration <= 0 || id.source_version == 0
         || n <= 0 || p.get_global_col_size() != n || nr < 0 || nc < 0
         || v.local_size != static_cast<std::size_t>(nr)*nc
         || v.local_size != static_cast<std::size_t>(p.get_local_size())
