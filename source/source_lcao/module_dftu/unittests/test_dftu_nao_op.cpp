@@ -140,6 +140,20 @@ TEST_F(DFTUTest, constructHRd2d)
     hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>>
         op(&hsk, kvec_d_in, HR, ucell, &gd, &intor_, {1.0}, &dftu, nspin, onsite_radius_test, &dm);
     op.contributeHR();
+    ASSERT_EQ(op.potentials().size(), 1u);
+    ASSERT_EQ(op.potentials()[0].size(), static_cast<std::size_t>(test_size));
+    for (const auto& potential : op.potentials()[0])
+    {
+        ASSERT_EQ(potential.size(), 25u);
+        for (int m = 0; m < 5; ++m)
+        {
+            for (int n = 0; n < 5; ++n)
+            {
+                const double expected = m == n ? 0.0 : -0.5;
+                EXPECT_NEAR(potential[m * 5 + n], expected, 1e-10);
+            }
+        }
+    }
     for (int iat = 0; iat < test_size; iat++)
     {
         for (int icc = 0; icc < 25; icc++)

@@ -44,6 +44,9 @@ hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::DFTU_onsite(HS_Matrix_K<TK>* 
 
     assert(this->ucell != nullptr);
     assert(this->dm_ != nullptr);
+    const int channels = nspin_in == 2 ? 2 : 1;
+    potentials_.resize(channels);
+    for (auto& spin : potentials_) { spin.resize(ucell_in.nat); }
 
     // structure snapshot: both members depend only on the atomic structure
     // and are computed once here; the operator is rebuilt every ionic step.
@@ -219,6 +222,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
 
         std::vector<TR> pot_onsite(occ.size());
         DFTU_LCAO::transfer_pot_onsite(pot_onsite_tmp, pot_onsite);
+        potentials_[this->current_spin][iat0] = pot_onsite;
 
         // accumulate HR contributions from neighbor pairs
         DFTU_LCAO::accumulate_hr_for_iat0<TR>(*this->ucell, this->hR, this->nlm_tot, iat0, adjs, *pv, pot_onsite);

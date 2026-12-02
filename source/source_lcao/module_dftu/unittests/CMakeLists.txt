@@ -81,6 +81,8 @@ AddTest(
   TARGET MODULE_DFTU_op
   LIBS parameter psi base device container symmetry
   SOURCES test_dftu_nao_op.cpp ../dftu_nao_op.cpp ../dftu_nao_adj.cpp ../dftu_nao_pots.cpp ../dftu_nao_fs_r.cpp ../dftu_nao_fs_reduce.cpp ../dftu_nao_for_r.cpp ../dftu_nao_str_r.cpp  ../../../source_estate/module_dm/density_matrix.cpp
+  ../../../source_cell/klist.cpp ../../../source_cell/klist_io.cpp
+  ../../../source_cell/reciprocal_grid.cpp ../../../source_cell/parallel_kpoints.cpp
   ../../../source_estate/module_dm/dmr_gamma.cpp
   ../../../source_estate/module_dm/dmr_init.cpp
   ../../../source_estate/module_dm/dm_setter.cpp

@@ -15,6 +15,8 @@
 #include <map>
 #include <vector>
 
+class RadialCollection;
+
 /**
  * @brief Build and hold the orbital basis and two-center integral tables
  *        needed to evaluate position-operator matrix elements
@@ -33,6 +35,8 @@ class PosOpBasis
 
     void build(const UnitCell& ucell, const LCAO_Orbitals& orb, bool cal_force, int nlocal);
     void build_nonlocal(const UnitCell& ucell, const LCAO_Orbitals& orb, bool cal_force, int nlocal);
+    void build_onsite(const UnitCell& ucell, const LCAO_Orbitals& orb,
+                      const RadialCollection& onsite, const std::vector<int>& channels);
 
     // const accessors for PosOpCalc / PosOpWriter
     const Numerical_Orbital_Lm& get_orb_r() const { return orb_r; }
@@ -85,6 +89,7 @@ class PosOpBasis
     Numerical_Orbital_Lm orb_r;
     std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> orbs;
     std::vector<std::vector<Numerical_Orbital_Lm>> orbs_nonlocal;
+    std::vector<Numerical_Orbital_Lm> orbs_onsite;
 
     std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, Center2_Orb::Orb11>>>>>>
         center2_orb11;

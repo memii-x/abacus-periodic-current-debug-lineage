@@ -7,6 +7,13 @@
 #include <omp.h>
 #endif
 #include "source_io/module_parameter/parameter.h"
+#include "source_io/module_hs/pos_op_basis.h"
+#include "source_io/module_hs/pos_op_calc.h"
+#include "source_lcao/module_dftu/dftu_nao_adj.h"
+#include "source_pw/module_pwdft/dftu_base.h"
+#include "source_lcao/hamilt_lcao.h"
+#include "source_lcao/module_dftu/dftu_nao_op.h"
+#include <stdexcept>
 template <typename TR>
 Position_op Velocity_op<TR>::r_calculator;
 template <typename TR>
@@ -27,9 +34,9 @@ Velocity_op<TR>::Velocity_op(const UnitCell* ucell_in,
 template <typename TR>
 Velocity_op<TR>::~Velocity_op()
 {
-    for (int dir=0;dir<3;dir++)
+    for (auto* term : this->current_term)
     {
-        delete this->current_term[dir];
+        delete term;
     }
 }
 //allocate space for current_term
@@ -537,5 +544,171 @@ void Velocity_op<TR>::cal_grad_IJR(const int& iat1,
         }   
     }
 }
+
+template <typename TR>
+void Velocity_op<TR>::initialize_hubbard(const Grid_Driver& grid, Plus_U_Base& dftu,
+    const TwoCenterIntegrator& overlap, const RadialCollection& onsite,
+    const double radius, const int nspin)
+{
+    std::vector<int> channels(ucell->ntype, -1);
+    for (int type = 0; type < ucell->ntype; ++type)
+    {
+        if (dftu.has_l_channel(type)) { channels[type] = dftu.get_l_channel(type); }
+    }
+    const auto adjs = DFTU_LCAO::build_adjacent_atoms(ucell, &dftu, &grid, orb_.cutoffs(), radius);
+    const auto overlaps = DFTU_LCAO::cal_nlm_all(*ucell, dftu, overlap, adjs, *paraV);
+    PosOpBasis basis;
+    basis.build_onsite(*ucell, orb_, onsite, channels);
+    PosOpCalc position(basis);
+    hubbard_moments_.resize(ucell->nat);
+    hubbard_adjs_.resize(ucell->nat);
+    const int nchannel = nspin == 2 ? 2 : 1;
+    hubbard_terms_.resize(nchannel);
+    for (auto& spin : hubbard_terms_)
+    {
+        spin.resize(3);
+        for (auto& term : spin) { term.reset(new hamilt::HContainer<std::complex<double>>(paraV)); }
+    }
+    const int npol = ucell->get_npol();
+    int correlated_atom = 0;
+    for (int atom = 0; atom < ucell->nat; ++atom)
+    {
+        const int type = ucell->iat2it[atom];
+        const int l = channels[type];
+        if (l < 0) { continue; }
+        const auto& neighbors = adjs.at(correlated_atom++);
+        hubbard_adjs_[atom] = neighbors;
+        auto& cache = hubbard_moments_[atom];
+        cache.resize(neighbors.adj_num + 1);
+        const auto center = ucell->get_tau(atom) * ucell->lat0;
+        for (int neighbor = 0; neighbor <= neighbors.adj_num; ++neighbor)
+        {
+            const int bra_type = neighbors.ntype[neighbor];
+            const auto bra_center = neighbors.adjacent_tau[neighbor] * ucell->lat0;
+            const auto relative_center = bra_center - center;
+            const ModuleBase::Vector3<double> origin(0.0, 0.0, 0.0);
+            const Atom& bra_atom = ucell->atoms[bra_type];
+            for (const auto& entry : overlaps[atom][neighbor])
+            {
+                const int orbital = entry.first / npol;
+                auto& moments = cache[neighbor][entry.first];
+                moments[0] = entry.second;
+                for (int direction = 1; direction < 4; ++direction) { moments[direction].resize(2 * l + 1); }
+                for (int m = 0; m <= 2 * l; ++m)
+                {
+                    // A common projector-centered origin cancels in [V,r] and
+                    // avoids mixing the two integrators' overlap roundoff with
+                    // a large absolute lattice coordinate.
+                    const auto integral = position.pos_matrix(relative_center, bra_type,
+                        bra_atom.iw2l[orbital], bra_atom.iw2m[orbital], bra_atom.iw2n[orbital],
+                        origin, type, l, m, 0);
+                    for (int direction = 0; direction < 3; ++direction)
+                    {
+                        moments[direction + 1][m] = integral[direction];
+                    }
+                }
+            }
+        }
+        for (int left = 0; left <= neighbors.adj_num; ++left)
+        {
+            const int i = ucell->itia2iat(neighbors.ntype[left], neighbors.natom[left]);
+            for (int right = 0; right <= neighbors.adj_num; ++right)
+            {
+                const int j = ucell->itia2iat(neighbors.ntype[right], neighbors.natom[right]);
+                if (paraV->is_invalid_atom_pair(i, j)) { continue; }
+                const auto r = neighbors.box[right] - neighbors.box[left];
+                hamilt::AtomPair<std::complex<double>> pair(i, j, r, paraV);
+                for (auto& spin : hubbard_terms_)
+                {
+                    for (auto& term : spin) { term->insert_pair(pair); }
+                }
+            }
+        }
+    }
+    for (auto& spin : hubbard_terms_)
+    {
+        for (auto& term : spin) { term->allocate(nullptr, true); }
+    }
+}
+
+template <typename TR>
+const hamilt::HContainer<std::complex<double>>* Velocity_op<TR>::get_hubbard_term_pointer(
+    const int direction, const int spin) const
+{
+    if (hubbard_terms_.empty()) { return nullptr; }
+    return hubbard_terms_.at(spin).at(direction).get();
+}
+
+template <typename TR>
+void Velocity_op<TR>::update_hubbard(const std::vector<std::vector<std::vector<TR>>>& potentials)
+{
+    if (potentials.size() != hubbard_terms_.size())
+    {
+        throw std::invalid_argument("Hubbard current spin channels do not match Hamiltonian");
+    }
+    const int npol = ucell->get_npol();
+    for (std::size_t spin = 0; spin < potentials.size(); ++spin)
+    {
+        for (auto& term : hubbard_terms_[spin]) { term->set_zero(); }
+        for (int atom = 0; atom < ucell->nat; ++atom)
+        {
+            const auto& potential = potentials[spin].at(atom);
+            if (potential.empty()) { continue; }
+            const std::vector<std::complex<double>> complex_potential(potential.begin(), potential.end());
+            const auto& neighbors = hubbard_adjs_[atom];
+            const auto& cache = hubbard_moments_[atom];
+            for (int left = 0; left <= neighbors.adj_num; ++left)
+            {
+                const int i = ucell->itia2iat(neighbors.ntype[left], neighbors.natom[left]);
+                const auto rows = paraV->get_indexes_row(i);
+                for (int right = 0; right <= neighbors.adj_num; ++right)
+                {
+                    const int j = ucell->itia2iat(neighbors.ntype[right], neighbors.natom[right]);
+                    if (paraV->is_invalid_atom_pair(i, j)) { continue; }
+                    const auto cols = paraV->get_indexes_col(j);
+                    const auto r = neighbors.box[right] - neighbors.box[left];
+                    std::complex<double>* values[3];
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        values[d] = hubbard_terms_[spin][d]->find_matrix(i, j, r)->get_pointer();
+                    }
+                    for (std::size_t row = 0; row < rows.size(); ++row)
+                    {
+                        const int row_spin = rows[row] % npol;
+                        const auto& bra = cache[left].at(rows[row] - row_spin);
+                        for (std::size_t col = 0; col < cols.size(); ++col)
+                        {
+                            const int col_spin = cols[col] % npol;
+                            const auto& ket = cache[right].at(cols[col] - col_spin);
+                            const auto velocity = ModuleRT::hubbard_commutator(
+                                bra, ket, complex_potential, npol, row_spin, col_spin);
+                            for (int d = 0; d < 3; ++d)
+                            {
+                                values[d][row * cols.size() + col] += velocity[d];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+template <typename TR>
+void Velocity_op<TR>::update_hubbard(hamilt::HamiltLCAO<std::complex<double>, TR>& hamiltonian)
+{
+    using Onsite = hamilt::DFTU_onsite<hamilt::OperatorLCAO<std::complex<double>, TR>>;
+    for (auto* op = hamiltonian.getOperator(); op != nullptr; op = op->next_op)
+    {
+        const auto* onsite = dynamic_cast<const Onsite*>(op);
+        if (onsite != nullptr)
+        {
+            update_hubbard(onsite->potentials());
+            return;
+        }
+    }
+    throw std::logic_error("Hubbard current requires the radius-adjustable onsite Hamiltonian");
+}
+
 template class Velocity_op<double>;
 template class Velocity_op<std::complex<double>>;

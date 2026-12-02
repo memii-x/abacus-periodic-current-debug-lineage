@@ -4,6 +4,7 @@
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_cell/nonlocal_info_base.h"
+#include "source_basis/module_nao/radial_collection.h"
 
 PosOpBasis::PosOpBasis()
 {
@@ -11,6 +12,49 @@ PosOpBasis::PosOpBasis()
 
 PosOpBasis::~PosOpBasis()
 {
+}
+
+void PosOpBasis::build_onsite(const UnitCell& ucell, const LCAO_Orbitals& orb,
+                             const RadialCollection& onsite, const std::vector<int>& channels)
+{
+    build_orbs(ucell, orb, false);
+    orbs_onsite.resize(orb.get_ntype());
+    const int kmesh = orb.get_kmesh() * 4 + 1;
+    for (int ket_type = 0; ket_type < orb.get_ntype(); ++ket_type)
+    {
+        const int ket_l = channels.at(ket_type);
+        if (ket_l < 0) { continue; }
+        // Use the very same smoothed first-zeta radial object as the onsite
+        // Hamiltonian. Neither the unmodified NAO nor a beta projector agrees.
+        onsite(ket_type, ket_l, 0).to_numerical_orbital_lm(
+            orbs_onsite[ket_type], kmesh, orb.get_dk(), false, false);
+    }
+    // Radial conversion can insert a new grid into the shared Bessel pool,
+    // invalidating pointers to its vector elements. Acquire the table only
+    // after every onsite radial has been converted.
+    setup_tables(orb);
+    for (int ket_type = 0; ket_type < orb.get_ntype(); ++ket_type)
+    {
+        const int ket_l = channels.at(ket_type);
+        if (ket_l < 0) { continue; }
+        for (int bra_type = 0; bra_type < orb.get_ntype(); ++bra_type)
+        {
+            for (int bra_l = 0; bra_l <= orb.Phi[bra_type].getLmax(); ++bra_l)
+            {
+                for (int bra_n = 0; bra_n < orb.Phi[bra_type].getNchi(bra_l); ++bra_n)
+                {
+                    auto& overlap = center2_orb11[bra_type][ket_type][bra_l][bra_n][ket_l];
+                    overlap.emplace(0, Center2_Orb::Orb11(
+                        orbs[bra_type][bra_l][bra_n], orbs_onsite[ket_type], psb_, MGT));
+                    overlap.at(0).init_radial_table();
+                    auto& position = center2_orb21_r[bra_type][ket_type][bra_l][bra_n][ket_l];
+                    position.emplace(0, Center2_Orb::Orb21(
+                        orbs[bra_type][bra_l][bra_n], orb_r, orbs_onsite[ket_type], psb_, MGT));
+                    position.at(0).init_radial_table();
+                }
+            }
+        }
+    }
 }
 
 void PosOpBasis::setup_tables(const LCAO_Orbitals& orb)

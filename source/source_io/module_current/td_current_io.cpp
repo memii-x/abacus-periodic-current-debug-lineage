@@ -148,9 +148,14 @@ void ModuleIO::write_current_with_weights(const UnitCell& ucell, const int istep
     }
     // DM_real.sum_DMR_spin();
     // DM_imag.sum_DMR_spin();
-    if (sum_spin_channels && nspin_dm == 2) { tmp_dm.switch_dmr(1); }
+    const bool onsite_current = cal_current != nullptr
+        && cal_current->get_hubbard_term_pointer(0, 0) != nullptr;
+    if (sum_spin_channels && nspin_dm == 2 && !onsite_current) { tmp_dm.switch_dmr(1); }
 
     double current_total[3] = {0.0, 0.0, 0.0};
+    const int channels = onsite_current ? nspin_dm : 1;
+    for (int channel = 1; channel <= channels; ++channel)
+    {
 #ifdef _OPENMP
 #pragma omp parallel
     {
@@ -188,7 +193,16 @@ void ModuleIO::write_current_with_weights(const UnitCell& ucell, const int istep
                 double Rz = ra.get_info(iat, cb)[2];
                 // std::cout<< "iat1: " << iat1 << " iat2: " << iat2 << " Rx: " << Rx << " Ry: " << Ry << " Rz:" << Rz << std::endl;
                 //   get BaseMatrix
-                hamilt::BaseMatrix<std::complex<double>>* tmp_matrix = tmp_dm.get_dmr_ptr(1)->find_matrix(iat1, iat2, Rx, Ry, Rz);
+                hamilt::BaseMatrix<std::complex<double>>* tmp_matrix = tmp_dm.get_dmr_ptr(channel)->find_matrix(iat1, iat2, Rx, Ry, Rz);
+                const hamilt::BaseMatrix<std::complex<double>>* onsite_blocks[3] = {nullptr, nullptr, nullptr};
+                if (onsite_current)
+                {
+                    for (int direction = 0; direction < 3; ++direction)
+                    {
+                        const auto* term = cal_current->get_hubbard_term_pointer(direction, channel - 1);
+                        onsite_blocks[direction] = term->find_matrix(iat1, iat2, Rx, Ry, Rz);
+                    }
+                }
                 // refactor
                 hamilt::BaseMatrix<std::complex<double>>* tmp_m_rvx = current_term[0]->find_matrix(iat1, iat2, Rx, Ry, Rz);
                 hamilt::BaseMatrix<std::complex<double>>* tmp_m_rvy = current_term[1]->find_matrix(iat1, iat2, Rx, Ry, Rz);
@@ -216,6 +230,12 @@ void ModuleIO::write_current_with_weights(const UnitCell& ucell, const int istep
                             rvy = tmp_m_rvy->get_value(mu, nu);
                             rvz = tmp_m_rvz->get_value(mu, nu);
                         }
+                        if (onsite_blocks[0] != nullptr)
+                        {
+                            rvx += onsite_blocks[0]->get_value(mu, nu);
+                            rvy += onsite_blocks[1]->get_value(mu, nu);
+                            rvz += onsite_blocks[2]->get_value(mu, nu);
+                        }
                         // std::cout<<"mu: "<< mu <<" nu: "<< nu << std::endl;
                         //  std::cout<<"dm2d1_real: "<< dm2d1_real << " dm2d1_imag: "<< dm2d1_imag << std::endl;
                         // std::cout<<"rvz: "<< rvz.real() << " " << rvz.imag() << std::endl;
@@ -236,6 +256,7 @@ void ModuleIO::write_current_with_weights(const UnitCell& ucell, const int istep
         }
     }
 #endif
+    }
     Parallel_Reduce::reduce_all(current_total, 3);
     // write end
     const ModuleBase::Vector3<double> result(current_total[0], current_total[1], current_total[2]);
@@ -386,6 +407,18 @@ void ModuleIO::write_current_eachk_with_weights(const UnitCell& ucell, const int
                         // std::cout<< "iat1: " << iat1 << " iat2: " << iat2 << " Rx: " << Rx << " Ry: " << Ry << " Rz:" << Rz << std::endl;
                         //   get BaseMatrix
                         hamilt::BaseMatrix<std::complex<double>>* tmp_matrix = tmp_dm.get_dmr_ptr(is)->find_matrix(iat1, iat2, Rx, Ry, Rz);
+                        const hamilt::BaseMatrix<std::complex<double>>* onsite_blocks[3] = {nullptr, nullptr, nullptr};
+                        if (cal_current != nullptr)
+                        {
+                            for (int direction = 0; direction < 3; ++direction)
+                            {
+                                const auto* term = cal_current->get_hubbard_term_pointer(direction, is - 1);
+                                if (term != nullptr)
+                                {
+                                    onsite_blocks[direction] = term->find_matrix(iat1, iat2, Rx, Ry, Rz);
+                                }
+                            }
+                        }
                         // refactor
                         hamilt::BaseMatrix<std::complex<double>>* tmp_m_rvx = current_term[0]->find_matrix(iat1, iat2, Rx, Ry, Rz);
                         hamilt::BaseMatrix<std::complex<double>>* tmp_m_rvy = current_term[1]->find_matrix(iat1, iat2, Rx, Ry, Rz);
@@ -412,6 +445,12 @@ void ModuleIO::write_current_eachk_with_weights(const UnitCell& ucell, const int
                                     rvx = tmp_m_rvx->get_value(mu, nu);
                                     rvy = tmp_m_rvy->get_value(mu, nu);
                                     rvz = tmp_m_rvz->get_value(mu, nu);
+                                }
+                                if (onsite_blocks[0] != nullptr)
+                                {
+                                    rvx += onsite_blocks[0]->get_value(mu, nu);
+                                    rvy += onsite_blocks[1]->get_value(mu, nu);
+                                    rvz += onsite_blocks[2]->get_value(mu, nu);
                                 }
                                 // std::cout<<"mu: "<< mu <<" nu: "<< nu << std::endl;
                                 // std::cout<<"dm2d1_real: "<< dm2d1_real << " dm2d1_imag: "<< dm2d1_imag << std::endl;

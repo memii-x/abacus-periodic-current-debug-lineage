@@ -30,6 +30,7 @@ if(ENABLE_LCAO)
         upsi.cpp
         td_info.cpp
         velocity_op.cpp
+        hubbard_current.cpp
         radial_interpolation.cpp
         snap_proj_half_tddft.cpp
         snap_psb_half_tddft.cpp
