@@ -51,7 +51,10 @@ void ctrl_output_td(const UnitCell& ucell,
     }
     else if (TD_info::out_current == 2)
     {
-        ModuleIO::write_current(ucell, grid, istep, psi, pelec, kv, pv, orb, td_p, p_hamilt->getSR(), p_hamilt->getHR(), exx_nao, exx_info);
+        const auto spin_hr = p_hamilt->getHR_vector();
+        const auto* overlap = p_hamilt->getSR();
+        ModuleIO::write_current(ucell, grid, istep, psi, pelec, kv, pv, orb, td_p,
+                                overlap, spin_hr, exx_nao, exx_info);
     }
 #endif // __LCAO
 }

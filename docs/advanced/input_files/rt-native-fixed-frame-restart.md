@@ -1,8 +1,7 @@
 # Native fixed-frame RT continuation
 
-The supported CPU, fixed-ion, semilocal `nspin=1` fixed-sewing path can reuse
-ABACUS binary NAO wavefunctions and `Restart_td.txt`. It does not require a
-new full-solver checkpoint file. This is an engineering interface; material
+The supported CPU, fixed-ion, scalar `nspin=1` fixed-sewing path can reuse
+ABACUS binary NAO wavefunctions and `Restart_td.txt`. HSE additionally saves the accepted exchange blocks described below. This is an engineering interface; material
 accuracy and split-versus-continuous trajectory agreement remain separate
 validation tasks.
 
@@ -45,6 +44,38 @@ at finite time. Accepted source counters are local to the new solver process.
 
 The narrow support gate additionally requires double precision, an audited
 CPU LCAO solver, norm-conserving pseudopotentials, integrated sHG endpoints,
-LDA/PBE/PBEsol, and `chg_extrap none` or `first-order`. EXX, SOC, mobile ions,
+LDA/PBE/PBEsol or no-force complex-RI HSE, and `chg_extrap none`, `first-order`
+or `second-order`. SOC, mobile ions,
 stress, generic matrix restart, and file-sampled vector potentials remain
 outside this connected path. The t=0 mother-image APIs are unchanged.
+
+## HSE accepted-endpoint exchange state
+
+The standard frozen-ion, scalar complex-RI HSE fixed-frame MD path also supports
+native continuation, with forces disabled. The response-worker memory-image
+API remains semilocal. Standard disk IO supports `chg_extrap none`,
+`first-order`, and `second-order`.
+
+At the same `out_freq_td` cadence as `Restart_td.txt`, HSE writes
+`RT_EXX_ENDPOINT_<q>_<BLACS-row>_<BLACS-col>.bin` for each matrix process.
+It also saves `RT_HS_ENDPOINT_<q>_<BLACS-row>_<BLACS-col>.bin`, containing
+the actual accepted real-space H/S blocks and their full atom/image topology.
+This companion also preserves the accepted charge and effective potential on
+the actual local FFT slab, whose ownership is checked before restoration.
+Restore both companions: rebuilding the semilocal part can also introduce a
+small finite-SCF assembly difference, even with an exact exchange payload.
+Copy the files for the saved step q with the matching WFC, field/MD restart and
+STRU generation. Generation-specific filenames retain the previous payload if a
+write is interrupted before the field restart marker advances.
+They contain the exact accepted EXX blocks (including small entries), exchange
+energy, physical step/A, geometry/k-point order and actual matrix distribution.
+Keep the same MPI/BLACS layout. Missing, truncated or mismatched files are rejected
+collectively with a concise error; old WFC-only HSE checkpoints do not silently
+reconstruct a different joining EXX operator.
+
+The saved endpoint is replayed using its recorded exchange operator. The next
+physical step builds fresh exchange from the final accepted density, as in an
+uninterrupted run. No extra EXX evaluation is added per step and no propagation
+or current formula changes. Charge predictor/mixing history still warms up;
+finite-SCF differences after the seam are measured separately from exact joining
+H/S/DMK agreement. Physical HSE current validation uses `out_current 2`.

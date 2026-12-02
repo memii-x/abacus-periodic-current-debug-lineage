@@ -51,6 +51,7 @@ struct FSCalcConfig
     // Optional readonly observer of assembled raw force, before corrections.
     LCAOForceObserver force_observer;
     module_rt::OverlapForceObserver overlap_observer;
+    bool rt_tddft;
 };
 
 // Force/stress component matrices assembled by getForceStress. Grouping them

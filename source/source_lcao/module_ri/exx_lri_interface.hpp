@@ -1,6 +1,10 @@
 #ifndef EXX_LRI_INTERFACE_HPP
 #define EXX_LRI_INTERFACE_HPP
 #include "exx_lri_interface.h"
+#include "hybrid_image_domain.h"
+#include "native_exx_endpoint.h"
+#include "source_base/parallel_reduce.h"
+#include "source_cell/unitcell.h"
 #include "source_base/formatter.h"
 #include "source_base/parallel_common.h"
 #include "source_estate/elecstate_lcao.h"
@@ -16,6 +20,101 @@
 #include <stdexcept>
 #include <string>
 #include <sys/time.h>
+#include <cstdio>
+#include <fstream>
+
+namespace RI_2D_Comm
+{
+inline NativeExxIdentity native_exx_identity(const UnitCell& cell, const K_Vectors& grid,
+                                            const Parallel_Orbitals& pv, const ExxDensityFrame& frame,
+                                            const double alpha, const double omega)
+{
+    NativeExxIdentity key;
+    key.layout = {frame.electronic_step, pv.get_global_row_size(), pv.get_global_col_size(),
+                  pv.get_row_size(), pv.get_col_size(), pv.get_block_size(), pv.get_dim0(), pv.get_dim1(),
+                  pv.get_coord_row(), pv.get_coord_col(), grid.get_nks(), cell.nat};
+    for (int i = 0; i < pv.get_row_size(); ++i) { key.layout.push_back(pv.local2global_row(i)); }
+    for (int i = 0; i < pv.get_col_size(); ++i) { key.layout.push_back(pv.local2global_col(i)); }
+    key.geometry_field = {frame.source_A_ha.x, frame.source_A_ha.y, frame.source_A_ha.z, alpha, omega, cell.lat0,
+        cell.latvec.e11, cell.latvec.e12, cell.latvec.e13,
+        cell.latvec.e21, cell.latvec.e22, cell.latvec.e23,
+        cell.latvec.e31, cell.latvec.e32, cell.latvec.e33};
+    for (const auto& k : grid.kvec_d)
+    {
+        key.geometry_field.insert(key.geometry_field.end(), {k.x, k.y, k.z});
+    }
+    for (int it = 0; it < cell.ntype; ++it)
+    {
+        key.layout.push_back(cell.atoms[it].na);
+        key.layout.push_back(cell.atoms[it].nw);
+        for (int ia = 0; ia < cell.atoms[it].na; ++ia)
+        {
+            const auto& tau = cell.atoms[it].tau[ia];
+            key.geometry_field.insert(key.geometry_field.end(), {tau.x, tau.y, tau.z});
+        }
+    }
+    return key;
+}
+}
+
+template<typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::write_native_endpoint(
+    const std::string& directory, const UnitCell& cell, const K_Vectors& grid,
+    const Parallel_Orbitals& layout, const ExxDensityFrame& frame,
+    const double exchange_energy) const
+{
+    const std::string path = directory + "/RT_EXX_ENDPOINT_" + std::to_string(frame.electronic_step)
+        + "_" + std::to_string(layout.get_coord_row())
+        + "_" + std::to_string(layout.get_coord_col()) + ".bin";
+    const std::string temporary = path + ".tmp";
+    int failed = 0;
+    try
+    {
+        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+        stream.exceptions(std::ios::failbit | std::ios::badbit);
+        RI_2D_Comm::NativeExxEndpoint<Tdata> endpoint;
+        endpoint.identity = RI_2D_Comm::native_exx_identity(cell, grid, layout, frame,
+            this->info_global.hybrid_alpha, this->info_global.hse_omega);
+        endpoint.energy = exchange_energy / this->info_global.hybrid_alpha;
+        // LibRI tensors share immutable storage while the synchronous writer runs.
+        endpoint.exchange = this->get_Hexxs();
+        endpoint.write(stream);
+        stream.close();
+        if (std::rename(temporary.c_str(), path.c_str()) != 0) { failed = 1; }
+    }
+    catch (const std::exception&) { failed = 1; }
+    Parallel_Reduce::reduce_all(failed);
+    if (failed) { throw std::runtime_error("Cannot write HSE endpoint checkpoint"); }
+}
+
+template<typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::read_native_endpoint(
+    const std::string& directory, const UnitCell& cell, const K_Vectors& grid,
+    const Parallel_Orbitals& layout, const ExxDensityFrame& frame)
+{
+    const std::string path = directory + "/RT_EXX_ENDPOINT_" + std::to_string(frame.electronic_step)
+        + "_" + std::to_string(layout.get_coord_row())
+        + "_" + std::to_string(layout.get_coord_col()) + ".bin";
+    RI_2D_Comm::NativeExxEndpoint<Tdata> endpoint;
+    int failed = 0;
+    try
+    {
+        std::ifstream stream(path, std::ios::binary);
+        const auto expected = RI_2D_Comm::native_exx_identity(cell, grid, layout, frame,
+            this->info_global.hybrid_alpha, this->info_global.hse_omega);
+        endpoint = RI_2D_Comm::NativeExxEndpoint<Tdata>::read(stream, expected);
+    }
+    catch (const std::exception&) { failed = 1; }
+    Parallel_Reduce::reduce_all(failed);
+    if (failed)
+    {
+        throw std::runtime_error("Missing, damaged or mismatched RT_EXX_ENDPOINT checkpoint; use matching HSE files and MPI layout");
+    }
+    this->get_Hexxs().swap(endpoint.exchange);
+    this->exx_ptr->Eexx = endpoint.energy;
+    this->native_endpoint_energy_ = endpoint.energy;
+    this->native_endpoint_frame_ = frame;
+}
 
 template<typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::init(const MPI_Comm &mpi_comm,
@@ -35,6 +134,33 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const bool
     if(!this->flag_finish.init)
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
     this->exx_ptr->cal_exx_ions(ucell, write_cv);
+    if (this->rt_density_restoration_ && this->exx_ptr->info.exx_symmetry_realspace
+        && this->rt_density_restoration_->permitted_operations.size() > 1)
+    {
+        const auto& period = this->exx_ptr->hybrid_images_period();
+        if (this->rt_sector_period_ != period)
+        {
+            this->symrot_.prepare_unitary_realspace(ucell, period,
+                this->rt_density_restoration_->permitted_operations);
+            this->rt_sector_period_ = period;
+            std::size_t irreducible_count = 0;
+            for (const auto& entry : this->symrot_.get_irreducible_sector())
+            {
+                irreducible_count += entry.second.size();
+            }
+            int rank_count = 0;
+            int rank = 0;
+            Parallel_Reduce::communicator_info(this->exx_ptr->mpi_comm, rank_count, rank);
+            if (rank == 0)
+            {
+                const std::size_t atom_pairs = static_cast<std::size_t>(ucell.nat) * ucell.nat;
+                const std::size_t full_count = atom_pairs * period[0] * period[1] * period[2];
+                std::cout << "RT_EXX_SECTOR operations=" << this->rt_density_restoration_->permitted_operations.size()
+                          << " full_objects=" << full_count << " representatives=" << irreducible_count
+                          << " image_period=" << period[0] << "," << period[1] << "," << period[2] << std::endl;
+            }
+        }
+    }
     this->flag_finish.ions = true;
 }
 
@@ -48,7 +174,17 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_elec(const std::vector<std::map<TA, st
     if(!this->flag_finish.init || !this->flag_finish.ions)
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
 
-    this->exx_ptr->cal_exx_elec(Ds, ucell, pv, p_symrot);
+    const ModuleSymmetry::Symmetry_rotation* contraction_symmetry = p_symrot;
+    if (this->rt_density_restoration_ && this->exx_ptr->info.exx_symmetry_realspace
+        && this->rt_density_restoration_->permitted_operations.size() > 1)
+    {
+        if (this->rt_sector_period_ != this->exx_ptr->hybrid_images_period())
+        {
+            throw std::logic_error("RT exchange sector does not match the actual image domain");
+        }
+        contraction_symmetry = &this->symrot_;
+    }
+    this->exx_ptr->cal_exx_elec(Ds, ucell, pv, contraction_symmetry);
     this->flag_finish.elec = true;
 }
 
@@ -119,8 +255,27 @@ void Exx_LRI_Interface<T, Tdata>::mix_common_density(
     const UnitCell& ucell,
     const bool restart)
 {
-    RI_2D_Comm::mix_hybrid_density(ucell.latvec, ucell.lat0, frame.source_A_ha, restart,
-                                 this->mix_common_density_, this->common_density_layout_, density);
+    if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
+    {
+        if (this->exx_spacegroup_symmetry)
+        {
+            throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh without space-group reconstruction");
+        }
+        const auto& kv = *this->exx_ptr->p_kv;
+        const std::array<int, 3> physical_period{{kv.nmp[0], kv.nmp[1], kv.nmp[2]}};
+        const auto& k0 = kv.kvec_d.at(0);
+        const std::array<double, 3> mesh_origin{{k0.x, k0.y, k0.z}};
+        const auto input_phase = RI_2D_Comm::hybrid_input_phase_per_cell(ucell.latvec, ucell.lat0, frame.source_A_ha);
+        RI_2D_Comm::unfold_hybrid_images(density, physical_period,
+                                        this->exx_ptr->hybrid_images_period(), mesh_origin, input_phase);
+        RI_2D_Comm::mix_common_frame_density(restart, this->mix_common_density_,
+                                            this->common_density_layout_, density);
+    }
+    else
+    {
+        RI_2D_Comm::mix_hybrid_density(ucell.latvec, ucell.lat0, frame.source_A_ha, restart,
+                                     this->mix_common_density_, this->common_density_layout_, density);
+    }
 }
 
 template<typename T, typename Tdata>
@@ -145,14 +300,44 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     const int nspin,
     const bool restart)
 {
-    const auto restored = this->exx_spacegroup_symmetry ? this->symrot_.restore_dm(kv, dmk, pv) : dmk;
+    ModuleBase::timer::start("Exx_LRI_Interface", "prepare_exx_density");
+    std::vector<std::vector<T>> restored;
+    const K_Vectors* density_grid = this->exx_ptr->p_kv;
+    if (this->rt_density_restoration_)
+    {
+        restored = this->rt_density_restoration_->restore(dmk, frame);
+        density_grid = &this->rt_density_restoration_->full_grid;
+        if (restored.size() != static_cast<std::size_t>(density_grid->get_nks()))
+        {
+            throw std::invalid_argument("RT restored EXX density does not cover the full k grid");
+        }
+    }
+    else
+    {
+        restored = this->exx_spacegroup_symmetry ? this->symrot_.restore_dm(kv, dmk, pv) : dmk;
+    }
     if (!frame.hybrid)
     {
         this->mix_DMk_2D.mix(restored, restart);
         this->latest_density_is_common_ = false;
-        return RI_2D_Comm::split_m2D_ktoR<Tdata>(
-            ucell, *this->exx_ptr->p_kv, this->mix_DMk_2D.get_DMk_out(), pv, nspin,
+        auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
+            ucell, *density_grid, this->mix_DMk_2D.get_DMk_out(), pv, nspin,
             this->exx_spacegroup_symmetry);
+        if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
+        {
+            if (this->exx_spacegroup_symmetry)
+            {
+                throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh");
+            }
+            const std::array<int, 3> physical_period{{kv.nmp[0], kv.nmp[1], kv.nmp[2]}};
+            const auto& k0 = density_grid->kvec_d.at(0);
+            const std::array<double, 3> mesh_origin{{k0.x, k0.y, k0.z}};
+            const std::array<double, 3> input_phase{{0.0, 0.0, 0.0}};
+            RI_2D_Comm::unfold_hybrid_images(density, physical_period,
+                                            this->exx_ptr->hybrid_images_period(), mesh_origin, input_phase);
+        }
+        ModuleBase::timer::end("Exx_LRI_Interface", "prepare_exx_density");
+        return density;
     }
     std::vector<const std::vector<T>*> raw;
     for (const auto& block : restored)
@@ -160,10 +345,11 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
         raw.push_back(&block);
     }
     auto density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
-        ucell, *this->exx_ptr->p_kv, raw, pv, nspin, this->exx_spacegroup_symmetry);
+        ucell, *density_grid, raw, pv, nspin, this->exx_spacegroup_symmetry);
     this->mix_common_density(density, frame, ucell, restart);
     this->latest_common_density_ = density;
     this->latest_density_is_common_ = true;
+    ModuleBase::timer::end("Exx_LRI_Interface", "prepare_exx_density");
     return density;
 }
 
@@ -171,11 +357,12 @@ template<typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::exx_before_all_runners(
     const K_Vectors& kv,
     const UnitCell& ucell,
-    const Parallel_2D& pv)
+    const Parallel_2D& pv,
+    const bool use_spacegroup_symmetry)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","exx_before_all_runners");
     // initialize the rotation matrix in AO representation
-    this->exx_spacegroup_symmetry = (ModuleSymmetry::Symmetry::symm_flag == 1);
+    this->exx_spacegroup_symmetry = use_spacegroup_symmetry;
     if (this->exx_spacegroup_symmetry)
     {
         const std::array<int, 3>& period = RI_Util::get_Born_vonKarmen_period(kv);
@@ -254,6 +441,13 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                                                    const ExxDensityFrame& density_frame)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","exx_eachiterinit");
+    if (density_frame.hybrid && this->native_endpoint_frame_.hybrid
+        && istep == this->native_endpoint_frame_.electronic_step)
+    {
+        // Replay the saved endpoint with its actual K, not K rebuilt from C_out.
+        this->exx_ptr->Eexx = this->native_endpoint_energy_;
+        return;
+    }
     if (this->info_global.cal_exx)
     {
         if (!this->info_global.separate_loop
@@ -303,7 +497,11 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                 cal(this->accepted_rt_density_.dmk(), this->accepted_rt_density_.frame());
             }
             else if (!density_frame.hybrid && istep > 0 && flag_restart)
-                { cal(this->dm_last_step->get_dmk_vec(), density_frame); }
+            {
+                if (this->dm_last_step == nullptr)
+                { throw std::runtime_error("Missing accepted EXX density before propagation"); }
+                cal(this->dm_last_step->get_dmk_vec(), density_frame);
+            }
             else
                 { cal(dm.get_dmk_vec(), density_frame); }
         }

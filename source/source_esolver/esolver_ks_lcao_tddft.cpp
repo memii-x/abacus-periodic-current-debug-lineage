@@ -49,6 +49,7 @@
 #include "source_lcao/module_rt/response_solver_state.h"
 #include "source_lcao/module_rt/response_memory_image.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
+#include "source_lcao/module_rt/native_endpoint_hs.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
 #include "source_cell/module_symmetry/rt_field_operations.h"
@@ -60,6 +61,7 @@
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
 #include "source_lcao/module_ri/exx_lri_interface.h"
+#include "source_lcao/module_ri/rt_unitary_density.h"
 #endif
 
 namespace ModuleESolver
@@ -271,7 +273,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         if (invalid) { throw std::invalid_argument("Fixed sewing frame requires all STRU atom mobility flags zero"); }
         if (inp.mdp.md_restart || inp.init_wfc == "file" || inp.out_freq_td > 0 || inp.out_wfc_lcao)
         {
-            ModuleRT::require_response_memory_input(inp, ucell,
+            ModuleRT::require_native_fixed_frame_io_input(inp, ucell,
                 this->exx_info_.info_global.cal_exx, this->rt_identity_full_bz_, this->use_tensor);
         }
     }
@@ -280,6 +282,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         this->rt_sewing_.reset(new ModuleSymmetry::Symmetry_rotation_k());
         this->rt_trial_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Trial));
         this->rt_accepted_density_.reset(new ModuleRT::UnitaryDmrWorkspace<double>(ModuleRT::UnitaryStateLayer::Accepted));
+#ifdef __EXX
+        if (this->exx_info_.info_global.cal_exx)
+        {
+            if (this->exx_info_.info_ri.real_number || !this->exx_nao.exc || !this->rt_full_grid_)
+            {
+                throw std::invalid_argument("Fixed-frame HSE requires complex RI and a full density grid");
+            }
+            const auto restore = RI_2D_Comm::make_rt_unitary_density_restorer(*this->rt_sewing_,
+                this->kv, this->rt_unitary_map_, this->pv, ucell, inp.nspin, this->rt_identity_full_bz_);
+            this->exx_nao.exc->connect_rt_full_density(*this->rt_full_grid_, restore,
+                this->rt_unitary_map_.permitted_operations);
+        }
+#endif
     }
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 
@@ -798,6 +813,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     //----------------------------------------------------------------
     // 2) SCF iterations
     //----------------------------------------------------------------
+    this->prepare_restart_exx_density(ucell);
     const bool initial_ground_state = (istep == 0 && estep == 0 && this->inp_->init_wfc != "file");
     this->scf_thr = initial_ground_state || this->inp_->td_scf_thr <= 0.0
                         ? this->inp_->scf_thr
@@ -842,9 +858,21 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
     }
     this->after_scf(ucell, totstep, conv_esolver);
-    if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0 && GlobalV::MY_RANK == 0)
+    if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0)
     {
-        td_field_manager_->write_restart(PARAM.globalv.global_out_dir);
+        const std::string& endpoint_directory = PARAM.globalv.global_out_dir;
+#ifdef __EXX
+        if (this->exx_info_.info_global.cal_exx && this->inp_->td_fixed_sewing_frame)
+        {
+            this->exx_nao.exc->write_native_endpoint(endpoint_directory, ucell, this->kv,
+                this->pv, this->exx_density_frame(), this->pelec->f_en.exx);
+            const auto h = this->real_space_hs_history_.copy_hamiltonian(0, totstep, this->accepted_source_version_);
+            const auto s = this->real_space_hs_history_.copy_overlap(totstep, this->accepted_source_version_);
+            module_rt::write_native_endpoint_hs(endpoint_directory, totstep, *h, *s,
+                this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho);
+        }
+#endif
+        if (GlobalV::MY_RANK == 0) { td_field_manager_->write_restart(endpoint_directory); }
     }
     return conv_esolver;
 }
@@ -1593,9 +1621,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         GlobalV::ofs_running << std::endl;
     }
 
+    // Natural SCC increments exist only for a requested force calculation.
+    // State/H/S diagnostics remain available for no-force hybrid propagation.
+    const bool capture_scc = this->inp_->td_sewing_diagnostics && this->inp_->cal_force;
     ModuleBase::matrix potential_before;
     ModuleBase::matrix charge_before;
-    if (this->inp_->td_sewing_diagnostics)
+    if (capture_scc)
     {
         potential_before = this->pelec->pot->get_eff_v();
         charge_before.create(this->inp_->nspin, this->chr.nrxx);
@@ -1612,11 +1643,24 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     timing.set_workload(this->kv.kstars.size(), this->rt_unitary_map_.full_points.size(), spin_channels,
                         this->rt_unitary_map_.permitted_operations.size(), this->rt_identity_full_bz_);
     timing.phase("mixing_potential_output");
+    const int completed_iteration = iter;
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
     timing.finish();
 
     if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
     {
+        if (this->exx_info_.info_global.cal_exx)
+        {
+            const bool restart_outer = ModuleRT::unitary_exx_outer_restart(
+                this->exx_info_.info_global.cal_exx, completed_iteration, iter,
+                conv_esolver, this->maxniter, this->pv);
+            if (restart_outer)
+            {
+                // Keep the trial state while the existing EXX outer loop
+                // switches functional/updates K; do not commit PBE-only history.
+                return;
+            }
+        }
         // Reject before force_save overwrites last-step Psi/H/S and before
         // accepted history capture or the runner's observable/restart output.
         ModuleRT::require_unitary_scf_progress(conv_esolver, this->oscillate_esolver, iter, this->maxniter, this->pv);
@@ -1655,6 +1699,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // Store wave function, Hamiltonian and Overlap matrix, to be used in next time step
     // Store when converged or reach max iteration
     bool force_save = conv_esolver || (iter == this->maxniter);
+#ifdef __EXX
+    if (conv_esolver && this->exx_info_.info_global.cal_exx
+        && ModuleRT::native_fixed_frame_restart(*this->inp_) && istep == TD_info::estep_shift)
+    {
+        auto* hamiltonian = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+        hamiltonian->updateHk(0);
+        module_rt::restore_native_endpoint_hs(this->inp_->read_file_dir, istep,
+            *hamiltonian->getHR(), *hamiltonian->getSR(),
+            this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho);
+        hamiltonian->refresh(false);
+    }
+#endif
     this->store_h_s_psi(ucell, istep, iter, force_save);
 
     if (conv_esolver && this->inp_->td_stype == 2)
@@ -1690,7 +1746,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // cal_converged() has already produced the natural vnew = V(new)-V(old)
     // used by force_scc().  Capture that exact buffer after the accepted
     // source identity is committed; do not call get_vnew() again here.
-    if (conv_esolver && this->inp_->td_sewing_diagnostics)
+    if (conv_esolver && capture_scc)
     {
         int snapshot_failure = 0;
         try
@@ -2187,6 +2243,43 @@ ExxDensityFrame ESolver_KS_LCAO_TDDFT<TR, Device>::exx_density_frame() const
 }
 
 template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_restart_exx_density(UnitCell& ucell)
+{
+#ifdef __EXX
+    if (!this->exx_info_.info_global.cal_exx || this->inp_->td_stype != 2
+        || !this->inp_->mdp.md_restart || this->inp_->init_wfc != "file"
+        || this->restart_done || this->totstep != TD_info::estep_shift)
+    {
+        return;
+    }
+    // WFC_q belongs to the saved accepted endpoint. Rebuild its density before
+    // the first EXX iteration; no preceding-process DM pointer exists here.
+    const auto& saved_a = this->td_field_manager_->A_state_ha();
+    this->td_p->set_A_prop(this->totstep, saved_a);
+    this->weight_dm_rho(ucell, this->totstep, 0);
+    this->pelec->pot->update_from_charge(&this->chr, &ucell);
+    this->pelec->f_en.descf = this->pelec->cal_delta_escf();
+    this->current_density_frame_.source_A_ha = saved_a;
+    this->current_density_frame_.electronic_step = this->totstep;
+    const auto frame = this->exx_density_frame();
+    const auto& dmk = this->dmat.dm->get_dmk_vec();
+    if (this->exx_info_.info_ri.real_number)
+    {
+        this->exx_nao.exd->capture_rt_density(dmk, frame);
+    }
+    else
+    {
+        this->exx_nao.exc->capture_rt_density(dmk, frame);
+        if (ModuleRT::native_fixed_frame_restart(*this->inp_))
+        {
+            this->exx_nao.exc->read_native_endpoint(this->inp_->read_file_dir,
+                ucell, this->kv, this->pv, frame);
+        }
+    }
+#endif
+}
+
+template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
                                                 const int electronic_step, const int iteration)
 {
@@ -2665,6 +2758,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     }
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
+    if (this->exx_info_.info_global.cal_exx && !this->inp_->cal_force && !this->inp_->mdp.dump_force
+        && module_rt::fixed_sewing_atoms_are_frozen(ucell))
+    {
+        // The MD driver requests a force buffer even when every ion is frozen.
+        // No physical force is calculated or output in this restricted branch.
+        force.create(ucell.nat, 3);
+        if (this->pv.get_coord_row() == 0 && this->pv.get_coord_col() == 0)
+        {
+            std::cout << "RT_HSE_FORCES disabled: fixed ions; EXX force is unavailable" << std::endl;
+        }
+        return;
+    }
     if (this->inp_->cal_stress || this->exx_info_.info_global.cal_exx)
     {
         throw std::logic_error("Restricted stress/HSE force consumers have not been validated");

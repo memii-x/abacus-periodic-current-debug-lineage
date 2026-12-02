@@ -4,6 +4,7 @@
 #include "source_base/vector3.h"
 
 #include <cmath>
+#include <functional>
 #include <stdexcept>
 #include <vector>
 
@@ -15,6 +16,12 @@ struct ExxDensityFrame
     ModuleBase::Vector3<double> source_A_ha;
     int electronic_step = -1;
 };
+
+// A source-frame adapter returns full-order, full-weight DMK before RI mixing.
+// The supplied frame belongs to the density, never to the requested Hamiltonian.
+template <typename T>
+using ExxDensityRestorer = std::function<std::vector<std::vector<T>>(
+    const std::vector<std::vector<T>>&, const ExxDensityFrame&)>;
 
 template <typename T>
 class ExxDensitySnapshot

@@ -2211,3 +2211,65 @@ int main(int argc, char** argv)
 #endif
     return result;
 }
+
+
+TEST(SymmetryDensityRestoration, RealSpaceSectorUsesOnlyThePermittedUnitarySubgroup)
+{
+    UnitCell cell;
+    Atom atom;
+    cell.atoms = &atom;
+    cell.nat = 1;
+    cell.ntype = 1;
+    cell.st.iat2it = new int[1]{0};
+    cell.st.iat2ia = new int[1]{0};
+    atom.na = 1;
+    atom.taud = {{0, 0, 0}};
+    int counts[1] = {1};
+    int starts[1] = {0};
+    double positions[3] = {};
+    double rotated[3] = {};
+    auto& symmetry = cell.symm;
+    symmetry.nat = 1;
+    symmetry.ntype = 1;
+    symmetry.na = counts;
+    symmetry.istart = starts;
+    symmetry.newpos = positions;
+    symmetry.rotpos = rotated;
+    symmetry.nrotk = 3;
+    symmetry.gmatrix[0] = ModuleBase::Matrix3();
+    symmetry.gmatrix[1] = ModuleBase::Matrix3(0, 1, 0, 0, 0, 1, 1, 0, 0);
+    symmetry.gmatrix[2] = symmetry.gmatrix[1] * symmetry.gmatrix[1];
+    for (int i = 0; i < 3; ++i) { symmetry.gtrans[i] = {0, 0, 0}; }
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry, &atom);
+    std::vector<ModuleSymmetry::TC> cells;
+    for (int x = -1; x <= 1; ++x)
+    {
+        for (int y = -1; y <= 1; ++y)
+        {
+            for (int z = -1; z <= 1; ++z) { cells.push_back({{x, y, z}}); }
+        }
+    }
+    ModuleSymmetry::Symmetry_rotation_k rotation;
+    const std::vector<int> identity = {0};
+    const std::vector<int> cyclic = {0, 1, 2};
+    const ModuleSymmetry::Tap pair(0, 0);
+    rotation.find_unitary_sector(symmetry, &atom, cell.st, cells, cyclic);
+    EXPECT_EQ(rotation.get_irreducible_sector().at(pair).size(), 11U);
+    rotation.find_unitary_sector(symmetry, &atom, cell.st, cells, identity);
+    EXPECT_EQ(rotation.get_irreducible_sector().at(pair).size(), 27U);
+    const std::vector<int> not_closed = {0, 1};
+    const std::vector<int> antiunitary = {0, 3};
+    EXPECT_THROW(rotation.find_unitary_sector(symmetry, &atom, cell.st, cells, not_closed), std::invalid_argument);
+    EXPECT_THROW(rotation.find_unitary_sector(symmetry, &atom, cell.st, cells, antiunitary), std::invalid_argument);
+    // Operations retain their original indices; they are not repacked to 0/1.
+    symmetry.nrotk = 4;
+    symmetry.gmatrix[1] = ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, -1);
+    symmetry.gmatrix[2] = ModuleBase::Matrix3(-1, 0, 0, 0, 1, 0, 0, 0, 1);
+    symmetry.gmatrix[3] = ModuleBase::Matrix3(1, 0, 0, 0, -1, 0, 0, 0, -1);
+    symmetry.gtrans[3] = {0, 0, 0};
+    ModuleSymmetry::SymmetrySewingGeometryTestAccess::prepare_atom_map(symmetry, &atom);
+    const std::vector<int> sparse_indices = {0, 3};
+    rotation.find_unitary_sector(symmetry, &atom, cell.st, cells, sparse_indices);
+    EXPECT_EQ(rotation.get_irreducible_sector().at(pair).size(), 15U);
+    cell.atoms = nullptr;
+}

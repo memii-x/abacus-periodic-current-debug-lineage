@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <map>
 
 // #ifdef __MPI
 #include "mpi.h"
@@ -535,6 +536,39 @@ TEST_F(InputParaTest, GgaGradAcceptedRange)
         }
     }
     EXPECT_TRUE(found);
+}
+
+TEST_F(InputParaTest, DisabledFixedFrameHseForceIsNotOverriddenByMd)
+{
+    ModuleIO::ReadInput readinput(0);
+    Parameter param;
+    std::map<std::string, ModuleIO::Input_Item> items;
+    for (const auto& entry : readinput.get_input_lists())
+    {
+        items.emplace(entry.first, entry.second);
+    }
+    const auto set = [&items, &param](const std::string& key, const std::string& value) {
+        ModuleIO::Input_Item item(items.at(key));
+        item.str_values = {value};
+        item.read_value(item, param);
+    };
+    set("calculation", "md");
+    set("esolver_type", "tddft");
+    set("td_fixed_sewing_frame", "1");
+    set("dft_functional", "hse");
+    set("cal_force", "0");
+    set("dump_force", "0");
+    ModuleIO::Input_Item force_item(items.at("cal_force"));
+    force_item.reset_value(force_item, param);
+    EXPECT_FALSE(param.inp.cal_force);
+    set("dump_force", "1");
+    force_item.reset_value(force_item, param);
+    EXPECT_TRUE(param.inp.cal_force);
+    set("dump_force", "0");
+    set("cal_force", "0");
+    set("td_fixed_sewing_frame", "0");
+    force_item.reset_value(force_item, param);
+    EXPECT_TRUE(param.inp.cal_force);
 }
 
 TEST_F(InputParaTest, TypedTDFieldLists)

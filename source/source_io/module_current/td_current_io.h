@@ -81,7 +81,7 @@ void write_current(
     const LCAO_Orbitals& orb,
     TD_info* td_p,
     const hamilt::HContainer<TR>* sR,
-    const hamilt::HContainer<TR>* hR,
+    const std::vector<hamilt::HContainer<TR>*>& spin_hR,
     const Exx_NAO<std::complex<double>>& exx_nao,
     const Exx_Info& exx_info
 );

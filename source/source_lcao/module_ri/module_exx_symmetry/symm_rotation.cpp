@@ -11,6 +11,30 @@
 
 namespace ModuleSymmetry
 {
+    void Symmetry_rotation::prepare_unitary_realspace(const UnitCell& cell, const TC& image_period,
+        const std::vector<int>& permitted_operations)
+    {
+        ModuleBase::timer::start("Symmetry_rotation", "prepare_unitary_realspace");
+        for (const int length : image_period)
+        {
+            if (length <= 0) { throw std::invalid_argument("Nonpositive RT exchange image domain"); }
+        }
+        const auto cells = RI_Util::get_Born_von_Karmen_cells(image_period);
+        this->find_unitary_sector(cell.symm, cell.atoms, cell.st, cells, permitted_operations);
+        this->nspin_ = 1;
+        this->nsym_ = cell.symm.nrotk;
+        this->nanti_ = 0;
+        this->eps_ = cell.symm.epsilon;
+        std::vector<ModuleBase::Matrix3> cartesian_rotations(this->nsym_);
+        for (int i = 0; i < this->nsym_; ++i)
+        {
+            cartesian_rotations[i] = this->irs_.direct_to_cartesian(cell.symm.gmatrix[i], cell.latvec);
+        }
+        const int lmax = std::max(this->abfs_Lmax_, cell.lmax);
+        this->cal_rotmat_Slm(cartesian_rotations.data(), lmax, this->nsym_);
+        ModuleBase::timer::end("Symmetry_rotation", "prepare_unitary_realspace");
+    }
+
     void Symmetry_rotation::set_Cs_rotation(const std::vector<std::vector<int>>& abfs_l_nchi)
     {
         this->reduce_Cs_ = true;

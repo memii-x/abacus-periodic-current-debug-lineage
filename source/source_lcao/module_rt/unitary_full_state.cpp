@@ -77,7 +77,17 @@ bool is_identity_full_bz_map(const K_Vectors& representatives,
 const char* unitary_consumer_rejection(const Input_para& input, const bool exact_exchange)
 {
     if (!input.td_kpoint_symmetry && !input.td_fixed_sewing_frame) { return nullptr; }
-    if (exact_exchange) { return "EXX density and real-space symmetry adapters are not connected"; }
+    const bool hse_functional = input.dft_functional == "hse" || input.dft_functional == "HSE";
+    if (hse_functional && !exact_exchange) { return "Fixed-frame HSE requires an active EXX adapter"; }
+    if (exact_exchange)
+    {
+        if (!input.td_fixed_sewing_frame || input.nspin != 1 || input.cal_force || input.mdp.dump_force
+            || (input.dft_functional != "hse" && input.dft_functional != "HSE")
+            || input.exx_real_number == "1")
+        {
+            return "Restricted EXX requires fixed-frame scalar complex HSE with cal_force=dump_force=0";
+        }
+    }
     if (input.dft_plus_u) { return "DFT+U full-grid trial projection is not connected"; }
     if (input.deepks_scf || input.deepks_out_labels || input.deepks_out_unittest
         || input.deepks_out_base != "none") { return "DeepKS full-grid density/label adapters are not connected"; }
@@ -121,6 +131,29 @@ void require_unitary_scf_progress(const bool converged, const bool oscillating,
     { throw std::logic_error("Restricted RT SCF acceptance differs across ranks"); }
     if (rejected[1])
     { throw std::runtime_error("Restricted RT SCF did not converge; refusing to advance an unaccepted endpoint"); }
+}
+
+bool unitary_exx_outer_restart(const bool exact_exchange, const int completed_iteration,
+    const int next_iteration, const bool converged, const int maximum_iterations,
+    const Parallel_2D& layout)
+{
+    const bool reset = next_iteration == 0;
+    const bool invalid = reset && (!exact_exchange || converged || completed_iteration <= 0
+        || maximum_iterations <= 0 || completed_iteration > maximum_iterations);
+    const int local[3] = {reset, !reset, invalid};
+    int global[3] = {local[0], local[1], local[2]};
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm(local, global, 3, MPI_MAX, layout.comm());
+#endif
+    if (global[2])
+    {
+        throw std::invalid_argument("Invalid restricted EXX outer-loop restart");
+    }
+    if (global[0] && global[1])
+    {
+        throw std::logic_error("Restricted EXX outer-loop restart differs across ranks");
+    }
+    return global[0] != 0;
 }
 
 bool valid_insulating_berry_weights(const ModuleBase::matrix& weights,

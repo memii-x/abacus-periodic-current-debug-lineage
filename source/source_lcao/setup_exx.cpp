@@ -55,6 +55,10 @@ void Exx_NAO<TK>::before_runner(
     {
         if (exx_info.info_global.cal_exx)
         {
+            // RT restoration uses a field-preserving subgroup, not the static
+            // whole-crystal IBZ/real-space sector. Bind its full DMK separately.
+            const bool restored_rt = inp.esolver_type == "tddft" && inp.td_fixed_sewing_frame;
+            const bool use_spacegroup_symmetry = ModuleSymmetry::Symmetry::symm_flag == 1 && !restored_rt;
             if (inp.init_wfc != "file")
             { // if init_wfc==file, directly enter the EXX loop
                 XC_Functional::set_xc_first_loop(ucell);
@@ -64,12 +68,12 @@ void Exx_NAO<TK>::before_runner(
             if (exx_info.info_ri.real_number)
             {
                 this->exd->init(MPI_COMM_WORLD, ucell, kv, orb);
-                this->exd->exx_before_all_runners(kv, ucell, pv);
+                this->exd->exx_before_all_runners(kv, ucell, pv, use_spacegroup_symmetry);
             }
             else
             {
                 this->exc->init(MPI_COMM_WORLD, ucell, kv, orb);
-                this->exc->exx_before_all_runners(kv, ucell, pv);
+                this->exc->exx_before_all_runners(kv, ucell, pv, use_spacegroup_symmetry);
             }
         }
     }

@@ -1,0 +1,10 @@
+Fixed-ion Si HSE/hybrid-gauge RT regression for two-spin HR storage during EXX image expansion on a Gamma-centered 2x1x1 mesh.
+
+The golden files use this lineage's accepted-endpoint field clock. The upstream
+PR #8170 references use left-endpoint field activation and are a different
+trajectory for td_tstart=1; they were not copied as native expected values.
+References were generated at bdc3c18d380e7c87a3d8f17139466cff6a285bdd, GNU 11.4,
+OpenMPI, LibRI 2.1.1, Libxc 5.1.7, MPI=4/OMP=1, with no tolerance changes.
+The R03 hse-exx-20261105 report retains both upstream and native comparisons.
+Independent HR-growth and spin-label-exchange controls cover correctness;
+agreement with these golden files alone is only a regression check.

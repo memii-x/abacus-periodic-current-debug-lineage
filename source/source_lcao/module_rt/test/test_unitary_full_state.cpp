@@ -43,9 +43,12 @@ TEST(NativeFixedFrameRestart, BinaryWavefunctionsAndNativeFieldCanUseFullOrReduc
         EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
         EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
     }
-    input.chg_extrap = "none";
-    EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
-    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    for (const std::string method : {"none", "first-order", "second-order"})
+    {
+        input.chg_extrap = method;
+        EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+        EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    }
 }
 
 TEST(NativeFixedFrameRestart, IncompleteOrLowPrecisionRestartCannotPassTheConsumerGate)
@@ -75,7 +78,7 @@ TEST(NativeFixedFrameRestart, IncompleteOrLowPrecisionRestartCannotPassTheConsum
     input.init_vecpot_file = true;
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
     input = native_restart_input();
-    input.chg_extrap = "second-order";
+    input.chg_extrap = "unsupported-order";
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
 }
 
@@ -106,6 +109,38 @@ TEST(NativeFixedFrameRestart, WavefunctionOutputIsNarrowAndOtherUnsupportedPhysi
     input = native_restart_input();
     input.init_chg = "dm";
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+}
+
+TEST(UnitaryExxConsumer, ScalarFixedFrameHseIsNarrowlyAdmitted)
+{
+    Input_para input;
+    input.td_fixed_sewing_frame = true;
+    input.dft_functional = "hse";
+    input.nspin = 1;
+    input.cal_force = false;
+    input.mdp.dump_force = false;
+    for (const bool reduced : {false, true})
+    {
+        input.td_kpoint_symmetry = reduced;
+        EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    }
+    input.cal_force = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.cal_force = false;
+    input.mdp.dump_force = true;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.mdp.dump_force = false;
+    input.nspin = 2;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.nspin = 1;
+    input.exx_real_number = "1";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.exx_real_number = "0";
+    input.dft_functional = "pbe0";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.dft_functional = "hse";
+    input.td_fixed_sewing_frame = false;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
 }
 
 TEST(BerryOccupationCompatibility, RecordedAlAsAndMoS2WeightsRemainUnchanged)
@@ -367,4 +402,32 @@ TEST(UnitaryFullState, IdentityTransferRejectsNonidentityRoutingAndInvalidBlockS
     packed[0].push_back(Complex());
     EXPECT_THROW(ModuleRT::restore_identity_full_state(representatives, mapping,
         weights, std::move(packed), density, identity, ao, coefficients), std::invalid_argument);
+}
+
+
+TEST(NativeFixedFrameRestart, ScalarNoForceHseSupportsNativeDiskIoOnly)
+{
+    auto input = native_restart_input();
+    input.dft_functional = "hse";
+    input.exx_real_number = "0";
+    input.cal_force = false;
+    input.mdp.dump_force = false;
+    for (const bool reduced : {false, true})
+    {
+        input.td_kpoint_symmetry = reduced;
+        for (const std::string order : {"none", "first-order", "second-order"})
+        {
+            input.chg_extrap = order;
+            EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+            EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+        }
+    }
+    input.exx_real_number = "1";
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
+    input.exx_real_number = "0";
+    input.mdp.dump_force = true;
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
+    input.mdp.dump_force = false;
+    input.dft_functional = "pbe0";
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
 }

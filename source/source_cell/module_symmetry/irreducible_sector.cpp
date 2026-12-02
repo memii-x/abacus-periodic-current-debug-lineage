@@ -1,4 +1,5 @@
 #include "source_cell/module_symmetry/irreducible_sector.h"
+#include "source_cell/module_symmetry/field_symmetry.h"
 namespace ModuleSymmetry
 {
     // Raw-index dispatch shared by the real-space sector helpers, matching the convention used
@@ -165,6 +166,37 @@ namespace ModuleSymmetry
 
     void Irreducible_Sector::find_irreducible_sector(const Symmetry& symm, const Atom* atoms, const Statistics& st, const std::vector<TC>& Rs, const TC& period, const Lattice& lat, const std::string& output_dir)
     {
+        if (this->isymbvk_to_isym_.empty())
+        {
+            this->gen_symmetry_BvK(symm, atoms, lat, st, period);
+        }
+        std::vector<int> operations;
+        for (const int operation : this->isymbvk_to_isym_)
+        {
+            if (operation >= 0) { operations.push_back(operation); }
+        }
+        this->build_sector(symm, atoms, st, Rs, operations, output_dir);
+    }
+
+    void Irreducible_Sector::find_unitary_sector(const Symmetry& symm, const Atom* atoms,
+        const Statistics& st, const std::vector<TC>& cells, const std::vector<int>& permitted_operations)
+    {
+        const std::vector<ModuleBase::Matrix3> rotations(symm.gmatrix, symm.gmatrix + symm.nrotk);
+        const bool valid = FieldSymmetry::valid_unitary_subgroup(rotations, permitted_operations, symm.epsilon);
+        if (!valid || cells.empty() || atoms == nullptr || st.nat <= 0)
+        {
+            throw std::invalid_argument("Invalid unitary real-space sector");
+        }
+        // A new geometry/subgroup cannot reuse old return-lattice metadata.
+        this->return_lattice_.clear();
+        this->invmap_.clear();
+        const std::string no_output;
+        this->build_sector(symm, atoms, st, cells, permitted_operations, no_output);
+    }
+
+    void Irreducible_Sector::build_sector(const Symmetry& symm, const Atom* atoms, const Statistics& st,
+        const std::vector<TC>& Rs, const std::vector<int>& operations, const std::string& output_dir)
+    {
         this->full_map_to_irreducible_sector_.clear();
         this->irreducible_sector_.clear();
         this->sector_stars_.clear();
@@ -197,36 +229,14 @@ namespace ModuleSymmetry
             symm.gmatrix_invmap(gmat_all.data(), nop, invmap_.data());
         }
 
-        // get symmetry of BvK supercell
-        if (this->isymbvk_to_isym_.empty())
-            this->gen_symmetry_BvK(symm, atoms, lat, st, period);
-        assert(!this->isymbvk_to_isym_.empty());
-        // std::vector<bool> in_2d_plain;
-        // const bool judge_2d = (symm.real_brav == 4);
-        // if (judge_2d) in_2d_plain = this->in_plain(symm, lat.latvec);
-
         while (!apR_all.empty())
         {
             const Tap irap = apR_all.begin()->first;
             const TC irR = *apR_all[irap].begin();
             const TapR& irapR = { irap, irR };
             std::map<int, TapR> sector_star;
-            for (int isymbvk = 0;isymbvk < this->bvk_nsym_;++isymbvk)
+            for (const int isym : operations)
             {
-                // if (judge_2d)
-                // {
-                //     std::cout << "isym=" << isym << ", inv[isym]=" << invmap_[isym] << std::endl;
-                //     assert(in_2d_plain[isym] == in_2d_plain[invmap_[isym]]);
-                //     if (!in_2d_plain[isym]) continue;
-                // }
-                const int& isym = this->isymbvk_to_isym_[isymbvk];
-                // A BvK operation with no counterpart in the unit-cell operation set is marked -1.
-                // For a magnetic nspin=4 system the unit-cell set is the Shubnikov group H (union) A,
-                // which is generally a PROPER subset of the crystallographic group (operations that
-                // merely tilt the moment belong to neither), so an unmatched BvK operation is a
-                // normal outcome, not an error: it is simply not a symmetry of the magnetic system.
-                // Skipping it only costs reduction, never correctness.
-                if (isym < 0) { continue; }
                 const TapR& apRrot = this->rotate_apR_by_formula(symm, this->invmap_[isym], irapR);
                 const Tap& aprot = apRrot.first;
                 const TC& Rrot = apRrot.second;
@@ -239,6 +249,10 @@ namespace ModuleSymmetry
                     if (apR_all.empty()) break;
                 }
             }// end for isym
+            if (sector_star.empty())
+            {
+                throw std::logic_error("Real-space sector made no progress; identity operation is missing");
+            }
             if (!sector_star.empty())
             {
                 const TapR& irapR = { irap, irR };

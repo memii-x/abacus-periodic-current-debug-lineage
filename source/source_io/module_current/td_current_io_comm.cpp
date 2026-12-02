@@ -860,7 +860,7 @@ void ModuleIO::write_current(const UnitCell& ucell,
                              const LCAO_Orbitals& orb,
                              TD_info* td_p,
                              const hamilt::HContainer<TR>* sR,
-                             const hamilt::HContainer<TR>* hR,
+                             const std::vector<hamilt::HContainer<TR>*>& spin_hR,
                              const Exx_NAO<std::complex<double>>& exx_nao,
                              const Exx_Info& exx_info)
 {
@@ -868,11 +868,26 @@ void ModuleIO::write_current(const UnitCell& ucell,
     ModuleBase::timer::start("ModuleIO", "write_current");
     try
     {
-        std::unique_ptr<hamilt::HContainer<std::complex<double>>> full_hR(
-            new hamilt::HContainer<std::complex<double>>(pv));
-        sum_HR(ucell, *pv, kv, hR, full_hR.get(), exx_nao, exx_info);
-        const std::vector<const hamilt::HContainer<std::complex<double>>*> spin_hr = {full_hR.get()};
-        write_current_comm_with_weights(ucell, GridD, istep, psi, pelec->wg, kv, pv, orb, td_p, *sR, spin_hr, nullptr);
+        int invalid = spin_hR.size() != 1 && spin_hR.size() != 2;
+        for (const auto* matrix : spin_hR) { invalid |= matrix == nullptr; }
+        for (const int spin : kv.isk)
+        {
+            invalid |= spin < 0 || spin >= static_cast<int>(spin_hR.size());
+        }
+        Parallel_Reduce::reduce_all(invalid);
+        if (invalid != 0) { throw std::invalid_argument("Current requires a Hamiltonian for each k-point spin"); }
+        std::vector<std::unique_ptr<hamilt::HContainer<std::complex<double>>>> owners;
+        std::vector<const hamilt::HContainer<std::complex<double>>*> spin_hr;
+        for (const auto* matrix : spin_hR)
+        {
+            std::unique_ptr<hamilt::HContainer<std::complex<double>>> full_hR(
+                new hamilt::HContainer<std::complex<double>>(pv));
+            sum_HR(ucell, *pv, kv, matrix, full_hR.get(), exx_nao, exx_info);
+            spin_hr.push_back(full_hR.get());
+            owners.push_back(std::move(full_hR));
+        }
+        write_current_comm_with_weights(ucell, GridD, istep, psi, pelec->wg, kv, pv, orb, td_p, *sR,
+                                        spin_hr, nullptr);
     }
     catch (...)
     {
@@ -998,7 +1013,7 @@ template void ModuleIO::write_current<double>(const UnitCell& ucell,
                                               const LCAO_Orbitals& orb,
                                               TD_info* td_p,
                                               const hamilt::HContainer<double>* sR,
-                                              const hamilt::HContainer<double>* hR,
+                                              const std::vector<hamilt::HContainer<double>*>& spin_hR,
                                               const Exx_NAO<std::complex<double>>& exx_nao,
                                               const Exx_Info& exx_info);
 
@@ -1012,7 +1027,7 @@ template void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucel
                                                             const LCAO_Orbitals& orb,
                                                             TD_info* td_p,
                                                             const hamilt::HContainer<std::complex<double>>* sR,
-                                                            const hamilt::HContainer<std::complex<double>>* hR,
+                                                            const std::vector<hamilt::HContainer<std::complex<double>>*>& spin_hR,
                                                             const Exx_NAO<std::complex<double>>& exx_nao,
                                                             const Exx_Info& exx_info);
 #endif //__LCAO

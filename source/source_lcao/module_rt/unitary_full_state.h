@@ -52,6 +52,11 @@ BerryOccupationDescriptor classify_berry_occupations(const ModuleBase::matrix& w
 void require_unitary_scf_progress(bool converged, bool oscillating,
     int iteration, int maximum_iterations, const Parallel_2D& layout);
 
+// EXX may finish an inner SCF and reset its counter for another outer loop.
+// Such a transition is not acceptance of a chronological RT endpoint.
+bool unitary_exx_outer_restart(bool exact_exchange, int completed_iteration,
+    int next_iteration, bool converged, int maximum_iterations, const Parallel_2D& layout);
+
 struct UnitaryStateIdentity
 {
     UnitaryStateLayer layer = UnitaryStateLayer::Trial;

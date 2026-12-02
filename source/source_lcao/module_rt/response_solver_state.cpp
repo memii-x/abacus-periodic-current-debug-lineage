@@ -286,6 +286,33 @@ std::vector<double> initial_field_state(const elecstate::TDFieldManager& field)
 }
 }
 
+void require_native_fixed_frame_io_input(const Input_para& input, const UnitCell& cell,
+                                        const bool exact_exchange, const bool full_bz,
+                                        const bool tensor_backend)
+{
+    std::string functional = input.dft_functional;
+    for (char& letter : functional)
+    {
+        letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+    }
+    const bool hybrid = functional == "hse";
+    const bool from_file = input.mdp.md_restart || input.init_wfc == "file";
+    if (!native_fixed_frame_io_supported(input) || tensor_backend
+        || (!input.td_kpoint_symmetry && !full_bz) || cell.get_npol() != 1
+        || exact_exchange != hybrid || !module_rt::fixed_sewing_atoms_are_frozen(cell)
+        || cell.ntype <= 0 || (from_file && !native_fixed_frame_restart(input)))
+    {
+        throw std::invalid_argument("Unsupported native fixed-frame checkpoint configuration");
+    }
+    for (int type = 0; type < cell.ntype; ++type)
+    {
+        if (cell.atoms[type].ncpp.tvanp || cell.atoms[type].ncpp.pp_type == "PAW")
+        {
+            throw std::invalid_argument("Native fixed-frame checkpoints require NC pseudopotentials");
+        }
+    }
+}
+
 void require_response_memory_input(const Input_para& input, const UnitCell& cell,
                                    const bool exact_exchange, const bool full_bz,
                                    const bool tensor_backend)
@@ -299,7 +326,7 @@ void require_response_memory_input(const Input_para& input, const UnitCell& cell
         throw std::invalid_argument("Response memory requires CPU double, nspin=1, native fixed-sewing sHG");
     }
     if (!module_rt::fixed_sewing_atoms_are_frozen(cell)
-        || (input.chg_extrap != "none" && input.chg_extrap != "first-order")
+        || !native_fixed_frame_charge_extrapolation_supported(input.chg_extrap)
         || ((input.init_wfc == "file" || input.mdp.md_restart) && !native_fixed_frame_restart(input))
         || input.init_chg != "atomic" || input.init_vecpot_file || exact_exchange || input.dft_plus_u
         || input.imp_sol || input.sc_mag_switch || input.deepks_scf || input.rdmft
