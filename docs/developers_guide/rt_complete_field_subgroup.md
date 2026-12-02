@@ -1,5 +1,23 @@
 # Complete field-preserving spatial subgroup: staged development
 
+## Spinor fixed-frame implementation
+
+The [SOC implementation specification](ABACUS_SOC_reduced_fixed_frame_implementation_spec.md)
+gives the AO conventions, group composition, center phase, and discrete propagator.
+Its spinor implementation starts from `d8629ce95`. The two spin rows of each
+spatial AO share the same center phase and electric connection in Ry. Rotation
+acts in both orbital and spin space. Each representative has one k slot with a
+two-component coefficient for each AO. Density restoration transforms the four
+spin entries into charge and Cartesian magnetization before grid integration;
+the velocity-operator consumer contracts the original spin matrix.
+
+The [Si engineering inputs](../../examples/22_rt-tddft/03_Si_spinor_fixed_frame/README.md)
+exercise PBE full/reduced forces, both currents and Berry polarization, and HSE
+complex RI with the commutator current. Spinor HSE force and spinor native disk
+continuation remain outside the implementation. For a finite field, check the
+operator covariance of the full-grid reference as well as the trajectory
+difference. The dated sections below record earlier scalar development stages.
+
 ## Baseline and ownership
 
 Common baseline: `main@06e679f01ca1727939663c2da08d580c960c60b4`.

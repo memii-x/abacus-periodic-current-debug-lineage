@@ -1,0 +1,85 @@
+INPUT_PARAMETERS
+# general information
+calculation       md
+esolver_type      tddft
+md_type           nve
+estep_per_md             1
+td_dt             0.005
+md_tfirst         0
+
+
+# rt-TDDFT parameters
+td_vext           1 # add time-dependent external potential
+td_vext_dire      3 # direction along z
+td_stype          2 # 2: hybrid gauge
+td_ttype          3 # Heaviside type potential
+td_tstart         1 # the step electric field starts
+td_tend           10 # the step electric field ends
+td_heavi_t0 8
+td_heavi_amp      0.05
+
+
+# print out current information
+
+
+pseudo_dir ../../../../tests/PP_ORB
+orbital_dir ../../../../tests/PP_ORB
+basis_type        lcao
+gamma_only        0
+
+
+# electronic structure calculations
+ecutwfc           5
+ks_solver         scalapack_gvx
+
+
+# charge mixing
+mixing_type       broyden
+mixing_beta       0.7
+mixing_gg0        0.0
+
+# functional
+dft_functional        hse
+
+exx_singularity_correction limits
+symmetry                 1
+suffix                   hse_subgroup
+fixed_atoms 1
+cal_force                0
+dump_force               0
+scf_thr                  1e-10
+scf_nmax                 250
+md_restartfreq           1
+out_wfc_lcao 0
+out_app_flag 0
+out_freq_td 0
+out_efield 1
+out_vecpot 1
+out_current              2
+md_nstep 4
+nx                       32
+ny                       32
+nz                       32
+nbands 12
+smearing_method          fixed
+td_kpoint_symmetry 1
+td_fixed_sewing_frame    1
+td_orthonormalize        1
+td_orthonormalize_every  1
+td_propagator            3
+exx_real_number          0
+kpar                     1
+bndpar                   1
+exx_symmetry_realspace 1
+chg_extrap               second-order
+td_scf_thr               1e-10
+out_chg                  1
+berry_phase              1
+gdir                     0
+berry_link_order         2
+td_sewing_timing         1
+td_sewing_diagnostics    1
+
+nspin 4
+lspinorb 1
+noncolin 1
