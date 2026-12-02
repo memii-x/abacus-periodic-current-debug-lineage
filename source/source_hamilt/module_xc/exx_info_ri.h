@@ -13,6 +13,7 @@ struct Exx_Info_RI
 
     bool real_number = false;
     bool unfold_hybrid_images = false;
+    bool spinor_exchange_adjoint = false;
     bool coul_moment = false;
     bool rotate_abfs = false;
 

@@ -22,6 +22,28 @@ Density source_density()
 }
 }
 
+TEST(HybridImageDomain, SpinAdjointUsesReverseAtomPairAndImageBeforeRedistribution)
+{
+    const Cell cell{{2, -1, 0}};
+    const Cell reverse{{-2, 1, 0}};
+    RI_2D_Comm::ExchangeSector sector;
+    sector[{7, 3}].insert(reverse);
+    const auto domain = RI_2D_Comm::with_adjoint_images(sector);
+    EXPECT_EQ(domain.at({3, 7}).count(cell), 1u);
+    EXPECT_EQ(domain.at({7, 3}).count(reverse), 1u);
+
+    RI_2D_Comm::ExchangeBlocks<Complex> up;
+    RI::Tensor<Complex> tile({2, 3});
+    tile(1, 2) = Complex(0.25, 0.75);
+    up[3][{7, cell}] = tile;
+    const auto down = RI_2D_Comm::take_spin_adjoint(up, &sector);
+    EXPECT_TRUE(up.at(3).empty());
+    const auto& partner = down.at(7).at({3, reverse});
+    ASSERT_EQ(partner.shape[0], 3u);
+    ASSERT_EQ(partner.shape[1], 2u);
+    EXPECT_EQ(partner(2, 1), Complex(0.25, -0.75));
+}
+
 TEST(HybridImageDomain, CentersOddAndEvenPeriods)
 {
     const Cell cell{{3, -3, 1}};

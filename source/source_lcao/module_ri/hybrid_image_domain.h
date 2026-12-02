@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -160,6 +161,60 @@ void decode_hybrid_images(std::map<int, std::map<std::pair<int, ImageCell>, RI::
         }
         row.second.swap(decoded);
     }
+}
+
+using ExchangeSector = std::map<std::pair<int, int>, std::set<ImageCell>>;
+
+inline ImageCell opposite_image(const ImageCell& cell)
+{
+    return {{-cell[0], -cell[1], -cell[2]}};
+}
+
+// A representative sector need not contain (b,a,-R) for every (a,b,R).
+// Contract the up/down block on their union before restoring either channel.
+inline ExchangeSector with_adjoint_images(const ExchangeSector& sector)
+{
+    ExchangeSector result = sector;
+    for (const auto& pair : sector)
+    {
+        auto& reverse = result[{pair.first.second, pair.first.first}];
+        for (const auto& cell : pair.second) { reverse.insert(opposite_image(cell)); }
+    }
+    return result;
+}
+
+template <typename T>
+using ExchangeBlocks = std::map<int, std::map<std::pair<int, ImageCell>, RI::Tensor<T>>>;
+
+// Called on decoded actual images, before MPI redistribution. Each local
+// partial sum is sent to the owner of its own (possibly reversed) key.
+template <typename T>
+ExchangeBlocks<T> take_spin_adjoint(ExchangeBlocks<T>& up_down, const ExchangeSector* sector)
+{
+    const auto keep = [sector](int first, int second, const ImageCell& cell)
+    {
+        if (!sector) { return true; }
+        const auto pair = sector->find({first, second});
+        return pair != sector->end() && pair->second.count(cell) != 0;
+    };
+    ExchangeBlocks<T> down_up;
+    for (auto& row : up_down)
+    {
+        for (auto block = row.second.begin(); block != row.second.end();)
+        {
+            const int a = row.first;
+            const int b = block->first.first;
+            const auto& image = block->first.second;
+            const auto reverse = opposite_image(image);
+            if (keep(b, a, reverse))
+            {
+                down_up[b][{a, reverse}] = block->second.conjugate().transpose();
+            }
+            if (keep(a, b, image)) { ++block; }
+            else { block = row.second.erase(block); }
+        }
+    }
+    return down_up;
 }
 } // namespace RI_2D_Comm
 #endif

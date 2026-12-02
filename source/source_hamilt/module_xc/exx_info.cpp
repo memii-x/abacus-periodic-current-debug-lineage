@@ -227,6 +227,8 @@ bool init_exx_info(Exx_Info& exx_info, const Input_para& inp)
         const bool direct_integrals = !has_fock || direct_fock;
         exx_info.info_ri.unfold_hybrid_images = exx_info.info_global.cal_exx && inp.basis_type == "lcao"
             && inp.esolver_type == "tddft" && inp.td_stype == 2 && direct_integrals;
+        exx_info.info_ri.spinor_exchange_adjoint = exx_info.info_ri.unfold_hybrid_images
+            && inp.td_fixed_sewing_frame && inp.nspin == 4;
         if (exx_info.info_ri.unfold_hybrid_images && inp.kpar != 1)
         {
             throw std::invalid_argument("Unfolded hybrid RI validation currently requires kpar=1");

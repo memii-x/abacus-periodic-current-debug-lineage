@@ -839,16 +839,30 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
 
     this->Hexxs.resize(PARAM.inp.nspin);
     this->Eexx = 0;
+    RI_2D_Comm::ExchangeBlocks<Tdata> down_up;
     for(int is=0; is<PARAM.inp.nspin; ++is)
     {
         const std::string suffix = ((PARAM.inp.cal_force || PARAM.inp.cal_stress) ? std::to_string(is) : "");
 
         this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
-        this->exx_lri.cal_Hs({ "","",suffix });
-
-        if (this->info.unfold_hybrid_images)
+        if (this->info.spinor_exchange_adjoint && is == 2)
         {
-            RI_2D_Comm::decode_hybrid_images(this->exx_lri.Hs, this->hybrid_images_period_);
+            this->exx_lri.Hs = std::move(down_up);
+            const auto energy_blocks = this->exx_lri.post_2D.set_tensors_map2(this->exx_lri.Hs);
+            this->exx_lri.energy = this->exx_lri.post_2D.cal_energy(
+                this->exx_lri.post_2D.saves["Ds_" + suffix], energy_blocks);
+        }
+        else
+        {
+            this->exx_lri.cal_Hs({ "","",suffix });
+            if (this->info.unfold_hybrid_images)
+            {
+                RI_2D_Comm::decode_hybrid_images(this->exx_lri.Hs, this->hybrid_images_period_);
+            }
+            if (this->info.spinor_exchange_adjoint && is == 1)
+            {
+                down_up = RI_2D_Comm::take_spin_adjoint(this->exx_lri.Hs, nullptr);
+            }
         }
 
         if (!p_symrot)
@@ -893,14 +907,34 @@ void Exx_LRI<Tdata>::cal_exx_elec_soc(
     // distinct suffix per channel keeps all 4 "Ds_*" saves alive for the energy in pass 3.
     std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, 4> Hs_irr;
     std::array<std::string, 4> suffix;
+    const auto& sector = p_symrot->get_irreducible_sector();
+    // LibRI's symmetry filter borrows this map until set_symmetry replaces it.
+    RI_2D_Comm::ExchangeSector combined_sector;
     for (int is = 0; is < 4; ++is)
     {
         suffix[is] = std::to_string(is);
         this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix[is]);
+        if (this->info.spinor_exchange_adjoint && is == 2)
+        {
+            // The adjoint output is ready. Keep this channel's independent
+            // density for its energy and derivative consumers.
+            continue;
+        }
+        if (this->info.spinor_exchange_adjoint && is == 1)
+        {
+            combined_sector = RI_2D_Comm::with_adjoint_images(sector);
+            this->exx_lri.set_symmetry(true, combined_sector);
+        }
         this->exx_lri.cal_Hs({ "","",suffix[is] });
         if (this->info.unfold_hybrid_images)
         {
             RI_2D_Comm::decode_hybrid_images(this->exx_lri.Hs, this->hybrid_images_period_);
+        }
+        if (this->info.spinor_exchange_adjoint && is == 1)
+        {
+            auto down_up = RI_2D_Comm::take_spin_adjoint(this->exx_lri.Hs, &sector);
+            Hs_irr[2] = this->exx_lri.post_2D.set_tensors_map2(down_up);
+            this->exx_lri.set_symmetry(true, sector);
         }
         Hs_irr[is] = this->exx_lri.post_2D.set_tensors_map2(this->exx_lri.Hs);
     }
