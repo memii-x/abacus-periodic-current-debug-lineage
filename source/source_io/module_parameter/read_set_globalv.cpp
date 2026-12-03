@@ -3,6 +3,7 @@
 #include "source_base/global_variable.h"
 #include "source_base/tool_quit.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_lcao/module_rt/native_restart_contract.h"
 namespace ModuleIO
 {
 /// @note Here para.inp has been synchronized of all ranks.
@@ -114,8 +115,11 @@ void ReadInput::set_global_dir(const Input_para& inp, System_para& sys, const St
     sys.global_readin_dir = inp.read_file_dir;
     sys.global_readin_dir = to_dir(sys.global_readin_dir);
 
-    /// get the stru file for md restart case
-    if (inp.calculation == "md" && inp.mdp.md_restart
+    // Fixed-ion Hubbard WFC and DMR use the original AO ordering and cell.
+    // The MD writer rounds geometry and may emit atoms in MPI slab order.
+    const bool use_original_stru = ModuleRT::native_fixed_frame_restart(inp)
+        && ModuleRT::fixed_frame_onsite_dftu_supported(inp);
+    if (inp.calculation == "md" && inp.mdp.md_restart && !use_original_stru
         && structure_source == StructureSource::NativeMdRestart)
     {
         int istep = current_md_step(sys.global_readin_dir);

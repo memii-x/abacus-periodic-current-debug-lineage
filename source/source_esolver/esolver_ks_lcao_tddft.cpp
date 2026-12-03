@@ -50,6 +50,9 @@
 #include "source_lcao/module_rt/response_memory_image.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
 #include "source_lcao/module_rt/native_endpoint_hs.h"
+#include "source_lcao/module_rt/native_endpoint_dftu.h"
+#include "source_pw/module_pwdft/dftu_base.h"
+#include "source_pw/module_pwdft/dftu_base_io.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/module_symmetry/field_symmetry.h"
 #include "source_cell/module_symmetry/rt_field_operations.h"
@@ -1713,13 +1716,40 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // Store wave function, Hamiltonian and Overlap matrix, to be used in next time step
     // Store when converged or reach max iteration
     bool force_save = conv_esolver || (iter == this->maxniter);
+    const bool onsite_dftu = ModuleRT::fixed_frame_onsite_dftu_supported(*this->inp_);
+    if (conv_esolver && onsite_dftu)
+    {
+        // The preceding H(R) used the previous SCF input DMR. Project the
+        // converged endpoint DMR before the H/S history and observables are
+        // committed, so the next interval starts with the accepted V_U.
+        const auto& endpoint_a = this->td_field_manager_->A_state_ha();
+        this->td_p->set_A_prop(istep, endpoint_a);
+        this->p_hamilt->refresh(true);
+        this->p_hamilt->updateHk(0);
+        this->pelec->set_dftu_energy(this->dftu_->get_energy());
+        this->pelec->f_en.edftu = this->dftu_->get_energy();
+    }
     if (conv_esolver && endpoint_history && replay)
     {
         auto* hamiltonian = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
-        hamiltonian->updateHk(0);
+        if (!onsite_dftu) { hamiltonian->updateHk(0); }
+        std::unique_ptr<module_rt::NativeEndpointDftuView> hubbard;
+        if (onsite_dftu)
+        {
+            const double total_energy = this->pelec->f_en.etot;
+            hubbard.reset(new module_rt::NativeEndpointDftuView{
+                *this->dmat.dm->get_dmr_ptr(1), module_rt::capture_native_endpoint_dftu(
+                ucell, this->kv, *this->rt_full_grid_, *this->td_field_manager_,
+                *this->dftu_, this->inp_->onsite_radius, total_energy)});
+        }
         module_rt::restore_native_endpoint_hs(this->inp_->read_file_dir, istep,
             *hamiltonian->getHR(), *hamiltonian->getSR(),
-            this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho, this->CE, scc);
+            this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho, this->CE, scc, hubbard.get());
+        if (hubbard)
+        {
+            module_rt::apply_native_endpoint_dftu(hubbard->state, ucell, *this->dftu_, this->pelec->f_en);
+            this->pelec->set_dftu_energy(this->dftu_->get_energy());
+        }
         hamiltonian->refresh(false);
     }
     this->store_h_s_psi(ucell, istep, iter, force_save);
@@ -1751,6 +1781,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             // the propagated coefficients, frozen weights and DMK intact.
             const bool accept_trial_dmr = istep > 0 && this->fixed_occupied_set_.ready();
             this->capture_accepted_state(ucell, istep, iter, accept_trial_dmr);
+            if (onsite_dftu && !replay)
+            {
+                // Use the same physical BZ and accepted H for the reported
+                // energy as for the density and current. The propagator's
+                // representative-k band energies belong to the trial.
+                auto& energy = this->pelec->f_en;
+                energy.eband = this->rt_endpoint_hamilt_->band_energy(*this->rt_accepted_state_);
+                energy.deband = this->pelec->cal_delta_eband(ucell);
+                energy.calculate_etot();
+                energy.etot_old = energy.etot;
+            }
         }
     }
 
@@ -1786,8 +1827,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     {
         const auto h = this->real_space_hs_history_.copy_hamiltonian(0, istep, this->accepted_source_version_);
         const auto s = this->real_space_hs_history_.copy_overlap(istep, this->accepted_source_version_);
+        std::unique_ptr<module_rt::NativeEndpointDftuView> hubbard;
+        if (onsite_dftu)
+        {
+            const double total_energy = this->pelec->f_en.etot;
+            hubbard.reset(new module_rt::NativeEndpointDftuView{
+                *this->dmat.dm->get_dmr_ptr(1), module_rt::capture_native_endpoint_dftu(
+                ucell, this->kv, *this->rt_full_grid_, *this->td_field_manager_,
+                *this->dftu_, this->inp_->onsite_radius, total_energy)});
+        }
         module_rt::write_native_endpoint_hs(endpoint_directory, istep, *h, *s,
-            this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho, this->CE, scc);
+            this->chr, this->pelec->pot->get_eff_v(), *this->pw_rho, this->CE, scc, hubbard.get());
     }
 
     // Calculate energy-density matrix for RT-TDDFT
@@ -2045,6 +2095,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
     {
         throw std::runtime_error("Unconverged moving-gauge electronic step " + std::to_string(istep));
     }
+    if (conv_esolver && ModuleRT::fixed_frame_onsite_dftu_supported(*this->inp_))
+    {
+        running_log << "RT_HUBBARD_ACCEPTED electronic_step=" << istep << '\n';
+        const int npol = ucell.get_npol();
+        DFTU_BASE::output(*this->dftu_, ucell, this->inp_->out_chg[0], output_dir,
+                          this->inp_->nspin, npol, DFTU_BASE::SOC_LAYOUT_PAULI);
+    }
+
     // Output energy for sub-loop (electronic step)
     std::cout << " Potential (Ry): " << std::setprecision(15) << this->pelec->f_en.etot << std::endl;
 
@@ -2326,7 +2384,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
 
     module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
     timing.phase("dmr_pipeline");
-    if (this->inp_->td_kpoint_symmetry)
+    const bool restored_density = module_rt::uses_restored_rt_density(
+        this->inp_->td_kpoint_symmetry, this->inp_->td_fixed_sewing_frame);
+    if (restored_density)
     {
         this->restore_trial_density(ucell, electronic_step, iteration);
     }
@@ -2789,15 +2849,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     }
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
-    if (this->exx_info_.info_global.cal_exx && !this->inp_->cal_force && !this->inp_->mdp.dump_force
-        && module_rt::fixed_sewing_atoms_are_frozen(ucell))
+    const bool no_force_onsite_dftu = ModuleRT::fixed_frame_onsite_dftu_supported(*this->inp_);
+    const bool no_force_hse = this->exx_info_.info_global.cal_exx
+        && !this->inp_->cal_force && !this->inp_->mdp.dump_force;
+    if ((no_force_hse || no_force_onsite_dftu) && module_rt::fixed_sewing_atoms_are_frozen(ucell))
     {
         // The MD driver requests a force buffer even when every ion is frozen.
         // No physical force is calculated or output in this restricted branch.
         force.create(ucell.nat, 3);
         if (this->pv.get_coord_row() == 0 && this->pv.get_coord_col() == 0)
         {
-            std::cout << "RT_HSE_FORCES disabled: fixed ions; EXX force is unavailable" << std::endl;
+            const char* message = no_force_hse ? "RT_HSE_FORCES disabled: fixed ions; EXX force is unavailable"
+                                               : "RT_DFTU_FORCES disabled: fixed ions";
+            std::cout << message << std::endl;
         }
         return;
     }

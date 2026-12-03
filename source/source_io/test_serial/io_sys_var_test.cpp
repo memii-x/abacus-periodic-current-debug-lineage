@@ -76,6 +76,41 @@ TEST_F(InputTest, ResponseElectronicRestartUsesFixedInputStructureWithoutMdCheck
     EXPECT_EQ(restart_system.global_readin_dir, "/no-ionic-checkpoint-needed/native-restart/");
 }
 
+TEST_F(InputTest, FixedFrameHubbardRestartUsesOriginalAoGeometry)
+{
+    Input_para restart;
+    restart.calculation = "md";
+    restart.esolver_type = "tddft";
+    restart.basis_type = "lcao";
+    restart.device = "cpu";
+    restart.precision = "double";
+    restart.gint_precision = "double";
+    restart.symmetry = "1";
+    restart.dft_functional = "pbe";
+    restart.ks_solver = "scalapack_gvx";
+    restart.td_fixed_sewing_frame = true;
+    restart.td_stype = 2;
+    restart.propagator = 3;
+    restart.td_orthonormalize = true;
+    restart.td_orthonormalize_every = 1;
+    restart.chg_extrap = "first-order";
+    restart.nspin = 4;
+    restart.lspinorb = true;
+    restart.dft_plus_u = 1;
+    restart.cal_force = false;
+    restart.mdp.dump_force = false;
+    restart.mdp.md_restart = true;
+    restart.init_wfc = "file";
+    restart.init_wfc_file_format = "binary";
+    restart.stru_file = "original-order-STRU";
+    restart.read_file_dir = "electronic-checkpoint/";
+
+    System_para system;
+    TestParameters::set_global_dir(readinput, restart, system);
+    EXPECT_EQ(system.global_in_stru, "original-order-STRU");
+    EXPECT_EQ(system.global_readin_dir, "electronic-checkpoint/");
+}
+
 TEST_F(InputTest, Item_test)
 {
     readinput.check_ntype_flag = false;

@@ -80,4 +80,38 @@ TEST(NativeEndpointHS, NewScalarAndSpinorIncludeHistoryAndOldScalarCanWarmUp)
     EXPECT_FALSE(module_rt::native_endpoint_has_scf_history("RTHSEND2", 1));
     EXPECT_THROW(module_rt::native_endpoint_has_scf_history("RTHSEND2", 4), std::runtime_error);
     EXPECT_THROW(module_rt::native_endpoint_has_scf_history("badmagic", 1), std::runtime_error);
+    EXPECT_TRUE(module_rt::native_endpoint_has_scf_history("RTHSEND4", 4));
+    EXPECT_THROW(module_rt::native_endpoint_has_scf_history("RTHSEND4", 1), std::runtime_error);
+}
+
+TEST(NativeEndpointHS, HubbardPayloadRequiresTheSameFieldAndWavefunctionDensity)
+{
+    module_rt::NativeEndpointDftu saved;
+    saved.identity = {0.12, 0.004, -0.002};
+    saved.occupation = {0.3141592653589793, -0.0281712, 0.3};
+    saved.hubbard_energy = 1.2471287526951;
+    saved.total_energy = -100.1767589533;
+    std::stringstream checkpoint;
+    saved.write(checkpoint);
+
+    auto replay = saved;
+    replay.occupation[0] += 1e-12;
+    replay.total_energy = 0.0;
+    replay.read(checkpoint);
+    EXPECT_EQ(replay.occupation, saved.occupation);
+    EXPECT_DOUBLE_EQ(replay.hubbard_energy, saved.hubbard_energy);
+    EXPECT_DOUBLE_EQ(replay.total_energy, saved.total_energy);
+
+    replay.identity[1] += 0.0001;
+    std::stringstream different_field(checkpoint.str());
+    EXPECT_THROW(replay.read(different_field), std::runtime_error);
+    replay = saved;
+    replay.occupation[0] += 0.01;
+    std::stringstream different_wfc(checkpoint.str());
+    EXPECT_THROW(replay.read(different_wfc), std::runtime_error);
+    EXPECT_NE(replay.occupation, saved.occupation);
+    const std::string bytes = checkpoint.str();
+    std::stringstream truncated(bytes.substr(0, bytes.size() - 1));
+    truncated.exceptions(std::ios::failbit | std::ios::badbit);
+    EXPECT_THROW(replay.read(truncated), std::ios_base::failure);
 }

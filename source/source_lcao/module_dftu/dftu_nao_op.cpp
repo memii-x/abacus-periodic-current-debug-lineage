@@ -30,11 +30,13 @@ hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::DFTU_onsite(HS_Matrix_K<TK>* 
                                                  Plus_U_Base* p_dftu,
                                                  const int nspin_in,
                                                  const double onsite_radius,
-                                                 const module_dm::DensityMatrix<TK, double>* dm_in)
+                                                 const module_dm::DensityMatrix<TK, double>* dm_in,
+                                                 const bool dmr_is_full_bz)
     : hamilt::OperatorLCAO<TK, TR>(hsk_in, kvec_d_in, hR_in),
       ucell(&ucell_in),
       dftu(p_dftu),
       dm_(dm_in),
+      dmr_is_full_bz_(dmr_is_full_bz),
       intor_(intor),
       orb_cutoff_(orb_cutoff),
       nspin(nspin_in)
@@ -116,9 +118,11 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
     // Early exit: DMR not available (first SCF iteration before the first
     // diagonalization) AND occ_mat not yet initialized
     const bool dmr_null = (this->dm_ == nullptr || !this->dm_->is_dmr_ready());
-    const bool occ_mat_not_init = !this->dftu->is_occmat_ready();
+    // The RT solver owns the full-zone DMR at this time layer. An occupation
+    // left by the preceding step must not replace a projection of that DMR.
+    const bool use_saved_occupation = !this->dmr_is_full_bz_ && this->dftu->is_occmat_ready();
 
-    if (dmr_null && occ_mat_not_init)
+    if (dmr_null && !use_saved_occupation)
     {
         return;
     }
@@ -137,7 +141,8 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
     // atom below) via the same D(k) restoration EXX already uses for its own
     // real-space density matrix (ModuleSymmetry::Symmetry_rotation::restore_dm).
     std::unique_ptr<module_dm::DensityMatrix<TK, double>> dmr_sym;
-    if (!this->dftu->is_occmat_ready() && this->kv_ != nullptr && ModuleSymmetry::Symmetry::symm_flag == 1
+    if (!this->dmr_is_full_bz_ && !use_saved_occupation && this->kv_ != nullptr
+        && ModuleSymmetry::Symmetry::symm_flag == 1
         && !this->kv_->kstars.empty())
     {
         if (!this->symrot_built_)
@@ -191,7 +196,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         std::vector<double> occ(tlp1 * tlp1 * spin_fold, 0.0);
 
         // compute or load occupation matrix
-        if (!this->dftu->is_occmat_ready())
+        if (!use_saved_occupation)
         {
             // DMR is guaranteed ready here: otherwise the early exit above
             // would have returned. DMR index is 1-based, hence +1.

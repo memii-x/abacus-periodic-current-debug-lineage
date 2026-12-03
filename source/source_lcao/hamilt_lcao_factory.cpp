@@ -52,12 +52,13 @@ void add_dftu_op(Operator<TK>*& ops,
     if (inp.dft_plus_u == 1)
     {
         // radius-adjustable localized projections (with onsite_radius)
+        const bool dmr_is_full_bz = inp.esolver_type == "tddft" && inp.td_fixed_sewing_frame;
         plus_u = new DFTU_onsite<OperatorLCAO<TK, TR>>(hsk,
                                                 kv->kvec_d, hR,
                                                 ucell, &grid_d,
                                                 two_center_bundle.overlap_orb_onsite.get(),
                                                 orb.cutoffs(), p_dftu,
-                                                inp.nspin, inp.onsite_radius, DM_in);
+                                                inp.nspin, inp.onsite_radius, DM_in, dmr_is_full_bz);
         static_cast<DFTU_onsite<OperatorLCAO<TK, TR>>*>(plus_u)->set_kv(kv);
     }
     else if (inp.dft_plus_u == 2)

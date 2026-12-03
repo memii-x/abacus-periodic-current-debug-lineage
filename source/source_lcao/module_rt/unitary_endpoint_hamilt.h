@@ -22,6 +22,7 @@ public:
         const std::vector<std::vector<std::complex<double>>>& h,
         const std::vector<std::vector<std::complex<double>>>& s);
     void require_source(const UnitaryFullState& state) const;
+    double band_energy(const UnitaryFullState& state) const;
     const UnitaryStateIdentity& identity() const { return identity_; }
     void updateHk(const int ik) override;
     void matrix(hamilt::MatrixBlock<std::complex<double>>& h,

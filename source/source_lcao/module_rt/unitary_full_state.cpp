@@ -88,7 +88,10 @@ const char* unitary_consumer_rejection(const Input_para& input, const bool exact
             return "Restricted EXX requires fixed-frame scalar or spinor complex HSE with cal_force=dump_force=0";
         }
     }
-    if (input.dft_plus_u) { return "DFT+U full-grid trial projection is not connected"; }
+    if (input.dft_plus_u && (exact_exchange || !fixed_frame_onsite_dftu_supported(input)))
+    {
+        return "Fixed-frame DFT+U requires nspin=4 SOC with fixed onsite U (method 1), forces off and out_current=0 or 2";
+    }
     if (input.deepks_scf || input.deepks_out_labels || input.deepks_out_unittest
         || input.deepks_out_base != "none") { return "DeepKS full-grid density/label adapters are not connected"; }
     if (input.rdmft || input.sc_mag_switch) { return "RDMFT/DeltaSpin restricted consumers are not connected"; }

@@ -109,6 +109,28 @@ void UnitaryEndpointHamilt::require_source(const UnitaryFullState& state) const
     reject_collectively(invalid, layout_);
 }
 
+double UnitaryEndpointHamilt::band_energy(const UnitaryFullState& state) const
+{
+    this->require_source(state);
+    // DMK already includes the band and k weights and is stored with the
+    // conjugation on its first orbital index, matching H's column-major layout.
+    const auto& dmk = state.dmk();
+    const std::size_t local_size = layout_.get_local_size();
+    double local_energy = 0.0;
+    for (std::size_t k = 0; k < dmk.size(); ++k)
+    {
+        for (std::size_t entry = 0; entry < local_size; ++entry)
+        {
+            local_energy += (dmk[k][entry] * h_[k][entry]).real();
+        }
+    }
+    double energy = local_energy;
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm(&local_energy, &energy, 1, MPI_SUM, layout_.comm());
+#endif
+    return energy;
+}
+
 void UnitaryEndpointHamilt::updateHk(const int ik)
 {
     const auto key = endpoint_layout_key(layout_);
