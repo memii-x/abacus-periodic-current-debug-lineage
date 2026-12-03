@@ -8,6 +8,11 @@
 #include "source_basis/module_nao/two_center_integrator.h"
 #include "source_base/vector3.h"
 #include "source_io/module_hs/pos_op_mat.h"
+#include "hubbard_current.h"
+
+class Plus_U_Base;
+class RadialCollection;
+namespace hamilt { template <typename TK, typename TR> class HamiltLCAO; }
 
 //design to calculate velocity operator
 template <typename TR>
@@ -20,6 +25,9 @@ class Velocity_op
                const LCAO_Orbitals& orb,
                const TwoCenterIntegrator* intor);
     ~Velocity_op();
+    Velocity_op(const Velocity_op&) = delete;
+    Velocity_op& operator=(const Velocity_op&) = delete;
+    Velocity_op(Velocity_op&&) noexcept = default;
 
     hamilt::HContainer<std::complex<double>>* get_current_term_pointer(const int& i)const 
     {
@@ -27,8 +35,18 @@ class Velocity_op
     }
     void calculate_vcomm_r();
     void calculate_grad_term();
+    void initialize_hubbard(const Grid_Driver& grid, Plus_U_Base& dftu,
+                            const TwoCenterIntegrator& overlap,
+                            const RadialCollection& onsite, double radius, int nspin);
+    void update_hubbard(const std::vector<std::vector<std::vector<TR>>>& potentials);
+    void update_hubbard(hamilt::HamiltLCAO<std::complex<double>, TR>& hamiltonian);
+    const hamilt::HContainer<std::complex<double>>* get_hubbard_term_pointer(int direction, int spin) const;
 
   private:
+    using HubbardMoments = std::unordered_map<int, ModuleRT::HubbardProjectorMoments>;
+    std::vector<std::vector<HubbardMoments>> hubbard_moments_;
+    std::vector<AdjacentAtomInfo> hubbard_adjs_;
+    std::vector<std::vector<std::unique_ptr<hamilt::HContainer<std::complex<double>>>>> hubbard_terms_;
     const UnitCell* ucell = nullptr;
 
     const Parallel_Orbitals* paraV = nullptr;

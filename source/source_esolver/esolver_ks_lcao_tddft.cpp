@@ -726,6 +726,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "INIT SCF");
 
     // Initialize velocity operator for current calculation
+    if (this->inp_->dft_plus_u && TD_info::out_current == 1
+        && (this->inp_->dft_plus_u != 1 || this->inp_->td_stype == 1))
+    {
+        throw std::invalid_argument("Onsite Hubbard standard current requires dft_plus_u=1 and td_stype=0 or 2");
+    }
     if (this->inp_->td_stype != 1 && TD_info::out_current == 1)
     {
         // initialize the velocity operator
@@ -733,6 +738,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
         // calculate velocity operator
         velocity_mat->calculate_grad_term();
         velocity_mat->calculate_vcomm_r();
+        if (this->inp_->dft_plus_u == 1)
+        {
+            velocity_mat->initialize_hubbard(this->gd, *this->dftu_,
+                *this->two_center_bundle_.overlap_orb_onsite, *this->two_center_bundle_.orb_onsite_,
+                this->inp_->onsite_radius, this->inp_->nspin);
+        }
     }
 }
 
@@ -2039,6 +2050,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
 
     // Output dipole, current, etc.
     auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+    if (this->inp_->dft_plus_u == 1 && TD_info::out_current == 1)
+    {
+        if (!conv_esolver)
+        {
+            throw std::runtime_error("Hubbard current requires a converged electronic endpoint");
+        }
+        this->velocity_mat->update_hubbard(*hamilt_lcao);
+    }
     if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
     {
         if (conv_esolver && TD_info::out_current != 0)
@@ -2200,6 +2219,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
         {
             berry_a_ha = td_field_manager_->A_state_ha();
         }
+        this->rt_berry_->begin_rt_sample(istep);
         this->rt_berry_->lcao_method.set_endpoint_vector_potential(berry_a_ha);
         if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
         {

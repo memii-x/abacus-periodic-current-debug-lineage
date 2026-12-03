@@ -70,7 +70,11 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     /// unsymmetrized DMR (previous behavior).
     void set_kv(const K_Vectors* kv_in) { this->kv_ = kv_in; }
 
+    // Last potentials actually added to HR, indexed by collinear spin then atom.
+    const std::vector<std::vector<std::vector<TR>>>& potentials() const { return potentials_; }
+
   private:
+    std::vector<std::vector<std::vector<TR>>> potentials_;
     const UnitCell* ucell = nullptr;
 
     Plus_U_Base* dftu = nullptr;

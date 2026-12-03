@@ -354,6 +354,15 @@ double berryphase::stringPhase(const UnitCell& ucell,
     return log(zeta).imag();
 }
 
+void berryphase::begin_rt_sample(const int electronic_step)
+{
+    if (rt_step_ < 0 || electronic_step - rt_step_ != 1)
+    {
+        for (auto& phases : rt_string_phases_) { phases.clear(); }
+    }
+    rt_step_ = electronic_step;
+}
+
 void berryphase::Berry_Phase(const UnitCell& ucell,
                              int nbands,
                              double& pdl_elec_tot,
@@ -397,8 +406,18 @@ void berryphase::Berry_Phase(const UnitCell& ucell,
         cphik[istring] = cphik[istring] / cave;
         dtheta = atan2(cphik[istring].imag(), cphik[istring].real());
         phik[istring] = (theta0 + dtheta) / (2 * ModuleBase::PI);
+        // A spatial branch cut can pass through a string between two RT
+        // samples. Follow each string before averaging: shifting a single
+        // string by one produces a fractional change in the averaged phase.
+        const auto& previous = rt_string_phases_[direction - 1];
+        if (rt_step_ >= 0 && previous.size() == phik.size())
+        {
+            phik[istring] += std::round(previous[istring] - phik[istring]);
+        }
         phik_ave = phik_ave + wistring[istring] * phik[istring];
     }
+
+    if (rt_step_ >= 0) { rt_string_phases_[direction - 1] = phik; }
 
     if (PARAM.inp.nspin == 1)
     {

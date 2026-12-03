@@ -2,6 +2,10 @@
 # under MODULE_ESTATE_dm_cal_DMR_test, which supplies the production DMR chain
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
+AddTest(
+  TARGET MODULE_LCAO_hubbard_current_test
+  SOURCES test_hubbard_current.cpp ../hubbard_current.cpp
+)
 # This native-owner integration test needs the production object's complete
 # link closure, but excludes the executable's main.cpp. The property is
 # resolved after source/CMakeLists.txt has assembled that closure.

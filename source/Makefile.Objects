@@ -784,6 +784,7 @@ OBJS_LCAO=evolve_elec.o\
       propagator_etrs.o\
       td_folding.o\
       td_info.o\
+      hubbard_current.o\
       velocity_op.o\
       radial_interpolation.o\
       snap_proj_half_tddft.o\
