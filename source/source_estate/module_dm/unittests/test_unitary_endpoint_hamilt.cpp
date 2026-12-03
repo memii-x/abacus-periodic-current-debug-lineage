@@ -131,6 +131,10 @@ void check_real_space_endpoint(const int channels)
     EXPECT_THROW(ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history), std::invalid_argument);
     pv.desc[4] = original_column;
     auto endpoint = ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history);
+    const double phase = 0.125 * ModuleBase::TWO_PI;
+    const double energy_up = 2.4 + 0.5 * (std::cos(phase + 0.2) + std::cos(-phase + 0.2));
+    const double expected_band_energy = channels == 1 ? energy_up : 3.0 * energy_up;
+    EXPECT_NEAR(endpoint->band_energy(state), expected_band_energy, 1e-12);
     const auto verify = [&](ModuleRT::UnitaryEndpointHamilt& view) {
         for (int k = 0; k < 2 * channels; ++k)
         {

@@ -1717,7 +1717,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         this->p_hamilt->updateHk(0);
         this->pelec->set_dftu_energy(this->dftu_->get_energy());
         this->pelec->f_en.edftu = this->dftu_->get_energy();
-        this->pelec->f_en.calculate_etot();
     }
     if (conv_esolver && endpoint_history && replay)
     {
@@ -1771,6 +1770,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             // the propagated coefficients, frozen weights and DMK intact.
             const bool accept_trial_dmr = istep > 0 && this->fixed_occupied_set_.ready();
             this->capture_accepted_state(ucell, istep, iter, accept_trial_dmr);
+            if (onsite_dftu && !replay)
+            {
+                // Use the same physical BZ and accepted H for the reported
+                // energy as for the density and current. The propagator's
+                // representative-k band energies belong to the trial.
+                auto& energy = this->pelec->f_en;
+                energy.eband = this->rt_endpoint_hamilt_->band_energy(*this->rt_accepted_state_);
+                energy.deband = this->pelec->cal_delta_eband(ucell);
+                energy.calculate_etot();
+                energy.etot_old = energy.etot;
+            }
         }
     }
 
