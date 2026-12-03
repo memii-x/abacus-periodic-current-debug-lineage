@@ -13,6 +13,14 @@ inline bool native_fixed_frame_charge_extrapolation_supported(const std::string&
     return method == "none" || method == "first-order" || method == "second-order";
 }
 
+inline bool fixed_frame_onsite_dftu_supported(const Input_para& input)
+{
+    return input.dft_plus_u == 1 && input.td_fixed_sewing_frame && input.td_stype == 2
+        && input.nspin == 4 && input.lspinorb && !input.cal_force && !input.mdp.dump_force
+        && !input.yukawa_potential && input.uramping_eV <= 0.0 && input.occ_mat_ctrl == 0
+        && !input.mixing_dftu && input.out_current != 1;
+}
+
 // Native binary WFC/Restart_td IO is connected only for this fixed-ion,
 // semilocal/complex-HSE subset. Geometry and NC pseudopotentials are checked against the
 // actual UnitCell at solver initialization, not guessed from input flags.
@@ -24,7 +32,8 @@ inline bool native_fixed_frame_io_supported(const Input_para& input)
         || input.kpar != 1 || input.bndpar != 1 || input.symmetry != "1"
         || input.propagator != 3 || !input.td_orthonormalize || input.td_orthonormalize_every != 1
         || input.init_vecpot_file || input.init_chg != "atomic" || input.restart_load || input.restart_save
-        || input.dft_plus_u || input.imp_sol || input.sc_mag_switch || input.deepks_scf || input.rdmft
+        || (input.dft_plus_u && !fixed_frame_onsite_dftu_supported(input))
+        || input.imp_sol || input.sc_mag_switch || input.deepks_scf || input.rdmft
         || input.cal_stress || input.ocp || (input.nspin == 1 && (input.lspinorb || input.noncolin))
         || input.efield_flag || input.dip_cor_flag || input.gate_flag || input.assume_isolated != "none"
         || input.vdw_method != "none" || input.mdp.md_type == "npt" || input.mdp.md_type == "msst"
@@ -46,7 +55,7 @@ inline bool native_fixed_frame_io_supported(const Input_para& input)
         || functional == "pz" || functional == "pw";
     const bool hse = functional == "hse" && input.exx_real_number != "1"
         && !input.cal_force && !input.mdp.dump_force;
-    return semilocal || hse;
+    return semilocal || (hse && !input.dft_plus_u);
 }
 
 inline bool native_fixed_frame_restart(const Input_para& input)

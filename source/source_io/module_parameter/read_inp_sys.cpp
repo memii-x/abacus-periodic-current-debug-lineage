@@ -369,14 +369,15 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.
-MD normally enables forces automatically. Fixed-frame HSE preserves an explicit cal_force=False with dump_force=False; the solver requires all ions frozen and returns only an unreported MD force buffer because EXX forces are unavailable.)";
+MD normally enables forces automatically. Fixed-frame HSE and onsite SOC DFT+U preserve cal_force=False with dump_force=False when all ions are frozen. These force-disabled modes provide a zero buffer for the MD driver.)";
         item.default_value = "False";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            const bool frozen_hse_no_force = para.input.calculation == "md"
+            const bool no_force_fixed_frame = para.input.calculation == "md"
                 && para.input.esolver_type == "tddft" && para.input.td_fixed_sewing_frame
-                && (para.input.dft_functional == "hse" || para.input.dft_functional == "HSE")
+                && (para.input.dft_functional == "hse" || para.input.dft_functional == "HSE"
+                    || para.input.dft_plus_u == 1)
                 && !para.input.cal_force && !para.input.mdp.dump_force;
-            if (frozen_hse_no_force)
+            if (no_force_fixed_frame)
             {
                 // The fixed-frame solver checks every actual STRU mobility
                 // flag before accepting this no-physical-force MD branch.

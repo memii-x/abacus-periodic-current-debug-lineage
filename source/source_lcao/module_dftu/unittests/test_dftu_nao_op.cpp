@@ -138,7 +138,7 @@ TEST_F(DFTUTest, constructHRd2d)
         HR->get_wrapper()[i] = 0.0;
     }
     hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>>
-        op(&hsk, kvec_d_in, HR, ucell, &gd, &intor_, {1.0}, &dftu, nspin, onsite_radius_test, &dm);
+        op(&hsk, kvec_d_in, HR, ucell, &gd, &intor_, {1.0}, &dftu, nspin, onsite_radius_test, &dm, false);
     op.contributeHR();
     for (int iat = 0; iat < test_size; iat++)
     {
@@ -165,6 +165,25 @@ TEST_F(DFTUTest, constructHRd2d)
     for (int i = 0; i < paraV->get_row_size() * paraV->get_col_size(); ++i)
     {
         EXPECT_NEAR(hk[i], -10.0 * test_size, 1e-10);
+    }
+
+    // The live full-zone DMR takes precedence over the previous SCF occupation.
+    HR->set_zero();
+    const std::vector<double> saved_occ(25, 0.0);
+    for (int iat = 0; iat < test_size; ++iat)
+    {
+        dftu.occmat().set_flat(iat, orbital_c_test, 0, saved_occ);
+    }
+    dftu.set_occmat_ready();
+    hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>>
+        restored(&hsk, kvec_d_in, HR, ucell, &gd, &intor_, {1.0}, &dftu, nspin, onsite_radius_test, &dm, true);
+    restored.contributeHR();
+    for (int iat = 0; iat < test_size; ++iat)
+    {
+        for (int i = 0; i < 25; ++i)
+        {
+            EXPECT_NEAR(occ_mat_c(iat, 0, i), 0.5, 1e-10);
+        }
     }
 }
 
@@ -196,7 +215,7 @@ TEST_F(DFTUTest, constructHRd2cd)
         HR->get_wrapper()[i] = 0.0;
     }
     hamilt::DFTU_onsite<hamilt::OperatorLCAO<std::complex<double>, double>>
-        op(&hsk, kvec_d_in, HR, ucell, &gd, &intor_, {1.0}, &dftu, nspin, onsite_radius_test, &dm);
+        op(&hsk, kvec_d_in, HR, ucell, &gd, &intor_, {1.0}, &dftu, nspin, onsite_radius_test, &dm, false);
     op.contributeHR();
     for (int iat = 0; iat < test_size; iat++)
     {

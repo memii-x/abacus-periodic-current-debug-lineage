@@ -8,12 +8,14 @@
 #include "source_basis/module_pw/pw_basis.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace module_rt
@@ -242,6 +244,89 @@ struct NativeEndpointMatrix
     }
 };
 
+// The spinor Hubbard payload uses the Pauli representation of the onsite
+// occupation. V_U is obtained from these matrices and the recorded fixed U;
+// the already assembled operator is part of the saved H(R).
+struct NativeEndpointDftu
+{
+    std::vector<double> identity;
+    std::vector<double> occupation;
+    double hubbard_energy = 0.0;
+    double total_energy = 0.0;
+
+    void write(std::ostream& stream) const
+    {
+        write_values(stream, identity);
+        write_values(stream, occupation);
+        stream.write(reinterpret_cast<const char*>(&hubbard_energy), sizeof(hubbard_energy));
+        stream.write(reinterpret_cast<const char*>(&total_energy), sizeof(total_energy));
+    }
+
+    void read(std::istream& stream)
+    {
+        const auto saved_identity = read_values(stream, identity.size());
+        if (!matches(saved_identity, identity, 1e-12))
+        {
+            throw std::runtime_error("Native Hubbard endpoint field, geometry, k-map or projector mismatch");
+        }
+        auto saved_occupation = read_values(stream, occupation.size());
+        double saved_hubbard = 0.0;
+        double saved_total = 0.0;
+        stream.read(reinterpret_cast<char*>(&saved_hubbard), sizeof(saved_hubbard));
+        stream.read(reinterpret_cast<char*>(&saved_total), sizeof(saved_total));
+        // The saved WFC is read independently. Its rebuilt, full-zone DMR
+        // must give the same Hubbard occupation before we install exact values.
+        if (!matches(saved_occupation, occupation, 1e-10)
+            || !std::isfinite(saved_hubbard) || !std::isfinite(saved_total)
+            || std::abs(saved_hubbard - hubbard_energy) > 1e-10)
+        {
+            throw std::runtime_error("Native Hubbard endpoint does not match the saved wavefunctions");
+        }
+        occupation.swap(saved_occupation);
+        hubbard_energy = saved_hubbard;
+        total_energy = saved_total;
+    }
+
+    static bool matches(const std::vector<double>& saved, const std::vector<double>& actual,
+                        const double tolerance)
+    {
+        if (saved.size() != actual.size()) { return false; }
+        for (std::size_t i = 0; i < saved.size(); ++i)
+        {
+            if (!std::isfinite(saved[i]) || !std::isfinite(actual[i])
+                || std::abs(saved[i] - actual[i]) > tolerance)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+  private:
+    static void write_values(std::ostream& stream, const std::vector<double>& values)
+    {
+        const std::size_t size = values.size();
+        stream.write(reinterpret_cast<const char*>(&size), sizeof(size));
+        stream.write(reinterpret_cast<const char*>(values.data()), sizeof(double) * size);
+    }
+
+    static std::vector<double> read_values(std::istream& stream, const std::size_t expected)
+    {
+        std::size_t size = 0;
+        stream.read(reinterpret_cast<char*>(&size), sizeof(size));
+        if (size != expected) { throw std::runtime_error("Native Hubbard endpoint layout mismatch"); }
+        std::vector<double> saved(size);
+        stream.read(reinterpret_cast<char*>(saved.data()), sizeof(double) * size);
+        return saved;
+    }
+};
+
+struct NativeEndpointDftuView
+{
+    hamilt::HContainer<double>& dmr;
+    NativeEndpointDftu state;
+};
+
 template <typename T>
 std::string native_endpoint_hs_path(const std::string& directory, const int step,
                                    const hamilt::HContainer<T>& matrix)
@@ -256,7 +341,7 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
                               const hamilt::HContainer<T>& h, const hamilt::HContainer<T>& s,
                               const Charge& charge, const ModuleBase::matrix& potential,
                               const ModulePW::PW_Basis& basis, module_charge::Charge_Extra& ce,
-                              const NativeEndpointSccView* scc)
+                              const NativeEndpointSccView* scc, const NativeEndpointDftuView* dftu)
 {
     const std::string path = native_endpoint_hs_path(directory, step, h);
     const std::string temporary = path + ".tmp";
@@ -266,7 +351,8 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
         std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
         stream.exceptions(std::ios::badbit | std::ios::failbit);
         const int scalar_bytes = sizeof(T);
-        stream.write("RTHSEND3", 8);
+        const char* format = dftu ? "RTHSEND4" : "RTHSEND3";
+        stream.write(format, 8);
         stream.write(reinterpret_cast<const char*>(&step), sizeof(step));
         stream.write(reinterpret_cast<const char*>(&scalar_bytes), sizeof(scalar_bytes));
         const NativeEndpointMatrix<T> hs(h);
@@ -278,6 +364,11 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
         NativeEndpointScfHistory history;
         history.capture(ce, charge.nrxx, scc);
         history.write(stream);
+        if (dftu)
+        {
+            NativeEndpointMatrix<double>(dftu->dmr).write(stream);
+            dftu->state.write(stream);
+        }
         stream.close();
         if (std::rename(temporary.c_str(), path.c_str()) != 0) { failed = 1; }
     }
@@ -290,7 +381,7 @@ void write_native_endpoint_hs(const std::string& directory, const int step,
 // restart keeps the predictor initialized by the new process; SOC requires V3.
 inline bool native_endpoint_has_scf_history(const std::string& format, const int nspin)
 {
-    if (format == "RTHSEND3") { return true; }
+    if (format == "RTHSEND3" || (format == "RTHSEND4" && nspin == 4)) { return true; }
     if (format == "RTHSEND2" && nspin == 1) { return false; }
     throw std::runtime_error("Unsupported native endpoint H/S format");
 }
@@ -300,9 +391,11 @@ void restore_native_endpoint_hs(const std::string& directory, const int step,
                                 hamilt::HContainer<T>& h, hamilt::HContainer<T>& s,
                                 Charge& charge, ModuleBase::matrix& potential,
                                 const ModulePW::PW_Basis& basis, module_charge::Charge_Extra& ce,
-                                NativeEndpointSccView* scc)
+                                NativeEndpointSccView* scc, NativeEndpointDftuView* dftu)
 {
     std::unique_ptr<NativeEndpointScfHistory> history;
+    std::unique_ptr<NativeEndpointMatrix<double>> dmr;
+    NativeEndpointDftu hubbard;
     NativeEndpointMatrix<T> hs(h);
     NativeEndpointMatrix<T> ss(s);
     NativeEndpointGrid grid(charge, potential, basis);
@@ -320,6 +413,10 @@ void restore_native_endpoint_hs(const std::string& directory, const int step,
         stream.read(reinterpret_cast<char*>(&scalar_bytes), sizeof(scalar_bytes));
         const std::string format(magic, 8);
         const bool has_history = native_endpoint_has_scf_history(format, charge.nspin);
+        if ((format == "RTHSEND4") != (dftu != nullptr))
+        {
+            throw std::runtime_error("Native endpoint Hubbard payload and input must agree");
+        }
         if (step != saved_step || scalar_bytes != sizeof(T))
         { throw std::runtime_error("Native endpoint H/S identity mismatch"); }
         hs.read(stream);
@@ -331,14 +428,40 @@ void restore_native_endpoint_hs(const std::string& directory, const int step,
             history->capture(ce, charge.nrxx, scc);
             history->read(stream);
         }
+        if (dftu)
+        {
+            const NativeEndpointMatrix<double> rebuilt(dftu->dmr);
+            dmr.reset(new NativeEndpointMatrix<double>(rebuilt));
+            dmr->read(stream);
+            if (!NativeEndpointDftu::matches(dmr->values, rebuilt.values, 1e-10))
+            {
+                throw std::runtime_error("Native endpoint DMR does not match the saved wavefunctions");
+            }
+            hubbard = dftu->state;
+            hubbard.read(stream);
+            if (stream.rdbuf()->sgetc() != std::char_traits<char>::eof())
+            {
+                throw std::runtime_error("Unexpected data after native Hubbard endpoint");
+            }
+        }
     }
     catch (const std::exception&) { failed = 1; }
     Parallel_Reduce::reduce_all(failed);
-    if (failed) { throw std::runtime_error("Missing, damaged or mismatched RT_HS_ENDPOINT checkpoint"); }
+    if (failed)
+    {
+        const char* reason = dftu ? "Missing, damaged or mismatched RTHSEND4 Hubbard endpoint"
+                                  : "Missing, damaged or mismatched RT_HS_ENDPOINT checkpoint";
+        throw std::runtime_error(reason);
+    }
     hs.apply(h);
     ss.apply(s);
     grid.apply(charge, potential);
     if (history) { history->apply(ce, scc); }
+    if (dftu)
+    {
+        dmr->apply(dftu->dmr);
+        dftu->state = std::move(hubbard);
+    }
 }
 }
 #endif

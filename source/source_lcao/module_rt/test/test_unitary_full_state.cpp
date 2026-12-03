@@ -51,6 +51,36 @@ TEST(NativeFixedFrameRestart, BinaryWavefunctionsAndNativeFieldCanUseFullOrReduc
     }
 }
 
+TEST(NativeFixedFrameRestart, SpinorHubbardSupportsFullAndReducedWithAStableOnsiteConfiguration)
+{
+    auto input = native_restart_input();
+    input.nspin = 4;
+    input.lspinorb = true;
+    input.dft_plus_u = 1;
+    input.cal_force = false;
+    input.mdp.dump_force = false;
+    input.out_current = 2;
+    for (const bool reduced : {false, true})
+    {
+        input.td_kpoint_symmetry = reduced;
+        EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+        EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, false), nullptr);
+    }
+    auto unsupported = input;
+    unsupported.dft_plus_u = 2;
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(unsupported));
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(unsupported, false), nullptr);
+    unsupported = input;
+    unsupported.out_current = 1;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(unsupported, false), nullptr);
+    unsupported = input;
+    unsupported.occ_mat_ctrl = 1;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(unsupported, false), nullptr);
+    unsupported = input;
+    unsupported.td_fixed_sewing_frame = false;
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(unsupported, false), nullptr);
+}
+
 TEST(NativeFixedFrameRestart, IncompleteOrLowPrecisionRestartCannotPassTheConsumerGate)
 {
     auto input = native_restart_input();
