@@ -2219,6 +2219,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
         {
             berry_a_ha = td_field_manager_->A_state_ha();
         }
+        this->rt_berry_->begin_rt_sample(istep);
         this->rt_berry_->lcao_method.set_endpoint_vector_potential(berry_a_ha);
         if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
         {

@@ -35,6 +35,8 @@ class berryphase
     int occ_nbands=0;
     int GDIR;
 
+    void begin_rt_sample(int electronic_step);
+
     void get_occupation_bands();
 #ifdef __LCAO
     void lcao_init(const UnitCell& ucell,
@@ -94,6 +96,9 @@ class berryphase
         const UnitCell& ucell, const std::vector<double>& lattice_phases);
 
     std::string outFormat(const double polarization, const double modulus, const ModuleBase::Vector3<double> project) const;
+  private:
+    int rt_step_ = -1;
+    std::vector<double> rt_string_phases_[3];
 };
 
 #endif
