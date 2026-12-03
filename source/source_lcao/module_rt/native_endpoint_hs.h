@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -185,9 +186,14 @@ struct NativeEndpointMatrix
         for (int i = 0; i < matrix.size_atom_pairs(); ++i)
         {
             const auto& pair = matrix.get_atom_pair(i);
+            if (pair.get_R_size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            {
+                throw std::overflow_error("Native endpoint H/S lattice-image count exceeds checkpoint range");
+            }
+            const int image_count = static_cast<int>(pair.get_R_size());
             topology.insert(topology.end(), {pair.get_atom_i(), pair.get_atom_j(),
-                pair.get_row_size(), pair.get_col_size(), pair.get_R_size()});
-            for (int ir = 0; ir < pair.get_R_size(); ++ir)
+                pair.get_row_size(), pair.get_col_size(), image_count});
+            for (int ir = 0; ir < image_count; ++ir)
             {
                 const auto r = pair.get_R_index(ir);
                 topology.insert(topology.end(), {r.x, r.y, r.z});
