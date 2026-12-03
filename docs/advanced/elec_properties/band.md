@@ -8,7 +8,9 @@ out_chg 1
 ```
 
 With this input parameter, the converged charge density will be output in the files such as `chgs1.cube`, `chgs2.cube`, etc.
-Then, one can use the same `STRU` file, pseudopotential files and atomic orbital files (and the local density matrix file dm_onsite.txt if DFT+U is used) to do a non-self-consistent (NSCF) calculation. In this example, the potential is constructed from the ground-state charge density from the proceeding calculation. Now the INPUT file is like:
+Then, one can use the same `STRU` file, pseudopotential files and atomic orbital files (and the local occupation matrix file `dm_onsite.txt` or `occ_mat.txt` if DFT+U is used) to do a non-self-consistent (NSCF) calculation. In this example, the potential is constructed from the ground-state charge density from the proceeding calculation. Now the INPUT file is like:
+
+For DFT+U, this version writes both the legacy restart file `dm_onsite.txt` and the compact spin-basis file `occ_mat.txt` with occupation eigenvalues when `out_chg` is enabled. When the legacy file is absent, `init_chg=file` reads the compact file, which uses the same format as upstream ABACUS. Keep the files in the directory selected by `read_file_dir`.
 
 ```
 INPUT_PARAMETERS

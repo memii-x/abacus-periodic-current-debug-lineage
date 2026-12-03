@@ -42,7 +42,8 @@ void Plus_U_Base::init_base(UnitCell& cell,
                              const std::vector<double>& hubbard_u,
                              const double uramping,
                              const int occ_mat_ctrl,
-                             const int mixing_dftu)
+                             const int mixing_dftu,
+                             const DFTU_BASE::OccmatSocLayout& soc_layout)
 {
     ModuleBase::TITLE("Plus_U_Base", "init_base");
 
@@ -141,7 +142,7 @@ void Plus_U_Base::init_base(UnitCell& cell,
         std::stringstream sst;
         sst << global_readin_dir << "dm_onsite_ini.txt";
         DFTU_BASE::read_occup_m(cell, this->occmat_, this->l_channel, this->occ_mat_ctrl,
-                                sst.str(), init_chg, nspin, npol);
+                                sst.str(), init_chg, nspin, npol, soc_layout);
 #ifdef __MPI
         DFTU_BASE::local_occup_bcast(cell, this->occmat_, this->l_channel, nspin, npol);
 #endif
@@ -161,7 +162,7 @@ void Plus_U_Base::init_base(UnitCell& cell,
             std::stringstream sst;
             sst << global_readin_dir << "dm_onsite.txt";
             DFTU_BASE::read_occup_m(cell, this->occmat_, this->l_channel, this->occ_mat_ctrl,
-                                    sst.str(), init_chg, nspin, npol);
+                                    sst.str(), init_chg, nspin, npol, soc_layout);
 #ifdef __MPI
             DFTU_BASE::local_occup_bcast(cell, this->occmat_, this->l_channel, nspin, npol);
 #endif

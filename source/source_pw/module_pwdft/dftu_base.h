@@ -5,6 +5,7 @@
 #include "source_estate/occ_matrix.h"
 #include "source_estate/occ_mixer.h"
 #include "source_pw/module_pwdft/yukawa_screening.h"
+#include "source_pw/module_pwdft/dftu_types.h"
 
 #include <complex>
 #include <memory>
@@ -48,7 +49,8 @@ class Plus_U_Base
                    const std::vector<double>& hubbard_u,
                    const double uramping,
                    const int occ_mat_ctrl,
-                   const int mixing_dftu);
+                   const int mixing_dftu,
+                   const DFTU_BASE::OccmatSocLayout& soc_layout);
 
     void uramping_update();
     bool u_converged();
