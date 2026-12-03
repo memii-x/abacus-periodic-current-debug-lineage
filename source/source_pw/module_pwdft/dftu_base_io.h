@@ -3,6 +3,7 @@
 
 #include "source_base/matrix.h"
 #include "source_estate/occ_matrix.h"
+#include "source_pw/module_pwdft/dftu_types.h"
 
 #include <iosfwd>
 #include <string>
@@ -29,7 +30,17 @@ void read_occup_m(const UnitCell& ucell,
                   const std::string& fn,
                   const std::string& init_chg,
                   int nspin,
-                  int npol);
+                  int npol,
+                  const OccmatSocLayout& soc_layout);
+
+/// Read the official compact occupation format into the specified SOC layout.
+void read_compact_occup_m(const UnitCell& ucell,
+                          OccupationMatrix& occ,
+                          const std::vector<int>& l_channel,
+                          const std::string& fn,
+                          int nspin,
+                          int npol,
+                          const OccmatSocLayout& soc_layout);
 
 /// Broadcast the local occupation number matrices from rank 0 to all ranks.
 ///
@@ -51,7 +62,8 @@ void output(const Plus_U_Base& dftu,
             bool out_chg,
             const std::string& global_out_dir,
             int nspin,
-            int npol);
+            int npol,
+            const OccmatSocLayout& soc_layout);
 
 /// Write local occupation matrices to the given stream.
 ///
@@ -63,7 +75,20 @@ void write_occup_m(const Plus_U_Base& dftu,
                    std::ofstream& ofs,
                    bool diag,
                    int nspin,
-                   int npol);
+                   int npol,
+                   const OccmatSocLayout& soc_layout);
+
+/// Write the compact restart representation used by official ABACUS.
+void write_compact_occup_m(const Plus_U_Base& dftu,
+                           const UnitCell& ucell,
+                           std::ostream& ofs,
+                           const OccmatSocLayout& soc_layout);
+
+/// Output physical occupation eigenvalues for the selected SOC layout.
+void write_occup_eigenvalues(const Plus_U_Base& dftu,
+                            const UnitCell& ucell,
+                            std::ostream& ofs,
+                            const OccmatSocLayout& soc_layout);
 
 } // namespace DFTU_BASE
 

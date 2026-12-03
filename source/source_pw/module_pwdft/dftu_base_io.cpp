@@ -57,6 +57,11 @@ inline void JacobiRotate(std::vector<std::vector<double>>& A, int p, int q, int 
 inline std::vector<double> CalculateEigenvalues(std::vector<std::vector<double>>& A, int n)
 {
     std::vector<double> eigenvalues(n);
+    if (n == 1)
+    {
+        eigenvalues[0] = A[0][0];
+        return eigenvalues;
+    }
     while (true)
     {
         int p = 0, q = 1;
@@ -99,7 +104,8 @@ void read_occup_m(const UnitCell& ucell,
                   const std::string& fn,
                   const std::string& init_chg,
                   int nspin,
-                  int npol)
+                  int npol,
+                  const OccmatSocLayout& soc_layout)
 {
     ModuleBase::TITLE("DFTU_BASE", "read_occup_m");
 
@@ -112,6 +118,17 @@ void read_occup_m(const UnitCell& ucell,
 
     if (!ifdftu)
     {
+        const std::string::size_type separator = fn.find_last_of("/\\");
+        const std::string directory = separator == std::string::npos ? "" : fn.substr(0, separator + 1);
+        const std::string compact_file = directory + "occ_mat.txt";
+        std::ifstream compact_input(compact_file);
+        if (compact_input)
+        {
+            compact_input.close();
+            read_compact_occup_m(ucell, occ, l_channel, compact_file, nspin, npol, soc_layout);
+            return;
+        }
+
         if (occ_mat_ctrl > 0)
         {
             ModuleBase::WARNING_QUIT("DFTU_BASE::read_occup_m", "Can not find the file dm_onsite_ini.txt. Please check your dm_onsite_ini.txt");
@@ -310,13 +327,15 @@ void output(const Plus_U_Base& dftu,
             bool out_chg,
             const std::string& global_out_dir,
             int nspin,
-            int npol)
+            int npol,
+            const OccmatSocLayout& soc_layout)
 {
     ModuleBase::TITLE("DFTU_BASE", "output");
+    std::ofstream& running_log = GlobalV::ofs_running;
 
-    GlobalV::ofs_running << " >>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
-    GlobalV::ofs_running << " | #DFT+U INFORMATION# |" << std::endl;
-    GlobalV::ofs_running << " >>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
+    running_log << " >>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
+    running_log << " | #DFT+U INFORMATION# |" << std::endl;
+    running_log << " >>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
 
     for (int T = 0; T < ucell.ntype; T++)
     {
@@ -335,13 +354,13 @@ void output(const Plus_U_Base& dftu,
 
                 if (!dftu.use_yukawa())
                 {
-                    GlobalV::ofs_running << " Type=" << T+1 << " L=" << L << " ORBITAL=" << 0
+                    running_log << " Type=" << T+1 << " L=" << L << " ORBITAL=" << 0
                                          << " U=" << dftu.get_u_current(T) * ModuleBase::Ry_to_eV << " eV" << std::endl;
                 }
                 else
                 {
                     double Ueff = (dftu.yukawa().get_U(T, L) - dftu.yukawa().get_J(T, L)) * ModuleBase::Ry_to_eV;
-                    GlobalV::ofs_running << " Type=" << T+1 << " L=" << L << "  ORBITAL=" << 0
+                    running_log << " Type=" << T+1 << " L=" << L << "  ORBITAL=" << 0
                                          << " U=" << dftu.yukawa().get_U(T, L) * ModuleBase::Ry_to_eV << " eV"
                                          << " J=" << dftu.yukawa().get_J(T, L) * ModuleBase::Ry_to_eV << " eV"
                                          << std::endl;
@@ -350,8 +369,8 @@ void output(const Plus_U_Base& dftu,
         }
     }
 
-    GlobalV::ofs_running << " Local Occupation Matrices for each atom" << std::endl;
-    write_occup_m(dftu, ucell, GlobalV::ofs_running, true, nspin, npol);
+    running_log << " Local Occupation Matrices for each atom" << std::endl;
+    write_occup_m(dftu, ucell, running_log, true, nspin, npol, soc_layout);
 
     // Write dm_onsite.txt
     if (out_chg && GlobalV::MY_RANK == 0)
@@ -362,13 +381,21 @@ void output(const Plus_U_Base& dftu,
         {
             ModuleBase::WARNING_QUIT("DFTU_BASE::output", "Can't create file dm_onsite.txt");
         }
-        write_occup_m(dftu, ucell, ofdftu, false, nspin, npol);
+        write_occup_m(dftu, ucell, ofdftu, false, nspin, npol, soc_layout);
         ofdftu.close();
+        // Keep the raw legacy restart and also write an interoperable spin-basis file.
+        std::ofstream compact(global_out_dir + "occ_mat.txt");
+        if (!compact)
+        {
+            ModuleBase::WARNING_QUIT("DFTU_BASE::output", "Can't create file occ_mat.txt");
+        }
+        write_compact_occup_m(dftu, ucell, compact, soc_layout);
+        write_occup_eigenvalues(dftu, ucell, compact, soc_layout);
     }
 
-    GlobalV::ofs_running << " >>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
-    GlobalV::ofs_running << " | # END DFT+U INFO    |" << std::endl;
-    GlobalV::ofs_running << " >>>>>>>>>>>>>>>>>>>>>>>" << std::endl << std::endl;
+    running_log << " >>>>>>>>>>>>>>>>>>>>>>>" << std::endl;
+    running_log << " | # END DFT+U INFO    |" << std::endl;
+    running_log << " >>>>>>>>>>>>>>>>>>>>>>>" << std::endl << std::endl;
 
     return;
 }
@@ -379,12 +406,20 @@ void write_occup_m(const Plus_U_Base& dftu,
                    std::ofstream& ofs,
                    bool diag,
                    int nspin,
-                   int npol)
+                   int npol,
+                   const OccmatSocLayout& soc_layout)
 {
     ModuleBase::TITLE("DFTU_BASE", "write_occup_m");
 
     if (GlobalV::MY_RANK != 0)
     {
+        return;
+    }
+
+    if (diag && nspin == 4)
+    {
+        write_compact_occup_m(dftu, ucell, ofs, soc_layout);
+        write_occup_eigenvalues(dftu, ucell, ofs, soc_layout);
         return;
     }
 
@@ -458,58 +493,24 @@ void write_occup_m(const Plus_U_Base& dftu,
                             << std::endl;
                     }
                 }
-                else if (nspin == 4) // SOC
+                else if (nspin == 4) // Legacy raw restart representation
                 {
-                    if (diag)
+                    for (int m0 = 0; m0 < 2 * l + 1; m0++)
                     {
-                        double sum0[4];
-                        std::vector<std::vector<double>> A(2 * l + 1, std::vector<double>(2 * l + 1));
-                        int index = 0;
-                        for (int is = 0; is < 4; is++)
+                        for (int ipol0 = 0; ipol0 < npol; ipol0++)
                         {
-                            for (int m0 = 0; m0 < 2 * l + 1; m0++)
+                            const int m0_all = m0 + (2 * l + 1) * ipol0;
+
+                            for (int m1 = 0; m1 < 2 * l + 1; m1++)
                             {
-                                for (int m1 = 0; m1 < 2 * l + 1; m1++)
+                                for (int ipol1 = 0; ipol1 < npol; ipol1++)
                                 {
-                                    A[m0][m1] = dftu.occmat().get(iat, l, 0, m0, m1);
-                                    index++;
+                                    int m1_all = m1 + (2 * l + 1) * ipol1;
+                                    ofs << std::setw(12) << std::setprecision(8) << std::fixed
+                                        << dftu.occmat().get(iat, l, 0, m0_all, m1_all);
                                 }
-                            }
-                            std::vector<double> eigenvalues = CalculateEigenvalues(A, 2 * l + 1);
-                            sum0[is] = 0.0;
-                            ofs << " Eigenvalues for is=" << is << std::endl;
-                            ofs << std::setprecision(8) << std::fixed;
-                            for (int i = 0; i < 2 * l + 1; i++)
-                            {
-                                ofs << std::setw(12) << eigenvalues[i];
-                                sum0[is] += eigenvalues[i];
                             }
                             ofs << std::endl;
-                            ofs << " sum is " << std::setw(12) << sum0[is] << std::endl;
-                        }
-                        ofs << std::setw(12) << std::setprecision(8)
-                            << std::fixed << " Magnetism for atom " << iat + 1 << ": "
-                            << sum0[1] << " " << sum0[2] << " " << sum0[3] << std::endl;
-                    }
-                    else
-                    {
-                        for (int m0 = 0; m0 < 2 * l + 1; m0++)
-                        {
-                            for (int ipol0 = 0; ipol0 < npol; ipol0++)
-                            {
-                                const int m0_all = m0 + (2 * l + 1) * ipol0;
-
-                                for (int m1 = 0; m1 < 2 * l + 1; m1++)
-                                {
-                                    for (int ipol1 = 0; ipol1 < npol; ipol1++)
-                                    {
-                                        int m1_all = m1 + (2 * l + 1) * ipol1;
-                                        ofs << std::setw(12) << std::setprecision(8) << std::fixed
-                                            << dftu.occmat().get(iat, l, 0, m0_all, m1_all);
-                                    }
-                                }
-                                ofs << std::endl;
-                            }
                         }
                     }
                 }

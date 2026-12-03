@@ -28,6 +28,8 @@ AddTest(
 	SOURCES dftu_base_test.cpp
 	../dftu_base.cpp
 	../dftu_base_io.cpp
+	../dftu_base_read.cpp
+	../dftu_base_write.cpp
 	../yukawa_screening.cpp
 	../../../source_estate/occ_matrix.cpp
 	../../../source_estate/occ_mixer.cpp

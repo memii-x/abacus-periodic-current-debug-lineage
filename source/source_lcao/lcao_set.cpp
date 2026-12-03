@@ -93,6 +93,8 @@ void LCAO_domain::set_pot(
             ModuleBase::WARNING_QUIT("LCAO_domain::set_pot",
                                      "Global row and column dimensions do not match");
         }
+        const DFTU_BASE::OccmatSocLayout soc_layout = inp.dft_plus_u == 1
+            ? DFTU_BASE::SOC_LAYOUT_PAULI : DFTU_BASE::SOC_LAYOUT_SPIN_BASIS_REAL;
         dftu.init_base(ucell,
                        PARAM.globalv.npol,
                        inp.nspin,
@@ -106,7 +108,8 @@ void LCAO_domain::set_pot(
                        PARAM.globalv.hubbard_u,
                        PARAM.globalv.uramping,
                        inp.occ_mat_ctrl,
-                       inp.mixing_dftu);
+                       inp.mixing_dftu,
+                       soc_layout);
     }
 
     //! 4) init exact exchange calculations
