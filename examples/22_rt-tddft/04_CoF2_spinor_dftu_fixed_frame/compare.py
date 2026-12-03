@@ -54,6 +54,29 @@ def endpoint(path, step):
     return (start, planes, nx, ny, nz), mz_raw, occupancy, hubbard, energy
 
 
+def grid_weights(path, representatives, full_points):
+    # RTHSEND4 ends with the identity, Co occupation and energy records.
+    # In this case the identity contains 24 scalar geometry/field entries,
+    # two k grids (count and xyz/weight), two species and six positions.
+    identity_size = 24 + 2 + 4 * (representatives + full_points) + 3 * (2 + 6)
+    with path.open("rb") as stream:
+        stream.seek(-8 * (1 + identity_size + 1 + OCC_SIZE + 2), 2)
+        if unpack(stream, "Q")[0] != identity_size:
+            raise ValueError(f"{path}: unexpected native k-grid identity size")
+        identity = unpack(stream, f"{identity_size}d")
+    full_offset = 25 + 4 * representatives
+    if identity[24] != representatives or identity[full_offset] != full_points:
+        raise ValueError(f"{path}: unexpected k-grid sizes")
+    reduced = identity[28:full_offset:4]
+    full = identity[full_offset + 4:full_offset + 1 + 4 * full_points:4]
+    if any(weight <= 0.0 for weight in reduced + full):
+        raise ValueError(f"{path}: invalid nonpositive k weight")
+    if any(not math.isclose(math.fsum(weights), 1.0, abs_tol=1e-12, rel_tol=0.0)
+           for weights in (reduced, full)):
+        raise ValueError(f"{path}: native k weights do not normalize to 1")
+    return reduced, full
+
+
 def numeric_series(path):
     rows = {}
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -116,19 +139,17 @@ def read_case(path, steps):
             "occ": occupancy,
             "field": vector_potentials[step] + field_values,
         }
-    layout = (output / "KPT.info").read_text(encoding="utf-8")
-    weights = [float(line.split()[-1]) for line in layout.splitlines()
-               if len(line.split()) == 5 and line.split()[0].isdigit()]
     timing = (output / "td_sewing_timing.tsv").read_text(encoding="utf-8").splitlines()
     timings = csv.DictReader((row for row in timing if not row.startswith("#")), delimiter="\t")
     accepted = next(row for row in timings if row["scope"] == "accepted")
     count = int(accepted["nrep"])
     full_count = int(accepted["nfull"])
     operations = int(accepted["operations"])
-    if len(weights) != count or abs(math.fsum(weights) - 1.0) > count * 5e-5:
-        raise ValueError(f"{path}: weights do not normalize to 1 within KPT.info precision")
+    first_record = next(output.glob(f"RT_HS_ENDPOINT_{steps[0]}_*.bin"))
+    weights, full_weights = grid_weights(first_record, count, full_count)
     return {"representatives": count, "full_points": full_count, "operations": operations,
-            "reported_weights": sorted(set(weights))}, samples
+            "representative_weights": sorted(set(weights)),
+            "full_grid_weights": sorted(set(full_weights))}, samples
 
 
 def compare(left, right, limits):
