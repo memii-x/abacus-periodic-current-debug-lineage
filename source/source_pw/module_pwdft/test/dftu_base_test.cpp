@@ -9,6 +9,7 @@
  ***********************************************/
 
 #include "source_pw/module_pwdft/dftu_base.h"
+#include "source_pw/module_pwdft/dftu_base_io.h"
 
 #include "source_cell/atom_spec.h"
 #include "source_cell/unitcell.h"
@@ -17,6 +18,10 @@
 
 #include <vector>
 #include <numeric>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
 
 class DFTUBaseTest : public testing::Test
 {
@@ -92,7 +97,8 @@ class DFTUBaseTest : public testing::Test
                        hubbard_u,
                        0.0,                    // uramping
                        0,                      // occ_mat_ctrl
-                       0);                     // mixing_dftu
+                       0,                      // mixing_dftu
+                       DFTU_BASE::SOC_LAYOUT_PAULI);
     }
 };
 
@@ -377,4 +383,59 @@ TEST_F(OccMatRoundtripTest, Nspin4_PauliBlocks)
     for (size_t i = 0; i < specs.size(); i++)
         for (int j = 0; j < sizes[i]; j++)
             EXPECT_DOUBLE_EQ(occ_mat[i].data[j], static_cast<double>(i * 1000 + j + 1));
+}
+
+
+TEST_F(DFTUBaseTest, SocPauliCompactRoundtripAndSpinorSpectrum)
+{
+    Plus_U_Base dftu;
+    const std::vector<int> channels = {2};
+    const std::vector<double> hubbard_u = {0.0};
+    ucell.set_iat2iwt(2);
+    dftu.init_base(ucell, 2, 4, channels, false, 0.5, "", "", "none",
+                   "cpu", hubbard_u, 0.0, 0, 0, DFTU_BASE::SOC_LAYOUT_PAULI);
+    const int size = 5;
+    const int block_size = size * size;
+    std::vector<double> pauli(4 * block_size, 0.0);
+    for (int orbital = 0; orbital < size; ++orbital)
+    {
+        const int diagonal = orbital * size + orbital;
+        pauli[diagonal] = 1.0;
+        pauli[block_size + diagonal] = 0.2;
+        pauli[2 * block_size + diagonal] = 0.1;
+        pauli[3 * block_size + diagonal] = 0.4;
+    }
+    dftu.occmat().set_flat(0, 2, 0, pauli);
+    std::ostringstream spectrum;
+    DFTU_BASE::write_occup_eigenvalues(dftu, ucell, spectrum, DFTU_BASE::SOC_LAYOUT_PAULI);
+    const std::string output = spectrum.str();
+    const std::string::size_type separator = output.find("spinor:");
+    ASSERT_NE(separator, std::string::npos);
+    std::istringstream values(output.substr(separator + 7));
+    const double splitting = std::sqrt(0.2 * 0.2 + 0.1 * 0.1 + 0.05 * 0.05);
+    for (int orbital = 0; orbital < 2 * size; ++orbital)
+    {
+        double value = 0.0;
+        ASSERT_TRUE(values >> value);
+        const double expected = orbital < size ? 0.5 - splitting : 0.5 + splitting;
+        EXPECT_NEAR(value, expected, 1e-8);
+    }
+
+    const std::string path = testing::TempDir() + "/dftu_soc_pauli_compact_roundtrip.txt";
+    {
+        std::ofstream stream(path);
+        ASSERT_TRUE(stream);
+        DFTU_BASE::write_compact_occup_m(dftu, ucell, stream, DFTU_BASE::SOC_LAYOUT_PAULI);
+        DFTU_BASE::write_occup_eigenvalues(dftu, ucell, stream, DFTU_BASE::SOC_LAYOUT_PAULI);
+    }
+    dftu.occmat().zero(ucell, channels);
+    DFTU_BASE::read_compact_occup_m(ucell, dftu.occmat(), channels, path, 4, 2, DFTU_BASE::SOC_LAYOUT_PAULI);
+    std::vector<double> restored(pauli.size());
+    dftu.occmat().get_flat(0, 2, restored);
+    EXPECT_EQ(restored.size(), pauli.size());
+    for (std::size_t i = 0; i < pauli.size(); ++i)
+    {
+        EXPECT_NEAR(restored[i], pauli[i], 1e-8);
+    }
+    std::remove(path.c_str());
 }

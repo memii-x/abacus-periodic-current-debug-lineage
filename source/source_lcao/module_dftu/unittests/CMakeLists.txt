@@ -81,8 +81,6 @@ AddTest(
   TARGET MODULE_DFTU_op
   LIBS parameter psi base device container symmetry
   SOURCES test_dftu_nao_op.cpp ../dftu_nao_op.cpp ../dftu_nao_adj.cpp ../dftu_nao_pots.cpp ../dftu_nao_fs_r.cpp ../dftu_nao_fs_reduce.cpp ../dftu_nao_for_r.cpp ../dftu_nao_str_r.cpp  ../../../source_estate/module_dm/density_matrix.cpp
-  ../../../source_cell/klist.cpp ../../../source_cell/klist_io.cpp
-  ../../../source_cell/reciprocal_grid.cpp ../../../source_cell/parallel_kpoints.cpp
   ../../../source_estate/module_dm/dmr_gamma.cpp
   ../../../source_estate/module_dm/dmr_init.cpp
   ../../../source_estate/module_dm/dm_setter.cpp
@@ -93,6 +91,8 @@ AddTest(
   ../../../source_estate/module_dm/dmr_full.cpp
   ../../../source_pw/module_pwdft/dftu_base.cpp
   ../../../source_pw/module_pwdft/dftu_base_io.cpp
+  ../../../source_pw/module_pwdft/dftu_base_read.cpp
+  ../../../source_pw/module_pwdft/dftu_base_write.cpp
   ../../../source_pw/module_pwdft/yukawa_screening.cpp
   ../../../source_estate/occ_matrix.cpp
   ../../../source_estate/occ_mixer.cpp
@@ -102,6 +102,7 @@ AddTest(
   ../../../source_hamilt/module_hcontainer/atom_pair.cpp
   ../../../source_basis/module_ao/parallel_orbitals.cpp
   ../../../source_basis/module_ao/orb_atomic_lm.cpp
+  ../../../source_cell/module_symmetry/test/klist_test_stubs.cpp
   ../../module_operator_lcao/test/tmp_mocks.cpp
   ../../../source_hamilt/operator.cpp
   # This test calls MPI_Init in main() and drives ScaLAPACK distribution,

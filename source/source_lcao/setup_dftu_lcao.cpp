@@ -80,7 +80,9 @@ void finish_dftu_lcao(const bool conv_esolver,
             DFTU_LCAO::cal_energy_correction(*dftu_ptr, ucell, PARAM.inp.nspin);
         }
     }
-    DFTU_BASE::output(*dftu_ptr, ucell, out_chg, global_out_dir, nspin, npol);
+    const DFTU_BASE::OccmatSocLayout soc_layout = dft_plus_u == 1
+        ? DFTU_BASE::SOC_LAYOUT_PAULI : DFTU_BASE::SOC_LAYOUT_SPIN_BASIS_REAL;
+    DFTU_BASE::output(*dftu_ptr, ucell, out_chg, global_out_dir, nspin, npol, soc_layout);
     
     /// use the converged occupation matrix for next MD/Relax SCF calculation
     if (conv_esolver)
