@@ -480,18 +480,20 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
 }
 
 template <typename TR>
-void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Parallel_Orbitals* pv,
+static void evaluate_velocity(const UnitCell& ucell, const Parallel_Orbitals* pv,
     const K_Vectors& kv, const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,
     const hamilt::HContainer<TR>& sR,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
     const bool hybrid, const ModuleBase::Vector3<double>& a_ha,
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
-    std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k)
+    std::vector<ModuleBase::Vector3<std::complex<double>*>>* velocity_basis_k,
+    const std::vector<std::vector<std::complex<double>>>* density,
+    std::vector<ModuleBase::Vector3<double>>* currents)
 {
     ModuleBase::TITLE("ModuleIO", "cal_velocity_basis_k_with_phase");
     ModuleBase::timer::start("ModuleIO", "cal_velocity_basis_k_with_phase");
     int invalid = spin_hr.empty() || spin_hr.size() > 2
-        || velocity_basis_k.size() != static_cast<std::size_t>(kv.get_nks());
+        || (density ? density->size() : velocity_basis_k->size()) != static_cast<std::size_t>(kv.get_nks());
     for (const auto* matrix : spin_hr) { invalid |= matrix == nullptr; }
     if (spin_hr.size() == 2)
     {
@@ -632,6 +634,19 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
         ScalapackConnector::gemm(N_char, N_char, nlocal, nlocal, nlocal,
             one_real, hk, 1, 1, pv->desc, sk, 1, 1, pv->desc,
             zero_complex, h_is, 1, 1, pv->desc);
+        if (density)
+        {
+            // The stored D already contains conjugated bra coefficients.
+            // For elementwise D:V, left multiplication of V moves to D
+            // with a plain transpose, as does right multiplication.
+            const auto* d = (*density)[ik].data();
+            ScalapackConnector::gemm('T', 'N', nlocal, nlocal, nlocal, one_real,
+                h_is, 1, 1, pv->desc, d, 1, 1, pv->desc, zero_complex, h_is_r, 1, 1, pv->desc);
+            ScalapackConnector::gemm('N', 'N', nlocal, nlocal, nlocal, one_real,
+                sk, 1, 1, pv->desc, hk, 1, 1, pv->desc, zero_complex, r_is, 1, 1, pv->desc);
+            ScalapackConnector::gemm('N', 'T', nlocal, nlocal, nlocal, one_real,
+                d, 1, 1, pv->desc, r_is, 1, 1, pv->desc, zero_complex, r_is_h, 1, 1, pv->desc);
+        }
         for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
         {
             const int fold_slot = hybrid ? i_alpha : 0;
@@ -646,6 +661,19 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
                 module_rt::folding_partial_HR(ucell, hR, partial_hk, kv.kvec_d[ik], i_alpha, nrow, 1);
                 module_rt::folding_partial_HR(ucell, sR, partial_sk, kv.kvec_d[ik], i_alpha, nrow, 1);
                 hamilt::folding_HR(*rR[i_alpha], rk, kv.kvec_d[ik], nrow, 1);
+            }
+            if (density)
+            {
+                double local = 0.0;
+                for (int j = 0; j < pv->nloc; ++j)
+                {
+                    local += ((*density)[ik][j] * partial_hk[j] - h_is_r[j] * partial_sk[j]
+                              + one_imag * (h_is_r[j] - r_is_h[j]) * rk[j]).real();
+                }
+                auto& current = (*currents)[ik][i_alpha];
+                current -= 0.5 * local;
+                Parallel_Reduce::reduce_all(current);
+                continue;
             }
             // 4. calculate <\vu,k|v_a|\mu,k> = partial_Hk + IMAG_UNIT * (Hk * Sk_inv * rk) - IMAG_UNIT * (rk * Sk_inv *
             // Hk) - Hk * Sk_inv * partial_Sk
@@ -740,7 +768,7 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
             // 4.6 h_is_ps will be changed to r_is_h - Hk * Sk_inv * partial_Sk
             ScalapackConnector::geadd('N', nlocal, nlocal, one_real, r_is_h, 1, 1, pv->desc, neg_one_real, h_is_ps, 1, 1, pv->desc);
             // 5. copy h_is_ps to velocity_basis_k[ik][i_alpha]
-            BlasConnector::copy(pv->nloc, h_is_ps, 1, velocity_basis_k[ik][i_alpha], 1);
+            BlasConnector::copy(pv->nloc, h_is_ps, 1, (*velocity_basis_k)[ik][i_alpha], 1);
         }
     }
 
@@ -752,6 +780,19 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
         throw;
     }
     ModuleBase::timer::end("ModuleIO", "cal_velocity_basis_k_with_phase");
+}
+
+template <typename TR>
+void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Parallel_Orbitals* pv,
+    const K_Vectors& kv, const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,
+    const hamilt::HContainer<TR>& sR,
+    const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
+    const bool hybrid, const ModuleBase::Vector3<double>& a_ha,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
+    std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k)
+{
+    evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, hybrid, a_ha, phase,
+                      &velocity_basis_k, nullptr, nullptr);
 }
 
 void ModuleIO::cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
@@ -922,35 +963,36 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     ModuleBase::Vector3<hamilt::HContainer<double>*> rR(nullptr, nullptr, nullptr);
     std::vector<ModuleBase::Vector3<std::complex<double>*>> velocity_basis_k;
     std::vector<std::array<ModuleBase::ComplexMatrix, 3>> velocity_k;
-    velocity_basis_k.resize(kv.get_nks());
+    if (!accepted_dmk) { velocity_basis_k.resize(kv.get_nks()); }
     if (!accepted_dmk) { velocity_k.resize(kv.get_nks()); }
     for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
     {
         rR[i_alpha] = new hamilt::HContainer<double>(pv);
-        for (int ik = 0; ik < kv.get_nks(); ik++)
+        for (std::size_t ik = 0; ik < velocity_basis_k.size(); ++ik)
         {
             velocity_basis_k[ik][i_alpha] = new std::complex<double>[pv->nloc];
             ModuleBase::GlobalFunc::ZEROS(velocity_basis_k[ik][i_alpha], pv->nloc);
-            if (!accepted_dmk) { velocity_k[ik][i_alpha].create(nbands, nbands); }
+            velocity_k[ik][i_alpha].create(nbands, nbands);
         }
     }
     // set rR
     set_rR_from_hR(ucell, GridD, orb, pv, td_p->r_calculator, spin_hr.front(), rR);
     // set velocity_basis_k
-    cal_velocity_basis_k(ucell, td_p, orb, pv, kv, rR, sR, spin_hr, velocity_basis_k);
     if (accepted_dmk)
     {
-        ModuleIO::contract_current_comm_density(*accepted_dmk, velocity_basis_k, current_k);
+        evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, elecstate::H_TDDFT_pw::stype == 2,
+                          TD_info::A_prop_ha, td_p->get_phase_hybrid(), nullptr, accepted_dmk, &current_k);
     }
     else
     {
+        cal_velocity_basis_k(ucell, td_p, orb, pv, kv, rR, sR, spin_hr, velocity_basis_k);
         cal_velocity_matrix(psi, pv, kv, velocity_basis_k, velocity_k);
         contract_current_comm_weights(weights, velocity_k, current_k);
     }
     for (size_t i_alpha = 0; i_alpha < 3; ++i_alpha)
     {
         delete rR[i_alpha];
-        for (int ik = 0; ik < kv.get_nks(); ik++)
+        for (std::size_t ik = 0; ik < velocity_basis_k.size(); ++ik)
         {
             delete[] velocity_basis_k[ik][i_alpha];
         }
