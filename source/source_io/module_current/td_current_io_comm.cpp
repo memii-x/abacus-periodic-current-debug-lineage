@@ -1025,6 +1025,16 @@ template void ModuleIO::cal_current_comm_k_with_weights<std::complex<double>>(co
     const hamilt::HContainer<std::complex<double>>&, const hamilt::HContainer<std::complex<double>>&,
     const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&,
     std::vector<ModuleBase::Vector3<double>>&);
+template void ModuleIO::cal_velocity_basis_k_with_phase<double>(const UnitCell&, const Parallel_Orbitals*,
+    const K_Vectors&, const ModuleBase::Vector3<hamilt::HContainer<double>*>&,
+    const hamilt::HContainer<double>&, const std::vector<const hamilt::HContainer<std::complex<double>>*>&,
+    bool, const ModuleBase::Vector3<double>&, const std::map<ModuleBase::Vector3<int>, std::complex<double>>&,
+    std::vector<ModuleBase::Vector3<std::complex<double>*>>&);
+template void ModuleIO::cal_velocity_basis_k_with_phase<std::complex<double>>(const UnitCell&, const Parallel_Orbitals*,
+    const K_Vectors&, const ModuleBase::Vector3<hamilt::HContainer<double>*>&,
+    const hamilt::HContainer<std::complex<double>>&, const std::vector<const hamilt::HContainer<std::complex<double>>*>&,
+    bool, const ModuleBase::Vector3<double>&, const std::map<ModuleBase::Vector3<int>, std::complex<double>>&,
+    std::vector<ModuleBase::Vector3<std::complex<double>*>>&);
 template <typename TR>
 void ModuleIO::write_current(const UnitCell& ucell,
                              const Grid_Driver& GridD,
