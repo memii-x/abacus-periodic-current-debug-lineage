@@ -13,10 +13,12 @@
 #include "source_lcao/module_rt/td_folding.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "td_current_io.h"
-#include <stdexcept>
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
-#include <algorithm>
+#include <stdexcept>
+#include <utility>
 #ifdef __EXX
 #include "source_lcao/module_operator_lcao/op_exx_lcao.h"
 #include "source_lcao/module_ri/exx_lri.h"
@@ -25,6 +27,184 @@
 #ifdef __LCAO
 namespace
 {
+#ifdef __MPI
+using CurrentComplex = std::complex<double>;
+using CurrentImage = ModuleBase::Vector3<int>;
+
+struct CurrentFoldImage
+{
+    ModuleBase::Vector3<double> direct;
+    ModuleBase::Vector3<double> cartesian;
+    CurrentComplex endpoint_phase;
+};
+
+struct CurrentFoldBlock
+{
+    int row;
+    int col;
+    int rows;
+    int cols;
+};
+
+template <typename Scalar>
+struct CurrentFoldPair
+{
+    CurrentFoldBlock block;
+    std::vector<std::pair<std::size_t, const Scalar*>> images;
+};
+
+// Each image coefficient is shared by H, S, their derivatives and r. The
+// geometry and all pointers are captured from this call's endpoint only.
+class CurrentFoldPhases
+{
+  public:
+    CurrentFoldPhases(const UnitCell& cell,
+                      const std::map<CurrentImage, CurrentComplex>& phase)
+        : cell_(cell), phase_(phase)
+    {
+    }
+
+    std::size_t add(const CurrentImage& image)
+    {
+        const auto found = index_.find(image);
+        if (found != index_.end())
+        {
+            return found->second;
+        }
+        const std::size_t slot = images_.size();
+        const ModuleBase::Vector3<double> direct(image.x, image.y, image.z);
+        const auto cartesian = direct * cell_.latvec * cell_.lat0;
+        images_.push_back({direct, cartesian, phase_.at(image)});
+        index_.emplace(image, slot);
+        return slot;
+    }
+
+    const std::vector<std::array<CurrentComplex, 4>>& at_k(const ModuleBase::Vector3<double>& k)
+    {
+        weights_.resize(images_.size());
+        for (std::size_t i = 0; i < images_.size(); ++i)
+        {
+            const auto& image = images_[i];
+            const double angle = (k * image.direct) * ModuleBase::TWO_PI;
+            double sine = 0.0;
+            double cosine = 0.0;
+            ModuleBase::libm::sincos(angle, &sine, &cosine);
+            auto& weight = weights_[i];
+            weight[0] = CurrentComplex(cosine, sine);
+            weight[0] *= image.endpoint_phase;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const CurrentComplex coordinate(image.cartesian[axis]);
+                weight[axis + 1] = weight[0] * ModuleBase::IMAG_UNIT * coordinate;
+            }
+        }
+        return weights_;
+    }
+
+  private:
+    const UnitCell& cell_;
+    const std::map<CurrentImage, CurrentComplex>& phase_;
+    std::map<CurrentImage, std::size_t> index_;
+    std::vector<CurrentFoldImage> images_;
+    std::vector<std::array<CurrentComplex, 4>> weights_;
+};
+
+void add_current_fold_block(const int size, const CurrentComplex phase,
+                            const CurrentComplex* source, CurrentComplex* destination)
+{
+    BlasConnector::axpy(size, phase, source, 1, destination, 1);
+}
+
+void add_current_fold_block(const int size, const CurrentComplex phase,
+                            const double* source, CurrentComplex* destination)
+{
+    auto* real = reinterpret_cast<double*>(destination);
+    const double re = phase.real();
+    const double im = phase.imag();
+    BlasConnector::axpy(size, re, source, 1, real, 2);
+    BlasConnector::axpy(size, im, source, 1, real + 1, 2);
+}
+
+template <typename Scalar>
+class CurrentFoldPlan
+{
+  public:
+    void prepare(const hamilt::HContainer<Scalar>& matrix, CurrentFoldPhases& phases)
+    {
+        pairs_.reserve(matrix.size_atom_pairs());
+        for (int i = 0; i < matrix.size_atom_pairs(); ++i)
+        {
+            const auto& pair = matrix.get_atom_pair(i);
+            const CurrentFoldBlock block{pair.get_begin_row(), pair.get_begin_col(),
+                                         pair.get_row_size(), pair.get_col_size()};
+            const int size = block.rows * block.cols;
+            if (size == 0)
+            {
+                continue;
+            }
+            max_block_ = std::max(max_block_, size);
+            CurrentFoldPair<Scalar> entry{block, {}};
+            entry.images.reserve(pair.get_R_size());
+            for (int ir = 0; ir < pair.get_R_size(); ++ir)
+            {
+                const auto image = pair.get_R_index(ir);
+                entry.images.emplace_back(phases.add(image), pair.get_pointer(ir));
+            }
+            pairs_.push_back(std::move(entry));
+        }
+    }
+
+    template <int channels>
+    void fold(const std::vector<std::array<CurrentComplex, 4>>& weights,
+              const int leading_dimension,
+              const std::array<CurrentComplex*, channels>& output) const
+    {
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+        {
+            std::vector<CurrentComplex> local(max_block_ * channels);
+#ifdef _OPENMP
+#pragma omp for
+#endif
+            for (std::size_t i = 0; i < pairs_.size(); ++i)
+            {
+                const auto& pair = pairs_[i];
+                const auto& block = pair.block;
+                const int size = block.rows * block.cols;
+                std::fill_n(local.data(), size * channels, CurrentComplex{});
+                // Keep translation accumulation order. Move each completed
+                // atom-pair tile to column-major storage only once.
+                for (const auto& image : pair.images)
+                {
+                    for (int channel = 0; channel < channels; ++channel)
+                    {
+                        const CurrentComplex weight = weights[image.first][channel];
+                        add_current_fold_block(size, weight, image.second, local.data() + channel * size);
+                    }
+                }
+                for (int channel = 0; channel < channels; ++channel)
+                {
+                    const auto* source = local.data() + channel * size;
+                    auto* target = output[channel] + block.col * leading_dimension + block.row;
+                    for (int col = 0; col < block.cols; ++col)
+                    {
+                        for (int row = 0; row < block.rows; ++row)
+                        {
+                            target[col * leading_dimension + row] = source[row * block.cols + col];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+  private:
+    std::vector<CurrentFoldPair<Scalar>> pairs_;
+    int max_block_ = 0;
+};
+#endif
+
 void require_current_overlap_inverse(const int info, const Parallel_Orbitals& layout)
 {
     const int invalid = info != 0;
@@ -327,6 +507,7 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
     try
     {
 #ifdef __MPI
+    static_cast<void>(a_ha);
     const int nlocal = pv->get_global_row_size();
     const char N_char = 'N';
     const std::complex<double> one_imag = ModuleBase::IMAG_UNIT;
@@ -340,12 +521,6 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
     auto* hk = hk_storage.data();
     std::vector<std::complex<double>> sk_storage(local_buffer_size);
     auto* sk = sk_storage.data();
-    std::vector<std::complex<double>> partial_hk_storage(local_buffer_size);
-    auto* partial_hk = partial_hk_storage.data();
-    std::vector<std::complex<double>> partial_sk_storage(local_buffer_size);
-    auto* partial_sk = partial_sk_storage.data();
-    std::vector<std::complex<double>> rk_storage(local_buffer_size);
-    auto* rk = rk_storage.data();
     std::vector<std::complex<double>> h_is_storage(local_buffer_size);
     auto* h_is = h_is_storage.data();
     std::vector<std::complex<double>> h_is_r_storage(local_buffer_size);
@@ -357,50 +532,86 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
     std::vector<std::complex<double>> h_is_ps_storage(local_buffer_size);
     auto* h_is_ps = h_is_ps_storage.data();
 
+    const int nrow = std::max(1, pv->get_row_size());
+    const std::size_t pivot_count = static_cast<std::size_t>(pv->get_row_size()) + pv->desc[4];
+    std::vector<int> ipiv(pivot_count);
+    int lwork = -1;
+    int liwork = -1;
+    std::vector<CurrentComplex> work(1);
+    std::vector<int> iwork(1);
+
+    CurrentFoldPhases phases(ucell, phase);
+    std::vector<CurrentFoldPlan<CurrentComplex>> h_folds(spin_hr.size());
+    CurrentFoldPlan<TR> s_fold;
+    std::array<CurrentFoldPlan<double>, 3> r_folds;
+    std::array<std::vector<CurrentComplex>, 3> h_derivatives;
+    std::array<std::vector<CurrentComplex>, 3> s_derivatives;
+    std::array<std::vector<CurrentComplex>, 3> positions;
+    if (hybrid)
+    {
+        for (std::size_t spin = 0; spin < spin_hr.size(); ++spin)
+        {
+            h_folds[spin].prepare(*spin_hr[spin], phases);
+        }
+        s_fold.prepare(sR, phases);
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            r_folds[axis].prepare(*rR[axis], phases);
+        }
+    }
+
+    for (int axis = 0; axis < (hybrid ? 3 : 1); ++axis)
+    {
+        h_derivatives[axis].resize(local_buffer_size);
+        s_derivatives[axis].resize(local_buffer_size);
+        positions[axis].resize(local_buffer_size);
+    }
+
     for (size_t ik = 0; ik != kv.get_nks(); ++ik)
     {
         const std::size_t spin = spin_hr.size() == 1 ? 0 : kv.isk[ik];
         const auto& hR = *spin_hr.at(spin);
-        // set H(k), S(k)
-        // 1.1 set H(k)
         ModuleBase::GlobalFunc::ZEROS(hk, pv->nloc);
-        const int nrow = std::max(1,pv->get_row_size());
+        ModuleBase::GlobalFunc::ZEROS(sk, pv->nloc);
         if (hybrid)
         {
-            module_rt::folding_HR_td(hR, hk, kv.kvec_d[ik], a_ha, phase, nrow, 1);
+            const auto& weights = phases.at_k(kv.kvec_d[ik]);
+            const std::array<CurrentComplex*, 4> h_outputs{
+                hk, h_derivatives[0].data(), h_derivatives[1].data(), h_derivatives[2].data()};
+            const std::array<CurrentComplex*, 4> s_outputs{
+                sk, s_derivatives[0].data(), s_derivatives[1].data(), s_derivatives[2].data()};
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                ModuleBase::GlobalFunc::ZEROS(h_derivatives[axis].data(), pv->nloc);
+                ModuleBase::GlobalFunc::ZEROS(s_derivatives[axis].data(), pv->nloc);
+                ModuleBase::GlobalFunc::ZEROS(positions[axis].data(), pv->nloc);
+                const std::array<CurrentComplex*, 1> output{positions[axis].data()};
+                r_folds[axis].fold<1>(weights, nrow, output);
+            }
+            h_folds[spin].fold<4>(weights, nrow, h_outputs);
+            s_fold.template fold<4>(weights, nrow, s_outputs);
         }
         else
         {
             hamilt::folding_HR(hR, hk, kv.kvec_d[ik], nrow, 1);
-        }
-        // 1.2 set S(k)
-        ModuleBase::GlobalFunc::ZEROS(sk, pv->nloc);
-        if (hybrid)
-        {
-            module_rt::folding_HR_td(sR, sk, kv.kvec_d[ik], a_ha, phase, nrow, 1);
-        }
-        else
-        {
             hamilt::folding_HR(sR, sk, kv.kvec_d[ik], nrow, 1);
         }
-        // 2. set inverse S(k) -> sk will be changed to sk_inv
-        const std::size_t pivot_count = static_cast<std::size_t>(pv->get_row_size())+pv->desc[4];
-        std::vector<int> ipiv(pivot_count,0);
+
         int info = 0;
-        // 2.1 compute ipiv
         ScalapackConnector::getrf(nlocal, nlocal, sk, 1, 1, pv->desc, ipiv.data(), &info);
-        require_current_overlap_inverse(info,*pv);
-        int lwork = -1;
-        int liwotk = -1;
-        std::vector<std::complex<double>> work(1, 0);
-        std::vector<int> iwork(1, 0);
-        // 2.2 compute work
-        ScalapackConnector::getri(nlocal, sk, 1, 1, pv->desc, ipiv.data(), work.data(), &lwork, iwork.data(), &liwotk, &info);
-        require_current_overlap_inverse(info,*pv);
-        lwork = work[0].real();
-        work.resize(std::max(lwork,1), 0);
-        liwotk = iwork[0];
-        iwork.resize(std::max(liwotk,1), 0);
+        require_current_overlap_inverse(info, *pv);
+        // ScaLAPACK's workspace size depends on the descriptor and matrix
+        // order. The matrices are still factored and inverted at every k.
+        if (lwork == -1)
+        {
+            ScalapackConnector::getri(nlocal, sk, 1, 1, pv->desc, ipiv.data(),
+                                      work.data(), &lwork, iwork.data(), &liwork, &info);
+            require_current_overlap_inverse(info, *pv);
+            lwork = static_cast<int>(work[0].real());
+            liwork = iwork[0];
+            work.resize(std::max(lwork, 1));
+            iwork.resize(std::max(liwork, 1));
+        }
         // 2.3 compute inverse matrix of Sk
         ScalapackConnector::getri(nlocal,
                                   sk, // return sk^-1
@@ -411,7 +622,7 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
                                   work.data(),
                                   &lwork,
                                   iwork.data(),
-                                  &liwotk,
+                                  &liwork,
                                   &info);
         require_current_overlap_inverse(info,*pv);
         // H(k) S(k)^-1 is identical for x/y/z at this k and spin.
@@ -423,53 +634,18 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
             zero_complex, h_is, 1, 1, pv->desc);
         for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
         {
-            // 3. set partial_H(k), partial_S(k) and r(k)
-            // 3.1 set partial_H(k)
-            ModuleBase::GlobalFunc::ZEROS(partial_hk, pv->nloc);
-            if (hybrid)
+            const int fold_slot = hybrid ? i_alpha : 0;
+            auto* partial_hk = h_derivatives[fold_slot].data();
+            auto* partial_sk = s_derivatives[fold_slot].data();
+            auto* rk = positions[fold_slot].data();
+            if (!hybrid)
             {
-                module_rt::folding_partial_HR_td(ucell,
-                                                 hR,
-                                                 partial_hk,
-                                                 kv.kvec_d[ik],
-                                                 a_ha,
-                                                 phase,
-                                                 i_alpha,
-                                                 nrow,
-                                                 1);
-            }
-            else
-            {
+                ModuleBase::GlobalFunc::ZEROS(partial_hk, pv->nloc);
+                ModuleBase::GlobalFunc::ZEROS(partial_sk, pv->nloc);
+                ModuleBase::GlobalFunc::ZEROS(rk, pv->nloc);
                 module_rt::folding_partial_HR(ucell, hR, partial_hk, kv.kvec_d[ik], i_alpha, nrow, 1);
-            }
-            // 3.2 set partial S(k)
-            ModuleBase::GlobalFunc::ZEROS(partial_sk, pv->nloc);
-            if (hybrid)
-            {
-                module_rt::folding_partial_HR_td(ucell,
-                                                 sR,
-                                                 partial_sk,
-                                                 kv.kvec_d[ik],
-                                                 a_ha,
-                                                 phase,
-                                                 i_alpha,
-                                                 nrow,
-                                                 1);
-            }
-            else
-            {
                 module_rt::folding_partial_HR(ucell, sR, partial_sk, kv.kvec_d[ik], i_alpha, nrow, 1);
-            }
-            // 3.3 set r(k)
-            ModuleBase::GlobalFunc::ZEROS(rk, pv->nloc);
-            // folding_rR(rR[i_alpha], partial_sk, rk, pv, kv.kvec_d[ik], nrow, 1);
-            if (hybrid)
-            {
-                module_rt::folding_HR_td(*rR[i_alpha], rk, kv.kvec_d[ik], a_ha, phase, nrow, 1);
-            }
-            else
-            {
-                hamilt::folding_HR(*rR[i_alpha], rk, kv.kvec_d[ik], nrow, 1); // set r(k)
+                hamilt::folding_HR(*rR[i_alpha], rk, kv.kvec_d[ik], nrow, 1);
             }
             // 4. calculate <\vu,k|v_a|\mu,k> = partial_Hk + IMAG_UNIT * (Hk * Sk_inv * rk) - IMAG_UNIT * (rk * Sk_inv *
             // Hk) - Hk * Sk_inv * partial_Sk
