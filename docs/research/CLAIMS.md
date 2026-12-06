@@ -161,3 +161,8 @@ C-113中场后继（11/26已核，12/2同步）BTO.01V/Å同偏置R0/已验力�
 正文数值核查（11/26）Nb RT/FD差为.00888707e，报告.009；四立方材料分组低于.006。LiNbO₃同设16³两个M135外推对相差.383%，低两场M13对.20V/Å留出预测有约9.63%的系统低估，三点三参数限制继续保留。[原生复算和文稿审查](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/main-text-benchmark-audit-20261126.md)。
 
 固定离子SOC工程证据（12/2）Si全/约化及各自原生续算支持已列短窗输出一致性；Pauli反向像复用和三次RI交换合入后，2³Si各路径相对父版PBE电流最大差8.95e−18a.u.、HSE1.11e−16a.u.，四组q2–q4接缝所列量差为零。不同体系/长时精度及HSE SOC力仍缺验证。[条件和原始指标](../../../../analysis/full-field-subgroup/soc-pauli-density-20261202/README.md)。
+
+### 12/7 证据增量
+
+- CoF₂ Day 1 固定 R₀、U_eff=2.5 eV、[001] 零偏置、20 fs 同窗场/暗配对。RT 光电导主峰与低能侧最大正斜率分别为 5.315、4.645 eV，PyATB 对应为 5.33、4.68 eV。误差小于该时窗尺度，支持 Day 2 泵色。时间区间场面积重算保留两个特征而绝对幅值下降约 20%。[对照、算法及范围](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/REPORT.md)。
+- FeO 12 点多串、U=5 eV，旧常规电流积分残差约 94.04%，全哈密顿量对易流约 6.00%；同 Fe 基组把 O 半径由 7→10 Bohr 得 5.979%→4.882%，再换较大 Fe 4s2p2d1f 基组得 1.740%（差分残差 1.898%）。Fe 半径与通道数同时改变。50→100 Ry 的原对照改变不足 0.001 个百分点，用户的轨道截断判断获得限定条件的基组敏感性证据，常规电流及其他材料仍待核。[基组配对与分母](../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/radius.md)。

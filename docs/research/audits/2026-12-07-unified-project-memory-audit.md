@@ -1,0 +1,22 @@
+# 2026-12-07 项目记忆审计
+
+相对 [12 月 3 日冻结](2026-12-03-input-manifest.json)，[本次冻结](2026-12-07-input-manifest.json) 有 119 份 pending、850 个 SessionEnd，其中 12 份 delta 和 32 个标记变化，925 项沿用原处置。12 月 3 日留在本地的[核证及整理](2026-12-03-unified-project-memory-audit.md)一并续办。
+
+| 来源和条目 | 分类 | 证据处置和落点 |
+|---|---|---|
+| 20261117-163624-bto-biased-relaxed-structure-package-review.md §52 | refinement / supersession | 734859 双退出 0、50 fs、2744 WFC 及同钟几何和速度见[原回执](../../../../../submissions/bto-bias-probe-20261029/mobile-direct-three-bias-20261123/ilp64-retry-20261125/extend-E100-100fs-20261205/submission-receipt.json)。736237.mu01 沿用 1:1、0.01 fs 步长，55 fs 起核后继保存包。CURRENT、RUNS、AG-90。 |
+| 20261202-194600-cof2.md §§6–18 | refinement / new | U=2.5 eV 的 R₀ 与官方/私有全 k 对照支持现用基线，旧 105 点负结果保留。[静态修复记录](../../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/official-soc-dftu-fix-record.md)。Day 1 本地配对退出 0，原转存回执校验 955 项、其中 921 原生项；对照真实谱峰及归一敏感性。CURRENT、CLAIMS、RUNS、TEST_FAMILIES、AUDIT_GAPS。 |
+| 20261203-000001-nspin4-hybrid-gauge-force-development.md §§4–5 | supersession / refinement | gga_grad=2 短窗才通过 Si SOC 初态、静态/有场/零场诊断；两次初态失败保留。主线构建与多 MPI 检查见[交付](../../../../../data/rt-spinor-hybrid-force/unified-main/delivery.json)。CURRENT、AUDIT_GAPS、VERSION_LINEAGE；同态 FD、MD 及 CoF₂ 力待验。 |
+| 20261203-000944-rt-onsite-hubbard-current-isolated-implementatio.md §§6–8 | refinement / supersession | 多串 Berry 跳变修复及 FeO 的网格、截断能、半径配对来自[原诊断](../../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/RCA-20261203.md)与[基组对照](../../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/radius.md)。同通道扩 O 与同时更换 Fe 半径和通道分列，常规电流闭合未过。CLAIMS、AUDIT_GAPS、VERSION_LINEAGE。 |
+| 20261203-172149-abacus-daily-bto-checkpoints-and-cof2-dftu-rt-ha.md §§1–4 | duplicate / refinement | 40.41 fs 和 Day 1 短窗按后继终点覆盖，保留资源交接和原派发键 ag-cof2-spawn-dftu-fixed-frame-2；推导和实际实现分别记录。CURRENT、VERSION_LINEAGE。 |
+| 20261203-174448-cof2-day-2-fixed-ion-dark-trajectories.md §§1–23 | new / supersession / refinement | 57842/43→57846/47→57850→57855→57638.92/.93/.94，旧组 2.60 fs 停后原样重启复现；自旋残差、后来三步定量对照及替换批次见[原诊断](../../../../../submissions/cof2-bias-photomagnetism/day2-bias/scf-step261/diagnostic-receipt.json)。RUNS、AUDIT_GAPS。 |
+| 20261203-174535-cof2-day-2-dark-bias-parallel-submission-handoff.md §1 | supersession | 57842/43 的队列观察保留，后继提交见上一行；授权原文和会话范围待独立覆盖。RUNS。 |
+| 20261203-175204-rt-spinor-dft-u-fixed-frame-and-native-restart.md §§1–4 | new / refinement | 固定 R₀、U=2.5 eV、4×4×2 的 [001] 32→8 和 [110] 32→16 双对照；原指标七端点 E/电流/Mz 最大差分别小于 1.82e−11 eV、1.53e−16 a.u.、2.65e−11 μB。[3+3 与连续 6 步及原生接缝](../../../../../data/rt-soc-dftu-fixed-frame/validation/restart-seam.json)。VERSION_LINEAGE、TEST_FAMILIES。 |
+| 20261205-103812-daily-cof2-day-1-spectrum-delivery-and-bto-45-fs.md §§1–4 | duplicate / supersession | Day 1 交付重复，BTO 45 fs 与队列 57855 后续状态见上述对应记录。核[谱对照](../../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/final-spectrum/pyatb-rt-overlay.json)与[场面积检查](../../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/final-spectrum/normalization-audit.json)。CLAIMS、RUNS。 |
+| 20261205-114333-cof2-commutator-current-performance-handoff.md §§1–4 | new / refinement | 768 k 点核回放 20.719→9.258 s，32 k 点小例整步 62.28→61.77 s。后续 125 三步配对 58.54→43.59 s、最大电流差 2.47e−17 a.u.，长窗生产计时待验。[原优化报告](../../../../../analysis/rt-code-maintenance/history/opt-current-comm-velocity/REPORT.md) · [后继配对](../../../../../submissions/cof2-bias-photomagnetism/day2-bias/scf-step261/benchmark-result.json)。VERSION_LINEAGE。 |
+| 20261205-115103-checkpoint.md §§1–3 | refinement / duplicate | 同一优化沿用原入口。125 正式 ILP64 构建和 7 项 CTest 与早期局部回归分列，[构建身份](../../../../../data/opt-current-comm-velocity/build-125-a4ac58a6/receipt.json)。VERSION_LINEAGE。 |
+| 20261206-103200-daily-cof2-day-2-launch-and-slurm-step-monitorin.md §§1–4 | refinement / supersession | 12/6 10:29 批次 .142/.140/.141 已接受 11.40/7.53/8.77 fs，11 fs 暗线仅保存包清单已验。弱暗条件等待、阈值和各线 INPUT 引用[原回执](../../../../../submissions/cof2-bias-photomagnetism/day2-bias/submission-receipt.json)。BTO 后继与首行同一；[step 只读方法](../../../../../studies/rt-run-monitor/README.md)已入 KNOWLEDGE。CURRENT、RUNS、AUDIT_GAPS。 |
+
+本轮保留变化的 12 份 pending。原证据只支持上述范围，未逐一核销完整输入（包括未决接缝、不同物理条件、交接原文或同文件的继承处置）。32 个变化标记中，25 个缺 transcript 路径，7 个有可定位路径但未建立独立全覆盖，全部保留，未重扫聊天。12 月 3 日的 HSE 相位同步 delta 已有独立覆盖，发布和冻结字节双核对后单独归档。
+
+无需重派。证据键 57638.92/.93/.94 + scf-step261/diagnostic-receipt.json + 01a23b3c 已由原负责人推进，触发为后继 15/20 fs 原生保存及强暗正常退出。57638.80/.81/.83 + paired-spectrum.exit@12/4 21:16 + 01a23690 已交付。BTO 下一关为 55 fs 起的同钟保存包。R04、GPU、BTO 固定离子强场暂停按原条件保持。审计没有提交、重提、重跑或取消科学作业。

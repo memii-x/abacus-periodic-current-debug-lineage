@@ -115,3 +115,9 @@
 - TF-RT-HUBBARD：U=0回归、数学核和FeO U=5同场闭合分列，后者失败。[矩阵](../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/REPORT.md)。
 - TF-RT-SPINOR-FORCE：1/2/4MPI DMR/overlap、电偶极分项、静态/零场Si通过；有限场同态总力及SOC/MD待验。[回执](../../../../data/rt-spinor-hybrid-force/delivery.json)。
 - TF-COF2-STATIC 采用 15 K 六原子固定结构、全 8×8×12 SCF 网格与 12×12×18 NSCF 网格加带边细化，比较 U_eff 为 1.36、3.00、4.00 eV 的静态结果。105 点对称约化对照未收敛。[静态矩阵与带边](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/README.md)
+
+TF-COF2-STATIC 后继（12/7 审计）固定 15 K 六原子 R₀、U_eff=2.5 eV、Dojo/DZP；保存旧 105 点异常，并保留修复后官方/私有全 k 与约化比较。[静态验证](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/official-soc-dftu-fix-record.md)。
+
+<a id="TF-COF2-RT"></a>
+
+- **TF-COF2-RT** 固定 R₀ 的 SOC+U 实时对照。Day 1 比较同场方向、同窗 0.01 fs 暗/有场与全 k 短控；Day 2 以原生时钟、接受步和原生保存包检查，分列初态占据、跨步接缝、SCF、光谱以及光致磁性验证。[Day 1 对照](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/REPORT.md)；[Day 2 条件](../../../../submissions/cof2-bias-photomagnetism/day2-bias/submission-receipt.json)。
