@@ -147,3 +147,5 @@ pseudopotential effect.
 近期任务看板复用集群队列和独立监督回执，区分运行状态、明确待分析和分析证据缺失。125补查近30天历史，235未登记且未被观察的短作业可能遗漏；前台刷新、离线快照和证据链接见[原使用入口](../../../../studies/rt-run-monitor/README.md)。本审核4项刷新/证据回归通过，未重开桌面服务。
 
 12/2按源用户授权同步11/30已核证结果及新增动态，解决旧主表停在11/26的交接。写者认领的年龄只作定位信息；归档以原任务交付、后台进程/作业终态及用户授权为据，暂停范围保留。逐项证据见[本次同步与认领报告](audits/2026-12-02-authorized-sync-and-claims.md)。
+
+12/3开发入口补链。[在位Hubbard电流实现与受限验证](../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/REPORT.md)；[非共线混合规范力交付](../../../../data/rt-spinor-hybrid-force/delivery.json)；[普通full-k与固定框架三路同条件计时](../../../../analysis/full-field-subgroup/soc-pauli-density-20261202/history/three-route/README.md)。V3续算保存自旋双分量、四分量密度和预测历史，旧V2兼容实读条件见[原恢复回执](../../../../analysis/full-field-subgroup/soc-native-performance-20261202/verification.json)。测试通过范围与材料闭合分开记录。

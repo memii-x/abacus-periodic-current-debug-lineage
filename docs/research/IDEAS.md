@@ -87,3 +87,5 @@ I-062后继制备试算（11/23）已从软件包审查进入用户授权计算�
 R07扭转双层1THz首轮模型（11/24）85kV/cm、100fs动量弛豫下约12–13%暗态空穴可达混合区，但匹配独立层复现吸收层反转，泵后层能排序依赖层间键能分摊；模型加密维持停止判断。是否扩大范围由用户决定。[原方案与计算结果](../../../../analysis/autonomous-rt-research/tbg-thz-layer-energy/REPORT.md)。
 
 12/2源用户方向判断。轨道截断和基组完备性为J/P幅值差的当前主要解释，后续按原研究问题检验；SOC对称性应用先完成推导，再交实施窗口。当前提示词交付见[原入口](../../../../studies/shg-kpoint-symmetry/soc-rt-symmetry-pro-prompt-20261202.md)，未登记为SOC实现或材料验收。
+
+CoF₂光磁响应方向（12/3）R07复用question-excitation-spectra，六原子15K结构、SOC+U全k静态和后继6暗+6泵计划归原负责人；当前U选择与制备路线按最新原入口，早期3eV单值仅是当时方案。在位U电流与非共线力两个开发分支的失败门未关闭，不据静态能带或单元测试启用生产结论。[当前方案](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/README.md)。

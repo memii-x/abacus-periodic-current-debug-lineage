@@ -110,3 +110,8 @@
 - TF-BTO-BIAS-PROBE中场四谱完成；强场原始构型谱完成但弛豫构型仍缺独立力门。
 - TF-RT-MOVING-IONS三档20fs连续输出与19.99→20fs接缝分开核；原接缝失败保留，周期像修正三档通过，仅强场50fs续算获当前实施授权。[原矩阵](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)。
 - TF-HSE-RI新增d8629ce9集成回归为固定离子、标量复RI、严格SCF/out_current2、2MPI；SOC不在该验收内。[测试表](../../../../analysis/full-field-subgroup/hse-exx-20261105/main-integration-20261202/README.md)。
+
+- TF-SOC-FIXED-ION：Si2/4/6³及八原子小窗，PBE含力、HSE不验SOC力，full/reduced和四组native q2续算分别核；三路同资源计时不外推CoF₂。[主线矩阵](../../../../analysis/full-field-subgroup/soc-pauli-density-20261202/README.md)。
+- TF-RT-HUBBARD：U=0回归、数学核和FeO U=5同场闭合分列，后者失败。[矩阵](../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/REPORT.md)。
+- TF-RT-SPINOR-FORCE：1/2/4MPI DMR/overlap、电偶极分项、静态/零场Si通过；有限场同态总力及SOC/MD待验。[回执](../../../../data/rt-spinor-hybrid-force/delivery.json)。
+- TF-COF2-STATIC 采用 15 K 六原子固定结构、全 8×8×12 SCF 网格与 12×12×18 NSCF 网格加带边细化，比较 U_eff 为 1.36、3.00、4.00 eV 的静态结果。105 点对称约化对照未收敛。[静态矩阵与带边](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/README.md)

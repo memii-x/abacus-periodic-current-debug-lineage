@@ -1,8 +1,8 @@
 # 当前研究状态
 
-更新：2026-12-02。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
+更新：2026-12-03。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
 
-[12/2统一同步及写者认领核查](audits/2026-12-02-authorized-sync-and-claims.md)。
+[12/3增量审计](audits/2026-12-03-unified-project-memory-audit.md)；[12/2认领核查](audits/2026-12-02-authorized-sync-and-claims.md)。
 
 ## 科学主线
 
@@ -43,7 +43,7 @@
 - **R05非线性与E03稿件**（观察11/18）[K16新三幅值双步长结果](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)完整交付。AlAs外推χ²均值−83.45989pm/V，但峰峰/均值13.29%，Al二阶力系数对应37.14%；沿用h²假设，保留旧C-111/C-112条件。[稿件光学网格文字与交付](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/pyatb-mesh-wording-update.json)已核；半程法仍需同设置完整轨迹检验。
 - **运行与交付**（观察11/18）[AlP54935/AlAs54936快场12/12及慢场54944分析](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)已交付；[旧22³批次12支全失败](../../../../data/fd-matched-linear-20261106/nonlinear-k22/failure-audit-20261116-final.json)、0完整科学对照，部分signal9原因未核。[MoS₂54805/6→54841/2新配对](../../../../analysis/hse-bvk-boundary-audit-20261018/fresh-pair-20261108/continue-to14fs-20261112/README.md)已覆盖0–14fs，旧731199截断保留。BTO六谱已交付。
 - **R03/R04/R06**（观察11/19 12:39）R04原负责人01a004fc已按用户要求暂停；MoS₂补偿长轨迹在5.42fs中点拒绝，已接受至5.40fs，两条原始参考先按用户要求SIGSTOP，12:39核实进程丢失、内存态中断；原owner已释放两份预留，恢复需用户指示及磁盘重启核查。[中断回执](../../../../analysis/quasistatic-defect-theory/history/pt-material-20261104/mos2-raw-9p6fs-post-pause-interruption-20261119.json)。[frontier §32.72–32.74](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)；R03同网格/逐原子门与R06旧约定继续保留。
-- **R07制备与光谱**（观察12/2）BTO弱/中偏置构型谱已交付，中场3–10eV差3.02–3.51%；三档可动离子均完成20fs、各2744WFC，修正周期像后一步接缝均通过。仅强场734859向50fs续算，30fs保存包已核。固定离子强场56060联合零场试步内部力仅.342120→.341244eV/Å且净力超门，局部试步已停，用户12/2暂不处理该阻塞。[原状态与证据](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)；[中场谱](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/medium-bias-55204/REPORT.md)。MoS₂新.025fs原始构型对照与旧.05fs初猜对照分别保留。
+- **R07制备与光谱**（观察12/2）BTO弱/中偏置构型谱已交付，中场3–10eV差3.02–3.51%；三档可动离子均完成20fs、各2744WFC，修正周期像后一步接缝均通过。仅强场734859向50fs续算，30 fs 保存包已核，已交付至 35.56 fs 的位移和力图，末帧 Ti 最大力为 0.64932 eV/Å。固定离子强场56060联合零场试步内部力仅.342120→.341244eV/Å且净力超门，局部试步已停，用户12/2暂不处理该阻塞。[原状态与证据](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)；[中场谱](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/medium-bias-55204/REPORT.md)。MoS₂新.025fs原始构型对照与旧.05fs初猜对照分别保留。
 - **治理与导航**：用户明确E01/R01/R03/R04/R06五条主线，既有10方向和canonical位置保持；中央74条分析路径在891029ed已定向同步。当前来源/重试事件见 [运行事件](history/rt-response-run-events-20261026.md)，旧启动叙事见 [历史快照](history/CURRENT-before-2026-10-26.md)。
 
 
@@ -61,4 +61,8 @@
 - **R07扭转双层石墨烯**（观察11/24）首轮小模型未过泵后选层判据，独立层也复现主要吸收层反转，层能排序受键能分摊影响，按既定停止条件等待用户决定；[模型及负结果](../../../../analysis/autonomous-rt-research/tbg-thz-layer-energy/REPORT.md)。
 - **任务看板** 近期任务与已结束分析入口见[使用和覆盖范围](../../../../studies/rt-run-monitor/README.md)，235未被观察且无登记的短作业仍可能漏收。
 
-- **用户当前判断与待实施方向**（源会话12/2）用户初步将J与dP/dt幅值差归因于轨道截断和基组完备性规模，作为待进一步隔离验证的判断记录；SOC对称性应用推导进行中，推导完成后交具体窗口实施。[已交付推导提示词](../../../../studies/shg-kpoint-symmetry/soc-rt-symmetry-pro-prompt-20261202.md)。
+- **用户当前判断与待实施方向**（源会话12/2）用户初步将J与dP/dt幅值差归因于轨道截断和基组完备性规模，作为待进一步隔离验证的判断记录；SOC固定离子代码已有后继集成与Si回归，用户当时的推导计划保留为历史背景，当前范围见下条。[已交付推导提示词](../../../../studies/shg-kpoint-symmetry/soc-rt-symmetry-pro-prompt-20261202.md)。
+
+- **R03固定离子SOC**（观察12/2晚）主线已推进f43a9d2d，spinor sewing、四分量密度、PBE 电流、力和 Berry 极化，以及 HSE 复数 RI 交换、电流和 Berry 极化、V3原生续算已通过所列Si短窗；16CTest与四组接缝通过，旧V2实读保留。[集成和限制](../../../../analysis/full-field-subgroup/soc-pauli-density-20261202/README.md)。
+- **E02独立开发线**（观察12/3）Hubbard电流c9f97ae8和非共线力0c10e778均已发布独立分支，原owner已交付；FeO U=5闭合未过，SOC力初态两轮未收敛，有限场同态总力/MD仍待核。[电流结果](../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/REPORT.md)；[力交付](../../../../data/rt-spinor-hybrid-force/delivery.json)。
+- **R07 CoF₂**（观察12/3）官方67d6746构建与静态基线已推进，原入口有全k三档U的静态结果；symmetry=1初态未收敛。SOC+U实时材料验收仍待两条开发线及本材料组合验证。用户要求保留125 allocation57638，后续使用由CoF₂原负责人管理。[唯一方案和状态](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/README.md)。

@@ -156,3 +156,7 @@
 MoS₂构型光谱（11/23）同初猜.10/.05fs实部谱差约33.95%；新.025fs原始构型对照支持当前步长的差异，定量构型归因仍需时间步收敛。[不同对照及数值限制](../../../../analysis/excitation-spectra/history/mos2-strong-bias-20261120/REPORT.md)。扭转双层模型的独立层反例、键能分摊及电荷转移加密敏感性见[停止判据](../../../../analysis/autonomous-rt-research/tbg-thz-layer-energy/REPORT.md)。
 
 R02 J−dP/dt幅值差（12/2用户判断）轨道截断/基组规模为用户当前主要解释，保留原控制条件与未决证据，未以本次同步宣布科学根因验收。SOC对称性推导和代码落地分别等待后续工作。
+
+12/3新增实现边界。Hubbard电流数学核/完整构建及U=0逐字回归通过，FeO U=5单串积分残差基线97.2802%、候选97.9797%，双自旋多串另有首步相位跳变，原owner已保留失败并明确先定位基线J/P链。[原诊断](../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/REPORT.md)。非共线力仅标量赝势Si静态差分最大6.91153e−5eV/Å和零场RT差2e−10eV/Å通过；SOC初态残差8.4759e−8未达1e−11，有限场同态总力差分/磁性SOC/移动离子仍缺。[失败现场与下一步](../../../../data/rt-spinor-hybrid-force/delivery.json)。固定离子HSE SOC力不在主线本轮验收范围，[已验证路径](../../../../analysis/full-field-subgroup/soc-pauli-density-20261202/README.md)。
+
+CoF₂ 三档 U 的全 k 静态自洽已收敛，105 点约化路径在 180 步后仍有占据异常。保留该负对照，偏置绝缘态制备与实时移交仍待验证。[静态收敛表](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/official-67d6746/static-scf.tsv)
