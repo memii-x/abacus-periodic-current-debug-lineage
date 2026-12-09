@@ -272,7 +272,9 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     const module_rt::HybridFiniteFieldOperator field(mesh, lattice_bohr, electric, std::move(geometry), execution);
     initial_hamiltonian.clear();
     double assembled_hermiticity = 0.0;
+    int material_evaluations = 0;
     const auto material = [&](const KSpaceMatrices& orbitals) {
+        ++material_evaluations;
         distribute_occupied(orbitals, this->pv, *this->psi);
         module_dm::dm_from_psi(&this->pv, this->pelec->wg, *this->psi, *this->dmat.dm);
         this->dmat.dm->cal_dmr(-1);
@@ -407,7 +409,24 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
                       << " energy_ha=" << state.energy << " residual_ha=" << state.residual
                       << " density=" << density << " hubbard=" << hubbard << " charge_e=" << charge_error
                       << " dipole_e_bohr=" << dipole_change << " magnetization_mub=" << magnetization
+                      << " material_evaluations=" << material_evaluations
                       << " debug=" << inp.shg_imag_debug << " h_hermiticity=" << hermiticity << " consecutive=" << consecutive << std::endl;
+        }
+        if (inp.shg_imag_debug && state.iterations > 0 && state.iterations % 10 == 0)
+        {
+            for (const double step : {1e-4, 1e-5, 1e-6})
+            {
+                const auto audit = module_rt::audit_imag_time_direction(field, material, state.occupied, step);
+                if (rank == 0)
+                {
+                    std::cout << std::setprecision(16) << "SHG_IMAG_GRADIENT_AUDIT accepted_step=" << state.iterations
+                              << " displacement=" << step << " analytical_ha=" << audit.analytical
+                              << " fd_ha=" << audit.numerical << std::endl;
+                }
+            }
+            // Audit trials mutate the material density and +U occupations.
+            // Restore the accepted state before the optimizer continues.
+            material(state.occupied);
         }
         return consecutive >= inp.shg_imag_consecutive;
     };
@@ -455,7 +474,8 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     this->pelec->f_en.calculate_etot();
     std::cout << std::setprecision(16) << "SHG_IMAG_TIME energy_ha=" << accepted_material.energy + solution.field.energy + ionic_field_energy
               << " field_ha=" << solution.field.energy << " residual_ha=" << solution.residual
-              << " accepted_iterations=" << solution.iterations << std::endl;
+              << " accepted_iterations=" << solution.iterations
+              << " material_evaluations=" << material_evaluations << std::endl;
     if (inp.out_wfc_lcao == 2)
     {
         const auto completed = module_rt::complete_s_metric_columns(solution.occupied, reference_wavefunctions, field.metric());

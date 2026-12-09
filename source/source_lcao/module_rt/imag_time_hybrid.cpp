@@ -557,8 +557,15 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         for (const double value : slopes) { slope += value; }
         slope = field.execution().sum(slope);
         bool accepted = false;
+        int energy_rejections = 0;
+        int residual_rejections = 0;
+        int domain_rejections = 0;
+        double last_energy_change = 0.0;
+        double last_step = next_step;
+        std::string last_domain_error;
         for (double step = next_step; step >= 1e-10; step *= 0.5)
         {
+            last_step = step;
             KSpaceMatrices next = state.result.occupied;
             for (std::size_t ik = 0; ik < next.size(); ++ik)
             {
@@ -568,6 +575,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
             {
                 const KSpaceMatrices normalized = retract(next, field.metric(), field.execution());
                 SolverState trial = solver_state(field, material, inverse_metric, normalized, &state.result.field);
+                last_energy_change = trial.result.energy - state.result.energy;
                 const double energy_roundoff = 2e-15 * (1.0 + std::abs(state.result.energy));
                 const double armijo_energy = state.result.energy + 1e-4 * step * slope;
                 const bool within_roundoff = -step * slope <= 2.0 * energy_roundoff;
@@ -615,9 +623,13 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                     accepted = true;
                     break;
                 }
+                if (trial.result.energy > armijo_energy + energy_roundoff) { ++energy_rejections; }
+                else { ++residual_rejections; }
             }
-            catch (const std::domain_error&)
+            catch (const std::domain_error& error)
             {
+                ++domain_rejections;
+                last_domain_error = error.what();
                 // A trial crossing a singular link or branch cut is outside the local basin.
             }
         }
@@ -625,7 +637,13 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         {
             std::ostringstream message;
             message << "sHG imaginary-time line search failed at iteration " << iteration
-                    << " with residual " << state.result.residual << " Ha";
+                    << " with residual " << state.result.residual << " Ha"
+                    << "; energy_rejections=" << energy_rejections
+                    << " residual_rejections=" << residual_rejections
+                    << " domain_rejections=" << domain_rejections
+                    << " last_step=" << last_step << " slope=" << slope
+                    << " last_delta_energy=" << last_energy_change
+                    << " last_domain_error=" << last_domain_error;
             throw std::runtime_error(message.str());
         }
     }
