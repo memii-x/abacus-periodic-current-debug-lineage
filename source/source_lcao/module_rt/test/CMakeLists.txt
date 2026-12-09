@@ -247,3 +247,11 @@ if(ENABLE_MPI)
   set_tests_properties(MODULE_LCAO_md_boundary_layout MODULE_LCAO_md_boundary_layout_np4
     PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;OPENBLAS_NUM_THREADS=1")
 endif()
+
+AddTest(
+  TARGET MODULE_LCAO_imag_time_symmetry_test
+  LIBS base device ${math_libs}
+  SOURCES test_imag_time_symmetry.cpp ../imag_time_symmetry.cpp ../kspace_covariant_derivative.cpp
+)
+set_tests_properties(MODULE_LCAO_imag_time_symmetry_test PROPERTIES
+  ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")

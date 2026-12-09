@@ -18,6 +18,9 @@ struct SpectralKString
     int axis;
 };
 
+// Shared polar factor for occupied-space gauge alignment. Rejects rank loss.
+ModuleBase::ComplexMatrix unitary_overlap_factor(const ModuleBase::ComplexMatrix& overlap);
+
 // The first fractional coordinate varies fastest, as in ReciprocalGrid.
 // lattice_bohr[a] is direct lattice vector a in Cartesian components.
 std::vector<SpectralKString> spectral_k_strings(const std::array<int, 3>& mesh,
