@@ -1,0 +1,294 @@
+#include "esolver_ks_lcao_imag_time.h"
+
+#include "source_base/global_function.h"
+#include "source_base/parallel_reduce.h"
+#include "source_cell/cal_ux.h"
+#include "source_estate/elecstate.h"
+#include "source_estate/module_dm/dm_from_psi.h"
+#include "source_estate/module_pot/potential_new.h"
+#include "source_io/module_hs/pos_op_mat.h"
+#include "source_io/module_unk/unk_overlap_lcao.h"
+#include "source_lcao/hamilt_lcao.h"
+#include "source_lcao/module_rt/imag_time_hybrid_force.h"
+#include "source_lcao/module_rt/imag_time_lcao_ao.h"
+#include "source_lcao/rho_tau_lcao.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+
+namespace ModuleESolver
+{
+namespace
+{
+using Complex = std::complex<double>;
+using Matrix = ModuleBase::ComplexMatrix;
+using module_rt::KSpaceMatrices;
+using module_rt::MaterialEvaluation;
+
+KSpaceMatrices collect_occupied(const psi::Psi<Complex>& states, const Parallel_Orbitals& layout, const int nocc)
+{
+    const int nlocal = layout.get_global_row_size();
+    const Matrix zero(nlocal, nocc);
+    KSpaceMatrices matrices(states.get_nk(), zero);
+    for (int ik = 0; ik < states.get_nk(); ++ik)
+    {
+        for (int band = 0; band < states.get_nbands(); ++band)
+        {
+            const int index = layout.local2global_col(band);
+            if (index >= nocc)
+            {
+                continue;
+            }
+            for (int row = 0; row < states.get_nbasis(); ++row)
+            {
+                const int ao = layout.local2global_row(row);
+                matrices[ik](ao, index) = states(ik, band, row);
+            }
+        }
+#ifdef __MPI
+        Matrix& matrix = matrices[ik];
+        Parallel_Reduce::reduce_comm_in_place(matrix.c, matrix.size, MPI_SUM, layout.comm());
+#endif
+    }
+    return matrices;
+}
+
+void distribute_occupied(const KSpaceMatrices& matrices, const Parallel_Orbitals& layout, psi::Psi<Complex>& states)
+{
+    const int nocc = matrices.front().nc;
+    for (int ik = 0; ik < states.get_nk(); ++ik)
+    {
+        for (int band = 0; band < states.get_nbands(); ++band)
+        {
+            const int index = layout.local2global_col(band);
+            if (index >= nocc)
+            {
+                continue;
+            }
+            for (int row = 0; row < states.get_nbasis(); ++row)
+            {
+                const int ao = layout.local2global_row(row);
+                states(ik, band, row) = matrices[ik](ao, index);
+            }
+        }
+    }
+}
+
+void set_force_edm(const module_rt::ImagTimeHybridResult& solution, const Parallel_Orbitals& layout,
+                   std::vector<Matrix>& edm)
+{
+    const std::size_t nk = solution.occupied.size();
+    edm.resize(nk);
+    for (std::size_t ik = 0; ik < nk; ++ik)
+    {
+        const Matrix& c = solution.occupied[ik];
+        const Matrix ct = ModuleBase::transpose(c, true);
+        const Matrix weighted = (2.0 / nk) * c * solution.multipliers[ik] * ct;
+        edm[ik].create(layout.ncol, layout.nrow);
+        // DensityMatrix uses column-major, conjugate-first storage.
+        for (int col = 0; col < layout.ncol; ++col)
+        {
+            const int global_col = layout.local2global_col(col);
+            for (int row = 0; row < layout.nrow; ++row)
+            {
+                const int global_row = layout.local2global_row(row);
+                edm[ik](col, row) = std::conj(weighted(global_row, global_col));
+            }
+        }
+    }
+}
+} // namespace
+
+void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const bool converged)
+{
+    if (!converged)
+    {
+        throw std::runtime_error("sHG imaginary time requires a converged zero-field SCF initial state");
+    }
+    const Input_para& inp = *this->inp_;
+    const int nocc = static_cast<int>(std::round(inp.nelec));
+    if (nocc < 1 || nocc != inp.nelec || nocc >= inp.nbands)
+    {
+        throw std::invalid_argument("sHG imaginary time requires an integer spinor occupation and empty bands");
+    }
+    const auto mesh = module_rt::full_lcao_mp_mesh(this->kv);
+    const int nk = this->kv.get_nks();
+    for (int ik = 0; ik < nk; ++ik)
+    {
+        for (int ib = 0; ib < inp.nbands; ++ib)
+        {
+            const double expected = ib < nocc ? 1.0 / nk : 0.0;
+            if (std::abs(this->pelec->wg(ik, ib) - expected) > 1e-9)
+            {
+                throw std::invalid_argument("sHG imaginary time requires uniform k weights and unit occupied weights");
+            }
+        }
+    }
+    const std::array<double, 3> electric = {{inp.shg_imag_field[0], inp.shg_imag_field[1], inp.shg_imag_field[2]}};
+    const std::array<ModuleBase::Vector3<double>, 3> lattice = {{cell.a1, cell.a2, cell.a3}};
+    std::array<std::array<double, 3>, 3> lattice_bohr;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        for (int cart = 0; cart < 3; ++cart)
+        {
+            lattice_bohr[axis][cart] = lattice[axis][cart] * cell.lat0;
+        }
+    }
+    auto& hamilt = dynamic_cast<hamilt::HamiltLCAO<Complex, Complex>&>(*this->p_hamilt);
+    const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(inp.ks_solver);
+    module_rt::HybridFieldGeometry geometry;
+    KSpaceMatrices initial_hamiltonian;
+    double valence_max = -std::numeric_limits<double>::infinity();
+    double conduction_min = std::numeric_limits<double>::infinity();
+    for (int ik = 0; ik < nk; ++ik)
+    {
+        hamilt.updateHk(ik);
+        geometry.metric.push_back(module_rt::gather_lcao_square(this->pv, hamilt.getSk(), column_major));
+        const Matrix hk = module_rt::gather_lcao_square(this->pv, hamilt.getHk(), column_major);
+        initial_hamiltonian.push_back(0.5 * hk);
+        valence_max = std::max(valence_max, this->pelec->ekb(ik, nocc - 1));
+        conduction_min = std::min(conduction_min, this->pelec->ekb(ik, nocc));
+    }
+    if (!(conduction_min > valence_max))
+    {
+        throw std::domain_error("sHG imaginary time requires a positive indirect spinor band gap");
+    }
+    const auto links = module_rt::static_lcao_links(cell, this->kv, electric);
+    Position_op position;
+    unkOverlap_lcao moments;
+    if (!links.empty())
+    {
+        module_rt::prepare_static_lcao_moments(moments, cell, this->kv, this->gd, this->orb_, this->pv);
+        geometry.cross_overlap = module_rt::gather_static_lcao_links(moments, cell, this->kv, this->pv, links);
+        const int orbitals = this->pv.get_global_row_size();
+        position.init(cell, this->pv, this->orb_, false, orbitals);
+    }
+    geometry.source_dipole = module_rt::gather_static_lcao_dipole(cell, this->kv, this->pv, *hamilt.getSR(),
+                                                                position, electric);
+    const module_rt::HybridFiniteFieldOperator field(mesh, lattice_bohr, electric, geometry);
+    const double chemical_potential_ha = 0.25 * (conduction_min + valence_max);
+    const double minimum_gap_ha = 0.25 * (conduction_min - valence_max);
+    const auto preconditioner = module_rt::make_imag_time_preconditioner(geometry.metric, initial_hamiltonian,
+                                                                        chemical_potential_ha, minimum_gap_ha);
+    const auto material = [&](const KSpaceMatrices& orbitals) {
+        distribute_occupied(orbitals, this->pv, *this->psi);
+        module_dm::dm_from_psi(&this->pv, this->pelec->wg, *this->psi, *this->dmat.dm);
+        this->dmat.dm->cal_dmr(-1);
+        LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), inp.nspin, &this->chr, inp.nelec, cell.omega, false);
+        unitcell::cal_ux(cell, inp.nspin);
+        this->pelec->pot->update_from_charge(&this->chr, &cell);
+        if (inp.dft_plus_u == 1)
+        {
+            this->dftu_->set_occmat_stale();
+        }
+        hamilt.refresh(true);
+        MaterialEvaluation evaluation;
+        double band_energy_ry = 0.0;
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            hamilt.updateHk(ik);
+            const Matrix hamiltonian = module_rt::gather_lcao_square(this->pv, hamilt.getHk(), column_major);
+            const Matrix hc = hamiltonian * orbitals[ik];
+            const Matrix dual = ModuleBase::transpose(orbitals[ik], true);
+            band_energy_ry += std::real(ModuleBase::trace(dual * hc)) / nk;
+            evaluation.gradient.push_back(0.5 * hc);
+        }
+        this->pelec->f_en.eband = band_energy_ry;
+        this->pelec->f_en.deband = this->pelec->cal_delta_eband(cell);
+        this->pelec->f_en.descf = 0.0;
+        this->pelec->f_en.demet = 0.0;
+        if (inp.dft_plus_u == 1)
+        {
+            this->pelec->set_dftu_energy(this->dftu_->get_energy());
+        }
+        this->pelec->cal_energies(2, inp.imp_sol, inp.sc_mag_switch, inp.dft_plus_u, inp.assume_isolated);
+        evaluation.energy = 0.5 * this->pelec->f_en.etot;
+        return evaluation;
+    };
+    const KSpaceMatrices initial = collect_occupied(*this->psi, this->pv, nocc);
+    int rank = 0;
+#ifdef __MPI
+    int ranks = 0;
+    Parallel_Reduce::communicator_info(this->pv.comm(), ranks, rank);
+#endif
+    if (!links.empty())
+    {
+        const double step = 1e-5;
+        const auto derivative = module_rt::audit_imag_time_direction(field, material, initial, step);
+        if (rank == 0)
+        {
+            std::cout << std::setprecision(16) << "SHG_IMAG_GRADIENT_AUDIT displacement=" << step
+                      << " analytical_ha=" << derivative.analytical << " fd_ha=" << derivative.numerical << std::endl;
+        }
+    }
+    const auto observe = [rank](const int iteration, const double energy, const double residual) {
+        if (rank == 0 && (iteration == 0 || iteration % 10 == 0))
+        {
+            std::cout << std::setprecision(16) << "SHG_IMAG_ITER step=" << iteration << " energy_ha=" << energy
+                      << " residual_ha=" << residual << std::endl;
+        }
+    };
+    const auto solution = module_rt::solve_imag_time_hybrid(field, material, initial, preconditioner, 1e-9,
+                                                           inp.scf_nmax, observe);
+    const auto accepted_material = material(solution.occupied);
+    const ModuleBase::Vector3<double> electric_vector(electric[0], electric[1], electric[2]);
+    double ionic_field_energy = 0.0;
+    if (inp.cal_force)
+    {
+        set_force_edm(solution, this->pv, this->dmat.dm->edmk);
+        this->field_force_ry_.create(cell.nat, 3);
+    }
+    for (int atom = 0; atom < cell.nat; ++atom)
+    {
+        const int type = cell.iat2it[atom];
+        const double position_dot_field = cell.lat0 * (electric_vector * cell.get_tau(atom));
+        const double ionic_charge = cell.atoms[type].ncpp.zv;
+        ionic_field_energy -= ionic_charge * position_dot_field;
+        if (!inp.cal_force || links.empty())
+        {
+            continue;
+        }
+        for (int cart = 0; cart < 3; ++cart)
+        {
+            auto derivatives = module_rt::gather_static_lcao_ao_derivatives(cell, this->kv, this->pv, *hamilt.getSR(),
+                *this->two_center_bundle_.overlap_orb, position, electric, atom, cart);
+            derivatives.cross_overlap = module_rt::gather_static_lcao_link_derivatives(moments, cell, this->kv,
+                this->pv, links, atom, cart);
+            const double ionic_force = ionic_charge * electric[cart];
+            const auto terms = module_rt::imag_time_hybrid_force(solution, derivatives, 0.0, ionic_force);
+            // Native overlap force already uses the replacement EDM set above.
+            this->field_force_ry_(atom, cart) = 2.0 * (terms.source_dipole + terms.field_metric + terms.field_link + terms.ionic);
+        }
+    }
+    this->pelec->f_en.efield = 2.0 * (solution.field.energy + ionic_field_energy);
+    this->pelec->f_en.calculate_etot();
+    std::cout << std::setprecision(16) << "SHG_IMAG_TIME energy_ha=" << accepted_material.energy + solution.field.energy + ionic_field_energy
+              << " field_ha=" << solution.field.energy << " residual_ha=" << solution.residual
+              << " accepted_iterations=" << solution.iterations << std::endl;
+    ESolver_KS_LCAO<Complex, Complex>::after_scf(cell, istep, converged);
+}
+
+void ESolver_KS_LCAO_ImagTime::cal_force(BaseCell& base, ModuleBase::matrix& force)
+{
+    base.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& cell = static_cast<UnitCell&>(base);
+    if (this->field_force_ry_.nr != cell.nat)
+    {
+        throw std::logic_error("sHG imaginary-time force needs a completed stationary electronic state");
+    }
+    ModuleBase::matrix raw;
+    const auto observer = [&raw](const LCAOForceParts&, const ModuleBase::matrix& assembled) { raw = assembled; };
+    auto* hamilt = static_cast<hamilt::Hamilt<Complex>*>(this->p_hamilt);
+    this->cal_force_with_views(base, force, this->dmat, this->psi, this->kv, hamilt, nullptr, observer, {});
+    force = raw + this->field_force_ry_;
+    for (int atom = 0; atom < cell.nat; ++atom)
+    {
+        std::cout << std::setprecision(16) << "SHG_IMAG_FORCE_RY_BOHR atom=" << atom
+                  << " x=" << force(atom, 0) << " y=" << force(atom, 1) << " z=" << force(atom, 2) << std::endl;
+    }
+}
+} // namespace ModuleESolver

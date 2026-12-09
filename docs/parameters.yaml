@@ -2568,7 +2568,7 @@ parameters:
     category: Real-Time TDDFT (LCAO)
     type: Boolean
     description: |
-      Default False preserves the existing k-grid setup. True selects spatial unitary operations preserving every configured Cartesian field direction and static atom-center sewing, without time reversal. Requires CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2 or fixed-frame nspin=4, kpar=bndpar=1, symmetry=1 and an MP grid. The connected trial-density and accepted force/current/Berry paths are experimental and not scientifically accepted. Runtime rejects unadapted EXX (only fixed-frame scalar or spinor complex HSE without forces is connected), DFT+U, DeepKS, RDMFT, DeltaSpin, stress, restart/matrix initialization and optional physical-output paths. Berry requires fully occupied leading bands with exactly empty remaining bands; changing geometry/fields must retain the selected subgroup, and an unconverged SCF cannot advance. Automatic LCAO integration meshes are adjusted to the nearest subgroup-compatible candidate within bounded search limits before SCF; explicit nx/ny/nz are retained with a warning if incompatible. Use --check-rt-grid with the planned MPI layout before submission. No candidate causes an early error. Do not use it for production results or speed claims before matched material validation.
+      Default False preserves the existing k-grid setup. True selects spatial unitary operations preserving every configured Cartesian field direction and static atom-center sewing, without time reversal. Requires CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2 or fixed-frame nspin=4, kpar=bndpar=1, symmetry=1 and an MP grid. The connected trial-density and accepted force/current/Berry paths are experimental and not scientifically accepted. Runtime rejects unadapted EXX (only fixed-frame scalar or spinor complex HSE without forces is connected), unsupported DFT+U modes, DeepKS, RDMFT, DeltaSpin, stress, restart/matrix initialization and optional physical-output paths. Berry requires fully occupied leading bands with exactly empty remaining bands; changing geometry/fields must retain the selected subgroup, and an unconverged SCF cannot advance. Automatic LCAO integration meshes are adjusted to the nearest subgroup-compatible candidate within bounded search limits before SCF; explicit nx/ny/nz are retained with a warning if incompatible. Use --check-rt-grid with the planned MPI layout before submission. No candidate causes an early error. Do not use it for production results or speed claims before matched material validation.
     default_value: "False"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
@@ -2580,6 +2580,22 @@ parameters:
     default_value: "False"
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
+  - name: shg_imag_time
+    category: RT-TDDFT
+    type: Boolean
+    description: |
+      Minimize the static sHG functional after a converged zero-field LCAO SCF. Uses a single k pool, the full uniform MP mesh, integer spinor occupations, and second-order AO links.
+    default_value: "False"
+    unit: ""
+    availability: ""
+  - name: shg_imag_field
+    category: RT-TDDFT
+    type: Real Real Real
+    description: |
+      Three Cartesian electric field components for shg_imag_time in Hartree atomic units.
+    default_value: 0.0 0.0 0.0
+    unit: a.u.
+    availability: ""
   - name: td_fixed_sewing_frame
     category: Real-Time TDDFT (LCAO)
     type: Boolean

@@ -559,8 +559,14 @@ TEST(ImagTimeHybrid, ZeroFieldRecoversIndependentGeneralizedEigenstates)
         occupied(2, 1) += Complex(0.08, -0.03);
     }
     const auto state = model.solve(start);
+    const auto op = model.field_operator();
+    const auto preconditioner = module_rt::make_imag_time_preconditioner(op.metric(), model.hamiltonian, 0.0, 0.05);
+    const auto objective = [&model](const KSpaceMatrices& occupied) { return model.material(occupied); };
+    const auto preconditioned = module_rt::solve_imag_time_hybrid(op, objective, start, preconditioner, 2e-12, 240);
     const auto energy_reference = model.material(model.initial);
     EXPECT_NEAR(state.energy, energy_reference.energy, 1e-12);
+    EXPECT_NEAR(preconditioned.energy, energy_reference.energy, 1e-12);
+    EXPECT_LT(preconditioned.residual, 1e-9);
     EXPECT_LT(state.residual, 1e-9);
     EXPECT_GT(state.iterations, 0);
     for (int ik = 0; ik < model.size; ++ik)
@@ -714,5 +720,30 @@ TEST(ImagTimeHybrid, RejectsSingularOccupiedLinksAndWilsonBranchCut)
     EXPECT_THROW(module_rt::PeriodicOccupiedFrame(spinors, overlap), std::domain_error);
     overlap[0](0, 0) = -1.0;
     EXPECT_THROW(module_rt::PeriodicOccupiedFrame(spinors, overlap), std::domain_error);
+}
+
+TEST(ImagTimeHybrid, WavefunctionCompletionPreservesOccupiedColumnsAndMetric)
+{
+    Matrix s = identity(4);
+    s(0, 0) = 1.15;
+    s(1, 1) = 0.91;
+    Matrix mother = identity(4);
+    mother(0, 0) = 1.0 / std::sqrt(1.15);
+    mother(1, 1) = 1.0 / std::sqrt(0.91);
+    Matrix occupied(4, 2);
+    occupied(0, 0) = 0.98 * mother(0, 0);
+    occupied(2, 0) = std::sqrt(1.0 - 0.98 * 0.98) * imaginary;
+    occupied(1, 1) = 0.95 * mother(1, 1);
+    occupied(3, 1) = std::sqrt(1.0 - 0.95 * 0.95);
+    const auto complete = module_rt::complete_s_metric_columns({occupied}, {mother}, {s});
+    const Matrix gram = adjoint(complete.front()) * s * complete.front();
+    EXPECT_LT(relative_norm(gram - identity(4), gram), 1e-13);
+    for (int row = 0; row < occupied.nr; ++row)
+    {
+        for (int band = 0; band < occupied.nc; ++band)
+        {
+            EXPECT_EQ(complete.front()(row, band), occupied(row, band));
+        }
+    }
 }
 } // namespace

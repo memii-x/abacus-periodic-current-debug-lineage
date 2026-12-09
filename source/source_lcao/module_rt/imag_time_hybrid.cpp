@@ -2,6 +2,7 @@
 
 #include "source_base/module_external/lapack_connector.h"
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
@@ -25,7 +26,7 @@ Matrix hermitian_part(const Matrix& matrix)
     return 0.5 * (matrix + adjoint(matrix));
 }
 
-Matrix metric_inverse_power(Matrix matrix, const double power)
+std::vector<double> hermitian_eigensystem(Matrix& matrix)
 {
     const int size = matrix.nr;
     const int workspace_size = 2 * size;
@@ -35,12 +36,22 @@ Matrix metric_inverse_power(Matrix matrix, const double power)
     int info = 0;
     LapackConnector::zheev('V', 'U', size, matrix, size, eigenvalues.data(), work.data(), workspace_size,
                           real_work.data(), &info);
-    if (info != 0 || !(eigenvalues.front() > 1e-12))
+    if (info != 0)
+    {
+        throw std::domain_error("sHG local Hermitian eigendecomposition failed");
+    }
+    return eigenvalues;
+}
+
+Matrix metric_inverse_power(Matrix matrix, const double power)
+{
+    const std::vector<double> eigenvalues = hermitian_eigensystem(matrix);
+    if (!(eigenvalues.front() > 1e-12))
     {
         throw std::domain_error("sHG metric or occupied Gram matrix is not positive definite");
     }
-    Matrix diagonal(size, size);
-    for (int i = 0; i < size; ++i)
+    Matrix diagonal(matrix.nr, matrix.nr);
+    for (int i = 0; i < matrix.nr; ++i)
     {
         diagonal(i, i) = std::pow(eigenvalues[i], power);
     }
@@ -349,8 +360,33 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const double tolerance,
                                            const int max_iterations)
 {
+    const KSpaceMatrices identity_preconditioner;
+    return solve_imag_time_hybrid(field, material, initial, identity_preconditioner, tolerance, max_iterations);
+}
+
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           const double tolerance,
+                                           const int max_iterations)
+{
+    const ImagTimeIterationObserver no_observer;
+    return solve_imag_time_hybrid(field, material, initial, inverse_preconditioner, tolerance, max_iterations,
+                                  no_observer);
+}
+
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           const double tolerance,
+                                           const int max_iterations,
+                                           const ImagTimeIterationObserver& observer)
+{
     if (initial.size() != field.metric().size() || !std::isfinite(tolerance)
-        || tolerance <= 0.0 || max_iterations < 1)
+        || tolerance <= 0.0 || max_iterations < 1
+        || (!inverse_preconditioner.empty() && inverse_preconditioner.size() != initial.size()))
     {
         throw std::invalid_argument("invalid sHG imaginary-time solver configuration");
     }
@@ -362,30 +398,60 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
     }
     const KSpaceMatrices start = retract(initial, field.metric());
     SolverState state = solver_state(field, material, inverse_metric, start);
+    double next_step = 1.0;
+    if (observer)
+    {
+        observer(0, state.result.energy, state.result.residual);
+    }
     for (int iteration = 0; iteration < max_iterations; ++iteration)
     {
         if (state.result.residual <= tolerance)
         {
             return state.result;
         }
+        KSpaceMatrices direction = state.tangent;
+        if (!inverse_preconditioner.empty())
+        {
+            for (std::size_t ik = 0; ik < direction.size(); ++ik)
+            {
+                const Matrix& metric = field.metric()[ik];
+                const Matrix& occupied = state.result.occupied[ik];
+                direction[ik] = inverse_preconditioner[ik] * metric * state.tangent[ik];
+                const Matrix projection = hermitian_part(adjoint(occupied) * metric * direction[ik]);
+                direction[ik] -= occupied * projection;
+            }
+        }
+        double slope = 0.0;
+        for (std::size_t ik = 0; ik < direction.size(); ++ik)
+        {
+            const Matrix weighted_direction = field.metric()[ik] * direction[ik];
+            slope -= 2.0 * real_inner(state.tangent[ik], weighted_direction) / direction.size();
+        }
         bool accepted = false;
-        for (double step = 1.0; step >= 1e-10; step *= 0.5)
+        for (double step = next_step; step >= 1e-10; step *= 0.5)
         {
             KSpaceMatrices next = state.result.occupied;
             for (std::size_t ik = 0; ik < next.size(); ++ik)
             {
-                next[ik] -= step * state.tangent[ik];
+                next[ik] -= step * direction[ik];
             }
             try
             {
                 const KSpaceMatrices normalized = retract(next, field.metric());
                 SolverState trial = solver_state(field, material, inverse_metric, normalized);
                 const double energy_roundoff = 2e-15 * (1.0 + std::abs(state.result.energy));
-                if (trial.result.energy <= state.result.energy + energy_roundoff
-                    && trial.result.residual < state.result.residual)
+                const double armijo_energy = state.result.energy + 1e-4 * step * slope;
+                const bool within_roundoff = -step * slope <= 2.0 * energy_roundoff;
+                const bool residual_reduced = trial.result.residual < state.result.residual;
+                if (trial.result.energy <= armijo_energy + energy_roundoff && (!within_roundoff || residual_reduced))
                 {
                     trial.result.iterations = iteration + 1;
                     state = std::move(trial);
+                    next_step = std::min(1.0, 2.0 * step);
+                    if (observer)
+                    {
+                        observer(state.result.iterations, state.result.energy, state.result.residual);
+                    }
                     accepted = true;
                     break;
                 }
@@ -405,8 +471,131 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
     }
     if (state.result.residual > tolerance)
     {
-        throw std::runtime_error("sHG imaginary-time solver reached the iteration limit");
+        std::ostringstream message;
+        message << "sHG imaginary-time solver reached its iteration limit with residual "
+                << state.result.residual << " Ha";
+        throw std::runtime_error(message.str());
     }
     return state.result;
+}
+
+KSpaceMatrices make_imag_time_preconditioner(const KSpaceMatrices& metric,
+                                            const KSpaceMatrices& initial_hamiltonian,
+                                            const double chemical_potential_ha,
+                                            const double minimum_gap_ha)
+{
+    if (metric.size() != initial_hamiltonian.size() || !std::isfinite(chemical_potential_ha)
+        || !std::isfinite(minimum_gap_ha) || !(minimum_gap_ha > 0.0))
+    {
+        throw std::invalid_argument("sHG preconditioner requires matching local H/S and a positive gap floor");
+    }
+    KSpaceMatrices result;
+    result.reserve(metric.size());
+    for (std::size_t ik = 0; ik < metric.size(); ++ik)
+    {
+        const Matrix inverse_half = metric_inverse_power(metric[ik], -0.5);
+        Matrix vectors = inverse_half * initial_hamiltonian[ik] * inverse_half;
+        const std::vector<double> energies = hermitian_eigensystem(vectors);
+        Matrix diagonal(vectors.nr, vectors.nr);
+        for (int band = 0; band < vectors.nr; ++band)
+        {
+            const double separation = std::abs(energies[band] - chemical_potential_ha);
+            diagonal(band, band) = 1.0 / std::max(minimum_gap_ha, separation);
+        }
+        const Matrix transform = inverse_half * vectors;
+        result.push_back(transform * diagonal * adjoint(transform));
+    }
+    return result;
+}
+
+KSpaceMatrices complete_s_metric_columns(const KSpaceMatrices& occupied, const KSpaceMatrices& reference,
+                                         const KSpaceMatrices& metric)
+{
+    if (occupied.empty() || occupied.size() != reference.size() || occupied.size() != metric.size())
+    {
+        throw std::invalid_argument("sHG wavefunction completion requires the full matching k grid");
+    }
+    KSpaceMatrices result;
+    result.reserve(occupied.size());
+    for (std::size_t ik = 0; ik < occupied.size(); ++ik)
+    {
+        const Matrix& c = occupied[ik];
+        const Matrix& mother = reference[ik];
+        if (c.nr != mother.nr || c.nc < 1 || mother.nc < c.nc || mother.nr < mother.nc
+            || metric[ik].nr != c.nr || metric[ik].nc != c.nr)
+        {
+            throw std::invalid_argument("sHG wavefunction completion requires matching AO and band layouts");
+        }
+        const int empty_columns = mother.nc - c.nc;
+        if (empty_columns == 0)
+        {
+            result.push_back(c);
+            continue;
+        }
+        Matrix virtual_columns(c.nr, empty_columns);
+        for (int row = 0; row < c.nr; ++row)
+        {
+            for (int band = 0; band < empty_columns; ++band)
+            {
+                virtual_columns(row, band) = mother(row, c.nc + band);
+            }
+        }
+        const Matrix dual = adjoint(c) * metric[ik];
+        virtual_columns -= c * (dual * virtual_columns);
+        const Matrix gram = adjoint(virtual_columns) * metric[ik] * virtual_columns;
+        const Matrix normalization = metric_inverse_power(gram, -0.5);
+        virtual_columns = virtual_columns * normalization;
+        Matrix complete(c.nr, mother.nc);
+        for (int row = 0; row < c.nr; ++row)
+        {
+            for (int band = 0; band < c.nc; ++band)
+            {
+                complete(row, band) = c(row, band);
+            }
+            for (int band = 0; band < empty_columns; ++band)
+            {
+                complete(row, c.nc + band) = virtual_columns(row, band);
+            }
+        }
+        result.push_back(std::move(complete));
+    }
+    return result;
+}
+
+ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperator& field,
+                                                 const MaterialObjective& material,
+                                                 const KSpaceMatrices& initial, const double step)
+{
+    const KSpaceMatrices normalized = retract(initial, field.metric());
+    KSpaceMatrices inverse_metric;
+    for (const Matrix& s : field.metric())
+    {
+        inverse_metric.push_back(metric_inverse_power(s, -1.0));
+    }
+    const SolverState state = solver_state(field, material, inverse_metric, normalized);
+    const double scale = state.result.residual;
+    if (!(step > 0.0))
+    {
+        throw std::invalid_argument("sHG gradient audit requires a positive step");
+    }
+    if (scale < 1e-15)
+    {
+        return {0.0, 0.0};
+    }
+    KSpaceMatrices forward = normalized;
+    KSpaceMatrices backward = normalized;
+    for (std::size_t ik = 0; ik < normalized.size(); ++ik)
+    {
+        const Matrix change = (step / scale) * state.tangent[ik];
+        forward[ik] += change;
+        backward[ik] -= change;
+    }
+    const KSpaceMatrices cplus = retract(forward, field.metric());
+    const KSpaceMatrices cminus = retract(backward, field.metric());
+    const double eplus = material(cplus).energy + field.evaluate(cplus).energy;
+    const double eminus = material(cminus).energy + field.evaluate(cminus).energy;
+    const double analytic = 2.0 * normalized.front().nc * scale;
+    const double numerical = (eplus - eminus) / (2.0 * step);
+    return {analytic, numerical};
 }
 } // namespace module_rt

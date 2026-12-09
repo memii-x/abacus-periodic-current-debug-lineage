@@ -69,6 +69,14 @@ ModuleBase::Vector3<double> Position_op::get_psi_r_gradpsi(const ModuleBase::Vec
     return calc_->pos_grad_matrix(R1, T1, L1, m1, N1, R2, T2, L2, m2, N2, Efield, dR);
 }
 
+ModuleBase::Vector3<double> Position_op::static_dipole_gradient(const ModuleBase::Vector3<double>& R1,
+    const int T1, const int L1, const int m1, const int N1, const ModuleBase::Vector3<double>& R2,
+    const int T2, const int L2, const int m2, const int N2, const ModuleBase::Vector3<double>& field,
+    const bool move_row, const bool move_column) const
+{
+    return calc_->pos_interpolant_gradient(R1, T1, L1, m1, N1, R2, T2, L2, m2, N2, field, move_row, move_column);
+}
+
 void Position_op::get_psi_r_beta(const UnitCell& ucell,
                                      std::vector<std::vector<double>>& nlm,
                                      const ModuleBase::Vector3<double>& R1,

@@ -326,6 +326,7 @@ OBJS_ESOLVER=esolver_factory.o\
     pw_others.o\
 
 OBJS_ESOLVER_LCAO=esolver_ks_lcao.o\
+      esolver_ks_lcao_imag_time.o\
       esolver_ks_lcao_tddft.o\
       esolver_gets.o\
       lcao_others.o\
@@ -775,6 +776,7 @@ OBJS_LCAO=evolve_elec.o\
       kspace_covariant_derivative.o\
       imag_time_hybrid.o\
       imag_time_hybrid_force.o\
+      imag_time_lcao_ao.o\
       force_rt_overlap.o\
       td_moving_gauge.o\
       evolve_psi.o\

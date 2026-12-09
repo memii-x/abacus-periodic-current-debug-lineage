@@ -4,6 +4,7 @@ if(ENABLE_LCAO)
         kspace_covariant_derivative.cpp
         imag_time_hybrid.cpp
         imag_time_hybrid_force.cpp
+        imag_time_lcao_ao.cpp
         response_solver_state.cpp
         native_endpoint_dftu.cpp
         response_k_branch.cpp

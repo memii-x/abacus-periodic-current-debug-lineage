@@ -436,6 +436,53 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("shg_imag_time");
+        item.annotation = "enable static-field spinor imaginary-time minimization";
+        item.category = "RT-TDDFT";
+        item.type = "Boolean";
+        item.description = "Minimize the static sHG functional after a converged zero-field LCAO SCF. Uses a single k pool, the full uniform MP mesh, integer spinor occupations, and second-order AO links.";
+        item.default_value = "False";
+        read_sync_bool(input.shg_imag_time);
+        item.check_value = [](const Input_Item&, const Parameter& parameter) {
+            const auto& inp = parameter.inp;
+            if (inp.shg_imag_time
+                && (inp.basis_type != "lcao" || inp.esolver_type != "ksdft"
+                    || (inp.calculation != "scf" && inp.calculation != "relax")
+                    || inp.nspin != 4 || inp.symmetry != "-1" || inp.kpar != 1 || inp.device != "cpu"
+                    || inp.cal_stress || inp.dft_plus_u == 2 || inp.td_stype != 0
+                    || inp.out_wfc_lcao != 0))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_time requires CPU LCAO spinor SCF or fixed-cell relax with symmetry=-1, kpar=1, ordinary H/S and no wavefunction export. Onsite DFT+U is supported.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("shg_imag_field");
+        item.annotation = "Cartesian static field for sHG imaginary time";
+        item.category = "RT-TDDFT";
+        item.type = "Real Real Real";
+        item.unit = "a.u.";
+        item.description = "Three Cartesian electric field components for shg_imag_time in Hartree atomic units.";
+        item.default_value = "0.0 0.0 0.0";
+        item.read_value = [](const Input_Item& value, Parameter& parameter) {
+            if (value.get_size() != 3)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_field requires three Cartesian components");
+            }
+            for (int cart = 0; cart < 3; ++cart)
+            {
+                parameter.input.shg_imag_field[cart] = std::stod(value.str_values[cart]);
+                if (!std::isfinite(parameter.input.shg_imag_field[cart]))
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_field components must be finite");
+                }
+            }
+        };
+        sync_doublevec(input.shg_imag_field, 3, 0.0);
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_fixed_sewing_frame");
         item.annotation = "Experimental fixed spatial sewing frame for sHG CN";
         item.category = "Real-Time TDDFT (LCAO)";

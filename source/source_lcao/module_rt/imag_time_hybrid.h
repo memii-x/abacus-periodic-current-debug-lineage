@@ -57,6 +57,7 @@ struct MaterialEvaluation
 };
 
 using MaterialObjective = std::function<MaterialEvaluation(const KSpaceMatrices&)>;
+using ImagTimeIterationObserver = std::function<void(int, double, double)>;
 
 struct ImagTimeHybridResult
 {
@@ -76,6 +77,43 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const KSpaceMatrices& initial,
                                            const double tolerance,
                                            const int max_iterations);
+
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           const double tolerance,
+                                           const int max_iterations,
+                                           const ImagTimeIterationObserver& observer);
+
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           const double tolerance,
+                                           const int max_iterations);
+
+KSpaceMatrices make_imag_time_preconditioner(const KSpaceMatrices& metric,
+                                            const KSpaceMatrices& initial_hamiltonian,
+                                            double chemical_potential_ha,
+                                            double minimum_gap_ha);
+
+// Complete stationary occupied columns with the projected empty reference
+// subspace for a native binary LCAO wavefunction. The occupied columns are copied.
+KSpaceMatrices complete_s_metric_columns(const KSpaceMatrices& occupied,
+                                         const KSpaceMatrices& reference,
+                                         const KSpaceMatrices& metric);
+
+struct ImagTimeDerivativeAudit
+{
+    double analytical;
+    double numerical;
+};
+
+ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperator& field,
+                                                 const MaterialObjective& material,
+                                                 const KSpaceMatrices& initial,
+                                                 double step);
 } // namespace module_rt
 
 #endif

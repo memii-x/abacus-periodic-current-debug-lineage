@@ -607,6 +607,9 @@
   - [Reduced Density Matrix Functional Theory](#reduced-density-matrix-functional-theory)
     - [rdmft](#rdmft)
     - [rdmft\_power\_alpha](#rdmft_power_alpha)
+  - [RT-TDDFT](#rt-tddft)
+    - [shg\_imag\_time](#shg_imag_time)
+    - [shg\_imag\_field](#shg_imag_field)
   - [Real-Time TDDFT (Erf)](#real-time-tddft-erf)
     - [td\_erf\_rate](#td_erf_rate)
     - [td\_error\_k](#td_error_k)
@@ -4693,7 +4696,7 @@
 
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
-- **Description**: Default False preserves the existing k-grid setup. True selects spatial unitary operations preserving every configured Cartesian field direction and static atom-center sewing, without time reversal. Requires CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2 or fixed-frame nspin=4, kpar=bndpar=1, symmetry=1 and an MP grid. The connected trial-density and accepted force/current/Berry paths are experimental and not scientifically accepted. Runtime rejects unadapted EXX (only fixed-frame scalar or spinor complex HSE without forces is connected), DFT+U, DeepKS, RDMFT, DeltaSpin, stress, restart/matrix initialization and optional physical-output paths. Berry requires fully occupied leading bands with exactly empty remaining bands; changing geometry/fields must retain the selected subgroup, and an unconverged SCF cannot advance. Automatic LCAO integration meshes are adjusted to the nearest subgroup-compatible candidate within bounded search limits before SCF; explicit nx/ny/nz are retained with a warning if incompatible. Use --check-rt-grid with the planned MPI layout before submission. No candidate causes an early error. Do not use it for production results or speed claims before matched material validation.
+- **Description**: Default False preserves the existing k-grid setup. True selects spatial unitary operations preserving every configured Cartesian field direction and static atom-center sewing, without time reversal. Requires CPU LCAO RT-MD sHG (td_stype=2), nspin=1/2 or fixed-frame nspin=4, kpar=bndpar=1, symmetry=1 and an MP grid. The connected trial-density and accepted force/current/Berry paths are experimental and not scientifically accepted. Runtime rejects unadapted EXX (only fixed-frame scalar or spinor complex HSE without forces is connected), unsupported DFT+U modes, DeepKS, RDMFT, DeltaSpin, stress, restart/matrix initialization and optional physical-output paths. Berry requires fully occupied leading bands with exactly empty remaining bands; changing geometry/fields must retain the selected subgroup, and an unconverged SCF cannot advance. Automatic LCAO integration meshes are adjusted to the nearest subgroup-compatible candidate within bounded search limits before SCF; explicit nx/ny/nz are retained with a warning if incompatible. Use --check-rt-grid with the planned MPI layout before submission. No candidate causes an early error. Do not use it for production results or speed claims before matched material validation.
 - **Default**: False
 
 ### td_sewing_diagnostics
@@ -4707,7 +4710,7 @@
 
 - **Type**: Boolean
 - **Availability**: *[`basis_type`](#basis_type)==lcao and [`esolver_type`](#esolver_type)==tddft*
-- **Description**: Default False leaves conservative td_kpoint_symmetry and legacy propagation unchanged. True is an experimental fixed-sewing-frame CPU CN discretization, with physical endpoint wavefunctions returned to density, Berry, force and current consumers. With td_kpoint_symmetry True it selects the complete spatial unitary subgroup preserving all configured field directions and uses finite-A sewing; with td_kpoint_symmetry False it provides a same-frame full-BZ reference using the identity subgroup. Requires CPU LCAO RT-MD sHG, propagator=3, nspin=1/2/4, kpar=bndpar=1, symmetry=1, td_orthonormalize=True and td_orthonormalize_every=1. All STRU atom mobility flags must be zero; NPT/MSST and file vector-potential samples are unsupported. Native binary-WFC plus integrated-field restart is connected only for CPU double, nspin=1/4, NC semilocal LDA/PBE/PBEsol or complex HSE with cal_force=dump_force=0, init_chg=atomic, chg_extrap=none/first-order/second-order, and the audited CPU LCAO solvers; use md_restart=True and init_wfc=file binary with unchanged geometry, field, dt and k map. The joining endpoint is reconstructed at fixed saved wavefunctions before propagation resumes; new HSE and spinor checkpoints restore the charge predictor. Older scalar HSE files and scalar semilocal restarts warm it up again. Both full/reduced fixed-frame paths retain the restricted consumer support gate, including rejection of stress and unadapted EXX. Scalar and spinor CPU HSE use complex RI with forces disabled. Spinor disk restart restores both spin components of the wavefunctions, real-space H/S, charge, magnetization, effective potential and the SCC source for requested semilocal forces. HSE also restores its actual accepted exchange operator. Full-grid density restoration uses its own source endpoint; exx_symmetry_realspace optionally contracts the same field-preserving subgroup. HSE in-memory response images are not supported. Fixed-frame onsite DFT+U supports fixed-ion SOC (`nspin=4`, `lspinorb=1`, `dft_plus_u=1`) with static U, forces disabled, and `out_current=0` or `2`. For binary continuation use `out_wfc_lcao=2`, `out_app_flag=0` and a positive `out_freq_td` when writing the checkpoint. Resume from matching `WFC`, `Restart_td.txt` and `RT_HS_ENDPOINT` records with `md_restart=1` and `init_wfc=file binary`. A Hubbard continuation requires the checkpoint containing the full-zone DMR and onsite occupation, and the original fixed-ion structure supplied via `stru_file`. Not scientifically accepted; full/reduced comparisons must both enable this frame, and timestep convergence against legacy propagation remains mandatory.
+- **Description**: Default False leaves conservative td_kpoint_symmetry and legacy propagation unchanged. True is an experimental fixed-sewing-frame CPU CN discretization, with physical endpoint wavefunctions returned to density, Berry, force and current consumers. With td_kpoint_symmetry True it selects the complete spatial unitary subgroup preserving all configured field directions and uses finite-A sewing; with td_kpoint_symmetry False it provides a same-frame full-BZ reference using the identity subgroup. Requires CPU LCAO RT-MD sHG, propagator=3, nspin=1/2/4, kpar=bndpar=1, symmetry=1, td_orthonormalize=True and td_orthonormalize_every=1. All STRU atom mobility flags must be zero; NPT/MSST and file vector-potential samples are unsupported. Native binary-WFC plus integrated-field restart is connected only for CPU double, nspin=1/4, NC semilocal LDA/PBE/PBEsol or complex HSE with cal_force=dump_force=0, init_chg=atomic, chg_extrap=none/first-order/second-order, and the audited CPU LCAO solvers; use md_restart=True and init_wfc=file binary with unchanged geometry, field, dt and k map. The joining endpoint is reconstructed at fixed saved wavefunctions before propagation resumes; new HSE and spinor checkpoints restore the charge predictor. Older scalar HSE files and scalar semilocal restarts warm it up again. Both full/reduced fixed-frame paths retain the restricted consumer support gate, including rejection of stress and unadapted EXX. Scalar and spinor CPU HSE use complex RI with forces disabled. Spinor disk restart restores both spin components of the wavefunctions, real-space H/S, charge, magnetization, effective potential and the SCC source for requested semilocal forces. HSE also restores its actual accepted exchange operator. Full-grid density restoration uses its own source endpoint; exx_symmetry_realspace optionally contracts the same field-preserving subgroup. HSE in-memory response images are not supported. Fixed-frame onsite DFT+U supports fixed-ion SOC (nspin=4, lspinorb=1, dft_plus_u=1) with static U, forces disabled, and out_current=0 or 2. For binary continuation use out_wfc_lcao=2, out_app_flag=0 and a positive out_freq_td when writing the checkpoint. Resume from matching WFC, Restart_td.txt and RT_HS_ENDPOINT records with md_restart=1 and init_wfc=file binary. A Hubbard continuation requires the checkpoint containing the full-zone DMR and onsite occupation, and the original fixed-ion structure supplied via stru_file. Not scientifically accepted; full/reduced comparisons must both enable this frame, and timestep convergence against legacy propagation remains mandatory.
 - **Default**: False
 
 ### td_sewing_timing
@@ -5387,6 +5390,23 @@
 - **Type**: Real
 - **Description**: The alpha parameter of power-functional(or other exx-type/hybrid functionals) which used in RDMFT, g(occ_number) = occ_number^alpha
 - **Default**: 0.656
+
+[back to top](#full-list-of-input-keywords)
+
+## RT-TDDFT
+
+### shg_imag_time
+
+- **Type**: Boolean
+- **Description**: Minimize the static sHG functional after a converged zero-field LCAO SCF. Uses a single k pool, the full uniform MP mesh, integer spinor occupations, and second-order AO links.
+- **Default**: False
+
+### shg_imag_field
+
+- **Type**: Real Real Real
+- **Description**: Three Cartesian electric field components for shg_imag_time in Hartree atomic units.
+- **Default**: 0.0 0.0 0.0
+- **Unit**: a.u.
 
 [back to top](#full-list-of-input-keywords)
 

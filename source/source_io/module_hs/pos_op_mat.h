@@ -60,6 +60,10 @@ class Position_op
                                                   const int& N2,
                                                   const ModuleBase::Vector3<double>& Efield,
                                                   const ModuleBase::Vector3<double>& dR);
+    ModuleBase::Vector3<double> static_dipole_gradient(const ModuleBase::Vector3<double>& R1,
+        int T1, int L1, int m1, int N1, const ModuleBase::Vector3<double>& R2,
+        int T2, int L2, int m2, int N2, const ModuleBase::Vector3<double>& field,
+        bool move_row, bool move_column) const;
     void get_psi_r_beta(const UnitCell& ucell,
                         std::vector<std::vector<double>>& nlm,
                         const ModuleBase::Vector3<double>& R1,

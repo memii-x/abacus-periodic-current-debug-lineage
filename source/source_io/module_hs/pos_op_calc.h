@@ -37,6 +37,11 @@ class PosOpCalc
                                                 const ModuleBase::Vector3<double>& Efield,
                                                 const ModuleBase::Vector3<double>& dR) const;
 
+    ModuleBase::Vector3<double> pos_interpolant_gradient(const ModuleBase::Vector3<double>& R1,
+        int T1, int L1, int m1, int N1, const ModuleBase::Vector3<double>& R2,
+        int T2, int L2, int m2, int N2, const ModuleBase::Vector3<double>& field,
+        bool move_row, bool move_column) const;
+
     /**
      * @brief <phi_mu | r_hat | beta> for non-local projectors.
      *        nlm[0] = overlap, nlm[1..3] = position matrix elements.
