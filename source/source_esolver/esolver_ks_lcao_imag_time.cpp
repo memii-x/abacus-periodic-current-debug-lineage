@@ -307,7 +307,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
                       << " analytical_ha=" << derivative.analytical << " fd_ha=" << derivative.numerical << std::endl;
         }
     }
-    const double orbital_tolerance = 1e-9;
+    const double orbital_tolerance = inp.shg_imag_orbital_thr;
     const ModuleBase::Vector3<double> electric_vector(electric[0], electric[1], electric[2]);
     const double field_strength = electric_vector.norm();
     KSpaceMatrices previous_density;
@@ -348,9 +348,9 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
             previous_magnetization[spin] = magnetization;
         }
         const double magnetization = std::sqrt(squared_magnetization_change);
-        const bool stable = state.residual < orbital_tolerance && density < 1e-9 && hubbard < 1e-8
-                            && charge_error < 1e-10 && dipole_change < 1e-9 && magnetization < 1e-8
-                            && hermiticity < 1e-10;
+        const bool stable = state.residual < orbital_tolerance && density < inp.shg_imag_density_thr
+                            && hubbard < inp.shg_imag_hubbard_thr && dipole_change < inp.shg_imag_dipole_thr
+                            && charge_error < 1e-10 && magnetization < 1e-8 && hermiticity < 1e-10;
         consecutive = stable ? consecutive + 1 : 0;
         if (rank == 0 && (state.iterations % 10 == 0 || state.residual < orbital_tolerance))
         {
@@ -360,7 +360,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
                       << " dipole_e_bohr=" << dipole_change << " magnetization_mub=" << magnetization
                       << " h_hermiticity=" << hermiticity << " consecutive=" << consecutive << std::endl;
         }
-        return consecutive == 5;
+        return consecutive >= inp.shg_imag_consecutive;
     };
     const auto solution = module_rt::solve_imag_time_hybrid(field, material, initial, preconditioner,
                                                            orbital_tolerance, inp.scf_nmax, check_convergence);

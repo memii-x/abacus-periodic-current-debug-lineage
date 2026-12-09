@@ -2596,6 +2596,46 @@ parameters:
     default_value: 0.0 0.0 0.0
     unit: a.u.
     availability: ""
+  - name: shg_imag_orbital_thr
+    category: Real-Time TDDFT (LCAO)
+    type: Real
+    description: |
+      Projected orbital residual tolerance per occupied spinor.
+    default_value: "1e-7"
+    unit: Ha
+    availability: ""
+  - name: shg_imag_density_thr
+    category: Real-Time TDDFT (LCAO)
+    type: Real
+    description: |
+      Relative change tolerance for the AO density matrix in the overlap metric.
+    default_value: "1e-7"
+    unit: ""
+    availability: ""
+  - name: shg_imag_hubbard_thr
+    category: Real-Time TDDFT (LCAO)
+    type: Real
+    description: |
+      Maximum change tolerance for a correlated atom's spinor occupation matrix.
+    default_value: "1e-7"
+    unit: ""
+    availability: ""
+  - name: shg_imag_dipole_thr
+    category: Real-Time TDDFT (LCAO)
+    type: Real
+    description: |
+      Change tolerance for the electronic dipole projected onto the static field.
+    default_value: "1e-7"
+    unit: e bohr/cell
+    availability: ""
+  - name: shg_imag_consecutive
+    category: Real-Time TDDFT (LCAO)
+    type: Integer
+    description: |
+      Number of consecutive accepted states satisfying the convergence criteria.
+    default_value: "2"
+    unit: ""
+    availability: ""
   - name: td_fixed_sewing_frame
     category: Real-Time TDDFT (LCAO)
     type: Boolean

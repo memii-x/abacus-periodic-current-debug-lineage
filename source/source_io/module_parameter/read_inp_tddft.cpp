@@ -492,6 +492,91 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("shg_imag_orbital_thr");
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Real";
+        item.unit = "Ha";
+        item.description = "Projected orbital residual tolerance per occupied spinor.";
+        item.default_value = "1e-7";
+        read_sync_double(input.shg_imag_orbital_thr);
+        item.check_value = [](const Input_Item&, const Parameter& parameter) {
+            const double value = parameter.inp.shg_imag_orbital_thr;
+            if (!std::isfinite(value) || value <= 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_orbital_thr must be positive and finite.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("shg_imag_density_thr");
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Real";
+        item.unit = "";
+        item.description = "Relative change tolerance for the AO density matrix in the overlap metric.";
+        item.default_value = "1e-7";
+        read_sync_double(input.shg_imag_density_thr);
+        item.check_value = [](const Input_Item&, const Parameter& parameter) {
+            const double value = parameter.inp.shg_imag_density_thr;
+            if (!std::isfinite(value) || value <= 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_density_thr must be positive and finite.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("shg_imag_hubbard_thr");
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Real";
+        item.unit = "";
+        item.description = "Maximum change tolerance for a correlated atom's spinor occupation matrix.";
+        item.default_value = "1e-7";
+        read_sync_double(input.shg_imag_hubbard_thr);
+        item.check_value = [](const Input_Item&, const Parameter& parameter) {
+            const double value = parameter.inp.shg_imag_hubbard_thr;
+            if (!std::isfinite(value) || value <= 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_hubbard_thr must be positive and finite.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("shg_imag_dipole_thr");
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Real";
+        item.unit = "e bohr/cell";
+        item.description = "Change tolerance for the electronic dipole projected onto the static field.";
+        item.default_value = "1e-7";
+        read_sync_double(input.shg_imag_dipole_thr);
+        item.check_value = [](const Input_Item&, const Parameter& parameter) {
+            const double value = parameter.inp.shg_imag_dipole_thr;
+            if (!std::isfinite(value) || value <= 0.0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_dipole_thr must be positive and finite.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("shg_imag_consecutive");
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Integer";
+        item.unit = "";
+        item.description = "Number of consecutive accepted states satisfying the convergence criteria.";
+        item.default_value = "2";
+        read_sync_int(input.shg_imag_consecutive);
+        item.check_value = [](const Input_Item&, const Parameter& parameter) {
+            const int value = parameter.inp.shg_imag_consecutive;
+            if (value < 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_consecutive must be at least 1.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_fixed_sewing_frame");
         item.annotation = "Experimental fixed spatial sewing frame for sHG CN";
         item.category = "Real-Time TDDFT (LCAO)";

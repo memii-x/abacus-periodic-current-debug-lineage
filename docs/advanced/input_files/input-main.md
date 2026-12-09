@@ -505,6 +505,11 @@
     - [td\_sewing\_diagnostics](#td_sewing_diagnostics)
     - [shg\_imag\_time](#shg_imag_time)
     - [shg\_imag\_field](#shg_imag_field)
+    - [shg\_imag\_orbital\_thr](#shg_imag_orbital_thr)
+    - [shg\_imag\_density\_thr](#shg_imag_density_thr)
+    - [shg\_imag\_hubbard\_thr](#shg_imag_hubbard_thr)
+    - [shg\_imag\_dipole\_thr](#shg_imag_dipole_thr)
+    - [shg\_imag\_consecutive](#shg_imag_consecutive)
     - [td\_fixed\_sewing\_frame](#td_fixed_sewing_frame)
     - [td\_sewing\_timing](#td_sewing_timing)
     - [td\_orthonormalize](#td_orthonormalize)
@@ -4717,6 +4722,38 @@
 - **Description**: Three Cartesian electric field components for shg_imag_time in Hartree atomic units.
 - **Default**: 0.0 0.0 0.0
 - **Unit**: a.u.
+
+### shg_imag_orbital_thr
+
+- **Type**: Real
+- **Description**: Projected orbital residual tolerance per occupied spinor.
+- **Default**: 1e-7
+- **Unit**: Ha
+
+### shg_imag_density_thr
+
+- **Type**: Real
+- **Description**: Relative change tolerance for the AO density matrix in the overlap metric.
+- **Default**: 1e-7
+
+### shg_imag_hubbard_thr
+
+- **Type**: Real
+- **Description**: Maximum change tolerance for a correlated atom's spinor occupation matrix.
+- **Default**: 1e-7
+
+### shg_imag_dipole_thr
+
+- **Type**: Real
+- **Description**: Change tolerance for the electronic dipole projected onto the static field.
+- **Default**: 1e-7
+- **Unit**: e bohr/cell
+
+### shg_imag_consecutive
+
+- **Type**: Integer
+- **Description**: Number of consecutive accepted states satisfying the convergence criteria.
+- **Default**: 2
 
 ### td_fixed_sewing_frame
 
