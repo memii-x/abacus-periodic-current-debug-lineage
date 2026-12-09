@@ -29,6 +29,12 @@ ModuleBase::ComplexMatrix magnetic_covector_image(
 ModuleBase::ComplexMatrix magnetic_real_adjoint(
     const MagneticOccupiedMap& map, const ModuleBase::ComplexMatrix& target);
 
+// Transform all orbital entries of the four physical Pauli components.
+std::array<ModuleBase::ComplexMatrix, 4> magnetic_pauli_image(
+    const ModuleBase::ComplexMatrix& orbital,
+    const std::array<std::array<double, 3>, 3>& spin_rotation,
+    bool antiunitary, const std::array<ModuleBase::ComplexMatrix, 4>& source);
+
 // Full buffers remain at native k order, but only representative entries are
 // independent. Stabilizers exclude identity, which is included implicitly.
 class ImagTimePointReduction

@@ -4716,7 +4716,7 @@
 ### shg_imag_time
 
 - **Type**: Boolean
-- **Description**: With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
+- **Description**: With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. symmetry=-1 keeps full-BZ optimization; symmetry=1 enables experimental magnetic representative updates with restored full-grid states, H/S, density and Hubbard covariance checks and a final unrestricted residual gate. Closed-string and material folding remain full-grid in this stage; it is not yet scientifically accepted. RT seed loading still requires symmetry=-1. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
 - **Default**: False
 
 ### shg_imag_field

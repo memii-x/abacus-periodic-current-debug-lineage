@@ -440,7 +440,7 @@ Both methods check the final residual explicitly.)";
         item.annotation = "enable static-field spinor imaginary-time minimization";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = "With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.";
+        item.description = "With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. symmetry=-1 keeps full-BZ optimization; symmetry=1 enables experimental magnetic representative updates with restored full-grid states, H/S, density and Hubbard covariance checks and a final unrestricted residual gate. Closed-string and material folding remain full-grid in this stage; it is not yet scientifically accepted. RT seed loading still requires symmetry=-1. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.";
         item.default_value = "False";
         read_sync_bool(input.shg_imag_time);
         item.check_value = [](const Input_Item&, const Parameter& parameter) {
@@ -456,12 +456,13 @@ Both methods check the final residual explicitly.)";
             if (inp.shg_imag_time
                 && (inp.basis_type != "lcao" || inp.esolver_type != "ksdft"
                     || (inp.calculation != "scf" && inp.calculation != "relax")
-                    || inp.nspin != 4 || inp.symmetry != "-1" || inp.kpar != 1 || inp.device != "cpu"
+                    || inp.nspin != 4 || (inp.symmetry != "-1" && inp.symmetry != "1") || inp.kpar != 1 || inp.device != "cpu"
+                    || (inp.symmetry == "1" && inp.bndpar != 1)
                     || inp.cal_stress || inp.dft_plus_u == 2 || inp.td_stype != 0
                     || (inp.out_wfc_lcao != 0
                         && (inp.out_wfc_lcao != 2 || inp.out_app_flag))))
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_time requires CPU LCAO spinor SCF or fixed-cell relax with symmetry=-1, kpar=1 and ordinary H/S. Wavefunction seed export requires nonappended binary WFC. Onsite DFT+U is supported.");
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_time requires CPU LCAO spinor SCF or fixed-cell relax with symmetry=-1 (full BZ) or symmetry=1 (experimental magnetic representatives), kpar=1 and ordinary H/S. Wavefunction seed export requires nonappended binary WFC. Onsite DFT+U is supported.");
             }
         };
         this->add_item(item);

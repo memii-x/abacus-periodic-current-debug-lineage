@@ -211,7 +211,22 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
     {
         gradients[ik] += state.result.field.gradient[ik];
     }
-    if (reduction) { gradients = reduction->mean_representative_covectors(gradients); }
+    if (reduction)
+    {
+        const KSpaceMatrices projected = reduction->mean_representative_covectors(gradients);
+        const KSpaceMatrices restored = reduction->restore_covectors(projected);
+        double error = 0.0;
+        double scale = 0.0;
+        for (std::size_t ik = 0; ik < gradients.size(); ++ik)
+        {
+            const Matrix difference = gradients[ik] - restored[ik];
+            error += real_inner(difference, difference);
+            scale += real_inner(gradients[ik], gradients[ik]);
+        }
+        if (error > 1e-12 * std::max(1.0, scale))
+        { throw std::domain_error("sHG full field/material gradient violates magnetic covariance"); }
+        gradients = projected;
+    }
     std::vector<double> residuals(occupied.size(), 0.0);
     for_each_point(field.execution(), occupied.size(), reduction, [&](const int ik) {
         const Matrix& gradient = gradients[ik];
@@ -557,6 +572,20 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const ImagTimeConvergenceCheck& convergence_check,
                                            const ImagTimePointReduction* reduction)
 {
+    return solve_imag_time_hybrid(field, material, initial, inverse_preconditioner, tolerance,
+                                  max_iterations, convergence_check, reduction, material);
+}
+
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           const double tolerance,
+                                           const int max_iterations,
+                                           const ImagTimeConvergenceCheck& convergence_check,
+                                           const ImagTimePointReduction* reduction,
+                                           const MaterialObjective& full_material)
+{
     if (initial.empty() || (reduction && reduction->sources().size() != initial.size()))
     {
         throw std::invalid_argument("invalid sHG magnetic representative layout");
@@ -585,8 +614,10 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         {
             if (reduction)
             {
-                SolverState released = solver_state(field, material, inverse_metric, state.result.occupied,
+                SolverState released = solver_state(field, full_material, inverse_metric, state.result.occupied,
                                                      &state.result.field, nullptr);
+                if (std::abs(released.result.energy - state.result.energy) > 1e-8)
+                { throw std::domain_error("sHG magnetic reduced energy differs from independent full-grid energy"); }
                 if (released.result.residual >= tolerance)
                 {
                     throw std::domain_error("sHG magnetic constrained solution fails the full-space residual gate");

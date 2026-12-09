@@ -1,0 +1,340 @@
+#include "imag_time_lcao_symmetry.h"
+#include "imag_time_lcao_ao.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
+#include "source_cell/klist.h"
+#include "source_cell/unitcell.h"
+#include "source_cell/module_symmetry/symm_rotation_k.h"
+#include "source_estate/module_charge/charge.h"
+#include "source_base/parallel_grid.h"
+#include "source_base/parallel_reduce.h"
+#include "source_pw/module_pwdft/dftu_base.h"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace module_rt
+{
+namespace
+{
+using Matrix = ModuleBase::ComplexMatrix;
+using Vector = ModuleBase::Vector3<double>;
+using Rotation = ModuleBase::Matrix3;
+
+Matrix conjugated(Matrix value, const bool anti)
+{
+    if (anti)
+    {
+        for (int i = 0; i < value.size; ++i) { value.c[i] = std::conj(value.c[i]); }
+    }
+    return value;
+}
+
+double relative_error(const Matrix& left, const Matrix& right)
+{
+    double squared_error = 0.0;
+    double squared_norm = 0.0;
+    for (int i = 0; i < left.size; ++i)
+    {
+        squared_error += std::norm(left.c[i] - right.c[i]);
+        squared_norm += std::norm(right.c[i]);
+    }
+    return std::sqrt(squared_error / std::max(1.0, squared_norm));
+}
+
+bool same_rotation(const Rotation& left, const Rotation& right, const double tolerance)
+{
+    const double entries[9] = {left.e11-right.e11, left.e12-right.e12, left.e13-right.e13,
+                              left.e21-right.e21, left.e22-right.e22, left.e23-right.e23,
+                              left.e31-right.e31, left.e32-right.e32, left.e33-right.e33};
+    for (const double entry : entries) { if (std::abs(entry) > tolerance) { return false; } }
+    return true;
+}
+
+bool integer_translation(const Vector& translation, const double tolerance)
+{
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (std::abs(translation[axis] - std::round(translation[axis])) > tolerance) { return false; }
+    }
+    return true;
+}
+}
+
+StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
+    const UnitCell& cell, const K_Vectors& kv, const Parallel_Orbitals& layout,
+    const std::array<int, 3>& fft, const std::array<double, 3>& electric,
+    const std::vector<SpectralKString>& strings, const KSpaceMatrices& metric,
+    const KSpaceMatrices& hamiltonian, const KSpaceMatrices& occupied,
+    const Plus_U_Base* hubbard, const double tolerance)
+{
+    const int nk = kv.get_nks();
+    const int rows = layout.get_global_row_size();
+    if (nk < 1 || rows % 2 != 0 || metric.size() != nk || hamiltonian.size() != nk || occupied.size() != nk)
+    {
+        throw std::invalid_argument("sHG magnetic sewing requires complete spinor H/S and occupied buffers");
+    }
+    ModuleSymmetry::StaticMagneticGeometry geometry;
+    geometry.lattice = cell.latvec;
+    geometry.fft = fft;
+    bool zero_moments = true;
+    for (int type = 0; type < cell.ntype; ++type)
+    {
+        const auto& atoms = cell.atoms[type];
+        for (int atom = 0; atom < atoms.na; ++atom)
+        {
+            geometry.positions.push_back(atoms.taud[atom]);
+            geometry.moments.push_back(atoms.m_loc_[atom]);
+            geometry.species.push_back(type);
+            const auto& mobile = atoms.mbl[atom];
+            geometry.mobility.push_back({{mobile.x, mobile.y, mobile.z}});
+            zero_moments = zero_moments && atoms.m_loc_[atom].norm() < tolerance;
+        }
+    }
+    const auto& symm = cell.symm;
+    const int native_count = symm.nrotk + symm.nrotk_anti;
+    std::vector<ModuleSymmetry::StaticMagneticOperation> candidates;
+    for (int slot = 0; slot < native_count; ++slot)
+    {
+        ModuleSymmetry::StaticMagneticOperation operation;
+        operation.id = slot;
+        operation.antiunitary = slot >= symm.nrotk;
+        const int index = operation.antiunitary ? slot - symm.nrotk : slot;
+        operation.direct = operation.antiunitary ? symm.gmatrix_anti[index] : symm.gmatrix[index];
+        operation.translation = operation.antiunitary ? symm.gtrans_anti[index] : symm.gtrans[index];
+        candidates.push_back(operation);
+    }
+    if (zero_moments && symm.nrotk_anti == 0)
+    {
+        for (int slot = 0; slot < symm.nrotk; ++slot)
+        {
+            auto operation = candidates[slot];
+            operation.id = native_count + slot;
+            operation.antiunitary = true;
+            candidates.push_back(operation);
+        }
+    }
+    std::vector<std::vector<int>> loops;
+    for (const auto& string : strings) { loops.push_back(string.indices); }
+    const Vector field(electric[0], electric[1], electric[2]);
+    StaticLcaoMagneticReduction result;
+    result.plan = ModuleSymmetry::make_static_magnetic_plan(geometry, candidates, field, kv.kvec_d,
+                                                          loops, symm.epsilon);
+    std::vector<int> inverse_slots;
+    const Rotation identity_rotation;
+    for (const auto& map : result.plan.maps)
+    {
+        int inverse = -1;
+        for (int slot = 0; slot < native_count; ++slot)
+        {
+            const auto& native = candidates[slot];
+            const Rotation product = map.operation.direct * native.direct;
+            const Vector translation = map.operation.translation * native.direct + native.translation;
+            if (same_rotation(product, identity_rotation, symm.epsilon)
+                && integer_translation(translation, symm.epsilon))
+            {
+                inverse = slot;
+                break;
+            }
+        }
+        if (inverse < 0) { throw std::domain_error("sHG magnetic operation has no native affine inverse"); }
+        inverse_slots.push_back(inverse);
+    }
+    Matrix identity(rows, rows);
+    identity.set_as_identity_matrix();
+    Matrix j(rows, rows);
+    for (int spatial = 0; spatial < rows / 2; ++spatial)
+    {
+        j(2*spatial, 2*spatial+1) = 1.0;
+        j(2*spatial+1, 2*spatial) = -1.0;
+    }
+    std::vector<MagneticOccupiedMap> images(nk);
+    std::vector<std::vector<MagneticOccupiedMap>> stabilizers(nk);
+    struct Request { int source; int target; int operation; bool stabilizer; };
+    std::vector<Request> requests;
+    std::vector<Vector> source_points;
+    std::vector<int> spatial_operations;
+    for (int k = 0; k < nk; ++k)
+    {
+        const int source = result.plan.point_source[k];
+        if (source == k)
+        {
+            images[k] = align_magnetic_occupied_map(identity, false, occupied[k], occupied[k], metric[k], tolerance);
+            for (int op = 0; op < static_cast<int>(result.plan.maps.size()); ++op)
+            {
+                const auto& map = result.plan.maps[op];
+                if (map.points[k] != k) { continue; }
+                const bool trivial = !map.operation.antiunitary
+                    && same_rotation(map.operation.direct, identity_rotation, symm.epsilon)
+                    && integer_translation(map.operation.translation, symm.epsilon);
+                if (!trivial) { requests.push_back({k, k, op, true}); }
+            }
+        }
+        else { requests.push_back({source, k, result.plan.point_operation[k], false}); }
+    }
+    for (const auto& request : requests)
+    {
+        source_points.push_back(kv.kvec_d[request.source]);
+        spatial_operations.push_back(inverse_slots[request.operation]);
+    }
+    ModuleSymmetry::Symmetry_rotation_k::visit_static_spinor_matrices(cell, layout, source_points, spatial_operations,
+        [&](const int index, const std::vector<std::complex<double>>& tile) {
+            const auto& request = requests[index];
+            const auto& operation = result.plan.maps[request.operation].operation;
+            const Matrix native = gather_lcao_square(layout, tile.data(), true);
+            Matrix ao = ModuleBase::transpose(native, true);
+            if (operation.antiunitary) { ao = j * ModuleBase::transpose(native, false); }
+            const Matrix dual = ModuleBase::transpose(ao, true);
+            const Matrix source_metric = conjugated(metric[request.source], operation.antiunitary);
+            const Matrix source_hamiltonian = conjugated(hamiltonian[request.source], operation.antiunitary);
+            const Matrix pulled_metric = dual * metric[request.target] * ao;
+            const Matrix pulled_hamiltonian = dual * hamiltonian[request.target] * ao;
+            result.metric_error = std::max(result.metric_error, relative_error(pulled_metric, source_metric));
+            result.hamiltonian_error = std::max(result.hamiltonian_error, relative_error(pulled_hamiltonian, source_hamiltonian));
+            if (result.metric_error > tolerance || result.hamiltonian_error > tolerance)
+            {
+                throw std::domain_error("sHG native magnetic H/S covariance failed; use symmetry=-1");
+            }
+            auto image = align_magnetic_occupied_map(ao, operation.antiunitary, occupied[request.source],
+                                                      occupied[request.target], metric[request.target], tolerance);
+            result.occupied_error = std::max(result.occupied_error, image.initial_subspace_error);
+            if (request.stabilizer) { stabilizers[request.source].push_back(std::move(image)); }
+            else { images[request.target] = std::move(image); }
+        });
+    if (hubbard)
+    {
+        const std::vector<Vector> gamma_points(result.plan.maps.size(), Vector());
+        ModuleSymmetry::Symmetry_rotation_k::visit_static_spinor_matrices(cell, layout, gamma_points, inverse_slots,
+            [&](const int op, const std::vector<std::complex<double>>& tile) {
+                const auto& map = result.plan.maps[op];
+                const Matrix native = gather_lcao_square(layout, tile.data(), true);
+                Matrix ao = ModuleBase::transpose(native, true);
+                if (map.operation.antiunitary) { ao = j * ModuleBase::transpose(native, false); }
+                for (int atom = 0; atom < cell.nat; ++atom)
+                {
+                    const int l = hubbard->get_l_channel(cell.iat2it[atom]);
+                    if (l < 0) { continue; }
+                    const int target = map.atoms[atom];
+                    const int count = 2*l+1;
+                    if (hubbard->get_l_channel(cell.iat2it[target]) != l)
+                    { throw std::domain_error("sHG magnetic operation changes a Hubbard shell"); }
+                    // Factor a common spin matrix from the Gamma AO block.
+                    // Its arbitrary overall sign cancels in T Q T^dagger.
+                    Matrix spin(2, 2);
+                    double best = 0.0;
+                    const auto& occupations = hubbard->occmat();
+                    for (int m = 0; m < count; ++m)
+                    {
+                        for (int n = 0; n < count; ++n)
+                        {
+                            Matrix block(2, 2);
+                            double weight = 0.0;
+                            for (int a = 0; a < 2; ++a)
+                            {
+                                for (int b = 0; b < 2; ++b)
+                                {
+                                    const int row = occupations.corr_iwt(target, l, m, a);
+                                    const int col = occupations.corr_iwt(atom, l, n, b);
+                                    block(a, b) = ao(row, col);
+                                    weight += std::norm(block(a, b));
+                                }
+                            }
+                            if (weight > best) { best = weight; spin = block; }
+                        }
+                    }
+                    if (best < 1e-12) { throw std::domain_error("missing magnetic Hubbard AO block"); }
+                    spin *= std::sqrt(2.0 / best);
+                    StaticHubbardImage image;
+                    image.source = atom;
+                    image.target = target;
+                    image.l = l;
+                    image.antiunitary = map.operation.antiunitary;
+                    image.orbital.create(count, count);
+                    for (int m = 0; m < count; ++m)
+                    {
+                        for (int n = 0; n < count; ++n)
+                        {
+                            std::complex<double> value = 0.0;
+                            for (int a = 0; a < 2; ++a)
+                            {
+                                for (int b = 0; b < 2; ++b)
+                                {
+                                    const int row = occupations.corr_iwt(target, l, m, a);
+                                    const int col = occupations.corr_iwt(atom, l, n, b);
+                                    value += 0.5 * std::conj(spin(a, b)) * ao(row, col);
+                                }
+                            }
+                            if (std::abs(value.imag()) > tolerance)
+                            { throw std::domain_error("magnetic Hubbard orbital map is not real at Gamma"); }
+                            image.orbital(m, n) = value.real();
+                        }
+                    }
+                    const auto& r = map.cartesian;
+                    const double determinant = r.Det();
+                    image.spin_rotation = {{{{r.e11, r.e21, r.e31}}, {{r.e12, r.e22, r.e32}}, {{r.e13, r.e23, r.e33}}}};
+                    for (auto& row : image.spin_rotation)
+                    { for (double& entry : row) { entry *= determinant; } }
+                    result.hubbard_images.push_back(std::move(image));
+                }
+            });
+    }
+    result.points.reset(new ImagTimePointReduction(result.plan.point_source, std::move(images),
+                                                   std::move(stabilizers), tolerance));
+    return result;
+}
+double static_lcao_density_error(const ModuleSymmetry::StaticMagneticPlan& plan, const Charge& charge)
+{
+    const std::array<int, 3> fft = {{charge.rhopw->nx, charge.rhopw->ny, charge.rhopw->nz}};
+    const int size = fft[0] * fft[1] * fft[2];
+    std::array<std::vector<double>, 4> density;
+    int rank = 0;
+#ifdef __MPI
+    int ranks = 1;
+    Parallel_Reduce::communicator_info(charge.rhopw->pool_world, ranks, rank);
+    if (!charge.pgrid) { throw std::invalid_argument("magnetic density audit requires a parallel grid"); }
+#endif
+    for (int component = 0; component < 4; ++component)
+    {
+        density[component].resize(size, 0.0);
+#ifdef __MPI
+        charge.pgrid->reduce(density[component].data(), charge.rho[component], true);
+#else
+        std::copy(charge.rho[component], charge.rho[component]+size, density[component].begin());
+#endif
+    }
+    double error = 0.0;
+    if (rank == 0) { error = ModuleSymmetry::static_magnetic_density_error(plan, fft, density); }
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm_in_place(&error, 1, MPI_MAX, charge.rhopw->pool_world);
+#endif
+    return error;
+}
+
+double static_lcao_hubbard_error(const StaticLcaoMagneticReduction& reduction, const Plus_U_Base& hubbard)
+{
+    double error = 0.0;
+    for (const auto& image : reduction.hubbard_images)
+    {
+        const int count = 2*image.l+1;
+        const auto& source = hubbard.occmat().mat(image.source, image.l, 0);
+        const auto& target = hubbard.occmat().mat(image.target, image.l, 0);
+        std::array<Matrix, 4> components;
+        for (int component = 0; component < 4; ++component)
+        {
+            components[component].create(count, count);
+            for (int i = 0; i < count*count; ++i)
+            { components[component].c[i] = source.c[component*count*count+i]; }
+        }
+        const auto transformed = magnetic_pauli_image(image.orbital, image.spin_rotation, image.antiunitary, components);
+        for (int component = 0; component < 4; ++component)
+        {
+            for (int i = 0; i < count*count; ++i)
+            {
+                const double difference = std::abs(transformed[component].c[i] - target.c[component*count*count+i]);
+                error = std::max(error, difference);
+            }
+        }
+    }
+    return error;
+}
+
+}

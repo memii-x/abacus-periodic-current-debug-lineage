@@ -72,6 +72,11 @@ StaticMagneticPlan make_static_magnetic_plan(
     const std::vector<std::vector<int>>& closed_strings,
     double tolerance);
 
+// Full FFT arrays use native [x][y][z] order and physical Pauli components.
+double static_magnetic_density_error(const StaticMagneticPlan& plan,
+                                    const std::array<int, 3>& fft,
+                                    const std::array<std::vector<double>, 4>& density);
+
 // Diagnostic group projection: callers must report raw covariance error first.
 std::vector<ModuleBase::Vector3<double>> static_magnetic_force_average(
     const StaticMagneticPlan& plan,

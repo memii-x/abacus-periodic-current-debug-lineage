@@ -1,6 +1,7 @@
 #include "source_cell/module_symmetry/static_magnetic_plan.h"
 #include <gtest/gtest.h>
 #include <cmath>
+#include <algorithm>
 #include <numeric>
 
 namespace
@@ -133,4 +134,19 @@ TEST(StaticMagneticPlan, RejectsIncompleteLoopsAndDuplicateOperations)
     const auto filtered = make_static_magnetic_plan(geometry(),{identity,operation(9,bad,false)},V(0,0,1),grid(),strings(),1e-9);
     EXPECT_EQ(filtered.maps.size(),1u);
 }
+TEST(StaticMagneticPlan, ActualPauliDensityRejectsBrokenTimeReversal)
+{
+    const auto identity = operation(0, M(), false);
+    const auto theta = operation(1, M(), true);
+    const auto g = geometry();
+    const auto plan = make_static_magnetic_plan(g, {identity, theta}, V(0, 0, 0.01), grid(), strings(), 1e-9);
+    std::array<std::vector<double>, 4> density;
+    for (auto& component : density) { component.assign(216, 0.0); }
+    std::fill(density[0].begin(), density[0].end(), 1.0);
+    EXPECT_DOUBLE_EQ(static_magnetic_density_error(plan, g.fft, density), 0.0);
+    density[2][17] = 0.03;
+    EXPECT_NEAR(static_magnetic_density_error(plan, g.fft, density), 0.06, 1e-14);
+    EXPECT_DOUBLE_EQ(density[2][17], 0.03);
+}
+
 }

@@ -187,11 +187,38 @@ TEST(ImagTimeMagneticSewing, RepresentativeOptimizerMatchesFullSpinorSolution)
         const M reduced_projector = reduced.occupied[k] * adjoint(reduced.occupied[k]);
         EXPECT_LT(difference(full_projector, reduced_projector), 1e-8);
     }
+    const MaterialObjective wrong_energy = [&](const KSpaceMatrices& columns) {
+        auto value = material(columns);
+        value.energy += 0.01;
+        return value;
+    };
+    EXPECT_THROW(solve_imag_time_hybrid(field, wrong_energy, starting, preconditioner, 1e-8, 200,
+                                       check, &reduction, material), std::domain_error);
     // A spin-asymmetric Hamiltonian can converge inside the restricted space,
     // but must not pass the independently recomputed full-space residual.
     h(0, 2) = h(2, 0) = 0.1;
     EXPECT_THROW(solve_imag_time_hybrid(field, material, starting, preconditioner, 1e-8, 200, check, &reduction),
                  std::domain_error);
+}
+
+TEST(ImagTimeMagneticSewing, FullPauliBlocksRotatePhysicalYAndOrbitalOffdiagonals)
+{
+    M orbital(2, 2);
+    orbital(0, 1) = 1.0;
+    orbital(1, 0) = -1.0;
+    std::array<M, 4> source;
+    for (auto& component : source) { component.create(2, 2); }
+    source[0] = unit(2);
+    source[2](0, 0) = 0.3;
+    source[2](0, 1) = source[2](1, 0) = 0.2;
+    const std::array<std::array<double, 3>, 3> c3 = {{{{0, 0, 1}}, {{1, 0, 0}}, {{0, 1, 0}}}};
+    const auto unitary = magnetic_pauli_image(orbital, c3, false, source);
+    const auto anti = magnetic_pauli_image(orbital, c3, true, source);
+    const M expected = orbital * source[2] * adjoint(orbital);
+    EXPECT_LT(difference(unitary[3], expected), 1e-13);
+    EXPECT_LT(difference(anti[3], -1.0*expected), 1e-13);
+    EXPECT_LT(difference(unitary[0], anti[0]), 1e-13);
+    EXPECT_NEAR(unitary[3](0, 1).real(), -0.2, 1e-13);
 }
 
 }

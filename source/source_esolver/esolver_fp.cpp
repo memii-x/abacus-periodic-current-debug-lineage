@@ -127,9 +127,7 @@ void ESolver_FP::before_all_runners(BaseCell& basecell, const Input_para& inp)
     //! 5) symmetry analysis should be performed every time the cell is changed
     if (ModuleSymmetry::Symmetry::symm_flag == 1 && !inp.td_kpoint_symmetry)
     {
-        const int cal_symm_repr[2] = {this->inp_->cal_symm_repr[0], this->inp_->cal_symm_repr[1]};
-        ucell.symm.analy_sys(ucell.lat, ucell.st, ucell.atoms, GlobalV::ofs_running,
-                             this->inp_->symmetry_prec, inp.nspin, this->inp_->calculation, cal_symm_repr);
+        this->analyze_cell_symmetry(ucell);
         ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SYMMETRY");
     }
 
@@ -161,6 +159,17 @@ void ESolver_FP::before_all_runners(BaseCell& basecell, const Input_para& inp)
     return;
 }
 
+void ESolver_FP::analyze_cell_symmetry(UnitCell& cell)
+{
+    const auto& inp = *this->inp_;
+    const int representation[2] = {inp.cal_symm_repr[0], inp.cal_symm_repr[1]};
+    // Static finite-field mobility constraints are checked by its subgroup
+    // planner; native relax analysis must not disable symmetry globally.
+    const std::string calculation = inp.shg_imag_time ? "scf" : inp.calculation;
+    cell.symm.analy_sys(cell.lat, cell.st, cell.atoms, GlobalV::ofs_running,
+                       inp.symmetry_prec, inp.nspin, calculation, representation);
+}
+
 void ESolver_FP::setup_k_points(UnitCell& ucell, const Input_para& inp,
                               const std::string& global_out_dir)
 {
@@ -173,7 +182,7 @@ void ESolver_FP::configure_k_points(UnitCell& ucell, const Input_para& inp,
     const std::string& global_out_dir, const std::vector<int>* permitted_operations,
     K_Vectors::UnitaryStarMap* mapping)
 {
-    const bool use_ibz = !inp.berry_phase && ModuleSymmetry::Symmetry::symm_flag != -1;
+    const bool use_ibz = !inp.berry_phase && !inp.shg_imag_time && ModuleSymmetry::Symmetry::symm_flag != -1;
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     const double kspacing[3] = {inp.kspacing[0], inp.kspacing[1], inp.kspacing[2]};
     const double koffset[3] = {inp.koffset[0], inp.koffset[1], inp.koffset[2]};

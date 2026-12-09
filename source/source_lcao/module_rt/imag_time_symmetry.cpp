@@ -56,6 +56,31 @@ void check_map(const MagneticOccupiedMap& map, const Matrix& value)
 }
 }
 
+std::array<Matrix, 4> magnetic_pauli_image(
+    const Matrix& orbital, const std::array<std::array<double, 3>, 3>& spin_rotation,
+    const bool antiunitary, const std::array<Matrix, 4>& source)
+{
+    std::array<Matrix, 4> spatial;
+    std::array<Matrix, 4> target;
+    const double parity = antiunitary ? -1.0 : 1.0;
+    for (int component = 0; component < 4; ++component)
+    {
+        if (source[component].nr != orbital.nc || source[component].nc != orbital.nc)
+        { throw std::invalid_argument("invalid magnetic Pauli orbital layout"); }
+        spatial[component] = orbital * source[component] * adjoint(orbital);
+        target[component].create(orbital.nr, orbital.nr);
+    }
+    target[0] = spatial[0];
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        for (int source_axis = 0; source_axis < 3; ++source_axis)
+        {
+            target[axis+1] += parity * spin_rotation[axis][source_axis] * spatial[source_axis+1];
+        }
+    }
+    return target;
+}
+
 MagneticOccupiedMap align_magnetic_occupied_map(
     const Matrix& ao, const bool anti, const Matrix& source, const Matrix& target,
     const Matrix& metric, const double tolerance)

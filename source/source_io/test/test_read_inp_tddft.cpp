@@ -483,6 +483,11 @@ TEST(ReadInpTDDFT, ImaginarySeedAllowsRelaxAndKeepsExplicitFieldUnits)
         {
             seed = true;
             item.check_value(item, parameters);
+            input.symmetry = "1";
+            item.check_value(item, parameters);
+            input.symmetry = "0";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.symmetry = "-1";
             input.out_app_flag = true;
             EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
             input.out_app_flag = false;

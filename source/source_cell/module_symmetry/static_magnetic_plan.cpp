@@ -327,6 +327,53 @@ StaticMagneticPlan make_static_magnetic_plan(
     return plan;
 }
 
+double static_magnetic_density_error(const StaticMagneticPlan& plan,
+                                    const std::array<int, 3>& fft,
+                                    const std::array<std::vector<double>, 4>& density)
+{
+    const int size = fft[0] * fft[1] * fft[2];
+    if (size <= 0) { throw std::invalid_argument("invalid magnetic density grid"); }
+    for (const auto& component : density)
+    {
+        if (component.size() != size) { throw std::invalid_argument("incomplete magnetic density grid"); }
+    }
+    double error = 0.0;
+    double scale = 0.0;
+    for (const auto& map : plan.maps)
+    {
+        const double parity = map.operation.antiunitary ? -1.0 : 1.0;
+        const double spin_factor = parity * map.cartesian.Det();
+        for (int x = 0; x < fft[0]; ++x)
+        {
+            for (int y = 0; y < fft[1]; ++y)
+            {
+                for (int z = 0; z < fft[2]; ++z)
+                {
+                    const int source = (x * fft[1] + y) * fft[2] + z;
+                    const V point(double(x)/fft[0], double(y)/fft[1], double(z)/fft[2]);
+                    const V mapped = point * map.operation.direct + map.operation.translation;
+                    int target_axis[3];
+                    for (int axis = 0; axis < 3; ++axis)
+                    {
+                        const int image = static_cast<int>(std::llround(mapped[axis] * fft[axis]));
+                        target_axis[axis] = (image % fft[axis] + fft[axis]) % fft[axis];
+                    }
+                    const int target = (target_axis[0] * fft[1] + target_axis[1]) * fft[2] + target_axis[2];
+                    const V moment(density[1][source], density[2][source], density[3][source]);
+                    const V rotated = spin_factor * (moment * map.cartesian);
+                    error = std::max(error, std::abs(density[0][source] - density[0][target]));
+                    scale = std::max(scale, std::abs(density[0][source]));
+                    for (int axis = 0; axis < 3; ++axis)
+                    {
+                        error = std::max(error, std::abs(rotated[axis] - density[axis+1][target]));
+                    }
+                }
+            }
+        }
+    }
+    return error / std::max(1.0, scale);
+}
+
 std::vector<V> static_magnetic_force_average(const StaticMagneticPlan& plan, const std::vector<V>& forces)
 {
     if (plan.maps.empty()) { throw std::invalid_argument("empty magnetic force group"); }

@@ -47,6 +47,7 @@ class ESolver_FP : public ESolver
     // Called after symmetry analysis and before k-dependent consumer setup.
     // Derived RT solvers can supply a restricted map without replacing a live
     // propagation grid after its dependent objects have been allocated.
+    void analyze_cell_symmetry(UnitCell& cell);
     virtual void setup_k_points(UnitCell& ucell, const Input_para& inp,
                                 const std::string& global_out_dir);
     void configure_k_points(UnitCell& ucell, const Input_para& inp,

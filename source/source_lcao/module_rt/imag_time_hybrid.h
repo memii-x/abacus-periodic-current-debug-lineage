@@ -135,6 +135,16 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const ImagTimeConvergenceCheck& convergence_check,
                                            const ImagTimePointReduction* reduction);
 
+// A reduced material callback must have an independent full-grid validator.
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           double tolerance, int max_iterations,
+                                           const ImagTimeConvergenceCheck& convergence_check,
+                                           const ImagTimePointReduction* reduction,
+                                           const MaterialObjective& full_material);
+
 KSpaceMatrices make_imag_time_preconditioner(const KSpaceMatrices& metric,
                                             const KSpaceMatrices& initial_hamiltonian,
                                             double chemical_potential_ha,

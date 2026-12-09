@@ -1,3 +1,4 @@
+#include "source_lcao/module_rt/imag_time_lcao_symmetry.h"
 #include "esolver_ks_lcao_imag_time.h"
 
 #include "source_base/global_function.h"
@@ -181,6 +182,12 @@ double hubbard_change(const UnitCell& cell, const Plus_U_Base& dftu, std::vector
 }
 } // namespace
 
+void ESolver_KS_LCAO_ImagTime::before_scf(UnitCell& cell, const int istep)
+{
+    if (this->inp_->symmetry == "1" && istep > 0) { this->analyze_cell_symmetry(cell); }
+    ESolver_KS_LCAO<Complex, Complex>::before_scf(cell, istep);
+}
+
 void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const bool converged)
 {
     if (!converged)
@@ -244,8 +251,17 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         hamilt.updateHk(ik);
         geometry.metric.push_back(module_rt::gather_lcao_square(this->pv, hamilt.getSk(), column_major));
         const int owner = ik % execution.ranks;
-        Matrix hk = module_rt::gather_lcao_square_owner(this->pv, hamilt.getHk(), column_major, owner);
-        if (execution.rank == owner) { hk *= 0.5; }
+        Matrix hk;
+        if (inp.symmetry == "1")
+        {
+            hk = module_rt::gather_lcao_square(this->pv, hamilt.getHk(), column_major);
+            hk *= 0.5;
+        }
+        else
+        {
+            hk = module_rt::gather_lcao_square_owner(this->pv, hamilt.getHk(), column_major, owner);
+            if (execution.rank == owner) { hk *= 0.5; }
+        }
         initial_hamiltonian.push_back(std::move(hk));
         valence_max = std::max(valence_max, this->pelec->ekb(ik, nocc - 1));
         conduction_min = std::min(conduction_min, this->pelec->ekb(ik, nocc));
@@ -266,6 +282,25 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     }
     geometry.source_dipole = module_rt::gather_static_lcao_dipole(cell, this->kv, this->pv, *hamilt.getSR(),
                                                                 position, electric);
+    const KSpaceMatrices initial = collect_occupied(*this->psi, this->pv, nocc);
+    module_rt::StaticLcaoMagneticReduction magnetic;
+    if (inp.symmetry == "1")
+    {
+        const std::array<int, 3> fft = {{this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz}};
+        const auto strings = module_rt::spectral_k_strings(mesh, lattice_bohr, electric);
+        const Plus_U_Base* hubbard = inp.dft_plus_u == 1 ? this->dftu_.get() : nullptr;
+        magnetic = module_rt::make_static_lcao_magnetic_reduction(cell, this->kv, this->pv, fft, electric,
+            strings, geometry.metric, initial_hamiltonian, initial, hubbard, 1e-6);
+        if (execution.rank == 0)
+        {
+            std::cout << "SHG_IMAG_SYMMETRY full_k=" << nk
+                      << " representative_k=" << magnetic.plan.point_representatives.size()
+                      << " compatible_operations=" << magnetic.plan.maps.size()
+                      << " metric_error=" << magnetic.metric_error
+                      << " hamiltonian_error=" << magnetic.hamiltonian_error
+                      << " occupied_error=" << magnetic.occupied_error << std::endl;
+        }
+    }
     const double chemical_potential_ha = 0.25 * (conduction_min + valence_max);
     const double minimum_gap_ha = 0.25 * (conduction_min - valence_max);
     const auto preconditioner = module_rt::make_imag_time_preconditioner(geometry.metric, initial_hamiltonian,
@@ -274,7 +309,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     initial_hamiltonian.clear();
     double assembled_hermiticity = 0.0;
     int material_evaluations = 0;
-    const auto material = [&](const KSpaceMatrices& orbitals) {
+    const auto evaluate_material = [&](const KSpaceMatrices& orbitals, const bool representatives_only) {
         ++material_evaluations;
         distribute_occupied(orbitals, this->pv, *this->psi);
         module_dm::dm_from_psi(&this->pv, this->pelec->wg, *this->psi, *this->dmat.dm);
@@ -291,17 +326,24 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         double band_energy_ry = 0.0;
         assembled_hermiticity = 0.0;
         KSpaceMatrices hamiltonians(nk);
-        for (int ik = 0; ik < nk; ++ik)
+        std::vector<int> tasks(nk);
+        std::iota(tasks.begin(), tasks.end(), 0);
+        if (representatives_only) { tasks = magnetic.plan.point_representatives; }
+        for (int index = 0; index < static_cast<int>(tasks.size()); ++index)
         {
+            const int ik = tasks[index];
+            // All AO-distributed ranks contribute their tile for each owned k.
             hamilt.updateHk(ik);
-            const int owner = ik % execution.ranks;
+            const int owner = index % execution.ranks;
             hamiltonians[ik] = module_rt::gather_lcao_square_owner(this->pv, hamilt.getHk(), column_major, owner);
         }
         const Matrix zero_gradient(orbitals.front().nr, nocc);
         evaluation.gradient.resize(nk, zero_gradient);
         std::vector<double> energies(nk, 0.0);
         std::vector<double> hermiticity(nk, 0.0);
-        execution.for_each(nk, [&](const int ik) {
+        execution.for_each(tasks.size(), [&](const int index) {
+            const int ik = tasks[index];
+            const double weight = representatives_only ? magnetic.plan.point_multiplicity[ik] : 1.0;
             const Matrix& hamiltonian = hamiltonians[ik];
             if (inp.shg_imag_debug)
             {
@@ -309,10 +351,12 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
             }
             const Matrix hc = hamiltonian * orbitals[ik];
             const Matrix dual = ModuleBase::transpose(orbitals[ik], true);
-            energies[ik] = std::real(ModuleBase::trace(dual * hc)) / nk;
+            energies[ik] = weight * std::real(ModuleBase::trace(dual * hc)) / nk;
             evaluation.gradient[ik] = 0.5 * hc;
         });
         execution.sum(evaluation.gradient);
+        if (representatives_only)
+        { evaluation.gradient = magnetic.points->restore_covectors(evaluation.gradient); }
         band_energy_ry = execution.sum(std::accumulate(energies.begin(), energies.end(), 0.0));
         if (inp.shg_imag_debug && execution.sum_real)
         {
@@ -331,7 +375,13 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         evaluation.energy = 0.5 * this->pelec->f_en.etot;
         return evaluation;
     };
-    const KSpaceMatrices initial = collect_occupied(*this->psi, this->pv, nocc);
+    const module_rt::MaterialObjective full_material = [&](const KSpaceMatrices& orbitals) {
+        return evaluate_material(orbitals, false);
+    };
+    const module_rt::MaterialObjective material = [&](const KSpaceMatrices& orbitals) {
+        const bool representatives_only = magnetic.points != nullptr;
+        return evaluate_material(orbitals, representatives_only);
+    };
     KSpaceMatrices reference_wavefunctions;
     if (inp.out_wfc_lcao == 2)
     {
@@ -345,7 +395,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     if (inp.shg_imag_debug && !links.empty())
     {
         const double step = 1e-5;
-        const auto derivative = module_rt::audit_imag_time_direction(field, material, initial, step);
+        const auto derivative = module_rt::audit_imag_time_direction(field, full_material, initial, step);
         if (rank == 0)
         {
             std::cout << std::setprecision(16) << "SHG_IMAG_GRADIENT_AUDIT displacement=" << step
@@ -361,6 +411,15 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     double previous_dipole = 0.0;
     int consecutive = 0;
     const auto check_convergence = [&](const module_rt::ImagTimeHybridResult& state) {
+        if (magnetic.points)
+        {
+            const double density_covariance = module_rt::static_lcao_density_error(magnetic.plan, this->chr);
+            double hubbard_covariance = 0.0;
+            if (inp.dft_plus_u == 1)
+            { hubbard_covariance = module_rt::static_lcao_hubbard_error(magnetic, *this->dftu_); }
+            if (density_covariance > 1e-6 || hubbard_covariance > 1e-6)
+            { throw std::domain_error("sHG accepted density or Hubbard matrix violates magnetic covariance; use symmetry=-1"); }
+        }
         const double density = density_change(state.occupied, field.metric(), previous_density, execution);
         const double hubbard = inp.dft_plus_u == 1 ? hubbard_change(cell, *this->dftu_, previous_occupation) : 0.0;
         std::vector<double> electron_counts(nk, 0.0);
@@ -419,7 +478,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         {
             for (const double step : {1e-4, 1e-5, 1e-6})
             {
-                const auto audit = module_rt::audit_imag_time_direction(field, material, state.occupied, step, &state.field);
+                const auto audit = module_rt::audit_imag_time_direction(field, full_material, state.occupied, step, &state.field);
                 if (rank == 0)
                 {
                     std::cout << std::setprecision(16) << "SHG_IMAG_GRADIENT_AUDIT accepted_step=" << state.iterations
@@ -434,8 +493,12 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         return consecutive >= inp.shg_imag_consecutive;
     };
     const auto solution = module_rt::solve_imag_time_hybrid(field, material, initial, preconditioner,
-                                                           orbital_tolerance, inp.scf_nmax, check_convergence);
-    const auto accepted_material = material(solution.occupied);
+                                                           orbital_tolerance, inp.scf_nmax, check_convergence, magnetic.points.get(), full_material);
+    const auto accepted_material = full_material(solution.occupied);
+    if (magnetic.points)
+    {
+        this->magnetic_force_plan_ = std::make_shared<const ModuleSymmetry::StaticMagneticPlan>(magnetic.plan);
+    }
     // The common SCF writer reads the saved snapshot, which still holds the
     // zero-field initial state until the accepted finite-field density is copied.
     this->chr.save_rho_before_sum_band();
@@ -552,6 +615,29 @@ void ESolver_KS_LCAO_ImagTime::cal_force(BaseCell& base, ModuleBase::matrix& for
     auto* hamilt = static_cast<hamilt::Hamilt<Complex>*>(this->p_hamilt);
     this->cal_force_with_views(base, force, this->dmat, this->psi, this->kv, hamilt, nullptr, observer, {});
     force = raw + this->field_force_ry_;
+    if (this->inp_->symmetry == "1")
+    {
+        if (!this->magnetic_force_plan_) { throw std::logic_error("missing stationary magnetic force plan"); }
+        std::vector<ModuleBase::Vector3<double>> raw_forces;
+        for (int atom = 0; atom < cell.nat; ++atom)
+        {
+            raw_forces.emplace_back(force(atom, 0), force(atom, 1), force(atom, 2));
+        }
+        const auto averaged = ModuleSymmetry::static_magnetic_force_average(*this->magnetic_force_plan_, raw_forces);
+        double error = 0.0;
+        for (int atom = 0; atom < cell.nat; ++atom)
+        {
+            for (int cart = 0; cart < 3; ++cart)
+            { error = std::max(error, std::abs(raw_forces[atom][cart] - averaged[atom][cart])); }
+        }
+        std::cout << "SHG_IMAG_FORCE_COVARIANCE raw_error_ry_bohr=" << error << std::endl;
+        if (error > 1e-6)
+        { throw std::domain_error("sHG raw stationary forces violate magnetic covariance; use symmetry=-1"); }
+        for (int atom = 0; atom < cell.nat; ++atom)
+        {
+            for (int cart = 0; cart < 3; ++cart) { force(atom, cart) = averaged[atom][cart]; }
+        }
+    }
     for (int atom = 0; atom < cell.nat; ++atom)
     {
         std::cout << std::setprecision(16) << "SHG_IMAG_FORCE_RY_BOHR atom=" << atom

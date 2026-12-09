@@ -3,6 +3,7 @@ if(ENABLE_LCAO)
         evolve_elec.cpp
         kspace_covariant_derivative.cpp
         imag_time_symmetry.cpp
+        imag_time_lcao_symmetry.cpp
         imag_time_hybrid.cpp
         imag_time_hybrid_force.cpp
         imag_time_lcao_ao.cpp

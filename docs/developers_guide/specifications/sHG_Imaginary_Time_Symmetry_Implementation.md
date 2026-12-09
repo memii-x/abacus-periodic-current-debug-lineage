@@ -1,6 +1,6 @@
 # Finite-field magnetic symmetry implementation
 
-Status: implementation in progress. The production solver is not yet connected to reduction; no material equivalence or speedup is claimed.
+Status: implementation in progress. The experimental native representative route is connected but has not passed material equivalence or speed acceptance; no material speedup is claimed.
 
 The approved design is [sHG_Imaginary_Time_Symmetry_Design.md](sHG_Imaginary_Time_Symmetry_Design.md). The unchanged full-BZ reference starts at commit919097359427f7524089ac7806dfc89bf6e1700e.
 
@@ -13,3 +13,7 @@ The numerical layer implements C_target=U C_source^[anti] V, with V aligned from
 Exploratory test receipts: project tmp/shg-imagtime-symmetry-planner-tests and tmp/shg-imagtime-symmetry-sewing-tests. Five planner model cases and four numerical sewing cases pass; the existing imaginary-time serial/threaded core targets also pass. No scientific run has used these unconnected layers. Next: native AO sewing, actual operator/state covariance, representative optimizer and closed strings, then full-grid force/seed export and repeated material benchmarks.
 
 The native static spinor visitor now streams AO sewing tiles without mutating the live RT cache and rejects noninteger atom returns in release builds. C3/screw tests match the existing native full-grid matrices. The numerical optimizer accepts an explicit point reduction, updates representative points, restores complete buffers, and weights residuals, slopes and BB secants by star multiplicity. It recomputes the unrestricted full-space residual before returning; a spin-asymmetric model must fail this gate. Four remote lab CTest targets pass, including native sewing, full/reduced Kramers models, and the unchanged serial/threaded core. Production magnetic-group/state validation and closed-string reduction remain pending. The automatic initial-branch fix 48967b460 is retained.
+
+The next checkpoint connects symmetry=1 to a full-grid native solver with explicit magnetic planning and affine-inverse AO sewing. Independent initial H/S and occupied-subspace checks precede reduction; accepted physical rho and all four stored Hubbard Pauli matrices are checked without projection. Material folding and dense products use representative points while density construction remains full-grid. The final material energy and unconstrained residual use an independent full-grid callback. Force averaging reports and bounds its raw correction. Native grid and seed buffers remain complete, and RT initialization still requires symmetry=-1. Closed-string work remains full-grid and is the next performance layer. This checkpoint awaits its latest native/Pauli tests and real-material checks after the lab tunnel outage.
+
+Governance: the existing symmetry-analysis log dependency was moved into a shared helper without growing the GlobalV budget. The native adapter header owns the plan, matrix data, and unique pointer by value, so it includes their definitions; UnitCell, Charge, k-grid, orbital layout and Hubbard classes are forward-declared.
