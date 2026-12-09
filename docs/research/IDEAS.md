@@ -89,3 +89,5 @@ R07扭转双层1THz首轮模型（11/24）85kV/cm、100fs动量弛豫下约12–
 12/2源用户方向判断。轨道截断和基组完备性为J/P幅值差的当前主要解释，后续按原研究问题检验；SOC对称性应用先完成推导，再交实施窗口。当前提示词交付见[原入口](../../../../studies/shg-kpoint-symmetry/soc-rt-symmetry-pro-prompt-20261202.md)，未登记为SOC实现或材料验收。
 
 CoF₂ 光磁响应方向（12/7 审计）沿用 R07 的 question-excitation-spectra。早期 3 eV 及 6 暗+6 泵保留为方案历史。当前 R₀ 基线、Day 1 泵色约束及 Day 2 的推进条件见 [CURRENT](CURRENT.md)；原负责人按[现有主题](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/README.md)更新方案。
+
+sHG 超紧容差尾段仍排在真实磁对称性验收之后。能量下降低于浮点分辨时才比较轻量流形 DIIS 与残差驱动步长，保留回退及原轨道/密度/力门，默认生产阈值的主阶段沿用。复用 NaCl 严阈值正负场基准。[基准及边界](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/LEAN_REPORT.md)。

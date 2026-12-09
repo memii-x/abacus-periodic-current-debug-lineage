@@ -151,3 +151,5 @@ pseudopotential effect.
 12/3开发入口补链。[在位Hubbard电流实现与受限验证](../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/REPORT.md)；[非共线混合规范力交付](../../../../data/rt-spinor-hybrid-force/delivery.json)；[普通full-k与固定框架三路同条件计时](../../../../analysis/full-field-subgroup/soc-pauli-density-20261202/history/three-route/README.md)。V3续算保存自旋双分量、四分量密度和预测历史，旧V2兼容实读条件见[原恢复回执](../../../../analysis/full-field-subgroup/soc-native-performance-20261202/verification.json)。测试通过范围与材料闭合分开记录。
 
 12/7 后继：实时光电导归一所用场面积须能与传播中 A 的区间场闭合，检查 Heaviside 端点采样与传播实际区间的差异。[CoF₂ 同数据双口径](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/REPORT.md)。Slurm 分配下的点号 step ID 查询使用不带 -X 的 sacct，顶层 allocation 仍用原分支。[项目只读查询说明](../../../../studies/rt-run-monitor/README.md)。
+
+12/10 后继。SnSe 首轮卡在 BLACS/MPI 接收，单 rank 试探与仅切 OFI 均未放行；按 /proc 核对 rank 实际分核及连续 GV 迭代后恢复。区分启动门和 SCF 科学收敛。[最小诊断/重试顺序](../../../../studies/autonomous-rt-research/snse-day1-repair-20261210.md)。看板完成态入口沿用 [回执中的任务分组、说明和分析链接](../../../../studies/rt-run-monitor/README.md)。

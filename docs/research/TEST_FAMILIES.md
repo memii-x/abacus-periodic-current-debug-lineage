@@ -121,3 +121,6 @@ TF-COF2-STATIC 后继（12/7 审计）固定 15 K 六原子 R₀、U_eff=2.5 eV�
 <a id="TF-COF2-RT"></a>
 
 - **TF-COF2-RT** 固定 R₀ 的 SOC+U 实时对照。Day 1 比较同场方向、同窗 0.01 fs 暗/有场与全 k 短控；Day 2 以原生时钟、接受步和原生保存包检查，分列初态占据、跨步接缝、SCF、光谱以及光致磁性验证。[Day 1 对照](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/REPORT.md)；[Day 2 条件](../../../../submissions/cof2-bias-photomagnetism/day2-bias/submission-receipt.json)。
+
+- **TF-SHG-IMAG-TIME** 先核同一离散能量与力，再核原生 relax→seed→RT、同场冷启动/慢升场和磁对称性全 BZ/约化。材料门分别保留 NaCl 5³ ±0.005 V/Å、Si₂ SOC+U、BTO 盲测和 CoF₂ 有场弛豫条件。[配对与下一门](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/symmetry/REPORT.md)。
+- **TF-SNSE-DAY1** AB′ 八原子，面外 0/±0.03 V/Å，8/12/16 网格及 12 网格 +5 Å 真空，Dojo-SR/DZP8/PBE/100 Ry。逐点先 SCF、再 Berry、再矩阵和同偏振层谱。[输入与首筛口径](../../../../studies/autonomous-rt-research/snse-day1.md)。
