@@ -496,7 +496,7 @@ Both methods check the final residual explicitly.)";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
         item.default_value = "False";
-        item.description = "Select a well-separated initial Wilson logarithm cut for strong-field minimization. Changes the initial branch; use the same setting for field/zero comparisons. False preserves the legacy branch.";
+        item.description = "Initial Wilson cuts are selected automatically: retain the principal cut when its spectral gap is at least 10% of the largest gap, otherwise move to the largest gap. Near-ties within 1e-10 radians prefer the cut nearest the principal cut, then the smaller signed center, independently of the field. True additionally recenters adequate gaps without changing their phase winding. Trial steps always retain the initial chart; use identical settings for field/zero comparisons.";
         read_sync_bool(input.shg_imag_wide_branch);
         this->add_item(item);
     }

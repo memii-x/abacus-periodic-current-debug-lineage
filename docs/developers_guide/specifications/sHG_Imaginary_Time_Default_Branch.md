@@ -1,0 +1,9 @@
+# Automatic initial Wilson chart selection
+
+This focused change restores the source content of 919097359427f7524089ac7806dfc89bf6e1700e before changing branch initialization. The symmetry foundation is preserved separately; this fix does not enable symmetry reduction.
+
+The default initialization now inspects the empty arc containing the principal cut. If its width is at least 0.1 times the largest empty arc, the existing cut and phase windings remain unchanged. Otherwise the cut moves to the midpoint of the largest empty arc. Gaps within 1e-10 radians are treated as numerical ties: prefer the smallest absolute branch center (the cut nearest the principal cut), then the smaller signed center. The rule uses the initial occupied Wilson spectrum, not the field sign. Paired fields must still start from matching initial states. This is not a proof of equivalence between independently selected polarization sectors for different initial states.
+
+The existing false default of shg_imag_wide_branch now means automatic selection. True additionally recenters an adequate arc without changing its phase windings, preserving the previous explicit behavior. No new user parameter is introduced. Reference charts remain frozen during trial steps; singular links and genuine chart crossings still reject trials. The strict two-argument frame constructor used for principal-branch diagnostics remains unchanged.
+
+Core tests cover preservation of the principal branch for both signs of a wide-gap model, automatic relocation of a narrow boundary gap, continuous trials across the old principal cut, near-tied gap selection under signed noise, and serial/threaded optimizer regressions. These are model tests, not new NaCl, BTO or CoF2 DFT results. Whether the reported CoF2 iteration-12 failure is removed must be checked in the cluster rerun; the distributed error also includes singular links and metrics, which branch selection cannot repair.

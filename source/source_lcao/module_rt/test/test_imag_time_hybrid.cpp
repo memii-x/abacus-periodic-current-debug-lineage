@@ -801,10 +801,9 @@ TEST(ImagTimeHybrid, InitialWilsonCutDoesNotSplitNearbyEigenphases)
     const double epsilon = 1e-5;
     overlap[0](0, 0) = -std::polar(1.0, -epsilon);
     overlap[0](1, 1) = -std::polar(1.0, epsilon);
-    const module_rt::PeriodicOccupiedFrame legacy(spinors, overlap, nullptr);
-    const module_rt::PeriodicOccupiedFrame principal(spinors, overlap);
-    EXPECT_LT(relative_norm(legacy.transport()[1] - principal.transport()[1], principal.transport()[1]), 1e-13);
-    const module_rt::PeriodicOccupiedFrame reference(spinors, overlap, nullptr, true);
+    const module_rt::PeriodicOccupiedFrame reference(spinors, overlap, nullptr);
+    const module_rt::PeriodicOccupiedFrame explicit_wide(spinors, overlap, nullptr, true);
+    EXPECT_LT(relative_norm(reference.transport()[1] - explicit_wide.transport()[1], reference.transport()[1]), 1e-13);
     EXPECT_LT(std::abs(reference.transport()[1](0, 0) - reference.transport()[1](1, 1)), 2e-5);
     overlap[0](0, 0) = -std::polar(1.0, epsilon);
     const module_rt::PeriodicOccupiedFrame crossed(spinors, overlap, &reference);
@@ -822,6 +821,38 @@ TEST(ImagTimeHybrid, ComparableWilsonGapsPreserveTheInitialBranchUnderNoise)
     {
         overlap[0](0, 0) = -std::polar(1.0, perturbation);
         const module_rt::PeriodicOccupiedFrame noisy(spinors, overlap, nullptr, true);
+        EXPECT_LT(relative_norm(noisy.transport()[1] - reference.transport()[1], reference.transport()[1]), 1e-10);
+    }
+}
+
+TEST(ImagTimeHybrid, DefaultWideGapPreservesPrincipalBranchForBothFieldSigns)
+{
+    const Matrix unit = identity(2);
+    const KSpaceMatrices spinors(3, unit);
+    for (const double sign : {-1.0, 1.0})
+    {
+        KSpaceMatrices overlap(3, unit);
+        overlap[0](0, 0) = std::polar(1.0, sign * 0.31);
+        overlap[0](1, 1) = std::polar(1.0, sign * 1.17);
+        const module_rt::PeriodicOccupiedFrame automatic(spinors, overlap, nullptr);
+        const module_rt::PeriodicOccupiedFrame principal(spinors, overlap);
+        EXPECT_LT(relative_norm(automatic.transport()[1] - principal.transport()[1], principal.transport()[1]), 1e-13);
+    }
+}
+
+TEST(ImagTimeHybrid, DefaultNarrowCutBreaksGapTiesDeterministically)
+{
+    const Matrix unit = identity(4);
+    const KSpaceMatrices spinors(3, unit);
+    KSpaceMatrices overlap(3, unit);
+    const double pi = std::acos(-1.0);
+    const double phases[4] = {-pi + 1e-5, -1.0, 1.0, pi - 1e-5};
+    for (int band = 0; band < 4; ++band) { overlap[0](band, band) = std::polar(1.0, phases[band]); }
+    const module_rt::PeriodicOccupiedFrame reference(spinors, overlap, nullptr);
+    for (const double noise : {-1e-12, 1e-12})
+    {
+        overlap[0](1, 1) = std::polar(1.0, phases[1] + noise);
+        const module_rt::PeriodicOccupiedFrame noisy(spinors, overlap, nullptr);
         EXPECT_LT(relative_norm(noisy.transport()[1] - reference.transport()[1], reference.transport()[1]), 1e-10);
     }
 }

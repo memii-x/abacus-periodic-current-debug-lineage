@@ -264,22 +264,35 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
         try
         {
             wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
-            if (!wide_initial_branch)
-            {
-                form_transport();
-                return;
-            }
             double largest_gap = -1.0;
             double cut = 0.0;
+            double selected_center = 0.0;
+            const double gap_tolerance = 1e-10;
             for (std::size_t i = 0; i < wilson_phases_.size(); ++i)
             {
                 const double next = i + 1 < wilson_phases_.size() ? wilson_phases_[i + 1]
                                                                  : wilson_phases_.front() + 2.0 * pi;
                 const double gap = next - wilson_phases_[i];
-                if (gap > largest_gap)
+                largest_gap = std::max(largest_gap, gap);
+            }
+            bool selected = false;
+            for (std::size_t i = 0; i < wilson_phases_.size(); ++i)
+            {
+                const double next = i + 1 < wilson_phases_.size() ? wilson_phases_[i + 1]
+                                                                 : wilson_phases_.front() + 2.0 * pi;
+                const double gap = next - wilson_phases_[i];
+                const double midpoint = 0.5 * (next + wilson_phases_[i]);
+                const double center = std::remainder(midpoint - pi, 2.0 * pi);
+                // Numerical ties prefer the cut closest to the principal cut,
+                // then the smaller signed center. Neither rule depends on E.
+                const bool tied = std::abs(gap - largest_gap) <= gap_tolerance;
+                const bool closer = std::abs(center) < std::abs(selected_center) - gap_tolerance;
+                const bool same_distance = std::abs(std::abs(center) - std::abs(selected_center)) <= gap_tolerance;
+                if (tied && (!selected || closer || (same_distance && center < selected_center - gap_tolerance)))
                 {
-                    largest_gap = gap;
-                    cut = 0.5 * (next + wilson_phases_[i]);
+                    selected = true;
+                    cut = midpoint;
+                    selected_center = center;
                 }
             }
             const double boundary_gap = wilson_phases_.front() + 2.0 * pi - wilson_phases_.back();
@@ -288,7 +301,12 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
                 // Recenter inside the existing empty arc without changing any
                 // unwrapped eigenphase. This preserves weak-field references
                 // and avoids noise-dependent choices between comparable gaps.
-                branch_center_ = 0.5 * (wilson_phases_.front() + wilson_phases_.back());
+                if (wide_initial_branch)
+                {
+                    branch_center_ = 0.5 * (wilson_phases_.front() + wilson_phases_.back());
+                }
+                // Default: retain the original cut exactly when its gap is
+                // adequate, preserving weak-field +/-E branch matching.
             }
             else
             {
