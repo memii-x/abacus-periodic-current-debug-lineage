@@ -57,7 +57,6 @@ struct MaterialEvaluation
 };
 
 using MaterialObjective = std::function<MaterialEvaluation(const KSpaceMatrices&)>;
-using ImagTimeIterationObserver = std::function<void(int, double, double)>;
 
 struct ImagTimeHybridResult
 {
@@ -68,6 +67,10 @@ struct ImagTimeHybridResult
     double residual = 0.0;
     int iterations = 0;
 };
+
+// Called on accepted states while the material callback's density is current.
+// A true result allows convergence if the orbital residual also passes.
+using ImagTimeConvergenceCheck = std::function<bool(const ImagTimeHybridResult&)>;
 
 // The material callback supplies the actual scalar energy (including all
 // double-counting terms) and its unweighted Wirtinger gradient at each k.
@@ -84,7 +87,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const KSpaceMatrices& inverse_preconditioner,
                                            const double tolerance,
                                            const int max_iterations,
-                                           const ImagTimeIterationObserver& observer);
+                                           const ImagTimeConvergenceCheck& convergence_check);
 
 ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
                                            const MaterialObjective& material,

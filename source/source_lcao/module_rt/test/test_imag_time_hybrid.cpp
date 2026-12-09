@@ -583,6 +583,34 @@ TEST(ImagTimeHybrid, ZeroFieldRecoversIndependentGeneralizedEigenstates)
     }
 }
 
+TEST(ImagTimeHybrid, AcceptsFreshStationaryStatesUntilPhysicalConvergence)
+{
+    const Chain model(7, 0.0, 0.0, reference);
+    const auto op = model.field_operator();
+    int material_calls = 0;
+    int accepted_calls = 0;
+    int last_material_call = 0;
+    const auto objective = [&](const KSpaceMatrices& occupied) {
+        ++material_calls;
+        return model.material(occupied);
+    };
+    const auto converged = [&](const module_rt::ImagTimeHybridResult& state) {
+        EXPECT_EQ(state.iterations, accepted_calls++);
+        EXPECT_GT(material_calls, last_material_call);
+        EXPECT_LT(state.residual, 1e-9);
+        last_material_call = material_calls;
+        return state.iterations == 5;
+    };
+    const KSpaceMatrices no_preconditioner;
+    const auto result = module_rt::solve_imag_time_hybrid(op, objective, model.initial,
+                                                         no_preconditioner, 1e-9, 6, converged);
+    EXPECT_EQ(result.iterations, 5);
+    EXPECT_EQ(accepted_calls, 6);
+    accepted_calls = 0;
+    EXPECT_THROW(module_rt::solve_imag_time_hybrid(op, objective, model.initial,
+                                                   no_preconditioner, 1e-9, 4, converged), std::runtime_error);
+}
+
 TEST(ImagTimeHybrid, ThreeDimensionalAtomicLimitRetainsFieldAndSewing)
 {
     const std::array<int, 3> mesh = {{5, 6, 7}};

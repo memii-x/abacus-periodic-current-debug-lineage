@@ -13,12 +13,14 @@
 #include "source_lcao/module_rt/imag_time_lcao_ao.h"
 #include "source_lcao/module_rt/imag_time_native_seed.h"
 #include "source_lcao/rho_tau_lcao.h"
+#include "source_pw/module_pwdft/dftu_base.h"
 
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
 namespace ModuleESolver
@@ -102,6 +104,77 @@ void set_force_edm(const module_rt::ImagTimeHybridResult& solution, const Parall
         }
     }
 }
+
+double relative_antihermitian_norm(const Matrix& matrix)
+{
+    const Matrix difference = matrix - ModuleBase::transpose(matrix, true);
+    double squared_error = 0.0;
+    double squared_norm = 0.0;
+    for (int i = 0; i < matrix.size; ++i)
+    {
+        squared_error += std::norm(difference.c[i]);
+        squared_norm += std::norm(matrix.c[i]);
+    }
+    return std::sqrt(squared_error / std::max(1.0, squared_norm));
+}
+
+double density_change(const KSpaceMatrices& occupied, const KSpaceMatrices& metric, KSpaceMatrices& previous)
+{
+    double squared_norm = 0.0;
+    double squared_change = 0.0;
+    const bool have_previous = !previous.empty();
+    previous.resize(occupied.size());
+    for (std::size_t ik = 0; ik < occupied.size(); ++ik)
+    {
+        const Matrix& c = occupied[ik];
+        const Matrix dual = ModuleBase::transpose(c, true);
+        const Matrix density = c * dual;
+        const Matrix gram = dual * metric[ik] * c;
+        squared_norm += std::real(ModuleBase::trace(gram * gram));
+        if (have_previous)
+        {
+            const Matrix difference = density - previous[ik];
+            const Matrix weighted = metric[ik] * difference;
+            squared_change += std::real(ModuleBase::trace(weighted * weighted));
+        }
+        previous[ik] = density;
+    }
+    if (!have_previous)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    return std::sqrt(std::max(0.0, squared_change) / std::max(1.0, squared_norm));
+}
+
+double hubbard_change(const UnitCell& cell, const Plus_U_Base& dftu, std::vector<std::vector<double>>& previous)
+{
+    const bool have_previous = !previous.empty();
+    previous.resize(cell.nat);
+    double max_change = 0.0;
+    for (int atom = 0; atom < cell.nat; ++atom)
+    {
+        const int l = dftu.get_l_channel(cell.iat2it[atom]);
+        if (l < 0)
+        {
+            continue;
+        }
+        const int dimension = 2 * (2 * l + 1);
+        std::vector<double> occupation(dimension * dimension);
+        dftu.occmat().get_flat(atom, l, occupation);
+        double squared_change = 0.0;
+        if (have_previous)
+        {
+            for (std::size_t i = 0; i < occupation.size(); ++i)
+            {
+                const double difference = occupation[i] - previous[atom][i];
+                squared_change += difference * difference;
+            }
+        }
+        max_change = std::max(max_change, std::sqrt(squared_change));
+        previous[atom].swap(occupation);
+    }
+    return max_change;
+}
 } // namespace
 
 void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const bool converged)
@@ -175,6 +248,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     const double minimum_gap_ha = 0.25 * (conduction_min - valence_max);
     const auto preconditioner = module_rt::make_imag_time_preconditioner(geometry.metric, initial_hamiltonian,
                                                                         chemical_potential_ha, minimum_gap_ha);
+    double assembled_hermiticity = 0.0;
     const auto material = [&](const KSpaceMatrices& orbitals) {
         distribute_occupied(orbitals, this->pv, *this->psi);
         module_dm::dm_from_psi(&this->pv, this->pelec->wg, *this->psi, *this->dmat.dm);
@@ -189,10 +263,12 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         hamilt.refresh(true);
         MaterialEvaluation evaluation;
         double band_energy_ry = 0.0;
+        assembled_hermiticity = 0.0;
         for (int ik = 0; ik < nk; ++ik)
         {
             hamilt.updateHk(ik);
             const Matrix hamiltonian = module_rt::gather_lcao_square(this->pv, hamilt.getHk(), column_major);
+            assembled_hermiticity = std::max(assembled_hermiticity, relative_antihermitian_norm(hamiltonian));
             const Matrix hc = hamiltonian * orbitals[ik];
             const Matrix dual = ModuleBase::transpose(orbitals[ik], true);
             band_energy_ry += std::real(ModuleBase::trace(dual * hc)) / nk;
@@ -231,17 +307,64 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
                       << " analytical_ha=" << derivative.analytical << " fd_ha=" << derivative.numerical << std::endl;
         }
     }
-    const auto observe = [rank](const int iteration, const double energy, const double residual) {
-        if (rank == 0 && (iteration == 0 || iteration % 10 == 0))
-        {
-            std::cout << std::setprecision(16) << "SHG_IMAG_ITER step=" << iteration << " energy_ha=" << energy
-                      << " residual_ha=" << residual << std::endl;
-        }
-    };
-    const auto solution = module_rt::solve_imag_time_hybrid(field, material, initial, preconditioner, 1e-9,
-                                                           inp.scf_nmax, observe);
-    const auto accepted_material = material(solution.occupied);
+    const double orbital_tolerance = 1e-9;
     const ModuleBase::Vector3<double> electric_vector(electric[0], electric[1], electric[2]);
+    const double field_strength = electric_vector.norm();
+    KSpaceMatrices previous_density;
+    std::vector<std::vector<double>> previous_occupation;
+    std::array<double, 3> previous_magnetization = {{0.0, 0.0, 0.0}};
+    double previous_dipole = 0.0;
+    int consecutive = 0;
+    const auto check_convergence = [&](const module_rt::ImagTimeHybridResult& state) {
+        const double density = density_change(state.occupied, field.metric(), previous_density);
+        const double hubbard = inp.dft_plus_u == 1 ? hubbard_change(cell, *this->dftu_, previous_occupation) : 0.0;
+        double electrons = 0.0;
+        double hermiticity = assembled_hermiticity;
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            const Matrix& c = state.occupied[ik];
+            const Matrix dual = ModuleBase::transpose(c, true);
+            electrons += std::real(ModuleBase::trace(dual * field.metric()[ik] * c)) / nk;
+            const Matrix projected_field = dual * state.field.gradient[ik];
+            hermiticity = std::max(hermiticity, relative_antihermitian_norm(projected_field));
+        }
+        const double charge_error = std::abs(electrons - inp.nelec);
+        // The field energy is linear in E for a fixed occupied state. This is
+        // its projected electronic dipole per cell (e bohr); ions are fixed.
+        const double dipole = field_strength > 0.0 ? state.field.energy / field_strength : 0.0;
+        const double dipole_change = std::abs(dipole - previous_dipole);
+        previous_dipole = dipole;
+        double squared_magnetization_change = 0.0;
+        for (int spin = 0; spin < 3; ++spin)
+        {
+            const double* rho = this->chr.rho[spin + 1];
+            double magnetization = std::accumulate(rho, rho + this->chr.nrxx, 0.0);
+#ifdef __MPI
+            Parallel_Reduce::reduce_pool(magnetization);
+#endif
+            magnetization *= cell.omega / this->chr.nxyz;
+            const double change = magnetization - previous_magnetization[spin];
+            squared_magnetization_change += change * change;
+            previous_magnetization[spin] = magnetization;
+        }
+        const double magnetization = std::sqrt(squared_magnetization_change);
+        const bool stable = state.residual < orbital_tolerance && density < 1e-9 && hubbard < 1e-8
+                            && charge_error < 1e-10 && dipole_change < 1e-9 && magnetization < 1e-8
+                            && hermiticity < 1e-10;
+        consecutive = stable ? consecutive + 1 : 0;
+        if (rank == 0 && (state.iterations % 10 == 0 || state.residual < orbital_tolerance))
+        {
+            std::cout << std::setprecision(16) << "SHG_IMAG_ITER step=" << state.iterations
+                      << " energy_ha=" << state.energy << " residual_ha=" << state.residual
+                      << " density=" << density << " hubbard=" << hubbard << " charge_e=" << charge_error
+                      << " dipole_e_bohr=" << dipole_change << " magnetization_mub=" << magnetization
+                      << " h_hermiticity=" << hermiticity << " consecutive=" << consecutive << std::endl;
+        }
+        return consecutive == 5;
+    };
+    const auto solution = module_rt::solve_imag_time_hybrid(field, material, initial, preconditioner,
+                                                           orbital_tolerance, inp.scf_nmax, check_convergence);
+    const auto accepted_material = material(solution.occupied);
     double ionic_field_energy = 0.0;
     if (inp.cal_force)
     {

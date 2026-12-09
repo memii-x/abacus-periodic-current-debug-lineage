@@ -371,9 +371,9 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const double tolerance,
                                            const int max_iterations)
 {
-    const ImagTimeIterationObserver no_observer;
+    const ImagTimeConvergenceCheck orbital_only;
     return solve_imag_time_hybrid(field, material, initial, inverse_preconditioner, tolerance, max_iterations,
-                                  no_observer);
+                                  orbital_only);
 }
 
 ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
@@ -382,7 +382,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const KSpaceMatrices& inverse_preconditioner,
                                            const double tolerance,
                                            const int max_iterations,
-                                           const ImagTimeIterationObserver& observer)
+                                           const ImagTimeConvergenceCheck& convergence_check)
 {
     if (initial.size() != field.metric().size() || !std::isfinite(tolerance)
         || tolerance <= 0.0 || max_iterations < 1
@@ -399,15 +399,17 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
     const KSpaceMatrices start = retract(initial, field.metric());
     SolverState state = solver_state(field, material, inverse_metric, start);
     double next_step = 1.0;
-    if (observer)
+    for (int iteration = 0; iteration <= max_iterations; ++iteration)
     {
-        observer(0, state.result.energy, state.result.residual);
-    }
-    for (int iteration = 0; iteration < max_iterations; ++iteration)
-    {
-        if (state.result.residual <= tolerance)
+        const bool orbital_converged = state.result.residual < tolerance;
+        const bool physical_converged = !convergence_check || convergence_check(state.result);
+        if (orbital_converged && physical_converged)
         {
             return state.result;
+        }
+        if (iteration == max_iterations)
+        {
+            break;
         }
         KSpaceMatrices direction = state.tangent;
         if (!inverse_preconditioner.empty())
@@ -443,15 +445,16 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                 const double armijo_energy = state.result.energy + 1e-4 * step * slope;
                 const bool within_roundoff = -step * slope <= 2.0 * energy_roundoff;
                 const bool residual_reduced = trial.result.residual < state.result.residual;
-                if (trial.result.energy <= armijo_energy + energy_roundoff && (!within_roundoff || residual_reduced))
+                // At convergence a new self-consistent trial can remain within the
+                // numerical floor without making the residual strictly smaller.
+                const bool stable_at_floor = convergence_check && orbital_converged
+                                             && trial.result.residual < tolerance;
+                if (trial.result.energy <= armijo_energy + energy_roundoff
+                    && (orbital_converged ? stable_at_floor : (!within_roundoff || residual_reduced)))
                 {
                     trial.result.iterations = iteration + 1;
                     state = std::move(trial);
                     next_step = std::min(1.0, 2.0 * step);
-                    if (observer)
-                    {
-                        observer(state.result.iterations, state.result.energy, state.result.residual);
-                    }
                     accepted = true;
                     break;
                 }
@@ -469,14 +472,10 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
             throw std::runtime_error(message.str());
         }
     }
-    if (state.result.residual > tolerance)
-    {
-        std::ostringstream message;
-        message << "sHG imaginary-time solver reached its iteration limit with residual "
-                << state.result.residual << " Ha";
-        throw std::runtime_error(message.str());
-    }
-    return state.result;
+    std::ostringstream message;
+    message << "sHG imaginary-time solver reached its iteration limit with residual "
+            << state.result.residual << " Ha";
+    throw std::runtime_error(message.str());
 }
 
 KSpaceMatrices make_imag_time_preconditioner(const KSpaceMatrices& metric,
