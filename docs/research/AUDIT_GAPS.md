@@ -143,7 +143,7 @@
 
 - **AG-83**（观察11/23）HSE14fs新配对及共同J−dP/dt残差17.7242%沿用原处置。spin8285的PR8321最终版本已合入上游，[合并回执](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/hse-threshold-20261119/pr8321-merged.json)；首次ASE偶发失败原因未据重跑通过认定修复，原731199截断保持历史。
 - **AG-86**（观察11/19 12:39）R04有新的同二进制MoS₂短窗对照，长.04fs在5.42fs中点相容门拒绝。已接受5.40fs内相对有限.005参考，P/J/MoF误差较raw.01的比值为0.4383/0.5896/0.2453。平台未完成。用户暂停后两条raw进程丢失、缺原生退出，已由owner核实释放预留；[中断回执](../../../../analysis/quasistatic-defect-theory/history/pt-material-20261104/mos2-raw-9p6fs-post-pause-interruption-20261119.json)；[原方法与暂停回执](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)。
-- **AG-90**（观察 12/6）BTO 三档 20 fs 原接缝失败及坐标表示修正后的通过均保留。强场 734859 的 50 fs 续段和保存包通过，736237 下一关为 55 fs 起的 5 fs 快照、同钟场历史和终点；电子/离子不同步长的提议已撤回。固定离子 56060 净力超门、内部力仍约 0.34 eV/Å，12/2 用户暂停，尚缺独立有场验力构型和强场弛豫谱。[原负结果与状态](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md)；[续段回执](../../../../submissions/bto-bias-probe-20261029/mobile-direct-three-bias-20261123/ilp64-retry-20261125/extend-E100-100fs-20261205/submission-receipt.json)。
+- **AG-90**（12/9 14:00）强场可动离子 50 fs 终态已验，55/60/65 fs 原生保存包齐，100 fs 聚合及后续终点待原负责人核收。固定离子内部候选 56060 净力超门，用户暂缓该路线。外部构型已进入谱计算，供件没有独立 RT 验力，配对谱和独立受力判定各自留待证据。[原路线](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/PLAN.md) · [外部构型及谱输入](../../../../submissions/bto-bias-probe-20261029/relaxed-three-bias-20261119/external-E100-spectra-20261208/submission-receipt.json)。
 
 <a id="AG-91"></a>
 
@@ -161,6 +161,6 @@ R02 J−dP/dt幅值差（12/2用户判断）轨道截断/基组规模为用户�
 
 CoF₂ 三档 U 的全 k 静态自洽已收敛，105 点约化路径在 180 步后仍有占据异常。保留该负对照，偏置绝缘态制备与实时移交仍待验证。[静态收敛表](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/official-67d6746/static-scf.tsv)
 
-12/7 审计后继。CoF₂ 105 点旧占据异常留作负对照；修复后固定 R₀ 的约化网格有全 k 对照，Day 1 短窗谱已交付。绝对谱幅值对场面积采样口径约有 20% 敏感性。Day 2 原第 261 步失败已由原负责人复现，SCF 残差几乎全来自自旋通道；后继 11 fs 暗线保存包只核文件清单，接缝、强暗正常退出、弱暗与泵浦后配对仍待验。[谱误差与归一化](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/REPORT.md)；[失败与后继](../../../../submissions/cof2-bias-photomagnetism/day2-bias/scf-step261/diagnostic-receipt.json)。
+12/9 CoF₂ 后继。保留旧 105 点占据异常与 Day 2 原第 261 步 SCF 失败。强暗终段两轴超过每轴输运门槛，载流子同规范投影仍待验。弱暗 .143 截至 33.89 fs 无匹配末窗，已按用户决定停止。现有全 k 泵减约化 k 暗的自旋差还需同网格对照、轨道磁矩及更长时间窗。Day 1 场面积口径的约 20% 幅值敏感性保留。[暗场诊断](../../../../submissions/cof2-bias-photomagnetism/day2-bias/submission-receipt.json) · [泵浦范围和后继](../../../../submissions/cof2-bias-photomagnetism/day2-bias/core-533-dec09/launch-receipt.json)。
 
 12/7 审计后继。Si SOC 初态的两次失败保留，新正则化初态短例见 [续查回执](../../../../data/rt-spinor-hybrid-force/resume-gga2/receipt.json)；有限场同态总力差分、CoF₂ 力及移动离子仍开放。FeO 多串 Berry 跳变已有独立修复，常规电流残差仍大，扩大基组的定量范围见 CLAIMS。

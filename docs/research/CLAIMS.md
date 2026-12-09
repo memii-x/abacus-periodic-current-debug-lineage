@@ -166,3 +166,5 @@ C-113中场后继（11/26已核，12/2同步）BTO.01V/Å同偏置R0/已验力�
 
 - CoF₂ Day 1 固定 R₀、U_eff=2.5 eV、[001] 零偏置、20 fs 同窗场/暗配对。RT 光电导主峰与低能侧最大正斜率分别为 5.315、4.645 eV，PyATB 对应为 5.33、4.68 eV。误差小于该时窗尺度，支持 Day 2 泵色。时间区间场面积重算保留两个特征而绝对幅值下降约 20%。[对照、算法及范围](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/REPORT.md)。
 - FeO 12 点多串、U=5 eV，旧常规电流积分残差约 94.04%，全哈密顿量对易流约 6.00%；同 Fe 基组把 O 半径由 7→10 Bohr 得 5.979%→4.882%，再换较大 Fe 4s2p2d1f 基组得 1.740%（差分残差 1.898%）。Fe 半径与通道数同时改变。50→100 Ry 的原对照改变不足 0.001 个百分点，用户的轨道截断判断获得限定条件的基组敏感性证据，常规电流及其他材料仍待核。[基组配对与分母](../../../../analysis/rt-code-maintenance/history/rt-hubbard-current/radius.md)。
+
+CoF₂ Day 2（12/9）。固定 R₀、U_eff=2.5 eV，强暗 57638.142 的 30–40 和 40–50 fs 两窗 x/y 有符号穿面电荷约为 +1.25×10⁻⁴/−1.25×10⁻⁴ e，各轴超过 1.00×10⁻⁴ e 门。12 份归档 CSV 的复核回执给出 .140/.141 的 43–50 fs 去强暗全胞自旋 M_z 梯形均值 +1.9423×10⁻⁵/+2.7372×10⁻⁴ μ_B/cell（4.68/5.33 eV）。全 k 泵减约化 k 暗，5.33 eV 窗内仍上升。轨道磁矩、载流子及暗线强弱末窗比留待核证。[强暗积分](../../../../submissions/cof2-bias-photomagnetism/day2-bias/submission-receipt.json) · [泵浦结果与定义](../../../../submissions/cof2-bias-photomagnetism/day2-bias/core-533-dec09/launch-receipt.json)。
