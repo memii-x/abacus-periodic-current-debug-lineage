@@ -1,0 +1,343 @@
+#include "kspace_covariant_derivative.h"
+
+#include "source_base/module_external/lapack_connector.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
+namespace module_rt
+{
+namespace
+{
+using Matrix = ModuleBase::ComplexMatrix;
+using Complex = std::complex<double>;
+const Complex imaginary(0.0, 1.0);
+const double pi = std::acos(-1.0);
+
+Matrix adjoint(const Matrix& matrix)
+{
+    return ModuleBase::transpose(matrix, true);
+}
+
+Matrix identity(const int size)
+{
+    Matrix result(size, size);
+    result.set_as_identity_matrix();
+    return result;
+}
+
+void diagonalize_hermitian(Matrix& vectors, std::vector<double>& values)
+{
+    const int size = vectors.nr;
+    const int workspace_size = 2 * size;
+    std::vector<Complex> work(workspace_size);
+    std::vector<double> real_work(3 * size);
+    values.resize(size);
+    int info = 0;
+    LapackConnector::zheev('V', 'U', size, vectors, size, values.data(), work.data(), workspace_size,
+                          real_work.data(), &info);
+    if (info != 0)
+    {
+        throw std::runtime_error("sHG occupied eigendecomposition failed");
+    }
+}
+
+Matrix inverse_at_wilson_cut(Matrix matrix)
+{
+    const int size = matrix.nr;
+    const int workspace_size = 2 * size;
+    std::vector<int> pivots(size);
+    std::vector<Complex> work(workspace_size);
+    int info = 0;
+    LapackConnector::zgetrf(size, size, matrix, size, pivots.data(), &info);
+    if (info == 0)
+    {
+        LapackConnector::zgetri(size, matrix, size, pivots.data(), work.data(), workspace_size, &info);
+    }
+    if (info != 0)
+    {
+        throw std::domain_error("sHG Wilson loop is on the principal logarithm branch cut");
+    }
+    return matrix;
+}
+
+Matrix fourier_derivative(const int size, const double field_component)
+{
+    Matrix derivative(size, size);
+    const int max_mode = (size - 1) / 2;
+    const double frequency = 2.0 * pi / size;
+    std::vector<double> coefficients(size, 0.0);
+    for (int distance = 1; distance < size; ++distance)
+    {
+        for (int mode = 1; mode <= max_mode; ++mode)
+        {
+            coefficients[distance] -= 2.0 * frequency * mode * std::sin(frequency * mode * distance);
+        }
+        coefficients[distance] *= field_component;
+    }
+    for (int i = 0; i < size; ++i)
+    {
+        for (int j = 0; j < i; ++j)
+        {
+            derivative(i, j) = coefficients[i - j];
+            derivative(j, i) = -derivative(i, j);
+        }
+    }
+    return derivative;
+}
+
+Matrix polar_decompose(const Matrix& overlap, Matrix& left, Matrix& right, std::vector<double>& singular)
+{
+    right = adjoint(overlap) * overlap;
+    diagonalize_hermitian(right, singular);
+    const double gram_floor = 64.0 * std::numeric_limits<double>::epsilon();
+    const double scale = std::max(1.0, singular.back());
+    if (!(singular.front() > gram_floor * scale))
+    {
+        throw std::domain_error("sHG occupied cross-k overlap is singular or ill-conditioned");
+    }
+    left = overlap * right;
+    for (int col = 0; col < left.nc; ++col)
+    {
+        singular[col] = std::sqrt(singular[col]);
+        for (int row = 0; row < left.nr; ++row)
+        {
+            left(row, col) /= singular[col];
+        }
+    }
+    return left * adjoint(right);
+}
+
+Matrix polar_adjoint(const Matrix& input, const Matrix& left, const Matrix& right,
+                     const std::vector<double>& singular)
+{
+    const Matrix rotated = adjoint(left) * input * right;
+    Matrix skew = rotated - adjoint(rotated);
+    for (int row = 0; row < skew.nr; ++row)
+    {
+        for (int col = 0; col < skew.nc; ++col)
+        {
+            skew(row, col) /= singular[row] + singular[col];
+        }
+    }
+    return left * skew * adjoint(right);
+}
+
+void wilson_eigensystem(const Matrix& wilson, Matrix& vectors, std::vector<double>& phases)
+{
+    const Matrix unit = identity(wilson.nr);
+    const Matrix denominator = unit + wilson;
+    const Matrix cayley = imaginary * (unit - wilson) * inverse_at_wilson_cut(denominator);
+    vectors = 0.5 * (cayley + adjoint(cayley));
+    diagonalize_hermitian(vectors, phases);
+    for (double& phase : phases)
+    {
+        phase = 2.0 * std::atan(phase);
+        if (pi - std::abs(phase) < 1e-7)
+        {
+            throw std::domain_error("sHG Wilson loop is too close to the principal logarithm branch cut");
+        }
+    }
+}
+
+Matrix wilson_power(const Matrix& vectors, const std::vector<double>& phases, const double power)
+{
+    Matrix diagonal(vectors.nc, vectors.nc);
+    for (int col = 0; col < vectors.nc; ++col)
+    {
+        diagonal(col, col) = std::polar(1.0, power * phases[col]);
+    }
+    return vectors * diagonal * adjoint(vectors);
+}
+
+Matrix wilson_power_adjoint(const Matrix& input, const Matrix& vectors, const std::vector<double>& phases,
+                            const double power)
+{
+    Matrix rotated = adjoint(vectors) * input * vectors;
+    for (int row = 0; row < rotated.nr; ++row)
+    {
+        for (int col = 0; col < rotated.nc; ++col)
+        {
+            const double mean_phase = 0.5 * (phases[row] + phases[col]);
+            const double half_difference = 0.5 * (phases[row] - phases[col]);
+            const double ratio = std::abs(half_difference) < 1e-8
+                               ? power : std::sin(power * half_difference) / std::sin(half_difference);
+            rotated(row, col) *= ratio * std::polar(1.0, (1.0 - power) * mean_phase);
+        }
+    }
+    return vectors * rotated * adjoint(vectors);
+}
+} // namespace
+
+std::vector<SpectralKString> spectral_k_strings(const std::array<int, 3>& mesh,
+                                                const std::array<std::array<double, 3>, 3>& lattice_bohr,
+                                                const std::array<double, 3>& field_ha)
+{
+    int mesh_size = 1;
+    for (const int extent : mesh)
+    {
+        if (extent <= 0 || extent > std::numeric_limits<int>::max() / mesh_size)
+        {
+            throw std::invalid_argument("sHG requires a finite nonempty full uniform k mesh");
+        }
+        mesh_size *= extent;
+    }
+    const std::array<int, 3> strides = {{1, mesh[0], mesh[0] * mesh[1]}};
+    std::vector<SpectralKString> strings;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        double field_component = 0.0;
+        for (int cart = 0; cart < 3; ++cart)
+        {
+            field_component += field_ha[cart] * lattice_bohr[axis][cart] / (2.0 * pi);
+        }
+        if (!std::isfinite(field_component))
+        {
+            throw std::invalid_argument("sHG field and lattice must be finite");
+        }
+        if (field_component == 0.0)
+        {
+            continue;
+        }
+        if (mesh[axis] < 3)
+        {
+            throw std::invalid_argument("sHG spectral field direction requires at least three k points");
+        }
+        const Matrix derivative = fourier_derivative(mesh[axis], field_component);
+        for (int ik = 0; ik < mesh_size; ++ik)
+        {
+            const int axis_index = (ik / strides[axis]) % mesh[axis];
+            if (axis_index != 0)
+            {
+                continue;
+            }
+            SpectralKString string;
+            string.derivative = derivative;
+            string.axis = axis;
+            for (int offset = 0; offset < mesh[axis]; ++offset)
+            {
+                string.indices.push_back(ik + offset * strides[axis]);
+            }
+            strings.push_back(std::move(string));
+        }
+    }
+    return strings;
+}
+
+PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap)
+{
+    if (occupied.empty() || occupied.size() != cross_overlap.size() || occupied.front().nc == 0)
+    {
+        throw std::invalid_argument("sHG spectral string has inconsistent cross-k data");
+    }
+    const std::size_t size = occupied.size();
+    const int columns = occupied.front().nc;
+    const int rows = occupied.front().nr;
+    occupied_ = occupied;
+    cross_overlap_ = cross_overlap;
+    polar_left_.resize(size);
+    polar_right_.resize(size);
+    singular_values_.resize(size);
+    links_.resize(size);
+    prefix_.resize(size + 1);
+    twist_.resize(size);
+    transport_.resize(size);
+    prefix_[0] = identity(columns);
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        if (occupied[i].nc != columns || occupied[i].nr != rows
+            || cross_overlap[i].nr != rows || cross_overlap[i].nc != rows)
+        {
+            throw std::invalid_argument("sHG spectral string requires a common AO and occupied layout");
+        }
+    }
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        const std::size_t next = (i + 1) % size;
+        const Matrix overlap = adjoint(occupied[i]) * cross_overlap[i] * occupied[next];
+        links_[i] = polar_decompose(overlap, polar_left_[i], polar_right_[i], singular_values_[i]);
+        prefix_[i + 1] = prefix_[i] * links_[i];
+    }
+    wilson_eigensystem(prefix_.back(), wilson_vectors_, wilson_phases_);
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        const double power = -static_cast<double>(i) / size;
+        twist_[i] = wilson_power(wilson_vectors_, wilson_phases_, power);
+        transport_[i] = twist_[i] * prefix_[i];
+    }
+}
+
+const KSpaceMatrices& PeriodicOccupiedFrame::transport() const
+{
+    return transport_;
+}
+
+KSpaceMatrices PeriodicOccupiedFrame::push_forward(const KSpaceMatrices& input) const
+{
+    if (input.size() != transport_.size())
+    {
+        throw std::invalid_argument("sHG periodic transport received an incomplete k string");
+    }
+    KSpaceMatrices output(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i)
+    {
+        if (input[i].nc != transport_[i].nr)
+        {
+            throw std::invalid_argument("sHG periodic transport received the wrong occupied layout");
+        }
+        output[i] = input[i] * adjoint(transport_[i]);
+    }
+    return output;
+}
+
+KSpaceMatrices PeriodicOccupiedFrame::pull_back(const KSpaceMatrices& input) const
+{
+    if (input.size() != transport_.size())
+    {
+        throw std::invalid_argument("sHG periodic transport received an incomplete k string");
+    }
+    KSpaceMatrices output(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i)
+    {
+        if (input[i].nc != transport_[i].nr)
+        {
+            throw std::invalid_argument("sHG periodic transport received the wrong occupied layout");
+        }
+        output[i] = input[i] * transport_[i];
+    }
+    return output;
+}
+
+void PeriodicOccupiedFrame::differentiate(const KSpaceMatrices& transport_adjoint,
+                                          KSpaceMatrices& occupied_adjoint,
+                                          KSpaceMatrices& cross_overlap_adjoint) const
+{
+    const std::size_t size = transport_.size();
+    if (transport_adjoint.size() != size || occupied_adjoint.size() != size || cross_overlap_adjoint.size() != size)
+    {
+        throw std::invalid_argument("sHG periodic transport adjoint received an incomplete k string");
+    }
+    const Matrix zero = 0.0 * prefix_.front();
+    KSpaceMatrices prefix_adjoint(size + 1, zero);
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        const Matrix twist_adjoint = transport_adjoint[i] * adjoint(prefix_[i]);
+        const double power = -static_cast<double>(i) / size;
+        prefix_adjoint.back() += wilson_power_adjoint(twist_adjoint, wilson_vectors_, wilson_phases_, power);
+        prefix_adjoint[i] += adjoint(twist_[i]) * transport_adjoint[i];
+    }
+    for (std::size_t i = size; i-- > 0;)
+    {
+        const std::size_t next = (i + 1) % size;
+        const Matrix link_adjoint = adjoint(prefix_[i]) * prefix_adjoint[i + 1];
+        prefix_adjoint[i] += prefix_adjoint[i + 1] * adjoint(links_[i]);
+        const Matrix overlap_adjoint = polar_adjoint(link_adjoint, polar_left_[i], polar_right_[i], singular_values_[i]);
+        occupied_adjoint[i] += cross_overlap_[i] * occupied_[next] * adjoint(overlap_adjoint);
+        occupied_adjoint[next] += adjoint(cross_overlap_[i]) * occupied_[i] * overlap_adjoint;
+        cross_overlap_adjoint[i] += occupied_[i] * overlap_adjoint * adjoint(occupied_[next]);
+    }
+}
+} // namespace module_rt

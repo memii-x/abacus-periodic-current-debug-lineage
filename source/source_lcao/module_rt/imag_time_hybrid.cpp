@@ -1,0 +1,412 @@
+#include "imag_time_hybrid.h"
+
+#include "source_base/module_external/lapack_connector.h"
+
+#include <cmath>
+#include <sstream>
+#include <stdexcept>
+#include <utility>
+
+namespace module_rt
+{
+namespace
+{
+using Matrix = ModuleBase::ComplexMatrix;
+using Complex = std::complex<double>;
+const Complex imaginary(0.0, 1.0);
+
+Matrix adjoint(const Matrix& matrix)
+{
+    return ModuleBase::transpose(matrix, true);
+}
+
+Matrix hermitian_part(const Matrix& matrix)
+{
+    return 0.5 * (matrix + adjoint(matrix));
+}
+
+Matrix metric_inverse_power(Matrix matrix, const double power)
+{
+    const int size = matrix.nr;
+    const int workspace_size = 2 * size;
+    std::vector<Complex> work(workspace_size);
+    std::vector<double> real_work(3 * size);
+    std::vector<double> eigenvalues(size);
+    int info = 0;
+    LapackConnector::zheev('V', 'U', size, matrix, size, eigenvalues.data(), work.data(), workspace_size,
+                          real_work.data(), &info);
+    if (info != 0 || !(eigenvalues.front() > 1e-12))
+    {
+        throw std::domain_error("sHG metric or occupied Gram matrix is not positive definite");
+    }
+    Matrix diagonal(size, size);
+    for (int i = 0; i < size; ++i)
+    {
+        diagonal(i, i) = std::pow(eigenvalues[i], power);
+    }
+    return matrix * diagonal * adjoint(matrix);
+}
+
+KSpaceMatrices select(const KSpaceMatrices& matrices, const SpectralKString& string)
+{
+    KSpaceMatrices result;
+    result.reserve(string.indices.size());
+    for (const int ik : string.indices)
+    {
+        result.push_back(matrices[ik]);
+    }
+    return result;
+}
+
+KSpaceMatrices spectral_apply(const Matrix& derivative, const KSpaceMatrices& input)
+{
+    const Matrix zero(input.front().nr, input.front().nc);
+    KSpaceMatrices output(input.size(), zero);
+    for (std::size_t i = 0; i < input.size(); ++i)
+    {
+        for (std::size_t j = 0; j < input.size(); ++j)
+        {
+            ModuleBase::scale_accumulate(derivative(i, j), input[j], output[i]);
+        }
+    }
+    return output;
+}
+
+double real_inner(const Matrix& left, const Matrix& right)
+{
+    double result = 0.0;
+    for (int i = 0; i < left.size; ++i)
+    {
+        result += std::real(std::conj(left.c[i]) * right.c[i]);
+    }
+    return result;
+}
+
+KSpaceMatrices retract(const KSpaceMatrices& occupied, const KSpaceMatrices& metric)
+{
+    KSpaceMatrices result;
+    result.reserve(occupied.size());
+    for (std::size_t ik = 0; ik < occupied.size(); ++ik)
+    {
+        const Matrix gram = adjoint(occupied[ik]) * metric[ik] * occupied[ik];
+        const Matrix normalization = metric_inverse_power(gram, -0.5);
+        result.push_back(occupied[ik] * normalization);
+    }
+    return result;
+}
+
+struct SolverState
+{
+    ImagTimeHybridResult result;
+    KSpaceMatrices tangent;
+};
+
+SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialObjective& material,
+                         const KSpaceMatrices& inverse_metric, const KSpaceMatrices& occupied)
+{
+    const MaterialEvaluation base = material(occupied);
+    SolverState state;
+    state.result.occupied = occupied;
+    state.result.field = field.evaluate(occupied);
+    state.result.energy = base.energy + state.result.field.energy;
+    state.result.multipliers.resize(occupied.size());
+    state.tangent.resize(occupied.size());
+    if (base.gradient.size() != occupied.size() || !std::isfinite(state.result.energy))
+    {
+        throw std::invalid_argument("sHG material objective must supply a finite energy and one gradient per k");
+    }
+    double squared_residual = 0.0;
+    for (std::size_t ik = 0; ik < occupied.size(); ++ik)
+    {
+        const Matrix gradient = base.gradient[ik] + state.result.field.gradient[ik];
+        Matrix& multiplier = state.result.multipliers[ik];
+        multiplier = hermitian_part(adjoint(occupied[ik]) * gradient);
+        Matrix& tangent = state.tangent[ik];
+        tangent = inverse_metric[ik] * gradient - occupied[ik] * multiplier;
+        const Matrix weighted_tangent = field.metric()[ik] * tangent;
+        squared_residual += real_inner(tangent, weighted_tangent);
+    }
+    state.result.residual = std::sqrt(squared_residual / (occupied.size() * occupied.front().nc));
+    return state;
+}
+} // namespace
+
+HybridFiniteFieldOperator::HybridFiniteFieldOperator(const std::array<int, 3>& mesh,
+                                                     const std::array<std::array<double, 3>, 3>& lattice_bohr,
+                                                     const std::array<double, 3>& field_ha,
+                                                     const HybridFieldGeometry& geometry)
+{
+    strings_ = spectral_k_strings(mesh, lattice_bohr, field_ha);
+    const std::size_t mesh_size = static_cast<std::size_t>(mesh[0]) * mesh[1] * mesh[2];
+    if (geometry.metric.size() != mesh_size || geometry.source_dipole.size() != mesh_size)
+    {
+        throw std::invalid_argument("sHG metric and source dipole must span the full k mesh");
+    }
+    const int rows = geometry.metric.front().nr;
+    for (std::size_t ik = 0; ik < mesh_size; ++ik)
+    {
+        if (rows <= 0 || geometry.metric[ik].nr != rows || geometry.metric[ik].nc != rows
+            || geometry.source_dipole[ik].nr != rows || geometry.source_dipole[ik].nc != rows)
+        {
+            throw std::invalid_argument("sHG metric and source dipole require a common square AO layout");
+        }
+    }
+    for (const SpectralKString& string : strings_)
+    {
+        if (geometry.cross_overlap[string.axis].size() != mesh_size)
+        {
+            throw std::invalid_argument("sHG cross-k overlaps must span every active k string");
+        }
+    }
+    geometry_ = geometry;
+}
+
+const KSpaceMatrices& HybridFiniteFieldOperator::metric() const
+{
+    return geometry_.metric;
+}
+
+HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& occupied) const
+{
+    if (occupied.size() != geometry_.metric.size() || occupied.front().nc <= 0)
+    {
+        throw std::invalid_argument("sHG spinors must span the full k mesh with nonempty occupation");
+    }
+    HybridFieldEvaluation result;
+    const int rows = geometry_.metric.front().nr;
+    const int cols = occupied.front().nc;
+    const Matrix zero(rows, rows);
+    result.frames.reserve(strings_.size());
+    result.geometry_adjoint.metric.resize(occupied.size(), zero);
+    result.geometry_adjoint.source_dipole.reserve(occupied.size());
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const std::size_t link_count = geometry_.cross_overlap[axis].size();
+        result.geometry_adjoint.cross_overlap[axis].resize(link_count, zero);
+    }
+    result.gradient.resize(occupied.size());
+    for (std::size_t ik = 0; ik < occupied.size(); ++ik)
+    {
+        if (occupied[ik].nr != rows || occupied[ik].nc != cols)
+        {
+            throw std::invalid_argument("sHG spinors must use a common AO and occupied layout");
+        }
+        result.gradient[ik] = hermitian_part(geometry_.source_dipole[ik]) * occupied[ik];
+        result.energy += real_inner(occupied[ik], result.gradient[ik]);
+        result.geometry_adjoint.source_dipole.push_back(occupied[ik] * adjoint(occupied[ik]));
+    }
+    for (const SpectralKString& string : strings_)
+    {
+        const KSpaceMatrices local_occupied = select(occupied, string);
+        const KSpaceMatrices links = select(geometry_.cross_overlap[string.axis], string);
+        result.frames.emplace_back(local_occupied, links);
+        const PeriodicOccupiedFrame& frame = result.frames.back();
+        const KSpaceMatrices transported = frame.push_forward(local_occupied);
+        const KSpaceMatrices differentiated = spectral_apply(string.derivative, transported);
+        KSpaceMatrices metric_occupied;
+        metric_occupied.reserve(string.indices.size());
+        for (std::size_t i = 0; i < string.indices.size(); ++i)
+        {
+            const int ik = string.indices[i];
+            metric_occupied.push_back(geometry_.metric[ik] * transported[i]);
+        }
+        const KSpaceMatrices diff_metric = spectral_apply(string.derivative, metric_occupied);
+        KSpaceMatrices frame_adjoint;
+        frame_adjoint.reserve(string.indices.size());
+        const Matrix zero_gradient(rows, cols);
+        KSpaceMatrices occupied_adjoint(string.indices.size(), zero_gradient);
+        KSpaceMatrices link_adjoint(string.indices.size(), zero);
+        for (std::size_t i = 0; i < string.indices.size(); ++i)
+        {
+            const int ik = string.indices[i];
+            const Matrix& y = transported[i];
+            const Matrix& dy = differentiated[i];
+            const Matrix metric_dy = geometry_.metric[ik] * dy;
+            const Matrix y_adjoint = imaginary * (metric_dy + diff_metric[i]);
+            result.energy += real_inner(y, imaginary * metric_dy);
+            result.geometry_adjoint.metric[ik] += hermitian_part(imaginary * dy * adjoint(y));
+            occupied_adjoint[i] += y_adjoint * frame.transport()[i];
+            frame_adjoint.push_back(adjoint(y_adjoint) * local_occupied[i]);
+        }
+        frame.differentiate(frame_adjoint, occupied_adjoint, link_adjoint);
+        for (std::size_t i = 0; i < string.indices.size(); ++i)
+        {
+            const int ik = string.indices[i];
+            result.gradient[ik] += 0.5 * occupied_adjoint[i];
+            result.geometry_adjoint.cross_overlap[string.axis][ik] += link_adjoint[i];
+        }
+    }
+    result.energy /= occupied.size();
+    return result;
+}
+
+KSpaceMatrices HybridFiniteFieldOperator::apply_derivative(const HybridFieldEvaluation& state,
+                                                          const KSpaceMatrices& input) const
+{
+    check_apply_layout(state, input);
+    const Matrix zero(input.front().nr, input.front().nc);
+    KSpaceMatrices output(input.size(), zero);
+    for (std::size_t index = 0; index < strings_.size(); ++index)
+    {
+        const SpectralKString& string = strings_[index];
+        const PeriodicOccupiedFrame& frame = state.frames[index];
+        const KSpaceMatrices packed = select(input, string);
+        const KSpaceMatrices transported = frame.push_forward(packed);
+        const KSpaceMatrices derivative = spectral_apply(string.derivative, transported);
+        const KSpaceMatrices unpacked = frame.pull_back(derivative);
+        for (std::size_t i = 0; i < string.indices.size(); ++i)
+        {
+            output[string.indices[i]] += unpacked[i];
+        }
+    }
+    return output;
+}
+
+KSpaceMatrices HybridFiniteFieldOperator::apply_dipole_closure(const HybridFieldEvaluation& state,
+                                                               const KSpaceMatrices& input) const
+{
+    check_apply_layout(state, input);
+    KSpaceMatrices metric_input;
+    metric_input.reserve(input.size());
+    for (std::size_t ik = 0; ik < input.size(); ++ik)
+    {
+        metric_input.push_back(geometry_.metric[ik] * input[ik]);
+    }
+    const KSpaceMatrices derivative = apply_derivative(state, input);
+    const KSpaceMatrices metric_derivative = apply_derivative(state, metric_input);
+    const Complex half_imaginary(0.0, 0.5);
+    KSpaceMatrices result;
+    result.reserve(input.size());
+    for (std::size_t ik = 0; ik < input.size(); ++ik)
+    {
+        const Matrix commutator = metric_derivative[ik] - geometry_.metric[ik] * derivative[ik];
+        result.push_back(hermitian_part(geometry_.source_dipole[ik]) * input[ik] + half_imaginary * commutator);
+    }
+    return result;
+}
+
+KSpaceMatrices HybridFiniteFieldOperator::apply_frozen_field(const HybridFieldEvaluation& state,
+                                                            const KSpaceMatrices& input) const
+{
+    const KSpaceMatrices derivative = apply_derivative(state, input);
+    KSpaceMatrices result = apply_dipole_closure(state, input);
+    for (std::size_t ik = 0; ik < input.size(); ++ik)
+    {
+        result[ik] += imaginary * geometry_.metric[ik] * derivative[ik];
+    }
+    return result;
+}
+
+KSpaceMatrices HybridFiniteFieldOperator::apply_variational_field(const KSpaceMatrices& occupied,
+                                                                 const HybridFieldEvaluation& state,
+                                                                 const KSpaceMatrices& input) const
+{
+    check_apply_layout(state, input);
+    check_apply_layout(state, occupied);
+    KSpaceMatrices dual;
+    KSpaceMatrices virtual_input;
+    KSpaceMatrices occupied_amplitudes;
+    for (std::size_t ik = 0; ik < input.size(); ++ik)
+    {
+        const Matrix orbital_adjoint = adjoint(occupied[ik]);
+        const Matrix gram = orbital_adjoint * occupied[ik];
+        const Matrix inverse_gram = metric_inverse_power(gram, -1.0);
+        dual.push_back(inverse_gram * orbital_adjoint);
+        occupied_amplitudes.push_back(dual.back() * input[ik]);
+        virtual_input.push_back(input[ik] - occupied[ik] * occupied_amplitudes.back());
+    }
+    KSpaceMatrices result = apply_frozen_field(state, virtual_input);
+    for (std::size_t ik = 0; ik < input.size(); ++ik)
+    {
+        const Matrix& gradient = state.gradient[ik];
+        const Matrix dual_adjoint = adjoint(dual[ik]);
+        result[ik] -= occupied[ik] * (dual[ik] * result[ik]);
+        result[ik] += gradient * occupied_amplitudes[ik] + dual_adjoint * (adjoint(gradient) * virtual_input[ik]);
+    }
+    return result;
+}
+
+void HybridFiniteFieldOperator::check_apply_layout(const HybridFieldEvaluation& state,
+                                                  const KSpaceMatrices& input) const
+{
+    if (input.size() != geometry_.metric.size() || state.gradient.size() != input.size()
+        || state.frames.size() != strings_.size())
+    {
+        throw std::invalid_argument("sHG operator action requires a prepared state and full k layout");
+    }
+    for (std::size_t ik = 0; ik < input.size(); ++ik)
+    {
+        if (input[ik].nr != geometry_.metric[ik].nr || input[ik].nc != state.gradient[ik].nc)
+        {
+            throw std::invalid_argument("sHG operator action requires matching AO and occupied layouts");
+        }
+    }
+}
+
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const double tolerance,
+                                           const int max_iterations)
+{
+    if (initial.size() != field.metric().size() || !std::isfinite(tolerance)
+        || tolerance <= 0.0 || max_iterations < 1)
+    {
+        throw std::invalid_argument("invalid sHG imaginary-time solver configuration");
+    }
+    KSpaceMatrices inverse_metric;
+    inverse_metric.reserve(initial.size());
+    for (const Matrix& metric : field.metric())
+    {
+        inverse_metric.push_back(metric_inverse_power(metric, -1.0));
+    }
+    const KSpaceMatrices start = retract(initial, field.metric());
+    SolverState state = solver_state(field, material, inverse_metric, start);
+    for (int iteration = 0; iteration < max_iterations; ++iteration)
+    {
+        if (state.result.residual <= tolerance)
+        {
+            return state.result;
+        }
+        bool accepted = false;
+        for (double step = 1.0; step >= 1e-10; step *= 0.5)
+        {
+            KSpaceMatrices next = state.result.occupied;
+            for (std::size_t ik = 0; ik < next.size(); ++ik)
+            {
+                next[ik] -= step * state.tangent[ik];
+            }
+            try
+            {
+                const KSpaceMatrices normalized = retract(next, field.metric());
+                SolverState trial = solver_state(field, material, inverse_metric, normalized);
+                const double energy_roundoff = 2e-15 * (1.0 + std::abs(state.result.energy));
+                if (trial.result.energy <= state.result.energy + energy_roundoff
+                    && trial.result.residual < state.result.residual)
+                {
+                    trial.result.iterations = iteration + 1;
+                    state = std::move(trial);
+                    accepted = true;
+                    break;
+                }
+            }
+            catch (const std::domain_error&)
+            {
+                // A trial crossing a singular link or branch cut is outside the local basin.
+            }
+        }
+        if (!accepted)
+        {
+            std::ostringstream message;
+            message << "sHG imaginary-time line search failed at iteration " << iteration
+                    << " with residual " << state.result.residual << " Ha";
+            throw std::runtime_error(message.str());
+        }
+    }
+    if (state.result.residual > tolerance)
+    {
+        throw std::runtime_error("sHG imaginary-time solver reached the iteration limit");
+    }
+    return state.result;
+}
+} // namespace module_rt

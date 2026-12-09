@@ -3,6 +3,14 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
+  TARGET MODULE_LCAO_imag_time_hybrid_test
+  LIBS base device ${math_libs}
+  SOURCES test_imag_time_hybrid.cpp ../imag_time_hybrid.cpp ../imag_time_hybrid_force.cpp
+    ../kspace_covariant_derivative.cpp
+)
+set_tests_properties(MODULE_LCAO_imag_time_hybrid_test PROPERTIES
+  ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+AddTest(
   TARGET MODULE_LCAO_hubbard_current_test
   SOURCES test_hubbard_current.cpp ../hubbard_current.cpp
 )

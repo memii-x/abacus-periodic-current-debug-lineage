@@ -1,6 +1,9 @@
 if(ENABLE_LCAO)
     list(APPEND objects
         evolve_elec.cpp
+        kspace_covariant_derivative.cpp
+        imag_time_hybrid.cpp
+        imag_time_hybrid_force.cpp
         response_solver_state.cpp
         native_endpoint_dftu.cpp
         response_k_branch.cpp
