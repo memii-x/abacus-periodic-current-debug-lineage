@@ -361,7 +361,8 @@ void PeriodicOccupiedFrame::differentiate(const KSpaceMatrices& transport_adjoin
                                           KSpaceMatrices& cross_overlap_adjoint) const
 {
     const std::size_t size = transport_.size();
-    if (transport_adjoint.size() != size || occupied_adjoint.size() != size || cross_overlap_adjoint.size() != size)
+    if (transport_adjoint.size() != size || occupied_adjoint.size() != size
+        || (!cross_overlap_adjoint.empty() && cross_overlap_adjoint.size() != size))
     {
         throw std::invalid_argument("sHG periodic transport adjoint received an incomplete k string");
     }
@@ -382,7 +383,10 @@ void PeriodicOccupiedFrame::differentiate(const KSpaceMatrices& transport_adjoin
         const Matrix overlap_adjoint = polar_adjoint(link_adjoint, polar_left_[i], polar_right_[i], singular_values_[i]);
         occupied_adjoint[i] += cross_overlap_[i] * occupied_[next] * adjoint(overlap_adjoint);
         occupied_adjoint[next] += adjoint(cross_overlap_[i]) * occupied_[i] * overlap_adjoint;
-        cross_overlap_adjoint[i] += occupied_[i] * overlap_adjoint * adjoint(occupied_[next]);
+        if (!cross_overlap_adjoint.empty())
+        {
+            cross_overlap_adjoint[i] += occupied_[i] * overlap_adjoint * adjoint(occupied_[next]);
+        }
     }
 }
 } // namespace module_rt

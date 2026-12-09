@@ -1,6 +1,7 @@
 #include "td_field_manager.h"
 
 #include "source_base/constants.h"
+#include "source_base/electric_field_units.h"
 #include "source_base/math_integral.h"
 #include "source_base/tool_quit.h"
 #include "source_io/module_parameter/input_parameter.h"
@@ -69,7 +70,7 @@ double angular_frequency(const double frequency)
 double field_amplitude(const double amplitude)
 {
     // Convert the user-visible V/Angstrom scale to the propagation field unit.
-    return amplitude * ModuleBase::BOHR_TO_A / ModuleBase::Hartree_to_eV;
+    return ModuleBase::electric_field_vangstrom_to_ha(amplitude);
 }
 
 } // namespace

@@ -454,3 +454,48 @@ TEST(ReadInpTDDFT, SHGOccupiedOrthonormalizationRejectsSkippedSteps)
     }
     EXPECT_TRUE(found);
 }
+
+TEST(ReadInpTDDFT, ImaginarySeedAllowsRelaxAndKeepsExplicitFieldUnits)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    input.shg_imag_time = true;
+    input.basis_type = "lcao";
+    input.esolver_type = "ksdft";
+    input.calculation = "relax";
+    input.nspin = 4;
+    input.symmetry = "-1";
+    input.kpar = 1;
+    input.device = "cpu";
+    input.cal_stress = false;
+    input.td_stype = 0;
+    input.out_wfc_lcao = 2;
+    input.out_app_flag = false;
+    EXPECT_FALSE(input.shg_imag_debug);
+    EXPECT_EQ(input.shg_imag_field_unit, "au");
+    bool seed = false;
+    bool units = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        const auto& item = entry.second;
+        if (entry.first == "shg_imag_time")
+        {
+            seed = true;
+            item.check_value(item, parameters);
+            input.out_app_flag = true;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.out_app_flag = false;
+        }
+        if (entry.first == "shg_imag_field_unit")
+        {
+            units = true;
+            input.shg_imag_field_unit = "V/Angstrom";
+            item.check_value(item, parameters);
+            input.shg_imag_field_unit = "Ry";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        }
+    }
+    EXPECT_TRUE(seed);
+    EXPECT_TRUE(units);
+}

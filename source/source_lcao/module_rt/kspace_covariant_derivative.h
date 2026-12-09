@@ -38,6 +38,7 @@ public:
     KSpaceMatrices pull_back(const KSpaceMatrices& input) const;
 
     // Adjoint in the real Frobenius inner product for T_i = W^(-i/N) P_i.
+    // An empty cross_overlap_adjoint skips the geometry-only outer products.
     void differentiate(const KSpaceMatrices& transport_adjoint,
                        KSpaceMatrices& occupied_adjoint,
                        KSpaceMatrices& cross_overlap_adjoint) const;

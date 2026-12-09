@@ -59,6 +59,34 @@ Matrix gather_lcao_square(const Parallel_Orbitals& layout, const Complex* local,
     return result;
 }
 
+Matrix gather_lcao_square_owner(const Parallel_Orbitals& layout, const Complex* local,
+                                const bool column_major, const int owner)
+{
+#ifndef __MPI
+    return gather_lcao_square(layout, local, column_major);
+#else
+    const int size = layout.get_global_row_size();
+    Matrix partial(size, size);
+    for (int col = 0; col < layout.ncol; ++col)
+    {
+        const int global_col = layout.local2global_col(col);
+        for (int row = 0; row < layout.nrow; ++row)
+        {
+            const int global_row = layout.local2global_row(row);
+            const int index = column_major ? row + layout.nrow * col : col + layout.ncol * row;
+            partial(global_row, global_col) = local[index];
+        }
+    }
+    int rank = 0;
+    int ranks = 1;
+    Parallel_Reduce::communicator_info(layout.comm(), ranks, rank);
+    Matrix result;
+    if (rank == owner) { result.create(size, size); }
+    Parallel_Reduce::reduce_root(partial.c, result.c, partial.size, MPI_SUM, owner, layout.comm());
+    return result;
+#endif
+}
+
 std::array<int, 3> full_lcao_mp_mesh(const K_Vectors& kv)
 {
     const std::array<int, 3> shape = {{kv.nmp[0], kv.nmp[1], kv.nmp[2]}};

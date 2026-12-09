@@ -4713,15 +4713,27 @@
 ### shg_imag_time
 
 - **Type**: Boolean
-- **Description**: With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
+- **Description**: With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
 - **Default**: False
 
 ### shg_imag_field
 
 - **Type**: Real Real Real
-- **Description**: Three Cartesian electric field components for shg_imag_time in Hartree atomic units.
+- **Description**: Three Cartesian electric field components; shg_imag_field_unit selects au (legacy default) or V/Angstrom.
 - **Default**: 0.0 0.0 0.0
 - **Unit**: a.u.
+
+### shg_imag_debug
+- **Type**: Boolean
+- **Default**: False
+- **Description**: Enable finite-difference direction audits and per-step Hermiticity checks. Production convergence still checks orbital residuals, density, occupations, charge, magnetization and dipole changes.
+
+### shg_imag_field_unit
+- **Type**: String
+- **Default**: au
+- **Description**: `au` retains legacy Ha/bohr input. `V/Angstrom` uses the same conversion as `td_heavi_amp`. Seeds always record Ha/bohr. For example, `shg_imag_field 0 0 0.02` with `shg_imag_field_unit V/Angstrom` matches a z-directed `td_heavi_amp 0.02`.
+
+For fixed-cell `relax` with binary seed output, `STRU_RE`, `WFC/*g1_nao.dat` and `SHG_IMAG_SEED` are refreshed together at each accepted electronic geometry. Check ionic convergence separately; a step-limit exit is not an ionic convergence certificate. Freeze atomic mobility when using this structure for fixed-ion RT.
 
 ### shg_imag_orbital_thr
 

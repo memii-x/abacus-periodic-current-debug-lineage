@@ -8,6 +8,7 @@
 #include "source_estate/module_pot/potential_new.h"
 #include "source_io/module_hs/pos_op_mat.h"
 #include "source_io/module_unk/unk_overlap_lcao.h"
+#include "source_io/module_wf/write_wfc_nao.h"
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/module_rt/imag_time_hybrid_force.h"
 #include "source_lcao/module_rt/imag_time_lcao_ao.h"
@@ -119,27 +120,29 @@ double relative_antihermitian_norm(const Matrix& matrix)
     return std::sqrt(squared_error / std::max(1.0, squared_norm));
 }
 
-double density_change(const KSpaceMatrices& occupied, const KSpaceMatrices& metric, KSpaceMatrices& previous)
+double density_change(const KSpaceMatrices& occupied, const KSpaceMatrices& metric, KSpaceMatrices& previous,
+                      const module_rt::ImagTimeExecution& execution)
 {
-    double squared_norm = 0.0;
-    double squared_change = 0.0;
+    std::vector<double> norms(occupied.size(), 0.0);
+    std::vector<double> changes(occupied.size(), 0.0);
     const bool have_previous = !previous.empty();
     previous.resize(occupied.size());
-    for (std::size_t ik = 0; ik < occupied.size(); ++ik)
-    {
+    execution.for_each(occupied.size(), [&](const int ik) {
         const Matrix& c = occupied[ik];
         const Matrix dual = ModuleBase::transpose(c, true);
         const Matrix density = c * dual;
         const Matrix gram = dual * metric[ik] * c;
-        squared_norm += std::real(ModuleBase::trace(gram * gram));
+        norms[ik] = std::real(ModuleBase::trace(gram * gram));
         if (have_previous)
         {
             const Matrix difference = density - previous[ik];
             const Matrix weighted = metric[ik] * difference;
-            squared_change += std::real(ModuleBase::trace(weighted * weighted));
+            changes[ik] = std::real(ModuleBase::trace(weighted * weighted));
         }
         previous[ik] = density;
-    }
+    });
+    const double squared_norm = execution.sum(std::accumulate(norms.begin(), norms.end(), 0.0));
+    const double squared_change = execution.sum(std::accumulate(changes.begin(), changes.end(), 0.0));
     if (!have_previous)
     {
         return std::numeric_limits<double>::infinity();
@@ -185,6 +188,22 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         throw std::runtime_error("sHG imaginary time requires a converged zero-field SCF initial state");
     }
     const Input_para& inp = *this->inp_;
+    module_rt::ImagTimeExecution execution;
+    execution.threads = true;
+#ifdef __MPI
+    const auto communicator = this->pv.comm();
+    Parallel_Reduce::communicator_info(communicator, execution.ranks, execution.rank);
+    execution.sum_real = [communicator](double* values, const int count) {
+        Parallel_Reduce::reduce_comm_in_place(values, count, MPI_SUM, communicator);
+    };
+    execution.sum_complex = [communicator](Complex* values, const int count) {
+        Parallel_Reduce::reduce_comm_in_place(values, count, MPI_SUM, communicator);
+    };
+    execution.maximum = [communicator](int& value) {
+        Parallel_Reduce::reduce_comm_in_place(&value, 1, MPI_MAX, communicator);
+    };
+#endif
+
     const int nocc = static_cast<int>(std::round(inp.nelec));
     if (nocc < 1 || nocc != inp.nelec || nocc >= inp.nbands)
     {
@@ -203,7 +222,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
             }
         }
     }
-    const std::array<double, 3> electric = {{inp.shg_imag_field[0], inp.shg_imag_field[1], inp.shg_imag_field[2]}};
+    const std::array<double, 3> electric = module_rt::imaginary_time_field_ha(inp);
     const std::array<ModuleBase::Vector3<double>, 3> lattice = {{cell.a1, cell.a2, cell.a3}};
     std::array<std::array<double, 3>, 3> lattice_bohr;
     for (int axis = 0; axis < 3; ++axis)
@@ -223,8 +242,10 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     {
         hamilt.updateHk(ik);
         geometry.metric.push_back(module_rt::gather_lcao_square(this->pv, hamilt.getSk(), column_major));
-        const Matrix hk = module_rt::gather_lcao_square(this->pv, hamilt.getHk(), column_major);
-        initial_hamiltonian.push_back(0.5 * hk);
+        const int owner = ik % execution.ranks;
+        Matrix hk = module_rt::gather_lcao_square_owner(this->pv, hamilt.getHk(), column_major, owner);
+        if (execution.rank == owner) { hk *= 0.5; }
+        initial_hamiltonian.push_back(std::move(hk));
         valence_max = std::max(valence_max, this->pelec->ekb(ik, nocc - 1));
         conduction_min = std::min(conduction_min, this->pelec->ekb(ik, nocc));
     }
@@ -244,11 +265,11 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     }
     geometry.source_dipole = module_rt::gather_static_lcao_dipole(cell, this->kv, this->pv, *hamilt.getSR(),
                                                                 position, electric);
-    const module_rt::HybridFiniteFieldOperator field(mesh, lattice_bohr, electric, geometry);
+    const module_rt::HybridFiniteFieldOperator field(mesh, lattice_bohr, electric, geometry, execution);
     const double chemical_potential_ha = 0.25 * (conduction_min + valence_max);
     const double minimum_gap_ha = 0.25 * (conduction_min - valence_max);
     const auto preconditioner = module_rt::make_imag_time_preconditioner(geometry.metric, initial_hamiltonian,
-                                                                        chemical_potential_ha, minimum_gap_ha);
+                                                                        chemical_potential_ha, minimum_gap_ha, execution);
     double assembled_hermiticity = 0.0;
     const auto material = [&](const KSpaceMatrices& orbitals) {
         distribute_occupied(orbitals, this->pv, *this->psi);
@@ -265,16 +286,35 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         MaterialEvaluation evaluation;
         double band_energy_ry = 0.0;
         assembled_hermiticity = 0.0;
+        KSpaceMatrices hamiltonians(nk);
         for (int ik = 0; ik < nk; ++ik)
         {
             hamilt.updateHk(ik);
-            const Matrix hamiltonian = module_rt::gather_lcao_square(this->pv, hamilt.getHk(), column_major);
-            assembled_hermiticity = std::max(assembled_hermiticity, relative_antihermitian_norm(hamiltonian));
+            const int owner = ik % execution.ranks;
+            hamiltonians[ik] = module_rt::gather_lcao_square_owner(this->pv, hamilt.getHk(), column_major, owner);
+        }
+        const Matrix zero_gradient(orbitals.front().nr, nocc);
+        evaluation.gradient.resize(nk, zero_gradient);
+        std::vector<double> energies(nk, 0.0);
+        std::vector<double> hermiticity(nk, 0.0);
+        execution.for_each(nk, [&](const int ik) {
+            const Matrix& hamiltonian = hamiltonians[ik];
+            if (inp.shg_imag_debug)
+            {
+                hermiticity[ik] = relative_antihermitian_norm(hamiltonian);
+            }
             const Matrix hc = hamiltonian * orbitals[ik];
             const Matrix dual = ModuleBase::transpose(orbitals[ik], true);
-            band_energy_ry += std::real(ModuleBase::trace(dual * hc)) / nk;
-            evaluation.gradient.push_back(0.5 * hc);
+            energies[ik] = std::real(ModuleBase::trace(dual * hc)) / nk;
+            evaluation.gradient[ik] = 0.5 * hc;
+        });
+        execution.sum(evaluation.gradient);
+        band_energy_ry = execution.sum(std::accumulate(energies.begin(), energies.end(), 0.0));
+        if (inp.shg_imag_debug && execution.sum_real)
+        {
+            execution.sum_real(hermiticity.data(), nk);
         }
+        assembled_hermiticity = *std::max_element(hermiticity.begin(), hermiticity.end());
         this->pelec->f_en.eband = band_energy_ry;
         this->pelec->f_en.deband = this->pelec->cal_delta_eband(cell);
         this->pelec->f_en.descf = 0.0;
@@ -298,7 +338,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     int ranks = 0;
     Parallel_Reduce::communicator_info(this->pv.comm(), ranks, rank);
 #endif
-    if (!links.empty())
+    if (inp.shg_imag_debug && !links.empty())
     {
         const double step = 1e-5;
         const auto derivative = module_rt::audit_imag_time_direction(field, material, initial, step);
@@ -317,7 +357,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     double previous_dipole = 0.0;
     int consecutive = 0;
     const auto check_convergence = [&](const module_rt::ImagTimeHybridResult& state) {
-        const double density = density_change(state.occupied, field.metric(), previous_density);
+        const double density = density_change(state.occupied, field.metric(), previous_density, execution);
         const double hubbard = inp.dft_plus_u == 1 ? hubbard_change(cell, *this->dftu_, previous_occupation) : 0.0;
         double electrons = 0.0;
         double hermiticity = assembled_hermiticity;
@@ -326,8 +366,11 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
             const Matrix& c = state.occupied[ik];
             const Matrix dual = ModuleBase::transpose(c, true);
             electrons += std::real(ModuleBase::trace(dual * field.metric()[ik] * c)) / nk;
-            const Matrix projected_field = dual * state.field.gradient[ik];
-            hermiticity = std::max(hermiticity, relative_antihermitian_norm(projected_field));
+            if (inp.shg_imag_debug)
+            {
+                const Matrix projected_field = dual * state.field.gradient[ik];
+                hermiticity = std::max(hermiticity, relative_antihermitian_norm(projected_field));
+            }
         }
         const double charge_error = std::abs(electrons - inp.nelec);
         // The field energy is linear in E for a fixed occupied state. This is
@@ -414,14 +457,25 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         distribute_occupied(completed, this->pv, *this->psi);
     }
     ESolver_KS_LCAO<Complex, Complex>::after_scf(cell, istep, converged);
-    if (inp.out_wfc_lcao == 2 && istep == 0)
+    if (inp.out_wfc_lcao == 2)
     {
+        // Native cold-start readers use g1. Refresh this canonical snapshot on
+        // each accepted ionic geometry, while retaining numbered relax WFCs.
+        if (istep != 0)
+        {
+            const std::string wavefunction_directory = output_directory + "WFC/";
+            ModuleIO::write_wfc_nao_to_dir(wavefunction_directory, 2, false, *this->psi,
+                this->pelec->ekb, this->pelec->wg, this->kv.kvec_c, this->kv.ik2iktot,
+                this->kv.get_nkstot(), this->pv, inp.nspin, 0);
+        }
         int publication_failure = 0;
         if (rank == 0)
         {
             try
             {
                 const int orbitals = this->pv.get_global_row_size();
+                const std::string structure_path = output_directory + "STRU_RE";
+                module_rt::write_imag_time_structure(structure_path, cell);
                 module_rt::write_imag_time_seed(output_directory, cell, this->kv, inp, orbitals);
             }
             catch (const std::exception&)

@@ -82,12 +82,15 @@ template std::vector<int> Parallel_Reduce::allgather_comm(const std::vector<int>
 template std::vector<std::complex<double>> Parallel_Reduce::allgather_comm(
     const std::vector<std::complex<double>>&, MPI_Comm);
 template void Parallel_Reduce::reduce_comm_in_place(std::complex<double>*, int, MPI_Op, MPI_Comm);
+template void Parallel_Reduce::reduce_comm_in_place(double*, int, MPI_Op, MPI_Comm);
+template void Parallel_Reduce::reduce_comm_in_place(int*, int, MPI_Op, MPI_Comm);
 
 template void Parallel_Reduce::reduce_comm<double>(const double*, double*, int, MPI_Op, MPI_Comm);
 template void Parallel_Reduce::reduce_comm<int>(const int*, int*, int, MPI_Op, MPI_Comm);
 template void Parallel_Reduce::reduce_comm<unsigned long long>(const unsigned long long*, unsigned long long*, int, MPI_Op, MPI_Comm);
 template void Parallel_Reduce::reduce_comm<std::complex<double>>(const std::complex<double>*, std::complex<double>*, int, MPI_Op, MPI_Comm);
 template void Parallel_Reduce::reduce_root<double>(const double*, double*, int, MPI_Op, int, MPI_Comm);
+template void Parallel_Reduce::reduce_root<std::complex<double>>(const std::complex<double>*, std::complex<double>*, int, MPI_Op, int, MPI_Comm);
 template void Parallel_Reduce::reduce_root<int>(const int*, int*, int, MPI_Op, int, MPI_Comm);
 template void Parallel_Reduce::reduce_root<unsigned long long>(const unsigned long long*, unsigned long long*, int, MPI_Op, int, MPI_Comm);
 #endif

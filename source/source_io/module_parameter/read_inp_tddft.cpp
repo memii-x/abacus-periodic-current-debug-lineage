@@ -440,7 +440,7 @@ Both methods check the final residual explicitly.)";
         item.annotation = "enable static-field spinor imaginary-time minimization";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = "With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.";
+        item.description = "With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.";
         item.default_value = "False";
         read_sync_bool(input.shg_imag_time);
         item.check_value = [](const Input_Item&, const Parameter& parameter) {
@@ -459,9 +459,9 @@ Both methods check the final residual explicitly.)";
                     || inp.nspin != 4 || inp.symmetry != "-1" || inp.kpar != 1 || inp.device != "cpu"
                     || inp.cal_stress || inp.dft_plus_u == 2 || inp.td_stype != 0
                     || (inp.out_wfc_lcao != 0
-                        && (inp.calculation != "scf" || inp.out_wfc_lcao != 2 || inp.out_app_flag))))
+                        && (inp.out_wfc_lcao != 2 || inp.out_app_flag))))
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_time requires CPU LCAO spinor SCF or fixed-cell relax with symmetry=-1, kpar=1 and ordinary H/S. Wavefunction seed export requires calculation=scf and nonappended binary WFC. Onsite DFT+U is supported.");
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_time requires CPU LCAO spinor SCF or fixed-cell relax with symmetry=-1, kpar=1 and ordinary H/S. Wavefunction seed export requires nonappended binary WFC. Onsite DFT+U is supported.");
             }
         };
         this->add_item(item);
@@ -472,7 +472,7 @@ Both methods check the final residual explicitly.)";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Real Real Real";
         item.unit = "a.u.";
-        item.description = "Three Cartesian electric field components for shg_imag_time in Hartree atomic units.";
+        item.description = "Three Cartesian electric field components for shg_imag_time; shg_imag_field_unit selects au (legacy default) or V/Angstrom.";
         item.default_value = "0.0 0.0 0.0";
         item.read_value = [](const Input_Item& value, Parameter& parameter) {
             if (value.get_size() != 3)
@@ -489,6 +489,31 @@ Both methods check the final residual explicitly.)";
             }
         };
         sync_doublevec(input.shg_imag_field, 3, 0.0);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("shg_imag_debug");
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.default_value = "False";
+        item.description = "Enable expensive finite-difference direction audits and per-step Hermiticity diagnostics.";
+        read_sync_bool(input.shg_imag_debug);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("shg_imag_field_unit");
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "String";
+        item.default_value = "au";
+        item.description = "Unit of shg_imag_field: au (Ha/bohr, legacy default) or V/Angstrom, using the same conversion as td_heavi_amp.";
+        read_sync_string(input.shg_imag_field_unit);
+        item.check_value = [](const Input_Item&, const Parameter& parameter) {
+            const std::string& unit = parameter.inp.shg_imag_field_unit;
+            if (unit != "au" && unit != "V/Angstrom")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_field_unit must be au or V/Angstrom.");
+            }
+        };
         this->add_item(item);
     }
     {

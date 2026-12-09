@@ -20,6 +20,11 @@ ModuleBase::ComplexMatrix gather_lcao_square(const Parallel_Orbitals& layout,
                                             const std::complex<double>* local,
                                             bool column_major);
 
+// Gather a dense block only on the k-point owner; other ranks return empty.
+ModuleBase::ComplexMatrix gather_lcao_square_owner(const Parallel_Orbitals& layout,
+                                                   const std::complex<double>* local,
+                                                   bool column_major, int owner);
+
 std::array<int, 3> full_lcao_mp_mesh(const K_Vectors& kv);
 
 struct LcaoForwardLink

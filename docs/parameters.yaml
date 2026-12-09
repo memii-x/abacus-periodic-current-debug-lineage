@@ -2584,7 +2584,7 @@ parameters:
     category: Real-Time TDDFT (LCAO)
     type: Boolean
     description: |
-      With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
+      With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
     default_value: "False"
     unit: ""
     availability: ""
@@ -2592,9 +2592,23 @@ parameters:
     category: Real-Time TDDFT (LCAO)
     type: Real Real Real
     description: |
-      Three Cartesian electric field components for shg_imag_time in Hartree atomic units.
+      Three Cartesian electric field components; shg_imag_field_unit selects au (legacy default) or V/Angstrom.
     default_value: 0.0 0.0 0.0
     unit: a.u.
+    availability: ""
+  - name: shg_imag_debug
+    category: Real-Time TDDFT (LCAO)
+    type: Boolean
+    description: Enable expensive direction and Hermiticity diagnostics.
+    default_value: "False"
+    unit: ""
+    availability: ""
+  - name: shg_imag_field_unit
+    category: Real-Time TDDFT (LCAO)
+    type: String
+    description: "Unit of shg_imag_field: au (Ha/bohr, legacy default) or V/Angstrom; shares the td_heavi_amp conversion."
+    default_value: au
+    unit: ""
     availability: ""
   - name: shg_imag_orbital_thr
     category: Real-Time TDDFT (LCAO)

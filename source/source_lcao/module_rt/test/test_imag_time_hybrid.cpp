@@ -792,4 +792,38 @@ TEST(ImagTimeHybrid, WavefunctionCompletionPreservesOccupiedColumnsAndMetric)
         }
     }
 }
+TEST(ImagTimeHybrid, OwnedKStringsRecoverSerialGradientAndGeometry)
+{
+    const Position positions = {{0.02, -0.01, 0.03, -0.01, 0.02, -0.02}};
+    const Chain model(7, 0.013, 0.2, positions);
+    const auto serial = model.field_operator().evaluate(model.initial);
+    const std::array<int, 3> mesh = {{7, 1, 1}};
+    const std::array<std::array<double, 3>, 3> lattice = {{{{cell, 0, 0}}, {{0, cell, 0}}, {{0, 0, cell}}}};
+    const std::array<double, 3> electric = {{model.field, 0, 0}};
+    const Matrix zero(4, 2);
+    KSpaceMatrices gradient(7, zero);
+    double energy = 0.0;
+    for (int rank = 0; rank < 4; ++rank)
+    {
+        module_rt::ImagTimeExecution execution;
+        execution.rank = rank;
+        execution.ranks = 4;
+        execution.threads = true;
+        const HybridFiniteFieldOperator distributed(mesh, lattice, electric, model.geometry, execution);
+        const auto part = distributed.evaluate(model.initial);
+        const auto orbital_only = distributed.evaluate(model.initial, &part, false);
+        energy += part.energy;
+        for (int ik = 0; ik < 7; ++ik)
+        {
+            gradient[ik] += part.gradient[ik];
+            EXPECT_LT(relative_norm(part.gradient[ik] - orbital_only.gradient[ik], serial.gradient[ik]), 1e-13);
+        }
+    }
+    EXPECT_NEAR(energy, serial.energy, 1e-13);
+    for (int ik = 0; ik < 7; ++ik)
+    {
+        EXPECT_LT(relative_norm(gradient[ik] - serial.gradient[ik], serial.gradient[ik]), 1e-13);
+    }
+}
+
 } // namespace

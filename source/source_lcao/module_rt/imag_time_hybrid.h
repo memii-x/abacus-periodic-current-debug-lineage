@@ -4,9 +4,25 @@
 #include "kspace_covariant_derivative.h"
 
 #include <functional>
+#include <memory>
 
 namespace module_rt
 {
+// Numerical kernels never enter MPI from an OpenMP worker. The caller supplies
+// reductions on its orbital communicator; an empty callback means serial.
+struct ImagTimeExecution
+{
+    int rank = 0;
+    int ranks = 1;
+    bool threads = false;
+    std::function<void(double*, int)> sum_real;
+    std::function<void(std::complex<double>*, int)> sum_complex;
+    std::function<void(int&)> maximum;
+    void for_each(int count, const std::function<void(int)>& operation) const;
+    void sum(KSpaceMatrices& matrices) const;
+    double sum(double value) const;
+};
+
 struct HybridFieldGeometry
 {
     // S(k), field-contracted V_src(k) in Ha, and forward cell-periodic AO links.
@@ -21,7 +37,7 @@ struct HybridFieldEvaluation
     // The per-k Wirtinger and real geometry adjoints omit the common 1/N_k.
     KSpaceMatrices gradient;
     HybridFieldGeometry geometry_adjoint;
-    std::vector<PeriodicOccupiedFrame> frames;
+    std::vector<std::shared_ptr<const PeriodicOccupiedFrame>> frames;
 };
 
 class HybridFiniteFieldOperator
@@ -31,10 +47,19 @@ public:
                               const std::array<std::array<double, 3>, 3>& lattice_bohr,
                               const std::array<double, 3>& field_ha,
                               const HybridFieldGeometry& geometry);
+    HybridFiniteFieldOperator(const std::array<int, 3>& mesh,
+                              const std::array<std::array<double, 3>, 3>& lattice_bohr,
+                              const std::array<double, 3>& field_ha,
+                              const HybridFieldGeometry& geometry,
+                              const ImagTimeExecution& execution);
 
     const KSpaceMatrices& metric() const;
+    const ImagTimeExecution& execution() const;
     HybridFieldEvaluation evaluate(const KSpaceMatrices& occupied) const;
     HybridFieldEvaluation evaluate(const KSpaceMatrices& occupied, const HybridFieldEvaluation* branch_reference) const;
+    HybridFieldEvaluation evaluate(const KSpaceMatrices& occupied,
+                                   const HybridFieldEvaluation* branch_reference,
+                                   bool geometry_derivatives) const;
     KSpaceMatrices apply_derivative(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
     KSpaceMatrices apply_dipole_closure(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
     KSpaceMatrices apply_frozen_field(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
@@ -49,6 +74,7 @@ private:
     void check_apply_layout(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
     HybridFieldGeometry geometry_;
     std::vector<SpectralKString> strings_;
+    ImagTimeExecution execution_;
 };
 
 struct MaterialEvaluation
@@ -101,6 +127,12 @@ KSpaceMatrices make_imag_time_preconditioner(const KSpaceMatrices& metric,
                                             const KSpaceMatrices& initial_hamiltonian,
                                             double chemical_potential_ha,
                                             double minimum_gap_ha);
+
+KSpaceMatrices make_imag_time_preconditioner(const KSpaceMatrices& metric,
+                                            const KSpaceMatrices& initial_hamiltonian,
+                                            double chemical_potential_ha,
+                                            double minimum_gap_ha,
+                                            const ImagTimeExecution& execution);
 
 // Complete stationary occupied columns with the projected empty reference
 // subspace for a native binary LCAO wavefunction. The occupied columns are copied.
