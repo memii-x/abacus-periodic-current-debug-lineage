@@ -10,6 +10,10 @@ AddTest(
 )
 set_tests_properties(MODULE_LCAO_imag_time_hybrid_test PROPERTIES
   ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+add_test(NAME MODULE_LCAO_imag_time_hybrid_test_threaded
+  COMMAND $<TARGET_FILE:MODULE_LCAO_imag_time_hybrid_test>)
+set_tests_properties(MODULE_LCAO_imag_time_hybrid_test_threaded PROPERTIES
+  PROCESSORS 2 ENVIRONMENT "OMP_NUM_THREADS=2;OPENBLAS_NUM_THREADS=1")
 AddTest(
   TARGET MODULE_LCAO_hubbard_current_test
   SOURCES test_hubbard_current.cpp ../hubbard_current.cpp

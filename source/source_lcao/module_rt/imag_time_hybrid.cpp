@@ -202,15 +202,15 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
 HybridFiniteFieldOperator::HybridFiniteFieldOperator(const std::array<int, 3>& mesh,
                                                      const std::array<std::array<double, 3>, 3>& lattice_bohr,
                                                      const std::array<double, 3>& field_ha,
-                                                     const HybridFieldGeometry& geometry)
-    : HybridFiniteFieldOperator(mesh, lattice_bohr, field_ha, geometry, ImagTimeExecution())
+                                                     HybridFieldGeometry geometry)
+    : HybridFiniteFieldOperator(mesh, lattice_bohr, field_ha, std::move(geometry), ImagTimeExecution())
 {
 }
 
 HybridFiniteFieldOperator::HybridFiniteFieldOperator(const std::array<int, 3>& mesh,
                                                      const std::array<std::array<double, 3>, 3>& lattice_bohr,
                                                      const std::array<double, 3>& field_ha,
-                                                     const HybridFieldGeometry& geometry,
+                                                     HybridFieldGeometry geometry,
                                                      const ImagTimeExecution& execution)
 {
     execution_ = execution;
@@ -236,7 +236,7 @@ HybridFiniteFieldOperator::HybridFiniteFieldOperator(const std::array<int, 3>& m
             throw std::invalid_argument("sHG cross-k overlaps must span every active k string");
         }
     }
-    geometry_ = geometry;
+    geometry_ = std::move(geometry);
 }
 
 const KSpaceMatrices& HybridFiniteFieldOperator::metric() const
@@ -307,56 +307,56 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
     std::vector<double> string_energies(strings_.size(), 0.0);
     for (int axis = 0; axis < 3; ++axis)
     {
-    execution_.for_each(strings_.size(), [&](const int string_index) {
-        const SpectralKString& string = strings_[string_index];
-        if (string.axis != axis) { return; }
-        const KSpaceMatrices local_occupied = select(occupied, string);
-        const KSpaceMatrices links = select(geometry_.cross_overlap[string.axis], string);
-        const PeriodicOccupiedFrame* branch = branch_reference ? branch_reference->frames[string_index].get() : nullptr;
-        result.frames[string_index] = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, branch);
-        const PeriodicOccupiedFrame& frame = *result.frames[string_index];
-        const KSpaceMatrices transported = frame.push_forward(local_occupied);
-        const KSpaceMatrices differentiated = spectral_apply(string.derivative, transported);
-        KSpaceMatrices metric_occupied;
-        metric_occupied.reserve(string.indices.size());
-        for (std::size_t i = 0; i < string.indices.size(); ++i)
-        {
-            const int ik = string.indices[i];
-            metric_occupied.push_back(geometry_.metric[ik] * transported[i]);
-        }
-        const KSpaceMatrices diff_metric = spectral_apply(string.derivative, metric_occupied);
-        KSpaceMatrices frame_adjoint;
-        frame_adjoint.reserve(string.indices.size());
-        const Matrix zero_gradient(rows, cols);
-        KSpaceMatrices occupied_adjoint(string.indices.size(), zero_gradient);
-        KSpaceMatrices link_adjoint;
-        if (geometry_derivatives) { link_adjoint.assign(string.indices.size(), zero); }
-        for (std::size_t i = 0; i < string.indices.size(); ++i)
-        {
-            const int ik = string.indices[i];
-            const Matrix& y = transported[i];
-            const Matrix& dy = differentiated[i];
-            const Matrix metric_dy = geometry_.metric[ik] * dy;
-            const Matrix y_adjoint = imaginary * (metric_dy + diff_metric[i]);
-            string_energies[string_index] += real_inner(y, imaginary * metric_dy);
-            if (geometry_derivatives)
+        execution_.for_each(strings_.size(), [&](const int string_index) {
+            const SpectralKString& string = strings_[string_index];
+            if (string.axis != axis) { return; }
+            const KSpaceMatrices local_occupied = select(occupied, string);
+            const KSpaceMatrices links = select(geometry_.cross_overlap[string.axis], string);
+            const PeriodicOccupiedFrame* branch = branch_reference ? branch_reference->frames[string_index].get() : nullptr;
+            result.frames[string_index] = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, branch);
+            const PeriodicOccupiedFrame& frame = *result.frames[string_index];
+            const KSpaceMatrices transported = frame.push_forward(local_occupied);
+            const KSpaceMatrices differentiated = spectral_apply(string.derivative, transported);
+            KSpaceMatrices metric_occupied;
+            metric_occupied.reserve(string.indices.size());
+            for (std::size_t i = 0; i < string.indices.size(); ++i)
             {
-                result.geometry_adjoint.metric[ik] += hermitian_part(imaginary * dy * adjoint(y));
+                const int ik = string.indices[i];
+                metric_occupied.push_back(geometry_.metric[ik] * transported[i]);
             }
-            occupied_adjoint[i] += y_adjoint * frame.transport()[i];
-            frame_adjoint.push_back(adjoint(y_adjoint) * local_occupied[i]);
-        }
-        frame.differentiate(frame_adjoint, occupied_adjoint, link_adjoint);
-        for (std::size_t i = 0; i < string.indices.size(); ++i)
-        {
-            const int ik = string.indices[i];
-            result.gradient[ik] += 0.5 * occupied_adjoint[i];
-            if (geometry_derivatives)
+            const KSpaceMatrices diff_metric = spectral_apply(string.derivative, metric_occupied);
+            KSpaceMatrices frame_adjoint;
+            frame_adjoint.reserve(string.indices.size());
+            const Matrix zero_gradient(rows, cols);
+            KSpaceMatrices occupied_adjoint(string.indices.size(), zero_gradient);
+            KSpaceMatrices link_adjoint;
+            if (geometry_derivatives) { link_adjoint.assign(string.indices.size(), zero); }
+            for (std::size_t i = 0; i < string.indices.size(); ++i)
             {
-                result.geometry_adjoint.cross_overlap[string.axis][ik] += link_adjoint[i];
+                const int ik = string.indices[i];
+                const Matrix& y = transported[i];
+                const Matrix& dy = differentiated[i];
+                const Matrix metric_dy = geometry_.metric[ik] * dy;
+                const Matrix y_adjoint = imaginary * (metric_dy + diff_metric[i]);
+                string_energies[string_index] += real_inner(y, imaginary * metric_dy);
+                if (geometry_derivatives)
+                {
+                    result.geometry_adjoint.metric[ik] += hermitian_part(imaginary * dy * adjoint(y));
+                }
+                occupied_adjoint[i] += y_adjoint * frame.transport()[i];
+                frame_adjoint.push_back(adjoint(y_adjoint) * local_occupied[i]);
             }
-        }
-    });
+            frame.differentiate(frame_adjoint, occupied_adjoint, link_adjoint);
+            for (std::size_t i = 0; i < string.indices.size(); ++i)
+            {
+                const int ik = string.indices[i];
+                result.gradient[ik] += 0.5 * occupied_adjoint[i];
+                if (geometry_derivatives)
+                {
+                    result.geometry_adjoint.cross_overlap[string.axis][ik] += link_adjoint[i];
+                }
+            }
+        });
     }
     for (const double energy : energies) { result.energy += energy; }
     for (const double energy : string_energies) { result.energy += energy; }
@@ -548,12 +548,14 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
             });
             field.execution().sum(direction);
         }
-        double slope = 0.0;
-        for (std::size_t ik = 0; ik < direction.size(); ++ik)
-        {
+        std::vector<double> slopes(direction.size(), 0.0);
+        field.execution().for_each(direction.size(), [&](const int ik) {
             const Matrix weighted_direction = field.metric()[ik] * direction[ik];
-            slope -= 2.0 * real_inner(state.tangent[ik], weighted_direction) / direction.size();
-        }
+            slopes[ik] = -2.0 * real_inner(state.tangent[ik], weighted_direction) / direction.size();
+        });
+        double slope = 0.0;
+        for (const double value : slopes) { slope += value; }
+        slope = field.execution().sum(slope);
         bool accepted = false;
         for (double step = next_step; step >= 1e-10; step *= 0.5)
         {
@@ -578,10 +580,9 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                     && (orbital_converged ? stable_at_floor : (!within_roundoff || residual_reduced)))
                 {
                     trial.result.iterations = iteration + 1;
-                    double displacement_norm = 0.0;
-                    double secant_curvature = 0.0;
-                    for (std::size_t ik = 0; ik < initial.size(); ++ik)
-                    {
+                    std::vector<double> norms(initial.size(), 0.0);
+                    std::vector<double> curvatures(initial.size(), 0.0);
+                    field.execution().for_each(initial.size(), [&](const int ik) {
                         const Matrix displacement = trial.result.occupied[ik] - state.result.occupied[ik];
                         Matrix trial_direction = trial.tangent[ik];
                         if (!inverse_preconditioner.empty())
@@ -596,9 +597,15 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                         // the actual search direction, rather than raw Ha units.
                         const Matrix change = trial_direction - direction[ik];
                         const Matrix weighted_displacement = field.metric()[ik] * displacement;
-                        displacement_norm += real_inner(displacement, weighted_displacement);
-                        secant_curvature += real_inner(change, weighted_displacement);
-                    }
+                        norms[ik] = real_inner(displacement, weighted_displacement);
+                        curvatures[ik] = real_inner(change, weighted_displacement);
+                    });
+                    double displacement_norm = 0.0;
+                    double secant_curvature = 0.0;
+                    for (const double value : norms) { displacement_norm += value; }
+                    for (const double value : curvatures) { secant_curvature += value; }
+                    displacement_norm = field.execution().sum(displacement_norm);
+                    secant_curvature = field.execution().sum(secant_curvature);
                     next_step = std::min(1.0, 2.0 * step);
                     if (secant_curvature > 1e-20 && std::isfinite(secant_curvature))
                     {

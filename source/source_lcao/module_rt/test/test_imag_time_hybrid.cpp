@@ -646,6 +646,31 @@ TEST(ImagTimeHybrid, ThreeDimensionalAtomicLimitRetainsFieldAndSewing)
     const HybridFiniteFieldOperator field(mesh, lattice, electric, geometry);
     const auto evaluation = field.evaluate(orbitals);
     const auto action = field.apply_frozen_field(evaluation, orbitals);
+    const Matrix zero(1, 1);
+    KSpaceMatrices gradient(kpoints, zero);
+    KSpaceMatrices metric_adjoint(kpoints, zero);
+    double partitioned_energy = 0.0;
+    for (int rank = 0; rank < 4; ++rank)
+    {
+        module_rt::ImagTimeExecution execution;
+        execution.rank = rank;
+        execution.ranks = 4;
+        execution.threads = true;
+        const HybridFiniteFieldOperator partition(mesh, lattice, electric, geometry, execution);
+        const auto local = partition.evaluate(orbitals);
+        partitioned_energy += local.energy;
+        for (int ik = 0; ik < kpoints; ++ik)
+        {
+            gradient[ik] += local.gradient[ik];
+            metric_adjoint[ik] += local.geometry_adjoint.metric[ik];
+        }
+    }
+    EXPECT_NEAR(partitioned_energy, evaluation.energy, 1e-13);
+    for (int ik = 0; ik < kpoints; ++ik)
+    {
+        EXPECT_LT(std::abs(gradient[ik](0, 0) - evaluation.gradient[ik](0, 0)), 1e-12);
+        EXPECT_LT(std::abs(metric_adjoint[ik](0, 0) - evaluation.geometry_adjoint.metric[ik](0, 0)), 1e-12);
+    }
     EXPECT_NEAR(evaluation.energy, atomic_energy, 1e-12);
     for (int ik = 0; ik < kpoints; ++ik)
     {
@@ -812,6 +837,8 @@ TEST(ImagTimeHybrid, OwnedKStringsRecoverSerialGradientAndGeometry)
         const HybridFiniteFieldOperator distributed(mesh, lattice, electric, model.geometry, execution);
         const auto part = distributed.evaluate(model.initial);
         const auto orbital_only = distributed.evaluate(model.initial, &part, false);
+        EXPECT_TRUE(orbital_only.geometry_adjoint.metric.empty());
+        EXPECT_TRUE(orbital_only.geometry_adjoint.source_dipole.empty());
         energy += part.energy;
         for (int ik = 0; ik < 7; ++ik)
         {
@@ -824,6 +851,18 @@ TEST(ImagTimeHybrid, OwnedKStringsRecoverSerialGradientAndGeometry)
     {
         EXPECT_LT(relative_norm(gradient[ik] - serial.gradient[ik], serial.gradient[ik]), 1e-13);
     }
+}
+
+TEST(ImagTimeHybrid, EmptyOwnersTakeTheCollectiveErrorCategory)
+{
+    module_rt::ImagTimeExecution execution;
+    execution.rank = 3;
+    execution.ranks = 4;
+    const auto no_work = [](int) { FAIL() << "Empty owner executed a kernel"; };
+    execution.maximum = [](int& failure) { failure = 1; };
+    EXPECT_THROW(execution.for_each(1, no_work), std::domain_error);
+    execution.maximum = [](int& failure) { failure = 2; };
+    EXPECT_THROW(execution.for_each(1, no_work), std::runtime_error);
 }
 
 } // namespace

@@ -46,11 +46,11 @@ public:
     HybridFiniteFieldOperator(const std::array<int, 3>& mesh,
                               const std::array<std::array<double, 3>, 3>& lattice_bohr,
                               const std::array<double, 3>& field_ha,
-                              const HybridFieldGeometry& geometry);
+                              HybridFieldGeometry geometry);
     HybridFiniteFieldOperator(const std::array<int, 3>& mesh,
                               const std::array<std::array<double, 3>, 3>& lattice_bohr,
                               const std::array<double, 3>& field_ha,
-                              const HybridFieldGeometry& geometry,
+                              HybridFieldGeometry geometry,
                               const ImagTimeExecution& execution);
 
     const KSpaceMatrices& metric() const;

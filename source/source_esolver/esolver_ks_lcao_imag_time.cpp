@@ -265,11 +265,12 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     }
     geometry.source_dipole = module_rt::gather_static_lcao_dipole(cell, this->kv, this->pv, *hamilt.getSR(),
                                                                 position, electric);
-    const module_rt::HybridFiniteFieldOperator field(mesh, lattice_bohr, electric, geometry, execution);
     const double chemical_potential_ha = 0.25 * (conduction_min + valence_max);
     const double minimum_gap_ha = 0.25 * (conduction_min - valence_max);
     const auto preconditioner = module_rt::make_imag_time_preconditioner(geometry.metric, initial_hamiltonian,
                                                                         chemical_potential_ha, minimum_gap_ha, execution);
+    const module_rt::HybridFiniteFieldOperator field(mesh, lattice_bohr, electric, std::move(geometry), execution);
+    initial_hamiltonian.clear();
     double assembled_hermiticity = 0.0;
     const auto material = [&](const KSpaceMatrices& orbitals) {
         distribute_occupied(orbitals, this->pv, *this->psi);
@@ -359,19 +360,23 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     const auto check_convergence = [&](const module_rt::ImagTimeHybridResult& state) {
         const double density = density_change(state.occupied, field.metric(), previous_density, execution);
         const double hubbard = inp.dft_plus_u == 1 ? hubbard_change(cell, *this->dftu_, previous_occupation) : 0.0;
-        double electrons = 0.0;
-        double hermiticity = assembled_hermiticity;
-        for (int ik = 0; ik < nk; ++ik)
-        {
+        std::vector<double> electron_counts(nk, 0.0);
+        std::vector<double> projected_errors(nk, 0.0);
+        execution.for_each(nk, [&](const int ik) {
             const Matrix& c = state.occupied[ik];
             const Matrix dual = ModuleBase::transpose(c, true);
-            electrons += std::real(ModuleBase::trace(dual * field.metric()[ik] * c)) / nk;
+            electron_counts[ik] = std::real(ModuleBase::trace(dual * field.metric()[ik] * c)) / nk;
             if (inp.shg_imag_debug)
             {
                 const Matrix projected_field = dual * state.field.gradient[ik];
-                hermiticity = std::max(hermiticity, relative_antihermitian_norm(projected_field));
+                projected_errors[ik] = relative_antihermitian_norm(projected_field);
             }
-        }
+        });
+        const double local_electrons = std::accumulate(electron_counts.begin(), electron_counts.end(), 0.0);
+        const double electrons = execution.sum(local_electrons);
+        if (inp.shg_imag_debug && execution.sum_real) { execution.sum_real(projected_errors.data(), nk); }
+        const double projected_error = *std::max_element(projected_errors.begin(), projected_errors.end());
+        const double hermiticity = std::max(assembled_hermiticity, projected_error);
         const double charge_error = std::abs(electrons - inp.nelec);
         // The field energy is linear in E for a fixed occupied state. This is
         // its projected electronic dipole per cell (e bohr); ions are fixed.
@@ -402,7 +407,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
                       << " energy_ha=" << state.energy << " residual_ha=" << state.residual
                       << " density=" << density << " hubbard=" << hubbard << " charge_e=" << charge_error
                       << " dipole_e_bohr=" << dipole_change << " magnetization_mub=" << magnetization
-                      << " h_hermiticity=" << hermiticity << " consecutive=" << consecutive << std::endl;
+                      << " debug=" << inp.shg_imag_debug << " h_hermiticity=" << hermiticity << " consecutive=" << consecutive << std::endl;
         }
         return consecutive >= inp.shg_imag_consecutive;
     };
