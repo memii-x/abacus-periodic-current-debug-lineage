@@ -2,7 +2,7 @@
 
 This development follows the parallel implementation. Validation results are pending.
 
-The initial Wilson logarithm cut is placed in the largest empty eigenphase gap, instead of accepting the first nonsingular principal cut. Trial states keep this branch. This prevents the initial cut from splitting an almost degenerate eigenphase group. It does not prove existence of a finite-field stationary state. The strict two-argument frame API retains its principal-branch semantics.
+The initial Wilson logarithm cut is recentered within its existing empty eigenphase gap, preserving the unwrapped phases. Only when that boundary gap is less than one tenth of the largest empty gap is the initial chart relocated to the largest gap. Trial states keep the selected branch. Unconditionally choosing the largest gap was rejected: nearly equal gaps allowed independent NaCl positive/negative runs to choose different branches. This prevents the initial cut from splitting an almost degenerate eigenphase group. It does not prove existence of a finite-field stationary state. The strict two-argument frame API retains its principal-branch semantics.
 
 Debug accepted-state direction audits retain the accepted branch and compare several displacement sizes. Rejected trials report energy, residual-floor and domain categories when line search fails. Invalid geometric trials are rejected before material density and potential reconstruction. Energy rejections use safeguarded quadratic interpolation; BB growth is capped at twice the accepted step. Every accepted trial still evaluates the full material objective.
 

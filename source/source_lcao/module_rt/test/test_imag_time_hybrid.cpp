@@ -808,6 +808,21 @@ TEST(ImagTimeHybrid, InitialWilsonCutDoesNotSplitNearbyEigenphases)
     EXPECT_LT(std::abs(crossed.transport()[1](0, 0) - reference.transport()[1](0, 0)), 2e-5);
 }
 
+TEST(ImagTimeHybrid, ComparableWilsonGapsPreserveTheInitialBranchUnderNoise)
+{
+    const Matrix unit = identity(2);
+    const KSpaceMatrices spinors(3, unit);
+    KSpaceMatrices overlap(3, unit);
+    overlap[0](0, 0) = -1.0;
+    const module_rt::PeriodicOccupiedFrame reference(spinors, overlap, nullptr);
+    for (const double perturbation : {-1e-12, 1e-12})
+    {
+        overlap[0](0, 0) = -std::polar(1.0, perturbation);
+        const module_rt::PeriodicOccupiedFrame noisy(spinors, overlap, nullptr);
+        EXPECT_LT(relative_norm(noisy.transport()[1] - reference.transport()[1], reference.transport()[1]), 1e-10);
+    }
+}
+
 TEST(ImagTimeHybrid, WavefunctionCompletionPreservesOccupiedColumnsAndMetric)
 {
     Matrix s = identity(4);

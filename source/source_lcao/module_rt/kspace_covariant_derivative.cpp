@@ -271,7 +271,18 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
                     cut = 0.5 * (next + wilson_phases_[i]);
                 }
             }
-            branch_center_ = std::remainder(cut - pi, 2.0 * pi);
+            const double boundary_gap = wilson_phases_.front() + 2.0 * pi - wilson_phases_.back();
+            if (boundary_gap >= 0.1 * largest_gap)
+            {
+                // Recenter inside the existing empty arc without changing any
+                // unwrapped eigenphase. This preserves weak-field references
+                // and avoids noise-dependent choices between comparable gaps.
+                branch_center_ = 0.5 * (wilson_phases_.front() + wilson_phases_.back());
+            }
+            else
+            {
+                branch_center_ = std::remainder(cut - pi, 2.0 * pi);
+            }
             wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
             form_transport();
             return;
