@@ -75,6 +75,14 @@ HybridFieldGeometry gather_static_lcao_ao_derivatives(const UnitCell& cell,
                                                      const std::array<double, 3>& field_ha,
                                                      int atom,
                                                      int direction);
+// Direct contraction of all Cartesian field derivatives, in Ha/bohr.
+// Native overlap forces already account for the stationary constraint EDM.
+std::array<double, 3> static_lcao_field_force(
+    const UnitCell& cell, const K_Vectors& kv, const Parallel_Orbitals& layout,
+    const hamilt::HContainer<std::complex<double>>& overlap,
+    const TwoCenterIntegrator& overlap_integral, Position_op& position, unkOverlap_lcao& moments,
+    const std::vector<LcaoForwardLink>& links, const std::array<double, 3>& field_ha,
+    const HybridFieldGeometry& adjoint, int atom, const ImagTimeExecution& execution);
 } // namespace module_rt
 
 #endif

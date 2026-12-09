@@ -496,7 +496,7 @@ Both methods check the final residual explicitly.)";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
         item.default_value = "False";
-        item.description = "Enable expensive finite-difference direction audits and per-step Hermiticity diagnostics.";
+        item.description = "Enable expensive direction and force audits, and enforce auxiliary dipole, charge, magnetization and Hermiticity convergence checks.";
         read_sync_bool(input.shg_imag_debug);
         this->add_item(item);
     }
@@ -572,7 +572,7 @@ Both methods check the final residual explicitly.)";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Real";
         item.unit = "e bohr/cell";
-        item.description = "Change tolerance for the electronic dipole projected onto the static field.";
+        item.description = "Debug convergence tolerance for the electronic dipole projected onto the static field; enforced when shg_imag_debug is true.";
         item.default_value = "1e-7";
         read_sync_double(input.shg_imag_dipole_thr);
         item.check_value = [](const Input_Item&, const Parameter& parameter) {

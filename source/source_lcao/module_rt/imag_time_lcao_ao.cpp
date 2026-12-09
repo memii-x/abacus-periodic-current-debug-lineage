@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <limits>
+#include <map>
 #include <stdexcept>
 
 namespace module_rt
@@ -348,5 +349,126 @@ HybridFieldGeometry gather_static_lcao_ao_derivatives(const UnitCell& cell, cons
     }
     const AtomicDisplacement displacement{atom, direction, overlap_integral};
     return fold_static_ao(cell, kv, layout, overlap, position, field_ha, &displacement);
+}
+
+std::array<double, 3> static_lcao_field_force(
+    const UnitCell& cell, const K_Vectors& kv, const Parallel_Orbitals& layout,
+    const hamilt::HContainer<Complex>& overlap, const TwoCenterIntegrator& overlap_integral,
+    Position_op& position, unkOverlap_lcao& moments, const std::vector<LcaoForwardLink>& links,
+    const std::array<double, 3>& field_ha, const HybridFieldGeometry& adjoint,
+    const int atom, const ImagTimeExecution& execution)
+{
+    const int nk = kv.get_nks();
+    const int npol = cell.get_npol();
+    if (atom < 0 || atom >= cell.nat || nk == 0
+        || adjoint.metric.size() != static_cast<std::size_t>(nk)
+        || adjoint.source_dipole.size() != static_cast<std::size_t>(nk))
+    {
+        throw std::invalid_argument("sHG field force requires an atom and complete geometry adjoints");
+    }
+    const Vector electric(field_ha[0], field_ha[1], field_ha[2]);
+    const int pairs = static_cast<int>(overlap.size_atom_pairs());
+    std::vector<std::array<double, 3>> contributions(pairs, {{0.0, 0.0, 0.0}});
+    ImagTimeExecution local = execution;
+    local.rank = 0;
+    local.ranks = 1;
+    // AO blocks are already rank-distributed. Do not distribute their pair
+    // indices again; only the local spatial-orbital work is threaded here.
+    local.for_each(pairs, [&](const int ipair) {
+        const auto& pair = overlap.get_atom_pair(ipair);
+        const int iatom = pair.get_atom_i();
+        const int jatom = pair.get_atom_j();
+        const bool move_row = iatom == atom;
+        const bool move_column = jatom == atom;
+        if (!move_row && !move_column) { return; }
+        const int relative = static_cast<int>(move_column) - static_cast<int>(move_row);
+        const int bra_type = cell.iat2it[iatom];
+        const int ket_type = cell.iat2it[jatom];
+        const Atom& bra = cell.atoms[bra_type];
+        const Atom& ket = cell.atoms[ket_type];
+        const Vector bra_bohr = cell.get_tau(iatom) * cell.lat0;
+        const int start_row = cell.get_iat2iwt()[iatom];
+        const int start_col = cell.get_iat2iwt()[jatom];
+        const auto rows = layout.get_indexes_row(iatom);
+        const auto cols = layout.get_indexes_col(jatom);
+        std::map<std::pair<int, int>, std::vector<std::pair<int, int>>> spatial;
+        for (const int row : rows)
+        {
+            for (const int col : cols)
+            {
+                if (row % npol == col % npol)
+                {
+                    spatial[{row / npol, col / npol}].push_back({start_row + row, start_col + col});
+                }
+            }
+        }
+        for (int ir = 0; ir < pair.get_R_size(); ++ir)
+        {
+            const auto translation = pair.get_R_index(ir);
+            const Vector r(translation.x, translation.y, translation.z);
+            const double dot_r = electric * ((r * cell.latvec) * cell.lat0);
+            const Vector ket_bohr = bra_bohr + cell.cal_dtau(iatom, jatom, translation) * cell.lat0;
+            std::vector<Complex> phases(nk);
+            for (int ik = 0; ik < nk; ++ik)
+            {
+                phases[ik] = std::polar(1.0, ModuleBase::TWO_PI * (kv.kvec_d[ik] * r));
+            }
+            for (const auto& group : spatial)
+            {
+                const int i = group.first.first;
+                const int j = group.first.second;
+                Complex dipole_weight = 0.0;
+                Complex metric_weight = 0.0;
+                for (int ik = 0; ik < nk; ++ik)
+                {
+                    for (const auto& spin : group.second)
+                    {
+                        dipole_weight += phases[ik] * std::conj(adjoint.source_dipole[ik](spin.first, spin.second));
+                        metric_weight += phases[ik] * std::conj(adjoint.metric[ik](spin.first, spin.second));
+                    }
+                }
+                double ds[3] = {};
+                if (relative != 0)
+                {
+                    overlap_integral.calculate(bra_type, bra.iw2l[i], bra.iw2n[i], signed_m(bra.iw2m[i]),
+                        ket_type, ket.iw2l[j], ket.iw2n[j], signed_m(ket.iw2m[j]), ket_bohr - bra_bohr, nullptr, ds);
+                }
+                const auto dv = position.static_dipole_gradient(bra_bohr, bra_type, bra.iw2l[i], bra.iw2m[i], bra.iw2n[i],
+                    ket_bohr, ket_type, ket.iw2l[j], ket.iw2m[j], ket.iw2n[j], electric, move_row, move_column);
+                for (int cart = 0; cart < 3; ++cart)
+                {
+                    const double metric = relative * ds[cart];
+                    contributions[ipair][cart] += std::real(dipole_weight * (dv[cart] - dot_r * metric)
+                                                           + metric_weight * metric);
+                }
+            }
+        }
+    });
+    std::array<double, 3> result = {{0.0, 0.0, 0.0}};
+    for (const auto& part : contributions)
+    {
+        for (int cart = 0; cart < 3; ++cart) { result[cart] += part[cart]; }
+    }
+    // Link caches mutate serially; their immutable radial contractions are
+    // parallel internally. Propagate errors collectively before the force sum.
+    local.threads = false;
+    local.for_each(1, [&](int) {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            if (adjoint.cross_overlap[axis].empty()) { continue; }
+            std::vector<int> right(nk, -1);
+            Vector displacement;
+            for (const auto& link : links)
+            {
+                if (link.axis == axis) { right[link.left] = link.right; displacement = link.displacement; }
+            }
+            const auto part = moments.contract_second_order_link_derivatives(cell, displacement, layout, kv,
+                right, adjoint.cross_overlap[axis], atom, execution.threads);
+            for (int cart = 0; cart < 3; ++cart) { result[cart] += part[cart]; }
+        }
+    });
+    if (execution.sum_real) { execution.sum_real(result.data(), 3); }
+    for (auto& component : result) { component *= -1.0 / nk; }
+    return result;
 }
 } // namespace module_rt

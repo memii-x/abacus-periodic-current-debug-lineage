@@ -166,10 +166,11 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
                          const KSpaceMatrices& inverse_metric, const KSpaceMatrices& occupied,
                          const HybridFieldEvaluation* branch_reference)
 {
-    const MaterialEvaluation base = material(occupied);
     SolverState state;
     state.result.occupied = occupied;
+    // Reject invalid geometric trials before rebuilding density and potential.
     state.result.field = field.evaluate(occupied, branch_reference, false);
+    const MaterialEvaluation base = material(occupied);
     state.result.energy = base.energy + state.result.field.energy;
     const Matrix zero_multiplier(occupied.front().nc, occupied.front().nc);
     const Matrix zero_tangent(occupied.front().nr, occupied.front().nc);
@@ -563,9 +564,10 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         double last_energy_change = 0.0;
         double last_step = next_step;
         std::string last_domain_error;
-        for (double step = next_step; step >= 1e-10; step *= 0.5)
+        for (double step = next_step; step >= 1e-10;)
         {
             last_step = step;
+            double reduced_step = 0.5 * step;
             KSpaceMatrices next = state.result.occupied;
             for (std::size_t ik = 0; ik < next.size(); ++ik)
             {
@@ -617,13 +619,24 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                     next_step = std::min(1.0, 2.0 * step);
                     if (secant_curvature > 1e-20 && std::isfinite(secant_curvature))
                     {
-                        next_step = std::max(1e-6, std::min(10.0, displacement_norm / secant_curvature));
+                        next_step = std::max(1e-6, std::min(std::min(10.0, 2.0 * step), displacement_norm / secant_curvature));
                     }
                     state = std::move(trial);
                     accepted = true;
                     break;
                 }
-                if (trial.result.energy > armijo_energy + energy_roundoff) { ++energy_rejections; }
+                if (trial.result.energy > armijo_energy + energy_roundoff)
+                {
+                    ++energy_rejections;
+                    const double curvature = last_energy_change - step * slope;
+                    if (curvature > 0.0 && std::isfinite(curvature))
+                    {
+                        // Safeguarded quadratic interpolation only proposes the
+                        // next trial; acceptance still uses its full material energy.
+                        const double interpolated = -0.5 * slope * step * step / curvature;
+                        reduced_step = std::max(0.1 * step, std::min(0.5 * step, interpolated));
+                    }
+                }
                 else { ++residual_rejections; }
             }
             catch (const std::domain_error& error)
@@ -632,6 +645,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                 last_domain_error = error.what();
                 // A trial crossing a singular link or branch cut is outside the local basin.
             }
+            step = reduced_step;
         }
         if (!accepted)
         {
@@ -750,13 +764,21 @@ ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperato
                                                  const MaterialObjective& material,
                                                  const KSpaceMatrices& initial, const double step)
 {
+    return audit_imag_time_direction(field, material, initial, step, nullptr);
+}
+
+ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperator& field,
+                                                 const MaterialObjective& material,
+                                                 const KSpaceMatrices& initial, const double step,
+                                                 const HybridFieldEvaluation* branch_reference)
+{
     const KSpaceMatrices normalized = retract(initial, field.metric(), field.execution());
     KSpaceMatrices inverse_metric;
     for (const Matrix& s : field.metric())
     {
         inverse_metric.push_back(metric_inverse_power(s, -1.0));
     }
-    const SolverState state = solver_state(field, material, inverse_metric, normalized, nullptr);
+    const SolverState state = solver_state(field, material, inverse_metric, normalized, branch_reference);
     const double scale = state.result.residual;
     if (!(step > 0.0))
     {

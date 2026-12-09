@@ -150,6 +150,10 @@ ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperato
                                                  const MaterialObjective& material,
                                                  const KSpaceMatrices& initial,
                                                  double step);
+ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperator& field,
+                                                 const MaterialObjective& material,
+                                                 const KSpaceMatrices& initial,
+                                                 double step, const HybridFieldEvaluation* branch_reference);
 } // namespace module_rt
 
 #endif

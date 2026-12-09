@@ -399,9 +399,11 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
             previous_magnetization[spin] = magnetization;
         }
         const double magnetization = std::sqrt(squared_magnetization_change);
+        const bool diagnostics_pass = dipole_change < inp.shg_imag_dipole_thr
+                                      && charge_error < 1e-10 && magnetization < 1e-8 && hermiticity < 1e-10;
         const bool stable = state.residual < orbital_tolerance && density < inp.shg_imag_density_thr
-                            && hubbard < inp.shg_imag_hubbard_thr && dipole_change < inp.shg_imag_dipole_thr
-                            && charge_error < 1e-10 && magnetization < 1e-8 && hermiticity < 1e-10;
+                            && (inp.dft_plus_u != 1 || hubbard < inp.shg_imag_hubbard_thr)
+                            && (!inp.shg_imag_debug || diagnostics_pass);
         consecutive = stable ? consecutive + 1 : 0;
         if (rank == 0 && (state.iterations % 10 == 0 || state.residual < orbital_tolerance))
         {
@@ -416,7 +418,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         {
             for (const double step : {1e-4, 1e-5, 1e-6})
             {
-                const auto audit = module_rt::audit_imag_time_direction(field, material, state.occupied, step);
+                const auto audit = module_rt::audit_imag_time_direction(field, material, state.occupied, step, &state.field);
                 if (rank == 0)
                 {
                     std::cout << std::setprecision(16) << "SHG_IMAG_GRADIENT_AUDIT accepted_step=" << state.iterations
@@ -458,16 +460,31 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         {
             continue;
         }
+        const auto force = module_rt::static_lcao_field_force(cell, this->kv, this->pv, *hamilt.getSR(),
+            *this->two_center_bundle_.overlap_orb, position, moments, links, electric,
+            solution.field.geometry_adjoint, atom, execution);
         for (int cart = 0; cart < 3; ++cart)
         {
-            auto derivatives = module_rt::gather_static_lcao_ao_derivatives(cell, this->kv, this->pv, *hamilt.getSR(),
-                *this->two_center_bundle_.overlap_orb, position, electric, atom, cart);
-            derivatives.cross_overlap = module_rt::gather_static_lcao_link_derivatives(moments, cell, this->kv,
-                this->pv, links, atom, cart);
-            const double ionic_force = ionic_charge * electric[cart];
-            const auto terms = module_rt::imag_time_hybrid_force(solution, derivatives, 0.0, ionic_force);
             // Native overlap force already uses the replacement EDM set above.
-            this->field_force_ry_(atom, cart) = 2.0 * (terms.source_dipole + terms.field_metric + terms.field_link + terms.ionic);
+            this->field_force_ry_(atom, cart) = 2.0 * (force[cart] + ionic_charge * electric[cart]);
+            if (inp.shg_imag_debug)
+            {
+                auto derivatives = module_rt::gather_static_lcao_ao_derivatives(cell, this->kv, this->pv, *hamilt.getSR(),
+                    *this->two_center_bundle_.overlap_orb, position, electric, atom, cart);
+                derivatives.cross_overlap = module_rt::gather_static_lcao_link_derivatives(moments, cell, this->kv,
+                    this->pv, links, atom, cart);
+                const auto reference = module_rt::imag_time_hybrid_force(solution, derivatives, 0.0, 0.0);
+                const double difference = force[cart] - reference.source_dipole - reference.field_metric - reference.field_link;
+                if (rank == 0)
+                {
+                    std::cout << "SHG_IMAG_FORCE_AUDIT atom=" << atom << " cart=" << cart
+                              << " difference_ha_bohr=" << difference << std::endl;
+                }
+                if (std::abs(difference) > 1e-10 * (1.0 + std::abs(force[cart])))
+                {
+                    throw std::runtime_error("sHG direct force contraction differs from matrix derivative reference");
+                }
+            }
         }
     }
     this->pelec->f_en.efield = 2.0 * (solution.field.energy + ionic_field_energy);

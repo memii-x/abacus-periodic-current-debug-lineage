@@ -700,6 +700,46 @@ TEST_F(UnkOverlapLcaoTest, RealOrbitalSecondOrderDerivativeMatchesRebuiltSpinorL
         EXPECT_LT(std::abs(baseline[i] - unwrapped[i]), 1e-12);
     }
 
+    std::vector<ModuleBase::ComplexMatrix> adjoints(2, ModuleBase::ComplexMatrix(spinor_size, spinor_size));
+    const std::vector<int> right_k = {1, 0};
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int row = 0; row < spinor_size; ++row)
+        {
+            for (int col = 0; col < spinor_size; ++col)
+            {
+                adjoints[k](row, col) = C(std::sin(0.13 * (1 + row + 2 * col + k)),
+                                          std::cos(0.17 * (2 + 3 * row + col + k)));
+            }
+        }
+    }
+    for (int atom = 0; atom < 2; ++atom)
+    {
+        const auto contracted = real_link.contract_second_order_link_derivatives(
+            cell, dk, spinor_layout, kv, right_k, adjoints, atom, true);
+        const auto serial = real_link.contract_second_order_link_derivatives(
+            cell, dk, spinor_layout, kv, right_k, adjoints, atom, false);
+        for (int cart = 0; cart < 3; ++cart)
+        {
+            double reference = 0.0;
+            for (int k = 0; k < 2; ++k)
+            {
+                const auto derivative = real_link.second_order_link_derivative(
+                    cell, right_k[k], dk, spinor_layout, kv, atom, cart);
+                for (int col = 0; col < spinor_layout.ncol; ++col)
+                {
+                    for (int row = 0; row < spinor_layout.nrow; ++row)
+                    {
+                        const auto weight = adjoints[k](spinor_layout.local2global_row(row),
+                                                        spinor_layout.local2global_col(col));
+                        reference += std::real(std::conj(weight) * derivative[col * spinor_layout.nrow + row]);
+                    }
+                }
+            }
+            EXPECT_NEAR(contracted[cart], reference, 1e-11 * (1.0 + std::abs(reference)));
+            EXPECT_DOUBLE_EQ(contracted[cart], serial[cart]);
+        }
+    }
     double error_coarse = 0.0;
     double error_refined = 0.0;
     double nonzero_derivative = 0.0;

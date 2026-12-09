@@ -27,6 +27,8 @@
 class BerryPhaseDiagnostics;
 #endif
 
+namespace ModuleBase { class ComplexMatrix; }
+
 class unkOverlap_lcao
 {
   public:
@@ -113,6 +115,13 @@ class unkOverlap_lcao
                                                                 const K_Vectors& kv,
                                                                 int atom,
                                                                 int cart);
+    // Local AO-block contraction; the caller reduces ranks and applies k weights.
+    // right_k[left] selects the endpoint paired with adjoints[left].
+    std::array<double, 3> contract_second_order_link_derivatives(
+        const UnitCell& ucell, const ModuleBase::Vector3<double>& dk,
+        const Parallel_Orbitals& pv, const K_Vectors& kv,
+        const std::vector<int>& right_k, const std::vector<ModuleBase::ComplexMatrix>& adjoints,
+        int atom, bool threads);
     std::complex<double> det_berryphase(const UnitCell& ucell,
                                         const int ik_L,
                                         const int ik_R,
@@ -150,6 +159,10 @@ class unkOverlap_lcao
                                                              const ModuleBase::Vector3<double>& distance,
                                                              const ModuleBase::Vector3<double>& q,
                                                              int cart) const;
+
+    std::array<std::complex<double>, 3> relative_second_order_link_gradient_xyz(
+        const OrbitalInfo& row, const OrbitalInfo& column,
+        const ModuleBase::Vector3<double>& distance, const ModuleBase::Vector3<double>& q) const;
 
     struct PhaseKey
     {

@@ -247,8 +247,9 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
         form_transport();
         return;
     }
-    // Preserve the principal branch when possible. If the reference spectrum
-    // touches it, try nearby rotated cuts and freeze the successful choice.
+    // Find a numerically valid chart, then put its cut in the largest empty
+    // spectral gap. A merely nonsingular principal cut can split an almost
+    // degenerate group and trap descent against an artificial energy jump.
     const int samples = 2 * prefix_.back().nr + 1;
     for (int candidate = 0; candidate < samples; ++candidate)
     {
@@ -256,6 +257,21 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
         branch_center_ = 2.0 * pi * signed_index / samples;
         try
         {
+            wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
+            double largest_gap = -1.0;
+            double cut = 0.0;
+            for (std::size_t i = 0; i < wilson_phases_.size(); ++i)
+            {
+                const double next = i + 1 < wilson_phases_.size() ? wilson_phases_[i + 1]
+                                                                 : wilson_phases_.front() + 2.0 * pi;
+                const double gap = next - wilson_phases_[i];
+                if (gap > largest_gap)
+                {
+                    largest_gap = gap;
+                    cut = 0.5 * (next + wilson_phases_[i]);
+                }
+            }
+            branch_center_ = std::remainder(cut - pi, 2.0 * pi);
             wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
             form_transport();
             return;
