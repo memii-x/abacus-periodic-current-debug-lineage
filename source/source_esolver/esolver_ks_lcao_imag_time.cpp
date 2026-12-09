@@ -14,6 +14,7 @@
 #include "source_lcao/module_rt/imag_time_native_seed.h"
 #include "source_lcao/rho_tau_lcao.h"
 #include "source_pw/module_pwdft/dftu_base.h"
+#include "source_pw/module_pwdft/dftu_base_io.h"
 
 #include <algorithm>
 #include <cmath>
@@ -365,6 +366,15 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     const auto solution = module_rt::solve_imag_time_hybrid(field, material, initial, preconditioner,
                                                            orbital_tolerance, inp.scf_nmax, check_convergence);
     const auto accepted_material = material(solution.occupied);
+    // The common SCF writer reads the saved snapshot, which still holds the
+    // zero-field initial state until the accepted finite-field density is copied.
+    this->chr.save_rho_before_sum_band();
+    const std::string output_directory = "OUT." + inp.suffix + "/";
+    if (inp.dft_plus_u == 1 && inp.out_chg[0])
+    {
+        DFTU_BASE::output(*this->dftu_, cell, true, output_directory, inp.nspin, cell.get_npol(),
+                          DFTU_BASE::SOC_LAYOUT_PAULI);
+    }
     double ionic_field_energy = 0.0;
     if (inp.cal_force)
     {
@@ -411,9 +421,8 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         {
             try
             {
-                const std::string directory = "OUT." + inp.suffix;
                 const int orbitals = this->pv.get_global_row_size();
-                module_rt::write_imag_time_seed(directory, cell, this->kv, inp, orbitals);
+                module_rt::write_imag_time_seed(output_directory, cell, this->kv, inp, orbitals);
             }
             catch (const std::exception&)
             {
