@@ -174,6 +174,18 @@ Matrix wilson_power_adjoint(const Matrix& input, const Matrix& vectors, const st
 }
 } // namespace
 
+Matrix unitary_overlap_factor(const Matrix& overlap)
+{
+    if (overlap.nr == 0 || overlap.nr != overlap.nc)
+    {
+        throw std::invalid_argument("occupied gauge alignment requires a nonempty square overlap");
+    }
+    Matrix left;
+    Matrix right;
+    std::vector<double> singular;
+    return polar_decompose(overlap, left, right, singular);
+}
+
 std::vector<SpectralKString> spectral_k_strings(const std::array<int, 3>& mesh,
                                                 const std::array<std::array<double, 3>, 3>& lattice_bohr,
                                                 const std::array<double, 3>& field_ha)
