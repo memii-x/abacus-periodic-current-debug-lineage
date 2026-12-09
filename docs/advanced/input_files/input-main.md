@@ -505,6 +505,7 @@
     - [td\_sewing\_diagnostics](#td_sewing_diagnostics)
     - [shg\_imag\_time](#shg_imag_time)
     - [shg\_imag\_field](#shg_imag_field)
+    - [shg\_imag\_wide\_branch](#shg_imag_wide_branch)
     - [shg\_imag\_debug](#shg_imag_debug)
     - [shg\_imag\_field\_unit](#shg_imag_field_unit)
     - [shg\_imag\_orbital\_thr](#shg_imag_orbital_thr)
@@ -4724,6 +4725,12 @@
 - **Description**: Three Cartesian electric field components for shg_imag_time; shg_imag_field_unit selects au (legacy default) or V/Angstrom.
 - **Default**: 0.0 0.0 0.0
 - **Unit**: a.u.
+
+### shg_imag_wide_branch
+
+- **Type**: Boolean
+- **Description**: Select a well-separated initial Wilson logarithm cut for strong-field minimization. Changes the initial branch; use the same setting for field/zero comparisons. False preserves the legacy branch.
+- **Default**: False
 
 ### shg_imag_debug
 

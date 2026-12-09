@@ -2596,6 +2596,14 @@ parameters:
     default_value: 0.0 0.0 0.0
     unit: a.u.
     availability: ""
+  - name: shg_imag_wide_branch
+    category: Real-Time TDDFT (LCAO)
+    type: Boolean
+    description: |
+      Select a well-separated initial Wilson logarithm cut for strong-field minimization. Changes the initial branch; use the same setting for field/zero comparisons. False preserves the legacy branch.
+    default_value: "False"
+    unit: ""
+    availability: ""
   - name: shg_imag_debug
     category: Real-Time TDDFT (LCAO)
     type: Boolean
