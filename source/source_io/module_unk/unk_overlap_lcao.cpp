@@ -1659,6 +1659,101 @@ void unkOverlap_lcao::prepare_midmatrix_pblas(const UnitCell& ucell,
 #endif
 }
 
+std::complex<double> unkOverlap_lcao::relative_second_order_link_gradient(
+    const OrbitalInfo& row, const OrbitalInfo& column, const ModuleBase::Vector3<double>& distance,
+    const ModuleBase::Vector3<double>& q, const int cart) const
+{
+    const ModuleBase::Vector3<double> origin;
+    const int row_type = row.atom_type;
+    const int column_type = column.atom_type;
+    const int row_l = row.angular_momentum;
+    const int column_l = column.angular_momentum;
+    const int row_n = row.radial_index;
+    const int column_n = column.radial_index;
+    const int row_m = row.magnetic_index;
+    const int column_m = column.magnetic_index;
+
+    const auto& s = center2_orb11.at(row_type).at(column_type).at(row_l).at(row_n).at(column_l).at(column_n);
+    const auto& r = center2_orb21_r.at(row_type).at(column_type).at(row_l).at(row_n).at(column_l).at(column_n);
+    const auto& scalar = center2_orb21_r2_scalar.at(row_type).at(column_type).at(row_l).at(row_n)
+                                              .at(column_l).at(column_n);
+    const auto& tensor = center2_orb21_r2_tensor.at(row_type).at(column_type).at(row_l).at(row_n)
+                                              .at(column_l).at(column_n);
+
+    const double overlap = s.cal_overlap_interpolant_gradient(origin, distance, row_m, column_m)[cart];
+    const double rx = r.cal_overlap_interpolant_gradient(origin, distance, row_m, 1, column_m)[cart];
+    const double ry = r.cal_overlap_interpolant_gradient(origin, distance, row_m, 2, column_m)[cart];
+    const double rz = r.cal_overlap_interpolant_gradient(origin, distance, row_m, 0, column_m)[cart];
+    const double cartesian_prefactor = std::sqrt(ModuleBase::FOUR_PI / 3.0);
+    const double linear = cartesian_prefactor * (-q.x * rx - q.y * ry + q.z * rz);
+    const double scalar_gradient = scalar.cal_overlap_interpolant_gradient(origin, distance, row_m, 0, column_m)[cart];
+    std::array<double, 5> tensor_gradient;
+    for (int m = 0; m < 5; ++m)
+    {
+        tensor_gradient[m] = tensor.cal_overlap_interpolant_gradient(origin, distance, row_m, m, column_m)[cart];
+    }
+    const SecondPositionMoment second = berryphase_lcao::cartesian_second_position_moment(
+        std::sqrt(ModuleBase::FOUR_PI) * scalar_gradient, tensor_gradient[0], tensor_gradient[1],
+        tensor_gradient[2], tensor_gradient[3], tensor_gradient[4]);
+    const double quadratic = berryphase_lcao::second_position_contraction(q, second);
+    return berryphase_lcao::taylor_link_overlap(overlap, linear, quadratic);
+}
+
+std::vector<std::complex<double>> unkOverlap_lcao::second_order_link_derivative(
+    const UnitCell& ucell, const int right_k, const ModuleBase::Vector3<double>& dk,
+    const Parallel_Orbitals& pv, const K_Vectors& kv, const int atom, const int cart)
+{
+    if (link_order_ != 2 || atom < 0 || atom >= ucell.nat || cart < 0 || cart >= 3
+        || right_k < 0 || right_k >= static_cast<int>(kv.kvec_c.size()))
+    {
+        throw std::invalid_argument("order-two Berry link derivative requires valid k, atom and direction");
+    }
+    if (!ensure_local_element_cache(ucell, pv))
+    {
+        throw std::invalid_argument("order-two Berry link derivative requires moments of the current geometry");
+    }
+    this->refresh_phase_cache(right_k, dk, kv.kvec_c[right_k], ucell);
+    const auto q = dk * ucell.tpiba;
+    const int npol = ucell.get_npol();
+    std::vector<std::complex<double>> derivative(pv.nloc);
+    for (const LocalElement& element : local_elements_)
+    {
+        const OrbitalInfo& row = orbital_info_[element.global_row / npol];
+        const OrbitalInfo& column = orbital_info_[element.global_column / npol];
+        const bool move_row = atom == ucell.itia2iat(row.atom_type, row.atom_index);
+        const bool move_column = atom == ucell.itia2iat(column.atom_type, column.atom_index);
+        const int relative_shift = static_cast<int>(move_column) - static_cast<int>(move_row);
+        if (!move_row && !move_column)
+        {
+            continue;
+        }
+        const auto& row_tau = ucell.atoms[row.atom_type].tau[row.atom_index];
+        const auto& column_tau = ucell.atoms[column.atom_type].tau[column.atom_index];
+        for (std::size_t image = 0; image < element.translations->size(); ++image)
+        {
+            const std::size_t phase_index = local_phase_ids_[element.phase_offset + image];
+            const std::complex<double> phase = phase_values_[phase_index];
+            if (relative_shift != 0)
+            {
+                const auto distance = (column_tau - row_tau + (*element.translations)[image]) * ucell.lat0;
+                const auto relative_gradient = relative_second_order_link_gradient(row, column, distance, q, cart);
+                derivative[element.local_index] += static_cast<double>(relative_shift) * phase * relative_gradient;
+            }
+            if (move_row)
+            {
+                const double overlap = (*element.overlaps)[image];
+                const double linear = q * (*element.position_overlaps)[image];
+                const double quadratic = berryphase_lcao::second_position_contraction(q,
+                    (*element.second_position_overlaps)[image]);
+                const auto link = berryphase_lcao::taylor_link_overlap(overlap, linear, quadratic);
+                const std::complex<double> phase_gradient(0.0, -q[cart]);
+                derivative[element.local_index] += phase_gradient * phase * link;
+            }
+        }
+    }
+    return derivative;
+}
+
 std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
                                                      const int ik_L,
                                                      const int ik_R,

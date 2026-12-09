@@ -103,6 +103,16 @@ class unkOverlap_lcao
                                  std::complex<double>* midmatrix,
                                  const Parallel_Orbitals& pv,
                                  const K_Vectors& kv);
+    // Derivative of the order-two link at fixed lattice and reciprocal mesh.
+    // atom is the global atom index, displacement is Cartesian in bohr, and
+    // the result has the same local block-cyclic layout as the link.
+    std::vector<std::complex<double>> second_order_link_derivative(const UnitCell& ucell,
+                                                                int right_k,
+                                                                const ModuleBase::Vector3<double>& dk,
+                                                                const Parallel_Orbitals& pv,
+                                                                const K_Vectors& kv,
+                                                                int atom,
+                                                                int cart);
     std::complex<double> det_berryphase(const UnitCell& ucell,
                                         const int ik_L,
                                         const int ik_R,
@@ -134,6 +144,12 @@ class unkOverlap_lcao
         const std::vector<SecondPositionMoment>* second_position_overlaps = nullptr;
         std::size_t phase_offset = 0;
     };
+
+    std::complex<double> relative_second_order_link_gradient(const OrbitalInfo& row,
+                                                             const OrbitalInfo& column,
+                                                             const ModuleBase::Vector3<double>& distance,
+                                                             const ModuleBase::Vector3<double>& q,
+                                                             int cart) const;
 
     struct PhaseKey
     {

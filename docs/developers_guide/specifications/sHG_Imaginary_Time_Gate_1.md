@@ -67,3 +67,17 @@ ctest --test-dir <build> -R '^MODULE_LCAO_imag_time_hybrid_test$' --output-on-fa
 - `unk_overlap_lcao.cpp:1565–1634` 构造内部 Berry AO 矩阵，当前相位为一阶或二阶 Taylor 近似。静场适配须同时提供实际 $B$、$\partial_R B$、跨边界相位和误差对照。将区域宽度或 k 步长减小后再对照完整相位积分可判断近似是否满足力精度。
 - `force_stress_lcao.cpp:328–355` 的 `td_stype=2` 路径使用 RT 端点的重叠力及相位修饰 DMR。静场必须接上上述定态约束导数和独立的 DFT+U 投影子力，普通静态 overlap 力和 RT 端点 overlap 力不能重复叠加。
 - 新模块进入 LCAO 构建和单测，当前没有 INPUT 或 `ESolver` 调用入口、生产密度/占据回写和 MPI 布局适配。真实体系还须执行蓝图 §3.5 的多观测量连续收敛验收以及分布式、无场 SCF、有限场总力对照。使用真实 AO 数据完成这些检查后，才能进行无慢升场的 RT 续算接缝测试。
+
+## 真实 NAO 二阶重叠导数
+
+跨 k 矩阵复用 `unkOverlap_lcao::prepare_midmatrix_pblas` 的二阶 Taylor kernel。令当前相邻边 $\mathbf q=\mathbf k_R-\mathbf k_L$ 按未折回的右端确定，并使用左 AO 为矩原点，$P=S-i\mathbf q\cdot T-\mathbf q^\top Q\mathbf q/2$。每个晶格像的固定晶胞原子导数为
+
+$$
+\partial_{I\alpha} B_{ijR}=e^{i\theta_{ijR}}
+\big[(\delta_{Ij}-\delta_{Ii})\partial_{\Delta_\alpha}P
+ -i\delta_{Ii}q_\alpha P\big].
+$$
+
+同一原子的平移像只有左中心相位导数。位移单位为 bohr。`Orb11` 和 `Orb21` 的静场接口直接对矩值所用的径向三次插值求导，沿用旧 `cal_grad_overlap` 的调用继续使用原梯度表。插值节点的导数可能不连续，做收敛检验时应记录位移是否跨越节点。
+
+使用真实 `H_gga_8au_60Ry_2s1p.orb` 轨道生成两原子 S/T/Q 矩。二阶 spinor AO 跨 k 矩阵在原子坐标加减位移后重新积分，遍历六个坐标及全部矩阵元素。1 和 4 MPI 的聚焦 CTest 都通过，每个 rank 各 13 项。中心差分步长由 $10^{-3}$ 降到 $10^{-4}$ bohr 时，最大导数误差由 $1.23835\times10^{-7}$ 降到 $7.77056\times10^{-10}$ bohr$^{-1}$，最大导数幅值为 $0.300474$ bohr$^{-1}$。两原子共同平移只留整体相位因子的导数，右端折回前后的 AO 矩阵一致。测试使用 `lcao_rmax=18` bohr，为该轨道的两中心最大间距 $16$ bohr 及插值缓冲留出空间。这个测试验证实际 NAO 积分及矩阵导数，材料总力仍需在 SCF 驱动中核对。

@@ -13,6 +13,28 @@
 
 #include <cmath>
 
+namespace
+{
+double radial_interpolant_gradient(const std::vector<double>& table, const int size,
+                                   const double interval, const double radius)
+{
+    const double position = radius / interval;
+    const int index = static_cast<int>(position);
+    if (index > size - 4)
+    {
+        return 0.0;
+    }
+    const double x = position - index;
+    const double first = table[index + 1] - table[index];
+    const double next = table[index + 2] - table[index + 1];
+    const double last = table[index + 3] - table[index + 2];
+    const double second = next - first;
+    const double third = last - next - second;
+    // Derivative of the same forward four-point cubic as PolyInt.
+    return (first + (x - 0.5) * second + (0.5 * x * x - x + 1.0 / 3.0) * third) / interval;
+}
+} // namespace
+
 Center2_Orb::Orb11::Orb11(const Numerical_Orbital_Lm& nA_in,
                           const Numerical_Orbital_Lm& nB_in,
                           const ModuleBase::Sph_Bessel_Recursive::D2* psb,
@@ -165,6 +187,20 @@ ModuleBase::Vector3<double> Center2_Orb::Orb11::cal_grad_overlap( // caoyu add 2
     const int& mA,
     const int& mB) const
 {
+    return cal_grad_overlap_impl(RA, RB, mA, mB, false);
+}
+
+ModuleBase::Vector3<double> Center2_Orb::Orb11::cal_overlap_interpolant_gradient(
+    const ModuleBase::Vector3<double>& RA, const ModuleBase::Vector3<double>& RB,
+    const int mA, const int mB) const
+{
+    return cal_grad_overlap_impl(RA, RB, mA, mB, true);
+}
+
+ModuleBase::Vector3<double> Center2_Orb::Orb11::cal_grad_overlap_impl(
+    const ModuleBase::Vector3<double>& RA, const ModuleBase::Vector3<double>& RB,
+    const int mA, const int mB, const bool differentiate_interpolant) const
+{
     const double tiny1 = 1e-12; // same as `cal_overlap`
     const double tiny2 = 1e-10; // same as `cal_overlap`
 
@@ -227,14 +263,15 @@ ModuleBase::Vector3<double> Center2_Orb::Orb11::cal_grad_overlap( // caoyu add 2
                                                                       distance)
                       : tb_r.second.at(0);
 
-            const double grad_Interp_Tlm
-                = (distance > tiny2)
-                      ? ModuleBase::PolyInt::Polynomial_Interpolation(this->Table_dr.at(LAB).data(),
-                                                                      Center2_Orb::get_rmesh(RcutA, RcutB, dr_),
-                                                                      dr_,
-                                                                      distance) // Interp(Table_dr)
-                            - Interp_Tlm * LAB / distance
-                      : 0.0;
+            double grad_Interp_Tlm = 0.0;
+            if (distance > tiny2)
+            {
+                const int rmesh = Center2_Orb::get_rmesh(RcutA, RcutB, dr_);
+                const double radial_gradient = differentiate_interpolant
+                    ? radial_interpolant_gradient(tb_r.second, rmesh, dr_, distance)
+                    : ModuleBase::PolyInt::Polynomial_Interpolation(this->Table_dr.at(LAB).data(), rmesh, dr_, distance);
+                grad_Interp_Tlm = radial_gradient - Interp_Tlm * LAB / distance;
+            }
 
             grad_overlap += i_exp //			pow(2*PI,1.5)
                             * Gaunt_real_A_B_AB

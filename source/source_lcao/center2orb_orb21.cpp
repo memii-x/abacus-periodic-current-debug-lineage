@@ -142,6 +142,20 @@ ModuleBase::Vector3<double> Center2_Orb::Orb21::cal_grad_overlap(const ModuleBas
                                                                  const int& mA2,
                                                                  const int& mB) const
 {
+    return cal_grad_overlap_impl(RA, RB, mA1, mA2, mB, false);
+}
+
+ModuleBase::Vector3<double> Center2_Orb::Orb21::cal_overlap_interpolant_gradient(
+    const ModuleBase::Vector3<double>& RA, const ModuleBase::Vector3<double>& RB,
+    const int mA1, const int mA2, const int mB) const
+{
+    return cal_grad_overlap_impl(RA, RB, mA1, mA2, mB, true);
+}
+
+ModuleBase::Vector3<double> Center2_Orb::Orb21::cal_grad_overlap_impl(
+    const ModuleBase::Vector3<double>& RA, const ModuleBase::Vector3<double>& RB,
+    const int mA1, const int mA2, const int mB, const bool differentiate_interpolant) const
+{
     const int LA1 = this->nA1.getL();
     const int LA2 = this->nA2.getL();
     const int idx1 = this->MGT.get_lm_index(LA1, mA1);
@@ -163,7 +177,10 @@ ModuleBase::Vector3<double> Center2_Orb::Orb21::cal_grad_overlap(const ModuleBas
                 continue;
             }
 
-            grad_overlap += Gaunt_real_A1_A2_A12 * orb11.second.cal_grad_overlap(RA, RB, mA, mB);
+            const auto gradient = differentiate_interpolant
+                ? orb11.second.cal_overlap_interpolant_gradient(RA, RB, mA, mB)
+                : orb11.second.cal_grad_overlap(RA, RB, mA, mB);
+            grad_overlap += Gaunt_real_A1_A2_A12 * gradient;
         }
     }
 

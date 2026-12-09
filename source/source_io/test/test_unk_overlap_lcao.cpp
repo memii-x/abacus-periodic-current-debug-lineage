@@ -642,6 +642,109 @@ TEST_F(UnkOverlapLcaoTest, IntegralReuseRequiresExactBasisGeometryAndLayout)
     check_lifecycle();
 }
 
+TEST_F(UnkOverlapLcaoTest, RealOrbitalSecondOrderDerivativeMatchesRebuiltSpinorLinks)
+{
+    LCAO_Orbitals orbitals;
+    const std::string filename = "H_gga_8au_60Ry_2s1p.orb";
+    const std::string directory = ABACUS_BERRY_TEST_ORBITAL_DIR;
+    const std::string descriptor;
+    std::ofstream log;
+    int rank = 0;
+    int ranks = 0;
+    Parallel_Reduce::communicator_info(DIAG_WORLD, ranks, rank);
+    orbitals.init(log, 1, directory, &filename, descriptor, 2, 50.0, 0.01, 0.01, 18.0,
+                  false, 0, false, false, rank);
+    Atom& species = cell.atoms[0];
+    species.nwl = orbitals.Phi[0].getLmax();
+    species.nw = 0;
+    species.l_nchi.resize(species.nwl + 1);
+    for (int l = 0; l <= species.nwl; ++l)
+    {
+        species.l_nchi[l] = orbitals.Phi[0].getNchi(l);
+        species.nw += (2 * l + 1) * species.l_nchi[l];
+    }
+    const int spatial_size = 2 * species.nw;
+    const int spinor_size = 2 * spatial_size;
+    TestParameters::set_dimension(spinor_size);
+    cell.itia2iat.create(1, 2);
+    cell.itia2iat(0, 0) = 0;
+    cell.itia2iat(0, 1) = 1;
+    cell.set_iat2iwt_for_test({0, 2 * species.nw}, 2);
+    cell.lat0 = 5.824;
+    cell.tpiba = 2.0 * std::acos(-1.0) / cell.lat0;
+    cell.a1 = V(1.0, 0.0, 0.0);
+    cell.a2 = V(0.0, 1.0, 0.0);
+    cell.a3 = V(0.0, 0.0, 1.0);
+    species.tau = {V(0.217, -0.124, 0.039), V(-0.103, 0.128, 0.073)};
+    kv.kvec_c = {V(0.42, -0.06, 0.01), V(-0.43, 0.01, 0.03)};
+    const V dk(0.15, 0.07, 0.02);
+    const std::vector<V> translations = {V(0.0, 0.0, 0.0), cell.a1, -cell.a2};
+
+    Parallel_Orbitals spinor_layout;
+    spinor_layout.init(spinor_size, spinor_size, 2, DIAG_WORLD);
+    unkOverlap_lcao real_link;
+    real_link.init(cell, 2, orbitals, 2);
+    real_link.orb1_orb2_R.assign(spatial_size, std::vector<std::vector<V>>(spatial_size, translations));
+    const auto evaluate_real = [&]() {
+        real_link.cal_orb_overlap(cell);
+        std::vector<C> result(spinor_layout.nloc);
+        real_link.prepare_midmatrix_pblas(cell, 0, 1, dk, result.data(), spinor_layout, kv);
+        return result;
+    };
+    const auto baseline = evaluate_real();
+    kv.kvec_c[1].x += 1.0;
+    const auto unwrapped = evaluate_real();
+    kv.kvec_c[1].x -= 1.0;
+    for (std::size_t i = 0; i < baseline.size(); ++i)
+    {
+        EXPECT_LT(std::abs(baseline[i] - unwrapped[i]), 1e-12);
+    }
+
+    double error_coarse = 0.0;
+    double error_refined = 0.0;
+    double nonzero_derivative = 0.0;
+    for (int cart = 0; cart < 3; ++cart)
+    {
+        static_cast<void>(evaluate_real());
+        const auto first = real_link.second_order_link_derivative(cell, 1, dk, spinor_layout, kv, 0, cart);
+        const auto second = real_link.second_order_link_derivative(cell, 1, dk, spinor_layout, kv, 1, cart);
+        for (std::size_t i = 0; i < baseline.size(); ++i)
+        {
+            const C total = C(0.0, -dk[cart] * cell.tpiba) * baseline[i];
+            EXPECT_LT(std::abs(first[i] + second[i] - total), 2e-13);
+        }
+        for (int atom = 0; atom < 2; ++atom)
+        {
+            const auto& derivative = atom == 0 ? first : second;
+            const double reference_position = species.tau[atom][cart];
+            for (const double step : {0.001, 0.0001})
+            {
+                species.tau[atom][cart] = reference_position + step / cell.lat0;
+                const auto plus = evaluate_real();
+                species.tau[atom][cart] = reference_position - step / cell.lat0;
+                const auto minus = evaluate_real();
+                species.tau[atom][cart] = reference_position;
+                for (std::size_t i = 0; i < derivative.size(); ++i)
+                {
+                    const C difference = (plus[i] - minus[i]) / (2.0 * step);
+                    const double error = std::abs(derivative[i] - difference);
+                    double& largest = step == 0.001 ? error_coarse : error_refined;
+                    largest = std::max(largest, error);
+                    nonzero_derivative = std::max(nonzero_derivative, std::abs(derivative[i]));
+                }
+            }
+        }
+    }
+    const double local_errors[3] = {error_coarse, error_refined, nonzero_derivative};
+    double errors[3] = {};
+    Parallel_Reduce::reduce_comm(local_errors, errors, 3, MPI_MAX, spinor_layout.comm());
+    EXPECT_GT(errors[2], 0.1);
+    EXPECT_LT(errors[1], 2e-7);
+    EXPECT_LT(errors[1], 0.1 * errors[0]);
+    std::cout << "SecondOrderNALinkDerivative coarse=" << errors[0] << " fine=" << errors[1]
+              << " max_derivative=" << errors[2] << " ranks=" << ranks << std::endl;
+}
+
 void UnkOverlapLcaoTest::check_polarization_output()
 {
     auto& input = const_cast<Input_para&>(PARAM.inp);
