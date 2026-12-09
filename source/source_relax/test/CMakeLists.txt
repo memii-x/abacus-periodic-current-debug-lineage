@@ -4,6 +4,7 @@ abacus_disable_feature_definitions(__MLALGO)
 abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
 
+file(COPY support DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 install(DIRECTORY support DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
 
@@ -157,3 +158,12 @@ AddTest(
   LIBS parameter base device
   SOURCES ions_move_sd_test.cpp ../ions_move_sd.cpp ../ions_move_basic.cpp ../relax_data.cpp ${cell_source_files}
 )
+
+# These tests exercise assert-based invalid-dimension contracts even in Release.
+foreach(target MODULE_RELAX_ions_move_cg_test MODULE_RELAX_ions_move_sd_test)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /UNDEBUG)
+  else()
+    target_compile_options(${target} PRIVATE -UNDEBUG)
+  endif()
+endforeach()
