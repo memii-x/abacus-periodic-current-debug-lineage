@@ -166,6 +166,36 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
     StaticLcaoMagneticReduction result;
     result.plan = ModuleSymmetry::make_static_magnetic_plan(geometry, candidates, field, kv.kvec_d,
                                                           loops, symm.epsilon);
+    // The existing finite-grid spectral functional does not implement the
+    // connection terms of a k-dependent AO rotation along an active axis.
+    // Restrict point degrees of freedom as well as strings to constant maps;
+    // string-only fallback cannot make an incompatible point constraint valid.
+    std::array<bool, 3> active = {{false, false, false}};
+    for (const auto& string : strings) { active[string.axis] = true; }
+    std::vector<ModuleSymmetry::StaticMagneticOperation> constant_candidates;
+    std::vector<std::string> connection_rejections;
+    for (const auto& map : result.plan.maps)
+    {
+        const Rotation inverse = map.operation.direct.Inverse();
+        bool constant = true;
+        for (const auto& lattice_return : map.atom_returns)
+        {
+            const Vector forward(lattice_return.x, lattice_return.y, lattice_return.z);
+            const Vector inverse_return = forward * inverse;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                if (active[axis] && std::abs(inverse_return[axis]) > cell.symm.epsilon) { constant = false; }
+            }
+        }
+        if (constant) { constant_candidates.push_back(map.operation); }
+        else { connection_rejections.push_back("active-direction AO connection: operation " + std::to_string(map.operation.id)); }
+    }
+    if (constant_candidates.size() != result.plan.maps.size())
+    {
+        result.plan = ModuleSymmetry::make_static_magnetic_plan(geometry, constant_candidates, field,
+                                                               kv.kvec_d, loops, symm.epsilon);
+        result.plan.rejected.insert(result.plan.rejected.end(), connection_rejections.begin(), connection_rejections.end());
+    }
     std::vector<int> inverse_slots;
     const Rotation identity_rotation;
     for (const auto& map : result.plan.maps)

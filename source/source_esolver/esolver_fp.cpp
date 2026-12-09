@@ -205,6 +205,12 @@ void ESolver_FP::configure_k_points(UnitCell& ucell, const Input_para& inp,
     {
         throw std::invalid_argument("Restricted k-grid setup requires operations and output map together");
     }
+    if (inp.shg_imag_time)
+    {
+        // Native full-grid setup may leave an allocated vector of empty stars.
+        // It is not an IBZ map: +U must consume the already complete DMR.
+        this->kv.kstars.clear();
+    }
 }
 
 void ESolver_FP::after_scf(UnitCell& ucell, const int istep, const bool conv_esolver)

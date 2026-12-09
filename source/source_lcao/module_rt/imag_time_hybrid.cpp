@@ -225,7 +225,20 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
             scale += real_inner(gradients[ik], gradients[ik]);
         }
         if (error > 1e-12 * std::max(1.0, scale))
-        { throw std::domain_error("sHG full field/material gradient violates magnetic covariance"); }
+        {
+            const auto material_mean = reduction->mean_representative_covectors(base.gradient);
+            const auto material_image = reduction->restore_covectors(material_mean);
+            double material_error = 0.0;
+            for (std::size_t ik = 0; ik < gradients.size(); ++ik)
+            {
+                const Matrix difference = base.gradient[ik] - material_image[ik];
+                material_error += real_inner(difference, difference);
+            }
+            std::ostringstream message;
+            message << "sHG full field/material gradient violates magnetic covariance; full_norm=" << std::sqrt(scale)
+                    << " error_norm=" << std::sqrt(error) << " material_error_norm=" << std::sqrt(material_error);
+            throw std::domain_error(message.str());
+        }
         gradients = projected;
     }
     std::vector<double> residuals(occupied.size(), 0.0);
