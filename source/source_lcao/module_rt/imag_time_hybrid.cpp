@@ -177,7 +177,7 @@ KSpaceMatrices retract(const KSpaceMatrices& occupied, const KSpaceMatrices& met
         result[ik] = columns * normalization;
     });
     execution.sum(result);
-    if (reduction) { result = reduction->restore_coefficients(result); }
+    if (reduction) { result = reduction->restore_coefficients(result, execution); }
     return result;
 }
 
@@ -214,8 +214,8 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
     }
     if (reduction)
     {
-        const KSpaceMatrices projected = reduction->mean_representative_covectors(gradients);
-        const KSpaceMatrices restored = reduction->restore_covectors(projected);
+        const KSpaceMatrices projected = reduction->mean_representative_covectors(gradients, field.execution());
+        const KSpaceMatrices restored = reduction->restore_covectors(projected, field.execution());
         double error = 0.0;
         double scale = 0.0;
         std::vector<double> errors(gradients.size(), 0.0);
@@ -237,8 +237,8 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
         scale = field.execution().sum(scale);
         if (error > 1e-12 * std::max(1.0, scale))
         {
-            const auto material_mean = reduction->mean_representative_covectors(base.gradient);
-            const auto material_image = reduction->restore_covectors(material_mean);
+            const auto material_mean = reduction->mean_representative_covectors(base.gradient, field.execution());
+            const auto material_image = reduction->restore_covectors(material_mean, field.execution());
             double material_error = 0.0;
             for (std::size_t ik = 0; ik < gradients.size(); ++ik)
             {
@@ -266,8 +266,8 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
     field.execution().sum(state.result.multipliers);
     if (reduction)
     {
-        state.tangent = reduction->restore_coefficients(state.tangent);
-        state.result.multipliers = reduction->restore_multipliers(state.result.multipliers);
+        state.tangent = reduction->restore_coefficients(state.tangent, field.execution());
+        state.result.multipliers = reduction->restore_multipliers(state.result.multipliers, field.execution());
     }
     double squared_residual = 0.0;
     for (const double value : residuals) { squared_residual += value; }
@@ -520,7 +520,7 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatri
     }
     else { for (const double energy : string_energies) { result.energy += energy; } }
     result.energy = execution_.sum(result.energy) / occupied.size();
-    execution_.sum(result.gradient);
+    if (!reduced) { execution_.sum(result.gradient); }
     if (collect_strings || reduced)
     {
         for (auto& gradient : result.string_gradients) { execution_.sum(gradient); }
@@ -533,14 +533,18 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatri
     }
     if (reduced)
     {
-        for (int target = 0; target < static_cast<int>(strings_.size()); ++target)
+        for (int axis = 0; axis < 3; ++axis)
         {
-            const auto& image = string_reduction_->images[target];
-            KSpaceMatrices gradient = result.string_gradients[image.source];
-            if (image.source != target) { gradient = magnetic_string_gradient_image(image, gradient); }
-            for (std::size_t i = 0; i < strings_[target].indices.size(); ++i)
-            { result.gradient[strings_[target].indices[i]] += gradient[i]; }
+            execution_.for_each(strings_.size(), [&](const int target) {
+                if (strings_[target].axis != axis) { return; }
+                const auto& image = string_reduction_->images[target];
+                KSpaceMatrices gradient = result.string_gradients[image.source];
+                if (image.source != target) { gradient = magnetic_string_gradient_image(image, gradient); }
+                for (std::size_t i = 0; i < strings_[target].indices.size(); ++i)
+                { result.gradient[strings_[target].indices[i]] += gradient[i]; }
+            });
         }
+        execution_.sum(result.gradient);
         result.string_gradients.clear();
     }
     if (geometry_derivatives)
@@ -730,7 +734,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         inverse_metric[ik] = metric_inverse_power(field.metric()[ik], -1.0);
     });
     field.execution().sum(inverse_metric);
-    if (reduction) { inverse_metric = reduction->restore_inverse_metrics(inverse_metric); }
+    if (reduction) { inverse_metric = reduction->restore_inverse_metrics(inverse_metric, field.execution()); }
     const KSpaceMatrices start = retract(initial, field.metric(), field.execution(), reduction);
     SolverState state = solver_state(field, material, inverse_metric, start, nullptr, reduction);
     double next_step = 1.0;
@@ -773,7 +777,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                 direction[ik] -= occupied * projection;
             });
             field.execution().sum(direction);
-            if (reduction) { direction = reduction->restore_coefficients(direction); }
+            if (reduction) { direction = reduction->restore_coefficients(direction, field.execution()); }
         }
         std::vector<double> slopes(direction.size(), 0.0);
         for_each_point(field.execution(), direction.size(), reduction, [&](const int ik) {

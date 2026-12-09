@@ -1,4 +1,5 @@
 #include "imag_time_symmetry.h"
+#include "imag_time_hybrid.h"
 #include "source_base/module_external/lapack_connector.h"
 
 #include <algorithm>
@@ -157,6 +158,7 @@ ImagTimePointReduction::ImagTimePointReduction(
         || images_.size() != sources_.size() || stabilizers_.size() != sources_.size())
     { throw std::invalid_argument("incomplete magnetic point reduction"); }
     multiplicities_.assign(sources_.size(),0);
+    members_.resize(sources_.size());
     for (int k = 0; k < static_cast<int>(sources_.size()); ++k)
     {
         const int rep = sources_[k];
@@ -167,6 +169,7 @@ ImagTimePointReduction::ImagTimePointReduction(
         if (rep < 0 || rep >= static_cast<int>(sources_.size()) || sources_[rep] != rep)
         { throw std::invalid_argument("invalid magnetic representative index"); }
         ++multiplicities_[rep];
+        members_[rep].push_back(k);
         if (rep == k)
         {
             representatives_.push_back(k);
@@ -194,67 +197,111 @@ Matrix ImagTimePointReduction::project_coefficients(const int rep, const Matrix&
     return result;
 }
 
-KSpaceMatrices ImagTimePointReduction::restore_coefficients(const KSpaceMatrices& representatives) const
+KSpaceMatrices ImagTimePointReduction::restore(const KSpaceMatrices& representatives,
+                                              const Restoration quantity, const ImagTimeExecution& execution) const
 {
     require_layout(representatives);
-    KSpaceMatrices full = representatives;
-    for (int k = 0; k < static_cast<int>(sources_.size()); ++k)
-    {
-        if (sources_[k] != k) { full[k] = magnetic_coefficient_image(images_[k],representatives[sources_[k]]); }
-    }
+    if (representatives.front().nr == 0 || representatives.front().nc == 0)
+    { throw std::invalid_argument("empty magnetic representative block"); }
+    const Matrix zero(representatives.front().nr, representatives.front().nc);
+    KSpaceMatrices full(representatives.size(), zero);
+    execution.for_each(sources_.size(), [&](const int k) {
+        const int source = sources_[k];
+        if (source == k) { full[k] = representatives[k]; return; }
+        const auto& map = images_[k];
+        switch (quantity)
+        {
+        case Restoration::coefficients:
+            full[k] = magnetic_coefficient_image(map, representatives[source]);
+            break;
+        case Restoration::covectors:
+            full[k] = magnetic_covector_image(map, representatives[source]);
+            break;
+        case Restoration::multipliers:
+            full[k] = adjoint(map.occupied_rotation) * acted(representatives[source], map.antiunitary) * map.occupied_rotation;
+            break;
+        case Restoration::inverse_metrics:
+            full[k] = map.ao * acted(representatives[source], map.antiunitary) * adjoint(map.ao);
+            break;
+        }
+    });
+    execution.sum(full);
     return full;
+}
+
+KSpaceMatrices ImagTimePointReduction::restore_coefficients(const KSpaceMatrices& representatives) const
+{
+    const ImagTimeExecution execution;
+    return restore(representatives, Restoration::coefficients, execution);
+}
+
+KSpaceMatrices ImagTimePointReduction::restore_coefficients(
+    const KSpaceMatrices& representatives, const ImagTimeExecution& execution) const
+{
+    return restore(representatives, Restoration::coefficients, execution);
 }
 
 KSpaceMatrices ImagTimePointReduction::restore_covectors(const KSpaceMatrices& representatives) const
 {
-    require_layout(representatives);
-    KSpaceMatrices full = representatives;
-    for (int k = 0; k < static_cast<int>(sources_.size()); ++k)
-    {
-        if (sources_[k] != k) { full[k] = magnetic_covector_image(images_[k],representatives[sources_[k]]); }
-    }
-    return full;
+    const ImagTimeExecution execution;
+    return restore(representatives, Restoration::covectors, execution);
 }
 
-KSpaceMatrices ImagTimePointReduction::mean_representative_covectors(const KSpaceMatrices& full) const
+KSpaceMatrices ImagTimePointReduction::restore_covectors(
+    const KSpaceMatrices& representatives, const ImagTimeExecution& execution) const
 {
-    require_layout(full);
-    KSpaceMatrices mean(full.size(),Matrix(full.front().nr,full.front().nc));
-    for (int k = 0; k < static_cast<int>(sources_.size()); ++k)
-    { mean[sources_[k]] += magnetic_real_adjoint(images_[k],full[k]); }
-    for (const int rep : representatives_)
-    {
-        mean[rep] *= 1.0/multiplicities_[rep];
-        Matrix projected = mean[rep];
-        for (const auto& map : stabilizers_[rep]) { projected += magnetic_real_adjoint(map,mean[rep]); }
-        mean[rep] = (1.0/(1.0+stabilizers_[rep].size()))*projected;
-    }
-    return mean;
+    return restore(representatives, Restoration::covectors, execution);
 }
 
 KSpaceMatrices ImagTimePointReduction::restore_multipliers(const KSpaceMatrices& representatives) const
 {
-    require_layout(representatives);
-    KSpaceMatrices full = representatives;
-    for (int k = 0; k < static_cast<int>(sources_.size()); ++k)
-    {
-        if (sources_[k] == k) { continue; }
-        const auto& map = images_[k];
-        full[k] = adjoint(map.occupied_rotation)*acted(representatives[sources_[k]],map.antiunitary)*map.occupied_rotation;
-    }
-    return full;
+    const ImagTimeExecution execution;
+    return restore(representatives, Restoration::multipliers, execution);
+}
+
+KSpaceMatrices ImagTimePointReduction::restore_multipliers(
+    const KSpaceMatrices& representatives, const ImagTimeExecution& execution) const
+{
+    return restore(representatives, Restoration::multipliers, execution);
 }
 
 KSpaceMatrices ImagTimePointReduction::restore_inverse_metrics(const KSpaceMatrices& representatives) const
 {
-    require_layout(representatives);
-    KSpaceMatrices full = representatives;
-    for (int k = 0; k < static_cast<int>(sources_.size()); ++k)
-    {
-        if (sources_[k] == k) { continue; }
-        const auto& map = images_[k];
-        full[k] = map.ao*acted(representatives[sources_[k]],map.antiunitary)*adjoint(map.ao);
-    }
-    return full;
+    const ImagTimeExecution execution;
+    return restore(representatives, Restoration::inverse_metrics, execution);
+}
+
+KSpaceMatrices ImagTimePointReduction::restore_inverse_metrics(
+    const KSpaceMatrices& representatives, const ImagTimeExecution& execution) const
+{
+    return restore(representatives, Restoration::inverse_metrics, execution);
+}
+
+KSpaceMatrices ImagTimePointReduction::mean_representative_covectors(const KSpaceMatrices& full) const
+{
+    const ImagTimeExecution execution;
+    return mean_representative_covectors(full, execution);
+}
+
+KSpaceMatrices ImagTimePointReduction::mean_representative_covectors(
+    const KSpaceMatrices& full, const ImagTimeExecution& execution) const
+{
+    require_layout(full);
+    const Matrix zero(full.front().nr, full.front().nc);
+    KSpaceMatrices mean(full.size(), zero);
+    execution.for_each(representatives_.size(), [&](const int index) {
+        const int rep = representatives_[index];
+        for (const int k : members_[rep])
+        {
+            if (k == rep) { mean[rep] += full[k]; }
+            else { mean[rep] += magnetic_real_adjoint(images_[k], full[k]); }
+        }
+        mean[rep] *= 1.0 / multiplicities_[rep];
+        Matrix projected = mean[rep];
+        for (const auto& map : stabilizers_[rep]) { projected += magnetic_real_adjoint(map, mean[rep]); }
+        mean[rep] = (1.0 / (1.0 + stabilizers_[rep].size())) * projected;
+    });
+    execution.sum(mean);
+    return mean;
 }
 }

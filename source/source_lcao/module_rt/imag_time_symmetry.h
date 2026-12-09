@@ -5,6 +5,7 @@
 
 namespace module_rt
 {
+struct ImagTimeExecution;
 // C_target = ao * C_source^[anti] * occupied_rotation.
 // The occupied rotation is fixed from a validated initial subspace, including
 // little-group/Kramers sewing; coefficient columns need not agree individually.
@@ -70,11 +71,20 @@ public:
     KSpaceMatrices mean_representative_covectors(const KSpaceMatrices& full) const;
     KSpaceMatrices restore_multipliers(const KSpaceMatrices& representatives) const;
     KSpaceMatrices restore_inverse_metrics(const KSpaceMatrices& representatives) const;
+    KSpaceMatrices restore_coefficients(const KSpaceMatrices& representatives, const ImagTimeExecution& execution) const;
+    KSpaceMatrices restore_covectors(const KSpaceMatrices& representatives, const ImagTimeExecution& execution) const;
+    KSpaceMatrices restore_multipliers(const KSpaceMatrices& representatives, const ImagTimeExecution& execution) const;
+    KSpaceMatrices restore_inverse_metrics(const KSpaceMatrices& representatives, const ImagTimeExecution& execution) const;
+    KSpaceMatrices mean_representative_covectors(const KSpaceMatrices& full, const ImagTimeExecution& execution) const;
 private:
+    enum class Restoration { coefficients, covectors, multipliers, inverse_metrics };
+    KSpaceMatrices restore(const KSpaceMatrices& representatives, Restoration quantity,
+                           const ImagTimeExecution& execution) const;
     void require_layout(const KSpaceMatrices& matrices) const;
     std::vector<int> sources_;
     std::vector<int> representatives_;
     std::vector<int> multiplicities_;
+    std::vector<std::vector<int>> members_;
     std::vector<MagneticOccupiedMap> images_;
     std::vector<std::vector<MagneticOccupiedMap>> stabilizers_;
 };

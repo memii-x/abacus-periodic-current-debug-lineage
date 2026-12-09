@@ -371,7 +371,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         });
         execution.sum(evaluation.gradient);
         if (representatives_only)
-        { evaluation.gradient = magnetic.points->restore_covectors(evaluation.gradient); }
+        { evaluation.gradient = magnetic.points->restore_covectors(evaluation.gradient, execution); }
         band_energy_ry = execution.sum(std::accumulate(energies.begin(), energies.end(), 0.0));
         if (inp.shg_imag_debug && execution.sum_real)
         {

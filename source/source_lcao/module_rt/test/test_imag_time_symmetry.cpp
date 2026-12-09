@@ -125,6 +125,28 @@ TEST(ImagTimeMagneticSewing, StarWeightsCountEachFullPointOnce)
     const double reduced=(2.0*inner(reduced_gradient[0],representatives[0])
                           +inner(reduced_gradient[2],representatives[2]))/3.0;
     EXPECT_NEAR(full,reduced,2e-12);
+    KSpaceMatrices owned_sum(3, M(4, 2));
+    KSpaceMatrices pulled_sum(3, M(4, 2));
+    for (int rank = 0; rank < 2; ++rank)
+    {
+        ImagTimeExecution execution;
+        execution.rank = rank;
+        execution.ranks = 2;
+        execution.threads = true;
+        // Empty collective callbacks expose owned contributions for this test.
+        const auto owned = reduction.restore_coefficients(representatives, execution);
+        const auto pulled = reduction.mean_representative_covectors(full_gradient, execution);
+        for (int k = 0; k < 3; ++k)
+        {
+            owned_sum[k] += owned[k];
+            pulled_sum[k] += pulled[k];
+        }
+    }
+    for (int k = 0; k < 3; ++k)
+    {
+        EXPECT_LT(difference(owned_sum[k], restored[k]), 1e-12);
+        EXPECT_LT(difference(pulled_sum[k], reduced_gradient[k]), 1e-12);
+    }
     const auto covectors=reduction.restore_covectors(representatives);
     const auto roundtrip=reduction.mean_representative_covectors(covectors);
     EXPECT_LT(difference(roundtrip[0],representatives[0]),1e-12);
