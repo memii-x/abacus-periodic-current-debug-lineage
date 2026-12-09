@@ -38,6 +38,7 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
     const std::array<int, 3>& fft, const std::array<double, 3>& electric,
     const std::vector<SpectralKString>& strings, const KSpaceMatrices& metric,
     const KSpaceMatrices& hamiltonian, const KSpaceMatrices& occupied, const CrossKLinks& links,
+    const KSpaceMatrices& source_dipole,
     const Plus_U_Base* hubbard, double tolerance);
 
 double static_lcao_density_error(const ModuleSymmetry::StaticMagneticPlan& plan, const Charge& charge);

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <sstream>
 
 namespace module_rt
 {
@@ -58,6 +59,42 @@ bool integer_translation(const Vector& translation, const double tolerance)
     }
     return true;
 }
+struct StringAction
+{
+    int target = -1;
+    int orientation = 1;
+    std::vector<int> permutation;
+};
+
+StringAction string_action(const ModuleSymmetry::StaticMagneticMap& map,
+                           const SpectralKString& source, const std::vector<SpectralKString>& strings)
+{
+    const int length = source.indices.size();
+    for (int target = 0; target < static_cast<int>(strings.size()); ++target)
+    {
+        if (strings[target].indices.size() != length) { continue; }
+        for (const int orientation : {1, -1})
+        {
+            for (int shift = 0; shift < length; ++shift)
+            {
+                StringAction action;
+                action.target = target;
+                action.orientation = orientation;
+                bool matched = true;
+                for (int i = 0; i < length; ++i)
+                {
+                    const int endpoint = (shift + orientation*i + length) % length;
+                    if (map.points[source.indices[i]] != strings[target].indices[endpoint])
+                    { matched = false; break; }
+                    action.permutation.push_back(endpoint);
+                }
+                if (matched) { return action; }
+            }
+        }
+    }
+    throw std::logic_error("magnetic planner lost a closed-string action");
+}
+
 }
 
 StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
@@ -65,11 +102,12 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
     const std::array<int, 3>& fft, const std::array<double, 3>& electric,
     const std::vector<SpectralKString>& strings, const KSpaceMatrices& metric,
     const KSpaceMatrices& hamiltonian, const KSpaceMatrices& occupied, const CrossKLinks& links,
+    const KSpaceMatrices& source_dipole,
     const Plus_U_Base* hubbard, const double tolerance)
 {
     const int nk = kv.get_nks();
     const int rows = layout.get_global_row_size();
-    if (nk < 1 || rows % 2 != 0 || metric.size() != nk || hamiltonian.size() != nk || occupied.size() != nk)
+    if (nk < 1 || rows % 2 != 0 || metric.size() != nk || hamiltonian.size() != nk || occupied.size() != nk || source_dipole.size() != nk)
     {
         throw std::invalid_argument("sHG magnetic sewing requires complete spinor H/S and occupied buffers");
     }
@@ -215,6 +253,97 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
         }
         if (inverse < 0) { throw std::domain_error("sHG magnetic operation has no native affine inverse"); }
         inverse_slots.push_back(inverse);
+    }
+    // A geometrically valid operation must preserve the actual one-sided
+    // Taylor links, not an assumed exact continuum overlap. Test every edge
+    // before constraining the point DOFs, then retain a closed subgroup.
+    std::vector<bool> discrete_allowed(result.plan.maps.size(), true);
+    std::vector<std::string> discrete_rejections = result.plan.rejected;
+    const std::vector<Vector> all_points(kv.kvec_d.begin(), kv.kvec_d.begin()+nk);
+    for (int op = 0; op < static_cast<int>(result.plan.maps.size()); ++op)
+    {
+        const auto& map = result.plan.maps[op];
+        const bool anti = map.operation.antiunitary;
+        const double parity = anti ? -1.0 : 1.0;
+        KSpaceMatrices ao(nk);
+        const std::vector<int> slots(nk, inverse_slots[op]);
+        ModuleSymmetry::Symmetry_rotation_k::visit_static_spinor_matrices(cell, layout, all_points, slots,
+            [&](const int point, const std::vector<std::complex<double>>& tile) {
+                const Matrix native = gather_lcao_square(layout, tile.data(), true);
+                ao[point] = ModuleBase::transpose(native, true);
+                if (anti) { ao[point] = j * ModuleBase::transpose(native, false); }
+            });
+        double dipole_error = 0.0;
+        double link_error = 0.0;
+        double derivative_error = 0.0;
+        for (int k = 0; k < nk; ++k)
+        {
+            const int target = map.points[k];
+            const Matrix dual = ModuleBase::transpose(ao[k], true);
+            const Matrix source_value = 0.5 * (source_dipole[k] + ModuleBase::transpose(source_dipole[k], true));
+            const Matrix target_value = 0.5 * (source_dipole[target] + ModuleBase::transpose(source_dipole[target], true));
+            const Matrix pulled = dual * target_value * ao[k];
+            const Matrix expected = conjugated(source_value, anti);
+            dipole_error = std::max(dipole_error, relative_error(pulled, expected));
+        }
+        for (const auto& source : strings)
+        {
+            const auto action = string_action(map, source, strings);
+            const auto& target = strings[action.target];
+            const int length = source.indices.size();
+            for (int i = 0; i < length; ++i)
+            {
+                const int next = (i+1) % length;
+                const int source_k = source.indices[i];
+                const int next_source = source.indices[next];
+                const int target_k = target.indices[action.permutation[i]];
+                const int reverse_edge = target.indices[action.permutation[next]];
+                Matrix mapped = links[target.axis][target_k];
+                if (action.orientation < 0) { mapped = ModuleBase::transpose(links[target.axis][reverse_edge], true); }
+                const Matrix dual = ModuleBase::transpose(ao[source_k], true);
+                const Matrix pulled = dual * mapped * ao[next_source];
+                const Matrix expected = conjugated(links[source.axis][source_k], anti);
+                link_error = std::max(link_error, relative_error(pulled, expected));
+                for (int endpoint = 0; endpoint < length; ++endpoint)
+                {
+                    std::complex<double> expected_derivative = source.derivative(i, endpoint);
+                    if (anti) { expected_derivative = std::conj(expected_derivative); }
+                    expected_derivative *= parity;
+                    const auto actual = target.derivative(action.permutation[i], action.permutation[endpoint]);
+                    derivative_error = std::max(derivative_error, std::abs(actual-expected_derivative));
+                }
+            }
+        }
+        discrete_allowed[op] = dipole_error <= 1e-10 && link_error <= 1e-10 && derivative_error <= 1e-12;
+        if (!discrete_allowed[op])
+        {
+            std::ostringstream reason;
+            reason << "operation=" << map.operation.id << " antiunitary=" << anti
+                   << " source_dipole_error=" << dipole_error << " link_error=" << link_error
+                   << " spectral_error=" << derivative_error;
+            discrete_rejections.push_back(reason.str());
+        }
+    }
+    const auto selected = ModuleSymmetry::static_magnetic_closed_subset(result.plan, discrete_allowed, symm.epsilon);
+    if (selected.size() != result.plan.maps.size())
+    {
+        std::vector<ModuleSymmetry::StaticMagneticOperation> discrete_candidates;
+        std::vector<int> selected_inverses;
+        for (const int index : selected)
+        {
+            discrete_candidates.push_back(result.plan.maps[index].operation);
+            selected_inverses.push_back(inverse_slots[index]);
+        }
+        result.plan = ModuleSymmetry::make_static_magnetic_plan(geometry, discrete_candidates, field,
+                                                               kv.kvec_d, loops, symm.epsilon);
+        inverse_slots.swap(selected_inverses);
+    }
+    result.plan.rejected = std::move(discrete_rejections);
+    if (result.plan.maps.size() == 1)
+    {
+        result.strings.images.resize(strings.size());
+        for (int i = 0; i < static_cast<int>(strings.size()); ++i) { result.strings.images[i].source = i; }
+        return result;
     }
     Matrix identity(rows, rows);
     identity.set_as_identity_matrix();

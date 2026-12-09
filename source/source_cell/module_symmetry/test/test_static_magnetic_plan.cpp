@@ -149,4 +149,18 @@ TEST(StaticMagneticPlan, ActualPauliDensityRejectsBrokenTimeReversal)
     EXPECT_DOUBLE_EQ(density[2][17], 0.03);
 }
 
+TEST(StaticMagneticPlan, DiscreteMaskCannotKeepAnUnclosedSetOfGenerators)
+{
+    const M quarter(0, 1, 0, -1, 0, 0, 0, 0, 1);
+    const M half = quarter * quarter;
+    const M three = half * quarter;
+    const auto plan = make_static_magnetic_plan(geometry(),
+        {operation(0, M(), false), operation(1, quarter, false), operation(2, half, false), operation(3, three, false)},
+        V(0, 0, 0.01), grid(), strings(), 1e-9);
+    EXPECT_EQ(static_magnetic_closed_subset(plan, {true, true, false, true}, 1e-9), std::vector<int>({0}));
+    EXPECT_EQ(static_magnetic_closed_subset(plan, {true, false, true, true}, 1e-9), std::vector<int>({0, 2}));
+    EXPECT_EQ(static_magnetic_closed_subset(plan, {true, true, true, true}, 1e-9), std::vector<int>({0, 1, 2, 3}));
+    EXPECT_THROW(static_magnetic_closed_subset(plan, {false, true, true, true}, 1e-9), std::domain_error);
+}
+
 }

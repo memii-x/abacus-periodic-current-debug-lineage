@@ -327,6 +327,70 @@ StaticMagneticPlan make_static_magnetic_plan(
     return plan;
 }
 
+std::vector<int> static_magnetic_closed_subset(const StaticMagneticPlan& plan,
+                                              const std::vector<bool>& allowed, const double tolerance)
+{
+    const int count = plan.maps.size();
+    if (allowed.size() != count) { throw std::invalid_argument("invalid discrete magnetic acceptance mask"); }
+    int identity = -1;
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& op = plan.maps[i].operation;
+        I image;
+        if (!op.antiunitary && close(op.direct, M(), tolerance) && integer_vector(op.translation, tolerance, image))
+        { identity = i; }
+    }
+    if (identity < 0 || !allowed[identity]) { throw std::domain_error("discrete magnetic identity failed validation"); }
+    std::vector<std::vector<int>> products(count, std::vector<int>(count, -1));
+    for (int a = 0; a < count; ++a)
+    {
+        for (int b = 0; b < count; ++b)
+        {
+            const auto& left = plan.maps[a].operation;
+            const auto& right = plan.maps[b].operation;
+            const M rotation = left.direct * right.direct;
+            const V translation = left.translation * right.direct + right.translation;
+            for (int c = 0; c < count; ++c)
+            {
+                const auto& target = plan.maps[c].operation;
+                I image;
+                if (target.antiunitary == (left.antiunitary != right.antiunitary)
+                    && close(target.direct, rotation, tolerance)
+                    && integer_vector(target.translation-translation, tolerance, image))
+                { products[a][b] = c; break; }
+            }
+            if (products[a][b] < 0) { throw std::invalid_argument("input magnetic table is not closed"); }
+        }
+    }
+    std::vector<int> selected = {identity};
+    for (int candidate = 0; candidate < count; ++candidate)
+    {
+        if (!allowed[candidate] || std::find(selected.begin(), selected.end(), candidate) != selected.end()) { continue; }
+        std::vector<int> closure = selected;
+        closure.push_back(candidate);
+        bool valid = true;
+        bool changed = true;
+        while (valid && changed)
+        {
+            changed = false;
+            const int size = closure.size();
+            for (int a = 0; a < size && valid; ++a)
+            {
+                for (int b = 0; b < size; ++b)
+                {
+                    const int product = products[closure[a]][closure[b]];
+                    if (!allowed[product]) { valid = false; break; }
+                    if (std::find(closure.begin(), closure.end(), product) == closure.end())
+                    { closure.push_back(product); changed = true; }
+                }
+            }
+        }
+        if (valid) { selected.swap(closure); }
+    }
+    std::sort(selected.begin(), selected.end());
+    return selected;
+}
+
 double static_magnetic_density_error(const StaticMagneticPlan& plan,
                                     const std::array<int, 3>& fft,
                                     const std::array<std::vector<double>, 4>& density)

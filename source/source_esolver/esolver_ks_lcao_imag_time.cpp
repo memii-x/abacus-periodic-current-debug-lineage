@@ -290,7 +290,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         const auto strings = module_rt::spectral_k_strings(mesh, lattice_bohr, electric);
         const Plus_U_Base* hubbard = inp.dft_plus_u == 1 ? this->dftu_.get() : nullptr;
         magnetic = module_rt::make_static_lcao_magnetic_reduction(cell, this->kv, this->pv, fft, electric,
-            strings, geometry.metric, initial_hamiltonian, initial, geometry.cross_overlap, hubbard, 1e-6);
+            strings, geometry.metric, initial_hamiltonian, initial, geometry.cross_overlap, geometry.source_dipole, hubbard, 1e-6);
         if (execution.rank == 0)
         {
             std::cout << "SHG_IMAG_SYMMETRY full_k=" << nk
@@ -298,7 +298,10 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
                       << " compatible_operations=" << magnetic.plan.maps.size()
                       << " metric_error=" << magnetic.metric_error
                       << " hamiltonian_error=" << magnetic.hamiltonian_error
-                      << " occupied_error=" << magnetic.occupied_error << std::endl;
+                      << " occupied_error=" << magnetic.occupied_error
+                      << " full_fallback=" << (magnetic.points == nullptr) << std::endl;
+            for (const auto& reason : magnetic.plan.rejected)
+            { std::cout << "SHG_IMAG_SYMMETRY_REJECT " << reason << std::endl; }
         }
     }
     const double chemical_potential_ha = 0.25 * (conduction_min + valence_max);
@@ -313,7 +316,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         }
         return module_rt::HybridFiniteFieldOperator(mesh, lattice_bohr, electric, std::move(geometry), execution);
     }();
-    if (magnetic.points && execution.rank == 0)
+    if (inp.symmetry == "1" && execution.rank == 0)
     {
         std::cout << "SHG_IMAG_STRING_REDUCTION full=" << magnetic.plan.strings.size()
                   << " independent=" << field.independent_strings() << std::endl;
@@ -507,7 +510,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     const auto solution = module_rt::solve_imag_time_hybrid(field, material, initial, preconditioner,
                                                            orbital_tolerance, inp.scf_nmax, check_convergence, magnetic.points.get(), full_material);
     const auto accepted_material = full_material(solution.occupied);
-    if (magnetic.points)
+    if (inp.symmetry == "1")
     {
         this->magnetic_force_plan_ = std::make_shared<const ModuleSymmetry::StaticMagneticPlan>(magnetic.plan);
     }

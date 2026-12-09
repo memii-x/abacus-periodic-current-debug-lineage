@@ -72,6 +72,12 @@ StaticMagneticPlan make_static_magnetic_plan(
     const std::vector<std::vector<int>>& closed_strings,
     double tolerance);
 
+// Retain a deterministic closed subgroup of a discretely validated mask.
+// A passing geometry operation is not automatically a valid discrete symmetry.
+std::vector<int> static_magnetic_closed_subset(const StaticMagneticPlan& plan,
+                                              const std::vector<bool>& allowed,
+                                              double tolerance);
+
 // Full FFT arrays use native [x][y][z] order and physical Pauli components.
 double static_magnetic_density_error(const StaticMagneticPlan& plan,
                                     const std::array<int, 3>& fft,
