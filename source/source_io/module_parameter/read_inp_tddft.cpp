@@ -492,6 +492,15 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("shg_imag_wide_branch");
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.default_value = "False";
+        item.description = "Select a well-separated initial Wilson logarithm cut for strong-field minimization. Changes the initial branch; use the same setting for field/zero comparisons. False preserves the legacy branch.";
+        read_sync_bool(input.shg_imag_wide_branch);
+        this->add_item(item);
+    }
+    {
         Input_Item item("shg_imag_debug");
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";

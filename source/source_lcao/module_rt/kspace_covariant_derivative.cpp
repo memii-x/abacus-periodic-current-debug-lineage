@@ -238,6 +238,12 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
 
 PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap,
                                              const PeriodicOccupiedFrame* branch_reference)
+    : PeriodicOccupiedFrame(occupied, cross_overlap, branch_reference, false)
+{
+}
+
+PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap,
+                                             const PeriodicOccupiedFrame* branch_reference, const bool wide_initial_branch)
 {
     initialize(occupied, cross_overlap);
     if (branch_reference)
@@ -258,6 +264,11 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
         try
         {
             wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
+            if (!wide_initial_branch)
+            {
+                form_transport();
+                return;
+            }
             double largest_gap = -1.0;
             double cut = 0.0;
             for (std::size_t i = 0; i < wilson_phases_.size(); ++i)

@@ -189,6 +189,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     }
     const Input_para& inp = *this->inp_;
     module_rt::ImagTimeExecution execution;
+    execution.wide_initial_wilson_branch = inp.shg_imag_wide_branch;
     execution.threads = true;
 #ifdef __MPI
     const auto communicator = this->pv.comm();
@@ -492,7 +493,8 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     std::cout << std::setprecision(16) << "SHG_IMAG_TIME energy_ha=" << accepted_material.energy + solution.field.energy + ionic_field_energy
               << " field_ha=" << solution.field.energy << " residual_ha=" << solution.residual
               << " accepted_iterations=" << solution.iterations
-              << " material_evaluations=" << material_evaluations << std::endl;
+              << " material_evaluations=" << material_evaluations
+              << " wide_initial_branch=" << inp.shg_imag_wide_branch << std::endl;
     if (inp.out_wfc_lcao == 2)
     {
         const auto completed = module_rt::complete_s_metric_columns(solution.occupied, reference_wavefunctions, field.metric());

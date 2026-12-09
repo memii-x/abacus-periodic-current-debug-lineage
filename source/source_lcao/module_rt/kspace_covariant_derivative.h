@@ -33,6 +33,9 @@ public:
     PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap,
                           const PeriodicOccupiedFrame* branch_reference);
 
+    PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap,
+                          const PeriodicOccupiedFrame* branch_reference, bool wide_initial_branch);
+
     const KSpaceMatrices& transport() const;
     KSpaceMatrices push_forward(const KSpaceMatrices& input) const;
     KSpaceMatrices pull_back(const KSpaceMatrices& input) const;

@@ -314,7 +314,7 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
             const KSpaceMatrices local_occupied = select(occupied, string);
             const KSpaceMatrices links = select(geometry_.cross_overlap[string.axis], string);
             const PeriodicOccupiedFrame* branch = branch_reference ? branch_reference->frames[string_index].get() : nullptr;
-            result.frames[string_index] = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, branch);
+            result.frames[string_index] = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, branch, execution_.wide_initial_wilson_branch);
             const PeriodicOccupiedFrame& frame = *result.frames[string_index];
             const KSpaceMatrices transported = frame.push_forward(local_occupied);
             const KSpaceMatrices differentiated = spectral_apply(string.derivative, transported);

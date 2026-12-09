@@ -403,3 +403,11 @@ TEST_F(ParameterHelpTest, GenerateYamlBlockScalar) {
     EXPECT_NE(output.find("description: |"), std::string::npos)
         << "YAML output must use block scalar syntax (|) for descriptions";
 }
+
+TEST_F(ParameterHelpTest, ImaginaryTimeWideBranchIsExplicit)
+{
+    const auto meta = ModuleIO::ParameterHelp::get_metadata("shg_imag_wide_branch");
+    EXPECT_EQ(meta.type, "Boolean");
+    EXPECT_EQ(meta.default_value, "False");
+    EXPECT_NE(meta.description.find("legacy"), std::string::npos);
+}

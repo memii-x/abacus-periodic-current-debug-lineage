@@ -15,6 +15,7 @@ struct ImagTimeExecution
     int rank = 0;
     int ranks = 1;
     bool threads = false;
+    bool wide_initial_wilson_branch = false;
     std::function<void(double*, int)> sum_real;
     std::function<void(std::complex<double>*, int)> sum_complex;
     std::function<void(int&)> maximum;

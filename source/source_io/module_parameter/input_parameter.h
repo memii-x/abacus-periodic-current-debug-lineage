@@ -341,6 +341,7 @@ struct Input_para
     double shg_imag_dipole_thr = 1e-7;
     int shg_imag_consecutive = 2;
     bool shg_imag_debug = false;
+    bool shg_imag_wide_branch = false;
     std::string shg_imag_field_unit = "au";
     bool td_sewing_diagnostics = false; ///< read-only accepted full-grid operator audit
     bool td_sewing_timing = false; ///< opt-in lightweight phase timing for fixed-frame RT restoration
