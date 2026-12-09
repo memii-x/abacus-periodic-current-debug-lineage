@@ -1,7 +1,6 @@
 add_library(
     symmetry
     OBJECT
-    static_magnetic_plan.cpp
     field_symmetry.cpp
     rt_field_operations.cpp
     grid_compatibility.cpp

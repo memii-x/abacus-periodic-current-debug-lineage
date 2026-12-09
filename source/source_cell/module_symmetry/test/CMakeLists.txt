@@ -53,9 +53,3 @@ AddTest(
     ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/atom_pair.cpp
     ${ABACUS_SOURCE_DIR}/source_basis/module_ao/parallel_orbitals.cpp
 )
-
-AddTest(
-  TARGET MODULE_CELL_SYMMETRY_static_magnetic_plan
-  LIBS base device
-  SOURCES test_static_magnetic_plan.cpp ../static_magnetic_plan.cpp
-)
