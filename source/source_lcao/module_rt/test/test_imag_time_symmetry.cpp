@@ -187,6 +187,22 @@ TEST(ImagTimeMagneticSewing, RepresentativeOptimizerMatchesFullSpinorSolution)
         const M reduced_projector = reduced.occupied[k] * adjoint(reduced.occupied[k]);
         EXPECT_LT(difference(full_projector, reduced_projector), 1e-8);
     }
+    // A noncovariant normal extension proportional to C changes Lagrange
+    // multipliers but not the functional or gradient on the Stiefel manifold.
+    const MaterialObjective normal_extension = [&](const KSpaceMatrices& columns) {
+        auto value = material(columns);
+        M multiplier(2, 2);
+        multiplier(0, 0) = 0.13;
+        multiplier(1, 1) = -0.07;
+        const M extension = columns[2] * multiplier;
+        value.gradient[2] += extension;
+        value.energy += (inner(columns[2], extension) - 0.06) / columns.size();
+        return value;
+    };
+    const auto extended = solve_imag_time_hybrid(field, normal_extension, starting, preconditioner,
+                                                 1e-8, 200, check, &reduction, material);
+    EXPECT_NEAR(extended.energy, full.energy, 1e-12);
+    EXPECT_LT(extended.residual, 1e-8);
     const MaterialObjective wrong_energy = [&](const KSpaceMatrices& columns) {
         auto value = material(columns);
         value.energy += 0.01;

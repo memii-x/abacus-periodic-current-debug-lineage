@@ -218,12 +218,23 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
         const KSpaceMatrices restored = reduction->restore_covectors(projected);
         double error = 0.0;
         double scale = 0.0;
-        for (std::size_t ik = 0; ik < gradients.size(); ++ik)
-        {
-            const Matrix difference = gradients[ik] - restored[ik];
-            error += real_inner(difference, difference);
-            scale += real_inner(gradients[ik], gradients[ik]);
-        }
+        std::vector<double> errors(gradients.size(), 0.0);
+        std::vector<double> scales(gradients.size(), 0.0);
+        field.execution().for_each(gradients.size(), [&](const int ik) {
+            const Matrix dual = adjoint(occupied[ik]);
+            const Matrix normal = hermitian_part(dual * gradients[ik]);
+            const Matrix restored_normal = hermitian_part(dual * restored[ik]);
+            const Matrix metric_columns = field.metric()[ik] * occupied[ik];
+            const Matrix tangent_covector = gradients[ik] - metric_columns * normal;
+            const Matrix restored_tangent = restored[ik] - metric_columns * restored_normal;
+            const Matrix difference = tangent_covector - restored_tangent;
+            errors[ik] = real_inner(difference, difference);
+            scales[ik] = real_inner(tangent_covector, tangent_covector);
+        });
+        for (const double value : errors) { error += value; }
+        for (const double value : scales) { scale += value; }
+        error = field.execution().sum(error);
+        scale = field.execution().sum(scale);
         if (error > 1e-12 * std::max(1.0, scale))
         {
             const auto material_mean = reduction->mean_representative_covectors(base.gradient);
@@ -235,7 +246,7 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
                 material_error += real_inner(difference, difference);
             }
             std::ostringstream message;
-            message << "sHG full field/material gradient violates magnetic covariance; full_norm=" << std::sqrt(scale)
+            message << "sHG full field/material tangent violates magnetic covariance; tangent_norm=" << std::sqrt(scale)
                     << " error_norm=" << std::sqrt(error) << " material_error_norm=" << std::sqrt(material_error);
             throw std::domain_error(message.str());
         }
