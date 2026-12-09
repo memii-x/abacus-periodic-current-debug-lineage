@@ -619,7 +619,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                     next_step = std::min(1.0, 2.0 * step);
                     if (secant_curvature > 1e-20 && std::isfinite(secant_curvature))
                     {
-                        next_step = std::max(1e-6, std::min(std::min(10.0, 2.0 * step), displacement_norm / secant_curvature));
+                        next_step = std::max(1e-6, std::min(10.0, displacement_norm / secant_curvature));
                     }
                     state = std::move(trial);
                     accepted = true;
@@ -629,7 +629,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                 {
                     ++energy_rejections;
                     const double curvature = last_energy_change - step * slope;
-                    if (curvature > 0.0 && std::isfinite(curvature))
+                    if (curvature > 0.0 && std::isfinite(curvature) && -step * slope > 100.0 * energy_roundoff)
                     {
                         // Safeguarded quadratic interpolation only proposes the
                         // next trial; acceptance still uses its full material energy.
