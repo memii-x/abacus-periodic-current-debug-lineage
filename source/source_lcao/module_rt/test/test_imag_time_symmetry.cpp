@@ -1,3 +1,4 @@
+#include "source_lcao/module_rt/imag_time_hybrid.h"
 #include "source_lcao/module_rt/imag_time_symmetry.h"
 #include <gtest/gtest.h>
 #include <cmath>
@@ -139,4 +140,58 @@ TEST(ImagTimeMagneticSewing, RejectsNoninvariantSubspaceAndInvalidStars)
     const auto identity=align_magnetic_occupied_map(unit(4),false,model.source,model.source,model.metric,1e-11);
     EXPECT_THROW(ImagTimePointReduction({1,0},{identity,identity},{{},{}},1e-11),std::invalid_argument);
 }
+TEST(ImagTimeMagneticSewing, RepresentativeOptimizerMatchesFullSpinorSolution)
+{
+    const M metric = unit(4);
+    M initial(4, 2);
+    initial(0, 0) = initial(1, 1) = std::cos(0.3);
+    initial(2, 0) = initial(3, 1) = std::sin(0.3);
+    M j(4, 4);
+    j(0, 1) = j(2, 3) = 1.0;
+    j(1, 0) = j(3, 2) = -1.0;
+    const auto identity = align_magnetic_occupied_map(metric, false, initial, initial, metric, 1e-12);
+    const auto theta = align_magnetic_occupied_map(j, true, initial, initial, metric, 1e-12);
+    const ImagTimePointReduction reduction({0, 1, 1}, {identity, identity, theta}, {{theta}, {}, {}}, 1e-12);
+    HybridFieldGeometry geometry;
+    geometry.metric.assign(3, metric);
+    geometry.source_dipole.assign(3, M(4, 4));
+    const std::array<int, 3> mesh = {{3, 1, 1}};
+    const std::array<std::array<double, 3>, 3> lattice = {{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
+    const std::array<double, 3> electric = {{0, 0, 0}};
+    const HybridFiniteFieldOperator field(mesh, lattice, electric, geometry);
+    M h = unit(4);
+    h(0, 0) = h(1, 1) = -1.0;
+    const auto material = [&](const KSpaceMatrices& columns) {
+        MaterialEvaluation value;
+        value.energy = 0.0;
+        for (const auto& c : columns)
+        {
+            const M gradient = h * c;
+            value.gradient.push_back(gradient);
+            value.energy += inner(c, gradient) / columns.size();
+        }
+        return value;
+    };
+    const KSpaceMatrices starting(3, initial);
+    const KSpaceMatrices preconditioner;
+    const ImagTimeConvergenceCheck check;
+    const auto full = solve_imag_time_hybrid(field, material, starting, preconditioner, 1e-8, 200, check);
+    const auto reduced = solve_imag_time_hybrid(field, material, starting, preconditioner, 1e-8, 200, check, &reduction);
+    EXPECT_LT(full.residual, 1e-8);
+    EXPECT_LT(reduced.residual, 1e-8);
+    EXPECT_NEAR(full.energy, reduced.energy, 1e-12);
+    EXPECT_NEAR(reduced.energy, -2.0, 1e-12);
+    for (int k = 0; k < 3; ++k)
+    {
+        const M full_projector = full.occupied[k] * adjoint(full.occupied[k]);
+        const M reduced_projector = reduced.occupied[k] * adjoint(reduced.occupied[k]);
+        EXPECT_LT(difference(full_projector, reduced_projector), 1e-8);
+    }
+    // A spin-asymmetric Hamiltonian can converge inside the restricted space,
+    // but must not pass the independently recomputed full-space residual.
+    h(0, 2) = h(2, 0) = 0.1;
+    EXPECT_THROW(solve_imag_time_hybrid(field, material, starting, preconditioner, 1e-8, 200, check, &reduction),
+                 std::domain_error);
+}
+
 }

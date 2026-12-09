@@ -27,6 +27,67 @@ namespace ModuleSymmetry
         return cells;
     }
 
+    void Symmetry_rotation_k::visit_static_spinor_matrices(
+        const UnitCell& cell, const Parallel_2D& layout,
+        const std::vector<ModuleBase::Vector3<double>>& points,
+        const std::vector<int>& operations,
+        const std::function<void(int, const std::vector<std::complex<double>>&)>& consume)
+    {
+        const auto& symm = cell.symm;
+        const int count = symm.nrotk + symm.nrotk_anti;
+        int spatial_size = 0;
+        for (int type = 0; type < cell.ntype; ++type) { spatial_size += cell.atoms[type].na*cell.atoms[type].nw; }
+        if (!consume || points.size() != operations.size() || symm.nrotk <= 0 || count > 96
+            || layout.get_global_row_size() != 2*spatial_size || layout.get_global_col_size() != 2*spatial_size)
+        { throw std::invalid_argument("invalid static spinor sewing requests or layout"); }
+        Symmetry_rotation_k rotation;
+        rotation.nspin_ = 4;
+        rotation.nsym_ = symm.nrotk;
+        rotation.nanti_ = symm.nrotk_anti;
+        rotation.eps_ = symm.epsilon;
+        std::vector<ModuleBase::Matrix3> cartesian(count);
+        std::vector<SpinRotation::Su2> spin(count);
+        for (int op = 0; op < count; ++op)
+        {
+            const bool anti = op >= symm.nrotk;
+            const int local = anti ? op-symm.nrotk : op;
+            const auto& direct = anti ? symm.gmatrix_anti[local] : symm.gmatrix[local];
+            const auto& translation = anti ? symm.gtrans_anti[local] : symm.gtrans[local];
+            cartesian[op] = rotation.irs_.direct_to_cartesian(direct,cell.latvec);
+            spin[op] = SpinRotation::so3_to_su2(cartesian[op]);
+            for (int atom = 0; atom < cell.nat; ++atom)
+            {
+                const int target = anti ? symm.get_rotated_atom_anti(local,atom) : symm.get_rotated_atom(local,atom);
+                if (target < 0 || target >= cell.nat || cell.st.iat2it[target] != cell.st.iat2it[atom])
+                { throw std::invalid_argument("static spinor sewing atom/species mismatch"); }
+                const auto& species = cell.atoms[cell.st.iat2it[atom]];
+                const auto delta = species.taud[cell.st.iat2ia[atom]]*direct + translation
+                                   - species.taud[cell.st.iat2ia[target]];
+                for (int cart = 0; cart < 3; ++cart)
+                {
+                    if (!std::isfinite(delta[cart]) || std::abs(delta[cart]-std::round(delta[cart])) > symm.epsilon)
+                    { throw std::invalid_argument("static spinor sewing requires an integer atom return lattice"); }
+                }
+            }
+        }
+        rotation.irs_.cal_return_lattice_all(symm,cell.atoms,cell.st);
+        const int maximum_l = std::max(0,cell.lmax);
+        rotation.cal_rotmat_Slm(cartesian.data(),maximum_l,count);
+        for (int request = 0; request < static_cast<int>(points.size()); ++request)
+        {
+            const int op = operations[request];
+            if (op < 0 || op >= count) { throw std::invalid_argument("invalid static spatial sewing operation"); }
+            for (int cart = 0; cart < 3; ++cart)
+            {
+                if (!std::isfinite(points[request][cart]))
+                { throw std::invalid_argument("nonfinite static sewing source k"); }
+            }
+            const auto matrix = rotation.contruct_2d_rot_mat_ao(symm,cell.atoms,cell.st,
+                points[request],op,layout,spin[op]);
+            consume(request,matrix);
+        }
+    }
+
     void Symmetry_rotation_k::cal_Ms(const K_Vectors& kv,
         const UnitCell& ucell, const Parallel_2D& pv, const int nspin)
     {

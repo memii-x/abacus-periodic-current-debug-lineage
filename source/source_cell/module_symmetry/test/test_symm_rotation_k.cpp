@@ -1957,6 +1957,27 @@ static void check_c3_sewing(const int spin)
     }
 
     if (spin != 4) { return; }
+    const auto static_audit=ModuleSymmetry::Symmetry_rotation_k::make_full_grid_sewing_audit(
+        full,cell,layout,spin,permitted,ModuleBase::Vector3<double>(),1,layer);
+    std::vector<ModuleBase::Vector3<double>> requests;
+    std::vector<int> request_operations;
+    for (int frame=0;frame<3;++frame)
+    {
+        for (int op=0;op<3;++op) { requests.push_back(full.kvec_d[frame]); request_operations.push_back(op); }
+    }
+    int visited=0;
+    ModuleSymmetry::Symmetry_rotation_k::visit_static_spinor_matrices(cell,layout,requests,request_operations,
+        [&](const int request,const std::vector<Complex>& matrix) {
+            const auto& reference=static_audit.snapshot.matrices[request/3].at(request%3);
+            ASSERT_EQ(matrix.size(),reference.size());
+            for (std::size_t i=0;i<matrix.size();++i) { EXPECT_LT(std::abs(matrix[i]-reference[i]),1e-13); }
+            ++visited;
+        });
+    EXPECT_EQ(visited,9);
+    atom.taud[1].x+=0.01;
+    EXPECT_THROW(ModuleSymmetry::Symmetry_rotation_k::visit_static_spinor_matrices(
+        cell,layout,requests,request_operations,[](int,const std::vector<Complex>&) {}),std::invalid_argument);
+    atom.taud[1].x-=0.01;
     // Analytic lift of the 120-degree rotation about (1,1,1).
     const Complex u[2][2] = {{Complex(.5,-.5), Complex(-.5,-.5)},
                              {Complex(.5,-.5), Complex(.5,.5)}};

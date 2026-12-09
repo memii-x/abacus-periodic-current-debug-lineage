@@ -98,6 +98,15 @@ namespace ModuleSymmetry
         //--------------------------------------------------------------------------------
         /// functions  to contruct rotation matrix in AO-representation
 
+        // Static A=0 spinor M matrices, streamed in request order. No k-star
+        // projection or persistent cache is changed. The consumer may gather
+        // each local tile collectively; no OpenMP region is entered here.
+        static void visit_static_spinor_matrices(
+            const UnitCell& cell, const Parallel_2D& layout,
+            const std::vector<ModuleBase::Vector3<double>>& source_points,
+            const std::vector<int>& spatial_operations,
+            const std::function<void(int, const std::vector<std::complex<double>>&)>& consume);
+
         /// The top-level calculation interface of this class. calculate the rotation matrix in AO representation: M
         /// only need once call in each ion step (decided by the configuration)
         /// @param kstars  equal k points to each ibz-kpont, corresponding to a certain symmetry operations.

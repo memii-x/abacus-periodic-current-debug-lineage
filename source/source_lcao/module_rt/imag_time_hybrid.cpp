@@ -1,3 +1,4 @@
+#include "imag_time_symmetry.h"
 #include "imag_time_hybrid.h"
 
 #include "source_base/module_external/lapack_connector.h"
@@ -142,17 +143,41 @@ double real_inner(const Matrix& left, const Matrix& right)
     return result;
 }
 
+void for_each_point(const ImagTimeExecution& execution, const int full_size,
+                    const ImagTimePointReduction* reduction,
+                    const std::function<void(int)>& operation)
+{
+    if (!reduction)
+    {
+        execution.for_each(full_size, operation);
+        return;
+    }
+    const auto& representatives = reduction->representatives();
+    execution.for_each(representatives.size(), [&](const int index) {
+        operation(representatives[index]);
+    });
+}
+
+double point_weight(const ImagTimePointReduction* reduction, const int point)
+{
+    if (!reduction) { return 1.0; }
+    return reduction->multiplicities()[point];
+}
+
 KSpaceMatrices retract(const KSpaceMatrices& occupied, const KSpaceMatrices& metric,
-                       const ImagTimeExecution& execution)
+                       const ImagTimeExecution& execution, const ImagTimePointReduction* reduction)
 {
     const Matrix zero(occupied.front().nr, occupied.front().nc);
     KSpaceMatrices result(occupied.size(), zero);
-    execution.for_each(occupied.size(), [&](const int ik) {
-        const Matrix gram = adjoint(occupied[ik]) * metric[ik] * occupied[ik];
+    for_each_point(execution, occupied.size(), reduction, [&](const int ik) {
+        Matrix columns = occupied[ik];
+        if (reduction) { columns = reduction->project_coefficients(ik, columns); }
+        const Matrix gram = adjoint(columns) * metric[ik] * columns;
         const Matrix normalization = metric_inverse_power(gram, -0.5);
-        result[ik] = occupied[ik] * normalization;
+        result[ik] = columns * normalization;
     });
     execution.sum(result);
+    if (reduction) { result = reduction->restore_coefficients(result); }
     return result;
 }
 
@@ -164,7 +189,8 @@ struct SolverState
 
 SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialObjective& material,
                          const KSpaceMatrices& inverse_metric, const KSpaceMatrices& occupied,
-                         const HybridFieldEvaluation* branch_reference)
+                         const HybridFieldEvaluation* branch_reference,
+                         const ImagTimePointReduction* reduction)
 {
     SolverState state;
     state.result.occupied = occupied;
@@ -180,18 +206,29 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
     {
         throw std::invalid_argument("sHG material objective must supply a finite energy and one gradient per k");
     }
+    KSpaceMatrices gradients = base.gradient;
+    for (std::size_t ik = 0; ik < occupied.size(); ++ik)
+    {
+        gradients[ik] += state.result.field.gradient[ik];
+    }
+    if (reduction) { gradients = reduction->mean_representative_covectors(gradients); }
     std::vector<double> residuals(occupied.size(), 0.0);
-    field.execution().for_each(occupied.size(), [&](const int ik) {
-        const Matrix gradient = base.gradient[ik] + state.result.field.gradient[ik];
+    for_each_point(field.execution(), occupied.size(), reduction, [&](const int ik) {
+        const Matrix& gradient = gradients[ik];
         Matrix& multiplier = state.result.multipliers[ik];
         multiplier = hermitian_part(adjoint(occupied[ik]) * gradient);
         Matrix& tangent = state.tangent[ik];
         tangent = inverse_metric[ik] * gradient - occupied[ik] * multiplier;
         const Matrix weighted_tangent = field.metric()[ik] * tangent;
-        residuals[ik] = real_inner(tangent, weighted_tangent);
+        residuals[ik] = point_weight(reduction, ik) * real_inner(tangent, weighted_tangent);
     });
     field.execution().sum(state.tangent);
     field.execution().sum(state.result.multipliers);
+    if (reduction)
+    {
+        state.tangent = reduction->restore_coefficients(state.tangent);
+        state.result.multipliers = reduction->restore_multipliers(state.result.multipliers);
+    }
     double squared_residual = 0.0;
     for (const double value : residuals) { squared_residual += value; }
     squared_residual = field.execution().sum(squared_residual);
@@ -507,6 +544,23 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const int max_iterations,
                                            const ImagTimeConvergenceCheck& convergence_check)
 {
+    return solve_imag_time_hybrid(field, material, initial, inverse_preconditioner, tolerance,
+                                  max_iterations, convergence_check, nullptr);
+}
+
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           const double tolerance,
+                                           const int max_iterations,
+                                           const ImagTimeConvergenceCheck& convergence_check,
+                                           const ImagTimePointReduction* reduction)
+{
+    if (initial.empty() || (reduction && reduction->sources().size() != initial.size()))
+    {
+        throw std::invalid_argument("invalid sHG magnetic representative layout");
+    }
     if (initial.size() != field.metric().size() || !std::isfinite(tolerance)
         || tolerance <= 0.0 || max_iterations < 1
         || (!inverse_preconditioner.empty() && inverse_preconditioner.size() != initial.size()))
@@ -515,12 +569,13 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
     }
     const Matrix zero_metric(initial.front().nr, initial.front().nr);
     KSpaceMatrices inverse_metric(initial.size(), zero_metric);
-    field.execution().for_each(initial.size(), [&](const int ik) {
+    for_each_point(field.execution(), initial.size(), reduction, [&](const int ik) {
         inverse_metric[ik] = metric_inverse_power(field.metric()[ik], -1.0);
     });
     field.execution().sum(inverse_metric);
-    const KSpaceMatrices start = retract(initial, field.metric(), field.execution());
-    SolverState state = solver_state(field, material, inverse_metric, start, nullptr);
+    if (reduction) { inverse_metric = reduction->restore_inverse_metrics(inverse_metric); }
+    const KSpaceMatrices start = retract(initial, field.metric(), field.execution(), reduction);
+    SolverState state = solver_state(field, material, inverse_metric, start, nullptr, reduction);
     double next_step = 1.0;
     for (int iteration = 0; iteration <= max_iterations; ++iteration)
     {
@@ -528,6 +583,17 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         const bool physical_converged = !convergence_check || convergence_check(state.result);
         if (orbital_converged && physical_converged)
         {
+            if (reduction)
+            {
+                SolverState released = solver_state(field, material, inverse_metric, state.result.occupied,
+                                                     &state.result.field, nullptr);
+                if (released.result.residual >= tolerance)
+                {
+                    throw std::domain_error("sHG magnetic constrained solution fails the full-space residual gate");
+                }
+                released.result.iterations = state.result.iterations;
+                state = std::move(released);
+            }
             state.result.field = field.evaluate(state.result.occupied, &state.result.field);
             return state.result;
         }
@@ -540,7 +606,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         {
             const Matrix zero(initial.front().nr, initial.front().nc);
             direction.assign(initial.size(), zero);
-            field.execution().for_each(direction.size(), [&](const int ik) {
+            for_each_point(field.execution(), direction.size(), reduction, [&](const int ik) {
                 const Matrix& metric = field.metric()[ik];
                 const Matrix& occupied = state.result.occupied[ik];
                 direction[ik] = inverse_preconditioner[ik] * metric * state.tangent[ik];
@@ -548,11 +614,12 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                 direction[ik] -= occupied * projection;
             });
             field.execution().sum(direction);
+            if (reduction) { direction = reduction->restore_coefficients(direction); }
         }
         std::vector<double> slopes(direction.size(), 0.0);
-        field.execution().for_each(direction.size(), [&](const int ik) {
+        for_each_point(field.execution(), direction.size(), reduction, [&](const int ik) {
             const Matrix weighted_direction = field.metric()[ik] * direction[ik];
-            slopes[ik] = -2.0 * real_inner(state.tangent[ik], weighted_direction) / direction.size();
+            slopes[ik] = -2.0 * point_weight(reduction, ik) * real_inner(state.tangent[ik], weighted_direction) / direction.size();
         });
         double slope = 0.0;
         for (const double value : slopes) { slope += value; }
@@ -575,8 +642,8 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
             }
             try
             {
-                const KSpaceMatrices normalized = retract(next, field.metric(), field.execution());
-                SolverState trial = solver_state(field, material, inverse_metric, normalized, &state.result.field);
+                const KSpaceMatrices normalized = retract(next, field.metric(), field.execution(), reduction);
+                SolverState trial = solver_state(field, material, inverse_metric, normalized, &state.result.field, reduction);
                 last_energy_change = trial.result.energy - state.result.energy;
                 const double energy_roundoff = 2e-15 * (1.0 + std::abs(state.result.energy));
                 const double armijo_energy = state.result.energy + 1e-4 * step * slope;
@@ -592,7 +659,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                     trial.result.iterations = iteration + 1;
                     std::vector<double> norms(initial.size(), 0.0);
                     std::vector<double> curvatures(initial.size(), 0.0);
-                    field.execution().for_each(initial.size(), [&](const int ik) {
+                    for_each_point(field.execution(), initial.size(), reduction, [&](const int ik) {
                         const Matrix displacement = trial.result.occupied[ik] - state.result.occupied[ik];
                         Matrix trial_direction = trial.tangent[ik];
                         if (!inverse_preconditioner.empty())
@@ -607,8 +674,8 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                         // the actual search direction, rather than raw Ha units.
                         const Matrix change = trial_direction - direction[ik];
                         const Matrix weighted_displacement = field.metric()[ik] * displacement;
-                        norms[ik] = real_inner(displacement, weighted_displacement);
-                        curvatures[ik] = real_inner(change, weighted_displacement);
+                        norms[ik] = point_weight(reduction, ik) * real_inner(displacement, weighted_displacement);
+                        curvatures[ik] = point_weight(reduction, ik) * real_inner(change, weighted_displacement);
                     });
                     double displacement_norm = 0.0;
                     double secant_curvature = 0.0;
@@ -772,13 +839,13 @@ ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperato
                                                  const KSpaceMatrices& initial, const double step,
                                                  const HybridFieldEvaluation* branch_reference)
 {
-    const KSpaceMatrices normalized = retract(initial, field.metric(), field.execution());
+    const KSpaceMatrices normalized = retract(initial, field.metric(), field.execution(), nullptr);
     KSpaceMatrices inverse_metric;
     for (const Matrix& s : field.metric())
     {
         inverse_metric.push_back(metric_inverse_power(s, -1.0));
     }
-    const SolverState state = solver_state(field, material, inverse_metric, normalized, branch_reference);
+    const SolverState state = solver_state(field, material, inverse_metric, normalized, branch_reference, nullptr);
     const double scale = state.result.residual;
     if (!(step > 0.0))
     {
@@ -796,8 +863,8 @@ ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperato
         forward[ik] += change;
         backward[ik] -= change;
     }
-    const KSpaceMatrices cplus = retract(forward, field.metric(), field.execution());
-    const KSpaceMatrices cminus = retract(backward, field.metric(), field.execution());
+    const KSpaceMatrices cplus = retract(forward, field.metric(), field.execution(), nullptr);
+    const KSpaceMatrices cminus = retract(backward, field.metric(), field.execution(), nullptr);
     const double eplus = material(cplus).energy + field.evaluate(cplus, &state.result.field).energy;
     const double eminus = material(cminus).energy + field.evaluate(cminus, &state.result.field).energy;
     const double analytic = 2.0 * normalized.front().nc * scale;

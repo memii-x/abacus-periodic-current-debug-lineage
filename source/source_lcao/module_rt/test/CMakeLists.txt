@@ -5,7 +5,7 @@ set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
   TARGET MODULE_LCAO_imag_time_hybrid_test
   LIBS base device ${math_libs}
-  SOURCES test_imag_time_hybrid.cpp ../imag_time_hybrid.cpp ../imag_time_hybrid_force.cpp
+  SOURCES test_imag_time_hybrid.cpp ../imag_time_hybrid.cpp ../imag_time_hybrid_force.cpp ../imag_time_symmetry.cpp
     ../kspace_covariant_derivative.cpp
 )
 set_tests_properties(MODULE_LCAO_imag_time_hybrid_test PROPERTIES
@@ -252,6 +252,7 @@ AddTest(
   TARGET MODULE_LCAO_imag_time_symmetry_test
   LIBS base device ${math_libs}
   SOURCES test_imag_time_symmetry.cpp ../imag_time_symmetry.cpp ../kspace_covariant_derivative.cpp
+    ../imag_time_hybrid.cpp ../imag_time_hybrid_force.cpp
 )
 set_tests_properties(MODULE_LCAO_imag_time_symmetry_test PROPERTIES
   ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")

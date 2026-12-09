@@ -8,6 +8,7 @@
 
 namespace module_rt
 {
+class ImagTimePointReduction;
 // Numerical kernels never enter MPI from an OpenMP worker. The caller supplies
 // reductions on its orbital communicator; an empty callback means serial.
 struct ImagTimeExecution
@@ -123,6 +124,16 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const KSpaceMatrices& inverse_preconditioner,
                                            const double tolerance,
                                            const int max_iterations);
+
+// The caller must certify operator/state covariance before restricting degrees
+// of freedom. A full-space residual check still guards the returned solution.
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           double tolerance, int max_iterations,
+                                           const ImagTimeConvergenceCheck& convergence_check,
+                                           const ImagTimePointReduction* reduction);
 
 KSpaceMatrices make_imag_time_preconditioner(const KSpaceMatrices& metric,
                                             const KSpaceMatrices& initial_hamiltonian,
