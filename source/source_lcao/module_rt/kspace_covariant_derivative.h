@@ -30,6 +30,8 @@ class PeriodicOccupiedFrame
 {
 public:
     PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap);
+    PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap,
+                          const PeriodicOccupiedFrame* branch_reference);
 
     const KSpaceMatrices& transport() const;
     KSpaceMatrices push_forward(const KSpaceMatrices& input) const;
@@ -41,6 +43,8 @@ public:
                        KSpaceMatrices& cross_overlap_adjoint) const;
 
 private:
+    void initialize(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap);
+    void form_transport();
     KSpaceMatrices occupied_;
     KSpaceMatrices cross_overlap_;
     KSpaceMatrices polar_left_;
@@ -52,6 +56,7 @@ private:
     KSpaceMatrices transport_;
     ModuleBase::ComplexMatrix wilson_vectors_;
     std::vector<double> wilson_phases_;
+    double branch_center_ = 0.0;
 };
 } // namespace module_rt
 

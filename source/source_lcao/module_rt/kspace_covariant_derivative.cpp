@@ -59,7 +59,7 @@ Matrix inverse_at_wilson_cut(Matrix matrix)
     }
     if (info != 0)
     {
-        throw std::domain_error("sHG Wilson loop is on the principal logarithm branch cut");
+        throw std::domain_error("sHG Wilson loop is on the selected logarithm branch cut");
     }
     return matrix;
 }
@@ -126,11 +126,12 @@ Matrix polar_adjoint(const Matrix& input, const Matrix& left, const Matrix& righ
     return left * skew * adjoint(right);
 }
 
-void wilson_eigensystem(const Matrix& wilson, Matrix& vectors, std::vector<double>& phases)
+void wilson_eigensystem(const Matrix& wilson, const double center, Matrix& vectors, std::vector<double>& phases)
 {
     const Matrix unit = identity(wilson.nr);
-    const Matrix denominator = unit + wilson;
-    const Matrix cayley = imaginary * (unit - wilson) * inverse_at_wilson_cut(denominator);
+    const Matrix rotated = std::polar(1.0, -center) * wilson;
+    const Matrix denominator = unit + rotated;
+    const Matrix cayley = imaginary * (unit - rotated) * inverse_at_wilson_cut(denominator);
     vectors = 0.5 * (cayley + adjoint(cayley));
     diagonalize_hermitian(vectors, phases);
     for (double& phase : phases)
@@ -138,8 +139,9 @@ void wilson_eigensystem(const Matrix& wilson, Matrix& vectors, std::vector<doubl
         phase = 2.0 * std::atan(phase);
         if (pi - std::abs(phase) < 1e-7)
         {
-            throw std::domain_error("sHG Wilson loop is too close to the principal logarithm branch cut");
+            throw std::domain_error("sHG Wilson loop is too close to the selected logarithm branch cut");
         }
+        phase += center;
     }
 }
 
@@ -229,6 +231,45 @@ std::vector<SpectralKString> spectral_k_strings(const std::array<int, 3>& mesh,
 
 PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap)
 {
+    initialize(occupied, cross_overlap);
+    wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
+    form_transport();
+}
+
+PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap,
+                                             const PeriodicOccupiedFrame* branch_reference)
+{
+    initialize(occupied, cross_overlap);
+    if (branch_reference)
+    {
+        branch_center_ = branch_reference->branch_center_;
+        wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
+        form_transport();
+        return;
+    }
+    // Preserve the principal branch when possible. If the reference spectrum
+    // touches it, try nearby rotated cuts and freeze the successful choice.
+    const int samples = 2 * prefix_.back().nr + 1;
+    for (int candidate = 0; candidate < samples; ++candidate)
+    {
+        const int signed_index = candidate % 2 == 0 ? -candidate / 2 : (candidate + 1) / 2;
+        branch_center_ = 2.0 * pi * signed_index / samples;
+        try
+        {
+            wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
+            form_transport();
+            return;
+        }
+        catch (const std::domain_error&)
+        {
+            // Only reference initialization may change the branch.
+        }
+    }
+    throw std::domain_error("sHG could not choose a Wilson branch for the initial occupied manifold");
+}
+
+void PeriodicOccupiedFrame::initialize(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap)
+{
     if (occupied.empty() || occupied.size() != cross_overlap.size() || occupied.front().nc == 0)
     {
         throw std::invalid_argument("sHG spectral string has inconsistent cross-k data");
@@ -261,7 +302,11 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
         links_[i] = polar_decompose(overlap, polar_left_[i], polar_right_[i], singular_values_[i]);
         prefix_[i + 1] = prefix_[i] * links_[i];
     }
-    wilson_eigensystem(prefix_.back(), wilson_vectors_, wilson_phases_);
+}
+
+void PeriodicOccupiedFrame::form_transport()
+{
+    const std::size_t size = transport_.size();
     for (std::size_t i = 0; i < size; ++i)
     {
         const double power = -static_cast<double>(i) / size;

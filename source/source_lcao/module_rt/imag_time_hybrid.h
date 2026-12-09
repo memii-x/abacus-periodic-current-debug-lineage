@@ -34,6 +34,7 @@ public:
 
     const KSpaceMatrices& metric() const;
     HybridFieldEvaluation evaluate(const KSpaceMatrices& occupied) const;
+    HybridFieldEvaluation evaluate(const KSpaceMatrices& occupied, const HybridFieldEvaluation* branch_reference) const;
     KSpaceMatrices apply_derivative(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
     KSpaceMatrices apply_dipole_closure(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
     KSpaceMatrices apply_frozen_field(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;

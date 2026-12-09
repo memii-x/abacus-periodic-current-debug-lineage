@@ -750,6 +750,24 @@ TEST(ImagTimeHybrid, RejectsSingularOccupiedLinksAndWilsonBranchCut)
     EXPECT_THROW(module_rt::PeriodicOccupiedFrame(spinors, overlap), std::domain_error);
 }
 
+TEST(ImagTimeHybrid, FrozenWilsonBranchIsContinuousAcrossPrincipalCut)
+{
+    const Matrix occupied = identity(2);
+    const KSpaceMatrices spinors(3, occupied);
+    KSpaceMatrices overlap(3, occupied);
+    overlap[0](0, 0) = -1.0;
+    const module_rt::PeriodicOccupiedFrame reference(spinors, overlap, nullptr);
+    const double step = 1e-7;
+    overlap[0](0, 0) = -std::polar(1.0, step);
+    const module_rt::PeriodicOccupiedFrame plus(spinors, overlap, &reference);
+    overlap[0](0, 0) = -std::polar(1.0, -step);
+    const module_rt::PeriodicOccupiedFrame minus(spinors, overlap, &reference);
+    const Complex derivative = (plus.transport()[1](0, 0) - minus.transport()[1](0, 0)) / (2.0 * step);
+    const Complex expected = (2.0 / 3.0) * imaginary * reference.transport()[1](0, 0);
+    EXPECT_LT(std::abs(derivative - expected), 1e-8);
+    EXPECT_LT(std::abs(plus.transport()[1](0, 0) - minus.transport()[1](0, 0)), 2e-7);
+}
+
 TEST(ImagTimeHybrid, WavefunctionCompletionPreservesOccupiedColumnsAndMetric)
 {
     Matrix s = identity(4);

@@ -113,12 +113,13 @@ struct SolverState
 };
 
 SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialObjective& material,
-                         const KSpaceMatrices& inverse_metric, const KSpaceMatrices& occupied)
+                         const KSpaceMatrices& inverse_metric, const KSpaceMatrices& occupied,
+                         const HybridFieldEvaluation* branch_reference)
 {
     const MaterialEvaluation base = material(occupied);
     SolverState state;
     state.result.occupied = occupied;
-    state.result.field = field.evaluate(occupied);
+    state.result.field = field.evaluate(occupied, branch_reference);
     state.result.energy = base.energy + state.result.field.energy;
     state.result.multipliers.resize(occupied.size());
     state.tangent.resize(occupied.size());
@@ -179,9 +180,19 @@ const KSpaceMatrices& HybridFiniteFieldOperator::metric() const
 
 HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& occupied) const
 {
+    return evaluate(occupied, nullptr);
+}
+
+HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& occupied,
+                                                           const HybridFieldEvaluation* branch_reference) const
+{
     if (occupied.size() != geometry_.metric.size() || occupied.front().nc <= 0)
     {
         throw std::invalid_argument("sHG spinors must span the full k mesh with nonempty occupation");
+    }
+    if (branch_reference && branch_reference->frames.size() != strings_.size())
+    {
+        throw std::invalid_argument("sHG Wilson branch reference has different k strings");
     }
     HybridFieldEvaluation result;
     const int rows = geometry_.metric.front().nr;
@@ -210,7 +221,9 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
     {
         const KSpaceMatrices local_occupied = select(occupied, string);
         const KSpaceMatrices links = select(geometry_.cross_overlap[string.axis], string);
-        result.frames.emplace_back(local_occupied, links);
+        const std::size_t string_index = result.frames.size();
+        const PeriodicOccupiedFrame* branch = branch_reference ? &branch_reference->frames[string_index] : nullptr;
+        result.frames.emplace_back(local_occupied, links, branch);
         const PeriodicOccupiedFrame& frame = result.frames.back();
         const KSpaceMatrices transported = frame.push_forward(local_occupied);
         const KSpaceMatrices differentiated = spectral_apply(string.derivative, transported);
@@ -397,7 +410,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         inverse_metric.push_back(metric_inverse_power(metric, -1.0));
     }
     const KSpaceMatrices start = retract(initial, field.metric());
-    SolverState state = solver_state(field, material, inverse_metric, start);
+    SolverState state = solver_state(field, material, inverse_metric, start, nullptr);
     double next_step = 1.0;
     for (int iteration = 0; iteration <= max_iterations; ++iteration)
     {
@@ -440,7 +453,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
             try
             {
                 const KSpaceMatrices normalized = retract(next, field.metric());
-                SolverState trial = solver_state(field, material, inverse_metric, normalized);
+                SolverState trial = solver_state(field, material, inverse_metric, normalized, &state.result.field);
                 const double energy_roundoff = 2e-15 * (1.0 + std::abs(state.result.energy));
                 const double armijo_energy = state.result.energy + 1e-4 * step * slope;
                 const bool within_roundoff = -step * slope <= 2.0 * energy_roundoff;
@@ -571,7 +584,7 @@ ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperato
     {
         inverse_metric.push_back(metric_inverse_power(s, -1.0));
     }
-    const SolverState state = solver_state(field, material, inverse_metric, normalized);
+    const SolverState state = solver_state(field, material, inverse_metric, normalized, nullptr);
     const double scale = state.result.residual;
     if (!(step > 0.0))
     {
@@ -591,8 +604,8 @@ ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperato
     }
     const KSpaceMatrices cplus = retract(forward, field.metric());
     const KSpaceMatrices cminus = retract(backward, field.metric());
-    const double eplus = material(cplus).energy + field.evaluate(cplus).energy;
-    const double eminus = material(cminus).energy + field.evaluate(cminus).energy;
+    const double eplus = material(cplus).energy + field.evaluate(cplus, &state.result.field).energy;
+    const double eminus = material(cminus).energy + field.evaluate(cminus, &state.result.field).energy;
     const double analytic = 2.0 * normalized.front().nc * scale;
     const double numerical = (eplus - eminus) / (2.0 * step);
     return {analytic, numerical};
