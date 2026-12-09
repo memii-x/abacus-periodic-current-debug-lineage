@@ -11,6 +11,7 @@
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/module_rt/imag_time_hybrid_force.h"
 #include "source_lcao/module_rt/imag_time_lcao_ao.h"
+#include "source_lcao/module_rt/imag_time_native_seed.h"
 #include "source_lcao/rho_tau_lcao.h"
 
 #include <algorithm>
@@ -210,6 +211,11 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         return evaluation;
     };
     const KSpaceMatrices initial = collect_occupied(*this->psi, this->pv, nocc);
+    KSpaceMatrices reference_wavefunctions;
+    if (inp.out_wfc_lcao == 2)
+    {
+        reference_wavefunctions = collect_occupied(*this->psi, this->pv, inp.nbands);
+    }
     int rank = 0;
 #ifdef __MPI
     int ranks = 0;
@@ -269,7 +275,38 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     std::cout << std::setprecision(16) << "SHG_IMAG_TIME energy_ha=" << accepted_material.energy + solution.field.energy + ionic_field_energy
               << " field_ha=" << solution.field.energy << " residual_ha=" << solution.residual
               << " accepted_iterations=" << solution.iterations << std::endl;
+    if (inp.out_wfc_lcao == 2)
+    {
+        const auto completed = module_rt::complete_s_metric_columns(solution.occupied, reference_wavefunctions, field.metric());
+        distribute_occupied(completed, this->pv, *this->psi);
+    }
     ESolver_KS_LCAO<Complex, Complex>::after_scf(cell, istep, converged);
+    if (inp.out_wfc_lcao == 2 && istep == 0)
+    {
+        int publication_failure = 0;
+        if (rank == 0)
+        {
+            try
+            {
+                const std::string directory = "OUT." + inp.suffix;
+                const int orbitals = this->pv.get_global_row_size();
+                module_rt::write_imag_time_seed(directory, cell, this->kv, inp, orbitals);
+            }
+            catch (const std::exception&)
+            {
+                publication_failure = 1;
+            }
+        }
+#ifdef __MPI
+        int collective_failure = 0;
+        Parallel_Reduce::reduce_comm(&publication_failure, &collective_failure, 1, MPI_MAX, this->pv.comm());
+        publication_failure = collective_failure;
+#endif
+        if (publication_failure)
+        {
+            throw std::runtime_error("Could not publish sHG wavefunction seed metadata");
+        }
+    }
 }
 
 void ESolver_KS_LCAO_ImagTime::cal_force(BaseCell& base, ModuleBase::matrix& force)

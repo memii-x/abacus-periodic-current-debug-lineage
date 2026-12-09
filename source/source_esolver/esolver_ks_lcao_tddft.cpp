@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "source_base/constants.h"
+#include "source_base/parallel_common.h"
 #include "source_lcao/module_rt/boundary_fix.h"
 
 //----------------IO-----------------
@@ -49,6 +50,7 @@
 #include "source_lcao/module_rt/response_solver_state.h"
 #include "source_lcao/module_rt/response_memory_image.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
+#include "source_lcao/module_rt/imag_time_native_seed.h"
 #include "source_lcao/module_rt/native_endpoint_hs.h"
 #include "source_lcao/module_rt/native_endpoint_dftu.h"
 #include "source_pw/module_pwdft/dftu_base.h"
@@ -477,6 +479,44 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         td_p->set_A_prop(restart_step, td_field_manager_->A_state_ha());
     }
 
+    const bool imaginary_seed = ModuleRT::native_fixed_frame_imaginary_seed(inp);
+    if (imaginary_seed)
+    {
+        td_field_manager_->prepare_arrival(0);
+        if (td_field_manager_->A_prop_ha().norm2() != 0.0)
+        {
+            throw std::invalid_argument("sHG imaginary-time seed requires zero initial propagation vector potential");
+        }
+        std::string seed_error;
+        int world_rank = 0;
+#ifdef __MPI
+        MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
+#endif
+        if (world_rank == 0)
+        {
+            try
+            {
+                const int orbitals = this->pv.get_global_row_size();
+                module_rt::validate_imag_time_seed(inp.read_file_dir, ucell, this->kv, inp, orbitals,
+                                                   td_field_manager_->efield_ha());
+            }
+            catch (const std::exception& error)
+            {
+                seed_error = error.what();
+            }
+        }
+#ifdef __MPI
+        // The STRU pseudopotential filenames are only retained on world rank zero.
+        Parallel_Common::bcast_string(seed_error);
+#endif
+        if (!seed_error.empty())
+        {
+            throw std::invalid_argument(seed_error);
+        }
+        td_p->set_A_prop(0, td_field_manager_->A_prop_ha());
+        elecstate::H_TDDFT_pw::set_field_state(*this->td_field_manager_);
+    }
+
     if (this->inp_->init_wfc == "file")
     {
         if (!ModuleIO::read_wfc_nao(PARAM.globalv.global_readin_dir,
@@ -492,6 +532,26 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
                                     TD_info::estep_shift))
         {
             ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Read electronic wavefunction from file failed!");
+        }
+        if (imaginary_seed)
+        {
+            const int occupied = static_cast<int>(std::round(inp.nelec));
+            const int nk = this->kv.get_nks();
+            if (occupied != inp.nelec || occupied < 1 || occupied >= inp.nbands)
+            {
+                throw std::invalid_argument("sHG imaginary-time WFC requires fixed integer spinor occupations");
+            }
+            for (int ik = 0; ik < nk; ++ik)
+            {
+                for (int band = 0; band < inp.nbands; ++band)
+                {
+                    const double expected = band < occupied ? 1.0 / nk : 0.0;
+                    if (std::abs(this->pelec->wg(ik, band) - expected) > 1e-9)
+                    {
+                        throw std::invalid_argument("Native WFC occupations do not match the sHG full-k seed");
+                    }
+                }
+            }
         }
     }
 }

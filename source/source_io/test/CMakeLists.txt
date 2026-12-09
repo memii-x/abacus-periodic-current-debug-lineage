@@ -65,6 +65,8 @@ AddTest(
   TARGET MODULE_IO_unk_overlap_lcao_test
   LIBS parameter psi base device symmetry numerical_atomic_orbitals container orb planewave MPI::MPI_CXX
   SOURCES test_unk_overlap_lcao.cpp
+    test_imag_time_native_seed.cpp
+    ../../source_lcao/module_rt/imag_time_native_seed.cpp
     ../../source_lcao/module_rt/unitary_full_state.cpp
     ../../source_lcao/center2orb.cpp
     ../../source_lcao/center2orb_orb11.cpp

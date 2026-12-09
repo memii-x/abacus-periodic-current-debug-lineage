@@ -777,6 +777,7 @@ OBJS_LCAO=evolve_elec.o\
       imag_time_hybrid.o\
       imag_time_hybrid_force.o\
       imag_time_lcao_ao.o\
+      imag_time_native_seed.o\
       force_rt_overlap.o\
       td_moving_gauge.o\
       evolve_psi.o\

@@ -438,21 +438,30 @@ Both methods check the final residual explicitly.)";
     {
         Input_Item item("shg_imag_time");
         item.annotation = "enable static-field spinor imaginary-time minimization";
-        item.category = "RT-TDDFT";
+        item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = "Minimize the static sHG functional after a converged zero-field LCAO SCF. Uses a single k pool, the full uniform MP mesh, integer spinor occupations, and second-order AO links.";
+        item.description = "With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.";
         item.default_value = "False";
         read_sync_bool(input.shg_imag_time);
         item.check_value = [](const Input_Item&, const Parameter& parameter) {
             const auto& inp = parameter.inp;
+            if (inp.shg_imag_time && inp.esolver_type == "tddft")
+            {
+                if (!ModuleRT::native_fixed_frame_imaginary_seed(inp))
+                {
+                    ModuleBase::WARNING_QUIT("ReadInput", "sHG imaginary seed requires first-start fixed-frame full-BZ spinor RT, binary file WFC, native output and a constant q=0 Heaviside field.");
+                }
+                return;
+            }
             if (inp.shg_imag_time
                 && (inp.basis_type != "lcao" || inp.esolver_type != "ksdft"
                     || (inp.calculation != "scf" && inp.calculation != "relax")
                     || inp.nspin != 4 || inp.symmetry != "-1" || inp.kpar != 1 || inp.device != "cpu"
                     || inp.cal_stress || inp.dft_plus_u == 2 || inp.td_stype != 0
-                    || inp.out_wfc_lcao != 0))
+                    || (inp.out_wfc_lcao != 0
+                        && (inp.calculation != "scf" || inp.out_wfc_lcao != 2 || inp.out_app_flag))))
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_time requires CPU LCAO spinor SCF or fixed-cell relax with symmetry=-1, kpar=1, ordinary H/S and no wavefunction export. Onsite DFT+U is supported.");
+                ModuleBase::WARNING_QUIT("ReadInput", "shg_imag_time requires CPU LCAO spinor SCF or fixed-cell relax with symmetry=-1, kpar=1 and ordinary H/S. Wavefunction seed export requires calculation=scf and nonappended binary WFC. Onsite DFT+U is supported.");
             }
         };
         this->add_item(item);
@@ -460,7 +469,7 @@ Both methods check the final residual explicitly.)";
     {
         Input_Item item("shg_imag_field");
         item.annotation = "Cartesian static field for sHG imaginary time";
-        item.category = "RT-TDDFT";
+        item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Real Real Real";
         item.unit = "a.u.";
         item.description = "Three Cartesian electric field components for shg_imag_time in Hartree atomic units.";

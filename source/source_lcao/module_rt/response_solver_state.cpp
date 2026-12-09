@@ -301,7 +301,7 @@ void require_native_fixed_frame_io_input(const Input_para& input, const UnitCell
     if (!native_fixed_frame_io_supported(input) || tensor_backend
         || (!input.td_kpoint_symmetry && !full_bz) || cell.get_npol() != spin_components
         || exact_exchange != hybrid || !module_rt::fixed_sewing_atoms_are_frozen(cell)
-        || cell.ntype <= 0 || (from_file && !native_fixed_frame_restart(input)))
+        || cell.ntype <= 0 || (from_file && !native_fixed_frame_restart(input) && !native_fixed_frame_imaginary_seed(input)))
     {
         throw std::invalid_argument("Unsupported native fixed-frame checkpoint configuration");
     }

@@ -2581,15 +2581,15 @@ parameters:
     unit: ""
     availability: basis_type==lcao and esolver_type==tddft
   - name: shg_imag_time
-    category: RT-TDDFT
+    category: Real-Time TDDFT (LCAO)
     type: Boolean
     description: |
-      Minimize the static sHG functional after a converged zero-field LCAO SCF. Uses a single k pool, the full uniform MP mesh, integer spinor occupations, and second-order AO links.
+      With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
     default_value: "False"
     unit: ""
     availability: ""
   - name: shg_imag_field
-    category: RT-TDDFT
+    category: Real-Time TDDFT (LCAO)
     type: Real Real Real
     description: |
       Three Cartesian electric field components for shg_imag_time in Hartree atomic units.

@@ -503,6 +503,8 @@
     - [td\_propagator](#td_propagator)
     - [td\_kpoint\_symmetry](#td_kpoint_symmetry)
     - [td\_sewing\_diagnostics](#td_sewing_diagnostics)
+    - [shg\_imag\_time](#shg_imag_time)
+    - [shg\_imag\_field](#shg_imag_field)
     - [td\_fixed\_sewing\_frame](#td_fixed_sewing_frame)
     - [td\_sewing\_timing](#td_sewing_timing)
     - [td\_orthonormalize](#td_orthonormalize)
@@ -607,9 +609,6 @@
   - [Reduced Density Matrix Functional Theory](#reduced-density-matrix-functional-theory)
     - [rdmft](#rdmft)
     - [rdmft\_power\_alpha](#rdmft_power_alpha)
-  - [RT-TDDFT](#rt-tddft)
-    - [shg\_imag\_time](#shg_imag_time)
-    - [shg\_imag\_field](#shg_imag_field)
   - [Real-Time TDDFT (Erf)](#real-time-tddft-erf)
     - [td\_erf\_rate](#td_erf_rate)
     - [td\_error\_k](#td_error_k)
@@ -4706,6 +4705,19 @@
 - **Description**: Default False performs no audit. True requires td_fixed_sewing_frame=True and writes td_sewing_operator_diagnostics.tsv at accepted endpoints, including the converged initial SCF state. It checks every full-k/permitted-operation pair of the complete configured field-preserving subgroup against independently folded H/S from the same accepted real-space source, recording source version, spin, k routing, reciprocal shifts, A/E and operator/connection/unitarity residuals. Identity checks are labeled separately from nontrivial operations. This read-only diagnostic never projects H or density or defines a scientific acceptance threshold; output and distributed matrix products may be expensive. It inherits fixed-frame CPU sHG nspin1/2/4, KPAR1, frozen-ion and restricted native binary-WFC restart requirements. Synthetic tests do not establish material force or evolution acceptance.
 - **Default**: False
 
+### shg_imag_time
+
+- **Type**: Boolean
+- **Description**: With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. For a binary seed use calculation=scf on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
+- **Default**: False
+
+### shg_imag_field
+
+- **Type**: Real Real Real
+- **Description**: Three Cartesian electric field components for shg_imag_time in Hartree atomic units.
+- **Default**: 0.0 0.0 0.0
+- **Unit**: a.u.
+
 ### td_fixed_sewing_frame
 
 - **Type**: Boolean
@@ -5390,23 +5402,6 @@
 - **Type**: Real
 - **Description**: The alpha parameter of power-functional(or other exx-type/hybrid functionals) which used in RDMFT, g(occ_number) = occ_number^alpha
 - **Default**: 0.656
-
-[back to top](#full-list-of-input-keywords)
-
-## RT-TDDFT
-
-### shg_imag_time
-
-- **Type**: Boolean
-- **Description**: Minimize the static sHG functional after a converged zero-field LCAO SCF. Uses a single k pool, the full uniform MP mesh, integer spinor occupations, and second-order AO links.
-- **Default**: False
-
-### shg_imag_field
-
-- **Type**: Real Real Real
-- **Description**: Three Cartesian electric field components for shg_imag_time in Hartree atomic units.
-- **Default**: 0.0 0.0 0.0
-- **Unit**: a.u.
 
 [back to top](#full-list-of-input-keywords)
 

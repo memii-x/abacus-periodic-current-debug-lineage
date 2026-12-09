@@ -97,7 +97,8 @@ const char* unitary_consumer_rejection(const Input_para& input, const bool exact
     if (input.rdmft || input.sc_mag_switch) { return "RDMFT/DeltaSpin restricted consumers are not connected"; }
     if (input.cal_stress) { return "Restricted stress is not connected"; }
     const bool native_io = native_fixed_frame_io_supported(input);
-    if (((input.mdp.md_restart || input.init_wfc == "file") && !native_fixed_frame_restart(input))
+    if (((input.mdp.md_restart || input.init_wfc == "file") && !native_fixed_frame_restart(input)
+         && !native_fixed_frame_imaginary_seed(input))
         || input.restart_save || (input.out_freq_td > 0 && !native_io)
         || input.init_chg == "dm" || input.init_chg == "dm_no_renormalize" || input.init_chg == "hr")
     { return "Restricted restart and matrix/wavefunction initialization are not connected"; }
