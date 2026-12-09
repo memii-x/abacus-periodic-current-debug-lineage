@@ -1841,11 +1841,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             // the propagated coefficients, frozen weights and DMK intact.
             const bool accept_trial_dmr = istep > 0 && this->fixed_occupied_set_.ready();
             this->capture_accepted_state(ucell, istep, iter, accept_trial_dmr);
-            if (onsite_dftu && !replay)
+            const bool imaginary_seed = ModuleRT::native_fixed_frame_imaginary_seed(*this->inp_);
+            if ((onsite_dftu || imaginary_seed) && !replay)
             {
                 // Use the same physical BZ and accepted H for the reported
-                // energy as for the density and current. The propagator's
-                // representative-k band energies belong to the trial.
+                // energy as for the density and current. A static seed carries
+                // the reference SCF eigenvalues rather than RT band energies.
                 auto& energy = this->pelec->f_en;
                 energy.eband = this->rt_endpoint_hamilt_->band_energy(*this->rt_accepted_state_);
                 energy.deband = this->pelec->cal_delta_eband(ucell);
