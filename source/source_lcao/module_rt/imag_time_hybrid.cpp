@@ -903,7 +903,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                 // Production tolerances retain their usual Armijo route unless
                 // repeated small-energy rejections expose an extensive-energy
                 // noise floor (e.g. SOC+U). Retry the original safe prediction.
-                if (!residual_tail && energy_rejections >= 2 && domain_rejections == 0
+                if (!residual_tail && !orbital_converged && energy_rejections >= 2 && domain_rejections == 0
                     && state.result.residual <= rescue_residual && small_prediction
                     && std::abs(last_energy_change) <= tail_energy_budget)
                 {
