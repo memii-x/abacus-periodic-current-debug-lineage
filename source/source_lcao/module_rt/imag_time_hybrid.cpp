@@ -195,7 +195,8 @@ SolverState solver_state(const HybridFiniteFieldOperator& field, const MaterialO
     SolverState state;
     state.result.occupied = occupied;
     // Reject invalid geometric trials before rebuilding density and potential.
-    state.result.field = field.evaluate(occupied, branch_reference, false);
+    if (reduction) { state.result.field = field.evaluate_reduced(occupied, branch_reference); }
+    else { state.result.field = field.evaluate(occupied, branch_reference, false); }
     const MaterialEvaluation base = material(occupied);
     state.result.energy = base.energy + state.result.field.energy;
     const Matrix zero_multiplier(occupied.front().nc, occupied.front().nc);
@@ -292,6 +293,61 @@ HybridFiniteFieldOperator::HybridFiniteFieldOperator(const std::array<int, 3>& m
     geometry_ = std::move(geometry);
 }
 
+HybridFiniteFieldOperator::HybridFiniteFieldOperator(
+    const std::array<int, 3>& mesh, const std::array<std::array<double, 3>, 3>& lattice_bohr,
+    const std::array<double, 3>& field_ha, HybridFieldGeometry geometry,
+    const ImagTimeExecution& execution, const KSpaceMatrices& initial,
+    const ImagTimeStringReduction& proposed)
+    : HybridFiniteFieldOperator(mesh, lattice_bohr, field_ha, std::move(geometry), execution)
+{
+    if (proposed.images.size() != strings_.size())
+    { throw std::invalid_argument("incomplete proposed magnetic string table"); }
+    const auto reference = evaluate_impl(initial, nullptr, false, false, true);
+    auto validated = std::make_shared<ImagTimeStringReduction>(proposed);
+    for (int target = 0; target < static_cast<int>(strings_.size()); ++target)
+    {
+        auto& image = validated->images[target];
+        const int source = image.source;
+        if (source < 0 || source >= static_cast<int>(strings_.size()) || proposed.images[source].source != source)
+        { throw std::invalid_argument("magnetic string representatives must be independent roots"); }
+        if (source == target) { continue; }
+        const auto gradient = magnetic_string_gradient_image(image, reference.string_gradients[source]);
+        double error = 0.0;
+        double scale = 0.0;
+        for (std::size_t i = 0; i < gradient.size(); ++i)
+        {
+            const Matrix difference = gradient[i] - reference.string_gradients[target][i];
+            error += real_inner(difference, difference);
+            scale += real_inner(reference.string_gradients[target][i], reference.string_gradients[target][i]);
+        }
+        const double energy_error = std::abs(reference.string_energies[target] - reference.string_energies[source]);
+        if (error > 1e-18 * std::max(1.0, scale) || energy_error > 1e-10)
+        {
+            // Keep this whole string independent if its discrete Wilson chart
+            // is not covariant. Never alter the reference polarization sector.
+            image.source = target;
+            image.permutation.clear();
+            image.endpoints.clear();
+        }
+    }
+    string_reduction_ = std::move(validated);
+}
+
+int HybridFiniteFieldOperator::independent_strings() const
+{
+    if (!string_reduction_) { return strings_.size(); }
+    int count = 0;
+    for (int i = 0; i < static_cast<int>(strings_.size()); ++i)
+    { if (string_reduction_->images[i].source == i) { ++count; } }
+    return count;
+}
+
+HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_reduced(
+    const KSpaceMatrices& occupied, const HybridFieldEvaluation* branch_reference) const
+{
+    return evaluate_impl(occupied, branch_reference, false, true, false);
+}
+
 const KSpaceMatrices& HybridFiniteFieldOperator::metric() const
 {
     return geometry_.metric;
@@ -317,6 +373,13 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
                                                            const HybridFieldEvaluation* branch_reference,
                                                            const bool geometry_derivatives) const
 {
+    return evaluate_impl(occupied, branch_reference, geometry_derivatives, false, false);
+}
+
+HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatrices& occupied,
+    const HybridFieldEvaluation* branch_reference, const bool geometry_derivatives,
+    const bool reduce_strings, const bool collect_strings) const
+{
     if (occupied.size() != geometry_.metric.size() || occupied.front().nc <= 0)
     {
         throw std::invalid_argument("sHG spinors must span the full k mesh with nonempty occupation");
@@ -325,11 +388,23 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
     {
         throw std::invalid_argument("sHG Wilson branch reference has different k strings");
     }
+    const bool reduced = reduce_strings && string_reduction_ && branch_reference && !geometry_derivatives;
     HybridFieldEvaluation result;
     const int rows = geometry_.metric.front().nr;
     const int cols = occupied.front().nc;
     const Matrix zero(rows, rows);
     result.frames.resize(strings_.size());
+    if (reduced) { result.frames = branch_reference->frames; }
+    if (collect_strings || reduced)
+    {
+        result.string_gradients.resize(strings_.size());
+        for (int index = 0; index < static_cast<int>(strings_.size()); ++index)
+        {
+            if (reduced && string_reduction_->images[index].source != index) { continue; }
+            const Matrix empty(rows, cols);
+            result.string_gradients[index].assign(strings_[index].indices.size(), empty);
+        }
+    }
     if (geometry_derivatives)
     {
         result.geometry_adjoint.metric.resize(occupied.size(), zero);
@@ -363,6 +438,7 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
         execution_.for_each(strings_.size(), [&](const int string_index) {
             const SpectralKString& string = strings_[string_index];
             if (string.axis != axis) { return; }
+            if (reduced && string_reduction_->images[string_index].source != string_index) { return; }
             const KSpaceMatrices local_occupied = select(occupied, string);
             const KSpaceMatrices links = select(geometry_.cross_overlap[string.axis], string);
             const PeriodicOccupiedFrame* branch = branch_reference ? branch_reference->frames[string_index].get() : nullptr;
@@ -403,7 +479,9 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
             for (std::size_t i = 0; i < string.indices.size(); ++i)
             {
                 const int ik = string.indices[i];
-                result.gradient[ik] += 0.5 * occupied_adjoint[i];
+                if (!reduced) { result.gradient[ik] += 0.5 * occupied_adjoint[i]; }
+                if (collect_strings || reduced)
+                { result.string_gradients[string_index][i] = 0.5 * occupied_adjoint[i]; }
                 if (geometry_derivatives)
                 {
                     result.geometry_adjoint.cross_overlap[string.axis][ik] += link_adjoint[i];
@@ -412,9 +490,35 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
         });
     }
     for (const double energy : energies) { result.energy += energy; }
-    for (const double energy : string_energies) { result.energy += energy; }
+    if (reduced)
+    {
+        for (const auto& image : string_reduction_->images) { result.energy += string_energies[image.source]; }
+    }
+    else { for (const double energy : string_energies) { result.energy += energy; } }
     result.energy = execution_.sum(result.energy) / occupied.size();
     execution_.sum(result.gradient);
+    if (collect_strings || reduced)
+    {
+        for (auto& gradient : result.string_gradients) { execution_.sum(gradient); }
+    }
+    if (collect_strings)
+    {
+        result.string_energies = string_energies;
+        if (execution_.sum_real && !string_energies.empty())
+        { execution_.sum_real(result.string_energies.data(), result.string_energies.size()); }
+    }
+    if (reduced)
+    {
+        for (int target = 0; target < static_cast<int>(strings_.size()); ++target)
+        {
+            const auto& image = string_reduction_->images[target];
+            KSpaceMatrices gradient = result.string_gradients[image.source];
+            if (image.source != target) { gradient = magnetic_string_gradient_image(image, gradient); }
+            for (std::size_t i = 0; i < strings_[target].indices.size(); ++i)
+            { result.gradient[strings_[target].indices[i]] += gradient[i]; }
+        }
+        result.string_gradients.clear();
+    }
     if (geometry_derivatives)
     {
         execution_.sum(result.geometry_adjoint.metric);

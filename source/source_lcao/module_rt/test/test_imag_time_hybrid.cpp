@@ -719,7 +719,9 @@ TEST(ImagTimeHybrid, StationarySpinorSocUForceConvergesWithFiniteDisplacement)
 
 TEST(ImagTimeHybrid, DelocalizedSpinorResponseApproachesIndependentBerryLoopDerivative)
 {
-    const std::array<int, 3> sizes = {{9, 19, 39}};
+    // The independent Berry loop has a finite-grid truncation error. Resolve
+    // it more finely instead of relaxing the existing absolute error bound.
+    const std::array<int, 3> sizes = {{9, 19, 49}};
     double first_error = 0.0;
     double final_error = 0.0;
     for (const int size : sizes)
@@ -750,6 +752,8 @@ TEST(ImagTimeHybrid, DelocalizedSpinorResponseApproachesIndependentBerryLoopDeri
         const double finite_difference = (trial_value_plus - trial_value_minus) / (2.0 * small);
         const double berry_difference = (berry_reference(model, plus) - berry_reference(model, minus)) / (2.0 * small);
         const double error = std::abs(analytical - berry_difference);
+        const std::string property = "Berry_gradient_difference_N" + std::to_string(size);
+        RecordProperty(property, scientific(error));
         EXPECT_NEAR(finite_difference, analytical, 1e-9);
         EXPECT_GT(std::abs(analytical), 1e-4);
         if (size == sizes.front())

@@ -35,6 +35,22 @@ std::array<ModuleBase::ComplexMatrix, 4> magnetic_pauli_image(
     const std::array<std::array<double, 3>, 3>& spin_rotation,
     bool antiunitary, const std::array<ModuleBase::ComplexMatrix, 4>& source);
 
+struct ImagTimeStringImage
+{
+    int source = -1;
+    // Source endpoint i is restored at target endpoint permutation[i].
+    std::vector<int> permutation;
+    std::vector<MagneticOccupiedMap> endpoints;
+};
+
+struct ImagTimeStringReduction
+{
+    std::vector<ImagTimeStringImage> images;
+};
+
+KSpaceMatrices magnetic_string_gradient_image(const ImagTimeStringImage& image,
+                                               const KSpaceMatrices& source);
+
 // Full buffers remain at native k order, but only representative entries are
 // independent. Stabilizers exclude identity, which is included implicitly.
 class ImagTimePointReduction

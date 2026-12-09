@@ -221,4 +221,66 @@ TEST(ImagTimeMagneticSewing, FullPauliBlocksRotatePhysicalYAndOrbitalOffdiagonal
     EXPECT_NEAR(unitary[3](0, 1).real(), -0.2, 1e-13);
 }
 
+TEST(ImagTimeMagneticSewing, ReversedShiftedAntiunitaryStringsMatchFullEnergyAndGradient)
+{
+    M j(4, 4);
+    j(0, 1) = j(2, 3) = 1.0;
+    j(1, 0) = j(3, 2) = -1.0;
+    const M metric = unit(4);
+    KSpaceMatrices initial(6, M(4, 2));
+    for (int k = 0; k < 3; ++k)
+    {
+        initial[k](0, 0) = std::cos(0.2+0.04*k);
+        initial[k](2, 0) = std::sin(0.2+0.04*k) * std::polar(1.0, 0.35*k);
+        initial[k](1, 1) = std::cos(0.4-0.02*k);
+        initial[k](3, 1) = std::sin(0.4-0.02*k) * std::polar(1.0, -0.27*k);
+    }
+    ImagTimeStringReduction proposed;
+    proposed.images.resize(2);
+    proposed.images[0].source = 0;
+    auto& image = proposed.images[1];
+    image.source = 0;
+    image.permutation = {1, 0, 2};
+    for (int i = 0; i < 3; ++i)
+    {
+        const int target = 3+image.permutation[i];
+        initial[target] = j * conjugate(initial[i]);
+        image.endpoints.push_back(align_magnetic_occupied_map(j, true, initial[i], initial[target], metric, 1e-12));
+    }
+    HybridFieldGeometry geometry;
+    geometry.metric.assign(6, metric);
+    geometry.source_dipole.assign(6, M(4, 4));
+    geometry.cross_overlap[0].assign(6, metric);
+    const std::array<int, 3> mesh = {{3, 2, 1}};
+    const std::array<std::array<double, 3>, 3> lattice = {{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
+    const std::array<double, 3> electric = {{0.03, 0, 0}};
+    ImagTimeExecution execution;
+    execution.threads = true;
+    const HybridFiniteFieldOperator full(mesh, lattice, electric, geometry, execution);
+    const HybridFiniteFieldOperator reduced(mesh, lattice, electric, geometry, execution, initial, proposed);
+    EXPECT_EQ(full.independent_strings(), 2);
+    ASSERT_EQ(reduced.independent_strings(), 1);
+    const auto reference = full.evaluate(initial, nullptr, false);
+    for (int trial = 0; trial < 2; ++trial)
+    {
+        if (trial == 1)
+        {
+            initial[0](0, 0) = std::cos(0.24);
+            initial[0](2, 0) = std::sin(0.24);
+            for (int i = 0; i < 3; ++i)
+            {
+                initial[3+image.permutation[i]] = magnetic_coefficient_image(image.endpoints[i], initial[i]);
+            }
+        }
+        const auto expected = full.evaluate(initial, &reference, false);
+        const auto actual = reduced.evaluate_reduced(initial, &reference);
+        EXPECT_NEAR(expected.energy, actual.energy, 1e-12);
+        for (int k = 0; k < 6; ++k) { EXPECT_LT(difference(expected.gradient[k], actual.gradient[k]), 1e-10); }
+        const auto force_state = reduced.evaluate(initial, &actual, true);
+        EXPECT_NEAR(force_state.energy, expected.energy, 1e-12);
+        EXPECT_EQ(force_state.geometry_adjoint.cross_overlap[0].size(), 6u);
+        for (int k = 0; k < 6; ++k) { EXPECT_LT(difference(force_state.gradient[k], expected.gradient[k]), 1e-10); }
+    }
+}
+
 }

@@ -81,6 +81,23 @@ std::array<Matrix, 4> magnetic_pauli_image(
     return target;
 }
 
+KSpaceMatrices magnetic_string_gradient_image(const ImagTimeStringImage& image, const KSpaceMatrices& source)
+{
+    if (image.permutation.size() != source.size() || image.endpoints.size() != source.size())
+    { throw std::invalid_argument("incomplete magnetic string gradient map"); }
+    KSpaceMatrices target(source.size());
+    std::vector<bool> visited(source.size(), false);
+    for (std::size_t i = 0; i < source.size(); ++i)
+    {
+        const int destination = image.permutation[i];
+        if (destination < 0 || destination >= static_cast<int>(source.size()) || visited[destination])
+        { throw std::invalid_argument("invalid magnetic string endpoint permutation"); }
+        visited[destination] = true;
+        target[destination] = magnetic_covector_image(image.endpoints[i], source[i]);
+    }
+    return target;
+}
+
 MagneticOccupiedMap align_magnetic_occupied_map(
     const Matrix& ao, const bool anti, const Matrix& source, const Matrix& target,
     const Matrix& metric, const double tolerance)

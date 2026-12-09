@@ -26,6 +26,7 @@ struct StaticLcaoMagneticReduction
 {
     ModuleSymmetry::StaticMagneticPlan plan;
     std::unique_ptr<ImagTimePointReduction> points;
+    ImagTimeStringReduction strings;
     std::vector<StaticHubbardImage> hubbard_images;
     double metric_error = 0.0;
     double hamiltonian_error = 0.0;
@@ -36,7 +37,7 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
     const UnitCell& cell, const K_Vectors& kv, const Parallel_Orbitals& layout,
     const std::array<int, 3>& fft, const std::array<double, 3>& electric,
     const std::vector<SpectralKString>& strings, const KSpaceMatrices& metric,
-    const KSpaceMatrices& hamiltonian, const KSpaceMatrices& occupied,
+    const KSpaceMatrices& hamiltonian, const KSpaceMatrices& occupied, const CrossKLinks& links,
     const Plus_U_Base* hubbard, double tolerance);
 
 double static_lcao_density_error(const ModuleSymmetry::StaticMagneticPlan& plan, const Charge& charge);

@@ -64,7 +64,7 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
     const UnitCell& cell, const K_Vectors& kv, const Parallel_Orbitals& layout,
     const std::array<int, 3>& fft, const std::array<double, 3>& electric,
     const std::vector<SpectralKString>& strings, const KSpaceMatrices& metric,
-    const KSpaceMatrices& hamiltonian, const KSpaceMatrices& occupied,
+    const KSpaceMatrices& hamiltonian, const KSpaceMatrices& occupied, const CrossKLinks& links,
     const Plus_U_Base* hubbard, const double tolerance)
 {
     const int nk = kv.get_nks();
@@ -76,7 +76,6 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
     ModuleSymmetry::StaticMagneticGeometry geometry;
     geometry.lattice = cell.latvec;
     geometry.fft = fft;
-    bool zero_moments = true;
     for (int type = 0; type < cell.ntype; ++type)
     {
         const auto& atoms = cell.atoms[type];
@@ -87,8 +86,44 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
             geometry.species.push_back(type);
             const auto& mobile = atoms.mbl[atom];
             geometry.mobility.push_back({{mobile.x, mobile.y, mobile.z}});
-            zero_moments = zero_moments && atoms.m_loc_[atom].norm() < tolerance;
         }
+    }
+    Matrix j(rows, rows);
+    for (int spatial = 0; spatial < rows / 2; ++spatial)
+    {
+        j(2*spatial, 2*spatial+1) = 1.0;
+        j(2*spatial+1, 2*spatial) = -1.0;
+    }
+    // The seed moments may have relaxed to a nonmagnetic state during SCF.
+    // Admit its grey group only after independently checking H, S and the
+    // occupied subspace at every time-reversed point, not from net M alone.
+    bool time_reversal_state = true;
+    const Matrix j_dual = ModuleBase::transpose(j, true);
+    for (int k = 0; k < nk && time_reversal_state; ++k)
+    {
+        int target = -1;
+        for (int candidate = 0; candidate < nk; ++candidate)
+        {
+            const Vector sum = kv.kvec_d[k] + kv.kvec_d[candidate];
+            if (integer_translation(sum, tolerance)) { target = candidate; break; }
+        }
+        if (target < 0) { time_reversal_state = false; break; }
+        const Matrix reversed_metric = j_dual * metric[target] * j;
+        const Matrix reversed_hamiltonian = j_dual * hamiltonian[target] * j;
+        const Matrix source_metric = conjugated(metric[k], true);
+        const Matrix source_hamiltonian = conjugated(hamiltonian[k], true);
+        if (relative_error(reversed_metric, source_metric) > tolerance
+            || relative_error(reversed_hamiltonian, source_hamiltonian) > tolerance)
+        { time_reversal_state = false; break; }
+        try
+        {
+            align_magnetic_occupied_map(j, true, occupied[k], occupied[target], metric[target], tolerance);
+        }
+        catch (const std::domain_error&) { time_reversal_state = false; }
+    }
+    if (time_reversal_state)
+    {
+        for (auto& moment : geometry.moments) { moment = Vector(); }
     }
     const auto& symm = cell.symm;
     const int native_count = symm.nrotk + symm.nrotk_anti;
@@ -103,14 +138,26 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
         operation.translation = operation.antiunitary ? symm.gtrans_anti[index] : symm.gtrans[index];
         candidates.push_back(operation);
     }
-    if (zero_moments && symm.nrotk_anti == 0)
+    if (time_reversal_state)
     {
-        for (int slot = 0; slot < symm.nrotk; ++slot)
+        for (int slot = 0; slot < native_count; ++slot)
         {
             auto operation = candidates[slot];
-            operation.id = native_count + slot;
-            operation.antiunitary = true;
-            candidates.push_back(operation);
+            operation.antiunitary = !operation.antiunitary;
+            bool duplicate = false;
+            for (const auto& existing : candidates)
+            {
+                const Vector difference = operation.translation - existing.translation;
+                if (operation.antiunitary == existing.antiunitary
+                    && same_rotation(operation.direct, existing.direct, cell.symm.epsilon)
+                    && integer_translation(difference, cell.symm.epsilon))
+                { duplicate = true; break; }
+            }
+            if (!duplicate)
+            {
+                operation.id = candidates.size();
+                candidates.push_back(operation);
+            }
         }
     }
     std::vector<std::vector<int>> loops;
@@ -141,12 +188,6 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
     }
     Matrix identity(rows, rows);
     identity.set_as_identity_matrix();
-    Matrix j(rows, rows);
-    for (int spatial = 0; spatial < rows / 2; ++spatial)
-    {
-        j(2*spatial, 2*spatial+1) = 1.0;
-        j(2*spatial+1, 2*spatial) = -1.0;
-    }
     std::vector<MagneticOccupiedMap> images(nk);
     std::vector<std::vector<MagneticOccupiedMap>> stabilizers(nk);
     struct Request { int source; int target; int operation; bool stabilizer; };
@@ -200,6 +241,84 @@ StaticLcaoMagneticReduction make_static_lcao_magnetic_reduction(
             if (request.stabilizer) { stabilizers[request.source].push_back(std::move(image)); }
             else { images[request.target] = std::move(image); }
         });
+    result.strings.images.resize(strings.size());
+    struct StringRequest { int string; int endpoint; int source; int target; int operation; };
+    std::vector<StringRequest> string_requests;
+    source_points.clear();
+    spatial_operations.clear();
+    for (int target = 0; target < static_cast<int>(strings.size()); ++target)
+    {
+        const auto& geometric = result.plan.strings[target];
+        auto& image = result.strings.images[target];
+        image.source = geometric.representative;
+        if (image.source == target) { continue; }
+        const int length = strings[image.source].indices.size();
+        image.permutation.resize(length);
+        image.endpoints.resize(length);
+        for (int endpoint = 0; endpoint < length; ++endpoint)
+        {
+            const int mapped = (geometric.shift + geometric.orientation*endpoint + length) % length;
+            image.permutation[endpoint] = mapped;
+            const int source = strings[image.source].indices[endpoint];
+            const int destination = strings[target].indices[mapped];
+            string_requests.push_back({target, endpoint, source, destination, geometric.operation});
+            source_points.push_back(kv.kvec_d[source]);
+            spatial_operations.push_back(inverse_slots[geometric.operation]);
+        }
+    }
+    std::vector<bool> compatible(strings.size(), true);
+    ModuleSymmetry::Symmetry_rotation_k::visit_static_spinor_matrices(cell, layout, source_points, spatial_operations,
+        [&](const int index, const std::vector<std::complex<double>>& tile) {
+            const auto& request = string_requests[index];
+            const auto& operation = result.plan.maps[request.operation].operation;
+            const Matrix native = gather_lcao_square(layout, tile.data(), true);
+            Matrix ao = ModuleBase::transpose(native, true);
+            if (operation.antiunitary) { ao = j * ModuleBase::transpose(native, false); }
+            auto& image = result.strings.images[request.string];
+            if (request.endpoint > 0 && relative_error(ao, image.endpoints[0].ao) > 1e-10)
+            { compatible[request.string] = false; }
+            image.endpoints[request.endpoint] = align_magnetic_occupied_map(ao, operation.antiunitary,
+                occupied[request.source], occupied[request.target], metric[request.target], tolerance);
+        });
+    for (int target = 0; target < static_cast<int>(strings.size()); ++target)
+    {
+        auto& image = result.strings.images[target];
+        const int source = image.source;
+        if (source == target) { continue; }
+        const int length = strings[source].indices.size();
+        const int orientation = result.plan.strings[target].orientation;
+        const bool anti = image.endpoints[0].antiunitary;
+        const double parity = anti ? -1.0 : 1.0;
+        for (int i = 0; i < length; ++i)
+        {
+            const int next = (i+1) % length;
+            const int source_k = strings[source].indices[i];
+            const int target_k = strings[target].indices[image.permutation[i]];
+            const int reverse_edge = strings[target].indices[image.permutation[next]];
+            Matrix mapped_link = links[strings[target].axis][target_k];
+            if (orientation < 0) { mapped_link = ModuleBase::transpose(links[strings[target].axis][reverse_edge], true); }
+            const Matrix dual = ModuleBase::transpose(image.endpoints[i].ao, true);
+            const Matrix pulled = dual * mapped_link * image.endpoints[next].ao;
+            const Matrix original = conjugated(links[strings[source].axis][source_k], anti);
+            if (relative_error(pulled, original) > 1e-10) { compatible[target] = false; }
+            for (int k = 0; k < length; ++k)
+            {
+                std::complex<double> expected = strings[source].derivative(i, k);
+                if (anti) { expected = std::conj(expected); }
+                expected *= parity;
+                const auto actual = strings[target].derivative(image.permutation[i], image.permutation[k]);
+                if (std::abs(actual - expected) > 1e-12) { compatible[target] = false; }
+            }
+        }
+        if (!compatible[target])
+        {
+            // General active-direction Bloch connections need additional AO
+            // derivative terms. Keep their complete strings as explicit work.
+            image.source = target;
+            image.permutation.clear();
+            image.endpoints.clear();
+        }
+    }
     if (hubbard)
     {
         const std::vector<Vector> gamma_points(result.plan.maps.size(), Vector());

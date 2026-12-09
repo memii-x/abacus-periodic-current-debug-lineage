@@ -256,3 +256,8 @@ AddTest(
 )
 set_tests_properties(MODULE_LCAO_imag_time_symmetry_test PROPERTIES
   ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+
+add_test(NAME MODULE_LCAO_imag_time_symmetry_test_threaded
+  COMMAND $<TARGET_FILE:MODULE_LCAO_imag_time_symmetry_test>)
+set_tests_properties(MODULE_LCAO_imag_time_symmetry_test_threaded PROPERTIES
+  PROCESSORS 2 ENVIRONMENT "OMP_NUM_THREADS=2;OPENBLAS_NUM_THREADS=1")

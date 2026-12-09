@@ -9,6 +9,7 @@
 namespace module_rt
 {
 class ImagTimePointReduction;
+struct ImagTimeStringReduction;
 // Numerical kernels never enter MPI from an OpenMP worker. The caller supplies
 // reductions on its orbital communicator; an empty callback means serial.
 struct ImagTimeExecution
@@ -40,6 +41,9 @@ struct HybridFieldEvaluation
     KSpaceMatrices gradient;
     HybridFieldGeometry geometry_adjoint;
     std::vector<std::shared_ptr<const PeriodicOccupiedFrame>> frames;
+    // Populated only by the internal initial string-covariance audit.
+    std::vector<double> string_energies;
+    std::vector<KSpaceMatrices> string_gradients;
 };
 
 class HybridFiniteFieldOperator
@@ -54,6 +58,18 @@ public:
                               const std::array<double, 3>& field_ha,
                               HybridFieldGeometry geometry,
                               const ImagTimeExecution& execution);
+
+    HybridFiniteFieldOperator(const std::array<int, 3>& mesh,
+                              const std::array<std::array<double, 3>, 3>& lattice_bohr,
+                              const std::array<double, 3>& field_ha,
+                              HybridFieldGeometry geometry,
+                              const ImagTimeExecution& execution,
+                              const KSpaceMatrices& initial,
+                              const ImagTimeStringReduction& proposed);
+    int independent_strings() const;
+    // Only the representative optimizer may use this constrained evaluation.
+    HybridFieldEvaluation evaluate_reduced(const KSpaceMatrices& occupied,
+                                           const HybridFieldEvaluation* branch_reference) const;
 
     const KSpaceMatrices& metric() const;
     const ImagTimeExecution& execution() const;
@@ -74,6 +90,11 @@ public:
 
 private:
     void check_apply_layout(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
+    HybridFieldEvaluation evaluate_impl(const KSpaceMatrices& occupied,
+                                        const HybridFieldEvaluation* branch_reference,
+                                        bool geometry_derivatives, bool reduce_strings,
+                                        bool collect_strings) const;
+    std::shared_ptr<const ImagTimeStringReduction> string_reduction_;
     HybridFieldGeometry geometry_;
     std::vector<SpectralKString> strings_;
     ImagTimeExecution execution_;

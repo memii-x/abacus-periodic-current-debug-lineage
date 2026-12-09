@@ -290,7 +290,7 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         const auto strings = module_rt::spectral_k_strings(mesh, lattice_bohr, electric);
         const Plus_U_Base* hubbard = inp.dft_plus_u == 1 ? this->dftu_.get() : nullptr;
         magnetic = module_rt::make_static_lcao_magnetic_reduction(cell, this->kv, this->pv, fft, electric,
-            strings, geometry.metric, initial_hamiltonian, initial, hubbard, 1e-6);
+            strings, geometry.metric, initial_hamiltonian, initial, geometry.cross_overlap, hubbard, 1e-6);
         if (execution.rank == 0)
         {
             std::cout << "SHG_IMAG_SYMMETRY full_k=" << nk
@@ -305,7 +305,19 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
     const double minimum_gap_ha = 0.25 * (conduction_min - valence_max);
     const auto preconditioner = module_rt::make_imag_time_preconditioner(geometry.metric, initial_hamiltonian,
                                                                         chemical_potential_ha, minimum_gap_ha, execution);
-    const module_rt::HybridFiniteFieldOperator field(mesh, lattice_bohr, electric, std::move(geometry), execution);
+    const module_rt::HybridFiniteFieldOperator field = [&]() {
+        if (magnetic.points)
+        {
+            return module_rt::HybridFiniteFieldOperator(mesh, lattice_bohr, electric, std::move(geometry),
+                                                         execution, initial, magnetic.strings);
+        }
+        return module_rt::HybridFiniteFieldOperator(mesh, lattice_bohr, electric, std::move(geometry), execution);
+    }();
+    if (magnetic.points && execution.rank == 0)
+    {
+        std::cout << "SHG_IMAG_STRING_REDUCTION full=" << magnetic.plan.strings.size()
+                  << " independent=" << field.independent_strings() << std::endl;
+    }
     initial_hamiltonian.clear();
     double assembled_hermiticity = 0.0;
     int material_evaluations = 0;
