@@ -2592,21 +2592,23 @@ parameters:
     category: Real-Time TDDFT (LCAO)
     type: Real Real Real
     description: |
-      Three Cartesian electric field components; shg_imag_field_unit selects au (legacy default) or V/Angstrom.
+      Three Cartesian electric field components for shg_imag_time; shg_imag_field_unit selects au (legacy default) or V/Angstrom.
     default_value: 0.0 0.0 0.0
     unit: a.u.
     availability: ""
   - name: shg_imag_debug
     category: Real-Time TDDFT (LCAO)
     type: Boolean
-    description: Enable expensive direction and Hermiticity diagnostics.
+    description: |
+      Enable expensive direction and force audits, and enforce auxiliary dipole, charge, magnetization and Hermiticity convergence checks.
     default_value: "False"
     unit: ""
     availability: ""
   - name: shg_imag_field_unit
     category: Real-Time TDDFT (LCAO)
     type: String
-    description: "Unit of shg_imag_field: au (Ha/bohr, legacy default) or V/Angstrom; shares the td_heavi_amp conversion."
+    description: |
+      Unit of shg_imag_field: au (Ha/bohr, legacy default) or V/Angstrom, using the same conversion as td_heavi_amp.
     default_value: au
     unit: ""
     availability: ""
@@ -2638,7 +2640,7 @@ parameters:
     category: Real-Time TDDFT (LCAO)
     type: Real
     description: |
-      Change tolerance for the electronic dipole projected onto the static field.
+      Debug convergence tolerance for the electronic dipole projected onto the static field; enforced when shg_imag_debug is true.
     default_value: "1e-7"
     unit: e bohr/cell
     availability: ""

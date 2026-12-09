@@ -505,6 +505,8 @@
     - [td\_sewing\_diagnostics](#td_sewing_diagnostics)
     - [shg\_imag\_time](#shg_imag_time)
     - [shg\_imag\_field](#shg_imag_field)
+    - [shg\_imag\_debug](#shg_imag_debug)
+    - [shg\_imag\_field\_unit](#shg_imag_field_unit)
     - [shg\_imag\_orbital\_thr](#shg_imag_orbital_thr)
     - [shg\_imag\_density\_thr](#shg_imag_density_thr)
     - [shg\_imag\_hubbard\_thr](#shg_imag_hubbard_thr)
@@ -4719,21 +4721,21 @@
 ### shg_imag_field
 
 - **Type**: Real Real Real
-- **Description**: Three Cartesian electric field components; shg_imag_field_unit selects au (legacy default) or V/Angstrom.
+- **Description**: Three Cartesian electric field components for shg_imag_time; shg_imag_field_unit selects au (legacy default) or V/Angstrom.
 - **Default**: 0.0 0.0 0.0
 - **Unit**: a.u.
 
 ### shg_imag_debug
+
 - **Type**: Boolean
+- **Description**: Enable expensive direction and force audits, and enforce auxiliary dipole, charge, magnetization and Hermiticity convergence checks.
 - **Default**: False
-- **Description**: Enable finite-difference direction audits and per-step Hermiticity checks. Production convergence still checks orbital residuals, density, occupations, charge, magnetization and dipole changes.
 
 ### shg_imag_field_unit
-- **Type**: String
-- **Default**: au
-- **Description**: `au` retains legacy Ha/bohr input. `V/Angstrom` uses the same conversion as `td_heavi_amp`. Seeds always record Ha/bohr. For example, `shg_imag_field 0 0 0.02` with `shg_imag_field_unit V/Angstrom` matches a z-directed `td_heavi_amp 0.02`.
 
-For fixed-cell `relax` with binary seed output, `STRU_RE`, `WFC/*g1_nao.dat` and `SHG_IMAG_SEED` are refreshed together at each accepted electronic geometry. Check ionic convergence separately; a step-limit exit is not an ionic convergence certificate. Freeze atomic mobility when using this structure for fixed-ion RT.
+- **Type**: String
+- **Description**: Unit of shg_imag_field: au (Ha/bohr, legacy default) or V/Angstrom, using the same conversion as td_heavi_amp.
+- **Default**: au
 
 ### shg_imag_orbital_thr
 
@@ -4757,7 +4759,7 @@ For fixed-cell `relax` with binary seed output, `STRU_RE`, `WFC/*g1_nao.dat` and
 ### shg_imag_dipole_thr
 
 - **Type**: Real
-- **Description**: Change tolerance for the electronic dipole projected onto the static field.
+- **Description**: Debug convergence tolerance for the electronic dipole projected onto the static field; enforced when shg_imag_debug is true.
 - **Default**: 1e-7
 - **Unit**: e bohr/cell
 
