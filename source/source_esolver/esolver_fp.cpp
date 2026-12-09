@@ -164,7 +164,8 @@ void ESolver_FP::analyze_cell_symmetry(UnitCell& cell)
     const auto& inp = *this->inp_;
     const int representation[2] = {inp.cal_symm_repr[0], inp.cal_symm_repr[1]};
     // Static finite-field mobility constraints are checked by its subgroup
-    // planner; native relax analysis must not disable symmetry globally.
+    // planner; native relax analysis must not disable symmetry globally. The
+    // ionic driver skips its zero-field crystal projection for this functional.
     const std::string calculation = inp.shg_imag_time ? "scf" : inp.calculation;
     cell.symm.analy_sys(cell.lat, cell.st, cell.atoms, GlobalV::ofs_running,
                        inp.symmetry_prec, inp.nspin, calculation, representation);

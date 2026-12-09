@@ -68,7 +68,7 @@ bool Ions_Move_SD::start(UnitCell& ucell, const ModuleBase::matrix& force, const
         {
             move[i] = -grad_saved[i] * trust_radius;
         }
-        move_atoms(ucell, move.data(), pos_saved.data(), ofs, criteria.test_relax_method);
+        move_atoms(ucell, move.data(), pos_saved.data(), ofs, criteria.test_relax_method, criteria.symmetrize_ions);
         update_iter++;
         return false;
     }

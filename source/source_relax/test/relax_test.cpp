@@ -350,3 +350,41 @@ TEST_F(Test_RELAX, relax_new)
         EXPECT_NEAR(result_ref[i],result[i],1e-8);
     }
 }
+TEST_F(Test_SETGRAD, StaticFieldPreservesMobilityWithoutCrystalProjection)
+{
+    inp.calculation = "relax";
+    inp.shg_imag_time = true;
+    ucell.symm.all_mbl = true;
+    ucell.symm.nrotk = 2;
+    const int old_flag = ModuleSymmetry::Symmetry::symm_flag;
+    ModuleSymmetry::Symmetry::symm_flag = 1;
+    ModuleBase::matrix force(3, 3);
+    ModuleBase::matrix stress(3, 3);
+    force(0, 2) = 0.1;
+    force(1, 1) = 0.1;
+    force(2, 0) = 0.1;
+    ucell.atoms[0].mbl[0] = ModuleBase::Vector3<int>(0, 0, 0);
+    const ModuleBase::Vector3<double> fixed_position = ucell.atoms[0].taud[0];
+    const ModuleBase::Vector3<double> mobile_position = ucell.atoms[0].taud[1];
+    ionic_symmetry_calls = 0;
+    rl.init_relax(3, inp);
+    EXPECT_FALSE(rl.relax_step(ucell, force, stress, 0.0, ofs));
+    EXPECT_EQ(ionic_symmetry_calls, 0);
+    EXPECT_DOUBLE_EQ(ucell.atoms[0].taud[0].x, fixed_position.x);
+    EXPECT_DOUBLE_EQ(ucell.atoms[0].taud[0].y, fixed_position.y);
+    EXPECT_DOUBLE_EQ(ucell.atoms[0].taud[0].z, fixed_position.z);
+    EXPECT_NE(ucell.atoms[0].taud[1].y, mobile_position.y);
+    // The policy also applies when every atom is movable at finite field.
+    for (int ia = 0; ia < 3; ++ia)
+    {
+        ucell.atoms[0].mbl[ia] = ModuleBase::Vector3<int>(1, 1, 1);
+    }
+    rl.init_relax(3, inp);
+    EXPECT_FALSE(rl.relax_step(ucell, force, stress, 0.0, ofs));
+    EXPECT_EQ(ionic_symmetry_calls, 0);
+    inp.shg_imag_time = false;
+    rl.init_relax(3, inp);
+    EXPECT_FALSE(rl.relax_step(ucell, force, stress, 0.0, ofs));
+    EXPECT_EQ(ionic_symmetry_calls, 1);
+    ModuleSymmetry::Symmetry::symm_flag = old_flag;
+}

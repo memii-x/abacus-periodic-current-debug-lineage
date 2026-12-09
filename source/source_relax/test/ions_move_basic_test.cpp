@@ -73,7 +73,7 @@ TEST_F(IonsMoveBasicTest, MoveAtoms)
 
     // Call the function being tested
     std::ofstream ofs("test_move_atoms.log");
-    Ions_Move_Basic::move_atoms(ucell, move, pos, ofs, test_relax_method);
+    Ions_Move_Basic::move_atoms(ucell, move, pos, ofs, test_relax_method, true);
     ofs.close();
 
     // Check the results
@@ -298,4 +298,24 @@ TEST_F(IonsMoveBasicTest, DotFunc)
 
     // Check the results
     EXPECT_DOUBLE_EQ(result, 14.0);
+}
+
+TEST_F(IonsMoveBasicTest, ExplicitDisplacementSymmetryPolicy)
+{
+    const int old_flag = ModuleSymmetry::Symmetry::symm_flag;
+    ModuleSymmetry::Symmetry::symm_flag = 1;
+    ucell.symm.nrotk = 2;
+    ucell.symm.all_mbl = true;
+    std::fill_n(move, 6, 0.0);
+    std::fill_n(pos, 6, 0.0);
+    move[5] = 0.25;
+    ionic_symmetry_calls = 0;
+    std::ofstream ofs;
+    Ions_Move_Basic::move_atoms(ucell, move, pos, ofs, 0, false);
+    EXPECT_EQ(ionic_symmetry_calls, 0);
+    EXPECT_DOUBLE_EQ(pos[0], 0.0);
+    EXPECT_DOUBLE_EQ(pos[5], 0.25);
+    Ions_Move_Basic::move_atoms(ucell, move, pos, ofs, 0, true);
+    EXPECT_EQ(ionic_symmetry_calls, 1);
+    ModuleSymmetry::Symmetry::symm_flag = old_flag;
 }

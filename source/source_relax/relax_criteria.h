@@ -23,6 +23,7 @@ struct Relax_Criteria
     double force_thr = -1;        ///< Force convergence threshold, Ry/Bohr
     double force_thr_ev = -1;     ///< The same threshold in eV/Angstrom, reconciled by ReadInput
     double stress_thr = 0.5;      ///< Stress convergence threshold, kbar
+    bool symmetrize_ions = true; ///< Apply the native crystal group to ionic displacements
     bool fixed_ibrav = false;     ///< Keep the Bravais lattice type fixed while relaxing the cell
     std::string out_level = "ie"; ///< Output verbosity; "ie" prints per-step energy to stdout
     int test_relax_method = 0;    ///< Debug verbosity for the relaxation algorithms

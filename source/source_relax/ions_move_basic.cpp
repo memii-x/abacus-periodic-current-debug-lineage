@@ -51,7 +51,7 @@ void Ions_Move_Basic::setup_gradient(const UnitCell &ucell, const ModuleBase::ma
     return;
 }
 
-void Ions_Move_Basic::move_atoms(UnitCell &ucell, double *move, double *pos, std::ofstream& ofs, const int test_relax_method)
+void Ions_Move_Basic::move_atoms(UnitCell &ucell, double *move, double *pos, std::ofstream& ofs, const int test_relax_method, const bool symmetrize_ions)
 {
     ModuleBase::TITLE("Ions_Move_Basic", "move_atoms");
 
@@ -85,7 +85,7 @@ void Ions_Move_Basic::move_atoms(UnitCell &ucell, double *move, double *pos, std
     const double move_threshold = 1.0e-10;
     const int total_freedom = ucell.nat * 3;
 
-    if (ModuleSymmetry::Symmetry::symm_flag && ucell.symm.all_mbl && ucell.symm.nrotk > 0) 
+    if (symmetrize_ions && ModuleSymmetry::Symmetry::symm_flag && ucell.symm.all_mbl && ucell.symm.nrotk > 0)
     {
         ucell.symm.symmetrize_vec3_nat(move);
     }

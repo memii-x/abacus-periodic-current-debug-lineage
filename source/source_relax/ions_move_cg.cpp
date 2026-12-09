@@ -93,7 +93,7 @@ bool Ions_Move_CG::start(UnitCell &ucell, const ModuleBase::matrix &force, const
 
             CG_Base::normalize(dim, cg_gradn.data(), cg_grad.data());
             CG_Base::setup_move(dim, move0.data(), cg_gradn.data(), this->steplength);
-            Ions_Move_Basic::move_atoms(ucell, move0.data(), pos.data(), ofs, criteria.test_relax_method);
+            Ions_Move_Basic::move_atoms(ucell, move0.data(), pos.data(), ofs, criteria.test_relax_method, criteria.symmetrize_ions);
 
             for (int i = 0; i < dim; i++)
             {
@@ -145,7 +145,7 @@ bool Ions_Move_CG::start(UnitCell &ucell, const ModuleBase::matrix &force, const
             }
 
             CG_Base::setup_move(dim, move.data(), cg_gradn.data(), best_x);
-            Ions_Move_Basic::move_atoms(ucell, move.data(), pos.data(), ofs, criteria.test_relax_method);
+            Ions_Move_Basic::move_atoms(ucell, move.data(), pos.data(), ofs, criteria.test_relax_method, criteria.symmetrize_ions);
             this->trial = false;
             this->xa = 0;
             CG_Base::f_cal(dim, move0.data(), move.data(), this->xc);
@@ -183,7 +183,7 @@ bool Ions_Move_CG::start(UnitCell &ucell, const ModuleBase::matrix &force, const
 
         CG_Base::normalize(dim, cg_gradn.data(), cg_grad0.data());
         CG_Base::setup_move(dim, move.data(), cg_gradn.data(), best_x);
-        Ions_Move_Basic::move_atoms(ucell, move.data(), pos.data(), ofs, criteria.test_relax_method);
+        Ions_Move_Basic::move_atoms(ucell, move.data(), pos.data(), ofs, criteria.test_relax_method, criteria.symmetrize_ions);
         Ions_Move_Basic::relax_bfgs_init = this->xc;
         return false;
     }

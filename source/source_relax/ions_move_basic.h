@@ -47,7 +47,7 @@ void setup_gradient(const UnitCell &ucell, const ModuleBase::matrix &force, doub
  * @param ofs Output stream for logging
  * @param test_relax_method Verbosity level for relaxation debug output
  */
-void move_atoms(UnitCell &ucell, double *move, double *pos, std::ofstream& ofs, const int test_relax_method);
+void move_atoms(UnitCell &ucell, double *move, double *pos, std::ofstream& ofs, const int test_relax_method, const bool symmetrize_ions);
 
 /**
  * @brief Check convergence based on gradient threshold.

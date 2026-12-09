@@ -101,6 +101,7 @@ bool IonCellOptimizer::relax_step(const int& istep,
         criteria.fixed_ibrav = inp_->fixed_ibrav;
         criteria.out_level = inp_->out_level;
         criteria.test_relax_method = inp_->test_relax_method;
+        criteria.symmetrize_ions = !inp_->shg_imag_time;
 
         IMM.cal_movement(istep, force_step, force, energy, ucell, ofs_running, relax_method, criteria);
         ++force_step;
@@ -138,6 +139,7 @@ bool IonCellOptimizer::relax_step(const int& istep,
         criteria.fixed_ibrav = inp_->fixed_ibrav;
         criteria.out_level = inp_->out_level;
         criteria.test_relax_method = inp_->test_relax_method;
+        criteria.symmetrize_ions = !inp_->shg_imag_time;
 
         LCM.cal_lattice_change(istep, stress_step, stress, energy, ucell, ofs_running, criteria);
         bool converged = LCM.get_converged();

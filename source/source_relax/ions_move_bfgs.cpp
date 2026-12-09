@@ -85,7 +85,7 @@ bool Ions_Move_BFGS::start(UnitCell& ucell, const ModuleBase::matrix& force, con
         this->bfgs_routine(ucell.lat0, istep, update_iter, ofs, etot_info, criteria.out_level, criteria.test_relax_method);
         this->save_bfgs();
 
-        Ions_Move_Basic::move_atoms(ucell, move.data(), pos.data(), ofs, criteria.test_relax_method);
+        Ions_Move_Basic::move_atoms(ucell, move.data(), pos.data(), ofs, criteria.test_relax_method, criteria.symmetrize_ions);
         return false;
     }
 }
