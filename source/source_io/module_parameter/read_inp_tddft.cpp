@@ -599,7 +599,7 @@ Both methods check the final residual explicitly.)";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Integer";
         item.unit = "";
-        item.description = "Number of consecutive accepted states satisfying the convergence criteria.";
+        item.description = "Number of consecutive accepted-state confirmations satisfying the convergence criteria. In magnetic reduction, the required independent full-grid evaluation can confirm the same accepted orbitals without an extra orbital step; the full-BZ route is unchanged.";
         item.default_value = "2";
         read_sync_int(input.shg_imag_consecutive);
         item.check_value = [](const Input_Item&, const Parameter& parameter) {

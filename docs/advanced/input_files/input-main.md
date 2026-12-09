@@ -4773,7 +4773,7 @@
 ### shg_imag_consecutive
 
 - **Type**: Integer
-- **Description**: Number of consecutive accepted states satisfying the convergence criteria.
+- **Description**: Number of consecutive accepted-state confirmations satisfying the convergence criteria. In magnetic reduction, the required independent full-grid evaluation can confirm the same accepted orbitals without an extra orbital step; the full-BZ route is unchanged.
 - **Default**: 2
 
 ### td_fixed_sewing_frame

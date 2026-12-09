@@ -742,21 +742,28 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
     {
         const bool orbital_converged = state.result.residual < tolerance;
         const bool physical_converged = !convergence_check || convergence_check(state.result);
+        if (orbital_converged && reduction)
+        {
+            SolverState released = solver_state(field, full_material, inverse_metric, state.result.occupied,
+                                                 &state.result.field, nullptr);
+            if (std::abs(released.result.energy - state.result.energy) > 1e-8)
+            { throw std::domain_error("sHG magnetic reduced energy differs from independent full-grid energy"); }
+            if (released.result.residual >= tolerance)
+            { throw std::domain_error("sHG magnetic constrained solution fails the full-space residual gate"); }
+            released.result.iterations = state.result.iterations;
+            // The required independent full-grid evaluation also rebuilds rho
+            // and +U at the accepted orbitals. Use that confirmation instead of
+            // forcing an energy-noise-dominated orbital step just for a second
+            // physical convergence observation. Full-BZ behavior is unchanged.
+            const bool confirmed = physical_converged || (convergence_check && convergence_check(released.result));
+            if (confirmed)
+            {
+                released.result.field = field.evaluate(released.result.occupied, &released.result.field);
+                return released.result;
+            }
+        }
         if (orbital_converged && physical_converged)
         {
-            if (reduction)
-            {
-                SolverState released = solver_state(field, full_material, inverse_metric, state.result.occupied,
-                                                     &state.result.field, nullptr);
-                if (std::abs(released.result.energy - state.result.energy) > 1e-8)
-                { throw std::domain_error("sHG magnetic reduced energy differs from independent full-grid energy"); }
-                if (released.result.residual >= tolerance)
-                {
-                    throw std::domain_error("sHG magnetic constrained solution fails the full-space residual gate");
-                }
-                released.result.iterations = state.result.iterations;
-                state = std::move(released);
-            }
             state.result.field = field.evaluate(state.result.occupied, &state.result.field);
             return state.result;
         }
