@@ -405,6 +405,73 @@ double force_difference(const Chain& model, const ImagTimeHybridResult& solution
     return -(energy_plus - energy_minus) / (2.0 * step);
 }
 
+ImagTimeHybridResult noisy_stationary_solve(const double amplitude, const double tolerance,
+                                           const double noise, int& calls)
+{
+    const std::array<int, 3> mesh = {{3, 1, 1}};
+    const std::array<std::array<double, 3>, 3> lattice = {{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
+    const std::array<double, 3> zero_field = {{0, 0, 0}};
+    HybridFieldGeometry geometry;
+    geometry.metric.assign(3, identity(3));
+    const Matrix zero(3, 3);
+    geometry.source_dipole.assign(3, zero);
+    const HybridFiniteFieldOperator op(mesh, lattice, zero_field, geometry);
+    Matrix column(3, 1);
+    column(0, 0) = 1.0;
+    column(1, 0) = amplitude;
+    column(2, 0) = 0.1 * amplitude;
+    const KSpaceMatrices initial(3, column);
+    Matrix hamiltonian(3, 3);
+    hamiltonian(1, 1) = 0.5;
+    hamiltonian(2, 2) = 1.5;
+    const auto objective = [&](const KSpaceMatrices& occupied) {
+        module_rt::MaterialEvaluation value;
+        // A bounded low bias in the accepted extensive energy models the
+        // irreproducible last bits of density/potential integration.
+        value.energy = -100.0 + noise;
+        if (calls++ == 0) { value.energy -= 2.0 * noise; }
+        for (const Matrix& c : occupied)
+        {
+            const Matrix gradient = hamiltonian * c;
+            value.energy += real_trace(adjoint(c) * gradient) / occupied.size();
+            value.gradient.push_back(gradient);
+        }
+        return value;
+    };
+    return module_rt::solve_imag_time_hybrid(op, objective, initial, tolerance, 80);
+}
+
+TEST(ImagTimeHybrid, TightResidualTailConvergesBelowExtensiveEnergyNoise)
+{
+    int calls = 0;
+    const auto solution = noisy_stationary_solve(1e-7, 1e-10, 3e-12, calls);
+    EXPECT_LT(solution.residual, 1e-10);
+    EXPECT_GT(solution.tail_iterations, 0);
+    EXPECT_GE(solution.tail_evaluations, solution.tail_iterations);
+    EXPECT_LT(calls, 30);
+}
+
+TEST(ImagTimeHybrid, ProductionToleranceRescuesOnlyRepeatedNoiseRejections)
+{
+    int calls = 0;
+    const auto solution = noisy_stationary_solve(7e-7, 1e-7, 3e-12, calls);
+    EXPECT_LT(solution.residual, 1e-7);
+    EXPECT_GT(solution.tail_iterations, 0);
+    EXPECT_GE(calls - solution.tail_evaluations, 4);
+    EXPECT_LT(calls, 30);
+    calls = 0;
+    const auto ordinary = noisy_stationary_solve(0.01, 1e-7, 0.0, calls);
+    EXPECT_LT(ordinary.residual, 1e-7);
+    EXPECT_EQ(ordinary.tail_iterations, 0);
+    EXPECT_EQ(ordinary.tail_evaluations, 0);
+}
+
+TEST(ImagTimeHybrid, ResidualTailCannotHideAResolvedEnergyIncrease)
+{
+    int calls = 0;
+    EXPECT_THROW(noisy_stationary_solve(1e-7, 1e-10, 1e-3, calls), std::runtime_error);
+}
+
 TEST(ImagTimeHybrid, FourierDerivativeAndNativeMeshOrdering)
 {
     const std::array<int, 3> mesh = {{5, 6, 1}};

@@ -572,7 +572,9 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
               << " field_ha=" << solution.field.energy << " residual_ha=" << solution.residual
               << " accepted_iterations=" << solution.iterations
               << " material_evaluations=" << material_evaluations
-              << " wide_initial_branch=" << inp.shg_imag_wide_branch << std::endl;
+              << " tail_iterations=" << solution.tail_iterations
+                  << " tail_evaluations=" << solution.tail_evaluations
+                  << " wide_initial_branch=" << inp.shg_imag_wide_branch << std::endl;
     if (inp.out_wfc_lcao == 2)
     {
         const auto completed = module_rt::complete_s_metric_columns(solution.occupied, reference_wavefunctions, field.metric());

@@ -738,6 +738,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
     const KSpaceMatrices start = retract(initial, field.metric(), field.execution(), reduction);
     SolverState state = solver_state(field, material, inverse_metric, start, nullptr, reduction);
     double next_step = 1.0;
+    int tail_evaluations = 0;
     for (int iteration = 0; iteration <= max_iterations; ++iteration)
     {
         const bool orbital_converged = state.result.residual < tolerance;
@@ -751,6 +752,8 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
             if (released.result.residual >= tolerance)
             { throw std::domain_error("sHG magnetic constrained solution fails the full-space residual gate"); }
             released.result.iterations = state.result.iterations;
+            released.result.tail_iterations = state.result.tail_iterations;
+            released.result.tail_evaluations = state.result.tail_evaluations;
             // The required independent full-grid evaluation also rebuilds rho
             // and +U at the accepted orbitals. Use that confirmation instead of
             // forcing an energy-noise-dominated orbital step just for a second
@@ -794,6 +797,16 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         double slope = 0.0;
         for (const double value : slopes) { slope += value; }
         slope = field.execution().sum(slope);
+        const double energy_roundoff = 2e-15 * (1.0 + std::abs(state.result.energy));
+        // Near stationarity, extensive energies lose gradient-scale information.
+        // Residual descent resolves the tail while a bounded energy allowance
+        // rejects a genuinely different branch or an unstable material trial.
+        const double tail_energy_budget = 64.0 * energy_roundoff;
+        const bool small_prediction = -next_step * slope <= tail_energy_budget;
+        const double rescue_residual = std::min(1e-6, 10.0 * tolerance);
+        const bool continuing_tail = state.result.tail_iterations > 0 && state.result.residual <= rescue_residual;
+        bool residual_tail = small_prediction
+            && ((tolerance < 1e-7 && state.result.residual <= 1e-7) || continuing_tail);
         bool accepted = false;
         int energy_rejections = 0;
         int residual_rejections = 0;
@@ -815,7 +828,6 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                 const KSpaceMatrices normalized = retract(next, field.metric(), field.execution(), reduction);
                 SolverState trial = solver_state(field, material, inverse_metric, normalized, &state.result.field, reduction);
                 last_energy_change = trial.result.energy - state.result.energy;
-                const double energy_roundoff = 2e-15 * (1.0 + std::abs(state.result.energy));
                 const double armijo_energy = state.result.energy + 1e-4 * step * slope;
                 const bool within_roundoff = -step * slope <= 2.0 * energy_roundoff;
                 const bool residual_reduced = trial.result.residual < state.result.residual;
@@ -823,12 +835,20 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                 // numerical floor without making the residual strictly smaller.
                 const bool stable_at_floor = convergence_check && orbital_converged
                                              && trial.result.residual < tolerance;
-                if (trial.result.energy <= armijo_energy + energy_roundoff
-                    && (orbital_converged ? stable_at_floor : (!within_roundoff || residual_reduced)))
+                if (residual_tail) { ++tail_evaluations; }
+                const bool tail_descent = stable_at_floor
+                    || trial.result.residual <= (1.0 - 1e-4 * std::min(1.0, step)) * state.result.residual;
+                const bool tail_accepted = tail_descent && last_energy_change <= tail_energy_budget;
+                const bool armijo_accepted = trial.result.energy <= armijo_energy + energy_roundoff
+                    && (orbital_converged ? stable_at_floor : (!within_roundoff || residual_reduced));
+                if (residual_tail ? tail_accepted : armijo_accepted)
                 {
                     trial.result.iterations = iteration + 1;
+                    trial.result.tail_iterations = state.result.tail_iterations + static_cast<int>(residual_tail);
+                    trial.result.tail_evaluations = tail_evaluations;
                     std::vector<double> norms(initial.size(), 0.0);
                     std::vector<double> curvatures(initial.size(), 0.0);
+                    std::vector<double> change_norms(initial.size(), 0.0);
                     for_each_point(field.execution(), initial.size(), reduction, [&](const int ik) {
                         const Matrix displacement = trial.result.occupied[ik] - state.result.occupied[ik];
                         Matrix trial_direction = trial.tangent[ik];
@@ -846,6 +866,11 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                         const Matrix weighted_displacement = field.metric()[ik] * displacement;
                         norms[ik] = point_weight(reduction, ik) * real_inner(displacement, weighted_displacement);
                         curvatures[ik] = point_weight(reduction, ik) * real_inner(change, weighted_displacement);
+                        if (residual_tail)
+                        {
+                            const Matrix weighted_change = field.metric()[ik] * change;
+                            change_norms[ik] = point_weight(reduction, ik) * real_inner(change, weighted_change);
+                        }
                     });
                     double displacement_norm = 0.0;
                     double secant_curvature = 0.0;
@@ -854,7 +879,20 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                     displacement_norm = field.execution().sum(displacement_norm);
                     secant_curvature = field.execution().sum(secant_curvature);
                     next_step = std::min(1.0, 2.0 * step);
-                    if (secant_curvature > 1e-20 && std::isfinite(secant_curvature))
+                    if (residual_tail)
+                    {
+                        double change_norm = 0.0;
+                        for (const double value : change_norms) { change_norm += value; }
+                        change_norm = field.execution().sum(change_norm);
+                        const double curvature_scale = std::sqrt(displacement_norm * change_norm);
+                        // BB2 is conservative for residual descent. A relative
+                        // secant test remains meaningful below the energy floor.
+                        if (change_norm > 0.0 && secant_curvature > 1e-12 * curvature_scale)
+                        {
+                            next_step = std::max(1e-6, std::min(10.0, secant_curvature / change_norm));
+                        }
+                    }
+                    else if (secant_curvature > 1e-20 && std::isfinite(secant_curvature))
                     {
                         next_step = std::max(1e-6, std::min(10.0, displacement_norm / secant_curvature));
                     }
@@ -862,7 +900,18 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                     accepted = true;
                     break;
                 }
-                if (trial.result.energy > armijo_energy + energy_roundoff)
+                // Production tolerances retain their usual Armijo route unless
+                // repeated small-energy rejections expose an extensive-energy
+                // noise floor (e.g. SOC+U). Retry the original safe prediction.
+                if (!residual_tail && energy_rejections >= 2 && domain_rejections == 0
+                    && state.result.residual <= rescue_residual && small_prediction
+                    && std::abs(last_energy_change) <= tail_energy_budget)
+                {
+                    residual_tail = true;
+                    step = next_step;
+                    continue;
+                }
+                if (!residual_tail && trial.result.energy > armijo_energy + energy_roundoff)
                 {
                     ++energy_rejections;
                     const double curvature = last_energy_change - step * slope;

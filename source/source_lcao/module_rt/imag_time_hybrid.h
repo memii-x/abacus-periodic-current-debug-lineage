@@ -116,6 +116,8 @@ struct ImagTimeHybridResult
     double energy = 0.0;
     double residual = 0.0;
     int iterations = 0;
+    int tail_iterations = 0;
+    int tail_evaluations = 0;
 };
 
 // Called on accepted states while the material callback's density is current.
