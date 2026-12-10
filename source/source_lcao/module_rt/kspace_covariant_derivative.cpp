@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -245,6 +246,67 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
 {
     initialize(occupied, cross_overlap);
     wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
+    form_transport();
+}
+
+PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied,
+                                             const KSpaceMatrices& cross_overlap,
+                                             const PeriodicOccupiedFrame& previous_geometry)
+{
+    initialize(occupied, cross_overlap);
+    const auto& previous = previous_geometry.wilson_phases_;
+    const int count = prefix_.back().nr;
+    if (static_cast<int>(previous.size()) != count)
+    {
+        throw std::invalid_argument("sHG ionic Wilson continuation requires matching occupied dimensions");
+    }
+    const double two_pi = 2.0 * pi;
+    Matrix scratch;
+    std::vector<double> wrapped;
+    bool valid_chart = false;
+    for (const double offset : {0.0, 2e-5, -2e-5, 2e-3, -2e-3})
+    {
+        try
+        {
+            const double center = previous_geometry.branch_center_ + offset;
+            wilson_eigensystem(prefix_.back(), center, scratch, wrapped);
+            valid_chart = true;
+            break;
+        }
+        catch (const std::domain_error&)
+        {
+            // Try another temporary chart before matching the unwrapped phases.
+        }
+    }
+    if (!valid_chart)
+    {
+        throw std::domain_error("sHG could not sample a Wilson chart at the new ionic geometry");
+    }
+    const double phase_sum = std::accumulate(wrapped.begin(), wrapped.end(), 0.0);
+    const double previous_sum = std::accumulate(previous.begin(), previous.end(), 0.0);
+    const int winding = static_cast<int>(std::llround((previous_sum - phase_sum) / two_pi));
+    int turns = winding / count;
+    int rotation = winding % count;
+    if (rotation < 0)
+    {
+        rotation += count;
+        --turns;
+    }
+    // A common logarithm cut permits cyclic permutations of sorted phases.
+    // Restore the previous phase sum modulo small ionic changes, then center
+    // the cut inside the empty arc of that continuous lift.
+    const double lowest = wrapped[rotation] + turns * two_pi;
+    const double highest = rotation == 0 ? wrapped.back() + turns * two_pi
+                                         : wrapped[rotation - 1] + (turns + 1) * two_pi;
+    branch_center_ = 0.5 * (lowest + highest);
+    wilson_eigensystem(prefix_.back(), branch_center_, wilson_vectors_, wilson_phases_);
+    for (int band = 0; band < count; ++band)
+    {
+        if (std::abs(wilson_phases_[band] - previous[band]) >= pi)
+        {
+            throw std::domain_error("sHG ionic motion leaves the continuous Wilson phase chart");
+        }
+    }
     form_transport();
 }
 

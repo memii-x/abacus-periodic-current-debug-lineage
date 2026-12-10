@@ -327,7 +327,7 @@ HybridFiniteFieldOperator::HybridFiniteFieldOperator(
 {
     if (proposed.images.size() != strings_.size())
     { throw std::invalid_argument("incomplete proposed magnetic string table"); }
-    const auto reference = evaluate_impl(initial, nullptr, false, false, true);
+    const auto reference = evaluate_impl(initial, nullptr, false, false, true, false);
     auto validated = std::make_shared<ImagTimeStringReduction>(proposed);
     for (int target = 0; target < static_cast<int>(strings_.size()); ++target)
     {
@@ -370,7 +370,7 @@ int HybridFiniteFieldOperator::independent_strings() const
 HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_reduced(
     const KSpaceMatrices& occupied, const HybridFieldEvaluation* branch_reference) const
 {
-    return evaluate_impl(occupied, branch_reference, false, true, false);
+    return evaluate_impl(occupied, branch_reference, false, true, false, false);
 }
 
 const KSpaceMatrices& HybridFiniteFieldOperator::metric() const
@@ -398,12 +398,18 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
                                                            const HybridFieldEvaluation* branch_reference,
                                                            const bool geometry_derivatives) const
 {
-    return evaluate_impl(occupied, branch_reference, geometry_derivatives, false, false);
+    return evaluate_impl(occupied, branch_reference, geometry_derivatives, false, false, false);
+}
+
+HybridFieldEvaluation HybridFiniteFieldOperator::continue_ionic_branch(
+    const KSpaceMatrices& occupied, const HybridFieldEvaluation& previous_geometry) const
+{
+    return evaluate_impl(occupied, &previous_geometry, false, false, false, true);
 }
 
 HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatrices& occupied,
     const HybridFieldEvaluation* branch_reference, const bool geometry_derivatives,
-    const bool reduce_strings, const bool collect_strings) const
+    const bool reduce_strings, const bool collect_strings, const bool ionic_continuation) const
 {
     if (occupied.size() != geometry_.metric.size() || occupied.front().nc <= 0)
     {
@@ -467,7 +473,16 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatri
             const KSpaceMatrices local_occupied = select(occupied, string);
             const KSpaceMatrices links = select(geometry_.cross_overlap[string.axis], string);
             const PeriodicOccupiedFrame* branch = branch_reference ? branch_reference->frames[string_index].get() : nullptr;
-            result.frames[string_index] = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, branch, execution_.wide_initial_wilson_branch);
+            if (ionic_continuation && branch)
+            {
+                result.frames[string_index] = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, *branch);
+            }
+            else
+            {
+                result.frames[string_index]
+                    = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, branch,
+                                                             execution_.wide_initial_wilson_branch);
+            }
             const PeriodicOccupiedFrame& frame = *result.frames[string_index];
             const KSpaceMatrices transported = frame.push_forward(local_occupied);
             const KSpaceMatrices differentiated = spectral_apply(string.derivative, transported);

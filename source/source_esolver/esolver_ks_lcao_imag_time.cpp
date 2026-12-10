@@ -515,11 +515,17 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
     int ranks = 0;
     Parallel_Reduce::communicator_info(this->pv.comm(), ranks, rank);
 #endif
+    module_rt::HybridFieldEvaluation ionic_chart;
+    const module_rt::HybridFieldEvaluation* branch = nullptr;
+    if (this->ionic_branch_)
+    {
+        ionic_chart = field.continue_ionic_branch(initial, *this->ionic_branch_);
+        branch = &ionic_chart;
+    }
     if (inp.shg_imag_debug && !links.empty())
     {
         const double step = 1e-5;
-        const auto derivative = module_rt::audit_imag_time_direction(field, full_material, initial, step,
-                                                                      this->ionic_branch_.get());
+        const auto derivative = module_rt::audit_imag_time_direction(field, full_material, initial, step, branch);
         if (rank == 0)
         {
             std::cout << std::setprecision(16) << "SHG_IMAG_GRADIENT_AUDIT displacement=" << step
@@ -640,7 +646,7 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
         return consecutive >= inp.shg_imag_consecutive;
     };
     module_rt::ImagTimeContinuation continuation;
-    continuation.branch = this->ionic_branch_.get();
+    continuation.branch = branch;
     if (inp.calculation == "relax")
     {
         continuation.accept_stalled = [&](const module_rt::ImagTimeHybridResult& accepted, const int domain_rejections) {

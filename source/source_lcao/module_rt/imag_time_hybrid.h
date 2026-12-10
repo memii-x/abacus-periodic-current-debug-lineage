@@ -78,6 +78,8 @@ public:
     HybridFieldEvaluation evaluate(const KSpaceMatrices& occupied,
                                    const HybridFieldEvaluation* branch_reference,
                                    bool geometry_derivatives) const;
+    HybridFieldEvaluation continue_ionic_branch(const KSpaceMatrices& occupied,
+                                                const HybridFieldEvaluation& previous_geometry) const;
     KSpaceMatrices apply_derivative(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
     KSpaceMatrices apply_dipole_closure(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
     KSpaceMatrices apply_frozen_field(const HybridFieldEvaluation& state, const KSpaceMatrices& input) const;
@@ -93,7 +95,7 @@ private:
     HybridFieldEvaluation evaluate_impl(const KSpaceMatrices& occupied,
                                         const HybridFieldEvaluation* branch_reference,
                                         bool geometry_derivatives, bool reduce_strings,
-                                        bool collect_strings) const;
+                                        bool collect_strings, bool ionic_continuation) const;
     std::shared_ptr<const ImagTimeStringReduction> string_reduction_;
     HybridFieldGeometry geometry_;
     std::vector<SpectralKString> strings_;

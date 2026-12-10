@@ -952,6 +952,22 @@ TEST(ImagTimeHybrid, FrozenWilsonBranchIsContinuousAcrossPrincipalCut)
     EXPECT_LT(std::abs(plus.transport()[1](0, 0) - minus.transport()[1](0, 0)), 2e-7);
 }
 
+TEST(ImagTimeHybrid, IonicContinuationRetainsTheLiftWhenTheOldCutIsCrossed)
+{
+    const Matrix unit = identity(2);
+    const KSpaceMatrices spinors(3, unit);
+    KSpaceMatrices overlap(3, unit);
+    const double delta = 1e-4;
+    overlap[0](0, 0) = std::polar(1.0, pi - delta);
+    const module_rt::PeriodicOccupiedFrame initial(spinors, overlap);
+    overlap[0](0, 0) = std::polar(1.0, pi + delta);
+    const module_rt::PeriodicOccupiedFrame old_cut(spinors, overlap, &initial);
+    const module_rt::PeriodicOccupiedFrame continued(spinors, overlap, initial);
+    EXPECT_GT(std::abs(old_cut.transport()[1](0, 0) - initial.transport()[1](0, 0)), 1.0);
+    EXPECT_LT(std::abs(continued.transport()[1](0, 0) - initial.transport()[1](0, 0)), 2e-4);
+    EXPECT_NEAR(std::abs(continued.transport()[1](1, 1) - initial.transport()[1](1, 1)), 0.0, 1e-12);
+}
+
 TEST(ImagTimeHybrid, InitialWilsonCutDoesNotSplitNearbyEigenphases)
 {
     const Matrix unit = identity(2);
