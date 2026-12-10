@@ -4716,7 +4716,7 @@
 ### shg_imag_time
 
 - **Type**: Boolean
-- **Description**: With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. symmetry=-1 keeps full-BZ optimization; symmetry=1 enables experimental magnetic representative updates with restored full-grid states, H/S, density and Hubbard covariance checks and a final unrestricted residual gate. Material folding uses representatives; closed strings are reduced only when their AO links, spectral derivative and frozen Wilson chart pass covariance checks, otherwise that string remains explicit. This route is not yet scientifically accepted. RT seed loading uses symmetry=1 with td_kpoint_symmetry=False and the restored full grid, as required by native fixed-frame IO. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
+- **Description**: With ksdft, minimize the static sHG functional by imaginary-time propagation, starting from a single atomic-potential generalized eigensolve or the previous ionic step's occupied spinors in the new overlap metric. No zero-field SCF loop is run. An initial nonpositive indirect gap can trigger a zero-field imaginary-time prelude to prepare an insulating Wilson chart. It uses the same variational propagator with a positive preconditioner floor. A strict accepted endpoint checks the material Hamiltonian gap before exporting a real-time seed. During fixed-cell relaxation a stalled accepted state can supply forces with an APPROX_CONVERGED warning if density and residual are small and no domain rejection occurred. Approximate endpoints have no RT seed. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. symmetry=-1 keeps full-BZ optimization; symmetry=1 enables experimental magnetic representative updates with restored full-grid states, H/S, density and Hubbard covariance checks and a final unrestricted residual gate. Material folding uses representatives; closed strings are reduced only when their AO links, spectral derivative and frozen Wilson chart pass covariance checks, otherwise that string remains explicit. This route is not yet scientifically accepted. RT seed loading uses symmetry=1 with td_kpoint_symmetry=False and the restored full grid, as required by native fixed-frame IO. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.
 - **Default**: False
 
 ### shg_imag_field
@@ -4747,7 +4747,7 @@
 ### shg_imag_orbital_thr
 
 - **Type**: Real
-- **Description**: Projected orbital residual tolerance per occupied spinor.
+- **Description**: Projected orbital residual tolerance per occupied spinor. If omitted, the default is 3e-6 Ha at intermediate relax steps and 1e-7 Ha at strict endpoints. An explicit value applies to all steps.
 - **Default**: 1e-7
 - **Unit**: Ha
 
@@ -4760,8 +4760,8 @@
 ### shg_imag_hubbard_thr
 
 - **Type**: Real
-- **Description**: Maximum change tolerance for a correlated atom's spinor occupation matrix.
-- **Default**: 1e-7
+- **Description**: Guard against a large change in a correlated atom's spinor occupation matrix.
+- **Default**: 1e-5
 
 ### shg_imag_dipole_thr
 

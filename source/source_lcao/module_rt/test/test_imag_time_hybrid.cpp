@@ -472,6 +472,78 @@ TEST(ImagTimeHybrid, ResidualTailCannotHideAResolvedEnergyIncrease)
     EXPECT_THROW(noisy_stationary_solve(1e-7, 1e-10, 1e-3, calls), std::runtime_error);
 }
 
+TEST(ImagTimeHybrid, MetallicInitialSpectrumHasPositivePreconditioner)
+{
+    const KSpaceMatrices metric(2, identity(2));
+    KSpaceMatrices hamiltonian(2, Matrix(2, 2));
+    hamiltonian[0](0, 0) = 1.0;
+    hamiltonian[0](1, 1) = 2.0;
+    hamiltonian[1](0, 0) = -2.0;
+    hamiltonian[1](1, 1) = -1.0;
+    const module_rt::ImagTimeExecution execution;
+    const auto bands = module_rt::imag_time_bands(metric, hamiltonian, 1, 2, true, execution);
+    EXPECT_DOUBLE_EQ(bands.valence_max_ha, 1.0);
+    EXPECT_DOUBLE_EQ(bands.conduction_min_ha, -1.0);
+    EXPECT_DOUBLE_EQ(bands.preconditioner_floor_ha, 0.02);
+    for (const auto& inverse : bands.inverse_preconditioner)
+    {
+        EXPECT_GT(inverse(0, 0).real(), 0.0);
+        EXPECT_GT(inverse(1, 1).real(), 0.0);
+    }
+}
+
+TEST(ImagTimeHybrid, IonicRestartNormalizesInTheNewOverlap)
+{
+    Matrix overlap = identity(2);
+    overlap(0, 0) = 1.1;
+    overlap(1, 1) = 0.9;
+    set_pair(overlap, 0, 1, Complex(0.02, 0.04));
+    Matrix occupied(2, 1);
+    occupied(0, 0) = 1.0;
+    occupied(1, 0) = Complex(0.0, 0.2);
+    const module_rt::ImagTimeExecution execution;
+    const auto normalized = module_rt::normalize_imag_time_occupied({occupied}, {overlap}, execution);
+    const Matrix gram = adjoint(normalized[0]) * overlap * normalized[0];
+    EXPECT_NEAR(gram(0, 0).real(), 1.0, 1e-13);
+    EXPECT_NEAR(std::abs(normalized[0](1, 0) / normalized[0](0, 0) - Complex(0.0, 0.2)), 0.0, 1e-13);
+}
+
+TEST(ImagTimeHybrid, StalledIonicStateIsRestoredBeforeApproximateReturn)
+{
+    const std::array<int, 3> mesh = {{1, 1, 1}};
+    const std::array<std::array<double, 3>, 3> lattice = {{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
+    const std::array<double, 3> field = {{0, 0, 0}};
+    HybridFieldGeometry geometry;
+    geometry.metric.assign(1, identity(2));
+    geometry.source_dipole.assign(1, Matrix(2, 2));
+    const HybridFiniteFieldOperator op(mesh, lattice, field, geometry);
+    Matrix column(2, 1);
+    column(0, 0) = 1.0;
+    column(1, 0) = 1e-6;
+    const KSpaceMatrices initial(1, column);
+    KSpaceMatrices last_evaluated;
+    int calls = 0;
+    const auto material = [&](const KSpaceMatrices& state) {
+        last_evaluated = state;
+        Matrix gradient(2, 1);
+        gradient(1, 0) = state[0](1, 0);
+        const double energy = calls++ == 0 ? -100.0 : -99.999;
+        return module_rt::MaterialEvaluation{energy, {gradient}};
+    };
+    module_rt::ImagTimeContinuation continuation;
+    continuation.accept_stalled = [](const ImagTimeHybridResult& state, const int domain_rejections) {
+        return domain_rejections == 0 && state.residual < 1e-5;
+    };
+    const KSpaceMatrices no_preconditioner;
+    const module_rt::ImagTimeConvergenceCheck check;
+    const auto result = module_rt::solve_imag_time_hybrid(op, material, initial, no_preconditioner, 1e-8,
+                                                         10, check, nullptr, material, continuation);
+    EXPECT_TRUE(result.approximate);
+    EXPECT_EQ(result.iterations, 0);
+    EXPECT_GT(calls, 2);
+    EXPECT_NEAR(std::abs(last_evaluated[0](1, 0) - result.occupied[0](1, 0)), 0.0, 1e-15);
+}
+
 TEST(ImagTimeHybrid, GradientAuditSeparatesFieldAndMaterialAndRepeatsIdenticalState)
 {
     const Chain model(7, 0.04, 0.22, reference);

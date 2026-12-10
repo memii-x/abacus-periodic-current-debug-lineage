@@ -118,6 +118,7 @@ struct ImagTimeHybridResult
     int iterations = 0;
     int tail_iterations = 0;
     int tail_evaluations = 0;
+    bool approximate = false;
 };
 
 // Called on accepted states while the material callback's density is current.
@@ -167,6 +168,43 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const ImagTimeConvergenceCheck& convergence_check,
                                            const ImagTimePointReduction* reduction,
                                            const MaterialObjective& full_material);
+
+// Ionic continuation may supply the previous chart and a bounded policy for
+// accepting the last state when line search exhausts its trial steps.
+struct ImagTimeContinuation
+{
+    const HybridFieldEvaluation* branch = nullptr;
+    std::function<bool(const ImagTimeHybridResult&, int)> accept_stalled;
+};
+
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           double tolerance, int max_iterations,
+                                           const ImagTimeConvergenceCheck& convergence_check,
+                                           const ImagTimePointReduction* reduction,
+                                           const MaterialObjective& full_material,
+                                           const ImagTimeContinuation& continuation);
+
+KSpaceMatrices normalize_imag_time_occupied(const KSpaceMatrices& columns,
+                                           const KSpaceMatrices& metric,
+                                           const ImagTimeExecution& execution);
+
+struct ImagTimeBands
+{
+    KSpaceMatrices vectors;
+    KSpaceMatrices inverse_preconditioner;
+    std::vector<std::vector<double>> energies_ha;
+    double valence_max_ha = 0.0;
+    double conduction_min_ha = 0.0;
+    double preconditioner_floor_ha = 0.0;
+};
+
+ImagTimeBands imag_time_bands(const KSpaceMatrices& metric,
+                             const KSpaceMatrices& hamiltonian_ha,
+                             int occupied, int bands, bool precondition,
+                             const ImagTimeExecution& execution);
 
 KSpaceMatrices make_imag_time_preconditioner(const KSpaceMatrices& metric,
                                             const KSpaceMatrices& initial_hamiltonian,

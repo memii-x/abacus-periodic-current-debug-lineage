@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -718,6 +719,22 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                                            const ImagTimePointReduction* reduction,
                                            const MaterialObjective& full_material)
 {
+    const ImagTimeContinuation continuation;
+    return solve_imag_time_hybrid(field, material, initial, inverse_preconditioner, tolerance,
+                                  max_iterations, convergence_check, reduction, full_material, continuation);
+}
+
+ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& field,
+                                           const MaterialObjective& material,
+                                           const KSpaceMatrices& initial,
+                                           const KSpaceMatrices& inverse_preconditioner,
+                                           const double tolerance,
+                                           const int max_iterations,
+                                           const ImagTimeConvergenceCheck& convergence_check,
+                                           const ImagTimePointReduction* reduction,
+                                           const MaterialObjective& full_material,
+                                           const ImagTimeContinuation& continuation)
+{
     if (initial.empty() || (reduction && reduction->sources().size() != initial.size()))
     {
         throw std::invalid_argument("invalid sHG magnetic representative layout");
@@ -736,7 +753,15 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
     field.execution().sum(inverse_metric);
     if (reduction) { inverse_metric = reduction->restore_inverse_metrics(inverse_metric, field.execution()); }
     const KSpaceMatrices start = retract(initial, field.metric(), field.execution(), reduction);
-    SolverState state = solver_state(field, material, inverse_metric, start, nullptr, reduction);
+    // Build every string at the new geometry before reusing representative
+    // string evaluations. Old frames contribute only their Wilson chart.
+    SolverState state = continuation.branch && reduction
+        ? solver_state(field, full_material, inverse_metric, start, continuation.branch, nullptr)
+        : solver_state(field, material, inverse_metric, start, continuation.branch, reduction);
+    if (continuation.branch && reduction)
+    {
+        state = solver_state(field, material, inverse_metric, start, &state.result.field, reduction);
+    }
     double next_step = 1.0;
     int tail_evaluations = 0;
     for (int iteration = 0; iteration <= max_iterations; ++iteration)
@@ -935,6 +960,20 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         }
         if (!accepted)
         {
+            if (continuation.accept_stalled && continuation.accept_stalled(state.result, domain_rejections))
+            {
+                SolverState restored = solver_state(field, full_material, inverse_metric, state.result.occupied,
+                                                    &state.result.field, nullptr);
+                if (restored.result.residual < 1e-5)
+                {
+                    restored.result.field = field.evaluate(restored.result.occupied, &restored.result.field);
+                    restored.result.iterations = state.result.iterations;
+                    restored.result.tail_iterations = state.result.tail_iterations;
+                    restored.result.tail_evaluations = tail_evaluations;
+                    restored.result.approximate = true;
+                    return restored.result;
+                }
+            }
             std::ostringstream message;
             message << "sHG imaginary-time line search failed at iteration " << iteration
                     << " with residual " << state.result.residual << " Ha"
@@ -989,6 +1028,84 @@ KSpaceMatrices make_imag_time_preconditioner(const KSpaceMatrices& metric,
         result[ik] = transform * diagonal * adjoint(transform);
     });
     execution.sum(result);
+    return result;
+}
+
+KSpaceMatrices normalize_imag_time_occupied(const KSpaceMatrices& columns,
+                                           const KSpaceMatrices& metric,
+                                           const ImagTimeExecution& execution)
+{
+    return retract(columns, metric, execution, nullptr);
+}
+
+ImagTimeBands imag_time_bands(const KSpaceMatrices& metric,
+                             const KSpaceMatrices& hamiltonian_ha,
+                             const int occupied, const int bands, const bool precondition,
+                             const ImagTimeExecution& execution)
+{
+    if (metric.empty() || metric.size() != hamiltonian_ha.size() || occupied < 1
+        || bands <= occupied || bands > metric.front().nr)
+    {
+        throw std::invalid_argument("invalid spinor band layout for sHG imaginary time");
+    }
+    ImagTimeBands result;
+    const Matrix empty(metric.front().nr, bands);
+    result.vectors.resize(metric.size(), empty);
+    KSpaceMatrices local_orbitals(metric.size());
+    std::vector<std::vector<double>> local_eigenvalues(metric.size());
+    std::vector<double> energies(metric.size() * bands, 0.0);
+    execution.for_each(metric.size(), [&](const int ik) {
+        const Matrix inverse_half = metric_inverse_power(metric[ik], -0.5);
+        Matrix vectors = inverse_half * hamiltonian_ha[ik] * inverse_half;
+        std::vector<double> eigenvalues = hermitian_eigensystem(vectors);
+        Matrix orbitals = inverse_half * vectors;
+        for (int band = 0; band < bands; ++band)
+        {
+            energies[ik * bands + band] = eigenvalues[band];
+            for (int row = 0; row < empty.nr; ++row)
+            {
+                result.vectors[ik](row, band) = orbitals(row, band);
+            }
+        }
+        if (precondition)
+        {
+            local_orbitals[ik] = std::move(orbitals);
+            local_eigenvalues[ik] = std::move(eigenvalues);
+        }
+    });
+    execution.sum(result.vectors);
+    if (execution.sum_real)
+    {
+        execution.sum_real(energies.data(), energies.size());
+    }
+    result.valence_max_ha = -std::numeric_limits<double>::infinity();
+    result.conduction_min_ha = std::numeric_limits<double>::infinity();
+    for (std::size_t ik = 0; ik < metric.size(); ++ik)
+    {
+        const auto first = energies.begin() + ik * bands;
+        result.energies_ha.emplace_back(first, first + bands);
+        result.valence_max_ha = std::max(result.valence_max_ha, first[occupied - 1]);
+        result.conduction_min_ha = std::min(result.conduction_min_ha, first[occupied]);
+    }
+    if (precondition)
+    {
+        const double gap = result.conduction_min_ha - result.valence_max_ha;
+        const double chemical_potential = 0.5 * (result.conduction_min_ha + result.valence_max_ha);
+        result.preconditioner_floor_ha = std::max(0.02, 0.5 * gap);
+        const Matrix zero(empty.nr, empty.nr);
+        result.inverse_preconditioner.resize(metric.size(), zero);
+        execution.for_each(metric.size(), [&](const int ik) {
+            const Matrix& orbitals = local_orbitals[ik];
+            Matrix diagonal(orbitals.nr, orbitals.nr);
+            for (int band = 0; band < orbitals.nr; ++band)
+            {
+                const double separation = std::abs(local_eigenvalues[ik][band] - chemical_potential);
+                diagonal(band, band) = 1.0 / std::max(result.preconditioner_floor_ha, separation);
+            }
+            result.inverse_preconditioner[ik] = orbitals * diagonal * adjoint(orbitals);
+        });
+        execution.sum(result.inverse_preconditioner);
+    }
     return result;
 }
 

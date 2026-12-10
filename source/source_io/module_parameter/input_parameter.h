@@ -336,8 +336,9 @@ struct Input_para
     bool shg_imag_time = false; ///< static-field spinor imaginary-time minimization after SCF
     std::vector<double> shg_imag_field = {0.0, 0.0, 0.0}; ///< Cartesian field in atomic units
     double shg_imag_orbital_thr = 1e-7;
+    bool shg_imag_orbital_thr_explicit = false;
     double shg_imag_density_thr = 1e-7;
-    double shg_imag_hubbard_thr = 1e-7;
+    double shg_imag_hubbard_thr = 1e-5;
     double shg_imag_dipole_thr = 1e-7;
     int shg_imag_consecutive = 2;
     bool shg_imag_debug = false;

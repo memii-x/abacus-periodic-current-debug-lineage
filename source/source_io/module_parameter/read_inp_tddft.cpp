@@ -440,7 +440,7 @@ Both methods check the final residual explicitly.)";
         item.annotation = "enable static-field spinor imaginary-time minimization";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = "With ksdft, minimize the static sHG functional after a converged zero-field LCAO SCF. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. symmetry=-1 keeps full-BZ optimization; symmetry=1 enables experimental magnetic representative updates with restored full-grid states, H/S, density and Hubbard covariance checks and a final unrestricted residual gate. Material folding uses representatives; closed strings are reduced only when their AO links, spectral derivative and frozen Wilson chart pass covariance checks, otherwise that string remains explicit. This route is not yet scientifically accepted. RT seed loading uses symmetry=1 with td_kpoint_symmetry=False and the restored full grid, as required by native fixed-frame IO. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.";
+        item.description = "With ksdft, minimize the static sHG functional by imaginary-time propagation, starting from a single atomic-potential generalized eigensolve or the previous ionic step's occupied spinors in the new overlap metric. No zero-field SCF loop is run. An initial nonpositive indirect gap can trigger a zero-field imaginary-time prelude to prepare an insulating Wilson chart. It uses the same variational propagator with a positive preconditioner floor. A strict accepted endpoint checks the material Hamiltonian gap before exporting a real-time seed. During fixed-cell relaxation a stalled accepted state can supply forces with an APPROX_CONVERGED warning if density and residual are small and no domain rejection occurred. Approximate endpoints have no RT seed. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. symmetry=-1 keeps full-BZ optimization; symmetry=1 enables experimental magnetic representative updates with restored full-grid states, H/S, density and Hubbard covariance checks and a final unrestricted residual gate. Material folding uses representatives; closed strings are reduced only when their AO links, spectral derivative and frozen Wilson chart pass covariance checks, otherwise that string remains explicit. This route is not yet scientifically accepted. RT seed loading uses symmetry=1 with td_kpoint_symmetry=False and the restored full grid, as required by native fixed-frame IO. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With fixed-frame tddft, load the matching binary seed at q=0 and use a constant Heaviside field for this initial run. Native H/S and field-clock checkpoints are written by the real-time solver after q=0 is accepted.";
         item.default_value = "False";
         read_sync_bool(input.shg_imag_time);
         item.check_value = [](const Input_Item&, const Parameter& parameter) {
@@ -531,9 +531,14 @@ Both methods check the final residual explicitly.)";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Real";
         item.unit = "Ha";
-        item.description = "Projected orbital residual tolerance per occupied spinor.";
+        item.description = "Projected orbital residual tolerance per occupied spinor. If omitted, the default is 3e-6 Ha at intermediate relax steps and 1e-7 Ha at strict endpoints. An explicit value applies to all steps.";
         item.default_value = "1e-7";
-        read_sync_double(input.shg_imag_orbital_thr);
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.shg_imag_orbital_thr = doublevalue;
+            para.input.shg_imag_orbital_thr_explicit = true;
+        };
+        sync_double(input.shg_imag_orbital_thr);
+        add_bool_bcast(input.shg_imag_orbital_thr_explicit);
         item.check_value = [](const Input_Item&, const Parameter& parameter) {
             const double value = parameter.inp.shg_imag_orbital_thr;
             if (!std::isfinite(value) || value <= 0.0)
@@ -565,8 +570,8 @@ Both methods check the final residual explicitly.)";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Real";
         item.unit = "";
-        item.description = "Maximum change tolerance for a correlated atom's spinor occupation matrix.";
-        item.default_value = "1e-7";
+        item.description = "Guard against a large change in a correlated atom's spinor occupation matrix.";
+        item.default_value = "1e-5";
         read_sync_double(input.shg_imag_hubbard_thr);
         item.check_value = [](const Input_Item&, const Parameter& parameter) {
             const double value = parameter.inp.shg_imag_hubbard_thr;
