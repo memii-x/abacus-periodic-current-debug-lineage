@@ -472,6 +472,22 @@ TEST(ImagTimeHybrid, ResidualTailCannotHideAResolvedEnergyIncrease)
     EXPECT_THROW(noisy_stationary_solve(1e-7, 1e-10, 1e-3, calls), std::runtime_error);
 }
 
+TEST(ImagTimeHybrid, GradientAuditSeparatesFieldAndMaterialAndRepeatsIdenticalState)
+{
+    const Chain model(7, 0.04, 0.22, reference);
+    const auto field = model.field_operator();
+    const auto material = [&](const KSpaceMatrices& c) { return model.material(c); };
+    const auto audit = module_rt::audit_imag_time_direction(field, material, model.initial, 1e-5);
+    EXPECT_NEAR(audit.analytical, audit.material_analytical + audit.field_analytical, 1e-12);
+    EXPECT_NEAR(audit.numerical, audit.material_numerical + audit.field_numerical, 1e-8);
+    EXPECT_NEAR(audit.material_analytical, audit.material_numerical, 1e-6);
+    EXPECT_NEAR(audit.field_analytical, audit.field_numerical, 1e-6);
+    EXPECT_NEAR(audit.repeat_energy_change, 0.0, 1e-12);
+    EXPECT_NEAR(audit.repeat_material_change, 0.0, 1e-12);
+    EXPECT_NEAR(audit.repeat_field_change, 0.0, 1e-12);
+    EXPECT_NEAR(audit.repeat_residual, audit.analytical / 4.0, 1e-12);
+}
+
 TEST(ImagTimeHybrid, FourierDerivativeAndNativeMeshOrdering)
 {
     const std::array<int, 3> mesh = {{5, 6, 1}};

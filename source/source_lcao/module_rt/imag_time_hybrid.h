@@ -189,6 +189,14 @@ struct ImagTimeDerivativeAudit
 {
     double analytical;
     double numerical;
+    double material_analytical;
+    double material_numerical;
+    double field_analytical;
+    double field_numerical;
+    double repeat_energy_change;
+    double repeat_material_change;
+    double repeat_field_change;
+    double repeat_residual;
 };
 
 ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperator& field,

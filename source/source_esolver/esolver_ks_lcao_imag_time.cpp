@@ -414,7 +414,16 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
         if (rank == 0)
         {
             std::cout << std::setprecision(16) << "SHG_IMAG_GRADIENT_AUDIT displacement=" << step
-                      << " analytical_ha=" << derivative.analytical << " fd_ha=" << derivative.numerical << std::endl;
+                      << " analytical_ha=" << derivative.analytical << " fd_ha=" << derivative.numerical
+                      << " material_analytical_ha=" << derivative.material_analytical
+                      << " material_fd_ha=" << derivative.material_numerical
+                      << " field_analytical_ha=" << derivative.field_analytical
+                      << " field_fd_ha=" << derivative.field_numerical
+                      << " repeat_delta_energy_ha=" << derivative.repeat_energy_change
+                      << " repeat_delta_material_ha=" << derivative.repeat_material_change
+                      << " repeat_delta_field_ha=" << derivative.repeat_field_change
+                      << " repeat_residual_ha=" << derivative.repeat_residual
+                      << std::endl;
         }
     }
     const double orbital_tolerance = inp.shg_imag_orbital_thr;
@@ -498,7 +507,16 @@ void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell& cell, const int istep, const 
                 {
                     std::cout << std::setprecision(16) << "SHG_IMAG_GRADIENT_AUDIT accepted_step=" << state.iterations
                               << " displacement=" << step << " analytical_ha=" << audit.analytical
-                              << " fd_ha=" << audit.numerical << std::endl;
+                              << " fd_ha=" << audit.numerical
+                      << " material_analytical_ha=" << audit.material_analytical
+                      << " material_fd_ha=" << audit.material_numerical
+                      << " field_analytical_ha=" << audit.field_analytical
+                      << " field_fd_ha=" << audit.field_numerical
+                      << " repeat_delta_energy_ha=" << audit.repeat_energy_change
+                      << " repeat_delta_material_ha=" << audit.repeat_material_change
+                      << " repeat_delta_field_ha=" << audit.repeat_field_change
+                      << " repeat_residual_ha=" << audit.repeat_residual
+                      << std::endl;
                 }
             }
             // Audit trials mutate the material density and +U occupations.

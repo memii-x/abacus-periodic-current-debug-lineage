@@ -1072,8 +1072,19 @@ ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperato
     }
     if (scale < 1e-15)
     {
-        return {0.0, 0.0};
+        return ImagTimeDerivativeAudit{};
     }
+    // Re-evaluate exactly the same normalized state before perturbing it. A
+    // stateful material callback or nonsmooth XC graph must not be mistaken
+    // for line-search roundoff. This extra evaluation is debug-audit only.
+    const SolverState repeated = solver_state(field, material, inverse_metric, normalized,
+                                               &state.result.field, nullptr);
+    double local_field_derivative = 0.0;
+    for (int ik = field.execution().rank; ik < static_cast<int>(normalized.size()); ik += field.execution().ranks)
+    {
+        local_field_derivative += real_inner(state.result.field.gradient[ik], state.tangent[ik]);
+    }
+    const double field_derivative = 2.0 * field.execution().sum(local_field_derivative) / (normalized.size() * scale);
     KSpaceMatrices forward = normalized;
     KSpaceMatrices backward = normalized;
     for (std::size_t ik = 0; ik < normalized.size(); ++ik)
@@ -1084,10 +1095,20 @@ ImagTimeDerivativeAudit audit_imag_time_direction(const HybridFiniteFieldOperato
     }
     const KSpaceMatrices cplus = retract(forward, field.metric(), field.execution(), nullptr);
     const KSpaceMatrices cminus = retract(backward, field.metric(), field.execution(), nullptr);
-    const double eplus = material(cplus).energy + field.evaluate(cplus, &state.result.field).energy;
-    const double eminus = material(cminus).energy + field.evaluate(cminus, &state.result.field).energy;
+    const double material_plus = material(cplus).energy;
+    const double field_plus = field.evaluate(cplus, &state.result.field).energy;
+    const double material_minus = material(cminus).energy;
+    const double field_minus = field.evaluate(cminus, &state.result.field).energy;
+    const double eplus = material_plus + field_plus;
+    const double eminus = material_minus + field_minus;
     const double analytic = 2.0 * normalized.front().nc * scale;
     const double numerical = (eplus - eminus) / (2.0 * step);
-    return {analytic, numerical};
+    const double material_difference = (material_plus - material_minus) / (2.0 * step);
+    const double field_difference = (field_plus - field_minus) / (2.0 * step);
+    const double repeat_energy = repeated.result.energy - state.result.energy;
+    const double repeat_field = repeated.result.field.energy - state.result.field.energy;
+    return {analytic, numerical, analytic - field_derivative, material_difference,
+            field_derivative, field_difference, repeat_energy, repeat_energy - repeat_field,
+            repeat_field, repeated.result.residual};
 }
 } // namespace module_rt
