@@ -16,10 +16,12 @@ public:
 
 protected:
     void before_scf(UnitCell& cell, int istep) override;
+    void after_scf(UnitCell& cell, int istep, bool converged) override;
 
 private:
     enum class ElectronicConvergence { intermediate, strict, approximate };
-    ElectronicConvergence propagate(UnitCell& cell, int istep, bool strict, bool reuse_occupied);
+    enum class Initialization { atomic, zero_field_scf, finite_field_restart };
+    ElectronicConvergence propagate(UnitCell& cell, int istep, bool strict, Initialization initialization);
     void output_electronic_state(UnitCell& cell, int istep, bool seed_ready);
     ModuleBase::matrix evaluate_force(BaseCell& base);
     void print_force(const ModuleBase::matrix& force) const;

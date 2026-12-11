@@ -189,6 +189,11 @@ void ESolver_KS_LCAO_ImagTime::before_scf(UnitCell& cell, const int istep)
     ESolver_KS_LCAO<Complex, Complex>::before_scf(cell, istep);
 }
 
+void ESolver_KS_LCAO_ImagTime::after_scf(UnitCell&, int, bool)
+{
+    // The bootstrap SCF provides a guess. Only output the accepted finite-field state.
+}
+
 void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
 {
     base.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
@@ -196,12 +201,53 @@ void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
     const Input_para& inp = *this->inp_;
     const bool relax = inp.calculation == "relax";
     const bool strict = !relax || istep + 1 == inp.relax_nmax;
-    this->before_scf(cell, istep);
     this->scf_nmax_flag = false;
     this->conv_esolver = false;
     this->niter = 0;
-    const bool reuse_occupied = istep > 0;
-    auto convergence = this->propagate(cell, istep, strict, reuse_occupied);
+    Initialization initialization = Initialization::atomic;
+    if (istep == 0 && !inp.shg_imag_skip_init_scf)
+    {
+        const int nocc = static_cast<int>(std::round(inp.nelec));
+        if (nocc < 1 || nocc != inp.nelec || nocc >= inp.nbands)
+        {
+            throw std::invalid_argument("sHG imaginary time requires an integer spinor occupation and empty bands");
+        }
+        ESolver_KS::runner(base, istep);
+        double valence_max_ry = -std::numeric_limits<double>::infinity();
+        double conduction_min_ry = std::numeric_limits<double>::infinity();
+        for (int ik = 0; ik < this->kv.get_nks(); ++ik)
+        {
+            valence_max_ry = std::max(valence_max_ry, this->pelec->ekb(ik, nocc - 1));
+            conduction_min_ry = std::min(conduction_min_ry, this->pelec->ekb(ik, nocc));
+        }
+        const double gap_ha = 0.5 * (conduction_min_ry - valence_max_ry);
+        const bool reached_limit = this->scf_nmax_flag && this->niter == inp.scf_nmax;
+        const bool loose_density = reached_limit && this->drho >= 0.0 && this->drho < 1e-4;
+        std::cout << "SHG_IMAG_INIT_SCF ionic_step=" << istep << " iterations=" << this->niter
+                  << " drho=" << this->drho << " gap_ha=" << gap_ha
+                  << " converged=" << this->conv_esolver << std::endl;
+        if (!std::isfinite(gap_ha) || gap_ha <= 0.0 || (!this->conv_esolver && !loose_density))
+        {
+            throw std::runtime_error("sHG initial zero-field SCF needs a positive indirect gap and either convergence "
+                                     "or drho < 1e-4 at scf_nmax; see SHG_IMAG_INIT_SCF");
+        }
+        if (!this->conv_esolver)
+        {
+            std::cout << "SHG_IMAG_INIT_SCF_LOOSE accepting gapped bootstrap at scf_nmax" << std::endl;
+        }
+        initialization = Initialization::zero_field_scf;
+        this->scf_nmax_flag = false;
+        this->conv_esolver = false;
+    }
+    else
+    {
+        this->before_scf(cell, istep);
+        if (istep > 0)
+        {
+            initialization = Initialization::finite_field_restart;
+        }
+    }
+    auto convergence = this->propagate(cell, istep, strict, initialization);
     if (inp.cal_force)
     {
         this->accepted_force_ = this->evaluate_force(base);
@@ -225,7 +271,7 @@ void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
             if (max_movable <= inp.force_thr)
             {
                 std::cout << "SHG_IMAG_FINAL_RECHECK ionic_step=" << istep << std::endl;
-                convergence = this->propagate(cell, istep, true, true);
+                convergence = this->propagate(cell, istep, true, Initialization::finite_field_restart);
                 this->RA.for_2d(cell, this->gd, this->pv, false, cell.get_npol(), this->orb_.cutoffs());
                 this->accepted_force_ = this->evaluate_force(base);
             }
@@ -237,9 +283,10 @@ void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
 }
 
 ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propagate(UnitCell& cell, const int istep, const bool strict,
-                                       const bool reuse_occupied)
+                                       const Initialization initialization)
 {
     const Input_para& inp = *this->inp_;
+    const bool reuse_occupied = initialization != Initialization::atomic;
     module_rt::ImagTimeExecution execution;
     execution.wide_initial_wilson_branch = inp.shg_imag_wide_branch;
     execution.threads = true;
@@ -345,7 +392,7 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
         rebuild_material(initial);
         initial_hamiltonian = material_hamiltonian(false);
     }
-    auto bands = module_rt::imag_time_bands(geometry.metric, initial_hamiltonian, nocc, inp.nbands, true, execution);
+    const auto bands = module_rt::imag_time_bands(geometry.metric, initial_hamiltonian, nocc, inp.nbands, true, execution);
     if (!reuse_occupied)
     {
         distribute_occupied(bands.vectors, this->pv, *this->psi);
@@ -361,9 +408,16 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
     const double gap_ha = bands.conduction_min_ha - bands.valence_max_ha;
     if (execution.rank == 0)
     {
-        const char* initialization = reuse_occupied ? "finite_field_restart" : "atomic_generalized_eigensolve";
-        std::cout << "SHG_IMAG_INITIAL ionic_step=" << istep << " mode=" << initialization
-                  << " mother_scf_iterations=0 gap_ha=" << gap_ha << " gap_floor_ha=" << bands.preconditioner_floor_ha << std::endl;
+        const char* mode = reuse_occupied ? "finite_field_restart" : "atomic_generalized_eigensolve";
+        int mother_scf_iterations = 0;
+        if (initialization == Initialization::zero_field_scf)
+        {
+            mode = "zero_field_scf";
+            mother_scf_iterations = this->niter;
+        }
+        std::cout << "SHG_IMAG_INITIAL ionic_step=" << istep << " mode=" << mode
+                  << " mother_scf_iterations=" << mother_scf_iterations << " gap_ha=" << gap_ha
+                  << " gap_floor_ha=" << bands.preconditioner_floor_ha << std::endl;
     }
     module_rt::StaticLcaoMagneticReduction magnetic;
     double assembled_hermiticity = 0.0;
@@ -431,38 +485,6 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
         const bool representatives_only = magnetic.points != nullptr;
         return evaluate_material(orbitals, representatives_only);
     };
-    const bool nonzero_field = std::any_of(electric.begin(), electric.end(), [](const double component) {
-        return component != 0.0;
-    });
-    if (!reuse_occupied && gap_ha <= 0.0 && nonzero_field)
-    {
-        // A metallic occupied guess has no reliable polarization chart. Open
-        // the gap with the same variational propagator before choosing a cut.
-        module_rt::HybridFieldGeometry no_field_geometry;
-        no_field_geometry.metric = geometry.metric;
-        const Matrix zero(geometry.metric.front().nr, geometry.metric.front().nc);
-        no_field_geometry.source_dipole.assign(nk, zero);
-        const std::array<double, 3> zero_field = {{0.0, 0.0, 0.0}};
-        const module_rt::HybridFiniteFieldOperator zero_operator(mesh, lattice_bohr, zero_field,
-                                                                 std::move(no_field_geometry), execution);
-        const double bootstrap_tolerance = 1e-5;
-        const auto insulating_guess = module_rt::solve_imag_time_hybrid(zero_operator, full_material, initial,
-            bands.inverse_preconditioner, bootstrap_tolerance, inp.scf_nmax);
-        initial = insulating_guess.occupied;
-        const auto opened_hamiltonian = material_hamiltonian(false);
-        bands = module_rt::imag_time_bands(geometry.metric, opened_hamiltonian, nocc, inp.nbands, true, execution);
-        const double prelude_gap = bands.conduction_min_ha - bands.valence_max_ha;
-        if (execution.rank == 0)
-        {
-            std::cout << "SHG_IMAG_INSULATING_PRELUDE ionic_step=" << istep
-                      << " gap_ha=" << prelude_gap << " residual_ha=" << insulating_guess.residual
-                      << " iterations=" << insulating_guess.iterations
-                      << " material_evaluations=" << material_evaluations << std::endl;
-        }
-        // The regularized metric also allows the finite-field solve to finish
-        // opening the gap. The strict endpoint is the physical gap gate.
-    }
-    const int initialization_evaluations = material_evaluations;
     const auto links = module_rt::static_lcao_links(cell, this->kv, electric);
     Position_op position;
     unkOverlap_lcao moments;
@@ -765,7 +787,6 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
               << " magnetization_z_mub=" << cell.magnet.tot_mag_nc[2]
               << " accepted_iterations=" << solution.iterations
               << " material_evaluations=" << material_evaluations
-              << " initialization_evaluations=" << initialization_evaluations
               << " tail_iterations=" << solution.tail_iterations
                   << " tail_evaluations=" << solution.tail_evaluations
                   << " wide_initial_branch=" << inp.shg_imag_wide_branch << std::endl;

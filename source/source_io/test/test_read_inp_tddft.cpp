@@ -2,6 +2,31 @@
 #include <gtest/gtest.h>
 #include <string>
 
+TEST(ReadInpTDDFT, ImaginaryTimeInitialScfCanBeSkipped)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    EXPECT_FALSE(parameters.inp.shg_imag_skip_init_scf);
+    const auto& items = reader.get_input_lists();
+    for (const auto& entry : items)
+    {
+        if (entry.first == "shg_imag_skip_init_scf")
+        {
+            auto item = entry.second;
+            EXPECT_EQ(item.type, "Boolean");
+            EXPECT_EQ(item.default_value, "False");
+            item.str_values = {"1"};
+            item.read_value(item, parameters);
+            EXPECT_TRUE(parameters.inp.shg_imag_skip_init_scf);
+            item.str_values = {"0"};
+            item.read_value(item, parameters);
+            EXPECT_FALSE(parameters.inp.shg_imag_skip_init_scf);
+            return;
+        }
+    }
+    FAIL() << "Missing shg_imag_skip_init_scf input item";
+}
+
 TEST(ReadInpTDDFT, BerryAllowsLcaoRealTimeMdAndStaticNscf)
 {
     ModuleIO::ReadInput reader(0);
