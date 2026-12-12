@@ -7,6 +7,7 @@
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -327,7 +328,7 @@ HybridFiniteFieldOperator::HybridFiniteFieldOperator(
 {
     if (proposed.images.size() != strings_.size())
     { throw std::invalid_argument("incomplete proposed magnetic string table"); }
-    const auto reference = evaluate_impl(initial, nullptr, false, false, true, false);
+    const auto reference = evaluate_impl(initial, nullptr, false, false, true, nullptr);
     auto validated = std::make_shared<ImagTimeStringReduction>(proposed);
     for (int target = 0; target < static_cast<int>(strings_.size()); ++target)
     {
@@ -370,7 +371,7 @@ int HybridFiniteFieldOperator::independent_strings() const
 HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_reduced(
     const KSpaceMatrices& occupied, const HybridFieldEvaluation* branch_reference) const
 {
-    return evaluate_impl(occupied, branch_reference, false, true, false, false);
+    return evaluate_impl(occupied, branch_reference, false, true, false, nullptr);
 }
 
 const KSpaceMatrices& HybridFiniteFieldOperator::metric() const
@@ -398,18 +399,46 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate(const KSpaceMatrices& 
                                                            const HybridFieldEvaluation* branch_reference,
                                                            const bool geometry_derivatives) const
 {
-    return evaluate_impl(occupied, branch_reference, geometry_derivatives, false, false, false);
+    return evaluate_impl(occupied, branch_reference, geometry_derivatives, false, false, nullptr);
+}
+
+std::vector<double> HybridFiniteFieldOperator::ionic_phases(const HybridFieldEvaluation& state,
+                                                             const int occupied_bands) const
+{
+    if (occupied_bands < 1 || state.frames.size() != strings_.size())
+    {
+        throw std::invalid_argument("Invalid occupied dimensions for Wilson phase export");
+    }
+    std::vector<double> phases(strings_.size() * occupied_bands, 0.0);
+    execution_.for_each(strings_.size(), [&](const int i) {
+        const auto& frame = state.frames[i];
+        if (!frame || static_cast<int>(frame->wilson_phases().size()) != occupied_bands)
+        {
+            throw std::invalid_argument("Incomplete Wilson frame at an accepted geometry");
+        }
+        const auto& values = frame->wilson_phases();
+        std::copy(values.begin(), values.end(), phases.begin() + i * occupied_bands);
+    });
+    if (execution_.sum_real && !phases.empty())
+    {
+        execution_.sum_real(phases.data(), phases.size());
+    }
+    return phases;
 }
 
 HybridFieldEvaluation HybridFiniteFieldOperator::continue_ionic_branch(
-    const KSpaceMatrices& occupied, const HybridFieldEvaluation& previous_geometry) const
+    const KSpaceMatrices& occupied, const std::vector<double>& previous_phases) const
 {
-    return evaluate_impl(occupied, &previous_geometry, false, false, false, true);
+    if (occupied.empty() || previous_phases.size() != strings_.size() * occupied.front().nc)
+    {
+        throw std::invalid_argument("Wilson restart must match the active strings and occupied bands");
+    }
+    return evaluate_impl(occupied, nullptr, false, false, false, &previous_phases);
 }
 
 HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatrices& occupied,
     const HybridFieldEvaluation* branch_reference, const bool geometry_derivatives,
-    const bool reduce_strings, const bool collect_strings, const bool ionic_continuation) const
+    const bool reduce_strings, const bool collect_strings, const std::vector<double>* previous_phases) const
 {
     if (occupied.size() != geometry_.metric.size() || occupied.front().nc <= 0)
     {
@@ -473,15 +502,30 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatri
             const KSpaceMatrices local_occupied = select(occupied, string);
             const KSpaceMatrices links = select(geometry_.cross_overlap[string.axis], string);
             const PeriodicOccupiedFrame* branch = branch_reference ? branch_reference->frames[string_index].get() : nullptr;
-            if (ionic_continuation && branch)
+            if (previous_phases)
             {
-                result.frames[string_index] = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, *branch);
+                const auto begin = previous_phases->begin() + string_index * cols;
+                const std::vector<double> phases(begin, begin + cols);
+                result.frames[string_index] = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, phases);
             }
             else
             {
                 result.frames[string_index]
                     = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, branch,
                                                              execution_.wide_initial_wilson_branch);
+                if (branch)
+                {
+                    // A finite trial can jump over the cut without ever sampling
+                    // its singular point. Follow the same lift as on an ion move.
+                    const auto& old_phases = branch->wilson_phases();
+                    const auto& new_phases = result.frames[string_index]->wilson_phases();
+                    const double old_sum = std::accumulate(old_phases.begin(), old_phases.end(), 0.0);
+                    const double new_sum = std::accumulate(new_phases.begin(), new_phases.end(), 0.0);
+                    if (std::abs(new_sum - old_sum) > std::acos(-1.0))
+                    {
+                        result.frames[string_index] = std::make_shared<PeriodicOccupiedFrame>(local_occupied, links, *branch);
+                    }
+                }
             }
             const PeriodicOccupiedFrame& frame = *result.frames[string_index];
             const KSpaceMatrices transported = frame.push_forward(local_occupied);
@@ -779,6 +823,25 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
     }
     double next_step = 1.0;
     int tail_evaluations = 0;
+    int last_domain_rejections = 0;
+    const auto restore_stalled = [&](const int domain_rejections) {
+        if (!continuation.accept_stalled || !continuation.accept_stalled(state.result, domain_rejections))
+        {
+            return false;
+        }
+        // A rejected trial may have replaced rho and the onsite occupations.
+        // Rebuild and recheck the last accepted orbitals in the full space.
+        SolverState restored = solver_state(field, full_material, inverse_metric, state.result.occupied,
+                                            &state.result.field, nullptr);
+        if (!continuation.accept_stalled(restored.result, domain_rejections)) { return false; }
+        restored.result.field = field.evaluate(restored.result.occupied, &restored.result.field);
+        restored.result.iterations = state.result.iterations;
+        restored.result.tail_iterations = state.result.tail_iterations;
+        restored.result.tail_evaluations = tail_evaluations;
+        restored.result.approximate = true;
+        state = std::move(restored);
+        return true;
+    };
     for (int iteration = 0; iteration <= max_iterations; ++iteration)
     {
         const bool orbital_converged = state.result.residual < tolerance;
@@ -812,6 +875,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         }
         if (iteration == max_iterations)
         {
+            if (restore_stalled(last_domain_rejections)) { return state.result; }
             break;
         }
         KSpaceMatrices direction = state.tangent;
@@ -936,6 +1000,14 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
                     {
                         next_step = std::max(1e-6, std::min(10.0, displacement_norm / secant_curvature));
                     }
+                    // Once both residuals pass, confirm density stability at
+                    // no more than the accepted step. A long BB extrapolation
+                    // can otherwise undo a passing observation every few steps.
+                    if (convergence_check && state.result.residual < tolerance && trial.result.residual < tolerance)
+                    {
+                        next_step = std::min(next_step, step);
+                    }
+                    last_domain_rejections = domain_rejections;
                     state = std::move(trial);
                     accepted = true;
                     break;
@@ -975,20 +1047,7 @@ ImagTimeHybridResult solve_imag_time_hybrid(const HybridFiniteFieldOperator& fie
         }
         if (!accepted)
         {
-            if (continuation.accept_stalled && continuation.accept_stalled(state.result, domain_rejections))
-            {
-                SolverState restored = solver_state(field, full_material, inverse_metric, state.result.occupied,
-                                                    &state.result.field, nullptr);
-                if (restored.result.residual < 1e-5)
-                {
-                    restored.result.field = field.evaluate(restored.result.occupied, &restored.result.field);
-                    restored.result.iterations = state.result.iterations;
-                    restored.result.tail_iterations = state.result.tail_iterations;
-                    restored.result.tail_evaluations = tail_evaluations;
-                    restored.result.approximate = true;
-                    return restored.result;
-                }
-            }
+            if (restore_stalled(domain_rejections)) { return state.result; }
             std::ostringstream message;
             message << "sHG imaginary-time line search failed at iteration " << iteration
                     << " with residual " << state.result.residual << " Ha"

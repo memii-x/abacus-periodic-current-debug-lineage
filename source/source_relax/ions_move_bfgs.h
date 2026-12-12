@@ -42,7 +42,7 @@ class Ions_Move_BFGS : public BFGS_Basic
                                   const std::string& out_level,
                                   const int test_relax_method)
     {
-        bfgs_routine(lat0, istep, update_iter, ofs, etot_info, out_level, test_relax_method);
+        bfgs_routine(lat0, istep, update_iter, ofs, etot_info, out_level, test_relax_method, false);
     }
     void restart_bfgs_for_testing(const double& lat0,
                                   int& update_iter,
@@ -54,8 +54,12 @@ class Ions_Move_BFGS : public BFGS_Basic
 
   private:
     bool init_done;
-    void bfgs_routine(const double& lat0, const int istep, int& update_iter, std::ofstream& ofs, std::vector<double>& etot_info, const std::string& out_level, const int test_relax_method);
-    void restart_bfgs(const double& lat0, int& update_iter, std::ofstream& ofs, const int test_relax_method);
+    bool retry_gradient_ = false;
+    void bfgs_routine(double lat0, int istep, int& update_iter, std::ofstream& ofs,
+                      std::vector<double>& etot_info, const std::string& out_level,
+                      int test_relax_method, bool finite_field);
+    void restart_bfgs(const double& lat0, int& update_iter, std::ofstream& ofs, int test_relax_method,
+                      bool finite_field = false);
     bool first_step=true;   // If it is the first step of the relaxation. The pos is only generated from ucell in the first step, and in the following steps, the pos is generated from the previous step.
 };
 

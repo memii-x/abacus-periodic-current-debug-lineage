@@ -28,6 +28,12 @@ std::string seed_path(const std::string& directory)
     return directory + (directory.back() == '/' ? "SHG_IMAG_SEED" : "/SHG_IMAG_SEED");
 }
 
+std::string restart_path(const std::string& directory)
+{
+    if (directory.empty()) { throw std::invalid_argument("Missing sHG restart directory"); }
+    return directory + (directory.back() == '/' ? "SHG_IMAG_RESTART" : "/SHG_IMAG_RESTART");
+}
+
 std::vector<int> seed_layout(const UnitCell& cell, const K_Vectors& points, const Input_para& input, const int ao_count)
 {
     std::vector<int> integers = {cell.ntype, cell.nat, points.get_nkstot(), points.nmp[0], points.nmp[1], points.nmp[2],
@@ -124,9 +130,37 @@ void write_imag_time_structure(const std::string& path, const UnitCell& cell)
 void write_imag_time_seed(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
                           const Input_para& input, const int ao_count)
 {
-    const std::string path = seed_path(directory);
+    const std::vector<double> legacy;
+    write_imag_time_seed(directory, cell, points, input, ao_count, legacy);
+}
+
+void write_imag_time_seed(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
+                          const Input_para& input, const int ao_count, const std::vector<double>& phases)
+{
+    write_imag_time_restart(directory, cell, points, input, ao_count, phases, -1);
+}
+
+int imag_time_wfc_step(const std::string& directory)
+{
+    if (std::ifstream(seed_path(directory)).good()) { return 0; }
+    std::ifstream saved(restart_path(directory));
+    if (!saved) { return -1; }
+    int step = -1;
+    if (!(saved >> step) || step < 0)
+    {
+        throw std::invalid_argument("Invalid ionic step in sHG restart");
+    }
+    return step;
+}
+
+void write_imag_time_restart(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
+                             const Input_para& input, const int ao_count, const std::vector<double>& phases,
+                             const int step)
+{
+    const std::string path = step < 0 ? seed_path(directory) : restart_path(directory);
     const std::string temporary = path + ".tmp";
     std::ofstream output(temporary);
+    if (step >= 0) { output << step << '\n'; }
     output << seed_version << '\n';
     output << std::setprecision(std::numeric_limits<double>::max_digits10);
     for (const double field : imaginary_time_field_ha(input))
@@ -145,6 +179,14 @@ void write_imag_time_seed(const std::string& directory, const UnitCell& cell, co
     {
         output << text << '\n';
     }
+    if (!phases.empty())
+    {
+        output << "WILSON_PHASES_V1 " << phases.size() << '\n';
+        for (const double phase : phases)
+        {
+            output << phase << '\n';
+        }
+    }
     output.close();
     if (!output || std::rename(temporary.c_str(), path.c_str()) != 0)
     {
@@ -152,11 +194,20 @@ void write_imag_time_seed(const std::string& directory, const UnitCell& cell, co
     }
 }
 
-void validate_imag_time_seed(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
-                             const Input_para& input, const int ao_count, const ModuleBase::Vector3<double>& field_ha)
+namespace
 {
-    const std::string path = seed_path(directory);
+std::vector<double> read_seed(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
+                              const Input_para& input, const int ao_count,
+                              const ModuleBase::Vector3<double>& field_ha, const bool static_restart)
+{
+    const bool intermediate = static_restart && !std::ifstream(seed_path(directory)).good();
+    const std::string path = intermediate ? restart_path(directory) : seed_path(directory);
     std::ifstream saved(path);
+    if (intermediate)
+    {
+        int step = -1;
+        if (!(saved >> step) || step < 0) { throw std::invalid_argument("Invalid sHG ionic restart index"); }
+    }
     std::string version;
     if (!(saved >> version) || version != seed_version)
     {
@@ -167,7 +218,7 @@ void validate_imag_time_seed(const std::string& directory, const UnitCell& cell,
         double recorded = 0.0;
         if (!(saved >> recorded) || !std::isfinite(recorded) || std::abs(recorded - field_ha[axis]) > 1e-11)
         {
-            throw std::invalid_argument("Real-time q=0 field differs from the sHG seed field");
+            throw std::invalid_argument("Field differs from the sHG seed field");
         }
     }
     for (const int expected : seed_layout(cell, points, input, ao_count))
@@ -175,15 +226,20 @@ void validate_imag_time_seed(const std::string& directory, const UnitCell& cell,
         int recorded = 0;
         if (!(saved >> recorded) || recorded != expected)
         {
-            throw std::invalid_argument("Real-time AO, band or full-k layout differs from the sHG seed");
+            throw std::invalid_argument("AO, band or full-k layout differs from the sHG seed");
         }
     }
-    for (const double expected : seed_geometry(cell, points, input))
+    const auto geometry = seed_geometry(cell, points, input);
+    const std::size_t positions_begin = 3 + input.hubbard_u_eV.size() + 9;
+    const std::size_t positions_end = positions_begin + 3 * cell.nat;
+    for (std::size_t i = 0; i < geometry.size(); ++i)
     {
+        const bool moving_ion = static_restart && i >= positions_begin && i < positions_end;
         double recorded = 0.0;
-        if (!(saved >> recorded) || !std::isfinite(recorded) || std::abs(recorded - expected) > 1e-10)
+        if (!(saved >> recorded) || !std::isfinite(recorded)
+            || (!moving_ion && std::abs(recorded - geometry[i]) > 1e-10))
         {
-            throw std::invalid_argument("Real-time geometry, k ordering or material settings differ from the sHG seed");
+            throw std::invalid_argument("Geometry, k ordering or material settings differ from the sHG seed");
         }
     }
     saved.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
@@ -192,8 +248,43 @@ void validate_imag_time_seed(const std::string& directory, const UnitCell& cell,
         std::string recorded;
         if (!std::getline(saved, recorded) || recorded != expected)
         {
-            throw std::invalid_argument("Real-time pseudopotential or orbital names differ from the sHG seed");
+            throw std::invalid_argument("Pseudopotential or orbital names differ from the sHG seed");
         }
     }
+    std::string tag;
+    if (!(saved >> tag))
+    {
+        return {}; // V1 seed without a Wilson continuation record.
+    }
+    std::size_t count = 0;
+    const std::size_t maximum = static_cast<std::size_t>(points.get_nkstot()) * input.nbands * 3;
+    if (tag != "WILSON_PHASES_V1" || !(saved >> count) || count == 0 || count > maximum)
+    {
+        throw std::invalid_argument("Invalid sHG Wilson phase record");
+    }
+    std::vector<double> phases(count);
+    for (double& value : phases)
+    {
+        if (!(saved >> value) || !std::isfinite(value))
+        {
+            throw std::invalid_argument("Incomplete sHG Wilson phase record");
+        }
+    }
+    return phases;
+}
+} // namespace
+
+std::vector<double> read_imag_time_phases(const std::string& directory, const UnitCell& cell,
+                                          const K_Vectors& points, const Input_para& input, const int ao_count)
+{
+    const auto components = imaginary_time_field_ha(input);
+    const ModuleBase::Vector3<double> field(components[0], components[1], components[2]);
+    return read_seed(directory, cell, points, input, ao_count, field, true);
+}
+
+void validate_imag_time_seed(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
+                             const Input_para& input, const int ao_count, const ModuleBase::Vector3<double>& field_ha)
+{
+    read_seed(directory, cell, points, input, ao_count, field_ha, false);
 }
 } // namespace module_rt

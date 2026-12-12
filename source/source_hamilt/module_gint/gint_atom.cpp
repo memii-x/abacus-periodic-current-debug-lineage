@@ -127,6 +127,7 @@ void GintAtom::set_phi_dphi(
     const double dr_uniform = orb_->PhiLN(0, 0).dr_uniform;
     
     const int nylm = std::pow(atom_->nwl + 1, 2);
+    const bool spline_grid = orb_->PhiLN(0, 0).has_spline_grid();
     std::vector<double> rly(nylm);
     std::vector<double> grly(nylm * 3);
     
@@ -174,14 +175,25 @@ void GintAtom::set_phi_dphi(
                 {
                     auto psi_uniform = p_psi_uniform_[iw];
                     auto dpsi_uniform = p_dpsi_uniform_[iw];
-                    // use Polynomia Interpolation method to get the
-                    // wave functions
-
-                    tmp = x12 * (psi_uniform[ip] * x3 + psi_uniform[ip + 3] * x0)
-                        + x03 * (psi_uniform[ip + 1] * x2 - psi_uniform[ip + 2] * x1);
-
-                    dtmp = x12 * (dpsi_uniform[ip] * x3 + dpsi_uniform[ip + 3] * x0)
-                        + x03 * (dpsi_uniform[ip + 1] * x2 - dpsi_uniform[ip + 2] * x1);
+                    if (spline_grid)
+                    {
+                        // Differentiate the very same Hermite polynomial as set_phi.
+                        const double f0 = psi_uniform[ip];
+                        const double f1 = psi_uniform[ip + 1];
+                        const double g0 = dpsi_uniform[ip];
+                        const double g1 = dpsi_uniform[ip + 1];
+                        const double q = x0 * x0 * (3.0 - 2.0 * x0);
+                        tmp = (1.0 - q) * f0 + q * f1 + dr_uniform * x0 * x1 * (x1 * g0 - x0 * g1);
+                        dtmp = 6.0 * x0 * x1 * (f1 - f0) / dr_uniform
+                               + x1 * (1.0 - 3.0 * x0) * g0 + x0 * (3.0 * x0 - 2.0) * g1;
+                    }
+                    else
+                    {
+                        tmp = x12 * (psi_uniform[ip] * x3 + psi_uniform[ip + 3] * x0)
+                            + x03 * (psi_uniform[ip + 1] * x2 - psi_uniform[ip + 2] * x1);
+                        dtmp = x12 * (dpsi_uniform[ip] * x3 + dpsi_uniform[ip + 3] * x0)
+                            + x03 * (dpsi_uniform[ip + 1] * x2 - dpsi_uniform[ip + 2] * x1);
+                    }
                 } // new l is used.
 
                 // get the 'l' of this localized wave function

@@ -162,6 +162,7 @@ void NumericalOrbitalLmTest::SetUp() {
     ///////////////////////////////////////////////////
 
     std::ifstream ifs(orb_file);
+    ASSERT_TRUE(ifs) << orb_file;
 
     // variables read from orb_file
     double ecut = 0.0; // energy cutoff in orbital file, not the one in INPUT
@@ -350,6 +351,27 @@ bool NumericalOrbitalLmTest::check_file_match(size_t const& nline, double const*
     return true;
 }
 
+
+TEST_F(NumericalOrbitalLmTest, UniformSplineValuesAndSlopesAgree)
+{
+    this->init();
+    ASSERT_FALSE(nolm_.empty());
+    for (auto& orbital : nolm_)
+    {
+        EXPECT_FALSE(orbital.has_spline_grid());
+        orbital.use_spline_grid();
+        ASSERT_TRUE(orbital.has_spline_grid());
+        // Midpoints of the original 0.01 bohr intervals. Four-point central
+        // differences are exact inside each cubic piece (grid spacing 0.001).
+        const auto& f = orbital.psi_uniform;
+        for (int i = 5; (i + 2) * dr_uniform_ < orbital.getRcut(); i += 10)
+        {
+            const double df = (f[i - 2] - 8.0 * f[i - 1] + 8.0 * f[i + 1] - f[i + 2]) / (12.0 * dr_uniform_);
+            EXPECT_NEAR(df, orbital.dpsi_uniform[i], 2e-9);
+        }
+        EXPECT_EQ(f.back(), 0.0);
+    }
+}
 
 TEST_F(NumericalOrbitalLmTest, Init) {
 

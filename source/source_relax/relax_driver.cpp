@@ -162,8 +162,16 @@ bool Relax_Driver::relax_step(std::vector<int>& steps,
     }
     else
     {
-        converged = this->rl_old.relax_step(steps[0]+1, etot, ucell, force,
-			stress, steps[1], steps[2], ofs_running);
+        std::function<void(bool)> finish_trial;
+        if (inp.uses_imag_time_bfgs())
+        {
+            finish_trial = [&](const bool accepted) {
+                p_esolver->finish_ionic_trial(ucell, steps[0], accepted);
+            };
+        }
+        const int ionic_step = steps[0] + 1;
+        converged = this->rl_old.relax_step(ionic_step, etot, ucell, force,
+            stress, steps[1], steps[2], ofs_running, finish_trial);
     }
 
     ModuleIO::output_after_relax(converged, p_esolver->conv_esolver, ofs_running);

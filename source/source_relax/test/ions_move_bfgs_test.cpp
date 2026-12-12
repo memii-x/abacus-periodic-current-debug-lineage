@@ -142,6 +142,53 @@ TEST_F(IonsMoveBFGSTest, StartCase2)
     delete[] ucell.atoms;
 }
 
+TEST_F(IonsMoveBFGSTest, FiniteFieldInterpolationUsesStepWorkAndRestoresRejectedTrials)
+{
+    UnitCell cell;
+    cell.lat0 = 2.0;
+    cell.atoms[0].tau[0] = {0.25, 0.25, 0.25};
+    cell.atoms[0].tau[1] = {0.75, 0.75, 0.75};
+    cell.atoms[0].taud = cell.atoms[0].tau;
+    ModuleBase::matrix force(2, 3);
+    force(0, 0) = 0.1;
+    std::vector<double> energies(2, 0.0);
+    std::vector<int> accepted;
+    criteria.finish_trial = [&](bool keep) { accepted.push_back(keep); };
+    criteria.force_thr = 1e-8;
+    criteria.out_level = "none";
+    const double old_radius = Ions_Move_Basic::relax_bfgs_init;
+    const double old_floor = Ions_Move_Basic::relax_bfgs_rmin;
+    Ions_Move_Basic::relax_bfgs_init = 0.2;
+    Ions_Move_Basic::relax_bfgs_rmin = 1e-5;
+    bfgs.allocate();
+    std::ofstream log("test_field_bfgs.log");
+    // f(x) = 2*x*x - 0.1*x. The first 0.1 bohr trial overshoots x*=0.025.
+    EXPECT_FALSE(bfgs.start(cell, force, 0.0, 1, update_iter, log, energies, criteria));
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius, 0.1, 1e-13);
+    force(0, 0) = -0.3;
+    EXPECT_FALSE(bfgs.start(cell, force, 0.01, 2, update_iter, log, energies, criteria));
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius, 0.025, 1e-13);
+    EXPECT_EQ(energies[0], 0.0);
+    EXPECT_EQ(bfgs.get_grad_p()[0], -0.2);
+    // Two floor hits must not terminate the run or accept the higher energy.
+    Ions_Move_Basic::relax_bfgs_rmin = 0.01;
+    EXPECT_FALSE(bfgs.start(cell, force, 0.01, 3, update_iter, log, energies, criteria));
+    EXPECT_FALSE(bfgs.start(cell, force, 0.01, 4, update_iter, log, energies, criteria));
+    EXPECT_EQ(accepted, std::vector<int>({1, 0, 0, 0}));
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius, 0.1, 1e-13);
+    EXPECT_FALSE(bfgs.start(cell, force, 0.01, 5, update_iter, log, energies, criteria));
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius, 0.05, 1e-13);
+    EXPECT_EQ(energies[0], 0.0);
+    criteria.last_ionic_trial = true;
+    EXPECT_FALSE(bfgs.start(cell, force, 0.01, 6, update_iter, log, energies, criteria));
+    EXPECT_EQ(accepted.back(), 0);
+    EXPECT_NEAR(Ions_Move_Basic::trust_radius, 0.05, 1e-13);
+    Ions_Move_Basic::relax_bfgs_init = old_radius;
+    Ions_Move_Basic::relax_bfgs_rmin = old_floor;
+    log.close();
+    std::remove("test_field_bfgs.log");
+}
+
 // Test the restart_bfgs() function case 1
 TEST_F(IonsMoveBFGSTest, RestartBfgsCase1)
 {

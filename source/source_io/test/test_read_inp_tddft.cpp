@@ -2,6 +2,27 @@
 #include <gtest/gtest.h>
 #include <string>
 
+TEST(ReadInpTDDFT, ExplicitImaginaryTimeConfirmationsOverrideTheIonicDefault)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    EXPECT_EQ(parameters.inp.shg_imag_consecutive, 2);
+    EXPECT_FALSE(parameters.inp.shg_imag_consecutive_explicit);
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first == "shg_imag_consecutive")
+        {
+            auto item = entry.second;
+            item.str_values = {"2"};
+            item.read_value(item, parameters);
+            EXPECT_TRUE(parameters.inp.shg_imag_consecutive_explicit);
+            EXPECT_EQ(parameters.inp.shg_imag_consecutive, 2);
+            return;
+        }
+    }
+    FAIL() << "Missing shg_imag_consecutive input item";
+}
+
 TEST(ReadInpTDDFT, ImaginaryTimeInitialScfCanBeSkipped)
 {
     ModuleIO::ReadInput reader(0);

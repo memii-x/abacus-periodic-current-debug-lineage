@@ -61,7 +61,13 @@ class Numerical_Orbital_Lm
         const bool &force_flag // mohan add 2021-05-07
     );
 
+    /// Use one radial spline for both values and derivatives on the integration grid.
+    void use_spline_grid();
+    bool has_spline_grid() const { return spline_grid_; }
+
 private:
+    bool spline_grid_ = false;
+    void interpolate_spline(double* values);
 
     void copy_parameter(
         const std::string &label_in,

@@ -54,6 +54,7 @@ void Numerical_Orbital_Lm::set_orbital_info
     const bool &force_flag // mohan add 2021-05-07
 )
 {
+    spline_grid_ = false;
     copy_parameter(
         label_in,
         index_atom_type_in,
@@ -251,6 +252,38 @@ void Numerical_Orbital_Lm::extra_uniform(const double &dr_uniform_in, const bool
     this->dpsi_uniform.resize(this->nr_uniform);
     this->ddpsi_uniform.resize(this->nr_uniform);
 
+    std::vector<double> scratch(nr_uniform);
+    this->interpolate_spline(scratch.data());
+    // calculate zty
+    // liaochen add 2010-08
+    if( force_flag )	// Peize Lin add if 2017-10-26
+    {
+        ModuleBase::Mathzone_Add1::Uni_Deriv_Phi (
+            ModuleBase::GlobalFunc::VECTOR_TO_PTR(this->psi_uniform),
+            this->nr_uniform,
+            dr_uniform,
+            angular_momentum_l,
+            scratch.data());
+
+        this->zty = scratch[0]/ModuleBase::Mathzone_Add1::factorial (angular_momentum_l);
+    }
+
+    ModuleBase::timer::end("NOrbital_Lm", "extra_uniform");
+}
+
+void Numerical_Orbital_Lm::use_spline_grid()
+{
+    this->interpolate_spline(psi_uniform.data());
+    for (int ir = nr_uniform - 1; ir >= 0 && ir * dr_uniform > r_radial.back(); --ir)
+    {
+        psi_uniform[ir] = 0.0;
+        dpsi_uniform[ir] = 0.0;
+    }
+    spline_grid_ = true;
+}
+
+void Numerical_Orbital_Lm::interpolate_spline(double* values)
+{
     double* y2 = new double[nr];
 
     //--------------------------------------------------------------------------
@@ -301,28 +334,11 @@ void Numerical_Orbital_Lm::extra_uniform(const double &dr_uniform_in, const bool
     }
 
     //	ModuleBase::Mathzone_Add1::SplineD2 (rad, psi_uniform, nr_uniform, 0.0, 0.0, ddpsi_uniform);
-    double* tmp = new double[nr_uniform];
     ModuleBase::Mathzone_Add1::Cubic_Spline_Interpolation(ModuleBase::GlobalFunc::VECTOR_TO_PTR(r_radial), ModuleBase::GlobalFunc::VECTOR_TO_PTR(psi), y2, 
-            nr, rad, nr_uniform, tmp, ModuleBase::GlobalFunc::VECTOR_TO_PTR(dpsi_uniform));
-
-    // calculate zty
-    // liaochen add 2010-08
-    if( force_flag )	// Peize Lin add if 2017-10-26
-    {
-        ModuleBase::Mathzone_Add1::Uni_Deriv_Phi (
-            ModuleBase::GlobalFunc::VECTOR_TO_PTR(this->psi_uniform), 
-            this->nr_uniform, 
-            dr_uniform, 
-            angular_momentum_l, 
-            tmp);
-
-        this->zty = tmp[0]/ModuleBase::Mathzone_Add1::factorial (angular_momentum_l);
-    }
+            nr, rad, nr_uniform, values, ModuleBase::GlobalFunc::VECTOR_TO_PTR(dpsi_uniform));
 
     delete [] y2;
     delete [] rad;
-    delete [] tmp;
-    ModuleBase::timer::end("NOrbital_Lm", "extra_uniform");
 }
 
 /*

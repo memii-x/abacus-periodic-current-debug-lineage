@@ -53,7 +53,8 @@ class IonCellOptimizer
                     ModuleBase::matrix stress,
                     int& force_step,
                     int& stress_step,
-                    std::ofstream& ofs_running);
+                    std::ofstream& ofs_running,
+                    const std::function<void(bool)>& finish_trial);
 
   private:
     Ions_Move_Methods IMM;       ///< Ionic movement methods for atom relaxation

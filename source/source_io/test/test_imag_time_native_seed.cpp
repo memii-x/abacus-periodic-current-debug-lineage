@@ -45,6 +45,11 @@ TEST(ImagTimeNativeSeed, RejectsDifferentFieldLayoutGeometryAndBasis)
     const ModuleBase::Vector3<double> wrong_field(0.004, 0.0, 0.004);
     EXPECT_NO_THROW(module_rt::write_imag_time_seed(directory, cell, grid, input, 14));
     EXPECT_NO_THROW(module_rt::validate_imag_time_seed(directory, cell, grid, input, 14, field));
+    EXPECT_TRUE(module_rt::read_imag_time_phases(directory, cell, grid, input, 14).empty());
+    const std::vector<double> phases = {-3.4, -1.5, 0.1, 2.2};
+    module_rt::write_imag_time_seed(directory, cell, grid, input, 14, phases);
+    EXPECT_EQ(module_rt::read_imag_time_phases(directory, cell, grid, input, 14), phases);
+    EXPECT_NO_THROW(module_rt::validate_imag_time_seed(directory, cell, grid, input, 14, field));
     EXPECT_THROW(module_rt::validate_imag_time_seed(directory, cell, grid, input, 14, wrong_field), std::invalid_argument);
     EXPECT_THROW(module_rt::validate_imag_time_seed(directory, cell, grid, input, 16, field), std::invalid_argument);
     cell.lat0 += 0.1;
@@ -53,7 +58,16 @@ TEST(ImagTimeNativeSeed, RejectsDifferentFieldLayoutGeometryAndBasis)
     cell.orbital_fn[0] = "Si-other.orb";
     EXPECT_THROW(module_rt::validate_imag_time_seed(directory, cell, grid, input, 14, field), std::invalid_argument);
     const std::string manifest = directory + "/SHG_IMAG_SEED";
+    EXPECT_EQ(module_rt::imag_time_wfc_step(directory), 0);
     EXPECT_EQ(std::remove(manifest.c_str()), 0);
+    EXPECT_EQ(module_rt::imag_time_wfc_step(directory), -1);
+    cell.orbital_fn[0] = "Si.orb";
+    module_rt::write_imag_time_restart(directory, cell, grid, input, 14, phases, 5);
+    EXPECT_EQ(module_rt::imag_time_wfc_step(directory), 5);
+    EXPECT_EQ(module_rt::read_imag_time_phases(directory, cell, grid, input, 14), phases);
+    EXPECT_THROW(module_rt::validate_imag_time_seed(directory, cell, grid, input, 14, field), std::invalid_argument);
+    const std::string restart = directory + "/SHG_IMAG_RESTART";
+    EXPECT_EQ(std::remove(restart.c_str()), 0);
     EXPECT_EQ(rmdir(directory.c_str()), 0);
 }
 } // namespace

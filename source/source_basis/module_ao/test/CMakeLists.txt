@@ -60,6 +60,8 @@ AddTest(
     LIBS parameter device base
 )
 
+# CTest can run from a build tree before installation.
+configure_file(lcao_H2O/O_gga_7au_60Ry_2s2p1d.orb lcao_H2O/O_gga_7au_60Ry_2s2p1d.orb COPYONLY)
 AddTest(
     TARGET MODULE_AO_ORB_atomic_lm_test
     SOURCES orb_atomic_lm_test.cpp

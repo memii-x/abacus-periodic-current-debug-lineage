@@ -58,7 +58,8 @@ bool IonCellOptimizer::relax_step(const int& istep,
                            ModuleBase::matrix stress,
                            int& force_step,
                            int& stress_step,
-                           std::ofstream& ofs_running)
+                           std::ofstream& ofs_running,
+                           const std::function<void(bool)>& finish_trial)
 {
     ModuleBase::TITLE("IonCellOptimizer", "relax_step");
 
@@ -67,7 +68,7 @@ bool IonCellOptimizer::relax_step(const int& istep,
     ucell.cell_parameter_updated = false;
 
     // Check if we've reached the maximum number of iterations
-    if (istep == inp_->relax_nmax)
+    if (istep == inp_->relax_nmax && !finish_trial)
     {
         return true;
     }
@@ -103,6 +104,8 @@ bool IonCellOptimizer::relax_step(const int& istep,
         criteria.test_relax_method = inp_->test_relax_method;
         criteria.symmetrize_ions = !inp_->shg_imag_time;
 
+        criteria.finish_trial = finish_trial;
+        criteria.last_ionic_trial = istep == inp_->relax_nmax;
         IMM.cal_movement(istep, force_step, force, energy, ucell, ofs_running, relax_method, criteria);
         ++force_step;
         
@@ -121,6 +124,7 @@ bool IonCellOptimizer::relax_step(const int& istep,
     }
     else if (is_relax)
     {
+        if (finish_trial) { finish_trial(true); }
         // Relax mode but no atoms can move - nothing to do
         ModuleBase::WARNING("IonCellOptimizer", "No atom is allowed to move!");
         return true;

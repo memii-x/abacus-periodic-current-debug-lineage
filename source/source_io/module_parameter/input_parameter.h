@@ -166,6 +166,11 @@ struct Input_para
     {
         return relax_method.size() == 2 && relax_method[0] == "cg" && relax_method[1] == "2";
     }
+    bool uses_imag_time_bfgs() const
+    {
+        return shg_imag_time && calculation == "relax" && relax_method.size() == 2
+               && relax_method[0] == "bfgs" && relax_method[1] == "2";
+    }
     bool relax = false; ///< allow relaxation along the specific direction
     double relax_scale_force = 0.5;
     int relax_nmax = -1;       ///< number of max ionic iter
@@ -342,6 +347,7 @@ struct Input_para
     double shg_imag_hubbard_thr = 1e-5;
     double shg_imag_dipole_thr = 1e-7;
     int shg_imag_consecutive = 2;
+    bool shg_imag_consecutive_explicit = false;
     bool shg_imag_debug = false;
     bool shg_imag_wide_branch = false;
     std::string shg_imag_field_unit = "au";

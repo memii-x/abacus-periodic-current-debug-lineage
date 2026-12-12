@@ -42,6 +42,10 @@ public:
     PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap,
                           const PeriodicOccupiedFrame& previous_geometry);
 
+    PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap,
+                          const std::vector<double>& previous_phases);
+
+    const std::vector<double>& wilson_phases() const { return wilson_phases_; }
     const KSpaceMatrices& transport() const;
     KSpaceMatrices push_forward(const KSpaceMatrices& input) const;
     KSpaceMatrices pull_back(const KSpaceMatrices& input) const;

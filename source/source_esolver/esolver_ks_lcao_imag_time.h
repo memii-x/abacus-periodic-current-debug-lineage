@@ -4,7 +4,6 @@
 #include "esolver_ks_lcao.h"
 
 namespace ModuleSymmetry { struct StaticMagneticPlan; }
-namespace module_rt { struct HybridFieldEvaluation; }
 
 namespace ModuleESolver
 {
@@ -13,6 +12,7 @@ class ESolver_KS_LCAO_ImagTime : public ESolver_KS_LCAO<std::complex<double>, st
 public:
     void runner(BaseCell& base, int istep) override;
     void cal_force(BaseCell& base, ModuleBase::matrix& force) override;
+    void finish_ionic_trial(UnitCell& cell, int istep, bool accepted) override;
 
 protected:
     void before_scf(UnitCell& cell, int istep) override;
@@ -20,12 +20,15 @@ protected:
 
 private:
     enum class ElectronicConvergence { intermediate, strict, approximate };
-    enum class Initialization { atomic, zero_field_scf, finite_field_restart };
+    enum class Initialization { atomic, zero_field_scf, finite_field_restart, saved_seed };
     ElectronicConvergence propagate(UnitCell& cell, int istep, bool strict, Initialization initialization);
     void output_electronic_state(UnitCell& cell, int istep, bool seed_ready);
     ModuleBase::matrix evaluate_force(BaseCell& base);
     void print_force(const ModuleBase::matrix& force) const;
-    std::shared_ptr<const module_rt::HybridFieldEvaluation> ionic_branch_;
+    std::vector<double> ionic_phases_;
+    std::vector<double> base_phases_;
+    std::vector<std::complex<double>> base_coefficients_;
+    ElectronicConvergence trial_convergence_ = ElectronicConvergence::intermediate;
     ModuleBase::matrix accepted_force_;
     ModuleBase::matrix field_force_ry_;
     std::shared_ptr<const ModuleSymmetry::StaticMagneticPlan> magnetic_force_plan_;

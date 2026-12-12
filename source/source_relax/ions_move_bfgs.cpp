@@ -52,6 +52,7 @@ void Ions_Move_BFGS::reset()
     this->save_flag = false;
     this->tr_min_hit = false;
     this->first_step = true;
+    this->retry_gradient_ = false;
 
     Ions_Move_Basic::trust_radius = 0.0;
     Ions_Move_Basic::trust_radius_old = 0.0;
@@ -74,6 +75,18 @@ bool Ions_Move_BFGS::start(UnitCell& ucell, const ModuleBase::matrix& force, con
     Ions_Move_Basic::setup_etot(energy_in, istep, etot_info);
     bool converged = Ions_Move_Basic::check_converged(ucell, this->grad.data(), update_iter, ofs, etot_info, criteria.force_thr, criteria.force_thr_ev, criteria.out_level, criteria.test_relax_method);
 
+    const bool finite_field = static_cast<bool>(criteria.finish_trial);
+    if (finite_field)
+    {
+        const bool accepted = converged || etot_info[0] <= etot_info[1];
+        criteria.finish_trial(accepted);
+        if (!converged && criteria.last_ionic_trial)
+        {
+            ofs << " Ionic step limit reached. Last evaluated trial accepted = " << accepted << std::endl;
+            return false;
+        }
+    }
+
     if (converged)
     {
         Ions_Move_Basic::terminate(converged, update_iter, ucell, istep, ofs);
@@ -81,8 +94,9 @@ bool Ions_Move_BFGS::start(UnitCell& ucell, const ModuleBase::matrix& force, con
     }
     else
     {
-        this->restart_bfgs(ucell.lat0, update_iter, ofs, criteria.test_relax_method);
-        this->bfgs_routine(ucell.lat0, istep, update_iter, ofs, etot_info, criteria.out_level, criteria.test_relax_method);
+        this->restart_bfgs(ucell.lat0, update_iter, ofs, criteria.test_relax_method, finite_field);
+        this->bfgs_routine(ucell.lat0, istep, update_iter, ofs, etot_info,
+                           criteria.out_level, criteria.test_relax_method, finite_field);
         this->save_bfgs();
 
         Ions_Move_Basic::move_atoms(ucell, move.data(), pos.data(), ofs, criteria.test_relax_method, criteria.symmetrize_ions);
@@ -90,7 +104,8 @@ bool Ions_Move_BFGS::start(UnitCell& ucell, const ModuleBase::matrix& force, con
     }
 }
 
-void Ions_Move_BFGS::restart_bfgs(const double& lat0, int& update_iter, std::ofstream& ofs, const int test_relax_method)
+void Ions_Move_BFGS::restart_bfgs(const double& lat0, int& update_iter, std::ofstream& ofs,
+                                  const int test_relax_method, const bool finite_field)
 {
     ModuleBase::TITLE("Ions_Move_BFGS", "restart_bfgs");
 
@@ -122,7 +137,10 @@ void Ions_Move_BFGS::restart_bfgs(const double& lat0, int& update_iter, std::ofs
         {
             // mohan add 2010-07-26.
             // there must be one of the two has the correct sign and value.
-            this->move_p[i] = this->check_move(lat0, pos[i], pos_p[i]) / trust_radius_old;
+            // Finite-field Wolfe and interpolation need the work over the
+            // actual step. pos is the unwrapped BFGS coordinate in bohr.
+            this->move_p[i] = finite_field ? (pos[i] - pos_p[i]) / lat0
+                                           : this->check_move(lat0, pos[i], pos_p[i]) / trust_radius_old;
             // std::cout << " " << std::setw(20) << move_p[i] << std::setw(20) << dpmin << std::endl;
         }
     }
@@ -166,7 +184,9 @@ void Ions_Move_BFGS::restart_bfgs(const double& lat0, int& update_iter, std::ofs
     return;
 }
 
-void Ions_Move_BFGS::bfgs_routine(const double& lat0, const int istep, int& update_iter, std::ofstream& ofs, std::vector<double>& etot_info, const std::string& out_level, const int test_relax_method)
+void Ions_Move_BFGS::bfgs_routine(const double lat0, const int istep, int& update_iter, std::ofstream& ofs,
+                                   std::vector<double>& etot_info, const std::string& out_level,
+                                   const int test_relax_method, const bool finite_field)
 {
     ModuleBase::TITLE("Ions_Move_BFGS", "bfgs_routine");
     using namespace Ions_Move_Basic;
@@ -209,14 +229,14 @@ void Ions_Move_BFGS::bfgs_routine(const double& lat0, const int istep, int& upda
             this->grad[i] = grad_p[i];
         }
 
-        if (trust_radius < relax_bfgs_rmin)
+        if (trust_radius < relax_bfgs_rmin || (finite_field && retry_gradient_))
         {
             ofs << "trust_radius = " << trust_radius << std::endl;
             ofs << "relax_bfgs_rmin = " << relax_bfgs_rmin << std::endl;
             ofs << "relax_bfgs_rmax = " << relax_bfgs_rmax << std::endl;
             ofs << " trust_radius < relax_bfgs_rmin, reset bfgs history." << std::endl;
 
-            if (tr_min_hit)
+            if (tr_min_hit && !finite_field)
             {
                 ModuleBase::WARNING_QUIT("move_ions", "trust radius is too small! Break down.");
             }
@@ -228,7 +248,21 @@ void Ions_Move_BFGS::bfgs_routine(const double& lat0, const int istep, int& upda
                 this->move[i] = -grad[i];
             }
 
-            trust_radius = relax_bfgs_rmin;
+            if (finite_field && tr_min_hit)
+            {
+                // Retry from the saved geometry along its force. If that trial
+                // also rises, backtrack it rather than repeating the same point.
+                const double force_length = std::sqrt(dot_func(grad.data(), grad.data(), dim)) / lat0;
+                const double restart_length = std::min(relax_bfgs_init, force_length);
+                trust_radius = retry_gradient_ ? 0.5 * trust_radius_old : restart_length;
+                retry_gradient_ = true;
+                ofs << " WARNING: BFGS radius exhausted, retrying saved geometry along the force, radius (bohr) = "
+                    << trust_radius << std::endl;
+            }
+            else
+            {
+                trust_radius = relax_bfgs_rmin;
+            }
             tr_min_hit = true;
         }
         else if (trust_radius >= relax_bfgs_rmin)
@@ -242,7 +276,21 @@ void Ions_Move_BFGS::bfgs_routine(const double& lat0, const int istep, int& upda
     }
     else if (etot_info[0] <= etot_info[1])
     {
+        if (finite_field)
+        {
+            // A successful displacement ends the previous rejection sequence.
+            this->tr_min_hit = false;
+            this->retry_gradient_ = false;
+        }
         this->new_step(lat0, update_iter, ofs, etot_info, test_relax_method);
+        if (finite_field)
+        {
+            // A trust radius limits the quasi-Newton move. Enlarging a small
+            // step to fill the radius overshoots near a stationary geometry.
+            const double move_length = std::sqrt(dot_func(move.data(), move.data(), dim));
+            const double proposed = update_iter == 1 ? move_length / lat0 : move_length;
+            trust_radius = std::min(trust_radius, proposed);
+        }
     }
 
     if (out_level == "ie")

@@ -83,6 +83,19 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
     LCAO_domain::init_basis_lcao(this->pv, inp.onsite_radius, inp.lcao_ecut,
       inp.lcao_dk, inp.lcao_dr, inp.lcao_rmax, ucell, two_center_bundle_, orb_);
 
+    // Keep the grid Hamiltonian and its derivative on the same spline for
+    // static finite fields and their real-time seed reader.
+    if (inp.shg_imag_time)
+    {
+        for (int it = 0; it < ucell.ntype; ++it)
+        {
+            for (auto& orbital : this->orb_.Phi[it].chi())
+            {
+                orbital.use_spline_grid();
+            }
+        }
+    }
+
     // 5) setup EXX calculations
     if (inp.calculation == "gen_opt_abfs")
     {

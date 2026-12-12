@@ -252,11 +252,19 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, con
 PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied,
                                              const KSpaceMatrices& cross_overlap,
                                              const PeriodicOccupiedFrame& previous_geometry)
+    : PeriodicOccupiedFrame(occupied, cross_overlap, previous_geometry.wilson_phases_)
+{
+}
+
+PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied, const KSpaceMatrices& cross_overlap,
+                                             const std::vector<double>& previous)
 {
     initialize(occupied, cross_overlap);
-    const auto& previous = previous_geometry.wilson_phases_;
     const int count = prefix_.back().nr;
-    if (static_cast<int>(previous.size()) != count)
+    if (count < 1 || static_cast<int>(previous.size()) != count
+        || !std::is_sorted(previous.begin(), previous.end())
+        || !std::all_of(previous.begin(), previous.end(), [](double value) { return std::isfinite(value); })
+        || previous.back() - previous.front() >= 2.0 * pi)
     {
         throw std::invalid_argument("sHG ionic Wilson continuation requires matching occupied dimensions");
     }
@@ -268,7 +276,7 @@ PeriodicOccupiedFrame::PeriodicOccupiedFrame(const KSpaceMatrices& occupied,
     {
         try
         {
-            const double center = previous_geometry.branch_center_ + offset;
+            const double center = 0.5 * (previous.front() + previous.back()) + offset;
             wilson_eigensystem(prefix_.back(), center, scratch, wrapped);
             valid_chart = true;
             break;

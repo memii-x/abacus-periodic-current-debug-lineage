@@ -508,6 +508,34 @@ TEST(ImagTimeHybrid, IonicRestartNormalizesInTheNewOverlap)
     EXPECT_NEAR(std::abs(normalized[0](1, 0) / normalized[0](0, 0) - Complex(0.0, 0.2)), 0.0, 1e-13);
 }
 
+TEST(ImagTimeHybrid, ConfirmationDoesNotExtrapolateBeyondAnAcceptedSmallStep)
+{
+    const std::array<int, 3> mesh = {{1, 1, 1}};
+    const std::array<std::array<double, 3>, 3> lattice = {{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
+    HybridFieldGeometry geometry;
+    geometry.metric.assign(1, identity(2));
+    geometry.source_dipole.assign(1, Matrix(2, 2));
+    const HybridFiniteFieldOperator op(mesh, lattice, {{0, 0, 0}}, geometry);
+    Matrix column(2, 1);
+    column(0, 0) = 1.0;
+    column(1, 0) = 1e-4;
+    const auto material = [](const KSpaceMatrices& state) {
+        Matrix gradient(2, 1);
+        gradient(1, 0) = 0.1 * state.front()(1, 0);
+        return module_rt::MaterialEvaluation{0.1 * std::norm(state.front()(1, 0)), {gradient}};
+    };
+    std::vector<double> observations;
+    const auto check = [&](const ImagTimeHybridResult& state) {
+        observations.push_back(state.occupied.front()(1, 0).real());
+        return observations.size() == 3;
+    };
+    const auto result = module_rt::solve_imag_time_hybrid(op, material, {column}, {}, 1e-3, 3, check);
+    ASSERT_EQ(result.iterations, 2);
+    ASSERT_EQ(observations.size(), 3u);
+    EXPECT_GT(observations[1], observations[2]);
+    EXPECT_LE(observations[1] - observations[2], observations[0] - observations[1]);
+}
+
 TEST(ImagTimeHybrid, StalledIonicStateIsRestoredBeforeApproximateReturn)
 {
     const std::array<int, 3> mesh = {{1, 1, 1}};
@@ -764,6 +792,15 @@ TEST(ImagTimeHybrid, AcceptsFreshStationaryStatesUntilPhysicalConvergence)
     accepted_calls = 0;
     EXPECT_THROW(module_rt::solve_imag_time_hybrid(op, objective, model.initial,
                                                    no_preconditioner, 1e-9, 4, converged), std::runtime_error);
+    accepted_calls = 0;
+    module_rt::ImagTimeContinuation relax;
+    relax.accept_stalled = [](const ImagTimeHybridResult& state, int rejected) {
+        return rejected == 0 && state.residual < 1e-5;
+    };
+    const auto approximate = module_rt::solve_imag_time_hybrid(op, objective, model.initial,
+        no_preconditioner, 1e-9, 4, converged, nullptr, objective, relax);
+    EXPECT_TRUE(approximate.approximate);
+    EXPECT_EQ(approximate.iterations, 4);
 }
 
 TEST(ImagTimeHybrid, ThreeDimensionalAtomicLimitRetainsFieldAndSewing)
@@ -966,6 +1003,47 @@ TEST(ImagTimeHybrid, IonicContinuationRetainsTheLiftWhenTheOldCutIsCrossed)
     EXPECT_GT(std::abs(old_cut.transport()[1](0, 0) - initial.transport()[1](0, 0)), 1.0);
     EXPECT_LT(std::abs(continued.transport()[1](0, 0) - initial.transport()[1](0, 0)), 2e-4);
     EXPECT_NEAR(std::abs(continued.transport()[1](1, 1) - initial.transport()[1](1, 1)), 0.0, 1e-12);
+}
+
+TEST(ImagTimeHybrid, RestartRestoresAnUnwrappedWilsonLiftAtFixedGeometry)
+{
+    const std::array<int, 3> mesh = {{5, 1, 1}};
+    const std::array<std::array<double, 3>, 3> lattice = {{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
+    const std::array<double, 3> electric = {{0.013, 0, 0}};
+    HybridFieldGeometry geometry;
+    geometry.metric.assign(5, identity(2));
+    geometry.source_dipole.assign(5, Matrix(2, 2));
+    geometry.cross_overlap[0].assign(5, identity(2));
+    Matrix c(2, 1);
+    c(0, 0) = 1.0;
+    const KSpaceMatrices occupied(5, c);
+    const HybridFiniteFieldOperator field(mesh, lattice, electric, geometry);
+    const auto principal = field.evaluate(occupied);
+    const std::vector<double> lifted = {2.0 * pi};
+    const auto continued = field.continue_ionic_branch(occupied, lifted);
+    const auto saved = field.ionic_phases(continued, 1);
+    ASSERT_EQ(saved.size(), 1u);
+    EXPECT_NEAR(saved.front(), lifted.front(), 1e-12);
+    EXPECT_NEAR(std::abs(continued.energy - principal.energy), electric[0], 1e-12);
+    const auto restored = field.continue_ionic_branch(occupied, saved);
+    EXPECT_NEAR(restored.energy, continued.energy, 1e-13);
+    EXPECT_LT(relative_norm(restored.gradient[0] - continued.gradient[0], continued.gradient[0]), 1e-12);
+    const std::vector<double> incomplete;
+    EXPECT_THROW(field.continue_ionic_branch(occupied, incomplete), std::invalid_argument);
+
+    // Reusing a chart across a finite displacement must not lose a winding.
+    const double delta = 0.01;
+    geometry.cross_overlap[0][0](0, 0) = std::polar(1.0, pi - delta);
+    const HybridFiniteFieldOperator before(mesh, lattice, electric, geometry);
+    auto reference_chart = before.evaluate(occupied);
+    reference_chart.frames[0] = std::make_shared<module_rt::PeriodicOccupiedFrame>(
+        occupied, geometry.cross_overlap[0]);
+    geometry.cross_overlap[0][0](0, 0) = std::polar(1.0, pi + delta);
+    const HybridFiniteFieldOperator after(mesh, lattice, electric, geometry);
+    const auto trial = after.evaluate(occupied, &reference_chart);
+    const auto old_phases = before.ionic_phases(reference_chart, 1);
+    const auto trial_phases = after.ionic_phases(trial, 1);
+    EXPECT_NEAR(trial_phases[0] - old_phases[0], 2.0 * delta, 1e-12);
 }
 
 TEST(ImagTimeHybrid, InitialWilsonCutDoesNotSplitNearbyEigenphases)

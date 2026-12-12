@@ -30,6 +30,9 @@ class ESolver
     //! run energy solver
     virtual void runner(BaseCell& cell, const int istep) = 0;
 
+    //! Optimizers with rejected geometries report the trial before moving atoms.
+    virtual void finish_ionic_trial(UnitCell&, int, bool) {}
+
     //! perform post processing calculations
     virtual void after_all_runners(BaseCell& cell) = 0;
 

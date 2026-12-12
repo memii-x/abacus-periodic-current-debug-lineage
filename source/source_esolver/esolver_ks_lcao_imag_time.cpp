@@ -3,6 +3,7 @@
 
 #include "source_base/global_function.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/parallel_common.h"
 #include "source_cell/cal_ux.h"
 #include "source_estate/elecstate.h"
 #include "source_estate/module_dm/dm_from_psi.h"
@@ -205,7 +206,51 @@ void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
     this->conv_esolver = false;
     this->niter = 0;
     Initialization initialization = Initialization::atomic;
-    if (istep == 0 && !inp.shg_imag_skip_init_scf)
+    bool saved_seed = false;
+    if (istep == 0 && inp.init_wfc == "file" && inp.init_wfc_file_format == "binary")
+    {
+        int rank = 0;
+#ifdef __MPI
+        int ranks = 0;
+        Parallel_Reduce::communicator_info(this->pv.comm(), ranks, rank);
+#endif
+        std::string error;
+        if (rank == 0)
+        {
+            try
+            {
+                saved_seed = module_rt::imag_time_wfc_step(inp.read_file_dir) >= 0;
+                if (saved_seed)
+                {
+                    const int orbitals = this->pv.get_global_row_size();
+                    this->ionic_phases_ = module_rt::read_imag_time_phases(inp.read_file_dir, cell, this->kv, inp, orbitals);
+                }
+            }
+            catch (const std::exception& exception)
+            {
+                error = exception.what();
+            }
+        }
+#ifdef __MPI
+        Parallel_Common::bcast_bool(saved_seed);
+        Parallel_Common::bcast_string(error);
+        int count = this->ionic_phases_.size();
+        Parallel_Common::bcast_int(count);
+        this->ionic_phases_.resize(count);
+        if (count > 0) { Parallel_Common::bcast_double(this->ionic_phases_.data(), count); }
+#endif
+        if (!error.empty()) { throw std::invalid_argument(error); }
+        if (rank == 0 && saved_seed)
+        {
+            std::cout << "SHG_IMAG_RESTART wilson_phases=" << this->ionic_phases_.size() << std::endl;
+            if (this->ionic_phases_.empty() && module_rt::imaginary_time_field_ha(inp) != std::array<double, 3>{})
+            {
+                std::cout << "WARNING: legacy sHG seed lacks Wilson phases; initializing a new polarization branch."
+                          << std::endl;
+            }
+        }
+    }
+    if (istep == 0 && !saved_seed && !inp.shg_imag_skip_init_scf)
     {
         const int nocc = static_cast<int>(std::round(inp.nelec));
         if (nocc < 1 || nocc != inp.nelec || nocc >= inp.nbands)
@@ -242,10 +287,8 @@ void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
     else
     {
         this->before_scf(cell, istep);
-        if (istep > 0)
-        {
-            initialization = Initialization::finite_field_restart;
-        }
+        if (saved_seed) { initialization = Initialization::saved_seed; }
+        else if (istep > 0) { initialization = Initialization::finite_field_restart; }
     }
     auto convergence = this->propagate(cell, istep, strict, initialization);
     if (inp.cal_force)
@@ -278,8 +321,40 @@ void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
         }
     }
     this->conv_esolver = convergence != ElectronicConvergence::approximate;
+    if (inp.uses_imag_time_bfgs())
+    {
+        this->trial_convergence_ = convergence;
+        return;
+    }
     const bool seed_ready = convergence == ElectronicConvergence::strict;
     this->output_electronic_state(cell, istep, seed_ready);
+}
+
+void ESolver_KS_LCAO_ImagTime::finish_ionic_trial(UnitCell& cell, const int istep, const bool accepted)
+{
+    // BFGS can try several different displacements from one geometry. The
+    // coefficients are rank-local. Only the small phase table is replicated.
+    auto* const coefficients = this->psi->get_pointer() - this->psi->get_psi_bias();
+    const auto count = this->psi->size();
+    if (accepted)
+    {
+        this->base_coefficients_.assign(coefficients, coefficients + count);
+        this->base_phases_ = this->ionic_phases_;
+        const bool seed_ready = this->trial_convergence_ == ElectronicConvergence::strict;
+        this->output_electronic_state(cell, istep, seed_ready);
+        return;
+    }
+    if (this->base_coefficients_.size() != count)
+    {
+        throw std::logic_error("Cannot restore the accepted ionic wavefunctions after a layout change");
+    }
+    std::copy(this->base_coefficients_.begin(), this->base_coefficients_.end(), coefficients);
+    this->ionic_phases_ = this->base_phases_;
+    module_dm::dm_from_psi(&this->pv, this->pelec->wg, *this->psi, *this->dmat.dm);
+    if (this->inp_->dft_plus_u == 1) { this->dftu_->set_occmat_stale(); }
+    this->conv_esolver = false;
+    std::cout << "SHG_IMAG_IONIC_ROLLBACK ionic_step=" << istep
+              << " restored_phases=" << this->ionic_phases_.size() << std::endl;
 }
 
 ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propagate(UnitCell& cell, const int istep, const bool strict,
@@ -409,6 +484,7 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
     if (execution.rank == 0)
     {
         const char* mode = reuse_occupied ? "finite_field_restart" : "atomic_generalized_eigensolve";
+        if (initialization == Initialization::saved_seed) { mode = "saved_finite_field_seed"; }
         int mother_scf_iterations = 0;
         if (initialization == Initialization::zero_field_scf)
         {
@@ -539,9 +615,9 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
 #endif
     module_rt::HybridFieldEvaluation ionic_chart;
     const module_rt::HybridFieldEvaluation* branch = nullptr;
-    if (this->ionic_branch_)
+    if (!this->ionic_phases_.empty())
     {
-        ionic_chart = field.continue_ionic_branch(initial, *this->ionic_branch_);
+        ionic_chart = field.continue_ionic_branch(initial, this->ionic_phases_);
         branch = &ionic_chart;
     }
     if (inp.shg_imag_debug && !links.empty())
@@ -571,6 +647,7 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
     std::vector<std::vector<double>> previous_occupation;
     std::array<double, 3> previous_magnetization = {{0.0, 0.0, 0.0}};
     double previous_dipole = 0.0;
+    const int confirmations = strict || inp.shg_imag_consecutive_explicit ? inp.shg_imag_consecutive : 1;
     int consecutive = 0;
     double latest_density = std::numeric_limits<double>::infinity();
     double latest_hubbard = std::numeric_limits<double>::infinity();
@@ -588,24 +665,6 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
         const double hubbard = inp.dft_plus_u == 1 ? hubbard_change(cell, *this->dftu_, previous_occupation) : 0.0;
         latest_density = density;
         latest_hubbard = hubbard;
-        std::vector<double> electron_counts(nk, 0.0);
-        std::vector<double> projected_errors(nk, 0.0);
-        execution.for_each(nk, [&](const int ik) {
-            const Matrix& c = state.occupied[ik];
-            const Matrix dual = ModuleBase::transpose(c, true);
-            electron_counts[ik] = std::real(ModuleBase::trace(dual * field.metric()[ik] * c)) / nk;
-            if (inp.shg_imag_debug)
-            {
-                const Matrix projected_field = dual * state.field.gradient[ik];
-                projected_errors[ik] = relative_antihermitian_norm(projected_field);
-            }
-        });
-        const double local_electrons = std::accumulate(electron_counts.begin(), electron_counts.end(), 0.0);
-        const double electrons = execution.sum(local_electrons);
-        if (inp.shg_imag_debug && execution.sum_real) { execution.sum_real(projected_errors.data(), nk); }
-        const double projected_error = *std::max_element(projected_errors.begin(), projected_errors.end());
-        const double hermiticity = std::max(assembled_hermiticity, projected_error);
-        const double charge_error = std::abs(electrons - inp.nelec);
         // The field energy is linear in E for a fixed occupied state. This is
         // its projected electronic dipole per cell (e bohr); ions are fixed.
         const double dipole = field_strength > 0.0 ? state.field.energy / field_strength : 0.0;
@@ -625,13 +684,37 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
             previous_magnetization[spin] = magnetization;
         }
         const double magnetization = std::sqrt(squared_magnetization_change);
+        const bool report = state.iterations % 10 == 0 || state.residual < orbital_tolerance;
+        if (!report && !inp.shg_imag_debug)
+        {
+            consecutive = 0;
+            return false;
+        }
+        std::vector<double> electron_counts(nk, 0.0);
+        std::vector<double> projected_errors(nk, 0.0);
+        execution.for_each(nk, [&](const int ik) {
+            const Matrix& c = state.occupied[ik];
+            const Matrix dual = ModuleBase::transpose(c, true);
+            electron_counts[ik] = std::real(ModuleBase::trace(dual * field.metric()[ik] * c)) / nk;
+            if (inp.shg_imag_debug)
+            {
+                const Matrix projected_field = dual * state.field.gradient[ik];
+                projected_errors[ik] = relative_antihermitian_norm(projected_field);
+            }
+        });
+        const double local_electrons = std::accumulate(electron_counts.begin(), electron_counts.end(), 0.0);
+        const double electrons = execution.sum(local_electrons);
+        if (inp.shg_imag_debug && execution.sum_real) { execution.sum_real(projected_errors.data(), nk); }
+        const double projected_error = *std::max_element(projected_errors.begin(), projected_errors.end());
+        const double hermiticity = std::max(assembled_hermiticity, projected_error);
+        const double charge_error = std::abs(electrons - inp.nelec);
         const bool diagnostics_pass = dipole_change < inp.shg_imag_dipole_thr
                                       && charge_error < 1e-10 && magnetization < 1e-8 && hermiticity < 1e-10;
         const bool stable = state.residual < orbital_tolerance && density < inp.shg_imag_density_thr
                             && (inp.dft_plus_u != 1 || hubbard < inp.shg_imag_hubbard_thr)
                             && (!inp.shg_imag_debug || diagnostics_pass);
         consecutive = stable ? consecutive + 1 : 0;
-        if (rank == 0 && (state.iterations % 10 == 0 || state.residual < orbital_tolerance))
+        if (rank == 0 && report)
         {
             std::cout << std::setprecision(16) << "SHG_IMAG_ITER step=" << state.iterations
                       << " energy_ha=" << state.energy << " residual_ha=" << state.residual
@@ -665,7 +748,7 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
             // Restore the accepted state before the optimizer continues.
             material(state.occupied);
         }
-        return consecutive >= inp.shg_imag_consecutive;
+        return consecutive >= confirmations;
     };
     module_rt::ImagTimeContinuation continuation;
     continuation.branch = branch;
@@ -683,9 +766,10 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
     const auto accepted_material = full_material(solution.occupied);
     cell.magnet.compute_mag(cell.omega, this->chr.nrxx, this->chr.nxyz, this->chr.rho, inp.nspin,
                             false, inp.nelec, this->pelec->nelec_spin.data());
-    auto chart = std::make_shared<module_rt::HybridFieldEvaluation>();
-    chart->frames = solution.field.frames;
-    this->ionic_branch_ = chart;
+    this->ionic_phases_ = field.ionic_phases(solution.field, nocc);
+    // The energy and forces here come from the rebuilt variational state.
+    // The last Broyden potential difference belongs to the bootstrap only.
+    this->pelec->vnew_exist = false;
     const bool seed_ready = strict && !solution.approximate;
     if (solution.approximate && rank == 0)
     {
@@ -727,12 +811,6 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
     // The common SCF writer reads the saved snapshot, which still holds the
     // zero-field initial state until the accepted finite-field density is copied.
     this->chr.save_rho_before_sum_band();
-    const std::string output_directory = "OUT." + inp.suffix + "/";
-    if (inp.dft_plus_u == 1 && inp.out_chg[0])
-    {
-        DFTU_BASE::output(*this->dftu_, cell, true, output_directory, inp.nspin, cell.get_npol(),
-                          DFTU_BASE::SOC_LAYOUT_PAULI);
-    }
     double ionic_field_energy = 0.0;
     if (inp.cal_force)
     {
@@ -788,8 +866,10 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
               << " accepted_iterations=" << solution.iterations
               << " material_evaluations=" << material_evaluations
               << " tail_iterations=" << solution.tail_iterations
-                  << " tail_evaluations=" << solution.tail_evaluations
-                  << " wide_initial_branch=" << inp.shg_imag_wide_branch << std::endl;
+              << " tail_evaluations=" << solution.tail_evaluations
+              << " wide_initial_branch=" << inp.shg_imag_wide_branch
+              << " material_ha=" << accepted_material.energy
+              << " ionic_field_ha=" << ionic_field_energy << std::endl;
     this->niter = solution.iterations;
     if (solution.approximate)
     {
@@ -802,6 +882,11 @@ void ESolver_KS_LCAO_ImagTime::output_electronic_state(UnitCell& cell, const int
 {
     const Input_para& inp = *this->inp_;
     const std::string output_directory = "OUT." + inp.suffix + "/";
+    if (inp.dft_plus_u == 1 && inp.out_chg[0])
+    {
+        DFTU_BASE::output(*this->dftu_, cell, true, output_directory, inp.nspin, cell.get_npol(),
+                          DFTU_BASE::SOC_LAYOUT_PAULI);
+    }
     ESolver_KS_LCAO<Complex, Complex>::after_scf(cell, istep, this->conv_esolver);
     if (inp.out_wfc_lcao == 2)
     {
@@ -810,9 +895,11 @@ void ESolver_KS_LCAO_ImagTime::output_electronic_state(UnitCell& cell, const int
         int ranks = 0;
         Parallel_Reduce::communicator_info(this->pv.comm(), ranks, rank);
 #endif
-        // Native cold-start readers use g1. Refresh this canonical snapshot on
-        // each accepted ionic geometry, while retaining numbered relax WFCs.
-        if (seed_ready && istep != 0)
+        // Only advertise an intermediate geometry when the native writer
+        // actually produced its numbered WFC. RT always reads the strict g1.
+        const bool numbered = inp.out_freq_ion > 0 ? istep % inp.out_freq_ion == 0 : this->conv_esolver;
+        if (!seed_ready && !numbered) { return; }
+        if (seed_ready && (istep != 0 || !numbered))
         {
             const std::string wavefunction_directory = output_directory + "WFC/";
             ModuleIO::write_wfc_nao_to_dir(wavefunction_directory, 2, false, *this->psi,
@@ -829,10 +916,14 @@ void ESolver_KS_LCAO_ImagTime::output_electronic_state(UnitCell& cell, const int
                 module_rt::write_imag_time_structure(structure_path, cell);
                 if (seed_ready)
                 {
-                    module_rt::write_imag_time_seed(output_directory, cell, this->kv, inp, orbitals);
+                    module_rt::write_imag_time_seed(output_directory, cell, this->kv, inp, orbitals, this->ionic_phases_);
+                    const std::string restart = output_directory + "SHG_IMAG_RESTART";
+                    std::remove(restart.c_str());
                 }
                 else
                 {
+                    module_rt::write_imag_time_restart(output_directory, cell, this->kv, inp, orbitals,
+                                                        this->ionic_phases_, istep);
                     const std::string old_seed = output_directory + "SHG_IMAG_SEED";
                     std::remove(old_seed.c_str());
                 }

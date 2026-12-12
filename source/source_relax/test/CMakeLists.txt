@@ -90,7 +90,7 @@ AddTest(
 
 AddTest(
   TARGET MODULE_RELAX_bfgs_basic_test
-  LIBS parameter base device symmetry
+  LIBS parameter base device
   SOURCES bfgs_basic_test.cpp ../bfgs_basic.cpp ../relax_data.cpp ../ions_move_basic.cpp
           
           ${cell_source_files}
@@ -160,7 +160,7 @@ AddTest(
 )
 
 # These tests exercise assert-based invalid-dimension contracts even in Release.
-foreach(target MODULE_RELAX_ions_move_cg_test MODULE_RELAX_ions_move_sd_test)
+foreach(target MODULE_RELAX_ions_move_cg_test MODULE_RELAX_ions_move_sd_test MODULE_RELAX_bfgs_basic_test)
   if(MSVC)
     target_compile_options(${target} PRIVATE /UNDEBUG)
   else()
