@@ -479,7 +479,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         td_p->set_A_prop(restart_step, td_field_manager_->A_state_ha());
     }
 
-    const bool imaginary_seed = ModuleRT::native_fixed_frame_imaginary_seed(inp);
+    const bool imaginary_seed = ModuleRT::native_imaginary_seed(inp);
     if (imaginary_seed)
     {
         td_field_manager_->prepare_arrival(0);
@@ -496,6 +496,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         {
             try
             {
+                for (int type = 0; type < ucell.ntype; ++type)
+                {
+                    const auto& pseudo = ucell.atoms[type].ncpp;
+                    if (pseudo.tvanp || pseudo.pp_type == "PAW")
+                    {
+                        throw std::invalid_argument("sHG seed requires norm-conserving pseudopotentials");
+                    }
+                }
                 const int orbitals = this->pv.get_global_row_size();
                 module_rt::validate_imag_time_seed(inp.read_file_dir, ucell, this->kv, inp, orbitals,
                                                    td_field_manager_->efield_ha());
@@ -515,6 +523,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         }
         td_p->set_A_prop(0, td_field_manager_->A_prop_ha());
         elecstate::H_TDDFT_pw::set_field_state(*this->td_field_manager_);
+        if (world_rank == 0)
+        {
+            std::cout << "SHG_IMAG_RT_SEED full_k=" << this->kv.get_nkstot()
+                      << " propagated_k=" << this->kv.get_nks()
+                      << " fixed_frame=" << inp.td_fixed_sewing_frame << std::endl;
+        }
     }
 
     if (this->inp_->init_wfc == "file")

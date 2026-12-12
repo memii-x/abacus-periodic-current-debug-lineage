@@ -1,6 +1,65 @@
 #include "source_io/module_parameter/read_input.h"
+#include "source_lcao/module_rt/native_restart_contract.h"
 #include <gtest/gtest.h>
 #include <string>
+
+TEST(ReadInpTDDFT, ImaginarySeedUsesFullZoneWithBiasAndGaussianLight)
+{
+    Input_para input;
+    input.shg_imag_time = true;
+    input.basis_type = "lcao";
+    input.esolver_type = "tddft";
+    input.calculation = "md";
+    input.td_stype = 2;
+    input.device = "cpu";
+    input.ks_solver = "scalapack_gvx";
+    input.kpar = 1;
+    input.bndpar = 1;
+    input.nspin = 4;
+    input.lspinorb = true;
+    input.dft_plus_u = 1;
+    input.out_current = 2;
+    input.dft_functional = "pbe";
+    input.td_orthonormalize = true;
+    input.propagator = 3;
+    input.init_wfc = "file";
+    input.init_wfc_file_format = "binary";
+    input.init_chg = "atomic";
+    input.out_wfc_lcao = 2;
+    input.out_app_flag = false;
+    input.out_freq_td = 1;
+    input.chg_extrap = "first-order";
+    input.mdp.md_nstep = 4;
+    input.mdp.md_type = "nve";
+    input.td_vext = true;
+    input.td_tstart = 0;
+    input.td_tend = 4;
+    input.td_ttype = {3, 0, 3};
+    input.td_heavi_t0 = {10, 10};
+    input.td_fixed_sewing_frame = true;
+    input.symmetry = "1";
+    input.cal_force = false;
+    input.mdp.dump_force = false;
+    EXPECT_TRUE(ModuleRT::native_fixed_frame_imaginary_seed(input));
+    input.td_kpoint_symmetry = true;
+    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
+    input.td_kpoint_symmetry = false;
+    input.td_fixed_sewing_frame = false;
+    input.symmetry = "-1";
+    input.fixed_atoms = false;
+    input.cal_force = true;
+    input.mdp.dump_force = true;
+    EXPECT_TRUE(ModuleRT::native_imaginary_seed(input));
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_imaginary_seed(input));
+    input.mdp.md_restart = true;
+    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
+    input.mdp.md_restart = false;
+    input.td_heavi_t0[1] = 3;
+    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
+    input.td_heavi_t0[1] = 10;
+    input.td_ttype[1] = 5;
+    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
+}
 
 TEST(ReadInpTDDFT, ExplicitImaginaryTimeConfirmationsOverrideTheIonicDefault)
 {
