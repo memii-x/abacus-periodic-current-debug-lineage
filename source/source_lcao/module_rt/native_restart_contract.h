@@ -26,6 +26,14 @@ inline bool fixed_frame_onsite_dftu_supported(const Input_para& input)
            && static_onsite_u_supported(input);
 }
 
+// The mobile seed path also supplies a full-zone DMR. Rebuild U at the
+// accepted endpoint rather than carrying an SCF trial into the next MD step.
+inline bool uses_onsite_u_endpoint(const Input_para& input)
+{
+    return fixed_frame_onsite_dftu_supported(input)
+           || (input.shg_imag_time && !input.td_fixed_sewing_frame && static_onsite_u_supported(input));
+}
+
 inline bool native_lcao_io_layout(const Input_para& input)
 {
     if (input.device != "cpu" || input.precision != "double" || input.gint_precision != "double"

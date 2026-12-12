@@ -112,21 +112,34 @@ void UnitaryEndpointHamilt::require_source(const UnitaryFullState& state) const
 double UnitaryEndpointHamilt::band_energy(const UnitaryFullState& state) const
 {
     this->require_source(state);
+    std::vector<const std::complex<double>*> blocks;
+    blocks.reserve(h_.size());
+    for (const auto& block : h_) { blocks.push_back(block.data()); }
+    return endpoint_band_energy(layout_, state.dmk(), blocks);
+}
+
+double endpoint_band_energy(const Parallel_Orbitals& layout,
+                            const std::vector<std::vector<std::complex<double>>>& dmk,
+                            const std::vector<const std::complex<double>*>& h)
+{
     // DMK already includes the band and k weights and is stored with the
     // conjugation on its first orbital index, matching H's column-major layout.
-    const auto& dmk = state.dmk();
-    const std::size_t local_size = layout_.get_local_size();
+    const std::size_t local_size = layout.get_local_size();
+    int invalid = h.size() != dmk.size();
+    for (const auto& block : dmk) { invalid |= block.size() != local_size; }
+    for (const auto* block : h) { invalid |= local_size && !block; }
+    reject_collectively(invalid, layout);
     double local_energy = 0.0;
     for (std::size_t k = 0; k < dmk.size(); ++k)
     {
         for (std::size_t entry = 0; entry < local_size; ++entry)
         {
-            local_energy += (dmk[k][entry] * h_[k][entry]).real();
+            local_energy += (dmk[k][entry] * h[k][entry]).real();
         }
     }
     double energy = local_energy;
 #ifdef __MPI
-    Parallel_Reduce::reduce_comm(&local_energy, &energy, 1, MPI_SUM, layout_.comm());
+    Parallel_Reduce::reduce_comm(&local_energy, &energy, 1, MPI_SUM, layout.comm());
 #endif
     return energy;
 }

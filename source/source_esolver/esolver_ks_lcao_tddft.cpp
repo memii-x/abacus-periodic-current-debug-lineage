@@ -941,7 +941,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     //----------------------------------------------------------------
     // 7) after_scf
     //----------------------------------------------------------------
-    if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
+    if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame || this->inp_->shg_imag_time)
     {
         // Also cover a loop that produced no accepted iteration.
         ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
@@ -1790,7 +1790,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // Store wave function, Hamiltonian and Overlap matrix, to be used in next time step
     // Store when converged or reach max iteration
     bool force_save = conv_esolver || (iter == this->maxniter);
-    const bool onsite_dftu = ModuleRT::fixed_frame_onsite_dftu_supported(*this->inp_);
+    const bool onsite_dftu = ModuleRT::uses_onsite_u_endpoint(*this->inp_);
     if (conv_esolver && onsite_dftu)
     {
         // The preceding H(R) used the previous SCF input DMR. Project the
@@ -1849,6 +1849,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         // Commit provenance only after capture succeeds, not on force-save or
         // a failed partial history allocation.
         this->accepted_source_version_ = next_source;
+        auto& energy = this->pelec->f_en;
         if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
         {
             // Converged iter_finish updates rho and the potential but leaves
@@ -1861,12 +1862,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                 // Use the same physical BZ and accepted H for the reported
                 // energy as for the density and current. A static seed carries
                 // the reference SCF eigenvalues rather than RT band energies.
-                auto& energy = this->pelec->f_en;
                 energy.eband = this->rt_endpoint_hamilt_->band_energy(*this->rt_accepted_state_);
-                energy.deband = this->pelec->cal_delta_eband(ucell);
-                energy.calculate_etot();
-                energy.etot_old = energy.etot;
             }
+        }
+        else if (this->inp_->shg_imag_time)
+        {
+            // Full grid, no sewing. store_h_s_psi has just folded the
+            // accepted endpoint at A_state into the rank-local H(k) blocks.
+            const auto* h = this->Hk_laststep.template data<std::complex<double>>();
+            std::vector<const std::complex<double>*> blocks;
+            for (int k = 0; k < this->kv.get_nks(); ++k) { blocks.push_back(h + k * this->pv.nloc); }
+            energy.eband = ModuleRT::endpoint_band_energy(this->pv, this->dmat.dm->get_dmk_vec(), blocks);
+        }
+        if ((onsite_dftu || this->inp_->shg_imag_time) && !replay)
+        {
+            energy.deband = this->pelec->cal_delta_eband(ucell);
+            energy.calculate_etot();
+            energy.etot_old = energy.etot;
         }
     }
 
@@ -2170,7 +2182,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
     {
         throw std::runtime_error("Unconverged moving-gauge electronic step " + std::to_string(istep));
     }
-    if (conv_esolver && ModuleRT::fixed_frame_onsite_dftu_supported(*this->inp_))
+    if (conv_esolver && ModuleRT::uses_onsite_u_endpoint(*this->inp_))
     {
         running_log << "RT_HUBBARD_ACCEPTED electronic_step=" << istep << '\n';
         const int npol = ucell.get_npol();

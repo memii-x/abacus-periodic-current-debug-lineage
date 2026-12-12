@@ -794,6 +794,19 @@ TEST(ResponseSolverState, NativeGammaThreeFoldedImportRestoresFullNumericalOwner
     const auto& full_density = workspace.refresh(accepted, target.layout,
         *target.density->get_dmr_ptr(1), target.phase);
     auto endpoint = ModuleRT::fold_unitary_endpoint(accepted, full, target.layout, target.cell, target.history);
+    std::vector<const Complex*> blocks;
+    for (int k = 0; k < full.get_nks(); ++k)
+    {
+        endpoint->updateHk(k);
+        hamilt::MatrixBlock<Complex> h;
+        hamilt::MatrixBlock<Complex> s;
+        endpoint->matrix(h, s);
+        blocks.push_back(h.p);
+    }
+    const double mobile = ModuleRT::endpoint_band_energy(target.layout, accepted.dmk(), blocks);
+    EXPECT_NEAR(mobile, endpoint->band_energy(accepted), 1e-12);
+    blocks.clear();
+    EXPECT_THROW(ModuleRT::endpoint_band_energy(target.layout, accepted.dmk(), blocks), std::invalid_argument);
     for (int k = 0; k < source.kpoints.get_nks(); ++k)
     {
         source.psi->fix_k(k);

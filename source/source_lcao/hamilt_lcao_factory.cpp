@@ -52,7 +52,8 @@ void add_dftu_op(Operator<TK>*& ops,
     if (inp.dft_plus_u == 1)
     {
         // radius-adjustable localized projections (with onsite_radius)
-        const bool dmr_is_full_bz = inp.esolver_type == "tddft" && inp.td_fixed_sewing_frame;
+        const bool dmr_is_full_bz = inp.esolver_type == "tddft"
+                                    && (inp.td_fixed_sewing_frame || inp.shg_imag_time);
         plus_u = new DFTU_onsite<OperatorLCAO<TK, TR>>(hsk,
                                                 kv->kvec_d, hR,
                                                 ucell, &grid_d,

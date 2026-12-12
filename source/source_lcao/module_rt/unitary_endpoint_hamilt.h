@@ -10,6 +10,11 @@ namespace module_rt { template <typename TR> class RealSpaceHSHistory; }
 
 namespace ModuleRT
 {
+// Contract matching rank-local, weighted full-zone DMK and H(k) blocks.
+double endpoint_band_energy(const Parallel_Orbitals& layout,
+                            const std::vector<std::vector<std::complex<double>>>& dmk,
+                            const std::vector<const std::complex<double>*>& h);
+
 // Owning matrix-only endpoint provider for existing observable consumers.
 // Not a propagation Hamiltonian. Caller supplies independently constructed
 // full-grid H/S from this exact accepted source; no covariance is assumed here.
