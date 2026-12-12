@@ -301,6 +301,18 @@ HybridFiniteFieldOperator::HybridFiniteFieldOperator(const std::array<int, 3>& m
         throw std::invalid_argument("sHG metric and source dipole must span the full k mesh");
     }
     const int rows = geometry.metric.front().nr;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const auto& images = geometry.ao_images[axis];
+        if (!images.empty() && static_cast<int>(images.size()) != rows)
+        {
+            throw std::invalid_argument("sHG image indices must match the AO layout");
+        }
+        for (int cart = 0; cart < 3; ++cart)
+        {
+            field_projection_[axis] += lattice_bohr[axis][cart] * field_ha[cart];
+        }
+    }
     for (std::size_t ik = 0; ik < mesh_size; ++ik)
     {
         if (rows <= 0 || geometry.metric[ik].nr != rows || geometry.metric[ik].nc != rows
@@ -529,7 +541,7 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatri
             }
             const PeriodicOccupiedFrame& frame = *result.frames[string_index];
             const KSpaceMatrices transported = frame.push_forward(local_occupied);
-            const KSpaceMatrices differentiated = spectral_apply(string.derivative, transported);
+            const KSpaceMatrices differentiated = differentiate_string(string, transported);
             KSpaceMatrices metric_occupied;
             metric_occupied.reserve(string.indices.size());
             for (std::size_t i = 0; i < string.indices.size(); ++i)
@@ -537,7 +549,7 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatri
                 const int ik = string.indices[i];
                 metric_occupied.push_back(geometry_.metric[ik] * transported[i]);
             }
-            const KSpaceMatrices diff_metric = spectral_apply(string.derivative, metric_occupied);
+            const KSpaceMatrices diff_metric = differentiate_string(string, metric_occupied);
             KSpaceMatrices frame_adjoint;
             frame_adjoint.reserve(string.indices.size());
             const Matrix zero_gradient(rows, cols);
@@ -616,6 +628,46 @@ HybridFieldEvaluation HybridFiniteFieldOperator::evaluate_impl(const KSpaceMatri
     return result;
 }
 
+KSpaceMatrices HybridFiniteFieldOperator::differentiate_string(const SpectralKString& string,
+                                                              const KSpaceMatrices& values) const
+{
+    const auto& images = geometry_.ao_images[string.axis];
+    if (images.empty()) { return spectral_apply(string.derivative, values); }
+
+    // A translated AO centre contributes P=exp(ikL) to its coefficient.
+    // Use P D_N P^dagger + i E.L on both Y and S Y. This cancels the
+    // corresponding source dipole shift even at the spectral cutoff.
+    const double spacing = 2.0 * std::acos(-1.0) / values.size();
+    KSpaceMatrices continuous = values;
+    for (std::size_t j = 0; j < values.size(); ++j)
+    {
+        for (int row = 0; row < values[j].nr; ++row)
+        {
+            if (images[row] == 0) { continue; }
+            const auto phase = std::polar(1.0, -spacing * j * images[row]);
+            for (int band = 0; band < values[j].nc; ++band)
+            {
+                continuous[j](row, band) *= phase;
+            }
+        }
+    }
+    auto result = spectral_apply(string.derivative, continuous);
+    for (std::size_t j = 0; j < values.size(); ++j)
+    {
+        for (int row = 0; row < values[j].nr; ++row)
+        {
+            if (images[row] == 0) { continue; }
+            const auto phase = std::polar(1.0, spacing * j * images[row]);
+            const auto connection = imaginary * (field_projection_[string.axis] * images[row]);
+            for (int band = 0; band < values[j].nc; ++band)
+            {
+                result[j](row, band) = phase * result[j](row, band) + connection * values[j](row, band);
+            }
+        }
+    }
+    return result;
+}
+
 KSpaceMatrices HybridFiniteFieldOperator::apply_derivative(const HybridFieldEvaluation& state,
                                                           const KSpaceMatrices& input) const
 {
@@ -629,7 +681,7 @@ KSpaceMatrices HybridFiniteFieldOperator::apply_derivative(const HybridFieldEval
         const PeriodicOccupiedFrame& frame = *state.frames[index];
         const KSpaceMatrices packed = select(input, string);
         const KSpaceMatrices transported = frame.push_forward(packed);
-        const KSpaceMatrices derivative = spectral_apply(string.derivative, transported);
+        const KSpaceMatrices derivative = differentiate_string(string, transported);
         const KSpaceMatrices unpacked = frame.pull_back(derivative);
         for (std::size_t i = 0; i < string.indices.size(); ++i)
         {

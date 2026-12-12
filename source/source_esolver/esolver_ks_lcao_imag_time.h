@@ -2,6 +2,7 @@
 #define ESOLVER_KS_LCAO_IMAG_TIME_H
 
 #include "esolver_ks_lcao.h"
+#include "source_lcao/module_rt/imag_time_native_seed.h"
 
 namespace ModuleSymmetry { struct StaticMagneticPlan; }
 
@@ -27,6 +28,8 @@ private:
     void print_force(const ModuleBase::matrix& force) const;
     std::vector<double> ionic_phases_;
     std::vector<double> base_phases_;
+    module_rt::IonicFieldImages images_;
+    module_rt::IonicFieldImages base_images_;
     std::vector<std::complex<double>> base_coefficients_;
     ElectronicConvergence trial_convergence_ = ElectronicConvergence::intermediate;
     ModuleBase::matrix accepted_force_;

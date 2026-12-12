@@ -32,6 +32,9 @@ struct HybridFieldGeometry
     KSpaceMatrices metric;
     KSpaceMatrices source_dipole;
     CrossKLinks cross_overlap;
+    // Per-axis lattice translations from continuous to wrapped AO centres.
+    // An empty axis has no translated rows.
+    std::array<std::vector<int>, 3> ao_images;
 };
 
 struct HybridFieldEvaluation
@@ -100,6 +103,8 @@ private:
                                         bool collect_strings, const std::vector<double>* previous_phases) const;
     std::shared_ptr<const ImagTimeStringReduction> string_reduction_;
     HybridFieldGeometry geometry_;
+    std::array<double, 3> field_projection_{};
+    KSpaceMatrices differentiate_string(const SpectralKString& string, const KSpaceMatrices& values) const;
     std::vector<SpectralKString> strings_;
     ImagTimeExecution execution_;
 };

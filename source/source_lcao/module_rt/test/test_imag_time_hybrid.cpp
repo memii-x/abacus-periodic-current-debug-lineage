@@ -989,6 +989,47 @@ TEST(ImagTimeHybrid, FrozenWilsonBranchIsContinuousAcrossPrincipalCut)
     EXPECT_LT(std::abs(plus.transport()[1](0, 0) - minus.transport()[1](0, 0)), 2e-7);
 }
 
+TEST(ImagTimeHybrid, RelabellingOneAOAcrossCellEdgePreservesEnergyAndGradient)
+{
+    // At N=4 a translated m=1 mode falls exactly on the Nyquist mode.
+    const std::array<int, 3> mesh = {{4, 1, 1}};
+    const std::array<std::array<double, 3>, 3> lattice = {{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
+    const std::array<double, 3> electric = {{0.013, 0, 0}};
+    HybridFieldGeometry geometry;
+    geometry.metric.assign(4, identity(2));
+    geometry.source_dipole.assign(4, Matrix(2, 2));
+    geometry.cross_overlap[0].assign(4, identity(2));
+    KSpaceMatrices original;
+    KSpaceMatrices shifted;
+    for (int j = 0; j < 4; ++j)
+    {
+        const auto phase = std::polar(1.0, j * pi / 2);
+        Matrix c(2, 1);
+        c(0, 0) = std::sqrt(0.75);
+        c(1, 0) = 0.5 * phase;
+        original.push_back(c);
+        c(1, 0) *= phase;
+        shifted.push_back(c);
+    }
+    const HybridFiniteFieldOperator before(mesh, lattice, electric, geometry);
+    const auto expected = before.evaluate(original);
+    geometry.ao_images[0] = {0, 1};
+    for (int j = 0; j < 4; ++j)
+    {
+        geometry.source_dipole[j](1, 1) = electric[0];
+        geometry.cross_overlap[0][j](1, 1) = -imaginary;
+    }
+    const HybridFiniteFieldOperator after(mesh, lattice, electric, geometry);
+    const auto actual = after.evaluate(shifted);
+    EXPECT_NEAR(actual.energy, expected.energy, 1e-13);
+    for (int j = 0; j < 4; ++j)
+    {
+        const auto phase = std::polar(1.0, j * pi / 2);
+        EXPECT_LT(std::abs(actual.gradient[j](0, 0) - expected.gradient[j](0, 0)), 1e-12);
+        EXPECT_LT(std::abs(actual.gradient[j](1, 0) - phase * expected.gradient[j](1, 0)), 1e-12);
+    }
+}
+
 TEST(ImagTimeHybrid, IonicContinuationRetainsTheLiftWhenTheOldCutIsCrossed)
 {
     const Matrix unit = identity(2);

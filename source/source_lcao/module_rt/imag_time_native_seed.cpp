@@ -6,6 +6,7 @@
 #include "source_cell/unitcell.h"
 #include "source_io/module_parameter/input_parameter.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -77,6 +78,64 @@ std::vector<std::string> seed_basis(const UnitCell& cell, const Input_para& inpu
     return names;
 }
 } // namespace
+
+ModuleBase::Vector3<double> IonicFieldImages::position(const int atom) const
+{
+    const int first = 3 * atom;
+    return {positions[first], positions[first + 1], positions[first + 2]};
+}
+
+std::vector<ModuleBase::Vector3<double>> IonicFieldImages::advance(const UnitCell& cell, const bool continuing)
+{
+    using Vector = ModuleBase::Vector3<double>;
+    std::vector<Vector> changes;
+    if (!continuing)
+    {
+        positions.resize(3 * cell.nat);
+        offsets.assign(3 * cell.nat, 0);
+    }
+    for (int atom = 0; atom < cell.nat; ++atom)
+    {
+        const auto& wrapped = cell.get_tau(atom);
+        Vector image;
+        if (continuing)
+        {
+            const auto displacement = (wrapped - position(atom)) * cell.GT;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                int& previous = offsets[3 * atom + axis];
+                const int next = std::lround(displacement[axis]);
+                if (next != previous)
+                {
+                    if (changes.empty()) { changes.resize(cell.nat); }
+                    changes[atom][axis] = next - previous;
+                }
+                previous = next;
+                image[axis] = next;
+            }
+        }
+        const auto unwrapped = wrapped - image * cell.latvec;
+        for (int axis = 0; axis < 3; ++axis) { positions[3 * atom + axis] = unwrapped[axis]; }
+    }
+    return changes;
+}
+
+std::array<std::vector<int>, 3> IonicFieldImages::ao_images(const UnitCell& cell, const int orbitals) const
+{
+    std::array<std::vector<int>, 3> result;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        for (int atom = 0; atom < cell.nat; ++atom)
+        {
+            if (offsets[3 * atom + axis] == 0) { continue; }
+            auto& images = result[axis];
+            images.resize(orbitals);
+            for (int row = 0; row < orbitals; ++row) { images[row] = offsets[3 * cell.iwt2iat[row] + axis]; }
+            break;
+        }
+    }
+    return result;
+}
 
 std::array<double, 3> imaginary_time_field_ha(const Input_para& input)
 {
@@ -157,6 +216,14 @@ void write_imag_time_restart(const std::string& directory, const UnitCell& cell,
                              const Input_para& input, const int ao_count, const std::vector<double>& phases,
                              const int step)
 {
+    const IonicFieldImages images;
+    write_imag_time_restart(directory, cell, points, input, ao_count, phases, step, images);
+}
+
+void write_imag_time_restart(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
+                             const Input_para& input, const int ao_count, const std::vector<double>& phases,
+                             const int step, const IonicFieldImages& images)
+{
     const std::string path = step < 0 ? seed_path(directory) : restart_path(directory);
     const std::string temporary = path + ".tmp";
     std::ofstream output(temporary);
@@ -187,6 +254,11 @@ void write_imag_time_restart(const std::string& directory, const UnitCell& cell,
             output << phase << '\n';
         }
     }
+    if (!phases.empty() && std::any_of(images.offsets.begin(), images.offsets.end(), [](int n) { return n != 0; }))
+    {
+        output << "IONIC_IMAGES_V1 " << images.offsets.size() << '\n';
+        for (const int offset : images.offsets) { output << offset << '\n'; }
+    }
     output.close();
     if (!output || std::rename(temporary.c_str(), path.c_str()) != 0)
     {
@@ -198,8 +270,9 @@ namespace
 {
 std::vector<double> read_seed(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
                               const Input_para& input, const int ao_count,
-                              const ModuleBase::Vector3<double>& field_ha, const bool static_restart)
+                              const ModuleBase::Vector3<double>& field_ha, IonicFieldImages* images)
 {
+    const bool static_restart = images != nullptr;
     const bool intermediate = static_restart && !std::ifstream(seed_path(directory)).good();
     const std::string path = intermediate ? restart_path(directory) : seed_path(directory);
     std::ifstream saved(path);
@@ -232,6 +305,11 @@ std::vector<double> read_seed(const std::string& directory, const UnitCell& cell
     const auto geometry = seed_geometry(cell, points, input);
     const std::size_t positions_begin = 3 + input.hubbard_u_eV.size() + 9;
     const std::size_t positions_end = positions_begin + 3 * cell.nat;
+    if (images)
+    {
+        images->positions.resize(3 * cell.nat);
+        images->offsets.assign(3 * cell.nat, 0);
+    }
     for (std::size_t i = 0; i < geometry.size(); ++i)
     {
         const bool moving_ion = static_restart && i >= positions_begin && i < positions_end;
@@ -241,6 +319,7 @@ std::vector<double> read_seed(const std::string& directory, const UnitCell& cell
         {
             throw std::invalid_argument("Geometry, k ordering or material settings differ from the sHG seed");
         }
+        if (moving_ion) { images->positions[i - positions_begin] = recorded / cell.lat0; }
     }
     saved.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
     for (const std::string& expected : seed_basis(cell, input))
@@ -270,6 +349,25 @@ std::vector<double> read_seed(const std::string& directory, const UnitCell& cell
             throw std::invalid_argument("Incomplete sHG Wilson phase record");
         }
     }
+    if (images && (saved >> tag))
+    {
+        if (tag != "IONIC_IMAGES_V1" || !(saved >> count) || count != images->offsets.size())
+        {
+            throw std::invalid_argument("Invalid sHG ionic image layout");
+        }
+        for (int atom = 0; atom < cell.nat; ++atom)
+        {
+            ModuleBase::Vector3<double> shift;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                int& offset = images->offsets[3 * atom + axis];
+                if (!(saved >> offset)) { throw std::invalid_argument("Incomplete sHG ionic image record"); }
+                shift[axis] = offset;
+            }
+            const auto translation = shift * cell.latvec;
+            for (int axis = 0; axis < 3; ++axis) { images->positions[3 * atom + axis] -= translation[axis]; }
+        }
+    }
     return phases;
 }
 } // namespace
@@ -277,14 +375,22 @@ std::vector<double> read_seed(const std::string& directory, const UnitCell& cell
 std::vector<double> read_imag_time_phases(const std::string& directory, const UnitCell& cell,
                                           const K_Vectors& points, const Input_para& input, const int ao_count)
 {
+    IonicFieldImages images;
+    return read_imag_time_phases(directory, cell, points, input, ao_count, images);
+}
+
+std::vector<double> read_imag_time_phases(const std::string& directory, const UnitCell& cell,
+                                          const K_Vectors& points, const Input_para& input, const int ao_count,
+                                          IonicFieldImages& images)
+{
     const auto components = imaginary_time_field_ha(input);
     const ModuleBase::Vector3<double> field(components[0], components[1], components[2]);
-    return read_seed(directory, cell, points, input, ao_count, field, true);
+    return read_seed(directory, cell, points, input, ao_count, field, &images);
 }
 
 void validate_imag_time_seed(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
                              const Input_para& input, const int ao_count, const ModuleBase::Vector3<double>& field_ha)
 {
-    read_seed(directory, cell, points, input, ao_count, field_ha, false);
+    read_seed(directory, cell, points, input, ao_count, field_ha, nullptr);
 }
 } // namespace module_rt

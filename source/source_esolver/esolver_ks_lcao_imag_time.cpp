@@ -14,7 +14,6 @@
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/module_rt/imag_time_hybrid_force.h"
 #include "source_lcao/module_rt/imag_time_lcao_ao.h"
-#include "source_lcao/module_rt/imag_time_native_seed.h"
 #include "source_lcao/rho_tau_lcao.h"
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "source_pw/module_pwdft/dftu_base_io.h"
@@ -223,7 +222,8 @@ void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
                 if (saved_seed)
                 {
                     const int orbitals = this->pv.get_global_row_size();
-                    this->ionic_phases_ = module_rt::read_imag_time_phases(inp.read_file_dir, cell, this->kv, inp, orbitals);
+                    this->ionic_phases_ = module_rt::read_imag_time_phases(inp.read_file_dir, cell, this->kv,
+                                                                          inp, orbitals, this->images_);
                 }
             }
             catch (const std::exception& exception)
@@ -238,6 +238,14 @@ void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
         Parallel_Common::bcast_int(count);
         this->ionic_phases_.resize(count);
         if (count > 0) { Parallel_Common::bcast_double(this->ionic_phases_.data(), count); }
+        if (saved_seed && error.empty())
+        {
+            const int size = 3 * cell.nat;
+            this->images_.positions.resize(size);
+            this->images_.offsets.resize(size);
+            Parallel_Common::bcast_double(this->images_.positions.data(), size);
+            Parallel_Common::bcast_int(this->images_.offsets.data(), size);
+        }
 #endif
         if (!error.empty()) { throw std::invalid_argument(error); }
         if (rank == 0 && saved_seed)
@@ -290,6 +298,22 @@ void ESolver_KS_LCAO_ImagTime::runner(BaseCell& base, const int istep)
         if (saved_seed) { initialization = Initialization::saved_seed; }
         else if (istep > 0) { initialization = Initialization::finite_field_restart; }
     }
+    // Rephase the incoming coefficients once, before the new-metric
+    // orthogonalization. The strict recheck is already in this AO frame.
+    const bool continuing = saved_seed || (relax && istep > 0);
+    const auto changes = this->images_.advance(cell, continuing);
+    for (int row = 0; !changes.empty() && row < this->psi->get_nbasis(); ++row)
+    {
+        const int ao = this->pv.local2global_row(row);
+        const auto& translation = changes[cell.iwt2iat[ao]];
+        if (translation.norm2() == 0.0) { continue; }
+        for (int ik = 0; ik < this->psi->get_nk(); ++ik)
+        {
+            const double angle = ModuleBase::TWO_PI * (this->kv.kvec_d[ik] * translation);
+            const auto phase = std::polar(1.0, angle);
+            for (int band = 0; band < this->psi->get_nbands(); ++band) { (*this->psi)(ik, band, row) *= phase; }
+        }
+    }
     auto convergence = this->propagate(cell, istep, strict, initialization);
     if (inp.cal_force)
     {
@@ -340,6 +364,7 @@ void ESolver_KS_LCAO_ImagTime::finish_ionic_trial(UnitCell& cell, const int iste
     {
         this->base_coefficients_.assign(coefficients, coefficients + count);
         this->base_phases_ = this->ionic_phases_;
+        this->base_images_ = this->images_;
         const bool seed_ready = this->trial_convergence_ == ElectronicConvergence::strict;
         this->output_electronic_state(cell, istep, seed_ready);
         return;
@@ -350,6 +375,7 @@ void ESolver_KS_LCAO_ImagTime::finish_ionic_trial(UnitCell& cell, const int iste
     }
     std::copy(this->base_coefficients_.begin(), this->base_coefficients_.end(), coefficients);
     this->ionic_phases_ = this->base_phases_;
+    this->images_ = this->base_images_;
     module_dm::dm_from_psi(&this->pv, this->pelec->wg, *this->psi, *this->dmat.dm);
     if (this->inp_->dft_plus_u == 1) { this->dftu_->set_occmat_stale(); }
     this->conv_esolver = false;
@@ -410,6 +436,7 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
     auto& hamilt = dynamic_cast<hamilt::HamiltLCAO<Complex, Complex>&>(*this->p_hamilt);
     const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(inp.ks_solver);
     module_rt::HybridFieldGeometry geometry;
+    geometry.ao_images = this->images_.ao_images(cell, this->pv.get_global_row_size());
     const auto material_hamiltonian = [&](const bool complete) {
         KSpaceMatrices result(nk);
         for (int ik = 0; ik < nk; ++ik)
@@ -820,7 +847,7 @@ ESolver_KS_LCAO_ImagTime::ElectronicConvergence ESolver_KS_LCAO_ImagTime::propag
     for (int atom = 0; atom < cell.nat; ++atom)
     {
         const int type = cell.iat2it[atom];
-        const double position_dot_field = cell.lat0 * (electric_vector * cell.get_tau(atom));
+        const double position_dot_field = cell.lat0 * (electric_vector * this->images_.position(atom));
         const double ionic_charge = cell.atoms[type].ncpp.zv;
         ionic_field_energy -= ionic_charge * position_dot_field;
         if (!inp.cal_force || links.empty())
@@ -914,19 +941,11 @@ void ESolver_KS_LCAO_ImagTime::output_electronic_state(UnitCell& cell, const int
                 const int orbitals = this->pv.get_global_row_size();
                 const std::string structure_path = output_directory + "STRU_RE";
                 module_rt::write_imag_time_structure(structure_path, cell);
-                if (seed_ready)
-                {
-                    module_rt::write_imag_time_seed(output_directory, cell, this->kv, inp, orbitals, this->ionic_phases_);
-                    const std::string restart = output_directory + "SHG_IMAG_RESTART";
-                    std::remove(restart.c_str());
-                }
-                else
-                {
-                    module_rt::write_imag_time_restart(output_directory, cell, this->kv, inp, orbitals,
-                                                        this->ionic_phases_, istep);
-                    const std::string old_seed = output_directory + "SHG_IMAG_SEED";
-                    std::remove(old_seed.c_str());
-                }
+                const int step = seed_ready ? -1 : istep;
+                module_rt::write_imag_time_restart(output_directory, cell, this->kv, inp, orbitals,
+                                                   this->ionic_phases_, step, this->images_);
+                const std::string stale = output_directory + (seed_ready ? "SHG_IMAG_RESTART" : "SHG_IMAG_SEED");
+                std::remove(stale.c_str());
             }
             catch (const std::exception&)
             {
