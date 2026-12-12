@@ -4,6 +4,7 @@
 #include "source_base/vector3.h"
 #include "td_field.h"
 
+#include <iosfwd>
 #include <memory>
 #include <string>
 #include <vector>
@@ -56,6 +57,7 @@ class TDFieldManager
      * @param file_dir Directory containing `Restart_td.txt`.
      */
     void read_restart(const std::string& file_dir);
+    void read_restart(std::istream& file);
     /** @brief Save three annotated data rows describing the interval state in Hartree units. */
     void write_restart(const std::string& file_dir) const;
 

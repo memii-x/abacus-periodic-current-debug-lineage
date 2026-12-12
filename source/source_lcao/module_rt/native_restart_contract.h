@@ -4,6 +4,7 @@
 #include "source_io/module_parameter/input_parameter.h"
 
 #include <cctype>
+#include <limits>
 #include <string>
 
 namespace ModuleRT
@@ -83,25 +84,42 @@ inline bool native_fixed_frame_restart(const Input_para& input)
         && input.init_wfc == "file" && input.init_wfc_file_format == "binary";
 }
 
-// First-start WFC loading is independent of the fixed-frame H/S restart.
-// A pulse is allowed only if the actual q=0 field still matches the seed.
-inline bool native_imaginary_seed(const Input_para& input)
+inline bool mobile_imaginary_rt(const Input_para& input)
 {
-    if (!input.shg_imag_time || input.mdp.md_restart
+    return input.shg_imag_time && input.esolver_type == "tddft" && !input.td_fixed_sewing_frame;
+}
+
+inline bool mobile_ions_held(const Input_para& input, const int md_step)
+{
+    // Hold both Verlet kicks through the release endpoint. The new force
+    // at that endpoint starts the next interval from exactly zero velocity.
+    return input.td_ion_release_step > 0 && static_cast<long long>(md_step) * input.estep_per_md <= input.td_ion_release_step;
+}
+
+// The first frame is q=0. Both the external-field window and the release
+// time use absolute electronic steps, including after an MD restart.
+inline bool imaginary_rt_layout(const Input_para& input)
+{
+    const long long last = (static_cast<long long>(input.mdp.md_nstep) - 1) * input.estep_per_md;
+    if (!input.shg_imag_time || input.estep_per_md <= 0 || last < 0 || last > std::numeric_limits<int>::max()
+        || input.td_ion_release_step < 0 || input.td_ion_release_step % input.estep_per_md != 0
         || input.init_wfc != "file" || input.init_wfc_file_format != "binary" || input.td_kpoint_symmetry
         || input.nspin != 4 || input.out_wfc_lcao != 2 || input.out_app_flag || input.out_freq_td <= 0
-        || input.td_tstart != 0 || input.estep_per_md != 1 || input.td_tend < input.mdp.md_nstep - 1
+        || input.td_tstart != 0 || input.td_tend < last
         || !input.td_vext || input.td_ttype.empty())
     {
         return false;
     }
     if (input.td_fixed_sewing_frame)
     {
-        if (!native_fixed_frame_io_supported(input)) { return false; }
+        if (input.estep_per_md != 1 || input.td_ion_release_step != 0
+            || !native_fixed_frame_io_supported(input)) { return false; }
     }
     else if (!native_lcao_io_layout(input) || input.symmetry != "-1" || input.fixed_atoms
              || !input.cal_force || input.mdp.md_type != "nve" || input.dft_functional != "pbe"
-             || !static_onsite_u_supported(input))
+             || !static_onsite_u_supported(input)
+             || (input.mdp.md_restartfreq > 0
+                 && (static_cast<long long>(input.mdp.md_restartfreq) * input.estep_per_md) % input.out_freq_td != 0))
     {
         return false;
     }
@@ -110,13 +128,23 @@ inline bool native_imaginary_seed(const Input_para& input)
     {
         if (type == 0) { continue; }
         if (type != 3 || bias >= input.td_heavi_t0.size()
-            || input.td_heavi_t0[bias] <= input.mdp.md_nstep - 1)
+            || input.td_heavi_t0[bias] <= last)
         {
             return false;
         }
         ++bias;
     }
     return bias > 0 && bias == input.td_heavi_t0.size();
+}
+
+inline bool native_imaginary_seed(const Input_para& input)
+{
+    return !input.mdp.md_restart && imaginary_rt_layout(input);
+}
+
+inline bool native_mobile_restart(const Input_para& input)
+{
+    return mobile_imaginary_rt(input) && input.mdp.md_restart && imaginary_rt_layout(input);
 }
 
 inline bool native_fixed_frame_imaginary_seed(const Input_para& input)

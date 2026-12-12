@@ -70,6 +70,9 @@ class MD_base
      */
     virtual void write_restart(const std::string& global_out_dir);
 
+    void write_mobile_restart(const std::string& directory, const std::string& structure,
+                              int electronic_steps, int release_step) const;
+
     /**
      * @brief restart MD when md_restart is true
      *

@@ -242,9 +242,30 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         const std::vector<ModuleBase::Vector3<double>> samples = ModuleIO::read_td_vector_pot("");
         td_field_manager_->set_A_samples(samples);
     }
-    if (inp.mdp.md_restart)
+    const std::string& read_dir = PARAM.globalv.global_readin_dir;
+    if (ModuleRT::native_mobile_restart(inp))
     {
-        td_field_manager_->read_restart(PARAM.globalv.global_readin_dir);
+        std::ifstream marker(read_dir + "Restart_md.txt");
+        int md_step = 0;
+        double temperature = 0.0;
+        std::string tag;
+        int stride = 0;
+        int release = 0;
+        if (!(marker >> md_step >> temperature >> tag >> stride >> release)
+            || tag != "RT_NVE_1" || md_step < 0 || md_step >= inp.mdp.md_nstep
+            || stride != inp.estep_per_md || release != inp.td_ion_release_step)
+        {
+            throw std::invalid_argument("Missing or incompatible mobile RT MD checkpoint, stride or release step");
+        }
+        td_field_manager_->read_restart(marker);
+        if (td_field_manager_->current_step() != md_step * stride)
+        {
+            throw std::invalid_argument("Mobile RT electronic and ionic checkpoint clocks disagree");
+        }
+    }
+    else if (inp.mdp.md_restart)
+    {
+        td_field_manager_->read_restart(read_dir);
     }
     const bool is_world_root = GlobalV::MY_RANK == 0;
     const std::string& output_dir = PARAM.globalv.global_out_dir;
@@ -474,7 +495,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     td_p = new TD_info(&ucell, this->pv, this->orb_, restart_step);
     TD_info::td_vel_op = td_p;
     totstep += TD_info::estep_shift;
-    if (ModuleRT::native_fixed_frame_restart(inp) || (use_td_moving_gauge && inp.mdp.md_restart))
+    if (ModuleRT::native_fixed_frame_restart(inp) || ModuleRT::native_mobile_restart(inp)
+        || (use_td_moving_gauge && inp.mdp.md_restart))
     {
         td_p->set_A_prop(restart_step, td_field_manager_->A_state_ha());
     }
@@ -533,7 +555,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 
     if (this->inp_->init_wfc == "file")
     {
-        if (!ModuleIO::read_wfc_nao(PARAM.globalv.global_readin_dir,
+        if (!ModuleIO::read_wfc_nao(read_dir,
                                     this->pv,
                                     *(this->psi),
                                     this->pelec->ekb,
@@ -1384,7 +1406,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     this->prepare_rt_runner(ucell, istep);
     int estep_max = (istep == 0 && !this->inp_->mdp.md_restart) ? 1 : this->inp_->estep_per_md;
     // mohan change md_nstep from 0 to 1, 2026-01-04
-    if (this->inp_->mdp.md_nstep == 1)
+    if (ModuleRT::mobile_imaginary_rt(*this->inp_))
+    {
+        // Replay just the saved endpoint (including its force), never a
+        // second interval at the checkpoint geometry.
+        estep_max = istep == 0 ? 1 : this->inp_->estep_per_md;
+    }
+    else if (this->inp_->mdp.md_nstep == 1)
     {
         estep_max = this->inp_->estep_per_md + 1;
     }
@@ -1709,10 +1737,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // Natural SCC increments exist only for a requested force calculation.
     // State/H/S diagnostics remain available for no-force hybrid propagation.
     const bool capture_scc = this->inp_->td_sewing_diagnostics && this->inp_->cal_force;
-    const bool endpoint_history = this->inp_->td_fixed_sewing_frame
-        && (this->inp_->nspin == 4 || this->exx_info_.info_global.cal_exx);
+    const bool mobile = ModuleRT::mobile_imaginary_rt(*this->inp_);
+    const bool endpoint_history = mobile || (this->inp_->td_fixed_sewing_frame
+        && (this->inp_->nspin == 4 || this->exx_info_.info_global.cal_exx));
     const bool save_endpoint = endpoint_history && this->inp_->out_freq_td > 0 && istep % this->inp_->out_freq_td == 0;
-    const bool replay = ModuleRT::native_fixed_frame_restart(*this->inp_) && istep == TD_info::estep_shift;
+    const bool replay = (ModuleRT::native_fixed_frame_restart(*this->inp_)
+                         || (mobile && this->inp_->mdp.md_restart)) && istep == TD_info::estep_shift;
     ModuleBase::matrix potential_before;
     ModuleBase::matrix charge_before;
     if (capture_scc || (this->inp_->cal_force && (save_endpoint || (endpoint_history && replay))))
@@ -1813,7 +1843,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             const double total_energy = this->pelec->f_en.etot;
             hubbard.reset(new module_rt::NativeEndpointDftuView{
                 *this->dmat.dm->get_dmr_ptr(1), module_rt::capture_native_endpoint_dftu(
-                ucell, this->kv, *this->rt_full_grid_, *this->td_field_manager_,
+                ucell, this->kv, mobile ? this->kv : *this->rt_full_grid_, *this->td_field_manager_,
                 *this->dftu_, this->inp_->onsite_radius, total_energy)});
         }
         module_rt::restore_native_endpoint_hs(this->inp_->read_file_dir, istep,
@@ -1920,7 +1950,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             const double total_energy = this->pelec->f_en.etot;
             hubbard.reset(new module_rt::NativeEndpointDftuView{
                 *this->dmat.dm->get_dmr_ptr(1), module_rt::capture_native_endpoint_dftu(
-                ucell, this->kv, *this->rt_full_grid_, *this->td_field_manager_,
+                ucell, this->kv, mobile ? this->kv : *this->rt_full_grid_, *this->td_field_manager_,
                 *this->dftu_, this->inp_->onsite_radius, total_energy)});
         }
         module_rt::write_native_endpoint_hs(endpoint_directory, istep, *h, *s,

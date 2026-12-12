@@ -22,6 +22,7 @@
 #include "verlet.h"
 #include "source_cell/update_cell.h"
 #include "source_cell/print_cell.h"
+#include "source_lcao/module_rt/native_restart_contract.h"
 
 #include <vector>
 
@@ -116,6 +117,23 @@ void md_line(MDCell& mdcell,
         ModuleBase::WARNING_QUIT("md_line", "no such md_type!");
     }
 
+    const auto& input = param_in.inp;
+    if (ModuleRT::mobile_imaginary_rt(input))
+    {
+        // Domain ownership can snap coordinates near a face to zero. Keep
+        // the checkpoint image and AO phases for the actual propagation.
+        const UnitCell& cell = mdcell.backing_unitcell();
+        for (auto& atom : mdcell.owned_atoms())
+        {
+            atom.frac = cell.atoms[atom.type].taud[atom.type_index];
+            atom.cart = atom.frac * cell.latvec;
+            if (input.td_ion_release_step > 0 && !mdp.md_restart)
+            {
+                atom.vel.set(0.0, 0.0, 0.0);
+            }
+        }
+    }
+
     /// md cycle, mohan update 2026-01-04, change '<=' to '<'
     while ((mdrun->step_ + mdrun->step_rst_) < param_in.mdp.md_nstep && !mdrun->stop)
     {
@@ -139,7 +157,8 @@ void md_line(MDCell& mdcell,
             const int force_step = 0;
             const int istep_print = mdrun->step_ + mdrun->step_rst_ + 1;
             ModuleIO::print_screen(stress_step, force_step, istep_print);
-            mdrun->first_half(GlobalV::ofs_running);
+            const bool hold = ModuleRT::mobile_ions_held(input, mdrun->step_ + mdrun->step_rst_);
+            if (!hold) { mdrun->first_half(GlobalV::ofs_running); }
 
             /// update force and virial due to the update of atom positions
             MD_func::force_virial(p_esolver,
@@ -151,7 +170,7 @@ void md_line(MDCell& mdcell,
                                   mdrun->virial,
                                   param_in.mdp.md_out_force);
 
-            mdrun->second_half();
+            if (!hold) { mdrun->second_half(); }
 
             MD_func::compute_stress(mdcell,
                                     param_in.inp.cal_stress,
@@ -183,8 +202,16 @@ void md_line(MDCell& mdcell,
             }
             std::stringstream file;
             file << PARAM.globalv.global_stru_dir << "STRU_MD_" << mdrun->step_ + mdrun->step_rst_;
-            mdcell::print_stru_file(mdcell, mdcell.stru_meta(), file.str());
-            mdrun->write_restart(PARAM.globalv.global_out_dir);
+            if (ModuleRT::mobile_imaginary_rt(input))
+            {
+                mdrun->write_mobile_restart(param_in.globalv.global_out_dir, file.str(),
+                                             input.estep_per_md, input.td_ion_release_step);
+            }
+            else
+            {
+                mdcell::print_stru_file(mdcell, mdcell.stru_meta(), file.str());
+                mdrun->write_restart(param_in.globalv.global_out_dir);
+            }
         }
 
         mdrun->step_++;

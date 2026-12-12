@@ -313,6 +313,26 @@ Both methods check the final residual explicitly.)";
         read_sync_int(input.estep_per_md);
         this->add_item(item);
     }
+    {
+        Input_Item item("td_ion_release_step");
+        item.annotation = "absolute electronic step for releasing stationary ions";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Integer";
+        item.description = "For mobile full-grid sHG seed NVE, hold positions and zero velocities through this absolute electronic step. The force there starts the next Verlet interval. Zero starts ordinary motion immediately. Use a nonnegative multiple of estep_per_md and retain the same value on restart.";
+        item.default_value = "0";
+        item.unit = "electronic steps";
+        read_sync_int(input.td_ion_release_step);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const auto& inp = para.inp;
+            if (inp.td_ion_release_step != 0 && (!ModuleRT::mobile_imaginary_rt(inp)
+                || inp.td_ion_release_step < 0 || inp.estep_per_md <= 0
+                || inp.td_ion_release_step % inp.estep_per_md != 0))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_ion_release_step requires mobile sHG RT and a nonnegative multiple of estep_per_md.");
+            }
+        };
+        this->add_item(item);
+    }
     // real time TDDFT
     {
         Input_Item item("td_dt");
@@ -440,16 +460,16 @@ Both methods check the final residual explicitly.)";
         item.annotation = "enable static-field spinor imaginary-time minimization";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Boolean";
-        item.description = "With ksdft, minimize the static sHG functional by imaginary-time propagation. By default only the first ionic step uses a zero-field SCF guess. Set shg_imag_skip_init_scf=True for a single atomic-potential generalized eigensolve followed by propagation directly at the target field, with a positive preconditioner floor even for a nonpositive initial gap. Later ionic steps continue the unwrapped Wilson phases and reorthogonalize the previous finite-field spinors in the new overlap metric. With the default BFGS variant, rejected trials restore the last accepted spinors and phase history. For a static restart use init_wfc file binary and read_file_dir pointing to the previous output directory. Use STRU_RE with the matching WFC and SHG_IMAG_SEED (strict endpoint) or SHG_IMAG_RESTART (numbered intermediate wavefunctions). This takes precedence over first-step SCF selection. New seeds include the unwrapped phases of each string. Legacy seeds without phase history issue a warning and initialize a new branch. A strict accepted endpoint checks the material Hamiltonian gap before exporting a real-time seed. During fixed-cell relaxation, exhausting the line search or electronic iteration budget can return a rechecked state for forces with an APPROX_CONVERGED warning if residual, density and onsite changes are small and the stalled search had no domain rejection. Approximate endpoints have no RT seed. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. symmetry=-1 keeps full-BZ optimization; symmetry=1 enables experimental magnetic representative updates with restored full-grid states, H/S, density and Hubbard covariance checks and a final unrestricted residual gate. Material folding uses representatives; closed strings are reduced only when their AO links, spectral derivative and frozen Wilson chart pass covariance checks, otherwise that string remains explicit. This route is not yet scientifically accepted. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With tddft use the matching STRU_RE, SHG_IMAG_SEED and full-grid binary WFC. Set td_kpoint_symmetry=False, estep_per_md=1 and td_tstart=0. The Heaviside bias must persist throughout the run. Optional Gaussian fields must leave the initial field unchanged. For frozen ions use symmetry=1 and td_fixed_sewing_frame=True. For mobile PBE+SOC+U use symmetry=-1, td_fixed_sewing_frame=False, fixed_atoms=False, md_type=nve and cal_force=True. This is a first start, not a mobile H/S restart.";
+        item.description = "With ksdft, minimize the static sHG functional by imaginary-time propagation. By default only the first ionic step uses a zero-field SCF guess. Set shg_imag_skip_init_scf=True for a single atomic-potential generalized eigensolve followed by propagation directly at the target field, with a positive preconditioner floor even for a nonpositive initial gap. Later ionic steps continue the unwrapped Wilson phases and reorthogonalize the previous finite-field spinors in the new overlap metric. With the default BFGS variant, rejected trials restore the last accepted spinors and phase history. For a static restart use init_wfc file binary and read_file_dir pointing to the previous output directory. Use STRU_RE with the matching WFC and SHG_IMAG_SEED (strict endpoint) or SHG_IMAG_RESTART (numbered intermediate wavefunctions). This takes precedence over first-step SCF selection. New seeds include the unwrapped phases of each string. Legacy seeds without phase history issue a warning and initialize a new branch. A strict accepted endpoint checks the material Hamiltonian gap before exporting a real-time seed. During fixed-cell relaxation, exhausting the line search or electronic iteration budget can return a rechecked state for forces with an APPROX_CONVERGED warning if residual, density and onsite changes are small and the stalled search had no domain rejection. Approximate endpoints have no RT seed. A single k pool, full uniform MP mesh, integer spinor occupations and second-order AO links are used. symmetry=-1 keeps full-BZ optimization; symmetry=1 enables experimental magnetic representative updates with restored full-grid states, H/S, density and Hubbard covariance checks and a final unrestricted residual gate. Material folding uses representatives; closed strings are reduced only when their AO links, spectral derivative and frozen Wilson chart pass covariance checks, otherwise that string remains explicit. This route is not yet scientifically accepted. For a binary seed use calculation=scf or fixed-cell relax on the target geometry, with out_wfc_lcao=2 and out_app_flag=False. With tddft use the matching STRU_RE, SHG_IMAG_SEED and full-grid binary WFC. Set td_kpoint_symmetry=False and td_tstart=0. The Heaviside bias must persist throughout the run. Optional Gaussian fields must leave the initial field unchanged. For frozen ions use symmetry=1, estep_per_md=1 and td_fixed_sewing_frame=True. For mobile PBE+SOC+U use symmetry=-1, td_fixed_sewing_frame=False, fixed_atoms=False, md_type=nve and cal_force=True. For mobile restart keep shg_imag_time=True, set md_restart=True and point read_file_dir to the completed MD checkpoint directory. Retain the same grid, parallel layout, time steps and release step. Align md_restartfreq times estep_per_md with out_freq_td.";
         item.default_value = "False";
         read_sync_bool(input.shg_imag_time);
         item.check_value = [](const Input_Item&, const Parameter& parameter) {
             const auto& inp = parameter.inp;
             if (inp.shg_imag_time && inp.esolver_type == "tddft")
             {
-                if (!ModuleRT::native_imaginary_seed(inp))
+                if (!ModuleRT::native_imaginary_seed(inp) && !ModuleRT::native_mobile_restart(inp))
                 {
-                    ModuleBase::WARNING_QUIT("ReadInput", "sHG seed requires full-BZ binary spinor WFC, constant bias and optional Gaussian light. Use fixed-frame RT or full-grid PBE+SOC+U NVE with forces.");
+                    ModuleBase::WARNING_QUIT("ReadInput", "sHG seed requires full-BZ binary spinor WFC, constant bias and optional Gaussian light. Use fixed-frame RT or full-grid PBE+SOC+U NVE with forces. Cover every electronic step with bias and align MD checkpoints with out_freq_td.");
                 }
                 return;
             }

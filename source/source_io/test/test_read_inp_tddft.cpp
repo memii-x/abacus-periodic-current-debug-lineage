@@ -3,7 +3,7 @@
 #include <gtest/gtest.h>
 #include <string>
 
-TEST(ReadInpTDDFT, ImaginarySeedUsesFullZoneWithBiasAndGaussianLight)
+static Input_para full_zone_spinor_input()
 {
     Input_para input;
     input.shg_imag_time = true;
@@ -36,6 +36,48 @@ TEST(ReadInpTDDFT, ImaginarySeedUsesFullZoneWithBiasAndGaussianLight)
     input.td_tend = 4;
     input.td_ttype = {3, 0, 3};
     input.td_heavi_t0 = {10, 10};
+    input.mdp.md_restartfreq = 1;
+    input.symmetry = "-1";
+    input.fixed_atoms = false;
+    input.cal_force = true;
+    return input;
+}
+
+TEST(ReadInpTDDFT, MobileSeedUsesAbsoluteClockAndAlignedCheckpoints)
+{
+    auto input = full_zone_spinor_input();
+    input.estep_per_md = 5;
+    input.mdp.md_nstep = 801;
+    input.mdp.md_restartfreq = 200;
+    input.out_freq_td = 1000;
+    input.td_ion_release_step = 3000;
+    input.td_tend = 4000;
+    input.td_heavi_t0 = {4001, 4001};
+    EXPECT_TRUE(ModuleRT::native_imaginary_seed(input));
+    EXPECT_TRUE(ModuleRT::mobile_ions_held(input, 600));
+    EXPECT_FALSE(ModuleRT::mobile_ions_held(input, 601));
+    input.mdp.md_restart = true;
+    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
+    EXPECT_TRUE(ModuleRT::native_mobile_restart(input));
+    input.td_ion_release_step = 3001;
+    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
+    input.td_ion_release_step = 0;
+    EXPECT_FALSE(ModuleRT::mobile_ions_held(input, 1));
+    input.mdp.md_restartfreq = 199;
+    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
+    input.mdp.md_restartfreq = 200;
+    input.td_tend = 3999;
+    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
+    input.td_tend = 4000;
+    input.td_heavi_t0[1] = 4000;
+    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
+    input.estep_per_md = 0;
+    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
+}
+
+TEST(ReadInpTDDFT, ImaginarySeedUsesFullZoneWithBiasAndGaussianLight)
+{
+    auto input = full_zone_spinor_input();
     input.td_fixed_sewing_frame = true;
     input.symmetry = "1";
     input.cal_force = false;

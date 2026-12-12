@@ -1,3 +1,6 @@
+#include <fstream>
+#include <iomanip>
+#include <limits>
 #include <regex>
 #include <cassert>
 #include <cerrno>
@@ -21,6 +24,45 @@
 
 namespace unitcell
 {
+void write_spinor_structure(const std::string& path, const UnitCell& cell, const bool velocities)
+{
+    std::ofstream output(path);
+    output << std::setprecision(std::numeric_limits<double>::max_digits10);
+    if (!velocities) { output << "# Geometry of the accepted sHG electronic seed; check ionic convergence in the run log.\n"; }
+    output << "ATOMIC_SPECIES\n";
+    for (int type = 0; type < cell.ntype; ++type)
+    {
+        output << cell.atoms[type].label << ' ' << cell.atoms[type].mass << ' ' << cell.pseudo_fn[type] << '\n';
+    }
+    output << "\nNUMERICAL_ORBITAL\n";
+    for (const auto& orbital : cell.orbital_fn) { output << orbital << '\n'; }
+    output << "\nLATTICE_CONSTANT\n" << cell.lat0 << "\n\nLATTICE_VECTORS\n";
+    for (const auto& vector : {cell.a1, cell.a2, cell.a3})
+    {
+        output << vector.x << ' ' << vector.y << ' ' << vector.z << '\n';
+    }
+    output << "\nATOMIC_POSITIONS\nDirect\n";
+    for (int type = 0; type < cell.ntype; ++type)
+    {
+        const auto& atom = cell.atoms[type];
+        output << '\n' << atom.label << "\n0\n" << atom.na << '\n';
+        for (int i = 0; i < atom.na; ++i)
+        {
+            const auto& position = atom.taud[i];
+            const auto& moment = atom.m_loc_[i];
+            output << position.x << ' ' << position.y << ' ' << position.z
+                   << " m " << atom.mbl[i].x << ' ' << atom.mbl[i].y << ' ' << atom.mbl[i].z;
+            if (velocities)
+            {
+                output << " v " << atom.vel[i].x << ' ' << atom.vel[i].y << ' ' << atom.vel[i].z;
+            }
+            output << " mag " << moment.x << ' ' << moment.y << ' ' << moment.z << '\n';
+        }
+    }
+    output.close();
+    if (!output) { throw std::runtime_error("Cannot write the accepted spinor geometry"); }
+}
+
     void print_tau(Atom* atoms,
                    const std::string& Coordinate,
                    const int ntype,

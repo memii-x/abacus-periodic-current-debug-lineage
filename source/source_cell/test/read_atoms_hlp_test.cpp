@@ -1,6 +1,7 @@
 #include "gtest/gtest.h"
 #include "gmock/gmock.h"
 #include "source_cell/read_atoms_helper.h"
+#include "source_cell/read_stru.h"
 #include "source_base/vector3.h"
 #include "source_base/matrix3.h"
 #include "source_base/output.h"
@@ -28,6 +29,22 @@ namespace unitcell {
         // Mock implementation
         return true;
     }
+}
+
+TEST(DirectCoordinates, PreservesSmallCheckpointDisplacements)
+{
+    Atom atom;
+    atom.na = 1;
+    atom.tau.resize(1);
+    atom.taud.resize(1);
+    const double small = 3.5745555773815287e-11;
+    atom.taud[0].set(small, 1.0 - small, -0.125);
+    ModuleBase::Matrix3 lattice;
+    lattice.Identity();
+    unitcell::check_dtau(&atom, 1, 1.0, lattice);
+    EXPECT_EQ(atom.taud[0].x, small);
+    EXPECT_EQ(atom.taud[0].y, 1.0 - small);
+    EXPECT_EQ(atom.taud[0].z, 0.875);
 }
 
 // Test fixture for read_atoms_helper tests

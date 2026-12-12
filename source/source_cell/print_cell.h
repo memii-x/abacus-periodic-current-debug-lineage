@@ -70,6 +70,9 @@ namespace unitcell
      */
     void print_cell(const UnitCell& ucell, std::ofstream& ofs);
 
+    // Keep full floating-point precision and AO atom order, including across MPI domains.
+    void write_spinor_structure(const std::string& path, const UnitCell& cell, bool velocities);
+
     StruMeta make_stru_meta(const UnitCell& ucell);
 }
 

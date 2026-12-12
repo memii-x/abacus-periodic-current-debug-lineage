@@ -145,7 +145,8 @@ void ReadInput::item_md()
         item.category = "Molecular dynamics";
         item.type = "Boolean";
         item.description = R"(Control whether to restart molecular dynamics calculations and time-dependent density functional theory calculations.
-* True: ABACUS will read in {md_step}, then read in the corresponding STRU_MD_suffix/STRU/ automatically. For tddft, ABACUS will also read in WFC_NAO_K${kpoint} of the last step (You need to set out_wfc_lcao=1 and out_app_flag=0 to obtain this file).
+* Mobile sHG seed NVE uses binary WFC (out_wfc_lcao=2, out_app_flag=0), the matching STRU/STRU_MD_m and RT_HS_ENDPOINT files, and the clock embedded in Restart_md.txt. Keep shg_imag_time=1 and set read_file_dir to the prior output directory.
+* For other runs with True: ABACUS will read in {md_step}, then read in the corresponding STRU_MD_suffix/STRU/ automatically. For tddft, ABACUS will also read in WFC_NAO_K${kpoint} of the last step (You need to set out_wfc_lcao=1 and out_app_flag=0 to obtain this file).
 * False: ABACUS will start molecular dynamics calculations normally from the first step.)";
         item.default_value = "False";
         item.unit = "";

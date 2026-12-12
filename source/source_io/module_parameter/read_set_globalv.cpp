@@ -124,7 +124,11 @@ void ReadInput::set_global_dir(const Input_para& inp, System_para& sys, const St
     {
         int istep = current_md_step(sys.global_readin_dir);
 
-        if (inp.read_file_dir == to_dir("OUT." + inp.suffix))
+        if (ModuleRT::mobile_imaginary_rt(inp))
+        {
+            sys.global_in_stru = sys.global_readin_dir + "STRU/STRU_MD_" + std::to_string(istep);
+        }
+        else if (inp.read_file_dir == to_dir("OUT." + inp.suffix))
         {
             sys.global_in_stru = sys.global_stru_dir + "STRU_MD_" + std::to_string(istep);
         }

@@ -3,6 +3,7 @@
  * @brief Implementation of STRU file reading functions.
  */
 #include "read_stru.h"
+#include <cmath>
 #include "source_base/timer.h"
 #include "source_base/vector3.h"
 #include "source_base/mathzone.h"
@@ -68,12 +69,14 @@ void unitcell::check_dtau(Atom* atoms,
         Atom* atom1 = &atoms[it];
         for(int ia=0; ia<atoms[it].na; ia++)
         {
-            // mohan add 2011-04-07            
-            // fmod(x,1.0) set the result between the [0,1.0),
-            // while the x may be the negtivate value,thus we add 10000.
-            atom1->taud[ia].x=fmod(atom1->taud[ia].x + 10000,1.0);
-            atom1->taud[ia].y=fmod(atom1->taud[ia].y + 10000,1.0);
-            atom1->taud[ia].z=fmod(atom1->taud[ia].z + 10000,1.0);
+            // Adding a large positive offset before fmod discards small
+            // displacements from an otherwise exact MD checkpoint.
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                double& x = atom1->taud[ia][axis];
+                x -= std::floor(x);
+                if (x == 1.0) { x = 0.0; }
+            }
 
             double cx2=0.0;
             double cy2=0.0;

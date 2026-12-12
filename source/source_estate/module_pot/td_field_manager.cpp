@@ -183,6 +183,11 @@ void TDFieldManager::read_restart(const std::string& file_dir)
     {
         ModuleBase::WARNING_QUIT("TDFieldManager::read_restart", "Cannot open Restart_td.txt.");
     }
+    read_restart(file);
+}
+
+void TDFieldManager::read_restart(std::istream& file)
+{
     const std::vector<std::string> rows = restart_rows(file);
     std::istringstream state(rows[0]);
     std::istringstream left(rows[1]);

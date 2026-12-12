@@ -3,6 +3,7 @@
 #include "source_base/electric_field_units.h"
 
 #include "source_cell/klist.h"
+#include "source_cell/print_cell.h"
 #include "source_cell/unitcell.h"
 #include "source_io/module_parameter/input_parameter.h"
 
@@ -153,37 +154,7 @@ std::array<double, 3> imaginary_time_field_ha(const Input_para& input)
 
 void write_imag_time_structure(const std::string& path, const UnitCell& cell)
 {
-    std::ofstream output(path);
-    output << std::setprecision(std::numeric_limits<double>::max_digits10);
-    output << "# Geometry of the accepted sHG electronic seed; check ionic convergence in the run log.\n";
-    output << "ATOMIC_SPECIES\n";
-    for (int type = 0; type < cell.ntype; ++type)
-    {
-        output << cell.atoms[type].label << ' ' << cell.atoms[type].mass << ' ' << cell.pseudo_fn[type] << '\n';
-    }
-    output << "\nNUMERICAL_ORBITAL\n";
-    for (const auto& orbital : cell.orbital_fn) { output << orbital << '\n'; }
-    output << "\nLATTICE_CONSTANT\n" << cell.lat0 << "\n\nLATTICE_VECTORS\n";
-    for (const auto& vector : {cell.a1, cell.a2, cell.a3})
-    {
-        output << vector.x << ' ' << vector.y << ' ' << vector.z << '\n';
-    }
-    output << "\nATOMIC_POSITIONS\nDirect\n";
-    for (int type = 0; type < cell.ntype; ++type)
-    {
-        const auto& atom = cell.atoms[type];
-        output << '\n' << atom.label << "\n0\n" << atom.na << '\n';
-        for (int i = 0; i < atom.na; ++i)
-        {
-            const auto& position = atom.taud[i];
-            const auto& moment = atom.m_loc_[i];
-            output << position.x << ' ' << position.y << ' ' << position.z
-                   << " m " << atom.mbl[i].x << ' ' << atom.mbl[i].y << ' ' << atom.mbl[i].z
-                   << " mag " << moment.x << ' ' << moment.y << ' ' << moment.z << '\n';
-        }
-    }
-    output.close();
-    if (!output) { throw std::runtime_error("Cannot write the accepted sHG seed geometry"); }
+    unitcell::write_spinor_structure(path, cell, false);
 }
 
 void write_imag_time_seed(const std::string& directory, const UnitCell& cell, const K_Vectors& points,
