@@ -153,3 +153,10 @@ pseudopotential effect.
 12/7 后继：实时光电导归一所用场面积须能与传播中 A 的区间场闭合，检查 Heaviside 端点采样与传播实际区间的差异。[CoF₂ 同数据双口径](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/REPORT.md)。Slurm 分配下的点号 step ID 查询使用不带 -X 的 sacct，顶层 allocation 仍用原分支。[项目只读查询说明](../../../../studies/rt-run-monitor/README.md)。
 
 12/10 后继。SnSe 首轮卡在 BLACS/MPI 接收，单 rank 试探与仅切 OFI 均未放行；按 /proc 核对 rank 实际分核及连续 GV 迭代后恢复。区分启动门和 SCF 科学收敛。[最小诊断/重试顺序](../../../../studies/autonomous-rt-research/snse-day1-repair-20261210.md)。看板完成态入口沿用 [回执中的任务分组、说明和分析链接](../../../../studies/rt-run-monitor/README.md)。
+
+### 12/14 可复用入口
+
+- sHG 分开检验同几何、同极化分支、相同收敛精度。Si₂ 后续六步热启配对 113.32→65.47 s，CoF₂ 旧配置一次对角化回退反而 208.11→263.26 s。曾有移植版 18 个 S(k) 全部非正定，不能凭动态库检查替代材料检查。[初猜对照](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/convergence-study/REPORT.md) · [重叠矩阵](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/convergence-study/overlap-comparison.json)
+- 小网格上冻结 XC 符号和同支力差分用于定位问题。[残差诊断](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/cof2-floor/REPORT.md)仅限 18 点。移动计算用原生含场力，跨胞时核周期像，电流积分与离子极化分开。
+- [看板](../../../../studies/rt-run-monitor/README.md)按完整作业步、目录与实际输入区分保留节点上的并行轨迹。看原生终态和取消证据，防止旧快照或外层假零覆盖。Hub 完成唤醒仅限可确认归属，跨窗口续办复核同一交付。
+- [项目约定](../../../../AGENTS.md)与[研究入口](../../../../studies/research-ops/README.md)按用途留记录。临时分析直接交付，回执关联实际输入，摘要不抄身份链。查作业保留原作业和后继的区别。

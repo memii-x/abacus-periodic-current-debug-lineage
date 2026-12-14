@@ -1,8 +1,8 @@
 # 当前研究状态
 
-更新：2026-12-03。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
+更新：2026-12-14。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
 
-[12/3增量审计](audits/2026-12-03-unified-project-memory-audit.md)；[12/2认领核查](audits/2026-12-02-authorized-sync-and-claims.md)。
+[12/14 增量审计](audits/2026-12-14-unified-project-memory-audit.md) · [12/10 审计](audits/2026-12-10-unified-project-memory-audit.md) · [12/3增量审计](audits/2026-12-03-unified-project-memory-audit.md)；[12/2认领核查](audits/2026-12-02-authorized-sync-and-claims.md)。
 
 ## 科学主线
 
@@ -18,7 +18,7 @@
 ## 共享工作状态
 
 - 固定账本位于此工作树；正式源码位于项目根 `work/abacus-periodic-current-debug-lineage/`。源码 commit、二进制、输入、运行和输出须形成完整身份链。`RUNS.tsv` 是运行索引，调度器终态不代表科学验收。
-- RT 作业优先走直接提交；Agent 人工核最终文件，可用项目根 `tools/rt_preflight/check.py` 一次预检单例或批次，用 `tools/rt_run_monitor/batch_status.py` 按 SSH 目标批量只读查状态。RT Studio 路径保留，曲线实时监测已暂缓。工具输出是证据或检查提示，不自动提交、重提、重跑或判定科学接受。
+- 125/235 提交前按[项目规则](../../../../AGENTS.md)核最终输入并预检。按作业步读原生输出和调度记录，区分退出、交付与科学验收。临时查询或画图直接给结果，日常入口见 [KNOWLEDGE](KNOWLEDGE.md)。
 - 科学后处理入口为 `abacus-rt-analysis` skill；J/P/F、零场差分、力/Born 稳定性、频谱和多例图集是模块，真实材料/频谱适用边界按 [知识索引](KNOWLEDGE.md) 和 [审计缺口](AUDIT_GAPS.md) 查询。
 - Pending delta 使用 topic 与单条 `@route` 提示归属；统一审计逐条核证后立即按主题整理。运行提交的轻量记录为作业号、目的、关键参数、运行目录，分析后再补结果与问题。见 [协议](PROJECT_MEMORY_PROTOCOL.md)。
 - 检索已支持紧凑作业事实、待审补充、问题到脚本索引及配置历史页回查；后续审计可用正文哈希定位变化。六项真实查询已验证，跨聊天自主复用率尚未评估。见 [检索改进](audits/2026-09-29-retrieval-improvement.md)。
@@ -43,7 +43,7 @@
 - **R05非线性与E03稿件**（观察11/18）[K16新三幅值双步长结果](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)完整交付。AlAs外推χ²均值−83.45989pm/V，但峰峰/均值13.29%，Al二阶力系数对应37.14%；沿用h²假设，保留旧C-111/C-112条件。[稿件光学网格文字与交付](../../../../analysis/systematic-rt-manuscript-20261021/benchmark-revised/pyatb-mesh-wording-update.json)已核；半程法仍需同设置完整轨迹检验。
 - **运行与交付**（观察11/18）[AlP54935/AlAs54936快场12/12及慢场54944分析](../../../../analysis/alp-alas-cross-force-coefficients-20261009/ilp64-k16/README.md)已交付；[旧22³批次12支全失败](../../../../data/fd-matched-linear-20261106/nonlinear-k22/failure-audit-20261116-final.json)、0完整科学对照，部分signal9原因未核。[MoS₂54805/6→54841/2新配对](../../../../analysis/hse-bvk-boundary-audit-20261018/fresh-pair-20261108/continue-to14fs-20261112/README.md)已覆盖0–14fs，旧731199截断保留。BTO六谱已交付。
 - **R03/R04/R06**（观察11/19 12:39）R04原负责人01a004fc已按用户要求暂停；MoS₂补偿长轨迹在5.42fs中点拒绝，已接受至5.40fs，两条原始参考先按用户要求SIGSTOP，12:39核实进程丢失、内存态中断；原owner已释放两份预留，恢复需用户指示及磁盘重启核查。[中断回执](../../../../analysis/quasistatic-defect-theory/history/pt-material-20261104/mos2-raw-9p6fs-post-pause-interruption-20261119.json)。[frontier §32.72–32.74](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)；R03同网格/逐原子门与R06旧约定继续保留。
-- **R07 BaTiO₃**（12/9 14:00）可动离子强场 734859 已收 50 fs 终态，736237.mu01 在同一 +z 0.10 V/Å 跑到约 68.19 fs，65 fs 的 2744 份波函数、结构与两套同刻时钟齐，100 fs 后统一打包。125 的 58096_0/_1 已于12/10核验两支正常结束，与原构型的完整20 fs后窗配对谱交付，3–10 eV相对差23.997–28.762%，3–4 eV减弱、7–9 eV增强。[最终图与报告](<E:/CodexData/.codex/visualizations/2026/11/05/01a1ac3e-4e91-7173-9505-75a0bdb52746/E100-final-20261210/REPORT.md>)。弱、中场沿用已交付结果，内部强场固定离子弛豫 56060 仍停在原净力门。[续算回执](../../../../submissions/bto-bias-probe-20261029/mobile-direct-three-bias-20261123/ilp64-retry-20261125/extend-E100-100fs-20261205/submission-receipt.json) · [外部构型谱回执](../../../../submissions/bto-bias-probe-20261029/relaxed-three-bias-20261119/external-E100-spectra-20261208/submission-receipt.json)。
+- **R07 BaTiO₃** 734859 的 50 fs 后继 736237 已按用户决定于 12/11 停止，实际至 79.66 fs，75 fs 保存齐。撤销 100 fs 打包目标，等待新指令。56060 保持暂停。新增[零场两构型对照](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/pyatb-zero-field-20261211.md)。125 的 58096_0/_1 已于12/10核验两支正常结束，与原构型的完整20 fs后窗配对谱交付，3–10 eV相对差23.997–28.762%，3–4 eV减弱、7–9 eV增强。[最终图与报告](<E:/CodexData/.codex/visualizations/2026/11/05/01a1ac3e-4e91-7173-9505-75a0bdb52746/E100-final-20261210/REPORT.md>)。弱、中场沿用已交付结果，内部强场固定离子弛豫 56060 仍停在原净力门。[续算回执](../../../../submissions/bto-bias-probe-20261029/mobile-direct-three-bias-20261123/ilp64-retry-20261125/extend-E100-100fs-20261205/submission-receipt.json) · [外部构型谱回执](../../../../submissions/bto-bias-probe-20261029/relaxed-three-bias-20261119/external-E100-spectra-20261208/submission-receipt.json)。
 - **治理与导航**：用户明确E01/R01/R03/R04/R06五条主线，既有10方向和canonical位置保持；中央74条分析路径在891029ed已定向同步。当前来源/重试事件见 [运行事件](history/rt-response-run-events-20261026.md)，旧启动叙事见 [历史快照](history/CURRENT-before-2026-10-26.md)。
 
 
@@ -65,8 +65,9 @@
 
 - **R03固定离子SOC**（观察12/2晚）主线已推进f43a9d2d，spinor sewing、四分量密度、PBE 电流、力和 Berry 极化，以及 HSE 复数 RI 交换、电流和 Berry 极化、V3原生续算已通过所列Si短窗；16CTest与四组接缝通过，旧V2实读保留。[集成和限制](../../../../analysis/full-field-subgroup/soc-pauli-density-20261202/README.md)。
 - **E02 实时电流与非共线力**（观察 12/6）Hubbard 电流与混合规范力已合入私有主线。Si SOC 采用 gga_grad=2 后通过短窗证据；有限场同态总力差分、CoF₂ 力及移动离子验收待做。FeO 对易流扩大基组后的残差比较见 CLAIMS，常规电流闭合问题仍开放。[合并与测试](../../../../data/rt-spinor-hybrid-force/unified-main/delivery.json)。
-- **R07 CoF₂**（12/9 14:00）Day 1 零偏置谱已交付。Day 2 强暗 .142 与 4.68/5.33 eV 泵浦 .140/.141 均完成 50 fs，已归档对照，定量范围见 [CLAIMS](CLAIMS.md)。弱暗 .143 按源会话用户决定在 33.89 fs 停止，末窗强弱比无法计算。5.33 eV 的 .144 四帧接缝通过。70 fs 续算 .147、[110] 翻号 .145 和 [100] 单轴 .150 已启动，下一步收原生输出并做同口径对照。[Day 1 光谱](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/REPORT.md) · [Day 2 结果与后继](../../../../submissions/cof2-bias-photomagnetism/day2-bias/core-533-dec09/launch-receipt.json)。
+- **R07 CoF₂**（12/9 14:00）Day 1 零偏置谱已交付。Day 2 强暗 .142 与 4.68/5.33 eV 泵浦 .140/.141 均完成 50 fs，已归档对照，定量范围见 [CLAIMS](CLAIMS.md)。弱暗 .143 按源会话用户决定在 33.89 fs 停止，末窗强弱比无法计算。5.33 eV 的 .144 四帧接缝通过。方向对照 .145/.150 和 70 fs 续算 .147 已收，见 [CLAIMS](CLAIMS.md)。[Day 1 光谱](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/day1-rt/REPORT.md) · [Day 2 结果与后继](../../../../submissions/cof2-bias-photomagnetism/day2-bias/core-533-dec09/launch-receipt.json)。
 
-- **E02 sHG 虚时弛豫**（12/10 03:20）NaCl/Si₂ 的同输入静态和原生短接缝已交付，真实对称约化的首轮 NaCl/Si₂ 均失败，修复版 913d66a3 的材料回归由 01a25aff 跟进。先验真实约化与种子，再做紧容差尾段算法。[静态性能和范围](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/LEAN_REPORT.md) · [约化失败及修复](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/symmetry/REPORT.md)。
-- **R07 CoF₂ 含场弛豫**（12/10 02:23）58113 在第 12 次虚时迭代后因选支退出，48967b46 的 58139.0 已进入首个离子步。原负责人 01a23b3c 将核越过失败点、力收敛和种子。此线与 57638 上的泵浦后继分开。[原作业和后继回执](../../../../submissions/cof2-bias-photomagnetism/shg-relax-48967b460/submission-receipt.json)。
-- **R07 SnSe 首筛**（12/10 03:18 后）01a25a6f 的 58206–58217 已全部出现连续 SCF 迭代，原停滞批和错误绑核批保留重试关系。先收 12 点静态 SCF/Berry，再验矩阵与层谱。[当前分析入口](../../../../studies/autonomous-rt-research/snse-day1.md) · [MPI 实测及逐点作业号](../../../../studies/autonomous-rt-research/snse-day1-repair-20261210.md)。
+- **E02 sHG** 用户选 B，自动 Wilson 选支保留，历史基准按分支分开。纯虚时、离子回退和跨胞修复后，移动种子接续已到 08a3dd71。[方法与版本](VERSION_LINEAGE.md) · [工程验证](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/ENERGY_BRANCH.md)。
+- **R07 CoF₂ 含场弛豫** 生产采用 57638.159 的 de11020d 终态。737388 复用该构型的加密单点超过原力阈值，未隔离初猜和极化分支。旧 737313/314 不重提。[逐原子力](../../../../data/cof2-bias-photomagnetism/rt-mobile-533/force-grid144/dense/force-comparison.csv) · [缺口](AUDIT_GAPS.md)。
+- **R07 CoF₂ 可动离子** 截至 12/14 13:50，125 的 [57638.177/.178](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533/submission-receipt.json) 在跑，电流末行 q=2067/1933，最新断点 20/10 fs。原负责人接续 .178 的 20 fs 保存、30/30.05 fs 释放和两轨 100 fs 终态。737350 已按用户指令停止，737364 仅为零场对照。
+- **R07 SnSe** 12 组静态与 Berry、反场和真空对照、D3(BJ) 弛豫及 [q48/q96 层谱](../../../../analysis/excitation-spectra/snse-bias-ferroelectric/vdw-relax/README.md) 已交付。旧强反差随构型改变明显衰减。保留弱双色候选，等激发数的受力判别待决定。58295 未启动即取消。

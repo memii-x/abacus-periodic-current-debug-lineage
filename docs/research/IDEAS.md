@@ -90,4 +90,6 @@ R07扭转双层1THz首轮模型（11/24）85kV/cm、100fs动量弛豫下约12–
 
 CoF₂ 光磁响应方向（12/7 审计）沿用 R07 的 question-excitation-spectra。早期 3 eV 及 6 暗+6 泵保留为方案历史。当前 R₀ 基线、Day 1 泵色约束及 Day 2 的推进条件见 [CURRENT](CURRENT.md)；原负责人按[现有主题](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/README.md)更新方案。
 
-sHG 超紧容差尾段仍排在真实磁对称性验收之后。能量下降低于浮点分辨时才比较轻量流形 DIIS 与残差驱动步长，保留回退及原轨道/密度/力门，默认生产阈值的主阶段沿用。复用 NaCl 严阈值正负场基准。[基准及边界](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/LEAN_REPORT.md)。
+12/14 更新。用户选 B，保留自动 Wilson 选支，旧支和新支分别建基准。噪声尾段已实施，早先的候选方案留作历史。[同支验收](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/symmetry/REPORT.md)。按 12/12 决定优先交接 .159，保留原 RT 传播，静态力的分支归因独立跟进，暂不立项漏电筛选工具。
+
+SnSe 继续沿用 R07。若开展光致力判别，应先匹配激发数与同场暗态，在同一构型比较两色。判据为受力方向能否互换，不能由层谱异号直接推出。

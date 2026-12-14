@@ -143,7 +143,7 @@
 
 - **AG-83**（观察11/23）HSE14fs新配对及共同J−dP/dt残差17.7242%沿用原处置。spin8285的PR8321最终版本已合入上游，[合并回执](../../../../data/hse-bvk-boundary-audit-20261018/spin-current-20261104/upstream-fix-20261114/hse-threshold-20261119/pr8321-merged.json)；首次ASE偶发失败原因未据重跑通过认定修复，原731199截断保持历史。
 - **AG-86**（观察11/19 12:39）R04有新的同二进制MoS₂短窗对照，长.04fs在5.42fs中点相容门拒绝。已接受5.40fs内相对有限.005参考，P/J/MoF误差较raw.01的比值为0.4383/0.5896/0.2453。平台未完成。用户暂停后两条raw进程丢失、缺原生退出，已由owner核实释放预留；[中断回执](../../../../analysis/quasistatic-defect-theory/history/pt-material-20261104/mos2-raw-9p6fs-post-pause-interruption-20261119.json)；[原方法与暂停回执](../../../../analysis/quasistatic-defect-theory/compensation-model-frontier-20261031.md)。
-- **AG-90**（12/10）可动离子强场 55/60/65 fs 原生保存包齐，100 fs 聚合待收。内部候选 56060 净力超门，暂缓该路线。58096 两支固定构型谱已交付（见 CLAIMS），外部构型缺同方法独立 RT 有场验力。虚时 BTO 8³ 另有电子收敛而力未过门的盲测，条件见 [静态诊断](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/LEAN_REPORT.md)。
+- **AG-90**（12/14）736237 用户停止，100 fs 目标撤回。[75 fs 状态与终点](../../../../data/bto-bias-probe-20261030/mobile-E100-100fs-20261205/stopped-20261212/verification.json)。内部候选 56060 净力超门，暂缓该路线。58096 两支固定构型谱已交付（见 CLAIMS），外部构型缺同方法独立 RT 有场验力。虚时 BTO 8³ 另有电子收敛而力未过门的盲测，条件见 [静态诊断](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/LEAN_REPORT.md)。
 
 <a id="AG-91"></a>
 
@@ -165,6 +165,10 @@ CoF₂ 三档 U 的全 k 静态自洽已收敛，105 点约化路径在 180 步�
 
 12/7 审计后继。Si SOC 初态的两次失败保留，新正则化初态短例见 [续查回执](../../../../data/rt-spinor-hybrid-force/resume-gga2/receipt.json)；有限场同态总力差分、CoF₂ 力及移动离子仍开放。FeO 多串 Berry 跳变已有独立修复，常规电流残差仍大，扩大基组的定量范围见 CLAIMS。
 
-sHG 虚时与实时（12/10）。Si₂ 直接冷启动和慢升场的同场平台失配，NaCl 5³ 的 J 积分与 Berry 变化未严格闭合；原生 q0 短接缝不代替动力学平台验证。NaCl 约化首轮被场梯度门拒绝（exit 134），Si₂ 误用空 k-star 导致 +U 崩溃（exit 139）；两组全 BZ 均完成。913d66a3 修复后仍需真实配对及力/种子验证。CoF₂ 58139.0 的原始读回只到首个离子步，须过先前迭代与力门。[早期平台对照](../../../../worktrees/shg-imag-time-solver/docs/developers_guide/specifications/sHG_Imaginary_Time_Gate_1.md) · [约化实测](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/symmetry/REPORT.md) · [CoF₂ 重试](../../../../submissions/cof2-bias-photomagnetism/shg-relax-48967b460/submission-receipt.json)。
+sHG 虚时与实时（12/10）。Si₂ 直接冷启动和慢升场的同场平台失配，NaCl 5³ 的 J 积分与 Berry 变化未严格闭合；原生 q0 短接缝不代替动力学平台验证。NaCl 约化首轮被场梯度门拒绝（exit 134），Si₂ 误用空 k-star 导致 +U 崩溃（exit 139）；两组全 BZ 均完成。真实约化后继已完成 NaCl 同支和 Si₂ 固定原子对照，见 [TEST_FAMILIES](TEST_FAMILIES.md)。[早期平台对照](../../../../worktrees/shg-imag-time-solver/docs/developers_guide/specifications/sHG_Imaginary_Time_Gate_1.md) · [约化实测](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/symmetry/REPORT.md) · [CoF₂ 重试](../../../../submissions/cof2-bias-photomagnetism/shg-relax-48967b460/submission-receipt.json)。
 
-SnSe Day 1（12/10）。MPI/BLACS 停滞及中间 OFI 批的同核绑定已定位；当前只通过连续 GV 迭代启动门。12 点完整 SCF/Berry、电荷分支、层谱和静场/偶极与 RT 的实际组合仍待材料输出。共享分析写者交接后再落正式分析。[重新绑定与对照](../../../../studies/autonomous-rt-research/snse-day1-repair-20261210.md)。
+SnSe 首筛（12/14）。原 MPI 停滞和错误绑核已接续，58206–58217 外层 91 是旧日志文案误判，原电荷续算 Berry 已完成。层谱首轮 737009 的 AO 接口误差经厄米完成和逐 k 光学权重复核。弛豫后 q48→96 总谱相对 L1 仍约 4.90%，光致力和结构写入未验证。[弛豫对照](../../../../analysis/excitation-spectra/snse-bias-ferroelectric/vdw-relax/README.md)
+
+CoF₂ 弛豫（12/14）。58139、58243、58260 线搜索失败。58286 迁至 737045，第三步母 SCF 用尽 240 步，种子只属第二步。737161 小网格三步有终态，旧母 SCF 同几何力差仍约 0.0059 eV/Å。737175/176 在 0.005 eV/Å 下均收敛，最大构型差 3.40×10⁻⁵ Å，但同 R₀ 场项相差约 69.15 meV/cell。737304/305 原几何及 737313/314 从宽阈终态重启均遇 BFGS 半径下限，未得严格种子。后继 .159 已交付，密网格分支问题见 [CLAIMS](CLAIMS.md)。[几何对照](../../../../data/cof2-bias-photomagnetism/shg-relax-49fdacac-opt1-opt2/opt2/terminal/pair-geometry-0p005.json) · [拒步回放](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/INTERRUPTIONS.md)
+
+CoF₂ 直启。737350 用户取消，GV101、SIGTERM、0 份 WFC，两个退出脚本报 0 仍未收敛。737364 零场 GV99 残差 9.7451×10⁻⁹，与直接含场同轮的 0.13833 不能构成两份已收敛波函数。冻结 H/S 的非厄米诊断不能单独解释该差异。移动轨迹须核实际释放时刻、跨胞能量与暗对照。[初始化证据](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533/initialization-check/submission-receipt.json)

@@ -124,3 +124,7 @@ TF-COF2-STATIC 后继（12/7 审计）固定 15 K 六原子 R₀、U_eff=2.5 eV�
 
 - **TF-SHG-IMAG-TIME** 先核同一离散能量与力，再核原生 relax→seed→RT、同场冷启动/慢升场和磁对称性全 BZ/约化。材料门分别保留 NaCl 5³ ±0.005 V/Å、Si₂ SOC+U、BTO 盲测和 CoF₂ 有场弛豫条件。[配对与下一门](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/symmetry/REPORT.md)。
 - **TF-SNSE-DAY1** AB′ 八原子，面外 0/±0.03 V/Å，8/12/16 网格及 12 网格 +5 Å 真空，Dojo-SR/DZP8/PBE/100 Ry。逐点先 SCF、再 Berry、再矩阵和同偏振层谱。[输入与首筛口径](../../../../studies/autonomous-rt-research/snse-day1.md)。
+
+- **TF-SHG-IMAG-TIME 后继**　NaCl 5³ 约化到 45/125 点和 15/50 串，负场三次中位 60.16→56.50 s。1e−8 介电附加差仍超 1e−5，1e−9 同支过门。尾段同机负/正场 184.25→63.66、262.27→68.25 s。Si₂ 修复后两个七步样本均保持固定原子，有限场仅恒等回退。[测量](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/symmetry/acceptance-measured.json)
+- **TF-COF2-RT 后继**　.159 种子、[110] 偏置 0.05 V/Å、5.33 eV 泵，.177/.178 仅比较 0/30 fs 释放，电子步 0.01 fs、每 5 步算力、10 fs 保存。工程四帧验证与长轨验收分开。[起步检查](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533/startup-verified.json)
+- **TF-SNSE-DAY1 后继**　固定构型补 x/y、反场与 5 Å 真空，D3(BJ) +0.10 V/Å 下先核 Sn1 x/z ±0.01 Å 差分，再核两种弛豫态及匹配 q48/q96。固定晶格末力分量 0.002801/0.002632 eV/Å 均低于 0.003。[力门](../../../../analysis/excitation-spectra/snse-bias-ferroelectric/vdw-relax/force-gate.json) · [终态](../../../../analysis/excitation-spectra/snse-bias-ferroelectric/vdw-relax/relax-final.json)
