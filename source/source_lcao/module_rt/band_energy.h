@@ -15,6 +15,8 @@
 namespace module_rt
 {
 #ifdef __MPI
+bool prints_band_energy_matrix();
+
 /**
  *  @brief compute band energy ekb <psi_i|H|psi_i>
  *

@@ -61,6 +61,15 @@ void allgather_int(int& v, int* all, const ParaWorld& world);
  */
 void allgatherv_double(const double* send, int send_count, double* recv, const int* recv_counts, const int* displs, const ParaWorld& world);
 
+// Counts and offsets are in complex elements, indexed by communicator rank.
+void alltoallv_complex(const std::complex<double>* send,
+                       const int* send_counts,
+                       const int* send_offsets,
+                       std::complex<double>* recv,
+                       const int* recv_counts,
+                       const int* recv_offsets,
+                       const ParaWorld& world);
+
 } // namespace Parallel
 
 #endif // PARA_MPI_FUNC_H

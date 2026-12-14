@@ -1,6 +1,7 @@
 #include "evolve_elec.h"
 
 #include "evolve_psi.h"
+#include "k_owner.h"
 #include "fixed_sewing_frame.h"
 #include "occupied_lowdin_parallel.h"
 #include "sewing_timing.h"
@@ -63,7 +64,20 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     int invalid_frame_backend = fixed_frame != nullptr
         && (use_tensor || use_lapack || ct_device_type != ct::DeviceType::CpuDevice
             || propagator != 3 || use_td_moving_gauge || !orthonormalize || endpoint_provider == nullptr);
+#ifdef __MPI
+    const char* request = std::getenv("ABACUS_RT_K_OWNER");
+    const KOwnerMode mode = k_owner_mode(request);
+    int flags[] = {invalid_frame_backend, mode == KOwnerMode::Off, mode == KOwnerMode::Whole,
+                   mode == KOwnerMode::Check, mode == KOwnerMode::Invalid};
+    Parallel_Reduce::reduce_all(flags, 5);
+    invalid_frame_backend = flags[0];
+    if (flags[4] || (flags[1] > 0) + (flags[2] > 0) + (flags[3] > 0) != 1)
+    {
+        throw std::invalid_argument("ABACUS_RT_K_OWNER must agree on all ranks: off, whole or check");
+    }
+#else
     Parallel_Reduce::reduce_all(invalid_frame_backend);
+#endif
     if (invalid_frame_backend)
     { throw std::invalid_argument("Fixed sewing frame requires CPU distributed CN and occupied endpoint matrices"); }
     if (orthonormalize && (occupied_bands.size() != static_cast<std::size_t>(nks)
@@ -78,6 +92,16 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 #ifdef __MPI
     // Scratch/query reuse stops at this invocation, before the next SCF trial.
     OccupiedLowdinWorkspace occupied_workspace;
+    std::unique_ptr<KOwnerBatch> owner;
+    if (mode != KOwnerMode::Off)
+    {
+        const bool eligible = ct_device_type == ct::DeviceType::CpuDevice && !use_tensor && !use_lapack
+            && propagator == 3 && !use_td_moving_gauge && fixed_frame == nullptr && endpoint_provider
+            && orthonormalize && apply_orthonormalization && !orthonormalization_diagnostics
+            && psi->get_nk() == nks && psi_laststep->get_nk() == nks;
+        owner.reset(new KOwnerBatch(para_orb, nlocal, nband, nks, occupied_bands,
+                                    occupied_weights, mode, eligible, ofs_running));
+    }
 #endif
 #ifdef __CUBLASMP
     init_cublasmp_resources(cublas_res, MPI_COMM_WORLD, para_orb.desc);
@@ -164,25 +188,50 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : para_orb.nloc;
-            evolve_psi(nband,
-                       nlocal,
-                       &(para_orb),
-                       phm,
-                       psi[0].get_pointer(),
-                       psi_laststep[0].get_pointer(),
-                       Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                       Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                       P_k_local.data(),
-                       use_td_moving_gauge,
-                       &(ekb(ik, 0)),
-                       propagator,
-                       ofs_running,
-                       print_matrix,
-                       orthonormalize,
-                       selected,
-                       endpoint,
-                       orth_settings,
-                       fixed_frame);
+#ifdef __MPI
+            if (mode == KOwnerMode::Whole)
+            {
+                if (selected.size() != static_cast<std::size_t>(nband))
+                {
+                    ofs_running << "RT_OCCUPIED_PROPAGATION rhs=" << selected.size() << " total=" << nband
+                                << " backend=CPU" << std::endl;
+                }
+            }
+            else
+#endif
+            {
+                evolve_psi(nband,
+                           nlocal,
+                           &(para_orb),
+                           phm,
+                           psi[0].get_pointer(),
+                           psi_laststep[0].get_pointer(),
+                           Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           P_k_local.data(),
+                           use_td_moving_gauge,
+                           &(ekb(ik, 0)),
+                           propagator,
+                           ofs_running,
+                           print_matrix,
+                           orthonormalize,
+                           selected,
+                           endpoint,
+                           orth_settings,
+                           fixed_frame);
+            }
+#ifdef __MPI
+            if (owner)
+            {
+                EndpointMatrices stage;
+                phm->matrix(stage.h, stage.s);
+                const auto offset = static_cast<std::size_t>(ik) * len_HS_laststep;
+                const auto* old_h = Hk_laststep.data<std::complex<double>>() + offset;
+                const auto* old_s = Sk_laststep.data<std::complex<double>>() + offset;
+                owner->push(ik, stage, *endpoint, old_h, old_s, psi_laststep->get_pointer(),
+                            psi->get_pointer(), &ekb(ik, 0));
+            }
+#endif
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }
@@ -360,6 +409,12 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 
         ModuleBase::timer::end("TD_Efficiency", "evolve_k");
     } // end k
+#ifdef __MPI
+    if (owner)
+    {
+        owner->report(istep, scf_iteration);
+    }
+#endif
 
     if (report_moving_gauge)
     {

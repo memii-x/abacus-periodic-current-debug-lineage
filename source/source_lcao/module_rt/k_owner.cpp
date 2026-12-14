@@ -1,0 +1,489 @@
+#include "k_owner.h"
+
+#ifdef __MPI
+#include "band_energy.h"
+#include "evolve_psi.h"
+#include "occupied_lowdin_parallel.h"
+#include "source_base/module_parallel/para_mpi_func.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <numeric>
+#include <sstream>
+#include <stdexcept>
+
+namespace module_rt
+{
+using Complex = std::complex<double>;
+
+KOwnerMode k_owner_mode(const char* request)
+{
+    if (!request || std::strcmp(request, "off") == 0)
+    {
+        return KOwnerMode::Off;
+    }
+    if (std::strcmp(request, "whole") == 0)
+    {
+        return KOwnerMode::Whole;
+    }
+    if (std::strcmp(request, "check") == 0)
+    {
+        return KOwnerMode::Check;
+    }
+    return KOwnerMode::Invalid;
+}
+
+namespace
+{
+// Keep the stage, preceding and endpoint H/S pairs distinct. The native
+// evolve_psi path owns midpoint formation, CN, Lowdin and the energy frame.
+constexpr int matrix_count = 6;
+constexpr int points_per_owner = 8;
+
+struct BlockMap
+{
+    std::vector<int> square;
+    std::vector<int> occupied;
+
+    int width() const
+    {
+        return matrix_count * square.size() + occupied.size();
+    }
+};
+
+struct Segments
+{
+    std::vector<int> counts;
+    std::vector<int> offsets;
+
+    void add(int n)
+    {
+        const int offset = counts.empty() ? 0 : counts.back() + offsets.back();
+        offsets.push_back(offset);
+        counts.push_back(n);
+    }
+};
+
+class Stage final : public hamilt::Hamilt<Complex>
+{
+  public:
+    EndpointMatrices blocks;
+    void matrix(hamilt::MatrixBlock<Complex>& h, hamilt::MatrixBlock<Complex>& s) override
+    {
+        h = blocks.h;
+        s = blocks.s;
+    }
+};
+
+EndpointMatrices view(Complex* pair, const Parallel_Orbitals& pv)
+{
+    const std::size_t n = static_cast<std::size_t>(pv.nrow);
+    return {{pair, n, n, pv.desc}, {pair + n * n, n, n, pv.desc}};
+}
+
+bool valid_block(const ModuleBase::MatrixBlock<Complex>& block, const Parallel_Orbitals& pv)
+{
+    return block.p && block.desc && block.row == static_cast<std::size_t>(pv.nrow)
+        && block.col == static_cast<std::size_t>(pv.ncol)
+        && std::equal(block.desc, block.desc + 9, pv.desc);
+}
+
+bool valid_descriptor(const int* desc, int basis, int columns, const Parallel_Orbitals& layout)
+{
+    const bool square_tiles = desc[4] == layout.nb && desc[5] == layout.nb;
+    return square_tiles && desc[1] == layout.desc[1] && desc[2] == basis && desc[3] == columns
+        && desc[6] == 0 && desc[7] == 0 && desc[8] == layout.nrow;
+}
+
+bool valid_layout(const Parallel_Orbitals& layout, int basis, int bands, int ranks)
+{
+    // MPI counts and offsets refer to complex elements, even with ILP64 math.
+    const int max_extent = std::numeric_limits<int>::max() / (matrix_count + 1);
+    if (basis <= 0 || basis > max_extent / basis || bands <= 0 || bands > basis || layout.nb <= 0)
+    {
+        return false;
+    }
+    return layout.get_dim0() * layout.get_dim1() == ranks
+        && valid_descriptor(layout.desc, basis, basis, layout)
+        && valid_descriptor(layout.desc_wfc, basis, bands, layout);
+}
+
+bool valid_set(const std::vector<int>& bands, const std::vector<double>& weights, int occupied)
+{
+    if (bands.size() != static_cast<std::size_t>(occupied) || weights.size() != bands.size())
+    {
+        return false;
+    }
+    for (int j = 0; j < occupied; ++j)
+    {
+        if (bands[j] != j || !std::isfinite(weights[j]) || weights[j] <= 0 || weights[j] != weights[0])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void check_all(bool condition, const char* reason, const Parallel::ParaWorld& world)
+{
+    int fail = !condition;
+    Parallel::reduce_max(fail, world);
+    if (fail)
+    {
+        throw std::runtime_error(reason);
+    }
+}
+
+void check_count(int value, const Parallel::ParaWorld& world)
+{
+    int low = value;
+    int high = value;
+    Parallel::reduce_min(low, world);
+    Parallel::reduce_max(high, world);
+    if (low != high)
+    {
+        throw std::invalid_argument("Inconsistent RT k owner dimensions");
+    }
+}
+} // namespace
+
+struct KOwnerBatch::Storage
+{
+    const Parallel_Orbitals& layout;
+    const int n;
+    const int nk;
+    const int occupied;
+    const std::vector<std::vector<double>>& weights;
+    const bool compare;
+    std::ofstream& log;
+    Parallel::ParaWorld world;
+    Parallel_Orbitals local;
+    OccupiedLowdinWorkspace workspace;
+    std::vector<BlockMap> maps;
+    std::vector<int> columns;
+    std::vector<Complex> packed;
+    std::vector<Complex> received;
+    std::vector<Complex> dense;
+    std::vector<Complex> solution;
+    std::vector<Complex*> outputs;
+    std::vector<double*> energies;
+    int first = 0;
+    int width = 0;
+    bool valid = true;
+    double coefficient_error = 0;
+    double energy_error = 0;
+
+    Storage(Parallel_Orbitals& ao, int basis, int count, int rhs,
+            const std::vector<std::vector<double>>& occupations, bool checking,
+            std::ofstream& stream, const Parallel::ParaWorld& domain)
+        : layout(ao), n(basis), nk(count), occupied(rhs), weights(occupations),
+          compare(checking), log(stream), world(domain)
+    {
+    }
+
+    void initialize()
+    {
+        const int ranks = world.size();
+        const int me = world.rank();
+        const int dim1 = layout.get_dim1();
+        int coord = layout.get_coord_row() * dim1 + layout.get_coord_col();
+        std::vector<int> order(ranks);
+        Parallel::allgather_int(coord, order.data(), world);
+        std::vector<int> index(ranks, -1);
+        for (int r = 0; r < ranks; ++r)
+        {
+            if (order[r] < 0 || order[r] >= ranks || index[order[r]] >= 0)
+            {
+                throw std::invalid_argument("Invalid BLACS to communicator rank mapping");
+            }
+            index[order[r]] = r;
+        }
+        maps.resize(ranks);
+        for (int j = 0; j < n; ++j)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const int owner = layout.owner_processor(i, j);
+                BlockMap& map = maps[index[owner]];
+                map.square.push_back(i + n * j);
+                if (j < occupied)
+                {
+                    map.occupied.push_back(i + n * j);
+                }
+            }
+        }
+        const BlockMap& mine = maps[me];
+        const bool match = mine.square.size() == static_cast<std::size_t>(layout.nloc)
+                        && mine.occupied.size() <= static_cast<std::size_t>(layout.nloc_wfc);
+        check_all(match, "Unexpected block-cyclic H/S or WFC extent", world);
+        const Parallel::ParaWorld serial = Parallel::ParaWorld::serial("rt_k_owner");
+        const MPI_Comm comm = serial.comm();
+        local.init(n, n, layout.nb, comm);
+        local.nbands = occupied;
+        local.ncol_bands = occupied;
+        local.nrow_bands = occupied;
+        local.nloc_wfc = static_cast<long>(n) * occupied;
+        local.nloc_Eij = local.nloc;
+        local.set_desc_wfc_Eij(n, occupied, n);
+        columns.resize(occupied);
+        std::iota(columns.begin(), columns.end(), 0);
+        const int full = matrix_count * n * n + n * occupied;
+        int max_piece = 0;
+        for (const BlockMap& map : maps)
+        {
+            max_piece = std::max(max_piece, map.width());
+        }
+        const int slots = std::min(points_per_owner, std::numeric_limits<int>::max() / full);
+        width = std::min(nk, std::numeric_limits<int>::max() / max_piece);
+        const long long capacity = static_cast<long long>(slots) * ranks;
+        if (capacity < width)
+        {
+            width = static_cast<int>(capacity);
+        }
+        const int owned = 1 + (width - 1) / ranks;
+        packed.resize(width * mine.width());
+        received.resize(owned * full);
+        dense.resize(full);
+        solution.resize(n * occupied);
+        outputs.reserve(width);
+        energies.reserve(width);
+    }
+
+    void pack(const EndpointMatrices& stage, const EndpointMatrices& endpoint,
+              const Complex* old_h, const Complex* old_s, const Complex* previous,
+              Complex* current, double* energy)
+    {
+        const BlockMap& mine = maps[world.rank()];
+        Complex* p = packed.data() + outputs.size() * mine.width();
+        outputs.push_back(current);
+        energies.push_back(energy);
+        valid = valid && valid_block(stage.h, layout) && valid_block(stage.s, layout)
+            && valid_block(endpoint.h, layout) && valid_block(endpoint.s, layout)
+            && old_h && old_s && previous && current && energy;
+        if (!valid)
+        {
+            return;
+        }
+        // Copy before the next prepare() recycles the endpoint matrix blocks.
+        for (const Complex* a : {stage.h.p, stage.s.p, endpoint.h.p, endpoint.s.p})
+        {
+            p = std::copy_n(a, mine.square.size(), p);
+        }
+        p = std::copy_n(old_h, mine.square.size(), p);
+        p = std::copy_n(old_s, mine.square.size(), p);
+        std::copy_n(previous, mine.occupied.size(), p);
+    }
+
+    void reconstruct(int point, const Segments& from)
+    {
+        for (int r = 0; r < world.size(); ++r)
+        {
+            const BlockMap& map = maps[r];
+            const Complex* p = received.data() + from.offsets[r] + point * map.width();
+            for (int a = 0; a < matrix_count; ++a)
+            {
+                Complex* out = dense.data() + a * n * n;
+                for (int i : map.square)
+                {
+                    out[i] = *p++;
+                }
+            }
+            Complex* previous = dense.data() + matrix_count * n * n;
+            for (int i : map.occupied)
+            {
+                previous[i] = *p++;
+            }
+        }
+    }
+
+    void propagate(int ik, double* energy)
+    {
+        Stage stage;
+        Complex* data = dense.data();
+        stage.blocks = view(data, local);
+        Complex* end = data + 2 * n * n;
+        const EndpointMatrices endpoint = view(end, local);
+        Complex* old_h = data + 4 * n * n;
+        Complex* old_s = data + 5 * n * n;
+        Complex* previous = data + matrix_count * n * n;
+        OccupiedOrthSettings settings;
+        settings.weights = weights[ik];
+        settings.workspace = &workspace;
+        settings.k_index = ik;
+        evolve_psi(occupied, n, &local, &stage, solution.data(), previous, old_h, old_s,
+                   nullptr, false, energy, 3, log, 0, true, columns, &endpoint, settings);
+    }
+
+    void flush()
+    {
+        check_all(valid, "Invalid local RT stage or endpoint blocks", world);
+        const int ranks = world.size();
+        const int me = world.rank();
+        const int count = outputs.size();
+        const int per_rank = 1 + (count - 1) / ranks;
+        const int owned = std::max(0, std::min(per_rank, count - me * per_rank));
+        Segments send;
+        Segments from;
+        Segments scatter;
+        Segments back;
+        for (int r = 0; r < ranks; ++r)
+        {
+            const int points = std::max(0, std::min(per_rank, count - r * per_rank));
+            send.add(points * maps[me].width());
+            from.add(owned * maps[r].width());
+            scatter.add(owned * maps[r].occupied.size());
+            back.add(points * maps[me].occupied.size());
+        }
+        Parallel::alltoallv_complex(packed.data(), send.counts.data(), send.offsets.data(),
+                                    received.data(), from.counts.data(), from.offsets.data(), world);
+        std::vector<double> values(count * occupied, 0.0);
+        std::vector<Complex> result(static_cast<std::size_t>(owned) * n * occupied + 1);
+        bool success = true;
+        try
+        {
+            for (int i = 0; i < owned; ++i)
+            {
+                reconstruct(i, from);
+                const int k = me * per_rank + i;
+                double* energy = values.data() + k * occupied;
+                propagate(first + k, energy);
+                for (int r = 0; r < ranks; ++r)
+                {
+                    const std::vector<int>& indices = maps[r].occupied;
+                    Complex* out = result.data() + scatter.offsets[r] + i * indices.size();
+                    for (int j : indices)
+                    {
+                        *out++ = solution[j];
+                    }
+                }
+            }
+        }
+        catch (const std::exception& error)
+        {
+            log << "RT_K_OWNER failure " << error.what() << std::endl;
+            success = false;
+        }
+        check_all(success, "RT complete-k solve failed on an owner", world);
+        Parallel::alltoallv_complex(result.data(), scatter.counts.data(), scatter.offsets.data(),
+                                    packed.data(), back.counts.data(), back.offsets.data(), world);
+        const int entries = values.size();
+        Parallel::reduce_all(values.data(), entries, world);
+        accept(values);
+        first += count;
+        outputs.clear();
+        energies.clear();
+    }
+
+    void accept(const std::vector<double>& values)
+    {
+        const std::size_t size = maps[world.rank()].occupied.size();
+        bool finite = true;
+        for (std::size_t k = 0; k < outputs.size(); ++k)
+        {
+            const Complex* p = packed.data() + k * size;
+            for (std::size_t i = 0; i < size; ++i)
+            {
+                finite = finite && std::isfinite(p[i].real()) && std::isfinite(p[i].imag());
+                if (compare)
+                {
+                    const double err = std::abs(outputs[k][i] - p[i]);
+                    finite = finite && std::isfinite(err);
+                    coefficient_error = std::max(coefficient_error, err);
+                }
+            }
+            for (int j = 0; j < occupied; ++j)
+            {
+                const double e = values[k * occupied + j];
+                finite = finite && std::isfinite(e);
+                if (compare)
+                {
+                    const double err = std::abs(energies[k][j] - e);
+                    finite = finite && std::isfinite(err);
+                    energy_error = std::max(energy_error, err);
+                }
+            }
+        }
+        check_all(finite, "Nonfinite complete-k result", world);
+        if (!compare)
+        {
+            for (std::size_t k = 0; k < outputs.size(); ++k)
+            {
+                std::copy_n(packed.data() + k * size, size, outputs[k]);
+                std::copy_n(values.data() + k * occupied, occupied, energies[k]);
+            }
+        }
+    }
+};
+
+KOwnerBatch::KOwnerBatch(Parallel_Orbitals& layout, int basis, int bands, int nk,
+                         const std::vector<std::vector<int>>& selected,
+                         const std::vector<std::vector<double>>& weights,
+                         KOwnerMode mode, bool eligible, std::ofstream& log)
+{
+    const MPI_Comm comm = layout.comm();
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("rt_k_owners", comm);
+    const int occupied = selected.empty() ? 0 : static_cast<int>(selected.front().size());
+    check_count(basis, world);
+    check_count(bands, world);
+    check_count(layout.nb, world);
+    check_count(occupied, world);
+    check_count(nk, world);
+    const bool backend = eligible && !prints_band_energy_matrix()
+        && (mode == KOwnerMode::Whole || mode == KOwnerMode::Check);
+    check_all(backend, "RT k owner requires CPU endpoint CN with occupied Lowdin and no Eij/Gram dump", world);
+    const int ranks = world.size();
+    bool ok = valid_layout(layout, basis, bands, ranks)
+        && nk > 0 && occupied > 0 && occupied <= bands
+        && selected.size() == static_cast<std::size_t>(nk) && weights.size() == selected.size();
+    for (int k = 0; ok && k < nk; ++k)
+    {
+        ok = valid_set(selected[k], weights[k], occupied);
+    }
+    check_all(ok, "RT k owner requires a consistent AO layout and equal-weight occupied prefix", world);
+    const bool checking = mode == KOwnerMode::Check;
+    storage_.reset(new Storage(layout, basis, nk, occupied, weights, checking, log, world));
+    storage_->initialize();
+}
+
+KOwnerBatch::~KOwnerBatch() = default;
+
+void KOwnerBatch::push(int ik, const EndpointMatrices& stage, const EndpointMatrices& endpoint,
+                       const Complex* old_h, const Complex* old_s, const Complex* previous,
+                       Complex* current, double* energy)
+{
+    Storage& s = *storage_;
+    s.valid = s.valid && ik == s.first + static_cast<int>(s.outputs.size());
+    s.pack(stage, endpoint, old_h, old_s, previous, current, energy);
+    if (static_cast<int>(s.outputs.size()) == s.width || ik + 1 == s.nk)
+    {
+        s.flush();
+    }
+}
+
+void KOwnerBatch::report(int step, int iteration) const
+{
+    Storage& s = *storage_;
+    const bool finished = s.first == s.nk && s.outputs.empty();
+    check_all(finished, "Incomplete RT k owner sweep", s.world);
+    Parallel::reduce_max(s.coefficient_error, s.world);
+    Parallel::reduce_max(s.energy_error, s.world);
+    std::ostringstream line;
+    line << "RT_K_OWNER step=" << step << " iter=" << iteration << " k=" << s.nk
+          << " ranks=" << s.world.size() << " batch=" << s.width
+          << " mode=" << (s.compare ? "check" : "whole");
+    if (s.compare)
+    {
+        line.precision(16);
+        line << std::scientific << " max_dC=" << s.coefficient_error << " max_dE_Ry=" << s.energy_error;
+    }
+    s.log << line.str() << std::endl;
+    if (s.coefficient_error > 1e-9 || s.energy_error > 1e-10)
+    {
+        throw std::runtime_error("RT k owner check disagrees with the distributed reference");
+    }
+}
+} // namespace module_rt
+#endif

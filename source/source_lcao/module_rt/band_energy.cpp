@@ -24,6 +24,11 @@ inline int globalIndex(int localindex, int nblk, int nprocs, int myproc)
     return gIndex;
 }
 
+bool prints_band_energy_matrix()
+{
+    return PARAM.inp.td_print_eij >= 0.0;
+}
+
 void compute_ekb(const Parallel_Orbitals* pv,
                  const int nband,
                  const int nlocal,
@@ -47,7 +52,7 @@ void compute_ekb(const Parallel_Orbitals* pv,
     ScalapackConnector::
         gemm('C', 'N', nband, nband, nlocal, 1.0, psi_k, 1, 1, pv->desc_wfc, tmp1, 1, 1, pv->desc_wfc, 0.0, eij, 1, 1, pv->desc_Eij);
 
-    if (PARAM.inp.td_print_eij >= 0.0)
+    if (prints_band_energy_matrix())
     {
         ofs_running << "------------------------------------------------------------------------------------------------" << std::endl;
         ofs_running << " Eij:" << std::endl;

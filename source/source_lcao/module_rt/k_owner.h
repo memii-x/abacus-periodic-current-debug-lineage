@@ -1,0 +1,41 @@
+#ifndef MODULE_RT_K_OWNER_H
+#define MODULE_RT_K_OWNER_H
+
+#ifdef __MPI
+#include <complex>
+#include <iosfwd>
+#include <memory>
+#include <vector>
+
+class Parallel_Orbitals;
+
+namespace module_rt
+{
+struct EndpointMatrices;
+
+enum class KOwnerMode { Off, Whole, Check, Invalid };
+KOwnerMode k_owner_mode(const char* request);
+
+// One instance per SCF trial. Input H/S blocks are borrowed only during push.
+// Occupied output columns and energies must remain addressable until the
+// end of the current batch. Empty/inactive columns are never modified.
+class KOwnerBatch
+{
+  public:
+    KOwnerBatch(Parallel_Orbitals& layout, int basis, int bands, int nk,
+                const std::vector<std::vector<int>>& selected,
+                const std::vector<std::vector<double>>& weights,
+                KOwnerMode mode, bool eligible, std::ofstream& log);
+    ~KOwnerBatch();
+    void push(int ik, const EndpointMatrices& stage, const EndpointMatrices& endpoint,
+              const std::complex<double>* old_h, const std::complex<double>* old_s,
+              const std::complex<double>* previous, std::complex<double>* current, double* energy);
+    void report(int step, int iteration) const;
+
+  private:
+    struct Storage;
+    std::unique_ptr<Storage> storage_;
+};
+} // namespace module_rt
+#endif
+#endif

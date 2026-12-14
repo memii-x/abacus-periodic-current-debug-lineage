@@ -281,4 +281,29 @@ void allgatherv_double(const double* send,
 #endif
 }
 
+// Counts and offsets are in complex elements, indexed by communicator rank.
+void alltoallv_complex(const std::complex<double>* send,
+                       const int* send_counts,
+                       const int* send_offsets,
+                       std::complex<double>* recv,
+                       const int* recv_counts,
+                       const int* recv_offsets,
+                       const ParaWorld& world)
+{
+    if (!world.valid())
+    {
+        return;
+    }
+#ifdef __MPI
+    MPI_Alltoallv(send, send_counts, send_offsets, MPI_DOUBLE_COMPLEX,
+                  recv, recv_counts, recv_offsets, MPI_DOUBLE_COMPLEX, world.comm());
+#else
+    if (send_counts[0] > 0)
+    {
+        std::copy_n(send + send_offsets[0], send_counts[0], recv + recv_offsets[0]);
+    }
+    static_cast<void>(recv_counts);
+#endif
+}
+
 } // namespace Parallel
