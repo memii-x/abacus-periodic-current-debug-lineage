@@ -2,6 +2,7 @@
 
 #include "evolve_psi.h"
 #include "k_owner.h"
+#include "paired_sweep.h"
 #include "fixed_sewing_frame.h"
 #include "occupied_lowdin_parallel.h"
 #include "sewing_timing.h"
@@ -68,15 +69,21 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 #ifdef __MPI
     const char* request = std::getenv("ABACUS_RT_K_OWNER");
     const KOwnerMode mode = k_owner_mode(request);
+    PairedSweep paired(endpoint_provider, mode == KOwnerMode::Dense, mode == KOwnerMode::DenseCheck,
+                        std::getenv("ABACUS_RT_FOLD"));
     int flags[] = {invalid_frame_backend, mode == KOwnerMode::Off, mode == KOwnerMode::Whole,
                    mode == KOwnerMode::Check, mode == KOwnerMode::Dense, mode == KOwnerMode::DenseCheck,
-                   mode == KOwnerMode::Invalid};
-    Parallel_Reduce::reduce_all(flags, 7);
+                   mode == KOwnerMode::Invalid, !paired.valid(), paired.enabled(), !paired.enabled()};
+    Parallel_Reduce::reduce_all(flags, 10);
     invalid_frame_backend = flags[0];
     int modes = 0;
     for (int i = 1; i < 6; ++i)
     {
         modes += flags[i] > 0;
+    }
+    if (flags[7] || (flags[8] && flags[9]))
+    {
+        throw std::invalid_argument("RT fold needs matched full-zone dense/batch or dense_check/check");
     }
     if (flags[6] || modes != 1)
     {
@@ -137,7 +144,20 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     }
     for (int ik = 0; ik < nks; ik++)
     {
-        EndpointMatrices endpoint_matrices = prepare_propagation_endpoint(*phm, ik, endpoint_provider, timing);
+        EndpointMatrices endpoint_matrices{};
+#ifdef __MPI
+        const bool batch_fold = paired.enabled();
+        if (!batch_fold || paired.checking())
+#endif
+        {
+            endpoint_matrices = prepare_propagation_endpoint(*phm, ik, endpoint_provider, timing);
+        }
+#ifdef __MPI
+        if (batch_fold)
+        {
+            paired.prepare(ik, nks, *phm);
+        }
+#endif
         const EndpointMatrices* endpoint = nullptr;
         if (endpoint_provider != nullptr)
         {
@@ -230,8 +250,15 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 #ifdef __MPI
             if (owner)
             {
-                EndpointMatrices stage;
-                phm->matrix(stage.h, stage.s);
+                EndpointMatrices stage{};
+                if (!batch_fold || paired.checking())
+                {
+                    phm->matrix(stage.h, stage.s);
+                }
+                if (batch_fold)
+                {
+                    paired.select(stage, endpoint_matrices);
+                }
                 const auto offset = static_cast<std::size_t>(ik) * len_HS_laststep;
                 const auto* old_h = Hk_laststep.data<std::complex<double>>() + offset;
                 const auto* old_s = Sk_laststep.data<std::complex<double>>() + offset;
@@ -419,6 +446,7 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 #ifdef __MPI
     if (owner)
     {
+        paired.report(istep, scf_iteration, ofs_running);
         owner->report(istep, scf_iteration);
     }
 #endif

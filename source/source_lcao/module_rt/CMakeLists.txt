@@ -14,6 +14,8 @@ if(ENABLE_LCAO)
         native_endpoint_dftu.cpp
         response_k_branch.cpp
         propagation_endpoint.cpp
+        paired_fold.cpp
+        paired_sweep.cpp
         evolve_psi.cpp
         store_hs_matrix.cpp
         occupied_lowdin.cpp

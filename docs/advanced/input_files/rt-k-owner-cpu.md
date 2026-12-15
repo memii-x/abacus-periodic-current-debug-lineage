@@ -118,3 +118,40 @@ The direct density already includes the k and band weights. No extra
 weighting or explicit transpose is applied at the host boundary. The test
 must be repeated when the model, source layout or folding path changes.
 Use a separate run without the extra calculations for timing.
+
+## Paired real-space folds for the CPU experiment
+
+`ABACUS_RT_FOLD` requires a matching explicit dense owner request when enabled on MPI builds. The
+default is `off`. This experiment covers the ordinary full-zone mobile
+imaginary-time-seeded PBE+U layout, complex spinors and column-major CPU
+matrices. Keep the ordinary per-k path for other cases. Use single-threaded
+BLAS inside each OpenMP region.
+
+* For a comparison set `ABACUS_RT_K_OWNER=dense_check` and
+  `ABACUS_RT_FOLD=check`. The regular per-k update and distributed
+  propagation supply the reference and continue the trajectory. Compare
+  **both** phase choices for H and S, then feed the paired blocks to the
+  alternate solver. Inspect every `RT_PAIRED_FOLD` and `RT_K_OWNER` line.
+  Check the accepted current separately with `ABACUS_RT_CURRENT=check`.
+* For a separate timing trial set `ABACUS_RT_K_OWNER=dense` and
+  `ABACUS_RT_FOLD=batch`. Select the current implementation independently.
+  Confirm the effective modes and number of trials in the output.
+
+After the first real Hamiltonian update in the SCF trial, H(R) and S(R)
+must remain fixed through the k sweep. The last k update restores the
+host's final matrix and cursor. Maintain the host's per-k updates for
+any operator with a separate k correction, spin-dependent bank switch or
+changing topology. Every trial starts with a new provider. The previous
+accepted H/S at the common propagation phase, the post-convergence Hubbard
+update, the current, the force and the native restart retain their own
+existing lifetimes.
+
+For each local atom pair, pack its row-major AO block at each translation
+as a separate column of X. Columns of W contain the positive Bloch phase
+times the existing stage phase or the independently constructed arrival
+phase. Compute XW in complex double precision with the CPU BLAS connector.
+Scatter into column-major local matrix blocks. No Hermitian assumption,
+conjugation or spin compression is applied. H and S use their own lists
+of translations. The tile size of 32 concerns memory and cache reuse only.
+BLAS reduction order may change low bits. Repeat the electronic, magnetic,
+force and restart comparisons when changing the layout or model.

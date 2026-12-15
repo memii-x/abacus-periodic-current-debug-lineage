@@ -776,6 +776,10 @@ OBJS_IO_LCAO=module_hs/pos_op_mat.o\
 OBJS_LCAO=evolve_elec.o\
       k_owner.o\
       k_owner_dense.o\
+      paired_fold.o\
+      paired_sweep.o\
+      propagation_endpoint.o\
+      sewing_timing.o\
       kspace_covariant_derivative.o\
       imag_time_symmetry.o\
       imag_time_lcao_symmetry.o\

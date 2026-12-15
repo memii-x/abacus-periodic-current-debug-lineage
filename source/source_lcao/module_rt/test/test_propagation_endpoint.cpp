@@ -1,4 +1,7 @@
 #include "source_lcao/module_rt/propagation_endpoint.h"
+#include "source_lcao/module_rt/paired_fold.h"
+#include "source_lcao/module_rt/paired_sweep.h"
+#include "source_base/parallel_global.h"
 #include "source_lcao/module_rt/td_folding.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_hamilt/hamilt_base.h"
@@ -209,3 +212,138 @@ TEST(PropagationEndpoint, ReadsCurrentSpinAllocationAndStoredFallbackOwnsCopies)
     EXPECT_THROW(stored.prepare(-1), std::out_of_range);
     EXPECT_THROW(stored.prepare(2), std::out_of_range);
 }
+
+TEST(PairedFold, TwoPhasesDisjointImagesAndShortTail)
+{
+    UnitCell cell;
+    cell.a1 = {0.9, 0.14, 0.05};
+    cell.a2 = {0.11, 1.4, -0.13};
+    cell.a3 = {0.03, 0.0, 0.7};
+    cell.lat0 = 3.5;
+    Parallel_Orbitals layout;
+    layout.nrow = 3;
+    layout.ncol = 4;
+    layout.nloc = 12;
+    int row[] = {0, 1, 3};
+    int col[] = {0, 3, 4};
+    hamilt::HContainer<Complex> h(2);
+    hamilt::HContainer<Complex> s(2);
+    for (int i = 0; i < 3; ++i)
+    {
+        h.insert_pair(hamilt::AtomPair<Complex>(1, 0, -1, i, 2, row, col, 2));
+    }
+    s.insert_pair(hamilt::AtomPair<Complex>(0, 1, 1, 2, -3, row, col, 2));
+    h.allocate(nullptr, true);
+    s.allocate(nullptr, true);
+    auto& pair = h.get_atom_pair(0);
+    ASSERT_EQ(pair.get_R_size(), 3u);
+    ASSERT_EQ(pair.get_row_size(), 2);
+    ASSERT_EQ(pair.get_col_size(), 3);
+    for (int r = 0; r < 3; ++r)
+    {
+        for (int i = 0; i < 6; ++i)
+        {
+            pair.get_pointer(r)[i] = Complex(0.025 * (i + 1), 0.14 * r - 0.01 * i);
+        }
+    }
+    s.get_atom_pair(0).get_pointer(0)[0] = Complex(0.32, 0.41);
+    const ModuleBase::Vector3<double> stage(-0.03, 0.16, -0.04);
+    const ModuleBase::Vector3<double> arrival(0.11, -0.1, 0.2);
+    std::vector<ModuleBase::Vector3<double>> points;
+    for (int k = 0; k < 35; ++k)
+    {
+        points.emplace_back(0.013 * k, 0.01 * k, -0.07);
+    }
+    module_rt::PairedFold::Phases phase;
+    append_legacy_phase(h, cell, stage, phase);
+    append_legacy_phase(s, cell, stage, phase);
+    module_rt::PairedFold batch(h, s, cell, layout, points, arrival, phase, nullptr);
+    module_rt::EndpointMatrices first;
+    module_rt::EndpointMatrices second;
+    for (int k = 0; k < 35; ++k)
+    {
+        std::vector<Complex> hs(layout.nloc);
+        std::vector<Complex> ss(layout.nloc);
+        module_rt::folding_HR_td(h, hs.data(), points[k], stage, phase, layout.nrow, 1);
+        module_rt::folding_HR_td(s, ss.data(), points[k], stage, phase, layout.nrow, 1);
+        const auto ref = batch.prepare(k);
+        batch.matrices(k, first, second);
+        EXPECT_EQ(first.h.desc, layout.desc);
+        EXPECT_EQ(second.s.desc, layout.desc);
+        for (int i = 0; i < 12; ++i)
+        {
+            EXPECT_LT(std::abs(first.h.p[i] - hs[i]), 1e-13);
+            EXPECT_LT(std::abs(first.s.p[i] - ss[i]), 1e-13);
+            EXPECT_LT(std::abs(second.h.p[i] - ref.h.p[i]), 1e-13);
+            EXPECT_LT(std::abs(second.s.p[i] - ref.s.p[i]), 1e-13);
+        }
+    }
+    EXPECT_THROW(batch.matrices(35, first, second), std::invalid_argument);
+    phase.clear();
+    module_rt::PairedFold missing(h, s, cell, layout, points, arrival, phase, nullptr);
+    EXPECT_THROW(missing.matrices(0, first, second), std::out_of_range);
+    EXPECT_THROW(missing.matrices(0, first, second), std::out_of_range);
+}
+
+TEST(PairedSweep, FullSweepFirstAndLastAndInvalidModes)
+{
+    UnitCell cell;
+    cell.lat0 = 1.0;
+    Parallel_Orbitals layout;
+    layout.nrow = 2;
+    layout.ncol = 2;
+    layout.nloc = 4;
+    auto h = matrix_at<Complex>({0, 0, 0});
+    auto s = matrix_at<Complex>({0, 0, 0});
+    h.get_atom_pair(0).get_pointer(0)[0] = Complex(1.3, 0.9);
+    s.get_atom_pair(0).get_pointer(0)[3] = Complex(1.0);
+    const module_rt::PairedFold::Vector zero(0.0, 0.0, 0.0);
+    module_rt::PairedFold::Phases phase;
+    phase[Image(0, 0, 0)] = Complex(1.0);
+    for (const int n : {1, 2, 33, 35})
+    {
+        const std::vector<module_rt::PairedFold::Vector> points(n, zero);
+        module_rt::PairedFold provider(h, s, cell, layout, points, zero, phase, nullptr);
+        module_rt::PairedSweep sweep(&provider, true, false, "batch");
+        EXPECT_TRUE(sweep.valid());
+        EXPECT_TRUE(sweep.enabled());
+        EXPECT_FALSE(module_rt::PairedSweep(nullptr, true, false, "batch").valid());
+        EXPECT_FALSE(module_rt::PairedSweep(&provider, false, true, "batch").valid());
+        EXPECT_FALSE(module_rt::PairedSweep(&provider, true, false, "check").valid());
+        EXPECT_FALSE(module_rt::PairedSweep(&provider, true, false, "unknown").valid());
+        EXPECT_TRUE(module_rt::PairedSweep(&provider, false, true, "check").valid());
+        EXPECT_FALSE(module_rt::PairedSweep(nullptr, false, false, nullptr).enabled());
+        TraceHamiltonian source;
+        for (int k = 0; k < n; ++k)
+        {
+            module_rt::EndpointMatrices stage{};
+            module_rt::EndpointMatrices arrival{};
+            sweep.prepare(k, n, source);
+            sweep.select(stage, arrival);
+            EXPECT_EQ(stage.h.p[0], Complex(1.3, 0.9));
+            EXPECT_EQ(arrival.s.p[3], Complex(1.0));
+        }
+        const std::vector<int> expected = n == 1 ? std::vector<int>{0} : std::vector<int>{0, n - 1};
+        EXPECT_EQ(source.updated, expected);
+    }
+}
+
+#ifdef __MPI
+int main(int argc, char** argv)
+{
+    int process_count = 0;
+    int threads_per_process = 0;
+    int rank = 0;
+    Parallel_Global::read_pal_param(argc,argv,process_count,threads_per_process,rank);
+    POOL_WORLD = MPI_COMM_NULL;
+    KP_WORLD = MPI_COMM_NULL;
+    INT_BGROUP = MPI_COMM_NULL;
+    BP_WORLD = MPI_COMM_NULL;
+    GRID_WORLD = MPI_COMM_NULL;
+    DIAG_WORLD = MPI_COMM_NULL;
+    testing::InitGoogleTest(&argc,argv);
+    const int result = RUN_ALL_TESTS();
+    Parallel_Global::finalize_mpi();
+    return result;
+}
+#endif

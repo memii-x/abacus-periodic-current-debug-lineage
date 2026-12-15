@@ -42,6 +42,7 @@
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/propagation_endpoint.h"
+#include "source_lcao/module_rt/paired_fold.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
@@ -1523,9 +1524,22 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         auto* hamilt_lcao = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
         const auto& state_a = td_field_manager_->A_state_ha();
-        endpoint_provider.reset(new module_rt::RealSpaceEndpointMatrices<TR>(
-            *hamilt_lcao->getHR(), *hamilt_lcao->getSR(), ucell, this->pv,
-            this->kv.kvec_d, state_a, column_major, &timing));
+        const auto* h_bank = module_rt::complex_bank(hamilt_lcao->getHR());
+        const auto* s_bank = module_rt::complex_bank(hamilt_lcao->getSR());
+        if (h_bank && s_bank && column_major && !use_tensor && !use_lapack && !use_td_moving_gauge
+            && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_)
+            && !this->exx_info_.info_global.cal_exx && this->kv.get_nks() == this->kv.get_nkstot()
+            && this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep)
+        {
+            endpoint_provider.reset(new module_rt::PairedFold(*h_bank, *s_bank, ucell, this->pv,
+                this->kv.kvec_d, state_a, this->td_p->get_phase_hybrid(), &timing));
+        }
+        else
+        {
+            endpoint_provider.reset(new module_rt::RealSpaceEndpointMatrices<TR>(
+                *hamilt_lcao->getHR(), *hamilt_lcao->getSR(), ucell, this->pv,
+                this->kv.kvec_d, state_a, column_major, &timing));
+        }
         if (use_tensor || use_td_moving_gauge)
         {
             auto* stored = new module_rt::StoredEndpointMatrices(*this->p_hamilt,

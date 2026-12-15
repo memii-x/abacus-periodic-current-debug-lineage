@@ -52,7 +52,8 @@ endif()
 AddTest(
   TARGET MODULE_LCAO_propagation_endpoint_test
   LIBS parameter psi base device
-  SOURCES test_propagation_endpoint.cpp ../propagation_endpoint.cpp ../td_folding.cpp
+  SOURCES test_propagation_endpoint.cpp ../propagation_endpoint.cpp ../td_folding.cpp ../paired_fold.cpp
+    ../paired_sweep.cpp
     ../sewing_timing.cpp
     ../../../source_hamilt/module_hcontainer/base_matrix.cpp
     ../../../source_hamilt/module_hcontainer/hcontainer.cpp
