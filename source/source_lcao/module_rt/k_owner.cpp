@@ -1,5 +1,7 @@
 #include "k_owner.h"
 #include "k_owner_dense.h"
+#include "resident_k.h"
+#include <utility>
 #include "source_base/constants.h"
 
 #ifdef __MPI
@@ -195,6 +197,15 @@ struct KOwnerBatch::Storage
     Parallel_Orbitals local;
     OccupiedLowdinWorkspace workspace;
     std::vector<BlockMap> maps;
+    std::vector<int> order;
+    ResidentK* resident = nullptr;
+    bool shortened = false;
+    double sent[2] = {0.0, 0.0};
+
+    int wire(const BlockMap& map) const
+    {
+        return shortened ? static_cast<int>(2 * map.square.size()) : map.width();
+    }
     std::vector<int> columns;
     std::vector<Complex> packed;
     std::vector<Complex> received;
@@ -214,21 +225,22 @@ struct KOwnerBatch::Storage
     double coefficient_error = 0;
     double energy_error = 0;
 
-    Storage(Parallel_Orbitals& ao, int basis, int count, int rhs,
-            const std::vector<std::vector<double>>& occupations, bool checking, bool threaded, double time_step,
+    Storage(Parallel_Orbitals& ao, const KOwnerGrid& grid, int rhs, KOwnerMode mode, double time_step,
             std::ofstream& stream, const Parallel::ParaWorld& domain)
-        : layout(ao), n(basis), nk(count), occupied(rhs), weights(occupations),
-          compare(checking), use_dense(threaded), dt_au(time_step), log(stream), world(domain)
+        : layout(ao), n(grid.basis), nk(grid.nk), occupied(rhs), weights(grid.weights),
+          compare(mode == KOwnerMode::Check || mode == KOwnerMode::DenseCheck),
+          use_dense(mode == KOwnerMode::Dense || mode == KOwnerMode::DenseCheck),
+          dt_au(time_step), log(stream), world(domain)
     {
     }
 
-    void initialize()
+    void build_maps()
     {
         const int ranks = world.size();
         const int me = world.rank();
         const int dim1 = layout.get_dim1();
         int coord = layout.get_coord_row() * dim1 + layout.get_coord_col();
-        std::vector<int> order(ranks);
+        order.resize(ranks);
         Parallel::allgather_int(coord, order.data(), world);
         std::vector<int> index(ranks, -1);
         for (int r = 0; r < ranks; ++r)
@@ -257,6 +269,13 @@ struct KOwnerBatch::Storage
         const bool match = mine.square.size() == static_cast<std::size_t>(layout.nloc)
                         && mine.occupied.size() <= static_cast<std::size_t>(layout.nloc_wfc);
         check_all(match, "Unexpected block-cyclic H/S or WFC extent", world);
+    }
+
+    void initialize()
+    {
+        build_maps();
+        const int ranks = world.size();
+        const BlockMap& mine = maps[world.rank()];
         if (!use_dense)
         {
             const Parallel::ParaWorld serial = Parallel::ParaWorld::serial("rt_k_owner");
@@ -335,7 +354,7 @@ struct KOwnerBatch::Storage
               Complex* current, double* energy)
     {
         const BlockMap& mine = maps[world.rank()];
-        Complex* p = packed.data() + outputs.size() * mine.width();
+        Complex* p = packed.data() + outputs.size() * wire(mine);
         outputs.push_back(current);
         energies.push_back(energy);
         valid = valid && valid_block(stage.h, layout) && valid_block(stage.s, layout)
@@ -346,6 +365,12 @@ struct KOwnerBatch::Storage
             return;
         }
         // Copy before the next prepare() recycles the endpoint matrix blocks.
+        if (shortened)
+        {
+            p = std::copy_n(stage.h.p, mine.square.size(), p);
+            std::copy_n(endpoint.h.p, mine.square.size(), p);
+            return;
+        }
         for (const Complex* a : {stage.h.p, stage.s.p, endpoint.h.p, endpoint.s.p})
         {
             p = std::copy_n(a, mine.square.size(), p);
@@ -360,7 +385,19 @@ struct KOwnerBatch::Storage
         for (int r = 0; r < static_cast<int>(maps.size()); ++r)
         {
             const BlockMap& map = maps[r];
-            const Complex* p = received.data() + from.offsets[r] + point * map.width();
+            const Complex* p = received.data() + from.offsets[r] + point * wire(map);
+            if (shortened)
+            {
+                for (int a : {0, 2})
+                {
+                    Complex* out = matrices + a * n * n;
+                    for (int i : map.square)
+                    {
+                        out[i] = *p++;
+                    }
+                }
+                continue;
+            }
             for (int a = 0; a < matrix_count; ++a)
             {
                 Complex* out = matrices + a * n * n;
@@ -404,9 +441,10 @@ struct KOwnerBatch::Storage
         const Complex* computed = nullptr;
         if (use_dense)
         {
-            auto& worker = workers[i];
+            DenseKWorkspace& worker = workers[i];
             reconstruct(i, from, worker.input.data());
-            worker.propagate(dt_au, energy);
+            const Complex* fixed = resident ? resident->fixed(first + k, worker.input.data(), compare) : nullptr;
+            worker.propagate_bound(dt_au, energy, fixed);
             computed = worker.result.data();
         }
         else
@@ -445,11 +483,15 @@ struct KOwnerBatch::Storage
         for (int r = 0; r < ranks; ++r)
         {
             const int points = std::max(0, std::min(per_rank, count - r * per_rank));
-            send.add(points * maps[me].width());
-            from.add(owned * maps[r].width());
+            send.add(points * wire(maps[me]));
+            from.add(owned * wire(maps[r]));
             scatter.add(owned * maps[r].occupied.size());
             back.add(points * maps[me].occupied.size());
         }
+        // Count the actual complex entries in the local exchange segments,
+        // including the segment to this rank. Energy reductions are separate.
+        sent[0] += send.offsets.back() + send.counts.back();
+        sent[1] += scatter.offsets.back() + scatter.counts.back();
         Parallel::alltoallv_complex(packed.data(), send.counts.data(), send.offsets.data(),
                                     received.data(), from.counts.data(), from.offsets.data(), world);
         std::vector<double>& values = batch_values;
@@ -580,11 +622,14 @@ struct KOwnerBatch::Storage
     }
 };
 
-KOwnerBatch::KOwnerBatch(Parallel_Orbitals& layout, int basis, int bands, int nk,
-                         const std::vector<std::vector<int>>& selected,
-                         const std::vector<std::vector<double>>& weights,
+KOwnerBatch::KOwnerBatch(Parallel_Orbitals& layout, const KOwnerGrid& grid,
                          KOwnerMode mode, double dt_fs, bool eligible, std::ofstream& log)
 {
+    const int basis = grid.basis;
+    const int bands = grid.bands;
+    const int nk = grid.nk;
+    const std::vector<std::vector<int>>& selected = grid.selected;
+    const std::vector<std::vector<double>>& weights = grid.weights;
     const MPI_Comm comm = layout.comm();
     const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("rt_k_owners", comm);
     const int occupied = selected.empty() ? 0 : static_cast<int>(selected.front().size());
@@ -610,13 +655,48 @@ KOwnerBatch::KOwnerBatch(Parallel_Orbitals& layout, int basis, int bands, int nk
         ok = valid_set(selected[k], weights[k], occupied);
     }
     check_all(ok, "RT k owner requires a consistent AO layout and equal-weight occupied prefix", world);
-    const bool checking = mode == KOwnerMode::Check || mode == KOwnerMode::DenseCheck;
     const double dt_au = dt_fs / ModuleBase::AU_to_FS;
-    storage_.reset(new Storage(layout, basis, nk, occupied, weights, checking, threaded, dt_au, log, world));
+    storage_.reset(new Storage(layout, grid, occupied, mode, dt_au, log, world));
     storage_->initialize();
 }
 
 KOwnerBatch::~KOwnerBatch() = default;
+
+void KOwnerBatch::use_resident(ResidentK& state)
+{
+    Storage& s = *storage_;
+    check_all(s.use_dense && !s.resident && !s.first && s.outputs.empty(),
+              "Resident operands require a new dense owner sweep", s.world);
+    const int me = s.world.rank();
+    const int ranks = s.world.size();
+    std::vector<int> signature;
+    bool mapped = true;
+    try
+    {
+        signature = {s.n, s.nk, s.occupied, s.width, s.layout.nb, s.layout.get_dim0(),
+                     s.layout.get_dim1(), s.compare, me, ranks};
+        signature.insert(signature.end(), s.order.begin(), s.order.end());
+    }
+    catch (const std::exception&)
+    {
+        mapped = false;
+    }
+    check_all(mapped, "Unable to map resident k operands", s.world);
+    int cold = !state.matches(signature, s.dt_au);
+    Parallel::reduce_max(cold, s.world);
+    bool allocated = true;
+    try
+    {
+        state.begin(std::move(signature), s.dt_au, !cold, s.n, s.occupied, s.nk, s.width, me, ranks);
+    }
+    catch (const std::exception&)
+    {
+        allocated = false;
+    }
+    check_all(allocated, "Unable to initialize resident k operands", s.world);
+    s.resident = &state;
+    s.shortened = !cold && !s.compare;
+}
 
 void KOwnerBatch::push(int ik, const EndpointMatrices& stage, const EndpointMatrices& endpoint,
                        const Complex* old_h, const Complex* old_s, const Complex* previous,
@@ -670,6 +750,15 @@ void KOwnerBatch::report(int step, int iteration) const
     if (s.coefficient_error > 1e-9 || s.energy_error > 1e-10)
     {
         throw std::runtime_error("RT k owner check disagrees with the distributed reference");
+    }
+    if (s.resident)
+    {
+        Parallel::reduce_all(s.sent, 2, s.world);
+        s.resident->seal();
+        s.log << "RT_RESIDENT step=" << step << " iter=" << iteration
+              << " hit=" << s.resident->hit() << " short=" << s.shortened
+              << " input_elements=" << static_cast<long long>(s.sent[0])
+              << " return_elements=" << static_cast<long long>(s.sent[1]) << std::endl;
     }
 }
 } // namespace module_rt

@@ -1,4 +1,5 @@
 #include "source_lcao/module_rt/k_owner.h"
+#include "source_lcao/module_rt/resident_k.h"
 #include "source_lcao/module_rt/k_owner_dense.h"
 #include "source_lcao/module_rt/propagation_endpoint.h"
 #include "source_base/module_external/blacs_connector.h"
@@ -15,6 +16,54 @@ using Complex = std::complex<double>;
 using module_rt::KOwnerBatch;
 using module_rt::KOwnerMode;
 using module_rt::EndpointMatrices;
+
+TEST(ResidentK, RejectChangedMidpointArrivalLeftAndOccupation)
+{
+    module_rt::ResidentK state;
+    const module_rt::ResidentK::FieldPair fields{{0, 0.1, 0, 0.3, 0, 0}};
+    state.enter(8, 1, 25, fields);
+    const std::vector<int> key{1, 2, 3};
+    const double dt = 0.4;
+    EXPECT_FALSE(state.matches(key, dt));
+    state.begin(key, dt, false, 1, 1, 33, 32, 0, 4);
+    std::vector<Complex> in = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, Complex(0.0, 1.0)};
+    const auto* first = state.fixed(0, in.data(), false);
+    EXPECT_EQ(first[0], Complex(4));
+    EXPECT_EQ(first[1], in[3]);
+    EXPECT_EQ(first[2], in[4]);
+    EXPECT_EQ(first[3], in[6]);
+    in[6] = Complex(-1.0, 0.1);
+    state.fixed(32, in.data(), false);
+    EXPECT_THROW(state.fixed(8, in.data(), false), std::logic_error);
+    EXPECT_FALSE(state.ready());
+    state.seal();
+    state.enter(8, 2, 25, fields);
+    EXPECT_TRUE(state.matches(key, dt));
+    EXPECT_FALSE(state.matches({1, 2, 4}, dt));
+    EXPECT_FALSE(state.matches(key, dt + 0.01));
+    state.begin(key, dt, true, 1, 1, 33, 32, 0, 4);
+    in[0] = Complex(-7, 9);
+    in[2] = Complex(17, -5);
+    EXPECT_EQ(state.fixed(32, in.data(), true)[3], in[6]);
+    EXPECT_THROW(state.fixed(0, in.data(), true), std::runtime_error);
+    for (int i : {1, 3, 4, 5, 6})
+    {
+        auto bad = in;
+        bad[i] += 0.125;
+        EXPECT_THROW(state.fixed(32, bad.data(), true), std::runtime_error);
+    }
+    state.seal();
+    state.enter(8, 2, 25, fields);
+    EXPECT_FALSE(state.ready());
+    state.seal();
+    auto next = fields;
+    next[3] += 0.01;
+    state.enter(8, 3, 25, next);
+    EXPECT_FALSE(state.ready());
+    state.seal();
+    state.enter(9, 4, 25, next);
+    EXPECT_FALSE(state.ready());
+}
 
 TEST(KOwner, ExplicitMode)
 {
@@ -96,6 +145,7 @@ TEST(KOwner, ReorderedGridEmptyColumnsAndShortTail)
         EndpointMatrices endpoint{{h.data(), rows, cols, ao.desc}, {s.data(), rows, cols, ao.desc}};
         std::vector<std::vector<int>> selected(nk, {0, 1});
         const std::vector<std::vector<double>> weights(nk, {0.25, 0.25});
+        const module_rt::KOwnerGrid grid{n, bands, nk, selected, weights};
         std::ofstream log;
         std::vector<KOwnerMode> modes{KOwnerMode::Whole, KOwnerMode::Check};
 #ifndef MKL_ILP64
@@ -104,7 +154,7 @@ TEST(KOwner, ReorderedGridEmptyColumnsAndShortTail)
 #endif
         for (const auto mode : modes)
         {
-            KOwnerBatch batch(ao, n, bands, nk, selected, weights, mode, 0.01, true, log);
+            KOwnerBatch batch(ao, grid, mode, 0.01, true, log);
             for (int k = 0; k < nk; ++k)
             {
                 for (int j = 0; j < ao.ncol; ++j)
@@ -133,10 +183,80 @@ TEST(KOwner, ReorderedGridEmptyColumnsAndShortTail)
             }
         }
 #ifndef MKL_ILP64
+        // Exercise the actual shortened wire, including a tail owned solely by
+        // one rank, with distinct complex non-diagonal operators at each k.
+        module_rt::ResidentK resident;
+        const module_rt::ResidentK::FieldPair fields{};
+        for (int iter = 1; iter <= 4; ++iter)
+        {
+            const int source = iter >= 3 && rank == 0 ? 8 : 7;
+            resident.enter(23, iter, source, fields);
+            std::vector<Complex> ref_c(nk * extent, sentinel);
+            std::vector<Complex> got_c(nk * extent, sentinel);
+            std::vector<double> ref_e(nk * bands, -7);
+            std::vector<double> got_e(nk * bands, -7);
+            for (int run = 0; run < 2; ++run)
+            {
+                KOwnerBatch batch(ao, grid, KOwnerMode::Dense, 0.01, true, log);
+                if (run)
+                {
+                    batch.use_resident(resident);
+                    EXPECT_EQ(resident.hit(), iter == 2 || iter == 4);
+                    EXPECT_FALSE(resident.ready());
+                }
+                auto& coeff = run ? got_c : ref_c;
+                auto& energy = run ? got_e : ref_e;
+                for (int k = 0; k < nk; ++k)
+                {
+                    std::vector<Complex> sh = zero;
+                    std::vector<Complex> eh = zero;
+                    std::vector<Complex> lh = zero;
+                    std::vector<Complex> ss = s;
+                    std::vector<Complex> es = s;
+                    std::vector<Complex> ls = s;
+                    std::vector<Complex> prev = c;
+                    for (int j = 0; j < ao.ncol; ++j)
+                    {
+                        const int col = ao.local2global_col(j);
+                        const int diag = j * n + col;
+                        ss[diag] += 0.001 * (k + 1);
+                        es[diag] += 0.002 * (k + 1);
+                        ls[diag] += 0.004 * (k + 1);
+                        for (int i = 0; i < n; ++i)
+                        {
+                            const int t = j * n + i;
+                            sh[t] = Complex(0.003 * k + 0.005 * iter * i, 0.003 * (col - i));
+                            eh[t] = Complex(0.02 * (1 + k + iter + col), -0.017 * i);
+                            lh[t] = Complex(0.07 * (1 + k) / (1 + i + col), 0.004 * i);
+                        }
+                    }
+                    for (auto& v : prev)
+                    {
+                        v *= std::polar(1.0, 0.02 * k);
+                    }
+                    EndpointMatrices a{{sh.data(), rows, cols, ao.desc}, {ss.data(), rows, cols, ao.desc}};
+                    EndpointMatrices b{{eh.data(), rows, cols, ao.desc}, {es.data(), rows, cols, ao.desc}};
+                    batch.push(k, a, b, lh.data(), ls.data(), prev.data(),
+                               coeff.data() + k * extent, energy.data() + k * bands);
+                }
+                batch.report(23, iter);
+            }
+            ASSERT_TRUE(resident.ready());
+            for (std::size_t j = 0; j < got_c.size(); ++j)
+            {
+                EXPECT_NEAR(std::abs(got_c[j] - ref_c[j]), 0.0, 1e-12);
+            }
+            for (std::size_t j = 0; j < got_e.size(); ++j)
+            {
+                EXPECT_NEAR(got_e[j], ref_e[j], 1e-12);
+            }
+        }
         // A singular last k must not publish results from the first batch.
         std::vector<Complex> trial(nk * extent, sentinel);
         std::vector<double> rejected(nk * bands, -9.0);
-        KOwnerBatch fail(ao, n, bands, nk, selected, weights, KOwnerMode::Dense, 0.01, true, log);
+        KOwnerBatch fail(ao, grid, KOwnerMode::Dense, 0.01, true, log);
+        resident.enter(24, 1, 9, fields);
+        fail.use_resident(resident);
         for (int k = 0; k + 1 < nk; ++k)
         {
             fail.push(k, stage, endpoint, zero.data(), s.data(), c.data(),
@@ -148,6 +268,7 @@ TEST(KOwner, ReorderedGridEmptyColumnsAndShortTail)
         EXPECT_THROW(fail.push(last, singular, endpoint, zero.data(), zero.data(), c.data(),
                                trial.data() + last * extent, rejected.data() + last * bands),
                      std::runtime_error);
+        EXPECT_FALSE(resident.ready());
         for (const auto& value : trial)
         {
             EXPECT_EQ(value, sentinel);
@@ -164,7 +285,7 @@ TEST(KOwner, ReorderedGridEmptyColumnsAndShortTail)
             energies[0] += 1;
         }
         const std::vector<double> saved = energies;
-        KOwnerBatch check(ao, n, bands, nk, selected, weights, KOwnerMode::Check, 0.01, true, log);
+        KOwnerBatch check(ao, grid, KOwnerMode::Check, 0.01, true, log);
         for (int k = 0; k < nk; ++k)
         {
             for (int j = 0; j < ao.ncol; ++j)
@@ -181,7 +302,7 @@ TEST(KOwner, ReorderedGridEmptyColumnsAndShortTail)
         {
             selected.back()[1] = 2;
         }
-        EXPECT_THROW(KOwnerBatch(ao, n, bands, nk, selected, weights, KOwnerMode::Whole, 0.01, true, log),
+        EXPECT_THROW(KOwnerBatch(ao, grid, KOwnerMode::Whole, 0.01, true, log),
                      std::runtime_error);
     }
     Cblacs_gridexit(context);

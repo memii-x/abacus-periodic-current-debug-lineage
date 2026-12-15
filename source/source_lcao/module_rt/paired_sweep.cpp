@@ -39,10 +39,12 @@ PairedSweep::PairedSweep(EndpointMatrixProvider* provider, bool dense, bool dens
 {
     const std::string request = option ? option : "off";
     const bool off = request == "off" || request.empty();
-    const bool batch = request == "batch";
-    check_ = request == "check";
+    const bool keep = request == "resident" || request == "resident_check";
+    const bool batch = request == "batch" || request == "resident";
+    check_ = request == "check" || request == "resident_check";
     fold_ = off ? nullptr : dynamic_cast<PairedFold*>(provider);
-    valid_ = off || (fold_ && ((dense && batch) || (dense_check && check_)));
+    resident_ = fold_ && keep ? fold_->resident() : nullptr;
+    valid_ = off || (fold_ && (!keep || resident_) && ((dense && batch) || (dense_check && check_)));
 }
 
 void PairedSweep::prepare(int k, int nk, hamilt::HamiltBase& hamiltonian)

@@ -257,7 +257,7 @@ TEST(PairedFold, TwoPhasesDisjointImagesAndShortTail)
     module_rt::PairedFold::Phases phase;
     append_legacy_phase(h, cell, stage, phase);
     append_legacy_phase(s, cell, stage, phase);
-    module_rt::PairedFold batch(h, s, cell, layout, points, arrival, phase, nullptr);
+    module_rt::PairedFold batch(h, s, cell, layout, points, arrival, phase, nullptr, nullptr);
     module_rt::EndpointMatrices first;
     module_rt::EndpointMatrices second;
     for (int k = 0; k < 35; ++k)
@@ -280,7 +280,7 @@ TEST(PairedFold, TwoPhasesDisjointImagesAndShortTail)
     }
     EXPECT_THROW(batch.matrices(35, first, second), std::invalid_argument);
     phase.clear();
-    module_rt::PairedFold missing(h, s, cell, layout, points, arrival, phase, nullptr);
+    module_rt::PairedFold missing(h, s, cell, layout, points, arrival, phase, nullptr, nullptr);
     EXPECT_THROW(missing.matrices(0, first, second), std::out_of_range);
     EXPECT_THROW(missing.matrices(0, first, second), std::out_of_range);
 }
@@ -303,7 +303,7 @@ TEST(PairedSweep, FullSweepFirstAndLastAndInvalidModes)
     for (const int n : {1, 2, 33, 35})
     {
         const std::vector<module_rt::PairedFold::Vector> points(n, zero);
-        module_rt::PairedFold provider(h, s, cell, layout, points, zero, phase, nullptr);
+        module_rt::PairedFold provider(h, s, cell, layout, points, zero, phase, nullptr, nullptr);
         module_rt::PairedSweep sweep(&provider, true, false, "batch");
         EXPECT_TRUE(sweep.valid());
         EXPECT_TRUE(sweep.enabled());

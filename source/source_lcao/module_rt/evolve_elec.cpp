@@ -73,17 +73,18 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
                         std::getenv("ABACUS_RT_FOLD"));
     int flags[] = {invalid_frame_backend, mode == KOwnerMode::Off, mode == KOwnerMode::Whole,
                    mode == KOwnerMode::Check, mode == KOwnerMode::Dense, mode == KOwnerMode::DenseCheck,
-                   mode == KOwnerMode::Invalid, !paired.valid(), paired.enabled(), !paired.enabled()};
-    Parallel_Reduce::reduce_all(flags, 10);
+                   mode == KOwnerMode::Invalid, !paired.valid(), paired.enabled(), !paired.enabled(),
+                   paired.resident() != nullptr, paired.resident() == nullptr};
+    Parallel_Reduce::reduce_all(flags, 12);
     invalid_frame_backend = flags[0];
     int modes = 0;
     for (int i = 1; i < 6; ++i)
     {
         modes += flags[i] > 0;
     }
-    if (flags[7] || (flags[8] && flags[9]))
+    if (flags[7] || (flags[8] && flags[9]) || (flags[10] && flags[11]))
     {
-        throw std::invalid_argument("RT fold needs matched full-zone dense/batch or dense_check/check");
+        throw std::invalid_argument("Inconsistent RT fold or owner request for this full-zone layout");
     }
     if (flags[6] || modes != 1)
     {
@@ -113,8 +114,12 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
             && propagator == 3 && !use_td_moving_gauge && fixed_frame == nullptr && endpoint_provider
             && orthonormalize && apply_orthonormalization && !orthonormalization_diagnostics
             && psi->get_nk() == nks && psi_laststep->get_nk() == nks;
-        owner.reset(new KOwnerBatch(para_orb, nlocal, nband, nks, occupied_bands,
-                                    occupied_weights, mode, dt_fs, eligible, ofs_running));
+        const KOwnerGrid grid{nlocal, nband, nks, occupied_bands, occupied_weights};
+        owner.reset(new KOwnerBatch(para_orb, grid, mode, dt_fs, eligible, ofs_running));
+        if (paired.resident())
+        {
+            owner->use_resident(*paired.resident());
+        }
     }
 #endif
 #ifdef __CUBLASMP

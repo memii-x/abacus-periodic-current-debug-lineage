@@ -86,9 +86,9 @@ struct Scratch
 
 PairedFold::PairedFold(const Bank& hr, const Bank& sr, const UnitCell& cell,
                        const Parallel_Orbitals& layout, const std::vector<Vector>& points,
-                       const Vector& state, const Phases& stage, ModuleRT::SewingTiming* timing)
+                       const Vector& state, const Phases& stage, ModuleRT::SewingTiming* timing, ResidentK* resident)
     : RealSpaceEndpointMatrices<Scalar>(hr, sr, cell, layout, points, state, true, timing),
-      hr_(hr), sr_(sr), cell_(cell), layout_(layout), points_(points), state_(state), stage_(stage)
+      hr_(hr), sr_(sr), cell_(cell), layout_(layout), points_(points), state_(state), stage_(stage), resident_(resident)
 {
 }
 

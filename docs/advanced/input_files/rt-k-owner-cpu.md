@@ -155,3 +155,43 @@ conjugation or spin compression is applied. H and S use their own lists
 of translations. The tile size of 32 concerns memory and cache reuse only.
 BLAS reduction order may change low bits. Repeat the electronic, magnetic,
 force and restart comparisons when changing the layout or model.
+
+## Reusing fixed owner operands inside one full-zone electronic step
+
+The same MPI experiment accepts two additional `ABACUS_RT_FOLD` modes.
+They require the paired full-zone provider described above.
+
+* Use `resident_check` with `ABACUS_RT_K_OWNER=dense_check` for the full
+  reference. Send every original matrix and compare all saved operands
+  with their freshly gathered values at each k before reuse. The regular
+  distributed propagation supplies feedback. These timings include a
+  second calculation and full communication.
+* Use `resident` with `ABACUS_RT_K_OWNER=dense` to exercise the short
+  transfer. Compare it directly with `batch` on the same binary and
+  input. Check the force, current, occupation and magnetic outputs after
+  all accepted steps. A successful full check cannot validate the short
+  transfer by itself.
+
+Only the owner holds the arithmetic midpoint of stage and left S, the
+arrival S, left H and selected left coefficients. Compute that midpoint
+in the same order used by the ordinary dense solver. Both variable H
+blocks are still gathered every iteration. The local folds still construct
+S. The Crank–Nicolson operator, right-hand side, pivoted solve, Löwdin
+transformation, band energies and returned coefficient layout are unchanged.
+The storage per owned k is `(3 * basis^2 + basis * occupied)` complex doubles.
+
+The electronic solver starts a fresh lifetime whenever left history is
+prepared and drops it before leaving the SCF interval. Consecutive trials
+require the same step, accepted source, geometry and image mapping, fields,
+time step, occupations and layout. The host keeps the k sequence, geometry
+and selected occupations fixed within this scope. Check the field and
+source versions, batch width and rank order separately. A miss on any rank
+requires a full transfer on every rank. No cache is serialized. A trial
+is eligible for reuse only after all owner batches and comparisons succeed.
+
+`RT_RESIDENT` reports one line per completed trial. `hit` indicates reuse,
+while `short` identifies a two-H input transfer. The two element counts sum
+actual MPI segment lengths across the group, including each rank's own
+segment. They exclude the separate energy reduction. Do not interpret them
+as physical network traffic. Include initial allocation, assembly, all
+iterations, output and the final force in the wall-clock comparison.

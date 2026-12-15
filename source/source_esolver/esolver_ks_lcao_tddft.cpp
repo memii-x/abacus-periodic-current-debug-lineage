@@ -43,6 +43,7 @@
 #include "source_lcao/module_rt/evolve_psi.h"
 #include "source_lcao/module_rt/propagation_endpoint.h"
 #include "source_lcao/module_rt/paired_fold.h"
+#include "source_lcao/module_rt/resident_k.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
@@ -960,6 +961,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
             break;
         }
     } // end SCF iterations
+    this->resident_k_.reset();
 
     //----------------------------------------------------------------
     // 7) after_scf
@@ -1514,6 +1516,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     {
         const auto phase = ModuleRT::SewingTiming::PropagationPhase::HistoryFold;
         ModuleRT::SewingTiming::PropagationScope history_scope(&timing, phase);
+        this->resident_k_.reset();
         this->prepare_common_phase_history(ucell, istep);
     }
     ct::Tensor& previous_h = common_phase ? this->common_phase_h_history_ : this->Hk_laststep;
@@ -1531,8 +1534,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             && !this->exx_info_.info_global.cal_exx && this->kv.get_nks() == this->kv.get_nkstot()
             && this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep)
         {
+            if (!this->resident_k_)
+            {
+                this->resident_k_.reset(new module_rt::ResidentK());
+            }
+            const auto& prop = td_field_manager_->A_prop_ha();
+            this->resident_k_->enter(istep, iter, this->accepted_source_version_,
+                                     {{prop.x, prop.y, prop.z, state_a.x, state_a.y, state_a.z}});
             endpoint_provider.reset(new module_rt::PairedFold(*h_bank, *s_bank, ucell, this->pv,
-                this->kv.kvec_d, state_a, this->td_p->get_phase_hybrid(), &timing));
+                this->kv.kvec_d, state_a, this->td_p->get_phase_hybrid(), &timing, this->resident_k_.get()));
         }
         else
         {

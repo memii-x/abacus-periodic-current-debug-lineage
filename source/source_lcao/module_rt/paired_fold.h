@@ -5,6 +5,7 @@
 
 namespace module_rt
 {
+class ResidentK;
 // An opt-in capability of a single full-zone, complex, column-major SCF sweep.
 // prepare() remains the ordinary per-k reference even in a paired check.
 class PairedFold final : public RealSpaceEndpointMatrices<std::complex<double>>
@@ -16,9 +17,10 @@ class PairedFold final : public RealSpaceEndpointMatrices<std::complex<double>>
     using Bank = hamilt::HContainer<Scalar>;
     PairedFold(const Bank& hr, const Bank& sr, const UnitCell& cell,
                const Parallel_Orbitals& layout, const std::vector<Vector>& points,
-               const Vector& state, const Phases& stage, ModuleRT::SewingTiming* timing);
+               const Vector& state, const Phases& stage, ModuleRT::SewingTiming* timing, ResidentK* resident);
+    ResidentK* resident() const { return resident_; }
     // Called after updateHk(0). Values and R keys must be invariant over k.
-    // Views expire on refill. No storage is shared between SCF trials.
+    // Views expire on refill. The owner cache has its own lifetime.
     static int width() { return 32; }
     void matrices(int k, EndpointMatrices& stage, EndpointMatrices& arrival);
 
@@ -31,6 +33,7 @@ class PairedFold final : public RealSpaceEndpointMatrices<std::complex<double>>
     const std::vector<Vector>& points_;
     const Vector state_;
     const Phases& stage_;
+    ResidentK* const resident_;
     int first_ = 0;
     int count_ = 0;
     std::vector<Scalar> h_;

@@ -25,6 +25,8 @@ struct DenseKWorkspace
     // The first two matrix slots are scratch after forming the CN operators.
     // No MPI, global wavefunction cursor, or shared solver diagnostics here.
     void propagate(double dt_au, double* energy_ry);
+    // The optional read-only operands are [S_mid, S_arrival, H_left, C_left].
+    void propagate_bound(double dt_au, double* energy_ry, const Scalar* fixed);
 };
 }
 #endif

@@ -34,6 +34,11 @@ DenseKWorkspace::DenseKWorkspace(int basis, int occupied) : n(basis), bands(occu
 
 void DenseKWorkspace::propagate(double dt_au, double* energy_ry)
 {
+    propagate_bound(dt_au, energy_ry, nullptr);
+}
+
+void DenseKWorkspace::propagate_bound(double dt_au, double* energy_ry, const Scalar* fixed)
+{
 #ifdef MKL_ILP64
     throw std::logic_error("Dense k propagation requires an LP64 LAPACK driver");
 #else
@@ -41,10 +46,10 @@ void DenseKWorkspace::propagate(double dt_au, double* energy_ry)
     Scalar* a = input.data();
     Scalar* b = a + square;
     const Scalar* end_h = b + square;
-    const Scalar* end_s = end_h + square;
+    const Scalar* end_s = fixed ? fixed + square : end_h + square;
     const Scalar* left_h = end_s + square;
-    const Scalar* left_s = left_h + square;
-    const Scalar* left_c = left_s + square;
+    const Scalar* left_s = input.data() + 5 * square;
+    const Scalar* left_c = fixed ? fixed + 3 * square : left_s + square;
 
     // The Ry Hamiltonian contributes dt_au/4 times its midpoint average.
     // Both left operators already use this interval's propagation phase.
@@ -52,7 +57,7 @@ void DenseKWorkspace::propagate(double dt_au, double* energy_ry)
     for (std::size_t j = 0; j < square; ++j)
     {
         const Scalar h = alpha * (left_h[j] + a[j]);
-        const Scalar s = 0.5 * (left_s[j] + b[j]);
+        const Scalar s = fixed ? fixed[j] : 0.5 * (left_s[j] + b[j]);
         a[j] = s + h;
         b[j] = s - h;
     }
