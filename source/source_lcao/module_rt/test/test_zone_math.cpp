@@ -44,6 +44,109 @@ TEST(ZoneMap, DuplicateSlotAndMissingImage)
 }
 
 #ifndef MKL_ILP64
+TEST(ZoneMath, IntervalReusesLeftAndMetricsAcrossChangedTrials)
+{
+    const std::vector<int> one = {4,1, 0,0,2,2,1, 0,1,0,1, 0,0,0};
+    const std::vector<int> three = {12,1, 0,0,2,2,3, 0,1,0,1, 0,0,0, -1,1,0, 1,-1,0};
+    const ZoneMap history(2, one, 0);
+    const ZoneMap live(2, three, 0);
+    ZoneBlocks s;
+    live.unpack({1,0,0,1, .005,0,0,.005, .005,0,0,.005}, s);
+    ASSERT_EQ(live.pairs()[0].images[1].x, 0);
+    ASSERT_EQ(s[4], ZoneScalar(1));
+    const ZoneBlocks old_s{1.1,0,0,1.1};
+    const ZoneBlocks old_h{.1,{.3,.2},{-.2,.1},.4};
+    ZoneBlocks h;
+    live.unpack({.13,{.02,.04},{.02,-.01},-.2, .08,.12,.13,.04, .01,.04,.02,.09}, h);
+    const module_rt::ZoneOperators op{h,s,old_h,old_s};
+    const module_rt::ZoneGeometry graphs{live,live,history,history,live};
+    const module_rt::ZonePhases fields{{1,.2,0},{0,1,0},{0,0,1},2,{.13,-.02,0},{.17,.01,0}};
+    const int nk = 17;
+    module_rt::ZoneDimensions size{2,1,10,0.2,{},{}};
+    ZoneBlocks previous;
+    for (int i = 0; i < nk; ++i)
+    {
+        size.points.emplace_back(.03*i, 0, 0);
+        size.weights.push_back(1.0/nk);
+        previous.emplace_back(.5,.01*i);
+        previous.emplace_back(.02*i,.2);
+    }
+    module_rt::ZoneMath base(size, graphs, fields);
+    module_rt::ZoneTrial ref;
+    module_rt::ZoneTrial out;
+    for (bool fixed : {false, true})
+    {
+        module_rt::ZoneMath candidate(size, graphs, fields);
+        EXPECT_THROW(candidate.propose_interval(h, out), std::logic_error);
+        candidate.bind_interval(s, old_h, old_s, previous, fixed);
+        EXPECT_EQ(candidate.interval_elements(), std::size_t(nk) * (fixed ? 8 : 6));
+        EXPECT_EQ(candidate.scalar_metrics(), 2 * nk);
+        EXPECT_THROW(candidate.bind_interval(s, old_h, old_s, previous, fixed), std::invalid_argument);
+        for (double change : {0.0, .21, -.06, 0.0})
+        {
+            h[4] = .13 + change;
+            base.propose(op, previous, ref);
+            candidate.propose_interval(h, out);
+            for (std::size_t i = 0; i < ref.coefficients.size(); ++i)
+            {
+                EXPECT_LE(std::abs(out.coefficients[i] - ref.coefficients[i]), 1.e-12);
+            }
+            for (int i = 0; i < nk; ++i)
+            {
+                EXPECT_NEAR(out.energies[i], ref.energies[i], 1.e-12);
+            }
+            for (std::size_t i = 0; i < ref.pauli.size(); ++i)
+            {
+                EXPECT_NEAR(out.pauli[i], ref.pauli[i], 1.e-12);
+            }
+        }
+    }
+}
+
+TEST(ZoneMath, FixedRightBeforeLowdinWithSpinDependentMetric)
+{
+    module_rt::DenseKWorkspace work(2,1);
+    const ZoneBlocks c{{.1,.3},{.2,.7}};
+    const ZoneBlocks s{1.1,{0,.01},{0,-.01},1.2};
+    const ZoneBlocks end{1.3,.01,.01,1.4};
+    const ZoneBlocks old{.9,0,0,.9};
+    const ZoneBlocks h0{.1,{.2,.3},{.3,.2},-.1};
+    const ZoneBlocks h1{-.4,{.03,-.15},{.01,-.07},.1};
+    std::copy(s.begin(), s.end(), work.input.begin() + 4);
+    std::copy(end.begin(), end.end(), work.input.begin() + 12);
+    std::copy(h0.begin(), h0.end(), work.input.begin() + 16);
+    std::copy(old.begin(), old.end(), work.input.begin() + 20);
+    module_rt::DenseInterval op;
+    work.prepare_interval(c.data(), true, op);
+    EXPECT_EQ(op.midpoint.size(), 4u);
+    EXPECT_EQ(op.arrival.size(), 4u);
+    const double dt = .38;
+    const ZoneScalar alpha(0,dt/8);
+    auto residual = [&]() {
+        std::copy(h1.begin(), h1.end(), work.input.begin());
+        std::copy(h1.begin(), h1.end(), work.input.begin() + 8);
+        double e = 0;
+        work.propagate_interval(dt, &e, c.data(), op);
+        double error = 0;
+        for (int i = 0; i < 2; ++i)
+        {
+            ZoneScalar delta = 0;
+            for (int j = 0; j < 2; ++j)
+            {
+                const int p = i + 2*j;
+                const ZoneScalar m = .5*(s[p]+old[p]);
+                const ZoneScalar t = alpha*(h0[p]+h1[p]);
+                delta += (m+t)*work.rhs[j] - (m-t)*c[j];
+            }
+            error = std::max(error,std::abs(delta));
+        }
+        return error;
+    };
+    EXPECT_LT(residual(), 1.e-13);
+    op.right[0] *= 1.5;
+    EXPECT_GT(residual(), 1.e-3);
+}
+
 TEST(ZoneMath, DifferentLeftMetricPauliSignAndTileTail)
 {
     const std::vector<int> one = {4,1, 0,0,2,2,1, 0,1,0,1, 0,0,0};

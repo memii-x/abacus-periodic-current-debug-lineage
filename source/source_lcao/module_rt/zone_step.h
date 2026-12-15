@@ -45,11 +45,13 @@ class ZoneStep
     void finish(int iteration, bool accepted, Wave& wave, std::ostream& log);
 
   private:
-    ZoneStep(int step, bool check);
+    enum class Reuse { None, Fold, Right };
+    ZoneStep(int step, bool check, Reuse reuse);
     struct State;
     std::unique_ptr<State> state_;
     int step_;
     bool check_;
+    const Reuse reuse_;
 };
 } // namespace module_rt
 #endif

@@ -10,6 +10,7 @@
 #include <string>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -194,7 +195,7 @@ void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& 
     }
 }
 
-void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out)
+void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
 {
     std::exception_ptr errors[tile_width];
 #ifdef _OPENMP
@@ -208,9 +209,16 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out)
             const std::size_t start = std::size_t(local) * columns_;
             DenseKWorkspace& point = points_[k];
             const Scalar* input = previous.data() + start;
-            std::copy_n(input, columns_, point.input.data() + 6 * square_);
             double* energy = out.energies.data() + std::size_t(local) * shape_.occupied;
-            point.propagate(shape_.dt_au, energy);
+            if (reuse)
+            {
+                point.propagate_interval(shape_.dt_au, energy, input, interval_[local]);
+            }
+            else
+            {
+                std::copy_n(input, columns_, point.input.data() + 6 * square_);
+                point.propagate(shape_.dt_au, energy);
+            }
             Scalar* dest = out.coefficients.data() + start;
             std::copy_n(point.result.data(), columns_, dest);
             const double weight = shape_.weights[local];
@@ -277,7 +285,87 @@ void ZoneMath::add_density(ZoneBlocks& total)
     }
 }
 
+void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s,
+                             ZoneBlocks previous, bool fixed_right)
+{
+    const int nk = static_cast<int>(shape_.points.size());
+    if (previous.size() != std::size_t(nk) * columns_ || !interval_.empty())
+    {
+        throw std::invalid_argument("Invalid or repeated zone interval");
+    }
+    std::vector<DenseInterval> prepared(nk);
+    for (start_ = 0; start_ < nk; start_ += count_)
+    {
+        count_ = std::min(tile_width, nk - start_);
+        fold(graphs_.s, stage_s_, s, 1);
+        fold(graphs_.s, arrival_s_, s, 3);
+        fold(graphs_.old_h, left_h_, old_h, 4);
+        fold(graphs_.old_s, left_s_, old_s, 5);
+        std::exception_ptr errors[tile_width];
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(threads_)
+#endif
+        for (int k = 0; k < count_; ++k)
+        {
+            const int local = start_ + k;
+            try
+            {
+                const auto* c = previous.data() + std::size_t(local) * columns_;
+                points_[k].prepare_interval(c, fixed_right, prepared[local]);
+            }
+            catch (...)
+            {
+                errors[k] = std::current_exception();
+            }
+        }
+        for (int k = 0; k < count_; ++k)
+        {
+            if (errors[k])
+            {
+                std::rethrow_exception(errors[k]);
+            }
+        }
+    }
+    interval_.swap(prepared);
+    left_.swap(previous);
+}
+
+std::size_t ZoneMath::interval_elements() const
+{
+    std::size_t total = 0;
+    for (const auto& op : interval_)
+    {
+        total += op.h_left.size() + op.midpoint.size() + op.arrival.size() + op.right.size();
+    }
+    return total;
+}
+
+int ZoneMath::scalar_metrics() const
+{
+    int count = 0;
+    for (const auto& op : interval_)
+    {
+        count += 4 * op.midpoint.size() == std::size_t(square_);
+        count += 4 * op.arrival.size() == std::size_t(square_);
+    }
+    return count;
+}
+
 void ZoneMath::propose(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out)
+{
+    sweep(op.h, &op, previous, out);
+}
+
+void ZoneMath::propose_interval(const ZoneBlocks& h, ZoneTrial& out)
+{
+    if (interval_.size() != shape_.points.size())
+    {
+        throw std::logic_error("Missing zone interval");
+    }
+    sweep(h, nullptr, left_, out);
+}
+
+void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous, ZoneTrial& out)
 {
     const int nk = static_cast<int>(shape_.points.size());
     if (previous.size() != std::size_t(nk) * columns_)
@@ -290,13 +378,16 @@ void ZoneMath::propose(const ZoneOperators& op, const ZoneBlocks& previous, Zone
     for (start_ = 0; start_ < nk; start_ += count_)
     {
         count_ = std::min(tile_width, nk - start_);
-        fold(graphs_.h, stage_h_, op.h, 0);
-        fold(graphs_.s, stage_s_, op.s, 1);
-        fold(graphs_.h, arrival_h_, op.h, 2);
-        fold(graphs_.s, arrival_s_, op.s, 3);
-        fold(graphs_.old_h, left_h_, op.old_h, 4);
-        fold(graphs_.old_s, left_s_, op.old_s, 5);
-        solve(previous, out);
+        fold(graphs_.h, stage_h_, h, 0);
+        fold(graphs_.h, arrival_h_, h, 2);
+        if (full)
+        {
+            fold(graphs_.s, stage_s_, full->s, 1);
+            fold(graphs_.s, arrival_s_, full->s, 3);
+            fold(graphs_.old_h, left_h_, full->old_h, 4);
+            fold(graphs_.old_s, left_s_, full->old_s, 5);
+        }
+        solve(previous, out, !full);
         add_density(total);
     }
     pauli(graphs_.density, total, out.pauli);

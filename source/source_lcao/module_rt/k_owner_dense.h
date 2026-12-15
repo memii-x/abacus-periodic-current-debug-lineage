@@ -6,6 +6,17 @@
 
 namespace module_rt
 {
+// Immutable across the trial potentials of one electronic interval. S
+// values can use a scalar spin block. The Hamiltonian is always full.
+struct DenseInterval
+{
+    using Values = std::vector<std::complex<double>>;
+    Values h_left;
+    Values midpoint;
+    Values arrival;
+    Values right;
+};
+
 // One private workspace per simultaneously active k. Inputs are unpacked,
 // column-major spinor matrices with equal positive weights on the selected bands.
 struct DenseKWorkspace
@@ -27,6 +38,14 @@ struct DenseKWorkspace
     void propagate(double dt_au, double* energy_ry);
     // The optional read-only operands are [S_mid, S_arrival, H_left, C_left].
     void propagate_bound(double dt_au, double* energy_ry, const Scalar* fixed);
+
+    // Read folded S, endpoint S, left H/S from slots 1,3,4,5 before reuse.
+    void prepare_interval(const Scalar* left, bool fixed_right, DenseInterval& op) const;
+    void propagate_interval(double dt_au, double* energy_ry, const Scalar* left, const DenseInterval& op);
+
+  private:
+    void advance(double dt_au, double* energy_ry, const Scalar* left_c, const Scalar* left_h,
+                 const Scalar* midpoint, const Scalar* end_s, const Scalar* right);
 };
 }
 #endif

@@ -19,6 +19,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace module_rt
 {
@@ -174,14 +175,26 @@ struct ZoneStep::State
         }
     }
 
-    void solve()
+    void solve(Reuse reuse)
     {
-        const ZoneOperators op{hr, sr, history_h, history_s};
         std::string failure;
         bool ok = true;
         try
         {
-            math->propose(op, left, trial);
+            if (reuse == Reuse::None)
+            {
+                math->propose({hr, sr, history_h, history_s}, left, trial);
+            }
+            else
+            {
+                if (iteration == 1)
+                {
+                    math->bind_interval(sr, history_h, history_s, std::move(left), reuse == Reuse::Right);
+                    ZoneBlocks{}.swap(history_h);
+                    ZoneBlocks{}.swap(history_s);
+                }
+                math->propose_interval(hr, trial);
+            }
             for (const double e : trial.energies)
             {
                 ok = ok && std::isfinite(e);
@@ -210,7 +223,8 @@ struct ZoneStep::State
     }
 };
 
-ZoneStep::ZoneStep(int step, bool check) : step_(step), check_(check) {}
+ZoneStep::ZoneStep(int step, bool check, Reuse reuse)
+    : step_(step), check_(check), reuse_(reuse) {}
 ZoneStep::~ZoneStep() = default;
 
 std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible)
@@ -235,7 +249,19 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible)
     {
         return nullptr;
     }
-    return std::unique_ptr<ZoneStep>(new ZoneStep(step, check));
+    const char* setting = std::getenv("ABACUS_RT_INTERVAL");
+    const std::string interval = setting ? setting : "";
+    const bool fold = interval == "fold";
+    const bool right = interval == "rhs";
+    const bool full = interval.empty() || interval == "off";
+    int choices[] = {full, fold, right, !(full || fold || right)};
+    Parallel_Reduce::reduce_all(choices, 4);
+    if (choices[3] || (choices[0] > 0) + (choices[1] > 0) + (choices[2] > 0) != 1)
+    {
+        throw std::invalid_argument("Inconsistent or unknown zone interval rule");
+    }
+    const Reuse reuse = fold ? Reuse::Fold : (right ? Reuse::Right : Reuse::None);
+    return std::unique_ptr<ZoneStep>(new ZoneStep(step, check, reuse));
 }
 
 void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
@@ -263,7 +289,7 @@ void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave&
 void ZoneStep::propose(int iteration, const ZoneBanks& banks, Wave& wave, ModuleBase::matrix& energies)
 {
     State& t = *state_;
-    if (t.pending || iteration < 1)
+    if (t.pending || iteration != t.iteration + 1)
     {
         throw std::logic_error("Previous zone trial still pending");
     }
@@ -276,7 +302,7 @@ void ZoneStep::propose(int iteration, const ZoneBanks& banks, Wave& wave, Module
         t.s->gather(banks.s, fresh);
         collective(fresh == t.sr, "Overlap changed within an electronic step");
     }
-    t.solve();
+    t.solve(reuse_);
     t.dc = check_ ? t.wave->return_columns(t.trial.coefficients, wave, true) : 0.0;
     t.bands_to_host(energies, check_);
     t.pending = true;
@@ -327,6 +353,12 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
         << "RT_ZONE step=" << step_ << " iter=" << iteration << " mode=" << (check_ ? "check" : "feedback")
         << " nk=" << t.nk << " occupied=" << t.occupied << " DMR=" << t.d->graph().size()
         << " seconds_local=" << elapsed;
+    if (reuse_ != Reuse::None)
+    {
+        row << " interval=" << (reuse_ == Reuse::Right ? "rhs" : "fold")
+            << " cold=" << (iteration == 1) << " local_k=" << t.wave->count()
+            << " fixed_elements=" << t.math->interval_elements() << " compact=" << t.math->scalar_metrics();
+    }
     if (check_)
     {
         row << " dC=" << t.dc << " dE_Ry=" << t.de << " dDMR=" << dd;

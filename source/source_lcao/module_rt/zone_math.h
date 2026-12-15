@@ -61,6 +61,13 @@ class ZoneMath
     ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields);
     void propose(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out);
 
+    // Bind once after transporting the left endpoint, never across time steps.
+    void bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s,
+                       ZoneBlocks previous, bool fixed_right);
+    void propose_interval(const ZoneBlocks& h, ZoneTrial& out);
+    std::size_t interval_elements() const;
+    int scalar_metrics() const;
+
   private:
     struct Table
     {
@@ -73,7 +80,8 @@ class ZoneMath
     };
     Table phases(const ZoneMap& graph, const ZoneVector& field, bool old) const;
     void fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot);
-    void solve(const ZoneBlocks& previous, ZoneTrial& out);
+    void sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous, ZoneTrial& out);
+    void solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse);
     void add_density(ZoneBlocks& total);
     ZoneDimensions shape_;
     ZoneGeometry graphs_;
@@ -85,6 +93,8 @@ class ZoneMath
     int threads_ = 1;
     std::vector<DenseKWorkspace> points_;
     std::vector<Buffer> scratch_;
+    std::vector<DenseInterval> interval_;
+    ZoneBlocks left_;
     Table stage_h_;
     Table stage_s_;
     Table arrival_h_;

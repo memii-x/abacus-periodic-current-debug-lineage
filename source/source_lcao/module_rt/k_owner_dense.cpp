@@ -3,6 +3,7 @@
 #include "occupied_lowdin.h"
 #include "source_base/module_external/blas_connector.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -37,34 +38,140 @@ void DenseKWorkspace::propagate(double dt_au, double* energy_ry)
     propagate_bound(dt_au, energy_ry, nullptr);
 }
 
+namespace
+{
+using Scalar = std::complex<double>;
+using Values = DenseInterval::Values;
+
+void store_metric(const Scalar* a, int n, Values& metric)
+{
+    const int m = n / 2;
+    if (2 * m != n)
+    {
+        metric.assign(a, a + std::size_t(n) * n);
+        return;
+    }
+    metric.resize(std::size_t(m) * m);
+    for (int j = 0; j < m; ++j)
+    {
+        for (int i = 0; i < m; ++i)
+        {
+            const Scalar* p = a + 2 * (j * n + i);
+            if (p[1] != Scalar{} || p[n] != Scalar{} || p[0] != p[n + 1])
+            {
+                metric.assign(a, a + std::size_t(n) * n);
+                return;
+            }
+            metric[j * m + i] = p[0];
+        }
+    }
+}
+
+const Scalar* expand_metric(const Values& metric, int n, Scalar* destination)
+{
+    const std::size_t square = std::size_t(n) * n;
+    if (metric.size() == square)
+    {
+        return metric.data();
+    }
+    if (n % 2 || metric.size() != square / 4)
+    {
+        throw std::invalid_argument("Invalid interval overlap size");
+    }
+    const int m = n / 2;
+    for (int j = 0; j < m; ++j)
+    {
+        for (int i = 0; i < m; ++i)
+        {
+            Scalar* p = destination + 2 * (j * n + i);
+            p[0] = p[n + 1] = metric[j * m + i];
+            p[1] = p[n] = Scalar{};
+        }
+    }
+    return destination;
+}
+} // namespace
+
+void DenseKWorkspace::prepare_interval(const Scalar* left, bool fixed_right, DenseInterval& op) const
+{
+    const std::size_t square = std::size_t(n) * n;
+    const Scalar* stage_s = input.data() + square;
+    const Scalar* end_s = input.data() + 3 * square;
+    const Scalar* left_h = input.data() + 4 * square;
+    const Scalar* left_s = input.data() + 5 * square;
+    op.h_left.assign(left_h, left_h + square);
+    Values mid(square);
+    for (std::size_t j = 0; j < square; ++j)
+    {
+        mid[j] = 0.5 * (left_s[j] + stage_s[j]);
+    }
+    store_metric(mid.data(), n, op.midpoint);
+    store_metric(end_s, n, op.arrival);
+    op.right.clear();
+    if (fixed_right)
+    {
+        // A+B=2*S_mid. Store the shared right side, never the LU factors.
+        op.right.resize(std::size_t(n) * bands);
+        BlasConnector::gemm_cm('N', 'N', n, bands, n, Scalar(2), mid.data(), n, left, n, Scalar{}, op.right.data(), n);
+    }
+}
+
+void DenseKWorkspace::propagate_interval(double dt_au, double* energy_ry, const Scalar* left,
+                                         const DenseInterval& op)
+{
+    const std::size_t square = std::size_t(n) * n;
+    if (op.h_left.size() != square || (!op.right.empty() && op.right.size() != rhs.size()))
+    {
+        throw std::invalid_argument("Invalid interval operator size");
+    }
+    const Scalar* mid = expand_metric(op.midpoint, n, input.data() + square);
+    const Scalar* arrival = expand_metric(op.arrival, n, input.data() + 3 * square);
+    advance(dt_au, energy_ry, left, op.h_left.data(), mid, arrival, op.right.empty() ? nullptr : op.right.data());
+}
+
 void DenseKWorkspace::propagate_bound(double dt_au, double* energy_ry, const Scalar* fixed)
+{
+    const std::size_t square = std::size_t(n) * n;
+    const Scalar* end_s = fixed ? fixed + square : input.data() + 3 * square;
+    const Scalar* left_c = fixed ? fixed + 3 * square : input.data() + 6 * square;
+    advance(dt_au, energy_ry, left_c, end_s + square, fixed, end_s, nullptr);
+}
+
+void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* left_c, const Scalar* left_h,
+                              const Scalar* midpoint, const Scalar* end_s, const Scalar* right)
 {
 #ifdef MKL_ILP64
     throw std::logic_error("Dense k propagation requires an LP64 LAPACK driver");
 #else
-    const std::size_t square = static_cast<std::size_t>(n) * n;
+    const std::size_t square = std::size_t(n) * n;
     Scalar* a = input.data();
     Scalar* b = a + square;
     const Scalar* end_h = b + square;
-    const Scalar* end_s = fixed ? fixed + square : end_h + square;
-    const Scalar* left_h = end_s + square;
     const Scalar* left_s = input.data() + 5 * square;
-    const Scalar* left_c = fixed ? fixed + 3 * square : left_s + square;
-
     // The Ry Hamiltonian contributes dt_au/4 times its midpoint average.
     // Both left operators already use this interval's propagation phase.
     const Scalar alpha(0.0, 0.125 * dt_au);
     for (std::size_t j = 0; j < square; ++j)
     {
         const Scalar h = alpha * (left_h[j] + a[j]);
-        const Scalar s = fixed ? fixed[j] : 0.5 * (left_s[j] + b[j]);
+        const Scalar s = midpoint ? midpoint[j] : 0.5 * (left_s[j] + b[j]);
         a[j] = s + h;
-        b[j] = s - h;
+        if (!right)
+        {
+            b[j] = s - h;
+        }
     }
 
     const Scalar one(1.0, 0.0);
     const Scalar zero(0.0, 0.0);
-    BlasConnector::gemm_cm('N', 'N', n, bands, n, one, b, n, left_c, n, zero, rhs.data(), n);
+    if (right)
+    {
+        std::copy_n(right, rhs.size(), rhs.data());
+    }
+    else
+    {
+        BlasConnector::gemm_cm('N', 'N', n, bands, n, one, b, n, left_c, n, zero, rhs.data(), n);
+    }
     int info = 0;
     zgesv_(&n, &bands, a, &n, pivots.data(), rhs.data(), &n, &info);
     if (info != 0)
@@ -73,6 +180,14 @@ void DenseKWorkspace::propagate_bound(double dt_au, double* energy_ry, const Sca
         throw std::runtime_error(message);
     }
 
+    if (right)
+    {
+        // Recover X from A(X+C_left)=2*S_mid*C_left before orthonormalizing.
+        for (std::size_t i = 0; i < rhs.size(); ++i)
+        {
+            rhs[i] -= left_c[i];
+        }
+    }
     BlasConnector::gemm_cm('N', 'N', n, bands, n, one, end_s, n, rhs.data(), n, zero, tmp.data(), n);
     BlasConnector::gemm_cm('C', 'N', bands, bands, n, one, rhs.data(), n, tmp.data(), n, zero, gram.data(), bands);
     const std::vector<double> equal_weights;

@@ -281,3 +281,36 @@ Two optional diagnostics are for isolated tests:
 Per-stage seconds refer to the writer process. They exclude portions of
 the host such as position generation and file I/O. Compare complete
 matched MD intervals for performance.
+
+## Per-interval operators in the full-zone CPU propagation
+
+With the independent full-zone propagation active, the optional
+`ABACUS_RT_INTERVAL` accepts `off` (default), `fold` and `rhs`. Keep this
+option consistent across ranks. The check and feedback modes use the
+same local math. The ordinary host propagation and the accepted current
+selection are unchanged.
+
+The first trial uses the previous accepted coefficients, the transported
+left operator banks and the current overlap. Fold both overlaps and the
+left Hamiltonian at the current propagation phase, and the new overlap
+at the arrival phase. Save the overlap midpoint M, the arrival metric and
+the left Hamiltonian by local k index. Each metric can be stored in a
+quarter of the entries if every folded spin block is exactly a scalar
+times the identity. Expansion restores the full matrix before use. The
+Hamiltonian and the CN solver retain the full spin dimension.
+
+For every trial the k owner folds both new Hamiltonians, factors the
+current CN matrix and orthonormalizes in the arrival metric. With
+A = M + i dt (H_left + H_trial) / 8 and B = 2 M - A (H in Ry, dt in atomic
+units), `fold` still forms B C_left each time. In `rhs` the first trial
+also stores D = 2 M C_left. Each trial solves A Y = D and subtracts
+C_left before orthonormalization, recovering X from A X = B C_left.
+This rearrangement changes floating-point rounding. Check the original
+equation before orthonormalization when testing the solver.
+
+The owning interval ends at acceptance. New geometry, a new field step
+or a restart constructs a new interval even if the layout is unchanged.
+The final potential and Hubbard refresh are not supplied by the cache.
+The trial log identifies the first assembly and subsequent reuse.
+Element and compact metric counts refer to the writing k group only.
+Always include the cold trial and the final cleanup in timing.
