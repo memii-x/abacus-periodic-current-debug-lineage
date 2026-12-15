@@ -8,6 +8,7 @@ if(ENABLE_LCAO)
         zone_readout.cpp
         zone_map.cpp
         zone_math.cpp
+        density_predictor.cpp
         zone_wave.cpp
         zone_step.cpp
         kspace_covariant_derivative.cpp

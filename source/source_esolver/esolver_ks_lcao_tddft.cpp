@@ -45,6 +45,7 @@
 #include "source_lcao/module_rt/paired_fold.h"
 #include "source_lcao/module_rt/resident_k.h"
 #include "source_lcao/module_rt/zone_step.h"
+#include "source_lcao/module_rt/density_predictor.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
@@ -851,7 +852,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
 
 template <typename TR, typename Device>
 bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
-    UnitCell& ucell, const int istep, const int estep, const int estep_max)
+    UnitCell& ucell, const int istep, const int estep, const int estep_max,
+    module_rt::DensityPredictor* predictor)
 {
     // calculate total time step
     this->totstep++;
@@ -890,6 +892,18 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         ModuleIO::write_td_field_values(*td_field_manager_, PARAM.globalv.global_out_dir);
     }
 
+    bool predicted = false;
+    const auto density_view = [&]()
+    {
+        auto* dm = this->dmat.dm->get_dmr_ptr(1);
+        return module_rt::DensityPredictor::View{dm->get_wrapper(), dm->get_nnr(), this->chr.rho, this->chr.nrxx};
+    };
+    const auto occupation = [&]()
+    {
+        const double energy = this->pelec->f_en.etot;
+        return module_rt::capture_native_endpoint_dftu(ucell, this->kv, this->kv, *this->td_field_manager_,
+            *this->dftu_, this->inp_->onsite_radius, energy).occupation;
+    };
     if (estep != 0)
     {
         this->CE.update_all_dis(ucell);
@@ -908,6 +922,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
                                     charge_warning,
                                     atomic_rho_cfg_tddft,
                                     PARAM.globalv.has_float_data);
+        // CE still owns the displacement history and structure factors. Replace
+        // only the first SCF input, before init_scf builds V and iter_init saves rho.
+        if (predictor)
+        {
+            const auto state = density_view();
+            predicted = predictor->apply(totstep, state);
+        }
         this->exx_nao.before_scf(ucell, this->kv, this->orb_, this->p_chgmix, totstep, *this->inp_, this->exx_info_);
         elecstate::init_scf(ucell,
                             this->Pgrid,
@@ -948,6 +969,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         // 4) Use Hamiltonian to obtain charge density
         this->hamilt2rho(ucell, totstep, iter, this->diag_ethr); // From ESolver_KS
 
+        if (predictor && iter == 1)
+        {
+            const auto trial = density_view();
+            const double scale = ucell.omega / this->pw_rho->nxyz / this->inp_->nelec;
+            auto input_u = occupation();
+            predictor->first_trial(trial, this->chr.rho_save, scale, std::move(input_u));
+        }
+
         // 5) Finish SCF iterations
         this->iter_finish(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory);
 
@@ -976,6 +1005,16 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
     }
     this->after_scf(ucell, totstep, conv_esolver);
+    if (predictor && conv_esolver)
+    {
+        const auto accepted_u = occupation();
+        predictor->report(totstep, predicted, accepted_u);
+        if (estep + 1 < estep_max)
+        {
+            const auto state = density_view();
+            predictor->accept(totstep, state);
+        }
+    }
     if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0)
     {
 #ifdef __EXX
@@ -1102,7 +1141,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_native_restart(
         // fixed saved Psi. init_wfc=file forbids propagation until q+1, so this
         // executes no initial eigensolve and does not reset the physical clock.
         this->response_phase_ = ResponseWorkerPhase::Prepared;
-        if (!this->advance_rt_electronic_step(ucell, 0, 0, 1)
+        if (!this->advance_rt_electronic_step(ucell, 0, 0, 1, nullptr)
             || this->totstep != expected_electronic_step || !this->rt_accepted_state_
             || this->rt_accepted_state_->identity().electronic_step != expected_electronic_step
             || this->real_space_hs_history_.electronic_step() != expected_electronic_step)
@@ -1168,7 +1207,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::advance_response_memory(BaseCell& basece
         for (; this->response_sequence_step_ < end; ++this->response_sequence_step_)
         {
             this->RA.for_2d(ucell, this->gd, this->pv, false, 1, this->orb_.cutoffs());
-            const bool accepted = this->advance_rt_electronic_step(ucell, 0, this->response_sequence_step_, end);
+            const bool accepted = this->advance_rt_electronic_step(ucell, 0, this->response_sequence_step_, end, nullptr);
             if (!accepted)
             {
                 throw std::runtime_error("Response electronic step did not reach SCF acceptance");
@@ -1433,9 +1472,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
                                          this->Sk_laststep, this->psi_laststep, len_hs_ik, use_tensor && use_lapack);
     }
 
+    // The host owns an unchanged local DMR layout for this loop only.
+    // Never carry the polynomial across a geometry change or checkpoint replay.
+    std::unique_ptr<module_rt::DensityPredictor> history;
+#ifdef __MPI
+    if (istep > 0 && estep_max >= 4 && ModuleRT::mobile_imaginary_rt(*this->inp_))
+    {
+        const bool compatible = this->inp_->nspin == 4 && ModuleRT::uses_onsite_u_endpoint(*this->inp_);
+        history = module_rt::DensityPredictor::request(compatible);
+    }
+#endif
     for (int estep = 0; estep < estep_max; estep++)
     {
-        this->advance_rt_electronic_step(ucell, istep, estep, estep_max);
+        this->advance_rt_electronic_step(ucell, istep, estep, estep_max, history.get());
         if (!restart_done && this->inp_->mdp.md_restart)
         {
             restart_done = true;

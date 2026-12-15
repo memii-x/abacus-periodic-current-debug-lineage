@@ -351,3 +351,34 @@ same-atom images. The normal spinor assembly and MPI remapping still run.
 Measure complete ion intervals including geometry setup and redistribution.
 The rank-local operator replays omit that setup and cannot establish the
 trajectory speedup.
+
+## Trial density prediction within one geometry
+
+For the experimental mobile four-component CPU feedback path with onsite U,
+set `ABACUS_RT_PREDICT=trace` for first-iteration measurements or
+`ABACUS_RT_PREDICT=joint` to also change the first guess. It is off by
+default. Set the same environment on every process.
+
+The history lives on the runner stack for a single ion interval. After
+three consecutive accepted steps within that interval, the next first
+guess uses 3 X(t) - 3 X(t-1) + X(t-2) for both the four normalized mesh
+fields and the real Pauli DMR. Each DMR includes its own arrival phase.
+The two guesses are extrapolated independently because renormalization
+is nonlinear. The usual charge extrapolation still maintains its native
+history and structure factors. The host renormalizes and makes the
+potential from the guess before saving the first input density. The
+onsite projection reads the guessed DMR. The first propagation replaces
+that DMR and all later iterations use the existing feedback code.
+
+The predictor does not replace the accepted wave functions, the left
+Hamiltonian and metric, the field clock, or the final onsite projection.
+No polynomial history is saved at an ion boundary. Replay and response
+workers do not use it. INPUT and restart formats are unchanged.
+
+RT_PREDICT reports the four first-trial L1 residual contributions and
+the Euclidean distance between the first projected onsite occupation and
+the final accepted occupation. The latter is a diagnostic. The original
+density convergence criterion and the mixing scheme are unchanged.
+A different first guess can change the stopping iteration and the final
+observables within finite SCF tolerance. Evaluate those differences before
+using this experimental mode.
