@@ -1,7 +1,7 @@
 # CPU whole-k propagation experiment
 
 This branch adds an opt-in CPU execution path for the occupied, endpoint-metric
-Crank鈥揘icolson solve in LCAO real-time propagation. Existing INPUT files and
+Crank閳ユ彉icolson solve in LCAO real-time propagation. Existing INPUT files and
 restart formats are unchanged. The environment variable below is intended for
 engineering comparisons on a single full-zone AO communicator.
 
@@ -89,3 +89,32 @@ There is no automatic recovery from a broken MPI process group.
 Run the MODULE_LCAO_evolve_selected_test executable with one and four
 MPI processes and two OpenMP threads to exercise the analytic scalar
 solution, the singular final batch, and unchanged inactive columns.
+
+## Accepted-density current experiment
+
+For ordinary full-grid CPU propagation with the hybrid gauge, nspin=4 and
+out_current=2, ABACUS_RT_CURRENT selects an experimental evaluation path.
+Use the same setting on all ranks. It does not change the stored checkpoint
+or add a physical output.
+
+| Value | Action |
+| --- | --- |
+| unset or off | Retain the existing current evaluation. |
+| check | Write the original current once. Compare the occupied-band contraction (A), the same velocity matrix contracted with the accepted density (B), and a direct trace without constructing the velocity (C). |
+| dmk | Use the existing direct-trace path on the accepted density matrix. |
+
+Check mode compares the stored density against a reconstruction using the
+same wavefunctions and occupation weights. It compares arrival phases and
+post-U H/S before inversion. RT_CURRENT identifies the absolute electronic
+step, accepted source version, and effective mode. Each pair reports the
+largest absolute k-resolved discrepancy before cell-volume normalization,
+the one-based k index and zero-based axis, and the largest discrepancy of
+the three total current components after normalization. An unsupported or
+mixed request can fall back to the original output. Confirm the mode and
+finite diagnostics at every endpoint, including restart replay. A successful
+exit alone does not establish numerical equivalence.
+
+The direct density already includes the k and band weights. No extra
+weighting or explicit transpose is applied at the host boundary. The test
+must be repeated when the model, source layout or folding path changes.
+Use a separate run without the extra calculations for timing.

@@ -12,6 +12,8 @@
 #include <RI/global/Tensor.h>
 #endif
 
+#include <string>
+
 namespace ModuleRT { class UnitaryFullState; struct UnitaryStateIdentity; }
 namespace ModuleIO
 {
@@ -24,6 +26,22 @@ void write_current_accepted(const UnitCell& cell, int electronic_step,
     const Parallel_Orbitals& layout, const Velocity_op<TR>& current, Record_adj& adjacency,
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
     AcceptedCurrentDensity& cache);
+// Borrowed for one synchronous, accepted full-grid output only.
+struct CurrentDmkProbe
+{
+    enum class Mode { Off, Check, Dmk, Unsupported };
+    Mode mode = Mode::Off;
+    unsigned long long source = 0;
+    const std::vector<std::vector<std::complex<double>>>* density = nullptr;
+    const std::complex<double>* h = nullptr;
+    const std::complex<double>* s = nullptr;
+    double h_error = 0.0;
+    double s_error = 0.0;
+    double phase_error = 0.0;
+    double dmk_error = 0.0;
+    std::string comparison;
+};
+
 /// @brief func to output current, only used in tddft
 template <typename TR>
 void write_current_comm_with_weights(const UnitCell& ucell, const Grid_Driver& GridD,
@@ -31,7 +49,8 @@ void write_current_comm_with_weights(const UnitCell& ucell, const Grid_Driver& G
     const ModuleBase::matrix& weights, const K_Vectors& kv, const Parallel_Orbitals* pv,
     const LCAO_Orbitals& orb, TD_info* td_p, const hamilt::HContainer<TR>& sR,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
-    const std::vector<std::vector<std::complex<double>>>* accepted_dmk);
+    const std::vector<std::vector<std::complex<double>>>* accepted_dmk,
+    CurrentDmkProbe* probe);
 template <typename TR>
 void write_current_with_weights(const UnitCell& ucell, const int istep,
     const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
@@ -83,7 +102,8 @@ void write_current(
     const hamilt::HContainer<TR>* sR,
     const std::vector<hamilt::HContainer<TR>*>& spin_hR,
     const Exx_NAO<std::complex<double>>& exx_nao,
-    const Exx_Info& exx_info
+    const Exx_Info& exx_info,
+    CurrentDmkProbe* probe
 );
 void set_rR_from_hR(const UnitCell& ucell,
                     const Grid_Driver& GridD,
@@ -177,7 +197,8 @@ void cal_current_comm_k_with_weights(const UnitCell& ucell,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
     const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
     std::vector<ModuleBase::Vector3<double>>& current_k,
-    const std::vector<std::vector<std::complex<double>>>* accepted_dmk);
+    const std::vector<std::vector<std::complex<double>>>* accepted_dmk,
+    CurrentDmkProbe* probe);
 template <typename TR>
 void cal_current_comm_k(const UnitCell& ucell,
                         const Grid_Driver& GridD,

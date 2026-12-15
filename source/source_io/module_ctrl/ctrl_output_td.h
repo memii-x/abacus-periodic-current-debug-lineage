@@ -20,6 +20,8 @@
 namespace ModuleIO
 {
 
+struct CurrentDmkProbe;
+
 template <typename TR>
 void ctrl_output_td(const UnitCell& ucell,
                     double** rho_save,
@@ -37,7 +39,8 @@ void ctrl_output_td(const UnitCell& ucell,
                     Record_adj& RA,
                     TD_info* td_p,
                     const Exx_NAO<std::complex<double>>& exx_nao,
-                    const Exx_Info& exx_info
+                    const Exx_Info& exx_info,
+                    CurrentDmkProbe* probe
                     );
 
 } // namespace ModuleIO

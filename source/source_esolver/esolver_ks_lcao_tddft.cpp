@@ -2289,7 +2289,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 // or endpoint phase is added before the actual sHG folding.
                 ModuleIO::write_current_comm_with_weights(ucell, this->gd, istep,
                     full_psi, weights, *this->rt_full_grid_, &this->pv, this->orb_,
-                    this->td_p, *sr, spin_hr, accepted_dmk);
+                    this->td_p, *sr, spin_hr, accepted_dmk, nullptr);
             }
             else if (TD_info::out_current_k)
             {
@@ -2327,6 +2327,37 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
     }
     else
     {
+        ModuleIO::CurrentDmkProbe audit;
+        const char* request = std::getenv("ABACUS_RT_CURRENT");
+        if (request && *request && std::string(request) != "off" && TD_info::out_current == 2)
+        {
+            audit.mode = ModuleIO::CurrentDmkProbe::Mode::Unsupported;
+            const std::string mode(request);
+            const bool eligible = conv_esolver && this->inp_->td_stype == 2
+                && this->inp_->nspin == 4 && this->inp_->device == "cpu"
+                && !use_tensor && !use_td_moving_gauge && !this->exx_info_.info_global.cal_exx
+                && this->psi && this->dmat.dm && this->td_p && this->td_p->get_istep() == istep
+                && this->kv.get_nks() == this->kv.get_nkstot()
+                && this->real_space_hs_history_.ready()
+                && this->real_space_hs_history_.electronic_step() == istep
+                && this->accepted_source_version_ != 0;
+            if (eligible && (mode == "check" || mode == "dmk"))
+            {
+                const auto& arriving = td_field_manager_->A_state_ha();
+                const auto& active = TD_info::A_prop_ha;
+                const std::size_t extent = static_cast<std::size_t>(this->kv.get_nks()) * this->pv.nloc;
+                if (active.x == arriving.x && active.y == arriving.y && active.z == arriving.z
+                    && this->Hk_laststep.NumElements() == extent && this->Sk_laststep.NumElements() == extent)
+                {
+                    audit.mode = mode == "check" ? ModuleIO::CurrentDmkProbe::Mode::Check
+                                                 : ModuleIO::CurrentDmkProbe::Mode::Dmk;
+                    audit.source = this->accepted_source_version_;
+                    audit.density = &this->dmat.dm->get_dmk_vec();
+                    audit.h = this->Hk_laststep.template data<std::complex<double>>();
+                    audit.s = this->Sk_laststep.template data<std::complex<double>>();
+                }
+            }
+        }
         ModuleIO::ctrl_output_td<TR>(ucell,
                                  this->chr.rho_save,
                                  this->chr.rhopw,
@@ -2343,7 +2374,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                  this->RA,
                                  this->td_p,
                                  this->exx_nao,
-                                 this->exx_info_);
+                                 this->exx_info_,
+                                 &audit);
     }
 
     // Checkpoint indices follow the absolute electronic clock across restarts.

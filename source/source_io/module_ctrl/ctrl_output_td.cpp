@@ -24,7 +24,8 @@ void ctrl_output_td(const UnitCell& ucell,
                     Record_adj& RA,
                     TD_info* td_p,
                     const Exx_NAO<std::complex<double>>& exx_nao,
-                    const Exx_Info& exx_info)
+                    const Exx_Info& exx_info,
+                    CurrentDmkProbe* probe)
 {
     ModuleBase::TITLE("ModuleIO", "ctrl_output_td");
 
@@ -54,7 +55,7 @@ void ctrl_output_td(const UnitCell& ucell,
         const auto spin_hr = p_hamilt->getHR_vector();
         const auto* overlap = p_hamilt->getSR();
         ModuleIO::write_current(ucell, grid, istep, psi, pelec, kv, pv, orb, td_p,
-                                overlap, spin_hr, exx_nao, exx_info);
+                                overlap, spin_hr, exx_nao, exx_info, probe);
     }
 #endif // __LCAO
 }
@@ -75,7 +76,7 @@ template void ctrl_output_td<double>(const UnitCell&,
                                      Record_adj&,
                                      TD_info*,
                                      const Exx_NAO<std::complex<double>>&,
-                                     const Exx_Info&);
+                                     const Exx_Info&, ModuleIO::CurrentDmkProbe*);
 
 template void ctrl_output_td<std::complex<double>>(const UnitCell&,
                                                    double**,
@@ -93,6 +94,6 @@ template void ctrl_output_td<std::complex<double>>(const UnitCell&,
                                                    Record_adj&,
                                                    TD_info*,
                                                    const Exx_NAO<std::complex<double>>&,
-                                                   const Exx_Info&);
+                                                   const Exx_Info&, ModuleIO::CurrentDmkProbe*);
 
 } // namespace ModuleIO

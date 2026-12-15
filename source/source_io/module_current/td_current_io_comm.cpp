@@ -8,6 +8,7 @@
 #include "source_base/tool_threading.h"
 #include "source_base/vector3.h"
 #include "source_estate/module_pot/h_tddft_pw.h"
+#include "source_estate/module_dm/dm_from_psi.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/module_rt/td_folding.h"
@@ -16,6 +17,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <sstream>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -479,6 +484,46 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
     cal_velocity_basis_k_with_phase(ucell, pv, kv, rR, sR, spin_hr, hybrid, a_ha, phase, velocity_basis_k);
 }
 
+namespace
+{
+using Probe = ModuleIO::CurrentDmkProbe;
+using AxisCurrents = std::vector<ModuleBase::Vector3<double>>;
+
+void update_probe_error(double& worst, const double delta)
+{
+    worst = std::isfinite(delta) ? std::max(worst, std::abs(delta)) : std::numeric_limits<double>::infinity();
+}
+
+void compare_currents(std::ostringstream& out, const char* label, const AxisCurrents& a,
+                      const AxisCurrents& b, const double volume)
+{
+    double worst = 0.0;
+    std::size_t worst_k = 0;
+    int worst_axis = 0;
+    double total_error = 0.0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        double left = 0.0;
+        double right = 0.0;
+        for (std::size_t k = 0; k < a.size(); ++k)
+        {
+            const double delta = a[k][axis] - b[k][axis];
+            if (!std::isfinite(delta) || std::abs(delta) > worst)
+            {
+                worst_k = k;
+                worst_axis = axis;
+                update_probe_error(worst, delta);
+            }
+            left += a[k][axis];
+            right += b[k][axis];
+        }
+        update_probe_error(total_error, left / volume - right / volume);
+    }
+    out << ' ' << label << "_raw=" << worst << ' ' << label << "_k1=" << worst_k + 1
+        << ' ' << label << "_axis0=" << worst_axis << ' ' << label << "_total=" << total_error;
+}
+}
+
 template <typename TR>
 static void evaluate_velocity(const UnitCell& ucell, const Parallel_Orbitals* pv,
     const K_Vectors& kv, const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,
@@ -488,7 +533,8 @@ static void evaluate_velocity(const UnitCell& ucell, const Parallel_Orbitals* pv
     const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
     std::vector<ModuleBase::Vector3<std::complex<double>*>>* velocity_basis_k,
     const std::vector<std::vector<std::complex<double>>>* density,
-    std::vector<ModuleBase::Vector3<double>>* currents)
+    std::vector<ModuleBase::Vector3<double>>* currents,
+    ModuleIO::CurrentDmkProbe* audit)
 {
     ModuleBase::TITLE("ModuleIO", "cal_velocity_basis_k_with_phase");
     ModuleBase::timer::start("ModuleIO", "cal_velocity_basis_k_with_phase");
@@ -597,6 +643,19 @@ static void evaluate_velocity(const UnitCell& ucell, const Parallel_Orbitals* pv
         {
             hamilt::folding_HR(hR, hk, kv.kvec_d[ik], nrow, 1);
             hamilt::folding_HR(sR, sk, kv.kvec_d[ik], nrow, 1);
+        }
+
+        if (audit)
+        {
+            // getrf below overwrites S. Compare to the post-U arrival, not the CN history.
+            const std::size_t offset = ik * pv->nloc;
+            for (int i = 0; i < pv->nloc; ++i)
+            {
+                const double dh = std::abs(hk[i] - audit->h[offset + i]);
+                const double ds = std::abs(sk[i] - audit->s[offset + i]);
+                update_probe_error(audit->h_error, dh);
+                update_probe_error(audit->s_error, ds);
+            }
         }
 
         int info = 0;
@@ -792,7 +851,7 @@ void ModuleIO::cal_velocity_basis_k_with_phase(const UnitCell& ucell, const Para
     std::vector<ModuleBase::Vector3<std::complex<double>*>>& velocity_basis_k)
 {
     evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, hybrid, a_ha, phase,
-                      &velocity_basis_k, nullptr, nullptr);
+                      &velocity_basis_k, nullptr, nullptr, nullptr);
 }
 
 void ModuleIO::cal_velocity_matrix(const psi::Psi<std::complex<double>>* psi,
@@ -915,7 +974,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
                                   std::vector<ModuleBase::Vector3<double>>& current_k)
 {
     const std::vector<const hamilt::HContainer<std::complex<double>>*> spin_hr = {&hR};
-    cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k, nullptr);
+    cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k, nullptr, nullptr);
 }
 
 template <typename TR>
@@ -926,7 +985,8 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
     const psi::Psi<std::complex<double>>* psi, const ModuleBase::matrix& weights,
     std::vector<ModuleBase::Vector3<double>>& current_k,
-    const std::vector<std::vector<std::complex<double>>>* accepted_dmk)
+    const std::vector<std::vector<std::complex<double>>>* accepted_dmk,
+    ModuleIO::CurrentDmkProbe* probe)
 {
     ModuleBase::TITLE("ModuleIO", "cal_current_comm_k_with_weights");
     ModuleBase::timer::start("ModuleIO", "cal_current_comm_k_with_weights");
@@ -981,13 +1041,57 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     if (accepted_dmk)
     {
         evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, elecstate::H_TDDFT_pw::stype == 2,
-                          TD_info::A_prop_ha, td_p->get_phase_hybrid(), nullptr, accepted_dmk, &current_k);
+                          TD_info::A_prop_ha, td_p->get_phase_hybrid(), nullptr, accepted_dmk, &current_k, nullptr);
     }
     else
     {
         cal_velocity_basis_k(ucell, td_p, orb, pv, kv, rR, sR, spin_hr, velocity_basis_k);
         cal_velocity_matrix(psi, pv, kv, velocity_basis_k, velocity_k);
         contract_current_comm_weights(weights, velocity_k, current_k);
+        if (probe && probe->mode == Probe::Mode::Check)
+        {
+            // A is the original output. B uses the same velocity, C contracts without building it.
+            const auto& dmk = *probe->density;
+            const int saved_k = psi->get_current_k();
+            const int saved_band = psi->get_current_b();
+            std::vector<std::complex<double>> rebuilt(pv->get_local_size());
+            for (int k = 0; k < kv.get_nks(); ++k)
+            {
+                module_dm::dmk_from_psi(pv, weights, k, *psi, rebuilt.data());
+                for (std::size_t i = 0; i < rebuilt.size(); ++i)
+                {
+                    const double delta = std::abs(rebuilt[i] - dmk[k][i]);
+                    update_probe_error(probe->dmk_error, delta);
+                }
+            }
+            psi->fix_kb(saved_k, saved_band);
+            const auto& map = td_p->get_phase_hybrid();
+            const auto& a = TD_info::A_prop_ha;
+            for (const auto& item : map)
+            {
+                const ModuleBase::Vector3<double> image(item.first.x, item.first.y, item.first.z);
+                const auto translation = image * ucell.latvec * ucell.lat0;
+                const double angle = a * translation;
+                const double delta = std::abs(item.second - std::polar(1.0, angle));
+                update_probe_error(probe->phase_error, delta);
+            }
+            AxisCurrents b(current_k.size());
+            AxisCurrents c(current_k.size());
+            contract_current_comm_density(dmk, velocity_basis_k, b);
+            evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, true, a, map, nullptr, &dmk, &c, probe);
+            Parallel_Reduce::reduce_max(probe->dmk_error);
+            Parallel_Reduce::reduce_max(probe->phase_error);
+            Parallel_Reduce::reduce_max(probe->h_error);
+            Parallel_Reduce::reduce_max(probe->s_error);
+            std::ostringstream diff;
+            diff << std::scientific << std::setprecision(16)
+                 << " dmk=" << probe->dmk_error << " phase=" << probe->phase_error
+                 << " h=" << probe->h_error << " s=" << probe->s_error;
+            compare_currents(diff, "ab", current_k, b, ucell.omega);
+            compare_currents(diff, "ac", current_k, c, ucell.omega);
+            compare_currents(diff, "bc", b, c, ucell.omega);
+            probe->comparison = diff.str();
+        }
     }
     for (size_t i_alpha = 0; i_alpha < 3; ++i_alpha)
     {
@@ -1090,7 +1194,8 @@ void ModuleIO::write_current(const UnitCell& ucell,
                              const hamilt::HContainer<TR>* sR,
                              const std::vector<hamilt::HContainer<TR>*>& spin_hR,
                              const Exx_NAO<std::complex<double>>& exx_nao,
-                             const Exx_Info& exx_info)
+                             const Exx_Info& exx_info,
+                             ModuleIO::CurrentDmkProbe* probe)
 {
     ModuleBase::TITLE("ModuleIO", "write_current");
     ModuleBase::timer::start("ModuleIO", "write_current");
@@ -1102,7 +1207,38 @@ void ModuleIO::write_current(const UnitCell& ucell,
         {
             invalid |= spin < 0 || spin >= static_cast<int>(spin_hR.size());
         }
-        Parallel_Reduce::reduce_all(invalid);
+        // Piggyback agreement on the existing validation collective. Mixed modes fall back to A.
+        bool usable = probe && probe->density && probe->h && probe->s && psi
+            && probe->source != 0 && pv->get_local_size() > 0 && spin_hR.size() == 1
+            && psi->get_nk() == kv.get_nks() && pelec->wg.nr == kv.get_nks()
+            && pelec->wg.nc == pv->get_wfc_global_nbands()
+            && probe->density->size() == static_cast<std::size_t>(kv.get_nks());
+        if (usable)
+        {
+            for (int k = 0; k < kv.get_nks(); ++k)
+            {
+                usable = usable && (*probe->density)[k].size() == static_cast<std::size_t>(pv->get_local_size());
+                for (int band = 0; band < pelec->wg.nc; ++band)
+                {
+                    const double weight = pelec->wg(k, band);
+                    usable = usable && std::isfinite(weight) && weight >= 0.0;
+                }
+            }
+        }
+        const bool requested = probe && probe->mode != Probe::Mode::Off;
+        int votes[5] = {invalid, 1, requested, usable && probe->mode == Probe::Mode::Check,
+                       usable && probe->mode == Probe::Mode::Dmk};
+        Parallel_Reduce::reduce_all(votes, 5);
+        invalid = votes[0];
+        if (votes[3] != votes[1] && votes[4] != votes[1])
+        {
+            if (votes[2] && pv->get_coord_row() == 0 && pv->get_coord_col() == 0)
+            {
+                std::cout << "RT_CURRENT q=" << istep << " mode=fallback requested=" << votes[2]
+                          << " check=" << votes[3] << " dmk=" << votes[4] << " ranks=" << votes[1] << '\n';
+            }
+            probe = nullptr;
+        }
         if (invalid != 0) { throw std::invalid_argument("Current requires a Hamiltonian for each k-point spin"); }
         std::vector<std::unique_ptr<hamilt::HContainer<std::complex<double>>>> owners;
         std::vector<const hamilt::HContainer<std::complex<double>>*> spin_hr;
@@ -1114,8 +1250,9 @@ void ModuleIO::write_current(const UnitCell& ucell,
             spin_hr.push_back(full_hR.get());
             owners.push_back(std::move(full_hR));
         }
+        const auto* trace = probe && probe->mode == Probe::Mode::Dmk ? probe->density : nullptr;
         write_current_comm_with_weights(ucell, GridD, istep, psi, pelec->wg, kv, pv, orb, td_p, *sR,
-                                        spin_hr, nullptr);
+                                        spin_hr, trace, probe);
     }
     catch (...)
     {
@@ -1131,14 +1268,15 @@ void ModuleIO::write_current_comm_with_weights(const UnitCell& ucell, const Grid
     const ModuleBase::matrix& weights, const K_Vectors& kv, const Parallel_Orbitals* pv,
     const LCAO_Orbitals& orb, TD_info* td_p, const hamilt::HContainer<TR>& sR,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
-    const std::vector<std::vector<std::complex<double>>>* accepted_dmk)
+    const std::vector<std::vector<std::complex<double>>>* accepted_dmk,
+    ModuleIO::CurrentDmkProbe* probe)
 {
     ModuleBase::timer::start("ModuleIO", "write_current_comm_with_weights");
     try
     {
         const double omega = ucell.omega;
         std::vector<ModuleBase::Vector3<double>> current_k(kv.get_nks());
-        cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k, accepted_dmk);
+        cal_current_comm_k_with_weights(ucell, GridD, orb, pv, kv, td_p, sR, spin_hr, psi, weights, current_k, accepted_dmk, probe);
 
         int nspin0 = 1;
         if (PARAM.inp.nspin == 2)
@@ -1149,6 +1287,12 @@ void ModuleIO::write_current_comm_with_weights(const UnitCell& ucell, const Grid
         const int writer_rank = GlobalV::MY_RANK;
         const bool output_each_k = TD_info::out_current_k;
         write_current_comm_values(output_dir, writer_rank, istep, omega, kv, current_k, nspin0, output_each_k);
+        if (probe && writer_rank == 0)
+        {
+            const char* tag = probe->mode == Probe::Mode::Check ? "check" : "dmk";
+            std::cout << "RT_CURRENT q=" << istep << " source=" << probe->source
+                      << " mode=" << tag << " nk=" << current_k.size() << probe->comparison << '\n';
+        }
     }
     catch (...)
     {
@@ -1225,12 +1369,12 @@ template void ModuleIO::write_current_comm_with_weights<double>(const UnitCell&,
     const int, const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
     const Parallel_Orbitals*, const LCAO_Orbitals&, TD_info*, const hamilt::HContainer<double>&,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>&,
-    const std::vector<std::vector<std::complex<double>>>*);
+    const std::vector<std::vector<std::complex<double>>>*, ModuleIO::CurrentDmkProbe*);
 template void ModuleIO::write_current_comm_with_weights<std::complex<double>>(const UnitCell&, const Grid_Driver&,
     const int, const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,
     const Parallel_Orbitals*, const LCAO_Orbitals&, TD_info*, const hamilt::HContainer<std::complex<double>>&,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>&,
-    const std::vector<std::vector<std::complex<double>>>*);
+    const std::vector<std::vector<std::complex<double>>>*, ModuleIO::CurrentDmkProbe*);
 template void ModuleIO::write_current<double>(const UnitCell& ucell,
                                               const Grid_Driver& GridD,
                                               const int istep,
@@ -1243,7 +1387,7 @@ template void ModuleIO::write_current<double>(const UnitCell& ucell,
                                               const hamilt::HContainer<double>* sR,
                                               const std::vector<hamilt::HContainer<double>*>& spin_hR,
                                               const Exx_NAO<std::complex<double>>& exx_nao,
-                                              const Exx_Info& exx_info);
+                                              const Exx_Info& exx_info, ModuleIO::CurrentDmkProbe*);
 
 template void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucell,
                                                             const Grid_Driver& GridD,
@@ -1257,5 +1401,5 @@ template void ModuleIO::write_current<std::complex<double>>(const UnitCell& ucel
                                                             const hamilt::HContainer<std::complex<double>>* sR,
                                                             const std::vector<hamilt::HContainer<std::complex<double>>*>& spin_hR,
                                                             const Exx_NAO<std::complex<double>>& exx_nao,
-                                                            const Exx_Info& exx_info);
+                                                            const Exx_Info& exx_info, ModuleIO::CurrentDmkProbe*);
 #endif //__LCAO
