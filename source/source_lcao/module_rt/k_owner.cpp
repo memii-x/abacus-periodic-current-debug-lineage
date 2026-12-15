@@ -1,4 +1,6 @@
 #include "k_owner.h"
+#include "k_owner_dense.h"
+#include "source_base/constants.h"
 
 #ifdef __MPI
 #include "band_energy.h"
@@ -9,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <exception>
+#include <iostream>
 #include <fstream>
 #include <limits>
 #include <numeric>
@@ -32,6 +36,14 @@ KOwnerMode k_owner_mode(const char* request)
     if (std::strcmp(request, "check") == 0)
     {
         return KOwnerMode::Check;
+    }
+    if (std::strcmp(request, "dense") == 0)
+    {
+        return KOwnerMode::Dense;
+    }
+    if (std::strcmp(request, "dense_check") == 0)
+    {
+        return KOwnerMode::DenseCheck;
     }
     return KOwnerMode::Invalid;
 }
@@ -58,6 +70,18 @@ struct Segments
 {
     std::vector<int> counts;
     std::vector<int> offsets;
+
+    void reserve(int ranks)
+    {
+        counts.reserve(ranks);
+        offsets.reserve(ranks);
+    }
+
+    void reset()
+    {
+        counts.clear();
+        offsets.clear();
+    }
 
     void add(int n)
     {
@@ -158,6 +182,14 @@ struct KOwnerBatch::Storage
     const int occupied;
     const std::vector<std::vector<double>>& weights;
     const bool compare;
+    const bool use_dense;
+    const double dt_au;
+    std::vector<DenseKWorkspace> workers;
+    std::vector<std::exception_ptr> errors;
+    std::vector<Complex> staged_c;
+    std::vector<double> staged_e;
+    std::vector<Complex*> destinations;
+    std::vector<double*> band_outputs;
     std::ofstream& log;
     Parallel::ParaWorld world;
     Parallel_Orbitals local;
@@ -166,6 +198,12 @@ struct KOwnerBatch::Storage
     std::vector<int> columns;
     std::vector<Complex> packed;
     std::vector<Complex> received;
+    std::vector<double> batch_values;
+    std::vector<Complex> batch_result;
+    Segments send_map;
+    Segments from_map;
+    Segments scatter_map;
+    Segments back_map;
     std::vector<Complex> dense;
     std::vector<Complex> solution;
     std::vector<Complex*> outputs;
@@ -177,10 +215,10 @@ struct KOwnerBatch::Storage
     double energy_error = 0;
 
     Storage(Parallel_Orbitals& ao, int basis, int count, int rhs,
-            const std::vector<std::vector<double>>& occupations, bool checking,
+            const std::vector<std::vector<double>>& occupations, bool checking, bool threaded, double time_step,
             std::ofstream& stream, const Parallel::ParaWorld& domain)
         : layout(ao), n(basis), nk(count), occupied(rhs), weights(occupations),
-          compare(checking), log(stream), world(domain)
+          compare(checking), use_dense(threaded), dt_au(time_step), log(stream), world(domain)
     {
     }
 
@@ -219,17 +257,20 @@ struct KOwnerBatch::Storage
         const bool match = mine.square.size() == static_cast<std::size_t>(layout.nloc)
                         && mine.occupied.size() <= static_cast<std::size_t>(layout.nloc_wfc);
         check_all(match, "Unexpected block-cyclic H/S or WFC extent", world);
-        const Parallel::ParaWorld serial = Parallel::ParaWorld::serial("rt_k_owner");
-        const MPI_Comm comm = serial.comm();
-        local.init(n, n, layout.nb, comm);
-        local.nbands = occupied;
-        local.ncol_bands = occupied;
-        local.nrow_bands = occupied;
-        local.nloc_wfc = static_cast<long>(n) * occupied;
-        local.nloc_Eij = local.nloc;
-        local.set_desc_wfc_Eij(n, occupied, n);
-        columns.resize(occupied);
-        std::iota(columns.begin(), columns.end(), 0);
+        if (!use_dense)
+        {
+            const Parallel::ParaWorld serial = Parallel::ParaWorld::serial("rt_k_owner");
+            const MPI_Comm comm = serial.comm();
+            local.init(n, n, layout.nb, comm);
+            local.nbands = occupied;
+            local.ncol_bands = occupied;
+            local.nrow_bands = occupied;
+            local.nloc_wfc = static_cast<long>(n) * occupied;
+            local.nloc_Eij = local.nloc;
+            local.set_desc_wfc_Eij(n, occupied, n);
+            columns.resize(occupied);
+            std::iota(columns.begin(), columns.end(), 0);
+        }
         const int full = matrix_count * n * n + n * occupied;
         int max_piece = 0;
         for (const BlockMap& map : maps)
@@ -237,19 +278,56 @@ struct KOwnerBatch::Storage
             max_piece = std::max(max_piece, map.width());
         }
         const int slots = std::min(points_per_owner, std::numeric_limits<int>::max() / full);
-        width = std::min(nk, std::numeric_limits<int>::max() / max_piece);
+        const int widest = std::max(max_piece, occupied);
+        width = std::min(nk, std::numeric_limits<int>::max() / widest);
         const long long capacity = static_cast<long long>(slots) * ranks;
         if (capacity < width)
         {
             width = static_cast<int>(capacity);
         }
         const int owned = 1 + (width - 1) / ranks;
-        packed.resize(width * mine.width());
-        received.resize(owned * full);
-        dense.resize(full);
-        solution.resize(n * occupied);
-        outputs.reserve(width);
-        energies.reserve(width);
+        // Allocate the owner workspaces before any batch exchange, so a
+        // rank-local allocation failure cannot strand peers in Alltoallv.
+        bool ready = true;
+        try
+        {
+            send_map.reserve(ranks);
+            from_map.reserve(ranks);
+            scatter_map.reserve(ranks);
+            back_map.reserve(ranks);
+            batch_values.resize(static_cast<std::size_t>(width) * occupied);
+            batch_result.resize(static_cast<std::size_t>(owned) * n * occupied + 1);
+            packed.resize(width * mine.width());
+            received.resize(owned * full);
+            if (use_dense)
+            {
+                workers.reserve(owned);
+                errors.resize(owned);
+                for (int i = 0; i < owned; ++i)
+                {
+                    workers.emplace_back(n, occupied);
+                }
+                if (!compare)
+                {
+                    staged_c.resize(mine.occupied.size() * nk);
+                    staged_e.resize(static_cast<std::size_t>(occupied) * nk);
+                    destinations.resize(nk);
+                    band_outputs.resize(nk);
+                }
+            }
+            else
+            {
+                dense.resize(full);
+                solution.resize(n * occupied);
+            }
+            outputs.reserve(width);
+            energies.reserve(width);
+        }
+        catch (const std::exception&)
+        {
+            ready = false;
+        }
+        check_all(ready, "RT k owner workspace allocation failed", world);
     }
 
     void pack(const EndpointMatrices& stage, const EndpointMatrices& endpoint,
@@ -277,21 +355,21 @@ struct KOwnerBatch::Storage
         std::copy_n(previous, mine.occupied.size(), p);
     }
 
-    void reconstruct(int point, const Segments& from)
+    void reconstruct(int point, const Segments& from, Complex* matrices) const
     {
-        for (int r = 0; r < world.size(); ++r)
+        for (int r = 0; r < static_cast<int>(maps.size()); ++r)
         {
             const BlockMap& map = maps[r];
             const Complex* p = received.data() + from.offsets[r] + point * map.width();
             for (int a = 0; a < matrix_count; ++a)
             {
-                Complex* out = dense.data() + a * n * n;
+                Complex* out = matrices + a * n * n;
                 for (int i : map.square)
                 {
                     out[i] = *p++;
                 }
             }
-            Complex* previous = dense.data() + matrix_count * n * n;
+            Complex* previous = matrices + matrix_count * n * n;
             for (int i : map.occupied)
             {
                 previous[i] = *p++;
@@ -317,6 +395,37 @@ struct KOwnerBatch::Storage
                    nullptr, false, energy, 3, log, 0, true, columns, &endpoint, settings);
     }
 
+    // No MPI calls or shared solver workspaces within a dense-k worker.
+    // Each k has disjoint result slots in every destination rank segment.
+    void solve_point(int i, int k, const Segments& from, const Segments& scatter,
+                     std::vector<double>& values, std::vector<Complex>& result)
+    {
+        double* energy = values.data() + k * occupied;
+        const Complex* computed = nullptr;
+        if (use_dense)
+        {
+            auto& worker = workers[i];
+            reconstruct(i, from, worker.input.data());
+            worker.propagate(dt_au, energy);
+            computed = worker.result.data();
+        }
+        else
+        {
+            reconstruct(i, from, dense.data());
+            propagate(first + k, energy);
+            computed = solution.data();
+        }
+        for (std::size_t r = 0; r < maps.size(); ++r)
+        {
+            const std::vector<int>& indices = maps[r].occupied;
+            Complex* out = result.data() + scatter.offsets[r] + i * indices.size();
+            for (int j : indices)
+            {
+                *out++ = computed[j];
+            }
+        }
+    }
+
     void flush()
     {
         check_all(valid, "Invalid local RT stage or endpoint blocks", world);
@@ -325,10 +434,14 @@ struct KOwnerBatch::Storage
         const int count = outputs.size();
         const int per_rank = 1 + (count - 1) / ranks;
         const int owned = std::max(0, std::min(per_rank, count - me * per_rank));
-        Segments send;
-        Segments from;
-        Segments scatter;
-        Segments back;
+        Segments& send = send_map;
+        Segments& from = from_map;
+        Segments& scatter = scatter_map;
+        Segments& back = back_map;
+        send.reset();
+        from.reset();
+        scatter.reset();
+        back.reset();
         for (int r = 0; r < ranks; ++r)
         {
             const int points = std::max(0, std::min(per_rank, count - r * per_rank));
@@ -339,37 +452,72 @@ struct KOwnerBatch::Storage
         }
         Parallel::alltoallv_complex(packed.data(), send.counts.data(), send.offsets.data(),
                                     received.data(), from.counts.data(), from.offsets.data(), world);
-        std::vector<double> values(count * occupied, 0.0);
-        std::vector<Complex> result(static_cast<std::size_t>(owned) * n * occupied + 1);
-        bool success = true;
-        try
+        std::vector<double>& values = batch_values;
+        std::vector<Complex>& result = batch_result;
+        const int entries = count * occupied;
+        std::fill_n(values.data(), entries, 0.0);
+        int failed = 0;
+        if (use_dense)
         {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) reduction(|:failed) if(owned > 1)
+#endif
             for (int i = 0; i < owned; ++i)
             {
-                reconstruct(i, from);
-                const int k = me * per_rank + i;
-                double* energy = values.data() + k * occupied;
-                propagate(first + k, energy);
-                for (int r = 0; r < ranks; ++r)
+                try
                 {
-                    const std::vector<int>& indices = maps[r].occupied;
-                    Complex* out = result.data() + scatter.offsets[r] + i * indices.size();
-                    for (int j : indices)
+                    const int k = me * per_rank + i;
+                    solve_point(i, k, from, scatter, values, result);
+                }
+                catch (...)
+                {
+                    errors[i] = std::current_exception();
+                    failed = 1;
+                }
+            }
+            if (failed)
+            {
+                for (int i = 0; i < owned; ++i)
+                {
+                    if (!errors[i])
                     {
-                        *out++ = solution[j];
+                        continue;
+                    }
+                    const int global_k = first + me * per_rank + i;
+                    try
+                    {
+                        std::rethrow_exception(errors[i]);
+                    }
+                    catch (const std::exception& e)
+                    {
+                        std::cerr << "RT dense k=" << global_k << " failed: " << e.what() << std::endl;
+                    }
+                    catch (...)
+                    {
+                        std::cerr << "RT dense k=" << global_k << " failed" << std::endl;
                     }
                 }
             }
         }
-        catch (const std::exception& error)
+        else
         {
-            log << "RT_K_OWNER failure " << error.what() << std::endl;
-            success = false;
+            try
+            {
+                for (int i = 0; i < owned; ++i)
+                {
+                    const int k = me * per_rank + i;
+                    solve_point(i, k, from, scatter, values, result);
+                }
+            }
+            catch (const std::exception& error)
+            {
+                log << "RT_K_OWNER failure " << error.what() << std::endl;
+                failed = 1;
+            }
         }
-        check_all(success, "RT complete-k solve failed on an owner", world);
+        check_all(failed == 0, "RT complete-k solve failed on an owner", world);
         Parallel::alltoallv_complex(result.data(), scatter.counts.data(), scatter.offsets.data(),
                                     packed.data(), back.counts.data(), back.offsets.data(), world);
-        const int entries = values.size();
         Parallel::reduce_all(values.data(), entries, world);
         accept(values);
         first += count;
@@ -411,8 +559,22 @@ struct KOwnerBatch::Storage
         {
             for (std::size_t k = 0; k < outputs.size(); ++k)
             {
-                std::copy_n(packed.data() + k * size, size, outputs[k]);
-                std::copy_n(values.data() + k * occupied, occupied, energies[k]);
+                if (use_dense)
+                {
+                    const std::size_t global = first + k;
+                    destinations[global] = outputs[k];
+                    band_outputs[global] = energies[k];
+                    if (size > 0)
+                    {
+                        std::copy_n(packed.data() + k * size, size, staged_c.data() + global * size);
+                    }
+                    std::copy_n(values.data() + k * occupied, occupied, staged_e.data() + global * occupied);
+                }
+                else
+                {
+                    std::copy_n(packed.data() + k * size, size, outputs[k]);
+                    std::copy_n(values.data() + k * occupied, occupied, energies[k]);
+                }
             }
         }
     }
@@ -421,7 +583,7 @@ struct KOwnerBatch::Storage
 KOwnerBatch::KOwnerBatch(Parallel_Orbitals& layout, int basis, int bands, int nk,
                          const std::vector<std::vector<int>>& selected,
                          const std::vector<std::vector<double>>& weights,
-                         KOwnerMode mode, bool eligible, std::ofstream& log)
+                         KOwnerMode mode, double dt_fs, bool eligible, std::ofstream& log)
 {
     const MPI_Comm comm = layout.comm();
     const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("rt_k_owners", comm);
@@ -431,8 +593,13 @@ KOwnerBatch::KOwnerBatch(Parallel_Orbitals& layout, int basis, int bands, int nk
     check_count(layout.nb, world);
     check_count(occupied, world);
     check_count(nk, world);
-    const bool backend = eligible && !prints_band_energy_matrix()
-        && (mode == KOwnerMode::Whole || mode == KOwnerMode::Check);
+    const bool threaded = mode == KOwnerMode::Dense || mode == KOwnerMode::DenseCheck;
+#ifdef MKL_ILP64
+    check_all(!threaded, "Dense k propagation requires LP64 LAPACK", world);
+#endif
+    const bool valid_dt = !threaded || (std::isfinite(dt_fs) && dt_fs > 0.0);
+    const bool backend = eligible && !prints_band_energy_matrix() && valid_dt
+        && (mode == KOwnerMode::Whole || mode == KOwnerMode::Check || threaded);
     check_all(backend, "RT k owner requires CPU endpoint CN with occupied Lowdin and no Eij/Gram dump", world);
     const int ranks = world.size();
     bool ok = valid_layout(layout, basis, bands, ranks)
@@ -443,8 +610,9 @@ KOwnerBatch::KOwnerBatch(Parallel_Orbitals& layout, int basis, int bands, int nk
         ok = valid_set(selected[k], weights[k], occupied);
     }
     check_all(ok, "RT k owner requires a consistent AO layout and equal-weight occupied prefix", world);
-    const bool checking = mode == KOwnerMode::Check;
-    storage_.reset(new Storage(layout, basis, nk, occupied, weights, checking, log, world));
+    const bool checking = mode == KOwnerMode::Check || mode == KOwnerMode::DenseCheck;
+    const double dt_au = dt_fs / ModuleBase::AU_to_FS;
+    storage_.reset(new Storage(layout, basis, nk, occupied, weights, checking, threaded, dt_au, log, world));
     storage_->initialize();
 }
 
@@ -470,10 +638,29 @@ void KOwnerBatch::report(int step, int iteration) const
     check_all(finished, "Incomplete RT k owner sweep", s.world);
     Parallel::reduce_max(s.coefficient_error, s.world);
     Parallel::reduce_max(s.energy_error, s.world);
+    // Delay publication until even the shortest tail batch has succeeded.
+    if (s.use_dense && !s.compare)
+    {
+        const std::size_t size = s.maps[s.world.rank()].occupied.size();
+        for (int k = 0; k < s.nk; ++k)
+        {
+            if (size > 0)
+            {
+                std::copy_n(s.staged_c.data() + k * size, size, s.destinations[k]);
+            }
+            const std::size_t offset = static_cast<std::size_t>(k) * s.occupied;
+            std::copy_n(s.staged_e.data() + offset, s.occupied, s.band_outputs[k]);
+        }
+    }
+    const char* label = s.compare ? "check" : "whole";
+    if (s.use_dense)
+    {
+        label = s.compare ? "dense_check" : "dense";
+    }
     std::ostringstream line;
     line << "RT_K_OWNER step=" << step << " iter=" << iteration << " k=" << s.nk
           << " ranks=" << s.world.size() << " batch=" << s.width
-          << " mode=" << (s.compare ? "check" : "whole");
+          << " mode=" << label;
     if (s.compare)
     {
         line.precision(16);

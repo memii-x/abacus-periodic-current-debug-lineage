@@ -26,6 +26,7 @@ ct::DeviceType Evolve_elec<Device>::ct_device_type = ct::DeviceTypeToEnum<Device
 // this routine only serves for TDDFT using LCAO basis set
 template <typename Device>
 void Evolve_elec<Device>::solve_psi(const int& istep,
+                                    const double dt_fs,
                                     const int nband,
                                     const int nlocal,
                                     const int& nks,
@@ -68,12 +69,18 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     const char* request = std::getenv("ABACUS_RT_K_OWNER");
     const KOwnerMode mode = k_owner_mode(request);
     int flags[] = {invalid_frame_backend, mode == KOwnerMode::Off, mode == KOwnerMode::Whole,
-                   mode == KOwnerMode::Check, mode == KOwnerMode::Invalid};
-    Parallel_Reduce::reduce_all(flags, 5);
+                   mode == KOwnerMode::Check, mode == KOwnerMode::Dense, mode == KOwnerMode::DenseCheck,
+                   mode == KOwnerMode::Invalid};
+    Parallel_Reduce::reduce_all(flags, 7);
     invalid_frame_backend = flags[0];
-    if (flags[4] || (flags[1] > 0) + (flags[2] > 0) + (flags[3] > 0) != 1)
+    int modes = 0;
+    for (int i = 1; i < 6; ++i)
     {
-        throw std::invalid_argument("ABACUS_RT_K_OWNER must agree on all ranks: off, whole or check");
+        modes += flags[i] > 0;
+    }
+    if (flags[6] || modes != 1)
+    {
+        throw std::invalid_argument("ABACUS_RT_K_OWNER must agree: off, whole, check, dense or dense_check");
     }
 #else
     Parallel_Reduce::reduce_all(invalid_frame_backend);
@@ -100,7 +107,7 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
             && orthonormalize && apply_orthonormalization && !orthonormalization_diagnostics
             && psi->get_nk() == nks && psi_laststep->get_nk() == nks;
         owner.reset(new KOwnerBatch(para_orb, nlocal, nband, nks, occupied_bands,
-                                    occupied_weights, mode, eligible, ofs_running));
+                                    occupied_weights, mode, dt_fs, eligible, ofs_running));
     }
 #endif
 #ifdef __CUBLASMP
@@ -189,7 +196,7 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : para_orb.nloc;
 #ifdef __MPI
-            if (mode == KOwnerMode::Whole)
+            if (mode == KOwnerMode::Whole || mode == KOwnerMode::Dense)
             {
                 if (selected.size() != static_cast<std::size_t>(nband))
                 {

@@ -158,6 +158,7 @@ class Evolve_elec
 
   private:
     static void solve_psi(const int& istep,
+                          const double dt_fs,
                           const int nband,
                           const int nlocal,
                           const int& nks,

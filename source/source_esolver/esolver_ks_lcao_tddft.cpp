@@ -1576,6 +1576,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         {
             timing.phase("propagate_psi");
             module_rt::Evolve_elec<Device>::solve_psi(istep,
+                                                      this->inp_->td_dt,
                                                       this->inp_->nbands,
                                                       PARAM.globalv.nlocal,
                                                       this->kv.get_nks(),
@@ -1613,6 +1614,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
     {
         timing.phase("propagate_psi");
         module_rt::Evolve_elec<Device>::solve_psi(istep,
+                                                  this->inp_->td_dt,
                                                   this->inp_->nbands,
                                                   PARAM.globalv.nlocal,
                                                   this->kv.get_nks(),

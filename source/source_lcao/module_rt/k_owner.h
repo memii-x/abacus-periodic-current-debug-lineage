@@ -13,19 +13,20 @@ namespace module_rt
 {
 struct EndpointMatrices;
 
-enum class KOwnerMode { Off, Whole, Check, Invalid };
+enum class KOwnerMode { Off, Whole, Check, Dense, DenseCheck, Invalid };
 KOwnerMode k_owner_mode(const char* request);
 
 // One instance per SCF trial. Input H/S blocks are borrowed only during push.
 // Occupied output columns and energies must remain addressable until the
-// end of the current batch. Empty/inactive columns are never modified.
+// end of the sweep for dense mode and the end of the batch otherwise.
+// Empty/inactive columns are never modified.
 class KOwnerBatch
 {
   public:
     KOwnerBatch(Parallel_Orbitals& layout, int basis, int bands, int nk,
                 const std::vector<std::vector<int>>& selected,
                 const std::vector<std::vector<double>>& weights,
-                KOwnerMode mode, bool eligible, std::ofstream& log);
+                KOwnerMode mode, double dt_fs, bool eligible, std::ofstream& log);
     ~KOwnerBatch();
     void push(int ik, const EndpointMatrices& stage, const EndpointMatrices& endpoint,
               const std::complex<double>* old_h, const std::complex<double>* old_s,

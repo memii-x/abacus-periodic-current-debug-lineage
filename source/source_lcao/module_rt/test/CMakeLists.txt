@@ -98,7 +98,7 @@ AddTest(
 AddTest(
   TARGET MODULE_LCAO_evolve_selected_test
   LIBS parameter psi base device tddft_test_lib
-  SOURCES test_evolve_selected.cpp test_k_owner.cpp ../k_owner.cpp ../evolve_psi.cpp ../middle_hamilt.cpp
+  SOURCES test_evolve_selected.cpp test_k_owner.cpp ../k_owner.cpp ../k_owner_dense.cpp ../evolve_psi.cpp ../middle_hamilt.cpp
     ../fixed_sewing_frame.cpp
     ../norm_psi.cpp ../propagator.cpp ../propagator_cn2.cpp
     ../propagator_taylor.cpp ../propagator_etrs.cpp ../upsi.cpp

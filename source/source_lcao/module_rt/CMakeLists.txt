@@ -2,6 +2,7 @@ if(ENABLE_LCAO)
     list(APPEND objects
         evolve_elec.cpp
         k_owner.cpp
+        k_owner_dense.cpp
         kspace_covariant_derivative.cpp
         imag_time_symmetry.cpp
         imag_time_lcao_symmetry.cpp
