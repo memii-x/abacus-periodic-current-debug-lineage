@@ -249,6 +249,11 @@ gather_dm(const HContainer<TDM>& dm_src, HContainer<TGint>& dm_dst,
     cast_hcontainer_values(dm_tmp, dm_dst);
 }
 
+void gather_pauli_dm(const GintInfo& info, const HContainer<double>& source, HContainer<double>& grid)
+{
+    gather_dm(source, grid, info);
+}
+
 // gint_info should not have been a parameter, but it was added to initialize dm_gint_full
 // In the future, we might try to remove the gint_info parameter
 template<typename TGint, typename TDM>

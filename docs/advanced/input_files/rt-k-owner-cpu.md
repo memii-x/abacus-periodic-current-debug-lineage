@@ -314,3 +314,40 @@ The final potential and Hubbard refresh are not supplied by the cache.
 The trial log identifies the first assembly and subsequent reuse.
 Element and compact metric counts refer to the writing k group only.
 Always include the cold trial and the final cleanup in timing.
+
+## CPU real-space Pauli panels
+
+The opt-in experimental grid path is independent of the k solver. Set
+`ABACUS_RT_GRID=panel` for BLAS or `ABACUS_RT_GRID=xsmm` for optional FP64
+small-matrix kernels. With no option the previous grid path is unchanged.
+The CMake option `-DABACUS_GINT_XSMM_ROOT=/path/to/libxsmm` selects a
+local installation with include/libxsmm.h and lib/libxsmm.a. No library
+is downloaded or installed by the build. Without this option, or when
+dispatch returns no kernel, the same panels use the CPU BLAS. The plan
+record reports the selected backend, not a count of generated kernels. RT_GRID reports actual non-null dispatches and total pairs separately for density and potential.
+
+Use this experiment on a non-Gamma spinor grid with all four Pauli
+components, CPU FP64 and symmetric density. The diagnostic option applies
+to compatible grid instances in the process. Ordinary scalar, GPU and
+asymmetric density kernels and force gradients keep their existing paths.
+When the real-space layout lacks a required opposite image, use the
+existing general implementation.
+
+An instance of GintInfo owns packed spatial orbitals, local mesh indices
+and the common support window for each atom-image pair. Rebuilding
+GintInfo for moved atoms replaces the whole plan. Only relative matrix
+offsets are retained. No density, potential or integral from an earlier
+trial is reused. Storage for orbitals scales with the number of local
+mesh points times the number of supported spatial orbitals per block.
+
+For density the gathered spin block is read as a matrix with four times
+the target width. Use the same lower spatial triangle on each diagonal
+spin component as the existing symmetric multiply. Count off-diagonal
+image pairs twice. Local potential uses physical atom order instead.
+Each worker accumulates contiguous four-component tiles, then combines
+its sums with the others and restores the transposes of opposite
+same-atom images. The normal spinor assembly and MPI remapping still run.
+
+Measure complete ion intervals including geometry setup and redistribution.
+The rank-local operator replays omit that setup and cannot establish the
+trajectory speedup.

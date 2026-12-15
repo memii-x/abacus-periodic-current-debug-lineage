@@ -2,6 +2,7 @@
 #include "gint_rho.h"
 #include "gint_common.h"
 #include "phi_operator.h"
+#include "pauli_grid.h"
 
 namespace ModuleGint
 {
@@ -17,7 +18,16 @@ void Gint_rho::cal_gint()
         break;
     case GintPrecision::fp64:
     default:
-        cal_gint_impl_<double>();
+        if (nspin_ == 4 && is_dm_symm_ && gint_info_->pauli_grid())
+        {
+            auto packed = gint_info_->get_hr<double>(2);
+            gather_pauli_dm(*gint_info_, *dm_vec_[0], packed);
+            gint_info_->pauli_grid()->density(packed, rho_);
+        }
+        else
+        {
+            cal_gint_impl_<double>();
+        }
         break;
     }
     ModuleBase::timer::end("Gint", "cal_gint_rho");

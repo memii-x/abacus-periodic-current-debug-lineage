@@ -3,6 +3,7 @@
 #include "gint_common.h"
 #include "gint_vl_nspin4.h"
 #include "phi_operator.h"
+#include "pauli_grid.h"
 #include "gint_helper.h"
 
 namespace ModuleGint
@@ -12,7 +13,14 @@ void Gint_vl_nspin4::cal_gint()
     ModuleBase::TITLE("Gint", "cal_gint_vl");
     ModuleBase::timer::start("Gint", "cal_gint_vl");
     init_hr_gint_();
-    cal_hr_gint_();
+    if (const auto* panels = gint_info_->pauli_grid())
+    {
+        panels->potential(vr_eff_, dr3_, hr_gint_part_);
+    }
+    else
+    {
+        cal_hr_gint_();
+    }
     merge_hr_part_to_hR(hr_gint_part_, hR_, *gint_info_);
     ModuleBase::timer::end("Gint", "cal_gint_vl");
 }

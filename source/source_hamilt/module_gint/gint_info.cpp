@@ -4,6 +4,7 @@
 #include "source_cell/cal_nelec_nband.h"
 #include "gint_info.h"
 #include "gint_type.h"
+#include "pauli_grid.h"
 #include "source_base/memory_recorder.h"
 
 namespace ModuleGint
@@ -62,6 +63,21 @@ GintInfo::GintInfo(
         gpu_vars_ = std::make_shared<GintGpuVars>(biggrid_info_, ucell, Phi);
     }
     #endif
+}
+
+// Called by the serial driver before the worker region. At first use
+// the preceding geometry and its cached orbitals have been released.
+const PauliGrid* GintInfo::pauli_grid()
+{
+    if (nspin_ != 4 || !domag_ || gamma_only_ || use_gpu_ || exec_precision_ != GintPrecision::fp64)
+    {
+        return nullptr;
+    }
+    if (!panels_)
+    {
+        panels_ = PauliGrid::create(*this);
+    }
+    return panels_.get();
 }
 
 GintInfo::~GintInfo()

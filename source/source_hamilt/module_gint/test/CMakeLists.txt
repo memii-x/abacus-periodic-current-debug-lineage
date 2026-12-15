@@ -7,6 +7,17 @@ abacus_disable_feature_definitions(__ROCM)
 if(ENABLE_LCAO)
 
 AddTest(
+  TARGET MODULE_LCAO_pauli_panel_test
+  LIBS parameter psi base device
+  SOURCES test_pauli_panel.cpp ../pauli_panel.cpp
+)
+if(ABACUS_GINT_XSMM_ROOT)
+  target_compile_definitions(MODULE_LCAO_pauli_panel_test PRIVATE ABACUS_GINT_XSMM)
+  target_include_directories(MODULE_LCAO_pauli_panel_test SYSTEM PRIVATE "${ABACUS_GINT_XSMM_ROOT}/include")
+  target_link_libraries(MODULE_LCAO_pauli_panel_test PRIVATE "${ABACUS_GINT_XSMM_ROOT}/lib/libxsmm.a" ${CMAKE_DL_LIBS})
+endif()
+
+AddTest(
   TARGET MODULE_LCAO_gint_common_test
   LIBS parameter psi base device
   SOURCES test_gint_common.cpp

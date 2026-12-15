@@ -21,6 +21,8 @@ list(APPEND objects
     gint_env_k.cpp
     gint_dvlocal.cpp
     localcell_info.cpp
+    pauli_grid.cpp
+    pauli_panel.cpp
     phi_operator.cpp
     set_ddphi.cpp
     unitcell_info.cpp
@@ -52,6 +54,13 @@ add_library(
     OBJECT
     ${objects}
 )
+
+# Optional, local FP64 small-matrix kernels. The default has no extra dependency.
+if(ABACUS_GINT_XSMM_ROOT)
+  target_compile_definitions(gint PRIVATE ABACUS_GINT_XSMM)
+  target_include_directories(gint SYSTEM PRIVATE "${ABACUS_GINT_XSMM_ROOT}/include")
+  target_link_libraries(gint PUBLIC "${ABACUS_GINT_XSMM_ROOT}/lib/libxsmm.a" ${CMAKE_DL_LIBS})
+endif()
 
 if(BUILD_TESTING)
   add_subdirectory(test)

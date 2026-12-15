@@ -22,6 +22,8 @@ namespace ModuleGint
                          hamilt::HContainer<std::complex<double>>* hR,
                          const GintInfo& gint_info);
 
+    void gather_pauli_dm(const GintInfo& info, const HContainer<double>& source, HContainer<double>& grid);
+
     template<typename TGint, typename TDM>
     void dm_2d_to_gint(
         const GintInfo& gint_info,

@@ -1,0 +1,50 @@
+#ifndef MODULE_GINT_PAULI_PANEL_H
+#define MODULE_GINT_PAULI_PANEL_H
+
+#include <vector>
+#include <cstddef>
+
+namespace ModuleGint
+{
+struct PanelAtom
+{
+    int start;
+    int width;
+};
+
+struct PanelPair
+{
+    int left;
+    int right;
+    int first;
+    int rows;
+    std::size_t offset;
+};
+
+struct PanelTile
+{
+    int rows;
+    int cols;
+    std::vector<int> index;
+    std::vector<double> orbitals;
+    std::vector<PanelAtom> atoms;
+    std::vector<PanelPair> density;
+    std::vector<PanelPair> potential;
+};
+
+// Scratch for one worker. Matrix offsets refer to the current grid-owner
+// layout, not the originating block-cyclic wavefunction layout.
+struct PauliPanel
+{
+    std::vector<double> product;
+    std::size_t dispatched = 0;
+    static void pack(PanelTile& tile, const double* phi);
+    void density(const PanelTile& tile, const double* dm, double* const* rho, bool jit);
+    void potential(const PanelTile& tile, const double* const* v, double dr3, double* target, bool jit);
+};
+
+void panel_diagonal(double* block, int n);
+void panel_merge(const std::vector<std::vector<double>>& partial, double* const* target,
+                 int rows, int cols, std::size_t offset, std::size_t reverse, std::size_t size);
+} // namespace ModuleGint
+#endif

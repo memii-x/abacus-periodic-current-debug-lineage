@@ -21,6 +21,8 @@
 namespace ModuleGint
 {
 
+class PauliGrid;
+
 class GintInfo
 {
     public:
@@ -73,6 +75,7 @@ class GintInfo
     GintPrecision get_exec_precision() const { return exec_precision_; }
     int get_nspin() const { return nspin_; }
     bool get_domag() const { return domag_; }
+    const PauliGrid* pauli_grid();
     bool use_gpu() const { return use_gpu_; }
     void set_exec_precision(const GintPrecision precision) { exec_precision_ = precision; }
 
@@ -145,6 +148,7 @@ class GintInfo
     // total num of atomic orbitals on this proc
     int lgd_ = 0;
 
+    std::shared_ptr<const PauliGrid> panels_;
     GintPrecision exec_precision_ = GintPrecision::fp64;
     int nspin_ = 1;
     bool gamma_only_ = false;

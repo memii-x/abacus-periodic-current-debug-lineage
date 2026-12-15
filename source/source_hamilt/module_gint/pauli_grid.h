@@ -1,0 +1,51 @@
+#ifndef MODULE_GINT_PAULI_GRID_H
+#define MODULE_GINT_PAULI_GRID_H
+
+#include "pauli_panel.h"
+#include <memory>
+
+namespace hamilt { template<class T> class HContainer; }
+
+namespace ModuleGint
+{
+class GintInfo;
+
+// A geometry owns its orbital panels and relative matrix offsets.
+// Densities and potentials are supplied anew on each call.
+class PauliGrid
+{
+  public:
+    using Bank = hamilt::HContainer<double>;
+
+    static std::shared_ptr<const PauliGrid> create(GintInfo& info);
+    void density(Bank& local, double** rho) const;
+    void potential(const std::vector<const double*>& v, double dr3, std::vector<Bank>& parts) const;
+
+  private:
+    struct Block
+    {
+        int rows;
+        int cols;
+        std::size_t offset;
+        std::size_t reverse;
+    };
+    struct Diagonal
+    {
+        std::size_t offset;
+        int orbitals;
+    };
+
+    explicit PauliGrid(bool jit) : jit_(jit) {}
+    bool prepare(GintInfo& info);
+    bool describe(const Bank& spatial, const Bank& spin);
+    void merge(const std::vector<std::vector<double>>& partial, std::vector<Bank>& parts) const;
+    const bool jit_;
+    std::size_t size_ = 0;
+    std::size_t density_pairs_ = 0;
+    std::size_t potential_pairs_ = 0;
+    std::vector<PanelTile> tiles_;
+    std::vector<Block> blocks_;
+    std::vector<Diagonal> diagonals_;
+};
+}
+#endif
