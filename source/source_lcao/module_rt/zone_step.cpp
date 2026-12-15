@@ -128,7 +128,7 @@ struct ZoneStep::State
         s->gather(banks.s, sr);
     }
 
-    void build_math(const ZoneSetup& setup)
+    void build_math(const ZoneSetup& setup, Reuse reuse)
     {
         ZoneDimensions shape;
         shape.first_k = wave->first();
@@ -142,7 +142,9 @@ struct ZoneStep::State
             shape.weights.push_back(setup.weights(k, 0));
         }
         const ZoneGeometry geometry{h->graph(), s->graph(), old_h->graph(), old_s->graph(), d->graph()};
-        math.reset(new ZoneMath(shape, geometry, setup.fields));
+        const bool series = reuse == Reuse::Series || reuse == Reuse::Both;
+        const bool planes = reuse == Reuse::Plane || reuse == Reuse::Both;
+        math.reset(new ZoneMath(shape, geometry, setup.fields, series, planes));
         energies.resize(std::size_t(nk) * occupied);
     }
 
@@ -254,13 +256,26 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible)
     const bool fold = interval == "fold";
     const bool right = interval == "rhs";
     const bool full = interval.empty() || interval == "off";
-    int choices[] = {full, fold, right, !(full || fold || right)};
-    Parallel_Reduce::reduce_all(choices, 4);
-    if (choices[3] || (choices[0] > 0) + (choices[1] > 0) + (choices[2] > 0) != 1)
+    const bool series = interval == "series";
+    const bool planes = interval == "planes";
+    const bool both = interval == "planes_series";
+    int choices[] = {full, fold, right, series, planes, both, !(full || fold || right || series || planes || both)};
+    Parallel_Reduce::reduce_all(choices, 7);
+    const Reuse modes[] = {Reuse::None, Reuse::Fold, Reuse::Right, Reuse::Series, Reuse::Plane, Reuse::Both};
+    Reuse reuse = Reuse::None;
+    int selected = 0;
+    for (int i = 0; i < 6; ++i)
+    {
+        if (choices[i])
+        {
+            ++selected;
+            reuse = modes[i];
+        }
+    }
+    if (choices[6] || selected != 1)
     {
         throw std::invalid_argument("Inconsistent or unknown zone interval rule");
     }
-    const Reuse reuse = fold ? Reuse::Fold : (right ? Reuse::Right : Reuse::None);
     return std::unique_ptr<ZoneStep>(new ZoneStep(step, check, reuse));
 }
 
@@ -277,7 +292,7 @@ void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave&
     bool ready = true;
     try
     {
-        t.build_math(setup);
+        t.build_math(setup, reuse_);
     }
     catch (const std::exception&)
     {
@@ -355,9 +370,22 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
         << " seconds_local=" << elapsed;
     if (reuse_ != Reuse::None)
     {
-        row << " interval=" << (reuse_ == Reuse::Right ? "rhs" : "fold")
+        const char* rules[] = {"off", "fold", "rhs", "series", "planes", "planes_series"};
+        row << " interval=" << rules[static_cast<int>(reuse_)]
             << " cold=" << (iteration == 1) << " local_k=" << t.wave->count()
             << " fixed_elements=" << t.math->interval_elements() << " compact=" << t.math->scalar_metrics();
+    }
+    if (reuse_ == Reuse::Series || reuse_ == Reuse::Both || reuse_ == Reuse::Plane)
+    {
+        int counts[] = {t.trial.series_hits, t.trial.plane_points ? t.wave->count() : 0};
+        double maximum = t.trial.max_defect_squared;
+        Parallel_Reduce::reduce_comm_in_place(counts, 2, MPI_SUM, t.layout.comm());
+        row << " plane_k=" << counts[1];
+        if (reuse_ != Reuse::Plane)
+        {
+            Parallel_Reduce::reduce_comm_in_place(&maximum, 1, MPI_MAX, t.layout.comm());
+            row << " series_hits=" << counts[0] << " pre_gram_frobenius=" << std::sqrt(maximum);
+        }
     }
     if (check_)
     {

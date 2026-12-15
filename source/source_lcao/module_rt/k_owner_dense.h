@@ -17,6 +17,18 @@ struct DenseInterval
     Values right;
 };
 
+struct TrialHamiltonian
+{
+    std::complex<double>* stage;
+    const std::complex<double>* arrival;
+};
+
+struct MetricResult
+{
+    double defect_squared = 0.0;
+    bool used = false;
+};
+
 // One private workspace per simultaneously active k. Inputs are unpacked,
 // column-major spinor matrices with equal positive weights on the selected bands.
 struct DenseKWorkspace
@@ -43,9 +55,14 @@ struct DenseKWorkspace
     void prepare_interval(const Scalar* left, bool fixed_right, DenseInterval& op) const;
     void propagate_interval(double dt_au, double* energy_ry, const Scalar* left, const DenseInterval& op);
 
+    // stage is disposable. The arrival matrix and interval cache remain read-only.
+    void propagate_interval(double dt_au, double* energy_ry, const Scalar* left, const DenseInterval& op,
+                            const TrialHamiltonian& h, MetricResult* series);
+
   private:
     void advance(double dt_au, double* energy_ry, const Scalar* left_c, const Scalar* left_h,
-                 const Scalar* midpoint, const Scalar* end_s, const Scalar* right);
+                 const Scalar* midpoint, const Scalar* end_s, const Scalar* right,
+                 const TrialHamiltonian& h, MetricResult* series);
 };
 }
 #endif

@@ -45,7 +45,7 @@ class ZoneStep
     void finish(int iteration, bool accepted, Wave& wave, std::ostream& log);
 
   private:
-    enum class Reuse { None, Fold, Right };
+    enum class Reuse { None, Fold, Right, Series, Plane, Both };
     ZoneStep(int step, bool check, Reuse reuse);
     struct State;
     std::unique_ptr<State> state_;

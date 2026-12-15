@@ -270,6 +270,7 @@ if(ENABLE_MPI)
     SOURCES test_zone_current.cpp ../zone_current.cpp
         test_zone_overlap.cpp ../zone_overlap.cpp
         test_density_predictor.cpp ../density_predictor.cpp
+        test_zone_plane.cpp ../zone_plane.cpp
         test_zone_math.cpp ../zone_map.cpp ../zone_wave.cpp ../zone_math.cpp
       ../k_owner_dense.cpp ../occupied_lowdin.cpp
       ../../../source_hamilt/module_hcontainer/base_matrix.cpp

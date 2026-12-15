@@ -83,7 +83,13 @@ void pauli(const ZoneMap& map, const ZoneBlocks& raw, std::vector<double>& resul
 } // namespace
 
 ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields)
-    : shape_(shape), graphs_(graphs), fields_(fields)
+    : ZoneMath(shape, graphs, fields, false, false)
+{
+}
+
+ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields,
+                   bool series, bool planes)
+    : shape_(shape), graphs_(graphs), fields_(fields), use_series_(series)
 {
     const int n = shape_.n;
     if (n <= 0 || n > std::numeric_limits<int>::max() / 7 / n
@@ -104,6 +110,10 @@ ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, cons
 #ifdef _OPENMP
     threads_ = omp_get_max_threads();
 #endif
+    if (planes)
+    {
+        plane_ = ZonePlane::create(n, graphs_.h, shape_.points, threads_);
+    }
     scratch_.resize(threads_);
     std::size_t largest = 0;
     std::size_t area = 0;
@@ -198,6 +208,7 @@ void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& 
 void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
 {
     std::exception_ptr errors[tile_width];
+    MetricResult metrics[tile_width];
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads_)
 #endif
@@ -212,7 +223,16 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
             double* energy = out.energies.data() + std::size_t(local) * shape_.occupied;
             if (reuse)
             {
-                point.propagate_interval(shape_.dt_au, energy, input, interval_[local]);
+                Scalar* first = point.input.data();
+                const Scalar* last = first + 2 * square_;
+                if (plane_)
+                {
+                    first = plane_->stage(local);
+                    last = plane_->arrival(local);
+                }
+                const TrialHamiltonian h{first, last};
+                auto* report = use_series_ ? &metrics[k] : nullptr;
+                point.propagate_interval(shape_.dt_au, energy, input, interval_[local], h, report);
             }
             else
             {
@@ -236,6 +256,8 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
     }
     for (int k = 0; k < count_; ++k)
     {
+        out.series_hits += metrics[k].used;
+        out.max_defect_squared = std::max(out.max_defect_squared, metrics[k].defect_squared);
         if (!errors[k])
         {
             continue;
@@ -375,11 +397,26 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
     out.coefficients.resize(previous.size());
     out.energies.resize(std::size_t(nk) * shape_.occupied);
     ZoneBlocks total(graphs_.density.size());
+    out.series_hits = 0;
+    out.max_defect_squared = 0.0;
+    out.plane_points = plane_ && !full ? plane_->size() : 0;
     for (start_ = 0; start_ < nk; start_ += count_)
     {
         count_ = std::min(tile_width, nk - start_);
-        fold(graphs_.h, stage_h_, h, 0);
-        fold(graphs_.h, arrival_h_, h, 2);
+        if (out.plane_points)
+        {
+            const int offset = start_ % out.plane_points;
+            count_ = std::min(count_, out.plane_points - offset);
+            if (offset == 0)
+            {
+                plane_->fold(start_, h, stage_h_.pairs, arrival_h_.pairs);
+            }
+        }
+        else
+        {
+            fold(graphs_.h, stage_h_, h, 0);
+            fold(graphs_.h, arrival_h_, h, 2);
+        }
         if (full)
         {
             fold(graphs_.s, stage_s_, full->s, 1);

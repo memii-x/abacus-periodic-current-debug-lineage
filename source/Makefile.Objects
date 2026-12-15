@@ -784,6 +784,7 @@ OBJS_LCAO=evolve_elec.o\
       zone_readout.o\
       zone_map.o\
       zone_math.o\
+      zone_plane.o\
       zone_wave.o\
       zone_step.o\
       density_predictor.o\

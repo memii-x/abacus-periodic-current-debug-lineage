@@ -414,3 +414,39 @@ the electronic step, total overlap force per atom, then contributions in
 of the original accumulated diagonal and include rounding from the
 subtraction. The original reduction supplies the reference force.
 The trace is optional. No INPUT option or restart record has changed.
+
+## Equal-weight metric transform and plane folds
+
+On the experimental full-zone CPU path, `ABACUS_RT_INTERVAL=series`
+selects the same interval cache as `fold` and a fast equal-occupation
+Löwdin transform. `planes` selects local FFTs for the two Hamiltonian
+folds. `planes_series` requests both. Other modes and the existing
+INPUT and restart formats are unchanged.
+
+For each trial the Gram matrix is computed with the actual arrival
+overlap. The series is eligible when the Frobenius norm of the raw
+Gram matrix minus the identity is at most 0.0005. The Hermitian part
+of that difference, E, has no larger spectral norm. The polynomial is
+
+    I - E/2 + 3 E^2/8 + E^2 (-5 E/16 + 35 E^2/128).
+
+At this radius the neglected inverse square root tail in spectral norm
+is bounded by (63/256) r^5 / (1-r), less than 7.70e-18 in exact
+arithmetic. Both matrix multiplications reuse the local workspace.
+Otherwise call the original spectral transformation with the original
+Gram matrix. The occupied columns are still orthonormalized on every
+trial. Unequal occupations do not enter this experiment.
+
+For complete x-fast rectangular planes inside a k owner, collect each
+atom-pair block in Fourier bins after applying the full image phase of
+the first point of the plane. Use an unnormalized positive-sign FFT for
+the in-plane increments. A collision of two images never replaces the
+individual stage and arrival phases. The temporary plane holds two
+complex matrices per k. Its stage is consumed in place and both are
+rebuilt on every trial. Irregular or split planes that fail the local
+geometry check use the ordinary fold. The density back transformation
+and the other real-space operators use their existing maps.
+
+The per-trial trace records the actual plane coverage and, when requested,
+the series hit count and largest pre-orthogonalization raw Gram defect.
+Use complete wall time to include plan construction and reductions.

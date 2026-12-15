@@ -2,6 +2,7 @@
 #define MODULE_RT_ZONE_MATH_H
 
 #include "zone_map.h"
+#include "zone_plane.h"
 #include "k_owner_dense.h"
 
 namespace module_rt
@@ -14,6 +15,9 @@ struct ZoneTrial
     ZoneBlocks coefficients;
     std::vector<double> energies;
     std::vector<double> pauli;
+    int series_hits = 0;
+    double max_defect_squared = 0.0;
+    int plane_points = 0;
 };
 
 struct ZoneOperators
@@ -59,6 +63,8 @@ class ZoneMath
 {
   public:
     ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields);
+    ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields,
+             bool series, bool planes);
     void propose(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out);
 
     // Bind once after transporting the left endpoint, never across time steps.
@@ -86,6 +92,8 @@ class ZoneMath
     ZoneDimensions shape_;
     ZoneGeometry graphs_;
     ZonePhases fields_;
+    const bool use_series_;
+    std::unique_ptr<ZonePlane> plane_;
     int start_ = 0;
     int count_ = 0;
     int square_ = 0;
