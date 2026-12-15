@@ -45,6 +45,10 @@ AddTest(
     test_berryphase_lcao_determinant.cpp
     ../module_unk/berryphase_lcao_determinant.cpp ../module_unk/berryphase_lcao_moments.cpp
     ../module_current/td_current_io_comm.cpp
+    ../../source_lcao/module_rt/zone_map.cpp
+    ../../source_lcao/module_rt/zone_wave.cpp
+    ../../source_lcao/module_rt/zone_current.cpp
+    ../../source_lcao/module_rt/zone_readout.cpp
     ../../source_lcao/module_rt/td_folding.cpp
     ../../source_hamilt/module_hcontainer/base_matrix.cpp
     ../../source_hamilt/module_hcontainer/hcontainer.cpp

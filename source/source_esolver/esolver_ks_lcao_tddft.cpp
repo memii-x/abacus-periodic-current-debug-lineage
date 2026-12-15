@@ -2408,7 +2408,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 && this->real_space_hs_history_.ready()
                 && this->real_space_hs_history_.electronic_step() == istep
                 && this->accepted_source_version_ != 0;
-            if (eligible && (mode == "check" || mode == "dmk"))
+            bool zone = false;
+#if defined(__MPI) && !defined(MKL_ILP64)
+            zone = (mode == "zone" || mode == "zone_check") && std::is_same<TR, std::complex<double>>::value
+                && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_)
+                && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
+#endif
+            if (eligible && (mode == "check" || mode == "dmk" || zone))
             {
                 const auto& arriving = td_field_manager_->A_state_ha();
                 const auto& active = TD_info::A_prop_ha;
@@ -2418,6 +2424,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 {
                     audit.mode = mode == "check" ? ModuleIO::CurrentDmkProbe::Mode::Check
                                                  : ModuleIO::CurrentDmkProbe::Mode::Dmk;
+                    if (zone)
+                    {
+                        audit.mode = mode == "zone" ? ModuleIO::CurrentDmkProbe::Mode::Zone
+                                                    : ModuleIO::CurrentDmkProbe::Mode::ZoneCheck;
+                    }
                     audit.source = this->accepted_source_version_;
                     audit.density = &this->dmat.dm->get_dmk_vec();
                     audit.h = this->Hk_laststep.template data<std::complex<double>>();

@@ -239,3 +239,45 @@ density over all tiles before conversion to real Pauli channels.
 The initial bridge uses an all-reduce of these channels followed by local
 extraction. The host owns all field, mixing, ionic, force and restart
 decisions. No zone scratch or tentative trial is serialized.
+
+## Accepted current on the k owner
+
+The experimental CPU LP64 build supports `ABACUS_RT_CURRENT=zone_check`
+and `zone` for the ordinary full-zone spinor case with the same layout
+as the density experiment. The current option is independent of the
+propagation option. With no option the original output path is unchanged.
+
+The writer receives exactly one raw triplet per k. The first mode retains
+the published DMK result, runs the local calculation on the same accepted
+inputs and logs maximum raw and cell-normalized differences. The second
+mode publishes the k-group result directly. The normal writer retains its
+unit conversion, k ordering and file numbering. Unsupported requests are
+visible in the existing fallback record. Verify the actual mode at each q.
+
+Use the final wavefunction and the operator after the on-site update,
+including at the restored endpoint. Import the three position banks on
+their own real-space maps. The translation derivative is i R in Bohr,
+using the original lattice image. For occupied columns C solve both
+S Z = H C and S^H Y = H^H C with a single overlap factorization. Form the
+three contractions from C W C^H, C W Y^H and Z W C^H with the actual band
+weights. If every spin block in S and in all three position banks equals a
+scalar times the identity exactly, move spin into the right-hand-side
+index for these operators only. H and its derivatives always keep the
+full spin structure. Non-scalar inputs take the full-dimensional path.
+
+Two optional diagnostics are for isolated tests:
+
+- `ABACUS_RT_CURRENT_TRACE=1` writes the pre-volume triplets in global
+  order to standard output for offline comparison of two separate runs.
+  Apply the same option to both runs. Compare the actual current output
+  with the sum of triplets divided by cell volume.
+- `ABACUS_RT_CURRENT_SAMPLE=1` with `zone_check` at source 1 saves a
+  native binary replay fixture in a fresh working directory. The first
+  group stores the shared position and H/S banks. Each nonempty group
+  records its k range, columns, weights and the reference triplets.
+  Require full coverage and valid hashes before replay. Incomplete
+  sampling is diagnostic only. Do not use capture runs for timing.
+
+Per-stage seconds refer to the writer process. They exclude portions of
+the host such as position generation and file I/O. Compare complete
+matched MD intervals for performance.

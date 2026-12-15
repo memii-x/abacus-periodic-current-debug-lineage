@@ -47,6 +47,10 @@ AddTest(
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/overlap_force_snapshot.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/test/test_overlap_force_snapshot.cpp
   ${ABACUS_SOURCE_DIR}/source_io/module_current/td_current_io_comm.cpp
+    ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/zone_map.cpp
+    ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/zone_wave.cpp
+    ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/zone_current.cpp
+    ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/zone_readout.cpp
   ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/func_folding.cpp
   test_unitary_endpoint_hamilt.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/td_folding.cpp

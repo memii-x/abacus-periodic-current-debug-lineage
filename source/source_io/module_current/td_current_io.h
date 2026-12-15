@@ -29,7 +29,7 @@ void write_current_accepted(const UnitCell& cell, int electronic_step,
 // Borrowed for one synchronous, accepted full-grid output only.
 struct CurrentDmkProbe
 {
-    enum class Mode { Off, Check, Dmk, Unsupported };
+    enum class Mode { Off, Check, Dmk, Zone, ZoneCheck, Unsupported };
     Mode mode = Mode::Off;
     unsigned long long source = 0;
     const std::vector<std::vector<std::complex<double>>>* density = nullptr;

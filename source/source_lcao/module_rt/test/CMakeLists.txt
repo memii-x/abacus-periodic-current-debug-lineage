@@ -267,7 +267,8 @@ if(ENABLE_MPI)
   AddTest(
     TARGET MODULE_LCAO_zone_math_test
     LIBS parameter psi base device
-    SOURCES test_zone_math.cpp ../zone_map.cpp ../zone_wave.cpp ../zone_math.cpp
+    SOURCES test_zone_current.cpp ../zone_current.cpp
+        test_zone_math.cpp ../zone_map.cpp ../zone_wave.cpp ../zone_math.cpp
       ../k_owner_dense.cpp ../occupied_lowdin.cpp
       ../../../source_hamilt/module_hcontainer/base_matrix.cpp
       ../../../source_hamilt/module_hcontainer/hcontainer.cpp

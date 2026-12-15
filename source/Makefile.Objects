@@ -777,6 +777,8 @@ OBJS_LCAO=evolve_elec.o\
       k_owner.o\
       k_owner_dense.o\
       resident_k.o\
+      zone_current.o\
+      zone_readout.o\
       zone_map.o\
       zone_math.o\
       zone_wave.o\

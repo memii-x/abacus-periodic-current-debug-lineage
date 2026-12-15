@@ -4,6 +4,8 @@ if(ENABLE_LCAO)
         k_owner.cpp
         k_owner_dense.cpp
         resident_k.cpp
+        zone_current.cpp
+        zone_readout.cpp
         zone_map.cpp
         zone_math.cpp
         zone_wave.cpp

@@ -14,6 +14,11 @@
 #include "source_lcao/module_rt/td_folding.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "td_current_io.h"
+#if defined(__MPI) && !defined(MKL_ILP64)
+#include "source_lcao/module_rt/paired_fold.h"
+#include "source_lcao/module_rt/zone_readout.h"
+#endif
+#include <cstdlib>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -487,7 +492,43 @@ void ModuleIO::cal_velocity_basis_k(const UnitCell& ucell, TD_info* td_p,
 namespace
 {
 using Probe = ModuleIO::CurrentDmkProbe;
+
+bool zone_mode(const Probe* probe)
+{
+    return probe && (probe->mode == Probe::Mode::Zone || probe->mode == Probe::Mode::ZoneCheck);
+}
+
+const char* current_tag(Probe::Mode mode)
+{
+    switch (mode)
+    {
+        case Probe::Mode::Zone: return "zone";
+        case Probe::Mode::ZoneCheck: return "zone_check";
+        case Probe::Mode::Check: return "check";
+        default: return "dmk";
+    }
+}
+
 using AxisCurrents = std::vector<ModuleBase::Vector3<double>>;
+
+// A matched A/B pair can compare the raw values without running both
+// expensive current implementations in each timed process.
+void trace_current(int step, double volume, const AxisCurrents& values)
+{
+    const char* flag = std::getenv("ABACUS_RT_CURRENT_TRACE");
+    if (!flag || std::string(flag) != "1")
+    {
+        return;
+    }
+    std::ostringstream record;
+    record << std::scientific << std::setprecision(17);
+    record << "RT_CURRENT_TRACE " << step << ' ' << volume << ' ' << values.size();
+    for (const auto& v : values)
+    {
+        record << ' ' << v.x << ' ' << v.y << ' ' << v.z;
+    }
+    std::cout << record.str() << '\n';
+}
 
 void update_probe_error(double& worst, const double delta)
 {
@@ -1023,11 +1064,13 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     ModuleBase::Vector3<hamilt::HContainer<double>*> rR(nullptr, nullptr, nullptr);
     std::vector<ModuleBase::Vector3<std::complex<double>*>> velocity_basis_k;
     std::vector<std::array<ModuleBase::ComplexMatrix, 3>> velocity_k;
+    std::array<std::unique_ptr<hamilt::HContainer<double>>, 3> position_owner;
     if (!accepted_dmk) { velocity_basis_k.resize(kv.get_nks()); }
     if (!accepted_dmk) { velocity_k.resize(kv.get_nks()); }
     for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
     {
-        rR[i_alpha] = new hamilt::HContainer<double>(pv);
+        position_owner[i_alpha].reset(new hamilt::HContainer<double>(pv));
+        rR[i_alpha] = position_owner[i_alpha].get();
         for (std::size_t ik = 0; ik < velocity_basis_k.size(); ++ik)
         {
             velocity_basis_k[ik][i_alpha] = new std::complex<double>[pv->nloc];
@@ -1040,8 +1083,41 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     // set velocity_basis_k
     if (accepted_dmk)
     {
-        evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, elecstate::H_TDDFT_pw::stype == 2,
-                          TD_info::A_prop_ha, td_p->get_phase_hybrid(), nullptr, accepted_dmk, &current_k, nullptr);
+#if defined(__MPI) && !defined(MKL_ILP64)
+        if (!probe || probe->mode != Probe::Mode::Zone)
+#endif
+        {
+            evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, elecstate::H_TDDFT_pw::stype == 2,
+                              TD_info::A_prop_ha, td_p->get_phase_hybrid(), nullptr, accepted_dmk, &current_k, nullptr);
+        }
+#if defined(__MPI) && !defined(MKL_ILP64)
+        if (zone_mode(probe))
+        {
+            const auto* overlap = module_rt::complex_bank(&sR);
+            if (!overlap || !psi || spin_hr.size() != 1)
+            {
+                throw std::invalid_argument("Zone current requires one complex accepted spinor endpoint");
+            }
+            const module_rt::ZoneReadout endpoint{*pv, *psi, kv.kvec_d, weights, *spin_hr.front(),
+                                                  *overlap, rR, ucell, TD_info::A_prop_ha};
+            const bool check = probe->mode == Probe::Mode::ZoneCheck;
+            const char* flag = std::getenv("ABACUS_RT_CURRENT_SAMPLE");
+            const bool sample = check && probe->source == 1 && flag && std::string(flag) == "1";
+            AxisCurrents candidate(current_k.size());
+            probe->comparison = module_rt::zone_readout(endpoint, candidate, sample ? &current_k : nullptr);
+            if (check)
+            {
+                std::ostringstream diff;
+                diff << std::scientific << std::setprecision(16);
+                compare_currents(diff, "zone", current_k, candidate, ucell.omega);
+                probe->comparison += diff.str();
+            }
+            else
+            {
+                current_k.swap(candidate);
+            }
+        }
+#endif
     }
     else
     {
@@ -1095,7 +1171,6 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     }
     for (size_t i_alpha = 0; i_alpha < 3; ++i_alpha)
     {
-        delete rR[i_alpha];
         for (std::size_t ik = 0; ik < velocity_basis_k.size(); ++ik)
         {
             delete[] velocity_basis_k[ik][i_alpha];
@@ -1226,11 +1301,12 @@ void ModuleIO::write_current(const UnitCell& ucell,
             }
         }
         const bool requested = probe && probe->mode != Probe::Mode::Off;
-        int votes[5] = {invalid, 1, requested, usable && probe->mode == Probe::Mode::Check,
-                       usable && probe->mode == Probe::Mode::Dmk};
-        Parallel_Reduce::reduce_all(votes, 5);
+        int votes[7] = {invalid, 1, requested, usable && probe->mode == Probe::Mode::Check,
+                        usable && probe->mode == Probe::Mode::Dmk, usable && probe->mode == Probe::Mode::Zone,
+                        usable && probe->mode == Probe::Mode::ZoneCheck};
+        Parallel_Reduce::reduce_all(votes, 7);
         invalid = votes[0];
-        if (votes[3] != votes[1] && votes[4] != votes[1])
+        if (std::find(votes + 3, votes + 7, votes[1]) == votes + 7)
         {
             if (votes[2] && pv->get_coord_row() == 0 && pv->get_coord_col() == 0)
             {
@@ -1250,7 +1326,8 @@ void ModuleIO::write_current(const UnitCell& ucell,
             spin_hr.push_back(full_hR.get());
             owners.push_back(std::move(full_hR));
         }
-        const auto* trace = probe && probe->mode == Probe::Mode::Dmk ? probe->density : nullptr;
+        const bool with_density = probe && (probe->mode == Probe::Mode::Dmk || zone_mode(probe));
+        const auto* trace = with_density ? probe->density : nullptr;
         write_current_comm_with_weights(ucell, GridD, istep, psi, pelec->wg, kv, pv, orb, td_p, *sR,
                                         spin_hr, trace, probe);
     }
@@ -1289,7 +1366,8 @@ void ModuleIO::write_current_comm_with_weights(const UnitCell& ucell, const Grid
         write_current_comm_values(output_dir, writer_rank, istep, omega, kv, current_k, nspin0, output_each_k);
         if (probe && writer_rank == 0)
         {
-            const char* tag = probe->mode == Probe::Mode::Check ? "check" : "dmk";
+            trace_current(istep, omega, current_k);
+            const char* tag = current_tag(probe->mode);
             std::cout << "RT_CURRENT q=" << istep << " source=" << probe->source
                       << " mode=" << tag << " nk=" << current_k.size() << probe->comparison << '\n';
         }

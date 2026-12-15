@@ -360,6 +360,15 @@ void ZoneLayout<ZoneScalar>::gather(const hamilt::HContainer<ZoneScalar>& local,
     map_.unpack(gathered, out);
 }
 
+template<>
+void ZoneLayout<double>::gather(const hamilt::HContainer<double>& local, std::vector<ZoneScalar>& out) const
+{
+    const auto real = values(local);
+    const std::vector<ZoneScalar> packed(real.begin(), real.end());
+    const auto gathered = Parallel_Reduce::allgather_comm(packed, layout_.comm());
+    map_.unpack(gathered, out);
+}
+
 template<class T>
 void ZoneLayout<T>::distribute(std::vector<double>& contributions, std::vector<double>& local) const
 {
