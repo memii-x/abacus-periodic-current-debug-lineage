@@ -1,4 +1,4 @@
-#include "zone_current.h"
+#include "zone_columns.h"
 
 #include "source_base/constants.h"
 #include "source_base/module_external/blas_connector.h"
@@ -19,7 +19,7 @@ extern "C" void zgetrs_(const char*, const int*, const int*, const std::complex<
 
 namespace module_rt
 {
-namespace
+namespace zone_columns
 {
 using Scalar = ZoneScalar;
 using Values = std::vector<Scalar>;
@@ -262,10 +262,11 @@ ZoneVector trace(const CurrentFrame& frame, int k, Scalar* matrices, Scratch& wo
     }
     return answer;
 }
-} // namespace
+} // namespace zone_columns
 
 std::vector<ZoneVector> local_current(const CurrentFrame& frame, CurrentTimes& elapsed)
 {
+    using namespace zone_columns;
     const int n = frame.n;
     const int b = frame.bands;
     const int nk = static_cast<int>(frame.points.size());

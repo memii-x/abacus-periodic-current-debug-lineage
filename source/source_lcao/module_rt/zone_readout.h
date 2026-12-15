@@ -18,10 +18,14 @@ struct ZoneReadout
     const ModuleBase::matrix& weights;
     const hamilt::HContainer<ZoneScalar>& h;
     const hamilt::HContainer<ZoneScalar>& s;
-    const ModuleBase::Vector3<hamilt::HContainer<double>*>& positions;
+    const ModuleBase::Vector3<hamilt::HContainer<double>*>& axes;
     const UnitCell& cell;
     ZoneVector field;
 };
+
+struct CurrentFrame;
+int zone_occupied_count(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
+void gather_zone_frame(const ZoneReadout& endpoint, const ZoneWave& wave, CurrentFrame& frame);
 
 // An optional reference requests a one-time diagnostic snapshot in the
 // isolated working directory. The host retains ownership of the output.

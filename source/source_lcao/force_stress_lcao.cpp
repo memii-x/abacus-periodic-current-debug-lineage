@@ -347,7 +347,12 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
                 hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>> tmp_hybrid(
                     nullptr, &kv, nullptr, nullptr, orb, &ucell, orb.cutoffs(), &gd, nullptr);
                 tmp_hybrid.cal_force_stress(isforce, &tmp_dmr, parts.fpothybrid);
-                cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, cfg.overlap_observer);
+                const bool occupied = cfg.rt_tddft && cfg.device == "cpu" && !cfg.overlap_observer
+                    && try_occupied_overlap(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, *psi, pelec->wg);
+                if (!occupied)
+                {
+                    cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, cfg.overlap_observer);
+                }
             }
         }
         else

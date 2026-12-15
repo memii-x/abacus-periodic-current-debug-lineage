@@ -15,6 +15,54 @@ namespace module_rt
 {
 namespace
 {
+// Observe changes to the original accumulated diagonal. A slot belongs
+// to just one rank. The original result and its reduction stay untouched.
+struct Slot
+{
+    int atom;
+    long index;
+    double prior[3];
+};
+
+std::vector<Slot> diagonal_slots(const Parallel_Orbitals& layout, int atoms)
+{
+    std::vector<Slot> slots;
+    const auto rows = layout.get_indexes_row();
+    const auto cols = layout.get_indexes_col();
+    for (int a = 0; a < atoms; ++a)
+    {
+        for (int i = 0; i < layout.get_nrow_atom(a); ++i)
+        {
+            const int row = layout.atom_begin_row[a] + i;
+            for (int j = 0; j < layout.get_ncol_atom(a); ++j)
+            {
+                const int col = layout.atom_begin_col[a] + j;
+                if (rows[row] == cols[col])
+                {
+                    const long index = row + static_cast<long>(col) * layout.get_row_size();
+                    slots.push_back({a, index, {0.0, 0.0, 0.0}});
+                }
+            }
+        }
+    }
+    return slots;
+}
+
+void observe_diagonal(std::vector<Slot>& slots, const std::vector<std::vector<std::complex<double>>>& out,
+                      int ik, int atoms, std::vector<double>& terms)
+{
+    for (auto& slot : slots)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            const double value = out[d][slot.index].real();
+            const std::size_t pos = (std::size_t(ik) * atoms + slot.atom) * 3 + d;
+            terms[pos] += value - slot.prior[d];
+            slot.prior[d] = value;
+        }
+    }
+}
+
 void require_force_factorization(const int info, const Parallel_Orbitals& layout)
 {
     const int invalid = info != 0;
@@ -35,6 +83,21 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
     const ModuleBase::Vector3<double>& a_ha,
     const ModuleBase::Vector3<double>& electric_field_ry,
     const OverlapForceObserver& observer)
+{
+    const OverlapForcePath ordinary;
+    force_rt_overlap_kernel(force, density, endpoint, points, layout, cell,
+                            derivatives, phase, a_ha, electric_field_ry, observer, ordinary);
+}
+
+void force_rt_overlap_kernel(ModuleBase::matrix& force,
+    const module_dm::Setup_DM<std::complex<double>>& density,
+    hamilt::Hamilt<std::complex<double>,base_device::DEVICE_CPU>& endpoint, const K_Vectors& points,
+    Parallel_Orbitals& layout, const UnitCell& cell,
+    const std::vector<hamilt::HContainer<double>*>& derivatives,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
+    const ModuleBase::Vector3<double>& a_ha,
+    const ModuleBase::Vector3<double>& electric_field_ry,
+    const OverlapForceObserver& observer, const OverlapForcePath& operation)
 {
 #ifdef __MPI
     int invalid = density.dm == nullptr || derivatives.size() != 3
@@ -83,6 +146,11 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
     int rejected = 0;
     Parallel_Reduce::reduce_comm(&invalid,&rejected,1,MPI_MAX,layout.comm());
     if (rejected) { throw std::invalid_argument("Invalid sHG overlap-force inputs"); }
+    if (operation.occupied && !observer)
+    {
+        operation.occupied();
+        return;
+    }
     const int nlocal = layout.get_global_row_size();
     assert(nlocal >= 0);
 
@@ -99,6 +167,11 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
     std::vector<std::complex<double>> tmp3(buffer_size);
     std::vector<std::complex<double>> Hybridtmp(buffer_size);
     std::vector<std::vector<std::complex<double>>> tmp_out(3, std::vector<std::complex<double>>(buffer_size, 0.0));
+    std::vector<Slot> slots;
+    if (operation.increments)
+    {
+        slots = diagonal_slots(layout, cell.nat);
+    }
     for (int ik = 0; ik < points.get_nks(); ++ik)
     {
         endpoint.updateHk(ik);
@@ -277,6 +350,10 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
                                       one_int,
                                       one_int,
                                       layout.desc);
+        }
+        if (operation.increments)
+        {
+            observe_diagonal(slots, tmp_out, ik, cell.nat, *operation.increments);
         }
     }
     auto row_indexes = layout.get_indexes_row();

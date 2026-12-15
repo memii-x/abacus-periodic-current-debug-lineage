@@ -7,6 +7,8 @@
 #include "source_hamilt/hamilt.h"
 #include "overlap_force_view.h"
 
+namespace psi { template <typename T, typename Device> class Psi; }
+
 template <typename T>
 void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                      const module_dm::Setup_DM<T>& dmat,
@@ -15,5 +17,23 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                      Parallel_Orbitals& pv,
                      UnitCell& ucell,
                      const module_rt::OverlapForceObserver& observer);
+
+
+// Only the ordinary full-grid CPU spinor path can opt in. Other instantiations
+// and observer-equipped calls retain the distributed overlap implementation.
+template <typename T>
+bool try_occupied_overlap(ModuleBase::matrix&, const module_dm::Setup_DM<T>&, hamilt::Hamilt<T>*,
+                          const K_Vectors&, Parallel_Orbitals&, UnitCell&, const psi::Psi<T, base_device::DEVICE_CPU>&,
+                          const ModuleBase::matrix&)
+{
+    return false;
+}
+
+#if defined(__MPI) && !defined(MKL_ILP64)
+template <>
+bool try_occupied_overlap(ModuleBase::matrix&, const module_dm::Setup_DM<std::complex<double>>&,
+                          hamilt::Hamilt<std::complex<double>>*, const K_Vectors&, Parallel_Orbitals&,
+                          UnitCell&, const psi::Psi<std::complex<double>, base_device::DEVICE_CPU>&, const ModuleBase::matrix&);
+#endif
 
 #endif

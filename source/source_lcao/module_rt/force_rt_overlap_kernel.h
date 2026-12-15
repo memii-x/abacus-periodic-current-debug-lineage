@@ -28,5 +28,21 @@ void force_rt_overlap_kernel(ModuleBase::matrix& force,
     const ModuleBase::Vector3<double>& a_ha,
     const ModuleBase::Vector3<double>& electric_field_ry,
     const OverlapForceObserver& observer);
+
+struct OverlapForcePath
+{
+    std::function<void()> occupied;
+    std::vector<double>* increments = nullptr;
+};
+
+void force_rt_overlap_kernel(ModuleBase::matrix& force,
+    const module_dm::Setup_DM<std::complex<double>>& density,
+    hamilt::Hamilt<std::complex<double>,base_device::DEVICE_CPU>& endpoint, const K_Vectors& points,
+    Parallel_Orbitals& layout, const UnitCell& cell,
+    const std::vector<hamilt::HContainer<double>*>& derivatives,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
+    const ModuleBase::Vector3<double>& a_ha,
+    const ModuleBase::Vector3<double>& electric_field_ry,
+    const OverlapForceObserver& observer, const OverlapForcePath& operation);
 }
 #endif

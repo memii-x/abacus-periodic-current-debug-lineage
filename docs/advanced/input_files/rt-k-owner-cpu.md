@@ -382,3 +382,35 @@ density convergence criterion and the mixing scheme are unchanged.
 A different first guess can change the stopping iteration and the final
 observables within finite SCF tolerance. Evaluate those differences before
 using this experimental mode.
+
+## Occupied overlap force at the mixed-gauge endpoint
+
+`ABACUS_RT_FORCE=zone` enables a CPU LP64 experiment for the ordinary
+full-zone feedback path. The switch is off by default. Keep the same
+setting on all ranks. It changes only the overlap term for four spin
+components in mixed gauge. Fixed-frame overlap observers, other gauges
+and unsupported modes use their original implementation.
+
+Take the endpoint field, electric field in Ry units, three real overlap
+gradients and the occupied wave functions from the force call. Use the
+first k to assemble the endpoint and leave the host cursor at the last
+k. The real-space banks keep their individual translation lists. For a
+translation x in bohr, the partial time derivative uses the real factor
+E dot x multiplying the same phase as the gradient. No imaginary unit
+or intracell displacement enters this factor.
+
+For a coefficient matrix C and weights W, solve S^H Z = H C. Form
+L = C W Z^H and Q = C W C^H. For each axis, reduce the real diagonal of
+2 L G - Q P by atom, with G the folded gradient and P its folded partial
+time derivative. Neither H nor S is assumed Hermitian. When S and all
+three gradient banks have exactly identical diagonal spin blocks and
+zero spin off-diagonals, combine the spin columns in the same products.
+H always retains the full spinor form. Only the assigned k points are
+processed locally. The force reduction uses the AO communicator.
+
+Set `ABACUS_RT_FORCE_TRACE=1` for a matched comparison. Each line gives
+the electronic step, total overlap force per atom, then contributions in
+[k][atom][direction] order. With the fast path off these are increments
+of the original accumulated diagonal and include rounding from the
+subtraction. The original reduction supplies the reference force.
+The trace is optional. No INPUT option or restart record has changed.

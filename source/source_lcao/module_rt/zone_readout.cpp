@@ -19,11 +19,7 @@
 
 namespace module_rt
 {
-namespace
-{
-using Clock = std::chrono::steady_clock;
-
-int occupied_count(const ModuleBase::matrix& weights)
+int zone_occupied_count(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
 {
     int occupied = 0;
     for (int k = 0; k < weights.nr; ++k)
@@ -36,7 +32,7 @@ int occupied_count(const ModuleBase::matrix& weights)
             }
         }
     }
-    Parallel_Reduce::reduce_max(occupied);
+    Parallel_Reduce::reduce_comm_in_place(&occupied, 1, MPI_MAX, layout.comm());
     return occupied;
 }
 
@@ -48,7 +44,7 @@ void import_bank(const hamilt::HContainer<T>& local, const Parallel_Orbitals& la
     bank.pairs = mapping.graph().pairs();
 }
 
-void assemble(const ZoneReadout& endpoint, const ZoneWave& wave, CurrentFrame& frame)
+void gather_zone_frame(const ZoneReadout& endpoint, const ZoneWave& wave, CurrentFrame& frame)
 {
     const auto& cell = endpoint.cell;
     frame.field = endpoint.field;
@@ -69,9 +65,13 @@ void assemble(const ZoneReadout& endpoint, const ZoneWave& wave, CurrentFrame& f
     import_bank(endpoint.s, endpoint.layout, frame.banks[1]);
     for (int d = 0; d < 3; ++d)
     {
-        import_bank(*endpoint.positions[d], endpoint.layout, frame.banks[2 + d]);
+        import_bank(*endpoint.axes[d], endpoint.layout, frame.banks[2 + d]);
     }
 }
+
+namespace
+{
+using Clock = std::chrono::steady_clock;
 
 template<class T> void write(std::ostream& file, const T* data, std::size_t n)
 {
@@ -149,9 +149,9 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
     const auto start = Clock::now();
     result.resize(endpoint.weights.nr);
     CurrentFrame frame;
-    frame.bands = occupied_count(endpoint.weights);
+    frame.bands = zone_occupied_count(endpoint.weights, endpoint.layout);
     const ZoneWave wave(endpoint.layout, endpoint.weights.nr, endpoint.weights.nc, frame.bands);
-    assemble(endpoint, wave, frame);
+    gather_zone_frame(endpoint, wave, frame);
     const auto assembled = Clock::now();
     CurrentTimes timing;
     std::vector<ZoneVector> mine;
