@@ -44,6 +44,7 @@
 #include "source_lcao/module_rt/propagation_endpoint.h"
 #include "source_lcao/module_rt/paired_fold.h"
 #include "source_lcao/module_rt/resident_k.h"
+#include "source_lcao/module_rt/zone_step.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
@@ -962,6 +963,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         }
     } // end SCF iterations
     this->resident_k_.reset();
+#ifdef __MPI
+    this->zone_.reset();
+#endif
 
     //----------------------------------------------------------------
     // 7) after_scf
@@ -1517,7 +1521,20 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const auto phase = ModuleRT::SewingTiming::PropagationPhase::HistoryFold;
         ModuleRT::SewingTiming::PropagationScope history_scope(&timing, phase);
         this->resident_k_.reset();
-        this->prepare_common_phase_history(ucell, istep);
+#ifdef __MPI
+        const bool compatible = ModuleRT::mobile_imaginary_rt(*this->inp_)
+            && ModuleRT::imaginary_rt_layout(*this->inp_) && !this->exx_info_.info_global.cal_exx
+            && !use_tensor && !use_lapack && !use_td_moving_gauge && !this->inp_->td_orthonormalize_diagnostics
+            && !this->inp_->deepks_out_labels && this->kv.get_nks() == this->kv.get_nkstot()
+            && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver)
+            && this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep
+            && std::is_same<TR, std::complex<double>>::value;
+        this->zone_ = module_rt::ZoneStep::request(istep, compatible);
+        if (!this->zone_ || !this->zone_->feedback())
+#endif
+        {
+            this->prepare_common_phase_history(ucell, istep);
+        }
     }
     ct::Tensor& previous_h = common_phase ? this->common_phase_h_history_ : this->Hk_laststep;
     ct::Tensor& previous_s = common_phase ? this->common_phase_s_history_ : this->Sk_laststep;
@@ -1599,37 +1616,48 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         if (istep >= TD_info::estep_shift + 1)
         {
             timing.phase("propagate_psi");
-            module_rt::Evolve_elec<Device>::solve_psi(istep,
-                                                      this->inp_->td_dt,
-                                                      this->inp_->nbands,
-                                                      PARAM.globalv.nlocal,
-                                                      this->kv.get_nks(),
-                                                      static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt),
-                                                      this->pv,
-                                                      this->psi,
-                                                      this->psi_laststep,
-                                                      previous_h,
-                                                      previous_s,
-                                                      this->pelec->ekb,
-                                                      GlobalV::ofs_running,
-                                                      this->inp_->propagator,
-                                                      use_tensor,
-                                                      use_lapack,
-                                                      this->td_mg_,
-                                                      &ucell,
-                                                      this->kv.kvec_d,
-                                                      td_field_manager_->A_prop_ha(),
-                                                      use_td_moving_gauge,
-                                                      this->inp_->td_orthonormalize,
-                                                      this->fixed_occupied_set_.bands(),
-                                                      this->fixed_occupied_set_.positive_weights(),
-                                                      apply_orthonormalization,
-                                                      this->inp_->td_orthonormalize_diagnostics,
-                                                      iter,
-                                                      diagnostics_output,
-                                                      endpoint_provider.get(),
-                                                      fixed_frame,
-                                                      &timing);
+#ifdef __MPI
+            if (!this->zone_ || !this->zone_->feedback())
+#endif
+            {
+                module_rt::Evolve_elec<Device>::solve_psi(istep,
+                                                          this->inp_->td_dt,
+                                                          this->inp_->nbands,
+                                                          PARAM.globalv.nlocal,
+                                                          this->kv.get_nks(),
+                                                          static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt),
+                                                          this->pv,
+                                                          this->psi,
+                                                          this->psi_laststep,
+                                                          previous_h,
+                                                          previous_s,
+                                                          this->pelec->ekb,
+                                                          GlobalV::ofs_running,
+                                                          this->inp_->propagator,
+                                                          use_tensor,
+                                                          use_lapack,
+                                                          this->td_mg_,
+                                                          &ucell,
+                                                          this->kv.kvec_d,
+                                                          td_field_manager_->A_prop_ha(),
+                                                          use_td_moving_gauge,
+                                                          this->inp_->td_orthonormalize,
+                                                          this->fixed_occupied_set_.bands(),
+                                                          this->fixed_occupied_set_.positive_weights(),
+                                                          apply_orthonormalization,
+                                                          this->inp_->td_orthonormalize_diagnostics,
+                                                          iter,
+                                                          diagnostics_output,
+                                                          endpoint_provider.get(),
+                                                          fixed_frame,
+                                                          &timing);
+            }
+#ifdef __MPI
+            if (this->zone_)
+            {
+                this->propose_zone(ucell, istep, iter);
+            }
+#endif
         }
         timing.phase("density_pipeline");
         this->weight_dm_rho(ucell, istep, iter);
@@ -1742,22 +1770,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                                                     bool& conv_esolver,
                                                     const std::string& endpoint_directory)
 {
+    std::ofstream& log = GlobalV::ofs_running;
     // Print occupation of each band
     if (iter == 1 && istep <= 2)
     {
-        GlobalV::ofs_running << " k-point  State   Occupations" << std::endl;
-        GlobalV::ofs_running << std::setiosflags(std::ios::showpoint);
-        GlobalV::ofs_running << std::left;
+        log << " k-point  State   Occupations" << std::endl;
+        log << std::setiosflags(std::ios::showpoint);
+        log << std::left;
         std::setprecision(6);
         for (int ik = 0; ik < this->kv.get_nks(); ik++)
         {
             for (int ib = 0; ib < this->inp_->nbands; ib++)
             {
-                GlobalV::ofs_running << " " << std::setw(9) << ik + 1 << std::setw(8) << ib + 1 << std::setw(12) << this->pelec->wg(ik, ib)
+                log << " " << std::setw(9) << ik + 1 << std::setw(8) << ib + 1 << std::setw(12) << this->pelec->wg(ik, ib)
                                      << std::endl;
             }
         }
-        GlobalV::ofs_running << std::endl;
+        log << std::endl;
     }
 
     // Natural SCC increments exist only for a requested force calculation.
@@ -1793,6 +1822,20 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     const int completed_iteration = iter;
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
     timing.finish();
+
+#ifdef __MPI
+    if (this->zone_)
+    {
+        ModuleRT::require_unitary_scf_progress(conv_esolver, this->oscillate_esolver, completed_iteration,
+                                               this->maxniter, this->pv);
+        this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log);
+        if (conv_esolver && this->zone_->feedback())
+        {
+            // Accepted-state current, force and native history still consume the complete host DMK.
+            module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+        }
+    }
+#endif
 
     if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
     {
@@ -2543,6 +2586,42 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_restart_exx_density(UnitCell& uc
 #endif
 }
 
+#ifdef __MPI
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::propose_zone(const UnitCell& cell, int step, int iteration)
+{
+    const int nk = this->kv.get_nks();
+    if (this->zone_->feedback())
+    {
+        // The restricted full-spin operator assembles H(R) on the first k.
+        // Leave the host cursor at the last k, as in the per-k path.
+        this->p_hamilt->updateHk(0);
+        if (nk > 1)
+        {
+            this->p_hamilt->updateHk(nk - 1);
+        }
+    }
+    auto* ham = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
+    const auto* h = module_rt::complex_bank(ham->getHR());
+    const auto* s = module_rt::complex_bank(ham->getSR());
+    const auto* dm = this->dmat.dm->get_dmr_ptr(1);
+    const module_rt::ZoneBanks banks{*h, *s, *dm};
+    if (iteration == 1)
+    {
+        const auto source = this->accepted_source_version_;
+        const auto left_h = this->real_space_hs_history_.copy_hamiltonian(0, step - 1, source);
+        const auto left_s = this->real_space_hs_history_.copy_overlap(step - 1, source);
+        const auto* old_h = module_rt::complex_bank(left_h.get());
+        const auto* old_s = module_rt::complex_bank(left_s.get());
+        const module_rt::ZonePhases fields{cell.a1, cell.a2, cell.a3, cell.lat0,
+                                          td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha()};
+        const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt};
+        this->zone_->begin(setup, banks, *this->psi_laststep, *old_h, *old_s);
+    }
+    this->zone_->propose(iteration, banks, this->psi[0], this->pelec->ekb);
+}
+#endif
+
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
                                                 const int electronic_step, const int iteration)
@@ -2557,27 +2636,38 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
     // Calculate Eband energy
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
-    module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
-    timing.phase("dmr_pipeline");
-    const bool restored_density = module_rt::uses_restored_rt_density(
-        this->inp_->td_kpoint_symmetry, this->inp_->td_fixed_sewing_frame);
-    if (restored_density)
+#ifdef __MPI
+    if (!this->zone_ || !this->zone_->feedback())
+#endif
     {
-        this->restore_trial_density(ucell, electronic_step, iteration);
-    }
-    else if (this->inp_->td_stype == 2)
-    {
-        std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
-        for (const auto* matrix : this->dmat.dm->get_dmr_vec())
+        module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+        timing.phase("dmr_pipeline");
+        const bool restored_density = module_rt::uses_restored_rt_density(
+            this->inp_->td_kpoint_symmetry, this->inp_->td_fixed_sewing_frame);
+        if (restored_density)
         {
-            append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
+            this->restore_trial_density(ucell, electronic_step, iteration);
         }
-        this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
+        else if (this->inp_->td_stype == 2)
+        {
+            std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
+            for (const auto* matrix : this->dmat.dm->get_dmr_vec())
+            {
+                append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
+            }
+            this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
+        }
+        else
+        {
+            this->dmat.dm->cal_dmr(-1);
+        }
     }
-    else
+#ifdef __MPI
+    if (this->zone_)
     {
-        this->dmat.dm->cal_dmr(-1);
+        this->zone_->density(*this->dmat.dm, iteration, GlobalV::ofs_running);
     }
+#endif
 
     // get the real-space charge density, mohan add 2025-10-24
     timing.phase("dm2rho");

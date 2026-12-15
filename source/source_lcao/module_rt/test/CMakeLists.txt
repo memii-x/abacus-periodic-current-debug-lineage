@@ -262,3 +262,17 @@ add_test(NAME MODULE_LCAO_imag_time_symmetry_test_threaded
   COMMAND $<TARGET_FILE:MODULE_LCAO_imag_time_symmetry_test>)
 set_tests_properties(MODULE_LCAO_imag_time_symmetry_test_threaded PROPERTIES
   PROCESSORS 2 ENVIRONMENT "OMP_NUM_THREADS=2;OPENBLAS_NUM_THREADS=1")
+
+if(ENABLE_MPI)
+  AddTest(
+    TARGET MODULE_LCAO_zone_math_test
+    LIBS parameter psi base device
+    SOURCES test_zone_math.cpp ../zone_map.cpp ../zone_wave.cpp ../zone_math.cpp
+      ../k_owner_dense.cpp ../occupied_lowdin.cpp
+      ../../../source_hamilt/module_hcontainer/base_matrix.cpp
+      ../../../source_hamilt/module_hcontainer/hcontainer.cpp
+      ../../../source_hamilt/module_hcontainer/atom_pair.cpp
+      ../../../source_basis/module_ao/parallel_orbitals.cpp
+      ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
+  )
+endif()

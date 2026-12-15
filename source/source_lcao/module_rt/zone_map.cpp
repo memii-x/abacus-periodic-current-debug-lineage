@@ -1,0 +1,374 @@
+#include "zone_map.h"
+
+#include "source_base/parallel_reduce.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <map>
+#include <stdexcept>
+#include <utility>
+
+namespace module_rt
+{
+namespace
+{
+using Key = std::pair<int, int>;
+using Image = std::array<int, 3>;
+
+struct Extent
+{
+    int low = std::numeric_limits<int>::max();
+    int high = -1;
+    void add(int value, int basis)
+    {
+        if (value < 0 || value >= basis)
+        {
+            throw std::invalid_argument("Zone AO index outside basis");
+        }
+        low = std::min(low, value);
+        high = std::max(high, value);
+    }
+};
+
+struct Rectangle
+{
+    Key key;
+    std::vector<int> rows;
+    std::vector<int> cols;
+    std::vector<Image> images;
+};
+
+struct GraphEntry
+{
+    Extent rows;
+    Extent cols;
+    std::map<Image, int> offsets;
+};
+
+std::vector<int> indices(const std::vector<int>& records, std::size_t& pos,
+                         int count, int basis, Extent& extent)
+{
+    if (count <= 0 || count > basis)
+    {
+        throw std::invalid_argument("Invalid zone AO count");
+    }
+    std::vector<int> out;
+    for (int i = 0; i < count; ++i)
+    {
+        const int ao = records.at(pos++);
+        extent.add(ao, basis);
+        out.push_back(ao);
+    }
+    return out;
+}
+
+void decode(int basis, const std::vector<int>& records, std::size_t& pos,
+            std::map<Key, GraphEntry>& graph, std::vector<Rectangle>& tiles)
+{
+    const int npair = records.at(pos++);
+    if (npair < 0)
+    {
+        throw std::invalid_argument("Invalid zone pair count");
+    }
+    for (int p = 0; p < npair; ++p)
+    {
+        Rectangle tile;
+        tile.key.first = records.at(pos++);
+        tile.key.second = records.at(pos++);
+        GraphEntry& entry = graph[tile.key];
+        const int rows = records.at(pos++);
+        const int cols = records.at(pos++);
+        const int nr = records.at(pos++);
+        tile.rows = indices(records, pos, rows, basis, entry.rows);
+        tile.cols = indices(records, pos, cols, basis, entry.cols);
+        for (int r = 0; r < nr; ++r)
+        {
+            Image image;
+            for (int& x : image)
+            {
+                x = records.at(pos++);
+            }
+            entry.offsets[image] = 0;
+            tile.images.push_back(image);
+        }
+        tiles.push_back(std::move(tile));
+    }
+}
+
+std::vector<ZonePair> assign_blocks(std::map<Key, GraphEntry>& graph, int basis, int& size)
+{
+    std::vector<ZonePair> blocks;
+    std::map<int, std::pair<int,int>> ownership;
+    for (auto& item : graph)
+    {
+        GraphEntry& entry = item.second;
+        ZonePair block;
+        block.row = entry.rows.low;
+        block.col = entry.cols.low;
+        block.rows = entry.rows.high - block.row + 1;
+        block.cols = entry.cols.high - block.col + 1;
+        if ((block.row | block.col | block.rows | block.cols) % 2 || entry.offsets.empty())
+        {
+            throw std::invalid_argument("Missing zone spin partner or translation");
+        }
+        for (int axis = 0; axis < 2; ++axis)
+        {
+            const int atom = axis ? item.first.second : item.first.first;
+            const int start = axis ? block.col : block.row;
+            const int length = axis ? block.cols : block.rows;
+            const std::pair<int,int> span{start, length};
+            if (ownership.count(atom) && ownership[atom] != span)
+            {
+                throw std::invalid_argument("Inconsistent zone atom ranges");
+            }
+            ownership[atom] = span;
+        }
+        block.offset = size;
+        for (auto& row : entry.offsets)
+        {
+            if (block.rows > (std::numeric_limits<int>::max() - size) / block.cols)
+            {
+                throw std::overflow_error("Zone graph exceeds MPI element count");
+            }
+            row.second = size;
+            size += block.rows * block.cols;
+            const Image& r = row.first;
+            block.images.emplace_back(r[0], r[1], r[2]);
+        }
+        blocks.push_back(std::move(block));
+    }
+    std::vector<int> used(basis);
+    for (const auto& item : ownership)
+    {
+        const auto& span = item.second;
+        for (int j = 0; j < span.second; ++j)
+        {
+            if (++used[span.first + j] != 1)
+            {
+                throw std::invalid_argument("Overlapping zone atom ranges");
+            }
+        }
+    }
+    return blocks;
+}
+} // namespace
+
+ZoneMap::ZoneMap(int basis, const std::vector<int>& records, int rank)
+{
+    std::map<Key, GraphEntry> graph;
+    std::vector<Rectangle> tiles;
+    std::vector<int> counts;
+    std::size_t pos = 0;
+    while (pos < records.size())
+    {
+        counts.push_back(records.at(pos++));
+        decode(basis, records, pos, graph, tiles);
+    }
+    if (rank < 0 || rank >= static_cast<int>(counts.size()))
+    {
+        throw std::invalid_argument("Missing zone rank");
+    }
+    int total = 0;
+    pairs_ = assign_blocks(graph, basis, total);
+    std::vector<unsigned char> seen(total);
+    permutation_.reserve(total);
+    for (const Rectangle& tile : tiles)
+    {
+        const GraphEntry& entry = graph.at(tile.key);
+        const int stride = entry.cols.high - entry.cols.low + 1;
+        for (const Image& image : tile.images)
+        {
+            const int offset = entry.offsets.at(image);
+            for (int i : tile.rows)
+            {
+                for (int j : tile.cols)
+                {
+                    const int index = offset + (i - entry.rows.low) * stride + (j - entry.cols.low);
+                    if (seen[index]++)
+                    {
+                        throw std::invalid_argument("Duplicate zone AO coefficient");
+                    }
+                    permutation_.push_back(index);
+                }
+            }
+        }
+    }
+    long long sum = 0;
+    for (int i = 0; i < static_cast<int>(counts.size()); ++i)
+    {
+        if (counts[i] < 0 || sum + counts[i] > total)
+        {
+            throw std::invalid_argument("Invalid zone segment");
+        }
+        if (i == rank)
+        {
+            begin_ = static_cast<int>(sum);
+            length_ = counts[i];
+        }
+        sum += counts[i];
+    }
+    if (sum != total || static_cast<int>(permutation_.size()) != total)
+    {
+        throw std::invalid_argument("Incomplete zone graph");
+    }
+}
+
+int ZoneMap::size() const
+{
+    return static_cast<int>(permutation_.size());
+}
+
+void ZoneMap::unpack(const std::vector<ZoneScalar>& values, std::vector<ZoneScalar>& out) const
+{
+    if (values.size() != permutation_.size())
+    {
+        throw std::invalid_argument("Zone operator length");
+    }
+    out.resize(values.size());
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+        out[permutation_[i]] = values[i];
+    }
+}
+
+void ZoneMap::extract(const std::vector<double>& global, std::vector<double>& local) const
+{
+    if (global.size() != permutation_.size())
+    {
+        throw std::invalid_argument("Zone feedback length");
+    }
+    local.resize(length_);
+    for (int i = 0; i < length_; ++i)
+    {
+        local[i] = global[permutation_[begin_ + i]];
+    }
+}
+
+#ifdef __MPI
+namespace
+{
+template<class T>
+std::vector<int> describe(const hamilt::HContainer<T>& bank, const Parallel_Orbitals& pv)
+{
+    const int npair = bank.size_atom_pairs();
+    std::vector<int> record{0, 0};
+    long long length = 0;
+    int invalid = bank.get_current_R() != -1 || bank.get_paraV() != &pv;
+    for (int p = 0; p < npair && !invalid; ++p)
+    {
+        const auto& pair = bank.get_atom_pair(p);
+        const int rows = pair.get_row_size();
+        const int cols = pair.get_col_size();
+        const int nr = static_cast<int>(pair.get_R_size());
+        if (!rows || !cols || !nr)
+        {
+            continue;
+        }
+        if (pair.get_begin_row() < 0 || pair.get_begin_col() < 0
+            || pair.get_begin_row() > pv.nrow - rows || pair.get_begin_col() > pv.ncol - cols)
+        {
+            invalid = 1;
+            break;
+        }
+        ++record[1];
+        record.insert(record.end(), {pair.get_atom_i(), pair.get_atom_j(), rows, cols, nr});
+        for (int i = 0; i < rows; ++i)
+        {
+            record.push_back(pv.local2global_row(pair.get_begin_row() + i));
+        }
+        for (int j = 0; j < cols; ++j)
+        {
+            record.push_back(pv.local2global_col(pair.get_begin_col() + j));
+        }
+        for (int r = 0; r < nr; ++r)
+        {
+            const ZoneImage image = pair.get_R_index(r);
+            record.insert(record.end(), {image.x, image.y, image.z});
+            invalid |= pair.get_pointer(r) == nullptr;
+        }
+        length += static_cast<long long>(rows) * cols * nr;
+    }
+    invalid |= length > std::numeric_limits<int>::max() || std::size_t(length) != bank.get_nnr();
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, pv.comm());
+    if (rejected)
+    {
+        throw std::invalid_argument("Zone projection requires full local R blocks");
+    }
+    record[0] = static_cast<int>(length);
+    return record;
+}
+} // namespace
+
+template<class T>
+ZoneLayout<T>::ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout)
+    : layout_(layout)
+{
+    local_keys_ = describe(local, layout_);
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(layout_.comm(), size, rank);
+    const auto records = Parallel_Reduce::allgather_comm(local_keys_, layout_.comm());
+    const int n = layout_.get_global_row_size();
+    map_ = ZoneMap(n, records, rank);
+}
+
+template<class T>
+void ZoneLayout<T>::validate(const hamilt::HContainer<T>& local) const
+{
+    const int changed = describe(local, layout_) != local_keys_;
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&changed, &rejected, 1, MPI_MAX, layout_.comm());
+    if (rejected)
+    {
+        throw std::invalid_argument("R layout changed inside zone interval");
+    }
+}
+
+template<class T>
+std::vector<T> ZoneLayout<T>::values(const hamilt::HContainer<T>& local) const
+{
+    validate(local);
+    std::vector<T> packed;
+    packed.reserve(local_keys_.front());
+    for (int p = 0; p < local.size_atom_pairs(); ++p)
+    {
+        const auto& pair = local.get_atom_pair(p);
+        const int n = pair.get_size();
+        if (!n)
+        {
+            continue;
+        }
+        for (std::size_t j = 0; j < pair.get_R_size(); ++j)
+        {
+            const T* a = pair.get_pointer(j);
+            packed.insert(packed.end(), a, a + n);
+        }
+    }
+    return packed;
+}
+
+template<>
+void ZoneLayout<ZoneScalar>::gather(const hamilt::HContainer<ZoneScalar>& local,
+                                     std::vector<ZoneScalar>& out) const
+{
+    const auto packed = values(local);
+    const auto gathered = Parallel_Reduce::allgather_comm(packed, layout_.comm());
+    map_.unpack(gathered, out);
+}
+
+template<class T>
+void ZoneLayout<T>::distribute(std::vector<double>& contributions, std::vector<double>& local) const
+{
+    const int size = map_.size();
+    Parallel_Reduce::reduce_comm_in_place(contributions.data(), size, MPI_SUM, layout_.comm());
+    map_.extract(contributions, local);
+}
+
+template class ZoneLayout<ZoneScalar>;
+template class ZoneLayout<double>;
+#endif
+} // namespace module_rt

@@ -1,0 +1,97 @@
+#ifndef MODULE_RT_ZONE_MATH_H
+#define MODULE_RT_ZONE_MATH_H
+
+#include "zone_map.h"
+#include "k_owner_dense.h"
+
+namespace module_rt
+{
+using ZoneBlocks = std::vector<ZoneScalar>;
+
+// Coefficients and energies for this rank's consecutive k points only.
+struct ZoneTrial
+{
+    ZoneBlocks coefficients;
+    std::vector<double> energies;
+    std::vector<double> pauli;
+};
+
+struct ZoneOperators
+{
+    const ZoneBlocks& h;
+    const ZoneBlocks& s;
+    const ZoneBlocks& old_h;
+    const ZoneBlocks& old_s;
+};
+
+struct ZoneGeometry
+{
+    const ZoneMap& h;
+    const ZoneMap& s;
+    const ZoneMap& old_h;
+    const ZoneMap& old_s;
+    const ZoneMap& density;
+};
+
+struct ZonePhases
+{
+    ZoneVector a1;
+    ZoneVector a2;
+    ZoneVector a3;
+    double lat0;
+    ZoneVector stage;
+    ZoneVector arrival;
+};
+
+struct ZoneDimensions
+{
+    int n;
+    int occupied;
+    int first_k;
+    double dt_au;
+    std::vector<ZoneVector> points;
+    std::vector<double> weights;
+};
+
+// No MPI or host wavefunction cursors here. Stores neither the current
+// potential nor the next trial's result. The caller owns the underlying maps.
+class ZoneMath
+{
+  public:
+    ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields);
+    void propose(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out);
+
+  private:
+    struct Table
+    {
+        std::vector<ZoneBlocks> pairs;
+    };
+    struct Buffer
+    {
+        ZoneBlocks packed;
+        ZoneBlocks output;
+    };
+    Table phases(const ZoneMap& graph, const ZoneVector& field, bool old) const;
+    void fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot);
+    void solve(const ZoneBlocks& previous, ZoneTrial& out);
+    void add_density(ZoneBlocks& total);
+    ZoneDimensions shape_;
+    ZoneGeometry graphs_;
+    ZonePhases fields_;
+    int start_ = 0;
+    int count_ = 0;
+    int square_ = 0;
+    int columns_ = 0;
+    int threads_ = 1;
+    std::vector<DenseKWorkspace> points_;
+    std::vector<Buffer> scratch_;
+    Table stage_h_;
+    Table stage_s_;
+    Table arrival_h_;
+    Table arrival_s_;
+    Table left_h_;
+    Table left_s_;
+    Table density_;
+};
+} // namespace module_rt
+#endif

@@ -195,3 +195,47 @@ actual MPI segment lengths across the group, including each rank's own
 segment. They exclude the separate energy reduction. Do not interpret them
 as physical network traffic. Include initial allocation, assembly, all
 iterations, output and the final force in the wall-clock comparison.
+
+## Full-zone CPU density feedback experiment
+
+This experimental branch also accepts `ABACUS_RT_ZONE=check` or
+`ABACUS_RT_ZONE=feedback`. The default is `off`. Leave the old
+`ABACUS_RT_K_OWNER` and `ABACUS_RT_FOLD` options unset for both modes.
+The current implementation is selected independently. The full-zone
+mobile spinor PBE+U eligibility, frozen equal positive band prefix, LP64
+and single-pool restrictions apply. Iteration-time consumers of a complete
+wavefunction or DMK are outside this path. Use one BLAS thread per worker.
+
+1. Check every trial with the original solver supplying feedback. The
+   independent solver reads the host's actual real-space operators after
+   the reference update, including both historical operators already
+   transformed to the right periodic images. It redistributes the left
+   occupied columns once per interval, then carries out its own matrix
+   folds, propagation, Löwdin transform, energies and Pauli density.
+   Compare all occupied coefficients, energies and all local real-space
+   density entries before grid reconstruction. The ordinary solver still
+   supplies the density used by the host.
+2. Measure feedback in a separate run. Assemble H(R) through the first
+   host k update and restore the host's final k cursor. Each rank keeps
+   its own contiguous k range and feeds back real-space density and
+   energies each iteration. Candidate coefficients stay local until the
+   host accepts this step. Only then redistribute the occupied columns
+   and rebuild the ordinary host DMK for current, force and history.
+   Preserve the original post-acceptance Hubbard update. A terminal
+   unconverged trial must never enter the legacy force-save path.
+
+`RT_ZONE` logs the step and iteration, k count, occupied count, global
+real density size and, during checks, maxima dC, dE_Ry and dDMR. A
+`RT_ZONE_EXPORT` record is expected once per accepted feedback step.
+The per-trial local time omits first-step setup, the initial Hamiltonian
+update and accepted export. Check mode additionally executes the original
+density pipeline. Use complete, matched intervals for performance.
+
+The layout adapter reconstructs the global rectangles and integer
+translations from the actual rank-local metadata. It does not assume
+that H, S, their histories or the density use identical graphs. Each
+rank processes up to 16 complete points at a time, accumulating complex
+density over all tiles before conversion to real Pauli channels.
+The initial bridge uses an all-reduce of these channels followed by local
+extraction. The host owns all field, mixing, ionic, force and restart
+decisions. No zone scratch or tentative trial is serialized.

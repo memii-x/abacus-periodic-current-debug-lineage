@@ -300,6 +300,24 @@ void check_workspace(const int channels)
     module_dm::DensityMatrix<Complex,TR> target(&pv, channels, map.representative_points,
                                                representative_count, channels);
     target.init_dmr(shape);
+    if (channels == 1)
+    {
+        module_dm::DensityMatrix<Complex,TR> spinor(&pv, 1, map.representative_points, representative_count, 4);
+        spinor.init_dmr(shape);
+        const auto& graph = *spinor.get_dmr_ptr(1);
+        std::vector<TR> packed(graph.get_nnr(), TR(0.125));
+        EXPECT_FALSE(spinor.is_dmr_ready());
+        EXPECT_THROW(spinor.import_zone_dmr(packed, *target.get_dmr_ptr(1), pv), std::invalid_argument);
+        EXPECT_FALSE(spinor.is_dmr_ready());
+        spinor.import_zone_dmr(packed, graph, pv);
+        EXPECT_TRUE(spinor.is_dmr_ready());
+        for (std::size_t i = 0; i < packed.size(); ++i)
+        {
+            EXPECT_EQ(graph.get_wrapper()[i], TR(0.125));
+        }
+        packed.push_back(TR(0.5));
+        EXPECT_THROW(spinor.import_zone_dmr(packed, graph, pv), std::invalid_argument);
+    }
     target.get_dmk_vec() = original_dmk;
     const auto preserved_dmk = target.get_dmk_vec();
     EXPECT_FALSE(target.is_dmr_ready());

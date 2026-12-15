@@ -1,0 +1,67 @@
+#ifndef MODULE_RT_ZONE_MAP_H
+#define MODULE_RT_ZONE_MAP_H
+
+#include "source_base/vector3.h"
+
+#include <complex>
+#include <vector>
+
+class Parallel_Orbitals;
+namespace hamilt { template<class T> class HContainer; }
+
+namespace module_rt
+{
+using ZoneScalar = std::complex<double>;
+using ZoneImage = ModuleBase::Vector3<int>;
+using ZoneVector = ModuleBase::Vector3<double>;
+
+struct ZonePair
+{
+    int row;
+    int col;
+    int rows;
+    int cols;
+    int offset;
+    std::vector<ZoneImage> images;
+};
+
+// Global atom-pair blocks are row-major inside each R. The permutation
+// maps a rank-ordered stream of local AO rectangles to this canonical order.
+class ZoneMap
+{
+  public:
+    ZoneMap() = default;
+    ZoneMap(int basis, const std::vector<int>& records, int rank);
+    int size() const;
+    const std::vector<ZonePair>& pairs() const { return pairs_; }
+    void unpack(const std::vector<ZoneScalar>& values, std::vector<ZoneScalar>& out) const;
+    void extract(const std::vector<double>& global, std::vector<double>& local) const;
+
+  private:
+    std::vector<ZonePair> pairs_;
+    std::vector<int> permutation_;
+    int begin_ = 0;
+    int length_ = 0;
+};
+
+#ifdef __MPI
+// H, S and the Pauli density have distinct graphs. Always build their
+// mappings from the actual host objects, including after image transport.
+template<class T> class ZoneLayout
+{
+  public:
+    ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout);
+    const ZoneMap& graph() const { return map_; }
+    void validate(const hamilt::HContainer<T>& local) const;
+    void gather(const hamilt::HContainer<T>& local, std::vector<ZoneScalar>& out) const;
+    void distribute(std::vector<double>& contributions, std::vector<double>& local) const;
+    std::vector<T> values(const hamilt::HContainer<T>& local) const;
+
+  private:
+    const Parallel_Orbitals& layout_;
+    std::vector<int> local_keys_;
+    ZoneMap map_;
+};
+#endif
+} // namespace module_rt
+#endif

@@ -4,6 +4,10 @@ if(ENABLE_LCAO)
         k_owner.cpp
         k_owner_dense.cpp
         resident_k.cpp
+        zone_map.cpp
+        zone_math.cpp
+        zone_wave.cpp
+        zone_step.cpp
         kspace_covariant_derivative.cpp
         imag_time_symmetry.cpp
         imag_time_lcao_symmetry.cpp

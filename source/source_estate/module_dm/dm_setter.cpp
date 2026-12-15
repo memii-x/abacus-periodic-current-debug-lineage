@@ -141,6 +141,41 @@ void DensityMatrix<TK, TR>::import_dmr_values(const DensityMatrix<TK, TR>& sourc
     this->_dmr_ready = true;
 }
 
+template <typename TK, typename TR>
+void DensityMatrix<TK, TR>::import_zone_dmr(const std::vector<TR>& values,
+                                            const hamilt::HContainer<TR>& graph,
+                                            const Parallel_Orbitals& layout)
+{
+    int invalid = this->nspin != 4 || this->spin_mult != 1 || this->pv != &layout
+        || this->dmr.size() != 1 || this->dmr[0] != &graph || !this->dmr_tmp.empty()
+        || graph.get_paraV() != &layout || graph.get_current_R() != -1 || values.size() != graph.get_nnr();
+    for (const TR& x : values)
+    {
+        invalid |= !std::isfinite(std::real(x)) || !std::isfinite(std::imag(x));
+    }
+#ifdef __MPI
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, layout.comm());
+    invalid = rejected;
+#endif
+    if (invalid)
+    {
+        throw std::invalid_argument("Invalid zone spinor density import");
+    }
+    std::size_t offset = 0;
+    for (int p = 0; p < graph.size_atom_pairs(); ++p)
+    {
+        auto& pair = this->dmr[0]->get_atom_pair(p);
+        const int size = pair.get_size();
+        for (std::size_t r = 0; size && r < pair.get_R_size(); ++r)
+        {
+            std::copy_n(values.data() + offset, size, pair.get_pointer(r));
+            offset += size;
+        }
+    }
+    this->_dmr_ready = true;
+}
+
 // T of HContainer can be double or std::complex<double>
 template class DensityMatrix<double, double>;               // Gamma-Only case
 template class DensityMatrix<std::complex<double>, double>; // Multi-k case
