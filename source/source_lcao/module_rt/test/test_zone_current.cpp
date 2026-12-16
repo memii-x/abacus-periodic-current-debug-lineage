@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-#ifndef MKL_ILP64
+#if 1 // Run the same oracle with both integer interfaces
 namespace
 {
 using module_rt::CurrentFrame;

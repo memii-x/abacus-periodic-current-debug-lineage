@@ -1,4 +1,9 @@
+#include "rt_per_k.h"
+#include "zone_sampling.h"
+#include "accepted.h"
+#include "fstream"
 #include "zone_math.h"
+#include "startup.h"
 
 #include "source_base/constants.h"
 #include "source_base/libm/libm.h"
@@ -32,6 +37,20 @@ int worker_index()
 #endif
 }
 
+
+// Native convention is weight * conj(C) * transpose(C). Form the upper
+// triangle of its conjugate, then mirror with no second matrix product.
+void occupied_density(int n,int bands,double w,const Scalar* cols,Scalar* out){
+    const double zero=0.;
+    zherk_("U","N",&n,&bands,&w,cols,&n,&zero,out,&n);
+    for(int j=0;j<n;++j){
+        for(int i=0;i<j;++i){
+            const Scalar a=out[i+j*n];
+            out[j+i*n]=a;
+            out[i+j*n]=std::conj(a);
+        }
+    }
+}
 void multiply(int m, int n, int k, const Scalar* a, const Scalar* b, Scalar* c, bool transpose)
 {
     const char order = transpose ? 'T' : 'N';
@@ -166,7 +185,7 @@ ZoneMath::Table ZoneMath::phases(const ZoneMap& graph, const ZoneVector& field, 
     return table;
 }
 
-void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot)
+void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot,const int* ids)
 {
     if (values.size() != static_cast<std::size_t>(graph.size()))
     {
@@ -188,6 +207,13 @@ void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& 
         const int nr = static_cast<int>(p.images.size());
         const Scalar* x = values.data() + p.offset;
         const Scalar* z = phase.pairs[t].data() + std::size_t(start_) * nr;
+        ZoneBlocks sub;
+        if(ids) {
+            sub.resize(nr*count_);
+            for(int v=0;v<count_;++v)
+                std::copy_n(phase.pairs[t].data()+std::size_t(ids[v])*nr,nr,sub.data()+v*nr);
+            z=sub.data();
+        }
         Scalar* y = scratch_[worker_index()].output.data();
         multiply(area, count_, nr, x, z, y, false);
         for (int k = 0; k < count_; ++k)
@@ -207,15 +233,15 @@ void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& 
 
 void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
 {
-    std::exception_ptr errors[tile_width];
-    MetricResult metrics[tile_width];
+    const bool paired_here=reuse && plane_ && plane_->paired() && startup::same(graphs_.h,graphs_.density);
+    std::vector<std::exception_ptr> errors(tile_width);
+    std::vector<MetricResult> metrics(tile_width);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads_)
 #endif
     for (int k = 0; k < count_; ++k)
     {
-        try
-        {
+        run_k_task(errors[k], [&] {
             const int local = start_ + k;
             const std::size_t start = std::size_t(local) * columns_;
             DenseKWorkspace& point = points_[k];
@@ -242,17 +268,15 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
             Scalar* dest = out.coefficients.data() + start;
             std::copy_n(point.result.data(), columns_, dest);
             const double weight = shape_.weights[local];
-            for (int i = 0; i < columns_; ++i)
-            {
-                point.tmp[i] = std::conj(dest[i]) * weight;
-            }
-            // The stage H workspace is dead. Use it for weighted DMK.
-            multiply(shape_.n, shape_.n, shape_.occupied, point.tmp.data(), dest, point.input.data(), true);
-        }
-        catch (...)
-        {
-            errors[k] = std::current_exception();
-        }
+            if(paired_here){
+                auto* uv=plane_->stage(local);
+                const double zero=0.;
+                const int n=shape_.n,b=shape_.occupied;
+                zherk_("U","N",&n,&b,&weight,dest,&n,&zero,uv,&n);
+                for(int j=0;j<n;++j)for(int i=0;i<j;++i)uv[j+i*n]=std::conj(uv[i+j*n]);
+            }else
+            occupied_density(shape_.n,shape_.occupied,weight,dest,point.input.data());
+        });
     }
     for (int k = 0; k < count_; ++k)
     {
@@ -274,7 +298,7 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
     }
 }
 
-void ZoneMath::add_density(ZoneBlocks& total)
+void ZoneMath::add_density(ZoneBlocks& total,const int* ids)
 {
     const int size = static_cast<int>(graphs_.density.pairs().size());
 #ifdef _OPENMP
@@ -299,12 +323,62 @@ void ZoneMath::add_density(ZoneBlocks& total)
             }
         }
         const Scalar* z = density_.pairs[t].data() + std::size_t(start_) * nr;
+        ZoneBlocks sub;
+        if(ids) {
+            sub.resize(nr*count_);
+            for(int v=0;v<count_;++v)
+                std::copy_n(density_.pairs[t].data()+std::size_t(ids[v])*nr,nr,sub.data()+v*nr);
+            z=sub.data();
+        }
         multiply(area, nr, count_, work.packed.data(), z, work.output.data(), true);
         for (int i = 0; i < area * nr; ++i)
         {
             total[p.offset + i] += work.output[i];
         }
     }
+}
+
+void ZoneMath::probe(const ZoneBlocks& h, const ZoneBlocks& anchor, std::vector<double>& out)
+{
+    const int nk = static_cast<int>(shape_.points.size());
+    if (anchor.size() != left_.size() || static_cast<int>(interval_.size()) != nk)
+    {
+        throw std::logic_error("Trial response requires the full anchor on this k owner");
+    }
+    const auto pick = zone_sampling::local_indices(shape_.first_k, nk);
+    const int selected = static_cast<int>(pick.size());
+    ZoneBlocks total(graphs_.density.size());
+    for (start_ = 0; start_ < selected; start_ += count_)
+    {
+        count_ = std::min(tile_width, selected - start_);
+        const int* ids=pick.data()+start_;
+        fold(graphs_.h,stage_h_,h,0,ids);
+
+        std::vector<std::exception_ptr> errors(tile_width);
+#pragma omp parallel for schedule(static) num_threads(threads_)
+        for(int k=0;k<count_;++k)
+        {
+            run_k_task(errors[k], [&] {
+                const int l=ids[k];
+                auto& p=points_[k];
+                const auto off=std::size_t(l)*columns_;
+
+                const TrialHamiltonian now{p.input.data(),nullptr};
+                MetricResult report;
+                p.propagate_interval(shape_.dt_au,nullptr,left_.data()+off,interval_[l],now,&report);
+                auto d=[&](const ZoneScalar* c,ZoneScalar* dest) {
+                    const double weight = zone_sampling::k_stride * shape_.weights[l];
+                    occupied_density(shape_.n, shape_.occupied, weight, c, dest);
+                };
+                d(p.result.data(),p.input.data());
+                d(anchor.data()+off,p.input.data()+square_);
+                for(int i=0;i<square_;++i) p.input[i]-=p.input[i+square_];
+            });
+        }
+        for(int k=0;k<count_;++k) if(errors[k]) std::rethrow_exception(errors[k]);
+        add_density(total,ids);
+    }
+    pauli(graphs_.density,total,out);
 }
 
 void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s,
@@ -316,29 +390,29 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
         throw std::invalid_argument("Invalid or repeated zone interval");
     }
     std::vector<DenseInterval> prepared(nk);
+    if(!fixed_right && startup::bind(shape_,graphs_,s,old_s,old_h,stage_s_.pairs,arrival_s_.pairs,left_s_.pairs,left_h_.pairs,plane_.get(),threads_,prepared)){
+        interval_.swap(prepared);
+        left_.swap(previous);
+        return;
+    }
     for (start_ = 0; start_ < nk; start_ += count_)
     {
         count_ = std::min(tile_width, nk - start_);
-        fold(graphs_.s, stage_s_, s, 1);
-        fold(graphs_.s, arrival_s_, s, 3);
-        fold(graphs_.old_h, left_h_, old_h, 4);
-        fold(graphs_.old_s, left_s_, old_s, 5);
-        std::exception_ptr errors[tile_width];
+        fold(graphs_.s, stage_s_, s, 1, nullptr);
+        fold(graphs_.s, arrival_s_, s, 3, nullptr);
+        fold(graphs_.old_h, left_h_, old_h, 4, nullptr);
+        fold(graphs_.old_s, left_s_, old_s, 5, nullptr);
+        std::vector<std::exception_ptr> errors(tile_width);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads_)
 #endif
         for (int k = 0; k < count_; ++k)
         {
             const int local = start_ + k;
-            try
-            {
+            run_k_task(errors[k], [&] {
                 const auto* c = previous.data() + std::size_t(local) * columns_;
                 points_[k].prepare_interval(c, fixed_right, prepared[local]);
-            }
-            catch (...)
-            {
-                errors[k] = std::current_exception();
-            }
+            });
         }
         for (int k = 0; k < count_; ++k)
         {
@@ -414,19 +488,28 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
         }
         else
         {
-            fold(graphs_.h, stage_h_, h, 0);
-            fold(graphs_.h, arrival_h_, h, 2);
+            fold(graphs_.h, stage_h_, h, 0, nullptr);
+            fold(graphs_.h, arrival_h_, h, 2, nullptr);
         }
         if (full)
         {
-            fold(graphs_.s, stage_s_, full->s, 1);
-            fold(graphs_.s, arrival_s_, full->s, 3);
-            fold(graphs_.old_h, left_h_, full->old_h, 4);
-            fold(graphs_.old_s, left_s_, full->old_s, 5);
+            fold(graphs_.s, stage_s_, full->s, 1, nullptr);
+            fold(graphs_.s, arrival_s_, full->s, 3, nullptr);
+            fold(graphs_.old_h, left_h_, full->old_h, 4, nullptr);
+            fold(graphs_.old_s, left_s_, full->old_s, 5, nullptr);
         }
         solve(previous, out, !full);
-        add_density(total);
+        if(out.plane_points && plane_->paired() && startup::same(graphs_.h,graphs_.density)){
+            const int tail=start_+count_;
+            if(tail%out.plane_points==0)plane_->density(tail-out.plane_points,total,density_.pairs,tail==nk);
+        }
+        else
+        {
+            add_density(total, nullptr);
+        }
     }
     pauli(graphs_.density, total, out.pauli);
+
+    if(ac::shared().active)ac::shared().d.swap(total);
 }
 } // namespace module_rt

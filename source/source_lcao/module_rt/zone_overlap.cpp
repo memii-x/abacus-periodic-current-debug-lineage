@@ -1,7 +1,9 @@
+#include "rt_per_k.h"
+#include "rt_serial.h"
 #include "zone_overlap.h"
 #include "zone_columns.h"
 
-#ifndef MKL_ILP64
+
 #include "source_base/constants.h"
 #include "source_base/module_external/lapack_connector.h"
 
@@ -14,8 +16,7 @@
 #include <omp.h>
 #endif
 
-extern "C" void zgetrs_(const char*, const int*, const int*, const std::complex<double>*,
-                        const int*, const int*, std::complex<double>*, const int*, int*);
+
 
 namespace module_rt
 {
@@ -121,7 +122,7 @@ void atom_diagonal(const CurrentFrame& frame, int k, int spin, const std::vector
     zgetrf_(&dim, &dim, s, &dim, w.pivots.data(), &info);
     if (info == 0)
     {
-        zgetrs_("C", &dim, &columns, s, &dim, w.pivots.data(), w.z.data(), &dim, &info);
+        rt_lapack::getrs("C", &dim, &columns, s, &dim, w.pivots.data(), w.z.data(), &dim, &info);
     }
     if (info)
     {
@@ -250,21 +251,16 @@ std::vector<double> local_overlap(const CurrentFrame& frame, const ZoneVector& e
             }
         }
         const auto assembled = Clock::now();
-        std::exception_ptr errors[tile];
+        std::vector<std::exception_ptr> errors(tile);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
         for (int k = 0; k < count; ++k)
         {
-            try
-            {
+            run_k_task(errors[k], [&] {
                 atom_diagonal(frame, start + k, spin, starts, buffer.data() + k * stride,
                               pool[worker()], result.data() + (start + k) * axes);
-            }
-            catch (...)
-            {
-                errors[k] = std::current_exception();
-            }
+            });
         }
         for (int k = 0; k < count; ++k)
         {
@@ -279,4 +275,3 @@ std::vector<double> local_overlap(const CurrentFrame& frame, const ZoneVector& e
     return result;
 }
 } // namespace module_rt
-#endif

@@ -1,7 +1,7 @@
 #ifndef MODULE_RT_ZONE_READOUT_H
 #define MODULE_RT_ZONE_READOUT_H
 
-#if defined(__MPI) && !defined(MKL_ILP64)
+#ifdef __MPI
 #include "zone_wave.h"
 #include <string>
 

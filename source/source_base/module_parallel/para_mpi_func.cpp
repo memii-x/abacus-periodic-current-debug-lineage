@@ -295,15 +295,18 @@ void alltoallv_complex(const std::complex<double>* send,
         return;
     }
 #ifdef __MPI
-    MPI_Alltoallv(send, send_counts, send_offsets, MPI_DOUBLE_COMPLEX,
-                  recv, recv_counts, recv_offsets, MPI_DOUBLE_COMPLEX, world.comm());
-#else
+    if (world.size() > 1)
+    {
+        MPI_Alltoallv(send, send_counts, send_offsets, MPI_DOUBLE_COMPLEX,
+                      recv, recv_counts, recv_offsets, MPI_DOUBLE_COMPLEX, world.comm());
+        return;
+    }
+#endif
     if (send_counts[0] > 0)
     {
         std::copy_n(send + send_offsets[0], send_counts[0], recv + recv_offsets[0]);
     }
     static_cast<void>(recv_counts);
-#endif
 }
 
 } // namespace Parallel

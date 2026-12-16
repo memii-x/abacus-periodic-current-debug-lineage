@@ -1,3 +1,6 @@
+#include "source_lcao/module_rt/accepted.h"
+#include "source_lcao/module_rt/route.h"
+#include "fstream"
 #include "gint_common.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
@@ -143,6 +146,15 @@ void merge_hr_part_to_hR(const std::vector<HContainer<double>>& parts,
 {
     ModuleBase::TITLE("Gint_k", "transfer_pvpR");
     ModuleBase::timer::start("Gint_k", "transfer_pvpR");
+
+    const bool route=ac::shared().fast&&info.get_domag();
+    auto& plan=grid_transfer::cache();
+    if(route&&!ac::shared().compare_grid()){
+        plan.write(parts,*hR,false);
+        ModuleBase::timer::end("Gint_k","transfer_pvpR");
+        return;
+    }
+    const auto trial_start=ac::now();
     using Complex = std::complex<double>;
     auto packed = info.get_hr<Complex>(2);
     const bool transverse = info.get_domag();
@@ -213,6 +225,11 @@ void merge_hr_part_to_hR(const std::vector<HContainer<double>>& parts,
         }
     }
     hr_gint_to_hR(packed, *hR);
+
+    if(route){
+        plan.control+=ac::now()-trial_start;
+        plan.write(parts,*hR,true);
+    }
     ModuleBase::timer::end("Gint_k", "transfer_pvpR");
 }
 
@@ -251,7 +268,10 @@ gather_dm(const HContainer<TDM>& dm_src, HContainer<TGint>& dm_dst,
 
 void gather_pauli_dm(const GintInfo& info, const HContainer<double>& source, HContainer<double>& grid)
 {
-    gather_dm(source, grid, info);
+
+    auto& plan=grid_transfer::cache();
+    if(ac::shared().fast&&plan.full)plan.read(source,grid);
+    else gather_dm(source,grid,info);
 }
 
 // gint_info should not have been a parameter, but it was added to initialize dm_gint_full

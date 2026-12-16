@@ -20,6 +20,11 @@ class Gint
         gint_info_ = gint_info;
     }
 
+    static bool prepare_pauli_grid()
+    {
+        return gint_info_ && gint_info_->pauli_grid();
+    }
+
     static const GintInfo& get_gint_info()
     {
         // set_gint_info() must have been called by the owning ESolver before any

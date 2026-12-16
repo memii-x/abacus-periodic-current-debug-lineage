@@ -1,3 +1,5 @@
+#include "rt_per_k.h"
+#include "rt_serial.h"
 #include "zone_columns.h"
 
 #include "source_base/constants.h"
@@ -13,9 +15,8 @@
 #include <omp.h>
 #endif
 
-#ifndef MKL_ILP64
-extern "C" void zgetrs_(const char*, const int*, const int*, const std::complex<double>*,
-                        const int*, const int*, std::complex<double>*, const int*, int*);
+
+
 
 namespace module_rt
 {
@@ -37,6 +38,7 @@ struct Scratch
     Values weighted;
     Values products;
     Values phases;
+    Values projections;
     Values block;
 
     void prepare(int n, int bands)
@@ -187,11 +189,11 @@ void solve(int n, int b, Scalar* s, const Scalar* h, const Scalar* c, Scratch& w
     zgetrf_(&dim, &dim, s, &dim, work.pivots.data(), &info);
     if (info == 0)
     {
-        zgetrs_("C", &dim, &columns, s, &dim, work.pivots.data(), work.left.data(), &dim, &info);
+        rt_lapack::getrs("C", &dim, &columns, s, &dim, work.pivots.data(), work.left.data(), &dim, &info);
     }
     if (info == 0)
     {
-        zgetrs_("N", &dim, &columns, s, &dim, work.pivots.data(), work.right.data(), &dim, &info);
+        rt_lapack::getrs("N", &dim, &columns, s, &dim, work.pivots.data(), work.right.data(), &dim, &info);
     }
     if (info != 0)
     {
@@ -337,20 +339,15 @@ std::vector<ZoneVector> local_current(const CurrentFrame& frame, CurrentTimes& e
             }
         }
         const auto assembled = Clock::now();
-        std::exception_ptr errors[width];
+        std::vector<std::exception_ptr> errors(width);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
         for (int k = 0; k < count; ++k)
         {
-            try
-            {
+            run_k_task(errors[k], [&] {
                 currents[start + k] = trace(frame, start + k, dense.data() + k * stride, pool[worker()], spin);
-            }
-            catch (...)
-            {
-                errors[k] = std::current_exception();
-            }
+            });
         }
         for (int k = 0; k < count; ++k)
         {
@@ -364,5 +361,144 @@ std::vector<ZoneVector> local_current(const CurrentFrame& frame, CurrentTimes& e
     }
     return currents;
 }
-} // namespace module_rt
+namespace zone_columns {
+
+// Dual derivative evaluation. Keep only the two undifferentiated matrices.
+// After the column solves replace H,S with P,L and keep L-R in a third slot.
+void moments(const CurrentFrame& frame,int k,Scalar* h,Scratch& work,int spin)
+{
+    const int n=frame.n,b=frame.bands,m=n/spin;
+    const int nn=n*n,mm=m*m;
+    auto* s=h+nn;
+    const auto* c=frame.coefficients.data()+std::size_t(k)*n*b;
+    solve(n,b,s,h,c,work,spin);
+    for(int j=0;j<b;++j){
+        const double w=frame.weights[k*b+j];
+        for(int i=j*n;i<(j+1)*n;++i)work.weighted[i]=w*c[i];
+    }
+    product('N','C',n,n,b,work.weighted.data(),c,h);
+    if(spin==2)split_columns(work.weighted,m,b,work.products.data());
+    product('N','C',m,m,b*spin,work.weighted.data(),work.left.data(),s);
+    product('N','C',m,m,b*spin,work.right.data(),work.weighted.data(),s+mm);
+    for(int i=0;i<mm;++i)s[mm+i]=s[i]-s[mm+i];
+}
+
+void tile_pair(const CurrentFrame& frame,int t,const ZonePair& p,int start,int nk,
+            const Values& small,Scratch& w,Values& dense,int stride,ZoneVector* sum)
+{
+    const int n=frame.n,spin=small.empty()?1:2;
+    const int m=n/spin, nr=p.images.size();
+    const int a=p.rows/spin,b=p.cols/spin,area=a*b,i=p.row/spin,j=p.col/spin;
+    const int base=t==0?0:n*n+(t>=2?m*m:0);
+    const Scalar* x=(small.empty()?frame.banks[t].values:small).data()+p.offset/(spin*spin);
+    phases(frame,p,start,nk,1,w.phases);
+    w.block.resize(area*nk);
+    if(!sum){
+        product('N','N',area,nk,nr,x,w.phases.data(),w.block.data());
+        for(int k=0;k<nk;++k){
+            auto* dst=dense.data()+k*stride+base+j*m+i;
+            auto* src=w.block.data()+area*k;
+            for(int r=0;r<a;++r)for(int c=0;c<b;++c)dst[c*m+r]=src[r*b+c];
+        }
+        return;
+    }
+    // Real-space blocks are row-major. A column-major trace weight P(j,i)
+    // therefore arrives as a contiguous row here. The transpose is NOT an adjoint.
+    for(int k=0;k<nk;++k){
+        const auto* src=dense.data()+k*stride+base+i*m+j;
+        auto* dst=w.block.data()+k*area;
+        for(int r=0;r<a;++r)std::copy_n(src+r*m,b,dst+r*b);
+    }
+    w.projections.resize(nr*nk);
+    product('T','N',nr,nk,area,x,w.block.data(),w.projections.data());
+    if(t<2){
+        const double scale=(t==0?.5:-.5)*frame.lat0;
+        for(int r=0;r<nr;r++){
+            auto v=p.images[r];
+            ZoneVector d=scale*(double(v.x)*frame.lattice[0]+double(v.y)*frame.lattice[1]+double(v.z)*frame.lattice[2]);
+            for(int k=0;k<nk;k++){
+                auto z=std::imag(w.projections[k*nr+r]*w.phases[k*nr+r]);
+                sum[k]+=z*d;
+            }
+        }
+    }else{
+        for(int k=0;k<nk;k++){
+            double tmp=0;
+            for(int r=0;r<nr;r++)tmp+=std::imag(w.projections[k*nr+r]*w.phases[k*nr+r]);
+            sum[k][t-2]+=.5*tmp;
+        }
+    }
+}
+} // namespace zone_columns
+
+std::vector<ZoneVector> dual_current(const CurrentFrame& frame, CurrentTimes& elapsed)
+{
+    using namespace zone_columns;
+    constexpr int tile=32;
+    const int nk=frame.points.size(),n=frame.n,b=frame.bands;
+    if(n<1||n%2||b<1||b>n||frame.weights.size()!=std::size_t(nk)*b||
+       frame.coefficients.size()!=std::size_t(nk)*n*b)throw std::invalid_argument("Current dimensions");
+    std::array<Values,5> small;
+    for(int t=1;t<5;++t){
+        small[t]=scalar_part(frame.banks[t]);
+        if(small[t].empty())return local_current(frame,elapsed);
+    }
+    elapsed.spin=2;
+    const int m=n/2,stride=n*n+2*m*m;
+    int workers = 1;
+#ifdef _OPENMP
+    workers = omp_get_max_threads();
 #endif
+    std::vector<Scratch> pool(workers);
+    for(auto& a:pool)a.prepare(n,b);
+    Values dense(tile*stride);
+    std::vector<ZoneVector> answer(nk);
+    struct Id{int t,j;};
+    std::vector<Id> tasks;
+    int before=0;
+    for(int t=0;t<5;t++){
+        for(int j=0;j<int(frame.banks[t].pairs.size());++j)tasks.push_back({t,j});
+        if(t==1)before=tasks.size();
+    }
+    std::vector<ZoneVector> partial(tasks.size()*tile);
+    for(int start=0;start<nk;start+=tile){
+        const int count=std::min(tile,nk-start);
+        auto begin=Clock::now();
+        std::fill_n(dense.data(),count*stride,Scalar{});
+        std::fill(partial.begin(),partial.end(),ZoneVector());
+        std::vector<std::exception_ptr> errors(std::max<int>(tile,tasks.size()));
+        for(int pass=0;pass<2;pass++){
+            const int stop=pass?int(tasks.size()):before;
+#pragma omp parallel for schedule(dynamic,1)
+            for(int idx=0;idx<stop;idx++){
+                try {
+                    const int t=tasks[idx].t,j=tasks[idx].j;
+                    tile_pair(frame,t,frame.banks[t].pairs[j],start,count,small[t],pool[worker()],
+                         dense,stride,pass?partial.data()+idx*tile:nullptr);
+                }catch(...){errors[idx]=std::current_exception();}
+            }
+            for(auto& err:errors)if(err)std::rethrow_exception(err);
+            if(!pass){
+                const auto built=Clock::now();
+                elapsed.fold+=std::chrono::duration<double>(built-begin).count();
+#pragma omp parallel for schedule(static)
+                for(int k=0;k<count;k++){
+                    try{
+                        moments(frame,start+k,dense.data()+k*stride,pool[worker()],2);
+                    }catch(...){errors[k]=std::current_exception();}
+                }
+                for(auto& err:errors)if(err)std::rethrow_exception(err);
+                begin=Clock::now();
+                elapsed.trace+=std::chrono::duration<double>(begin-built).count();
+            }
+        }
+        for(int k=0;k<count;++k){
+            auto& u=answer[start+k];
+            for(int i=0;i<int(tasks.size());++i)u+=partial[i*tile+k];
+            for(int d=0;d<3;++d)if(!std::isfinite(u[d]))throw std::runtime_error("Nonfinite derivative");
+        }
+        elapsed.fold+=std::chrono::duration<double>(Clock::now()-begin).count();
+    }
+    return answer;
+}
+} // namespace module_rt

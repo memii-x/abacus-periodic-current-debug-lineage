@@ -1,3 +1,5 @@
+#include "source_lcao/module_rt/accepted.h"
+#include "fstream"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
 #include "source_base/libm/libm.h"
@@ -14,7 +16,7 @@
 #include "source_lcao/module_rt/td_folding.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "td_current_io.h"
-#if defined(__MPI) && !defined(MKL_ILP64)
+#ifdef __MPI
 #include "source_lcao/module_rt/paired_fold.h"
 #include "source_lcao/module_rt/zone_readout.h"
 #endif
@@ -1065,8 +1067,12 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     std::vector<ModuleBase::Vector3<std::complex<double>*>> velocity_basis_k;
     std::vector<std::array<ModuleBase::ComplexMatrix, 3>> velocity_k;
     std::array<std::unique_ptr<hamilt::HContainer<double>>, 3> position_owner;
-    if (!accepted_dmk) { velocity_basis_k.resize(kv.get_nks()); }
-    if (!accepted_dmk) { velocity_k.resize(kv.get_nks()); }
+    const auto& hand=ac::shared();
+    const bool bound=hand.active && hand.fast && hand.accepted && !hand.consumed && probe
+        && probe->mode==Probe::Mode::Zone && probe->source==hand.source && !hand.c.empty();
+    const bool by_columns=bound && hand.deferred;
+    if (!accepted_dmk && !by_columns) { velocity_basis_k.resize(kv.get_nks()); }
+    if (!accepted_dmk && !by_columns) { velocity_k.resize(kv.get_nks()); }
     for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
     {
         position_owner[i_alpha].reset(new hamilt::HContainer<double>(pv));
@@ -1079,18 +1085,19 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
         }
     }
     // set rR
+    if(!(bound && hand.axes_set))
     set_rR_from_hR(ucell, GridD, orb, pv, td_p->r_calculator, spin_hr.front(), rR);
     // set velocity_basis_k
-    if (accepted_dmk)
+    if (accepted_dmk || by_columns)
     {
-#if defined(__MPI) && !defined(MKL_ILP64)
+#ifdef __MPI
         if (!probe || probe->mode != Probe::Mode::Zone)
 #endif
         {
             evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, elecstate::H_TDDFT_pw::stype == 2,
                               TD_info::A_prop_ha, td_p->get_phase_hybrid(), nullptr, accepted_dmk, &current_k, nullptr);
         }
-#if defined(__MPI) && !defined(MKL_ILP64)
+#ifdef __MPI
         if (zone_mode(probe))
         {
             const auto* overlap = module_rt::complex_bank(&sR);
@@ -1283,16 +1290,20 @@ void ModuleIO::write_current(const UnitCell& ucell,
             invalid |= spin < 0 || spin >= static_cast<int>(spin_hR.size());
         }
         // Piggyback agreement on the existing validation collective. Mixed modes fall back to A.
-        bool usable = probe && probe->density && probe->h && probe->s && psi
+        const auto& hand=ac::shared();
+        const bool bound=hand.active&&hand.fast&&hand.accepted&&probe&&probe->source==hand.source
+            && probe->mode==Probe::Mode::Zone && !hand.h.values.empty() && !hand.c.empty() && !hand.s.values.empty();
+        const bool columns=bound && hand.deferred && hand.q==istep;
+        bool usable = probe && (columns || probe->density) && (bound || (probe->h && probe->s)) && psi
             && probe->source != 0 && pv->get_local_size() > 0 && spin_hR.size() == 1
             && psi->get_nk() == kv.get_nks() && pelec->wg.nr == kv.get_nks()
             && pelec->wg.nc == pv->get_wfc_global_nbands()
-            && probe->density->size() == static_cast<std::size_t>(kv.get_nks());
+            && (columns || probe->density->size() == static_cast<std::size_t>(kv.get_nks()));
         if (usable)
         {
             for (int k = 0; k < kv.get_nks(); ++k)
             {
-                usable = usable && (*probe->density)[k].size() == static_cast<std::size_t>(pv->get_local_size());
+                if(!columns)usable = usable && (*probe->density)[k].size() == static_cast<std::size_t>(pv->get_local_size());
                 for (int band = 0; band < pelec->wg.nc; ++band)
                 {
                     const double weight = pelec->wg(k, band);

@@ -1,3 +1,7 @@
+#include "accepted.h"
+#include "route.h"
+#include "zone_sampling.h"
+#include "fstream"
 #include "zone_step.h"
 
 #ifdef __MPI
@@ -121,11 +125,27 @@ struct ZoneStep::State
             throw std::invalid_argument("Zone occupied counts differ between ranks");
         }
         wave.reset(new ZoneWave(layout, nk, bands, occupied));
+
+        auto& a=ac::shared();
+        if(a.fast&&a.saved){
+            ac::check(a.prev_step+1==a.q && a.prev_source==a.source && wave->first()==a.first && wave->count()==a.count
+                      && occupied==a.bands && a.map && a.sm && a.dm,layout.comm(),"lost saved grid");
+            h=std::move(a.map);
+            s=std::move(a.sm);
+            d=std::move(a.dm);
+            h->validate(banks.h);
+            d->validate(banks.density);
+            ac::check(s->values(banks.s)==a.local_s,layout.comm(),"changed same geometry S");
+            left=std::move(a.left_c);
+            sr=std::move(a.left_s);
+            return;
+        }
         left = wave->gather(previous);
         h.reset(new ZoneLayout<ZoneScalar>(banks.h, layout));
         s.reset(new ZoneLayout<ZoneScalar>(banks.s, layout));
         d.reset(new ZoneLayout<double>(banks.density, layout));
         s->gather(banks.s, sr);
+        if(a.fast&&a.save_next)a.local_s=s->values(banks.s);
     }
 
     void build_math(const ZoneSetup& setup, Reuse reuse)
@@ -141,7 +161,7 @@ struct ZoneStep::State
             shape.points.push_back(setup.points.at(k));
             shape.weights.push_back(setup.weights(k, 0));
         }
-        const ZoneGeometry geometry{h->graph(), s->graph(), old_h->graph(), old_s->graph(), d->graph()};
+        const ZoneGeometry geometry{h->graph(), s->graph(), (old_h?old_h->graph():h->graph()), (old_s?old_s->graph():s->graph()), d->graph()};
         const bool series = reuse == Reuse::Series || reuse == Reuse::Both;
         const bool planes = reuse == Reuse::Plane || reuse == Reuse::Both;
         math.reset(new ZoneMath(shape, geometry, setup.fields, series, planes));
@@ -222,6 +242,8 @@ struct ZoneStep::State
             throw std::runtime_error("Zone trial failed before density exchange " + failure);
         }
         d->distribute(trial.pauli, local_density);
+
+        if(ac::shared().fast)grid_transfer::cache().bind(trial.pauli,d->graph(),{});
     }
 };
 
@@ -236,9 +258,7 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible)
     const bool off = mode.empty() || mode == "off";
     const bool check = mode == "check";
     const bool feedback = mode == "feedback";
-#ifdef MKL_ILP64
-    compatible = false;
-#endif
+
     const bool allowed = off || (compatible && !prints_band_energy_matrix()
                                   && inactive("ABACUS_RT_K_OWNER") && inactive("ABACUS_RT_FOLD"));
     int flags[] = {off, check, feedback, !allowed || !(off || check || feedback)};
@@ -284,11 +304,23 @@ void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave&
 {
     state_.reset(new State(setup.layout));
     State& t = *state_;
+    const auto start=ac::now();auto& a=ac::shared();
     t.initialize(setup, banks, previous);
+
+    const bool carry=a.fast&&a.saved;
+    if(carry){
+        const auto sh=t.h->values(old_h);
+        const auto ss=t.s->values(old_s);
+        ac::check(sh==a.local_h && ss==a.local_s,setup.layout.comm(),"changed left operators");
+        t.history_h=std::move(a.left_h);t.history_s=t.sr;
+        a.saved=false;
+    }else{
     t.old_h.reset(new ZoneLayout<ZoneScalar>(old_h, setup.layout));
     t.old_s.reset(new ZoneLayout<ZoneScalar>(old_s, setup.layout));
     t.old_h->gather(old_h, t.history_h);
     t.old_s->gather(old_s, t.history_s);
+    }
+    const auto gather=ac::now();
     bool ready = true;
     try
     {
@@ -299,6 +331,11 @@ void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave&
         ready = false;
     }
     collective(ready, "Failed to prepare a zone owner");
+
+    std::ostringstream detail;
+    detail<<std::scientific<<std::setprecision(12)<<"RT_BEGIN q="<<step_<<" carried="<<carry
+          <<" load="<<gather-start<<" tables="<<ac::now()-gather;
+    std::cout<<detail.str()<<std::endl;
 }
 
 void ZoneStep::propose(int iteration, const ZoneBanks& banks, Wave& wave, ModuleBase::matrix& energies)
@@ -399,6 +436,34 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
     t.delivered = true;
 }
 
+void ZoneStep::probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& target)
+{
+    if (!state_ || !feedback() || state_->pending || state_->delivered || state_->iteration < 1
+        || state_->iteration > 2 || state_->nk != zone_sampling::k_count)
+    {
+        throw std::logic_error("A response requires a rejected full-zone trial");
+    }
+    State& t = *state_;
+    std::vector<double> response,local;
+    t.h->gather(fresh,t.hr);
+    bool ready = true;
+    try
+    {
+        t.math->probe(t.hr, t.trial.coefficients, response);
+    }
+    catch (const std::exception& cause)
+    {
+        ready = false;
+        std::cerr << "RT probe: " << cause.what() << std::endl;
+    }
+    collective(ready, "Failed to form trial response");
+    t.d->distribute(response,local);
+
+    if(ac::shared().fast)grid_transfer::cache().bind(t.trial.pauli,t.d->graph(),std::move(response));
+    for(std::size_t j=0; j<local.size(); ++j) local[j]+=t.local_density.at(j);
+    target.import_zone_dmr(local,*target.get_dmr_ptr(1),t.layout);
+}
+
 void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& log)
 {
     State& t = *state_;
@@ -409,6 +474,22 @@ void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& lo
     if (accepted && !check_)
     {
         t.wave->return_columns(t.trial.coefficients, wave, false);
+
+        auto& a=ac::shared();
+        if(a.active){
+            a.accepted=true;
+            a.first=t.wave->first();a.count=t.wave->count();a.bands=t.occupied;
+            a.dmap=t.d->graph().pairs();
+            a.map=std::move(t.h);
+            a.c=std::move(t.trial.coefficients);
+            a.s.pairs=t.s->graph().pairs();
+            a.s.values=std::move(t.sr);
+
+            if(a.save_next){
+                a.sm=std::move(t.s);
+                a.dm=std::move(t.d);
+            }
+        }
         log << "RT_ZONE_EXPORT step=" << step_ << " iter=" << iteration << " nk=" << t.nk << std::endl;
     }
     t.pending = false;

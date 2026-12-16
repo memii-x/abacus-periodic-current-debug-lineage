@@ -29,7 +29,7 @@ bool try_occupied_overlap(ModuleBase::matrix&, const module_dm::Setup_DM<T>&, ha
     return false;
 }
 
-#if defined(__MPI) && !defined(MKL_ILP64)
+#ifdef __MPI
 template <>
 bool try_occupied_overlap(ModuleBase::matrix&, const module_dm::Setup_DM<std::complex<double>>&,
                           hamilt::Hamilt<std::complex<double>>*, const K_Vectors&, Parallel_Orbitals&,

@@ -73,6 +73,7 @@ class ZoneMath
     void propose_interval(const ZoneBlocks& h, ZoneTrial& out);
     std::size_t interval_elements() const;
     int scalar_metrics() const;
+    void probe(const ZoneBlocks&,const ZoneBlocks&,std::vector<double>&);
 
   private:
     struct Table
@@ -85,10 +86,10 @@ class ZoneMath
         ZoneBlocks output;
     };
     Table phases(const ZoneMap& graph, const ZoneVector& field, bool old) const;
-    void fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot);
+    void fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot, const int* ids);
     void sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous, ZoneTrial& out);
     void solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse);
-    void add_density(ZoneBlocks& total);
+    void add_density(ZoneBlocks& total, const int* ids);
     ZoneDimensions shape_;
     ZoneGeometry graphs_;
     ZonePhases fields_;

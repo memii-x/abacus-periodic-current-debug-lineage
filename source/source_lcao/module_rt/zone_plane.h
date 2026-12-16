@@ -16,6 +16,8 @@ class ZonePlane
                                              const std::vector<ZoneVector>& points, int threads);
     ~ZonePlane();
     int size() const;
+    bool paired() const;
+    void density(int start,Values&,const std::vector<Values>&,bool);
     void fold(int start, const Values& h, const std::vector<Values>& stage,
               const std::vector<Values>& arrival);
     ZoneScalar* stage(int local);

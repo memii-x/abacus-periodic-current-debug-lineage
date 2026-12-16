@@ -1,3 +1,5 @@
+#include "source_lcao/module_rt/accepted.h"
+#include "fstream"
 #include "dftu_nao_op.h"
 
 #include "source_base/timer.h"
@@ -18,6 +20,7 @@
 #include "dftu_nao_fs_r.h"
 #include "dftu_nao_ijr.h"
 #include "dftu_nao_pots.h"
+#include "source_lcao/module_rt/project.h"
 
 template <typename TK, typename TR>
 hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::DFTU_onsite(HS_Matrix_K<TK>* hsk_in,
@@ -195,6 +198,9 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         const int spin_fold = (this->nspin == 4) ? 4 : 1;
         std::vector<double> occ(tlp1 * tlp1 * spin_fold, 0.0);
 
+        const bool accelerated=ac::shared().fast && this->dmr_is_full_bz_ && this->nspin==4
+             && this->current_spin==0 && target_L==2 && !use_saved_occupation && !dmr_sym;
+
         // compute or load occupation matrix
         if (!use_saved_occupation)
         {
@@ -202,6 +208,10 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
             // would have returned. DMR index is 1-based, hence +1.
             const hamilt::HContainer<double>* dmr = this->dm_->get_dmr_ptr(this->current_spin + 1);
             if (dmr_sym) { dmr = dmr_sym->get_dmr_ptr(this->current_spin + 1); }
+
+            if(accelerated){
+                project_u::forward(*this->ucell,*this->dftu,iat0,adjs,*pv,this->nlm_tot,*dmr,*this->hR,occ);
+            }else
             DFTU_LCAO::compute_occ_from_dmr(*this->ucell,
                                             *this->dftu,
                                             iat0,
@@ -231,6 +241,9 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         potentials_[this->current_spin][iat0] = pot_onsite;
 
         // accumulate HR contributions from neighbor pairs
+
+        if(accelerated)project_u::reverse(*this->ucell,this->hR,this->nlm_tot,iat0,adjs,*pv,pot_onsite);
+        else
         DFTU_LCAO::accumulate_hr_for_iat0<TR>(*this->ucell, this->hR, this->nlm_tot, iat0, adjs, *pv, pot_onsite);
     }
 

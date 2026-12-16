@@ -41,6 +41,7 @@ class ZoneStep
     void begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
                const hamilt::HContainer<ZoneScalar>& old_h, const hamilt::HContainer<ZoneScalar>& old_s);
     void propose(int iteration, const ZoneBanks& banks, Wave& wave, ModuleBase::matrix& energies);
+    void probe(const hamilt::HContainer<ZoneScalar>& fresh,Density& target);
     void density(Density& target, int iteration, std::ostream& log);
     void finish(int iteration, bool accepted, Wave& wave, std::ostream& log);
 

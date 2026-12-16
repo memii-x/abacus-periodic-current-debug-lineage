@@ -271,7 +271,7 @@ if(ENABLE_MPI)
         test_zone_overlap.cpp ../zone_overlap.cpp
         test_density_predictor.cpp ../density_predictor.cpp
         test_zone_plane.cpp ../zone_plane.cpp
-        test_zone_math.cpp ../zone_map.cpp ../zone_wave.cpp ../zone_math.cpp
+        test_zone_math.cpp ../zone_sampling.cpp ../zone_map.cpp ../zone_wave.cpp ../zone_math.cpp
       ../k_owner_dense.cpp ../occupied_lowdin.cpp
       ../../../source_hamilt/module_hcontainer/base_matrix.cpp
       ../../../source_hamilt/module_hcontainer/hcontainer.cpp
@@ -280,3 +280,8 @@ if(ENABLE_MPI)
       ../../../source_hamilt/module_hcontainer/test/tmp_mocks.cpp
   )
 endif()
+
+add_executable(MODULE_LCAO_zone_sampling_test test_zone_sampling.cpp ../zone_sampling.cpp)
+target_include_directories(MODULE_LCAO_zone_sampling_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_options(MODULE_LCAO_zone_sampling_test PRIVATE -UNDEBUG)
+add_test(NAME MODULE_LCAO_zone_sampling_test COMMAND MODULE_LCAO_zone_sampling_test)

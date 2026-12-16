@@ -1,3 +1,4 @@
+#include "rt_serial.h"
 #include "occupied_lowdin.h"
 
 #include "source_base/module_external/blas_connector.h"
@@ -8,21 +9,7 @@
 #include <limits>
 #include <stdexcept>
 
-extern "C" void zgesvd_(const char* jobu,
-                         const char* jobvt,
-                         const int* m,
-                         const int* n,
-                         std::complex<double>* a,
-                         const int* lda,
-                         double* s,
-                         std::complex<double>* u,
-                         const int* ldu,
-                         std::complex<double>* vt,
-                         const int* ldvt,
-                         std::complex<double>* work,
-                         const int* lwork,
-                         double* rwork,
-                         int* info);
+
 
 namespace module_rt
 {
@@ -177,7 +164,7 @@ std::vector<Complex> occupied_metric_transform(const int count,
     const char all_vectors = 'A';
     int svd_work_size = -1;
     Complex work_query(0.0, 0.0);
-    zgesvd_(&all_vectors, &all_vectors, &count, &count, positive_half.data(), &count,
+    rt_lapack::gesvd(&all_vectors, &all_vectors, &count, &count, positive_half.data(), &count,
             singular_values.data(), left_vectors.data(), &count, right_vectors.data(), &count,
             &work_query, &svd_work_size, svd_real_work.data(), &info);
     if (info != 0 || !std::isfinite(work_query.real()))
@@ -186,7 +173,7 @@ std::vector<Complex> occupied_metric_transform(const int count,
     }
     svd_work_size = std::max(1, static_cast<int>(work_query.real()));
     std::vector<Complex> svd_work(svd_work_size);
-    zgesvd_(&all_vectors, &all_vectors, &count, &count, positive_half.data(), &count,
+    rt_lapack::gesvd(&all_vectors, &all_vectors, &count, &count, positive_half.data(), &count,
             singular_values.data(), left_vectors.data(), &count, right_vectors.data(), &count,
             svd_work.data(), &svd_work_size, svd_real_work.data(), &info);
     if (info != 0)

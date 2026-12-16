@@ -3,7 +3,7 @@
 #include <gtest/gtest.h>
 #include <cmath>
 
-#ifndef MKL_ILP64
+#if 1 // Run the same oracle with both integer interfaces
 namespace
 {
 using namespace module_rt;

@@ -783,6 +783,7 @@ OBJS_LCAO=evolve_elec.o\
       zone_overlap.o\
       zone_readout.o\
       zone_map.o\
+      zone_sampling.o\
       zone_math.o\
       zone_plane.o\
       zone_wave.o\

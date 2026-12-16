@@ -1,6 +1,8 @@
+#include "accepted.h"
+#include "fstream"
 #include "zone_readout.h"
 
-#if defined(__MPI) && !defined(MKL_ILP64)
+#ifdef __MPI
 #include "zone_current.h"
 #include "source_base/matrix.h"
 #include "source_base/parallel_reduce.h"
@@ -19,6 +21,7 @@
 
 namespace module_rt
 {
+std::vector<ZoneVector> dual_current(const CurrentFrame&, CurrentTimes&);
 int zone_occupied_count(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
 {
     int occupied = 0;
@@ -51,7 +54,17 @@ void gather_zone_frame(const ZoneReadout& endpoint, const ZoneWave& wave, Curren
     frame.lattice = {{cell.a1, cell.a2, cell.a3}};
     frame.lat0 = cell.lat0;
     frame.n = endpoint.layout.get_global_row_size();
-    frame.coefficients = wave.gather(endpoint.wave);
+
+    auto& a=ac::shared();
+    const double start=ac::now();
+    const auto comm=endpoint.layout.comm();
+    const bool transfer=a.active && a.fast && a.accepted && !a.consumed;
+    if(a.active){
+        ac::check(a.accepted&&!a.consumed&&a.count==wave.count()&&a.first==wave.first()&&a.bands==frame.bands,
+            comm,"unbound accepted columns");
+    }
+    if(transfer)frame.coefficients=std::move(a.c);
+    else frame.coefficients = wave.gather(endpoint.wave);
     for (int i = 0; i < wave.count(); ++i)
     {
         const int k = wave.first() + i;
@@ -61,12 +74,27 @@ void gather_zone_frame(const ZoneReadout& endpoint, const ZoneWave& wave, Curren
             frame.weights.push_back(endpoint.weights(k, b));
         }
     }
-    import_bank(endpoint.h, endpoint.layout, frame.banks[0]);
-    import_bank(endpoint.s, endpoint.layout, frame.banks[1]);
-    for (int d = 0; d < 3; ++d)
-    {
-        import_bank(*endpoint.axes[d], endpoint.layout, frame.banks[2 + d]);
+    if(transfer){
+        frame.banks[0]=std::move(a.h);
+        frame.banks[1]=std::move(a.s);
+    }else{
+        import_bank(endpoint.h, endpoint.layout, frame.banks[0]);
+        import_bank(endpoint.s, endpoint.layout, frame.banks[1]);
     }
+    for(int d=0;d<3;++d){
+        if(transfer&&a.axes_set) frame.banks[2+d]=std::move(a.axes[d]);
+        else import_bank(*endpoint.axes[d],endpoint.layout,frame.banks[2+d]);
+    }
+    a.obs=ac::now()-start;
+    if(a.active&&!a.fast){
+        const auto verify=ac::now();
+        ac::check(frame.coefficients==a.c&&frame.banks[1].values==a.s.values&&ac::same(frame.banks[1].pairs,a.s.pairs),comm,"changed S or C");
+        for(int d=0;d<3&&a.axes_set;d++) ac::check(a.axes[d].values==frame.banks[2+d].values&&ac::same(a.axes[d].pairs,frame.banks[2+d].pairs),comm,"changed X");
+        a.new_energy=a.energy(frame.banks[0],comm);
+        a.error=std::abs(a.new_energy-a.old_energy);
+        a.check_time=ac::now()-verify;
+    }
+    if(a.active)a.consumed=true;
 }
 
 namespace
@@ -158,7 +186,22 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
     int failed = 0;
     try
     {
-        mine = local_current(frame, timing);
+        mine = dual_current(frame, timing);
+
+        auto& a=ac::shared();
+        if(a.active){
+            if(a.fast||!a.axes_set)for(int d=0;d<3;++d)a.axes[d]=std::move(frame.banks[2+d]);
+            a.axes_set=true;
+
+            if(a.fast&&a.save_next){
+                a.left_c=std::move(frame.coefficients);
+                a.left_h=std::move(frame.banks[0].values);
+                a.left_s=std::move(frame.banks[1].values);
+                a.saved=true;
+                a.prev_step=a.q;
+                a.prev_source=a.source;
+            }
+        }
     }
     catch (const std::exception& e)
     {

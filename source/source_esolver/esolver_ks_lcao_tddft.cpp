@@ -1,3 +1,9 @@
+#include "source_hamilt/module_gint/gint.h"
+#include "source_lcao/module_rt/zone_sampling.h"
+#include "source_lcao/module_rt/accepted.h"
+#include "source_lcao/module_rt/dual.h"
+#include "source_lcao/module_rt/secant.h"
+#include "fstream"
 #include "esolver_ks_lcao_tddft.h"
 #include "source_lcao/force_stress_lcao.h"
 
@@ -853,9 +859,32 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
 template <typename TR, typename Device>
 bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     UnitCell& ucell, const int istep, const int estep, const int estep_max,
-    module_rt::DensityPredictor* predictor)
+    module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval)
 {
     // calculate total time step
+
+    trial_mix::Step mix_trial;
+    auto& route=ac::shared();
+    using module_rt::zone_sampling::Handoff;
+    const bool handoff = interval.handoff != Handoff::Off;
+    bool micro_enabled = interval.micro;
+    if (estep == 0 && (handoff || micro_enabled))
+    {
+        route.begin(this->totstep+1);
+        spatial_probe::dual()=spatial_probe::Dual{};
+    }
+    const bool forward = interval.handoff == Handoff::Fast;
+    route.start(this->totstep + 1, handoff, forward);
+
+    route.save_next=route.fast&&estep+1<estep_max;
+
+    if(route.fast&&route.saved){
+        ac::check(route.prev_source==this->accepted_source_version_,this->pv.comm(),"left source mismatch");
+    }
+    if(route.fast && estep==0){
+        this->Hk_laststep=ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+        this->Sk_laststep=ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+    }
     this->totstep++;
     this->print_step();
     // update At
@@ -961,13 +990,28 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     const std::string& endpoint_directory = PARAM.globalv.global_out_dir;
     for (int iter = 1; iter <= this->maxniter; ++iter)
     {
+
+        if(iter==1)route.mark(1);
+        route.mark(2);
         ModuleIO::write_head_td(GlobalV::ofs_running, istep, totstep, iter, this->basisname);
 
         // 3) Initialization of SCF iterations
         this->iter_init(ucell, totstep, iter); // From ESolver_KS_LCAO
 
+
+        const bool take = micro_enabled && iter <= 2;
+        if(take)spatial_probe::dual().start(this->chr.rho,this->chr.nrxx);
+
         // 4) Use Hamiltonian to obtain charge density
         this->hamilt2rho(ucell, totstep, iter, this->diag_ethr); // From ESolver_KS
+
+
+        if (take)
+        {
+            int missing = !spatial_probe::dual().complete(this->chr.rho);
+            Parallel_Reduce::reduce_all(missing);
+            micro_enabled = missing == 0;
+        }
 
         if (predictor && iter == 1)
         {
@@ -977,8 +1021,19 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
             predictor->first_trial(trial, this->chr.rho_save, scale, std::move(input_u));
         }
 
+        const auto u_before= predictor ? occupation():std::vector<double>{};
         // 5) Finish SCF iterations
         this->iter_finish(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory);
+        route.mark(10);
+
+        if(predictor && conv_esolver)
+        {
+            mix_trial.assess(totstep,this->chr.rho,this->chr.nrxx,ucell.omega / this->pw_rho->nxyz / this->inp_->nelec,this->pv.comm());
+            const auto u=occupation();
+            double total=0.;
+            for(std::size_t i=0;i<u.size();++i) total+=std::pow(u[i]-u_before.at(i),2);
+            std::cout << "TD_FULL q="<<totstep<<" iter="<<iter<<" final_U_l2="<< std::sqrt(total)<<std::endl;
+        }
 
         // 6) Check convergence
         if (conv_esolver || this->oscillate_esolver)
@@ -990,6 +1045,56 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
             }
             break;
         }
+
+#ifdef __MPI
+        const double microclock=ac::now();
+        if (micro_enabled && this->zone_ && this->zone_->feedback() && iter <= 2 && iter < this->maxniter)
+        {
+            const auto start=ac::now();
+            spatial_probe::dual().enable(this->pv.comm());
+            const auto n=this->chr.nrxx;
+            for(int j=0;j<4;++j)
+                std::copy_n(this->chr.rho_save[j],n,this->chr.rho[j]);
+            this->pelec->pot->update_from_charge(&this->chr,&ucell);
+            if(iter==1)mix_trial.save(mix_trial.y0,this->chr.rho,n);
+            const int micro=iter==1?3:int(this->drho*mix_trial.rate>=this->scf_thr);
+            const double anchor=ac::now();
+            double pack=0,solve=0,grid=0;
+            for(int i=0;i<micro;++i)
+            {
+                const auto init=ac::now();
+                this->p_hamilt->refresh(true);
+                this->p_hamilt->updateHk(0);
+                this->p_hamilt->updateHk(this->kv.get_nks()-1);
+                auto* ham=static_cast<hamilt::HamiltLCAO<std::complex<double>,TR>*>(this->p_hamilt);
+                const auto fold=ac::now();
+                this->zone_->probe(*module_rt::complex_bank(ham->getHR()),*this->dmat.dm);
+                const auto rho=ac::now();
+                LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr,
+                                    this->inp_->nelec, ucell.omega, false);
+                if(iter==1&&i==0)mix_trial.first(density_view());
+                if(iter==1&&i==1){
+                    mix_trial.correct(totstep,density_view(),this->pv.comm());
+                    this->chr.renormalize_rho(this->inp_->nelec,ucell.omega);
+                    mix_trial.save(mix_trial.estimate,this->chr.rho,n);
+                }
+                if(iter==1&&i==2)mix_trial.save(mix_trial.third,this->chr.rho,n);
+                this->pelec->pot->update_from_charge(&this->chr,&ucell);
+                pack+=fold-init;solve+=rho-fold;grid+=ac::now()-rho;
+            }
+            spatial_probe::dual().disable(micro);
+            std::ostringstream info;
+            info << std::scientific << std::setprecision(11) << "TD_PROBE q=" << totstep << " it=" << iter
+                << " anchor_k=" << module_rt::zone_sampling::k_count
+                << " sample=" << (micro ? module_rt::zone_sampling::sample_count : 0)
+                << " exact_blocks=" << spatial_probe::dual().kept
+                << " compact_blocks=" << spatial_probe::dual().tiles - spatial_probe::dual().kept
+                << " repeats=" << micro << " begin_s=" << (anchor-start)
+                << " hr_s=" << pack << " delta_s=" << solve << " rho_v_s=" << grid << " total_s=" << ac::now()-start;
+            std::cout<<info.str()<<std::endl;
+        }
+        route.trial += ac::now() - microclock;
+#endif
     } // end SCF iterations
     this->resident_k_.reset();
 #ifdef __MPI
@@ -1004,6 +1109,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         // Also cover a loop that produced no accepted iteration.
         ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
     }
+    route.mark(11);
     this->after_scf(ucell, totstep, conv_esolver);
     if (predictor && conv_esolver)
     {
@@ -1026,6 +1132,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
 #endif
         if (GlobalV::MY_RANK == 0) { td_field_manager_->write_restart(endpoint_directory); }
     }
+    route.mark(19);
+    if(route.active)route.report(this->pv.comm());
     return conv_esolver;
 }
 
@@ -1141,7 +1249,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_native_restart(
         // fixed saved Psi. init_wfc=file forbids propagation until q+1, so this
         // executes no initial eigensolve and does not reset the physical clock.
         this->response_phase_ = ResponseWorkerPhase::Prepared;
-        if (!this->advance_rt_electronic_step(ucell, 0, 0, 1, nullptr)
+        if (!this->advance_rt_electronic_step(ucell, 0, 0, 1, nullptr, {})
             || this->totstep != expected_electronic_step || !this->rt_accepted_state_
             || this->rt_accepted_state_->identity().electronic_step != expected_electronic_step
             || this->real_space_hs_history_.electronic_step() != expected_electronic_step)
@@ -1207,7 +1315,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::advance_response_memory(BaseCell& basece
         for (; this->response_sequence_step_ < end; ++this->response_sequence_step_)
         {
             this->RA.for_2d(ucell, this->gd, this->pv, false, 1, this->orb_.cutoffs());
-            const bool accepted = this->advance_rt_electronic_step(ucell, 0, this->response_sequence_step_, end, nullptr);
+            const bool accepted = this->advance_rt_electronic_step(ucell, 0, this->response_sequence_step_, end, nullptr, {});
             if (!accepted)
             {
                 throw std::runtime_error("Response electronic step did not reach SCF acceptance");
@@ -1474,17 +1582,70 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
 
     // The host owns an unchanged local DMR layout for this loop only.
     // Never carry the polynomial across a geometry change or checkpoint replay.
+    namespace sampling = module_rt::zone_sampling;
+    sampling::Policy interval{};
     std::unique_ptr<module_rt::DensityPredictor> history;
 #ifdef __MPI
     if (istep > 0 && estep_max >= 4 && ModuleRT::mobile_imaginary_rt(*this->inp_))
     {
         const bool compatible = this->inp_->nspin == 4 && ModuleRT::uses_onsite_u_endpoint(*this->inp_);
         history = module_rt::DensityPredictor::request(compatible);
+        const auto option = [](const char* key) {
+            const char* value = std::getenv(key);
+            return std::string(value ? value : "");
+        };
+        const std::string reuse = option("ABACUS_RT_INTERVAL");
+        const std::string grid = option("ABACUS_RT_GRID");
+        sampling::Support facts;
+        facts.zone = compatible && option("ABACUS_RT_ZONE") == "feedback"
+                     && this->inp_->td_stype == 2 && this->inp_->device == "cpu"
+                     && ModuleRT::imaginary_rt_layout(*this->inp_) && !this->exx_info_.info_global.cal_exx
+                     && !use_tensor && !use_lapack && !use_td_moving_gauge
+                     && this->kv.get_nks() == this->kv.get_nkstot()
+                     && std::is_same<TR, std::complex<double>>::value;
+        facts.readout = TD_info::out_current == 2 && option("ABACUS_RT_CURRENT") == "zone";
+        facts.interval = reuse == "planes_series" || reuse == "series" || reuse == "planes"
+                         || reuse == "rhs" || reuse == "fold";
+        facts.paired_grid = facts.zone && (grid == "xsmm" || grid == "panel")
+                            && ModuleGint::Gint::prepare_pauli_grid();
+        // Direct scattering requires the two spin rows and columns of an
+        // orbital to reside on the same owner, including the last block.
+        if (facts.paired_grid && this->pv.get_block_size() % 2 != 0)
+        {
+            facts.readout = false;
+        }
+        facts.joint = history && option("ABACUS_RT_PREDICT") == "joint";
+        facts.compatible_mesh = facts.joint && this->kv.get_nks() == sampling::k_count
+                                && this->pelec->wg.nr == sampling::k_count && this->pelec->wg.nc > 0
+                                && this->pw_rho->nxyz == sampling::tile_count * 125;
+        for (int k = 0; facts.compatible_mesh && k < sampling::k_count; ++k)
+        {
+            const auto& point = this->kv.kvec_d[k];
+            const double weight = this->pelec->wg(k, 0);
+            facts.compatible_mesh = sampling::matches(k, point.x, point.y, point.z, weight);
+        }
+        const char* request = std::getenv("TD_HANDOFF");
+        interval = sampling::choose(facts, request);
+        // Every rank takes the same collectives even when one local feature is unavailable.
+        int missing[] = {!interval.micro, interval.handoff != sampling::Handoff::Check,
+                         interval.handoff != sampling::Handoff::Fast};
+        Parallel_Reduce::reduce_all(missing, 3);
+        interval.micro = missing[0] == 0;
+        if (missing[1] && missing[2])
+        {
+            interval.handoff = sampling::Handoff::Off;
+        }
+        if (facts.zone)
+        {
+            std::cout << "RT_INTERVAL_POLICY first=" << this->totstep + 1
+                      << " polynomial=" << facts.joint << " micro=" << interval.micro
+                      << " handoff=" << static_cast<int>(interval.handoff) << std::endl;
+        }
     }
 #endif
     for (int estep = 0; estep < estep_max; estep++)
     {
-        this->advance_rt_electronic_step(ucell, istep, estep, estep_max, history.get());
+        this->advance_rt_electronic_step(ucell, istep, estep, estep_max, history.get(), interval);
         if (!restart_done && this->inp_->mdp.md_restart)
         {
             restart_done = true;
@@ -1870,6 +2031,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     timing.phase("mixing_potential_output");
     const int completed_iteration = iter;
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
+
+    auto& route=ac::shared();
+    route.mark(3);
+    route.gv+=route.diff(2,3);
     timing.finish();
 
 #ifdef __MPI
@@ -1878,9 +2043,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         ModuleRT::require_unitary_scf_progress(conv_esolver, this->oscillate_esolver, completed_iteration,
                                                this->maxniter, this->pv);
         this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log);
+        route.mark(4);
         if (conv_esolver && this->zone_->feedback())
         {
-            // Accepted-state current, force and native history still consume the complete host DMK.
+
+            // This pilot retains every orbital export, real density and onsite update.
+            // An interior accepted column endpoint can feed all local observables.
+            const char* cur=std::getenv("ABACUS_RT_CURRENT");
+            route.deferred=route.fast && route.accepted && route.save_next && !replay && !save_endpoint
+                && !this->exx_info_.info_global.cal_exx && TD_info::out_current==2
+                && cur && std::string(cur)=="zone" && this->inp_->td_stype==2
+                && this->inp_->nspin==4 && !this->inp_->td_kpoint_symmetry
+                && !this->inp_->td_fixed_sewing_frame;
+            if(!route.deferred)
             module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
         }
     }
@@ -1939,6 +2114,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
     // Store when converged or reach max iteration
     bool force_save = conv_esolver || (iter == this->maxniter);
     const bool onsite_dftu = ModuleRT::uses_onsite_u_endpoint(*this->inp_);
+    route.mark(5);
     if (conv_esolver && onsite_dftu)
     {
         // The preceding H(R) used the previous SCF input DMR. Project the
@@ -1974,7 +2150,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         }
         hamiltonian->refresh(false);
     }
+    route.mark(6);
     this->store_h_s_psi(ucell, istep, iter, force_save);
+    route.mark(7);
 
     if (conv_esolver && this->inp_->td_stype == 2)
     {
@@ -1997,6 +2175,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         // Commit provenance only after capture succeeds, not on force-save or
         // a failed partial history allocation.
         this->accepted_source_version_ = next_source;
+
+        route.source=next_source;
+        route.mark(8);
         auto& energy = this->pelec->f_en;
         if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
         {
@@ -2015,12 +2196,27 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
         }
         else if (this->inp_->shg_imag_time)
         {
+
+            if(route.fast){
+                const auto t=ac::now();
+                ac::check(route.accepted && route.map && route.q==istep && onsite_dftu && !replay, this->pv.comm(),"unexpected endpoint");
+                route.h.pairs=route.map->graph().pairs();
+                route.map->gather(*module_rt::complex_bank(hamilt_lcao->getHR()),route.h.values);
+
+                if(route.save_next)route.local_h=route.map->values(*module_rt::complex_bank(hamilt_lcao->getHR()));
+                route.new_energy=route.energy(route.h,this->pv.comm());
+                energy.eband=route.new_energy;
+                route.sparse_time=ac::now()-t;
+            }else{
             // Full grid, no sewing. store_h_s_psi has just folded the
             // accepted endpoint at A_state into the rank-local H(k) blocks.
             const auto* h = this->Hk_laststep.template data<std::complex<double>>();
             std::vector<const std::complex<double>*> blocks;
             for (int k = 0; k < this->kv.get_nks(); ++k) { blocks.push_back(h + k * this->pv.nloc); }
             energy.eband = ModuleRT::endpoint_band_energy(this->pv, this->dmat.dm->get_dmk_vec(), blocks);
+            route.old_energy=energy.eband;
+            }
+            route.mark(9);
         }
         if ((onsite_dftu || this->inp_->shg_imag_time) && !replay)
         {
@@ -2121,7 +2317,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(UnitCell& ucell, const int
         const int len_HS_all = this->kv.get_nks() * len_HS_ik;
 
         // Allocate memory for Hk_laststep, if (use_tensor && use_lapack), should be global
-        if (this->Hk_laststep.NumElements() != len_HS_all)
+        if (!ac::shared().fast && this->Hk_laststep.NumElements() != len_HS_all)
         {
             this->Hk_laststep
                 = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
@@ -2129,7 +2325,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(UnitCell& ucell, const int
         }
 
         // Allocate memory for Sk_laststep, if (use_tensor && use_lapack), should be global
-        if (this->Sk_laststep.NumElements() != len_HS_all)
+        if (!ac::shared().fast && this->Sk_laststep.NumElements() != len_HS_all)
         {
             this->Sk_laststep
                 = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
@@ -2149,6 +2345,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(UnitCell& ucell, const int
                 psi_laststep[0].get_pointer()[index] = this->psi[0].get_pointer()[index];
             }
 
+
+            if(ac::shared().fast){
+                if(ik+1==this->kv.get_nks())this->p_hamilt->updateHk(ik);
+                continue;
+            }
             // Get H and S matrices at k-point ik
             this->p_hamilt->updateHk(ik);
             hamilt::MatrixBlock<std::complex<double>> h_mat;
@@ -2458,7 +2659,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 && this->real_space_hs_history_.electronic_step() == istep
                 && this->accepted_source_version_ != 0;
             bool zone = false;
-#if defined(__MPI) && !defined(MKL_ILP64)
+#ifdef __MPI
             zone = (mode == "zone" || mode == "zone_check") && std::is_same<TR, std::complex<double>>::value
                 && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_)
                 && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
@@ -2469,7 +2670,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 const auto& active = TD_info::A_prop_ha;
                 const std::size_t extent = static_cast<std::size_t>(this->kv.get_nks()) * this->pv.nloc;
                 if (active.x == arriving.x && active.y == arriving.y && active.z == arriving.z
-                    && this->Hk_laststep.NumElements() == extent && this->Sk_laststep.NumElements() == extent)
+
+                    && ((ac::shared().fast && zone && mode=="zone" && ac::shared().accepted && ac::shared().q==istep)
+                        || (this->Hk_laststep.NumElements()==extent && this->Sk_laststep.NumElements()==extent)))
                 {
                     audit.mode = mode == "check" ? ModuleIO::CurrentDmkProbe::Mode::Check
                                                  : ModuleIO::CurrentDmkProbe::Mode::Dmk;
@@ -2479,12 +2682,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                                     : ModuleIO::CurrentDmkProbe::Mode::ZoneCheck;
                     }
                     audit.source = this->accepted_source_version_;
-                    audit.density = &this->dmat.dm->get_dmk_vec();
-                    audit.h = this->Hk_laststep.template data<std::complex<double>>();
-                    audit.s = this->Sk_laststep.template data<std::complex<double>>();
+                    audit.density = ac::shared().deferred ? nullptr : &this->dmat.dm->get_dmk_vec();
+                    audit.h = ac::shared().fast?nullptr:this->Hk_laststep.template data<std::complex<double>>();
+                    audit.s = ac::shared().fast?nullptr:this->Sk_laststep.template data<std::complex<double>>();
                 }
             }
         }
+        ac::shared().mark(12);
         ModuleIO::ctrl_output_td<TR>(ucell,
                                  this->chr.rho_save,
                                  this->chr.rhopw,
@@ -2503,6 +2707,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                  this->exx_nao,
                                  this->exx_info_,
                                  &audit);
+        ac::shared().mark(13);
     }
 
     // Checkpoint indices follow the absolute electronic clock across restarts.

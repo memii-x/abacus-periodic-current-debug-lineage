@@ -11,6 +11,46 @@
 #include "source_base/module_out/binstream.h"
 #include "source_base/module_out/filename.h"
 
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace
+{
+// Keep the native stream layout, including the interleaved real and imaginary
+// parts. Bound memory for large basis sets and check each block before reuse.
+class ComplexWfcBuffer
+{
+  public:
+    ComplexWfcBuffer() : data_(512 * 1024) {}
+
+    template <class T>
+    void append(Binstream& output, const T& value)
+    {
+        if (data_.size() - used_ < sizeof(T))
+        {
+            flush(output);
+        }
+        std::memcpy(data_.data() + used_, &value, sizeof(T));
+        used_ += sizeof(T);
+    }
+
+    void flush(Binstream& output)
+    {
+        if (used_ != 0)
+        {
+            const int length = static_cast<int>(used_);
+            output.write(data_.data(), length);
+            used_ = 0;
+        }
+    }
+
+  private:
+    std::vector<char> data_;
+    std::size_t used_ = 0;
+};
+} // namespace
+
 namespace ModuleIO
 {
 
@@ -121,6 +161,7 @@ void wfc_nao_write2file_complex(const std::string& name,
 
     if (writeBinary)
     {
+        ComplexWfcBuffer buffer;
         Binstream ofs;
         if (append_flag)
         {
@@ -134,23 +175,36 @@ void wfc_nao_write2file_complex(const std::string& name,
         {
             ModuleBase::WARNING_QUIT("ModuleIO::wfc_nao_write2file_complex", "Can't write local orbital wave functions.");
         }
-        ofs << ik + 1;
-        ofs << kvec_c.x;
-        ofs << kvec_c.y;
-        ofs << kvec_c.z;
-        ofs << nbands;
-        ofs << nlocal;
+        const int k_number = ik + 1;
+        buffer.append(ofs, k_number);
+        buffer.append(ofs, kvec_c.x);
+        buffer.append(ofs, kvec_c.y);
+        buffer.append(ofs, kvec_c.z);
+        buffer.append(ofs, nbands);
+        buffer.append(ofs, nlocal);
 
-        for (int i = 0; i < nbands; i++)
+        for (int i = 0; i < nbands; ++i)
         {
-            ofs << i + 1;
-            ofs << ekb(ik, i);
-            ofs << wg(ik, i);
-
-            for (int j = 0; j < nlocal; j++)
+            const int band_number = i + 1;
+            const double energy = ekb(ik, i);
+            const double occupation = wg(ik, i);
+            buffer.append(ofs, band_number);
+            buffer.append(ofs, energy);
+            buffer.append(ofs, occupation);
+            const std::size_t offset = static_cast<std::size_t>(i) * nlocal;
+            for (int j = 0; j < nlocal; ++j)
             {
-                ofs << ctot[i * nlocal + j].real() << ctot[i * nlocal + j].imag();
+                const auto& coefficient = ctot[offset + j];
+                const double real = coefficient.real();
+                const double imag = coefficient.imag();
+                buffer.append(ofs, real);
+                buffer.append(ofs, imag);
             }
+        }
+        buffer.flush(ofs);
+        if (std::ferror(ofs.fileptr))
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::wfc_nao_write2file_complex", "Binary wavefunction write failed.");
         }
         ofs.close();
     }

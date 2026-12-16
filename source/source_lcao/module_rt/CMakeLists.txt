@@ -8,6 +8,7 @@ if(ENABLE_LCAO)
         zone_overlap.cpp
         zone_readout.cpp
         zone_map.cpp
+        zone_sampling.cpp
         zone_math.cpp
         zone_plane.cpp
         density_predictor.cpp

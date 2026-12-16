@@ -1,3 +1,4 @@
+#include "rt_serial.h"
 #include "k_owner_dense.h"
 
 #include "occupied_lowdin.h"
@@ -8,12 +9,7 @@
 #include <stdexcept>
 #include <string>
 
-#ifndef MKL_ILP64
-// The experimental dense owner uses the LP64 driver. The ILP64 build keeps
-// the established ScaLAPACK path until its serial driver is supported.
-extern "C" void zgesv_(const int*, const int*, std::complex<double>*, const int*, int*,
-                       std::complex<double>*, const int*, int*);
-#endif
+
 
 namespace module_rt
 {
@@ -179,6 +175,56 @@ void DenseKWorkspace::propagate_interval(double dt_au, double* energy_ry, const 
     {
         throw std::invalid_argument("Invalid interval operator size");
     }
+    // Both metrics have already passed an exact spin block test. Keep their
+    // scalar layout through CN assembly and the subsequent occupied Gram product.
+    if (series && n%2==0 && op.midpoint.size()==square/4 && op.arrival.size()==square/4 && op.right.empty()){
+        const int m=n/2;
+        auto* a=h.stage;
+        auto* b=input.data()+square;
+        const Scalar alpha(0.0,.125*dt_au);
+        for(int j=0;j<m;++j)for(int i=0;i<m;++i){
+            const int p=2*j*n+2*i;
+            const Scalar s=op.midpoint[j*m+i];
+            const Scalar v0=alpha*(op.h_left[p]+a[p]);
+            const Scalar v1=alpha*(op.h_left[p+1]+a[p+1]);
+            const Scalar v2=alpha*(op.h_left[p+n]+a[p+n]);
+            const Scalar v3=alpha*(op.h_left[p+n+1]+a[p+n+1]);
+            a[p]=s+v0;a[p+1]=v1;a[p+n]=v2;a[p+n+1]=s+v3;
+            b[p]=s-v0;b[p+1]=-v1;b[p+n]=-v2;b[p+n+1]=s-v3;
+        }
+        const Scalar one(1.),zero(0.);
+        BlasConnector::gemm_cm('N','N',n,bands,n,one,b,n,left,n,zero,rhs.data(),n);
+        int info=0;
+        rt_lapack::gesv(&n,&bands,a,&n,pivots.data(),rhs.data(),&n,&info);
+        if(info!=0)throw std::runtime_error("CN solve failed");
+        // Permute both factors by the same spin split. The two adjoining
+        // columns of height m become one column of height n in the Gram sum.
+        for(int j=0;j<bands;++j)for(int i=0;i<m;++i){
+            result[j*n+i]=rhs[j*n+2*i];result[j*n+i+m]=rhs[j*n+2*i+1];
+        }
+        BlasConnector::gemm_cm('N','N',m,2*bands,m,one,op.arrival.data(),m,result.data(),m,zero,tmp.data(),m);
+        BlasConnector::gemm_cm('C','N',bands,bands,n,one,result.data(),n,tmp.data(),n,zero,gram.data(),bands);
+        series->used=inverse_root_series(bands,gram.data(),tmp.data(),a,b,result.data(),series->defect_squared);
+        const Scalar* transform=b;
+        Values spectral;
+        if(!series->used){
+            spectral=occupied_metric_transform(bands,gram,std::vector<double>{},1.e-12,true,nullptr);
+            transform=spectral.data();
+        }
+        BlasConnector::gemm_cm('N','N',n,bands,bands,one,rhs.data(),n,transform,bands,zero,result.data(),n);
+        if(!energy_ry)return;
+        BlasConnector::gemm_cm('N','N',n,bands,n,one,h.arrival,n,result.data(),n,zero,tmp.data(),n);
+        for(int j=0;j<bands;++j){
+            double e=0.;
+            for(int i=0;i<n;i++){
+                const int p=j*n+i;
+                e+=std::real(std::conj(result[p])*tmp[p]);
+            }
+            energy_ry[j]=e;
+        }
+        return;
+    }
+
     const Scalar* mid = expand_metric(op.midpoint, n, input.data() + square);
     const Scalar* arrival = expand_metric(op.arrival, n, input.data() + 3 * square);
     const auto* right = op.right.empty() ? nullptr : op.right.data();
@@ -198,9 +244,7 @@ void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* lef
                               const Scalar* midpoint, const Scalar* end_s, const Scalar* right,
                               const TrialHamiltonian& trial, MetricResult* series)
 {
-#ifdef MKL_ILP64
-    throw std::logic_error("Dense k propagation requires an LP64 LAPACK driver");
-#else
+
     const std::size_t square = std::size_t(n) * n;
     Scalar* a = trial.stage;
     Scalar* b = input.data() + square;
@@ -231,7 +275,7 @@ void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* lef
         BlasConnector::gemm_cm('N', 'N', n, bands, n, one, b, n, left_c, n, zero, rhs.data(), n);
     }
     int info = 0;
-    zgesv_(&n, &bands, a, &n, pivots.data(), rhs.data(), &n, &info);
+    rt_lapack::gesv(&n, &bands, a, &n, pivots.data(), rhs.data(), &n, &info);
     if (info != 0)
     {
         const std::string message = "Dense k CN ZGESV info=" + std::to_string(info);
@@ -266,6 +310,7 @@ void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* lef
     BlasConnector::gemm_cm('N', 'N', n, bands, bands, one, rhs.data(), n, transform, bands,
                            zero, result.data(), n);
 
+    if(!energy_ry)return;
     // The caller excludes Eij output. Only its real diagonal is consumed.
     BlasConnector::gemm_cm('N', 'N', n, bands, n, one, end_h, n, result.data(), n, zero, tmp.data(), n);
     for (int j = 0; j < bands; ++j)
@@ -278,6 +323,6 @@ void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* lef
         }
         energy_ry[j] = e;
     }
-#endif
+
 }
 }

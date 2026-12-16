@@ -43,7 +43,7 @@ TEST(ZoneMap, DuplicateSlotAndMissingImage)
     EXPECT_THROW(ZoneMap(2, missing, 0), std::invalid_argument);
 }
 
-#ifndef MKL_ILP64
+#if 1 // Run the same oracle with both integer interfaces
 TEST(ZoneMath, IntervalReusesLeftAndMetricsAcrossChangedTrials)
 {
     const std::vector<int> one = {4,1, 0,0,2,2,1, 0,1,0,1, 0,0,0};

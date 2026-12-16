@@ -34,7 +34,7 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
     return;
 }
 
-#if defined(__MPI) && !defined(MKL_ILP64)
+#ifdef __MPI
 #include "zone_overlap.h"
 #include "zone_readout.h"
 #include "source_base/parallel_reduce.h"
