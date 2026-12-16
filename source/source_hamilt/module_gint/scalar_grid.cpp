@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <new>
 #include <sstream>
 #ifdef _OPENMP
@@ -502,6 +503,304 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
 }
 } // namespace mixed
 
+#ifdef ABACUS_GINT_XSMM
+namespace vl_panel
+{
+// Process a short strip of neighboring tiles, one right atom at a time.
+// Each worker retains at most eight weighted images. Matrix outputs are
+// shared across tiles only within a worker, never across threads.
+constexpr int width = 8;
+constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+
+struct Kernels
+{
+    libxsmm_gemmfunction fn[2][2] = {};
+    int ready = 0;
+
+    void bind(int rows, bool variable)
+    {
+        const auto config = libxsmm_create_gemm_batch_reduce_config(
+            LIBXSMM_GEMM_BATCH_REDUCE_ADDRESS, 0, 0, 0);
+        const int types = variable ? 2 : 1;
+        for (int a = 0; a < types; ++a)
+        {
+            const int ld = a == 0 ? 16 : 32;
+            for (int b = 0; b < types; ++b)
+            {
+                const int inner = b == 0 ? 13 : 27;
+                const auto shape = libxsmm_create_gemm_shape(ld, inner, rows, ld, inner, ld,
+                    LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64);
+                fn[a][b] = libxsmm_dispatch_brgemm(shape, LIBXSMM_GEMM_FLAG_TRANS_B,
+                                                   LIBXSMM_GEMM_PREFETCH_NONE, config);
+                if (fn[a][b]) { ++ready; }
+            }
+        }
+    }
+};
+
+struct Cursor
+{
+    const PanelTile* tile;
+    double scale[mixed::limit];
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    std::size_t key = none;
+
+    void advance()
+    {
+        const auto& pairs = tile->potential;
+        begin = end;
+        key = none;
+        if (begin == pairs.size()) { return; }
+        const int right = pairs[begin].right;
+        // The diagonal offset is the identity of this atom, independent of
+        // the tile's ordering of its periodic images. It is a scheduling hint.
+        key = pairs[begin].offset;
+        while (end < pairs.size() && pairs[end].right == right)
+        {
+            if (pairs[end].left == right) { key = pairs[end].offset; }
+            ++end;
+        }
+    }
+};
+
+struct Destination
+{
+    std::size_t offset = none;
+    int id = -1;
+    int inner = 0;
+    int ld = 0;
+};
+
+struct Pending
+{
+    const double* a[width];
+    const double* b[width];
+    unsigned long long count = 0;
+    bool listed = false;
+};
+
+// Each distinct H block has at least 13*13 elements, so shifting a native
+// offset by seven bits is collision-free for the two selected layouts.
+std::size_t slot(std::size_t offset)
+{
+    return offset >> 7;
+}
+
+struct Worker
+{
+    std::vector<double> weighted;
+    std::vector<Pending> pending;
+    std::vector<std::size_t> active;
+    std::size_t terms = 0;
+    std::size_t batches = 0;
+
+    void flush(Pending& p, const Destination& dest, double* out, const Kernels& kernels, int rows)
+    {
+        if (!p.count) { return; }
+        const auto fn = kernels.fn[dest.ld == 32][dest.inner == 27];
+        double* target = out + dest.offset;
+        if (p.count >= 3 && fn)
+        {
+            libxsmm_gemm_param args{};
+            args.op.tertiary = &p.count;
+            args.a.primary = p.a;
+            args.b.primary = p.b;
+            args.c.primary = target;
+            fn(&args);
+            terms += p.count;
+            ++batches;
+        }
+        else
+        {
+            const auto& table = mixed::kernels<true>();
+            for (unsigned long long i = 0; i < p.count; ++i)
+            {
+                table.add<true>(dest.inner, dest.ld, rows, p.a[i], p.b[i], target);
+            }
+        }
+        p.count = 0;
+    }
+
+    void drain(const std::vector<Destination>& map, double* out, const Kernels& kernels, int rows)
+    {
+        for (const auto index : active)
+        {
+            const auto& dest = map[index];
+            auto& p = pending[dest.id];
+            flush(p, dest, out, kernels, rows);
+            p.listed = false;
+        }
+        active.clear();
+    }
+
+    void strip(const PanelTile* tiles, int count, const double* v, double dr3, double* out,
+               const std::vector<Destination>& map, const Kernels& kernels)
+    {
+        const int rows = tiles->rows;
+        const auto& singles = mixed::kernels<true>();
+        Cursor cursor[width];
+        for (int t = 0; t < count; ++t)
+        {
+            auto& c = cursor[t];
+            c.tile = &tiles[t];
+            c.advance();
+            if (c.key == none) { continue; }
+            for (int m = 0; m < rows; ++m) { c.scale[m] = v[tiles[t].index[m]] * dr3; }
+        }
+        for (;;)
+        {
+            std::size_t key = none;
+            for (int i = 0; i < count; ++i) { key = std::min(key, cursor[i].key); }
+            if (key == none) { break; }
+            int used = 0;
+            for (int i = 0; i < count; ++i)
+            {
+                auto& c = cursor[i];
+                while (c.key == key)
+                {
+                    if (used == width)
+                    {
+                        drain(map, out, kernels, rows);
+                        used = 0;
+                    }
+                    const auto& t = *c.tile;
+                    const auto& right = t.atoms[t.potential[c.begin].right];
+                    const int ld = mixed::pitch(right.width);
+                    const double* x = t.orbitals.data() + right.start * rows;
+                    double* a = weighted.data() + used * rows * mixed::widest;
+                    for (int m = 0; m < rows; ++m)
+                    {
+                        double* row = a + m * ld;
+                        for (int j = 0; j < right.width; ++j) { row[j] = x[m*right.width + j] * c.scale[m]; }
+                        std::fill(row + right.width, row + ld, 0.0);
+                    }
+                    ++used;
+                    for (std::size_t k = c.begin; k < c.end; ++k)
+                    {
+                        const auto& pair = t.potential[k];
+                        const auto& left = t.atoms[pair.left];
+                        const auto index = slot(pair.offset);
+                        const auto& dest = map[index];
+                        auto& p = pending[dest.id];
+                        const double* b = t.orbitals.data() + left.start * rows;
+                        if (pair.first || pair.rows != rows)
+                        {
+                            flush(p, dest, out, kernels, rows);
+                            singles.add<true>(left.width, ld, pair.rows, a + pair.first * ld,
+                                              b + pair.first * left.width, out + dest.offset);
+                            continue;
+                        }
+                        if (!p.listed)
+                        {
+                            active.push_back(index);
+                            p.listed = true;
+                        }
+                        // One image can contribute repeatedly to the same key.
+                        if (p.count == width) { flush(p, dest, out, kernels, rows); }
+                        p.a[p.count] = a;
+                        p.b[p.count] = b;
+                        ++p.count;
+                    }
+                    c.advance();
+                }
+            }
+            drain(map, out, kernels, rows);
+        }
+    }
+};
+
+struct Stats
+{
+    int kernels = 0;
+    std::size_t terms = 0;
+    std::size_t batches = 0;
+    std::size_t span = 0;
+};
+
+template<class Blocks>
+bool run(const std::vector<PanelTile>& tiles, const Blocks& blocks, std::size_t nnr,
+         const double* v, double dr3, double* hr, bool variable, Stats& stats)
+{
+    const int rows = tiles.front().rows;
+    Kernels kernels;
+    kernels.bind(rows, variable);
+    if (!kernels.ready) { return false; }
+    // Use the existing transpose kernels for singleton products and all edges.
+    mixed::kernels<true>();
+    const int workers = teamsize();
+    std::vector<Destination> map(slot(nnr) + 1);
+    std::size_t span = 0;
+    int targets = 0;
+    for (const auto& block : blocks)
+    {
+        auto& dest = map[slot(block.offset)];
+        if (dest.id != -1) { return false; }
+        dest.id = targets++;
+        dest.offset = span;
+        dest.inner = block.rows;
+        dest.ld = mixed::pitch(block.cols);
+        span += std::size_t(dest.inner) * dest.ld;
+    }
+    if (!span) { return false; }
+    std::vector<Worker> team(workers);
+    for (auto& w : team)
+    {
+        w.weighted.resize(width * mixed::widest * rows);
+        w.pending.resize(targets);
+        w.active.reserve(targets);
+    }
+    std::unique_ptr<double[]> partial(new (std::nothrow) double[span * workers]);
+    if (!partial) { return false; }
+    std::size_t terms = 0;
+    std::size_t batches = 0;
+    const int size = tiles.size();
+    const int strip_size = rows > 64 ? 4 : width;
+#pragma omp parallel num_threads(workers) reduction(+ : terms, batches)
+    {
+        const int me = worker_id();
+        int active = 1;
+#ifdef _OPENMP
+        active = omp_get_num_threads();
+#endif
+        auto& worker = team[me];
+        double* out = partial.get() + me * span;
+        std::fill_n(out, span, 0.0);
+#pragma omp for schedule(dynamic)
+        for (int t = 0; t < size; t += strip_size)
+        {
+            const int count = std::min(strip_size, size - t);
+            worker.strip(tiles.data() + t, count, v, dr3, out, map, kernels);
+        }
+        terms += worker.terms;
+        batches += worker.batches;
+#pragma omp for schedule(static)
+        for (int i = 0; i < static_cast<int>(blocks.size()); ++i)
+        {
+            const auto& b = blocks[i];
+            const auto& dest = map[slot(b.offset)];
+            for (int r = 0; r < b.rows; ++r)
+            {
+                for (int c = 0; c < b.cols; ++c)
+                {
+                    const auto index = dest.offset + r * dest.ld + c;
+                    double sum = 0.0;
+                    for (int j = 0; j < active; ++j) { sum += partial[j * span + index]; }
+                    hr[b.offset + r * b.cols + c] += sum;
+                    if (b.reverse != nnr) { hr[b.reverse + c * b.rows + r] += sum; }
+                }
+            }
+        }
+    }
+    stats.kernels = kernels.ready;
+    stats.terms = terms;
+    stats.batches = batches;
+    stats.span = span;
+    return true;
+}
+} // namespace vl_panel
+#endif
+
 bool scalar_tile(const std::shared_ptr<BigGrid>& grid, const ScalarBank& bank,
                  std::size_t nnr, PhiOperator& op, PanelTile& tile, bool panel)
 {
@@ -811,6 +1110,36 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
 bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
 {
     if (hr.get_nnr() != size_) return false;
+    ModuleBase::timer::start("PauliGrid", "scalar_potential");
+    struct FinishPotential
+    {
+        ~FinishPotential() { ModuleBase::timer::end("PauliGrid", "scalar_potential"); }
+    } finish;
+#ifdef ABACUS_GINT_XSMM
+    const char* option = std::getenv("ABACUS_RT_VL");
+    if ((jit_ || variable_) && option && std::strcmp(option, "panel") == 0)
+    {
+        vl_panel::Stats stats;
+        bool done = false;
+        try
+        {
+            done = vl_panel::run(tiles_, blocks_, size_, vl, dr3, hr.get_wrapper(), variable_, stats);
+        }
+        catch (const std::bad_alloc&) { done = false; }
+        if (done)
+        {
+            // The compact result is now committed. No fallback after this point.
+            const auto calls = potential_pairs_ - stats.terms + stats.batches;
+            std::ostringstream line;
+            line << "RT_VL_PANEL rows=" << tiles_.front().rows << " kernels=" << stats.kernels
+                 << " pairs=" << potential_pairs_ << " clustered=" << stats.terms
+                 << " batches=" << stats.batches << " calls=" << calls
+                 << " private_elements=" << stats.span << '\n';
+            std::cout << line.str();
+            return true;
+        }
+    }
+#endif
     const auto* shape = jit_ ? panel13::select(tiles_.front().rows) : nullptr;
     const auto stride = shape ? std::size_t(panel13::ld * shape->points)
                              : variable_ ? std::size_t(mixed::widest * tiles_.front().rows) : max_tile(tiles_);
@@ -819,7 +1148,6 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
     const auto span = jit_ ? (size_/panel13::w)*panel13::ld : variable_ ? mixed::padded(size_) : size_;
     std::unique_ptr<double[]> partial(new (std::nothrow) double[span * workers]);
     if (!scratch || !partial) return false;
-    ModuleBase::timer::start("PauliGrid","scalar_potential");
 #pragma omp parallel num_threads(workers)
     {
         const int me = worker_id();
@@ -857,7 +1185,6 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
             }
         }
     }
-    ModuleBase::timer::end("PauliGrid","scalar_potential");
     return true;
 }
 } // namespace ModuleGint

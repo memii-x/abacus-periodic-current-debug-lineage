@@ -390,3 +390,19 @@ real and reciprocal densities across all ranks. The force call owns the
 storage. `ABACUS_RT_XC_TRACE=1` reports the reuse counts per rank on
 stderr. All Fourier grids, output intervals and stopping criteria stay
 unchanged.
+
+### Optional file ownership and compact potential panels
+
+`ABACUS_RT_IO=streams` preserves the single-pool, one-channel team
+distribution of per-k files and opens an append stream on its owning
+rank for the duration of the MD loop. Every electronic step still writes
+and flushes its complete record. The total file is handled as before.
+This requires one open descriptor per local k point. A new MD loop has
+no inherited handles. Outside that scope use the existing writer.
+
+`ABACUS_RT_VL=panel` uses per-thread compact upper blocks on supported
+scalar panels with LIBXSMM. Adjacent tiles with the same destination
+can contribute through an address-based GEMM reduction. A partial
+window keeps its original shape. After all workers finish, sum their
+contributions and restore each reverse image with the original transpose.
+Neither the support radii nor the set of image pairs changes.

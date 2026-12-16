@@ -17,6 +17,7 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/position_scope.h"
 #include "td_current_io.h"
+#include "current_streams.h"
 #ifdef __MPI
 #include "source_lcao/module_rt/paired_fold.h"
 #include "source_lcao/module_rt/zone_readout.h"
@@ -1513,7 +1514,8 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
     Parallel_Reduce::communicator_info(MPI_COMM_WORLD, ranks, rank);
 #endif
     const int nk = kv.get_nks();
-    const bool team = io && std::strcmp(io, "team") == 0;
+    auto* streams = io && std::strcmp(io, "streams") == 0 ? CurrentStreams::active() : nullptr;
+    const bool team = streams || (io && std::strcmp(io, "team") == 0);
     // In a single k pool, every rank already has the final reduced current.
     // For a shared output directory partition the files, never the sum.
     int flags[] = {invalid, !(team && writer_rank == rank && output_each_k && nk > 1
@@ -1521,13 +1523,17 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
     Parallel_Reduce::reduce_all(flags, 2);
     if (flags[0] != 0) { throw std::invalid_argument("Invalid commutator current output metadata/values"); }
     const bool shared = flags[1] == 0;
+    const auto line = [&](std::ofstream& file, const ModuleBase::Vector3<double>& value)
+    {
+        file << std::setprecision(16) << std::scientific << electronic_step + 1
+             << " " << value.x / volume << " " << value.y / volume << " " << value.z / volume << std::endl;
+    };
     const auto emit = [&](const std::string& filename, const ModuleBase::Vector3<double>& value)
     {
         std::ofstream fout;
         fout.exceptions(std::ios::badbit | std::ios::failbit);
         fout.open(filename, std::ios::app);
-        fout << std::setprecision(16) << std::scientific << electronic_step + 1
-             << " " << value.x / volume << " " << value.y / volume << " " << value.z / volume << std::endl;
+        line(fout, value);
         fout.close();
     };
     int failed = 0;
@@ -1545,11 +1551,20 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
 #endif
             }
 #endif
+            // The thread team only touches disjoint slots assigned by the rank stride.
+            if (shared && streams) { streams->prepare((nk + ranks - 1) / ranks); }
             const auto emit_k = [&](int ik, int index)
             {
                 const std::string filename = output_dir + "current_s" + std::to_string(kv.isk[ik] + 1)
                     + "k" + std::to_string(index) + "_comm.txt";
-                emit(filename, current_k[ik]);
+                if (shared && streams)
+                {
+                    line(streams->stream(ik / ranks, filename), current_k[ik]);
+                }
+                else
+                {
+                    emit(filename, current_k[ik]);
+                }
             };
             if (workers > 1 || shared)
             {

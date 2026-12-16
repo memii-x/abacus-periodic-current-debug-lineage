@@ -1,4 +1,5 @@
 #include "run_md.h"
+#include "source_io/module_current/current_streams.h"
 
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
@@ -87,6 +88,7 @@ void md_line(MDCell& mdcell,
 {
     ModuleBase::TITLE("Run_MD", "md_line");
     ModuleBase::timer::start("Run_MD", "md_line");
+    ModuleIO::CurrentStreams current_streams;
     /// determine the md_type
     MD_base* mdrun = nullptr;
     /// the integrators take the values they use, not the whole Parameter
@@ -244,6 +246,7 @@ void md_line(MDCell& mdcell,
     }
 
     delete mdrun;
+    current_streams.close();
     ModuleBase::timer::end("Run_MD", "md_line");
     return;
 }
