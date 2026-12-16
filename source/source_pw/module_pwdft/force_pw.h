@@ -15,6 +15,7 @@
 #include "source_pw/module_pwdft/dftu_base.h"
 
 class pseudopot_cell_vnl;
+namespace ModulePW { struct ForcePhases; }
 
 namespace vdw
 {
@@ -74,10 +75,21 @@ class Forces
                        const ModulePW::PW_Basis* const rho_basis,
                        const ModuleBase::matrix& vloc,
                        const Charge* const chr);
+    void cal_force_loc_phased(const UnitCell& ucell,
+                       ModuleBase::matrix& forcelc,
+                       const ModulePW::PW_Basis* const rho_basis,
+                       const ModuleBase::matrix& vloc,
+                       const Charge* const chr,
+                       const ModulePW::ForcePhases* phases);
     void cal_force_ew(const UnitCell& ucell,
                       ModuleBase::matrix& forceion, 
                       const ModulePW::PW_Basis* const rho_basis, 
                       const Structure_Factor* p_sf);
+    void cal_force_ew_phased(const UnitCell& ucell,
+                      ModuleBase::matrix& forceion,
+                      const ModulePW::PW_Basis* const rho_basis,
+                      const Structure_Factor* p_sf,
+                       const ModulePW::ForcePhases* phases);
     void cal_force_cc(ModuleBase::matrix& forcecc,
                       const ModulePW::PW_Basis* const rho_basis,
                       const Charge* const chr,
@@ -87,6 +99,16 @@ class Forces
                       const bool domag,
                       const bool domag_z,
                       const int gga_grad);
+    void cal_force_cc_phased(ModuleBase::matrix& forcecc,
+                      const ModulePW::PW_Basis* const rho_basis,
+                      const Charge* const chr,
+                      const bool* numeric,
+                      UnitCell& ucell_in,
+                      const int nspin,
+                      const bool domag,
+                      const bool domag_z,
+                      const int gga_grad,
+                       const ModulePW::ForcePhases* phases);
     /**
      * @brief This routine computes the atomic force of non-local pseudopotential
      *    F^{NL}_i = \sum_{n,k}f_{nk}\sum_I \sum_{lm,l'm'}D_{l,l'}^{I} [
@@ -125,6 +147,13 @@ class Forces
                        const bool vnew_exist,
                        const bool* numeric,
                        const UnitCell& ucell_in);
+    void cal_force_scc_phased(ModuleBase::matrix& forcescc,
+                       const ModulePW::PW_Basis* const rho_basis,
+                       const ModuleBase::matrix& v_current,
+                       const bool vnew_exist,
+                       const bool* numeric,
+                       const UnitCell& ucell_in,
+                       const ModulePW::ForcePhases* phases);
     void cal_force_us(ModuleBase::matrix& forcenl,
                       const ModulePW::PW_Basis* const rho_basis,
                       const pseudopot_cell_vnl& ppcell_in,

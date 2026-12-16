@@ -1,3 +1,4 @@
+#include "force_phases.h"
 #include "force_pw.h"
 #include "source_estate/module_charge/radial_table.h"
 #include "source_base/parallel_reduce.h"
@@ -28,6 +29,18 @@ void Forces<FPTYPE, Device>::cal_force_scc(ModuleBase::matrix& forcescc,
                                            const bool vnew_exist,
                                            const bool* numeric,
                                            const UnitCell& ucell_in) {
+    this->cal_force_scc_phased(forcescc, rho_basis, vnew, vnew_exist, numeric, ucell_in, nullptr);
+}
+
+template <typename FPTYPE, typename Device>
+void Forces<FPTYPE, Device>::cal_force_scc_phased(ModuleBase::matrix& forcescc,
+                                           const ModulePW::PW_Basis* const rho_basis,
+                                           const ModuleBase::matrix& vnew,
+                                           const bool vnew_exist,
+                                           const bool* numeric,
+                                           const UnitCell& ucell_in,
+                                          const ModulePW::ForcePhases* phases)
+{
     ModuleBase::TITLE("Forces", "cal_force_scc");
     ModuleBase::timer::start("Forces", "cal_force_scc");
 
@@ -118,9 +131,13 @@ void Forces<FPTYPE, Device>::cal_force_scc(ModuleBase::matrix& forcescc,
                             = rho_basis->gcar[ig];
                         const double rhocgntigg
                             = rhocgnt[rho_basis->ig2igg[ig]];
-                        const double arg = ModuleBase::TWO_PI * (gv * pos);
-                        double sinp = 0.0, cosp = 0.0;
-                        ModuleBase::libm::sincos(arg, &sinp, &cosp);
+                        double sinp, cosp;
+                        if (phases) { phases->evaluate(iat, ig, sinp, cosp); }
+                        else
+                        {
+                            const double arg = ModuleBase::TWO_PI * (gv * pos);
+                            ModuleBase::libm::sincos(arg, &sinp, &cosp);
+                        }
                         const std::complex<double> cpm
                             = std::complex<double>(sinp, cosp) * conj(psic[ig]);
 

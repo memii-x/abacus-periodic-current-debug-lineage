@@ -1,6 +1,11 @@
 #include "force_stress_lcao.h"
 
 #include <cstdlib>
+#include <chrono>
+#include <cmath>
+#include <sstream>
+#include <iostream>
+#include "source_pw/module_pwdft/force_phases.h"
 #include <memory>
 #include <string>
 
@@ -433,6 +438,56 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
 
 #include "source_base/mathzone.h"
 
+namespace
+{
+bool bind_force_phases(const UnitCell& cell, const ModulePW::PW_Basis& basis, const Structure_Factor& sf,
+                       ModulePW::ForcePhases& result)
+{
+    const ModuleBase::ComplexMatrix* axes[] = {&sf.eigts1, &sf.eigts2, &sf.eigts3};
+    const int n[] = {basis.nx, basis.ny, basis.nz};
+    if (!basis.gdirect || !basis.gcar || basis.npw <= 0) { return false; }
+    for (int d = 0; d < 3; ++d)
+    {
+        if (!axes[d]->c || axes[d]->nr != cell.nat || axes[d]->nc != 2 * n[d] + 1 || n[d] < 1) { return false; }
+        result.axes[d] = axes[d]->c;
+        result.stride[d] = axes[d]->nc;
+    }
+    // Check the unit harmonics at the current ionic positions, including
+    // non-orthogonal cells. Never keep a pointer across a geometry update.
+    for (int i = 0; i < cell.nat; ++i)
+    {
+        const auto u = cell.G * cell.atoms[cell.iat2it[i]].tau[cell.iat2ia[i]];
+        for (int d = 0; d < 3; ++d)
+        {
+            const auto a = result.axes[d][i * result.stride[d] + n[d] + 1];
+            const double arg = ModuleBase::TWO_PI * u[d];
+            if (!(std::abs(a.real() - std::cos(arg)) < 1.e-13 && std::abs(a.imag() + std::sin(arg)) < 1.e-13))
+            {
+                return false;
+            }
+        }
+    }
+
+    result.indices.resize(basis.npw);
+    int bad = 0;
+#pragma omp parallel for reduction(|:bad) schedule(static)
+    for (int ig = 0; ig < basis.npw; ++ig)
+    {
+        const auto h = basis.gdirect[ig];
+        const auto g = h * cell.G;
+        const auto& actual = basis.gcar[ig];
+        if (std::abs(h.x) > n[0] || std::abs(h.y) > n[1] || std::abs(h.z) > n[2]
+            || g.x != actual.x || g.y != actual.y || g.z != actual.z)
+        {
+            bad = 1;
+            continue;
+        }
+        result.indices[ig] = {int(h.x) + n[0], int(h.y) + n[1], int(h.z) + n[2]};
+    }
+    return !bad;
+}
+} // namespace
+
 // local pseudopotential, ewald, core correction, scc terms in force
 template <typename T>
 void Force_Stress_LCAO<T>::calForcePwPart(UnitCell& ucell,
@@ -464,11 +519,33 @@ void Force_Stress_LCAO<T>::calForcePwPart(UnitCell& ucell,
 #endif
     {
         Forces<double, base_device::DEVICE_CPU> f_pw(nat);
-        f_pw.cal_force_loc(ucell, fvl_dvl, rhopw, locpp.vloc, chr);
-        f_pw.cal_force_ew(ucell, fewalds, rhopw, &sf);
-        f_pw.cal_force_cc(fcc, rhopw, chr, locpp.numeric, ucell,
-                          cfg.nspin, cfg.domag, cfg.domag_z, cfg.gga_grad);
-        f_pw.cal_force_scc(fscc, rhopw, vnew, vnew_exist, locpp.numeric, ucell);
+        const char* mode = std::getenv("ABACUS_RT_CC");
+        const bool requested = cfg.rt_tddft && cfg.nspin == 1 && mode && std::string(mode) == "phases";
+        using Clock = std::chrono::steady_clock;
+        const auto start = Clock::now();
+        ModulePW::ForcePhases view;
+        const auto* phases = requested && bind_force_phases(ucell, *rhopw, sf, view) ? &view : nullptr;
+        const auto bound = Clock::now();
+        f_pw.cal_force_loc_phased(ucell, fvl_dvl, rhopw, locpp.vloc, chr, phases);
+        const auto loc = Clock::now();
+        f_pw.cal_force_ew_phased(ucell, fewalds, rhopw, &sf, phases);
+        const auto ew = Clock::now();
+        f_pw.cal_force_cc_phased(fcc, rhopw, chr, locpp.numeric, ucell,
+                                  cfg.nspin, cfg.domag, cfg.domag_z, cfg.gga_grad, phases);
+        const auto cc = Clock::now();
+        f_pw.cal_force_scc_phased(fscc, rhopw, vnew, vnew_exist, locpp.numeric, ucell, phases);
+        if (requested)
+        {
+            const auto end = Clock::now();
+            std::ostringstream line;
+            line << "RT_PW_PHASE active=" << bool(phases) << " npw=" << rhopw->npw
+                 << " bind=" << std::chrono::duration<double>(bound - start).count()
+                 << " loc=" << std::chrono::duration<double>(loc - bound).count()
+                 << " ew=" << std::chrono::duration<double>(ew - loc).count()
+                 << " cc=" << std::chrono::duration<double>(cc - ew).count()
+                 << " scc=" << std::chrono::duration<double>(end - cc).count() << '\n';
+            std::cout << line.str();
+        }
     }
 
     return;

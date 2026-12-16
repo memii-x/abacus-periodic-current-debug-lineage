@@ -1,3 +1,4 @@
+#include "force_phases.h"
 #include "force_pw.h"
 
 #include "source_base/global_variable.h"
@@ -288,6 +289,17 @@ void Forces<FPTYPE, Device>::cal_force_loc(const UnitCell& ucell,
                                            const ModuleBase::matrix& vloc,
                                            const Charge* const chr)
 {
+    this->cal_force_loc_phased(ucell, forcelc, rho_basis, vloc, chr, nullptr);
+}
+
+template <typename FPTYPE, typename Device>
+void Forces<FPTYPE, Device>::cal_force_loc_phased(const UnitCell& ucell,
+                                           ModuleBase::matrix& forcelc,
+                                           const ModulePW::PW_Basis* const rho_basis,
+                                           const ModuleBase::matrix& vloc,
+                                           const Charge* const chr,
+                                          const ModulePW::ForcePhases* phases)
+{
     ModuleBase::TITLE("Forces", "cal_force_loc");
     ModuleBase::timer::start("Forces", "cal_force_loc");
     this->device = base_device::get_device_type(this->ctx);
@@ -408,9 +420,13 @@ void Forces<FPTYPE, Device>::cal_force_loc(const UnitCell& ucell,
             int ia = ucell.iat2ia[iat];
             for (int ig = 0; ig < rho_basis->npw; ig++)
             {
-                const double phase = ModuleBase::TWO_PI * (rho_basis->gcar[ig] * ucell.atoms[it].tau[ia]);
-                double sinp = 0.0, cosp = 0.0;
-                ModuleBase::libm::sincos(phase, &sinp, &cosp);
+                double sinp, cosp;
+                if (phases) { phases->evaluate(iat, ig, sinp, cosp); }
+                else
+                {
+                    const double phase = ModuleBase::TWO_PI * (rho_basis->gcar[ig] * ucell.atoms[it].tau[ia]);
+                    ModuleBase::libm::sincos(phase, &sinp, &cosp);
+                }
                 const double factor
                     = vloc(it, rho_basis->ig2igg[ig]) * (cosp * aux[ig].imag() + sinp * aux[ig].real());
                 forcelc(iat, 0) += rho_basis->gcar[ig][0] * factor;
@@ -434,6 +450,16 @@ void Forces<FPTYPE, Device>::cal_force_ew(const UnitCell& ucell,
                                           ModuleBase::matrix& forceion,
                                           const ModulePW::PW_Basis* const rho_basis,
                                           const Structure_Factor* p_sf)
+{
+    this->cal_force_ew_phased(ucell, forceion, rho_basis, p_sf, nullptr);
+}
+
+template <typename FPTYPE, typename Device>
+void Forces<FPTYPE, Device>::cal_force_ew_phased(const UnitCell& ucell,
+                                          ModuleBase::matrix& forceion,
+                                          const ModulePW::PW_Basis* const rho_basis,
+                                          const Structure_Factor* p_sf,
+                                          const ModulePW::ForcePhases* phases)
 {
     ModuleBase::TITLE("Forces", "cal_force_ew");
     ModuleBase::timer::start("Forces", "cal_force_ew");
@@ -593,9 +619,13 @@ void Forces<FPTYPE, Device>::cal_force_ew(const UnitCell& ucell,
                 if(ig != rho_basis->ig_gge0) // skip G=0
                 {
                     const ModuleBase::Vector3<double> gcar = rho_basis->gcar[ig];
-                    const double arg = ModuleBase::TWO_PI * (gcar * ucell.atoms[it].tau[ia]);
-                    double sinp = 0.0, cosp = 0.0;
-                    ModuleBase::libm::sincos(arg, &sinp, &cosp);
+                    double sinp, cosp;
+                    if (phases) { phases->evaluate(iat, ig, sinp, cosp); }
+                    else
+                    {
+                        const double arg = ModuleBase::TWO_PI * (gcar * ucell.atoms[it].tau[ia]);
+                        ModuleBase::libm::sincos(arg, &sinp, &cosp);
+                    }
                     double sumnb = -cosp * aux[ig].imag() + sinp * aux[ig].real();
                     forceion(iat, 0) += gcar[0] * sumnb;
                     forceion(iat, 1) += gcar[1] * sumnb;

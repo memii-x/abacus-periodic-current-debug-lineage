@@ -1,3 +1,4 @@
+#include "force_phases.h"
 #include "force_pw.h"
 #include "source_estate/module_charge/xc_grid_share.h"
 #include "source_estate/module_charge/radial_table.h"
@@ -40,6 +41,21 @@ void Forces<FPTYPE, Device>::cal_force_cc(ModuleBase::matrix& forcecc,
                                           const bool domag,
                                           const bool domag_z,
                                           const int gga_grad)
+{
+    this->cal_force_cc_phased(forcecc, rho_basis, chr, numeric, ucell_in, nspin, domag, domag_z, gga_grad, nullptr);
+}
+
+template <typename FPTYPE, typename Device>
+void Forces<FPTYPE, Device>::cal_force_cc_phased(ModuleBase::matrix& forcecc,
+                                          const ModulePW::PW_Basis* const rho_basis,
+                                          const Charge* const chr,
+                                          const bool* numeric,
+                                          UnitCell& ucell_in,
+                                          const int nspin,
+                                          const bool domag,
+                                          const bool domag_z,
+                                          const int gga_grad,
+                                          const ModulePW::ForcePhases* phases)
 {
     ModuleBase::TITLE("Forces", "cal_force_cc");
     // recalculate the exchange-correlation potential.
@@ -183,7 +199,7 @@ void Forces<FPTYPE, Device>::cal_force_cc(ModuleBase::matrix& forcecc,
     const bool reuse = this->device == base_device::CpuDevice && module_charge::radial::requested(*rho_basis);
 #ifdef _OPENMP
     const char* mode = std::getenv("ABACUS_RT_CC");
-    const bool split_atoms = mode && std::strcmp(mode, "atoms") == 0;
+    const bool split_atoms = phases || (mode && std::strcmp(mode, "atoms") == 0);
 #endif
     for (int it = 0; it < ucell_in.ntype; ++it)
     {
@@ -234,10 +250,14 @@ void Forces<FPTYPE, Device>::cal_force_cc(ModuleBase::matrix& forcecc,
                     {
                         const std::complex<double> psiv_conj = conj(psiv[ig]);
 
-                        const double arg = ModuleBase::TWO_PI * (gv_h[ig * 3] * tau_h[iat * 3]
-                             + gv_h[ig * 3 + 1] * tau_h[iat * 3 + 1] + gv_h[ig * 3 + 2] * tau_h[iat * 3 + 2]);
                         double sinp, cosp;
-                        ModuleBase::libm::sincos(arg, &sinp, &cosp);
+                        if (phases) { phases->evaluate(iat, ig, sinp, cosp); }
+                        else
+                        {
+                            const double arg = ModuleBase::TWO_PI * (gv_h[ig * 3] * tau_h[iat * 3]
+                             + gv_h[ig * 3 + 1] * tau_h[iat * 3 + 1] + gv_h[ig * 3 + 2] * tau_h[iat * 3 + 2]);
+                            ModuleBase::libm::sincos(arg, &sinp, &cosp);
+                        }
                         const std::complex<double> expiarg = std::complex<double>(sinp, cosp);
 
                         const std::complex<double> tmp_var = psiv_conj * expiarg * ucell_in.tpiba * ucell_in.omega * rhocgigg_vec[ig];

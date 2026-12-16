@@ -1,3 +1,4 @@
+#include "source_pw/module_pwdft/force_phases.h"
 #include "source_hamilt/module_gint/grid_boxes.h"
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_estate/module_charge/chg_routine.h"
@@ -495,5 +496,36 @@ TEST(PeriodicTrialTest, PairIntervalsAndBothPanelOrders)
         EXPECT_EQ(1, dst.density[0].first);
         EXPECT_EQ(1, dst.density[0].rows);
         EXPECT_EQ(2, dst.potential.at(0).rows);
+    }
+}
+
+TEST(ForcePhasesTest, SignedAxesAndAtomRows)
+{
+    ModulePW::ForcePhases view;
+    std::vector<std::complex<double>> table[3];
+    const double angles[][3] = {{0.25, -1.125, 0.71}, {0.6, 0.33, -0.77}};
+    for (int d = 0; d < 3; ++d)
+    {
+        const int n = d + 1;
+        for (const auto& atom : angles)
+        {
+            for (int k = -n; k <= n; ++k) { table[d].push_back(std::polar(1.0, -k * atom[d])); }
+        }
+        view.axes[d] = table[d].data();
+        view.stride[d] = 2 * n + 1;
+    }
+    view.indices = {{1, 2, 3}, {0, 4, 1}, {2, 0, 6}};
+    for (int atom = 0; atom < 2; ++atom)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto h = view.indices[i];
+            const double arg = (h.x - 1) * angles[atom][0] + (h.y - 2) * angles[atom][1]
+                             + (h.z - 3) * angles[atom][2];
+            double sine = 0.0, cosine = 0.0;
+            view.evaluate(atom, i, sine, cosine);
+            EXPECT_NEAR(sine, std::sin(arg), 2.e-15);
+            EXPECT_NEAR(cosine, std::cos(arg), 2.e-15);
+        }
     }
 }

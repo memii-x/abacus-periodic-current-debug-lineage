@@ -109,6 +109,10 @@ struct Products
 
 struct Worker
 {
+    using Clock = std::chrono::steady_clock;
+    bool trace = false;
+    double orbitals = 0.0;
+    double contraction = 0.0;
     std::vector<const PanelPair*> links;
     std::vector<Vec3d> coords;
     std::vector<double> work;
@@ -118,6 +122,7 @@ struct Worker
                   const std::vector<std::size_t>& opposite, const double* vl, double dr3, double* result)
     {
         if (tile.orbitals.empty()) { return; }
+        const auto start = trace ? Clock::now() : Clock::time_point();
         const int atoms = grid.get_atoms_num();
         const int rows = tile.rows;
         const std::size_t area = tile.orbitals.size();
@@ -159,6 +164,7 @@ struct Worker
             }
         }
 
+        const auto built = trace ? Clock::now() : Clock::time_point();
         // The first/last nonzero mesh rows are shared by both directions.
         // The actual reverse matrix is independent, including periodic images.
         links.assign(std::size_t(atoms) * atoms, nullptr);
@@ -206,6 +212,11 @@ struct Worker
             result[at] += 2.0 * x;
             result[at + 1] += 2.0 * ysum;
             result[at + 2] += 2.0 * z;
+        }
+        if (trace)
+        {
+            orbitals += std::chrono::duration<double>(built - start).count();
+            contraction += std::chrono::duration<double>(Clock::now() - built).count();
         }
     }
 };
@@ -297,6 +308,9 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
 
     const char* mode = std::getenv("ABACUS_RT_FVL");
     const bool by_window = window::selected(mode);
+    const char* probe = std::getenv("ABACUS_RT_FORCE_TRACE");
+    const bool trace = by_window && probe && std::strcmp(probe, "1") == 0;
+    const auto start = std::chrono::steady_clock::now();
     if (by_window && !jit_ && !variable_) { return false; }
     std::vector<double> packed;
     std::vector<std::size_t> opposite;
@@ -349,9 +363,14 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
     }
     const bool by_shell = shell_mode(mode);
     int failed = 0;
-#pragma omp parallel reduction(|:failed)
+    double orbital_seconds = 0.0;
+    double product_seconds = 0.0;
+    int workers = 0;
+    const auto packed_at = std::chrono::steady_clock::now();
+#pragma omp parallel reduction(|:failed) reduction(+:orbital_seconds,product_seconds,workers)
     {
         window::Worker worker;
+        worker.trace = trace;
         std::vector<Vec3d> coords;
         std::vector<double> scratch;
 #pragma omp for schedule(dynamic)
@@ -373,6 +392,18 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
             }
             catch (const std::exception&) { failed = 1; }
         }
+        orbital_seconds += worker.orbitals;
+        product_seconds += worker.contraction;
+        ++workers;
+    }
+    if (trace)
+    {
+        std::ostringstream line;
+        line << "RT_FVL_SPLIT threads=" << workers
+             << " pack=" << std::chrono::duration<double>(packed_at - start).count()
+             << " orbitals_mean=" << orbital_seconds / workers
+             << " product_mean=" << product_seconds / workers << '\n';
+        std::cout << line.str();
     }
     if (failed) { return false; }
     // Commit only after the entire local force completed. A failed plan can
