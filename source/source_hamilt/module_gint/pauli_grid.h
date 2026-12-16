@@ -10,6 +10,9 @@ namespace ModuleBase { class matrix; }
 namespace ModuleGint
 {
 class GintInfo;
+struct PointProducts;
+void accumulate_points(const PointProducts& ops, int left, int right, const PanelPair& pair,
+                       const double* phi, const double* dm, double* y);
 
 // A geometry owns its orbital panels and relative matrix offsets.
 // Densities and potentials are supplied anew on each call.
@@ -49,6 +52,7 @@ class PauliGrid
     PauliGrid(bool jit, bool variable) : jit_(jit), variable_(variable) {}
     const bool jit_;
     const bool variable_ = false;
+    const PointProducts* points_ = nullptr;
     std::size_t size_ = 0;
     std::size_t density_pairs_ = 0;
     std::size_t potential_pairs_ = 0;

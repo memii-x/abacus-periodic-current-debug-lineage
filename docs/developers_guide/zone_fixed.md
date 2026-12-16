@@ -460,3 +460,20 @@ the largest absolute difference across all local grid elements and ranks.
 Only check=1 carries a measured error. With the option unset the native
 scalar gather remains in use. This optimization changes neither SCF acceptance
 nor the number of real-space quadratures.
+
+## Spatial lanes for mixed scalar panels
+
+With ABACUS_RT_GRID=scalar_mixed, ABACUS_RT_PANEL=points selects a
+mesh-contiguous orbital table for uniform 64- and 125-point tiles. Each
+13- or 27-orbital block of D is packed in column-major form once per image.
+The same GEMM shapes then act on each pair's original contiguous mesh range.
+The scalar density retains the lower self triangle and doubles cross terms.
+The local potential keeps the original padded output and uses a transposed
+view of the mesh panel. The window force builds fresh orbitals and derivatives
+with its own interpolation and uses both directed, unscaled D blocks.
+The alternative cluster and VL batch layouts require the original storage
+and are bypassed with spatial lanes. The option is off by default.
+
+On the Cu06 engineering samples the 64-point MoS2 panels improved density
+time. The 125-point BaTiO3 timing did not justify a switch. These comparisons
+include actual density, force and current outputs, including every k point.

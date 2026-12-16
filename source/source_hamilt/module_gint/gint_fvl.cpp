@@ -113,14 +113,15 @@ struct Worker
     std::vector<Vec3d> coords;
     std::vector<double> work;
 
-    void contract(const PanelTile& tile, const BigGrid& grid, const Products& ops, const double* dm,
+    void contract(const PanelTile& tile, const BigGrid& grid, const Products& ops, const PointProducts* points,
+                  const double* dm,
                   const std::vector<std::size_t>& opposite, const double* vl, double dr3, double* result)
     {
         if (tile.orbitals.empty()) { return; }
         const int atoms = grid.get_atoms_num();
         const int rows = tile.rows;
         const std::size_t area = tile.orbitals.size();
-        const std::size_t needed = 4 * area + rows * 32;
+        const std::size_t needed = 4 * area + rows * (points ? 64 : 32);
         if (work.size() < needed) { work.resize(needed); }
         double* phi = work.data();
         double* dx = phi + area;
@@ -138,7 +139,19 @@ struct Worker
             const auto& a = tile.atoms[i];
             const std::size_t offset = std::size_t(a.start) * rows;
             grid.set_atom_relative_coords(image, coords);
-            image->set_phi_dphi_shells(coords, a.width, phi + offset, dx + offset, dy + offset, dz + offset);
+            double* values = points ? y + rows * 32 : phi + offset;
+            image->set_phi_dphi_shells(coords, a.width, values, dx + offset, dy + offset, dz + offset);
+            if (points)
+            {
+                for (int m = 0; m < rows; ++m)
+                {
+                    for (int u = 0; u < a.width; ++u)
+                    {
+                        phi[offset + u * rows + m] = values[m * a.width + u] * weight[m];
+                    }
+                }
+                continue;
+            }
             for (int m = 0; m < rows; ++m)
             {
                 double* row = phi + offset + m * a.width;
@@ -166,6 +179,11 @@ struct Worker
                 const auto& a = tile.atoms[i];
                 const auto index = pair->left == i ? pair->offset : opposite[pair->offset];
                 const double* d = dm + padded(index);
+                if (points)
+                {
+                    accumulate_points(*points, a.width, b.width, *pair, phi + std::size_t(a.start) * rows, d, y);
+                    continue;
+                }
                 const double* x = phi + std::size_t(a.start) * rows + pair->first * a.width;
                 double* target = y + pair->first * ld;
                 ops.add(a.width, ld, pair->rows, d, x, target);
@@ -178,7 +196,7 @@ struct Worker
                 const std::size_t start = std::size_t(b.start) * rows + m * b.width;
                 for (int u = 0; u < b.width; ++u)
                 {
-                    const double product = y[m * ld + u];
+                    const double product = points ? y[u * rows + m] : y[m * ld + u];
                     x += product * dx[start + u];
                     ysum += product * dy[start + u];
                     z += product * dz[start + u];
@@ -310,7 +328,14 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
                 double* dst = packed.data() + window::padded(index);
                 for (int row = 0; row < pair.get_row_size(); ++row)
                 {
-                    std::copy_n(src + row * width, width, dst + row * ld);
+                    if (points_)
+                    {
+                        for (int col = 0; col < width; ++col)
+                        {
+                            dst[col * pair.get_row_size() + row] = src[row * width + col];
+                        }
+                    }
+                    else { std::copy_n(src + row * width, width, dst + row * ld); }
                 }
             }
         }
@@ -320,7 +345,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
     {
         const int rows = tiles_.front().rows;
         if (rows < 1 || rows > window::max_rows) { return false; }
-        ops.prepare(rows, variable_);
+        if (!points_) { ops.prepare(rows, variable_); }
     }
     const bool by_shell = shell_mode(mode);
     int failed = 0;
@@ -339,7 +364,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
                 const auto& grid = *info.get_biggrids()[i];
                 if (by_window)
                 {
-                    worker.contract(tiles_[i], grid, ops, packed.data(), opposite, vl, dr3, result);
+                    worker.contract(tiles_[i], grid, ops, points_, packed.data(), opposite, vl, dr3, result);
                 }
                 else
                 {
