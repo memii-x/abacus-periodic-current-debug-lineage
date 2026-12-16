@@ -41,13 +41,14 @@ void cal_gint_vl(
 #ifdef __MPI
         const auto* split = Gint::get_gint_info().paired_grid();
         auto* trial = PanelResponse::active();
-        if (split && trial && trial->sampled)
+        const auto* layout = trial && trial->sampled ? Gint::get_gint_info().trial_layout() : nullptr;
+        if (layout)
         {
             if (!trial->mapped)
             {
-                const auto local = split->get_localcell_info();
+                const auto local = layout->get_localcell_info();
                 const auto cell = local->get_unitcell_info();
-                trial->mapped = trial->mesh.init(cell->get_nmx(), cell->get_nmy(), split->fft_planes());
+                trial->mapped = trial->mesh.init(cell->get_nmx(), cell->get_nmy(), layout->fft_planes());
                 trial->selected.resize(local->get_mgrids_num());
                 const int nz = cell->get_nmz();
                 const int ny = cell->get_nmy();
@@ -138,15 +139,16 @@ void cal_gint_rho(
     {
 #ifdef __MPI
         const auto* split = Gint::get_gint_info().paired_grid();
-        if (split)
+        auto* trial = PanelResponse::active();
+        const bool sampled = trial && trial->sampled && trial->mapped;
+        if (split || sampled)
         {
-            double* local = split->begin_density();
+            double* local = split ? split->begin_density() : trial->mesh.increment();
             Gint_rho mapped(dm_vec, nspin, &local, is_dm_symm);
             mapped.cal_gint();
-            auto* trial = PanelResponse::active();
-            if (trial && trial->sampled && trial->mapped)
+            if (sampled)
             {
-                split->export_density(trial->mesh.increment());
+                if (split) { split->export_density(trial->mesh.increment()); }
                 trial->mesh.add_density(rho[0], trial->predict);
             }
             else { split->export_density(rho[0]); }

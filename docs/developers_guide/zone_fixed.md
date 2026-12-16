@@ -670,3 +670,7 @@ Do not fit a secant from the last approximate result to the first full result. T
 ABACUS_RT_SLAB=split enables two, four or eight MPI ranks on the scalar ordinary CPU path. Retain the FFT partition. For two and eight ranks, remove empty outer z planes and try root cuts along all axes. Within each half, bisect on the axis and plane minimizing the larger child cost, using the sum of squared orbital widths. Skip roots whose average already exceeds the current peak. Keep the original partition unless the estimated peak drops. The four-rank planner and tie order are unchanged.
 
 For equal peak cost prefer the assignment retaining more FFT points on their origin rank. A subset table solves this assignment with at most 256 states for eight ranks. The transfer uses one intersection at a time, visiting peers in XOR order, with the same wire ordering for potential import and density return. The plan verifies support before publication. The pair-only option stays restricted to four ranks. No change to field sampling, convergence, forces or restart format.
+
+### Keep trial interpolation on an unchanged slab
+
+With split enabled, a full x and y slab can use the periodic mesh predictor even when a repartition would not improve the peak. In the absence of a remap, accumulate into the predictor's zeroed FFT increment and add its reconstructed density once. Do not move the existing density or send an identity transfer. Redistributed layouts retain their field import and density export. Force and convergence checks still use the full grid.

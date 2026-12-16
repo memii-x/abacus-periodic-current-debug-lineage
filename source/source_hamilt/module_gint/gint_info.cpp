@@ -81,6 +81,22 @@ const DivideInfo* GintInfo::paired_grid() const
     return divide_info_ && divide_info_->get_is_redivided() ? divide_info_.get() : nullptr;
 }
 
+// An unchanged FFT slab is already a valid interpolation domain. Only
+// an actual redistribution needs import/export or a second density buffer.
+const DivideInfo* GintInfo::trial_layout() const
+{
+    if (paired_grid()) { return paired_grid(); }
+    const char* mode = std::getenv("ABACUS_RT_SLAB");
+    if (!mode || std::strcmp(mode, "split") != 0 || !divide_info_) { return nullptr; }
+    const auto& local = *localcell_info_;
+    if (local.get_startidx_bx() || local.get_startidx_by()
+        || local.get_nbx() != unitcell_info_->get_nbx() || local.get_nby() != unitcell_info_->get_nby())
+    {
+        return nullptr;
+    }
+    return divide_info_.get();
+}
+
 void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int step)
 {
     const int ranks = pool.size();

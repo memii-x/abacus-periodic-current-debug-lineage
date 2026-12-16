@@ -78,6 +78,7 @@ class GintInfo
 #ifdef __MPI
     void pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int step);
     const DivideInfo* paired_grid() const;
+    const DivideInfo* trial_layout() const;
 #endif
     const PauliGrid* pauli_grid();
     const PauliGrid* scalar_grid(const HContainer<double>& bank);
