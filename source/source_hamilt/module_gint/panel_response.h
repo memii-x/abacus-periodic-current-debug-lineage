@@ -84,6 +84,15 @@ struct PanelResponse
     std::size_t skipped = 0;
     std::size_t possible = 0;
 
+    // Finish each sequence of compact predictions with a full evaluation.
+    // In the longer sequence all increments still refer to the first
+    // complete evaluation at this geometry, never to another increment.
+    static bool use_increment(int iteration, int limit, bool sequence)
+    {
+        if (iteration < 2 || iteration > 4 || iteration >= limit) { return false; }
+        return sequence || iteration != 3;
+    }
+
     void begin(bool proposal)
     {
         density_calls = 0;

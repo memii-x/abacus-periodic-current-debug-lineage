@@ -98,11 +98,21 @@ class DirectDensity
     // A screened response is a next-input proposal only, even when
     // its computed residual happens to be below the SCF threshold.
     void set_proposal(bool proposal) { proposal_ = proposal; }
+    // Compare the first full residual after a sequence to the previous
+    // full residual. Intermediate reductions only inform the trial model.
+    // This changes the next input policy, not the stopping criterion.
+    void set_sequence_proposal(bool proposal)
+    {
+        if (!proposal_ && proposal) { full_residual_ = previous_; }
+        if (proposal_ && !proposal) { previous_ = full_residual_; }
+        set_proposal(proposal);
+    }
     bool permits_acceptance() const { return !proposal_; }
     int updates() const { return updates_; }
     bool fallback() const { return fallback_; }
 
   private:
+    double full_residual_ = 0.0;
     bool proposal_ = false;
     int updates_ = 0;
     bool fallback_ = false;

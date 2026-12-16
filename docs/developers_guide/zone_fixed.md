@@ -654,3 +654,13 @@ The eligibility test first uses the existing rectangular-plane check. Other plan
 With shared position output on the single-polarization CPU path, `ABACUS_RT_POS_PAIRS=dynamic` groups the existing filtered neighbors by ordered bra and ket atom indices. One job owns every periodic image of one directed pair in the original order. It owns the corresponding Hamiltonian and all three position blocks. The reverse pair has separate storage. Rank-local row and column sizes times the number of images provide a work estimate. Schedule the largest jobs first, with dynamic assignment to threads. No geometry, phase or matrix is borrowed across steps. The original atom loop remains the default.
 
 `RT_POS_PAIRS` reports rank-local setup and integration wall time, with the latter including the end-of-loop wait. The scalar zone startup log reports history copies, gathering the previous orbitals, H and density layouts, overlap layouts and history gathers, and the dense workspace setup. All timings are nested in existing stages. The grouping test covers interleaved neighbors, ordered reverse pairs, stable ties, relative cost, and an empty second extraction.
+
+### Successive mesh proposals and return to full feedback
+
+With the scalar mobile contracting policy and the existing mesh eligibility checks, `ABACUS_RT_RESPONSE=sequence` allows trial 2 through 4 to use the compact periodic increment. Each increment is measured from the same first full evaluation at the current geometry. Keep this reference unchanged and do not sum successive proposed outputs. Ordinary `mesh` still refreshes its reference on trial 3.
+
+Only complete feedback permits convergence. The last allowed iteration is always a full evaluation, even with a short iteration budget. The sequence ends on a missing projection, a residual at or below the requested threshold or fallback to the host mixer. When returning to the full map, assess contraction relative to the last full residual for next-input selection. An approximate residual cannot certify the accepted state. The normal residual threshold and all physical outputs stay unchanged.
+
+The solver may need extra full iterations if the interpolation error of the first increment exceeds the target residual. Compare cost through the accepted full iteration including any such extra work. No increment survives the current geometry or enters the checkpoint.
+
+Do not fit a secant from the last approximate result to the first full result. The difference contains the change of integration rule and can pollute the inferred Jacobian. Record the current full pair without expanding the basis at that transition, then resume normal updates. The optional sequence is experimental. Alternating mesh updates retain their prior behavior.

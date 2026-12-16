@@ -111,6 +111,15 @@ class DensitySecants
     // and optionally apply its transpose on unmeasured directions.
     void observe_blocks(const double* x, const double* y, bool propose, Grid& delta, bool reciprocal)
     {
+        observe_blocks(x, y, propose, delta, reciprocal, true);
+    }
+
+    // A change of integration rule can contribute more to the difference
+    // than a change of input. Rebase the vector pair without fitting this
+    // jump. Keep the previously learned directions for the next proposal.
+    void observe_blocks(const double* x, const double* y, bool propose, Grid& delta, bool reciprocal,
+                        bool same_map)
+    {
         delta.clear();
         uncovered_ = 1.0;
         if (depth_ <= 0 || !propose) { return; }
@@ -148,7 +157,7 @@ class DensitySecants
             previous_r_[i] = r;
             previous_y_[i] = y[i];
         }
-        append_blocks(fresh);
+        if (same_map) { append_blocks(fresh); }
         if (!rank()) { return; }
         const auto weights = project_blocks(previous_r_);
         const double norm = weights.back();

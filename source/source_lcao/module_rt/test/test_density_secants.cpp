@@ -290,6 +290,44 @@ TEST(PanelResponseTest, AdditiveReferencesAndTrialScope)
     EXPECT_FALSE(PanelResponse::active());
 }
 
+TEST(PanelResponseTest, SequenceEndsOnFullEvaluation)
+{
+    using ModuleGint::PanelResponse;
+    for (int limit = 1; limit <= 8; ++limit)
+    {
+        module_charge::DirectDensity step;
+        for (int i = 1; i <= limit; ++i)
+        {
+            step.set_sequence_proposal(PanelResponse::use_increment(i, limit, true));
+            EXPECT_EQ(step.permits_acceptance(), i == 1 || i == limit || i > 4);
+            EXPECT_EQ(PanelResponse::use_increment(i, limit, false), (i == 2 || i == 4) && i < limit);
+        }
+        EXPECT_TRUE(step.permits_acceptance());
+    }
+}
+
+TEST(PeriodicTrialTest, SuccessiveIncrementsKeepFullReference)
+{
+    ModuleGint::PeriodicTrial mesh;
+    ASSERT_TRUE(mesh.init(4, 6, 1));
+    std::vector<double> field(24, 3.0);
+    std::vector<double> rho(24, 0.0);
+    mesh.field(field.data(), false);
+    std::fill_n(mesh.increment(), 24, 1.25);
+    mesh.add_density(rho.data(), false);
+    for (double change : {0.1, -0.25, 0.01})
+    {
+        std::fill(field.begin(), field.end(), 3.0 + change);
+        const double* restricted = mesh.field(field.data(), true);
+        for (int i : {0, 2, 4, 12, 14, 16}) { EXPECT_NEAR(restricted[i], 4*change, 1.e-13); }
+        double* values = mesh.increment();
+        for (int i : {0, 2, 4, 12, 14, 16}) { values[i] = change; }
+        std::fill(rho.begin(), rho.end(), 0.5);
+        mesh.add_density(rho.data(), true);
+        for (double x : rho) { EXPECT_NEAR(x, 1.75 + change, 1.e-13); }
+    }
+}
+
 TEST(PanelResponseTest, PredictionCannotAccept)
 {
     ModuleGint::PanelResponse::Mask mask;
@@ -578,3 +616,21 @@ TEST_F(DensitySecantsTest, TentAcrossUnevenBoundaries)
     EXPECT_TRUE(delta.empty());
 }
 #endif
+
+TEST_F(DensitySecantsTest, ChangeOfGridSkipsOnlyTheCrossingSecant)
+{
+    const double x[] = {0., 0., 0.};
+    const double first[] = {1., 1., 1.};
+    const double second[] = {1.1, 1., 1.};
+    const double third[] = {1.1, 1.01, 1.};
+    const double fourth[] = {1.1, 1.01, 1.001};
+    history.begin(1, 3, 4, false);
+    history.observe_blocks(x, first, true, delta, false);
+    history.observe_blocks(first, second, true, delta, false);
+    ASSERT_EQ(history.rank(), 1);
+    history.observe_blocks(second, third, true, delta, false, false);
+    EXPECT_EQ(history.rank(), 1);
+    EXPECT_EQ(delta.size(), 3);
+    history.observe_blocks(third, fourth, true, delta, false);
+    EXPECT_EQ(history.rank(), 2);
+}
