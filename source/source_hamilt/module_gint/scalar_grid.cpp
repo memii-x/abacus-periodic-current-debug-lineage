@@ -652,8 +652,34 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
 
 // Normalized squared AO amplitudes give the same decision for both
 // orientations of a pair and for both directions of the grid mapping.
-void prepare_masks(const std::vector<PanelTile>& tiles, PanelResponse& response)
+void prepare_masks(const std::vector<PanelTile>& tiles, PanelResponse& response, bool points)
 {
+    if (response.sampled)
+    {
+        response.compact.clear();
+        response.compact.resize(tiles.size());
+        std::size_t full = 0;
+        std::size_t sampled = 0;
+        const auto select = [&](int index) { return response.selected[index] != 0; };
+        const auto cost = [](const PanelTile& tile) {
+            std::size_t n = 0;
+            for (const auto& pair : tile.density)
+            {
+                n += pair.rows * tile.atoms[pair.left].width * tile.atoms[pair.right].width;
+            }
+            return n;
+        };
+#pragma omp parallel for schedule(dynamic) reduction(+:full,sampled)
+        for (int i = 0; i < static_cast<int>(tiles.size()); ++i)
+        {
+            compact_panel(tiles[i], response.compact[i], points, select);
+            full += cost(tiles[i]);
+            sampled += cost(response.compact[i]);
+        }
+        response.possible = full;
+        response.skipped = full - sampled;
+        return;
+    }
     response.masks.resize(tiles.size());
     std::size_t possible = 0;
     std::size_t skipped = 0;
@@ -1235,6 +1261,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     auto* response = variable_ ? PanelResponse::active() : nullptr;
     if (response && response->geometry != this) { response = nullptr; }
     const bool delta = response && response->predict;
+    const bool sampled = delta && response->sampled;
     if (response)
     {
         const auto extent = std::size_t(tiles_.front().rows) * tiles_.size();
@@ -1243,7 +1270,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     }
     if (variable_)
     {
-        mixed::pack(dm, packed.get(), workers, points_ != nullptr, delta ? response->work.data() : nullptr);
+        mixed::pack(dm, packed.get(), workers, !sampled && points_ != nullptr, delta ? response->work.data() : nullptr);
     }
     else if (jit_)
     {
@@ -1294,6 +1321,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
             if (jit_) shape->density(tiles_[i], packed.get(), work, rho, cluster);
+            else if (sampled) mixed::density(response->compact[i], packed.get(), work, rho, nullptr, nullptr);
             else if (points_) mixed::point_density(tiles_[i], packed.get(), work, rho, *points_,
                                                   delta ? response->mask(i) : nullptr);
             else if (variable_) mixed::density(tiles_[i], packed.get(), work, rho, cluster,
@@ -1313,8 +1341,8 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     }
     if (response)
     {
-        if (delta) { response->density.add(rho); }
-        else { response->density.finish(rho); }
+        if (delta && !sampled) { response->density.add(rho); }
+        else if (!delta) { response->density.finish(rho); }
         ++response->density_calls;
     }
     ModuleBase::timer::end("PauliGrid","scalar_density");
@@ -1363,20 +1391,22 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
     std::unique_ptr<double[]> partial(new (std::nothrow) double[span * workers]);
     if (!scratch || !partial) return false;
     auto* response = variable_ ? PanelResponse::active() : nullptr;
+    if (response && response->sampled && !response->mapped) { response = nullptr; }
     if (response && response->predict && response->geometry != this) { response = nullptr; }
     const bool delta = response && response->predict;
+    const bool sampled = delta && response->sampled;
     if (response)
     {
-        if (delta)
+        if (delta && !sampled)
         {
             response->potential.difference(vl, response->work);
             vl = response->work.data();
         }
-        else
+        else if (!delta)
         {
             if (response->geometry != this)
             {
-                mixed::prepare_masks(tiles_, *response);
+                mixed::prepare_masks(tiles_, *response, points_ != nullptr);
                 response->geometry = this;
             }
             const auto extent = std::size_t(tiles_.front().rows) * tiles_.size();
@@ -1397,6 +1427,7 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
         {
             double* work = scratch.get() + me * stride;
             if (jit_) shape->potential(tiles_[i], vl, dr3, work, out);
+            else if (sampled) mixed::potential(response->compact[i], vl, dr3, work, out, nullptr, nullptr);
             else if (variable_) mixed::potential(tiles_[i], vl, dr3, work, out, points_,
                                                 delta ? response->mask(i) : nullptr);
             else vl_tile(tiles_[i], vl, dr3, work, out);

@@ -444,3 +444,56 @@ TEST(GridCutsTest, UnchangedWhenEmptyOrBalanced)
         EXPECT_FALSE(ModuleGint::GridCuts(3, 4, 8, std::vector<int>(96, w)).plan(fft, grid));
     }
 }
+
+TEST(PeriodicTrialTest, InterpolationTransposeAndReference)
+{
+    ModuleGint::PeriodicTrial mesh;
+    EXPECT_FALSE(mesh.init(7, 10, 2));
+    ASSERT_TRUE(mesh.init(8, 10, 2));
+    double rho[160], potential[160], exact[160], values[160];
+    for (int k = 0; k < 160; ++k)
+    {
+        const int x = k / 20;
+        const int y = k / 2 % 10;
+        exact[k] = std::sin(x * std::acos(-1.0) / 4) + std::cos(y * std::acos(-1.0) / 5) + k % 2;
+        values[k] = x % 2 || y % 2 ? 0.0 : exact[k];
+        potential[k] = std::sin(0.37 * k);
+        rho[k] = 1.0;
+    }
+    mesh.field(rho, false);
+    std::fill_n(mesh.increment(), 160, 2.0);
+    mesh.add_density(rho, false);
+    const auto* restricted = mesh.field(potential, true);
+    double lhs = 0, rhs = 0;
+    for (int k = 0; k < 160; ++k)
+    {
+        lhs += exact[k] * (potential[k] - 1.0);
+        rhs += values[k] * restricted[k];
+    }
+    EXPECT_NEAR(lhs, rhs, 1.e-11);
+    std::copy_n(values, 160, mesh.increment());
+    mesh.add_density(rho, true);
+    for (int k = 0; k < 160; ++k) { EXPECT_NEAR(rho[k], 5.0 + exact[k], 1.e-12); }
+}
+
+TEST(PeriodicTrialTest, PairIntervalsAndBothPanelOrders)
+{
+    for (bool points : {false, true})
+    {
+        ModuleGint::PanelTile src{}, dst{};
+        src.rows = 4;
+        src.cols = 3;
+        src.index = {2, 1, 4, 3};
+        src.atoms = {{0, 1}, {1, 2}};
+        src.density = {{0, 0, 1, 1, 0}, {0, 1, 1, 3, 1}};
+        src.potential = {{1, 1, 0, 4, 3}};
+        src.orbitals = {0, 1, 2, 3, 10, 11, 12, 13, 20, 21, 22, 23};
+        if (!points) { src.orbitals = {0, 1, 2, 3, 10, 20, 11, 21, 12, 22, 13, 23}; }
+        ModuleGint::compact_panel(src, dst, points, [](int k) { return k % 2 == 0; });
+        EXPECT_EQ((std::vector<double>{0, 2, 10, 20, 12, 22}), dst.orbitals);
+        ASSERT_EQ(1, dst.density.size());
+        EXPECT_EQ(1, dst.density[0].first);
+        EXPECT_EQ(1, dst.density[0].rows);
+        EXPECT_EQ(2, dst.potential.at(0).rows);
+    }
+}

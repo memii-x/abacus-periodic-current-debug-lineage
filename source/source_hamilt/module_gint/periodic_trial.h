@@ -1,0 +1,153 @@
+#pragma once
+
+#include "pauli_panel.h"
+#include <algorithm>
+#include <cmath>
+
+namespace ModuleGint
+{
+// Map between the even x,y nodes and a complete periodic FFT slab.
+// Odd rows are evaluated with the real trigonometric cardinal functions.
+// At an even coarse length the Nyquist cosine is zero at every midpoint.
+class PeriodicTrial
+{
+  public:
+    bool init(int nx, int ny, int planes)
+    {
+        if (nx < 4 || ny < 4 || nx % 2 || ny % 2 || planes <= 0) { return false; }
+        nx_ = nx;
+        ny_ = ny;
+        nz_ = planes;
+        x_ = weights(nx / 2);
+        y_ = weights(ny / 2);
+        work_.resize(std::size_t(nx) * ny * planes);
+        return true;
+    }
+
+    // The full field remains the anchor until the next unabridged trial.
+    const double* field(const double* in, bool predict)
+    {
+        if (!predict)
+        {
+            potential_.assign(in, in + work_.size());
+            return in;
+        }
+        for (std::size_t k = 0; k < work_.size(); ++k) { work_[k] = in[k] - potential_[k]; }
+        transform(work_.data(), true);
+        return work_.data();
+    }
+
+    double* increment()
+    {
+        std::fill(work_.begin(), work_.end(), 0.0);
+        return work_.data();
+    }
+
+    void add_density(double* rho, bool predict)
+    {
+        if (!predict) { density_ = work_; }
+        else { transform(work_.data(), false); }
+        for (std::size_t k = 0; k < work_.size(); ++k)
+        {
+            rho[k] += predict ? density_[k] + work_[k] : work_[k];
+        }
+    }
+
+    // Interpolate along y on even x first, then along x on every y.
+    // Potential increments must see the transpose in reverse order.
+    void transform(double* values, bool transpose) const
+    {
+        if (transpose) { pass(values, x_, 1, ny_ * nz_, true); }
+        pass(values, y_, nx_ / 2, nz_, transpose);
+        if (!transpose) { pass(values, x_, 1, ny_ * nz_, false); }
+    }
+
+  private:
+    int nx_ = 0;
+    int ny_ = 0;
+    int nz_ = 0;
+    std::vector<double> x_, y_, work_, potential_, density_;
+
+    static std::vector<double> weights(int n)
+    {
+        std::vector<double> w(n);
+        const double step = 2.0 * std::acos(-1.0) / n;
+        for (int i = 0; i < n; ++i)
+        {
+            double value = 1.0;
+            for (int k = 1; k <= (n - 1) / 2; ++k) { value += 2.0 * std::cos(step * k * (i + 0.5)); }
+            w[i] = value / n;
+        }
+        return w;
+    }
+
+    static void pass(double* v, const std::vector<double>& w, int batches, int width, bool transpose)
+    {
+        const int n = static_cast<int>(w.size());
+#pragma omp parallel for schedule(static)
+        for (int row = 0; row < batches * n; ++row)
+        {
+            const int i = row % n;
+            double* base = v + std::size_t(row / n) * 4 * n * width;
+            double* out = base + (2 * i + int(!transpose)) * width;
+            if (!transpose) { std::fill_n(out, width, 0.0); }
+            for (int j = 0; j < n; ++j)
+            {
+                const double a = w[(n + (transpose ? j - i : i - j)) % n];
+                const double* in = base + (2 * j + int(transpose)) * width;
+#pragma omp simd
+                for (int z = 0; z < width; ++z) { out[z] += a * in[z]; }
+            }
+        }
+    }
+};
+
+// Copy selected rows once per geometry. Local addresses are kept for
+// scattering, but parity must come from the global mesh coordinates.
+template <class Selected>
+void compact_panel(const PanelTile& src, PanelTile& dst, bool points, Selected selected)
+{
+    if (src.orbitals.empty()) { return; }
+    std::vector<int> rows;
+    for (int i = 0; i < src.rows; ++i)
+    {
+        if (selected(src.index[i]))
+        {
+            rows.push_back(i);
+            dst.index.push_back(src.index[i]);
+        }
+    }
+    if (rows.empty()) { return; }
+    dst.rows = static_cast<int>(rows.size());
+    dst.cols = src.cols;
+    dst.atoms = src.atoms;
+    dst.orbitals.resize(std::size_t(dst.rows) * dst.cols);
+    for (const auto& a : src.atoms)
+    {
+        double* out = dst.orbitals.data() + a.start * dst.rows;
+        for (int i : rows)
+        {
+            for (int u = 0; u < a.width; ++u)
+            {
+                const int offset = points ? (a.start + u) * src.rows + i
+                                          : a.start * src.rows + i * a.width + u;
+                *out++ = src.orbitals[offset];
+            }
+        }
+    }
+    const auto copy_pairs = [&](const std::vector<PanelPair>& pairs, std::vector<PanelPair>& dest) {
+        dest.reserve(pairs.size());
+        for (auto pair : pairs)
+        {
+            const auto first = std::lower_bound(rows.begin(), rows.end(), pair.first);
+            const auto last = std::lower_bound(first, rows.end(), pair.first + pair.rows);
+            if (first == last) { continue; }
+            pair.first = static_cast<int>(first - rows.begin());
+            pair.rows = static_cast<int>(last - first);
+            dest.push_back(pair);
+        }
+    };
+    copy_pairs(src.density, dst.density);
+    copy_pairs(src.potential, dst.potential);
+}
+} // namespace ModuleGint

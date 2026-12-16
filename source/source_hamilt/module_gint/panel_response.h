@@ -1,6 +1,7 @@
 #ifndef MODULE_GINT_PANEL_RESPONSE_H
 #define MODULE_GINT_PANEL_RESPONSE_H
 
+#include "periodic_trial.h"
 #include <cstddef>
 #include <vector>
 
@@ -66,6 +67,11 @@ struct PanelResponse
         PanelResponse* prior;
     };
 
+    bool sampled = false;
+    bool mapped = false;
+    PeriodicTrial mesh;
+    std::vector<unsigned char> selected;
+    std::vector<PanelTile> compact;
     bool predict = false;
     int density_calls = 0;
     int potential_calls = 0;
@@ -85,7 +91,7 @@ struct PanelResponse
         predict = proposal;
     }
 
-    bool complete() const { return geometry && potential_calls == 1 && density_calls == 1; }
+    bool complete() const { return (!sampled || (mapped && !compact.empty())) && geometry && potential_calls == 1 && density_calls == 1; }
 
     const Mask* mask(std::size_t tile) const
     {

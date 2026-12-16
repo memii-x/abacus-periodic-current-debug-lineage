@@ -1,4 +1,5 @@
 #include "gint_interface.h"
+#include "panel_response.h"
 #include "source_base/timer.h"
 #include "gint_vl.h"
 #include "gint_vl_metagga.h"
@@ -39,6 +40,26 @@ void cal_gint_vl(
     {
 #ifdef __MPI
         const auto* split = Gint::get_gint_info().paired_grid();
+        auto* trial = PanelResponse::active();
+        if (split && trial && trial->sampled)
+        {
+            if (!trial->mapped)
+            {
+                const auto local = split->get_localcell_info();
+                const auto cell = local->get_unitcell_info();
+                trial->mapped = trial->mesh.init(cell->get_nmx(), cell->get_nmy(), split->fft_planes());
+                trial->selected.resize(local->get_mgrids_num());
+                const int nz = cell->get_nmz();
+                const int ny = cell->get_nmy();
+#pragma omp parallel for schedule(static)
+                for (int i = 0; i < local->get_mgrids_num(); ++i)
+                {
+                    const int xy = local->get_mgrid_global_idx_1D(i) / nz;
+                    trial->selected[i] = (xy / ny) % 2 == 0 && (xy % ny) % 2 == 0;
+                }
+            }
+            if (trial->mapped) { vr_eff = trial->mesh.field(vr_eff, trial->predict); }
+        }
         if (split) { vr_eff = split->import_field(vr_eff); }
 #endif
         Gint_vl gint_vl(vr_eff, hR);
@@ -122,7 +143,13 @@ void cal_gint_rho(
             double* local = split->begin_density();
             Gint_rho mapped(dm_vec, nspin, &local, is_dm_symm);
             mapped.cal_gint();
-            split->export_density(rho[0]);
+            auto* trial = PanelResponse::active();
+            if (trial && trial->sampled && trial->mapped)
+            {
+                split->export_density(trial->mesh.increment());
+                trial->mesh.add_density(rho[0], trial->predict);
+            }
+            else { split->export_density(rho[0]); }
             return;
         }
 #endif

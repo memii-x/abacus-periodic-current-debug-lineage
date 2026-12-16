@@ -1092,13 +1092,17 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                                  !(allow && std::string(request) == "wide"),
                                  !(blocking && std::string(study) == "blocks"),
                                  !(blocking && std::string(study) == "reciprocal"),
-                                 !(blocking && std::string(study) == "spatial")};
-            Parallel_Reduce::reduce_all(unavailable, 5);
+                                 !(blocking && std::string(study) == "spatial"),
+                                 !(allow && std::string(request) == "mesh" && this->pw_rhod->nx >= 4
+                                   && this->pw_rhod->ny >= 4 && this->pw_rhod->nx % 2 == 0
+                                   && this->pw_rhod->ny % 2 == 0 && this->pw_rhod->nplane > 0)};
+            Parallel_Reduce::reduce_all(unavailable, 6);
             if (!unavailable[4]) { spatial_fit = secants->use_stencil(*this->pw_rhod, 3); }
             reciprocal_fit = !unavailable[3];
             blocked_fit = !unavailable[2] || reciprocal_fit || !unavailable[4];
-            response_ready = !unavailable[0] || !unavailable[1];
-            panel_response.ratio = !unavailable[0] ? 1.e-3 : 2.e-2;
+            panel_response.sampled = !unavailable[5];
+            response_ready = !unavailable[0] || !unavailable[1] || panel_response.sampled;
+            panel_response.ratio = panel_response.sampled ? 0.0 : (!unavailable[0] ? 1.e-3 : 2.e-2);
         }
     }
     using Update = module_charge::DirectDensity;
@@ -1156,7 +1160,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             Parallel_Reduce::reduce_all(missing);
             response_ready = !missing;
             scf_log << "RT_PANEL_RESPONSE q=" << this->totstep << " iter=" << iter
-                    << " ratio=" << panel_response.ratio << " proposal=" << proposal << " complete=" << panel_response.complete()
+                    << " mesh=" << panel_response.sampled << " ratio=" << panel_response.ratio << " proposal=" << proposal << " complete=" << panel_response.complete()
                     << " skipped=" << panel_response.skipped << " possible=" << panel_response.possible
                     << " drho=" << this->drho << '\n';
         }

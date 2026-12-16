@@ -30,6 +30,7 @@ class DivideInfo
     double* begin_density() const;
     void export_density(double* fft) const;
     int transfer_planes() const;
+    int fft_planes() const { return nbz_old_ * unitcell_info_->get_bgrid_info()->get_nmz(); }
 #endif
 
     private:
