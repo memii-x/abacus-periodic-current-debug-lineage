@@ -160,3 +160,10 @@ pseudopotential effect.
 - 小网格上冻结 XC 符号和同支力差分用于定位问题。[残差诊断](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/cof2-floor/REPORT.md)仅限 18 点。移动计算用原生含场力，跨胞时核周期像，电流积分与离子极化分开。
 - [看板](../../../../studies/rt-run-monitor/README.md)按完整作业步、目录与实际输入区分保留节点上的并行轨迹。看原生终态和取消证据，防止旧快照或外层假零覆盖。Hub 完成唤醒仅限可确认归属，跨窗口续办复核同一交付。
 - [项目约定](../../../../AGENTS.md)与[研究入口](../../../../studies/research-ops/README.md)按用途留记录。临时分析直接交付，回执关联实际输入，摘要不抄身份链。查作业保留原作业和后继的区别。
+
+### 12/17 复用方法
+
+- [量子核与 RT 并行教学](../../../../studies/rt-tddft-dialogue-knowledge/12-quantum-nuclei-and-rt-parallelism.md)区分构型采样和持续核动力学。
+- [续算拼接](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533-resume40-20261216/segments.json)按绝对电子步和离子步对齐。40 fs 重放只保留旧轨 q4000，新轨从 q4001 起。Hub 核缓存锚点及完整前缀再增量读，按分钟串行采样。外层 STOPPED 时查数字作业步，续算仅计 6000 个新步。归属并列先核回执的 source_session。
+- 零偏置固定离子可直接开探针。有场支减暗态后按探针起点配对，核矢势、后窗与展宽。[BTO 复算](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/RE-zero-58719/compare.py)
+- [项目入口](../../../../AGENTS.md)按需直用项目记忆工具。每日协调与审计并发时由每日统一派发，审计记录证据与待办。

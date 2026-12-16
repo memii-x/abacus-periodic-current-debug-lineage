@@ -93,3 +93,5 @@ CoF₂ 光磁响应方向（12/7 审计）沿用 R07 的 question-excitation-spe
 12/14 更新。用户选 B，保留自动 Wilson 选支，旧支和新支分别建基准。噪声尾段已实施，早先的候选方案留作历史。[同支验收](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/symmetry/REPORT.md)。按 12/12 决定优先交接 .159，保留原 RT 传播，静态力的分支归因独立跟进，暂不立项漏电筛选工具。
 
 SnSe 继续沿用 R07。若开展光致力判别，应先匹配激发数与同场暗态，在同一构型比较两色。判据为受力方向能否互换，不能由层谱异号直接推出。
+
+12/17　沿用[TD10](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/TD10.md)。生产续算可开预测，严格计时关闭预测，短测通过后再判断长窗价值。实空间与自适应 k 布局的后续独立开发已取代“暂不派发”，尚待集成验收。[GPU 研究](../../../../analysis/rt-code-maintenance/gpu-local/cof2-mobile-gpu/REPORT.md)先比较逐带、密度矩阵迹与占据态端点电流，再评估分批传播。未有 GPU 实测，保持暂停。

@@ -228,3 +228,7 @@ PT：65b→ecb overlap support→438诊断→01d repeat→37ce frozen-gap→1a63
 ### 12/14 sHG 独立分支
 
 `codex/shg-imag-time-solver` 已核到 `08a3dd71f9c7078c0a83851a6ddb32bad31a7609`。69854092 修正有限场离子约束，ef86ad88 → 3d06f5d3 限定噪声尾段，96719b78 记录测量，d02a49c7 记录用户选择。54016aa0 增加梯度诊断。6287708c、11ec9e2b 的首测属探索，后进入分支历史。49fdacac 删除零场预演化，保留两种初猜。de11020d 修正 BFGS 拒步、插值及有限场接续，用于 57638.159。24c82db3 跨胞修复在其后。0b602b5d → 71a57f7c → 08a3dd71 依次接通固定种子加光、移动端点与绝对电子步释放。生产双轨采用末版，配对种子仍来自 de11020d。[构建及原始条件](../../../../submissions/shg-imagtime-parallel/verify-de11020d8-cu05/submission-receipt.json) · [后继与验证](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/ENERGY_BRANCH.md)
+
+### 12/17 CoF₂ 续算
+
+08a3dd71 原轨 → [4df02532 生产续算](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533-resume40-20261216/submission-receipt.json)（codex/td10-cof2-40fs）。两支均用原 .159 种子与各自 40 fs 存档。[1eeea25e 单机跨 k 测试](../../../../submissions/shg-imagtime-parallel/cof2-kowner-cpu-20261215/submission-receipt.json)和 [36367c1c P17](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/p17/README.md) 属开发对照。逐例版本和实际输入沿 RUNS 指向的回执核对。

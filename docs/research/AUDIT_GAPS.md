@@ -172,3 +172,8 @@ SnSe 首筛（12/14）。原 MPI 停滞和错误绑核已接续，58206–58217 
 CoF₂ 弛豫（12/14）。58139、58243、58260 线搜索失败。58286 迁至 737045，第三步母 SCF 用尽 240 步，种子只属第二步。737161 小网格三步有终态，旧母 SCF 同几何力差仍约 0.0059 eV/Å。737175/176 在 0.005 eV/Å 下均收敛，最大构型差 3.40×10⁻⁵ Å，但同 R₀ 场项相差约 69.15 meV/cell。737304/305 原几何及 737313/314 从宽阈终态重启均遇 BFGS 半径下限，未得严格种子。后继 .159 已交付，密网格分支问题见 [CLAIMS](CLAIMS.md)。[几何对照](../../../../data/cof2-bias-photomagnetism/shg-relax-49fdacac-opt1-opt2/opt2/terminal/pair-geometry-0p005.json) · [拒步回放](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/INTERRUPTIONS.md)
 
 CoF₂ 直启。737350 用户取消，GV101、SIGTERM、0 份 WFC，两个退出脚本报 0 仍未收敛。737364 零场 GV99 残差 9.7451×10⁻⁹，与直接含场同轮的 0.13833 不能构成两份已收敛波函数。冻结 H/S 的非厄米诊断不能单独解释该差异。移动轨迹须核实际释放时刻、跨胞能量与暗对照。[初始化证据](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533/initialization-check/submission-receipt.json)
+
+### 12/17 后继
+
+- 737430 在 cu20 遇不可纠正内存错误，rank 5 退出 255，未出力。[737579](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533/force-grid144/peer-dense/retry1/submission-receipt.json)已用完一次授权。两种构型的密网格力均超阈值，仍需分离初猜和极化分支。移动轨迹的释放和终点已核，运动基组连接项未启用，跨胞能量与同构型暗对照仍缺。早期泵后 5 fs 的不同构型磁差暂不归因。
+- TD10 保留 58729 收集失败→58730，58735.17/.18 用户停止的短窗，旧 U 拒绝、.83/.86 故障注入和 .96 缺 STRU。[P17 两步对照](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/p17/README.md)同 32 核、全 k，Si₂₀、BaTiO₃ 20 原子、MoS₂ 21 原子分别 11.49、4.54、5.34 倍，力差 2.49×10⁻⁸、3.42×10⁻⁷、4.06×10⁻⁷ eV/Å。后两者超过原 10⁻⁷ 标记，.360 修正又多两轮。原窗口继续核少 k 点路径。AlN 初态力另核。
