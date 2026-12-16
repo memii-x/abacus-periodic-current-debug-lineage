@@ -2304,6 +2304,35 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         Parallel_Reduce::reduce_min(use_real);
         real_history = use_real != 0;
     }
+    // Ordinary scalar hybrid propagation consumes the real-space snapshot.
+    // Refresh the arrival operator and retain every wavefunction column.
+    // A response worker, checkpoint or explicit H/S export keeps the dense copy.
+    if (conv_esolver && !replay && !save_endpoint && this->zone_ && this->zone_->feedback()
+        && this->response_phase_ == ResponseWorkerPhase::Unprepared
+        && input.td_stype == 2 && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
+        && input.nspin == 1 && input.dft_functional == "pbe" && !input.shg_imag_time
+        && !input.dft_plus_u && !input.deepks_scf && !this->exx_info_.info_global.cal_exx
+        && !input.berry_phase && !input.td_sewing_diagnostics
+        && input.out_hsk[0] == 0 && input.out_hsr[0] == 0
+        && (input.out_freq_td <= 0 || istep % input.out_freq_td != 0))
+    {
+        const char* option = std::getenv("ABACUS_RT_HISTORY");
+        const auto& previous = this->real_space_hs_history_;
+        int use_real = option && std::string(option) == "scalar" && previous.ready()
+            && previous.electronic_step() == istep - 1 && previous.spin_count() == 1
+            && previous.source_version() == this->accepted_source_version_
+            && previous.layout_owner() == &this->pv;
+        Parallel_Reduce::reduce_min(use_real);
+        real_history = use_real != 0;
+        if (real_history && this->kv.get_nks() > 1)
+        {
+            this->p_hamilt->updateHk(0);
+        }
+        if (real_history)
+        {
+            log << "RT_HISTORY step=" << istep << " mode=scalar nk=" << this->kv.get_nks() << '\n';
+        }
+    }
 #endif
     this->store_h_s_psi(force_save, real_history);
     route.mark(7);

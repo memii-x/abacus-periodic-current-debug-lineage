@@ -313,3 +313,20 @@ retained per thread and element type. Reuse requires the same global
 dimension, rank, atom pairs, local orbital order and translations. Fresh
 values are packed and exchanged every time. Changing a coordinate or a
 field cannot reuse an earlier matrix element.
+
+### Scalar force windows and hybrid history
+
+`ABACUS_RT_FVL=window` applies the existing scalar13 or scalar_mixed
+mesh support to each directed atom-image block instead of assembling a
+dense square matrix per grid tile. Scratch space holds one output panel
+and the force-specific radial values and gradients. The reverse block is
+read from its own offset. Never reuse the density interpolation for a
+force derivative. The smaller multiplies can be slower on compact tiles.
+`window_check` evaluates the standard force too and keeps that reference.
+
+`ABACUS_RT_HISTORY=scalar` selects real-space history on eligible ordinary
+scalar hybrid steps. This retains the accepted H(R), S(R), source version,
+every exported wavefunction column and the live first and last k updates.
+The next step folds the history at its own phase. Explicit H/S outputs,
+periodic checkpoint steps and the response worker retain dense history.
+No field, occupation or coordinate is kept fixed between steps.

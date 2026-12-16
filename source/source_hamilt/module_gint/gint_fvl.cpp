@@ -4,6 +4,9 @@
 #include "phi_operator.h"
 #include "pauli_grid.h"
 #include "source_base/module_external/blas_connector.h"
+#ifdef ABACUS_GINT_XSMM
+#include <libxsmm.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -34,6 +37,161 @@ bool shell_mode(const char* mode)
 {
     return mode && (std::strcmp(mode, "shell") == 0 || std::strcmp(mode, "shell_check") == 0);
 }
+
+
+namespace window
+{
+constexpr int max_rows = 125;
+
+bool selected(const char* mode)
+{
+    return mode && (std::strcmp(mode, "window") == 0 || std::strcmp(mode, "window_check") == 0);
+}
+
+int pitch(int width)
+{
+    return width == 13 ? 16 : 32;
+}
+
+// The original offsets are in elements. A 5/4 expansion leaves space
+// for both 13 -> 16 and 27 -> 32 without another image lookup table.
+std::size_t padded(std::size_t offset)
+{
+    return offset + offset / 4;
+}
+
+struct Products
+{
+#ifdef ABACUS_GINT_XSMM
+    libxsmm_gemmfunction kernel[2][2][max_rows + 1] = {};
+#endif
+    void prepare(int rows, bool mixed)
+    {
+#ifdef ABACUS_GINT_XSMM
+        // Same shapes as the scalar density kernels, usually already JITed.
+        for (int i = 0; i <= int(mixed); ++i)
+        {
+            const int w = i == 0 ? 13 : 27;
+            for (int j = 0; j <= int(mixed); ++j)
+            {
+                const int ld = j == 0 ? 16 : 32;
+                for (int n = 1; n <= rows; ++n)
+                {
+                    const auto shape = libxsmm_create_gemm_shape(ld, n, w, ld, w, ld,
+                        LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64);
+                    kernel[i][j][n] = libxsmm_dispatch_gemm(shape, LIBXSMM_GEMM_FLAG_NONE, LIBXSMM_GEMM_PREFETCH_NONE);
+                }
+            }
+        }
+#else
+        (void)rows;
+        (void)mixed;
+#endif
+    }
+
+    void add(int w, int ld, int n, const double* dm, const double* phi, double* y) const
+    {
+#ifdef ABACUS_GINT_XSMM
+        const auto multiply = kernel[w == 27][ld == 32][n];
+        if (multiply)
+        {
+            libxsmm_gemm_param args{};
+            args.a.primary = const_cast<double*>(dm);
+            args.b.primary = const_cast<double*>(phi);
+            args.c.primary = y;
+            multiply(&args);
+            return;
+        }
+#endif
+        BlasConnector::gemm_cm('N', 'N', ld, n, w, 1.0, dm, ld, phi, w, 1.0, y, ld);
+    }
+};
+
+struct Worker
+{
+    std::vector<const PanelPair*> links;
+    std::vector<Vec3d> coords;
+    std::vector<double> work;
+
+    void contract(const PanelTile& tile, const BigGrid& grid, const Products& ops, const double* dm,
+                  const std::vector<std::size_t>& opposite, const double* vl, double dr3, double* result)
+    {
+        if (tile.orbitals.empty()) { return; }
+        const int atoms = grid.get_atoms_num();
+        const int rows = tile.rows;
+        const std::size_t area = tile.orbitals.size();
+        const std::size_t needed = 4 * area + rows * 32;
+        if (work.size() < needed) { work.resize(needed); }
+        double* phi = work.data();
+        double* dx = phi + area;
+        double* dy = dx + area;
+        double* dz = dy + area;
+        double* y = dz + area;
+        double weight[max_rows];
+        for (int m = 0; m < rows; ++m) { weight[m] = vl[tile.index[m]] * dr3; }
+
+        // Force uses its own radial interpolation. Store [image][mesh][AO]
+        // so each input to the small GEMM and each derivative is contiguous.
+        for (int i = 0; i < atoms; ++i)
+        {
+            const auto* image = grid.get_atom(i);
+            const auto& a = tile.atoms[i];
+            const std::size_t offset = std::size_t(a.start) * rows;
+            grid.set_atom_relative_coords(image, coords);
+            image->set_phi_dphi_shells(coords, a.width, phi + offset, dx + offset, dy + offset, dz + offset);
+            for (int m = 0; m < rows; ++m)
+            {
+                double* row = phi + offset + m * a.width;
+                for (int u = 0; u < a.width; ++u) { row[u] *= weight[m]; }
+            }
+        }
+
+        // The first/last nonzero mesh rows are shared by both directions.
+        // The actual reverse matrix is independent, including periodic images.
+        links.assign(std::size_t(atoms) * atoms, nullptr);
+        for (const auto& pair : tile.density)
+        {
+            links[pair.right * atoms + pair.left] = &pair;
+            links[pair.left * atoms + pair.right] = &pair;
+        }
+        for (int j = 0; j < atoms; ++j)
+        {
+            const auto& b = tile.atoms[j];
+            const int ld = pitch(b.width);
+            std::fill_n(y, rows * ld, 0.0);
+            for (int i = 0; i < atoms; ++i)
+            {
+                const auto* pair = links[j * atoms + i];
+                if (!pair) { continue; }
+                const auto& a = tile.atoms[i];
+                const auto index = pair->left == i ? pair->offset : opposite[pair->offset];
+                const double* d = dm + padded(index);
+                const double* x = phi + std::size_t(a.start) * rows + pair->first * a.width;
+                double* target = y + pair->first * ld;
+                ops.add(a.width, ld, pair->rows, d, x, target);
+            }
+            double x = 0.0;
+            double ysum = 0.0;
+            double z = 0.0;
+            for (int m = 0; m < rows; ++m)
+            {
+                const std::size_t start = std::size_t(b.start) * rows + m * b.width;
+                for (int u = 0; u < b.width; ++u)
+                {
+                    const double product = y[m * ld + u];
+                    x += product * dx[start + u];
+                    ysum += product * dy[start + u];
+                    z += product * dz[start + u];
+                }
+            }
+            const int at = 3 * grid.get_atom(j)->get_iat();
+            result[at] += 2.0 * x;
+            result[at + 1] += 2.0 * ysum;
+            result[at + 2] += 2.0 * z;
+        }
+    }
+};
+} // namespace window
 
 void force_tile(const PanelTile& tile, const BigGrid& grid, const double* dm, const bool by_shell,
                 const std::vector<std::size_t>& opposite, const double* vl, const double dr3,
@@ -119,10 +277,15 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
     if (tiles_.size() != std::size_t(nt) || dm.get_nnr() != size_
         || force.nr != info.get_nat() || force.nc != 3) { return false; }
 
+    const char* mode = std::getenv("ABACUS_RT_FVL");
+    const bool by_window = window::selected(mode);
+    if (by_window && !jit_ && !variable_) { return false; }
+    std::vector<double> packed;
     std::vector<std::size_t> opposite;
     std::vector<double> partial;
     try
     {
+        if (by_window) { packed.resize(window::padded(size_)); }
         opposite.resize(size_);
         partial.resize(std::size_t(nt) * stride);
     }
@@ -138,13 +301,32 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
                 || back->get_col_size() != pair.get_row_size()) { return false; }
             const auto index = pair.get_pointer(ir) - dm.get_wrapper();
             opposite[index] = back->get_pointer() - dm.get_wrapper();
+            if (by_window)
+            {
+                // Never symmetrize a diagonal block or double an off-diagonal.
+                const int width = pair.get_col_size();
+                const int ld = window::pitch(width);
+                const double* src = pair.get_pointer(ir);
+                double* dst = packed.data() + window::padded(index);
+                for (int row = 0; row < pair.get_row_size(); ++row)
+                {
+                    std::copy_n(src + row * width, width, dst + row * ld);
+                }
+            }
         }
     }
-    const char* mode = std::getenv("ABACUS_RT_FVL");
+    window::Products ops;
+    if (by_window && nt > 0)
+    {
+        const int rows = tiles_.front().rows;
+        if (rows < 1 || rows > window::max_rows) { return false; }
+        ops.prepare(rows, variable_);
+    }
     const bool by_shell = shell_mode(mode);
     int failed = 0;
 #pragma omp parallel reduction(|:failed)
     {
+        window::Worker worker;
         std::vector<Vec3d> coords;
         std::vector<double> scratch;
 #pragma omp for schedule(dynamic)
@@ -154,8 +336,15 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
             double* result = partial.data() + std::size_t(i) * stride;
             try
             {
-                force_tile(tiles_[i], *info.get_biggrids()[i], dm.get_wrapper(), by_shell, opposite, vl, dr3,
-                           coords, scratch, result);
+                const auto& grid = *info.get_biggrids()[i];
+                if (by_window)
+                {
+                    worker.contract(tiles_[i], grid, ops, packed.data(), opposite, vl, dr3, result);
+                }
+                else
+                {
+                    force_tile(tiles_[i], grid, dm.get_wrapper(), by_shell, opposite, vl, dr3, coords, scratch, result);
+                }
             }
             catch (const std::exception&) { failed = 1; }
         }
@@ -179,8 +368,9 @@ void Gint_fvl::cal_gint()
     init_dm_gint_();
     dm_2d_to_gint(*gint_info_, dm_vec_, dm_gint_vec_);
     const char* mode = std::getenv("ABACUS_RT_FVL");
-    const bool check = mode && (std::strcmp(mode, "check") == 0 || std::strcmp(mode, "shell_check") == 0);
-    const bool dense = mode && (std::strcmp(mode, "dense") == 0 || shell_mode(mode));
+    const bool check = mode && (std::strcmp(mode, "check") == 0 || std::strcmp(mode, "shell_check") == 0
+                                || std::strcmp(mode, "window_check") == 0);
+    const bool dense = mode && (std::strcmp(mode, "dense") == 0 || shell_mode(mode) || window::selected(mode));
     const PauliGrid* plan = nullptr;
     if ((check || dense) && nspin_ == 1 && isforce_ && !isstress_)
     {
