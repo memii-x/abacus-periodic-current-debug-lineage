@@ -70,7 +70,8 @@ bool ZoneStep::collinear_layout(int spins, const std::vector<int>& isk, const Mo
     return true;
 }
 
-std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allow_native)
+std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allow_native,
+                                            bool needs_trial_dmk)
 {
     const char* option = std::getenv("ABACUS_RT_ZONE");
     const std::string mode = option ? option : "off";
@@ -78,7 +79,8 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
     const bool check = mode == "check";
     const bool feedback = mode == "feedback";
 
-    const bool native = feedback && allow_native && !compatible;
+    // In check mode the host already constructs DMK on every trial.
+    const bool native = feedback && allow_native && (!compatible || needs_trial_dmk);
     const bool allowed = off || native || (compatible && !prints_band_energy_matrix()
                                   && inactive("ABACUS_RT_K_OWNER") && inactive("ABACUS_RT_FOLD"));
     int flags[] = {off || native, check, feedback && !native, !allowed || !(off || check || feedback)};
@@ -91,7 +93,8 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
     {
         if (native && step == 1)
         {
-            std::cout << "RT_ZONE using host propagation for this scalar layout or occupation" << std::endl;
+            const char* reason = needs_trial_dmk ? "trial DMK required" : "scalar layout or occupation";
+            std::cout << "RT_ZONE using host propagation: " << reason << std::endl;
         }
         return nullptr;
     }

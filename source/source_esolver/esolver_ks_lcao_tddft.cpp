@@ -1771,7 +1771,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             && !this->inp_->deepks_out_labels && this->kv.get_nks() == this->kv.get_nkstot()
             && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver)
             && this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep;
-        this->zone_ = module_rt::ZoneStep::request(istep, compatible, std::is_same<TR, double>::value);
+        // Feedback returns trial DMR only. Legacy U and DeePKS can consume
+        // the host DMK inside iter_finish, before accepted columns return.
+        const bool legacy_u = this->inp_->dft_plus_u == 2 && this->inp_->occ_mat_ctrl != 2;
+        const bool needs_trial_dmk = legacy_u || this->inp_->deepks_scf;
+        const bool allow_native = std::is_same<TR, double>::value;
+        this->zone_ = module_rt::ZoneStep::request(istep, compatible, allow_native, needs_trial_dmk);
         if (!this->zone_ || !this->zone_->feedback())
 #endif
         {

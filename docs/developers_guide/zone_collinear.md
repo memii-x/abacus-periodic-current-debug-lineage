@@ -27,7 +27,12 @@ time, convergence tolerance or MD schedule changes.
   prefix per k and a constant prefix length within each spin. The two
   spins can have different lengths. Unsupported scalar propagation layouts
   use the host in feedback mode. Explicit cross-checks require a supported
-  layout. No symmetry restoration, exact exchange, moving-gauge corrections,
+  layout. In feedback mode the host also handles legacy DFT+U occupation
+  updates (`dft_plus_u=2`, `omc!=2`) and self-consistent DeePKS. Those
+  consumers read the k-space density matrix before the accepted-state
+  handoff. The check path already forms that matrix on every trial.
+  The host's existing force and stress restrictions still apply.
+  No symmetry restoration, exact exchange, moving-gauge corrections,
   spinor-specific predictor, retained spinor handoff or accelerated force
   path is enabled by these options.
 
