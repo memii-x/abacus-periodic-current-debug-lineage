@@ -6,6 +6,8 @@
 #include "source_estate/module_pot/h_tddft_pw.h"
 #include "source_lcao/module_operator_lcao/operator_lcao.h"
 #include "source_lcao/module_rt/td_info.h"
+#include "source_lcao/module_rt/position_scope.h"
+#include <utility>
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 
 template <typename TK, typename TR>
@@ -117,6 +119,27 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::calculate_HR()
     ModuleBase::timer::start("TD_pot_hybrid", "calculate_HR");
 
     const Parallel_Orbitals* paraV = this->HR_fixed->get_atom_pair(0).get_paraV();
+    auto* share = module_rt::PositionScope::current(TD_info::td_vel_op);
+    module_rt::PositionScope::Axes axes;
+    if (share)
+    {
+        // Use precisely the filtered two-centre pairs, not the larger nonlocal H(R) graph.
+        using Bank = module_rt::PositionScope::Bank;
+        axes[0].reset(new Bank(paraV));
+        for (int i = 0; i < this->ucell->nat; ++i)
+        {
+            const auto& neighbours = this->adjs_all[i];
+            for (int k = 0; k <= neighbours.adj_num; ++k)
+            {
+                const int j = this->ucell->itia2iat(neighbours.ntype[k], neighbours.natom[k]);
+                AtomPair<double> pair(i, j, neighbours.box[k], paraV);
+                axes[0]->insert_pair(pair);
+            }
+        }
+        axes[0]->allocate(nullptr, true);
+        axes[1].reset(new Bank(*axes[0]));
+        axes[2].reset(new Bank(*axes[0]));
+    }
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif
@@ -139,7 +162,16 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::calculate_HR()
             hamilt::BaseMatrix<TR>* tmp_overlap = this->SR->find_matrix(iat1, iat2, R_index2);
             if (tmp != nullptr)
             {
-                this->cal_HR_IJR(iat1, iat2, paraV, dtau, dR, tmp->get_pointer(), tmp_overlap->get_pointer());
+                double* position[3] = {};
+                if (share)
+                {
+                    // All axes are structural copies. One worker owns all images of this bra.
+                    const auto* block = axes[0]->find_matrix(iat1, iat2, R_index2);
+                    const auto offset = block->get_pointer() - axes[0]->get_wrapper();
+                    for (int d = 0; d < 3; ++d) { position[d] = axes[d]->get_wrapper() + offset; }
+                }
+                this->cal_HR_IJR(iat1, iat2, paraV, dtau, dR, tmp->get_pointer(), tmp_overlap->get_pointer(),
+                                 position);
             }
             else
             {
@@ -148,6 +180,7 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::calculate_HR()
         }
     }
 
+    if (share) { share->publish(*this->SR, std::move(axes)); }
     ModuleBase::timer::end("TD_pot_hybrid", "calculate_HR");
 }
 
@@ -159,7 +192,8 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::cal_HR_IJR(const int& 
                                                                    const ModuleBase::Vector3<double>& dtau,
                                                                    const ModuleBase::Vector3<double>& dR,
                                                                    TR* hr_mat_p,
-                                                                   TR* sr_p)
+                                                                   TR* sr_p,
+                                                                   double* const* position)
 {
     // ---------------------------------------------
     // get info of orbitals of atom1 and atom2 from ucell
@@ -211,6 +245,11 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::cal_HR_IJR(const int& 
             const int m2 = iw2m2[iw2];
 
             ModuleBase::Vector3<double> tmp_r = r_calculator->get_psi_r_psi(tau1 * this->ucell->lat0, T1, L1, m1, N1, tau2 * this->ucell->lat0, T2, L2, m2, N2);
+            if (position[0])
+            {
+                const auto index = iw1l * col_indexes.size() + iw2l;
+                for (int d = 0; d < 3; ++d) { position[d][index] += tmp_r[d]; }
+            }
             // convert m (0,1,...2l) to M (-l, -l+1, ..., l-1, l)
             int M2 = (m2 % 2 == 0) ? -m2 / 2 : (m2 + 1) / 2;
 

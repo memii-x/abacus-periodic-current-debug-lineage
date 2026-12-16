@@ -54,6 +54,7 @@
 #include "source_lcao/module_rt/zone_step.h"
 #include "source_lcao/module_rt/density_predictor.h"
 #include "source_lcao/module_rt/density_secants.h"
+#include "source_lcao/module_rt/position_scope.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
@@ -1006,6 +1007,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     const auto& input = *this->inp_;
     const bool propagate = input.init_wfc == "file" ? this->totstep > TD_info::estep_shift : this->totstep >= 1;
     const bool ordinary = !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry;
+    const char* position_mode = std::getenv("ABACUS_RT_POSITION");
+    const bool share_positions = ordinary && input.nspin == 1 && input.td_stype == 2 && TD_info::out_current == 2
+        && input.device == "cpu" && input.calculation == "md" && std::is_same<TR, double>::value
+        && !input.shg_imag_time && !this->use_td_moving_gauge
+        && this->response_phase_ == ResponseWorkerPhase::Unprepared
+        && position_mode && std::string(position_mode) == "shared";
+    const TD_info* position_owner = share_positions ? this->td_p : nullptr;
+    module_rt::PositionScope position_scope(position_owner, this->totstep);
     const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;
     std::vector<double> correction;
     bool enabled = false;

@@ -15,6 +15,7 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/module_rt/td_folding.h"
 #include "source_lcao/module_rt/td_info.h"
+#include "source_lcao/module_rt/position_scope.h"
 #include "td_current_io.h"
 #ifdef __MPI
 #include "source_lcao/module_rt/paired_fold.h"
@@ -334,7 +335,7 @@ void ModuleIO::set_rR_from_hR(const UnitCell& ucell,
     init_from_adj(ucell, GridD, orb, pv, adjs_all, rR);
 
     const char* mode = std::getenv("ABACUS_RT_POSITION");
-    const bool threaded = mode && std::strcmp(mode, "threads") == 0;
+    const bool threaded = mode && (std::strcmp(mode, "threads") == 0 || std::strcmp(mode, "shared") == 0);
     // Each bra atom owns disjoint matrix blocks. Keep every image of
     // a given pair on the same worker, in the original neighbour order.
     const auto fill_row = [&](int iat1)
@@ -1133,9 +1134,15 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
         velocity_basis_k.resize(kv.get_nks());
         velocity_k.resize(kv.get_nks());
     }
+    auto* share = module_rt::PositionScope::current(td_p);
+    const bool reused = share && !bound && share->take(sR, pv, position_owner);
+    if (share && pv->get_coord_row() == 0 && pv->get_coord_col() == 0)
+    {
+        std::cout << "RT_POSITION q=" << td_p->get_istep() << " shared=" << reused << '\n';
+    }
     for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
     {
-        position_owner[i_alpha].reset(new hamilt::HContainer<double>(pv));
+        if (!reused) { position_owner[i_alpha].reset(new hamilt::HContainer<double>(pv)); }
         rR[i_alpha] = position_owner[i_alpha].get();
         for (std::size_t ik = 0; ik < velocity_basis_k.size(); ++ik)
         {
@@ -1145,8 +1152,10 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
         }
     }
     // set rR
-    if(!(bound && hand.axes_set))
-    set_rR_from_hR(ucell, GridD, orb, pv, td_p->r_calculator, spin_hr.front(), rR);
+    if (!reused && !(bound && hand.axes_set))
+    {
+        set_rR_from_hR(ucell, GridD, orb, pv, td_p->r_calculator, spin_hr.front(), rR);
+    }
     // set velocity_basis_k
     if (!collinear && (accepted_dmk || by_columns))
     {

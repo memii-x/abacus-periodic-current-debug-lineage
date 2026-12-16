@@ -6,6 +6,7 @@
 #include "source_cell/magnetism.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_estate/module_charge/chg_mix.h"
+#include "source_estate/module_charge/xc_grid_share.h"
 #include "source_estate/module_charge/chg_mix_cfg.h"
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_io/module_parameter/parameter.h"
@@ -352,4 +353,114 @@ TEST_F(ChargeMixRhoTest, DirectDensityCorrectionIsNotSavedAsRawOutput)
     // Fallback uses the actual pair (3.25, 4.25), with no further correction.
     EXPECT_NEAR(charge.rho[0][0], 3.95, 1e-12);
     EXPECT_EQ(charge.rho_save[0][0], 4.25);
+}
+
+TEST_F(ChargeMixRhoTest, XCGridMatchesBothNonGammaForwardTransforms)
+{
+    setup_charge(1);
+    ASSERT_GT(pw_basis.npw, 0);
+    ASSERT_FALSE(pw_basis.gamma_only);
+    std::vector<std::complex<double>> porter(pw_basis.nmaxgr);
+    for (int i = 0; i < charge.nrxx; ++i)
+    {
+        charge.rho[0][i] = (i % 17) * .0125 + .035;
+        porter[i] += std::complex<double>(charge.rho[0][i], 0.0);
+    }
+    // Original scalar Hartree path, followed by the GGA real-input path.
+    pw_basis.real2recip(porter.data(), porter.data());
+    pw_basis.real2recip(charge.rho[0], charge.rhog[0]);
+    std::vector<std::complex<double>> reference(charge.rhog[0], charge.rhog[0] + pw_basis.npw);
+    for (int i = 0; i < pw_basis.npw; ++i) { EXPECT_EQ(porter[i], reference[i]); }
+
+    module_charge::XCGridScope scope;
+    scope.reset(&charge, nullptr, true);
+    scope.begin(&charge, nullptr);
+    auto* target = scope.hartree_target(&pw_basis, nullptr, charge.rho[0], 1);
+    ASSERT_EQ(target, charge.rhog[0]);
+    for (int i = 0; i < charge.nrxx; ++i) { porter[i] = charge.rho[0][i]; }
+    pw_basis.real2recip(porter.data(), target);
+    for (int i = 0; i < pw_basis.npw; ++i) { EXPECT_EQ(target[i], reference[i]); }
+    bool valence = false;
+    bool core = false;
+    ASSERT_TRUE(scope.prepare(&charge, &pw_basis, nullptr, valence, core));
+    EXPECT_TRUE(valence);
+    EXPECT_FALSE(core);
+    pw_basis.real2recip(charge.rho_core, charge.rhog_core);
+    scope.end();
+
+    scope.begin(&charge, nullptr);
+    ASSERT_TRUE(scope.prepare(&charge, &pw_basis, nullptr, valence, core));
+    EXPECT_FALSE(valence);
+    EXPECT_TRUE(core);
+    scope.end();
+    scope.reset(&charge, nullptr, true);
+    scope.begin(&charge, nullptr);
+    ASSERT_TRUE(scope.prepare(&charge, &pw_basis, nullptr, valence, core));
+    EXPECT_FALSE(core);
+    EXPECT_FALSE(valence);
+}
+
+TEST_F(ChargeMixRhoTest, XCGridForceNeedsConvergenceAndUnchangedFields)
+{
+    setup_charge(1);
+    ASSERT_GT(pw_basis.npw, 0);
+    ASSERT_GT(charge.nrxx, 0);
+    module_charge::XCGridScope scope;
+    scope.reset(&charge, nullptr, true);
+    std::vector<double> v(charge.nrxx, 1.125);
+    const auto matches = [&]() { return scope.matches(&charge, &pw_basis, nullptr, omega, tpiba); };
+    const auto snapshot = [&]() {
+        scope.begin(&charge, nullptr);
+        bool valence = false;
+        bool core = false;
+        EXPECT_TRUE(scope.prepare(&charge, &pw_basis, nullptr, valence, core));
+        scope.capture(&charge, nullptr, v.data(), charge.nrxx, omega, tpiba);
+        scope.end();
+    };
+    snapshot();
+    EXPECT_FALSE(matches());
+    scope.next_is_converged(&charge);
+    snapshot();
+    EXPECT_TRUE(matches());
+    EXPECT_FALSE(scope.matches(&charge, &pw_dbasis, nullptr, omega, tpiba));
+    EXPECT_FALSE(scope.matches(&charge, &pw_basis, nullptr, 2 * omega, tpiba));
+    EXPECT_FALSE(scope.matches(&charge, &pw_basis, nullptr, omega, 2 * tpiba));
+    charge.rho[0][0] = 1.;
+    EXPECT_FALSE(matches());
+    charge.rho[0][0] = 0.;
+    charge.rho_core[0] = 1.;
+    EXPECT_FALSE(matches());
+    charge.rho_core[0] = 0.;
+    charge.rhog[0][0] = 1.;
+    EXPECT_FALSE(matches());
+    charge.rhog[0][0] = 0.;
+    charge.rhog_core[0] = 1.;
+    EXPECT_FALSE(matches());
+    charge.rhog_core[0] = 0.;
+    ASSERT_TRUE(matches());
+    std::vector<double> restored(charge.nrxx);
+    scope.restore(restored.data());
+    EXPECT_EQ(restored, v);
+    EXPECT_FALSE(matches());
+}
+
+TEST_F(ChargeMixRhoTest, XCGridHasNoStateAcrossForceWindows)
+{
+    setup_charge(1);
+    using module_charge::XCGridScope;
+    EXPECT_EQ(XCGridScope::current(), nullptr);
+    {
+        XCGridScope outer;
+        outer.reset(&charge, nullptr, true);
+        {
+            XCGridScope nested;
+            EXPECT_EQ(XCGridScope::current(), &nested);
+            EXPECT_FALSE(nested.enabled());
+        }
+        EXPECT_EQ(XCGridScope::current(), &outer);
+        outer.reset(&charge, nullptr, false);
+        outer.begin(&charge, nullptr);
+        EXPECT_EQ(outer.hartree_target(&pw_basis, nullptr, charge.rho[0], 1), nullptr);
+    }
+    EXPECT_EQ(XCGridScope::current(), nullptr);
 }

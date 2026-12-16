@@ -373,3 +373,20 @@ writes the three moment products directly into it.
 for the 2s2p1d and 4s2p2d1f non-spline layouts. Use the original radial
 stencil and spherical-harmonic gradient with fixed-size local arrays.
 Other shell layouts and the spline branch retain the general evaluator.
+
+### Sharing position integrals and XC transforms
+
+`ABACUS_RT_POSITION=shared` stores the three bare position components
+already evaluated by the scalar hybrid Hamiltonian. An ordinary
+commutator current may take them once on the same step, after checking
+the TD object, overlap, rank layout and image graph. The consumer
+retains its own field phases. A miss uses the threaded position path.
+
+`ABACUS_RT_XC=grid` allows the scalar PBE CPU path to use the existing
+valence transform from Hartree for the gradient and the first transformed
+real core density until the next initialization. Reuse of the converged
+XC potential for the nonlinear core force additionally requires the same
+real and reciprocal densities across all ranks. The force call owns the
+storage. `ABACUS_RT_XC_TRACE=1` reports the reuse counts per rank on
+stderr. All Fourier grids, output intervals and stopping criteria stay
+unchanged.

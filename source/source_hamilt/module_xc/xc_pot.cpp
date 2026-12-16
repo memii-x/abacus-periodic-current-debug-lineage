@@ -5,6 +5,7 @@
 // 3. v_xc_meta : which takes rho and tau as input, and v_xc as output
 
 #include "source_base/parallel_reduce.h"
+#include "source_estate/module_charge/xc_grid_share.h"
 #include "source_base/timer.h"
 #include "xc_functional.h"
 
@@ -206,6 +207,11 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
     etxc *= ucell->omega / chr->rhopw->nxyz;
     vtxc *= ucell->omega / chr->rhopw->nxyz;
 
+    auto* grid = module_charge::XCGridScope::current();
+    if (grid && nspin == 1 && !domag && !domag_z && gga_grad == 0)
+    {
+        grid->capture(chr, ucell, v.c, nrxx, ucell->omega, ucell->tpiba);
+    }
     ModuleBase::timer::end("XC_Functional", "v_xc");
     return std::make_tuple(etxc, vtxc, std::move(v));
 }

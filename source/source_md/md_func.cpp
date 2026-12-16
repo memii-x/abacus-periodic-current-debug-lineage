@@ -1,4 +1,5 @@
 #include "md_func.h"
+#include "source_estate/module_charge/xc_grid_share.h"
 #include "source_cell/domain_decomposition.h"
 
 #include "source_base/global_variable.h"
@@ -381,6 +382,7 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
                 std::copy(velocity.begin(), velocity.end(), ucell.atoms[it].vel.begin());
             }
         }
+        module_charge::XCGridScope xc_scope;
         p_esolver->runner(ucell, istep); potential = 0.5 * p_esolver->cal_energy();
         ModuleBase::matrix full_force(ucell.nat, 3); p_esolver->cal_force(ucell, full_force); full_force *= 0.5;
         if (cal_stress) { p_esolver->cal_stress(ucell, virial); virial *= 0.5; }

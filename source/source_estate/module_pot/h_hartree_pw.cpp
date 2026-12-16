@@ -1,3 +1,4 @@
+#include "source_estate/module_charge/xc_grid_share.h"
 #include "h_hartree_pw.h"
 
 #include "source_io/module_parameter/parameter.h"
@@ -35,7 +36,16 @@ ModuleBase::matrix H_Hartree_pw::v_hartree(const UnitCell &cell,
     //=============================
     //  bring rho (aux) to G space
     //=============================
-    rho_basis->real2recip(Porter.data(), Porter.data());
+    // Same non-Gamma, scalar forward FFT as gradcorr_prepare_rho. Write it
+    // directly to Charge only during the matching calculation of V_eff.
+    auto* grid = module_charge::XCGridScope::current();
+    auto* transformed = Porter.data();
+    if (grid)
+    {
+        auto* target = grid->hartree_target(rho_basis, &cell, rho[0], nspin);
+        if (target) { transformed = target; }
+    }
+    rho_basis->real2recip(Porter.data(), transformed);
 
     //=======================================================
     // calculate hartree potential in G-space (NB: V(G=0)=0 )
@@ -55,8 +65,8 @@ ModuleBase::matrix H_Hartree_pw::v_hartree(const UnitCell &cell,
             continue; // skip G=0
         }
         const double fac = ModuleBase::e2 * ModuleBase::FOUR_PI / (cell.tpiba2 * rho_basis->gg[ig]);
-        ehart += (conj(Porter[ig]) * Porter[ig]).real() * fac;
-        vh_g[ig] = fac * Porter[ig];
+        ehart += (conj(transformed[ig]) * transformed[ig]).real() * fac;
+        vh_g[ig] = fac * transformed[ig];
         
     }
 

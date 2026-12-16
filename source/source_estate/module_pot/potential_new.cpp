@@ -1,3 +1,4 @@
+#include "source_estate/module_charge/xc_grid_share.h"
 #include "potential_new.h"
 
 #include "pot_ml_exx.h"
@@ -232,6 +233,8 @@ void Potential::cal_v_eff(const Charge* const chg, const UnitCell* const ucell, 
         }
     }
 
+    auto* grid = module_charge::XCGridScope::current();
+    if (grid) { grid->begin(chg, ucell); }
     // cal eff by every components
     for (size_t i = 0; i < this->components.size(); i++)
     {
@@ -241,6 +244,7 @@ void Potential::cal_v_eff(const Charge* const chg, const UnitCell* const ucell, 
         }
     }
 
+    if (grid) { grid->end(); }
     ModuleBase::timer::end("Potential", "cal_veff");
 }
 
@@ -263,6 +267,8 @@ void Potential::get_vnew(const Charge* chg, ModuleBase::matrix& vnew)
     ModuleBase::TITLE("Potential", "get_vnew");
     vnew.create(this->v_eff.nr, this->v_eff.nc);
     vnew = this->v_eff;
+    auto* grid = module_charge::XCGridScope::current();
+    if (grid) { grid->next_is_converged(chg); }
 
     this->update_from_charge(chg, this->ucell_);
     //(used later for scf correction to the forces )

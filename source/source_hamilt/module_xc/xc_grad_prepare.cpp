@@ -7,6 +7,8 @@
 
 #include "xc_functional.h"
 #include "xc_grad_internal.h"
+#include "source_estate/module_charge/xc_grid_share.h"
+#include "source_base/parallel_reduce.h"
 
 void gradcorr_prepare_rho(
     const GradCorrParams& params,
@@ -25,12 +27,31 @@ void gradcorr_prepare_rho(
     const bool domag_z = params.domag_z;
 
     // doing FFT to get rho in G space: rhog1
-    rhopw->real2recip(chr->rho[0], chr->rhog[0]);
+    bool have_valence = false;
+    bool have_core = false;
+    auto* grid = module_charge::XCGridScope::current();
+    if (grid && grid->enabled())
+    {
+        if (nspin == 1 && !is_stress && !params.use_libxc && params.func_type == 2)
+        {
+            grid->prepare(chr, rhopw, ucell, have_valence, have_core);
+        }
+#ifdef __MPI
+        // Both FFTs include collectives. A cache miss on one rank requests
+        // the same transform everywhere before anyone enters grad_rho.
+        int need[2] = {!have_valence, !have_core};
+        Parallel_Reduce::reduce_all(need, 2);
+        have_valence = need[0] == 0;
+        have_core = need[1] == 0;
+#endif
+        grid->count_hits(have_valence, have_core);
+    }
+    if (!have_valence) { rhopw->real2recip(chr->rho[0], chr->rhog[0]); }
     if(nspin==2)
     {
         rhopw->real2recip(chr->rho[1], chr->rhog[1]);
     }
-    rhopw->real2recip(chr->rho_core, chr->rhog_core);
+    if (!have_core) { rhopw->real2recip(chr->rho_core, chr->rhog_core); }
 
     // sum up (rho_core+rho) for each spin in real space
     // and reciprocal space.

@@ -1,4 +1,5 @@
 #include "force_pw.h"
+#include "source_estate/module_charge/xc_grid_share.h"
 #include "source_estate/module_charge/radial_table.h"
 #include <cstdlib>
 #include <cstring>
@@ -84,17 +85,27 @@ void Forces<FPTYPE, Device>::cal_force_cc(ModuleBase::matrix& forcecc,
     else
     {
         unitcell::cal_ux(ucell_in, nspin);
-        const auto etxc_vtxc_v = XC_Functional::v_xc(rho_basis->nrxx, chr, &ucell_in,
-                                              nspin,
-                                              domag,
-                                              domag_z,
-                                              gga_grad,
-                                              hybrid_alpha,
-                                              hse_omega);
-
-        // etxc = std::get<0>(etxc_vtxc_v);
-        // vtxc = std::get<1>(etxc_vtxc_v);
-        v = std::get<2>(etxc_vtxc_v);
+        auto* grid = module_charge::XCGridScope::current();
+        int hit = 0;
+        if (grid && grid->enabled())
+        {
+            hit = nspin == 1 && !domag && !domag_z && gga_grad == 0
+                  && grid->matches(chr, rho_basis, &ucell_in, ucell_in.omega, ucell_in.tpiba);
+#ifdef __MPI
+            Parallel_Reduce::reduce_min(hit);
+#endif
+        }
+        if (hit)
+        {
+            grid->restore(v.c);
+        }
+        else
+        {
+            const auto etxc_vtxc_v = XC_Functional::v_xc(rho_basis->nrxx, chr, &ucell_in,
+                                                          nspin, domag, domag_z, gga_grad,
+                                                          hybrid_alpha, hse_omega);
+            v = std::get<2>(etxc_vtxc_v);
+        }
     }
 
     const ModuleBase::matrix vxc = v;

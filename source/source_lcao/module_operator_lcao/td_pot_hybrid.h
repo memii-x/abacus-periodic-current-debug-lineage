@@ -119,7 +119,8 @@ class TD_pot_hybrid<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
                     const ModuleBase::Vector3<double>& dtau,
                     const ModuleBase::Vector3<double>& dR,
                     TR* hr_mat_p,
-                    TR* sr_p);
+                    TR* sr_p,
+                    double* const* position);
 
     /// @brief exact the nearest neighbor atoms from all adjacent atoms
     std::vector<AdjacentAtomInfo> adjs_all;
