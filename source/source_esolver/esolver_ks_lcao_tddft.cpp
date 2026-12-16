@@ -1029,7 +1029,6 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool recycle = false;
     bool cumulative = false;
     ModuleGint::PanelResponse panel_response;
-    bool paired_response = false;
     bool response_ready = false;
     std::vector<int> response_layout;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
@@ -1082,11 +1081,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                 && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
                 && input.out_freq_elec > 4 && !predictor && request;
             int unavailable[] = {!(allow && std::string(request) == "pair"),
-                                 !(allow && std::string(request) == "window")};
+                                 !(allow && std::string(request) == "wide")};
             Parallel_Reduce::reduce_all(unavailable, 2);
-            paired_response = !unavailable[0];
-            response_ready = paired_response || !unavailable[1];
-            panel_response.ratio = paired_response ? 1.e-3 : 1.e-4;
+            response_ready = !unavailable[0] || !unavailable[1];
+            panel_response.ratio = !unavailable[0] ? 1.e-3 : 2.e-2;
         }
     }
     using Update = module_charge::DirectDensity;
@@ -1113,7 +1111,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // leaks into a force, output callback, restart or a new geometry.
         const bool preview = response_ready && iter <= 4 && iter < this->maxniter
             && !direct_step.fallback();
-        const bool proposal = preview && iter > 1 && (!paired_response || iter % 2 == 0);
+        const bool proposal = preview && iter % 2 == 0;
         direct_step.set_proposal(proposal);
         panel_response.begin(proposal);
         {
@@ -1126,9 +1124,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             Parallel_Reduce::reduce_all(missing);
             response_ready = !missing;
             scf_log << "RT_PANEL_RESPONSE q=" << this->totstep << " iter=" << iter
-                    << " proposal=" << proposal << " complete=" << panel_response.complete()
+                    << " ratio=" << panel_response.ratio << " proposal=" << proposal << " complete=" << panel_response.complete()
                     << " skipped=" << panel_response.skipped << " possible=" << panel_response.possible
-                    << " drho=" << this->drho << '\\n';
+                    << " drho=" << this->drho << '\n';
         }
 
 

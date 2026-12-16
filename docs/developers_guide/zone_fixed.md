@@ -502,15 +502,15 @@ shapes, force, density, band and k-resolved current comparisons.
 ## Within-step screened predictors
 
 ABACUS_RT_RESPONSE=pair uses the full first and third trial as references
-for a predicted second and fourth trial, respectively. The optional window
-variant uses the first reference through the fourth trial. Only the scalar
+for a predicted second and fourth trial, respectively. The optional wide
+variant also refreshes after each prediction. Only the scalar
 mixed panels in a mobile PBE step can supply both references. The same
 subset of orbital products acts on changes in D and changes in the local
 potential. References are differences of output arrays before and after
 the quadrature, so nonzero caller buffers remain additive. The mask uses
 the ratio of the product of the two orbital panel norms to the squared
 largest panel norm on the tile, with no change to the support of a full
-trial. Ratios are 0.001 for pair and 0.0001 for window.
+trial. Ratios are 0.001 for pair and 0.02 for wide.
 
 A proposal forces rejection by the charge mixer even if its raw residual
 passes the physical threshold. The next complete trial sees all orbitals
