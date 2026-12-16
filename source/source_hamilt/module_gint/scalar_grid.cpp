@@ -79,7 +79,7 @@ bool supported(GintInfo& info, const ScalarBank& bank)
     return true;
 }
 
-template<int rows>
+template<int rows, int inner, int stride>
 struct Kernels
 {
     int ready = 0;
@@ -92,9 +92,9 @@ struct Kernels
         const auto flags = potential ? LIBXSMM_GEMM_FLAG_TRANS_B : LIBXSMM_GEMM_FLAG_NONE;
         for (int length = 1; length <= rows; ++length)
         {
-            const int n = potential ? w : length;
-            const int k = potential ? length : w;
-            const auto shape = libxsmm_create_gemm_shape(ld, n, k, ld, w, ld, LIBXSMM_DATATYPE_F64,
+            const int n = potential ? inner : length;
+            const int k = potential ? length : inner;
+            const auto shape = libxsmm_create_gemm_shape(stride, n, k, stride, inner, stride, LIBXSMM_DATATYPE_F64,
                 LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64);
             fn[length] = libxsmm_dispatch_gemm(shape, flags, LIBXSMM_GEMM_PREFETCH_NONE);
             if (fn[length]) ++ready;
@@ -119,24 +119,24 @@ struct Kernels
         }
 #endif
         const char trans = Potential ? 'T' : 'N';
-        const int n = Potential ? w : length;
-        const int k = Potential ? length : w;
-        BlasConnector::gemm_cm('N', trans, ld, n, k, 1.0, a, ld, b, w, 1.0, c, ld);
+        const int n = Potential ? inner : length;
+        const int k = Potential ? length : inner;
+        BlasConnector::gemm_cm('N', trans, stride, n, k, 1.0, a, stride, b, inner, 1.0, c, stride);
     }
 };
 
 // Function pointers only. No geometry, state or MPI layout lives here.
 template<int rows>
-const Kernels<rows>& density_kernels()
+const Kernels<rows,w,ld>& density_kernels()
 {
-    static const Kernels<rows> table(false);
+    static const Kernels<rows,w,ld> table(false);
     return table;
 }
 
 template<int rows>
-const Kernels<rows>& potential_kernels()
+const Kernels<rows,w,ld>& potential_kernels()
 {
-    static const Kernels<rows> table(true);
+    static const Kernels<rows,w,ld> table(true);
     return table;
 }
 
@@ -228,6 +228,187 @@ const Shape* select(int rows)
     }
 }
 } // namespace panel13
+
+// Each entry is a tightly packed left panel and a SIMD-aligned right
+// panel. The right-hand width supplies the leading dimension of D^T and
+// of the thread-local H^T. The user-facing matrices remain unpadded.
+namespace mixed
+{
+constexpr int limit = 125;
+constexpr int widest = 32;
+
+bool eligible(int n)
+{
+    return n == 13 || n == 27;
+}
+
+int pitch(int columns)
+{
+    return columns == 13 ? 16 : 32;
+}
+
+// Both 16/13 and 32/27 are below 5/4. This monotone map gives every
+// native block space for all its padded rows, without a per-pair map.
+std::size_t padded(std::size_t position)
+{
+    return position + position / 4;
+}
+
+bool supported(GintInfo& info, const ScalarBank& bank)
+{
+    const char* request = std::getenv("ABACUS_RT_GRID");
+    if (!request || std::strcmp(request, "scalar_mixed") != 0) return false;
+    for (std::size_t k = 0; k < bank.size_atom_pairs(); ++k)
+    {
+        const auto& pair = bank.get_atom_pair(static_cast<int>(k));
+        if (!eligible(pair.get_row_size()) || !eligible(pair.get_col_size())) return false;
+    }
+    const auto& grids = info.get_biggrids();
+    if (grids.empty()) return false;
+    const int points = grids.front()->get_mgrids_num();
+    if (points <= 0 || points > limit) return false;
+    for (const auto& g : grids)
+    {
+        if (g->get_mgrids_num() != points) return false;
+        for (const auto* a : g->get_atoms()) if (!eligible(a->get_nw())) return false;
+    }
+    return true;
+}
+
+struct Products
+{
+    panel13::Kernels<limit,13,16> a;
+    panel13::Kernels<limit,27,16> b;
+    panel13::Kernels<limit,13,32> c;
+    panel13::Kernels<limit,27,32> d;
+
+    explicit Products(bool potential) : a(potential), b(potential), c(potential), d(potential) {}
+
+    int count() const { return a.ready + b.ready + c.ready + d.ready; }
+
+    template<bool potential>
+    void add(int w, int ld, int n, const double* left, const double* right, double* out) const
+    {
+        if (ld == 16)
+        {
+            if (w == 13) a.add<potential>(n, left, right, out);
+            else b.add<potential>(n, left, right, out);
+        }
+        else
+        {
+            if (w == 13) c.add<potential>(n, left, right, out);
+            else d.add<potential>(n, left, right, out);
+        }
+    }
+};
+
+template<bool potential>
+const Products& kernels()
+{
+    static const Products table(potential);
+    return table;
+}
+
+void pack(const ScalarBank& dm, double* dst, int workers)
+{
+    const int count = static_cast<int>(dm.size_atom_pairs());
+    const double* src = dm.get_wrapper();
+#pragma omp parallel for schedule(static) num_threads(workers)
+    for (int k = 0; k < count; ++k)
+    {
+        const auto& pair = dm.get_atom_pair(k);
+        const int rows = pair.get_row_size();
+        const int cols = pair.get_col_size();
+        const int ld = pitch(cols);
+        for (int image = 0; image < static_cast<int>(pair.get_R_size()); ++image)
+        {
+            const double* in = pair.get_pointer(image);
+            double* out = dst + padded(in - src);
+            const auto r = pair.get_R_index(image);
+            const bool self = pair.get_atom_i() == pair.get_atom_j() && !r.x && !r.y && !r.z;
+            for (int i = 0; i < rows; ++i)
+            {
+                double* row = out + i * ld;
+                if (self)
+                {
+                    // Match SYMM's choice of the lower row-major triangle.
+                    for (int j = 0; j < cols; ++j)
+                    {
+                        row[j] = i >= j ? in[i * cols + j] : in[j * cols + i];
+                    }
+                }
+                else
+                {
+                    for (int j = 0; j < cols; ++j) row[j] = 2.0 * in[i * cols + j];
+                }
+                std::fill(row + cols, row + ld, 0.0);
+            }
+        }
+    }
+}
+
+void density(const PanelTile& t, const double* dm, double* y, double* rho)
+{
+    if (t.orbitals.empty()) return;
+    const Products& table = kernels<false>();
+    double sum[limit] = {};
+    std::size_t next = 0;
+    for (int j = 0; j < static_cast<int>(t.atoms.size()); ++j)
+    {
+        const auto& right = t.atoms[j];
+        const int ld = pitch(right.width);
+        std::fill_n(y, t.rows * ld, 0.0);
+        while (next < t.density.size() && t.density[next].right == j)
+        {
+            const auto& pair = t.density[next++];
+            const auto& left = t.atoms[pair.left];
+            const double* phi = t.orbitals.data() + left.start * t.rows + pair.first * left.width;
+            const double* block = dm + padded(pair.offset);
+            double* result = y + pair.first * ld;
+            table.add<false>(left.width, ld, pair.rows, block, phi, result);
+        }
+        const double* x = t.orbitals.data() + right.start * t.rows;
+        for (int m = 0; m < t.rows; ++m)
+        {
+            double value = 0;
+            for (int i = 0; i < right.width; ++i) value += x[m * right.width + i] * y[m * ld + i];
+            sum[m] += value;
+        }
+    }
+    for (int m = 0; m < t.rows; ++m) rho[t.index[m]] += sum[m];
+}
+
+void potential(const PanelTile& t, const double* v, double dr3, double* weighted, double* out)
+{
+    if (t.orbitals.empty()) return;
+    const Products& table = kernels<true>();
+    double scale[limit];
+    for (int m = 0; m < t.rows; ++m) scale[m] = v[t.index[m]] * dr3;
+    std::size_t next = 0;
+    for (int j = 0; j < static_cast<int>(t.atoms.size()); ++j)
+    {
+        if (next == t.potential.size() || t.potential[next].right != j) continue;
+        const auto& right = t.atoms[j];
+        const int ld = pitch(right.width);
+        const double* x = t.orbitals.data() + right.start * t.rows;
+        for (int m = 0; m < t.rows; ++m)
+        {
+            double* row = weighted + m * ld;
+            for (int i = 0; i < right.width; ++i) row[i] = x[m * right.width + i] * scale[m];
+            std::fill(row + right.width, row + ld, 0.0);
+        }
+        while (next < t.potential.size() && t.potential[next].right == j)
+        {
+            const auto& pair = t.potential[next++];
+            const auto& left = t.atoms[pair.left];
+            const double* phi = t.orbitals.data() + left.start * t.rows + pair.first * left.width;
+            const double* panel = weighted + pair.first * ld;
+            double* block = out + padded(pair.offset);
+            table.add<true>(left.width, ld, pair.rows, panel, phi, block);
+        }
+    }
+}
+} // namespace mixed
 
 bool scalar_tile(const std::shared_ptr<BigGrid>& grid, const ScalarBank& bank,
                  std::size_t nnr, PhiOperator& op, PanelTile& tile, bool panel)
@@ -353,7 +534,8 @@ const PauliGrid* GintInfo::scalar_grid(const HContainer<double>& bank)
     if (nspin_ != 1 || gamma_only_ || use_gpu_ || exec_precision_ != GintPrecision::fp64
         || !bank.get_wrapper() || bank.is_gamma_only()) return nullptr;
     const char* mode = std::getenv("ABACUS_RT_GRID");
-    if (!mode || (std::strcmp(mode, "scalar") != 0 && std::strcmp(mode, "scalar13") != 0)) return nullptr;
+    if (!mode || (std::strcmp(mode, "scalar") != 0 && std::strcmp(mode, "scalar13") != 0
+                  && std::strcmp(mode, "scalar_mixed") != 0)) return nullptr;
     // Only unmodified, serial, spatial banks from this geometry are eligible.
     // The wrapper pointer can change, but the ordered layout cannot.
     if (!bank.get_nnr() || bank.get_ijr_info() != ijr_info_) return nullptr;
@@ -371,10 +553,11 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         shape = panel13::select(rows);
     }
     const bool panel = shape != nullptr;
+    const bool variable = mixed::supported(info, bank);
     std::shared_ptr<PauliGrid> plan;
     try
     {
-        plan.reset(new PauliGrid(panel));
+        plan.reset(new PauliGrid(panel, variable));
         plan->size_ = bank.get_nnr();
         for (std::size_t p = 0; p < bank.size_atom_pairs(); ++p)
         {
@@ -413,7 +596,8 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         {
             try
             {
-                if (!scalar_tile(info.get_biggrids()[i], bank, plan->size_, op, plan->tiles_[i], panel)) bad = 1;
+                const bool packed = panel || variable;
+                if (!scalar_tile(info.get_biggrids()[i], bank, plan->size_, op, plan->tiles_[i], packed)) bad = 1;
             }
             catch (const std::bad_alloc&) { bad = 1; }
         }
@@ -430,11 +614,11 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         plan->density_pairs_ += tile.density.size();
         plan->potential_pairs_ += tile.potential.size();
     }
-    const int rho_jit = panel ? shape->rho_jit : 0;
-    const int vl_jit = panel ? shape->vl_jit : 0;
+    const int rho_jit = panel ? shape->rho_jit : variable ? mixed::kernels<false>().count() : 0;
+    const int vl_jit = panel ? shape->vl_jit : variable ? mixed::kernels<true>().count() : 0;
     const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
     std::ostringstream line;
-    line << "RT_GRID_PLAN mode=" << (panel ? "scalar13" : "scalar")
+    line << "RT_GRID_PLAN mode=" << (panel ? "scalar13" : variable ? "scalar_mixed" : "scalar")
          << " blocks=" << plan->tiles_.size() << " orbitals=" << values
          << " rho_jit_shapes=" << rho_jit << " vl_jit_shapes=" << vl_jit
          << " nnr=" << plan->size_ << " payload_bytes=" << bytes << " rho_pairs=" << plan->density_pairs_
@@ -448,18 +632,24 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
 {
     if (dm.get_nnr() != size_) return false;
     const auto* shape = jit_ ? panel13::select(tiles_.front().rows) : nullptr;
-    const auto stride = shape ? std::size_t(panel13::ld * shape->points) : max_tile(tiles_);
+    const auto stride = shape ? std::size_t(panel13::ld * shape->points)
+                             : variable_ ? std::size_t(mixed::widest * tiles_.front().rows) : max_tile(tiles_);
     const int workers = teamsize();
     std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers]);
     if (!scratch) return false;
     std::unique_ptr<double[]> packed;
-    if (jit_)
+    if (jit_ || variable_)
     {
-        packed.reset(new (std::nothrow) double[(size_/panel13::w)*panel13::ld]);
+        const auto count = variable_ ? mixed::padded(size_) : (size_/panel13::w)*panel13::ld;
+        packed.reset(new (std::nothrow) double[count]);
         if (!packed) return false;
     }
     ModuleBase::timer::start("PauliGrid","scalar_density");
-    if (jit_)
+    if (variable_)
+    {
+        mixed::pack(dm, packed.get(), workers);
+    }
+    else if (jit_)
     {
         const int w = panel13::w;
         const int ld = panel13::ld;
@@ -493,6 +683,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     {
         double* work = scratch.get() + stride * worker_id();
         if (jit_) shape->density(tiles_[i], packed.get(), work, rho);
+        else if (variable_) mixed::density(tiles_[i], packed.get(), work, rho);
         else rho_tile(tiles_[i], dm.get_wrapper(), work, rho);
     }
     ModuleBase::timer::end("PauliGrid","scalar_density");
@@ -503,10 +694,11 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
 {
     if (hr.get_nnr() != size_) return false;
     const auto* shape = jit_ ? panel13::select(tiles_.front().rows) : nullptr;
-    const auto stride = shape ? std::size_t(panel13::ld * shape->points) : max_tile(tiles_);
+    const auto stride = shape ? std::size_t(panel13::ld * shape->points)
+                             : variable_ ? std::size_t(mixed::widest * tiles_.front().rows) : max_tile(tiles_);
     const int workers = teamsize();
     std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers]);
-    const auto span = jit_ ? (size_/panel13::w)*panel13::ld : size_;
+    const auto span = jit_ ? (size_/panel13::w)*panel13::ld : variable_ ? mixed::padded(size_) : size_;
     std::unique_ptr<double[]> partial(new (std::nothrow) double[span * workers]);
     if (!scratch || !partial) return false;
     ModuleBase::timer::start("PauliGrid","scalar_potential");
@@ -524,6 +716,7 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
         {
             double* work = scratch.get() + me * stride;
             if (jit_) shape->potential(tiles_[i], vl, dr3, work, out);
+            else if (variable_) mixed::potential(tiles_[i], vl, dr3, work, out);
             else vl_tile(tiles_[i], vl, dr3, work, out);
         }
         // Only contributors from this live team have been initialized.
@@ -537,7 +730,8 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                 {
                     const auto k = b.offset + r * b.cols + c;
                     double sum = 0.0;
-                    const auto index = jit_ ? ((b.offset/panel13::w)+r)*panel13::ld+c : k;
+                    const auto index = jit_ ? ((b.offset/panel13::w)+r)*panel13::ld+c
+                                     : variable_ ? mixed::padded(b.offset) + r * mixed::pitch(b.cols) + c : k;
                     for (int t = 0; t < active; ++t) sum += partial[t*span + index];
                     hr.get_wrapper()[k] += sum;
                     if (b.reverse != size_) hr.get_wrapper()[b.reverse + c*b.rows + r] += sum;

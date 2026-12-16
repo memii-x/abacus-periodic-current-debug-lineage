@@ -253,3 +253,11 @@ must be at most one percent of the first to stay on this path. A miss sends
 the current input and output pair to the original mixer for the rest of
 the step. The convergence threshold is unchanged. The sequence of trial
 densities can change, so check the resulting forces for the target system.
+
+ABACUS_RT_GRID=scalar_mixed packs 13- and 27-orbital species together
+for scalar CPU integration. Each atom supplies the true left width and
+a padded right stride of 16 or 32. The private block starting at native
+offset p begins at p + floor(p/4), leaving space for the padded rows
+because both stride ratios are below 5/4. Only the physical columns
+enter H and the density contraction. Other species widths or tiles
+above 125 points use the ordinary scalar plan.

@@ -46,7 +46,9 @@ class PauliGrid
     bool prepare(GintInfo& info);
     bool describe(const Bank& spatial, const Bank& spin);
     void merge(const std::vector<std::vector<double>>& partial, std::vector<Bank>& parts) const;
+    PauliGrid(bool jit, bool variable) : jit_(jit), variable_(variable) {}
     const bool jit_;
+    const bool variable_ = false;
     std::size_t size_ = 0;
     std::size_t density_pairs_ = 0;
     std::size_t potential_pairs_ = 0;
