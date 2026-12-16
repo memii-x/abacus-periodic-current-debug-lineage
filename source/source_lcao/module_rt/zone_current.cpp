@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <stdexcept>
 #ifdef _OPENMP
@@ -30,6 +32,54 @@ constexpr int spin_slots = 7;
 constexpr int metric = 4;
 constexpr int position = 8;
 
+namespace
+{
+Values& column_storage()
+{
+    static thread_local Values spare;
+    return spare;
+}
+} // namespace
+
+ColumnStorage::ColumnStorage(std::size_t elements, bool scalar) : reuse_(false)
+{
+    const char* mode = scalar ? std::getenv("ABACUS_RT_WORK") : nullptr;
+    reuse_ = mode && std::strcmp(mode, "arena") == 0;
+    if (reuse_)
+    {
+        data_.swap(column_storage());
+    }
+    if (data_.size() < elements)
+    {
+        data_.resize(elements);
+    }
+}
+
+ColumnStorage::~ColumnStorage()
+{
+    if (reuse_)
+    {
+        data_.swap(column_storage());
+    }
+}
+
+void ColumnStorage::clear(std::size_t length)
+{
+    if (!reuse_)
+    {
+        std::fill_n(data_.data(), length, Scalar{});
+        return;
+    }
+    Scalar* ptr = data_.data();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(length > 65536)
+#endif
+    for (std::size_t i = 0; i < length; ++i)
+    {
+        ptr[i] = Scalar{};
+    }
+}
+
 struct Scratch
 {
     std::vector<int> pivots;
@@ -41,12 +91,17 @@ struct Scratch
     Values projections;
     Values block;
 
-    void prepare(int n, int bands)
+    void prepare_solve(int n, int bands)
     {
         pivots.resize(n);
         left.resize(n * bands);
         right.resize(n * bands);
         weighted.resize(n * bands);
+    }
+
+    void prepare(int n, int bands)
+    {
+        prepare_solve(n, bands);
         products.resize(3 * n * n);
     }
 };
@@ -459,8 +514,20 @@ std::vector<ZoneVector> contract_columns(const CurrentFrame& frame, CurrentTimes
     workers = omp_get_max_threads();
 #endif
     std::vector<Scratch> pool(workers);
-    for(auto& a:pool)a.prepare(n,b);
-    Values dense(tile*stride);
+    for (auto& a : pool)
+    {
+        if (spin == 1)
+        {
+            // Scalar moments write all products directly into the output tile.
+            a.prepare_solve(n, b);
+        }
+        else
+        {
+            a.prepare(n, b);
+        }
+    }
+    ColumnStorage workspace(std::size_t(std::min(tile, nk)) * stride, spin == 1);
+    auto& dense = workspace.values();
     std::vector<ZoneVector> answer(nk);
     struct Id{int t,j;};
     std::vector<Id> tasks;
@@ -473,7 +540,7 @@ std::vector<ZoneVector> contract_columns(const CurrentFrame& frame, CurrentTimes
     for(int start=0;start<nk;start+=tile){
         const int count=std::min(tile,nk-start);
         auto begin=Clock::now();
-        std::fill_n(dense.data(),count*stride,Scalar{});
+        workspace.clear(std::size_t(count) * stride);
         std::fill(partial.begin(),partial.end(),ZoneVector());
         std::vector<std::exception_ptr> errors(std::max<int>(tile,tasks.size()));
         for(int pass=0;pass<2;pass++){

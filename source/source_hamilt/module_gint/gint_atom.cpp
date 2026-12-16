@@ -2,6 +2,9 @@
 #include "gint_atom.h"
 #include "source_cell/unitcell.h"
 #include "gint_helper.h"
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 
 namespace ModuleGint
 {
@@ -124,9 +127,146 @@ void GintAtom::set_phi_dphi(
     set_phi_dphi_impl<T, false>(coords, stride, phi, dphi_x, dphi_y, dphi_z);
 }
 
+namespace
+{
+bool direct_gradients()
+{
+    const char* mode = std::getenv("ABACUS_RT_DPHI");
+    return mode && std::strcmp(mode, "direct") == 0;
+}
+
+// The force uses the same four-point stencil for the radial value and
+// its tabulated derivative. The Hermite branch stays in the generic path.
+template<int Lmax>
+struct ForcePoint
+{
+    static constexpr int harmonics = (Lmax + 1) * (Lmax + 1);
+    double y[harmonics];
+    double grad[3 * harmonics];
+    double r;
+    int ip;
+    double x0;
+    double x1;
+    double x2;
+    double x3;
+    double x12;
+    double x03;
+
+    void prepare(const Vec3d& point, double distance, double dr)
+    {
+        ModuleBase::Ylm::grad_rl_sph_harm(Lmax, point.x, point.y, point.z, y, grad);
+        r = distance;
+        const double position = r / dr;
+        ip = static_cast<int>(position);
+        x0 = position - ip;
+        x1 = 1.0 - x0;
+        x2 = 2.0 - x0;
+        x3 = 3.0 - x0;
+        x12 = x1 * x2 / 6;
+        x03 = x0 * x3 / 2;
+    }
+
+    double interpolate(const double* f) const
+    {
+        return x12 * (f[ip] * x3 + f[ip + 3] * x0)
+             + x03 * (f[ip + 1] * x2 - f[ip + 2] * x1);
+    }
+
+    template<int L>
+    void fill(const GintAtom::RadialBlock& shell, const Vec3d& point,
+              double* phi, double* dx, double* dy, double* dz) const
+    {
+        const double f = interpolate(shell.psi_uniform);
+        const double df = interpolate(shell.dpsi_uniform);
+        const double power = pow_int(r, L);
+        const double scale = f / power;
+        const double radial = (df - f * L / r) / power;
+        const int first = shell.begin_iw;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+        for (int m = 0; m < 2 * L + 1; ++m)
+        {
+            const int lm = L * L + m;
+            const int iw = first + m;
+            const double dr = radial * y[lm] / r;
+            phi[iw] = scale * y[lm];
+            dx[iw] = dr * point.x + scale * grad[3 * lm];
+            dy[iw] = dr * point.y + scale * grad[3 * lm + 1];
+            dz[iw] = dr * point.z + scale * grad[3 * lm + 2];
+        }
+    }
+};
+
+template<int Lmax>
+void force_rows(const std::vector<Vec3d>& coords, int stride, const GintAtom::RadialBlock* shells,
+                double dr, double cutoff, double* phi, double* dx, double* dy, double* dz)
+{
+    // Atom::set_index orders complete shells by (L, N, m).
+    constexpr int ns = Lmax == 2 ? 2 : 4;
+    constexpr int nd = Lmax == 2 ? 1 : 2;
+    constexpr int width = Lmax == 2 ? 13 : 27;
+    ForcePoint<Lmax> sample;
+    for (std::size_t row = 0; row < coords.size(); ++row)
+    {
+        const auto& p = coords[row];
+        const double length = p.norm();
+        const double r = length < 1e-9 ? 1e-9 : length;
+        const std::size_t offset = row * stride;
+        double* value = phi + offset;
+        double* gx = dx + offset;
+        double* gy = dy + offset;
+        double* gz = dz + offset;
+        if (r > cutoff)
+        {
+            std::fill_n(value, width, 0.0);
+            std::fill_n(gx, width, 0.0);
+            std::fill_n(gy, width, 0.0);
+            std::fill_n(gz, width, 0.0);
+            continue;
+        }
+        sample.prepare(p, r, dr);
+        for (int n = 0; n < ns; ++n)
+        {
+            sample.template fill<0>(shells[n], p, value, gx, gy, gz);
+        }
+        for (int n = 0; n < 2; ++n)
+        {
+            sample.template fill<1>(shells[ns + n], p, value, gx, gy, gz);
+        }
+        for (int n = 0; n < nd; ++n)
+        {
+            sample.template fill<2>(shells[ns + 2 + n], p, value, gx, gy, gz);
+        }
+        if (Lmax == 3)
+        {
+            sample.template fill<3>(shells[8], p, value, gx, gy, gz);
+        }
+    }
+}
+} // namespace
+
 void GintAtom::set_phi_dphi_shells(const std::vector<Vec3d>& coords, int stride,
                                     double* phi, double* dx, double* dy, double* dz) const
 {
+    static const bool direct = direct_gradients();
+    if (direct && phi && !orb_->PhiLN(0, 0).has_spline_grid())
+    {
+        const auto& n = atom_->l_nchi;
+        const auto* shells = radial_blocks_.data();
+        const double dr = orb_->PhiLN(0, 0).dr_uniform;
+        const double cutoff = orb_->getRcut();
+        if (atom_->nwl == 2 && n[0] == 2 && n[1] == 2 && n[2] == 1)
+        {
+            force_rows<2>(coords, stride, shells, dr, cutoff, phi, dx, dy, dz);
+            return;
+        }
+        if (atom_->nwl == 3 && n[0] == 4 && n[1] == 2 && n[2] == 2 && n[3] == 1)
+        {
+            force_rows<3>(coords, stride, shells, dr, cutoff, phi, dx, dy, dz);
+            return;
+        }
+    }
     set_phi_dphi_impl<double, true>(coords, stride, phi, dx, dy, dz);
 }
 

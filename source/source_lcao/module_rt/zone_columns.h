@@ -7,6 +7,23 @@ namespace module_rt
 {
 namespace zone_columns
 {
+// Current and overlap force run one after the other on the calling thread.
+// Lend storage, never matrix contents, for one contraction at a time.
+class ColumnStorage
+{
+  public:
+    ColumnStorage(std::size_t elements, bool scalar);
+    ~ColumnStorage();
+    ColumnStorage(const ColumnStorage&) = delete;
+    ColumnStorage& operator=(const ColumnStorage&) = delete;
+    std::vector<ZoneScalar>& values() { return data_; }
+    void clear(std::size_t length);
+
+  private:
+    bool reuse_;
+    std::vector<ZoneScalar> data_;
+};
+
 int worker();
 void product(char first, char second, int m, int n, int k,
              const ZoneScalar* a, const ZoneScalar* b, ZoneScalar* c);

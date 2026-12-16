@@ -204,7 +204,8 @@ std::vector<double> overlap_terms(const CurrentFrame& frame, const ZoneVector& e
     const std::size_t stride = std::size_t(n) * n + 7 * area;
     const std::size_t axes = 3 * (starts.size() - 1);
     std::vector<double> result(nk * axes);
-    Values buffer(std::min(tile, nk) * stride);
+    zone_columns::ColumnStorage workspace(std::min(tile, nk) * stride, !spinor);
+    auto& buffer = workspace.values();
     int threads = 1;
 #ifdef _OPENMP
     threads = omp_get_max_threads();
@@ -221,7 +222,7 @@ std::vector<double> overlap_terms(const CurrentFrame& frame, const ZoneVector& e
     {
         const auto begin = Clock::now();
         const int count = std::min(tile, nk - start);
-        std::fill_n(buffer.begin(), count * stride, ZoneScalar{});
+        workspace.clear(count * stride);
         if (folded_h)
         {
             // LU overwrites S. Keep the accepted endpoint arrays read-only.

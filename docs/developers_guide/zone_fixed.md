@@ -357,3 +357,19 @@ recomputes that entry. The original zero mode, normalization and
 integration order stay local to each path. Atomic phases, coordinates,
 structure factors and real-space densities remain live. Set
 `ABACUS_RT_RADIAL_TRACE=1` to measure hits per process on stderr.
+
+### Scalar scratch reuse and fixed-width force gradients
+
+With `ABACUS_RT_WORK=arena`, scalar commutator current and overlap
+force borrow storage in turn on the calling thread. The live extent is
+cleared before every fold. Nested calls have distinct buffers. A scalar
+density sweep owns a separate accumulation slot until the interval ends.
+Only storage survives a change of operators. The inputs and all matrix
+elements are evaluated again. The retained scratch may raise resident
+memory between calls. Scalar current needs only the live k tile and
+writes the three moment products directly into it.
+
+`ABACUS_RT_DPHI=direct` specializes the shell and window force paths
+for the 2s2p1d and 4s2p2d1f non-spline layouts. Use the original radial
+stencil and spherical-harmonic gradient with fixed-size local arrays.
+Other shell layouts and the spline branch retain the general evaluator.

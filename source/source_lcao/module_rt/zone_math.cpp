@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <string>
 #include <limits>
@@ -631,7 +633,39 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
     out.coefficients.resize(previous.size());
     out.energies.resize(std::size_t(nk) * shape_.occupied);
     const std::size_t size = form_density ? graphs_.density.size() : 0;
-    ZoneBlocks total(size);
+    const char* mode = std::getenv("ABACUS_RT_WORK");
+    const bool arena = form_density && graphs_.density.kind() == ZoneBasis::Scalar
+        && mode && std::strcmp(mode, "arena") == 0;
+
+    // Only [0, threads_) belong to workers. Reserve one more slot for the
+    // whole sweep, including all k tiles. No worker references are live here.
+    const std::size_t shared_slot = threads_;
+    if (arena && scratch_.size() == shared_slot)
+    {
+        scratch_.emplace_back();
+    }
+    const std::size_t transient = arena ? 0 : size;
+    ZoneBlocks temporary(transient);
+    ZoneBlocks& total = arena ? scratch_[shared_slot].output : temporary;
+    if (arena)
+    {
+        // Both the plane and direct inverse transforms accumulate with +=.
+        // Reset every element, also on ranks whose local k count is zero.
+        if (total.size() != size)
+        {
+            total.assign(size, Scalar{});
+        }
+        else
+        {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(threads_)
+#endif
+            for (std::size_t i = 0; i < size; ++i)
+            {
+                total[i] = Scalar{};
+            }
+        }
+    }
     out.series_hits = 0;
     out.recovered_k = 0;
     out.max_defect_squared = 0.0;
@@ -684,6 +718,17 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
         // Each collinear spin has its own real D(R). Weights already include
         // any scalar spin degeneracy. The occupied density is conjugated first.
         out.pauli.resize(total.size());
+#ifdef _OPENMP
+        if (arena)
+        {
+#pragma omp parallel for schedule(static) num_threads(threads_)
+            for (std::size_t j = 0; j < size; ++j)
+            {
+                out.pauli[j] = total[j].real();
+            }
+            return;
+        }
+#endif
         for (std::size_t j = 0; j < total.size(); ++j)
         {
             out.pauli[j] = total[j].real();

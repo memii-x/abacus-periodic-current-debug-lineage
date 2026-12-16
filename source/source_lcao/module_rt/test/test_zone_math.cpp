@@ -1,3 +1,4 @@
+#include "source_lcao/module_rt/zone_columns.h"
 #include "source_lcao/module_rt/zone_math.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/zone_wave.h"
@@ -107,6 +108,24 @@ TEST(ZoneMap, RankOrderAndEmptySource)
     ZoneMap(2, records, 1).extract({7,8,9,10}, local);
     EXPECT_TRUE(local.empty());
     EXPECT_THROW(map.unpack({3,4,1}, full), std::invalid_argument);
+}
+
+TEST(ZoneMap, CurrentAndForceScratchAreIndependent)
+{
+    using module_rt::zone_columns::ColumnStorage;
+    const module_rt::ZoneScalar sentinel(3.5, 2.25);
+    {
+        ColumnStorage large(70001, true);
+        std::fill_n(large.values().data(), 70001, sentinel);
+        ColumnStorage other(11, true);
+        other.clear(11);
+        EXPECT_EQ(sentinel, large.values()[0]);
+        EXPECT_EQ(sentinel, large.values()[70000]);
+    }
+    ColumnStorage next(70000, true);
+    next.clear(70000);
+    EXPECT_TRUE(std::all_of(next.values().begin(), next.values().begin() + 70000,
+                            [](module_rt::ZoneScalar x) { return x == module_rt::ZoneScalar{}; }));
 }
 
 TEST(ZoneMap, RealBankPermutationClearsOldImaginaryParts)
