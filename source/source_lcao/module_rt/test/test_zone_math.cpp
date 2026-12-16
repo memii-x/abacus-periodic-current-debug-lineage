@@ -1,3 +1,4 @@
+#include "source_lcao/module_rt/position_pairs.h"
 #include "source_lcao/module_rt/zone_columns.h"
 #include "source_lcao/module_rt/zone_math.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
@@ -152,6 +153,27 @@ TEST(ZoneMap, DuplicateSlotAndMissingImage)
 }
 
 #if 1 // Run the same oracle with both integer interfaces
+TEST(PositionPairs, StableOrderAndSeparateDirectedImages)
+{
+    module_rt::PositionPairs pairs;
+    pairs.add(2, 1, 0, 3, 2);
+    pairs.add(1, 2, 0, 2, 3);
+    pairs.add(2, 3, 1, 3, 5);
+    pairs.add(2, 1, 2, 3, 2);
+    pairs.add(1, 2, 1, 2, 3);
+    const auto groups = pairs.take();
+    ASSERT_EQ(groups.size(), 3);
+    EXPECT_EQ(groups[0].work, 15);
+    EXPECT_EQ(groups[0].column, 3);
+    EXPECT_EQ(groups[1].row, 2);
+    EXPECT_EQ(groups[1].column, 1);
+    EXPECT_EQ(groups[1].work, 12);
+    EXPECT_EQ(groups[1].images, (std::vector<int>{0, 2}));
+    EXPECT_EQ(groups[2].row, 1);
+    EXPECT_EQ(groups[2].images, (std::vector<int>{0, 1}));
+    EXPECT_TRUE(pairs.take().empty());
+}
+
 TEST(ZoneMath, ScalarFourPointMatchesDirectWithShiftsAndRepeatedResidues)
 {
     using namespace module_rt;

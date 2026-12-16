@@ -8,6 +8,12 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/position_scope.h"
 #include <utility>
+#include "source_lcao/module_rt/position_pairs.h"
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <sstream>
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 
 template <typename TK, typename TR>
@@ -121,6 +127,11 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::calculate_HR()
     const Parallel_Orbitals* paraV = this->HR_fixed->get_atom_pair(0).get_paraV();
     auto* share = module_rt::PositionScope::current(TD_info::td_vel_op);
     module_rt::PositionScope::Axes axes;
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    const char* option = std::getenv("ABACUS_RT_POS_PAIRS");
+    const bool split = share && this->ucell->get_npol() == 1 && option && std::strcmp(option, "dynamic") == 0;
+    module_rt::PositionPairs pairs;
     if (share)
     {
         // Use precisely the filtered two-centre pairs, not the larger nonlocal H(R) graph.
@@ -132,6 +143,10 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::calculate_HR()
             for (int k = 0; k <= neighbours.adj_num; ++k)
             {
                 const int j = this->ucell->itia2iat(neighbours.ntype[k], neighbours.natom[k]);
+                if (split)
+                {
+                    pairs.add(i, j, k, paraV->get_nrow_atom(i), paraV->get_ncol_atom(j));
+                }
                 AtomPair<double> pair(i, j, neighbours.box[k], paraV);
                 axes[0]->insert_pair(pair);
             }
@@ -140,44 +155,75 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::calculate_HR()
         axes[1].reset(new Bank(*axes[0]));
         axes[2].reset(new Bank(*axes[0]));
     }
+    const auto assemble = [&](int iat1, int ad) {
+        const auto& adjs = this->adjs_all[iat1];
+        const int T2 = adjs.ntype[ad];
+        const int I2 = adjs.natom[ad];
+        const int iat2 = ucell->itia2iat(T2, I2);
+        const ModuleBase::Vector3<int>& R_index2 = adjs.box[ad];
+        ModuleBase::Vector3<double> dtau = this->ucell->cal_dtau(iat1, iat2, R_index2);
+        ModuleBase::Vector3<double> dR = this->ucell->cal_dtau(0, 0, R_index2);
+
+        hamilt::BaseMatrix<TR>* tmp = this->HR_fixed->find_matrix(iat1, iat2, R_index2);
+        hamilt::BaseMatrix<TR>* tmp_overlap = this->SR->find_matrix(iat1, iat2, R_index2);
+        if (tmp != nullptr)
+        {
+            double* position[3] = {};
+            if (share)
+            {
+                // All axes are structural copies. A single worker handles an ordered pair.
+                const auto* block = axes[0]->find_matrix(iat1, iat2, R_index2);
+                const auto offset = block->get_pointer() - axes[0]->get_wrapper();
+                for (int d = 0; d < 3; ++d) { position[d] = axes[d]->get_wrapper() + offset; }
+            }
+            this->cal_HR_IJR(iat1, iat2, paraV, dtau, dR, tmp->get_pointer(), tmp_overlap->get_pointer(),
+                             position);
+        }
+        else
+        {
+            ModuleBase::WARNING_QUIT("hamilt::TD_pot_hybrid::calculate_HR", "R_index not found in HR");
+        }
+    };
+
+    const auto groups = pairs.take();
+    const auto prepared = Clock::now();
+    if (split)
+    {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+        for (int k = 0; k < static_cast<int>(groups.size()); ++k)
+        {
+            const auto& group = groups[k];
+            for (int ad : group.images) { assemble(group.row, ad); }
+        }
+    }
+    else
+    {
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif
-    for (int iat1 = 0; iat1 < this->ucell->nat; iat1++)
-    {
-        auto tau1 = ucell->get_tau(iat1);
-        int T1, I1;
-        ucell->iat2iait(iat1, &I1, &T1);
-        AdjacentAtomInfo& adjs = this->adjs_all[iat1];
-        for (int ad = 0; ad < adjs.adj_num + 1; ++ad)
+        for (int i = 0; i < this->ucell->nat; ++i)
         {
-            const int T2 = adjs.ntype[ad];
-            const int I2 = adjs.natom[ad];
-            const int iat2 = ucell->itia2iat(T2, I2);
-            const ModuleBase::Vector3<int>& R_index2 = adjs.box[ad];
-            ModuleBase::Vector3<double> dtau = this->ucell->cal_dtau(iat1, iat2, R_index2);
-            ModuleBase::Vector3<double> dR = this->ucell->cal_dtau(0, 0, R_index2);
-
-            hamilt::BaseMatrix<TR>* tmp = this->HR_fixed->find_matrix(iat1, iat2, R_index2);
-            hamilt::BaseMatrix<TR>* tmp_overlap = this->SR->find_matrix(iat1, iat2, R_index2);
-            if (tmp != nullptr)
-            {
-                double* position[3] = {};
-                if (share)
-                {
-                    // All axes are structural copies. One worker owns all images of this bra.
-                    const auto* block = axes[0]->find_matrix(iat1, iat2, R_index2);
-                    const auto offset = block->get_pointer() - axes[0]->get_wrapper();
-                    for (int d = 0; d < 3; ++d) { position[d] = axes[d]->get_wrapper() + offset; }
-                }
-                this->cal_HR_IJR(iat1, iat2, paraV, dtau, dR, tmp->get_pointer(), tmp_overlap->get_pointer(),
-                                 position);
-            }
-            else
-            {
-                ModuleBase::WARNING_QUIT("hamilt::TD_pot_hybrid::calculate_HR", "R_index not found in HR");
-            }
+            for (int ad = 0; ad <= this->adjs_all[i].adj_num; ++ad) { assemble(i, ad); }
         }
+    }
+    if (option && share)
+    {
+        const auto done = Clock::now();
+        std::size_t elements = 0;
+        std::size_t images = 0;
+        for (const auto& group : groups)
+        {
+            elements += group.work;
+            images += group.images.size();
+        }
+        std::ostringstream row;
+        row << "RT_POS_PAIRS active=" << split << " groups=" << groups.size()
+            << " images=" << images << " elements=" << elements
+            << " prepare_s=" << std::chrono::duration<double>(prepared - start).count()
+            << " integrate_s=" << std::chrono::duration<double>(done - prepared).count() << '\n';
+        std::cout << row.str();
     }
 
     if (share) { share->publish(*this->SR, std::move(axes)); }

@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iomanip>
+#include <iostream>
 #include <limits>
 #include <ostream>
 #include <sstream>
@@ -316,10 +317,12 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
         collective(spins > 0 && spins <= 2 && total % spins == 0
                    && target.get_dmr_vec().size() == h.size() && total <= static_cast<int>(setup.points.size()),
                    "Collinear H and DMR spin layout mismatch");
+        const auto setup_start = Clock::now();
         const auto old_s = banks.history.copy_overlap(step_ - 1, banks.source);
         for (int spin = 0; spin < spins; ++spin)
         {
             const auto old_h = banks.history.copy_hamiltonian(spin, step_ - 1, banks.source);
+            const auto copied = Clock::now();
             channels_.emplace_back(new State(setup.layout));
             State& t = *channels_.back();
             t.spin = spin;
@@ -329,10 +332,12 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
             t.occupied = prefix(setup.weights, t.offset, t.nk);
             t.wave.reset(new ZoneWave(t.layout, t.nk, t.bands, t.occupied, t.offset, total));
             t.left = t.wave->gather(previous);
+            const auto wave_ready = Clock::now();
             using Map = ZoneLayout<double>;
             t.real_h.reset(new Map(*h[spin], t.layout, ZoneBasis::Scalar));
             t.real_old_h.reset(new Map(*old_h, t.layout, ZoneBasis::Scalar));
             t.d.reset(new Map(*target.get_dmr_ptr(spin + 1), t.layout, ZoneBasis::Scalar));
+            const auto maps_ready = Clock::now();
             t.real_old_h->gather(*old_h, t.history_h);
             // The two spins see the same overlap at a given endpoint. The
             // previous endpoint can have a different geometry and graph.
@@ -351,6 +356,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
                 t.sr = first.sr;
                 t.history_s = first.history_s;
             }
+            const auto history_ready = Clock::now();
             bool ready = true;
             try
             {
@@ -361,6 +367,18 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
                 ready = false;
             }
             collective(ready, "Failed to prepare a collinear owner");
+            if (spins == 1 && std::getenv("ABACUS_RT_POS_PAIRS"))
+            {
+                const auto done = Clock::now();
+                std::ostringstream line;
+                line << "RT_ZONE_SETUP q=" << step_
+                     << " copy_s=" << std::chrono::duration<double>(copied - setup_start).count()
+                     << " wave_s=" << std::chrono::duration<double>(wave_ready - copied).count()
+                     << " maps_s=" << std::chrono::duration<double>(maps_ready - wave_ready).count()
+                     << " history_s=" << std::chrono::duration<double>(history_ready - maps_ready).count()
+                     << " math_s=" << std::chrono::duration<double>(done - history_ready).count() << '\n';
+                std::cout << line.str();
+            }
         }
     }
     for (auto& channel : channels_)
