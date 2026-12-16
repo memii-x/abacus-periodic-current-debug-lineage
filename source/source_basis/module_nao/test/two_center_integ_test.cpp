@@ -7,6 +7,7 @@
 #include "source_base/ylm.h"
 
 #include "gtest/gtest.h"
+#include <array>
 #include <chrono>
 #include <cstring>
 using iclock = std::chrono::high_resolution_clock;
@@ -66,6 +67,65 @@ void TwoCenterIntegratorTest::SetUp()
 void TwoCenterIntegratorTest::TearDown()
 {
     delete[] file;
+}
+
+TEST_F(TwoCenterIntegratorTest, RepeatedDisplacement)
+{
+    nfile = 2;
+    orb.build(nfile, file, 'o');
+    ModuleBase::SphericalBesselTransformer sbt;
+    orb.set_transformer(sbt);
+    const double rmax = orb.rcut_max() * 2.0;
+    const int nr = static_cast<int>(rmax / 0.01) + 1;
+    orb.set_uniform_grid(true, nr, rmax, 'i', true);
+    S_intor.tabulate(orb, orb, 'S', nr, rmax);
+    T_intor.tabulate(orb, orb, 'T', nr, rmax);
+    ASSERT_GE(orb(1).lmax(), 3);
+
+    using Result = std::array<double, 4>;
+    using Point = ModuleBase::Vector3<double>;
+    const Point points[] = {{0.0, 0.0, 0.0}, {1.0, 2.0, 3.0},
+                            {-1.0, 2.0, 3.0}, {0.0, -0.0, 1.0}};
+    const Point other(0.5, 0.25, -0.5);
+    const auto eval = [&](const TwoCenterIntegrator& op, int l, const Point& point, bool derivatives)
+    {
+        Result result = {};
+        double* grad = derivatives ? result.data() + 1 : nullptr;
+        op.calculate(1, l, 0, 0, 1, l, 0, 0, point, result.data(), grad);
+        return result;
+    };
+    // Force a miss before each reference. In the parallel pass the same
+    // worker reuses degree 6 for smaller shells and changes radial operator.
+    Result reference[4][2];
+    for (int i = 0; i < 4; ++i)
+    {
+        eval(S_intor, 0, other, false);
+        eval(S_intor, 0, other, true);
+        reference[i][0] = eval(S_intor, 1, points[i], false);
+        reference[i][1] = eval(S_intor, 1, points[i], true);
+    }
+    Result actual[64][2];
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (int i = 0; i < 64; ++i)
+    {
+        const Point& r = points[i % 4];
+        eval(T_intor, 3, r, true);
+        eval(T_intor, 3, r, false);
+        eval(S_intor, 0, r, true);
+        actual[i][0] = eval(S_intor, 1, r, false);
+        actual[i][1] = eval(S_intor, 1, r, true);
+    }
+    for (int i = 0; i < 64; ++i)
+    {
+        for (int mode = 0; mode < 2; ++mode)
+        {
+            const auto* expected = reference[i % 4][mode].data();
+            const auto* observed = actual[i][mode].data();
+            EXPECT_EQ(0, std::memcmp(expected, observed, 4 * sizeof(double)));
+        }
+    }
 }
 
 TEST_F(TwoCenterIntegratorTest, FiniteDifference)

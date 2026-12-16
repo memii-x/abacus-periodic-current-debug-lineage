@@ -3,6 +3,58 @@
 #include "source_base/vector3.h"
 #include "source_base/ylm.h"
 
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+namespace
+{
+// Consecutive angular projections of a two-centre integral use the same
+// Cartesian displacement. Both Ylm recurrences construct complete degrees
+// in ascending order, so smaller degrees are exact prefixes.
+struct SolidHarmonics
+{
+    double coordinate[3] = {};
+    int degree = -1;
+    std::vector<double> value;
+    std::vector<double> gradient;
+
+    void prepare(const ModuleBase::Vector3<double>& r, int requested, bool derivatives)
+    {
+        const double xyz[3] = {r.x, r.y, r.z};
+        if (degree >= requested && std::memcmp(coordinate, xyz, sizeof(xyz)) == 0)
+        {
+            return;
+        }
+        degree = -1;
+        const int n = (requested + 1) * (requested + 1);
+        value.assign(n, 0.0);
+        gradient.assign(3 * n, 0.0);
+        ModuleBase::Ylm::rl_sph_harm(requested, r.x, r.y, r.z, value);
+        if (derivatives)
+        {
+            ModuleBase::Ylm::grad_rl_sph_harm(requested, r.x, r.y, r.z, value.data(), gradient.data());
+        }
+        std::memcpy(coordinate, xyz, sizeof(xyz));
+        degree = requested;
+    }
+};
+
+bool reuse_harmonics()
+{
+    const char* mode = std::getenv("ABACUS_RT_2C");
+    return mode && std::strcmp(mode, "ylm") == 0;
+}
+
+SolidHarmonics& previous_harmonics(bool derivatives)
+{
+    // grad_rl_sph_harm writes the values too. Keep its results separate
+    // from those of the value-only recurrence, even at identical r.
+    static thread_local SolidHarmonics previous[2];
+    return previous[derivatives ? 1 : 0];
+}
+} // namespace
+
 TwoCenterIntegrator::TwoCenterIntegrator():
     is_tabulated_(false),
     op_('\0')
@@ -65,15 +117,15 @@ void TwoCenterIntegrator::calculate(const int itype1,
     // unit vector along R
     ModuleBase::Vector3<double> uR = (R == 0.0 ? ModuleBase::Vector3<double>(0., 0., 1.) : vR / R);
 
-    // generate all necessary real (solid) spherical harmonics
+    static const bool reuse = reuse_harmonics();
+    const bool derivatives = grad_out || hess_out;
     const int lmax = l1 + l2;
-    std::vector<double> Rl_Y((lmax+1) * (lmax+1));
-    std::vector<double> grad_Rl_Y((lmax+1) * (lmax+1) * 3);
+    SolidHarmonics fresh;
+    SolidHarmonics& harmonics = reuse && !hess_out ? previous_harmonics(derivatives) : fresh;
+    harmonics.prepare(vR, lmax, derivatives);
+    const auto& Rl_Y = harmonics.value;
+    const auto& grad_Rl_Y = harmonics.gradient;
     std::vector<std::vector<double>> hess_Rl_Y;
-
-    // R^l * Y is necessary anyway
-    ModuleBase::Ylm::rl_sph_harm(l1 + l2, vR[0], vR[1], vR[2], Rl_Y);
-    if (grad_out || hess_out) ModuleBase::Ylm::grad_rl_sph_harm(l1 + l2, vR[0], vR[1], vR[2], Rl_Y.data(), grad_Rl_Y.data());
     if (hess_out) ModuleBase::Ylm::hes_rl_sph_harm(l1 + l2, vR[0], vR[1], vR[2], hess_Rl_Y);
 
     double tmp[3] = {0.0, 0.0, 0.0};

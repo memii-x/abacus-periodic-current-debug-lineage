@@ -30,7 +30,12 @@ void fill_block(const PanelAtom& from, const PanelAtom& to, const double* source
     }
 }
 
-void force_tile(const PanelTile& tile, const BigGrid& grid, const double* dm,
+bool shell_mode(const char* mode)
+{
+    return mode && (std::strcmp(mode, "shell") == 0 || std::strcmp(mode, "shell_check") == 0);
+}
+
+void force_tile(const PanelTile& tile, const BigGrid& grid, const double* dm, const bool by_shell,
                 const std::vector<std::size_t>& opposite, const double* vl, const double dr3,
                 std::vector<Vec3d>& coords, std::vector<double>& scratch, double* result)
 {
@@ -54,7 +59,14 @@ void force_tile(const PanelTile& tile, const BigGrid& grid, const double* dm,
         const auto* atom = grid.get_atom(i);
         const int at = tile.atoms[i].start;
         grid.set_atom_relative_coords(atom, coords);
-        atom->set_phi_dphi(coords, ld, phi + at, dx + at, dy + at, dz + at);
+        if (by_shell)
+        {
+            atom->set_phi_dphi_shells(coords, ld, phi + at, dx + at, dy + at, dz + at);
+        }
+        else
+        {
+            atom->set_phi_dphi(coords, ld, phi + at, dx + at, dy + at, dz + at);
+        }
     }
     for (int row = 0; row < tile.rows; ++row)
     {
@@ -128,6 +140,8 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
             opposite[index] = back->get_pointer() - dm.get_wrapper();
         }
     }
+    const char* mode = std::getenv("ABACUS_RT_FVL");
+    const bool by_shell = shell_mode(mode);
     int failed = 0;
 #pragma omp parallel reduction(|:failed)
     {
@@ -140,7 +154,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
             double* result = partial.data() + std::size_t(i) * stride;
             try
             {
-                force_tile(tiles_[i], *info.get_biggrids()[i], dm.get_wrapper(), opposite, vl, dr3,
+                force_tile(tiles_[i], *info.get_biggrids()[i], dm.get_wrapper(), by_shell, opposite, vl, dr3,
                            coords, scratch, result);
             }
             catch (const std::exception&) { failed = 1; }
@@ -165,8 +179,8 @@ void Gint_fvl::cal_gint()
     init_dm_gint_();
     dm_2d_to_gint(*gint_info_, dm_vec_, dm_gint_vec_);
     const char* mode = std::getenv("ABACUS_RT_FVL");
-    const bool check = mode && std::strcmp(mode, "check") == 0;
-    const bool dense = mode && std::strcmp(mode, "dense") == 0;
+    const bool check = mode && (std::strcmp(mode, "check") == 0 || std::strcmp(mode, "shell_check") == 0);
+    const bool dense = mode && (std::strcmp(mode, "dense") == 0 || shell_mode(mode));
     const PauliGrid* plan = nullptr;
     if ((check || dense) && nspin_ == 1 && isforce_ && !isstress_)
     {

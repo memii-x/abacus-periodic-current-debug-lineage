@@ -1,4 +1,6 @@
 #include "force_pw.h"
+#include <cstdlib>
+#include <cstring>
 #include "stress_func.h"
 #include "source_base/parallel_reduce.h"
 // new
@@ -166,6 +168,10 @@ void Forces<FPTYPE, Device>::cal_force_cc(ModuleBase::matrix& forcecc,
 
     double* tau_it_d = tau_d;  // the start address of each atom type's tau
     double* force_it_d = force_d;
+#ifdef _OPENMP
+    const char* mode = std::getenv("ABACUS_RT_CC");
+    const bool split_atoms = mode && std::strcmp(mode, "atoms") == 0;
+#endif
     for (int it = 0; it < ucell_in.ntype; ++it)
     {
         if (ucell_in.atoms[it].ncpp.nlcc)
@@ -202,7 +208,10 @@ void Forces<FPTYPE, Device>::cal_force_cc(ModuleBase::matrix& forcecc,
                     rho_basis->npw, ucell_in.omega, ucell_in.tpiba, ucell_in.atoms[it].na
                 );
             } else {
-                #pragma omp for
+                // Each atom owns one force row; keep its G sum in the original order.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(split_atoms)
+#endif
                 for(int ia = 0; ia < ucell_in.atoms[it].na; ia++)
                 {
                     double fx = 0.0, fy = 0.0, fz = 0.0;

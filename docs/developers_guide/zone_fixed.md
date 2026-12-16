@@ -281,3 +281,21 @@ publishing the new integration boxes. The potential travels to the helper
 and its density increment returns to the FFT owner. Local force terms
 retain their usual reduction. Other grid consumers must use the original
 layout until they implement the same mapping.
+
+### Optional CPU force kernels for mobile runs
+
+* `ABACUS_RT_2C=ylm` reuses the last solid harmonics on each CPU thread.
+  All three Cartesian displacement components must match byte for byte.
+  The cached degree must cover the requested degree. Value and gradient
+  recurrences have separate entries. Hessian requests are evaluated afresh.
+  No radial integral or matrix element is carried over between geometries.
+* `ABACUS_RT_FVL=shell` uses the existing scalar force panel eligibility
+  and shares radial-orbital evaluations between the magnetic components of a
+  shell. `shell_check` also evaluates the conventional reference. Stress
+  and spinor calculations retain their original path.
+* `ABACUS_RT_CC=atoms` assigns independent CPU nonlinear core correction
+  rows to OpenMP threads while preserving reciprocal-vector order per atom.
+
+These switches are independent. Validate force components against the same
+initial state and SCF algorithm before measuring the effect of a changed
+iteration history.
